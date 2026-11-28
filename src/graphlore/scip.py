@@ -111,10 +111,38 @@ class Index:
         if first is None:
             if declared:
                 return list(declared)
+            # a Scala case class's companion object (`case Succ(p)`,
+            # `Succ(1)`), which the compiler writes and no source defines:
+            # the class's
+            companion = symbol.endswith(".") and not symbol.endswith(").")
+            if symbol.startswith("semanticdb ") and companion:
+                twin = self.def_of(symbol[:-1] + "#")
+                if twin is not None:
+                    return self.more_defs.get(symbol[:-1] + "#") or [twin]
             owner = constructed_type(symbol)
             return self.defs_of(owner) if owner else []
         found = self.more_defs.get(symbol) or [first]
         return found + [d for d in declared if d not in found]
+
+
+    def synthetic(self, symbol: str) -> bool:
+        """A symbol with no definition whose owner, a type or an object, is the
+        project's: one the compiler writes (a Scala `export` forwarder, a case
+        class's `copy`), not a library's. Its uses say nothing."""
+        if self.defs_of(symbol):
+            return False
+        owner = owner_of(symbol)
+        return bool(owner) and owner[-1:] in ("#", ".") and bool(self.defs_of(owner))
+
+
+def owner_of(symbol: str) -> str:
+    """The symbol its last descriptor hangs off (`app/Facade.print().` is
+    `app/Facade.`), or "" for one with no descriptor before it."""
+    m = _LAST_DESCRIPTOR.search(symbol.rstrip())
+    if not m:
+        return ""
+    head = symbol.rstrip()[:m.start()]
+    return head if head and head[-1:] in ("#", ".", "/") else ""
 
 
 # --- protobuf ------------------------------------------------------------------

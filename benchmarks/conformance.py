@@ -5360,6 +5360,9 @@ def _scip_ruby_native() -> str | None:
     return next((p for p in listed if p.endswith("/native/scip-ruby")), None)
 
 
+SCIP_COMPOSER = '{"name": "case/case", "autoload": {"classmap": ["."]}}\n'
+
+
 def _scip_index(lang: str, root: Path) -> str | None:
     """Run the language's indexer on a case's project: None, or why not."""
     if lang == "go":
@@ -5390,6 +5393,41 @@ def _scip_index(lang: str, root: Path) -> str | None:
                         f"-Xplugin:semanticdb -sourceroot:{root} -targetroot:{out}", *sources],
                        cwd=root, capture_output=True, text=True, timeout=600)
         argv = [tool, "index-semanticdb", "--output", "index.scip", str(out)]
+    elif lang == "scala":
+        # Scala 3 writes SemanticDB itself (`-Xsemanticdb`); scip-java converts it
+        tool = _scip_tool("scip-java")
+        if not tool or not shutil.which("scalac"):
+            return "scip-java and scalac (Scala 3) on PATH are needed"
+        out = root / "graphlore-out" / "semanticdb"
+        classes = root / "graphlore-out" / "classes"
+        out.mkdir(parents=True, exist_ok=True)
+        classes.mkdir(parents=True, exist_ok=True)
+        sources = [str(p) for p in root.rglob("*.scala") if "graphlore-out" not in p.parts]
+        subprocess.run(["scalac", "-Xsemanticdb", "-semanticdb-target", str(out), "-sourceroot",
+                        str(root), "-d", str(classes), *sources],
+                       cwd=root, capture_output=True, text=True, timeout=600)
+        argv = [tool, "index-semanticdb", "--output", "index.scip", str(out)]
+    elif lang == "kotlin":
+        # semanticdb-kotlinc is built against the embeddable compiler (its
+        # shaded IntelliJ classes), so it runs with K2JVMCompiler from
+        # kotlin-compiler-embeddable, not with the `kotlinc` command:
+        # SEMANTICDB_KOTLINC_DEPS is a directory of those jars and the plugin
+        tool, deps = _scip_tool("scip-java"), Path(os.environ.get("SEMANTICDB_KOTLINC_DEPS", ""))
+        jars = sorted(str(p) for p in deps.glob("*.jar")) if deps.is_dir() else []
+        plugin = next((j for j in jars if "semanticdb-kotlinc" in j), None)
+        stdlib = next((j for j in jars if Path(j).name.startswith("kotlin-stdlib-")), None)
+        if not tool or not plugin or not stdlib:
+            return ("scip-java (on PATH) and SEMANTICDB_KOTLINC_DEPS (kotlin-compiler-embeddable, "
+                    "its dependencies and semanticdb-kotlinc) are needed")
+        out = root / "graphlore-out" / "semanticdb"
+        out.mkdir(parents=True, exist_ok=True)
+        sources = [str(p) for p in root.rglob("*.kt") if "graphlore-out" not in p.parts]
+        subprocess.run(["java", "-cp", ":".join(jars), "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
+                        "-no-stdlib", "-cp", stdlib, "-d", str(root / "graphlore-out" / "classes"),
+                        f"-Xplugin={plugin}", "-P", f"plugin:semanticdb-kotlinc:sourceroot={root}",
+                        "-P", f"plugin:semanticdb-kotlinc:targetroot={out}", *sources],
+                       cwd=root, capture_output=True, text=True, timeout=600)
+        argv = [tool, "index-semanticdb", "--output", "index.scip", str(out)]
     elif lang == "ruby":
         tool = os.environ.get("SCIP_RUBY") or _scip_ruby_native()
         argv = [tool, "--index-file", "index.scip", "--gem-metadata", "case@1", "."] if tool else []
@@ -5406,6 +5444,22 @@ def _scip_index(lang: str, root: Path) -> str | None:
                "arguments": [cc, std, "-I.", "-c", str(u), "-o", "/dev/null"]} for u in units]
         (root / "compile_commands.json").write_text(json.dumps(db), encoding="utf-8")
         argv = [tool, "--compdb-path=compile_commands.json", "--index-output-path=index.scip"] if tool else []
+    elif lang == "php":
+        # scip-php reads the project's Composer files and names its package by
+        # the root's git commit: a composer.json, an install, one commit
+        tool = os.environ.get("SCIP_PHP") or _scip_tool("scip-php") or next(
+            (str(p) for p in (Path.home() / ".config" / "composer" / "vendor" / "bin" / "scip-php",
+                              Path.home() / ".composer" / "vendor" / "bin" / "scip-php")
+             if p.exists()), None)
+        if not (root / "composer.json").exists():
+            (root / "composer.json").write_text(SCIP_COMPOSER, encoding="utf-8")
+        env = {**os.environ, "COMPOSER_ALLOW_SUPERUSER": "1"}
+        for step in (["git", "init", "-q"], ["git", "add", "-A"],
+                     ["git", "-c", "user.email=case@example.invalid", "-c", "user.name=case",
+                      "commit", "-qm", "case"],
+                     ["composer", "install", "--no-interaction", "-q"]):
+            subprocess.run(step, cwd=root, capture_output=True, text=True, env=env, timeout=300)
+        argv = [tool] if tool else []
     elif lang == "python":
         # scip-python is Pyright's fork, published on npm (no PyPI release)
         tool = _scip_tool("scip-python")

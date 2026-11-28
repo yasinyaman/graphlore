@@ -7,6 +7,17 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **Precise mode in PHP, Scala and Kotlin** (`conformance.py --scip`):
+  scip-php (a `composer.json`, a commit and an install per case), Scala 3's
+  own SemanticDB and `semanticdb-kotlinc` 0.6.0 run with the embeddable
+  2.2.0 compiler (`SEMANTICDB_KOTLINC_DEPS`), both converted by
+  `scip-java index-semanticdb`; the 37 PHP, 37 Scala and 55 Kotlin cases
+  hold. The reader takes a case class's companion object as the class, a
+  symbol with no definition under a project type or object as no answer
+  (`Index.synthetic`: a Scala `export` forwarder, never a library's), and a
+  use bound to the implementation of the graph's target (`dispatches_to`)
+  as a confirmation (rust-analyzer's trait impls: Rust in precise mode 264
+  of 285, from 253).
 - **Precise mode in Python and C / C++** (`conformance.py --scip`):
   scip-python (npm) on the 52 Python cases and scip-clang on the 63 C and
   C++ cases, each with a compilation database the case gets; all hold. The

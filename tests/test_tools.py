@@ -11316,6 +11316,22 @@ def test_scip_reads_scip_clang_definitions(tmp_path):
     assert not any(o.symbol == cxx + "Status#" for o in idx.refs)
 
 
+def test_scip_reads_what_the_scala_compiler_writes():
+    from graphlore import scip
+
+    sdb = "semanticdb maven . . app/"
+    idx = scip.Index(defs={sdb + "Succ#": ("a.scala", 3), sdb + "Facade.": ("a.scala", 7),
+                           sdb + "Printer#print().": ("a.scala", 4)})
+    # `case Succ(p)` names the case class's companion, which no source defines
+    assert idx.defs_of(sdb + "Succ.") == [("a.scala", 3)]
+    # `export p.print` writes a forwarder no source defines, under the
+    # project's object: no answer, never a library's
+    assert idx.defs_of(sdb + "Facade.print().") == []
+    assert idx.synthetic(sdb + "Facade.print().")
+    assert not idx.synthetic("semanticdb maven . . scala/Int#")
+    assert scip.owner_of(sdb + "Facade.print().") == sdb + "Facade."
+
+
 def test_scip_matches_a_symbol_by_its_descriptors():
     from graphlore import scip
 

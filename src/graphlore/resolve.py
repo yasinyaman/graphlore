@@ -32,6 +32,7 @@ from . import config
 from .graph import (
     _CALL_RELATIONS,
     _CONTAINMENT_RELATIONS,
+    _DISPATCH_RELATIONS,
     _IMPORT_RELATIONS,
     _NON_DEPENDENCY_RELATIONS,
     _bare_name,
@@ -538,6 +539,14 @@ def _apply_scip(nodes: list[dict], base: Resolved, index: Any) -> Resolved:
     for i in dependency:
         s, t = _edge_ends(base.edges[i])
         pairs.setdefault((s, t), []).append(i)
+    # a method and the methods written for it (`dispatches_to`): an indexer
+    # that names the implementation a call runs (rust-analyzer's `impl Show
+    # for Num`) confirms the graph's edge to the trait's method it calls
+    overrider_of: dict[str, set[str]] = {}
+    for e in base.edges:
+        if _rel(e) in _DISPATCH_RELATIONS:
+            s, t = _edge_ends(e)
+            overrider_of.setdefault(t, set()).add(s)
     # what holds each node, and the line it is defined on: a definition's own
     # signature naming what holds it (a Go method's receiver, `func (m *Mux)
     # Route(`) says what the containment edge says, and adds nothing
@@ -590,7 +599,8 @@ def _apply_scip(nodes: list[dict], base: Resolved, index: Any) -> Resolved:
         occ = same_use[0]
         tgts = frozenset().union(*(node_of(o.symbol) for o in same_use))
         sites.setdefault((occ.file, occ.line), []).append(
-            (name, tgts, not any(index.defs_of(o.symbol) for o in same_use)))
+            (name, tgts, not any(index.defs_of(o.symbol) or index.synthetic(o.symbol)
+                                 for o in same_use)))
         if not tgts:
             continue
         src = owner(occ.file, occ.line)
@@ -602,6 +612,7 @@ def _apply_scip(nodes: list[dict], base: Resolved, index: Any) -> Resolved:
         have = [i for t in tgts for i in pairs.get((src, t), ())]
         have += [i for t in tgts if (p := ctor_of.get(t)) is not None
                  for i in pairs.get((src, p), ())]
+        have += [i for t in tgts for b in overrider_of.get(t, ()) for i in pairs.get((src, b), ())]
         if have:
             confirmed.update(have)
             continue

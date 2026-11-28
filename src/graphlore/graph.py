@@ -397,6 +397,8 @@ _IMPORT_RELATIONS = frozenset({
     "imports", "imports_from", "dynamic_import", "re_exports", "requires",
 })
 _CALL_RELATIONS = frozenset({"calls", "indirect_call"})
+# A method -> each method written for it (an override, a trait impl's).
+_DISPATCH_RELATIONS = frozenset({"dispatches_to"})
 # Parent -> member. graphify >= 0.9 also writes `defines` (a class's field, a
 # script's function) and `case_of` (an enum's case).
 _CONTAINMENT_RELATIONS = frozenset({"contains", "method", "defines", "case_of"})

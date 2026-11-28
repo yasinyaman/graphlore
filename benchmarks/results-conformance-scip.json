@@ -1,6 +1,6 @@
 {
- "passed": 1242,
- "total": 1314,
+ "passed": 1382,
+ "total": 1443,
  "cases": [
   {
    "id": "python/module-function",
@@ -435,6 +435,138 @@
    "unwanted": []
   },
   {
+   "id": "kotlin/same-package",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/import",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/import-alias",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/extension",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/member-wins",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/companion",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/object",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/constructor-property",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/receiver-lambda",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/it",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/inherited",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/local-typed-by-value",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/generic-argument",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/object-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/typed-parameter",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/trait-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/wildcard-import",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/import-rename",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/implicit-this",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/case-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/local-typed-by-value",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
    "id": "csharp/enclosing-namespace",
    "ok": true,
    "missing": [],
@@ -814,6 +946,90 @@
   },
   {
    "id": "ruby/instance-variable-typed",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/use",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/use-alias",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/fully-qualified",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/qualified-relative",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/same-namespace",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/this",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/inherited",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/parent",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/self-static",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/trait",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/typed-property",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/new-then-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/function-fallback",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/use-function",
    "ok": true,
    "missing": [],
    "unwanted": []
@@ -1341,6 +1557,180 @@
    "unwanted": []
   },
   {
+   "id": "kotlin/safe-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/with",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/let",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/top-level-property",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/lateinit",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/for-loop",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/cast",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/return-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/typealias",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/apply-also",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/constructor",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/super",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/interface-default",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/interface-typed",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/function-reference",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/nested-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/enum-entry",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/new-with-parentheses",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/typed-val",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/return-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/pattern-typed",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/no-parentheses",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/trait-typed",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/member-import",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/super",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/companion-apply",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/generic-argument",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/extends",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/same-package",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
    "id": "csharp/foreach-typed",
    "ok": true,
    "missing": [],
@@ -1863,6 +2253,108 @@
    "unwanted": []
   },
   {
+   "id": "php/constructor-promotion",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/return-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/nullable-parameter",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/nullsafe",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/closure-use",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/arrow-function-parameter",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/interface-typed",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/group-use",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/class-constant-fetch",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/new",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/parent-constructor",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/namespaced-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/enum-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/static-return",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/abstract-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/static-method-via-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/callable-string",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
    "id": "typescript/block-scope",
    "ok": true,
    "missing": [],
@@ -1923,7 +2415,19 @@
    "unwanted": []
   },
   {
+   "id": "scala/generic-method-parameters",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
    "id": "go/generic-constraint",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/function-beside-parameter",
    "ok": true,
    "missing": [],
    "unwanted": []
@@ -1971,7 +2475,55 @@
    "unwanted": []
   },
   {
+   "id": "scala/other-package-not-in-reach",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/nested-type-not-in-reach",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/named-argument",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/extension-type-parameters",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/type-through-package",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/pattern-types",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/bound-types",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
    "id": "java/other-package-not-in-reach",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/global-class-is-not-a-namespaced-one",
    "ok": true,
    "missing": [],
    "unwanted": []
@@ -2025,6 +2577,42 @@
    "unwanted": []
   },
   {
+   "id": "kotlin/property-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/is-and-as",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/when-is",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/catch-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/object-as-value",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/typealias-body",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
    "id": "java/instanceof-cast-catch",
    "ok": true,
    "missing": [],
@@ -2044,6 +2632,12 @@
   },
   {
    "id": "go/type-assertion-and-switch",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/instanceof-and-catch",
    "ok": true,
    "missing": [],
    "unwanted": []
@@ -2140,6 +2734,18 @@
   },
   {
    "id": "csharp/local-declared-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/constructor-property-read",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/named-argument-label",
    "ok": true,
    "missing": [],
    "unwanted": []
@@ -2301,7 +2907,25 @@
    "unwanted": []
   },
   {
+   "id": "scala/declared-value-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/new-through-its-holder",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
    "id": "rust/struct-pattern-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/closure-signature",
    "ok": true,
    "missing": [],
    "unwanted": []
@@ -2331,6 +2955,12 @@
    "unwanted": []
   },
   {
+   "id": "scala/new-generic-through-package",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
    "id": "typescript/function-type-parameter-types",
    "ok": true,
    "missing": [],
@@ -2350,6 +2980,12 @@
   },
   {
    "id": "rust/macro-argument-member-read",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/generic-call",
    "ok": true,
    "missing": [],
    "unwanted": []
@@ -2781,6 +3417,84 @@
    "unwanted": []
   },
   {
+   "id": "kotlin/local-function-before-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/member-before-top-level",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/explicit-import-before-package",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/package-before-star-import",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/local-extension-first",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/imported-extension-before-package",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/super-of-a-named-supertype",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/operator-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/index-operator",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/infix-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/most-specific-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/non-vararg-before-vararg",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/property-invoke",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
    "id": "c/tag-name-space",
    "ok": true,
    "missing": [],
@@ -2895,6 +3609,24 @@
    "unwanted": []
   },
   {
+   "id": "php/class-name-has-no-global-fallback",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/trait-insteadof",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/trait-before-inherited",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
    "id": "ruby/last-include-first",
    "ok": true,
    "missing": [],
@@ -2920,6 +3652,36 @@
   },
   {
    "id": "ruby/local-only-after-assignment",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/named-import-before-wildcard",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/definition-before-import",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/wildcard-import-before-other-unit",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/member-before-extension",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/export-clause",
    "ok": true,
    "missing": [],
    "unwanted": []
@@ -3022,6 +3784,18 @@
   },
   {
    "id": "go/function-typed-field-types",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/extension-result-in-a-chain",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/extension-result-through-typealias",
    "ok": true,
    "missing": [],
    "unwanted": []
@@ -7092,15 +7866,9 @@
   },
   {
    "id": "rust/struct-pattern-shorthand-binds-a-local",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "take",
-     "calls",
-     "src/lib.rs:helper@5"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "rust/rust-nested-file-module-is-in-the-parents-directory",
@@ -7580,11 +8348,6 @@
    "ok": false,
    "missing": [
     [
-     "via_a",
-     "calls",
-     "A.name"
-    ],
-    [
      "via_b",
      "calls",
      "B.name"
@@ -7672,14 +8435,8 @@
   },
   {
    "id": "rust/rust-opaque-return-has-trait-methods-only",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Show.show"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -7768,14 +8525,8 @@
   },
   {
    "id": "rust/impl-trait-return-is-the-trait",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Show.show"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -7864,14 +8615,8 @@
   },
   {
    "id": "rust/bitwise-operator-calls-the-trait-impl",
-   "ok": false,
-   "missing": [
-    [
-     "both",
-     "calls",
-     "V.bitand"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -8026,14 +8771,8 @@
   },
   {
    "id": "rust/index-expression-calls-index",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Grid.index"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -8062,14 +8801,8 @@
   },
   {
    "id": "rust/explicit-deref-calls-deref",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Wrapper.deref"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -8086,43 +8819,20 @@
   },
   {
    "id": "rust/unary-operator-calls-the-trait-impl",
-   "ok": false,
-   "missing": [
-    [
-     "flip",
-     "calls",
-     "V.neg"
-    ],
-    [
-     "invert",
-     "calls",
-     "V.not"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/binary-operator-calls-the-trait-impl",
-   "ok": false,
-   "missing": [
-    [
-     "sum",
-     "calls",
-     "V.add"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/comparison-calls-eq",
-   "ok": false,
-   "missing": [
-    [
-     "same",
-     "calls",
-     "V.eq"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -8157,14 +8867,8 @@
   },
   {
    "id": "rust/compound-assignment-calls-the-trait-impl",
-   "ok": false,
-   "missing": [
-    [
-     "grow",
-     "calls",
-     "V.add_assign"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -8181,14 +8885,8 @@
   },
   {
    "id": "rust/call-trait-path-method",
-   "ok": false,
-   "missing": [
-    [
-     "call",
-     "calls",
-     "Show.show"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {

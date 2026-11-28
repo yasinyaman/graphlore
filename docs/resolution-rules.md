@@ -148,16 +148,16 @@ pattern or attribute argument writes.
 The other five languages with an indexer here lose nothing: TypeScript 60 of
 60, JavaScript 31 of 31, Java 71 of 71, Ruby 37 of 37 in precise mode. Rust
 was 75 of 75 before its sweep; of the 285 cases after it, precise mode holds
-253 and the engine alone 197 (rust-analyzer settles the ones that need a
+264 and the engine alone 197 (rust-analyzer settles the ones that need a
 type: patterns, operators, `Deref`, aliases). Python holds 52 of 52 with
-scip-python, C 17 of 17 and C++ 46 of 46 with scip-clang — 1242 of the 1314
-cases of the ten languages. Ruby's
+scip-python, C 17 of 17 and C++ 46 of 46 with scip-clang, PHP 37 of 37 with
+scip-php, Scala 37 of 37 and Kotlin 55 of 55 through SemanticDB and
+scip-java — 1382 of the 1443 cases of the thirteen languages. Ruby's
 `module-method-is-no-bare-call` holds only there: the engine still guesses a
 module's method by name, because the facts hold no top-level `include`.
 Nine of the Java cases came from what scip-java contradicted on gson
 (overloads told apart by a library type), and the engine follows them.
-`results-conformance-scip.json` holds the state. PHP, Kotlin, Scala and
-Swift have no indexer that could run here
+`results-conformance-scip.json` holds the state. Swift has no indexer
 ([concepts](concepts.md#what-could-not-be-measured-here)).
 
 ## The rules

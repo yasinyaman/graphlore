@@ -251,7 +251,7 @@ methods (`branch`, `not`, `eq`, `index`), at a range that writes no name.
 (`oracle_scip.py`). The contradictions read are the engine's: on ureq
 `RequestBuilder::<WithBody>::new` is the `new` of the `impl` for `WithBody`,
 not another `impl`'s, and on ripgrep `self.regex.find(…)` is regex-automata's
-`find`, not the project's. The 75 Rust conformance cases hold in precise mode.
+`find`, not the project's (both followed now). rust-analyzer names the function of the `impl Trait for X` a trait method call runs, where the graph names the trait's method: a use bound to a method the graph's target dispatches to (`dispatches_to`) confirms the edge.
 
 ### Java
 
@@ -358,15 +358,50 @@ nested `SkipList<…>::Iterator` of the name, `port::Mutex` for the class of
 nested `struct Writer;` of `DBImpl` for `log::Writer`. The 63 C and C++
 conformance cases hold in precise mode.
 
+### PHP
+
+```bash
+composer require --dev davidrjenni/scip-php && vendor/bin/scip-php      # in the project, after `composer install`
+```
+
+scip-php reads the project's `composer.json`, its `vendor/autoload.php` and
+`vendor/composer/installed.php`, and names the package by the root's git
+commit: `conformance.py --scip` gives each case a `composer.json` (a
+classmap of its directory), one commit and a `composer install` with nothing
+to install. Installed globally, scip-php looks for its own dependencies in
+the package's `vendor/`, which a global install does not make: a link from
+`davidrjenni/scip-php/vendor` to Composer's global `vendor/` (or a project
+install, as its README says) is what it needs. The 37 PHP conformance cases
+hold in precise mode; no audit repository could be indexed here (see below).
+
+### Scala and Kotlin
+
+```bash
+scalac -Xsemanticdb -semanticdb-target out -sourceroot . $(find . -name '*.scala')   # Scala 3
+java -cp "$EMBEDDABLE/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -cp kotlin-stdlib.jar \
+  -Xplugin=semanticdb-kotlinc-0.6.0.jar -P plugin:semanticdb-kotlinc:sourceroot=. \
+  -P plugin:semanticdb-kotlinc:targetroot=out $(find . -name '*.kt')
+scip-java index-semanticdb --output index.scip out
+```
+
+Scala 3 writes SemanticDB itself. `semanticdb-kotlinc` 0.6.0 is a K2 plugin
+built against `kotlin-compiler-embeddable` (its shaded IntelliJ classes): it
+does not load into the `kotlinc` command, and it crashes the 2.1 compiler's
+checkers, but it runs with `K2JVMCompiler` of the embeddable 2.2.0 jars
+(`SEMANTICDB_KOTLINC_DEPS` is their directory for `conformance.py --scip`).
+The reader takes what the Scala compiler writes and no source defines: a
+case class's companion object (`case Succ(p)` names `app/Succ.`) is the
+class, and a symbol with no definition under a type or object of the project
+(an `export` forwarder, `Facade.print()`) is no answer rather than a
+library's (`Index.synthetic`). The 37 Scala and 55 Kotlin conformance cases
+hold in precise mode; the audit repositories build with sbt and Gradle, whose
+dependencies were not fetched here.
+
 ### What could not be measured here
 
-- **PHP**: scip-php and the projects' own dependencies install through
-  Composer, which downloads each package from its GitHub repository, so the
-  same limit applies, once per package.
-- **Kotlin and Scala**: scip-java indexes them through Gradle, sbt or mill
-  builds, which could not fetch their plugins (Maven Central also
-  rate-limited the requests), and `semanticdb-kotlinc` 0.6.0, built against
-  the compiler Gradle embeds, does not load into the `kotlinc` command.
+- **A PHP repository**: Composer downloads each dependency's archive through
+  the GitHub API, which this session's GitHub access refuses for other
+  repositories ("Could not authenticate against github.com").
 - **Swift**: there is no SCIP indexer of the Swift compiler's.
 
 ## Import edges, checked against the source
