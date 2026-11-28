@@ -197,6 +197,14 @@ All notable changes to this project are documented here. The format is based on
   build took 167 s and 7.6 GB, from 236 s and 11.4 GB.
 
 ### Fixed
+- **`tree-sitter-language-pack` stays below 1.27.** Its 1.27 Rust grammar
+  reads an item's outer attribute (`#[cfg(test)] mod tests`) another way: the
+  definition line of such an item moved, Rust tests inside a source file were
+  no longer test code, and the spans no longer matched the native engine's.
+  The `treesitter` and `all` extras now ask for `>=1.11,<1.27`.
+- **The built-in search takes the engine's kernel only when the engine has
+  one.** `SearchKernel` is read with `getattr` like `KERNEL_ABI`, so an engine
+  older than the kernel is no type error and falls back to the Python kernel.
 - **Native engine: Go scopes and identifiers, as the specification has them.**
   An unexported name of another package is another identifier, so a member
   lookup through embedded types goes on past it (`v.run()` with `util.T` and

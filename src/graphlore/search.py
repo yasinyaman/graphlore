@@ -284,8 +284,11 @@ def _kernel() -> _Kernel:
             try:
                 import graphlore_engine
 
-                if getattr(graphlore_engine, "KERNEL_ABI", None) == _KERNEL_ABI:
-                    kernel = _EngineKernel(graphlore_engine.SearchKernel())
+                # (read with getattr: an engine older than the kernel has neither)
+                native = getattr(graphlore_engine, "SearchKernel", None)
+                abi = getattr(graphlore_engine, "KERNEL_ABI", None)
+                if native is not None and abi == _KERNEL_ABI:
+                    kernel = _EngineKernel(native())
             except Exception:  # noqa: BLE001 - a broken accelerator is no accelerator
                 pass
         _KERNEL = kernel

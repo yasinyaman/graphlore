@@ -60,8 +60,10 @@ embed = ["model2vec>=0.10", "numpy>=1.24"]
 # mcp 2.1). Language-pack 1.9 and 1.10 hand back a Language that
 # `tree_sitter.Parser` rejects, and 1.11 needs tree-sitter >= 0.23. Both stay below
 # the next major: the pack bundles grammars that churn, and the golden span tests
-# should not regress silently on a grammar update.
-treesitter = ["tree-sitter>=0.23,<1.0", "tree-sitter-language-pack>=1.11,<2.0"]
+# should not regress silently on a grammar update. 1.27 reads a Rust item's
+# outer attribute (`#[cfg(test)] mod tests`) otherwise: its definition line moves,
+# and the spans part from the engine's compiled-in grammar, so it stays below 1.27.
+treesitter = ["tree-sitter>=0.23,<1.0", "tree-sitter-language-pack>=1.11,<1.27"]
 # Exact token counting for the budgeted subgraph tools (opt-in via
 # GRAPHIFY_TOKENIZER=tiktoken); without it the conservative chars/3.5 estimate is used.
 tiktoken = ["tiktoken>=0.7"]
@@ -70,7 +72,7 @@ tiktoken = ["tiktoken>=0.7"]
 watch = ["watchdog>=4.0"]
 all = [
     "semble>=0.3", "model2vec>=0.10", "numpy>=1.24",
-    "tree-sitter>=0.23,<1.0", "tree-sitter-language-pack>=1.11,<2.0",
+    "tree-sitter>=0.23,<1.0", "tree-sitter-language-pack>=1.11,<1.27",
     "tiktoken>=0.7", "watchdog>=4.0", "pyjwt[crypto]>=2.8",
 ]
 # OAuth for the HTTP transport (GRAPHLORE_AUTH_ISSUER): verifying the provider's

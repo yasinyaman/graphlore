@@ -879,8 +879,8 @@ requires-dist = [
     { name = "tiktoken", marker = "extra == 'tiktoken'", specifier = ">=0.7" },
     { name = "tree-sitter", marker = "extra == 'all'", specifier = ">=0.23,<1.0" },
     { name = "tree-sitter", marker = "extra == 'treesitter'", specifier = ">=0.23,<1.0" },
-    { name = "tree-sitter-language-pack", marker = "extra == 'all'", specifier = ">=1.11,<2.0" },
-    { name = "tree-sitter-language-pack", marker = "extra == 'treesitter'", specifier = ">=1.11,<2.0" },
+    { name = "tree-sitter-language-pack", marker = "extra == 'all'", specifier = ">=1.11,<1.27" },
+    { name = "tree-sitter-language-pack", marker = "extra == 'treesitter'", specifier = ">=1.11,<1.27" },
     { name = "watchdog", marker = "extra == 'all'", specifier = ">=4.0" },
     { name = "watchdog", marker = "extra == 'watch'", specifier = ">=4.0" },
 ]
