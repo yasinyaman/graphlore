@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::OnceLock;
 use std::time::Instant;
 
+use rayon::prelude::*;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -115,6 +116,34 @@ struct NodeInfo {
 pub struct Previous {
     pub community: HashMap<String, i64>,
     pub signatures: HashMap<i64, String>,
+    /// The hash of what detection read when it wrote these communities
+    /// (`graph.communities.input`): the same input keeps them as they are.
+    /// Never set for `cluster`, which is asked to detect them again.
+    pub input: Option<String>,
+    /// The group of the first partition each community was split out of, by
+    /// its first community (`graph.communities.parents`; a community that is
+    /// not listed is its own).
+    pub parents: HashMap<i64, i64>,
+}
+
+impl Previous {
+    fn parent_of(&self, c: i64) -> i64 {
+        self.parents.get(&c).copied().unwrap_or(c)
+    }
+}
+
+/// `graph.communities.parents`: the communities split out of one group of the
+/// first partition, one list per group of two or more.
+fn parents_from(lists: &[Vec<i64>]) -> HashMap<i64, i64> {
+    let mut out = HashMap::new();
+    for list in lists {
+        if let Some(&first) = list.iter().min() {
+            for &c in list {
+                out.insert(c, first);
+            }
+        }
+    }
+    out
 }
 
 #[derive(Deserialize)]
@@ -143,21 +172,120 @@ struct PrevMeta {
 struct PrevCommunities {
     #[serde(default)]
     signatures: HashMap<String, Value>,
+    #[serde(default)]
+    input: Option<String>,
+    #[serde(default)]
+    parents: Vec<Vec<i64>>,
+}
+
+/// The previous communities as the build that wrote graph.json left them, in
+/// `cache/`, with the size and modification time of that graph.json: reading
+/// them takes milliseconds, the graph.json they came from seconds.
+#[derive(Serialize, Deserialize)]
+struct Sidecar {
+    size: u64,
+    mtime_ns: u64,
+    community: Vec<(String, i64)>,
+    signatures: Vec<(i64, String)>,
+    input: Option<String>,
+    parents: Vec<Vec<i64>>,
+}
+
+const SIDECAR: &str = "graphlore-communities.bin";
+
+fn sidecar_path(graph: &std::path::Path) -> Option<std::path::PathBuf> {
+    graph.parent().map(|d| d.join(crate::cache::CACHE_DIR).join(SIDECAR))
+}
+
+fn stamp(graph: &std::path::Path) -> Option<(u64, u64)> {
+    let meta = std::fs::metadata(graph).ok()?;
+    Some((meta.len(), crate::cache::mtime_ns(&meta)))
 }
 
 impl Previous {
+    /// The communities of the graph.json at `path`: from the copy its build
+    /// left in `cache/` when that graph.json is still the one it wrote (its
+    /// size and modification time), else read from graph.json itself (a
+    /// graph another build or `cluster` wrote, or one copied in).
+    /// With whether they came from the copy in `cache/`.
+    pub fn load(path: &std::path::Path) -> Option<(Self, bool)> {
+        match Self::from_sidecar(path) {
+            Some(p) => Some((p, true)),
+            None => Self::read(path).map(|p| (p, false)),
+        }
+    }
+
+    fn from_sidecar(path: &std::path::Path) -> Option<Self> {
+        let (size, mtime_ns) = stamp(path)?;
+        let file = std::fs::File::open(sidecar_path(path)?).ok()?;
+        let len = file.metadata().ok()?.len();
+        use bincode::Options;
+        let side: Sidecar = bincode::DefaultOptions::new()
+            .with_fixint_encoding()
+            .with_limit(len)
+            .deserialize_from(std::io::BufReader::new(file))
+            .ok()?;
+        if side.size != size || side.mtime_ns != mtime_ns || mtime_ns == 0 {
+            return None;
+        }
+        Some(Previous {
+            community: side.community.into_iter().collect(),
+            signatures: side.signatures.into_iter().collect(),
+            input: side.input,
+            parents: parents_from(&side.parents),
+        })
+    }
+
+    /// Keep the communities of the graph just written at `path` beside it
+    /// (`load`). A copy that cannot be written costs the next build seconds.
+    pub fn store(path: &std::path::Path, nodes: &[Value], header: &Value) {
+        let Some((size, mtime_ns)) = stamp(path) else { return };
+        let Some(out) = sidecar_path(path) else { return };
+        let community = nodes
+            .iter()
+            .filter_map(|n| {
+                Some((n.get("id")?.as_str()?.to_string(), n.get("community")?.as_i64()?))
+            })
+            .collect();
+        let signatures = header
+            .get("signatures")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+            .filter_map(|(k, v)| Some((k.parse().ok()?, v.as_str()?.to_string())))
+            .collect();
+        let input = header.get("input").and_then(Value::as_str).map(str::to_string);
+        let parents = header_parents(header);
+        let side = Sidecar { size, mtime_ns, community, signatures, input, parents };
+        use bincode::Options;
+        let Ok(bytes) = bincode::DefaultOptions::new().with_fixint_encoding().serialize(&side)
+        else {
+            return;
+        };
+        let _ = std::fs::create_dir_all(out.parent().unwrap_or(std::path::Path::new(".")));
+        let tmp = out.with_extension(format!("tmp-{}", std::process::id()));
+        if std::fs::write(&tmp, bytes).is_ok() && std::fs::rename(&tmp, &out).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+    }
+
     /// The communities of the graph.json at `path`, reading only the fields
     /// they need (a graph of 250 MB takes a fraction of a full parse).
     pub fn read(path: &std::path::Path) -> Option<Self> {
-        let bytes = std::fs::read(path).ok()?;
-        let file: PrevFile = serde_json::from_slice(&bytes).ok()?;
+        // (read as a stream: the whole file in memory first was 1.1 GB more
+        // for kubernetes, to keep two fields of each node)
+        let reader = std::io::BufReader::with_capacity(1 << 20, std::fs::File::open(path).ok()?);
+        let file: PrevFile = serde_json::from_reader(reader).ok()?;
         let mut prev = Previous::default();
         for n in file.nodes {
             if let (Some(id), Some(c)) = (n.id, n.community.as_ref().and_then(Value::as_i64)) {
                 prev.community.insert(id, c);
             }
         }
-        let sigs = file.graph.and_then(|g| g.communities).map(|c| c.signatures);
+        let communities = file.graph.and_then(|g| g.communities);
+        prev.input = communities.as_ref().and_then(|c| c.input.clone());
+        prev.parents = communities.as_ref().map(|c| parents_from(&c.parents)).unwrap_or_default();
+        let sigs = communities.map(|c| c.signatures);
         for (k, v) in sigs.into_iter().flatten() {
             if let (Ok(c), Some(s)) = (k.parse::<i64>(), v.as_str()) {
                 prev.signatures.insert(c, s.to_string());
@@ -181,8 +309,22 @@ impl Previous {
                 prev.signatures.insert(c, s.to_string());
             }
         }
+        if let Some(h) = graph.pointer("/graph/communities") {
+            prev.parents = parents_from(&header_parents(h));
+        }
         prev
     }
+}
+
+/// The lists of `parents` in a `graph.communities` header.
+fn header_parents(header: &Value) -> Vec<Vec<i64>> {
+    header
+        .get("parents")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|l| l.as_array().into_iter().flatten().filter_map(Value::as_i64).collect())
+        .collect()
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -196,6 +338,12 @@ pub struct CommunityReport {
     /// Communities that kept the id they had in the previous graph.
     pub kept_ids: usize,
     pub ms: u128,
+    /// Milliseconds per step, how many partitions settling took and how it
+    /// ended (`settled`: the previous communities again; `fixed`: a pass
+    /// returned its own start; `cycle`; `limit`).
+    pub phases_ms: BTreeMap<&'static str, u128>,
+    pub settle_passes: usize,
+    pub settle_end: &'static str,
 }
 
 pub struct Outcome {
@@ -225,13 +373,19 @@ fn info(n: &Value, test_file: &mut HashMap<String, bool>) -> NodeInfo {
 }
 
 /// Detect communities and write them on `nodes`.
-pub fn detect(
+pub fn detect<L: crate::graph::links::LinkSource + ?Sized>(
     nodes: &mut [Value],
-    links: &[Value],
+    links: &L,
     prev: &Previous,
     saved: Option<&BTreeMap<String, String>>,
 ) -> Outcome {
     let started = Instant::now();
+    let mut phases: BTreeMap<&'static str, u128> = BTreeMap::new();
+    let mut lap_at = Instant::now();
+    let mut lap = |name: &'static str| {
+        phases.insert(name, lap_at.elapsed().as_millis());
+        lap_at = Instant::now();
+    };
     let mut order: Vec<usize> = (0..nodes.len()).collect();
     let mut test_file = HashMap::new();
     let infos: Vec<NodeInfo> = nodes.iter().map(|n| info(n, &mut test_file)).collect();
@@ -243,25 +397,25 @@ pub fn detect(
     let n = infos.len();
     let index: HashMap<&str, usize> =
         infos.iter().enumerate().map(|(i, x)| (x.id.as_str(), i)).collect();
+    lap("nodes");
 
     // raw edges (degree, cohesion, externals) and weighted ones (partition)
     let mut raw: Vec<(usize, usize)> = Vec::new();
     let mut weighted: Vec<(usize, usize, f64)> = Vec::new();
-    for e in links {
-        let end = |k: &str| e.get(k).and_then(Value::as_str).and_then(|s| index.get(s).copied());
-        let (Some(a), Some(b)) = (end("source"), end("target")) else { continue };
+    for e in links.links() {
+        let end = |id: &str| index.get(id).copied();
+        let (Some(a), Some(b)) = (end(e.source()), end(e.target())) else { continue };
         if a == b {
             continue;
         }
-        let rel = e.get("relation").and_then(Value::as_str).unwrap_or("");
+        let rel = e.relation();
         // a pair sharing state is derived from the edges already counted, and
         // a method written for a base's method repeats what the type's
         // `inherits` / `implements` edge weighs
         // (a document naming code describes it: it is no part of it)
         let derived = rel == crate::coupling::RELATION
             || rel == crate::docs::link::RELATION
-            || (rel == "dispatches_to"
-                && e.get("context").and_then(Value::as_str) == Some("override"));
+            || (rel == "dispatches_to" && e.context() == Some("override"));
         if derived {
             continue;
         }
@@ -270,7 +424,7 @@ pub fn detect(
             continue;
         }
         let mut w = relation_weight(rel, infos[b].is_file);
-        if e.get("confidence").and_then(Value::as_str) == Some("INFERRED") {
+        if e.confidence() == "INFERRED" {
             w *= INFERRED;
         }
         w *= structure_factor(&infos[a], &infos[b]);
@@ -278,29 +432,58 @@ pub fn detect(
     }
     weighted.extend(directory_ties(&infos));
     let mut degree = vec![0usize; n];
+    // (only an external's neighbours are asked for: it joins theirs)
     let mut neighbours: Vec<Vec<usize>> = vec![Vec::new(); n];
     for &(a, b) in &raw {
         degree[a] += 1;
         degree[b] += 1;
-        neighbours[a].push(b);
-        neighbours[b].push(a);
+        if infos[a].external {
+            neighbours[a].push(b);
+        }
+        if infos[b].external {
+            neighbours[b].push(a);
+        }
     }
+    lap("edges");
     let graph = Graph::from_edges(n, &weighted);
+    lap("graph");
+    let input = input_hash(&infos, &raw, &weighted);
 
     // partition the internal nodes that have edges, visiting nodes in an order
     // of their own (a hash of the id) and starting from the previous graph's
     // communities: a small change to the code moves few nodes
+    let before: Vec<Option<i64>> =
+        infos.iter().map(|x| prev.community.get(&x.id).copied()).collect();
     let mut walk = Walk {
         keys: infos.iter().map(|x| fnv(x.id.as_bytes())).collect(),
-        before: infos.iter().map(|x| prev.community.get(&x.id).copied()).collect(),
+        top: before.iter().map(|c| c.map(|c| prev.parent_of(c))).collect(),
+        before,
     };
     let warm = walk.before.iter().any(Option::is_some);
-    let mut groups = settle(&graph, &mut walk, &infos, &raw, warm);
-    // externals join their neighbours' community
+    let mut settled = Settled::default();
+    // what detection reads is what it read for the previous communities:
+    // they stand (Leiden from them need not return them; a graph that has
+    // not changed keeps its communities)
+    let kept = (prev.input.as_deref() == Some(input.as_str()))
+        .then(|| previous_groups(&infos, &walk.before, prev))
+        .flatten();
+    let Part { mut groups, mut parent } = match kept {
+        Some(part) => {
+            settled.end = "kept";
+            part
+        }
+        None => settle(&graph, &mut walk, &infos, &raw, warm, &mut settled),
+    };
+    lap("settle");
+    // externals join their neighbours' community; a tie goes to the group
+    // with the first member (an order of the graph's, not of how the groups
+    // were found)
     let mut of: Vec<usize> = vec![usize::MAX; n];
+    let mut first: Vec<usize> = vec![usize::MAX; groups.len()];
     for (c, g) in groups.iter().enumerate() {
         for &v in g {
             of[v] = c;
+            first[c] = first[c].min(v);
         }
     }
     for v in 0..n {
@@ -313,25 +496,44 @@ pub fn detect(
                 *votes.entry(of[u]).or_default() += 1;
             }
         }
-        let best = votes.iter().max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0))).map(|(&c, _)| c);
+        let best = votes
+            .iter()
+            .max_by(|a, b| a.1.cmp(b.1).then(first[*b.0].cmp(&first[*a.0])))
+            .map(|(&c, _)| c);
         match best {
             Some(c) => groups[c].push(v),
-            None => groups.push(vec![v]),
+            None => {
+                groups.push(vec![v]);
+                parent.push(usize::MAX - v);
+            }
         }
     }
     // ids by size, ties by members: a total order
     for g in groups.iter_mut() {
         g.sort_unstable();
     }
-    groups.retain(|g| !g.is_empty());
-    groups.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+    let mut paired: Vec<(Vec<usize>, usize)> =
+        groups.into_iter().zip(parent).filter(|(g, _)| !g.is_empty()).collect();
+    paired.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(&b.0)));
+    let (groups, parent): (Vec<Vec<usize>>, Vec<usize>) = paired.into_iter().unzip();
     let ids = remap(&groups, &infos, prev);
+    // the communities split out of one group of the first partition
+    let mut by_parent: BTreeMap<usize, Vec<i64>> = BTreeMap::new();
+    for (&p, &id) in parent.iter().zip(&ids) {
+        by_parent.entry(p).or_default().push(id);
+    }
+    let mut parent_lists: Vec<Vec<i64>> = by_parent.into_values().filter(|l| l.len() > 1).collect();
+    for l in parent_lists.iter_mut() {
+        l.sort_unstable();
+    }
+    parent_lists.sort_unstable();
     let kept_ids = groups
         .iter()
         .zip(&ids)
         .filter(|(g, &id)| g.iter().any(|&v| prev.community.get(&infos[v].id) == Some(&id)))
         .count();
 
+    lap("ids");
     // names and the saved labels that still apply
     let mut header_sigs = Map::new();
     let mut names: HashMap<i64, String> = HashMap::new();
@@ -362,6 +564,7 @@ pub fn detect(
     });
     let labels = labels.filter(|l| saved.is_some_and(|s| s != l));
 
+    lap("names");
     // write them on the nodes
     let mut node_comm: Vec<i64> = vec![0; n];
     for (g, &id) in groups.iter().zip(&ids) {
@@ -383,6 +586,7 @@ pub fn detect(
         }
     }
     let modularity = (leiden::modularity(&graph, &part, RESOLUTION) * 10_000.0).round() / 10_000.0;
+    lap("modularity");
     let report = CommunityReport {
         count: groups.len(),
         largest: groups.first().map_or(0, Vec::len),
@@ -391,6 +595,9 @@ pub fn detect(
         renamed_labels: renamed,
         kept_ids,
         ms: started.elapsed().as_millis(),
+        phases_ms: phases,
+        settle_passes: settled.passes,
+        settle_end: settled.end,
     };
     let header = json!({
         "count": report.count,
@@ -399,8 +606,61 @@ pub fn detect(
         "largest": report.largest,
         "singletons": report.singletons,
         "signatures": Value::Object(header_sigs),
+        "input": input,
+        "parents": parent_lists,
     });
     Outcome { report, header, labels }
+}
+
+/// A hash of everything detection reads (the nodes in id order, the edges
+/// and their weights) and of the engine: the same hash, the same input.
+fn input_hash(
+    infos: &[NodeInfo],
+    raw: &[(usize, usize)],
+    weighted: &[(usize, usize, f64)],
+) -> String {
+    let mut h = crate::resolve::trace::Fnv::new();
+    h.write(crate::VERSION.as_bytes());
+    h.sep();
+    for x in infos {
+        for part in [&x.id, &x.label, &x.file] {
+            h.write(part.as_bytes());
+            h.sep();
+        }
+        h.write(&[u8::from(x.external), u8::from(x.is_file), u8::from(x.test)]);
+    }
+    h.sep();
+    for &(a, b) in raw {
+        h.write(&(a as u64).to_le_bytes());
+        h.write(&(b as u64).to_le_bytes());
+    }
+    h.sep();
+    for &(a, b, w) in weighted {
+        h.write(&(a as u64).to_le_bytes());
+        h.write(&(b as u64).to_le_bytes());
+        h.write(&w.to_bits().to_le_bytes());
+    }
+    format!("{:016x}", h.0)
+}
+
+/// The previous communities as the groups settling gives: every node that is
+/// not external, by the community it had (`None` when one had none), each
+/// with the group of the first partition it came from.
+fn previous_groups(infos: &[NodeInfo], before: &[Option<i64>], prev: &Previous) -> Option<Part> {
+    let mut by: BTreeMap<i64, Vec<usize>> = BTreeMap::new();
+    for (v, x) in infos.iter().enumerate() {
+        if !x.external {
+            by.entry(before[v]?).or_default().push(v);
+        }
+    }
+    let mut index: BTreeMap<i64, usize> = BTreeMap::new();
+    let mut part = Part::default();
+    for (c, g) in by {
+        let next = index.len();
+        part.parent.push(*index.entry(prev.parent_of(c)).or_insert(next));
+        part.groups.push(g);
+    }
+    Some(part)
 }
 
 /// A weak tie between the files of each directory, so a file with few edges
@@ -437,46 +697,128 @@ fn directory_ties(infos: &[NodeInfo]) -> Vec<(usize, usize, f64)> {
 /// A second Leiden pass on one community; unchanged when it finds one part.
 /// Leiden over the internal nodes with edges, isolated nodes alone, then
 /// graphify's splits of what is too big and what is too sparse.
-fn partition(
+fn partition(graph: &Graph, walk: &Walk, infos: &[NodeInfo], raw: &[(usize, usize)]) -> Part {
+    partition_traced(graph, walk, infos, raw, None)
+}
+
+/// A partition, with the group of the first partition (Leiden over the whole
+/// graph, before the splits) each group comes from.
+#[derive(Default, Clone)]
+struct Part {
+    groups: Vec<Vec<usize>>,
+    parent: Vec<usize>,
+}
+
+impl Part {
+    /// The groups of the first partition.
+    fn tops(&self) -> Vec<Vec<usize>> {
+        let mut by: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for (g, &p) in self.groups.iter().zip(&self.parent) {
+            by.entry(p).or_default().extend(g);
+        }
+        by.into_values().collect()
+    }
+}
+
+/// What one pass of settling did (`GRAPHLORE_SETTLE_TRACE=1`).
+#[derive(Default, Debug)]
+struct PassTrace {
+    top_groups: usize,
+    /// Nodes the top Leiden did not leave with the majority of their start group.
+    top_moved: usize,
+    /// Top groups each the main home of two start groups or more, and how many
+    /// start groups they took in.
+    merged_into: usize,
+    merged_from: usize,
+    size_split: (usize, usize),
+    cohesion_split: (usize, usize),
+}
+
+fn partition_traced(
     graph: &Graph,
     walk: &Walk,
     infos: &[NodeInfo],
     raw: &[(usize, usize)],
-) -> Vec<Vec<usize>> {
+    mut trace: Option<&mut PassTrace>,
+) -> Part {
     let n = infos.len();
     let connected: Vec<usize> =
         (0..n).filter(|&v| !infos[v].external && !graph.adj[v].is_empty()).collect();
     let mut groups: Vec<Vec<usize>> = Vec::new();
     if !connected.is_empty() {
-        let part = walk.leiden(graph, &connected);
+        // (the first partition starts from the groups the last one's
+        // communities were split out of: Leiden would merge the splits again)
+        let part = walk.leiden(&graph.subgraph(&connected), &connected, &walk.top);
         let count = part.iter().copied().max().map_or(0, |x| x + 1);
         groups = vec![Vec::new(); count];
         for (k, &v) in connected.iter().enumerate() {
             groups[part[k]].push(v);
         }
     }
+    if let Some(t) = trace.as_deref_mut() {
+        t.top_groups = groups.len();
+        let internal: usize = groups.iter().map(Vec::len).sum();
+        t.top_moved = internal - agreement(&groups, &walk.top);
+        // each start group's main home among the top groups
+        let mut by_start: HashMap<i64, HashMap<usize, usize>> = HashMap::new();
+        for (c, g) in groups.iter().enumerate() {
+            for &v in g {
+                if let Some(b) = walk.top[v] {
+                    *by_start.entry(b).or_default().entry(c).or_default() += 1;
+                }
+            }
+        }
+        let mut homes: HashMap<usize, usize> = HashMap::new();
+        for counts in by_start.values() {
+            if let Some((&c, _)) = counts.iter().max_by_key(|(c, x)| (**x, std::cmp::Reverse(**c)))
+            {
+                *homes.entry(c).or_default() += 1;
+            }
+        }
+        t.merged_into = homes.values().filter(|&&x| x >= 2).count();
+        t.merged_from = homes.values().filter(|&&x| x >= 2).sum();
+    }
     groups
         .extend((0..n).filter(|&v| !infos[v].external && graph.adj[v].is_empty()).map(|v| vec![v]));
     let max_size = MIN_SPLIT_SIZE.max((n as f64 * MAX_COMMUNITY_FRACTION) as usize);
-    let mut split: Vec<Vec<usize>> = Vec::new();
-    for g in groups {
-        if g.len() > max_size {
-            split.extend(split_group(graph, walk, g));
-        } else {
-            split.push(g);
-        }
+    // (each split reads the graph only: in parallel, put together in order)
+    let split: Vec<Vec<Vec<usize>>> = groups
+        .into_par_iter()
+        .map(|g| if g.len() > max_size { split_group(graph, walk, g) } else { vec![g] })
+        .collect();
+    if let Some(t) = trace.as_deref_mut() {
+        let parts: Vec<usize> = split.iter().map(Vec::len).filter(|&k| k > 1).collect();
+        t.size_split = (parts.len(), parts.iter().sum());
     }
+    let (split, parent): (Vec<Vec<usize>>, Vec<usize>) = split
+        .into_iter()
+        .enumerate()
+        .flat_map(|(p, parts)| parts.into_iter().map(move |g| (g, p)))
+        .unzip();
     let inside = inside_pairs(raw, &split, n);
-    let mut groups: Vec<Vec<usize>> = Vec::new();
-    for (g, pairs) in split.into_iter().zip(inside) {
-        if g.len() >= COHESION_SPLIT_MIN_SIZE && cohesion(pairs, g.len()) < COHESION_SPLIT_THRESHOLD
-        {
-            groups.extend(split_group(graph, walk, g));
-        } else {
-            groups.push(g);
-        }
+    let out: Vec<Vec<Vec<usize>>> = split
+        .into_par_iter()
+        .zip(inside)
+        .map(|(g, pairs)| {
+            if g.len() >= COHESION_SPLIT_MIN_SIZE
+                && cohesion(pairs, g.len()) < COHESION_SPLIT_THRESHOLD
+            {
+                split_group(graph, walk, g)
+            } else {
+                vec![g]
+            }
+        })
+        .collect();
+    if let Some(t) = trace {
+        let parts: Vec<usize> = out.iter().map(Vec::len).filter(|&k| k > 1).collect();
+        t.cohesion_split = (parts.len(), parts.iter().sum());
     }
-    groups
+    let (groups, parent) = out
+        .into_iter()
+        .zip(parent)
+        .flat_map(|(parts, p)| parts.into_iter().map(move |g| (g, p)))
+        .unzip();
+    Part { groups, parent }
 }
 
 /// Partition until a pass starting from the last result returns it again.
@@ -486,38 +828,87 @@ fn partition(
 /// splits it again): then the state of the cycle closest to where the build
 /// started is kept, which a rebuild starting from it keeps too. A first build
 /// settles the same way, so the first update after it moves nothing for nothing.
+/// How settling went (a measurement for the report).
+#[derive(Default)]
+struct Settled {
+    passes: usize,
+    end: &'static str,
+}
+
 fn settle(
     graph: &Graph,
     walk: &mut Walk,
     infos: &[NodeInfo],
     raw: &[(usize, usize)],
     warm: bool,
-) -> Vec<Vec<usize>> {
+    settled: &mut Settled,
+) -> Part {
     let n = infos.len();
-    let first = partition(graph, walk, infos, raw);
-    if warm && reproduces(&first, &walk.before) {
+    let tracing = std::env::var("GRAPHLORE_SETTLE_TRACE").is_ok_and(|v| v == "1");
+    let pass = |walk: &Walk, prior: Option<&Part>| {
+        if !tracing {
+            return partition(graph, walk, infos, raw);
+        }
+        let t0 = Instant::now();
+        let mut t = PassTrace::default();
+        let out = partition_traced(graph, walk, infos, raw, Some(&mut t));
+        let internal: usize = out.groups.iter().map(Vec::len).sum();
+        let moved = prior.map(|p| internal - agreement(&out.groups, &labels(&p.groups, n)));
+        let mut part = vec![0usize; n];
+        for (c, g) in out.groups.iter().enumerate() {
+            for &v in g {
+                part[v] = c;
+            }
+        }
+        eprintln!(
+            "settle pass: {} ms, groups {}, moved {:?} of {}, modularity {:.4}, {:?}",
+            t0.elapsed().as_millis(),
+            out.groups.len(),
+            moved,
+            internal,
+            leiden::modularity(graph, &part, RESOLUTION),
+            t
+        );
+        out
+    };
+    let first = pass(walk, None);
+    settled.passes = 1;
+    if warm && reproduces(&first.groups, &walk.before) && reproduces(&first.tops(), &walk.top) {
+        settled.end = "settled";
         return first; // the previous communities, unchanged: already settled
     }
-    let reference: Vec<Option<i64>> = if warm { walk.before.clone() } else { labels(&first, n) };
+    let reference: Vec<Option<i64>> =
+        if warm { walk.before.clone() } else { labels(&first.groups, n) };
     let mut states = vec![first];
     for _ in 0..SETTLE_PASSES {
-        walk.before = labels(states.last().expect("one state"), n);
-        let next = partition(graph, walk, infos, raw);
-        match states.iter().position(|s| same_partition(s, &next, n)) {
-            Some(at) if at + 1 == states.len() => break, // a fixed point
+        let last = states.last().expect("one state");
+        walk.before = labels(&last.groups, n);
+        walk.top = labels(&last.tops(), n);
+        let next = pass(walk, states.last());
+        settled.passes += 1;
+        let same = |s: &Part| {
+            same_partition(&s.groups, &next.groups, n) && same_partition(&s.tops(), &next.tops(), n)
+        };
+        match states.iter().position(same) {
+            Some(at) if at + 1 == states.len() => {
+                settled.end = "fixed";
+                return states.pop().expect("one state");
+            }
             Some(at) => {
+                settled.end = "cycle";
                 // a cycle: keep its state closest to the start
                 let cycle = states.split_off(at);
                 return cycle
                     .into_iter()
                     .enumerate()
-                    .max_by_key(|(i, s)| (agreement(s, &reference), std::cmp::Reverse(*i)))
+                    .max_by_key(|(i, s)| (agreement(&s.groups, &reference), std::cmp::Reverse(*i)))
                     .map(|(_, s)| s)
                     .expect("a cycle has states");
             }
             None => states.push(next),
         }
     }
+    settled.end = "limit";
     states.pop().expect("one state")
 }
 
@@ -573,21 +964,24 @@ fn same_partition(a: &[Vec<usize>], b: &[Vec<usize>], n: usize) -> bool {
     b.iter().all(|g| g.iter().all(|&v| of[v] == of[g[0]]))
 }
 
-/// How Leiden visits the nodes, and where it starts.
+/// How Leiden visits the nodes, and where it starts: the first partition
+/// from `top` (the groups the communities were split out of), a split from
+/// `before` (the communities).
 struct Walk {
     keys: Vec<u64>,
     before: Vec<Option<i64>>,
+    top: Vec<Option<i64>>,
 }
 
 impl Walk {
-    /// Leiden on the subgraph of `nodes`.
-    fn leiden(&self, graph: &Graph, nodes: &[usize]) -> Vec<usize> {
+    /// Leiden on `sub`, the graph induced by `nodes`, starting from `start`.
+    fn leiden(&self, sub: &Graph, nodes: &[usize], start: &[Option<i64>]) -> Vec<usize> {
         let keys: Vec<u64> = nodes.iter().map(|&v| self.keys[v]).collect();
         let mut label: HashMap<i64, usize> = HashMap::new();
         let mut next = 0;
         let mut initial = Vec::with_capacity(nodes.len());
         for &v in nodes {
-            let l = match self.before[v] {
+            let l = match start[v] {
                 Some(c) => *label.entry(c).or_insert_with(|| {
                     next += 1;
                     next - 1
@@ -600,7 +994,7 @@ impl Walk {
             initial.push(l);
         }
         let start = (!label.is_empty()).then_some(initial.as_slice());
-        leiden::leiden(&graph.subgraph(nodes), RESOLUTION, &keys, start)
+        leiden::leiden(sub, RESOLUTION, &keys, start)
     }
 }
 
@@ -609,7 +1003,7 @@ fn split_group(graph: &Graph, walk: &Walk, g: Vec<usize>) -> Vec<Vec<usize>> {
     if sub.adj.iter().all(Vec::is_empty) {
         return g.into_iter().map(|v| vec![v]).collect();
     }
-    let part = walk.leiden(graph, &g);
+    let part = walk.leiden(&sub, &g, &walk.before);
     let count = part.iter().copied().max().map_or(0, |x| x + 1);
     if count <= 1 {
         return vec![g];
@@ -889,6 +1283,67 @@ mod tests {
             assert_eq!(a["community"], b["community"], "{}", a["id"]);
         }
         assert_eq!(out.report.kept_ids, out.report.count);
+    }
+
+    /// Pairs of stars, each pair's hubs joined: in a graph this big Leiden
+    /// keeps a pair together, and the cohesion split takes it apart again.
+    fn star_pairs() -> (Vec<Value>, Vec<Value>) {
+        let mut nodes = Vec::new();
+        let mut links = Vec::new();
+        for p in 0..40 {
+            for s in 0..2 {
+                let hub = format!("p{p}_s{s}");
+                let file = format!("p{p}/s{s}.py");
+                nodes.push(node(&hub, &file, "file"));
+                for l in 0..30 {
+                    let leaf = format!("{hub}_l{l}");
+                    nodes.push(node(&leaf, &file, "function"));
+                    links.push(edge(&hub, &leaf, "contains"));
+                }
+            }
+            links.push(edge(&format!("p{p}_s0"), &format!("p{p}_s1"), "calls"));
+        }
+        (nodes, links)
+    }
+
+    #[test]
+    fn the_splits_are_written_and_a_rebuild_starts_from_them() {
+        let (mut nodes, links) = star_pairs();
+        let first = detect(&mut nodes, &links, &Previous::default(), None);
+        assert_eq!(comm(&nodes, "p0_s0"), comm(&nodes, "p0_s0_l3"));
+        assert_ne!(comm(&nodes, "p0_s0"), comm(&nodes, "p0_s1"), "the pair is split");
+        let parents = header_parents(&first.header);
+        assert_eq!(parents.len(), 40, "{parents:?}");
+        assert!(parents.iter().all(|l| l.len() == 2));
+        let pair = [comm(&nodes, "p3_s0"), comm(&nodes, "p3_s1")];
+        assert!(parents.iter().any(|l| l.contains(&pair[0]) && l.contains(&pair[1])));
+        // another graph (an edge added): the first pass starts from the pairs,
+        // the splits from the communities, and both come back as they were
+        let graph = json!({"nodes": nodes.clone(), "graph": {"communities": first.header}});
+        let prev = Previous::from_graph(&graph);
+        assert_eq!(prev.parents.len(), 80);
+        let mut more = links.clone();
+        more.push(edge("p0_s0_l1", "p0_s0_l2", "calls"));
+        let mut again = nodes.clone();
+        let out = detect(&mut again, &more, &prev, None);
+        assert_eq!(out.report.settle_end, "settled", "{:?}", out.report);
+        assert_eq!(out.report.settle_passes, 1);
+        for (a, b) in nodes.iter().zip(&again) {
+            assert_eq!(a["community"], b["community"], "{}", a["id"]);
+        }
+        // graph.json and the copy in cache/ give the same previous communities
+        let dir = std::env::temp_dir().join(format!("graphlore-parents-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("graph.json");
+        std::fs::write(&path, serde_json::to_vec(&graph).unwrap()).unwrap();
+        let read = Previous::read(&path).unwrap();
+        assert_eq!(read.parents, prev.parents);
+        Previous::store(&path, &nodes, &graph["graph"]["communities"]);
+        let (cached, from_cache) = Previous::load(&path).unwrap();
+        assert!(from_cache);
+        assert_eq!(cached.parents, prev.parents);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

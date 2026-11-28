@@ -3594,3 +3594,663 @@ fn python_a_field_is_typed_by_its_parameter_and_a_union_by_the_member() {
     assert!(calls.contains(&("a_response_aclose".into(), "a_async_aclose".into())), "{calls:?}");
     assert!(!calls.iter().any(|(s, t)| s == t), "no definition calls itself: {calls:?}");
 }
+
+#[test]
+fn go_an_element_of_a_named_slice_type_or_a_slice_field_is_the_element_type_s() {
+    let got = edges("go-elem", &[
+        ("go.mod", "module example.com/app\n\ngo 1.21\n"),
+        ("a.go", "package app\n\ntype Command struct{ use string }\n\nfunc (c *Command) Name() string {\n\treturn c.use\n}\n\ntype byName []*Command\n\nfunc (c byName) Less(i, j int) bool {\n\treturn c[i].Name() < c[j].Name()\n}\n"),
+        ("b.go", "package app\n\ntype group struct{ n int }\n\nfunc (g group) inverse() group {\n\treturn group{-g.n}\n}\n\ntype window struct {\n\tvalues []group\n\tidx    int\n}\n\nfunc (w *window) flip() group {\n\treturn w.values[w.idx].inverse()\n}\n"),
+    ]);
+    has(&got, &[(".Less()", "calls", ".Name()"), (".flip()", "calls", ".inverse()")]);
+}
+
+#[test]
+fn go_an_embedded_field_is_named_by_its_type() {
+    let got = edges("go-embedded", &[
+        ("go.mod", "module example.com/app\n\ngo 1.21\n"),
+        ("a.go", "package app\n\ntype basicWriter struct{ n int }\n\nfunc (b *basicWriter) flush() {\n\tb.n = 0\n}\n\ntype flushWriter struct {\n\tbasicWriter\n}\n\nfunc (f *flushWriter) Flush() {\n\tf.basicWriter.flush()\n}\n\nfunc (f *flushWriter) Raw() any {\n\treturn &f.basicWriter\n}\n"),
+    ]);
+    has(&got, &[(".Flush()", "calls", ".flush()")]);
+    // (a bare read of the embedded field is no reference to the struct)
+    assert!(
+        !got.contains(&(".Raw()".into(), "references".into(), "basicWriter".into())),
+        "{got:#?}"
+    );
+}
+
+#[test]
+fn go_a_named_result_type_and_a_function_typed_field() {
+    let got = edges("go-named-result", &[
+        ("go.mod", "module example.com/app\n\ngo 1.21\n"),
+        ("a.go", "package app\n\ntype Middlewares []func(int) int\n\nfunc (ms Middlewares) Handler(h int) int {\n\treturn h\n}\n\nfunc Chain(ms ...func(int) int) Middlewares {\n\treturn Middlewares(ms)\n}\n\nfunc Use(h int) int {\n\treturn Chain().Handler(h)\n}\n"),
+        ("b.go", "package app\n\ntype Command struct {\n\tRunE func(cmd *Command, args []string) error\n\tHook func() *Result\n}\n\ntype Result struct{ ok bool }\n"),
+    ]);
+    has(&got, &[("Use()", "calls", ".Handler()"), ("Command", "references", "Result")]);
+}
+
+#[test]
+fn kotlin_and_csharp_an_extension_s_result_in_a_chain() {
+    let got = edges("kt-ext-chain", &[(
+        "src/app/A.kt",
+        "package app\n\nclass Processed<A, V>(val name: String)\n\ntypealias RawArgument = Processed<String, String>\n\nclass Command\n\nfun Command.argument(name: String = \"\"): RawArgument = Processed(name)\n\nfun <A : Any, V> Processed<A, V>.optional(): Processed<A?, V> = Processed(name)\n\nclass Tool {\n    fun build(c: Command) {\n        c.argument().optional()\n    }\n}\n",
+    )]);
+    has(&got, &[(".build()", "calls", "optional()"), (".build()", "calls", "argument()")]);
+    let got = edges("cs-ext-chain", &[(
+        "A.cs",
+        "namespace App\n{\n    public class Request { }\n\n    public class Command { }\n\n    public static class Ext\n    {\n        public static Request Build(this Command c) => new Request();\n\n        public static Request Signed(this Request r) => r;\n    }\n\n    public class Tool\n    {\n        public Request Run(Command c) => c.Build().Signed();\n    }\n}\n",
+    )]);
+    has(&got, &[(".Run()", "calls", ".Signed()"), (".Run()", "calls", ".Build()")]);
+}
+
+#[test]
+fn go_locals_typed_by_their_expression_and_statement_scopes() {
+    let head = "package app\n\ntype Repo struct{}\n\nfunc (r *Repo) Find() int { return 1 }\n\ntype Other struct{}\n\nfunc (o *Other) Find() int { return 2 }\n\n";
+    let body = "func Assert(x interface{}) int {\n\tr, ok := x.(*Repo)\n\t_ = ok\n\treturn r.Find()\n}\n\nfunc Map(m map[string]*Repo) int {\n\tr, ok := m[\"a\"]\n\t_ = ok\n\treturn r.Find()\n}\n\nfunc New() int {\n\tr := new(Repo)\n\treturn r.Find()\n}\n\nfunc Addr(xs []Repo) int {\n\tp := &xs[0]\n\treturn p.Find()\n}\n\nfunc Lit() int {\n\treturn (&Repo{}).Find()\n}\n\nfunc Recv(ch chan *Repo) int {\n\tr := <-ch\n\treturn r.Find()\n}\n";
+    let src = format!("{head}{body}");
+    let got = edges(
+        "go-local-exprs",
+        &[("go.mod", "module example.com/app\n\ngo 1.22\n"), ("a.go", &src)],
+    );
+    for f in ["Assert()", "Map()", "New()", "Addr()", "Lit()", "Recv()"] {
+        assert!(
+            got.iter().any(|(s, r, t)| s == f && r == "calls" && t == ".Find()"),
+            "{f} calls a Find: {got:#?}"
+        );
+    }
+    // (which Find: the ids say)
+    let dir = project(
+        "go-local-exprs-ids",
+        &[("go.mod", "module example.com/app\n\ngo 1.22\n"), ("a.go", &src)],
+    );
+    let (g, _) = build_graph(&BuildOptions::new(&dir)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let calls: BTreeSet<(String, String)> = g["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["relation"] == "calls")
+        .map(|e| {
+            (e["source"].as_str().unwrap().to_string(), e["target"].as_str().unwrap().to_string())
+        })
+        .collect();
+    for f in ["assert", "map", "new", "addr", "lit", "recv"] {
+        assert!(calls.contains(&(format!("a_{f}"), "a_repo_find".into())), "{f}: {calls:?}");
+        assert!(!calls.contains(&(format!("a_{f}"), "a_other_find".into())), "{f}: {calls:?}");
+    }
+    // an `if`'s init declares for the `if` only; a conversion references its type
+    let got = edges("go-stmt-scope", &[
+        ("go.mod", "module example.com/app\n\ngo 1.22\n"),
+        ("a.go", "package app\n\nfunc helper() int { return 1 }\n\ntype T struct{}\n\nfunc (*T) Close() int { return 0 }\n\nfunc mk() *T { return &T{} }\n\nfunc Run() int {\n\tif helper := mk(); helper != nil {\n\t\thelper.Close()\n\t}\n\treturn helper()\n}\n\ntype Celsius float64\n\nfunc (c Celsius) String() string { return \"c\" }\n\nfunc Show(x float64) string {\n\treturn Celsius(x).String()\n}\n"),
+    ]);
+    has(
+        &got,
+        &[
+            ("Run()", "calls", ".Close()"),
+            ("Run()", "calls", "helper()"),
+            ("Show()", "references", "Celsius"),
+            ("Show()", "calls", ".String()"),
+        ],
+    );
+    assert!(!got.contains(&("Show()".into(), "calls".into(), "Celsius".into())), "{got:#?}");
+}
+
+#[test]
+fn go_aliases_defined_types_type_switches_and_ranges() {
+    let m = ("go.mod", "module example.com/app\n\ngo 1.22\n");
+    let head = "package app\n\ntype Repo struct{ n int }\n\nfunc (r *Repo) Find() int { return r.n }\n\ntype Other struct{}\n\nfunc (o *Other) Find() int { return 2 }\n\n";
+    let body = "type Alias = Repo\n\nfunc (a *Alias) Bump() int { return 1 }\n\ntype Copy Repo\n\nfunc Aliased(a *Alias) int {\n\treturn a.Find()\n}\n\nfunc Bumped(r *Repo) int {\n\treturn r.Bump()\n}\n\nfunc Field(c Copy) int {\n\treturn c.n\n}\n\nfunc Switch(x interface{}) int {\n\tswitch v := x.(type) {\n\tcase *Repo:\n\t\treturn v.Find()\n\t}\n\treturn 0\n}\n\nfunc Range(ch chan *Repo, m map[*Repo]int) int {\n\tfor r := range ch {\n\t\treturn r.Find()\n\t}\n\tfor k := range m {\n\t\treturn k.Find()\n\t}\n\treturn 0\n}\n\nfunc Select(ch chan *Repo) int {\n\tselect {\n\tcase r := <-ch:\n\t\treturn r.Find()\n\t}\n}\n\nfunc Slices(xs []*Repo, more ...*Repo) int {\n\ts := make([]*Repo, 0)\n\ts = append(s, more...)\n\treturn xs[1:][0].Find() + more[0].Find() + s[0].Find()\n}\n";
+    let src = format!("{head}{body}");
+    let dir = project("go-alias-switch", &[m, ("a.go", &src)]);
+    let (g, _) = build_graph(&BuildOptions::new(&dir)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let links: BTreeSet<(String, String, String)> = g["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                e["source"].as_str().unwrap().to_string(),
+                e["relation"].as_str().unwrap().to_string(),
+                e["target"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    for (s, r, t) in [
+        ("a_aliased", "calls", "a_repo_find"),
+        ("a_bumped", "calls", "a_bump"),
+        ("a_field", "reads", "a_repo_n"),
+        ("a_switch", "calls", "a_repo_find"),
+        ("a_range", "calls", "a_repo_find"),
+        ("a_select", "calls", "a_repo_find"),
+        ("a_slices", "calls", "a_repo_find"),
+    ] {
+        assert!(links.contains(&(s.into(), r.into(), t.into())), "{s} {r} {t}: {links:#?}");
+    }
+    for s in ["a_aliased", "a_switch", "a_range", "a_select", "a_slices"] {
+        assert!(
+            !links.contains(&(s.into(), "calls".into(), "a_other_find".into())),
+            "{s}: {links:#?}"
+        );
+    }
+}
+
+#[test]
+fn go_instantiations_constants_and_function_fields() {
+    let src = "package app\n\ntype Color int\n\nfunc (c Color) Name() string { return \"c\" }\n\nconst (\n\tRed Color = iota\n\tGreen\n)\n\nconst Default = Red\n\nfunc Map[T any](x T) T { return x }\n\ntype Stack[T any] struct{ xs []T }\n\nfunc NewStack[T any]() *Stack[T] { return &Stack[T]{} }\n\nfunc (s *Stack[T]) Push(x T) {}\n\ntype Server struct {\n\trun func() int\n}\n\nfunc run() int { return 1 }\n\nfunc (s *Server) Start() int {\n\treturn s.run()\n}\n\nfunc Use() string {\n\tMap[int](1)\n\tNewStack[int]().Push(1)\n\treturn Green.Name() + Default.Name()\n}\n";
+    let got = edges("go-inst", &[("go.mod", "module example.com/app\n\ngo 1.22\n"), ("a.go", src)]);
+    has(
+        &got,
+        &[
+            ("Use()", "calls", "Map()"),
+            ("Use()", "calls", "NewStack()"),
+            ("Use()", "calls", ".Push()"),
+            ("Use()", "calls", ".Name()"),
+            (".Start()", "reads", "run"),
+        ],
+    );
+    assert!(!got.contains(&(".Start()".into(), "calls".into(), "run()".into())), "{got:#?}");
+}
+
+#[test]
+fn go_package_values_ranges_assigned_and_literal_keys() {
+    let got = edges("go-values", &[
+        ("go.mod", "module example.com/app\n\ngo 1.22\n"),
+        ("store/s.go", "package store\n\ntype Repo struct{}\n\nfunc (r *Repo) Find() int { return 1 }\n\nvar Default = &Repo{}\n"),
+        ("a.go", "package app\n\nimport \"example.com/app/store\"\n\nconst Size = 4\n\nconst Key = 1\n\nvar current *store.Repo\n\nfunc Run(repos []*store.Repo) int {\n\tfor _, current = range repos {\n\t}\n\treturn store.Default.Find()\n}\n\nfunc Make() [Size]int {\n\tvar b [Size]int\n\treturn b\n}\n\nfunc Table() map[int]string {\n\treturn map[int]string{Key: \"k\"}\n}\n"),
+    ]);
+    has(
+        &got,
+        &[
+            ("Run()", "writes", "current"),
+            ("Run()", "calls", ".Find()"),
+            ("Make()", "reads", "Size"),
+            ("Table()", "reads", "Key"),
+        ],
+    );
+}
+
+#[test]
+fn go_receiver_type_parameters_and_generic_bounds() {
+    let got = edges("go-recv-tp", &[
+        ("go.mod", "module example.com/app\n\ngo 1.22\n"),
+        ("a.go", "package app\n\ntype Runner interface{ Run() int }\n\ntype Config struct{}\n\ntype Box[T Runner] struct{ v T }\n\nfunc (b Box[U]) Go(u U) int {\n\treturn u.Run()\n}\n\nfunc (b Box[Config]) Get() Config {\n\treturn b.v\n}\n\ntype Getter[V any] interface {\n\tGet() V\n}\n\nfunc Use[G Getter[Config]](g G) {\n\tg.Get()\n}\n\ntype Other struct{}\n\nfunc (Other) Run() int { return 2 }\n\nfunc (Other) Get() int { return 0 }\n"),
+    ]);
+    has(&got, &[(".Go()", "calls", ".Run()"), ("Use()", "calls", ".Get()")]);
+    assert!(!got.contains(&(".Get()".into(), "references".into(), "Config".into())), "{got:#?}");
+}
+
+#[test]
+fn csharp_attributes_operators_and_block_scopes() {
+    let got = edges("cs-attr-op", &[(
+        "A.cs",
+        "namespace App\n{\n    public class CacheAttribute : System.Attribute { }\n    public class Cache { }\n    public struct V\n    {\n        public static V operator +(V a, V b) { return a; }\n        public static V operator -(V a) { return a; }\n        public static bool operator true(V a) { return true; }\n        public static bool operator false(V a) { return false; }\n    }\n    public class A { public int Run() { return 1; } }\n    public class B { public int Run() { return 2; } }\n    public class C\n    {\n        private B y = new B();\n\n        [Cache]\n        public V Add(V a, V b)\n        {\n            a += b;\n            var c = a + b;\n            return -a;\n        }\n\n        public int M()\n        {\n            {\n                A y = new A();\n                y.Run();\n            }\n            return y.Run();\n        }\n    }\n}\n",
+    )]);
+    has(
+        &got,
+        &[
+            (".Add()", "references", "CacheAttribute"),
+            (".Add()", "calls", ".operator+()"),
+            (".Add()", "calls", ".operator-()"),
+        ],
+    );
+    assert!(!got.contains(&(".Add()".into(), "references".into(), "Cache".into())), "{got:#?}");
+    let spans = graphlore_engine::file_spans(
+        b"namespace App { public struct V { public static bool operator true(V a) => true; public static V operator checked +(V a, V b) => a; } }\n",
+        "A.cs",
+    );
+    let names: Vec<&str> = spans.iter().map(|s| s.3.as_str()).collect();
+    assert!(
+        names.contains(&"App.V.operator true") && names.contains(&"App.V.operator checked +"),
+        "{names:?}"
+    );
+}
+
+#[test]
+fn csharp_object_initializers_write_the_created_type_s_members() {
+    let got = edges("cs-init", &[(
+        "A.cs",
+        "namespace App\n{\n    public class Inner { public int Size; }\n    public class C { public int X; public int N { get; set; } public Inner Inner = new Inner(); }\n    public class D\n    {\n        public int X;\n        public C F() { return new C { X = 1, N = 2, Inner = { Size = 3 } }; }\n    }\n}\n",
+    )]);
+    has(&got, &[(".F()", "writes", "X"), (".F()", "writes", "N"), (".F()", "writes", "Size")]);
+    // (the class's own X is not what the initializer writes)
+    let dir = project("cs-init-ids", &[(
+        "A.cs",
+        "namespace App\n{\n    public class C { public int X; }\n    public class D\n    {\n        public int X;\n        public C F() { return new C { X = 1 }; }\n    }\n}\n",
+    )]);
+    let (g, _) = build_graph(&BuildOptions::new(&dir)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let writes: Vec<String> = g["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["relation"] == "writes")
+        .map(|e| e["target"].as_str().unwrap().to_string())
+        .collect();
+    assert!(
+        writes.iter().any(|t| t.ends_with("_c_x")) && !writes.iter().any(|t| t.ends_with("_d_x")),
+        "{writes:?}"
+    );
+}
+
+#[test]
+fn csharp_a_static_member_s_type_is_used_too() {
+    let got = edges("cs-static-head", &[(
+        "A.cs",
+        "namespace App\n{\n    public static class Ensure { public static string NotNull(string s) { return s; } }\n    public class Maybe<T> { }\n    public static class Maybe { public static int Just(int x) { return x; } }\n    public class C\n    {\n        public string Name;\n        public string M(string s) { Maybe.Just(1); return Ensure.NotNull(s) + Name.Length; }\n    }\n}\n",
+    )]);
+    has(
+        &got,
+        &[
+            (".M()", "calls", ".NotNull()"),
+            (".M()", "references", "Ensure"),
+            (".M()", "references", "Maybe"),
+        ],
+    );
+}
+
+// C# element access is a use of the indexer of the receiver's type, picked by
+// its arguments: read, written, through `base`, after `?`, in an object
+// initializer; and what follows it is a member of the indexer's type
+#[test]
+fn csharp_element_access_uses_the_indexer() {
+    let got = edges("cs-indexers", &[(
+        "A.cs",
+        "namespace App\n{\n    public class Item { public int Weight() { return 1; } }\n    public class Decoy { public int Weight() { return 2; } }\n    public class Shelf\n    {\n        public Item this[int i] { get { return null; } set { } }\n        public Decoy this[string k] { get { return null; } }\n    }\n    public class Bag { public virtual int this[string k] { get { return 0; } set { } } }\n    public class Sub : Bag { public override int this[string k] { get { return base[k]; } } }\n    public class C\n    {\n        public int Read(Shelf s) { return s?[0].Weight() ?? 0; }\n        public void Write(Shelf s) { s[1] = null; }\n        public Bag Make() { return new Bag { [\"x\"] = 1 }; }\n    }\n}\n",
+    )]);
+    has(
+        &got,
+        &[
+            (".Read()", "reads", ".this[]()"),
+            (".Read()", "calls", ".Weight()"),
+            (".Write()", "writes", ".this[]()"),
+            (".Make()", "references", ".this[]()"),
+            (".this[]()", "reads", ".this[]()"),
+        ],
+    );
+    lacks(&got, &[(".Write()", "reads", ".this[]()")]);
+}
+
+// C# patterns the language calls by name: `foreach` calls `GetEnumerator` and
+// its variable is the enumerator's `Current`; a deconstruction calls the
+// `Deconstruct` of as many out parameters (an extension when the type's own
+// does not take them) and its names have their types; `await` calls
+// `GetAwaiter` and gives its `GetResult`; a collection initializer calls
+// `Add`; `with` writes the copy's members
+#[test]
+fn csharp_patterns_called_by_name() {
+    let dir = project("cs-patterns", &[(
+        "A.cs",
+        "using System;\nusing System.Runtime.CompilerServices;\nnamespace App\n{\n    public class Item { public int A() { return 1; } }\n    public class Decoy { public int A() { return 2; } }\n    public class Cursor { public Item Current { get { return null; } } public bool MoveNext() { return false; } }\n    public class Bag { public Cursor GetEnumerator() { return null; } public void Add(int n) { } }\n    public class Pair { public void Deconstruct(out Item a, out Decoy b) { a = null; b = null; } }\n    public static class Ext { public static void Deconstruct(this Pair p, out int a, out int b, out int c) { a = 0; b = 0; c = 0; } }\n    public class Waiter : INotifyCompletion { public bool IsCompleted => true; public Item GetResult() { return null; } public void OnCompleted(Action a) { } }\n    public class Job { public Waiter GetAwaiter() { return null; } }\n    public record Person { public int Age { get; init; } }\n    public class C\n    {\n        public int Loop(Bag b) { int n = 0; foreach (var x in b) { n += x.A(); } return n; }\n        public int Split(Pair p) { var (a, b) = p; return a.A(); }\n        public int Three(Pair p) { var (a, b, c) = p; return a; }\n        public async System.Threading.Tasks.Task<int> Wait(Job j) { var r = await j; return r.A(); }\n        public Bag Fill() { return new Bag { 1, 2 }; }\n        public Person Older(Person p) { return p with { Age = 3 }; }\n    }\n}\n",
+    )]);
+    let (g, _) = build_graph(&BuildOptions::new(&dir)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let qual = |id: &str| {
+        g["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == id)
+            .and_then(|n| n["qualname"].as_str())
+            .unwrap_or_default()
+            .to_string()
+    };
+    let got: BTreeSet<(String, String, String)> = g["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                qual(e["source"].as_str().unwrap()),
+                e["relation"].as_str().unwrap().to_string(),
+                qual(e["target"].as_str().unwrap()),
+            )
+        })
+        .collect();
+    has(
+        &got,
+        &[
+            ("App.C.Loop", "calls", "App.Bag.GetEnumerator"),
+            ("App.C.Split", "calls", "App.Pair.Deconstruct"),
+            ("App.C.Three", "calls", "App.Ext.Deconstruct"),
+            ("App.C.Wait", "calls", "App.Job.GetAwaiter"),
+            ("App.C.Fill", "calls", "App.Bag.Add"),
+            ("App.C.Older", "writes", "App.Person.Age"),
+        ],
+    );
+    lacks(&got, &[("App.C.Three", "calls", "App.Pair.Deconstruct")]);
+    for f in ["App.C.Loop", "App.C.Split", "App.C.Wait"] {
+        has(&got, &[(f, "calls", "App.Item.A")]);
+        lacks(&got, &[(f, "calls", "App.Decoy.A")]);
+    }
+}
+
+// C#: a lambda's untyped parameter has the type of the delegate it is given
+// as (a declared `Func<…>`, or the callee's delegate parameter), a lambda
+// fits only a delegate of as many parameters, and `out var r` is a local of
+// the out parameter's type
+#[test]
+fn csharp_lambda_parameters_and_out_variables() {
+    let got = call_ids("cs-lambdas", &[(
+        "A.cs",
+        "using System;\nnamespace App\n{\n    public class Repo { public int Find() { return 1; } }\n    public class Other { public int Find() { return 2; } }\n    public class Runner\n    {\n        public int Apply(Func<int> f) { return 1; }\n        public int Apply(Func<Repo, int> f) { return 2; }\n        public bool TryGet(out Repo r) { r = null; return true; }\n    }\n    public class C\n    {\n        Other r;\n        public int Declared() { Func<Repo, int> f = x => x.Find(); return 0; }\n        public int Passed(Runner run) { return run.Apply(x => x.Find()); }\n        public int Out(Runner run) { run.TryGet(out var r); return r.Find(); }\n    }\n}\n",
+    )]);
+    for f in [".Declared()", ".Passed()", ".Out()"] {
+        assert!(got.contains(&(f.to_string(), "a_repo_find".to_string())), "{f}: {got:?}");
+        assert!(!got.contains(&(f.to_string(), "a_other_find".to_string())), "{f}: {got:?}");
+    }
+    assert!(got.contains(&(".Passed()".to_string(), "a_runner_apply_2".to_string())), "{got:?}");
+    assert!(!got.contains(&(".Passed()".to_string(), "a_runner_apply".to_string())), "{got:?}");
+}
+
+// C# user-defined operators: either operand's type, the overload the operand
+// types pick, the checked operator in a `checked` context, `a && b` as
+// `operator false` and `operator &`, a condition as `operator true`, and a
+// cast or a declaration as a conversion operator
+#[test]
+fn csharp_operators_by_operands_context_and_conversion() {
+    let got = call_ids("cs-operators", &[(
+        "A.cs",
+        "namespace App\n{\n    public struct Money\n    {\n        public static Money operator +(Money a, Money b) { return a; }\n        public static Money operator +(Money a, int b) { return a; }\n        public static Money operator +(int n, Money m) { return m; }\n        public static Money operator checked -(Money a, Money b) { return a; }\n        public static Money operator -(Money a, Money b) { return a; }\n        public static bool operator true(Money m) { return true; }\n        public static bool operator false(Money m) { return false; }\n        public static Money operator &(Money a, Money b) { return a; }\n        public static explicit operator Money(int n) { return new Money(); }\n        public static implicit operator int(Money m) { return 0; }\n    }\n    public class C\n    {\n        public Money Add(Money a, int n) { return a + n; }\n        public Money Left(Money m) { return 1 + m; }\n        public Money Strict(Money a, Money b) { return checked(a - b); }\n        public Money Both(Money a, Money b) { return a && b; }\n        public int Test(Money a) { if (a) { return 1; } return 0; }\n        public Money Cast(int n) { return (Money)n; }\n        public int Widen(Money m) { int x = m; return x; }\n    }\n}\n",
+    )]);
+    let want = [
+        (".Add()", "a_money_operator_2"),
+        (".Left()", "a_money_operator_3"),
+        (".Strict()", "a_money_operator_checked"),
+        (".Both()", "a_money_operator_false"),
+        (".Both()", "a_money_operator_5"),
+        (".Test()", "a_money_operator_true"),
+        (".Cast()", "a_money_operator_money"),
+        (".Widen()", "a_money_operator_int"),
+    ];
+    for (from, to) in want {
+        assert!(got.contains(&(from.to_string(), to.to_string())), "{from} -> {to}: {got:?}");
+    }
+    for (from, to) in [(".Add()", "a_money_operator"), (".Strict()", "a_money_operator_4")] {
+        assert!(!got.contains(&(from.to_string(), to.to_string())), "{from} -> {to}: {got:?}");
+    }
+}
+
+// C# query expressions: a range variable ranges over its source's elements
+// and hides a field of its name up to an `into`; `let` is its value, a second
+// `from` the elements of what it names; each clause calls the source's query
+// method, and a degenerate `select` none
+#[test]
+fn csharp_query_expressions() {
+    let got = call_ids("cs-queries", &[(
+        "A.cs",
+        "using System;\nusing System.Collections.Generic;\nnamespace App\n{\n    public class Order { public int Total() { return 1; } }\n    public class Customer { public bool Active() { return true; } public Dept Dept() { return null; } public List<Order> Orders() { return null; } }\n    public class Dept { public string Title() { return \"\"; } }\n    public class Other { public bool Active() { return true; } public int Total() { return 2; } public string Title() { return \"\"; } }\n    public class Item { public bool Ok() { return true; } }\n    public class Source { public Source Where(Func<Item, bool> f) { return this; } public Source Select(Func<Item, int> f) { return this; } }\n    public class C\n    {\n        Other c;\n        public IEnumerable<string> Let(List<Customer> cs) { return from c in cs let d = c.Dept() where c.Active() select d.Title(); }\n        public IEnumerable<int> Many(List<Customer> cs) { return from c in cs from o in c.Orders() select o.Total(); }\n        public Source Pattern(Source s) { return from x in s where x.Ok() select x; }\n    }\n}\n",
+    )]);
+    for (from, to) in [
+        (".Let()", "a_customer_active"),
+        (".Let()", "a_dept_title"),
+        (".Many()", "a_order_total"),
+        (".Pattern()", "a_source_where"),
+        (".Pattern()", "a_item_ok"),
+    ] {
+        assert!(got.contains(&(from.to_string(), to.to_string())), "{from} -> {to}: {got:?}");
+    }
+    for (from, to) in [
+        (".Let()", "a_other_active"),
+        (".Let()", "a_other_title"),
+        (".Many()", "a_other_total"),
+        (".Pattern()", "a_source_select"),
+    ] {
+        assert!(!got.contains(&(from.to_string(), to.to_string())), "{from} -> {to}: {got:?}");
+    }
+}
+
+// Ruby: a bare name that is no local is a method call as a hash's value too;
+// the key names nothing (faraday's `Response#to_hash`)
+#[test]
+fn ruby_a_bare_name_as_a_hash_value_is_a_call() {
+    let got = call_ids("rb-hash-value", &[(
+        "a.rb",
+        "class Resp\n  def status\n    1\n  end\n\n  def body\n    2\n  end\n\n  def to_hash\n    { status: status, :body => body }\n  end\nend\n",
+    )]);
+    for to in ["a_resp_status", "a_resp_body"] {
+        assert!(got.contains(&(".to_hash()".to_string(), to.to_string())), "{to}: {got:?}");
+    }
+}
+
+// A literal of many elements reads in time linear in its size: each element
+// asked its ancestors for a declared value, and the ancestor (the literal)
+// answered by reading every child, so `golang.org/x/text`'s 400 KB tables
+// took 200 s. The limit is far above the linear time (0.2 s in a release
+// build) and far below the quadratic one.
+#[test]
+fn a_large_literal_reads_in_linear_time() {
+    let body: Vec<String> = (0..20_000).map(|i| format!("0x{:02X}", i % 256)).collect();
+    let src = format!("package p\n\nvar table = [...]byte{{\n{},\n}}\n", body.join(",\n"));
+    let started = std::time::Instant::now();
+    let facts = graphlore_engine::file_facts(src.as_bytes(), "p/table.go");
+    assert!(facts.defs.iter().any(|d| d.name == "table"));
+    assert!(started.elapsed().as_secs() < 20, "took {:?}", started.elapsed());
+}
+
+// Go: a local's value names what is in scope where the local is declared. A
+// generated deepcopy function shadows `in` and `out` in every block (`in, out
+// := &in.X, &out.X`): each is the receiver's field, and typing one took the
+// whole chain of the blocks before it at every use (kubernetes'
+// zz_generated.deepcopy.go: 8.6 s for 571 references).
+#[test]
+fn go_a_local_s_value_is_read_where_it_is_declared() {
+    let src = "package app\n\ntype Inner struct{}\n\nfunc (i *Inner) Copy() {}\n\ntype Leaf struct{}\n\nfunc (l *Leaf) Copy() {}\n\ntype Outer struct {\n\tA *Leaf\n\tB *Inner\n}\n\nfunc (in *Outer) DeepCopyInto(out *Outer) {\n\tif in.A != nil {\n\t\tin, out := &in.A, &out.A\n\t\t(*in).Copy()\n\t\t_ = out\n\t}\n\tif in.B != nil {\n\t\tin, out := &in.B, &out.B\n\t\t(*in).Copy()\n\t\t_ = out\n\t}\n}\n";
+    let got = call_ids(
+        "go-shadowed-blocks",
+        &[("go.mod", "module example.com/app\n\ngo 1.22\n"), ("app/a.go", src)],
+    );
+    for to in ["app_a_inner_copy", "app_a_leaf_copy"] {
+        assert!(got.contains(&(".DeepCopyInto()".to_string(), to.to_string())), "{to}: {got:?}");
+    }
+}
+
+#[test]
+fn shadowed_block_locals_are_typed_in_linear_time() {
+    let mut fields = String::new();
+    let mut body = String::new();
+    for i in 0..300 {
+        fields.push_str(&format!("\tF{i} *Inner\n"));
+        body.push_str(&format!(
+            "\tif in.F{i} != nil {{\n\t\tin, out := &in.F{i}, &out.F{i}\n\t\t(*in).Copy()\n\t\t_ = out\n\t}}\n"
+        ));
+    }
+    let src = format!(
+        "package app\n\ntype Inner struct{{}}\n\nfunc (i *Inner) Copy() {{}}\n\ntype Outer struct {{\n{fields}}}\n\nfunc (in *Outer) DeepCopyInto(out *Outer) {{\n{body}}}\n"
+    );
+    let started = std::time::Instant::now();
+    let got = call_ids(
+        "go-shadowed-many",
+        &[("go.mod", "module example.com/app\n\ngo 1.22\n"), ("app/a.go", &src)],
+    );
+    assert!(got.contains(&(".DeepCopyInto()".to_string(), "app_a_inner_copy".to_string())));
+    assert!(started.elapsed().as_secs() < 20, "took {:?}", started.elapsed());
+}
+
+// Go scopes and identifiers (the spec's Declarations and scope, Uniqueness
+// of identifiers): an unexported name of another package is another name; a
+// parameter's scope is the body, a local's begins after its declaration (its
+// own value is outside it); an `else if` init declares a new variable; a
+// field of an anonymous struct type has the members its body declares.
+#[test]
+fn go_scopes_identifiers_and_anonymous_struct_fields() {
+    let got = call_ids("go-scopes", &[
+        ("go.mod", "module example.com/app\n\ngo 1.22\n"),
+        (
+            "util/u.go",
+            "package util\n\ntype T struct{}\n\nfunc (T) run() int {\n\treturn 1\n}\n\nfunc (t T) Go() int {\n\treturn t.run()\n}\n",
+        ),
+        (
+            "a.go",
+            "package app\n\nimport \"example.com/app/util\"\n\ntype A struct{}\n\nfunc (A) run() int {\n\treturn 2\n}\n\ntype V struct {\n\tutil.T\n\tA\n}\n\nfunc Run(v V) int {\n\treturn v.run()\n}\n\ntype B struct{}\n\nfunc (B) Name() string { return \"b\" }\n\nfunc (A) Name() string { return \"a\" }\n\nfunc makeA() A { return A{} }\n\nfunc makeB() B { return B{} }\n\nfunc Pick(n int) string {\n\tif v := makeA(); n == 0 {\n\t\t_ = v\n\t} else if v := makeB(); n == 1 {\n\t\treturn v.Name()\n\t}\n\treturn \"\"\n}\n\nfunc step() {}\n\nfunc Walk() {\n\tstep := func() {\n\t\tstep()\n\t}\n\t_ = step\n}\n\ntype Pool struct{ n int }\n\nfunc (p *Pool) Close() int { return p.n }\n\ntype Config struct {\n\tDB struct {\n\t\tPool *Pool\n\t}\n}\n\nfunc Shut(c *Config) int {\n\treturn c.DB.Pool.Close()\n}\n",
+        ),
+    ]);
+    let has = |from: &str, to: &str| got.contains(&(from.to_string(), to.to_string()));
+    assert!(has("Run()", "a_a_run"), "{got:?}");
+    assert!(!has("Run()", "util_u_t_run"), "{got:?}");
+    assert!(has("Pick()", "a_b_name") && !has("Pick()", "a_a_name"), "{got:?}");
+    assert!(has("Walk()", "a_step"), "{got:?}");
+    assert!(has("Shut()", "a_pool_close"), "{got:?}");
+}
+
+// Java overloads by the argument's type where the type is a library's
+// (conformance's cases found by scip-java on gson): a class literal is a
+// `Class`, more specific than `Type`; a string literal is no `Character`, a
+// character literal is one; a cast, a primitive local and both branches of
+// `?:` name their type; an object of a library's class is no instance of a
+// class of the project.
+#[test]
+fn java_overloads_by_library_argument_types() {
+    let got = call_ids("java-library-args", &[
+        ("app/JsonReader.java", "package app;\n\npublic class JsonReader {\n}\n"),
+        (
+            "app/A.java",
+            "package app;\n\nimport java.io.Reader;\nimport java.io.StringReader;\nimport java.lang.reflect.Type;\n\npublic class A {\n    <T> T from(String s, Class<T> c) { return null; }\n    <T> T from(String s, Type t) { return null; }\n    void add(Character c) {}\n    void add(String s) {}\n    void add(Boolean b) {}\n    void add(Number n) {}\n    static Object parse(Reader r) { return null; }\n    static Object parse(JsonReader r) { return null; }\n    void literal() { from(\"x\", A.class); }\n    void typed(Type t) { from(\"x\", t); }\n    void text() { add(\"x\"); }\n    void letter() { add('x'); }\n    void cast() { add((String) null); }\n    void flag() { boolean b = true; add(b); }\n    void count() { for (int i = 0; i < 3; i++) { add(i); } }\n    void cond(Object o) { add(o == null ? null : o.toString()); }\n    Object reader(String s) { return parse(new StringReader(s)); }\n}\n",
+        ),
+    ]);
+    let only = |from: &str, to: &str| {
+        let theirs: Vec<&String> = got
+            .iter()
+            .filter(|(s, t)| s == from && t.starts_with("app_a_a_"))
+            .map(|(_, t)| t)
+            .collect();
+        assert_eq!(theirs, vec![&to.to_string()], "{from}: {got:?}");
+    };
+    only(".literal()", "app_a_a_from");
+    only(".typed()", "app_a_a_from_2");
+    only(".text()", "app_a_a_add_2");
+    only(".letter()", "app_a_a_add");
+    only(".cast()", "app_a_a_add_2");
+    only(".flag()", "app_a_a_add_3");
+    only(".count()", "app_a_a_add_4");
+    only(".cond()", "app_a_a_add_2");
+    only(".reader()", "app_a_a_parse");
+}
+
+// JS / TS: a module's declarations are its own (a non-exported `type Error`
+// is no name of another file: `new Error()` there is the global one), and a
+// method of an object literal is no binding of the module (`z.array(…)`
+// through a namespace import is the module's function). Ruby: a constant
+// nested in a module is no bare name outside it.
+#[test]
+fn module_scopes_of_ecma_and_ruby() {
+    let ts = call_ids("ecma-module-scope", &[
+        ("package.json", "{}\n"),
+        ("src/is.ts", "export const is = (x: unknown) => x !== undefined;\n"),
+        (
+            "src/errors.ts",
+            "import {is} from './is.js';\n\ntype Error = { code: string };\n\nexport const normalize = (e: unknown): Error => (is(e) ? e : e) as Error;\n",
+        ),
+        (
+            "test/a.ts",
+            "import {normalize} from '../src/errors.js';\n\nexport function run() {\n  normalize(1);\n  throw new Error('x');\n}\n",
+        ),
+        (
+            "schemas.ts",
+            "export interface ZodType {\n  array(): ZodType;\n}\n\nexport const proto = {\n  array(this: ZodType): ZodType {\n    return array(this);\n  },\n};\n\nexport function array(t: ZodType): ZodType {\n  return t;\n}\n",
+        ),
+        ("ext.ts", "export * from './schemas.js';\n"),
+        (
+            "use.ts",
+            "import * as z from './ext.js';\n\nexport function use(t: z.ZodType) {\n  return z.array(t);\n}\n",
+        ),
+    ]);
+    let has = |from: &str, to: &str| ts.contains(&(from.to_string(), to.to_string()));
+    assert!(has("run()", "src_errors_normalize") && !has("run()", "src_errors_error"), "{ts:?}");
+    assert!(has("use()", "schemas_array_2") && !has("use()", "schemas_array"), "{ts:?}");
+    let rb = call_ids("ruby-nested-constant", &[
+        (
+            "lib/faraday.rb",
+            "module Faraday\n  module Response\n    class Logger\n      def initialize(io)\n        @io = io\n      end\n    end\n  end\nend\n",
+        ),
+        (
+            "spec/logger_spec.rb",
+            "require 'logger'\n\nRSpec.describe Faraday::Response::Logger do\n  let(:logger) { Logger.new(1) }\nend\n",
+        ),
+    ]);
+    assert!(!rb.iter().any(|(_, t)| t.starts_with("lib_faraday")), "{rb:?}");
+}
+
+// Rust: of the impls of one generic type for different type arguments, a
+// call's turbofish names the one whose function it calls (ureq's
+// `RequestBuilder::<WithBody>::new`).
+#[test]
+fn turbofish_picks_the_impl() {
+    let calls = call_ids("rust-turbofish", &[
+        ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        (
+            "src/lib.rs",
+            "pub struct WithBody;\npub struct WithoutBody;\n\npub struct RequestBuilder<B> {\n    pub body: B,\n}\n\nimpl RequestBuilder<WithoutBody> {\n    pub fn new() -> Self {\n        RequestBuilder { body: WithoutBody }\n    }\n}\n\nimpl RequestBuilder<WithBody> {\n    pub fn new() -> Self {\n        RequestBuilder { body: WithBody }\n    }\n}\n\npub fn post() -> RequestBuilder<WithBody> {\n    RequestBuilder::<WithBody>::new()\n}\n\npub fn get() -> RequestBuilder<WithoutBody> {\n    RequestBuilder::<WithoutBody>::new()\n}\n",
+        ),
+    ]);
+    let has = |from: &str, to: &str| calls.contains(&(from.to_string(), to.to_string()));
+    assert!(has("post()", "src_lib_requestbuilder_new_2"), "{calls:?}");
+    assert!(has("get()", "src_lib_requestbuilder_new"), "{calls:?}");
+    assert!(!has("post()", "src_lib_requestbuilder_new"), "{calls:?}");
+}
+
+// Rust: a method of an impl for the impl's own type parameter (ripgrep's
+// `impl<'a, M: Matcher> Matcher for &'a M`) is never a library value's.
+#[test]
+fn blanket_impl_is_no_method_of_a_library_type() {
+    let calls = call_ids("rust-blanket", &[
+        ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        (
+            "src/lib.rs",
+            "pub trait Finder {\n    fn find(&self, x: char) -> Option<usize>;\n}\n\nimpl<'a, M: Finder> Finder for &'a M {\n    fn find(&self, x: char) -> Option<usize> {\n        (*self).find(x)\n    }\n}\n\npub struct Text {\n    pub s: String,\n}\n\nimpl Text {\n    pub fn first_a(&self) -> Option<usize> {\n        self.s.find('a')\n    }\n}\n",
+        ),
+    ]);
+    assert!(!calls.iter().any(|(from, _)| from == ".first_a()"), "{calls:?}");
+}
+
+// Rust patterns that take a value apart (the sweep's 'Patterns'): each name
+// is the part it takes, of a parameter's written type, of a struct's field
+// or of a tuple struct's numbered field (`_` keeps its place).
+#[test]
+fn rust_patterns_bind_the_parts_they_take() {
+    let calls = call_ids("rust-patterns", &[
+        ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        (
+            "src/lib.rs",
+            "pub struct Repo;\nimpl Repo {\n    pub fn find(&self) -> i32 {\n        1\n    }\n}\n\npub struct Other;\nimpl Other {\n    pub fn find(&self) -> i32 {\n        2\n    }\n}\n\npub struct Pair(pub Other, pub Repo);\n\npub struct Cfg {\n    pub repo: Repo,\n    pub other: Other,\n}\n\npub fn param((_o, r): (Other, Repo)) -> i32 {\n    r.find()\n}\n\npub fn tuple_struct(p: Pair) -> i32 {\n    let Pair(_, r) = p;\n    r.find()\n}\n\npub fn fields(c: Cfg) -> i32 {\n    let Cfg { repo, .. } = c;\n    repo.find()\n}\n\npub fn slice(xs: &[Repo]) -> i32 {\n    match xs {\n        [first, ..] => first.find(),\n        [] => 0,\n    }\n}\n",
+        ),
+    ]);
+    for f in ["param()", "tuple_struct()", "fields()", "slice()"] {
+        assert!(calls.contains(&(f.to_string(), "src_lib_repo_find".to_string())), "{f} {calls:?}");
+        assert!(
+            !calls.contains(&(f.to_string(), "src_lib_other_find".to_string())),
+            "{f} {calls:?}"
+        );
+    }
+}
+
+// Rust operators are calls of their traits' methods on the operand's type
+// (the sweep's 'Operator expressions'); `*self` is the language's own.
+#[test]
+fn rust_operators_call_their_traits_methods() {
+    let calls = call_ids("rust-operators", &[
+        ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        (
+            "src/lib.rs",
+            "use std::ops::{Add, Neg};\n\n#[derive(Clone, Copy, PartialEq)]\npub struct V(pub i32);\n\nimpl Add for V {\n    type Output = V;\n    fn add(self, o: V) -> V {\n        V(self.0 + o.0)\n    }\n}\n\nimpl Neg for V {\n    type Output = V;\n    fn neg(self) -> V {\n        V(-self.0)\n    }\n}\n\npub fn sum(a: V, b: V) -> V {\n    a + b\n}\n\npub fn flip(a: V) -> V {\n    -a\n}\n",
+        ),
+    ]);
+    let has = |from: &str, to: &str| calls.contains(&(from.to_string(), to.to_string()));
+    assert!(has("sum()", "src_lib_v_add") && has("flip()", "src_lib_v_neg"), "{calls:?}");
+}
+
+// Rust `type Cfg = Config;`: a value typed by the alias is a value of the
+// type it names (ripgrep's `type Range = Match;`).
+#[test]
+fn rust_type_alias_is_its_type() {
+    let calls = call_ids("rust-alias", &[
+        ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        (
+            "src/lib.rs",
+            "pub struct Config;\nimpl Config {\n    pub fn show(&self) -> i32 {\n        1\n    }\n}\n\npub struct Other;\nimpl Other {\n    pub fn show(&self) -> i32 {\n        0\n    }\n}\n\npub type Cfg = Config;\n\npub fn through_alias(c: Cfg) -> i32 {\n    c.show()\n}\n",
+        ),
+    ]);
+    let has = |from: &str, to: &str| calls.contains(&(from.to_string(), to.to_string()));
+    assert!(has("through_alias()", "src_lib_config_show"), "{calls:?}");
+    assert!(!has("through_alias()", "src_lib_other_show"), "{calls:?}");
+}

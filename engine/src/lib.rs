@@ -69,6 +69,9 @@ pub struct BuildOptions {
     /// the reason): what `benchmarks/unresolved.py` reads. `None` writes
     /// nothing; graph.json is the same either way.
     pub unresolved: Option<PathBuf>,
+    /// Read a Go module's `vendor/` directory (`walk::go_vendor_dir`), which
+    /// a build leaves out by default.
+    pub read_vendor: bool,
 }
 
 impl BuildOptions {
@@ -78,19 +81,23 @@ impl BuildOptions {
             out: None,
             commit: None,
             documents: true,
-            out_dir_name: "graphify-out".into(),
+            out_dir_name: OUT_DIR_NAME.into(),
             max_file_bytes: DEFAULT_MAX_FILE_BYTES,
             parse_timeout: Some(DEFAULT_PARSE_TIMEOUT),
             threads: None,
             incremental: false,
             unresolved: None,
+            read_vendor: false,
         }
     }
 }
 
 #[allow(clippy::large_enum_variant)] // one per file, moved once
 enum Read {
-    Facts(FileFacts, cache::Stamp, bool),
+    /// A file's facts, its stamp, whether they came from the cache, the
+    /// names it was read with as the project's own types, and the hash of
+    /// its facts when the cache had it.
+    Facts(FileFacts, cache::Stamp, bool, Vec<String>, Option<u64>),
     Unreadable(String),
 }
 
@@ -104,8 +111,8 @@ fn read_all(
         .map(|c| {
             let meta = std::fs::metadata(&c.abs).ok();
             let (size, mtime) = meta.as_ref().map_or((0, 0), |m| (m.len(), cache::mtime_ns(m)));
-            if let Some((facts, stamp)) = cached.and_then(|k| k.unchanged(&c.rel, size, mtime)) {
-                return Read::Facts(facts, stamp, true);
+            if let Some(e) = cached.and_then(|k| k.unchanged(&c.rel, size, mtime)) {
+                return Read::Facts(e.facts, e.stamp, true, e.shadowed, Some(e.facts_hash));
             }
             let src = match std::fs::read(&c.abs) {
                 Err(_) => return Read::Unreadable(c.rel.clone()),
@@ -113,9 +120,8 @@ fn read_all(
             };
             let stamp =
                 cache::Stamp { size: src.len() as u64, mtime_ns: mtime, hash: cache::hash(&src) };
-            if let Some(facts) = cached.and_then(|k| k.same_content(&c.rel, stamp.size, stamp.hash))
-            {
-                return Read::Facts(facts, stamp, true);
+            if let Some(e) = cached.and_then(|k| k.same_content(&c.rel, stamp.size, stamp.hash)) {
+                return Read::Facts(e.facts, stamp, true, e.shadowed, Some(e.facts_hash));
             }
             let facts = match c.kind {
                 walk::FileKind::Code(lang) => {
@@ -126,7 +132,7 @@ fn read_all(
                     parse::file_facts(&c.rel, &src, None, Some(kind), timeout)
                 }
             };
-            Read::Facts(facts, stamp, false)
+            Read::Facts(facts, stamp, false, Vec::new(), None)
         })
         .collect()
 }
@@ -140,17 +146,17 @@ fn read_all(
 /// `java.util.Optional` beside the project's `com.acme.Optional`). The answer
 /// is the same from the cache as from the sources: what a file defines and
 /// imports does not depend on it.
-fn reread_shadowed(reads: &mut [Read], files: &[walk::Candidate], timeout: Option<Duration>) {
+/// Returns how many files were read again.
+fn reread_shadowed(
+    reads: &mut [Read],
+    files: &[walk::Candidate],
+    timeout: Option<Duration>,
+) -> usize {
     use std::collections::{HashMap, HashSet};
-    let same_language = |a: Lang, b: Lang| {
-        let ecma = |l: Lang| matches!(l, Lang::JavaScript | Lang::TypeScript | Lang::Tsx);
-        a == b || (ecma(a) && ecma(b))
-    };
-    let dir = |p: &str| p.rfind('/').map_or(String::new(), |i| p[..i].to_string());
     // (language, name) -> the files that define a type of that name
     let mut defined: HashMap<(Lang, String), Vec<usize>> = HashMap::new();
     for (i, r) in reads.iter().enumerate() {
-        let Read::Facts(f, _, _) = r else { continue };
+        let Read::Facts(f, ..) = r else { continue };
         let Some(lang) = f.lang else { continue };
         for d in &f.defs {
             if d.kind.is_class_like() && refs::wrapper_name(&d.name) {
@@ -161,18 +167,67 @@ fn reread_shadowed(reads: &mut [Read], files: &[walk::Candidate], timeout: Optio
             }
         }
     }
-    if defined.is_empty() {
-        return;
+    let mut plan: HashMap<usize, HashSet<String>> = HashMap::new();
+    if !defined.is_empty() {
+        plan = shadow_plan(reads, &defined);
     }
+    // what to read again: a file whose names differ from those its facts
+    // were read with (a cached file read with names it no longer sees is
+    // read again with none)
+    let mut again_with: Vec<(usize, Vec<String>)> = Vec::new();
+    for (i, r) in reads.iter().enumerate() {
+        let Read::Facts(_, _, _, shadowed, _) = r else { continue };
+        let mut names: Vec<String> = plan.remove(&i).into_iter().flatten().collect();
+        names.sort();
+        if names != *shadowed {
+            again_with.push((i, names));
+        }
+    }
+    let count = again_with.len();
+    let again: Vec<(usize, Option<FileFacts>, Vec<String>)> = again_with
+        .into_par_iter()
+        .map(|(i, names)| {
+            let c = &files[i];
+            let walk::FileKind::Code(lang) = c.kind else { return (i, None, names) };
+            let Ok(src) = std::fs::read(&c.abs) else { return (i, None, names) };
+            let lang = lang::detect(&c.rel, Some(&src)).unwrap_or(lang);
+            let set: HashSet<String> = names.iter().cloned().collect();
+            let facts = parse::with_shadowed(std::sync::Arc::new(set), || {
+                parse::file_facts(&c.rel, &src, Some(lang), None, timeout)
+            });
+            (i, Some(facts), names)
+        })
+        .collect();
+    for (i, facts, names) in again {
+        if let (Some(facts), Read::Facts(old, _, _, shadowed, hash)) = (facts, &mut reads[i]) {
+            *old = facts;
+            *shadowed = names;
+            *hash = None;
+        }
+    }
+    count
+}
+
+/// Which files see a project type named like a wrapper, with the names.
+fn shadow_plan(
+    reads: &[Read],
+    defined: &std::collections::HashMap<(Lang, String), Vec<usize>>,
+) -> std::collections::HashMap<usize, std::collections::HashSet<String>> {
+    use std::collections::{HashMap, HashSet};
+    let same_language = |a: Lang, b: Lang| {
+        let ecma = |l: Lang| matches!(l, Lang::JavaScript | Lang::TypeScript | Lang::Tsx);
+        a == b || (ecma(a) && ecma(b))
+    };
+    let dir = |p: &str| p.rfind('/').map_or(String::new(), |i| p[..i].to_string());
     let facts_of = |i: usize| match &reads[i] {
-        Read::Facts(f, _, _) => Some(f),
+        Read::Facts(f, ..) => Some(f),
         Read::Unreadable(_) => None,
     };
     let mut plan: HashMap<usize, HashSet<String>> = HashMap::new();
     for (i, r) in reads.iter().enumerate() {
-        let Read::Facts(f, _, _) = r else { continue };
+        let Read::Facts(f, ..) = r else { continue };
         let Some(lang) = f.lang else { continue };
-        for ((l, name), at) in &defined {
+        for ((l, name), at) in defined {
             if !same_language(*l, lang) {
                 continue;
             }
@@ -210,28 +265,17 @@ fn reread_shadowed(reads: &mut [Read], files: &[walk::Candidate], timeout: Optio
             }
         }
     }
-    let again: Vec<(usize, Option<FileFacts>)> = plan
-        .into_par_iter()
-        .map(|(i, names)| {
-            let c = &files[i];
-            let walk::FileKind::Code(lang) = c.kind else { return (i, None) };
-            let Ok(src) = std::fs::read(&c.abs) else { return (i, None) };
-            let lang = lang::detect(&c.rel, Some(&src)).unwrap_or(lang);
-            let facts = parse::with_shadowed(std::sync::Arc::new(names), || {
-                parse::file_facts(&c.rel, &src, Some(lang), None, timeout)
-            });
-            (i, Some(facts))
-        })
-        .collect();
-    for (i, facts) in again {
-        if let (Some(facts), Read::Facts(old, _, _)) = (facts, &mut reads[i]) {
-            *old = facts;
-        }
-    }
+    plan
 }
 
 /// Build the graph and its report. Writes `opts.out` when it is set.
 pub fn build_graph(opts: &BuildOptions) -> Result<(Value, BuildReport), String> {
+    build_inner(opts, true)
+}
+
+/// The build; the graph is handed back as a `Value` only when `want_graph`
+/// (`build` writes it and keeps its edges typed to the end).
+fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildReport), String> {
     let started = Instant::now();
     let root = opts
         .root
@@ -240,15 +284,26 @@ pub fn build_graph(opts: &BuildOptions) -> Result<(Value, BuildReport), String> 
     if !root.is_dir() {
         return Err(format!("not a directory: {}", root.display()));
     }
-    let found = walk::discover(&root, &opts.out_dir_name, opts.documents, opts.max_file_bytes);
+    let found = walk::discover(
+        &root,
+        &opts.out_dir_name,
+        opts.documents,
+        opts.max_file_bytes,
+        opts.read_vendor,
+    );
     let mut phase = Instant::now();
+    let mut memory: BTreeMap<&'static str, [u64; 2]> = BTreeMap::new();
     let mut lap = |name: &'static str, phases: &mut Vec<(&'static str, u128)>| {
         phases.push((name, phase.elapsed().as_millis()));
+        if let Some(m) = memory_mb() {
+            memory.insert(name, m);
+        }
         phase = Instant::now();
     };
     let mut phases: Vec<(&'static str, u128)> = Vec::new();
     phases.push(("walk", started.elapsed().as_millis()));
     let cache_key = cache::Key {
+        format: cache::FORMAT,
         engine_version: VERSION.to_string(),
         schema_version: SCHEMA_VERSION,
         documents: opts.documents,
@@ -260,6 +315,7 @@ pub fn build_graph(opts: &BuildOptions) -> Result<(Value, BuildReport), String> 
     } else {
         None
     };
+    lap("cache_load", &mut phases);
     let reads = match opts.threads {
         Some(n) => rayon::ThreadPoolBuilder::new()
             .num_threads(n.max(1))
@@ -270,9 +326,19 @@ pub fn build_graph(opts: &BuildOptions) -> Result<(Value, BuildReport), String> 
     };
 
     let mut reads = reads;
-    reread_shadowed(&mut reads, &found.files, opts.parse_timeout);
-
     lap("parse", &mut phases);
+    if std::env::var("GRAPHLORE_TRACE_STATS").is_ok_and(|v| v == "1") {
+        let steps: Vec<String> = parse::STEPS
+            .iter()
+            .zip(&parse::STEP_NS)
+            .map(|(n, ns)| {
+                format!("{n} {} ms", ns.load(std::sync::atomic::Ordering::Relaxed) / 1_000_000)
+            })
+            .collect();
+        eprintln!("parse steps (summed over threads): {}", steps.join(", "));
+    }
+    let reread = reread_shadowed(&mut reads, &found.files, opts.parse_timeout);
+    lap("reread", &mut phases);
     let mut report = BuildReport {
         engine: "graphlore",
         engine_version: VERSION,
@@ -287,22 +353,28 @@ pub fn build_graph(opts: &BuildOptions) -> Result<(Value, BuildReport), String> 
     let (too_large, n) = report::sample(found.too_large);
     report.too_large = too_large;
     report.too_large_count = n;
+    report.vendored_skipped_count = found.vendored_skipped.iter().map(|(_, n)| n).sum();
+    report.vendored_skipped = found.vendored_skipped.into_iter().map(|(d, _)| d).collect();
 
     let mut facts = Vec::new();
     let mut stamps = Vec::new();
+    let mut shadows: Vec<Vec<String>> = Vec::new();
+    let mut known_hashes: Vec<Option<u64>> = Vec::new();
     let mut unreadable = Vec::new();
     let mut timed_out = Vec::new();
     report.incremental.cache = cached.is_some();
     for r in reads {
         match r {
             Read::Unreadable(rel) => unreadable.push(rel),
-            Read::Facts(f, stamp, reused) => {
+            Read::Facts(f, stamp, reused, shadowed, hash) => {
                 if reused {
                     report.incremental.reused += 1;
                 } else {
                     report.incremental.parsed += 1;
                 }
                 stamps.push(stamp);
+                shadows.push(shadowed);
+                known_hashes.push(hash);
                 if f.is_document {
                     report.documents += 1;
                     report.headings += f.headings.len();
@@ -345,42 +417,143 @@ pub fn build_graph(opts: &BuildOptions) -> Result<(Value, BuildReport), String> 
                 .or_default() += 1;
         }
     }
-    let (ext_nodes, edges, resolution, unresolved) = resolve::resolve(
+    // incremental resolution (`resolve/reuse.rs`): what every file's
+    // resolution depends on beside what it reads, and the last build's cache
+    let resolved_path = opts.out.as_deref().and_then(resolve::reuse::path_for);
+    let resolve_key = resolved_path.as_ref().map(|_| {
+        let mut h = resolve::trace::Fnv::new();
+        h.write(format!("{cache_key:?}").as_bytes());
+        h.sep();
+        for f in &facts {
+            h.write(f.path.as_bytes());
+            h.sep();
+        }
+        for (rel, abs) in &found.manifests {
+            h.write(rel.as_bytes());
+            h.sep();
+            h.write(&std::fs::read(abs).unwrap_or_default());
+            h.sep();
+        }
+        for r in &found.repos {
+            h.write(r.as_bytes());
+            h.sep();
+        }
+        // (the hosts a workspace file maps to repositories)
+        h.write(&std::fs::read(root.join(walk::WORKSPACE_FILE)).unwrap_or_default());
+        h.0
+    });
+    let previous_resolution = match (&resolved_path, resolve_key, opts.incremental) {
+        (Some(path), Some(key), true) => resolve::reuse::load(path, key),
+        _ => None,
+    };
+    lap("resolve_cache_load", &mut phases);
+    // what other files read of each: its facts (`cache::facts_hash`; the
+    // cache's, for a file it gave unchanged)
+    let content: Vec<u64> = facts
+        .par_iter()
+        .zip(&known_hashes)
+        .map(|(f, known)| known.unwrap_or_else(|| cache::facts_hash(f)))
+        .collect();
+    lap("facts_hash", &mut phases);
+    let resolve::Resolution {
+        nodes: ext_nodes,
+        links: edges,
+        stats: resolution,
+        unresolved,
+        phases: resolve_phases,
+        stored: resolved_store,
+        reused: resolve_reused,
+    } = resolve::resolve(
         &root,
         &facts,
         &mut assembled,
         found.manifests,
         &found.repos,
         opts.unresolved.is_some(),
+        resolve::Incremental {
+            content: &content,
+            previous: previous_resolution.as_ref(),
+            key: resolve_key,
+        },
     );
+    lap("resolve", &mut phases);
+    phases.extend(resolve_phases);
+    drop(previous_resolution);
+    report.incremental.resolve_reused = resolve_reused;
+    if let (Some(path), Some(store)) = (&resolved_path, &resolved_store) {
+        // (a cache that cannot be written costs the next update its speed)
+        report.incremental.resolve_cache_written = resolve::reuse::store(path, store).is_ok();
+    }
+    // (every file's resolution reused: the cache on disk is this build's)
+    report.incremental.resolve_cache_kept = resolve_key.is_some() && resolved_store.is_none();
+    drop(resolved_store);
     if let Some(path) = &opts.unresolved {
         let text = serde_json::to_string(&unresolved).map_err(|e| e.to_string())?;
         std::fs::write(path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     }
-    lap("resolve", &mut phases);
+    lap("resolve_cache_store", &mut phases);
     assembled.nodes.extend(ext_nodes);
-    assembled.links.extend(edges);
     let documented = docs::link::edges(&facts, &assembled);
     report.doc_links = documented.len();
-    assembled.links.extend(documented);
-    let (coupled, coupling) = coupling::detect(&mut assembled.nodes, &assembled.links);
-    assembled.links.extend(coupled);
+    // what reads the facts is done: the cache keeps them, and they are let go
+    // before the graph's own phases (coupling, communities, the write), which
+    // read only nodes and links. (A cache holds each file's facts, whatever the
+    // graph's write does.)
+    // (nothing parsed, read again or gone: the cache on disk is the one this
+    // build would write)
+    let same_cache = report.incremental.cache
+        && report.incremental.parsed == 0
+        && report.incremental.removed == 0
+        && reread == 0;
+    if let (Some(path), true, false) = (&cache_path, opts.out.is_some(), same_cache) {
+        let entries: Vec<cache::Entry> = facts
+            .into_iter()
+            .zip(stamps)
+            .zip(shadows)
+            .zip(content)
+            .map(|(((facts, stamp), shadowed), facts_hash)| cache::Entry {
+                stamp,
+                facts,
+                shadowed,
+                facts_hash,
+            })
+            .collect();
+        // a cache that cannot be written costs the next update its speed, nothing else
+        report.incremental.cache_written = cache::store(path, cache_key, entries).is_ok();
+        lap("cache", &mut phases);
+    } else {
+        report.incremental.cache_kept = same_cache;
+        drop(facts);
+        drop(stamps);
+        drop(content);
+    }
+    // the resolver's edges stay typed to the end (`graph::links`)
+    let mut links = graph::links::Links {
+        head: std::mem::take(&mut assembled.links),
+        resolved: edges,
+        tail: documented,
+    };
+    let (coupled, coupling) = coupling::detect(&mut assembled.nodes, &links);
+    links.tail.extend(coupled);
     report.coupling = coupling;
     lap("coupling", &mut phases);
-    let previous = opts.out.as_deref().and_then(community::Previous::read);
+    let previous = opts.out.as_deref().and_then(community::Previous::load).map(|(p, cached)| {
+        report.incremental.previous_cached = cached;
+        p
+    });
     lap("previous", &mut phases);
     let labels_path = opts.out.as_deref().and_then(|o| o.parent()).map(|d| d.join(LABELS_FILE));
-    let saved = labels_path.as_deref().and_then(read_labels);
+    let saved = labels_path.as_deref().and_then(read_saved_labels);
     let communities = community::detect(
         &mut assembled.nodes,
-        &assembled.links,
+        &links,
         &previous.unwrap_or_default(),
         saved.as_ref(),
     );
     report.communities = communities.report.clone();
     lap("communities", &mut phases);
     report.nodes = assembled.nodes.len();
-    report.edges = assembled.links.len();
+    report.edges = links.len();
     for n in &assembled.nodes {
         if matches!(n["kind"].as_str(), Some("variable" | "property" | "constant")) {
             report.state.state_nodes += 1;
@@ -398,11 +571,11 @@ pub fn build_graph(opts: &BuildOptions) -> Result<(Value, BuildReport), String> 
             *report.state.resources.entry(kind).or_default() += 1;
         }
     }
-    for e in &assembled.links {
-        match e["relation"].as_str() {
-            Some("reads") => report.state.reads += 1,
-            Some("writes") => report.state.writes += 1,
-            Some("http_calls") => report.http.http_calls_edges += 1,
+    for e in graph::links::LinkSource::links(&links) {
+        match e.relation() {
+            "reads" => report.state.reads += 1,
+            "writes" => report.state.writes += 1,
+            "http_calls" => report.http.http_calls_edges += 1,
             _ => {}
         }
     }
@@ -440,7 +613,8 @@ pub fn build_graph(opts: &BuildOptions) -> Result<(Value, BuildReport), String> 
         }),
     );
     top.insert("nodes".into(), Value::Array(assembled.nodes));
-    top.insert("links".into(), Value::Array(assembled.links));
+    // (a place for the links, which `GraphOut` writes from `links`)
+    top.insert("links".into(), Value::Null);
     top.insert("hyperedges".into(), json!([]));
     if let Some(commit) = opts.commit.as_ref().filter(|c| !c.is_empty()) {
         top.insert("built_at_commit".into(), json!(commit));
@@ -457,27 +631,52 @@ pub fn build_graph(opts: &BuildOptions) -> Result<(Value, BuildReport), String> 
             g.insert("repos".into(), Value::Object(repos));
         }
     }
-    let graph = Value::Object(top);
     if let Some(out) = &opts.out {
-        graph::write::write_atomic(out, &graph)?;
+        graph::write::write_atomic(out, &graph::links::GraphOut { top: &top, links: &links })?;
+        // (the communities just written, for the next build's `Previous`)
+        let nodes = top.get("nodes").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+        let header = top.get("graph").and_then(|g| g.get("communities")).unwrap_or(&Value::Null);
+        community::Previous::store(out, nodes, header);
         lap("write", &mut phases);
         if let (Some(path), Some(labels)) = (&labels_path, &communities.labels) {
             write_labels(path, labels)?;
         }
-        if let Some(path) = &cache_path {
-            // a cache that cannot be written costs the next update its speed, nothing else
-            report.incremental.cache_written =
-                cache::store(path, cache_key, facts.into_iter().zip(stamps).collect()).is_ok();
-            lap("cache", &mut phases);
-        }
     }
     report.phases_ms = phases.into_iter().collect();
+    report.memory_mb = memory;
     report.elapsed_ms = started.elapsed().as_millis();
+    let graph = if want_graph {
+        top.insert("links".into(), Value::Array(links.into_values()));
+        Value::Object(top)
+    } else {
+        Value::Null
+    };
     Ok((graph, report))
 }
 
-/// Where graphlore and graphify keep the names given to communities.
-pub const LABELS_FILE: &str = ".graphify_labels.json";
+/// The process's resident memory and its peak so far, in MB: `VmRSS` and
+/// `VmHWM` of /proc/self/status (Linux; None elsewhere).
+fn memory_mb() -> Option<[u64; 2]> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let field = |name: &str| {
+        status.lines().find_map(|l| {
+            let kb: u64 =
+                l.strip_prefix(name)?.trim().trim_end_matches("kB").trim().parse().ok()?;
+            Some(kb / 1024)
+        })
+    };
+    Some([field("VmRSS:")?, field("VmHWM:")?])
+}
+
+/// The output directory a build writes into by default, beside the sources.
+pub const OUT_DIR_NAME: &str = "graphlore-out";
+/// The output directory graphify and graphlore before 0.9.0 wrote: still left
+/// out of the walk, and graphlore moves it to [`OUT_DIR_NAME`] before a build.
+pub const LEGACY_OUT_DIR_NAME: &str = "graphify-out";
+/// Where graphlore keeps the names given to communities.
+pub const LABELS_FILE: &str = ".graphlore_labels.json";
+/// The name graphify gave that file, read when the new one is not there.
+pub const LEGACY_LABELS_FILE: &str = ".graphify_labels.json";
 
 fn read_json(path: &std::path::Path) -> Option<Value> {
     let text = std::fs::read(path).ok()?;
@@ -495,6 +694,15 @@ fn read_labels(path: &std::path::Path) -> Option<std::collections::BTreeMap<Stri
     )
 }
 
+/// The saved names at `path` (a [`LABELS_FILE`]), else in the
+/// [`LEGACY_LABELS_FILE`] beside it.
+fn read_saved_labels(path: &std::path::Path) -> Option<std::collections::BTreeMap<String, String>> {
+    if path.exists() {
+        return read_labels(path);
+    }
+    read_labels(&path.with_file_name(LEGACY_LABELS_FILE))
+}
+
 fn write_labels(
     path: &std::path::Path,
     labels: &std::collections::BTreeMap<String, String>,
@@ -504,7 +712,7 @@ fn write_labels(
 
 /// Build and write the graph; the report says what was read and left out.
 pub fn build(opts: &BuildOptions) -> Result<BuildReport, String> {
-    build_graph(opts).map(|(_, r)| r)
+    build_inner(opts, false).map(|(_, r)| r)
 }
 
 /// Detect the communities of the graph.json at `path` again and rewrite it, as
@@ -513,7 +721,7 @@ pub fn cluster(path: &std::path::Path) -> Result<community::CommunityReport, Str
     let mut graph = read_json(path).ok_or_else(|| format!("cannot read {}", path.display()))?;
     let prev = community::Previous::from_graph(&graph);
     let labels_path = path.parent().map(|d| d.join(LABELS_FILE));
-    let saved = labels_path.as_deref().and_then(read_labels);
+    let saved = labels_path.as_deref().and_then(read_saved_labels);
     let obj = graph.as_object_mut().ok_or("graph.json is not an object")?;
     let links = obj.get("links").or_else(|| obj.get("edges")).cloned().unwrap_or(json!([]));
     let links = links.as_array().map(Vec::as_slice).unwrap_or_default();

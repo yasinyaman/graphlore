@@ -27,7 +27,7 @@ fn project(name: &str) -> PathBuf {
 
 fn opts(root: &Path, incremental: bool) -> BuildOptions {
     let mut o = BuildOptions::new(root);
-    o.out = Some(root.join("graphify-out/graph.json"));
+    o.out = Some(root.join("graphlore-out/graph.json"));
     o.incremental = incremental;
     o
 }
@@ -51,7 +51,7 @@ fn walk(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for e in fs::read_dir(dir).unwrap() {
         let p = e.unwrap().path();
-        if p.ends_with("graphify-out") {
+        if p.ends_with("graphlore-out") {
             continue;
         }
         if p.is_dir() {
@@ -77,7 +77,7 @@ fn an_update_parses_what_changed_and_writes_the_same_graph() {
     assert_eq!((again.incremental.reused, again.incremental.parsed), (5, 0));
 
     // one file changed, one deleted, one added
-    let graph_path = root.join("graphify-out/graph.json");
+    let graph_path = root.join("graphlore-out/graph.json");
     let before = fs::read(&graph_path).unwrap();
     fs::write(root.join("pkg/util.py"), "def double(x):\n    return x + x\n").unwrap();
     fs::remove_file(root.join("README.md")).unwrap();
@@ -115,7 +115,7 @@ fn a_touched_file_is_checked_by_its_content() {
 fn a_cache_that_cannot_be_used_means_a_full_parse() {
     let root = project("bad");
     build_graph(&opts(&root, false)).unwrap();
-    let cache = root.join("graphify-out/cache/graphlore-native.bin");
+    let cache = root.join("graphlore-out/cache/graphlore-native.bin");
     assert!(cache.is_file());
     fs::write(&cache, b"not a cache").unwrap();
     let (_, report) = build_graph(&opts(&root, true)).unwrap();
@@ -129,5 +129,252 @@ fn a_cache_that_cannot_be_used_means_a_full_parse() {
     // and a plain build never reads it
     let (_, report) = build_graph(&opts(&root, false)).unwrap();
     assert!(!report.incremental.cache && report.incremental.reused == 0);
+    fs::remove_dir_all(&root).unwrap();
+}
+
+fn write_files(root: &Path, files: &[(&str, &str)]) {
+    for (rel, text) in files {
+        let p = root.join(rel);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, text).unwrap();
+    }
+}
+
+/// An update and a full build of the same tree, from the same previous graph.
+fn update_and_full(root: &Path) -> (Value, graphlore_engine::BuildReport, Value) {
+    let graph_path = root.join("graphlore-out/graph.json");
+    let before = fs::read(&graph_path).unwrap();
+    let (updated, report) = build_graph(&opts(root, true)).unwrap();
+    let after = fs::read(&graph_path).unwrap();
+    fs::write(&graph_path, before).unwrap();
+    let (full, _) = build_graph(&opts(root, false)).unwrap();
+    fs::write(&graph_path, after).unwrap();
+    (content(updated), report, content(full))
+}
+
+#[test]
+fn a_file_is_resolved_again_only_when_what_it_read_changed() {
+    let root = std::env::temp_dir().join(format!("graphlore-incr-reuse-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    write_files(
+        &root,
+        &[
+            ("pkg/__init__.py", "from .core import Engine\n"),
+            ("pkg/core.py", "from .util import double\n\nclass Engine:\n    def run(self, x):\n        return double(x)\n"),
+            ("pkg/util.py", "def double(x):\n    return 2 * x\n"),
+            ("other.py", "def alone():\n    return 1\n"),
+        ],
+    );
+    age(&root);
+    let (_, first) = build_graph(&opts(&root, false)).unwrap();
+    assert!(first.incremental.resolve_cache_written);
+    // nothing changed: every file's resolution is the last build's
+    let (_, again) = build_graph(&opts(&root, true)).unwrap();
+    assert_eq!(again.incremental.resolve_reused, 4);
+    // a number changed in place: the facts are as they were (a line or a
+    // byte more would move what is after it), so is every file's resolution
+    fs::write(root.join("pkg/util.py"), "def double(x):\n    return 3 * x\n").unwrap();
+    let (updated, report, full) = update_and_full(&root);
+    assert_eq!(report.incremental.resolve_reused, 4);
+    assert_eq!(updated, full);
+    // what `double` calls changed: the files that read util.py resolve again
+    // (util.py, and core.py, which calls `double`), other.py does not
+    fs::write(
+        root.join("pkg/util.py"),
+        "def double(x):\n    return twice(x)\n\ndef twice(x):\n    return 2 * x\n",
+    )
+    .unwrap();
+    let (updated, report, full) = update_and_full(&root);
+    assert!(report.incremental.resolve_reused >= 1, "reused {}", report.incremental.resolve_reused);
+    assert!(report.incremental.resolve_reused < 4, "reused {}", report.incremental.resolve_reused);
+    assert_eq!(updated, full);
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_definition_appearing_elsewhere_resolves_the_file_that_asked_for_it_again() {
+    let root = std::env::temp_dir().join(format!("graphlore-incr-key-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    write_files(
+        &root,
+        &[
+            ("go.mod", "module example.com/app\n\ngo 1.22\n"),
+            ("app/a.go", "package app\n\nfunc Run() int {\n\treturn Helper()\n}\n"),
+            ("app/b.go", "package app\n\nfunc Other() int {\n\treturn 1\n}\n"),
+        ],
+    );
+    age(&root);
+    build_graph(&opts(&root, false)).unwrap();
+    // `Helper` appears in b.go: a.go never read b.go, but it asked for the name
+    fs::write(
+        root.join("app/b.go"),
+        "package app\n\nfunc Other() int {\n\treturn 1\n}\n\nfunc Helper() int {\n\treturn 2\n}\n",
+    )
+    .unwrap();
+    let (updated, report, full) = update_and_full(&root);
+    assert_eq!(
+        report.incremental.resolve_reused, 0,
+        "reused {}",
+        report.incremental.resolve_reused
+    );
+    assert_eq!(updated, full);
+    let calls = updated["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["relation"] == "calls" && e["target"].as_str().unwrap().ends_with("helper"));
+    assert!(calls, "a.go's call of Helper resolves after the update");
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn an_unchanged_graph_keeps_its_communities() {
+    let root = project("kept");
+    age(&root);
+    let (first, report) = build_graph(&opts(&root, false)).unwrap();
+    assert_ne!(report.communities.settle_end, "kept");
+    // the same tree again, as an update and as a full build: the communities
+    // detection would give from the same input are the ones there are
+    let (again, report) = build_graph(&opts(&root, true)).unwrap();
+    assert_eq!(report.communities.settle_end, "kept");
+    assert_eq!(content(again), content(first.clone()));
+    let (full, report) = build_graph(&opts(&root, false)).unwrap();
+    assert_eq!(report.communities.settle_end, "kept");
+    assert_eq!(content(full), content(first));
+    // a changed file is a new input: detection runs
+    fs::write(
+        root.join("pkg/util.py"),
+        "def double(x):\n    return twice(x)\n\ndef twice(x):\n    return x\n",
+    )
+    .unwrap();
+    let (_, report) = build_graph(&opts(&root, true)).unwrap();
+    assert_ne!(report.communities.settle_end, "kept");
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn the_previous_communities_come_from_the_cache_only_for_the_graph_it_wrote() {
+    let root = project("sidecar");
+    age(&root);
+    build_graph(&opts(&root, false)).unwrap();
+    let (a, report) = build_graph(&opts(&root, true)).unwrap();
+    assert!(report.incremental.previous_cached);
+    // a graph.json written by someone else (copied over, or by `cluster`):
+    // read from the file itself, and the same graph comes out
+    let graph_path = root.join("graphlore-out/graph.json");
+    let text = fs::read(&graph_path).unwrap();
+    fs::remove_file(&graph_path).unwrap();
+    fs::write(&graph_path, text).unwrap();
+    let (b, report) = build_graph(&opts(&root, true)).unwrap();
+    assert!(!report.incremental.previous_cached);
+    assert_eq!(content(a), content(b));
+    fs::remove_dir_all(&root).unwrap();
+}
+
+/// A Go package whose type is read by two other files.
+fn readers_project(name: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("graphlore-incr-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    write_files(
+        &root,
+        &[
+            ("go.mod", "module example.com/app\n\ngo 1.22\n"),
+            (
+                "app/server.go",
+                "package app\n\ntype Server struct {\n\tname string\n}\n\nfunc (s *Server) Start() int {\n\treturn 1\n}\n\nfunc (s *Server) Name() string {\n\treturn s.name\n}\n",
+            ),
+            ("app/a.go", "package app\n\nfunc A(s *Server) int {\n\treturn s.Start()\n}\n"),
+            ("app/b.go", "package app\n\nfunc B(s *Server) string {\n\treturn s.Name()\n}\n"),
+            ("app/other.go", "package app\n\nfunc Alone() int {\n\treturn 1\n}\n"),
+        ],
+    );
+    age(&root);
+    build_graph(&opts(&root, false)).unwrap();
+    root
+}
+
+fn calls_to(g: &Value, target_end: &str) -> bool {
+    g["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["relation"] == "calls" && e["target"].as_str().unwrap().ends_with(target_end))
+}
+
+#[test]
+fn a_function_body_edited_leaves_the_readers_of_its_file_as_they_were() {
+    let root = readers_project("body");
+    // lines added to a method's body: every position after them moves, the
+    // declarations a.go and b.go read do not change
+    fs::write(
+        root.join("app/server.go"),
+        "package app\n\ntype Server struct {\n\tname string\n}\n\nfunc (s *Server) Start() int {\n\tn := len(s.name)\n\tn++\n\t_ = n\n\treturn 1\n}\n\nfunc (s *Server) Name() string {\n\treturn s.name\n}\n",
+    )
+    .unwrap();
+    let (updated, report, full) = update_and_full(&root);
+    assert_eq!(
+        report.incremental.resolve_reused, 3,
+        "reused {}",
+        report.incremental.resolve_reused
+    );
+    assert_eq!(updated, full);
+    assert!(calls_to(&updated, "start"));
+    // a comment line above the type: the same
+    let text = fs::read_to_string(root.join("app/server.go")).unwrap();
+    fs::write(
+        root.join("app/server.go"),
+        text.replace("type Server", "// Server serves.\ntype Server"),
+    )
+    .unwrap();
+    let (updated, report, full) = update_and_full(&root);
+    assert_eq!(
+        report.incremental.resolve_reused, 3,
+        "reused {}",
+        report.incremental.resolve_reused
+    );
+    assert_eq!(updated, full);
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_declaration_changed_resolves_its_readers_again() {
+    let root = readers_project("signature");
+    // `Start` renamed: a.go's call names nothing now
+    let text = fs::read_to_string(root.join("app/server.go")).unwrap();
+    fs::write(root.join("app/server.go"), text.replace("Start()", "Begin()")).unwrap();
+    let (updated, report, full) = update_and_full(&root);
+    assert!(report.incremental.resolve_reused < 3, "reused {}", report.incremental.resolve_reused);
+    assert_eq!(updated, full);
+    assert!(!calls_to(&updated, "start"));
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn what_a_body_returns_is_read_as_a_declaration() {
+    let root = std::env::temp_dir().join(format!("graphlore-incr-returns-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    write_files(
+        &root,
+        &[
+            (
+                "pkg/make.py",
+                "class Engine:\n    def run(self):\n        return 1\n\nclass Motor:\n    def run(self):\n        return 2\n\ndef make():\n    return Engine()\n",
+            ),
+            ("app.py", "from pkg.make import make\n\ndef main():\n    make().run()\n"),
+        ],
+    );
+    age(&root);
+    build_graph(&opts(&root, false)).unwrap();
+    // `make` has no result written: what it returns types `make().run()`
+    let text = fs::read_to_string(root.join("pkg/make.py")).unwrap();
+    fs::write(root.join("pkg/make.py"), text.replace("return Engine()", "return Motor()")).unwrap();
+    let (updated, report, full) = update_and_full(&root);
+    assert_eq!(
+        report.incremental.resolve_reused, 0,
+        "reused {}",
+        report.incremental.resolve_reused
+    );
+    assert_eq!(updated, full);
+    assert!(calls_to(&updated, "motor_run"), "app.py calls Motor.run after the update");
     fs::remove_dir_all(&root).unwrap();
 }

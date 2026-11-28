@@ -240,6 +240,17 @@ pub struct Def {
     /// parameter of the class around is written as its name.
     #[serde(default)]
     pub targs: Vec<Vec<String>>,
+    /// A Rust function of `impl Type<A, B> { … }`: the last names of the type
+    /// arguments the impl's type is written with (`impl RequestBuilder<WithBody>`:
+    /// `["WithBody"]`). Of the impls of one generic type, the one a call's
+    /// turbofish names (`RequestBuilder::<WithBody>::new()`).
+    #[serde(default)]
+    pub owner_targs: Vec<String>,
+    /// A Rust function of an impl written for one of its own type parameters
+    /// (`impl<'a, M: Matcher> Matcher for &'a M`): it is no method of a type
+    /// the project or a library defines, so a library's value is not asked it.
+    #[serde(default)]
+    pub blanket: bool,
     /// For each of `targs`, the element type when it is a collection
     /// (`Call<List<Contributor>>`: `Contributor`).
     #[serde(default)]
@@ -279,13 +290,14 @@ pub struct Def {
     /// until it is opened (`unwrap()`, `get()`, `await`, `?`, `.Result`).
     #[serde(default)]
     pub sealed: bool,
-    /// The tree-sitter node the definition came from, and its byte range:
-    /// for attaching references, never serialised.
+    /// The tree-sitter node the definition came from (for attaching
+    /// references while the file is read, never serialised), and its byte
+    /// range, which resolution reads too (a struct's fields in source order,
+    /// the bodies of anonymous structs and inline namespaces): kept in the
+    /// facts cache, or an update would resolve otherwise than a full build.
     #[serde(skip)]
     pub node_id: usize,
-    #[serde(skip)]
     pub start_byte: usize,
-    #[serde(skip)]
     pub end_byte: usize,
 }
 
@@ -499,6 +511,11 @@ pub struct Local {
     /// whose block it is written in.
     #[serde(default)]
     pub until: usize,
+    /// Where the block `until` ends begins: two of one name in two blocks
+    /// that end together (Go's `if v := a(); … {} else if v := b(); … {}`)
+    /// are two. Read only while the facts are read (not in the cache).
+    #[serde(skip)]
+    pub scope: usize,
     /// Where its declaration ends, for one declared with a value (0: none):
     /// inside its own value the name is still the outer one.
     #[serde(default)]
@@ -549,6 +566,10 @@ pub struct RefFact {
     /// (`client.Get<User>(id)`: 1); 0 when it writes none.
     #[serde(default)]
     pub targs: u8,
+    /// Rust `Type::<A>::f()`: the last names of the type arguments written on
+    /// the type before the called name (`["A"]`).
+    #[serde(default)]
+    pub path_targs: Vec<String>,
     /// C#, for a type written: how many type arguments it is written with
     /// (`RestResponse` is 0, `RestResponse<T>` 1). C# tells types of one
     /// name apart by it.
@@ -633,6 +654,12 @@ pub enum Arg {
     /// the parameter's own type, so only a type that has one of that name
     /// takes it.
     Implicit(String),
+    /// A C# lambda or anonymous method, with how many parameters it writes:
+    /// only a delegate of as many fits it.
+    Lambda(u8),
+    /// A Java character literal (`'x'`): a `char`, boxed to `Character`, never
+    /// a `String` (a string literal is `Str`).
+    Char,
 }
 
 /// An argument: the name it is passed under, if any, and what it is.

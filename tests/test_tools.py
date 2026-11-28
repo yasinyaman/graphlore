@@ -223,7 +223,7 @@ def test_routes_and_node_details_read_native_route_nodes(tmp_path, monkeypatch):
     assert route["http"] == {"handlers": ["read_user()"], "called_by": ["readUserById()"]}
     # without the header (a graphify graph) the source is read
     graph.pop("graph")
-    (tmp_path / "graphify-out" / "graph.json").write_text(json.dumps(graph))
+    (tmp_path / "graphlore-out" / "graph.json").write_text(json.dumps(graph))
     server._GRAPH_CACHE.clear()
     assert json.loads(server.graphlore_routes(as_json=True))["source"] == "source"
 
@@ -404,7 +404,7 @@ def test_shared_state_makes_no_cycle_and_no_class(tmp_path, monkeypatch):
     _shared_state_project(tmp_path, monkeypatch)
     graph = json.loads(json.dumps(_SHARED_STATE_GRAPH))
     graph["links"].append({"source": "cache", "target": "get", "relation": "reads"})
-    (tmp_path / "graphify-out" / "graph.json").write_text(json.dumps(graph), encoding="utf-8")
+    (tmp_path / "graphlore-out" / "graph.json").write_text(json.dumps(graph), encoding="utf-8")
     server._GRAPH_CACHE.clear()
     cycles = json.loads(server.graphlore_cycles(kind="other", as_json=True))
     assert cycles["cycles"] == [] or all("CACHE" not in str(c) for c in cycles["cycles"])
@@ -485,7 +485,7 @@ def test_node_line_helper():
 
 def test_node_details_real_graphify_schema(tmp_path, monkeypatch):
     """graphify's real output uses source_file + source_location='L295', not line."""
-    out = tmp_path / "graphify-out"
+    out = tmp_path / "graphlore-out"
     out.mkdir()
     graph = {
         "directed": True,
@@ -514,7 +514,7 @@ def test_missing_graph_errors(empty_project):
 
 def test_corrupt_graph_json_errors_gracefully(tmp_path, monkeypatch):
     # malformed graph.json must surface a parse error, not raise, across tools.
-    out = tmp_path / "graphify-out"
+    out = tmp_path / "graphlore-out"
     out.mkdir()
     (out / "graph.json").write_text("{ not valid json", encoding="utf-8")
     server._GRAPH_CACHE.clear()
@@ -541,10 +541,6 @@ def test_community_resource(project):
 
 def test_community_resource_unknown(project):
     assert "No community" in server.community("999")
-
-
-def test_add_rejects_non_http(project):
-    assert "only http/https" in server.graphlore_add("ftp://x")
 
 
 def test_tool_and_prompt_registration(project):
@@ -574,7 +570,8 @@ def test_tool_and_prompt_registration(project):
     assert "graphlore_routes" in names
     assert {"graphlore_project", "graphlore_unreferenced", "graphlore_layers",
             "graphlore_same_names", "graphlore_tests_for"} <= names
-    assert len(names) == 34
+    assert len(names) == 33
+    assert "graphlore_add" not in names     # it ran the graphify CLI, removed in 0.9.0
     assert "graphlore_bridges" in names
     assert prompts == {"onboard", "trace_bug", "explain_flow", "review"}
 
@@ -669,7 +666,7 @@ def test_mcp_registry_manifest_stays_in_sync():
 
 
 def _write_graph(tmp_path, graph):
-    out = tmp_path / "graphify-out"
+    out = tmp_path / "graphlore-out"
     out.mkdir()
     (out / "graph.json").write_text(json.dumps(graph), encoding="utf-8")
 
@@ -864,58 +861,26 @@ def test_path_containment_opt_in(tmp_path, monkeypatch):
 def test_build_rejects_escaping_path_when_restricted(tmp_path, monkeypatch):
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     monkeypatch.setattr(server, "RESTRICT_PATHS", True)
-    # guard returns before the CLI is ever invoked
+    # guard returns before the engine is ever invoked
     assert "escapes the project" in server.graphlore_build("/etc")
 
 
-def test_build_wires_flags_to_cli_args(tmp_path, monkeypatch):
-    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
-    monkeypatch.setenv("GRAPHLORE_ENGINE", "graphify")
-    captured = []
-    monkeypatch.setattr(server, "_run_cli", lambda args: captured.append(args) or "ok")
+# --- extraction engine: GRAPHLORE_ENGINE (native | auto; graphify removed) ------
 
-    server.graphlore_build(".", update=True, cluster_only=True, code_only=True)
-    assert captured[-1] == [".", "--update", "--cluster-only", "--no-viz", "--code-only"]
-
-    # graph.html is graphlore's own: graphify never writes one
-    server.graphlore_build(".", no_viz=False)
-    assert captured[-1] == [".", "--no-viz"]
-
-
-
-# --- extraction engine: GRAPHLORE_ENGINE (graphify | native | auto) -------------
-
-def test_engine_choose_routes_each_request():
-    choose = server.engine.choose
-    both = {"native_found": True, "graphify_found": True}
-    engine, note = choose(requested="graphify", **both)
-    assert engine == "graphify" and "deprecated" in note and "next release" in note
-    assert choose(requested="native", **both) == ("native", "")
-    assert choose(requested="native", **both, update=True) == ("native", "")
-    engine, msg = choose(requested="native", native_found=False, graphify_found=True)
-    assert engine == "error" and msg.startswith("ERROR") and "graphlore[engine]" in msg
-    engine, msg = choose(requested="native", **both, mode="deep")
-    assert engine == "error" and "GRAPHLORE_ENGINE=graphify" in msg
-    engine, note = choose(requested="auto", **both, mode="deep")
-    assert engine == "graphify" and "graphify ran it" in note and "next release" in note
-    engine, msg = choose(requested="auto", native_found=True, graphify_found=False, mode="deep")
-    assert engine == "error" and "build without it" in msg
-    # the native engine detects communities: cluster_only is its own
-    assert choose(requested="native", **both, cluster_only=True) == ("native", "")
-    assert choose(requested="auto", **both, cluster_only=True, existing="native")[0] == "native"
-    engine, note = choose(requested="auto", **both, cluster_only=True, existing="graphify")
-    assert engine == "graphify" and "cluster_only=True went to graphify" in note
-    assert choose(requested="auto", **both) == ("native", "")
-    engine, note = choose(requested="auto", **both, update=True, existing="graphify")
-    assert engine == "graphify" and "update=False" in note
-    assert choose(requested="auto", **both, update=True, existing="native")[0] == "native"
-    # without the engine, auto falls back to graphify and says the engine replaces it
-    engine, note = choose(requested="auto", native_found=False, graphify_found=True)
-    assert engine == "graphify" and "not installed" in note and "graphlore[engine]" in note
-    engine, msg = choose(requested="auto", native_found=False, graphify_found=False)
-    assert engine == "error" and "no extractor is installed" in msg
-    engine, msg = choose(requested="nativ", **both)
-    assert engine == "error" and "'nativ' is not an engine" in msg
+def test_engine_refusal_says_why_a_build_cannot_run():
+    refusal = server.engine.refusal
+    assert refusal(requested="auto", native_found=True) == ""
+    assert refusal(requested="native", native_found=True) == ""
+    msg = refusal(requested="auto", native_found=False)
+    assert msg.startswith("ERROR") and "not installed" in msg
+    assert "pip install graphlore-engine" in msg
+    assert "not installed" in refusal(requested="native", native_found=False)
+    # graphify is no extractor any more: the error says so, engine or not
+    for found in (True, False):
+        msg = refusal(requested="graphify", native_found=found)
+        assert msg.startswith("ERROR") and "removed" in msg and "0.9.0" in msg
+    msg = refusal(requested="nativ", native_found=True)
+    assert msg.startswith("ERROR") and "'nativ' is not an engine" in msg
 
 
 def test_engine_requested_reads_the_environment_per_call(monkeypatch):
@@ -948,14 +913,14 @@ _NATIVE_REPORT = {
 
 def _fake_native(monkeypatch, tmp_path, calls, report=None):
     """GRAPHLORE_ENGINE=native with the engine 'installed': engine.build writes a
-    native graph and returns `report`; _run_cli must not run."""
+    native graph and returns `report`."""
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     monkeypatch.setenv("GRAPHLORE_ENGINE", "native")
     monkeypatch.setattr(server.engine, "available", lambda: True)
 
     def build(target, **kw):
         calls.append((target, kw))
-        out = target / "graphify-out"
+        out = target / "graphlore-out"
         out.mkdir(exist_ok=True)
         (out / "graph.json").write_text(json.dumps({
             "graph": {"engine": "graphlore"},
@@ -963,10 +928,7 @@ def _fake_native(monkeypatch, tmp_path, calls, report=None):
         }), encoding="utf-8")
         return dict(report or _NATIVE_REPORT)
 
-    import pytest
-
     monkeypatch.setattr(server.engine, "build", build)
-    monkeypatch.setattr(server, "_run_cli", lambda *a, **k: pytest.fail("graphify ran"))
 
 
 def test_build_with_the_native_engine(tmp_path, monkeypatch):
@@ -985,13 +947,19 @@ def test_build_with_the_native_engine(tmp_path, monkeypatch):
     assert kw["commit"] is None                       # not a git repository
     server.graphlore_build(".", code_only=True, verbose=True)
     assert calls[-1][1]["documents"] is False
+    # every build writes graph.html beside graph.json
+    assert (tmp_path / "graphlore-out" / "graph.html").is_file()
+    assert "graph.html written" in out
 
 
 def test_build_with_the_native_engine_refuses_what_it_cannot_do(tmp_path, monkeypatch):
     calls = []
     _fake_native(monkeypatch, tmp_path, calls)
-    out = server.graphlore_build(".", mode="deep")
-    assert out.startswith("ERROR") and "GRAPHLORE_ENGINE=graphify" in out
+    # graphify was removed as an extractor: asking for it is an error, not a build
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "graphify")
+    out = server.graphlore_build(".")
+    assert out.startswith("ERROR") and "removed" in out and calls == []
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "native")
     # cluster_only with no graph on disk says what to run first
     out = server.graphlore_build(".", cluster_only=True)
     assert out.startswith("ERROR") and "graphlore_build() first" in out
@@ -1003,21 +971,17 @@ def test_build_with_the_native_engine_refuses_what_it_cannot_do(tmp_path, monkey
     assert "not a directory" in server.graphlore_build("f.txt")
 
 
-def test_build_native_error_and_auto_fallbacks(tmp_path, monkeypatch):
+def test_build_native_error_and_a_graph_graphify_built(tmp_path, monkeypatch):
     calls = []
     _fake_native(monkeypatch, tmp_path, calls)
-    monkeypatch.setattr(server.engine, "build", lambda target, **kw: "ERROR: boom")
-    assert server.graphlore_build(".").startswith("ERROR: boom")
-    # auto over a graph graphify built: update=True stays with graphify
+    # a graph graphify built is replaced by the native engine, update=True included
     _write_graph(tmp_path, {"graph": {"graphify_version": "0.9"}, "nodes": [], "links": []})
     server._GRAPH_CACHE.clear()
     monkeypatch.setenv("GRAPHLORE_ENGINE", "auto")
-    monkeypatch.setattr(server.shutil, "which", lambda _b: "/fake/graphify")
-    captured = []
-    monkeypatch.setattr(server, "_run_cli", lambda args: captured.append(args) or "built")
     out = server.graphlore_build(".", update=True)
-    assert captured == [[".", "--update", "--no-viz"]]
-    assert "graph on disk is graphify's" in out
+    assert out.startswith("native engine") and calls[-1][1]["incremental"] is True
+    monkeypatch.setattr(server.engine, "build", lambda target, **kw: "ERROR: boom")
+    assert server.graphlore_build(".").startswith("ERROR: boom")
 
 
 def test_engine_build_runs_the_engine_in_a_child_process(tmp_path, monkeypatch):
@@ -1037,7 +1001,11 @@ def test_engine_build_runs_the_engine_in_a_child_process(tmp_path, monkeypatch):
     server.engine.build(tmp_path, incremental=True, timeout=5)
     assert "--incremental" in seen[-1]
     assert "--no-docs" in argv
-    assert argv[argv.index("--out") + 1] == str(tmp_path / "graphify-out" / "graph.json")
+    assert argv[argv.index("--out") + 1] == str(tmp_path / "graphlore-out" / "graph.json")
+    assert "--vendor" not in argv
+    monkeypatch.setenv("GRAPHLORE_VENDOR", "1")
+    server.engine.build(tmp_path, timeout=5)
+    assert "--vendor" in seen[-1]
 
     cases = [
         (lambda *a, **k: _FakeProc(stderr="ERROR: not a directory: /x", returncode=1),
@@ -1095,6 +1063,10 @@ def test_engine_render_report_lists_what_was_left_out():
     cold = dict(_NATIVE_REPORT, incremental={"cache": False, "parsed": 33})
     assert "no cache" in server.engine.render_report(cold, update=True)
     assert "no cache" not in server.engine.render_report(cold)
+    vendored = dict(_NATIVE_REPORT, vendored_skipped=["vendor"], vendored_skipped_count=4394)
+    assert ("Go vendor/ left out: 4394 source files in vendor (GRAPHLORE_VENDOR=1 reads them)"
+            in server.engine.render_report(vendored))
+    assert "vendor/ left out" not in server.engine.render_report(_NATIVE_REPORT)
 
 
 def test_no_communities_note_names_the_engine(tmp_path, monkeypatch):
@@ -1104,7 +1076,7 @@ def test_no_communities_note_names_the_engine(tmp_path, monkeypatch):
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     out = server.graphlore_communities()
     assert "did not detect communities" in out and "cluster_only=True" in out
-    (tmp_path / "graphify-out" / "graph.json").write_text(
+    (tmp_path / "graphlore-out" / "graph.json").write_text(
         json.dumps({"nodes": [{"id": "a", "label": "a"}], "links": []}), encoding="utf-8")
     server._GRAPH_CACHE.clear()
     assert "cluster_only=True" in server.graphlore_communities()
@@ -1123,7 +1095,7 @@ def test_build_cluster_only_reclusters_a_native_graph(tmp_path, monkeypatch):
 
     monkeypatch.setattr(server.engine, "cluster", cluster)
     out = server.graphlore_build(".", cluster_only=True)
-    assert seen == [tmp_path.resolve() / "graphify-out" / "graph.json"]
+    assert seen == [tmp_path.resolve() / "graphlore-out" / "graph.json"]
     assert "communities: 4 (largest 9 nodes, modularity 0.61)" in out
     assert "3 kept their id" in out and "1 saved name dropped" in out
     monkeypatch.setattr(server.engine, "cluster", lambda graph, **kw: "ERROR: bad graph")
@@ -1157,8 +1129,8 @@ def test_spans_fall_back_to_the_native_engine(monkeypatch):
     monkeypatch.setattr(spans, "_ts_parser_for", lambda rel, src=None: (None, None))
     monkeypatch.setattr(server.engine, "file_spans", lambda src, rel: [(1, 2, 1, "f")])
     assert spans._spans_treesitter(b"func f() {}\n", "a.go") == [(1, 2, 1, "f")]  # auto
-    monkeypatch.setenv("GRAPHLORE_ENGINE", "graphify")
-    assert spans._spans_treesitter(b"func f() {}\n", "a.go") == []    # graphify: unchanged
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "graphify")    # no longer an engine: same spans
+    assert spans._spans_treesitter(b"func f() {}\n", "a.go") == [(1, 2, 1, "f")]
     monkeypatch.setenv("GRAPHLORE_ENGINE", "native")
     assert spans._spans_treesitter(b"func f() {}\n", "a.go") == [(1, 2, 1, "f")]
     monkeypatch.setattr(server.engine, "file_spans", lambda src, rel: None)
@@ -1913,7 +1885,7 @@ def test_structural_changes_splits_kinds(tmp_path, monkeypatch):
     (tmp_path / "d.py").unlink()  # removed
     (tmp_path / "n.py").write_text("def n():\n    return 4\n", encoding="utf-8")  # new file
     structural, removed = server._structural_changes(
-        ["s.py", "c.py", "d.py", "n.py", "graphify-out/graph.json"], "HEAD")
+        ["s.py", "c.py", "d.py", "n.py", "graphlore-out/graph.json"], "HEAD")
     assert set(structural) == {"s.py", "n.py"}  # cosmetic + out-dir dropped
     assert removed == ["d.py"]
 
@@ -1953,14 +1925,6 @@ def test_start_watch_without_watchdog_degrades(monkeypatch):
 
     monkeypatch.setattr(builtins, "__import__", fake_import)
     assert server._start_watch() is None  # missing extra -> logged + skipped, no crash
-
-
-def test_detect_backend(monkeypatch):
-    for env in server._BACKEND_ENV:
-        monkeypatch.delenv(env, raising=False)
-    assert server._detect_backend() is None
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-    assert server._detect_backend() == "openai"
 
 
 # --- host-LLM sampling: capability test + naming round-trip (in-memory) -------
@@ -2123,7 +2087,7 @@ def test_names_from_sampling_fallbacks():
 
 
 def test_set_labels_persists_and_patches_html(tmp_path, monkeypatch):
-    out = tmp_path / "graphify-out"
+    out = tmp_path / "graphlore-out"
     out.mkdir()
     (out / "graph.json").write_text(json.dumps({
         "nodes": [
@@ -2143,7 +2107,7 @@ def test_set_labels_persists_and_patches_html(tmp_path, monkeypatch):
     assert data["labeled"] == 2
     assert data["unknown_ids"] == ["99"]
     # source of truth updated
-    labels = json.loads((out / ".graphify_labels.json").read_text(encoding="utf-8"))
+    labels = json.loads((out / ".graphlore_labels.json").read_text(encoding="utf-8"))
     assert labels["0"] == "Authentication" and labels["2"] == "Tests"
     # graph.html patched in place (both per-node and the labels map)
     html = (out / "graph.html").read_text(encoding="utf-8")
@@ -2316,7 +2280,7 @@ def test_locate_hidden_links_ordered_nearest_first(tmp_path, monkeypatch):
 
 
 def test_set_labels_no_placeholders_message(tmp_path, monkeypatch):
-    out = tmp_path / "graphify-out"
+    out = tmp_path / "graphlore-out"
     out.mkdir()
     (out / "graph.json").write_text(
         json.dumps({"nodes": [{"id": "A", "label": "A", "community": 0}], "links": []}),
@@ -2389,7 +2353,7 @@ def test_freshness_fresh_state(tmp_path, monkeypatch):
     import pytest
     if _sh.which("git") is None:
         pytest.skip("git not available")
-    out = tmp_path / "graphify-out"
+    out = tmp_path / "graphlore-out"
     out.mkdir()
     (out / "graph.json").write_text('{"nodes": [], "links": []}', encoding="utf-8")
     (tmp_path / "mod.py").write_text("x = 1\n", encoding="utf-8")
@@ -2717,8 +2681,8 @@ def test_lean_toolset_membership_is_valid():
 
 def test_lean_removals_keeps_core_drops_rest():
     removals = server._lean_removals(
-        ["graphlore_locate", "graphlore_overview", "graphlore_add", "graphlore_explain"])
-    assert "graphlore_add" in removals and "graphlore_explain" in removals
+        ["graphlore_locate", "graphlore_overview", "graphlore_validate", "graphlore_explain"])
+    assert "graphlore_validate" in removals and "graphlore_explain" in removals
     assert "graphlore_locate" not in removals and "graphlore_overview" not in removals
 
 
@@ -3279,14 +3243,14 @@ def test_prune_removes_only_missing_file_nodes(tmp_path, monkeypatch):
     assert dry["removable_nodes"] == 2
     assert dry["removable_edges"] == 2
     assert [f["file"] for f in dry["files"]] == ["gone.py"]
-    on_disk = json.loads((tmp_path / "graphify-out" / "graph.json").read_text())
+    on_disk = json.loads((tmp_path / "graphlore-out" / "graph.json").read_text())
     assert len(on_disk["nodes"]) == 4  # untouched
 
     # apply: gone.py nodes + their edges drop; live + file-less nodes remain
     server._GRAPH_CACHE.clear()
     applied = json.loads(server.graphlore_prune(dry_run=False, as_json=True))
     assert applied["removable_nodes"] == 2
-    g = json.loads((tmp_path / "graphify-out" / "graph.json").read_text())
+    g = json.loads((tmp_path / "graphlore-out" / "graph.json").read_text())
     assert {n["id"] for n in g["nodes"]} == {"A", "ext"}
     assert g["edges"] == []  # both edges touched a pruned node
 
@@ -4287,7 +4251,7 @@ def test_validate_orphans_use_qualified_labels(tmp_path, monkeypatch):
     assert "__init__.py" not in orphans  # no bare, indistinguishable entries
 
 
-# --- query / path / explain over graph.json, and _run_cli plumbing ----------
+# --- query / path / explain over graph.json ------------------------------------
 
 
 def test_path_walks_edges_forward_then_backward_then_either_way(project):
@@ -4351,7 +4315,7 @@ def test_path_either_way_keeps_off_files_and_packages(tmp_path, monkeypatch):
     assert got["direction"] == "undirected" and got["via_containment"] is False
     assert [r["to"] for r in got["path"]] == ["c()", "b()"]
     # with only the file between them, the file it is, and the reply says so
-    (tmp_path / "graphify-out" / "graph.json").write_text(json.dumps({
+    (tmp_path / "graphlore-out" / "graph.json").write_text(json.dumps({
         "nodes": [{"id": "f", "label": "m.py"}, {"id": "a", "label": "a()"},
                   {"id": "b", "label": "b()"}],
         "links": [{"source": "f", "target": "a", "relation": "contains"},
@@ -4371,14 +4335,14 @@ def test_report_is_made_from_the_graph_without_graphify_s_file(tmp_path, monkeyp
     server._GRAPH_CACHE.clear()
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     # a native graph: graphify's GRAPH_REPORT.md beside it is from an earlier build
-    (tmp_path / "graphify-out" / "GRAPH_REPORT.md").write_text("stale graphify report")
+    (tmp_path / "graphlore-out" / "GRAPH_REPORT.md").write_text("stale graphify report")
     out = server.report()
     assert out.startswith("# Graph report") and "2 nodes, 1 edges" in out
     assert "stale" not in out and "## Surprising connections" in out
     # a graphify graph without the file: made from the graph too
     del graph["graph"]
-    (tmp_path / "graphify-out" / "graph.json").write_text(json.dumps(graph))
-    (tmp_path / "graphify-out" / "GRAPH_REPORT.md").unlink()
+    (tmp_path / "graphlore-out" / "graph.json").write_text(json.dumps(graph))
+    (tmp_path / "graphlore-out" / "GRAPH_REPORT.md").unlink()
     server._GRAPH_CACHE.clear()
     assert server.report().startswith("# Graph report")
 
@@ -4425,10 +4389,6 @@ def test_explain_gives_details_and_connections(project):
 
 
 def test_query_path_explain_need_no_graphify(project, monkeypatch):
-    import pytest
-
-    monkeypatch.setattr(server, "_run_cli", lambda *a, **k: pytest.fail("ran the CLI"))
-    monkeypatch.setattr(server.shutil, "which", lambda _b: None)
     assert not server.graphlore_query("client").startswith("ERROR")
     assert not server.graphlore_path("Client", "Response").startswith("ERROR")
     assert not server.graphlore_explain("Client").startswith("ERROR")
@@ -4437,43 +4397,6 @@ def test_query_path_explain_need_no_graphify(project, monkeypatch):
 class _FakeProc:
     def __init__(self, stdout="", stderr="", returncode=0):
         self.stdout, self.stderr, self.returncode = stdout, stderr, returncode
-
-
-def _fake_cli(monkeypatch, tmp_path, run):
-    """Route _run_cli through fakes: binary 'found', subprocess.run replaced, and a
-    build sent to graphify whatever engine is installed."""
-    monkeypatch.setenv("GRAPHLORE_ENGINE", "graphify")
-    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
-    monkeypatch.setattr(server.shutil, "which", lambda _b: "/fake/graphify")
-    monkeypatch.setattr(server.subprocess, "run", run)
-
-
-def test_run_cli_missing_binary_is_clean_error(tmp_path, monkeypatch):
-    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
-    monkeypatch.setattr(server.shutil, "which", lambda _b: None)
-    out = server.graphlore_add("https://example.com/paper")
-    assert out.startswith("ERROR:") and "pip install graphifyy" in out
-
-
-def test_run_cli_timeout_and_exit_code_and_oserror(tmp_path, monkeypatch):
-    def run_timeout(argv, **kwargs):
-        raise server.subprocess.TimeoutExpired(cmd=argv, timeout=1)
-
-    _fake_cli(monkeypatch, tmp_path, run_timeout)
-    assert "did not finish within" in server._run_cli(["add", "https://x"])
-
-    def run_fail(argv, **kwargs):
-        return _FakeProc(stderr="boom", returncode=3)
-
-    monkeypatch.setattr(server.subprocess, "run", run_fail)
-    assert server._run_cli(["add", "https://x"]) == "ERROR (exit 3):\nboom"
-
-    def run_oserror(argv, **kwargs):
-        raise FileNotFoundError("interpreter gone")
-
-    monkeypatch.setattr(server.subprocess, "run", run_oserror)
-    out = server._run_cli(["add", "https://x"])
-    assert out.startswith("ERROR: failed to run") and "interpreter gone" in out
 
 
 def test_js_internal_sources_not_counted_as_packages():
@@ -4691,64 +4614,15 @@ def test_impact_leaves_rationale_nodes_out(tmp_path, monkeypatch):
 # --- active project + build result ------------------------------------------
 
 
-def _fake_build(monkeypatch, log, writes=None):
-    """Replace _run_cli: return `log`, and write a graph.json where `writes` says.
-    The build goes to graphify (deprecated), whatever engine is installed."""
-    monkeypatch.setenv("GRAPHLORE_ENGINE", "graphify")
-
-    def run(args, cwd=None):
-        if writes is not None:
-            writes.mkdir(parents=True, exist_ok=True)
-            (writes / "graph.json").write_text(
-                json.dumps({"nodes": [{"id": "A", "label": "A"}], "links": []}),
-                encoding="utf-8",
-            )
-        return log
-
-    monkeypatch.setattr(server, "_run_cli", run)
-
-
-_BUILD_LOG = "\n".join([
-    "[graphify extract] scanning /repo",
-    "[graphify extract] found 774 code, 0 docs, 0 papers, 0 images",
-    "[graphify extract] 2 file(s) skipped as potentially sensitive: .env, keys.pem",
-    "[graphify extract] AST extraction on 774 code files...",
-    "  AST cache: 0/774 files served from cache (0%); 774 to extract",
-    "  AST extraction: 100/774 uncached files (12%) [8 workers]",
-    "  AST extraction: 200/774 uncached files (25%) [8 workers]",
-    "  AST extraction: 774/774 uncached files (100%) [8 workers]",
-    "  warning: 3 .sql file(s) contributed nothing to the graph: tree_sitter_sql "
-    "not installed.",
-    "  warning: 5 code file(s) yielded no symbols (0.01 MB)",
-    "[graphify extract] wrote /repo/graphify-out/graph.json: 13159 nodes, 32928 edges, "
-    "476 communities",
-    "[graphify extract] next: run `graphify cluster-only /repo`",
-])
-
-
-def test_build_returns_counts_and_warnings_by_default(tmp_path, monkeypatch):
-    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
-    _fake_build(monkeypatch, _BUILD_LOG, writes=tmp_path / "graphify-out")
-    out = server.graphlore_build(".")
-    assert "13159 nodes, 32928 edges, 476 communities" in out
-    assert "tree_sitter_sql" in out and "yielded no symbols" in out
-    assert "potentially sensitive" in out and "found 774 code" in out
-    assert "AST extraction" not in out and "next: run" not in out  # progress + hints
-    assert "verbose=True" in out and "graph.json ready" in out
-
-    full = server.graphlore_build(".", verbose=True)
-    assert "AST extraction: 200/774" in full and "next: run" in full
-
-
 def test_build_writes_graphlore_s_own_graph_html(tmp_path, monkeypatch):
-    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
-    _fake_build(monkeypatch, _BUILD_LOG, writes=tmp_path / "graphify-out")
+    _fake_native(monkeypatch, tmp_path, [])
     out = server.graphlore_build(".")
-    page = tmp_path / "graphify-out" / "graph.html"
+    page = tmp_path / "graphlore-out" / "graph.html"
     assert "graph.html written" in out and server.viz.is_ours(page)
     page.unlink()
-    assert "graph.html" not in server.graphlore_build(".", no_viz=True)
-    assert not page.exists()
+    # no switch leaves it out: every build writes it again, an update too
+    assert "graph.html written" in server.graphlore_build(".", update=True)
+    assert page.exists()
 
 
 def _viz_graph():
@@ -5004,7 +4878,7 @@ def test_graph_html_shows_what_graphlore_s_tools_find(tmp_path, monkeypatch):
     # by its place in graph.json, and the edges graphlore resolves for graphify
     _module_call_project(tmp_path)
     _write(tmp_path, "node_modules/lib/x.js", "module.exports = 1;\n")
-    gp = tmp_path / "graphify-out" / "graph.json"
+    gp = tmp_path / "graphlore-out" / "graph.json"
     graph = json.loads(gp.read_text(encoding="utf-8"))
     graph["nodes"].append({"id": "vend", "label": "x.js", "source_file": "node_modules/lib/x.js",
                            "source_location": "L1", "file_type": "code"})
@@ -5065,8 +4939,8 @@ def test_graph_html_carries_the_remote_of_its_repository(tmp_path, monkeypatch):
     import subprocess
 
     import pytest
-    (tmp_path / "graphify-out").mkdir()
-    gp = tmp_path / "graphify-out" / "graph.json"
+    (tmp_path / "graphlore-out").mkdir()
+    gp = tmp_path / "graphlore-out" / "graph.json"
     gp.write_text(json.dumps(_viz_graph()), encoding="utf-8")
     git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@example.com"]
     try:
@@ -5082,37 +4956,37 @@ def test_graph_html_carries_the_remote_of_its_repository(tmp_path, monkeypatch):
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     server._GRAPH_CACHE.clear()
     server._VIZ_ANALYSIS.clear()
-    server._write_viz(tmp_path / "graphify-out" / "graph.json")
-    data = _graph_html_data(tmp_path / "graphify-out" / "graph.html")
+    server._write_viz(tmp_path / "graphlore-out" / "graph.json")
+    data = _graph_html_data(tmp_path / "graphlore-out" / "graph.html")
     assert data["source"] == {"host": "github", "web": "https://github.com/o/r",
                               "commit": head, "prefix": ""}
     # no remote: no link, and the page says nothing of one
     subprocess.run([*git, "remote", "remove", "origin"], check=True)
-    server._write_viz(tmp_path / "graphify-out" / "graph.json")
-    assert "source" not in _graph_html_data(tmp_path / "graphify-out" / "graph.html")
+    server._write_viz(tmp_path / "graphlore-out" / "graph.json")
+    assert "source" not in _graph_html_data(tmp_path / "graphlore-out" / "graph.html")
 
 
 def test_graph_html_says_when_it_has_no_findings(tmp_path, monkeypatch):
     project, other = tmp_path / "proj", tmp_path / "other"
     for d in (project, other):
-        (d / "graphify-out").mkdir(parents=True)
-        (d / "graphify-out" / "graph.json").write_text(json.dumps(_viz_graph()), encoding="utf-8")
+        (d / "graphlore-out").mkdir(parents=True)
+        (d / "graphlore-out" / "graph.json").write_text(json.dumps(_viz_graph()), encoding="utf-8")
     monkeypatch.setattr(server.config, "PROJECT_DIR", project)
     server._GRAPH_CACHE.clear()
     server._VIZ_ANALYSIS.clear()
     # a graph the tools do not read (a build of another path) has none, and says so
-    note = server._write_viz(other / "graphify-out" / "graph.json")
+    note = server._write_viz(other / "graphlore-out" / "graph.json")
     assert "no findings" in note and "graphlore_project" in note
-    assert "analysis" not in _graph_html_data(other / "graphify-out" / "graph.html")
+    assert "analysis" not in _graph_html_data(other / "graphlore-out" / "graph.html")
     # whatever the graph's size, the page carries unreferenced code
-    server._write_viz(project / "graphify-out" / "graph.json")
-    a = _graph_html_data(project / "graphify-out" / "graph.html")["analysis"]
+    server._write_viz(project / "graphlore-out" / "graph.json")
+    a = _graph_html_data(project / "graphlore-out" / "graph.html")["analysis"]
     assert "rows" in a["unreferenced"] and "skipped" not in a["unreferenced"]
     # a tool that fails costs its finding, never the page
     server._VIZ_ANALYSIS.clear()
     monkeypatch.setattr(server, "graphlore_surprises", lambda **kw: 1 / 0)
-    note = server._write_viz(project / "graphify-out" / "graph.json")
-    a = _graph_html_data(project / "graphify-out" / "graph.html")["analysis"]
+    note = server._write_viz(project / "graphlore-out" / "graph.json")
+    a = _graph_html_data(project / "graphlore-out" / "graph.html")["analysis"]
     assert "surprises" not in a and "ZeroDivisionError" in a["notes"][0] and "missing" in note
     page = server.viz.TEMPLATE.read_text(encoding="utf-8")
     assert "come with the" in page and '"#f=" + encodeURIComponent' in page
@@ -5141,7 +5015,7 @@ def test_the_viewer_keeps_its_view_in_the_link_and_hands_nodes_to_the_assistant(
 
 
 def test_graph_html_follows_the_names_and_the_graph(tmp_path, monkeypatch):
-    out = tmp_path / "graphify-out"
+    out = tmp_path / "graphlore-out"
     out.mkdir()
     (out / "graph.json").write_text(json.dumps(_viz_graph()), encoding="utf-8")
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
@@ -5161,29 +5035,19 @@ def test_graph_html_follows_the_names_and_the_graph(tmp_path, monkeypatch):
     assert "could not be read" in server._write_viz(out / "broken.json")
 
 
-def test_build_log_that_cannot_be_condensed_is_returned_whole(tmp_path, monkeypatch):
-    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
-    assert server._condense_build_log("ok") == "ok"  # never emptier than the log
-    _fake_build(monkeypatch, "ERROR (exit 2):\n  step 3/9 (33%) blew up")
-    assert server.graphlore_build(".") == "ERROR (exit 2):\n  step 3/9 (33%) blew up"
-
-
 def test_build_outside_the_project_says_the_graph_is_not_read(tmp_path, monkeypatch):
     project, sibling = tmp_path / "proj", tmp_path / "sibling"
     project.mkdir()
     sibling.mkdir()
-    monkeypatch.setattr(server.config, "PROJECT_DIR", project)
+    _fake_native(monkeypatch, project, [])
     monkeypatch.setattr(server, "RESTRICT_PATHS", False)
-    _fake_build(monkeypatch, "wrote graph.json: 1 nodes, 0 edges", sibling / "graphify-out")
     out = server.graphlore_build(str(sibling), code_only=True)
     assert "will NOT see it" in out and f'graphlore_project("{sibling}")' in out
     assert "graph.json ready" not in out
     assert "not found" in server.graphlore_overview()  # the read tools really don't
 
-    # a subfolder of the project is the same case: graphify writes inside it
+    # a subfolder of the project is the same case: the build writes inside it
     (project / "pkg").mkdir()
-    _fake_build(monkeypatch, "wrote graph.json: 1 nodes, 0 edges",
-                project / "pkg" / "graphify-out")
     assert "will NOT see it" in server.graphlore_build("pkg")
 
     # ...and switching makes the same graph readable
@@ -5204,7 +5068,7 @@ def test_project_reports_switches_and_refuses(tmp_path, monkeypatch):
 
     _write_graph(other, {"nodes": [{"id": "A", "label": "A"}], "links": []})
     # the output directory itself is accepted and resolved to its project
-    data = json.loads(server.graphlore_project(str(other / "graphify-out"), as_json=True))
+    data = json.loads(server.graphlore_project(str(other / "graphlore-out"), as_json=True))
     assert data["switched"] is True and data["project_dir"] == str(other)
     assert data["previous_project_dir"] == str(project) and data["nodes"] == 1
     assert server.config.PROJECT_DIR == other
@@ -5226,18 +5090,112 @@ def test_build_notes_an_unignored_output_dir(tmp_path, monkeypatch):
         pytest.skip("git not available")
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     git = _git_init(tmp_path)
-    _fake_build(monkeypatch, "wrote graph.json: 1 nodes, 0 edges", tmp_path / "graphify-out")
+    _fake_native(monkeypatch, tmp_path, [])
     out = server.graphlore_build(".")
     assert "neither ignored nor tracked by git" in out and ".gitignore" in out
-    assert not (tmp_path / "graphify-out" / ".gitignore").exists()  # it only says so
+    assert not (tmp_path / "graphlore-out" / ".gitignore").exists()  # it only says so
 
-    (tmp_path / ".gitignore").write_text("graphify-out/\n", encoding="utf-8")
+    (tmp_path / ".gitignore").write_text("graphlore-out/\n", encoding="utf-8")
     assert "neither ignored" not in server.graphlore_build(".")
 
     (tmp_path / ".gitignore").unlink()
     git("add", "-A")  # tracked on purpose (a shared graph) is not warned about either
     assert "neither ignored" not in server.graphlore_build(".")
     assert server._out_dir_git_note(tmp_path / "nowhere") == ""
+
+
+def _legacy_graph(root):
+    """A graph built before 0.9.0: graphify-out/ with graphify's labels file."""
+    old = root / "graphify-out"
+    (old / "cache").mkdir(parents=True)
+    (old / "graph.json").write_text(json.dumps({
+        "nodes": [{"id": "old", "label": "old.py", "source_file": "old.py", "community": 0}],
+        "links": [],
+    }), encoding="utf-8")
+    (old / ".graphify_labels.json").write_text('{"0": "Legacy name"}', encoding="utf-8")
+    (old / "cache" / "graphlore-native.bin").write_bytes(b"facts")
+    return old
+
+
+def test_a_graph_under_graphify_out_is_still_read(tmp_path, monkeypatch):
+    from graphlore import hooks
+
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    old = _legacy_graph(tmp_path)
+    assert server._graph_path() == old / "graph.json"
+    assert hooks._graph_file(tmp_path) == old / "graph.json"
+    assert server._read_labels() == {"0": "Legacy name"}
+    data = json.loads(server.graphlore_overview(as_json=True))
+    assert data["nodes"] == 1
+    # both there: the new one is read
+    new = tmp_path / "graphlore-out"
+    new.mkdir()
+    (new / "graph.json").write_text(json.dumps({"nodes": [], "links": []}), encoding="utf-8")
+    assert server._graph_path() == new / "graph.json"
+    assert server.config.out_dir_names() == ("graphlore-out", "graphify-out")
+    assert server._in_out_dir("graphify-out/graph.json") and server._in_out_dir("graphlore-out")
+    assert not server._in_out_dir("graphify-outer/x.py")
+
+
+def test_set_labels_on_a_legacy_graph_writes_the_new_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    old = _legacy_graph(tmp_path)
+    out = server.graphlore_set_labels('{"0": "Renamed"}')
+    assert ".graphlore_labels.json updated" in out
+    assert json.loads((old / ".graphlore_labels.json").read_text()) == {"0": "Renamed"}
+    assert not (old / ".graphify_labels.json").exists()
+
+
+def test_a_build_moves_graphify_out_to_graphlore_out(tmp_path, monkeypatch):
+    calls = []
+    _fake_native(monkeypatch, tmp_path, calls)
+    seen = []
+    build = server.engine.build
+
+    def check(target, **kw):   # the engine finds the cache where it writes
+        seen.append((target / "graphlore-out" / "cache" / "graphlore-native.bin").read_bytes())
+        return build(target, **kw)
+
+    monkeypatch.setattr(server.engine, "build", check)
+    _legacy_graph(tmp_path)
+    out = server.graphlore_build(".", update=True)
+    assert "moved graphify-out/ to graphlore-out/" in out
+    assert seen == [b"facts"] and not (tmp_path / "graphify-out").exists()
+    new = tmp_path / "graphlore-out"
+    assert json.loads((new / ".graphlore_labels.json").read_text()) == {"0": "Legacy name"}
+    assert not (new / ".graphify_labels.json").exists()
+    assert "moved" not in server.graphlore_build(".")   # once
+
+
+def test_a_tracked_graphify_out_is_left_where_it_is(tmp_path, monkeypatch):
+    import shutil as _sh
+
+    import pytest
+    if _sh.which("git") is None:
+        pytest.skip("git not available")
+    git = _git_init(tmp_path)
+    _fake_native(monkeypatch, tmp_path, [])
+    _legacy_graph(tmp_path)
+    git("add", "-A")
+    out = server.graphlore_build(".")
+    assert "graphify-out/ is tracked by git, so it was left in place" in out
+    assert "saved community names copied" in out
+    assert (tmp_path / "graphify-out" / "graph.json").is_file()
+    new = tmp_path / "graphlore-out"
+    assert json.loads((new / ".graphlore_labels.json").read_text()) == {"0": "Legacy name"}
+    assert server._graph_path() == new / "graph.json"
+
+
+def test_an_out_dir_set_by_name_is_used_as_given(tmp_path, monkeypatch):
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setattr(server.config, "OUT_DIR_EXPLICIT", True)
+    old = _legacy_graph(tmp_path)
+    assert server._graph_path() == tmp_path / "graphlore-out" / "graph.json"
+    assert server.config.migrate_out_dir(tmp_path) == ""
+    assert old.is_dir() and not (tmp_path / "graphlore-out").exists()
+    monkeypatch.setattr(server.config, "OUT_DIR_NAME", "graphify-out")
+    assert server._graph_path() == old / "graph.json"
+    assert server.config.out_dir_names() == ("graphify-out",)
 
 
 # --- analysis scope: vendored / external / tests ----------------------------
@@ -6643,7 +6601,7 @@ def test_resolved_edges_leave_a_native_graph_alone(tmp_path, monkeypatch):
     # the native engine resolved these calls itself: nothing is added at read time
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     _module_call_project(tmp_path)
-    gp = tmp_path / "graphify-out" / "graph.json"
+    gp = tmp_path / "graphlore-out" / "graph.json"
     graph = json.loads(gp.read_text(encoding="utf-8"))
     graph["graph"] = {"engine": "graphlore", "schema_version": 2}
     gp.write_text(json.dumps(graph), encoding="utf-8")
@@ -7253,7 +7211,7 @@ def test_no_output_schema_advertised():
             return (await client.list_tools()).tools
 
     tools = asyncio.run(_go())
-    assert len(tools) == 34
+    assert len(tools) == 33
     assert all(t.output_schema is None for t in tools)
     by_name = {t.name: t for t in tools}
     # The wrapper keeps the real signature: parameters and docstrings survive.
@@ -7271,17 +7229,18 @@ def test_tool_functions_stay_plain_strings(project):
     assert server.graphlore_overview.__name__ == "graphlore_overview"
 
 
-def test_cli_error_sets_is_error(tmp_path, monkeypatch):
-    _fake_cli(monkeypatch, tmp_path, lambda argv, **kw: _FakeProc(stderr="boom", returncode=3))
-    res = _call_over_mcp("graphlore_add", {"url": "https://example.com/p"})
-    assert res.is_error is True
-    assert res.content[0].text.startswith("ERROR (exit 3)")
+def test_build_error_sets_is_error(tmp_path, monkeypatch):
+    calls = []
+    _fake_native(monkeypatch, tmp_path, calls)
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "graphify")
+    res = _call_over_mcp("graphlore_build", {"path": "."})
+    assert res.is_error is True and res.structured_content["code"] == "engine"
+    assert res.content[0].text.startswith("ERROR") and calls == []
 
-    _fake_cli(monkeypatch, tmp_path, lambda argv, **kw: _FakeProc(stdout="all good"))
-    res = _call_over_mcp("graphlore_add", {"url": "https://example.com/p"})
-    assert res.is_error is False
-    assert res.structured_content["output"].startswith("all good")
-    assert "deprecated" in res.structured_content["output"]
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "auto")
+    res = _call_over_mcp("graphlore_build", {"path": "."})
+    assert res.is_error is False and res.structured_content["engine"] == "native"
+    assert res.structured_content["output"].startswith("native engine")
 
 
 def test_structured_off_switch(project, monkeypatch):
@@ -7574,9 +7533,9 @@ def test_build_drift_sees_committed_uncommitted_deleted_renamed_untracked(tmp_pa
 
 def test_build_drift_unreachable_commit(tmp_path, monkeypatch):
     _git, proj = _drift_repo(tmp_path, monkeypatch)
-    g = json.loads((proj / "graphify-out/graph.json").read_text())
+    g = json.loads((proj / "graphlore-out/graph.json").read_text())
     g["built_at_commit"] = "0123456789abcdef0123456789abcdef01234567"
-    (proj / "graphify-out/graph.json").write_text(json.dumps(g))
+    (proj / "graphlore-out/graph.json").write_text(json.dumps(g))
     server._GRAPH_CACHE.clear()
     drift = server._build_drift()
     assert drift.known is False and "not in this clone" in drift.reason
@@ -7621,53 +7580,19 @@ def test_impact_and_subgraph_name_changed_files(tmp_path, monkeypatch):
 
 # --- GRAPHLORE_OFFLINE and repository-text framing --------------------------------
 
-def test_offline_refuses_add_and_deep_build(tmp_path, monkeypatch):
+def test_offline_builds_with_the_native_engine(tmp_path, monkeypatch):
+    # the engine reads local files only, documents included: offline changes nothing
     calls = []
-    _fake_cli(monkeypatch, tmp_path, lambda argv, **kw: calls.append(argv) or _FakeProc("ok"))
-    monkeypatch.setenv("GRAPHLORE_OFFLINE", "1")
-    out = server.graphlore_add("https://arxiv.org/abs/1706.03762")
-    assert out.startswith("ERROR: graphlore_add") and "GRAPHLORE_OFFLINE" in out
-    assert server.graphlore_build(".", mode="deep").startswith("ERROR: graphlore_build")
-    assert calls == []  # neither reached the CLI
-    res = _call_over_mcp("graphlore_add", {"url": "https://example.com/x"})
-    assert res.is_error is True and res.structured_content["code"] == "offline"
-
-
-def test_offline_forces_a_code_only_build(tmp_path, monkeypatch):
-    calls = []
-    _fake_cli(monkeypatch, tmp_path,
-              lambda argv, **kw: calls.append(list(argv)) or _FakeProc("ok"))
+    _fake_native(monkeypatch, tmp_path, calls)
     monkeypatch.setenv("GRAPHLORE_OFFLINE", "1")
     out = server.graphlore_build(".", update=True)
-    assert "--code-only" in calls[-1] and "--update" in calls[-1]
-    assert "GRAPHLORE_OFFLINE: built with --code-only" in out
-    server.graphlore_build(".", cluster_only=True)  # re-clustering reads no source
-    assert "--code-only" not in calls[-1]
-    monkeypatch.delenv("GRAPHLORE_OFFLINE")
-    server.graphlore_build(".")
-    assert "--code-only" not in calls[-1]
-
-
-def test_offline_strips_backend_keys_from_the_cli(tmp_path, monkeypatch):
-    envs = []
-    _fake_cli(monkeypatch, tmp_path,
-              lambda argv, **kw: envs.append(kw.get("env")) or _FakeProc("ok"))
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-    server._run_cli(["label", "."])
-    assert envs[-1] is None  # online: inherited unchanged
-    monkeypatch.setenv("GRAPHLORE_OFFLINE", "1")
-    server._run_cli(["label", "."])
-    assert "OPENAI_API_KEY" not in envs[-1]
-    assert envs[-1]["HF_HUB_OFFLINE"] == "1" and "PATH" in envs[-1]
+    assert out.startswith("native engine") and "GRAPHLORE_OFFLINE" not in out
+    assert calls[-1][1]["documents"] is True and calls[-1][1]["incremental"] is True
 
 
 def test_naming_never_runs_the_graphify_cli(project, monkeypatch):
     # a backend key and a graphify binary used to send "auto" to `graphify label`
-    import pytest
-
     monkeypatch.setenv("GEMINI_API_KEY", "k")
-    monkeypatch.setattr(server.shutil, "which", lambda _b: "/fake/graphify")
-    monkeypatch.setattr(server, "_run_cli", lambda *a, **k: pytest.fail("ran the CLI"))
     auto = json.loads(_run_in_memory(project, "graphlore_label_communities", {"as_json": True}))
     assert auto["method"] == "derived"
     res = _call_over_mcp("graphlore_label_communities", {"method": "cli"})
@@ -8408,36 +8333,6 @@ def test_extractors_say_which_source_files_they_did_not_read(tmp_path, monkeypat
         ".lua": 2, ".swift": 1}
     assert "Not read — no extractor for these source files: 2 .lua." \
         in server.graphlore_package_apis()
-
-
-def test_build_without_a_key_falls_back_to_code_only(project, monkeypatch):
-    # graphify >= 0.9 refuses a default build of a repository with docs when no
-    # LLM key is set: every repository of the polyglot audit has a README
-    monkeypatch.setenv("GRAPHLORE_ENGINE", "graphify")
-    refusal = ("ERROR (exit 1):\nerror: no LLM API key found (8 doc/paper/image file(s) "
-               "need semantic extraction). Or pass --code-only to index just the code.")
-    calls = []
-
-    def fake(args, cwd=None):
-        calls.append(list(args))
-        return "Rebuilt: 5 nodes, 4 edges" if "--code-only" in args else refusal
-
-    monkeypatch.setattr(server, "_run_cli", fake)
-    out = server.graphlore_build(".")
-    assert calls == [[".", "--no-viz"], [".", "--no-viz", "--code-only"]]
-    assert not out.startswith("ERROR") and "built with --code-only" in out
-    # a semantic build asked for by name is not quietly turned into another one
-    calls.clear()
-    out = server.graphlore_build(".", mode="deep")
-    assert len(calls) == 1 and out.startswith("ERROR")
-    # a refusal with code_only already on is returned as it is
-    monkeypatch.setattr(server, "_run_cli", lambda args, cwd=None: refusal)
-    out = server.graphlore_build(".", code_only=True)
-    assert out.startswith("ERROR") and "graphlore_build(code_only=True)" not in out
-    # anything else that names the flag still gets the parameter's name
-    monkeypatch.setattr(server, "_run_cli", lambda args, cwd=None: (
-        "ERROR (exit 2):\nunknown corpus; pass --code-only to index just the code"))
-    assert "graphlore_build(code_only=True)" in server.graphlore_build(".")
 
 
 def test_php_imports_are_module_level():
@@ -9471,7 +9366,7 @@ def test_builtin_search_keeps_vectors_on_disk(tmp_path, monkeypatch):
     idx = search.index_for_project(nodes, edges)
     assert _FakeModel.calls == len(idx.chunks)
     saved = list((tmp_path / "cache").rglob("vectors-*.npz"))
-    assert len(saved) == 1 and not (tmp_path / "p" / "graphify-out" / "vectors").exists()
+    assert len(saved) == 1 and not (tmp_path / "p" / "graphlore-out" / "vectors").exists()
     search._INDEX_CACHE.clear()
     _FakeModel.calls = 0
     again = search.index_for_project(nodes, edges)
@@ -9827,8 +9722,8 @@ def test_mapping_arguments_take_a_json_string(tmp_path, monkeypatch):
 
 
 def test_set_labels_takes_its_names_as_a_json_string(tmp_path, monkeypatch):
-    (tmp_path / "graphify-out").mkdir()
-    (tmp_path / "graphify-out" / "graph.json").write_text(json.dumps(_viz_graph()),
+    (tmp_path / "graphlore-out").mkdir()
+    (tmp_path / "graphlore-out" / "graph.json").write_text(json.dumps(_viz_graph()),
                                                          encoding="utf-8")
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     server._GRAPH_CACHE.clear()
@@ -9985,8 +9880,8 @@ def test_default_replies_stay_under_what_clients_keep(tmp_path, monkeypatch):
 
     fixture = tmp_path / "polyglot"
     shutil.copytree(Path(__file__).parent / "fixtures" / "polyglot", fixture)
-    (fixture / "graphify-out").mkdir()
-    shutil.move(str(fixture / "graph.json"), fixture / "graphify-out" / "graph.json")
+    (fixture / "graphlore-out").mkdir()
+    shutil.move(str(fixture / "graph.json"), fixture / "graphlore-out" / "graph.json")
     monkeypatch.setattr(server.config, "PROJECT_DIR", fixture)
     server._GRAPH_CACHE.clear()
     graph = server._load_graph()
@@ -9994,7 +9889,7 @@ def test_default_replies_stay_under_what_clients_keep(tmp_path, monkeypatch):
     some = next(server._node_id(n) for n in nodes if server._node_label(n).endswith("()"))
     needs = {"node": some, "node_a": some, "node_b": some, "nodes": [some],
              "pattern": "a", "query": "parse", "question": "parse"}
-    skip = {"graphlore_build", "graphlore_add", "graphlore_prune", "graphlore_set_labels",
+    skip = {"graphlore_build", "graphlore_prune", "graphlore_set_labels",
             "graphlore_label_communities", "graphlore_project", "graphlore_locate",
             "graphlore_duplication_scan", "graphlore_query", "graphlore_diff",
             "graphlore_sampling_status"}
@@ -10032,8 +9927,8 @@ def test_agent_evaluation_runs_and_scores_with_the_fake_client(tmp_path):
     run, score = _agents_module("run"), _agents_module("score")
     repo = tmp_path / "proj"
     shutil.copytree(Path(__file__).parent / "fixtures" / "polyglot", repo)
-    (repo / "graphify-out").mkdir()
-    shutil.move(str(repo / "graph.json"), repo / "graphify-out" / "graph.json")
+    (repo / "graphlore-out").mkdir()
+    shutil.move(str(repo / "graph.json"), repo / "graphlore-out" / "graph.json")
     tasks = {
         "repos": {"proj": {"path": str(repo)}},
         "tasks": [
@@ -10072,8 +9967,8 @@ def test_agent_evaluation_baseline_has_no_graphlore_and_repeats_are_scored(tmp_p
     run, score = _agents_module("run"), _agents_module("score")
     repo = tmp_path / "proj"
     shutil.copytree(Path(__file__).parent / "fixtures" / "polyglot", repo)
-    (repo / "graphify-out").mkdir()
-    shutil.move(str(repo / "graph.json"), repo / "graphify-out" / "graph.json")
+    (repo / "graphlore-out").mkdir()
+    shutil.move(str(repo / "graph.json"), repo / "graphlore-out" / "graph.json")
     tasks = {"repos": {"proj": {"path": str(repo)}}, "tasks": [
         {"id": "a", "repo": "proj", "prompt": "Which class does HTTPTransport inherit from?",
          "expect": {"all": ["BaseTransport"]}, "tools": ["graphlore_node_details"]},
@@ -10093,8 +9988,8 @@ def test_agent_evaluation_baseline_has_no_graphlore_and_repeats_are_scored(tmp_p
     plain = next(r for r in rows if r["variant"] == "plain" and r["task"] == "a")
     assert plain["calls"] == ["graphlore_search", "graphlore_node_details"]
     # the baseline's copy has no graph to grep, and the repository keeps its own
-    assert not (tmp_path / "root" / "proj-baseline" / "graphify-out").exists()
-    assert (repo / "graphify-out" / "graph.json").is_file()
+    assert not (tmp_path / "root" / "proj-baseline" / "graphlore-out").exists()
+    assert (repo / "graphlore-out" / "graph.json").is_file()
     assert (out / "fake-plain-a-r1.log").is_file()
     table = {t["variant"]: t for t in score.score(rows, {t["id"]: t for t in tasks["tasks"]})}
     assert table["baseline"]["solved_per_repeat"] == [1, 1]
@@ -10389,13 +10284,18 @@ def test_plugin_manifests_stay_in_sync():
                "gemini": gemini["mcpServers"]["graphlore"]}
     # every manifest builds the same package with the same extras from its own copy
     sources = {k: s["args"][1] for k, s in servers.items()}
+    # (the native engine is a dependency of graphlore itself: no extra brings it)
     assert sources == {
-        "claude": "graphlore[engine,graphify,treesitter,embed] @ ${CLAUDE_PLUGIN_ROOT}",
-        "agent": "graphlore[engine,graphify,treesitter,embed] @ .",
-        "gemini": "graphlore[engine,graphify,treesitter,embed] @ ${extensionPath}"}
+        "claude": "graphlore[treesitter,embed] @ ${CLAUDE_PLUGIN_ROOT}",
+        "agent": "graphlore[treesitter,embed] @ .",
+        "gemini": "graphlore[treesitter,embed] @ ${extensionPath}"}
     pyproject = (root / "pyproject.toml").read_text()
-    for extra in ("engine", "graphify", "treesitter", "embed"):
+    for extra in ("treesitter", "embed"):
         assert f"\n{extra} = [" in pyproject, extra
+    # the engine is required; `graphlore[engine]` is kept, empty, for old commands,
+    # and graphify is no extractor of graphlore's any more
+    assert '\n    "graphlore-engine>=' in pyproject and "\nengine = []" in pyproject
+    assert "\ngraphify = [" not in pyproject and '"graphifyy"' not in pyproject
     for s in servers.values():
         assert s["command"] == "uvx" and s["args"][0] == "--from" and s["args"][2] == "graphlore"
         assert s["env"]["GRAPHLORE_TOOLSET"] == "full"
@@ -10437,7 +10337,7 @@ def _review_repo(tmp_path, monkeypatch, changes, extra_nodes=(), extra_edges=(),
     for rel, text in _REVIEW_BASE.items():
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text(text, encoding="utf-8")
-    (tmp_path / ".gitignore").write_text("graphify-out/\n", encoding="utf-8")
+    (tmp_path / ".gitignore").write_text("graphlore-out/\n", encoding="utf-8")
     git("init", "-q")
     git("config", "user.email", "t@example.com")
     git("config", "user.name", "Test")
@@ -10497,7 +10397,7 @@ def test_review_maps_changed_lines_to_definitions_and_what_depends_on_them(tmp_p
         "pkg/util.py": "def tidy(x):\n    # a comment only\n    return x\n",
     }, built="HEAD")
     # the head graph's lines: the edit moved helper to 4 and compute to 8
-    graph = json.loads((tmp_path / "graphify-out" / "graph.json").read_text())
+    graph = json.loads((tmp_path / "graphlore-out" / "graph.json").read_text())
     for n in graph["nodes"]:
         if n["id"] == "helper":
             n["source_location"] = "L4"
@@ -10513,7 +10413,7 @@ def test_review_maps_changed_lines_to_definitions_and_what_depends_on_them(tmp_p
     graph["links"] += [
         {"source": "core", "target": "limit", "relation": "contains"},
         {"source": "doc", "target": "helper", "relation": "documents"}]
-    (tmp_path / "graphify-out" / "graph.json").write_text(json.dumps(graph))
+    (tmp_path / "graphlore-out" / "graph.json").write_text(json.dumps(graph))
     server._GRAPH_CACHE.clear()
 
     r = change_review.analyze("HEAD~1", "HEAD", build=False)
@@ -10557,10 +10457,10 @@ def test_review_gates_an_introduced_import_cycle_and_an_untested_definition(tmp_
         extra_edges=[{"source": "core", "target": "api", "relation": "imports_from",
                       "source_file": "pkg/core.py", "source_location": "L1"},
                      {"source": "api", "target": "orphan", "relation": "contains"}])
-    graph = json.loads((tmp_path / "graphify-out" / "graph.json").read_text())
+    graph = json.loads((tmp_path / "graphlore-out" / "graph.json").read_text())
     for n in graph["nodes"]:
         n["source_location"] = {"helper": "L4", "compute": "L8"}.get(n["id"], n["source_location"])
-    (tmp_path / "graphify-out" / "graph.json").write_text(json.dumps(graph))
+    (tmp_path / "graphlore-out" / "graph.json").write_text(json.dumps(graph))
     (tmp_path / ".graphlore-layers.json").write_text(json.dumps(
         {"pkg/core.py": [], "pkg/api.py": ["pkg/core.py"]}))
     server._GRAPH_CACHE.clear()
@@ -10598,6 +10498,11 @@ def test_review_refuses_what_it_cannot_review(tmp_path, monkeypatch, capsys):
     assert change_review.run("HEAD~1", "HEAD~1", build=False) == 2
     assert "not the commit checked out" in capsys.readouterr().err
     assert change_review.run("HEAD~1", "HEAD", build=False, fail_on=("bogus",)) == 2
+    # a graph that must be built, where it cannot be: graphify is no extractor now
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "graphify")
+    assert change_review.run("HEAD~1", "HEAD") == 2
+    assert "cannot be built here" in capsys.readouterr().err
+    monkeypatch.delenv("GRAPHLORE_ENGINE")
     # through the console script, with the same codes
     assert cli.main(["review", "--project", str(tmp_path), "--no-build"]) == 2
 
@@ -10643,7 +10548,7 @@ def _hook_project(tmp_path, monkeypatch, nodes=None):
         {"id": "c", "label": "compute()", "source_file": "a.py", "source_location": "L1"},
         {"id": "x", "label": "requests", "type": "external"},
     ]
-    out = proj / "graphify-out"
+    out = proj / "graphlore-out"
     out.mkdir()
     (out / "graph.json").write_text(json.dumps(
         {"built_at_commit": git("rev-parse", "HEAD"), "nodes": nodes, "links": []}))
@@ -10790,9 +10695,9 @@ def test_review_names_the_definitions_a_change_removes(tmp_path, monkeypatch):
 
     git("rm", "-q", "pkg/util.py")
     git("commit", "-qm", "drop util")
-    graph = json.loads((tmp_path / "graphify-out" / "graph.json").read_text())
+    graph = json.loads((tmp_path / "graphlore-out" / "graph.json").read_text())
     graph["built_at_commit"] = git("rev-parse", "HEAD")
-    (tmp_path / "graphify-out" / "graph.json").write_text(json.dumps(graph))
+    (tmp_path / "graphlore-out" / "graph.json").write_text(json.dumps(graph))
     server._GRAPH_CACHE.clear()
 
     r = change_review.analyze("HEAD~2", "HEAD", build=False)
@@ -11159,6 +11064,272 @@ def test_scip_paths_follow_the_index_s_project_root(tmp_path):
                     apart, "apart")
     assert apart.documents == 1 and apart.defs[_SYM + "f()."] == ("z.py", 1)
     assert "made in another directory" in apart.errors[0]
+
+
+_GO = "scip-go gomod example.com/m 1 `example.com/m`/"
+_STD = "scip-go gomod github.com/golang/go/src go1.24 `net/http`/"
+_CS = "scip-dotnet nuget . . App/"
+
+
+def test_scip_reads_go_and_csharp_symbols(tmp_path, monkeypatch):
+    from graphlore import resolve, scip
+
+    for sym, name in [(_STD, "http"), ("scip-go gomod x 1 `github.com/go-chi/chi/v5`/", "chi"),
+                      (_GO + "Mux#Route().", "Route"), (_CS + "R#`.ctor`(+1).", "R"),
+                      (_CS + "R#`.cctor`().", "R"), (_CS + "R#`.ctor`().(x)", "")]:
+        assert scip.bare_name(sym) == name, sym
+    files = {
+        "m.go": ('package m\nimport "net/http"\ntype Mux struct{}\n'
+                 "func (mx *Mux) Route() { http.Get() }\n"),
+        "a.cs": ("\ufeffusing System;\nclass Maybe<T> {}\n"
+                 "static class Maybe { public static void Just() {} }\n"
+                 "class OptionAttribute : Attribute {\n  public OptionAttribute() {} }\n"
+                 "class R { public R() {} }\nclass Use {\n  [Option] public int X;\n"
+                 "  void Run() { Maybe.Just(); var r = new R(); }\n}\n"),
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+
+    def node(nid, label, file, line, end=None):
+        return {"id": nid, "label": label, "source_file": file, "source_location": f"L{line}",
+                "file_type": "code", "end_line": end or line}
+
+    nodes = [node("m", "m.go", "m.go", 1, 4), node("mux", "Mux", "m.go", 3),
+             node("route", ".Route()", "m.go", 4),
+             node("a", "a.cs", "a.cs", 1, 10), node("maybe_t", "Maybe", "a.cs", 2),
+             node("maybe", "Maybe", "a.cs", 3), node("just", ".Just()", "a.cs", 3),
+             node("opt", "OptionAttribute", "a.cs", 4, 5),
+             node("opt_ctor", ".OptionAttribute()", "a.cs", 5),
+             node("r", "R", "a.cs", 6), node("r_ctor", ".R()", "a.cs", 6),
+             node("use", "Use", "a.cs", 7, 10), node("x", ".X", "a.cs", 8),
+             node("run", ".Run()", "a.cs", 9)]
+    links = [{"source": s, "target": t, "relation": rel} for s, t, rel in [
+        ("m", "mux", "contains"), ("mux", "route", "method"), ("a", "maybe_t", "contains"),
+        ("a", "maybe", "contains"), ("maybe", "just", "method"), ("a", "opt", "contains"),
+        ("opt", "opt_ctor", "method"), ("a", "r", "contains"), ("r", "r_ctor", "method"),
+        ("a", "use", "contains"), ("use", "x", "contains"), ("use", "run", "method")]]
+    for s, t, rel, line in [("run", "maybe", "references", 9), ("run", "just", "calls", 9),
+                            ("run", "r_ctor", "calls", 9), ("x", "opt", "references", 8)]:
+        links.append({"source": s, "target": t, "relation": rel, "confidence": "INFERRED",
+                      "source_file": "a.cs", "source_location": f"L{line}"})
+    _write_graph(tmp_path, {"nodes": nodes, "links": links})
+    index = _scip_index(tmp_path, {
+        "m.go": [
+            _scip_occ([2, 5, 8], _GO + "Mux#", roles=1),
+            _scip_occ([3, 15, 20], _GO + "Mux#Route().", roles=1),
+            # an import writes the package's path; a use, its name
+            _scip_occ([1, 8, 16], _STD, roles=8), _scip_occ([3, 25, 29], _STD, roles=8),
+            _scip_occ([3, 30, 33], _STD + "Get().", roles=8),
+            # the method's receiver: what holds it, said by the containment edge
+            _scip_occ([3, 10, 13], _GO + "Mux#", roles=8),
+        ],
+        "a.cs": [
+            # two namesakes, one symbol (scip-dotnet writes no type parameters)
+            _scip_occ([1, 6, 11], _CS + "Maybe#", roles=1),
+            _scip_occ([2, 13, 18], _CS + "Maybe#", roles=1),
+            _scip_occ([2, 40, 44], _CS + "Maybe#Just().", roles=1),
+            _scip_occ([3, 6, 21], _CS + "OptionAttribute#", roles=1),
+            _scip_occ([4, 9, 24], _CS + "OptionAttribute#`.ctor`().", roles=1),
+            _scip_occ([5, 6, 7], _CS + "R#", roles=1),
+            _scip_occ([5, 17, 18], _CS + "R#`.ctor`().", roles=1),
+            _scip_occ([6, 6, 9], _CS + "Use#", roles=1),
+            _scip_occ([7, 22, 23], _CS + "Use#X.", roles=1),
+            _scip_occ([8, 7, 10], _CS + "Use#Run().", roles=1),
+            # after the file's byte-order mark
+            _scip_occ([0, 6, 12], "scip-dotnet nuget . . System/", roles=8),
+            _scip_occ([7, 3, 9], _CS + "OptionAttribute#`.ctor`().", roles=8),
+            _scip_occ([8, 15, 20], _CS + "Maybe#", roles=8),
+            _scip_occ([8, 21, 25], _CS + "Maybe#Just().", roles=8),
+            # `new R()`: the type, no constructor
+            _scip_occ([8, 41, 42], _CS + "R#", roles=8),
+        ],
+    })
+    (tmp_path / "index.scip").write_bytes(index)
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.delenv("GRAPHLORE_SCIP", raising=False)
+    server._GRAPH_CACHE.clear()
+    idx = scip.load()
+    assert idx is not None and idx.mismatched == 0
+    assert idx.defs_of(_CS + "Maybe#") == [("a.cs", 2), ("a.cs", 3)]
+    # a constructor the source does not declare is its type's
+    assert idx.defs_of(_CS + "Use#`.ctor`().") == [("a.cs", 7)]
+    assert scip.constructed_type(_CS + "Use#Run().") is None
+    nodes, edges = server._nodes_edges(server._load_graph())
+    r = resolve._resolved(nodes, edges)
+    assert r.precision is not None
+    by = {(e["source"], e["target"], e["relation"]): e for e in r.edges}
+    # the second namesake, a call of its method, an attribute's constructor
+    # where the graph names its type: confirmed
+    for key in [("run", "maybe", "references"), ("run", "just", "calls"),
+                ("x", "opt", "references")]:
+        assert by[key].get("scip") == "confirmed", key
+    # a constructor where the index names its type: not contradicted
+    assert "scip" not in by[("run", "r_ctor", "calls")]
+    assert r.precision["contradicted"] == 0
+    # what the source names and the graph lacks: the type `new R()` builds;
+    # never the receiver of a method
+    added = {(e["source"], e["target"]) for e in r.edges if e.get("scip") == "added"}
+    assert added == {("run", "r")}
+
+
+def test_scip_adds_reads_and_writes_of_state(tmp_path, monkeypatch):
+    from graphlore import resolve
+
+    (tmp_path / "c.go").write_text(
+        "package m\ntype C struct{ Use string }\n"
+        'func New() *C { return &C{Use: "x"} }\n'
+        'func Get(c *C) string { c.Use = "y"; return c.Use }\n'
+        "func Read(c *C) string { return c.Use }\n", encoding="utf-8")
+
+    def node(nid, label, line, kind, end=None):
+        return {"id": nid, "label": label, "source_file": "c.go", "source_location": f"L{line}",
+                "file_type": "code", "end_line": end or line, "kind": kind}
+
+    nodes = [node("f", "c.go", 1, "file", 5), node("c", "C", 2, "struct"),
+             node("use", ".Use", 2, "property"), node("new", "New()", 3, "function"),
+             node("get", "Get()", 4, "function"), node("read", "Read()", 5, "function")]
+    links = [{"source": s, "target": t, "relation": "contains"}
+             for s, t in [("f", "c"), ("c", "use"), ("f", "new"), ("f", "get"), ("f", "read")]]
+    _write_graph(tmp_path, {"nodes": nodes, "links": links})
+    occs = [_scip_occ(r, _GO + sym, roles=1) for r, sym in [
+        ([1, 5, 6], "C#"), ([1, 17, 20], "C#Use."), ([2, 5, 8], "New()."),
+        ([3, 5, 8], "Get()."), ([4, 5, 9], "Read().")]]
+    occs += [_scip_occ(r, _GO + "C#Use.") for r in ([2, 26, 29], [3, 26, 29], [3, 46, 49],
+                                                   [4, 34, 37])]
+    (tmp_path / "index.scip").write_bytes(_scip_index(tmp_path, {"c.go": occs}))
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.delenv("GRAPHLORE_SCIP", raising=False)
+    server._GRAPH_CACHE.clear()
+    nodes, edges = server._nodes_edges(server._load_graph())
+    added = {(e["source"], e["target"]): e["relation"]
+             for e in resolve._resolved(nodes, edges).edges if e.get("scip") == "added"}
+    # a composite literal's key and an assignment write the field; a use reads it
+    assert added == {("new", "use"): "writes", ("get", "use"): "writes", ("read", "use"): "reads"}
+
+
+def test_scip_reads_typescript_symbols(tmp_path, monkeypatch):
+    from graphlore import resolve, scip
+
+    ts = "scip-typescript npm demo 1.0 `o.ts`/"
+    assert scip.bare_name(ts + "Options#`<get>body`().") == "body"
+    assert scip.bare_name(ts + "Options#`<constructor>`().") == "Options"
+    (tmp_path / "o.ts").write_text(
+        'import * as u from "./u.js";\nexport class Options {\n  constructor() {}\n'
+        "  get body() { return 1; }\n  set body(v) {}\n}\n"
+        'export function run(o: Options) { return o.body + o["body"] + u.f(); }\n'
+        "const x = new Options();\n", encoding="utf-8")
+
+    def node(nid, label, line, end=None):
+        return {"id": nid, "label": label, "source_file": "o.ts", "source_location": f"L{line}",
+                "file_type": "code", "end_line": end or line}
+
+    nodes = [node("f", "o.ts", 1, 8), node("opt", "Options", 2, 6),
+             node("ctor", ".constructor()", 3), node("get", ".body()", 4),
+             node("set", ".body()", 5), node("run", "run()", 7)]
+    links = [{"source": s, "target": t, "relation": "contains"}
+             for s, t in [("f", "opt"), ("opt", "ctor"), ("opt", "get"), ("opt", "set"),
+                          ("f", "run")]]
+    for src, tgt, rel, line in [("run", "get", "reads", 7), ("f", "ctor", "calls", 8),
+                                ("f", "opt", "calls", 8)]:
+        links.append({"source": src, "target": tgt, "relation": rel, "confidence": "INFERRED",
+                      "source_file": "o.ts", "source_location": f"L{line}"})
+    _write_graph(tmp_path, {"nodes": nodes, "links": links})
+    occs = [_scip_occ(r, ts + sym, roles=1) for r, sym in [
+        ([1, 13, 20], "Options#"), ([2, 2, 13], "Options#`<constructor>`()."),
+        ([3, 6, 10], "Options#`<get>body`()."), ([4, 6, 10], "Options#`<set>body`()."),
+        ([6, 16, 19], "run().")]]
+    # every use of a property names both accessors; a member may be written as
+    # a string; an import names its module by the path it writes
+    occs += [_scip_occ(r, ts + sym) for r, sym in [
+        ([6, 43, 47], "Options#`<get>body`()."), ([6, 43, 47], "Options#`<set>body`()."),
+        ([6, 52, 58], "Options#`<get>body`()."), ([6, 52, 58], "Options#`<set>body`()."),
+        ([7, 14, 21], "Options#`<constructor>`().")]]
+    occs.append(_scip_occ([0, 19, 27], "scip-typescript npm demo 1.0 `u.ts`/"))
+    (tmp_path / "index.scip").write_bytes(_scip_index(tmp_path, {"o.ts": occs}))
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.delenv("GRAPHLORE_SCIP", raising=False)
+    server._GRAPH_CACHE.clear()
+    idx = scip.load()
+    assert idx is not None and idx.mismatched == 0
+    nodes, edges = server._nodes_edges(server._load_graph())
+    r = resolve._resolved(nodes, edges)
+    by = {(e["source"], e["target"], e["relation"]): e for e in r.edges}
+    # `new Options()` is the class's `constructor`, and a use of the class
+    for key in [("run", "get", "reads"), ("f", "ctor", "calls"), ("f", "opt", "calls")]:
+        assert by[key]["scip"] == "confirmed", key
+    # the setter is the same use as the getter, not a second one
+    assert not any(e.get("scip") == "added" for e in r.edges)
+    assert r.precision is not None and r.precision["contradicted"] == 0
+
+
+def test_scip_reads_a_rust_crate_by_its_package_s_name():
+    from graphlore import scip
+
+    crate = "rust-analyzer cargo grep-regex 0.1.14 crate/"
+    lines = ["use grep_regex::RegexMatcher;", "use crate::flags;", "use other::x;"]
+    assert scip._names(lines, 0, 4, 14, 1, crate)
+    assert scip._names(lines, 1, 4, 9, 1, crate)
+    assert not scip._names(lines, 2, 4, 9, 1, crate)
+
+
+def test_scip_reads_java_and_ruby_symbols():
+    from graphlore import scip
+
+    java = "semanticdb maven maven/com.google.code.gson/gson 2.15 com/google/gson/"
+    assert scip.bare_name(java + "JsonPrimitive#`<init>`(+2).") == "JsonPrimitive"
+    assert scip.constructed_type(java + "Gson#`<init>`().") == java + "Gson#"
+    ruby = "scip-ruby gem thor 1 "
+    lines = ["instance = new(args, opts)", "req.options.timeout = timeout", "x.timeout"]
+    # `new` calls `initialize`; a writer is written without its `=`
+    assert scip._names(lines, 0, 11, 14, 1, ruby + "Thor#Base#initialize().")
+    assert scip._names(lines, 1, 12, 19, 1, ruby + "Object#`timeout=`().")
+    assert scip._names(lines, 2, 2, 9, 1, ruby + "Object#timeout().")
+    assert not scip._names(lines, 2, 2, 9, 1, ruby + "Object#other().")
+
+
+def test_scip_reads_scip_clang_definitions(tmp_path):
+    from graphlore import scip
+
+    (tmp_path / "a.h").write_text(
+        "typedef struct\n{\n    int n;\n} buffer;\n\nclass Db {\n  void Run();\n};\n",
+        encoding="utf-8")
+    (tmp_path / "a.cc").write_text(
+        "#include \"a.h\"\nusing ns::Status;\nvoid Db::Run() {}\nStatus s;\n", encoding="utf-8")
+    cxx = "cxx . . $ "
+    data = _scip_index(tmp_path, {
+        # `} buffer;` is where scip-clang puts the typedef's name
+        "a.h": [_scip_occ([3, 2, 8], cxx + "buffer#", scip.DEFINITION),
+                # a method declared in its class: a forward definition
+                _scip_occ([6, 7, 10], cxx + "Db#Run(1).", scip.FORWARD_DEFINITION)],
+        "a.cc": [_scip_occ([1, 10, 16], cxx + "Status#", scip.DEFINITION),
+                 _scip_occ([2, 9, 12], cxx + "Db#Run(1).", scip.DEFINITION),
+                 _scip_occ([3, 0, 6], cxx + "Status#")],
+    })
+    idx = scip.Index()
+    scip.read_index(data, tmp_path, idx, "index.scip")
+    # the typedef is where it begins, the line the graph gives it
+    assert idx.defs_of(cxx + "buffer#") == [("a.h", 1)]
+    # the definition and the declaration in the class are both the method
+    assert idx.defs_of(cxx + "Db#Run(1).") == [("a.cc", 3), ("a.h", 7)]
+    # `using ns::Status;` defines nothing: its uses are no answer at all
+    assert idx.defs_of(cxx + "Status#") == []
+    assert not any(o.symbol == cxx + "Status#" for o in idx.refs)
+
+
+def test_scip_reads_what_the_scala_compiler_writes():
+    from graphlore import scip
+
+    sdb = "semanticdb maven . . app/"
+    idx = scip.Index(defs={sdb + "Succ#": ("a.scala", 3), sdb + "Facade.": ("a.scala", 7),
+                           sdb + "Printer#print().": ("a.scala", 4)})
+    # `case Succ(p)` names the case class's companion, which no source defines
+    assert idx.defs_of(sdb + "Succ.") == [("a.scala", 3)]
+    # `export p.print` writes a forwarder no source defines, under the
+    # project's object: no answer, never a library's
+    assert idx.defs_of(sdb + "Facade.print().") == []
+    assert idx.synthetic(sdb + "Facade.print().")
+    assert not idx.synthetic("semanticdb maven . . scala/Int#")
+    assert scip.owner_of(sdb + "Facade.print().") == sdb + "Facade."
 
 
 def test_scip_matches_a_symbol_by_its_descriptors():

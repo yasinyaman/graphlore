@@ -585,10 +585,24 @@ not reorder the rest, and the same graph gives the same communities on any
 machine. A build starts from the previous graph's communities and repeats the
 partition until a pass returns its own start (when graphify's splits make two
 states alternate, it keeps the one closest to where it began, which a rebuild
-from it keeps too); a first build settles the same way. The previous ids are
+from it keeps too); a first build settles the same way. Leiden starts from the
+groups the communities were split out of, which graph.json keeps as
+`graph.communities.parents`, and a split from the communities themselves.
+Started from the split communities, as it was before, Leiden
+merged the splits again (on zod 355 of 356), the cohesion rule split them
+again a little differently, and settling stopped at its limit of seven
+partitions on 11 of the 45 audit repositories and in a cycle on 4; it now
+reaches a fixed point on all 45 (4.5 partitions on average, 5.2 before) with
+the same communities by every measure below (averages over the 45: modularity
+0.562 → 0.560, in the main directory 87.8% → 88.1%, test nodes in production
+communities 7.6% → 7.6%, agreement with graphify 0.780 → 0.781; agreement with
+the communities before 0.974). On kubernetes an update that changes the graph
+settles in two partitions (2.2 s, 8.1 s before), and an update moves fewer
+nodes to another community: 71 in all on the 45 (three seeded edits each),
+192 before, when 13 of those updates ended in a cycle or at the limit. The previous ids are
 kept by overlap, and a saved name stays while its community's members are the
 same or a strict majority of both its old and new members; others are dropped
-from `.graphify_labels.json`, and the build says how many.
+from `.graphlore_labels.json` (graphify's `.graphify_labels.json` is read when it is the only one), and the build says how many.
 
 On the 31 audit repositories, against graphify's communities on its own graphs
 (`benchmarks/compare_engines.py REPO --communities`, averages per repository):
@@ -625,11 +639,58 @@ Every build writes `<out dir>/cache/graphlore-native.bin`: each file's facts
 with its size, modification time and content hash, for this engine version and
 these build options. `update=True` reuses the facts of a file whose size and
 modification time are unchanged (and older than the cache by two seconds), or
-whose content hashes the same, and parses the rest; resolution and communities
-run over the whole project, so an update writes the graph a full build would
-(a test checks), and the nodes of deleted files go. A cache from another
+whose content hashes the same, and parses the rest. A cache from another
 version or other options, or one that cannot be read, means a full parse.
 `verbose=True` shows the time per phase.
+
+Resolution is incremental too (`engine/src/resolve/trace.rs`, `reuse.rs`).
+While a file's references are resolved, the engine records what it read: the
+files whose facts it looked at, the keys it asked of the project-wide indexes
+(a name looked up and not found included) and the import uses it noted. Every
+build writes `<out dir>/cache/graphlore-resolved.bin`: each file's edges with
+those reads, a print of each file (a hash of its facts, its scope and its node
+ids) and a print of each key asked (what the index holds there). An update
+takes a file's edges from there when its own print, the prints of the files it
+read and the prints of the keys it asked are all unchanged, and resolves the
+rest; another set of paths, other manifests or another engine resolves every
+file. Communities and the passes over the whole graph (dispatch, HTTP,
+resources, coupling) run every time. The caches of resolution are emptied at
+each file but the bases of each type, which carry what working them out read,
+so a cached answer hides no read from the file that takes it. An update writes
+the graph a full build of the same tree writes, byte for byte:
+`tests/incremental.rs` holds it on small projects (a file read by others, a
+name defined elsewhere later), `benchmarks/incremental_check.py` with seeded
+edits on whole repositories.
+
+What a file reads of another is recorded as all of it or as its declarations
+only (`trace::part`): the definitions, the references written in declarations
+(bases, decorators, a declared result), the locals of classes and namespaces,
+the imports and the file's other declaration facts, its scope and node ids
+(`engine/src/resolve/decl.rs`). Looking up a type, its members and bases, a
+function's signature or a module's names reads the declarations; following a
+function body (typing what it returns when no result is written, the members
+used on a local) reads all of the file. The declarations' print keeps each
+position as its rank among the file's declaration positions: resolution
+compares a file's positions only with one another, so a line added to a
+function body, or a comment, moves every position after it and leaves the
+print as it was. Such an edit resolves the file itself again and the files
+that read its bodies; one that changes a declaration (a method added, a
+signature, what a body without a written result returns) resolves every file
+that read the file. `GRAPHLORE_REUSE_VERIFY=1` resolves every file and says
+which of those whose resolution would have been reused came out otherwise:
+none on the 45 audit repositories (four seeded edits each) or on kubernetes.
+On the 45, the share of files whose resolution an update takes from the last
+build went from 84% to 90–93% (`incremental_check.py`, edits of every kind).
+
+On kubernetes (13,989 files), after an edit of `pkg/kubelet/kubelet.go`, which
+876 other files read:
+
+| edit of `kubelet.go` | files resolved again | update |
+|---|--:|--:|
+| a line added to a function body | 126 | 24 s |
+| a comment line added | 126 | 23 s |
+| a method added | 876 | 53–61 s |
+| before: any line added | 876 | 74 s |
 
 | | full build | update, nothing changed | update, one file changed |
 |---|--:|--:|--:|
@@ -643,6 +704,28 @@ What an update still spends is the whole-project part. On the crates that is
 assembling and resolving (1.8 s and 1.6 s), communities (3.0 s; 5.0 s on a
 first build, which settles from scratch) and writing a 250 MB graph.json
 (1.3 s), while parsing drops from 8.5 s to 0.2 s.
+
+### Build time
+
+Files are read in parallel (rayon), and so are their references resolved:
+each file's resolution is its own (`resolve_file`: the caches of one file are
+emptied at the next, the bases kept across files carry what they read), so
+the files are shared out among workers, each with a project of its own,
+taking the largest first; the results go back to their files' places and are
+put together in file order, so the graph is the same byte for byte with any
+number of workers. A worker builds the indexes again before it starts (on
+kubernetes 3 s and 0.7 GB each), so there is one per thousand files to
+resolve: an update that resolves a few hundred files has one
+(`GRAPHLORE_RESOLVE_THREADS` sets the number, `GRAPHLORE_RESOLVE_TIMES=1`
+prints each worker's time and every file over half a second).
+`GRAPHLORE_TRACE_STATS=1` prints the time each step of reading a file took,
+summed over the threads; on kubernetes most of it is the walk of the
+references (`refs::read`), then the definitions and tree-sitter itself.
+Reading a file asks for a node's child by field name and for a node's kind
+all the time, and tree-sitter answers both by looking the name up anew at
+every call: `parse::Fields::by_field` and `parse::Kinds::kind_str` look each
+up once per language and thread, which halved the time spent reading. On
+kubernetes a full build takes 67 s (117 s before: [benchmark.md](benchmark.md#scale-kubernetes)).
 
 ### Shared state and resources
 
@@ -2025,6 +2108,27 @@ most of what is left is commandline's `GetTypeInfo` polyfill (a definition
 under `#if` for old frameworks that Roslyn, compiling for a current one,
 does not see: 21 rows) and ties between generic overloads.
 
+Go, the same day: `oracle_go.py` now counts a method receiver's type
+(`func (c *Client) Scheme()`) as the declaration it is, not a use the graph
+missed (the method's `Client → method` containment is the edge), and four
+rules its missed method calls showed went in: the element of a named slice or
+map type and of a slice field, an embedded field read by its type's name, the
+named non-struct type a function returns (`Chain(…).Handler(h)`), and the
+types of a function-typed field.
+
+| | Go, before | Go, after |
+|---|---:|---:|
+| edges whose site the compiler has an answer for | 12,284 | 12,317 |
+| of them, to the declaration it names | 12,279 (99.96%) | 12,311 (99.95%) |
+| uses with an edge | 85.2% (19,860) | 85.4% (19,912) |
+| missed method calls | 91 | 53 |
+
+Of the 6 wrong, 4 are `INFERRED` reads of a library value's field that the
+project's type also has (`cur.URL` on a `*http.Request`), and one is a call
+the oracle places on the first line of a multi-line expression. Most of what
+is missed is still a struct literal's field names (`&Command{Use: …}`, left
+out on purpose) and the fields of anonymous structs in test tables.
+
 **C#.** Roslyn is asked the same way (`benchmarks/oracle_csharp.py`: one
 compilation of every `.cs` file of a repository against the runtime's own
 assemblies; a name it cannot bind without the repository's NuGet packages
@@ -2449,6 +2553,69 @@ in `spans.py` as well as in `generic.rs`. `neighbors` listed one row where
 two nodes reference each other. `path` and `explain` read the CLI's default
 `graphify-out/` when `GRAPHLORE_OUT_DIR` named another directory.
 
+### Before graphify goes: the comparison again
+
+Measured again on 2026-11-25 (graphify 0.9.111, engine 0.5.80 with the C#
+and Go sweeps' rules) before the release that drops graphify, with one more
+column: of the calls graphify itself marks `EXTRACTED`, the share the native
+graph has.
+
+| Language | same definition | imports (file pairs) | calls | of graphify's `EXTRACTED` calls | bases | type references |
+|---|--:|--:|--:|--:|--:|--:|
+| Python | 100.0% | 212 / 219 (96%) | 2,947 / 830 (95%) | 639 / 647 (99%) | 73 / 62 (100%) | 944 / 494 (97%) |
+| JavaScript | 93.5% | 250 / 305 (59%) | 1,050 / 2,057 (38%) | 723 / 1,493 (48%) | 1 / 1 (100%) | 104 / 0 |
+| TypeScript | 99.4% | 527 / 634 (83%) | 790 / 687 (98%) | 611 / 623 (98%) | 25 / 20 (100%) | 1,163 / 156 (94%) |
+| TSX | 99.7% | 253 / 316 (80%) | 435 / 456 (95%) | 435 / 456 (95%) | – | 51 / 4 (100%) |
+| Go | 100.0% | 538 / 950 (47%) | 6,772 / 3,167 (99%) | 390 / 416 (94%) | 19 / 14 (100%) | 960 / 355 (100%) |
+| Java | 98.0% | 1,112 / 1,010 (100%) | 6,209 / 5,191 (80%) | 868 / 986 (88%) | 415 / 168 (94%) | 4,293 / 1,962 (98%) |
+| Kotlin | 99.5% | 368 / 333 (95%) | 4,696 / 2,228 (76%) | 1,332 / 1,734 (77%) | 96 / 56 (93%) | 1,449 / 674 (94%) |
+| Scala | 100.0% | 2 / 0 | 83 / 20 (50%) | 10 / 20 (50%) | 21 / 22 (95%) | 48 / 32 (100%) |
+| C# | 93.2% | 337 / 280 (29%) | 3,630 / 2,468 (96%) | 603 / 630 (96%) | 92 / 86 (99%) | 2,357 / 944 (96%) |
+| Rust | 93.3% | 314 / 367 (74%) | 2,098 / 853 (86%) | 635 / 744 (85%) | 51 / 38 (95%) | 1,638 / 898 (89%) |
+| Swift | 96.6% | 174 / 166 (0%) | 5,616 / 2,142 (83%) | 674 / 708 (95%) | 190 / 164 (100%) | 1,855 / 581 (79%) |
+| C | 100.0% | 89 / 76 (100%) | 864 / 791 (100%) | 340 / 340 (100%) | – | 452 / 142 (100%) |
+| C++ | 92.2% | 215 / 217 (99%) | 424 / 255 (52%) | 35 / 156 (22%) | 30 / 5 (100%) | 461 / 224 (95%) |
+| C/C++ headers | 91.9% | 164 / 168 (97%) | 426 / 348 (87%) | 229 / 273 (84%) | 12 / 12 (92%) | 824 / 314 (90%) |
+| Ruby | 99.7% | 42 / 0 | 456 / 375 (69%) | 234 / 330 (71%) | 47 / 15 (93%) | 71 / 0 |
+| PHP | 80.6% | 509 / 505 (100%) | 8,900 / 6,362 (90%) | 4,525 / 4,987 (91%) | 65 / 60 (98%) | 1,482 / 213 (100%) |
+| **All** | **94.2%** | **5,106 / 5,546 (77%)** | **45,396 / 28,230 (84%)** | **12,283 / 14,543 (84%)** | **1,137 / 723 (97%)** | **18,152 / 6,993 (94%)** |
+
+The totals moved little since 0.5.62 (calls 85% → 84%, imports 76% → 77%):
+what the sweeps added are edges graphify does not have either. A call only
+graphify has is a gap only when it is right, so the `EXTRACTED` ones the
+native graph lacks were read at their sites in the six repositories that hold
+most of them:
+
+- **retrofit's JavaScript (725 of the 770 JavaScript ones):** the minified
+  bundles of its documentation site (`website/public/…/scripts`, `Ac() ->
+  Gn()`), which the analysis scope leaves out as vendored.
+- **guzzle (458) and kotlinpoet (384):** names matched to the wrong
+  definition. A `$handler->close()` or `$f->create(…)` in one test is linked
+  to the method of an anonymous class written in another test; `toString(x)`
+  to a local function of another test, `assertThat(ANY.reflectionName())` to
+  the test itself, `Character.isJavaIdentifierPart(code)` to the project's
+  function of that name, `super.addKdoc(…)` to the method it is written in.
+- **retrofit's Java (116), ureq (109):** the same kind: `new
+  ToStringConverterFactory()` to a class nested in another test method, `new
+  ParameterHandler.PartMap<>(…)` to the annotation `@PartMap`,
+  `Request::builder().uri(…)` (the `http` crate's) to ureq's own `uri`.
+  (`verify_graphify.py` checks Rust's with rust-analyzer: none is a confirmed
+  edge the native graph lacks.)
+- **cpr (121 + 44):** the comparison's, not the graph's. `Session::SetOption`
+  has 92 overloads written out of the class; graphify hangs the calls on the
+  declarations in the header and the pairing lands on another overload. Read
+  in the native graph, `SetOption → SetUnixSocket`, `Get → PrepareGet`, `Put →
+  makeRequest` and `prepareCommonShared → prepareProxy` are there, `EXTRACTED`.
+- **faraday (80):** mostly receivers the engine types and graphify guesses
+  (`stack.delete(stub)` on an array, `@names.include?` on a set, `env.body`),
+  and one real gap: a bare name as a hash's value (`{ status: status, body:
+  body }` in `Response#to_hash`) was read as no call at all. It is a case now
+  (`ruby/bare-name-as-a-hash-value`, `found_by("comparison")`) and the engine
+  reads it (12 calls more in faraday, 6 in thor).
+
+So no language keeps graphify for its edges, and 0.9.0 drops it (the
+roadmap below, release B).
+
 ## Roadmap
 
 1. **Phase 1: definitions, spans, containment, headings.** Done.
@@ -2474,12 +2641,15 @@ two nodes reference each other. `path` and `explain` read the CLI's default
      installed, graphify otherwise. `graphlore_add`, `mode="deep"` and
      `no_viz` say they are going, and graphlore writes its own `graph.html`.
      Each engine release is published by pushing its `engine-vX.Y.Z` tag.
-   - **B:** graphify goes: `_run_cli`, the `graphify` extra, `graphlore_add`,
-     `mode`, `no_viz` and `GRAPHLORE_BIN`. Builds write `graphlore-out/` and
-     `.graphlore_labels.json`, and a `graphify-out/` graph is still read.
+   - **B (done in 0.9.0):** graphify goes: `_run_cli`, the `graphify`
+     extra, `graphlore_add`, `mode`, `no_viz` and `GRAPHLORE_BIN`;
+     `graphlore-engine` is a dependency of graphlore. Builds write
+     `graphlore-out/` and `.graphlore_labels.json`; a `graphify-out/` graph
+     is still read, and the first build moves the folder to `graphlore-out/`
+     (cache, communities and names kept; left in place when git tracks it).
    - **C:** what reads graphify's graphs goes: `resolve.py`'s added edges,
      `ImportChecker`'s rejection of name-resolved imports, the
-     `graphify-out/` and `GRAPHIFY_*` fallbacks.
+     `graphify-out/`, `.graphify_labels.json` and `GRAPHIFY_*` fallbacks.
 
    graphify stays a tool of the benchmarks only (`compare_engines.py`,
    `verify_graphify.py`, `polyglot.py --engine graphify`), never a dependency.

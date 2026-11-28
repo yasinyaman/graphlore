@@ -8,8 +8,9 @@ Back to the [README](../README.md) · [Tool reference](tools.md) ·
 
 ## What graphlore adds to the graph it reads
 
-This section is about graphs the graphify CLI built (the deprecated fallback);
-a native graph, the default, has these edges already (see below).
+This section is about graphs the graphify CLI built (before 0.9.0, which removed
+it as an extractor; such a graph is still read); a native graph has these edges
+already (see below).
 
 graphify's local extractor links `from pkg import helper; helper()` to the
 function, but not `from pkg import mod; mod.helper()` — and often not the import
@@ -93,6 +94,315 @@ graph with an index the way the compiler oracles do: on httpx 99.1% of the
 edges the index has an answer for go where it says, and 92.8% of the uses it
 binds to a definition of the graph have an edge (click 97.7% / 91.3%,
 fastapi-template 100% / 92.4%).
+
+### Go and C#
+
+```bash
+go install github.com/scip-code/scip-go/cmd/scip-go@latest   # Go 1.26 builds it; any go on PATH loads the packages
+scip-go --output index.scip                                  # at a module's root
+dotnet tool install --global scip-dotnet
+scip-dotnet index --output index.scip                        # at the solution's directory (it runs dotnet restore)
+```
+
+scip-go indexes one module: in a repository of several, run it in each
+module's directory and list the files, `GRAPHLORE_SCIP=index.scip,grpc/index.scip,…`
+(each index is read by its own root). scip-dotnet loads the projects the
+solution names and needs the SDK they target: a project it cannot load (a
+`net48` target on Linux, a package of a newer runtime, a package with a
+security advisory where warnings are errors: `NuGetAudit=false`) is left out
+of the index, and a source written in a newer C# than the SDK's compiler is
+bound by guesswork, so its answers are not to be believed there.
+
+The two indexers write symbols differently from scip-python, and the reader
+takes both:
+
+- a Go package is named by its import path (`` `net/http`/ ``): its name is
+  the last segment, the one before a major version
+  (`github.com/go-chi/chi/v5` is `chi`), and an import writes the whole path;
+- a C# constructor is `` `.ctor` ``: it is named as its type, as the source
+  writes it and the graph names it, an attribute without its `Attribute`
+  suffix; one the source does not declare (the implicit one) is its type, and
+  a `new T()` the index names only as `T` does not contradict an edge to T's
+  constructor;
+- scip-dotnet gives namesakes one symbol (`Maybe<T>` and `Maybe` are both
+  `` Maybe# ``; a namespace is written by its last part): a symbol defined
+  more than once is every one of its definitions, an edge to any of them is
+  confirmed, and a use of one adds no edge, since which one is not said;
+- a definition's own signature naming what holds it (Go's receiver, `func
+  (mx *Mux) Route(`) adds nothing: the containment edge already says it;
+- a byte-order mark is no character of the first line.
+
+Neither indexer marks a use as a read or a write, so an added edge takes its
+relation from the source after the name: `calls` after a `(`; to a field,
+property or variable, `writes` after an assignment (`=`, `+=`, `++`) or as a
+Go composite literal's key, else `reads`; else `references`.
+
+What the two give, on the audit repositories (the graph of engine 0.5.80):
+
+| Repository | Indexer | Confirmed | Added | Contradicted |
+|---|---|---:|---:|---:|
+| chi | scip-go | 1,547 | 96 | 0 |
+| cobra | scip-go | 3,031 | 730 | 0 |
+| resty | scip-go | 8,617 | 589 | 2 |
+| gin-examples (8 modules) | scip-go | 251 | 27 | 1 |
+| commandline | scip-dotnet | 4,083 | 1,546 | 121 |
+| restsharp | scip-dotnet | 5,885 | 1,331 | 119 |
+| aspnetcore-realworld | scip-dotnet | 1,237 | 163 | 30 |
+| todoapi | scip-dotnet | 252 | 28 | 16 |
+
+`oracle_scip.py` over the four Go repositories: 99.9% of the edges scip-go
+has an answer for go where it says, 89.9% of the uses it binds to a definition
+of the graph have an edge (`go/types` itself, `oracle_go.py`: 99.9% / 86.0%,
+which counts a method's receiver as a use). Most
+of what scip-go adds are keys of composite literals (`Command{Use: "c"}`: the
+field, which the engine does not record) and fields read through a named
+slice type; resty's two contradicted edges are the engine's errors
+(`url.URL.Query` taken for `Request.Query`). Over the four C# repositories
+97.4% / 83.9% (Roslyn on the sources alone, `oracle_csharp.py`, 98.3% on
+commandline and restsharp); of the 240 edges scip-dotnet contradicts there,
+123 Roslyn calls wrong too, and the rest are mostly overload choices the
+engine made, and definitions written twice under `#if` (restsharp's
+`[GeneratedRegex]` methods under `NET7_0_OR_GREATER`, plain ones under
+`#else`): the index is of one target framework, the engine linked the other
+branch, and both are right for some target. Measured with the SDKs the
+repositories name (.NET 9 and 10; `NuGetAudit=false` in the environment, so
+that a package's security advisory does not stop a project from loading).
+
+`benchmarks/conformance.py --scip` reads each conformance case in precise
+mode (it runs the indexer on the case's project), which says which of the
+rules the engine does not follow a compiler's index settles. Of the 715 Go
+and C# cases, the engine alone holds 600; in precise mode 675 hold (Go 314
+of 318, C# 361 of 397): 77 of the 115 the engine leaves open, most of them
+the ones that need types (generic instantiation, a type parameter's core
+type, overloads by argument type, delegates, nullable access, patterns).
+Two cases the engine holds break, both the indexer's errors: scip-go binds
+the `E` of `[S ~[]E, E any]` to the package's type `E`, not to the type
+parameter declared after it, and scip-dotnet takes `Take<T>(T)` where C#
+picks the more specific `Take<T>(List<T>)` (Roslyn agrees with the engine);
+the engine's edge is kept, marked contradicted. `benchmarks/results-conformance-scip.json`
+holds the state.
+
+### TypeScript and JavaScript
+
+```bash
+npm install -g @sourcegraph/scip-typescript
+scip-typescript index --output index.scip                   # where tsconfig.json is
+scip-typescript index --infer-tsconfig --output index.scip  # a JavaScript project with none
+```
+
+It needs no `node_modules` for the project's own names (a library's are then
+unbound, which only leaves them out), but a `tsconfig.json` that `extends` a
+package must find it. The reader takes its forms:
+
+- an accessor is `` `<get>body` `` / `` `<set>body` ``, written `body`, and
+  scip-typescript writes both at every use of the property: occurrences of one
+  name at one range are one use, of whichever their symbols are;
+- a constructor is `` `<constructor>` ``: written as its class (`new
+  Options()`), it is the graph's `.constructor()` node, and a use of the class
+  too;
+- a member read by a string (`x["_zod"]`) and a module named by what an
+  import writes (`from "./util.js"`) are their names.
+
+A namespace import (`import * as z from "zod"`) names the module by an alias;
+its uses are left out as mismatched (19,303 on zod), as an aliased import is
+in Python.
+
+| Repository | Confirmed | Added | Contradicted |
+|---|---:|---:|---:|
+| zod | 14,472 | 3,263 | 33 |
+| got | 3,177 | 597 | 14 |
+| commander | 515 | 117 | 0 |
+| nestjs-realworld | 242 | 59 | 0 |
+| express | 174 | 104 | 0 |
+| express-mongoose-demo | 41 | 8 | 1 |
+
+Over the six, 98.5% of the edges the index has an answer for go where it says
+(`oracle_scip.py`). It was 95.9%: zod's contradicted edges were 301 and got's
+161, the engine's errors of two kinds, which are conformance cases now and
+which it follows. On zod a call through a namespace import (`z.array(…)`)
+went to a method of an object literal named like the module's function
+`array` (a property, no binding of the module); on got `new Error(…)` went to
+a `type Error` that another module declares and does not export (a module's
+declarations are its own: only a script's top level is global). The 91
+TypeScript and JavaScript conformance cases hold in precise mode too.
+
+### Rust
+
+```bash
+rustup component add rust-analyzer
+rust-analyzer scip . --output index.scip                      # at the workspace root (it loads Cargo)
+```
+
+A crate is `` crate/ `` under its package (`rust-analyzer cargo grep-regex
+0.1.14 crate/`), written by the package's name with `_` for `-`, or `crate`
+inside it; a crate renamed in `Cargo.toml` (`printer` for `grep-printer`) is
+an alias, left out as mismatched. Most of what is left out are operators:
+`?`, `!`, `==` and `[]` are occurrences of the standard library's trait
+methods (`branch`, `not`, `eq`, `index`), at a range that writes no name.
+
+| Repository | Confirmed | Added | Contradicted |
+|---|---:|---:|---:|
+| ripgrep | 10,897 | 3,510 | 25 |
+| ureq | 3,173 | 1,433 | 37 |
+| actix-realworld | 588 | 252 | 0 |
+| axum-realworld | 282 | 162 | 3 |
+
+99.3% of the edges the index has an answer for go where it says
+(`oracle_scip.py`). The contradictions read are the engine's: on ureq
+`RequestBuilder::<WithBody>::new` is the `new` of the `impl` for `WithBody`,
+not another `impl`'s, and on ripgrep `self.regex.find(…)` is regex-automata's
+`find`, not the project's (both followed now). rust-analyzer names the function of the `impl Trait for X` a trait method call runs, where the graph names the trait's method: a use bound to a method the graph's target dispatches to (`dispatches_to`) confirms the edge.
+
+### Java
+
+```bash
+scip-java index --output index.scip -- test-compile -DskipTests   # Maven; Gradle and sbt likewise
+```
+
+scip-java runs the build with a compiler plugin (SemanticDB), so the build
+has to work: a Gradle build whose plugins it cannot fetch, or a Maven build
+that fails on a warning of a newer JDK (`-Werror`, `failOnWarning`), gives no
+index. Without a build tool, `javac -Xplugin:semanticdb …` with the
+`semanticdb-javac` jar and then `scip-java index-semanticdb` make one (what
+`conformance.py --scip` does). A constructor is `` `<init>` ``, named as its
+class.
+
+| Repository | Confirmed | Added | Contradicted |
+|---|---:|---:|---:|
+| gson | 16,002 | 3,001 | 385 |
+| spring-petclinic | 655 | 157 | 1 |
+
+93.3% of the edges the index has an answer for go where it says. The index
+first contradicted 1,090 of gson's edges, most of them the engine's choice
+between overloads that differ in a library type: `fromJson("{}",
+Foo.class)` is `fromJson(String, Class)`, not `(String, Type)`;
+`addProperty("x", "1")` is the `String` one, not the `Character` one;
+`value(o == null ? null : o.toString())` is `value(String)`. Those became
+conformance cases and the engine follows them (engine 0.5.80: a class
+literal, a string and a character literal, a cast, a primitive local, both
+branches of `?:` and an object of a library's class each name their type);
+what is left are mostly results of library methods (`value(x.getName())`),
+whose types only the platform's own classes say. The 71 Java conformance
+cases hold in precise mode.
+
+### Ruby
+
+```bash
+gem install scip-ruby
+"$(gem contents scip-ruby | grep /native/scip-ruby)" --index-file index.scip --gem-metadata myproject@1 .
+```
+
+The gem's `scip-ruby` runs only under `bundle exec`; its native binary runs
+anywhere. scip-ruby is Sorbet: `X.new(…)` names `initialize`, a writer
+`timeout=` is written `x.timeout = v`, and the reader takes both.
+
+| Repository | Confirmed | Added | Contradicted |
+|---|---:|---:|---:|
+| thor | 977 | 160 | 3 |
+| faraday | 881 | 243 | 46 |
+| rails-realworld | 42 | 15 | 0 |
+| sinatra-warden | 4 | 0 | 0 |
+
+96.7% of the edges the index has an answer for go where it says. Sorbet does
+not know RSpec: 30 of faraday's 46 contradicted edges are a `let` the engine
+scopes to its `describe` and the index binds to a method of the name in
+another spec. Of the engine's own, `Logger.new` in a spec (the standard
+library's, not `Faraday::Response::Logger`: a nested constant is no bare name
+outside its nesting) is a conformance case it follows now; `URI(url)`
+(`Kernel#URI`, not `Faraday::Utils.URI`) is a case it does not, because a
+top-level `include M` makes M's methods bare names everywhere and the facts
+hold no such include. The 37 Ruby conformance cases hold in precise mode.
+
+### Python (the conformance cases)
+
+scip-python is Pyright's fork, written in TypeScript and published on npm
+(`npm install -g @sourcegraph/scip-python`; there is no PyPI release), and
+it reads the project's dependencies from the environment it runs in. On the
+52 Python conformance cases (none has a dependency) it settles nothing the
+engine does not already hold: 52 of 52 in precise mode, as with the engine
+alone; httpx, click and fastapi-template above are the repositories.
+
+### C and C++
+
+```bash
+cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON          # or any build that writes compile_commands.json
+scip-clang --compdb-path=build/compile_commands.json --index-output-path=index.scip
+```
+
+scip-clang (a release binary of sourcegraph/scip-clang, 0.3.2 here) reads a
+compilation database; `conformance.py --scip` writes one per case (`clang
+-std=c11` or `clang++ -std=c++17`, `-I.`). The reader takes three things of
+its symbols: a method declared in its class and defined in a `.cc` file is a
+definition (the `.cc`) and a forward definition (the header), and the graph's
+node may be either (`Index.decls`); a C++ `using leveldb::Status;` is no
+definition, and a symbol only such a declaration defines says nothing, so its
+uses are left out (`Index.aliased`); and a `typedef struct { … } name;`
+is defined where the `typedef` begins (scip-clang writes the name's line, the
+`}`). Of one name in one file, definitions with one qualified name are the
+branches of an `#if`, which the engine and the indexer may read apart: any of
+them confirms (`resolve`'s `node_of`). Macros are symbols named by their
+place (`cJSON.h:75:9`) and the uses inside an expansion stand at the macro's
+name: both are left out as mismatched.
+
+| Repository | Confirmed | Added | Contradicted |
+|---|---:|---:|---:|
+| cjson | 1,594 | 200 | 0 |
+| leveldb | 5,303 | 1,524 | 97 |
+
+97.5% of the edges the index has an answer for go where it says
+(`oracle_scip.py`, 6,510 of 6,680). Most of leveldb's contradicted edges are
+the engine's: a call on an `Iterator*` (`leveldb::Iterator`) taken for the
+nested `SkipList<…>::Iterator` of the name, `port::Mutex` for the class of
+`port_example.h` (a documentation file) where the build compiles
+`port_stdcxx.h`'s, a `Write(…)` in `DB::Put` for `DBImpl::Write`, and the
+nested `struct Writer;` of `DBImpl` for `log::Writer`. The 63 C and C++
+conformance cases hold in precise mode.
+
+### PHP
+
+```bash
+composer require --dev davidrjenni/scip-php && vendor/bin/scip-php      # in the project, after `composer install`
+```
+
+scip-php reads the project's `composer.json`, its `vendor/autoload.php` and
+`vendor/composer/installed.php`, and names the package by the root's git
+commit: `conformance.py --scip` gives each case a `composer.json` (a
+classmap of its directory), one commit and a `composer install` with nothing
+to install. Installed globally, scip-php looks for its own dependencies in
+the package's `vendor/`, which a global install does not make: a link from
+`davidrjenni/scip-php/vendor` to Composer's global `vendor/` (or a project
+install, as its README says) is what it needs. The 37 PHP conformance cases
+hold in precise mode; no audit repository could be indexed here (see below).
+
+### Scala and Kotlin
+
+```bash
+scalac -Xsemanticdb -semanticdb-target out -sourceroot . $(find . -name '*.scala')   # Scala 3
+java -cp "$EMBEDDABLE/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -cp kotlin-stdlib.jar \
+  -Xplugin=semanticdb-kotlinc-0.6.0.jar -P plugin:semanticdb-kotlinc:sourceroot=. \
+  -P plugin:semanticdb-kotlinc:targetroot=out $(find . -name '*.kt')
+scip-java index-semanticdb --output index.scip out
+```
+
+Scala 3 writes SemanticDB itself. `semanticdb-kotlinc` 0.6.0 is a K2 plugin
+built against `kotlin-compiler-embeddable` (its shaded IntelliJ classes): it
+does not load into the `kotlinc` command, and it crashes the 2.1 compiler's
+checkers, but it runs with `K2JVMCompiler` of the embeddable 2.2.0 jars
+(`SEMANTICDB_KOTLINC_DEPS` is their directory for `conformance.py --scip`).
+The reader takes what the Scala compiler writes and no source defines: a
+case class's companion object (`case Succ(p)` names `app/Succ.`) is the
+class, and a symbol with no definition under a type or object of the project
+(an `export` forwarder, `Facade.print()`) is no answer rather than a
+library's (`Index.synthetic`). The 37 Scala and 55 Kotlin conformance cases
+hold in precise mode; the audit repositories build with sbt and Gradle, whose
+dependencies were not fetched here.
+
+### What could not be measured here
+
+- **A PHP repository**: Composer downloads each dependency's archive through
+  the GitHub API, which this session's GitHub access refuses for other
+  repositories ("Could not authenticate against github.com").
+- **Swift**: there is no SCIP indexer of the Swift compiler's.
 
 ## Import edges, checked against the source
 
@@ -460,4 +770,4 @@ None of these saves anything. For names a reader would choose, the assistant
 in the loop reads `graphlore_communities` and pushes names back via
 **`graphlore_set_labels({"0": "Authentication", ...})`** — no key, no
 sampling, works in any client. The names persist to
-`.graphify_labels.json` and go into `graph.html`.
+`.graphlore_labels.json` and go into `graph.html`.

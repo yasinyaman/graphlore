@@ -104,6 +104,116 @@ Token savings and span-join precision will differ on other architectures (data p
 apps, sprawling monorepos), so treat these as indicative, not guarantees. Numbers vary by
 codebase and query.</sub>
 
+## Scale: kubernetes
+
+One large repository, measured on 2026-11-26 on a 4-core, 15 GB machine with
+engine 0.5.80 (`benchmarks/scale.py`): kubernetes at `3596eb6`. A build leaves
+out the Go module's `vendor/` (4,394 files of other projects' code; `GRAPHLORE_VENDOR=1`
+reads it), so it reads 13,989 files (4.2 million lines of Go), giving 263,363
+nodes and 1.87 million edges.
+
+| Build | seconds | peak memory | of which |
+|---|--:|--:|---|
+| full | 67 | 6.3 GB | parse 32 s, resolve 17 s (four workers), communities 7 s |
+| update, nothing changed | 19 | 4.7 GB | resolve 6 s (0 of 13,989 files resolved again), communities 2 s (kept) |
+| update, a function added to a file no other reads | 28 | 5.2 GB | resolve 8 s (1 file), communities 5 s (two partitions) |
+| update, a line added to a function body of `pkg/kubelet/kubelet.go` | 23 | 5.2 GB | resolve 8 s (126 files), communities 3 s (kept) |
+| update, a method added to `pkg/kubelet/kubelet.go` | 35 | 5.3 GB | resolve 18 s (770 files), communities 4 s |
+
+(Peak memory from the engine's report, `memory_mb`, which reads
+`/proc/self/status` after each phase.) The full build took 117 s before three
+changes: resolution runs in workers, one per thousand files to resolve (each
+builds the indexes again, which is the 0.7 GB more: `GRAPHLORE_RESOLVE_THREADS=1`
+gives 96 s and 5.5 GB); a local's value is read where the local is declared
+(a generated deepcopy file shadows `in` in every block, and typing each took
+the chain of the ones before at every use: 8.6 s for one file of 571
+references); and reading a file looks a field's id and a kind's name up once
+per language (tree-sitter's own lookups were half the time spent reading). An update parses only what changed and
+resolves again only the files whose resolution read something that changed
+([native-engine.md](native-engine.md#incremental-updates)); the graph is the
+one a full build of the same tree writes, byte for byte (checked on these
+edits and by `benchmarks/incremental_check.py` on the audit repositories).
+When detection's input is the one the previous communities came from (no
+node, edge or weight changed: nothing, a comment, a function body that calls
+what it called) they are kept as they are; otherwise detection runs, and
+settles in two partitions from the previous communities (2.2 s on kubernetes;
+seven, 8.1 s, before Leiden started from the groups the communities were
+split out of: [native-engine.md](native-engine.md#communities)). `kubelet.go` is read by
+the 876 files of its package and of those that use its types. A body edited
+or a comment added changes none of its declarations, and only the 126 files
+that read its bodies resolve again (74 s before declarations were a part of
+their own); a method added is a declaration, and all 876 do. Before incremental resolution
+an update resolved every file: 67 s for each of the updates above, and the
+full build took 118 s and 5.0 GB; recording what each file reads costs the
+full build about a tenth of its time and 0.6 GB.
+
+With `vendor/` read, as before this release (18,946 files, 508,099 nodes,
+2.44 million edges, a 1.1 GB `graph.json`):
+
+| | full build | peak memory |
+|---|--:|--:|
+| before | 236 s | 11.4 GB |
+| now | 167 s | 7.6 GB |
+
+Memory after each phase of that full build, resident (peak so far), in GB:
+
+| Phase | before | now |
+|---|--:|--:|
+| parse | 3.5 | 3.4 |
+| assemble | 5.9 | 5.9 |
+| resolve | 10.6 (11.0) | 7.0 (7.6) |
+| coupling | 10.9 | 7.0 |
+| communities | 11.2 | 7.2 |
+| write, cache | 11.1 (11.4) | 7.2 (7.6) |
+
+The facts of every file (3.5 GB here) were kept to the end of the build for
+the cache; they are written to it right after resolution now and let go. And
+the resolver's 2.4 million edges were JSON objects from resolution on, about
+1.6 KB each (`serde_json` keeps an object's keys in order): they stay typed to
+the write now (`engine/src/graph/links.rs`), which writes the same bytes. The
+graph is the same (byte for byte on the 45 audit repositories; on kubernetes
+apart from the communities of a warm start). What remains is the facts while
+resolution runs and the nodes as JSON objects.
+
+Before this measurement the full build took 736 s, 619 s of it parsing: a
+literal of many elements was read in quadratic time (each element asked its
+ancestors for a declared value, and the literal answered by reading every
+child), so `vendor/golang.org/x/text/unicode/norm/tables15.0.0.go` (395 KB)
+alone took 211 s and gnostic's `OpenAPIv3.pb.go` 120 s; they take 1.4 s and
+0.5 s now.
+
+Reading the graph takes 6.7 s and 3.7 GB in the server (13 s and 7.2 GB with
+`vendor/`). Query latency, over 39 definitions sampled with a fixed seed after
+one call that fills the per-graph caches:
+
+| Tool | first call | p50 | p95 |
+|---|--:|--:|--:|
+| `graphlore_neighbors` | 6.1 s | 1 ms | 83 ms |
+| `graphlore_subgraph` | 0.00 s | 3 ms | 24 ms |
+| `graphlore_node_details` | 1.1 s | 2 ms | 13 ms |
+| `graphlore_impact` | 8.4 s | 87 ms | 111 ms |
+| `graphlore_tests_for` | 1.3 s | 243 ms | 279 ms |
+
+and the tools that read the whole graph, a second time: `graphlore_god_nodes`
+1.1 s, `graphlore_overview` 1.3 s, `graphlore_cycles` 8.7 s. Before this
+measurement every call of the node tools asked every node of the graph whether
+it is test code, and `node_details` and `tests_for` indexed every edge again:
+`neighbors` took 1.7 s at p50, `subgraph` 1.6 s, `node_details` 2.1 s and
+`tests_for` 5.2 s (with `vendor/`). Those indexes are now kept per graph, as
+the adjacency already was.
+
+What this says: a graph of this size is served, the node tools answer in well
+under a second, and what costs is the build: an edit to a file many files read
+resolves all of those again, an update that changes the graph runs community
+detection again (11 s), and the caches, indexes and passes over the whole
+graph take about 20 s whatever changed. `graph.json` itself is not the bottleneck
+(seconds to read once per server); a change of storage is not called for by
+these numbers.
+
+```bash
+python benchmarks/scale.py /path/to/kubernetes --out /tmp/scale-out --touch pkg/kubelet/kubelet.go --json /tmp/scale.json
+```
+
 ## One call beats running semble and graphify separately
 
 semble finds **what's relevant**; graphify gives **how it connects**. They're complementary — but stitching them by hand means four calls, ~2.7k tokens, and manually aligning semble's line ranges to graph nodes. graphlore does that join *for* you, in one call:

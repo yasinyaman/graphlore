@@ -1140,6 +1140,131 @@ say is left and by how directly the compiler can check the result:
 case or a written "not followed, because", and the share of cases marked
 `found: source` is reported.
 
+**Phase 2b: the sweep.** Phase 2 read each language once, and the
+inventory it left (10 to 54 rules a language) said nothing of the sections it
+had not read: each round of measurements on repositories then found rules
+missing. A sweep reads every section to the end and splits the work by
+model. A smaller model reads (`.claude/workflows/rule-sweep.js`: one reader
+per group of `SECTIONS[lang]` in `benchmarks/rule_inventory.py`, then a second
+per group that looks for what the first left out, at most two rounds), and
+returns rows (a rule held by a case, a new case, a rule not followed with the
+reason, a section with no rule); it writes nothing into the repository. The
+strongest model checks every new case with `benchmarks/sweep_check.py`
+(compiled by the language's own compiler; asked of the type checker where one
+answers, `verify_cases.py --binding`; built by the engine), reads every
+reason, writes the cases under `found_by("sweep")` and the rows into the
+inventory, and fixes the engine for the broken ones.
+*Done per language when*: `rule_inventory.py --lang L --sections` lists no
+section as `not read`.
+
+Go, the first: 156 sections of the specification and of `go/types` (23 with
+no rule of name binding, settled by hand; 18 read before). 21 readers (7
+groups, two rounds of gap hunting each, and the second round still found rows
+in every group but one) returned 417 rows: 257 new cases, 87 held by a case,
+47 not followed, 26 sections with no rule. Of the 241 distinct new cases all
+compiled; the binding check first flagged 27 edges, of which 14 were its own
+blind spots (12 absent edges that only name a relation, 2 a type and its
+method declared on one line; both fixed in `verify_cases.py`) and 13, in 8
+cases, names the case left ambiguous (`helper` both a function and a field),
+qualified by hand. The engine held 153 of the 241: the 88 it did not are
+locals typed by their expression (`new(T)`, `&T{}`, `T(x)`, comma-ok, `<-ch`,
+`range` over channels, maps, integers and functions, type-switch clauses),
+aliases, types defined from other types, explicit instantiation and the
+scope of `if` / `for` / `switch` / `select` initializers. The first fixes
+they led to (engine 0.5.80: Go's comma-ok forms are no tuple, `<-ch` and a
+`chan` type give the element, `new(T)` and `&xs[i]` type a local, a composite
+literal is a value of its type in a chain, a conversion is a `references` of
+its type and gives a value of it, and a name declared in a statement's init
+ends with the statement) hold 16 more: 169 of the 241, and on cobra, chi,
+resty and gin-examples `go/types` finds 12,336 of 12,342 judged edges right
+(12,311 of 12,317 before) and 85.5% of the uses with an edge (85.4%).
+
+Go, finished as far as one pass of the engine goes: a third round of gap
+hunting (7 readers; generics found nothing new, the other groups 2 to 6 rows
+each, against 4 to 14 in the second) added 18 cases, all checked as above
+(317 Go cases, 425 rules, 156 of 156 sections). The fixes that followed
+(aliases and defined types, a type switch's variable per clause, `range`'s
+key, `select` bindings, slices, `make` / `append`, explicit instantiation,
+constants of defined types, package variables in a path, bounds written with
+type arguments, a receiver's type parameters, array lengths and map keys
+read as values) bring the engine to 299 of the 317. On cobra, chi, resty and
+gin-examples `go/types` finds 12,419 of 12,426 judged edges right and 86.0%
+of the uses with an edge (12,311 of 12,317 and 85.4% before the sweep).
+Open: the bindings of a generic instance (`type ItemBox Box[Item]`, an
+explicit type argument as a result, the instance's method behind a bound),
+core types (`S ~[]E`), range over function iterators, anonymous struct
+types, unexported names of two packages, a name an `else if` declares
+again (the two blocks end at one byte, and the facts do not say where a
+block starts), a short variable's own value (tried: it cost 11 uses on chi)
+and a variable holding a function literal. Two engine changes tried for
+these were taken back after measuring (keeping every Go declaration of a
+name broke `v, ok := f()` redeclaring `v`; the own-value rule cost 11 uses).
+
+C#, the second: 190 clauses of the standard and Roslyn's binder files in 9
+groups (64 with no rule of name binding, settled by hand). 34 readers (three
+rounds of gap hunting; types, statements and interfaces found nothing in
+their last round, classes, expressions and invocation still 8 to 12 rows in
+the third) returned 561 rows: 338 new cases, 110 held, 88 not followed, 25
+sections with no rule. Of the 325 distinct new cases all compiled but one (a
+C# 9 pattern marked 8.0); Roslyn, asked through `verify_cases.py --binding`
+as go/types is for Go, contradicted two (a name two types end with, and a
+rule read backwards: `x is B` is the type pattern beside a constant `B`),
+and each was fixed by hand. The check itself learnt four things on the way:
+Roslyn lists the constructor a `new` or `: base(…)` chose, a use is the
+innermost definition's (but a field's type is its type's), a name the
+compiler wrote nothing of is no answer, and two definitions on one line say
+nothing of whose a use is. The inventory has 587 rules (492 held by a case,
+95 not followed) and 188 of the 190 sections read (`Binder_Operators.cs` and
+`Binder_Deconstruct.cs` got no row). The engine held 207 of the 397 cases.
+The first fixes (block scopes, as in Go; `[Cache]` as `CacheAttribute`;
+user-defined operators; an object initializer writing the created type's
+members; the class a static member is reached through) brought it to 236;
+the second round (indexers; the calls the language makes by name:
+`GetEnumerator`, `Deconstruct`, `GetAwaiter`, a collection initializer's
+`Add`; `with`; an extension when the type's own method does not take the
+arguments) to 264, and the third (a lambda's parameters typed by its
+delegate, an overload taken by a lambda's parameter count, `out var`;
+user-defined operators by both operands, `checked`, `operator true` /
+`false` and conversions; query expressions) to 294. On todoapi, restsharp, commandline and aspnetcore-realworld Roslyn
+finds 12,355 of 12,575 judged edges right (10,731 of 10,944 before, 98.3%)
+and 89.9% of the uses with an edge (80.0%); query expressions alone found
+55 uses it had missed, with no wrong edge. The third round's nine new "wrong"
+rows are the check's own: eight `o.RedirectOptions = new RedirectOptions
+{ … }` lines where Roslyn answers for the class only (the property written
+is the one the graph names), and one property whose attributes put its
+name five lines below its first line, past the check's slack; the one
+real miss is `messages.Concat(msgs)`, the library's `Enumerable.Concat`
+where the graph names the project's extension. (Roslyn's check reads names,
+so operators are judged by the cases alone.) Open: the predefined types
+extensions are written for (`await 3`), aliases and `global::`, attribute
+targets, accessibility, nullable value types, and the finer points of
+overload resolution.
+
+Rust, the third: the Reference file by file (one section per file, a rule
+id going to the file of its longest prefix) and rustc's resolver
+(`rustc_resolve`'s `ident.rs`, `late.rs`, `imports.rs`,
+`build_reduced_graph.rs`, `macros.rs`) and method probe (`probe.rs`,
+`confirm.rs`, `mod.rs`), 121 sections in 8 groups (44 with no rule of name
+binding, settled by hand). 24 readers (two rounds of gap hunting; only names
+found nothing in its second) returned 508 rows: 216 new cases, 116 held, 139
+not followed, 37 sections with no rule. rust-analyzer answers
+`verify_cases.py --binding` for Rust (`oracle_rust.py --dump`, its LSIF index
+of each case's project); of the 209 distinct cases one did not compile (a
+generic parameter of an outer item, E0401) and the binding check first
+flagged 15. Its blind spots were two, and the check learnt both: rust-analyzer
+names the function of the `impl Trait for X` block a trait's method call runs
+where the graph names the trait's (a use bound to a function the trait
+dispatches to, or one of an `impl` of that trait, counts as the trait's), and
+absent edges named by a bare name that a field and a function share
+(qualified by line by hand). The inventory has 509 rules (362 held, 147 not
+followed) and 121 of 121 sections read. The engine holds 100 of the 208 new
+cases (177 of the 285; 197 after the first fixes: patterns, operators, aliases), precise mode 253. Open, by size: pattern bindings
+typed by what they take apart (`for (a, b)`, `while let`, struct, tuple
+struct, slice and `@` patterns, a parameter pattern), operators as calls of
+their traits' impls (`+`, `==`, `!`, `?`, `[]`, `*`), globs that skip private
+names, type aliases, `Deref` targets, `where` bounds and associated types,
+edition 2015 paths and `#[path]`.
+
 **Phase 3: inference, by the numbers.** (Measured: see 'Phase 3: inference, by the numbers' above; nothing built.) Per language, what one step of
 inference would add (a closure parameter typed by the collection it is
 called on, a pattern binding), from the lists the oracles already produce,

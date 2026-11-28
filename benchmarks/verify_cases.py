@@ -23,11 +23,21 @@ where one is installed, and reports the ones it rejects:
     Swift       swiftc -typecheck
     C#          dotnet build (a library of every source)
 
-A language with no toolchain on this machine is listed as not checked. It
-compiles; it does not say which definition a call reaches: see `--binding` in
-the docs for what does.
+A language with no toolchain on this machine is listed as not checked.
+
+That a case compiles does not say which definition a name in it reaches.
+`--binding` asks that too, where a type checker answers (Go: go/types, through
+`oracle_go.py`'s program; C#: Roslyn; Rust: rust-analyzer, `oracle_rust.py
+--dump`): for each edge a case expects, the compiler must bind
+a use inside the source definition to the target definition; for each edge it
+says is absent, it must not. A case whose expectation the compiler contradicts
+is wrong, whatever the engine does with it. Edges that are no binding of a name
+(imports, containment, dispatch, coupling, documents, HTTP) are not judged, nor
+an absent edge that only says which relation an expected pair has (`references`
+and not `calls`, `writes` and not `reads`): the compiler binds the name either way.
 
     python benchmarks/verify_cases.py
+    python benchmarks/verify_cases.py --binding --only go
     python benchmarks/verify_cases.py --only go,rust
     python benchmarks/verify_cases.py --json out.json
 """
@@ -164,6 +174,207 @@ def verify(c: dict[str, Any]) -> dict[str, Any]:
             "first": first[:200]}
 
 
+# relations that bind no name the compiler could be asked about
+NOT_BINDINGS = {"imports", "imports_from", "re_exports", "contains", "method", "defines",
+                "case_of", "dispatches_to", "couples_with", "documents", "handles", "http_calls"}
+BINDERS = {"go", "csharp", "rust"}
+
+
+def binder(lang: str, tmp: Path) -> list[str] | None:
+    """The command that prints a project's bindings in `oracle_go.py`'s
+    shape (`file`, `line`, `expr`, `to_file`, `to_line`), built once under
+    `tmp`: go/types for Go, Roslyn for C#, rust-analyzer for Rust. None when
+    it cannot be built."""
+    if lang == "go":
+        import oracle_go
+        if oracle_go.setup(tmp):
+            return None
+        built = subprocess.run(["go", "build", "-o", "dump", "."], cwd=tmp, capture_output=True,
+                               text=True, env={**os.environ, "GOFLAGS": "-mod=mod"})
+        return [str(tmp / "dump")] if built.returncode == 0 else None
+    if lang == "csharp":
+        import oracle_csharp
+        tool = oracle_csharp.setup(tmp)
+        built = subprocess.run(["dotnet", "build", str(tool), "-c", "Release", "-o", str(tool / "out"),
+                                "--nologo", "-v", "q"], capture_output=True, text=True,
+                               env={**os.environ, "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1"})
+        dll = tool / "out" / "oracle.dll"
+        return ["dotnet", str(dll)] if built.returncode == 0 and dll.exists() else None
+    if lang == "rust":
+        import shutil
+        if shutil.which("rust-analyzer") is None:
+            return None
+        return [sys.executable, str(Path(__file__).resolve().parent / "oracle_rust.py"), "--dump"]
+    return None
+
+
+def _rust_impl_trait(c: dict[str, Any], file: str, line: int) -> str | None:
+    """The trait of the `impl Trait for X` block around line `line` of a
+    case's file (its last segment), or None."""
+    import re
+    lines = str(c["files"].get(file, "")).splitlines()
+    for text in reversed(lines[:max(line - 1, 0)]):
+        if re.match(r"\s*(pub\s+)?impl\b", text):
+            m = re.match(r"\s*(?:unsafe\s+)?impl\s*(?:<[^>]*>)?\s*([\w:]+)(?:<[^>]*>)?\s+for\b", text)
+            return m.group(1).split("::")[-1] if m else None
+    return None
+
+
+def _write(c: dict[str, Any], root: Path) -> None:
+    for rel, src in c["files"].items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(src, encoding="utf-8")
+
+
+def _span(n: dict[str, Any]) -> tuple[str, int, int, int, str]:
+    """A node's file, definition line, lines (a file node: all of it) and
+    bare name (a type and its method can share a line: `type I interface{ Run() }`)."""
+    loc = str(n.get("source_location") or "").lstrip("L").split("-")[0]
+    line = int(loc) if loc.isdigit() else 0
+    name = str(n.get("qualname") or n.get("label") or "").split(".")[-1].strip("()")
+    if not line or n.get("kind") == "file":
+        return str(n.get("source_file") or ""), 0, 0, 1 << 30, name
+    return (str(n.get("source_file") or ""), line, int(n.get("region_start") or line),
+            int(n.get("end_line") or line), name)
+
+
+def binding(c: dict[str, Any], tool: Path | list[str]) -> dict[str, Any]:
+    """The compiler's answer to each edge of the case (`--binding`)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "project"
+        _write(c, root)
+        out = Path(tmp) / "graph.json"
+        subprocess.run([sys.executable, "-m", "graphlore_engine", "build", str(root), "--out", str(out)],
+                       capture_output=True, text=True)
+        if not out.exists():
+            return {"id": c["id"], "wrong": [], "unjudged": [], "error": "the engine built no graph"}
+        built = json.loads(out.read_text(encoding="utf-8"))
+        nodes = built["nodes"]
+        # (a trait's method and each method written for it: rust-analyzer names
+        # the impl's function a call runs, the graph the trait's it calls)
+        by_id = {n["id"]: n for n in nodes}
+        dispatched: dict[int, list[dict[str, Any]]] = {}
+        for e in built.get("links", built.get("edges", [])):
+            if e.get("relation") == "dispatches_to" and e.get("source") in by_id and e.get("target") in by_id:
+                dispatched.setdefault(id(by_id[e["source"]]), []).append(by_id[e["target"]])
+        cmd = [str(tool / "dump")] if isinstance(tool, Path) else tool
+        done = subprocess.run([*cmd, str(root)], capture_output=True, text=True,
+                              env={**os.environ, "GOFLAGS": "-mod=mod", "GOPROXY": "off",
+                                   "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1"})
+        uses = [json.loads(ln) for ln in done.stdout.splitlines() if ln.startswith("{")]
+    if done.returncode != 0 and not uses:
+        return {"id": c["id"], "wrong": [], "unjudged": [], "error": done.stderr.strip()[-300:]}
+    uses = [u for u in uses if u.get("to_file") and not u.get("receiver")
+            and (u["file"], u["line"]) != (u["to_file"], u["to_line"])]
+
+    # (a use belongs to the innermost definition around it, as the engine
+    # gives it: a property's body is the property's, not its class's)
+    # (but a type written in a field's or variable's declaration is its
+    # type's, as the engine gives it: `RunE func(cmd *Command)` in `Command`)
+    state = {"variable", "property", "constant"}
+    spans = [(id(n), _span(n), n.get("kind") in state) for n in nodes if n.get("type") != "external"]
+    types = {"type", "NamedType", "TypeParameter"}
+
+    def home(u: dict[str, Any]) -> int | None:
+        around = sorted((hi - lo, is_state, key) for key, (f, line, lo, hi, _), is_state in spans
+                        if f == u["file"] and lo <= u["line"] <= hi)
+        if not around:
+            return None
+        # (a field's type is its type's; a package constant's is its own)
+        if around[0][1] and u.get("what") in types:
+            outer = [a for a in around[1:] if not a[1] and a[0] < (1 << 29)]
+            if outer:
+                return outer[0][2]
+        # (two definitions on the same lines, `{ int A() … int B() … }` on
+        # one line: the line cannot say whose the use is)
+        if len(around) > 1 and around[1][0] == around[0][0] and around[1][1] == around[0][1]:
+            return None
+        return around[0][2]
+
+    homes = [home(u) for u in uses]
+
+    def bound(src: str, dst: str) -> bool | None:
+        srcs = {id(n) for n in nodes if conformance._matches(n, src) and n.get("type") != "external"}
+        wanted = [n for n in nodes if conformance._matches(n, dst) and n.get("type") != "external"]
+        dsts = [_span(n) for n in wanted]
+        impls = [_span(m) for n in wanted for m in dispatched.get(id(n), [])]
+        if not srcs or not dsts or not all(d[1] for d in dsts):
+            return None
+        names = {d[4] for d in dsts}
+        seen = [(u, h) for u, h in zip(uses, homes, strict=True) if h in srcs and u["expr"] in names]
+        if any((u["to_file"], u["to_line"]) == (df, dl) and u["expr"] == dn
+               for u, _ in seen for df, dl, _, _, dn in dsts + impls):
+            return True
+        # (Rust: rust-analyzer names the function of the `impl Trait for X`
+        # block a trait's method call runs, also where the graph has no
+        # dispatch to it, an impl for a library's type: `impl Show for i32`)
+        traits = {str(n.get("qualname") or "").split(".")[-2] for n in wanted
+                  if c["lang"] == "rust" and str(n.get("qualname") or "").count(".")}
+        if traits and any(u["expr"] in names and _rust_impl_trait(c, u["to_file"], u["to_line"]) in traits
+                          for u, _ in seen):
+            return True
+        # (the compiler wrote nothing of the name there: no answer, as for
+        # Roslyn's `: base(…)`, which its dump does not list)
+        return False if seen else None
+
+    wrong, unjudged = [], []
+    # (an absent edge between two definitions the case also expects an edge
+    # between says which relation it is, `references` and not `calls`, a
+    # write and not a read: the compiler binds the name either way)
+    expected_pairs = {(e[0], e[2]) for e in c["expect"]}
+    for edges, want in ((c["expect"], True), (c["absent"], False)):
+        for e in edges:
+            if e[1] in NOT_BINDINGS:
+                continue
+            if not want and (e[0], e[2]) in expected_pairs:
+                unjudged.append(list(e))
+                continue
+            got = bound(e[0], e[2])
+            # (a name the compiler wrote nothing of is not bound, for an
+            # absent edge; for an expected one it is no answer)
+            if got is None and not want and any(
+                    conformance._matches(n, e[0]) for n in nodes):
+                got = False
+            if got is None:
+                unjudged.append(list(e))
+            elif got != want:
+                wrong.append({"edge": list(e), "expected": "bound" if want else "not bound",
+                              "compiler": "bound" if got else "not bound"})
+    return {"id": c["id"], "wrong": wrong, "unjudged": unjudged, "error": ""}
+
+
+def check_bindings(cases: list[dict[str, Any]], jobs: int, json_out: str | None) -> int:
+    todo = [c for c in cases if c["lang"] in BINDERS]
+    results: list[dict[str, Any]] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for lang in dict.fromkeys(c["lang"] for c in todo):
+            (Path(tmp) / lang).mkdir()
+            cmd = binder(lang, Path(tmp) / lang)
+            if cmd is None:
+                print(f"{lang}: the type checker could not be built here", file=sys.stderr)
+                return 2
+            mine = [c for c in todo if c["lang"] == lang]
+            with ThreadPoolExecutor(max_workers=jobs) as pool:
+                results += list(pool.map(lambda c, cmd=cmd: binding(c, cmd), mine))
+    bad = 0
+    for r in results:
+        for w in r["wrong"]:
+            bad += 1
+            print(f"  WRONG    {r['id']:44} {tuple(w['edge'])}: the case says {w['expected']}, "
+                  f"the compiler {w['compiler']}")
+        if r["error"]:
+            print(f"  ERROR    {r['id']:44} {r['error'][:160]}")
+        for e in r["unjudged"]:
+            print(f"  unjudged {r['id']:44} {tuple(e)}")
+    judged = sum(1 for r in results if not r["error"])
+    print(f"\n{len(results)} cases asked, {judged} answered; {bad} edges the compiler contradicts, "
+          f"{sum(len(r['unjudged']) for r in results)} edges it could not be asked about")
+    if json_out:
+        Path(json_out).write_text(json.dumps(results, indent=1) + "\n", encoding="utf-8")
+    return 1 if bad else 0
+
+
 # The versions each installed compiler can be asked to compile as, oldest
 # first (its own flag: `--release`, `<LangVersion>`, `-std=`, `-swift-version`,
 # `-language-version`, `-source`). A language missing here has no such flag
@@ -219,9 +430,13 @@ def main() -> int:
     ap.add_argument("--min-version", action="store_true",
                     help="ask each compiler for the oldest version that accepts each case, and "
                          f"record it in {CASE_VERSIONS.name}")
+    ap.add_argument("--binding", action="store_true",
+                    help=f"ask the type checker what each edge's names are bound to ({', '.join(sorted(BINDERS))})")
     args = ap.parse_args()
     only = {x for x in args.only.split(",") if x}
     cases = [c for c in conformance.CASES if not only or c["lang"] in only or c["id"] in only]
+    if args.binding:
+        return check_bindings(cases, args.jobs, args.json)
     have = {lang for lang, tool in TOOL.items() if shutil.which(tool)}
     todo = [c for c in cases if c["lang"] in have]
     if args.min_version:

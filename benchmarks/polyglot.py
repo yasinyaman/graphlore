@@ -2,7 +2,7 @@
 """Polyglot audit: run every graphlore tool on real repositories in 14 languages.
 
 benchmarks/multilang.py measures one tool (graphlore_locate) on six libraries.
-This script exercises the whole surface — all 34 tools, the resources and the
+This script exercises the whole surface — all 33 tools, the resources and the
 prompts — on real code in Python, JavaScript, TypeScript/TSX, Go, Java, Kotlin,
 Scala, C#, Rust, Swift, C, C++, Ruby and PHP, and turns what it sees into a
 list of findings. It needs no ground truth per repository: every check is an
@@ -302,7 +302,7 @@ def setup(root: Path, repos: list[dict[str, Any]], graphify: bool = True) -> Non
             _git(d, "fetch", "-q", "--depth", "1", "origin", repo["sha"])
             _git(d, "checkout", "-q", "FETCH_HEAD")
         with (d / ".git" / "info" / "exclude").open("a", encoding="utf-8") as fh:
-            fh.write("graphify-out/\n")
+            fh.write("graphify-out/\ngraphlore-out/\n")
         if not graphify:
             print(f"fetched {repo['key']}")
         elif not (d / "graphify-out" / "graph.json").exists():
@@ -1299,19 +1299,12 @@ def check_sandbox(a: Audit, sub: Subject, repo_dir: Path, keep: bool) -> None:
                        and _ext(gl_graph._node_file(n)) in EXT_LANG)
 
         before = code_nodes(sub.nodes)
-        plain = a.text("build", path=".", expect_error=True)
-        if plain.startswith("ERROR") and "no LLM API key" in plain:
-            a.finding("BUILD-DEFAULT-NEEDS-KEY", "info", "upstream", "build",
-                      "graphlore_build() with its defaults fails without an LLM key when "
-                      "the repository holds docs; code_only=True builds",
-                      "named code_only=True" if "code_only=True" in plain
-                      else "the reply names only the CLI flag")
         (box / s.config.OUT_DIR_NAME / "graph.json").unlink(missing_ok=True)
         out = a.text("build", path=".", code_only=True)
         if out.startswith("ERROR"):
             a.status("build", "error")
             a.finding("BUILD-ERROR", "high", "bug", "build",
-                      "graphlore_build(code_only=True) fails with the installed graphify",
+                      "graphlore_build(code_only=True) fails with the native engine",
                       out[:240])
         else:
             _reset(box)
@@ -1341,9 +1334,9 @@ def check_protocol(a: Audit, sub: Subject) -> None:
     async def go() -> None:
         async with Client(s.mcp) as client:
             tools = (await client.list_tools()).tools
-            if len(tools) != 34:
+            if len(tools) != 33:
                 a.finding("TOOL-COUNT", "high", "bug", "protocol",
-                          "list_tools does not return 34 tools", len(tools))
+                          "list_tools does not return 33 tools", len(tools))
             for tool in tools:
                 if not (tool.description or "").strip():
                     a.finding("TOOL-NO-DESCRIPTION", "medium", "bug", "protocol",
@@ -1586,7 +1579,10 @@ def main(argv: list[str] | None = None) -> None:
         if opts.engine == "native":
             build_native(root, repos, opts.rebuild)
         return
-    for key in s._BACKEND_ENV:  # no tool may reach an LLM backend from here
+    # no tool may reach an LLM backend from here (the keys graphify's backends
+    # read; graphlore's server no longer lists them since it runs no graphify)
+    for key in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY",
+                "DEEPSEEK_API_KEY", "KIMI_API_KEY", "MOONSHOT_API_KEY"):
         os.environ.pop(key, None)
     if opts.engine == "native":
         build_native(root, repos, opts.rebuild)

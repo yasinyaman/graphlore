@@ -6,9 +6,412 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+- **Precise mode in PHP, Scala and Kotlin** (`conformance.py --scip`):
+  scip-php (a `composer.json`, a commit and an install per case), Scala 3's
+  own SemanticDB and `semanticdb-kotlinc` 0.6.0 run with the embeddable
+  2.2.0 compiler (`SEMANTICDB_KOTLINC_DEPS`), both converted by
+  `scip-java index-semanticdb`; the 37 PHP, 37 Scala and 55 Kotlin cases
+  hold. The reader takes a case class's companion object as the class, a
+  symbol with no definition under a project type or object as no answer
+  (`Index.synthetic`: a Scala `export` forwarder, never a library's), and a
+  use bound to the implementation of the graph's target (`dispatches_to`)
+  as a confirmation (rust-analyzer's trait impls: Rust in precise mode 264
+  of 285, from 253).
+- **Precise mode in Python and C / C++** (`conformance.py --scip`):
+  scip-python (npm) on the 52 Python cases and scip-clang on the 63 C and
+  C++ cases, each with a compilation database the case gets; all hold. The
+  reader takes scip-clang's symbols: a forward definition (a method declared
+  in its class) is one of the symbol's definitions (`Index.decls`), a C++
+  `using` declaration defines nothing and its symbol's uses are no answer
+  (`Index.aliased`), a `typedef struct { … } name;` is defined where the
+  typedef begins, and definitions of one qualified name in one file (the
+  branches of an `#if`) confirm one another. On cjson and leveldb 97.5% of
+  the edges scip-clang has an answer for go where it says.
+- **A Rust type alias is the type it names** (three of the sweep's cases):
+  `type Cfg = Config;` has `Config` as its declared type, and a value, a
+  struct expression or a path through the alias is the type's. On ripgrep
+  (`type Range = Match;`) rust-analyzer finds 15 more edges right and no
+  more wrong (9,343 of 9,380).
+- **Rust operators are calls of their traits' methods** (seven of the
+  sweep's cases): `a + b` is `add` of a's type, `a += b` `add_assign`, `-a`
+  `neg`, `!a` `not`, `*a` `deref`, `a[i]` `index`, `==` `eq`, `<`
+  `partial_cmp`, kept only where it resolves to a method of the project's
+  type (`refs::rust_operator`, context `operator`). Never for `*self`, for
+  one of several impls of the trait for one type (the operand types pick,
+  which the facts do not say) or for an impl written for a library's type.
+- **Rust patterns bind the parts they take** (ten of the sweep's cases).
+  A parameter written as a pattern (`(c, _o): (Config, Other)`,
+  `Pair(a, b): Pair`), a `let`, `if let` / `while let`, a `match` arm and a
+  `for` take the value apart by one walk (`refs::rust_pattern_binds`): a
+  tuple's part (of the written tuple type when there is one), a slice's
+  element, a struct's field (`Cfg { repo, .. }`, `{ 0: first }`), a tuple
+  struct's numbered field with `_` keeping its place, `x @ p` and each side
+  of `a | b`. The type a tuple-struct pattern names is no local any more.
+- **Rust: the impl a turbofish names, and blanket impls kept off library
+  values** (two conformance cases, found by rust-analyzer on ureq and
+  ripgrep; `oracle_rust.py`). `RequestBuilder::<WithBody>::new()` is the
+  `new` of `impl RequestBuilder<WithBody>`, not of another impl of the type
+  (`Def::owner_targs`, `RefFact::path_targs`). A method of an impl written
+  for the impl's own type parameter (`impl<'a, M: Matcher> Matcher for &'a
+  M`) is no method a library's value is asked (`Def::blanket`): ripgrep's
+  `self.regex.find(…)` on a `regex_automata` value names nothing of the
+  project now, and a `String`, `Vec` or primitive field counts as the
+  library's where the project defines no type of the name. On ureq the
+  edges rust-analyzer contradicts fall from 40 to 34.
+- **The Rust sweep** (`docs/rule-sources.md`, 'Phase 2b: the sweep'): the
+  Rust Reference file by file and rustc's resolver and method probe, 121
+  sections, read by a smaller model and checked by cargo, rust-analyzer
+  (`verify_cases.py --binding`, `oracle_rust.py --dump`) and the engine. 208
+  new conformance cases (285 Rust cases; the engine holds 177, precise mode
+  253) and 509 rules in the inventory, every section read. The binding check
+  counts a use rust-analyzer binds to the function of an `impl Trait for X`
+  as the trait's method, which the graph names.
+- **`graphlore-out/`: the output directory under graphlore's own name**
+  (release B's last step, `docs/native-engine.md`). Builds write
+  `graphlore-out/graph.json` and `.graphlore_labels.json`. A graph in the
+  `graphify-out/` of graphify or graphlore before 0.9.0 is still read while
+  `graphlore-out/` holds none. The first build moves that folder to
+  `graphlore-out/` before it runs, so the facts cache, the communities and
+  their saved names carry over, and the build says so. A `graphify-out/` that
+  git tracks is left in place: its saved names are copied and the build starts
+  afresh. Both names are left out of every walk (the engine's too), and
+  `.graphify_labels.json` is read when it is the only file of names
+  (`graphlore_set_labels` writes the new one and removes it).
+  `GRAPHLORE_OUT_DIR` is used as given, with no fallback and no move. A
+  `.gitignore` line for `graphify-out/` now wants `graphlore-out/`; the
+  build's note on an unignored output folder says so. Needs graphlore-engine
+  0.5.80, which reads both names of the labels file.
+- **JS / TS and Ruby names read as their languages scope them** (three
+  conformance cases, found by scip-typescript on zod and got and by
+  scip-ruby on faraday). A declaration of a JS / TS module (a file that
+  imports or exports) is no name of another file unless imported: only a
+  script's top level is global (`new Error()` is the built-in, not another
+  module's unexported `type Error`). A method of an object literal is no
+  binding of the module (`z.array(…)` through a namespace import is the
+  module's function `array`, not `{ array() { … } }`). A Ruby class or module
+  nested in another is no bare name outside its nesting (`Logger.new` in a
+  spec is the standard library's). On zod the edges scip-typescript
+  contradicts fall from 301 to 33, on got from 161 to 14 (98.5% of the edges
+  it has an answer for go where it says, from 95.9%). A module's method
+  called bare (`URI(url)`) is still guessed by name: a case, open.
+- **Java overloads that differ in a library type** (nine conformance cases,
+  found by scip-java on gson; `engine/src/resolve/mod.rs` `arg_fits`,
+  `java_library_arg`). A class literal is a `Class`, more specific than
+  `Type`; a string literal is a `String` (a final class: no `Character`, no
+  `Throwable`) and a character literal (`Arg::Char`) a `char`; a cast, a
+  local declared with a primitive (now a local, which hides a field of its
+  name), both branches of `?:` and `new StringReader(s)` name their type,
+  and an object of a library's class is no instance of a class of the
+  project. On gson the edges scip-java contradicts fall from 1,090 to 385
+  (93.3% of the edges it has an answer for go where it says, from 89.1%);
+  of the 45 audit repositories only gson's and retrofit's graphs change.
+- **Precise mode reads scip-java and scip-ruby indexes** (`docs/concepts.md`,
+  "Java", "Ruby"): a Java constructor `` `<init>` `` is named as its class; a
+  Ruby `X.new` names `initialize`, and a writer `x=` is written `x`. gson
+  (15,929 confirmed) shows the engine's Java overload choices the compiler
+  settles; 30 of faraday's 51 contradicted edges are RSpec `let`s Sorbet does
+  not know. `conformance.py --scip` runs the Java cases through javac with
+  the SemanticDB plugin (`SEMANTICDB_JAVAC`) and the Ruby cases through
+  scip-ruby's native binary: 62 and 35 hold.
+- **Precise mode reads `rust-analyzer scip` indexes** (`docs/concepts.md`,
+  "Rust"): a crate (`crate/` under its package) is written by the package's
+  name or `crate`. On four Rust repositories rust-analyzer confirms 14,940
+  edges; the 75 Rust conformance cases hold in precise mode.
+- **Precise mode reads scip-typescript indexes** (`docs/concepts.md`,
+  "TypeScript and JavaScript"). An accessor (`` `<get>body` `` /
+  `` `<set>body` ``, both written at every use) is one use of the property, a
+  `` `<constructor>` `` is the class's `.constructor()` node and a use of the
+  class, and a member read by a string or a module named by an import's string
+  is its name. On got, uses left out as mismatched fall from 6,501 to 687; on
+  six repositories scip-typescript confirms 18,364 edges. A constructor's use
+  confirms an edge to its class beside one to the constructor (C# too).
+- **Precise mode reads scip-go and scip-dotnet indexes**
+  (`docs/concepts.md`, "Go and C#"). The SCIP reader takes the two
+  indexers' symbols: a Go package named by its import path is its last
+  segment (the one before a major version) and an import writes the path; a
+  C# `` `.ctor` `` is named as its type (an implicit one is the type) and an
+  attribute without its suffix;
+  a first line's byte-order mark is skipped; a symbol defined more than once
+  (a partial type, or namesakes scip-dotnet gives one symbol) is every
+  definition, so an edge to the second is confirmed, not contradicted. A
+  definition's signature naming what holds it (Go's receiver) adds no edge,
+  and an edge to a constructor where the index names only its type
+  (`new T()`) is not contradicted. On chi, uses left out as mismatched fall
+  from 1,762 to 0, and contradicted edges on commandline from 496 to 121.
+  On four Go repositories scip-go confirms 13,446 edges, adds 1,442 and
+  contradicts 3; on four C# repositories scip-dotnet confirms 11,457.
+  An edge added from an index is `calls` after a `(`, and to state a `writes`
+  after an assignment (or a Go composite literal's key) and `reads` otherwise:
+  the two indexers mark no access.
+  `benchmarks/conformance.py --scip` reads the cases in precise mode (it runs
+  the indexer on each case's project, `--jobs` at once): of the 715 Go and C#
+  cases the engine alone holds 600, precise mode 675 (two the engine holds
+  break, both the indexers' errors; `results-conformance-scip.json`), and
+  `oracle_scip.py` takes every definition of a symbol.
+- **An edit of a function body no longer resolves the files that only read
+  the file's declarations** (`docs/native-engine.md`, "Incremental updates";
+  `engine/src/resolve/decl.rs`). A read of another file is recorded as a read
+  of all of it or of its declarations (definitions, the references written in
+  declarations, class and namespace locals, imports, scope), whose print keeps
+  each position as its rank: a line added to a body or a comment moves the
+  positions after it and keeps their order. On kubernetes a line added to a
+  function body of `kubelet.go`, which 876 files read, resolves 126 of them
+  again and takes 24 s instead of 74 s; a method added still resolves all 876.
+  `GRAPHLORE_REUSE_VERIFY=1` resolves every file and says which reused
+  resolution would have come out otherwise (none on the audit repositories or
+  kubernetes), `GRAPHLORE_REUSE_WHY=1` why a file is resolved again,
+  `GRAPHLORE_TRACE_FILE=path` which sites read a file and how much of it.
+  `benchmarks/incremental_check.py` adds comment lines to its edits
+  (`--kinds`) and reports the nodes an update moved.
+- **An update resolves again only the files whose resolution read something
+  that changed** (`docs/native-engine.md`, "Incremental updates";
+  `engine/src/resolve/trace.rs`, `reuse.rs`). The engine records what each
+  file's resolution reads (other files' facts, the keys it asks of the
+  project-wide indexes, a name not found included) and writes it with the
+  file's edges to `cache/graphlore-resolved.bin`; an update takes a file's
+  edges from there when nothing it read changed. The graph is the one a full
+  build writes, byte for byte (`tests/incremental.rs`;
+  `benchmarks/incremental_check.py` makes seeded edits to whole repositories
+  and compares each update with a full build; all 45 audit repositories
+  agree). On kubernetes an update with nothing changed takes 24 s instead of
+  67 s, one after a function added to a file no other reads 28 s; one after a
+  line added to `kubelet.go`, which 876 files read, 74 s. The full build pays
+  for the recording: 127 s and 5.6 GB instead of 118 s and 5.0 GB. The report's `incremental` says how many files'
+  resolution was reused (`resolve_reused`), `phases_ms` splits resolution
+  (`resolve.index`, `resolve.main`, `resolve.post`).
+- **A Go module's `vendor/` is left out of a build** unless `GRAPHLORE_VENDOR=1`
+  (the engine's `--vendor`, `read_vendor`): a directory named `vendor` with
+  `modules.txt`, beside a `go.mod`, which `go mod vendor` writes. It holds other
+  projects' code, often more of it than the project's own (4,394 of
+  kubernetes' 18,946 Go files); imports of its packages are external modules,
+  as they are without one. The build reply names the directories left out and
+  their source files (`vendored_skipped`, `vendored_skipped_count`).
+- **The engine's report gives the memory after each phase** (`memory_mb`:
+  resident and peak, from `/proc/self/status`, Linux only), and
+  `benchmarks/scale.py` prints it.
+- **Scale, measured on kubernetes** (`docs/benchmark.md`, "Scale: kubernetes";
+  `benchmarks/scale.py`): 4.2 million lines of Go, 263,363 nodes and 1.87
+  million edges with `vendor/` left out; the graph read in 6.7 s, and the node
+  tools at a p50 of 1–243 ms. With `vendor/` read (508,099 nodes), a full
+  build took 167 s and 7.6 GB, from 236 s and 11.4 GB.
+
+### Fixed
+- **`tree-sitter-language-pack` stays below 1.27.** Its 1.27 Rust grammar
+  reads an item's outer attribute (`#[cfg(test)] mod tests`) another way: the
+  definition line of such an item moved, Rust tests inside a source file were
+  no longer test code, and the spans no longer matched the native engine's.
+  The `treesitter` and `all` extras now ask for `>=1.11,<1.27`.
+- **The built-in search takes the engine's kernel only when the engine has
+  one.** `SearchKernel` is read with `getattr` like `KERNEL_ABI`, so an engine
+  older than the kernel is no type error and falls back to the Python kernel.
+- **Native engine: Go scopes and identifiers, as the specification has them.**
+  An unexported name of another package is another identifier, so a member
+  lookup through embedded types goes on past it (`v.run()` with `util.T` and
+  `A` embedded is `A.run`); a parameter's scope is the function body, not
+  its signature (`func Use(Config Real) *Config`: the result is the type);
+  a local's scope begins after its declaration and the value it is declared
+  with is outside it (`step := func() { step() }` calls the package's
+  `step`); an `else if` init declares a new variable; and a field of an
+  anonymous struct type has the members its body declares (`c.DB.Pool.Close()`,
+  cobra's `commandCalledAs.name`). Six conformance cases fixed (1157 of 1272,
+  none broken); of the audit repositories only cobra's graph changes (seven
+  `reads` / `writes` of `commandCalledAs`'s fields).
+- **Native engine: a local's value is read where the local is declared.**
+  It was resolved where the use being resolved is written: in a generated Go
+  deepcopy function, which shadows `in` and `out` in every block (`in, out :=
+  &in.X, &out.X`), the value's `in` was the local being typed, then the one of
+  the block before, and so on, the whole chain again at every use (8.6 s for
+  one file of kubernetes). Read where it is declared it is the receiver, as
+  Go's scopes say, and `(*in).DeepCopyInto(*out)` calls the field type's
+  method; kotlinpoet gains 13 edges (parameters with a default value). A
+  conformance case (Go), found by profiling, and goldens for the rule and the
+  time it takes.
+- **Native engine: a field assigned in another file resolves its readers
+  again.** A type's fields come from every file that assigns one (a Go method
+  in another file of the package), but a lookup recorded only the type's own
+  file, so an update could keep a reader's resolution after a field appeared
+  elsewhere. The fields are an index key with a print of their own now.
+- **Native engine: community detection settles.** Each settling pass started
+  from the last pass's communities, after graphify's size and cohesion splits:
+  Leiden merged the split parts again (on zod 355 of 356), the cohesion rule
+  split them again a little differently, and settling stopped at its limit of
+  seven partitions (11 of the 45 audit repositories, and 4 in a cycle; every
+  update of kubernetes that changed the graph, 8.1 s). Leiden now starts from
+  the groups the communities were split out of, kept in graph.json as
+  `graph.communities.parents` (and in the cache's copy), and a split from the
+  communities: all 45 reach a fixed point, with the same communities by
+  every measure (`docs/native-engine.md`, "Communities": modularity, share in
+  the main directory, test mixing, agreement with graphify), and on kubernetes
+  such an update settles in two partitions (2.2 s; the update 28 s instead of
+  34 s). `GRAPHLORE_SETTLE_TRACE=1` prints what each pass did;
+  `benchmarks/incremental_check.py` gives the nodes an update moved to another
+  community and how settling ended.
+- **Native engine: a build that changed nothing moved communities.**
+  Detection started from the previous communities and ran Leiden again, which
+  need not return them: on kubernetes every update with nothing changed ran
+  seven partitions (11 s) and moved 6,215 of 263,363 nodes to another
+  community. Detection now writes a hash of what it reads
+  (`graph.communities.input`: the nodes, the edges and their weights, the
+  engine's version); a build whose input has that hash keeps the previous
+  communities as they are. An external node's tie between neighbouring
+  communities goes to the one with the first member (it went to the one Leiden
+  found first): on the audit repositories 191 of 4,067 external and resource
+  nodes are in another community than before, and no other node is.
+- **Native engine: a file read again with names it no longer sees kept them.**
+  A file that saw a project type named like a wrapper (`Optional`, `Box`) was
+  read a second time with that name as the project's; from the cache on, it
+  kept those facts after the project's type was gone. The facts cache now
+  records the names each file was read with (`cache::FORMAT` 3), and a file
+  whose names changed either way is read again.
+- **Native engine: an update resolved C and C++ code otherwise than a full
+  build.** A definition's byte range was left out of the facts cache, and
+  resolution reads it (a struct's fields in source order for the functions put
+  in its slots, the bodies of anonymous structs and inline namespaces): on
+  hiredis an update found 27 of the 88 `dispatches_to` slot edges. It is
+  cached now (`cache::FORMAT` 2; a cache written before is not read).
+  `benchmarks/incremental_check.py` found it.
+- **Native engine: the bases of a type are the same whoever asks first.** They
+  were worked out with the state of the reference that asked (whether a type
+  was being named, where the use was), and kept: the `dispatches_to` edges of
+  overriding methods could differ with the order things were asked in. Each
+  base is resolved with the state the main loop gives a base reference, and
+  the passes after the main loop (dispatch, slots, resources) start from no
+  reference's state. A type whose base was resolved with the wrong state had
+  none of its inherited members: zod has 826 more calls (to `ZodType.decode`,
+  `encode` and the like, some `INFERRED` now `EXTRACTED`), gson two more
+  overrides (`NullSafeTypeAdapter.read` / `write`); the 43 other audit graphs
+  and the conformance cases are as they were.
+- **Native engine: a literal of many elements reads in linear time.** Each
+  element asked its ancestors for a declared value and the literal answered
+  by reading all of its children, so a 400 KB Go table took 200 s
+  (`golang.org/x/text`'s `tables15.0.0.go`: 211 s → 1.4 s). Kubernetes builds
+  in 236 s instead of 736 s; a golden holds the linear time.
+- **Native engine: the same graph.json on every build.** A C# `using` of a
+  namespace listed the files it reached in a set's order, which changed from
+  run to run; they are in file order now (all 45 audit repositories build to
+  the same bytes twice).
+
+### Changed
+- **Native engine: a full build of kubernetes takes 67 s instead of 117 s**
+  (`docs/native-engine.md`, "Build time"). The files' references are resolved
+  by several workers, one per thousand files to resolve, each with a project
+  of its own, the largest files first; the graph is the same byte for byte
+  with any number (`GRAPHLORE_RESOLVE_THREADS`; `GRAPHLORE_RESOLVE_TIMES=1`
+  prints each worker's time and every slow file). Reading a file looks a
+  field's id and a kind's name up once per language and thread instead of by
+  string at every call (`parse::Fields`, `parse::Kinds`: kubernetes' `pkg/`,
+  3,424 files, reads in 10.3 s instead of 15.8 s). `GRAPHLORE_TRACE_STATS=1`
+  prints the time each step of reading a file took. The workers' indexes
+  cost 0.7 GB at the peak (6.3 GB; 5.5 GB with one worker).
+- **An update costs less where nothing it must redo changed** (kubernetes:
+  see `docs/benchmark.md`). The facts cache hands each file's facts over
+  instead of copying them, keeps the hash of each file's facts and the names
+  it was read with, so an unchanged file is neither hashed nor read again,
+  and is not written again when nothing was parsed, read again or removed
+  (`incremental.cache_kept`); the resolution cache is not written again when
+  every file's resolution was reused (`incremental.resolve_cache_kept`).
+  Community detection builds each group's subgraph once and with a map for a
+  small group, computes the node strengths once per level, starts from the
+  graph without copying it and splits groups in parallel; the value filter
+  and the dedup after resolution copy no strings. The report's `phases_ms`
+  has `cache_load`, `reread`, `resolve_cache_load`, `facts_hash` and
+  `resolve_cache_store`, and `communities` its own `phases_ms`,
+  `settle_passes` and `settle_end`. The previous graph's communities are
+  kept beside it in `cache/graphlore-communities.bin` with the size and
+  modification time of the graph.json they came from, and read from there
+  while that graph.json is the one this engine wrote
+  (`incremental.previous_cached`; 2.4 s on kubernetes, now milliseconds).
+- **Native engine: less memory per build, the same graph.json.** The resolved
+  edges stay in their compact form until the files' facts are let go (the
+  facts cache is written right after resolution), they are kept typed through
+  coupling, communities and the write (`graph::links`: a JSON object per edge
+  cost about ten times the edge), and the previous graph is read from the file
+  as a stream instead of whole. On kubernetes with `vendor/` read, the peak
+  went from 11.4 to 7.6 GB.
+- **The node tools keep their indexes per graph** instead of rebuilding them on
+  every call: the test nodes (`_test_node_ids`, for the production-first order
+  of `graphlore_neighbors`, `graphlore_subgraph` and `graphlore_impact`), the
+  importers of each file (`graphlore_tests_for`) and the HTTP and state indexes
+  (`graphlore_node_details`), each on the identity of its list as the adjacency
+  already was. On kubernetes, p50 per call: `neighbors` 1,671 → 2 ms,
+  `subgraph` 1,621 → 5 ms, `node_details` 2,139 → 4 ms, `tests_for` 5,239 →
+  818 ms.
+
+### Removed
+- **graphify as graphlore's extractor** (`docs/native-engine.md`, roadmap
+  release B). The native engine builds every graph: `graphlore-engine` is a
+  dependency of graphlore now (`pip install graphlore` / `uvx graphlore` is
+  enough; the `engine` extra is kept empty so `graphlore[engine]` still
+  installs), and the `graphify` extra and `graphifyy` are gone.
+  `GRAPHLORE_ENGINE` takes `auto` or `native`; `graphify` is refused with a
+  reason (`code: engine`), as is a build where the engine is not installed.
+  Gone with it: the `graphlore_add` tool (it only ran the graphify CLI; 33
+  tools now), `graphlore_build`'s `mode` (graphify's LLM extraction) and
+  `no_viz` (graph.html is always written), `GRAPHLORE_BIN`, and the graphify
+  CLI's subprocess, log condensing and offline key stripping. A graph graphify
+  wrote is still read, and `update=True` or `cluster_only=True` on one now runs
+  the native engine. The plugins install `graphlore[treesitter,embed]`. The
+  numbers that decided it are in `docs/native-engine.md` ("Before graphify
+  goes"). The output directory keeps its name in this release.
+
 ## [0.8.0] - 2026-11-24
 
 ### Added
+- **The native engine against graphify, before graphify goes**
+  (`docs/native-engine.md`, "Before graphify goes"): the 31 repositories
+  compared again, with the share of graphify's `EXTRACTED` calls the native
+  graph has (84%), and the ones it lacks read at their sites: minified
+  bundles, names matched to the wrong definition, a comparison artifact of
+  overloads written out of their class, and one real gap, closed below.
+- **The sweep: a language's name-binding rules read section by section**
+  (`docs/rule-sources.md`, "Phase 2b"; `AGENTS.md`). A smaller model reads
+  the specification and the compiler's binder group by group
+  (`.claude/workflows/rule-sweep.js`) and returns rules, cases and reasons;
+  the strongest model checks every case before it is kept
+  (`benchmarks/sweep_check.py`) and fixes the engine.
+  `benchmarks/rule_inventory.py --sections` says which sections are read, and
+  `benchmarks/verify_cases.py --binding` asks go/types what each case's names
+  are bound to. Go first: all 156 sections read, 241 new cases (927 in all),
+  of which the engine held 153; a third round of gap hunting added 18 (317
+  Go cases), and the fixes they led to bring the engine to 299 of 317: Go's
+  comma-ok forms, `<-ch` and `chan` elements, `new(T)`, `&xs[i]`, `make` and
+  `append`, slices, composite literals in a chain, conversions (a reference
+  to the type, a value of it), aliases (`type A = T`) and defined types
+  (`type Copy Base`: its fields, promotions and an interface's methods), a
+  type switch's variable per clause, `range`'s key, `select` bindings,
+  explicit instantiation (`Map[int](x)`, `NewStack[int]()`), constants of
+  defined types and repeated specs, package variables in a path, bounds with
+  type arguments, a receiver's type parameters, a statement's init ending
+  with the statement, array lengths and map keys as reads. Against
+  `go/types` on cobra, chi, resty and gin-examples: 12,419 of 12,426 judged
+  edges right (12,311 of 12,317 before), recall 86.0% (85.4%).
+  C# second: 190 clauses of the standard and Roslyn's binder, 325 new cases
+  (397 in all, every one asked of Roslyn through `verify_cases.py
+  --binding`), of which the engine held 207 and now 294: block scopes,
+  attribute names (`[Cache]` is `CacheAttribute`), user-defined operators,
+  object initializers writing the created type's members, the class a
+  static member is reached through, indexers (`g[1]` reads or writes the
+  `this[]` its arguments pick, `base[i]`, `s?[0].M()`, `new Bag { ["k"] = 1
+  }`), and the calls the language makes by name: `foreach`'s
+  `GetEnumerator` (its variable typed by the enumerator's `Current`, or the
+  `T` of `IEnumerable<T>`), `Deconstruct` (by the number of names, an
+  extension when the type's own does not take them, each name typed by its
+  out parameter), `await`'s `GetAwaiter` (the value typed by `GetResult`),
+  a collection initializer's `Add`, `with` writing the copy's members, a
+  lambda's parameters typed by the delegate it is given as (a declared
+  `Func<…>` / `Action<…>`, or the callee's delegate parameter; an overload
+  taken by the lambda's parameter count), `out var r` typed by the out
+  parameter, and user-defined operators found through either operand's type
+  and picked by the operand types, the checked operator in a `checked`
+  context, `a && b` as `operator false` and `operator &`, a condition as
+  `operator true`, a cast or a typed declaration as a conversion
+  operator, and query expressions (range variables ranging over the source
+  and hiding a field of their name up to an `into`, `let`, a second `from`,
+  `join`, `group … into`, and each clause a call of the source's `Where`,
+  `Select`, `OrderBy`, `ThenBy`, `Join`, `GroupBy` or `SelectMany`).
+  Against Roslyn on four repositories: 12,355 of 12,575 judged edges right
+  (10,731 of 10,944 before), recall 80.0% -> 89.9%.
 - **SCIP precision mode** (`GRAPHLORE_SCIP`, `src/graphlore/scip.py`). When
   the project has a SCIP index (`index.scip`, made by `scip-python`,
   `scip-typescript`, `rust-analyzer scip` and others), the edges the
@@ -32,7 +435,8 @@ All notable changes to this project are documented here. The format is based on
   levels down (or a `.graphlore-workspace.json` naming them) is built as one
   graph by the native engine: each repository's own tracked files, its commit
   in the header (`graph.repos`), imports resolved to the importer's own
-  repository first (Python, JVM, C# and Rust crates), route ids led by their
+  repository first (Python, Java and Kotlin, C#, PHP, Rust crates, JavaScript
+  and TypeScript package names, Go module paths, Ruby), route ids led by their
   repository, and a request to a host the workspace file gives a repository
   linked to that repository's routes. `graphlore_freshness`, the graph age,
   the changed-file notes, co-change and the watcher read each repository
@@ -177,6 +581,9 @@ All notable changes to this project are documented here. The format is based on
   back to BM25 once when it cannot.
 
 ### Fixed
+- **Ruby: a bare name as a hash's value is a method call**
+  (`{ status: status }`); the key names nothing. faraday's `Response#to_hash`
+  had no edge at all (12 calls more in faraday, 6 in thor).
 - **Seven name-resolution rules read off the compilers' answers on whole
   repositories** (engine 0.5.80, `benchmarks/oracle_rust.py`,
   `oracle_csharp.py`; each a case in `benchmarks/conformance.py` and a golden
@@ -233,6 +640,28 @@ All notable changes to this project are documented here. The format is based on
   91.3%; fastapi-template 100% → 100%, 87.6% → 92.4%. What remains wrong is
   mostly the indexer's own (a function defined under `try`, two local classes
   of one name taken for one symbol).
+- **Go and Kotlin name-resolution rules read off `go/types` and the
+  unresolved calls** (engine 0.5.80; each a case in
+  `benchmarks/conformance.py` and a golden in `engine/tests/edges_golden.rs`).
+  Go:
+  - an element of a named slice or map type (`type byName []*Command`,
+    `c[i].Name()`, a `range` over it) and of a slice field
+    (`n.children[i].Sort()`) is the element type's;
+  - an embedded field read by its type's name (`f.basicWriter.flush()`) is
+    the embedded type, and a bare read of it writes no edge to the struct;
+  - a function that returns a named non-struct type (`func Chain(…)
+    Middlewares`) gives that type to a chain (`Chain(…).Handler(h)`);
+  - the parameter and result types of a function-typed struct field
+    (`RunE func(cmd *Command, args []string) error`) are references.
+
+  Kotlin and C#: an extension's result in the middle of a chain
+  (`x.ext().member()`, also through a `typealias`) is its declared type,
+  `EXTRACTED`. Against `go/types` on chi, cobra, gin-examples and resty, with
+  `benchmarks/oracle_go.py` now counting a method receiver's type as the
+  declaration it is: recall 85.2% → 85.4%, missed method calls 91 → 53,
+  12,311 of 12,317 judged edges right. Kotlin's real unresolved calls
+  (`benchmarks/unresolved.py --real`, kotlinpoet, clikt and two realworld
+  apps) 129 → 110.
 - **`spans.py` and the native engine read the same definitions on 44 more
   files of the audit repositories** (engine 0.5.80). Compared on all 5,073
   source files of the 45, they disagreed on 45; each case was read against the

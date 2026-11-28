@@ -17,7 +17,7 @@ from . import config
 
 
 def _out_dir() -> Path:
-    return config.PROJECT_DIR / config.OUT_DIR_NAME
+    return config.out_dir(config.PROJECT_DIR)
 
 
 def _graph_path() -> Path:
@@ -397,6 +397,8 @@ _IMPORT_RELATIONS = frozenset({
     "imports", "imports_from", "dynamic_import", "re_exports", "requires",
 })
 _CALL_RELATIONS = frozenset({"calls", "indirect_call"})
+# A method -> each method written for it (an override, a trait impl's).
+_DISPATCH_RELATIONS = frozenset({"dispatches_to"})
 # Parent -> member. graphify >= 0.9 also writes `defines` (a class's field, a
 # script's function) and `case_of` (an enum's case).
 _CONTAINMENT_RELATIONS = frozenset({"contains", "method", "defines", "case_of"})

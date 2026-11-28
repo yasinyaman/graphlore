@@ -59,6 +59,16 @@ class Index:
     documents: int = 0
     # symbol -> (file, 1-based line) of its first definition in the project
     defs: dict[str, tuple[str, int]] = field(default_factory=dict)
+    # symbol -> every definition, for a symbol defined more than once: a
+    # partial type, or namesakes the indexer gives one symbol (scip-dotnet
+    # writes `Maybe<T>` and `Maybe` as `Maybe#`, a namespace by its last part)
+    more_defs: dict[str, list[tuple[str, int]]] = field(default_factory=dict)
+    # symbol -> its declarations apart from the definition (scip-clang's
+    # forward definitions: a C++ method declared in its class, defined in a
+    # `.cc` file): the graph may hold either
+    decls: dict[str, list[tuple[str, int]]] = field(default_factory=dict)
+    # symbols a C++ `using` declaration defines (`using leveldb::Status;`)
+    aliased: set[str] = field(default_factory=set)
     refs: list[Occurrence] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     # uses left out because the source text at their range is not the name of
@@ -91,6 +101,48 @@ class Index:
         cands = {where for m, where in self._by_descriptor.get(rest, [])
                  if m == module or (module and m.endswith("." + module))}
         return next(iter(cands)) if len(cands) == 1 else None
+
+    def defs_of(self, symbol: str) -> list[tuple[str, int]]:
+        """Every definition of a symbol in the project (``def_of`` first). A
+        constructor the source does not declare (C#'s implicit one, which
+        scip-dotnet names at `[Mark]` and `new T()`) is its type's."""
+        first = self.def_of(symbol)
+        declared = self.decls.get(symbol, [])
+        if first is None:
+            if declared:
+                return list(declared)
+            # a Scala case class's companion object (`case Succ(p)`,
+            # `Succ(1)`), which the compiler writes and no source defines:
+            # the class's
+            companion = symbol.endswith(".") and not symbol.endswith(").")
+            if symbol.startswith("semanticdb ") and companion:
+                twin = self.def_of(symbol[:-1] + "#")
+                if twin is not None:
+                    return self.more_defs.get(symbol[:-1] + "#") or [twin]
+            owner = constructed_type(symbol)
+            return self.defs_of(owner) if owner else []
+        found = self.more_defs.get(symbol) or [first]
+        return found + [d for d in declared if d not in found]
+
+
+    def synthetic(self, symbol: str) -> bool:
+        """A symbol with no definition whose owner, a type or an object, is the
+        project's: one the compiler writes (a Scala `export` forwarder, a case
+        class's `copy`), not a library's. Its uses say nothing."""
+        if self.defs_of(symbol):
+            return False
+        owner = owner_of(symbol)
+        return bool(owner) and owner[-1:] in ("#", ".") and bool(self.defs_of(owner))
+
+
+def owner_of(symbol: str) -> str:
+    """The symbol its last descriptor hangs off (`app/Facade.print().` is
+    `app/Facade.`), or "" for one with no descriptor before it."""
+    m = _LAST_DESCRIPTOR.search(symbol.rstrip())
+    if not m:
+        return ""
+    head = symbol.rstrip()[:m.start()]
+    return head if head and head[-1:] in ("#", ".", "/") else ""
 
 
 # --- protobuf ------------------------------------------------------------------
@@ -224,6 +276,13 @@ def read_index(data: bytes, project: Path, into: Index, source: str) -> None:
             docs.append(v)  # type: ignore[arg-type]
     for doc in docs:
         _read_document(doc, prefix, into, project)
+    # a symbol whose only definition is a C++ `using` declaration says nothing
+    # of which declaration it is: its uses are no answer, not a library's
+    if into.aliased:
+        alias = {x for x in into.aliased if x not in into.defs and x not in into.decls}
+        kept = [o for o in into.refs if o.symbol not in alias]
+        into.mismatched += len(into.refs) - len(kept)
+        into.refs = kept
     into.sources.append(source)
 
 
@@ -253,6 +312,7 @@ def _read_document(doc: bytes, prefix: str, into: Index, project: Path) -> None:
         rel = prefix + rel
     into.documents += 1
     lines = _lines(project / rel)
+    c_family = rel.rsplit(".", 1)[-1].lower() in C_FAMILY_SUFFIXES
     for occ in occs:
         fs = list(_fields(occ))
         rng = _range(fs)
@@ -263,19 +323,60 @@ def _read_document(doc: bytes, prefix: str, into: Index, project: Path) -> None:
             continue
         roles = next((int(v) for n, w, v in fs if n == 3 and w == 0), 0)  # type: ignore[call-overload]
         line, char, end = rng
+        if roles & (DEFINITION | FORWARD_DEFINITION) and lines is not None and c_family:
+            text = lines[line].lstrip() if line < len(lines) else ""
+            # C++ `using leveldb::Status;` names another declaration: no
+            # definition of its own
+            if text.startswith("using ") and "=" not in text:
+                into.aliased.add(symbol)
+                continue
+            # C `typedef struct { … } parse_buffer;`: the definition is where
+            # the typedef begins, the line the graph gives it
+            if text.startswith("}"):
+                line = _typedef_start(lines, line)
+        if roles & FORWARD_DEFINITION and not roles & DEFINITION:
+            where = (rel, line + 1)
+            known = into.decls.setdefault(symbol, [])
+            if where not in known:
+                known.append(where)
+            continue
         if roles & DEFINITION:
-            into.defs.setdefault(symbol, (rel, line + 1))
+            where = (rel, line + 1)
+            first = into.defs.setdefault(symbol, where)
+            if first != where:
+                more = into.more_defs.setdefault(symbol, [first])
+                if where not in more:
+                    more.append(where)
         elif lines is not None and not _names(lines, line, char, end, encoding, symbol):
             into.mismatched += 1
         else:
             into.refs.append(Occurrence(rel, line + 1, char, end, symbol, roles))
 
 
+C_FAMILY_SUFFIXES = {"c", "h", "cc", "cpp", "cxx", "hh", "hpp", "hxx", "inl", "ipp", "m", "mm"}
+
+
+def _typedef_start(lines: list[str], line: int) -> int:
+    """The 0-based line of the `typedef` whose `}` closes on `line` (braces
+    counted back, at most 400 lines; `typedef struct` may stand a line or two
+    above its `{`), else `line`."""
+    depth = 0
+    for i in range(line, max(-1, line - 400), -1):
+        depth += lines[i].count("}") - lines[i].count("{")
+        if depth <= 0:
+            for j in range(i, max(-1, i - 3), -1):
+                if "typedef" in lines[j]:
+                    return j
+            return line
+    return line
+
+
 def _lines(path: Path) -> list[str] | None:
     """A source file's lines, split on ``\n`` only (as an indexer counts them;
     ``str.splitlines`` also splits on form feeds and line separators)."""
     try:
-        return path.read_text(encoding="utf-8", errors="replace").split("\n")
+        # a byte-order mark is no character of the first line (`utf-8-sig`)
+        return path.read_text(encoding="utf-8-sig", errors="replace").split("\n")
     except OSError:
         return None
 
@@ -302,7 +403,29 @@ def _names(lines: list[str], line: int, char: int, end: int, encoding: int,
     name = bare_name(symbol)
     if not name or line >= len(lines) or end <= char:
         return True
-    return name in _slice(lines[line], char, end, encoding)
+    text = _slice(lines[line], char, end, encoding)
+    # (`x["name"]`: a member written as a string)
+    if name in text or any(t[:1] in "\"'`" and t.strip("\"'`") == name for t in text):
+        return True
+    # Ruby: `X.new(…)` calls `initialize`; a writer `timeout=` is written
+    # `x.timeout = v`
+    if (name == "initialize" and "new" in text) or (
+            len(name) > 1 and name.endswith("=") and name[:-1] in text):
+        return True
+    # a C# attribute is written without its suffix: `[Option]` is `OptionAttribute`
+    if name.endswith("Attribute") and name[:-len("Attribute")] in text:
+        return True
+    # rust-analyzer's crate (`rust-analyzer cargo grep-regex 0.1.14 crate/`)
+    # is written by its package's name, or `crate` inside it
+    parts = symbol.split(" ", 4)
+    if len(parts) == 5 and parts[4].rstrip() == "crate/":
+        return any(t in ("crate", parts[2], parts[2].replace("-", "_")) for t in text)
+    # an import of a package names its whole path (Go: `import "net/http"`),
+    # or a module by what the importer writes (TypeScript: `from "./util.js"`)
+    m = _LAST_DESCRIPTOR.search(symbol.rstrip())
+    if not m or m.group("kind") != "/":
+        return False
+    return m.group("q") in text or any(t[:1] in "\"'" and t[-1:] == t[:1] for t in text)
 
 
 # --- symbols ---------------------------------------------------------------------
@@ -311,6 +434,24 @@ _LAST_DESCRIPTOR = re.compile(
     r"(?:`(?P<q>[^`]+)`|(?P<n>[^\s`/#.:!()\[\]]+))"
     r"(?P<kind>\([^)]*\)\.|[#.:!/]|\([^)]*\)|\[[^\]]*\])$"
 )
+
+
+_MAJOR_VERSION = re.compile(r"v[0-9]+")
+# scip-dotnet's, scip-typescript's and scip-java's names of a constructor
+_CONSTRUCTORS = (".ctor", ".cctor", "<constructor>", "<init>")
+# scip-typescript's accessors: `<get>body` and `<set>body` are written `body`
+_ACCESSORS = ("<get>", "<set>")
+
+
+def constructed_type(symbol: str) -> str | None:
+    """The type a constructor symbol builds (``…/R#`.ctor`().`` is
+    ``…/R#``), None for any other symbol."""
+    m = _LAST_DESCRIPTOR.search(symbol.rstrip())
+    if not m or (m.group("q") or m.group("n")) not in _CONSTRUCTORS \
+            or not m.group("kind").startswith("("):
+        return None
+    owner = symbol.rstrip()[:m.start()]
+    return owner if owner.endswith("#") else None
 
 
 def descriptor(symbol: str) -> str:
@@ -345,6 +486,21 @@ def bare_name(symbol: str) -> str:
     if kind.startswith("(") and not kind.endswith(".") or kind.startswith("["):
         return ""
     name = m.group("q") or m.group("n") or ""
+    if kind == "/" and "/" in name:
+        # a package named by its import path (scip-go: `` `net/http`/ ``) is
+        # written by its last segment, the one before a major version
+        # (`github.com/go-chi/chi/v5` is `chi`)
+        segs = [s for s in name.split("/") if s]
+        if len(segs) > 1 and _MAJOR_VERSION.fullmatch(segs[-1]):
+            segs.pop()
+        name = segs[-1] if segs else ""
+    if name in _CONSTRUCTORS and kind.startswith("("):
+        # a constructor (scip-dotnet: ``RestRequest#`.ctor`(+1).``) is named
+        # as its type, the way the source writes it and the graph names it
+        inner = _LAST_DESCRIPTOR.search(symbol.rstrip()[:m.start()])
+        return (inner.group("q") or inner.group("n") or "") if inner else ""
+    if name.startswith(_ACCESSORS):
+        name = name[len("<get>"):]
     if kind == ":" and name == "__init__":
         # scip-python's module: `` `pkg.sub`/__init__: `` is the module ``sub``
         before = symbol.rstrip()[:m.start()].rstrip("/")
@@ -369,7 +525,7 @@ def index_files(project: Path | None = None) -> list[Path]:
     if raw.lower() in ("off", "0", "false", "no", "none", ""):
         return []
     if raw.lower() == "auto":
-        cands = [root / DEFAULT_NAME, root / config.OUT_DIR_NAME / DEFAULT_NAME]
+        cands = [root / DEFAULT_NAME, *(root / n / DEFAULT_NAME for n in config.out_dir_names())]
     else:
         cands = [root / p.strip() for p in raw.split(",") if p.strip()]
     out: list[Path] = []
