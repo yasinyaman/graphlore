@@ -440,6 +440,22 @@ def _apply_scip(nodes: list[dict], base: Resolved, index: Any) -> Resolved:
                     continue
                 if d <= _DEF_LINE_SLACK and (best is None or d < best[0]):
                     best = (d, _node_id(n))
+            # C, C++: the definitions of one name in one file are the
+            # branches of an `#if` (`typedef UNITY_INT64 UNITY_INT;` beside its
+            # 32-bit twin), which the engine and the indexer may read apart:
+            # any of them, as namesakes (a use of one confirms, adds no
+            # edge); never another type's member of the name
+            if file.rsplit(".", 1)[-1].lower() in scip.C_FAMILY_SUFFIXES:
+                same = [n for n in by_file.get(file, []) if not _is_file_hub_node(n)
+                        and _bare_name(_node_label(n)) in wanted]
+                quals = {str(n.get("qualname") or _node_label(n)) for n in same}
+                if best is not None:
+                    q = next(str(n.get("qualname") or _node_label(n)) for n in same
+                             if _node_id(n) == best[1])
+                    got.update(_node_id(n) for n in same
+                               if str(n.get("qualname") or _node_label(n)) == q)
+                elif len(quals) == 1:
+                    got.update(_node_id(n) for n in same)
             if best:
                 got.add(best[1])
         def_node[symbol] = frozenset(got)

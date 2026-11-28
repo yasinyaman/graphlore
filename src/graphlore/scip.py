@@ -63,6 +63,12 @@ class Index:
     # partial type, or namesakes the indexer gives one symbol (scip-dotnet
     # writes `Maybe<T>` and `Maybe` as `Maybe#`, a namespace by its last part)
     more_defs: dict[str, list[tuple[str, int]]] = field(default_factory=dict)
+    # symbol -> its declarations apart from the definition (scip-clang's
+    # forward definitions: a C++ method declared in its class, defined in a
+    # `.cc` file): the graph may hold either
+    decls: dict[str, list[tuple[str, int]]] = field(default_factory=dict)
+    # symbols a C++ `using` declaration defines (`using leveldb::Status;`)
+    aliased: set[str] = field(default_factory=set)
     refs: list[Occurrence] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     # uses left out because the source text at their range is not the name of
@@ -101,10 +107,14 @@ class Index:
         constructor the source does not declare (C#'s implicit one, which
         scip-dotnet names at `[Mark]` and `new T()`) is its type's."""
         first = self.def_of(symbol)
+        declared = self.decls.get(symbol, [])
         if first is None:
+            if declared:
+                return list(declared)
             owner = constructed_type(symbol)
             return self.defs_of(owner) if owner else []
-        return self.more_defs.get(symbol) or [first]
+        found = self.more_defs.get(symbol) or [first]
+        return found + [d for d in declared if d not in found]
 
 
 # --- protobuf ------------------------------------------------------------------
@@ -238,6 +248,13 @@ def read_index(data: bytes, project: Path, into: Index, source: str) -> None:
             docs.append(v)  # type: ignore[arg-type]
     for doc in docs:
         _read_document(doc, prefix, into, project)
+    # a symbol whose only definition is a C++ `using` declaration says nothing
+    # of which declaration it is: its uses are no answer, not a library's
+    if into.aliased:
+        alias = {x for x in into.aliased if x not in into.defs and x not in into.decls}
+        kept = [o for o in into.refs if o.symbol not in alias]
+        into.mismatched += len(into.refs) - len(kept)
+        into.refs = kept
     into.sources.append(source)
 
 
@@ -267,6 +284,7 @@ def _read_document(doc: bytes, prefix: str, into: Index, project: Path) -> None:
         rel = prefix + rel
     into.documents += 1
     lines = _lines(project / rel)
+    c_family = rel.rsplit(".", 1)[-1].lower() in C_FAMILY_SUFFIXES
     for occ in occs:
         fs = list(_fields(occ))
         rng = _range(fs)
@@ -277,6 +295,23 @@ def _read_document(doc: bytes, prefix: str, into: Index, project: Path) -> None:
             continue
         roles = next((int(v) for n, w, v in fs if n == 3 and w == 0), 0)  # type: ignore[call-overload]
         line, char, end = rng
+        if roles & (DEFINITION | FORWARD_DEFINITION) and lines is not None and c_family:
+            text = lines[line].lstrip() if line < len(lines) else ""
+            # C++ `using leveldb::Status;` names another declaration: no
+            # definition of its own
+            if text.startswith("using ") and "=" not in text:
+                into.aliased.add(symbol)
+                continue
+            # C `typedef struct { … } parse_buffer;`: the definition is where
+            # the typedef begins, the line the graph gives it
+            if text.startswith("}"):
+                line = _typedef_start(lines, line)
+        if roles & FORWARD_DEFINITION and not roles & DEFINITION:
+            where = (rel, line + 1)
+            known = into.decls.setdefault(symbol, [])
+            if where not in known:
+                known.append(where)
+            continue
         if roles & DEFINITION:
             where = (rel, line + 1)
             first = into.defs.setdefault(symbol, where)
@@ -288,6 +323,24 @@ def _read_document(doc: bytes, prefix: str, into: Index, project: Path) -> None:
             into.mismatched += 1
         else:
             into.refs.append(Occurrence(rel, line + 1, char, end, symbol, roles))
+
+
+C_FAMILY_SUFFIXES = {"c", "h", "cc", "cpp", "cxx", "hh", "hpp", "hxx", "inl", "ipp", "m", "mm"}
+
+
+def _typedef_start(lines: list[str], line: int) -> int:
+    """The 0-based line of the `typedef` whose `}` closes on `line` (braces
+    counted back, at most 400 lines; `typedef struct` may stand a line or two
+    above its `{`), else `line`."""
+    depth = 0
+    for i in range(line, max(-1, line - 400), -1):
+        depth += lines[i].count("}") - lines[i].count("{")
+        if depth <= 0:
+            for j in range(i, max(-1, i - 3), -1):
+                if "typedef" in lines[j]:
+                    return j
+            return line
+    return line
 
 
 def _lines(path: Path) -> list[str] | None:

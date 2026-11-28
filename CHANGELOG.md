@@ -7,6 +7,16 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **Precise mode in Python and C / C++** (`conformance.py --scip`):
+  scip-python (npm) on the 52 Python cases and scip-clang on the 63 C and
+  C++ cases, each with a compilation database the case gets; all hold. The
+  reader takes scip-clang's symbols: a forward definition (a method declared
+  in its class) is one of the symbol's definitions (`Index.decls`), a C++
+  `using` declaration defines nothing and its symbol's uses are no answer
+  (`Index.aliased`), a `typedef struct { … } name;` is defined where the
+  typedef begins, and definitions of one qualified name in one file (the
+  branches of an `#if`) confirm one another. On cjson and leveldb 97.5% of
+  the edges scip-clang has an answer for go where it says.
 - **A Rust type alias is the type it names** (three of the sweep's cases):
   `type Cfg = Config;` has `Config` as its declared type, and a value, a
   struct expression or a path through the alias is the type's. On ripgrep

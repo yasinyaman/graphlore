@@ -11287,6 +11287,35 @@ def test_scip_reads_java_and_ruby_symbols():
     assert not scip._names(lines, 2, 2, 9, 1, ruby + "Object#other().")
 
 
+def test_scip_reads_scip_clang_definitions(tmp_path):
+    from graphlore import scip
+
+    (tmp_path / "a.h").write_text(
+        "typedef struct\n{\n    int n;\n} buffer;\n\nclass Db {\n  void Run();\n};\n",
+        encoding="utf-8")
+    (tmp_path / "a.cc").write_text(
+        "#include \"a.h\"\nusing ns::Status;\nvoid Db::Run() {}\nStatus s;\n", encoding="utf-8")
+    cxx = "cxx . . $ "
+    data = _scip_index(tmp_path, {
+        # `} buffer;` is where scip-clang puts the typedef's name
+        "a.h": [_scip_occ([3, 2, 8], cxx + "buffer#", scip.DEFINITION),
+                # a method declared in its class: a forward definition
+                _scip_occ([6, 7, 10], cxx + "Db#Run(1).", scip.FORWARD_DEFINITION)],
+        "a.cc": [_scip_occ([1, 10, 16], cxx + "Status#", scip.DEFINITION),
+                 _scip_occ([2, 9, 12], cxx + "Db#Run(1).", scip.DEFINITION),
+                 _scip_occ([3, 0, 6], cxx + "Status#")],
+    })
+    idx = scip.Index()
+    scip.read_index(data, tmp_path, idx, "index.scip")
+    # the typedef is where it begins, the line the graph gives it
+    assert idx.defs_of(cxx + "buffer#") == [("a.h", 1)]
+    # the definition and the declaration in the class are both the method
+    assert idx.defs_of(cxx + "Db#Run(1).") == [("a.cc", 3), ("a.h", 7)]
+    # `using ns::Status;` defines nothing: its uses are no answer at all
+    assert idx.defs_of(cxx + "Status#") == []
+    assert not any(o.symbol == cxx + "Status#" for o in idx.refs)
+
+
 def test_scip_matches_a_symbol_by_its_descriptors():
     from graphlore import scip
 

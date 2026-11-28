@@ -5344,7 +5344,7 @@ SCIP_TSCONFIG = """{
 
 def _scip_tool(name: str) -> str | None:
     found = shutil.which(name)
-    for d in (Path.home() / "go" / "bin", Path.home() / ".dotnet" / "tools"):
+    for d in (Path.home() / "go" / "bin", Path.home() / ".dotnet" / "tools", Path.home() / ".local" / "bin"):
         if not found and (d / name).exists():
             found = str(d / name)
     return found
@@ -5396,6 +5396,21 @@ def _scip_index(lang: str, root: Path) -> str | None:
     elif lang == "rust":
         tool = _scip_tool("rust-analyzer")
         argv = [tool, "scip", ".", "--output", "index.scip"] if tool else []
+    elif lang in ("c", "cpp"):
+        # scip-clang reads a compilation database: one entry per translation unit
+        tool = _scip_tool("scip-clang")
+        units = sorted(p for p in root.rglob("*")
+                       if p.suffix in (".c", ".cc", ".cpp", ".cxx") and "graphlore-out" not in p.parts)
+        cc, std = ("clang", "-std=c11") if lang == "c" else ("clang++", "-std=c++17")
+        db = [{"directory": str(root), "file": str(u),
+               "arguments": [cc, std, "-I.", "-c", str(u), "-o", "/dev/null"]} for u in units]
+        (root / "compile_commands.json").write_text(json.dumps(db), encoding="utf-8")
+        argv = [tool, "--compdb-path=compile_commands.json", "--index-output-path=index.scip"] if tool else []
+    elif lang == "python":
+        # scip-python is Pyright's fork, published on npm (no PyPI release)
+        tool = _scip_tool("scip-python")
+        argv = [tool, "index", ".", "--project-name", "case", "--project-version", "0",
+                "--output", "index.scip"] if tool else []
     else:
         return f"no SCIP indexer for {lang} here"
     if not argv:

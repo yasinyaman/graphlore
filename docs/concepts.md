@@ -313,11 +313,53 @@ outside its nesting) is a conformance case it follows now; `URI(url)`
 top-level `include M` makes M's methods bare names everywhere and the facts
 hold no such include. The 37 Ruby conformance cases hold in precise mode.
 
+### Python (the conformance cases)
+
+scip-python is Pyright's fork, written in TypeScript and published on npm
+(`npm install -g @sourcegraph/scip-python`; there is no PyPI release), and
+it reads the project's dependencies from the environment it runs in. On the
+52 Python conformance cases (none has a dependency) it settles nothing the
+engine does not already hold: 52 of 52 in precise mode, as with the engine
+alone; httpx, click and fastapi-template above are the repositories.
+
+### C and C++
+
+```bash
+cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON          # or any build that writes compile_commands.json
+scip-clang --compdb-path=build/compile_commands.json --index-output-path=index.scip
+```
+
+scip-clang (a release binary of sourcegraph/scip-clang, 0.3.2 here) reads a
+compilation database; `conformance.py --scip` writes one per case (`clang
+-std=c11` or `clang++ -std=c++17`, `-I.`). The reader takes three things of
+its symbols: a method declared in its class and defined in a `.cc` file is a
+definition (the `.cc`) and a forward definition (the header), and the graph's
+node may be either (`Index.decls`); a C++ `using leveldb::Status;` is no
+definition, and a symbol only such a declaration defines says nothing, so its
+uses are left out (`Index.aliased`); and a `typedef struct { … } name;`
+is defined where the `typedef` begins (scip-clang writes the name's line, the
+`}`). Of one name in one file, definitions with one qualified name are the
+branches of an `#if`, which the engine and the indexer may read apart: any of
+them confirms (`resolve`'s `node_of`). Macros are symbols named by their
+place (`cJSON.h:75:9`) and the uses inside an expansion stand at the macro's
+name: both are left out as mismatched.
+
+| Repository | Confirmed | Added | Contradicted |
+|---|---:|---:|---:|
+| cjson | 1,594 | 200 | 0 |
+| leveldb | 5,303 | 1,524 | 97 |
+
+97.5% of the edges the index has an answer for go where it says
+(`oracle_scip.py`, 6,510 of 6,680). Most of leveldb's contradicted edges are
+the engine's: a call on an `Iterator*` (`leveldb::Iterator`) taken for the
+nested `SkipList<…>::Iterator` of the name, `port::Mutex` for the class of
+`port_example.h` (a documentation file) where the build compiles
+`port_stdcxx.h`'s, a `Write(…)` in `DB::Put` for `DBImpl::Write`, and the
+nested `struct Writer;` of `DBImpl` for `log::Writer`. The 63 C and C++
+conformance cases hold in precise mode.
+
 ### What could not be measured here
 
-- **C and C++**: scip-clang is published only as GitHub release binaries
-  (building it needs LLVM and Bazel); the session these numbers come from
-  could read other GitHub repositories with git only, not their releases.
 - **PHP**: scip-php and the projects' own dependencies install through
   Composer, which downloads each package from its GitHub repository, so the
   same limit applies, once per package.
