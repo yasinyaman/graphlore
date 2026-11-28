@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-29
+
 ### Added
 - **Precise mode in PHP, Scala and Kotlin** (`conformance.py --scip`):
   scip-php (a `composer.json`, a commit and an install per case), Scala 3's
