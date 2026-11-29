@@ -2278,8 +2278,10 @@ impl<'a> Project<'a> {
                     // `function Widget() {}` with `Widget.prototype.render =
                     // function …`: what `new Widget()` makes has those
                     Some((r, conf))
-                } else if let Some((t, declared)) =
-                    k.is_callable().then(|| self.return_type(r)).flatten()
+                } else if let Some((t, declared)) = k
+                    .is_callable()
+                    .then(|| self.go_explicit_result(f, d, r, path).or_else(|| self.return_type(r)))
+                    .flatten()
                 {
                     // a call of a function whose result is a project type
                     Some((t, if declared { conf } else { Confidence::Inferred }))
@@ -3143,6 +3145,30 @@ impl<'a> Project<'a> {
         None
     }
 
+    /// Go `Zero[Item]()`: an explicit argument substituted for the callable's
+    /// type parameter in its declared result.
+    fn go_explicit_result(
+        &self,
+        f: usize,
+        d: Option<usize>,
+        c: DefRef,
+        path: &[String],
+    ) -> Option<(DefRef, bool)> {
+        if self.family[c.0] != Some(Family::Go) || path.last().is_none_or(|p| p != "()") {
+            return None;
+        }
+        let given = self.cur.borrow().and_then(|(cf, ri)| {
+            let r = &self.files[cf].refs[ri];
+            (cf == f && r.path.starts_with(path) && !r.path_targs.is_empty())
+                .then(|| r.path_targs.clone())
+        })?;
+        let returned = self.return_path(c)?;
+        if returned.len() != 1 || !self.def(c).type_params.contains(&returned[0]) {
+            return None;
+        }
+        self.type_of_path(f, d, &given, true).map(|t| (t, true))
+    }
+
     /// The project type a callable returns, and whether it declares it. One
     /// that declares nothing returns what its `return`s and expression body
     /// construct (`fun builder(n) = Builder(n)`, `return self`), when they
@@ -3573,6 +3599,17 @@ impl<'a> Project<'a> {
                     let param = defs[x].plist.iter().find(|p| p.name == *name);
                     let elem = l.elem.clone().or_else(|| param.and_then(|p| p.elem.clone()));
                     let keyed = l.keyed || param.is_some_and(|p| p.keyed);
+                    // Go `S ~[]E`: the parameter's core type supplies the
+                    // element, in the scope where the constraint is written.
+                    if elem.is_none() && self.family[f] == Some(Family::Go) && l.path.len() == 1 {
+                        if let Some((owner, Some(bound))) =
+                            self.type_param_around(f, Some(x), &l.path[0])
+                        {
+                            if bound.first().is_some_and(|b| b == "[]") {
+                                return typed(f, Some(owner), &bound[1..]);
+                            }
+                        }
+                    }
                     // Go `c byName` with `type byName []*Command`: the defined
                     // type holds the element, in the file it is written in
                     if elem.is_none() && l.declared && !l.path.is_empty() {
@@ -4840,17 +4877,20 @@ impl<'a> Project<'a> {
         // a field of an anonymous struct type: the members its body declares,
         // which the struct around holds
         if let Some((lo, hi)) = self.def(c).inline_body {
-            let Some(outer) = self.def(c).parent else { return Vec::new() };
-            return self.children[c.0]
-                .get(&outer)
-                .and_then(|m| m.get(name))
-                .into_iter()
-                .flatten()
-                .filter(|&&d| {
-                    let x = self.def((c.0, d));
-                    lo <= x.start_byte && x.end_byte <= hi
+            let outer = self.def(c).parent;
+            return self
+                .files
+                .decl(c.0)
+                .defs()
+                .iter()
+                .enumerate()
+                .filter(|(_, x)| {
+                    x.name == name
+                        && (x.parent == Some(c.1) || x.parent == outer)
+                        && lo <= x.start_byte
+                        && x.end_byte <= hi
                 })
-                .map(|&d| (c.0, d))
+                .map(|(i, _)| (c.0, i))
                 .collect();
         }
         let mut out: Vec<DefRef> = self.children[c.0]
@@ -6100,6 +6140,37 @@ impl<'a> Project<'a> {
         };
         let opened_after = |i: usize| opened.get(i).copied().unwrap_or(false);
         let (head, rest) = path.split_first()?;
+        // Go `var s struct { r *Repo }`: the local's anonymous struct is a
+        // definition with an inline body; its fields are members of that body.
+        if fam == Family::Go && !rest.is_empty() {
+            let mut scope = d;
+            while let Some(x) = scope {
+                if let Some(v) = self
+                    .files
+                    .decl(f)
+                    .defs()
+                    .iter()
+                    .enumerate()
+                    .find(|(_, v)| {
+                        v.parent == Some(x) && v.name == *head && v.inline_body.is_some()
+                    })
+                    .map(|(i, _)| (f, i))
+                {
+                    let target = Target::Def(v);
+                    if let Some(Target::Def(p)) = self.member(&target, &rest[0], 3) {
+                        if rest.len() == 1 {
+                            return Some((Target::Def(p), Confidence::Extracted));
+                        }
+                        if self.def(p).kind.is_state() {
+                            let held = self.held_type(p)?;
+                            return self.walk(Target::Def(held), &rest[1..], Confidence::Extracted);
+                        }
+                    }
+                    return self.walk(target, rest, Confidence::Extracted);
+                }
+                scope = self.files.decl(f).defs()[x].parent;
+            }
+        }
         // a type parameter of a definition around (`interface Box<T> { v: T }`
         // beside a `type T`) is no name of the project; where types and
         // values are names of two kinds, only where a type is written
@@ -6126,6 +6197,14 @@ impl<'a> Project<'a> {
                 return if rest.is_empty() {
                     Some((t, Confidence::Extracted))
                 } else {
+                    // Go `PT(&v).Set()`: converting to the type parameter
+                    // gives a value of its constraint; the conversion's call
+                    // marker is not a member of that constraint.
+                    let rest = if fam == Family::Go && rest.first().is_some_and(|p| p == "()") {
+                        &rest[1..]
+                    } else {
+                        rest
+                    };
                     self.walk(t, rest, Confidence::Extracted)
                 };
             }
@@ -7256,7 +7335,12 @@ impl<'a> Project<'a> {
                     };
                     // a method that declares its result: `builder().a().b()`
                     if self.def(c).kind.is_callable() {
-                        if let Some((r, declared)) = self.return_type(c) {
+                        let called_path: Vec<String> =
+                            std::iter::once(head).chain(rest[..=i].iter()).cloned().collect();
+                        if let Some((r, declared)) = self
+                            .go_explicit_result(f, d, c, &called_path)
+                            .or_else(|| self.return_type(c))
+                        {
                             if !declared {
                                 conf = conf.max(Confidence::Inferred);
                             }
@@ -7512,10 +7596,36 @@ impl<'a> Project<'a> {
                     }
                     // `val body: T` on a `Response<Contact>`
                     if let Some(Target::Def(p)) = &found {
+                        // Go `type ItemBox Box[Item]`: the underlying field's
+                        // T is bound by the defined type's own type arguments.
+                        let defined = if fam == Family::Go && self.def(c).kind == DefKind::TypeAlias
+                        {
+                            let d = self.def(c);
+                            d.value_path.as_ref().and_then(|path| {
+                                self.type_of_path(c.0, d.parent, path, true).and_then(|u| {
+                                    self.binds_for(
+                                        u,
+                                        &d.targs,
+                                        &d.targ_elems,
+                                        c.0,
+                                        d.parent,
+                                        binds.as_ref(),
+                                    )
+                                })
+                            })
+                        } else {
+                            None
+                        };
+                        let member_binds = defined.as_ref().or(binds.as_ref());
+                        let bound_owner = if defined.is_some() {
+                            self.def(*p).parent.map(|parent| (p.0, parent)).unwrap_or(c)
+                        } else {
+                            c
+                        };
                         let written = self.def(*p).declared_type.as_ref();
                         if let Some((ft, nested)) = written
-                            .and_then(|w| self.bound_type(binds.as_ref(), w, *p, on))
-                            .or_else(|| self.bound_field(binds.as_ref(), c, seg))
+                            .and_then(|w| self.bound_type(member_binds, w, *p, on))
+                            .or_else(|| self.bound_field(member_binds, bound_owner, seg))
                         {
                             binds = None;
                             many = nested;
@@ -8788,12 +8898,11 @@ impl<'a> Project<'a> {
                 || self.imports_name(f, &self.def(r).name);
         }
         // (Ruby: a bare constant is the lexical scope's, its ancestors' or the
-        // top level's: a class or module nested in another is no bare name
-        // outside it, which the scopes have looked in. A method is still
-        // guessed by name: an `include M` at the top level mixes M into
-        // every object, and the facts do not hold such an include.)
+        // top level's. A bare call is a method of self: a class or module's
+        // member is no bare name outside it, which the scopes have looked in.
+        // Only a definition written at the top level can be guessed by name.)
         if self.family[f] == Some(Family::Ruby) {
-            return !self.def(r).kind.is_class_like() || self.def(r).parent.is_none();
+            return self.def(r).parent.is_none();
         }
         // (JS / TS: a declaration of another module is no global; a script's
         // top level is)
@@ -10443,6 +10552,20 @@ fn resolve_file(
                 Some((Target::Def(field.unwrap_or(t)), conf))
             }
             other => other,
+        };
+        // Go: a package variable of function type wins over a method of the
+        // same name for a bare call (`handler()` is not `T.handler`).
+        let found = if fam == Family::Go && is_call && r.path.len() == 1 {
+            p.files
+                .decl(f)
+                .defs()
+                .iter()
+                .enumerate()
+                .find(|(_, d)| d.kind.is_state() && d.parent.is_none() && d.name == r.path[0])
+                .map(|(i, _)| (Target::Def((f, i)), Confidence::Extracted))
+                .or(found)
+        } else {
+            found
         };
         let (target, relation, conf) = match found {
             Some((Target::Def(t), conf)) => {

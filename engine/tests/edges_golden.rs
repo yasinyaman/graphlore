@@ -4093,6 +4093,51 @@ fn go_scopes_identifiers_and_anonymous_struct_fields() {
     assert!(has("Shut()", "a_pool_close"), "{got:?}");
 }
 
+// Go 1.18–1.23: conversions name their argument, a package function value is
+// preferred to a method of its name, explicit type arguments type a result,
+// core collections and iterator yields type their elements, and anonymous or
+// defined struct types retain their fields and embedding.
+#[test]
+fn go_conversions_generics_iterators_and_anonymous_structs() {
+    let src = "package app\n\ntype Item struct{}\n\nfunc (Item) Size() int { return 1 }\n\nfunc (Item) Set() {}\n\nfunc plain() {}\n\ntype HandlerFunc func()\n\nfunc (HandlerFunc) Serve() {}\n\nfunc Convert() {\n\tHandlerFunc(plain).Serve()\n}\n\nvar Hook = func() {}\n\ntype Worker struct{}\n\nfunc (Worker) Hook() {}\n\nfunc CallHook() {\n\tHook()\n}\n\nfunc Zero[T any]() *T { return new(T) }\n\nfunc Explicit() {\n\tZero[Item]().Size()\n}\n\ntype Repo struct{}\n\nfunc (*Repo) Run() {}\n\nfunc Core[S ~[]*Repo](s S) {\n\ts[0].Run()\n}\n\ntype Setter interface {\n\t*Item\n\tSet()\n}\n\nfunc Pointer[T Setter](v Item) {\n\tT(&v).Set()\n}\n\ntype Tools struct{}\n\nfunc (Tools) All(yield func(*Repo) bool) {}\n\nfunc RangeMethod(t Tools) {\n\tfor r := range t.All {\n\t\tr.Run()\n\t}\n}\n\nfunc All() func(func(Item) bool) { return nil }\n\nfunc RangeFunction() {\n\tfor it := range All() {\n\t\tit.Size()\n\t}\n}\n\ntype Base struct{}\n\nfunc (Base) Hello() {}\n\nfunc Local() {\n\tvar x struct {\n\t\tv *Item\n\t\tBase\n\t}\n\tx.v.Size()\n\tx.Hello()\n}\n\ntype Box[T any] struct{ v T }\n\ntype ItemBox Box[Item]\n\nfunc Defined(b ItemBox) {\n\tb.v.Size()\n}\n";
+    let dir = project(
+        "go-generics-iterators",
+        &[("go.mod", "module example.com/app\n\ngo 1.23\n"), ("a.go", src)],
+    );
+    let (g, _) = build_graph(&BuildOptions::new(&dir)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let links: BTreeSet<(String, String, String)> = g["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                e["source"].as_str().unwrap().to_string(),
+                e["relation"].as_str().unwrap().to_string(),
+                e["target"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    for (s, r, t) in [
+        ("a_convert", "references", "a_plain"),
+        ("a_callhook", "reads", "a_hook"),
+        ("a_explicit", "calls", "a_item_size"),
+        ("a_core", "calls", "a_repo_run"),
+        ("a_pointer", "calls", "a_setter_set"),
+        ("a_rangemethod", "calls", "a_repo_run"),
+        ("a_rangefunction", "calls", "a_item_size"),
+        ("a_local", "calls", "a_item_size"),
+        ("a_local", "calls", "a_base_hello"),
+        ("a_defined", "calls", "a_item_size"),
+    ] {
+        assert!(links.contains(&(s.into(), r.into(), t.into())), "{s} {r} {t}: {links:#?}");
+    }
+    assert!(
+        !links.contains(&("a_callhook".into(), "calls".into(), "a_worker_hook".into())),
+        "{links:#?}"
+    );
+}
+
 // Java overloads by the argument's type where the type is a library's
 // (conformance's cases found by scip-java on gson): a class literal is a
 // `Class`, more specific than `Type`; a string literal is no `Character`, a
@@ -4161,7 +4206,11 @@ fn module_scopes_of_ecma_and_ruby() {
     let rb = call_ids("ruby-nested-constant", &[
         (
             "lib/faraday.rb",
-            "module Faraday\n  module Response\n    class Logger\n      def initialize(io)\n        @io = io\n      end\n    end\n  end\nend\n",
+            "module Faraday\n  module Response\n    class Logger\n      def initialize(io)\n        @io = io\n      end\n    end\n  end\n  module Utils\n    module_function\n    def URI(url)\n      url\n    end\n  end\nend\n",
+        ),
+        (
+            "spec/ip_spec.rb",
+            "RSpec.describe 'ip' do\n  def ip_of(url)\n    URI(url).host\n  end\nend\n",
         ),
         (
             "spec/logger_spec.rb",

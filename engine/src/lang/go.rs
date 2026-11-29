@@ -56,7 +56,9 @@ impl LanguageModule for Go {
         if decl.is_some_and(|d| d.kind_str() == "var_spec_list") {
             decl = decl.and_then(|d| d.parent());
         }
-        if !decl.and_then(|d| d.parent()).is_some_and(|f| f.kind_str() == "source_file") {
+        if !decl.and_then(|d| d.parent()).is_some_and(|f| f.kind_str() == "source_file")
+            && !node.by_field("type").is_some_and(|t| t.kind_str() == "struct_type")
+        {
             return Vec::new();
         }
         let mut cursor = node.walk();
@@ -102,7 +104,7 @@ impl LanguageModule for Go {
     }
 
     fn heritage_of(&self, n: Node, src: &[u8]) -> Vec<(RefKind, Vec<String>)> {
-        if n.kind_str() != "type_spec" {
+        if !matches!(n.kind_str(), "type_spec" | "var_spec") {
             return Vec::new();
         }
         let Some(t) = n.by_field("type") else { return Vec::new() };
@@ -135,6 +137,15 @@ impl LanguageModule for Go {
             _ => {}
         }
         out
+    }
+
+    fn heritage_owner(&self, n: Node, src: &[u8]) -> Option<String> {
+        if n.kind_str() != "var_spec" {
+            return None;
+        }
+        let mut cursor = n.walk();
+        let name = n.children_by_field_name("name", &mut cursor).next().map(|name| text(name, src));
+        name
     }
 
     fn is_field(&self, node: Node) -> bool {

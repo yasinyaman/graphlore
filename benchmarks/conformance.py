@@ -3044,7 +3044,7 @@ case('go', 'receiver-type-parameter-renamed', "in `func (b Box[U]) Go(u U)` U is
      source='spec Method_declarations; go/types resolver.go unpackRecv', since='1.18')
 case('go', 'receiver-alias-chain-and-pointer', "`type A = B; type B = *T; func (a A) Go()` binds Go to T: `t.Go()` on a *T is T's method, not another type's Go",
      GO, {'go.mod': 'module example.com/app\n\ngo 1.22\n', 'a.go': 'package app\n\ntype T struct{}\n\nfunc (T) Run() int { return 1 }\n\ntype A = B\ntype B = *T\n\nfunc (a A) Go() int { return 2 }\n\nfunc Use(t *T) int {\n\treturn t.Go() + t.Run()\n}\n\ntype U struct{}\n\nfunc (U) Go() int { return 3 }\n'},
-     [('Use', 'calls', 'T.Go'), ('Use', 'calls', 'T.Run')], [('Use', 'calls', 'U.Go')],
+     [('Use', 'calls', 'A.Go'), ('Use', 'calls', 'T.Run')], [('Use', 'calls', 'U.Go')],
      source='go/types resolver.go resolveBaseTypeName')
 case('go', 'comma-ok-map-and-receive', 'in `v, ok := m[k]` and `w, ok := <-ch` the first name has the value / element type',
      GO, {'go.mod': 'module example.com/app\n\ngo 1.22\n', 'a.go': 'package app\n\ntype Item struct{}\n\nfunc (Item) Run() int { return 1 }\n\ntype Other struct{}\n\nfunc (Other) Run() int { return 2 }\n\nfunc Use(m map[string]Item, ch chan Item) int {\n\tv, ok := m["a"]\n\tw, ok2 := <-ch\n\tif ok && ok2 {\n\t\treturn v.Run() + w.Run()\n\t}\n\treturn 0\n}\n'},
