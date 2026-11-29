@@ -3,8 +3,7 @@
 
 Lets an AI assistant query the codebase knowledge graph during development. The
 graph is built by graphlore's native engine (engine/, the graphlore-engine
-package; a graph the graphify CLI wrote before 0.9.0 is still read); what this
-module adds is the span engine (ast + tree-sitter
+package); what this module adds is the span engine (ast + tree-sitter
 ``start..end`` ranges) and the tools that read the graph — locate/hidden links,
 fetch, skeleton, routes, package_apis, and cosmetic-vs-structural freshness.
 One active project at a time: PROJECT_DIR, switchable with graphlore_project.
@@ -168,7 +167,6 @@ from .graph import (  # noqa: F401  (re-exported for the tools + tests)
     _edge_flags,
     _edge_rel,
     _edge_set,
-    _engine_resolved,
     _exact_node_index,
     _file_import_edges,
     _find_cycles,
@@ -214,7 +212,6 @@ from .imports import (  # noqa: F401  (re-exported for the tools + tests)
 )
 from .resolve import (  # noqa: F401  (re-exported for the tools + tests)
     Resolved,
-    _python_module_calls,
     _resolved,
 )
 from .review import (  # noqa: F401  (re-exported for the tools + tests)
@@ -1404,14 +1401,12 @@ def _client_supports_sampling(ctx: Context) -> bool:
 
 
 def _in_out_dir(path: str) -> bool:
-    """A project-relative path inside the graph's output directory, under its
-    name or the legacy ``graphify-out/``."""
+    """A project-relative path inside the graph's output directory."""
     return any(path == n or path.startswith(n + "/") for n in config.out_dir_names())
 
 
 def _read_labels(out_dir: Path | None = None) -> dict[str, str]:
-    """graphlore-out/.graphlore_labels.json (or graphify's .graphify_labels.json)
-    — community id -> name."""
+    """graphlore-out/.graphlore_labels.json — community id -> name."""
     lp = config.labels_path(out_dir or _out_dir())
     if not lp.exists():
         return {}
@@ -1893,7 +1888,7 @@ def _vendored_build_note() -> str:
     return (
         f"{view.vendored_nodes} node(s) come from {len(files)} vendored/minified file(s) "
         f"({', '.join(files[:3])}{more}). The analysis tools leave them out by default; "
-        "list them in .graphifyignore to keep them out of the graph altogether."
+        "list them in .graphloreignore to keep them out of the graph altogether."
     )
 
 
@@ -2168,23 +2163,6 @@ def _viz_analysis(gp: Path) -> tuple[dict[str, Any] | None, str]:
         out["vendored_files"] = [f for f in files if _is_vendored_file(f)]
     except Exception as e:
         out["notes"].append(f"vendored files: {type(e).__name__}: {e}")
-    if not _engine_resolved(nodes):
-        try:
-            added = [edge for edge in _resolved(nodes, edges).edges
-                     if edge.get("resolved_by") == "graphlore"]
-            rows = []
-            for edge in added:
-                s_id, t_id = _edge_ends(edge)
-                si, ti = find.pos.get(s_id), find.pos.get(t_id)
-                if si is None or ti is None:
-                    continue
-                rel = _edge_rel(edge) or "related"
-                rows.append([si, ti, rel, viz.GROUPS.index(viz.relation_group(rel)),
-                             viz.impact_walk(rel),
-                             1 if str(edge.get("confidence", "")).upper() == "INFERRED" else 0])
-            out["resolved"] = rows
-        except Exception as e:
-            out["notes"].append(f"resolved edges: {type(e).__name__}: {e}")
     _VIZ_ANALYSIS[str(gp)] = (mtime, out)
     return out, _viz_note(out)
 
@@ -2206,7 +2184,6 @@ def _build_native(
     target = _build_target(path)
     if not target.is_dir():
         return _err(f"ERROR: not a directory: {target}", False)
-    moved = config.migrate_out_dir(target)
     report = engine.build(
         target, documents=not code_only, commit=_git(["rev-parse", "HEAD"], target),
         timeout=CLI_TIMEOUT, incremental=update,
@@ -2216,8 +2193,6 @@ def _build_native(
         return _err(report, False)
     text = engine.render_report(report, verbose, update=update)
     notes = _build_notes(path)
-    if moved:
-        notes.insert(0, moved)
     written = target / config.OUT_DIR_NAME / "graph.json"
     if viz_page and written.is_file():
         notes.append(_write_viz(written))
@@ -2234,7 +2209,6 @@ def _cluster_native(path: str, *, note: str, viz_page: bool = True) -> str:
     """graphlore_build(cluster_only=True): the engine detects the communities of
     the graph on disk again."""
     target = _build_target(path)
-    moved = config.migrate_out_dir(target)
     gp = config.out_dir(target) / "graph.json"
     if not gp.is_file():
         return _err(f"ERROR: no graph to cluster at {gp}; run graphlore_build() first.", False)
@@ -2243,8 +2217,6 @@ def _cluster_native(path: str, *, note: str, viz_page: bool = True) -> str:
     if isinstance(report, str):
         return _err(report, False)
     text = "native engine: " + engine.render_communities(report)
-    if moved:
-        text += "\n\n" + moved
     if viz_page:
         text += "\n\n" + _write_viz(gp)
     if note:
@@ -2252,14 +2224,12 @@ def _cluster_native(path: str, *, note: str, viz_page: bool = True) -> str:
     return _fmt({"output": text, "engine": "native", "communities": report}, False, text)
 
 
-def _no_communities_msg(graph: object) -> str:
-    if engine.graph_engine(graph) == "native":
-        return (
-            "Nodes carry no community info: this native graph was built by an engine "
-            "that did not detect communities. graphlore_build(cluster_only=True) "
-            "detects them with a current graphlore-engine."
-        )
-    return "Nodes carry no community info. Try graphlore_build(cluster_only=True)."
+def _no_communities_msg() -> str:
+    return (
+        "Nodes carry no community info: this graph was built by an engine "
+        "that did not detect communities. graphlore_build(cluster_only=True) "
+        "detects them with a current graphlore-engine."
+    )
 
 
 # How many nodes graphlore_query starts from, and how deep it walks from them.
@@ -2980,8 +2950,7 @@ def graphlore_bridges(
     directory or node the far side reaches the rest through. Each comes with what
     it cuts off (``cuts_off`` of ``component``), largest first; those cutting off
     fewer than ``min_size`` are only counted (``counts``). Seams to keep, to cut on
-    purpose or to put an interface on. Import edges go through the import checks
-    (``import_edges_rejected``); external packages are left out by default.
+    purpose or to put an interface on. External packages are left out by default.
 
     Args:
         level: "file" | "directory" | "node".
@@ -3030,7 +2999,6 @@ def graphlore_bridges(
                    "cut_points": len(cs.cuts), "cut_points_listed": len(cuts)},
         "min_size": floor,
         "truncated": len(bridges) > len(shown_b) or len(cuts) > len(shown_c),
-        "import_edges_rejected": len(checker.rejected),
         "scope": view.payload(),
     }
     _cut_hint(payload, "Raise top_n for more of the counted bridges and cut points, or "
@@ -3052,8 +3020,6 @@ def graphlore_bridges(
                         f"{c['pieces']} pieces")
     if not shown_b and not shown_c:
         text.append("Nothing hangs by a single link above that size.")
-    if checker.rejected:
-        text.append(f"({len(checker.rejected)} import edge(s) the source contradicts left out.)")
     return _fmt(payload, as_json, _with_note("\n".join(text), view))
 
 
@@ -3132,8 +3098,8 @@ def graphlore_surprises(limit: int = 10, as_json: bool = False, scope: str = "")
     shared_view = view if isinstance(with_resources, str) else with_resources
     hist = history()
     coupled = hist.coupled if hist.usable else None
-    # call paths are looked for on the resolved edges, and only where there is
-    # state to share (resolving a graphify graph parses its sources)
+    # call paths are looked for on the resolved edges (a SCIP index's included),
+    # and only where there is state to share
     has_state = any(_rel(e) in _STATE_RELATIONS for e in all_edges)
     call_edges = _resolved(all_nodes, all_edges).edges if has_state else all_edges
     shared = _shared_state(shared_view.nodes, shared_view.edges, labels,
@@ -3314,7 +3280,7 @@ def graphlore_communities(limit: int = 30, members: int = 15, as_json: bool = Fa
             if n.get("community_name"):
                 built_names.setdefault(c, str(n["community_name"]))
     if not comms:
-        msg = _no_communities_msg(graph)
+        msg = _no_communities_msg()
         return _fmt({"communities": [], "note": msg}, as_json, msg)
     saved = _read_labels()
     labels = _display_labels(nodes)
@@ -3401,7 +3367,7 @@ def _communities_for_naming(limit: int) -> tuple[list[tuple[Any, list[str]]], in
         if c is not None:
             comms.setdefault(c, []).append(_node_label(n))
     if not comms:
-        return _no_communities_msg(graph)
+        return _no_communities_msg()
     return sorted(comms.items(), key=lambda kv: -len(kv[1]))[:max(0, limit)], len(comms)
 
 
@@ -3738,7 +3704,6 @@ def graphlore_set_labels(
     (_out_dir() / config.LABELS_FILE).write_text(
         json.dumps(labels, ensure_ascii=False), encoding="utf-8"
     )
-    (_out_dir() / config.LEGACY_LABELS_FILE).unlink(missing_ok=True)
 
     # 2) graph.html: graphlore's own is written again; graphify's is patched in
     # place (quoted-exact: '"Community 1"' != '"Community 10"')
@@ -6588,17 +6553,9 @@ def graphlore_validate(limit: int = 15, as_json: bool = False, scope: str = "") 
             + ", ".join(vendored[:3])
             + (f", +{len(vendored) - 3} more" if len(vendored) > 3 else "") + "."
         )
-    # How complete the graph is, as well as how sound: what graphlore had to
-    # resolve from the source because graph.json does not carry it.
+    # What a SCIP index said of the graph's edges, when the project has one.
     resolved = _resolved(all_nodes, all_edges)
     payload["resolved_edges"] = resolved.payload()
-    if resolved.calls or resolved.imports:
-        recursion_note += (
-            f"\nCoverage: graph.json lacks {resolved.calls} call(s) made through an "
-            f"imported module (`mod.func()`) and {resolved.imports} module import(s); "
-            "graphlore resolves them from the source (Python, JS/TS) for impact, "
-            "neighbors, subgraph, tests_for, unreferenced, cycles and layers."
-        )
     if total == 0:
         text = (
             f"Graph looks healthy: {len(nodes)} nodes, {len(edges)} edges, "
@@ -6770,8 +6727,6 @@ def graphlore_cycles(
         "self_loop_count": len(self_loop_ids),
         "self_loops": self_loop_labels,
         "implicit_package_imports_ignored": implicit,
-        "import_edges_rejected": len(checker.rejected),
-        "rejected_imports": checker.rejected[:10],
         "truncated": truncated,
         "scope": view.payload(),
     }
@@ -6816,12 +6771,6 @@ def graphlore_cycles(
                 "graphlore does not read, or the file is missing — and are assumed to "
                 "run at import time.)"
             )
-    if "imports" in wanted and checker.rejected:
-        r = checker.rejected[0]
-        lines.append(
-            f"({len(checker.rejected)} import edge(s) ignored: the import statement cannot "
-            f"mean the file the graph links it to, e.g. {r['site']} → {r['to_file']}.)"
-        )
     for name in wanted:
         if name == "imports":
             continue
@@ -6984,9 +6933,7 @@ def graphlore_layers(
     most specific layer holding it; imports inside a layer, into a listed prefix
     (``"*"`` allows all) or into files of no layer are allowed, external packages
     are never checked. Violations come grouped by layer with the ``file:line`` of
-    the import and when it runs (module-level, type-checking, deferred). Import
-    edges are checked against the importing file's source first: one the source
-    contradicts is listed in ``rejected_imports``, not as a violation. Dynamic
+    the import and when it runs (module-level, type-checking, deferred). Dynamic
     imports are invisible.
 
     Args:
@@ -7041,8 +6988,6 @@ def graphlore_layers(
         "imports_checked": result["imports_checked"],
         "layers": result["layers"],
         "unmatched_prefixes": result["unmatched_prefixes"],
-        "rejected_imports": result["rejected_imports"][:20],
-        "rejected_import_count": len(result["rejected_imports"]),
         "truncated": truncated,
         "scope": view.payload(),
     }
@@ -7067,13 +7012,6 @@ def graphlore_layers(
         if entry["violation_count"] > len(entry["violations"]):
             more = entry["violation_count"] - len(entry["violations"])
             lines.append(f"  … +{more} more; raise `limit`.")
-    if result["rejected_imports"]:
-        r = result["rejected_imports"][0]
-        lines.append(
-            f"\n{len(result['rejected_imports'])} import edge(s) not checked: the import "
-            f"statement cannot mean the file the graph links it to (e.g. {r['site']} → "
-            f"{r['to_file']}: a package of that name, not the project's module)."
-        )
     if result["unmatched_prefixes"]:
         lines.append(
             "\nNo graph file matches: " + ", ".join(result["unmatched_prefixes"])
@@ -7824,16 +7762,11 @@ def graphlore_routes(
 def report() -> str:
     """The graph's report — core nodes, surprises and suggested questions.
 
-    Made from graph.json (graphlore_overview and graphlore_surprises). A
-    GRAPH_REPORT.md graphify wrote next to a graphify graph is returned as it is;
-    beside a native graph it is a leftover of an earlier build and is not read.
+    Made from graph.json (graphlore_overview and graphlore_surprises).
     """
     graph = _load_graph()
-    rp = _out_dir() / "GRAPH_REPORT.md"
     if isinstance(graph, str):
         return graph
-    if rp.exists() and engine.graph_engine(graph) != "native":
-        return rp.read_text(encoding="utf-8")
     return (
         "# Graph report\n\nMade by graphlore from graph.json.\n\n## Overview\n\n"
         + graphlore_overview()

@@ -308,7 +308,7 @@ each one serves), and freshness, diffs and reviews work per repository.
 ### Was this project called graphify-mcp?
 
 Yes. It was renamed because `graphifyy` ships a `graphify-mcp` command of its
-own. The old `GRAPHIFY_*` environment variables still work.
+own. The old `GRAPHIFY_*` environment variables are no longer read.
 
 ## Known limits
 

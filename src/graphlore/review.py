@@ -1062,10 +1062,7 @@ def _layer_violations(
 
     An import is allowed inside one layer, into any prefix the layer lists, and —
     unless ``strict`` — into files that belong to no declared layer. Imports of
-    external packages are never checked. Each edge is first checked against the
-    importing file's own statements: one the source contradicts (``import yaml``
-    linked to a first-party ``yaml.py``) is dropped and listed under
-    ``rejected_imports``, and a violation says when its import runs.
+    external packages are never checked. A violation says when its import runs.
     """
     checker = ImportChecker()
     files = sorted({_norm_relpath(_node_file(n)) for n in nodes} - {""})
@@ -1117,5 +1114,4 @@ def _layer_violations(
         "violation_count": sum(len(entry["violations"]) for entry in layers.values()),
         "imports_checked": sum(entry["imports_checked"] for entry in layers.values()),
         "unmatched_prefixes": unmatched,
-        "rejected_imports": checker.rejected,
     }

@@ -257,7 +257,7 @@ has the results on 31 repositories and the roadmap.
 |---|---|---|
 | `GRAPHLORE_PROJECT_DIR` | `.` | Project root to extract the graph from |
 | `GRAPHLORE_PROJECT_FROM_CLIENT` | off | `1`: the project is not the working directory but the client's: its first workspace root (MCP `roots/list`, asked on the first tool call), else the directory `graphlore_project` is given; until then every other tool answers `code: project_unknown`. Ignored when `GRAPHLORE_PROJECT_DIR` is set. The [plugin](#plugins-for-other-clients) of a client that starts the server in the plugin's own directory sets it |
-| `GRAPHLORE_OUT_DIR` | `graphlore-out` | Output folder name. Unset, a graph in the `graphify-out/` of graphlore before 0.9.0 is read while `graphlore-out/` holds none, and the first build moves the folder there (the cache, the communities and their names come along; a folder git tracks is left in place, its saved names copied) |
+| `GRAPHLORE_OUT_DIR` | `graphlore-out` | Output folder name |
 | `GRAPHLORE_ENGINE` | `auto` | What `graphlore_build` extracts with: `auto` and `native` both mean graphlore's native engine (the `graphlore-engine` package; an error when it is not installed). `graphify` was removed in 0.9.0 and is an error that says so, as is another value. See [The native engine](#the-native-engine) |
 | `GRAPHLORE_TIMEOUT` | `600` | Native build timeout (seconds) |
 | `GRAPHLORE_VENDOR` | unset | `1` also reads a Go module's `vendor/` directory (one with `vendor/modules.txt` beside a `go.mod`), which a build leaves out: copies of other projects' code, often more than the project's own. The build reply names the directories left out and how many source files they hold; without them, imports of vendored packages are external modules |
@@ -280,14 +280,12 @@ has the results on 31 repositories and the roadmap.
 | `GRAPHLORE_HOOKS` | on | `0`: `graphlore hook` (the Claude Code plugin's hooks, `graphlore setup claude-code --with-hooks`) says nothing. See [Claude Code](clients.md#claude-code) |
 | `GRAPHLORE_SEARCH_KERNEL` | _(auto)_ | `python` forces the built-in index's reference kernel even when the native engine's (graphlore-engine 0.5.80 or later) is installed |
 | `GRAPHLORE_SCIP` | `auto` | SCIP index files to check the graph against ([concepts](concepts.md#a-compilers-answer-scip-indexes)): `auto` reads `index.scip` at the project root or in the output directory, `off` none, or a comma-separated list of paths inside the project (one per Go module: [Go and C#](concepts.md#go-and-c)) |
-| `GRAPHLORE_RESOLVE` | `1` | Resolve calls and imports made through a module object (`mod.func()`) from the source at read time; `0` reads graph.json as it is |
 | `GRAPHLORE_WATCH` | `0` | Filesystem watcher: auto re-sync on structural changes (`[watch]` extra) |
 | `GRAPHLORE_WATCH_DEBOUNCE` | `2.0` | Watcher debounce window (seconds) |
 | `GRAPHLORE_OFFLINE` | `0` | Refuse every path graphlore knows reaches the network (see [What reaches the network](#what-reaches-the-network-and-when)) |
 | `GRAPHLORE_STRUCTURED` | `1` | `0` → plain-text tool results, without `structuredContent` / `isError` |
 
-> Every variable is also honored under its legacy `GRAPHIFY_*` spelling (the
-> pre-rename names); when both are set, `GRAPHLORE_*` wins. The output folder and the saved community
-> names were `graphify-out/` and `.graphify_labels.json` before 0.9.0: both
-> are still read (see `GRAPHLORE_OUT_DIR`), and what is written has the new
-> names, `graphlore-out/` and `.graphlore_labels.json`.
+> The pre-rename `GRAPHIFY_*` spellings, and a `graphify-out/` /
+> `.graphify_labels.json` a pre-0.9.0 graphify wrote, are no longer read: the
+> settings are `GRAPHLORE_*`, the output is `graphlore-out/` and
+> `.graphlore_labels.json`. Rename an old folder to keep reading its graph.

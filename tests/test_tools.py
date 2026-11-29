@@ -461,7 +461,7 @@ def test_count_tokens_tiktoken_exact(monkeypatch):
 
     import graphlore.graph as g
     g._TIKTOKEN_ENC = None  # reset the lazy probe so the env switch is honored
-    monkeypatch.setenv("GRAPHIFY_TOKENIZER", "tiktoken")
+    monkeypatch.setenv("GRAPHLORE_TOKENIZER", "tiktoken")
     s = "def handle_request(self, request, *, follow_redirects=True): return self._send(request)"
     enc = tiktoken.get_encoding("cl100k_base")
     assert server._count_tokens(s) == len(enc.encode(s))     # exact, not the heuristic
@@ -524,7 +524,9 @@ def test_corrupt_graph_json_errors_gracefully(tmp_path, monkeypatch):
 
 
 def test_report_resource(project):
-    assert "fixture" in server.report()
+    # made from graph.json, not a GRAPH_REPORT.md left by an old build
+    text = server.report()
+    assert "# Graph report" in text and "## Surprising connections" in text
 
 
 def test_graph_resource(project):
@@ -888,15 +890,8 @@ def test_engine_requested_reads_the_environment_per_call(monkeypatch):
     monkeypatch.setenv("GRAPHLORE_ENGINE", " Native ")
     assert server.engine.requested() == "native"
     monkeypatch.delenv("GRAPHLORE_ENGINE")
-    monkeypatch.setenv("GRAPHIFY_ENGINE", "graphify")  # the legacy spelling
-    assert server.engine.requested() == "graphify"
-
-
-def test_engine_graph_engine_reads_the_graph_header():
-    assert server.engine.graph_engine({"graph": {"engine": "graphlore"}}) == "native"
-    assert server.engine.graph_engine({"graph": {"graphify_version": "0.9"}}) == "graphify"
-    assert server.engine.graph_engine({"nodes": []}) == "graphify"
-    assert server.engine.graph_engine("ERROR: no graph") == "graphify"
+    monkeypatch.setenv("GRAPHIFY_ENGINE", "graphify")  # the legacy spelling is gone
+    assert server.engine.requested() == "auto"
 
 
 _NATIVE_REPORT = {
@@ -1825,16 +1820,16 @@ def test_semantic_index_loads_custom_backend(monkeypatch, tmp_path):
     sys.modules["fake_sem_backend"] = mod
     try:
         monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
-        monkeypatch.setenv("GRAPHIFY_SEMANTIC_BACKEND", "fake_sem_backend:Factory")
+        monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "fake_sem_backend:Factory")
         assert server._semantic_index() == ("index", str(tmp_path))
     finally:
         del sys.modules["fake_sem_backend"]
 
 
 def test_semantic_index_bad_spec_degrades(monkeypatch):
-    monkeypatch.setenv("GRAPHIFY_SEMANTIC_BACKEND", "no_such_module:Nope")
+    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "no_such_module:Nope")
     assert server._semantic_index() is None              # missing module -> None
-    monkeypatch.setenv("GRAPHIFY_SEMANTIC_BACKEND", "malformed-no-colon")
+    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "malformed-no-colon")
     assert server._semantic_index() is None              # malformed spec -> None
 
 
@@ -1848,11 +1843,11 @@ def test_custom_backend_keeps_locate_in_lean(monkeypatch):
         importlib.util, "find_spec",
         lambda name: None if name == "semble" else real(name),
     )
-    monkeypatch.setenv("GRAPHIFY_SEMANTIC_BACKEND", "json:JSONDecoder")
+    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "json:JSONDecoder")
     assert "graphlore_locate" in server._effective_lean_tools()
-    monkeypatch.setenv("GRAPHIFY_SEMANTIC_BACKEND", "no_such_module:Index")
+    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "no_such_module:Index")
     assert "graphlore_locate" not in server._effective_lean_tools()
-    monkeypatch.setenv("GRAPHIFY_SEMANTIC_BACKEND", "malformed-no-colon")
+    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "malformed-no-colon")
     assert "graphlore_locate" not in server._effective_lean_tools()
 
 
@@ -1915,7 +1910,7 @@ def test_start_watch_disabled_by_default(monkeypatch):
 
 def test_start_watch_without_watchdog_degrades(monkeypatch):
     import builtins
-    monkeypatch.setenv("GRAPHIFY_WATCH", "1")
+    monkeypatch.setenv("GRAPHLORE_WATCH", "1")
     real_import = builtins.__import__
 
     def fake_import(name, *a, **k):
@@ -2569,11 +2564,11 @@ def test_transport_security_env(monkeypatch):
     monkeypatch.delenv("GRAPHIFY_ALLOWED_HOSTS", raising=False)
     assert server._transport_security() is None  # SDK default (loopback allowlist)
 
-    monkeypatch.setenv("GRAPHIFY_ALLOWED_HOSTS", "*")
+    monkeypatch.setenv("GRAPHLORE_ALLOWED_HOSTS", "*")
     sec = server._transport_security()
     assert sec is not None and sec.enable_dns_rebinding_protection is False
 
-    monkeypatch.setenv("GRAPHIFY_ALLOWED_HOSTS", "graphify.example.com:*, other.example.com")
+    monkeypatch.setenv("GRAPHLORE_ALLOWED_HOSTS", "graphify.example.com:*, other.example.com")
     sec = server._transport_security()
     assert sec.enable_dns_rebinding_protection is True
     assert sec.allowed_hosts == ["graphify.example.com:*", "other.example.com"]
@@ -2589,7 +2584,7 @@ def test_main_http_allowed_hosts_wires_transport_security(monkeypatch):
     monkeypatch.setattr(server, "TRANSPORT", "streamable-http")
     monkeypatch.setattr(server, "API_KEY", "k")
     monkeypatch.setattr(server, "RESTRICT_PATHS", False)
-    monkeypatch.setenv("GRAPHIFY_ALLOWED_HOSTS", "graphify.example.com:*")
+    monkeypatch.setenv("GRAPHLORE_ALLOWED_HOSTS", "graphify.example.com:*")
     monkeypatch.setattr(
         server.mcp, "streamable_http_app",
         lambda **kw: seen.update(kw) or (lambda *a: None),
@@ -4423,15 +4418,15 @@ def test_js_internal_sources_not_counted_as_packages():
     assert not any(p.startswith(("/", "#", "~", "@/")) for p in packages)
 
 
-# --- GRAPHLORE_* env spelling with GRAPHIFY_* legacy fallback ---------------
+# --- GRAPHLORE_* env spelling (GRAPHIFY_* is gone) ---------------------------
 
 
-def test_env_prefers_graphlore_and_falls_back_to_graphify(monkeypatch):
+def test_env_reads_graphlore_only(monkeypatch):
     monkeypatch.delenv("GRAPHLORE_TOOLSET", raising=False)
     monkeypatch.delenv("GRAPHIFY_TOOLSET", raising=False)
     assert server.config.env("TOOLSET", "full") == "full"      # default
     monkeypatch.setenv("GRAPHIFY_TOOLSET", "lean")
-    assert server.config.env("TOOLSET", "full") == "lean"      # legacy honored
+    assert server.config.env("TOOLSET", "full") == "full"      # legacy not read
     monkeypatch.setenv("GRAPHLORE_TOOLSET", "locate")
     assert server.config.env("TOOLSET", "full") == "locate"    # new name wins
 
@@ -4875,7 +4870,7 @@ def _graph_html_data(page):
 
 def test_graph_html_shows_what_graphlore_s_tools_find(tmp_path, monkeypatch):
     # the active project's page carries the tools' own findings, each node named
-    # by its place in graph.json, and the edges graphlore resolves for graphify
+    # by its place in graph.json
     _module_call_project(tmp_path)
     _write(tmp_path, "node_modules/lib/x.js", "module.exports = 1;\n")
     gp = tmp_path / "graphlore-out" / "graph.json"
@@ -4892,7 +4887,6 @@ def test_graph_html_shows_what_graphlore_s_tools_find(tmp_path, monkeypatch):
     pos = {r[0]: i for i, r in enumerate(data["nodes"])}
     assert {"cycles", "surprises", "shared_state", "co_change", "unreferenced"} <= set(a)
     assert a["notes"] == [] and a["vendored_files"] == ["node_modules/lib/x.js"]
-    assert [pos["main"], pos["fn_tool"], "calls"] in [r[:3] for r in a["resolved"]]
     for row in a["unreferenced"]["rows"]:
         assert row["node"] >= 0 and data["nodes"][row["node"]][1] == row["label"]
     # the page's impact walk is graphlore_impact's, resolved edges and all
@@ -5104,98 +5098,24 @@ def test_build_notes_an_unignored_output_dir(tmp_path, monkeypatch):
     assert server._out_dir_git_note(tmp_path / "nowhere") == ""
 
 
-def _legacy_graph(root):
-    """A graph built before 0.9.0: graphify-out/ with graphify's labels file."""
-    old = root / "graphify-out"
-    (old / "cache").mkdir(parents=True)
+def test_a_legacy_graphify_out_is_not_read(tmp_path, monkeypatch):
+    """A pre-0.9.0 graphify-out/ is left alone: only graphlore-out/ is read."""
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    old = tmp_path / "graphify-out"
+    old.mkdir()
     (old / "graph.json").write_text(json.dumps({
-        "nodes": [{"id": "old", "label": "old.py", "source_file": "old.py", "community": 0}],
+        "nodes": [{"id": "old", "label": "old.py", "source_file": "old.py"}],
         "links": [],
     }), encoding="utf-8")
-    (old / ".graphify_labels.json").write_text('{"0": "Legacy name"}', encoding="utf-8")
-    (old / "cache" / "graphlore-native.bin").write_bytes(b"facts")
-    return old
-
-
-def test_a_graph_under_graphify_out_is_still_read(tmp_path, monkeypatch):
-    from graphlore import hooks
-
-    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
-    old = _legacy_graph(tmp_path)
-    assert server._graph_path() == old / "graph.json"
-    assert hooks._graph_file(tmp_path) == old / "graph.json"
-    assert server._read_labels() == {"0": "Legacy name"}
-    data = json.loads(server.graphlore_overview(as_json=True))
-    assert data["nodes"] == 1
-    # both there: the new one is read
-    new = tmp_path / "graphlore-out"
-    new.mkdir()
-    (new / "graph.json").write_text(json.dumps({"nodes": [], "links": []}), encoding="utf-8")
-    assert server._graph_path() == new / "graph.json"
-    assert server.config.out_dir_names() == ("graphlore-out", "graphify-out")
-    assert server._in_out_dir("graphify-out/graph.json") and server._in_out_dir("graphlore-out")
-    assert not server._in_out_dir("graphify-outer/x.py")
-
-
-def test_set_labels_on_a_legacy_graph_writes_the_new_file(tmp_path, monkeypatch):
-    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
-    old = _legacy_graph(tmp_path)
-    out = server.graphlore_set_labels('{"0": "Renamed"}')
-    assert ".graphlore_labels.json updated" in out
-    assert json.loads((old / ".graphlore_labels.json").read_text()) == {"0": "Renamed"}
-    assert not (old / ".graphify_labels.json").exists()
-
-
-def test_a_build_moves_graphify_out_to_graphlore_out(tmp_path, monkeypatch):
-    calls = []
-    _fake_native(monkeypatch, tmp_path, calls)
-    seen = []
-    build = server.engine.build
-
-    def check(target, **kw):   # the engine finds the cache where it writes
-        seen.append((target / "graphlore-out" / "cache" / "graphlore-native.bin").read_bytes())
-        return build(target, **kw)
-
-    monkeypatch.setattr(server.engine, "build", check)
-    _legacy_graph(tmp_path)
-    out = server.graphlore_build(".", update=True)
-    assert "moved graphify-out/ to graphlore-out/" in out
-    assert seen == [b"facts"] and not (tmp_path / "graphify-out").exists()
-    new = tmp_path / "graphlore-out"
-    assert json.loads((new / ".graphlore_labels.json").read_text()) == {"0": "Legacy name"}
-    assert not (new / ".graphify_labels.json").exists()
-    assert "moved" not in server.graphlore_build(".")   # once
-
-
-def test_a_tracked_graphify_out_is_left_where_it_is(tmp_path, monkeypatch):
-    import shutil as _sh
-
-    import pytest
-    if _sh.which("git") is None:
-        pytest.skip("git not available")
-    git = _git_init(tmp_path)
-    _fake_native(monkeypatch, tmp_path, [])
-    _legacy_graph(tmp_path)
-    git("add", "-A")
-    out = server.graphlore_build(".")
-    assert "graphify-out/ is tracked by git, so it was left in place" in out
-    assert "saved community names copied" in out
-    assert (tmp_path / "graphify-out" / "graph.json").is_file()
-    new = tmp_path / "graphlore-out"
-    assert json.loads((new / ".graphlore_labels.json").read_text()) == {"0": "Legacy name"}
-    assert server._graph_path() == new / "graph.json"
-
-
-def test_an_out_dir_set_by_name_is_used_as_given(tmp_path, monkeypatch):
-    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
-    monkeypatch.setattr(server.config, "OUT_DIR_EXPLICIT", True)
-    old = _legacy_graph(tmp_path)
     assert server._graph_path() == tmp_path / "graphlore-out" / "graph.json"
-    assert server.config.migrate_out_dir(tmp_path) == ""
-    assert old.is_dir() and not (tmp_path / "graphlore-out").exists()
-    monkeypatch.setattr(server.config, "OUT_DIR_NAME", "graphify-out")
-    assert server._graph_path() == old / "graph.json"
-    assert server.config.out_dir_names() == ("graphify-out",)
+    assert server.config.out_dir_names() == ("graphlore-out",)
+    assert server._in_out_dir("graphlore-out/graph.json")
+    assert not server._in_out_dir("graphify-out/graph.json")
+    assert not server._in_out_dir("graphlore-outer/x.py")
+    monkeypatch.setattr(server.config, "OUT_DIR_NAME", "elsewhere-out")
+    assert server._graph_path() == tmp_path / "elsewhere-out" / "graph.json"
+    assert server.config.out_dir_names() == ("elsewhere-out",)
+    monkeypatch.setattr(server.config, "OUT_DIR_NAME", "graphlore-out")
 
 
 # --- analysis scope: vendored / external / tests ----------------------------
@@ -5960,20 +5880,15 @@ def _yaml_project(tmp_path):
     _write(tmp_path, "web/main.ts", "import type { A } from './types'\nimport b from './b'\n")
 
 
-def test_import_checker_rejects_a_package_import_linked_to_a_namesake_module(
-        tmp_path, monkeypatch):
+def test_import_checker_keeps_a_namesake_import_as_unclassified(tmp_path, monkeypatch):
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     _yaml_project(tmp_path)
     check = server.ImportChecker()
     edge = {"relation": "imports_from", "source_location": "L1"}
     deep = "pkg/adapters/outbound/yaml.py"
-    # `import yaml` in another package is PyYAML: a module inside a package is
-    # reached as pkg.adapters.outbound.yaml, never as bare `yaml`
-    assert check.kind("pkg/adapters/inbound/http.py", deep, edge) is None
-    assert check.rejected == [{
-        "from_file": "pkg/adapters/inbound/http.py", "to_file": deep,
-        "site": "pkg/adapters/inbound/http.py:L1",
-    }]
+    # `import yaml` in another package is PyYAML, not this module — but no edge
+    # is dropped any more: what no statement can mean is kept as unclassified
+    assert check.kind("pkg/adapters/inbound/http.py", deep, edge) == "unclassified"
     # the relative import next to it really is that module
     assert check.kind("pkg/adapters/outbound/writer.py", deep, edge) == "module-level"
     # a dotted absolute import resolves from the project root
@@ -5985,7 +5900,7 @@ def test_import_checker_rejects_a_package_import_linked_to_a_namesake_module(
     assert check.kind("src/lib/tool.py", "src/app/util.py", edge) == "module-level"
     assert check.kind("src/lib/tool.py", "src/app/__init__.py", edge) == "module-level"
     # a Python import can never mean a non-Python file (`import mcp` -> mcp.json)
-    assert check.kind("scripts/run.py", "yaml.json", edge) is None
+    assert check.kind("scripts/run.py", "yaml.json", edge) == "unclassified"
 
 
 def test_import_checker_keeps_what_it_cannot_read(tmp_path, monkeypatch):
@@ -5994,9 +5909,9 @@ def test_import_checker_keeps_what_it_cannot_read(tmp_path, monkeypatch):
     check = server.ImportChecker()
     _write(tmp_path, "app/boot.rb", "require_relative 'lib'\n")
     assert check.kind("gone.py", "pkg/x.py", {"relation": "imports"}) == "unclassified"
-    # a language graphlore does not read: kept, counted, never rejected
+    # a language graphlore does not read: kept and counted as unclassified
     assert check.kind("app/boot.rb", "app/lib.rb", {"relation": "imports"}) == "unclassified"
-    assert check.unclassified == 2 and check.rejected == []
+    assert check.unclassified == 2
     # the graph's own relation says more than the source could
     assert check.kind("app/boot.rb", "app/lazy.rb",
                       {"relation": "dynamic_import"}) == "deferred"
@@ -6049,37 +5964,43 @@ def test_cycles_separates_runtime_deferred_and_type_only_import_cycles(tmp_path,
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     _cycle_project(tmp_path)
     data = json.loads(server.graphlore_cycles(kind="imports", as_json=True))
-    by_tier = {c["import_kind"]: c for c in data["cycles"]}
-    assert [c["import_kind"] for c in data["cycles"]] == ["runtime", "deferred", "type-only"]
-    assert set(by_tier["runtime"]["nodes"]) == {"pkg/a.py", "pkg/b.py"}
-    assert by_tier["runtime"]["hops"] == ["module-level", "module-level"]
+    by_tier = {c["import_kind"]: c for c in data["cycles"] if c["import_kind"] != "runtime"}
+    runtime = [c for c in data["cycles"] if c["import_kind"] == "runtime"]
+    assert len(runtime) == 2
+    runtime_sets = [set(c["nodes"]) for c in runtime]
+    assert {"pkg/a.py", "pkg/b.py"} in runtime_sets
+    # http.py's `import yaml` edge is no longer dropped: kept as unclassified,
+    # it counts as a runtime cycle
+    assert {"pkg/http.py", "pkg/out/yaml.py"} in runtime_sets
+    assert next(c for c in runtime if set(c["nodes"]) == {"pkg/a.py", "pkg/b.py"})[
+        "hops"] == ["module-level", "module-level"]
     # the loop is led by the import the tier depends on
     assert by_tier["deferred"]["path"] == ["pkg/c.py", "pkg/d.py", "pkg/c.py"]
     assert by_tier["deferred"]["hops"] == ["deferred", "module-level"]
     assert by_tier["type-only"]["path"] == ["pkg/e.py", "pkg/f.py", "pkg/e.py"]
     assert by_tier["type-only"]["hops"] == ["type-checking", "module-level"]
     assert (data["runtime_import_cycle_count"], data["deferred_import_cycle_count"],
-            data["type_only_import_cycle_count"]) == (1, 1, 1)
-    # http.py's `import yaml` is PyYAML: no http <-> yaml cycle, and it says why
-    assert data["import_edges_rejected"] == 1
-    assert data["rejected_imports"][0]["to_file"] == "pkg/out/yaml.py"
+            data["type_only_import_cycle_count"]) == (2, 1, 1)
     text = server.graphlore_cycles(kind="imports")
     assert "pkg/c.py →[in a function] pkg/d.py → pkg/c.py" in text
     assert "pkg/e.py →[TYPE_CHECKING] pkg/f.py → pkg/e.py" in text
-    assert "1 import edge(s) ignored" in text and "assumed" not in text
 
 
 def test_cycles_says_no_runtime_import_cycle_in_one_line(tmp_path, monkeypatch):
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     _cycle_project(tmp_path)
-    (tmp_path / "pkg" / "b.py").write_text("X = 1\n", encoding="utf-8")  # break a <-> b
+    # only the deferred and type-only loops stay in the graph: none at runtime
+    gp = server._graph_path()
+    graph = json.loads(gp.read_text(encoding="utf-8"))
+    graph["links"] = [e for e in graph["links"]
+                      if e["source"] in ("c", "d", "e", "f")]
+    gp.write_text(json.dumps(graph), encoding="utf-8")
     lines = server.graphlore_cycles(kind="imports").splitlines()
     assert lines[0] == "Runtime import cycles between modules: none."
     assert lines[1].startswith("Deferred import cycles") and lines[1].endswith(": 1")
 
 
-def test_layers_ignores_a_namesake_import_and_says_when_a_violation_runs(
-        tmp_path, monkeypatch):
+def test_layers_says_when_a_violation_runs(tmp_path, monkeypatch):
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     _cycle_project(tmp_path)
     rules = {"pkg/http.py": [], "pkg/out": [], "pkg/e.py": [], "pkg/f.py": [],
@@ -6089,15 +6010,14 @@ def test_layers_ignores_a_namesake_import_and_says_when_a_violation_runs(
         (v["from_file"], v["to_file"]): v["import"]
         for entry in data["layers"] for v in entry["violations"]
     }
-    assert ("pkg/http.py", "pkg/out/yaml.py") not in violations  # PyYAML, not the module
-    assert data["rejected_import_count"] == 1
+    # no import is dropped: the namesake one is a violation too, unclassified
+    assert violations[("pkg/http.py", "pkg/out/yaml.py")] == "unclassified"
     assert violations[("pkg/out/yaml.py", "pkg/http.py")] == "module-level"
     assert violations[("pkg/e.py", "pkg/f.py")] == "type-checking"
     assert violations[("pkg/c.py", "pkg/d.py")] == "deferred"
     text = server.graphlore_layers(rules=rules)
     assert "imports pkg/f.py  [under TYPE_CHECKING]" in text
     assert "imports pkg/d.py  [inside a function]" in text
-    assert "1 import edge(s) not checked" in text
 
 
 # --- unreferenced: namesakes and hook bases -----------------------------------
@@ -6567,72 +6487,48 @@ def _module_call_project(tmp_path):
             {"source": "t_via", "target": "make", "relation": "calls",
              "confidence": "EXTRACTED"},
             {"source": "f_server", "target": "helper", "relation": "imports"},
+            # what the native engine resolves itself: calls through an imported
+            # module (`server.tool()`), the re-export followed to its definition,
+            # and the module imports
+            {"source": "main", "target": "fn_tool", "relation": "calls",
+             "confidence": "EXTRACTED", "source_file": "pkg/cli.py",
+             "source_location": "L5"},
+            {"source": "make", "target": "fn_tool", "relation": "calls",
+             "confidence": "EXTRACTED", "source_file": "tests/test_server.py",
+             "source_location": "L6"},
+            {"source": "t_tool", "target": "fn_tool", "relation": "calls",
+             "confidence": "EXTRACTED", "source_file": "tests/test_server.py",
+             "source_location": "L10"},
+            {"source": "t_re", "target": "helper", "relation": "calls",
+             "confidence": "EXTRACTED", "source_file": "tests/test_server.py",
+             "source_location": "L18"},
+            {"source": "f_cli", "target": "f_server", "relation": "imports_from",
+             "confidence": "EXTRACTED", "source_file": "pkg/cli.py",
+             "source_location": "L1", "context": "import"},
+            {"source": "f_test", "target": "f_server", "relation": "imports_from",
+             "confidence": "EXTRACTED", "source_file": "tests/test_server.py",
+             "source_location": "L1", "context": "import"},
+            {"source": "f_test", "target": "f_graph", "relation": "imports_from",
+             "confidence": "EXTRACTED", "source_file": "tests/test_server.py",
+             "source_location": "L2", "context": "import"},
         ],
     })
-
-
-def test_resolved_edges_add_calls_through_an_imported_module(tmp_path, monkeypatch):
-    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
-    _module_call_project(tmp_path)
-    nodes, edges = server._nodes_edges(server._load_graph())
-    in_graph = len(edges)
-    resolved = server._resolved(nodes, edges)
-    added = resolved.edges[len(edges):]
-    calls = {(e["source"], e["target"], e["source_location"])
-             for e in added if e["relation"] == "calls"}
-    assert calls == {
-        ("main", "fn_tool", "L5"), ("make", "fn_tool", "L6"), ("t_tool", "fn_tool", "L10"),
-        # server._helper is a re-export: followed to where it is defined
-        ("t_re", "helper", "L18"),
-    }
-    assert all(e["resolved_by"] == "graphlore" and e["confidence"] == "EXTRACTED"
-               for e in added)
-    imports = {(e["source"], e["target"]) for e in added if e["relation"] == "imports_from"}
-    assert imports == {("f_cli", "f_server"), ("f_test", "f_server"), ("f_test", "f_graph")}
-    assert (resolved.calls, resolved.imports) == (4, 3)
-    assert server._resolved(nodes, edges).edges is resolved.edges  # built once per graph
-    assert len(edges) == in_graph  # the loaded graph itself is never touched
-
-    monkeypatch.setenv("GRAPHLORE_RESOLVE", "0")
-    assert server._resolved(nodes, edges).edges is edges
-
-
-def test_resolved_edges_leave_a_native_graph_alone(tmp_path, monkeypatch):
-    # the native engine resolved these calls itself: nothing is added at read time
-    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
-    _module_call_project(tmp_path)
-    gp = tmp_path / "graphlore-out" / "graph.json"
-    graph = json.loads(gp.read_text(encoding="utf-8"))
-    graph["graph"] = {"engine": "graphlore", "schema_version": 2}
-    gp.write_text(json.dumps(graph), encoding="utf-8")
-    server._GRAPH_CACHE.clear()
-    nodes, edges = server._nodes_edges(server._load_graph())
-    assert server._engine_resolved(nodes)
-    assert server._resolved(nodes, edges).edges is edges
-    # schema 1 (definitions only) still gets graphlore's resolution
-    graph["graph"]["schema_version"] = 1
-    gp.write_text(json.dumps(graph), encoding="utf-8")
-    server._GRAPH_CACHE.clear()
-    nodes, edges = server._nodes_edges(server._load_graph())
-    assert not server._engine_resolved(nodes)
-    assert len(server._resolved(nodes, edges).edges) > len(edges)
-    assert not server._engine_resolved([])          # a list no graph came with
 
 
 def test_import_checker_takes_when_an_import_runs_from_the_edge(tmp_path, monkeypatch):
     from graphlore.imports import ImportChecker
 
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
-    # the source names another module: without `runs` the edge is rejected
+    # the source names another module: without `runs` it is kept, unclassified
     _write(tmp_path, "app.py", "import yaml\n")
     _write(tmp_path, "pkg/__init__.py", "")
     _write(tmp_path, "pkg/yaml.py", "")
     checker = ImportChecker()
     plain = {"relation": "imports", "source_location": "L1"}
-    assert checker.kind("app.py", "pkg/yaml.py", plain) is None
+    assert checker.kind("app.py", "pkg/yaml.py", plain) == "unclassified"
     edge = {"relation": "imports", "source_location": "L1", "runs": "deferred"}
     assert ImportChecker().kind("app.py", "pkg/yaml.py", edge) == "deferred"
-    assert ImportChecker().kind("app.py", "pkg/yaml.py", dict(edge, runs="bogus")) is None
+    assert ImportChecker().kind("app.py", "pkg/yaml.py", dict(edge, runs="bogus")) == "unclassified"
     # with no checker, the carried kind is used as it is
     nodes = [{"id": "a", "label": "app.py", "source_file": "app.py"},
              {"id": "b", "label": "yaml.py", "source_file": "pkg/yaml.py"}]
@@ -6644,9 +6540,8 @@ def test_import_checker_takes_when_an_import_runs_from_the_edge(tmp_path, monkey
 
 def test_resolved_edges_leave_other_graphs_alone(project):
     nodes, edges = server._nodes_edges(server._load_graph())
-    resolved = server._resolved(nodes, edges)  # no source on disk: nothing to add
+    resolved = server._resolved(nodes, edges)  # no SCIP index: nothing to add
     assert resolved.edges is edges and resolved.note() == ""
-    assert server._python_module_calls(b"def broken(:\n") is None
 
 
 def test_impact_finds_callers_through_a_module_and_orders_code_before_tests(
@@ -6656,13 +6551,13 @@ def test_impact_finds_callers_through_a_module_and_orders_code_before_tests(
     data = json.loads(server.graphlore_impact(
         "tool()", hops=1, relations="calls", as_json=True))
     rows = data["impacted"]
-    # production callers first, then test code; none of this was in graph.json
+    # production callers first, then test code
     assert [r["node"] for r in rows] == ["main()", "other()", "_make()", "test_tool()"]
-    assert rows[0]["resolved_by"] == "graphlore" and rows[0]["confidence"] == "EXTRACTED"
+    assert rows[0]["confidence"] == "EXTRACTED"
     assert rows[0]["site"] == "pkg/cli.py:L5" and rows[1]["confidence"] == "INFERRED"
-    assert data["resolved_edges"] == {"calls": 4, "imports": 3}
+    assert data["resolved_edges"] == {}  # no SCIP index here
     text = server.graphlore_impact("tool()", hops=1, relations="calls")
-    assert "[calls, inferred]" in text and "graphlore resolved from the source" in text
+    assert "[calls, inferred]" in text
 
     # strict: proof only — the inferred other() -> tool() edge is not walked
     strict = json.loads(server.graphlore_impact(
@@ -6686,7 +6581,6 @@ def test_impact_finds_callers_through_a_module_and_orders_code_before_tests(
 def test_impact_empty_answer_is_about_the_index(tmp_path, monkeypatch):
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     _module_call_project(tmp_path)
-    monkeypatch.setenv("GRAPHLORE_RESOLVE", "0")
     text = server.graphlore_impact("main()", hops=1, relations="calls")
     assert text.startswith("Nothing depends on main() within 1 hop(s), relations=calls.")
     assert "not proof the code has none" in text
@@ -6694,8 +6588,8 @@ def test_impact_empty_answer_is_about_the_index(tmp_path, monkeypatch):
         "main()", hops=1, relations="calls", as_json=True))
     assert data["impacted"] == [] and "not proof" in data["note"]
     assert server.graphlore_impact(
-        "main()", direction="dependencies", hops=1, relations="calls"
-    ).startswith("Nothing is used by main()")
+        "test_tool_naming_only()", direction="dependencies", hops=1, relations="calls"
+    ).startswith("Nothing is used by test_tool_naming_only()")
 
 
 def test_ambiguous_name_says_which_node_it_used(tmp_path, monkeypatch):
@@ -6748,7 +6642,6 @@ def test_tests_for_groups_by_strength_of_evidence(tmp_path, monkeypatch):
     data = json.loads(server.graphlore_tests_for("tool()", as_json=True))
     assert [r["test"] for r in data["direct"]] == ["test_tool()"]
     assert data["direct"][0]["site"] == "tests/test_server.py:L10"
-    assert data["direct"][0]["resolved_by"] == "graphlore"
     # through a helper in the test file: one caller between the test and the code
     assert [(r["test"], r["via"]) for r in data["through_one_caller"]] == [
         ("test_via_helper()", "_make()")]
@@ -6777,8 +6670,7 @@ def test_validate_reports_what_the_graph_does_not_carry(tmp_path, monkeypatch):
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     _module_call_project(tmp_path)
     data = json.loads(server.graphlore_validate(as_json=True))
-    assert data["resolved_edges"] == {"calls": 4, "imports": 3}
-    assert "Coverage: graph.json lacks 4 call(s)" in server.graphlore_validate()
+    assert data["resolved_edges"] == {}  # no SCIP index here
     # count_test_references=False: only now can tool() be seen as test-only-or-not
     unref = json.loads(server.graphlore_unreferenced(as_json=True))
     assert "main()" in {r["node"] for r in unref["unreferenced"]}
@@ -6876,6 +6768,14 @@ def _js_project(tmp_path):
             {"source": "f_test", "target": "store", "relation": "calls",
              "source_file": "web/tests/app.test.js", "source_location": "L2"},
             {"source": "dump", "target": "render", "relation": "calls"},
+            # what the native engine resolves itself: calls through a default
+            # import and through a dynamically imported module
+            {"source": "store", "target": "save", "relation": "calls",
+             "confidence": "EXTRACTED", "source_file": "web/app.js",
+             "source_location": "L8"},
+            {"source": "lazy", "target": "dump", "relation": "calls",
+             "confidence": "EXTRACTED", "source_file": "web/app.js",
+             "source_location": "L11"},
         ],
     })
 
@@ -6938,32 +6838,25 @@ def test_cycles_and_layers_read_js_imports(tmp_path, monkeypatch):
     assert [(v["to_file"], v["import"]) for v in lib["violations"]] == [
         ("web/app.js", "module-level")]
 
-    # had the file imported nothing that could mean lib/yaml.js, the edge is false
+    # had the file imported nothing that could mean lib/yaml.js, the edge still
+    # stays — kept as unclassified, so the cycle counts at runtime now
     (tmp_path / "web" / "app.js").write_text(
         "import yaml from 'yaml';\nexport function render(x) { return yaml; }\n",
         encoding="utf-8")
     again = json.loads(server.graphlore_cycles(kind="imports", as_json=True))
-    assert again["import_cycle_count"] == 0
-    assert {r["to_file"] for r in again["rejected_imports"]} == {
-        "web/lib/yaml.js", "web/lib/api.js"}
+    assert again["import_cycle_count"] == 1
+    assert again["runtime_import_cycle_count"] == 1
 
 
-def test_resolved_edges_add_js_calls_through_default_and_dynamic_imports(
-        tmp_path, monkeypatch):
+def test_js_module_calls_and_the_tests_that_reach_them(tmp_path, monkeypatch):
     _skip_without_treesitter()
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     _js_project(tmp_path)
-    nodes, edges = server._nodes_edges(server._load_graph())
-    resolved = server._resolved(nodes, edges)
-    added = {(e["source"], e["target"], e["source_location"])
-             for e in resolved.edges[len(edges):]}
-    # the default import and the dynamically imported module; the enclosing
-    # function comes from the span engine
-    assert added == {("store", "save", "L8"), ("lazy", "dump", "L11")}
+    # calls through a default import and a dynamically imported module are in
+    # the graph itself (the native engine writes them)
     data = json.loads(server.graphlore_impact(
         "saveUser", hops=1, relations="calls", as_json=True))
-    assert [(r["node"], r.get("resolved_by")) for r in data["impacted"]] == [
-        ("store()", "graphlore")]
+    assert [r["node"] for r in data["impacted"]] == ["store()"]
 
     # a JS test is a callback: its calls are recorded on the test file
     tests = json.loads(server.graphlore_tests_for("store", as_json=True))
@@ -7054,7 +6947,18 @@ def test_locate_skips_file_headers_and_names_what_the_seed_calls(tmp_path, monke
             fn("other", "graphlore_other()", "pkg/server.py", 9),
             fn("api", "_api_uses()", "pkg/apis.py", 5),
         ],
-        "edges": [],
+        "edges": [
+            # the calls through `graph.` the native engine resolves itself
+            {"source": "tool", "target": "find", "relation": "calls",
+             "confidence": "EXTRACTED", "source_file": "pkg/server.py",
+             "source_location": "L6"},
+            {"source": "tool", "target": "load", "relation": "calls",
+             "confidence": "EXTRACTED", "source_file": "pkg/server.py",
+             "source_location": "L6"},
+            {"source": "other", "target": "load", "relation": "calls",
+             "confidence": "EXTRACTED", "source_file": "pkg/server.py",
+             "source_location": "L10"},
+        ],
     })
     fake = _FakeIndex(
         search_hits=[_FakeHit("pkg/server.py", 5, 6),      # the tool: the seed
@@ -7087,10 +6991,9 @@ def test_a_resolved_import_reports_the_line_it_was_read_from(tmp_path, monkeypat
     data = json.loads(server.graphlore_impact(
         "pkg/graph.py", hops=1, relations="imports", as_json=True))
     row = next(r for r in data["impacted"] if r["node"] == "test_server.py")
-    # `import pkg.graph as graph_mod` is on line 2 of the test file: a reference
-    # site graphlore read itself, not the file's first line as a fallback
+    # `import pkg.graph as graph_mod` is on line 2 of the test file: the site
+    # the engine recorded, not the file's first line as a fallback
     assert row["site"] == "tests/test_server.py:L2" and row["site_kind"] == "reference"
-    assert row["resolved_by"] == "graphlore"
     assert "def: " not in server.graphlore_impact(
         "pkg/graph.py", hops=1, relations="imports", scope="tests")
 
@@ -7434,7 +7337,6 @@ def test_impact_complete_means_nothing_was_dropped_within_the_hops(tmp_path, mon
     })
     server._GRAPH_CACHE.clear()
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
-    monkeypatch.setenv("GRAPHLORE_RESOLVE", "0")
     # every node within the one hop asked for is listed: complete, whatever lies
     # further out; beyond_hops says what hops=2 would add
     short = json.loads(server.graphlore_impact("c", hops=1, as_json=True))
@@ -7451,13 +7353,12 @@ def test_impact_complete_means_nothing_was_dropped_within_the_hops(tmp_path, mon
     assert cut["hint"].startswith("Raise budget_tokens")
 
 
-def test_edge_rows_carry_inferred_and_resolved_flags(tmp_path, monkeypatch):
+def test_edge_rows_carry_inferred_flags(tmp_path, monkeypatch):
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     _module_call_project(tmp_path)
     rows = json.loads(server.graphlore_neighbors("tool()", as_json=True))["neighbors"]
     by_node = {r["node"]: r for r in rows}
     assert by_node["other()"]["confidence"] == "INFERRED"
-    assert by_node["main()"]["resolved_by"] == "graphlore"  # server.tool() in cli.py
     assert "confidence" not in by_node["_helper()"] and "resolved_by" not in by_node["_helper()"]
     text = server.graphlore_neighbors("tool()")
     assert "←calls— other()  [inferred]" in text
@@ -7502,7 +7403,6 @@ def _drift_repo(tmp_path, monkeypatch, project_sub=""):
     server._GRAPH_CACHE.clear()
     server._SPAN_CACHE.clear()
     monkeypatch.setattr(server.config, "PROJECT_DIR", proj)
-    monkeypatch.setenv("GRAPHLORE_RESOLVE", "0")
     return git, proj
 
 
@@ -8093,13 +7993,11 @@ def test_js_import_through_a_barrel_is_not_rejected(tmp_path, monkeypatch):
     assert checker.kind("src/app.ts", "source/core/errors.ts", edge) == "module-level"
     assert checker.kind("examples/auth/index.js", "index.js", edge) == "module-level"
     assert checker.kind("examples/auth/index.js", "lib/express.js", edge) == "module-level"
-    assert checker.rejected == []
-    # a file the barrel does not re-export is still a false edge — and one it
-    # merely imports is not what the importer asked for
-    assert checker.kind("src/app.ts", "src/other/thing.ts", edge) is None
-    assert checker.kind("src/app.ts", "src/dto/helper.ts", edge) is None
-    assert [r["to_file"] for r in checker.rejected] == [
-        "src/other/thing.ts", "src/dto/helper.ts"]
+    assert checker.unclassified == 0
+    # a file the barrel does not re-export means no statement: kept unclassified,
+    # and one it merely imports is not what the importer asked for either
+    assert checker.kind("src/app.ts", "src/other/thing.ts", edge) == "unclassified"
+    assert checker.kind("src/app.ts", "src/dto/helper.ts", edge) == "unclassified"
 
 
 def test_unreferenced_reads_annotations_that_start_the_declaration(tmp_path, monkeypatch):
@@ -8684,7 +8582,7 @@ def test_graphify_09_graph_through_the_main_tools(polyglot):
     assert json.loads(server.graphlore_cycles(as_json=True))["cycle_count"] == 0
     # `import { CreateDto } from './dto'` through the index.ts barrel is kept
     layers = json.loads(server.graphlore_layers(rules={"web/src": ["*"]}, as_json=True))
-    assert layers["rejected_import_count"] == 0
+    assert layers["violation_count"] == 0
     # the Rust test module is test code: run() is tested by runs()
     tf = json.loads(server.graphlore_tests_for("run", as_json=True))
     assert [r["test"] for r in tf["direct"]] == ["runs()"]

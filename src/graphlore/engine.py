@@ -8,7 +8,7 @@ type references it resolves from the source, and communities by its own
 weighting; ``update=True`` parses only the files that changed.
 ``GRAPHLORE_ENGINE`` is read at call time: ``auto`` (the default) and ``native``
 both mean the native engine. ``graphify``, the external CLI that built the graph
-before, was removed in 0.9.0; a graph it wrote is still read (``graph_engine``).
+before 0.9.0, is refused.
 
 Nothing here imports ``graphlore_engine`` at module import: ``available`` asks
 ``importlib`` whether it exists, builds run it in a child process, and
@@ -65,15 +65,6 @@ def available() -> bool:
         return importlib.util.find_spec("graphlore_engine") is not None
     except (ImportError, ValueError):
         return False
-
-
-def graph_engine(graph: object) -> str:
-    """``"native"`` for a graph the native engine wrote, else ``"graphify"``."""
-    if isinstance(graph, dict):
-        meta = graph.get("graph")
-        if isinstance(meta, dict) and meta.get("engine") == "graphlore":
-            return "native"
-    return "graphify"
 
 
 def refusal(*, requested: str, native_found: bool) -> str:

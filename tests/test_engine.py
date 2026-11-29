@@ -68,7 +68,8 @@ def test_native_build_is_read_by_the_tools(native):
     lint = json.loads(server.graphlore_validate(as_json=True))
     assert lint["healthy"], lint["issues"]
     # the engine resolved the imports and calls itself: nothing left to add
-    assert lint["resolved_edges"] == {"calls": 0, "imports": 0}
+    # nothing to resolve at read time, and no SCIP index in the fixture
+    assert lint["resolved_edges"] == {}
 
 
 def test_native_build_records_the_commit_freshness_reads(native):
@@ -331,7 +332,6 @@ def test_native_calls_and_the_tools_that_walk_them(py_project):
     assert edges[("pkg_cli_main", "calls", "pkg_core_engine_run")]["confidence"] == "INFERRED"
 
     cycles = json.loads(server.graphlore_cycles(as_json=True))
-    assert cycles["import_edges_rejected"] == 0
     assert cycles["runtime_import_cycle_count"] == 0
     assert cycles["deferred_import_cycle_count"] == 1
     assert cycles["type_only_import_cycle_count"] == 1

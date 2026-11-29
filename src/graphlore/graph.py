@@ -82,16 +82,6 @@ def _graph_meta(nodes: list) -> dict[str, Any]:
     return entry[1] if entry is not None and entry[0] is nodes else {}
 
 
-def _engine_resolved(nodes: list) -> bool:
-    """Whether graphlore's native engine wrote this graph with its own import and
-    call resolution (schema 2 on): its edges need no correcting at read time."""
-    meta = _graph_meta(nodes)
-    try:
-        return meta.get("engine") == "graphlore" and int(meta.get("schema_version", 0)) >= 2
-    except (TypeError, ValueError):
-        return False
-
-
 def _native_routes(nodes: list) -> bool:
     """Whether the native engine wrote this graph's routes (schema 5 on): route
     nodes with their full paths, `handles` and `http_calls` edges."""
@@ -607,9 +597,8 @@ IMPORT_UNCLASSIFIED = "unclassified"
 # unclassified.
 _IMPORT_RUNS = frozenset({IMPORT_MODULE_LEVEL, IMPORT_DEFERRED, IMPORT_TYPE_CHECKING})
 _IMPORT_RUNS_AT_IMPORT = frozenset({IMPORT_MODULE_LEVEL, IMPORT_UNCLASSIFIED})
-# (importing file, imported file, edge) -> one of the kinds above, or None when
-# the import statement cannot mean that file at all (the resolver matched a name).
-ImportKind = Callable[[str, str, dict], "str | None"]
+# (importing file, imported file, edge) -> one of the kinds above.
+ImportKind = Callable[[str, str, dict], str]
 
 
 def _file_import_edges(
@@ -618,13 +607,12 @@ def _file_import_edges(
     """Import edges lifted to file level:
     ``(source file, target file, edge, target node, import kind)``.
 
-    graphify records an import as file -> file (``imports_from``) or as file ->
+    graphify recorded an import as file -> file (``imports_from``) or as file ->
     imported symbol (``imports``); both say "this module imports that module".
     Edges with an endpoint outside the repository (no source file) and imports
     within one file are dropped. With ``kind_of`` (an
-    :class:`graphlore.imports.ImportChecker`'s ``kind``), an edge the source
-    contradicts is dropped too and the rest carry when their import runs; without
-    it every edge is ``IMPORT_UNCLASSIFIED``.
+    :class:`graphlore.imports.ImportChecker`'s ``kind``) each edge carries when
+    its import runs; without it every edge is ``IMPORT_UNCLASSIFIED``.
     """
     byid = {_node_id(n): n for n in nodes}
     out: list[tuple[str, str, dict, dict, str]] = []
@@ -644,8 +632,6 @@ def _file_import_edges(
             # an extractor that read the statement says when it runs
             carried = e.get("runs")
             kind = carried if carried in _IMPORT_RUNS else IMPORT_UNCLASSIFIED
-        if kind is None:
-            continue
         if kind == IMPORT_UNCLASSIFIED and kind_of is not None and not _is_file_hub_node(src) \
                 and _node_label(src).endswith("()"):
             # The source could not be read, but the graph recorded this import
