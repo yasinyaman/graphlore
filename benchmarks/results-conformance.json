@@ -1,5 +1,5 @@
 {
- "passed": 1291,
+ "passed": 1304,
  "total": 1495,
  "cases": [
   {
@@ -4288,14 +4288,8 @@
   },
   {
    "id": "go/receiver-alias-chain-and-pointer",
-   "ok": false,
-   "missing": [
-    [
-     "Use",
-     "calls",
-     "T.Go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -4438,14 +4432,8 @@
   },
   {
    "id": "go/explicit-instantiation-result",
-   "ok": false,
-   "missing": [
-    [
-     "Use",
-     "calls",
-     "Item.Run"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -4510,14 +4498,8 @@
   },
   {
    "id": "go/core-type-element-of-a-type-parameter",
-   "ok": false,
-   "missing": [
-    [
-     "Total",
-     "calls",
-     "Shape.Area"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -4594,14 +4576,8 @@
   },
   {
    "id": "go/pointer-constraint-method",
-   "ok": false,
-   "missing": [
-    [
-     "Make",
-     "calls",
-     "Setter.Set"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -4642,14 +4618,8 @@
   },
   {
    "id": "go/conversion-gives-its-type",
-   "ok": false,
-   "missing": [
-    [
-     "Use",
-     "references",
-     "plain"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -4666,14 +4636,8 @@
   },
   {
    "id": "go/anonymous-struct-field",
-   "ok": false,
-   "missing": [
-    [
-     "Use",
-     "calls",
-     "Repo.Find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -4750,14 +4714,8 @@
   },
   {
    "id": "go/core-type-of-a-type-parameter",
-   "ok": false,
-   "missing": [
-    [
-     "First",
-     "calls",
-     "Repo.Find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -5386,14 +5344,8 @@
   },
   {
    "id": "go/range-over-function-yield-type",
-   "ok": false,
-   "missing": [
-    [
-     "Run",
-     "calls",
-     "Repo.Find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -5626,38 +5578,20 @@
   },
   {
    "id": "go/anonymous-struct-embeds-a-type",
-   "ok": false,
-   "missing": [
-    [
-     "Run",
-     "calls",
-     "Base.Hello"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "go/defined-from-an-instance-has-its-fields",
-   "ok": false,
-   "missing": [
-    [
-     "Run",
-     "calls",
-     "Item.Size"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "go/range-over-a-function-iterator",
-   "ok": false,
-   "missing": [
-    [
-     "Run",
-     "calls",
-     "Item.Size"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -5704,14 +5638,8 @@
   },
   {
    "id": "go/go-call-of-function-typed-variable",
-   "ok": false,
-   "missing": [
-    [
-     "Run",
-     "reads",
-     "a.go:handler"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -8651,15 +8579,9 @@
   },
   {
    "id": "ruby/module-method-is-no-bare-call",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "ip_of",
-     "calls",
-     "Faraday.Utils.URI"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "rust/turbofish-picks-the-impl",

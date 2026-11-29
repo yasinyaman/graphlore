@@ -1808,6 +1808,23 @@ fn type_params_bounds(n: Node, src: &[u8]) -> (Vec<String>, Vec<Option<Vec<Strin
 /// `= Foo`) is no type whose members the parameter has.
 fn bound_path(written: &str) -> Option<Vec<String>> {
     let mut t = written.trim();
+    // Go `S ~[]E`: a type parameter's core type can be a collection even
+    // though the bound is not itself a named interface.
+    if crate::parse::current() == Some(crate::lang::Lang::Go) {
+        if let Some(element) = t.strip_prefix("~[]") {
+            let element = element.trim().trim_start_matches('*');
+            let path: Vec<String> =
+                element.split(['.', ':']).filter(|p| !p.is_empty()).map(str::to_string).collect();
+            if !path.is_empty()
+                && path.iter().all(|p| {
+                    p.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
+                        && p.chars().all(|c| c.is_alphanumeric() || c == '_')
+                })
+            {
+                return Some(std::iter::once("[]".to_string()).chain(path).collect());
+            }
+        }
+    }
     for lead in ["<:", ":", "extends ", "any ", "some "] {
         if let Some(rest) = t.strip_prefix(lead) {
             t = rest.trim_start();
@@ -2556,6 +2573,33 @@ fn rust_path_targs(n: Node, src: &[u8]) -> Vec<String> {
         Some(p) if p.kind_str() == "generic_type" => rust_targ_names(p, src),
         _ => Vec::new(),
     }
+}
+
+/// Go `Zero[Item]()`: the path of its first explicit type argument. On
+/// `Zero[Item]().Run()`, the outer reference carries it too, since that is
+/// the reference whose result type the resolver is asking about.
+fn go_path_targs(n: Node, src: &[u8]) -> Vec<String> {
+    let Some(f) = n.by_field("function") else { return Vec::new() };
+    if f.kind_str() == "index_expression" {
+        let Some(object) = f.by_field("operand") else { return Vec::new() };
+        if !go_instantiation(f, object, src) {
+            return Vec::new();
+        }
+        let mut cursor = f.walk();
+        return f
+            .children_by_field_name("index", &mut cursor)
+            .next()
+            .and_then(|i| path_of(i, src))
+            .unwrap_or_default();
+    }
+    if f.kind_str() == "selector_expression" {
+        return f
+            .by_field("operand")
+            .filter(|o| o.kind_str() == "call_expression")
+            .map(|o| go_path_targs(o, src))
+            .unwrap_or_default();
+    }
+    Vec::new()
 }
 
 fn call_targs(n: Node) -> u8 {
@@ -3908,6 +3952,8 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 {
                     facts.defs[di].elem = written_elem(n, src)
                         .or_else(|| n.by_field("type").and_then(|t| map_value(t, src)));
+                    facts.defs[di].targs = written_targs(n, src);
+                    facts.defs[di].targ_elems = written_targ_elems(n, src);
                     facts.defs[di].keyed = written_keyed(n, src);
                     facts.defs[di].key = written_key(n, src);
                     // the type named on the right: an alias is that type
@@ -3946,7 +3992,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     facts.defs[di].type_bounds.extend(named.iter().map(|_| None));
                     facts.defs[di].type_params.extend(named);
                 }
-                facts.defs[di].elem = return_elem(n, src);
+                facts.defs[di].elem = return_elem(n, src).or_else(|| go_yield_elem(n, src));
                 facts.defs[di].keyed = return_keyed(n, src);
                 facts.defs[di].key = return_key(n, src);
                 facts.defs[di].targs = return_targs(n, src);
@@ -5156,6 +5202,10 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     && crate::parse::current() == Some(crate::lang::Lang::Rust)
                 {
                     r.path_targs = rust_path_targs(n, src);
+                } else if n.kind_str() == "call_expression"
+                    && crate::parse::current() == Some(crate::lang::Lang::Go)
+                {
+                    r.path_targs = go_path_targs(n, src);
                 }
             }
             // functions handed over as values: `MockTransport(app)`,
@@ -5168,14 +5218,39 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 let mut st = kids(args);
                 while let Some(a) = st.pop() {
                     match a.kind_str() {
-                        "identifier" | "simple_identifier" => push(
-                            &mut refs,
-                            a,
-                            RefKind::Indirect,
-                            vec![text(a, src)],
-                            "argument",
-                            None,
-                        ),
+                        "identifier" | "simple_identifier" => {
+                            // A Go conversion's argument is an ordinary value
+                            // read, not a function handed over as a callback.
+                            let conversion = a
+                                .parent()
+                                .and_then(|p| p.parent())
+                                .filter(|p| p.kind_str() == "call_expression")
+                                .and_then(|p| p.by_field("function"))
+                                .filter(|p| p.kind_str() == "identifier")
+                                .is_some_and(|p| {
+                                    let name = text(p, src);
+                                    facts.defs.iter().any(|d| {
+                                        d.parent.is_none()
+                                            && d.name == name
+                                            && (d.kind.is_class_like()
+                                                || d.kind == crate::facts::DefKind::TypeAlias)
+                                    })
+                                });
+                            push(
+                                &mut refs,
+                                a,
+                                if conversion
+                                    && crate::parse::current() == Some(crate::lang::Lang::Go)
+                                {
+                                    RefKind::Read
+                                } else {
+                                    RefKind::Indirect
+                                },
+                                vec![text(a, src)],
+                                "argument",
+                                None,
+                            );
+                        }
                         // Go `http.HandlerFunc(mx.routeHTTP)`, `time.AfterFunc(d,
                         // cb.onTimeout)`: a method value handed over
                         "selector_expression"
@@ -7872,6 +7947,43 @@ fn return_wraps(def: Node, src: &[u8]) -> Option<(Vec<String>, bool)> {
     None
 }
 
+/// Go 1.23's iterator element: in `func(yield func(T) bool)`, the first
+/// parameter of the `yield` callback. The callable may be the iterator itself
+/// or a function returning it.
+fn go_yield_elem(def: Node, src: &[u8]) -> Option<Vec<String>> {
+    if crate::parse::current() != Some(crate::lang::Lang::Go) {
+        return None;
+    }
+    let callback = |function: Node| {
+        let params = function.by_field("parameters")?;
+        let yield_param =
+            kids(params).into_iter().find(|p| p.kind_str() == "parameter_declaration")?;
+        let yielded = yield_param.by_field("type")?.by_field("parameters")?;
+        let first = kids(yielded).into_iter().find(|p| p.kind_str() == "parameter_declaration")?;
+        first_type(first.by_field("type")?, src)
+    };
+    let callback_types = |function: Node| {
+        let params = function.by_field("parameters")?;
+        let yield_param =
+            kids(params).into_iter().find(|p| p.kind_str() == "parameter_declaration")?;
+        let mut types = Vec::new();
+        types_in(yield_param.by_field("type")?, src, "", &mut types);
+        types.into_iter().next().map(|(p, _)| p)
+    };
+    if let Some(params) = def.by_field("parameters") {
+        let direct = kids(params)
+            .into_iter()
+            .filter(|p| p.kind_str() == "parameter_declaration")
+            .filter_map(|p| p.by_field("type"))
+            .filter(|t| t.kind_str() == "function_type")
+            .find_map(callback_types);
+        if direct.is_some() {
+            return direct;
+        }
+    }
+    def.by_field("result").filter(|r| r.kind_str() == "function_type").and_then(callback)
+}
+
 /// The element type of the collection a callable declares it returns.
 fn return_elem(def: Node, src: &[u8]) -> Option<Vec<String>> {
     let mut cursor = def.walk();
@@ -8860,8 +8972,24 @@ fn add_extras(
         // type's, not the method's
         let mut parent = parent;
         if *kind == crate::facts::DefKind::Property {
-            while let Some(p) = parent.filter(|&p| defs[p].kind.is_callable()) {
-                parent = defs[p].parent;
+            // Go `var s struct { r *Repo }`: the field belongs to the
+            // anonymous struct variable, not directly to the function.
+            let inline = (crate::parse::current() == Some(crate::lang::Lang::Go))
+                .then(|| {
+                    defs[base..]
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, d)| d.inline_body.is_some_and(|(lo, hi)| lo <= b && b < hi))
+                        .map(|(i, _)| base + i)
+                        .next_back()
+                })
+                .flatten();
+            if let Some(container) = inline {
+                parent = Some(container);
+            } else {
+                while let Some(p) = parent.filter(|&p| defs[p].kind.is_callable()) {
+                    parent = defs[p].parent;
+                }
             }
         }
         // (`$x`, PHP; `:conn`, the symbol that names an RSpec `let`)
@@ -8882,7 +9010,9 @@ fn add_extras(
         }
         // (properties and constants found before keep their own rule)
         if *state {
-            let taken = defs[..base].iter().any(|d| d.parent == parent && d.name == name);
+            let taken = defs[..base]
+                .iter()
+                .any(|d| d.parent == parent && d.owner.is_none() && d.name == name);
             if taken || !seen.insert((parent, name.clone())) {
                 continue;
             }

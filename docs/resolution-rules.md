@@ -332,7 +332,7 @@ Found by: the specification 30, a compiler 21, comparison 0, the grammar 2, the 
 | a declaration of a module that does not export it (`type Error = …` in errors.ts) is no name of another file: `new Error()` there is the global `Error` | `module-declaration-is-no-global` | – | yes |
 | a method of an object literal (`{ array() { return array(this); } }`) is no name of the module: `array(…)` and `z.array(…)` through a namespace import are the module's function `array` | `object-literal-method-is-no-module-name` | – | yes |
 
-### go (306 of 318)
+### go (318 of 318)
 
 The Go Programming Language Specification, 'Declarations and scope', 'Selectors', 'Method sets'.
 
@@ -426,7 +426,7 @@ Found by: the specification 23, a compiler 13, comparison 2, the grammar 5, the 
 | in `func use(conf conf)` and `func (conf conf) Other()` the type is the package type conf and `conf.Run()` in the body is conf's method, not the package function Run | `parameter-named-like-its-type` | – | yes |
 | `err.Error()` on a parameter of type error is the universe interface's method: no project type's Error method is meant | `predeclared-error-method` | – | yes |
 | in `func (b Box[U]) Go(u U)` U is the receiver's own name for T: `u.Run()` is the method of T's constraint Runner | `receiver-type-parameter-renamed` | 1.18– | yes |
-| `type A = B; type B = *T; func (a A) Go()` binds Go to T: `t.Go()` on a *T is T's method, not another type's Go | `receiver-alias-chain-and-pointer` | – | **no**: no Use -calls-> T.Go |
+| `type A = B; type B = *T; func (a A) Go()` binds Go to T: `t.Go()` on a *T is T's method, not another type's Go | `receiver-alias-chain-and-pointer` | – | yes |
 | in `v, ok := m[k]` and `w, ok := <-ch` the first name has the value / element type | `comma-ok-map-and-receive` | – | yes |
 | `type S struct{ conf conf }`: the field's type is the package type conf, and `s.conf.Run()` is conf's method | `field-named-like-its-type` | – | yes |
 | a variable or parameter of a function hides an imported package's name inside the function: the selector is the value's method | `local-hides-an-imported-package` | – | yes |
@@ -450,7 +450,7 @@ Found by: the specification 23, a compiler 13, comparison 2, the grammar 5, the 
 | a value of a type parameter has the methods of the interfaces its constraint embeds | `constraint-embeds-interface` | – | yes |
 | a generic type written with type arguments is a use of the generic type and of each argument | `generic-type-instance-is-a-use` | – | yes |
 | instantiating substitutes the type arguments: a field or result typed by the type parameter is the argument's type | `instance-field-and-result-substituted` | – | yes |
-| a call of a generic function with an explicit type argument gives the argument's type as result | `explicit-instantiation-result` | – | **no**: no Use -calls-> Item.Run |
+| a call of a generic function with an explicit type argument gives the argument's type as result | `explicit-instantiation-result` | – | yes |
 | a generic function of another package called with explicit type arguments is that function, not the same-named one of the importing package | `explicit-function-instantiation` | – | yes |
 | `Box[T].M` is a method expression of the generic type's method | `method-expression-on-instance` | – | yes |
 | a generic function handed over uninstantiated is a use of that function | `generic-function-as-argument` | – | yes |
@@ -461,7 +461,7 @@ Found by: the specification 23, a compiler 13, comparison 2, the grammar 5, the 
 | a type defined from a struct with an embedded field has the embedded type's promoted methods | `defined-type-keeps-the-embedding` | – | yes |
 | a value of an alias of pkg.T answers T's methods | `alias-of-an-imported-type` | – | yes |
 | a value of a type parameter constrained by pkg.I has I's methods | `constraint-of-an-imported-package` | – | yes |
-| ranging over a value of S ~[]E gives E, whose constraint's methods are called on it | `core-type-element-of-a-type-parameter` | – | **no**: no Total -calls-> Shape.Area |
+| ranging over a value of S ~[]E gives E, whose constraint's methods are called on it | `core-type-element-of-a-type-parameter` | – | yes |
 | the type argument written in `Conv[Celsius](1)` is a use of Celsius, the call is of Conv | `explicit-type-argument-of-a-call` | – | yes |
 | `f := Conv[int]` names Conv: a use of it, and `f(1)` is a call of Conv | `instantiated-function-value` | – | yes |
 | `func (b Box[_]) Size()` is Box's method, found on a Box[int] value | `blank-receiver-type-parameter` | – | yes |
@@ -474,17 +474,17 @@ Found by: the specification 23, a compiler 13, comparison 2, the grammar 5, the 
 | an alias of an alias names the final type, whatever the order of the declarations: its methods are the type's | `alias-chain` | – | yes |
 | a range over an alias of `[]*T`, and a value of an alias of `*T`, have T's methods | `alias-of-composite-type` | – | yes |
 | a field read on a value of a defined pointer type is the struct's field | `defined-pointer-type-field` | – | yes |
-| a call on a conversion to a type parameter constrained by `interface{ *T; Set() }` is the constraint's method | `pointer-constraint-method` | 1.18– | **no**: no Make -calls-> Setter.Set |
+| a call on a conversion to a type parameter constrained by `interface{ *T; Set() }` is the constraint's method | `pointer-constraint-method` | 1.18– | yes |
 | the methods of an interface embedding an instantiated generic interface are the generic interface's | `embedded-generic-interface` | 1.18– | yes |
 | `b.Get` without a call, b of type `Box[int]`, is a use of Box's method | `method-value-of-an-instance` | 1.18– | yes |
 | `m[k].Get()` with m of type `map[string]Box[int]` calls the generic type's method | `map-value-of-an-instance` | 1.18– | yes |
 | a generic type's name and each of its type arguments are uses | `type-arguments-are-uses` | 1.18– | yes |
 | `b.Get()` on a `*Box[Item]` is an Item, so `.Run()` is Item.Run | `generic-result-is-the-argument` | 1.18– | yes |
 | a value of an alias type (also an alias of an alias) has the methods of the type the alias names | `alias-has-the-methods-of-its-type` | – | yes |
-| `HandlerFunc(plain).Serve(1)` is the method of the converted-to type, and `plain` is a use | `conversion-gives-its-type` | – | **no**: no Use -references-> plain |
+| `HandlerFunc(plain).Serve(1)` is the method of the converted-to type, and `plain` is a use | `conversion-gives-its-type` | – | yes |
 | an element of `[3]*Cell`, of `[2][2]*Cell` and of a pointer to an array is a *Cell | `array-element-type` | – | yes |
 | `grid[0][1]` of `[][]*Cell` is a *Cell | `slice-of-slices` | – | yes |
-| a field of a local declared with an unnamed struct type is of its declared type | `anonymous-struct-field` | – | **no**: no Use -calls-> Repo.Find |
+| a field of a local declared with an unnamed struct type is of its declared type | `anonymous-struct-field` | – | yes |
 | `*util.Tool` embedded is the field Tool, and `o.Tool.Run()` is util's Tool.Run | `embedded-pointer-and-qualified-field` | – | yes |
 | a method of an interface embedded in a struct is promoted: `c.Get()` is the interface's Get | `embedded-interface-in-a-struct` | – | yes |
 | `Box[int]` embedded is the field Box: `h.Get()` is Box.Get | `embedded-generic-type` | 1.18– | yes |
@@ -497,7 +497,7 @@ Found by: the specification 23, a compiler 13, comparison 2, the grammar 5, the 
 | `for k := range m` over `map[Key]int` makes k a Key | `range-map-key` | – | yes |
 | `<-jobs` and `range jobs` over a `<-chan *Job` give a *Job | `channel-element-type` | – | yes |
 | `type Source Reader` (Reader an interface): `s.Read()` is Reader.Read | `defined-interface-keeps-the-interface-methods` | – | yes |
-| an element of `S ~[]*Repo` is a *Repo | `core-type-of-a-type-parameter` | 1.18– | **no**: no First -calls-> Repo.Find |
+| an element of `S ~[]*Repo` is a *Repo | `core-type-of-a-type-parameter` | 1.18– | yes |
 | `type Derived Base` does not inherit Base's methods: `d.Name()` is Derived.Name | `defined-type-has-only-its-own-methods` | – | yes |
 | a struct type defined from another struct type has its embedded fields, so a promoted method is called on it: `c.Close()` on a `Copy` is Base's | `defined-struct-keeps-promoted-methods` | – | yes |
 | an interface embedding an instantiated generic interface has its methods: `r.Get()` is the generic interface's | `embedded-instantiated-interface` | – | yes |
@@ -602,7 +602,7 @@ Found by: the specification 23, a compiler 13, comparison 2, the grammar 5, the 
 | the variable of `for r := range ch` over `chan *Repo` is a *Repo | `range-over-channel` | – | yes |
 | in `for k, v := range m` over `map[Key]*Val`, k is a Key and v a *Val | `range-over-map-key-and-value` | – | yes |
 | the value of `for _, r := range a` with `a *[2]*Repo` is a *Repo | `range-over-array-pointer` | – | yes |
-| `for r := range t.All` where All takes `yield func(*Repo) bool`: r is a *Repo, and t.All is a method value | `range-over-function-yield-type` | 1.23– | **no**: no Run -calls-> Repo.Find |
+| `for r := range t.All` where All takes `yield func(*Repo) bool`: r is a *Repo, and t.All is a method value | `range-over-function-yield-type` | 1.23– | yes |
 | `for _, current = range repos` writes the package variable current and keeps its type | `range-assignment-declares-nothing` | – | yes |
 | `defer r.Find()`, `go r.Find()` and the calls in a `defer func() {...}()` are calls of the enclosing function | `defer-and-go-methods-and-closures` | – | yes |
 | `case r := <-ch:` over `chan *Repo` declares r as a *Repo | `select-receive-binding` | – | yes |
@@ -641,9 +641,9 @@ Found by: the specification 23, a compiler 13, comparison 2, the grammar 5, the 
 | in package app_test, app.Run is the package under test and a bare Run is app_test's own function | `go-external-test-package-qualifier` | – | yes |
 | a blank variable declares no name, yet the types written in its declaration are uses of the project's types | `blank-var-type-uses` | – | yes |
 | a method called on a value of an alias type is a method of the aliased type | `alias-typed-value-call` | – | yes |
-| a struct literal type that embeds a type promotes its methods: x.Hello() on a variable of it is Base.Hello, not another type's | `anonymous-struct-embeds-a-type` | – | **no**: no Run -calls-> Base.Hello |
-| type ItemBox Box[Item]: the field v of an ItemBox is an Item, so b.v.Size() is Item.Size | `defined-from-an-instance-has-its-fields` | – | **no**: no Run -calls-> Item.Size |
-| for it := range All() with All returning func(yield func(Item) bool): it is an Item, so it.Size() is Item.Size | `range-over-a-function-iterator` | 1.23– | **no**: no Run -calls-> Item.Size |
+| a struct literal type that embeds a type promotes its methods: x.Hello() on a variable of it is Base.Hello, not another type's | `anonymous-struct-embeds-a-type` | – | yes |
+| type ItemBox Box[Item]: the field v of an ItemBox is an Item, so b.v.Size() is Item.Size | `defined-from-an-instance-has-its-fields` | – | yes |
+| for it := range All() with All returning func(yield func(Item) bool): it is an Item, so it.Size() is Item.Size | `range-over-a-function-iterator` | 1.23– | yes |
 | the embedded field of `util.Base` is named Base: `Svc{Base: b}` and `s.Base.Touch()` are the type's, not the importing package's variable Base | `embedded-field-named-by-its-type` | – | yes |
 | h.run() on a field of function type reads the field Hook.run; a method run of another type is not called | `function-typed-field-called` | – | yes |
 | a literal assigned with := does not see the variable it initializes: its own name inside the body is the outer (package) one | `short-var-literal-sees-outer-name` | – | yes |
@@ -651,7 +651,7 @@ Found by: the specification 23, a compiler 13, comparison 2, the grammar 5, the 
 | an import name is a name of its file block: the same name in two files of a package means two packages | `go-import-name-is-per-file` | – | yes |
 | a call of a method promoted from an interface embedded in a struct is the interface's method | `go-embedded-interface-in-struct` | – | yes |
 | a parameter hides an imported package's name in the function body only | `go-parameter-hides-an-import-name` | – | yes |
-| a call through a package variable of function type is a use of the variable; a multi-value call forwarded as arguments is a call | `go-call-of-function-typed-variable` | – | **no**: no Run -reads-> a.go:handler |
+| a call through a package variable of function type is a use of the variable; a multi-value call forwarded as arguments is a call | `go-call-of-function-typed-variable` | – | yes |
 | a function literal run by a defer statement sees the enclosing function's named result as the local it is: a method call on it is its type's method, not that of a package variable of the same name | `go-defer-closure-sees-named-result` | – | yes |
 | a parameter of a function literal hides a local of the enclosing function with the same name and has its own declared type | `go-func-literal-param-hides-outer-local` | – | yes |
 | two directories whose files share a package clause name are two packages: a bare helper() is the one of its own directory's package block | `same-clause-name-in-two-directories-is-two-packages` | – | yes |
@@ -1691,7 +1691,7 @@ Found by: the specification 32, a compiler 0, comparison 0, the grammar 4, the l
 | a member of an inline namespace is a member of the namespace around | `inline-namespace` | – | yes |
 | `T::f()` in a member of T: the name before `::` is the class, not the constructor of its name | `class-before-its-constructor` | – | yes |
 
-### ruby (36 of 37)
+### ruby (37 of 37)
 
 Ruby documentation, 'Calling Methods' and Module#ancestors (method lookup), 'Modules and Classes' (constant lookup).
 
@@ -1735,7 +1735,7 @@ Found by: the specification 29, a compiler 2, comparison 1, the grammar 0, the l
 | a name is a local only after the assignment that makes it one: before it, it is a method call | `local-only-after-assignment` | – | yes |
 | a bare name that is no local is a method call as a hash's value too (`{ status: status }`); the key names nothing | `bare-name-as-a-hash-value` | – | yes |
 | a constant nested in a module (`Faraday::Response::Logger`) is no bare name outside it: in a block at the top level `Logger` is the top level's (the standard library's) | `nested-constant-is-no-bare-name` | – | yes |
-| a bare call is a method of `self`: `URI(url)` in a spec is `Kernel#URI`, not `Faraday::Utils.URI`, a method of a module the spec neither is in nor includes (a top-level `include M` would make it M's) | `module-method-is-no-bare-call` | – | **no**: has ip_of -calls-> Faraday.Utils.URI |
+| a bare call is a method of `self`: `URI(url)` in a spec is `Kernel#URI`, not `Faraday::Utils.URI`, a method of a module the spec neither is in nor includes (a top-level `include M` would make it M's) | `module-method-is-no-bare-call` | – | yes |
 
 ### php (37 of 37)
 
@@ -1783,4 +1783,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-1291 of 1495 rules hold
+1304 of 1495 rules hold

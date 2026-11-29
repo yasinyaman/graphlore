@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+- **Go's conversions, generics and iterators, and Ruby's bare calls**
+  (native engine 0.5.81): all 318 Go and 37 Ruby conformance cases hold.
+  Go conversion arguments are references, package function values win over
+  same-named methods, explicit type arguments and instantiated underlying
+  types substitute their result and field types, core collections and pointer
+  constraints resolve their members, range-over-function uses the iterator's
+  yield type, and local anonymous structs expose their fields and embeddings.
+  In Ruby a bare call no longer guesses a module method of the same name.
+
 ### Removed
 - **Roadmap C: graphify compatibility is gone.** Only the native engine's
   `graphlore-out/graph.json` is read; `graphify-out/` and
