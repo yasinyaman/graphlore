@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Removed
+- **Roadmap C: graphify compatibility is gone.** Only the native engine's
+  `graphlore-out/graph.json` is read; `graphify-out/` and
+  `.graphify_labels.json` are no longer discovered or migrated, and the
+  legacy `GRAPHIFY_*` environment variables have no effect.
+- **Read-time source resolution is gone.** `resolve.py` no longer adds
+  `mod.func()` call or import edges while a query runs; the native engine
+  resolves these at build time. A project's SCIP index can still confirm,
+  add or contradict edges through `GRAPHLORE_SCIP`.
+- **Import-edge rejection is gone.** `ImportChecker` still classifies when
+  an import runs, but an edge whose source it cannot match is kept as
+  `unclassified`; review and layer replies no longer carry rejected-import
+  lists. The unused `GRAPH_REPORT.md` resource fallback was removed too.
+
 ## [0.9.0] - 2026-11-29
 
 ### Added

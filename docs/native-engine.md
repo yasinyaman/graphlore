@@ -2647,8 +2647,8 @@ roadmap below, release B).
      `graphlore-out/` and `.graphlore_labels.json`; a `graphify-out/` graph
      is still read, and the first build moves the folder to `graphlore-out/`
      (cache, communities and names kept; left in place when git tracks it).
-   - **C:** what reads graphify's graphs goes: `resolve.py`'s added edges,
-     `ImportChecker`'s rejection of name-resolved imports, the
+   - **C (done):** what read graphify's graphs went: `resolve.py`'s added
+     edges, `ImportChecker`'s rejection of name-resolved imports, the
      `graphify-out/`, `.graphify_labels.json` and `GRAPHIFY_*` fallbacks.
 
    graphify stays a tool of the benchmarks only (`compare_engines.py`,

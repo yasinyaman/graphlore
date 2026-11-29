@@ -8,37 +8,15 @@ Back to the [README](../README.md) · [Tool reference](tools.md) ·
 
 ## What graphlore adds to the graph it reads
 
-This section is about graphs the graphify CLI built (before 0.9.0, which removed
-it as an extractor; such a graph is still read); a native graph has these edges
-already (see below).
+The native engine resolves imports and calls from the source itself, including
+calls through an imported module (`from pkg import mod; mod.helper()`) and the
+module imports — the graph carries them, nothing is filled in at read time.
 
-graphify's local extractor links `from pkg import helper; helper()` to the
-function, but not `from pkg import mod; mod.helper()` — and often not the import
-of `mod` either. Test files are written almost entirely in the second form, so a
-function could come back with no callers and no tests while four tests call it.
-
-graphlore closes that gap at read time: for `mod.name(...)` where `mod` is bound
-by an import to a first-party module that defines `name` (or re-exports it), it
-adds the call edge, marked `resolved_by: "graphlore"`; the missing module import
-is added the same way. It fills what each language's extractor is seen to leave
-out, and nothing more:
-
-| Language | Added by graphlore |
-|---|---|
-| Python | every call through a module object, and the module import |
-| JS / TS | calls through a default import (`import api from './api'`) and through a dynamically imported module (`const m = await import(...)`) — graphify already links namespace imports and `require` |
-| Go, Java | nothing — graphify links package-selector and static calls itself |
- `graphlore_impact`, `graphlore_neighbors`,
-`graphlore_subgraph`, `graphlore_tests_for`, `graphlore_unreferenced`,
-`graphlore_cycles` and `graphlore_layers` read these edges; `graphlore_validate`
-says how many there are. graph.json is never modified.
-
-Python is read with the stdlib `ast`, JS/TS with the `[treesitter]` extra. It
-costs one parse per Python and JS/TS file of the graph, once per process (about
-a second per hundred files); `GRAPHLORE_RESOLVE=0` turns it off.
-A call through an object, a callback or dynamic dispatch stays invisible, which
-is why an empty answer from these tools says "no edge was indexed", not "nothing
-calls this".
+A call through an object, a callback or dynamic dispatch can stay invisible,
+which is why an empty answer from `graphlore_impact`, `graphlore_neighbors`,
+`graphlore_subgraph`, `graphlore_tests_for` and the other edge-reading tools
+says "no edge was indexed", not "nothing calls this". graph.json is never
+modified.
 
 ## A compiler's answer: SCIP indexes
 

@@ -18,8 +18,8 @@ only (``textContent``, ``fillText``), never as markup, and the JSON is embedded
 with ``<``, ``>`` and ``&`` escaped so it cannot close its ``<script>``.
 
 What graphlore's tools found (cycles, surprises, shared state, unreferenced
-code, vendored files, the edges graphlore resolves for a graphify graph) is
-not in graph.json: server.py works it out for the active project and hands it
+code, vendored files) is not in graph.json: server.py works it out for the
+active project and hands it
 in as ``analysis``, which the page shows as its findings. A graph.json opened
 in the browser has none, and the page says so. The impact view walks the
 edges as ``graphlore_impact`` does (``impact_walk``), in the page's

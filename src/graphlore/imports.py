@@ -1,14 +1,11 @@
-"""Import statements read from the source: what each can mean, and when it runs.
+"""Import statements read from the source: when each one runs.
 
-graphify resolves an import to a graph node by name, which goes wrong when a
-first-party module shares its name with an installed package: ``import yaml``
-(PyYAML) becomes an import of ``pkg/adapters/export/yaml.py``. And an import edge
-does not say whether the statement runs when the module is imported, sits under
-``if TYPE_CHECKING:``, or inside a function — the difference between a cycle that
-breaks start-up and two modules that merely know each other.
-
-:class:`ImportChecker` answers both from the importing file's own statements, per
-language, like the extractors in :mod:`graphlore.apis`:
+An import edge does not say whether the statement runs when the module is
+imported, sits under ``if TYPE_CHECKING:``, or inside a function — the difference
+between a cycle that breaks start-up and two modules that merely know each other.
+The native engine resolves the modules itself (an edge's ``runs`` field); what
+:class:`ImportChecker` adds is the reading of the statements the graph does not
+carry, per language, like the extractors in :mod:`graphlore.apis`:
 
   * **Python** — stdlib ``ast``: module-level, inside a function (deferred),
     under ``if TYPE_CHECKING:``.
@@ -57,7 +54,7 @@ _JS_EXTS = (".d.ts", ".tsx", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".ts", ".js
 # deferred or conditional, so every one of them is module-level by definition.
 # A C-family `#include` / `#import` is resolved earlier still, by the preprocessor,
 # and a PHP `use` only aliases a name (the file loads on first use, by autoload).
-# Ruby needs nothing: graphify records no file-level import edge for `require`.
+# Ruby needs nothing: the engine records no file-level import edge for `require`.
 _COMPILED_EXTS = (
     ".go", ".java", ".kt", ".kts", ".scala", ".cs", ".rs", ".swift",
     ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hxx", ".m", ".mm", ".php",
@@ -330,7 +327,6 @@ class ImportChecker:
         self._is_file: dict[str, bool] = {}
         self._reexports: dict[tuple[str, str], bool] = {}
         self._lines: dict[str, list[str]] = {}
-        self.rejected: list[dict[str, str]] = []
         self.unclassified = 0
 
     def _exists(self, rel: str) -> bool:
@@ -454,39 +450,12 @@ class ImportChecker:
                 return True
         return False
 
-    def resolve(
-        self, importer: str, level: int, dotted: tuple[str, ...],
-        by_parts: dict[tuple[str, ...], str], by_last: dict[str, list[tuple[str, ...]]],
-    ) -> str | None:
-        """The first-party file a dotted module path names from ``importer``.
+    def kind(self, importer: str, imported: str, edge: dict) -> str:
+        """When the import behind a file-level edge runs.
 
-        ``by_parts`` maps a file's module parts to the file and ``by_last`` indexes
-        those parts by their last segment. None when no file, or more than one,
-        can be meant — the same root rules as :meth:`kind`.
-        """
-        if not dotted:
-            return None
-        if level:
-            base = importer.split("/")[:-1]
-            if level - 1 > len(base):
-                return None
-            return by_parts.get(tuple(base[: len(base) - (level - 1)]) + dotted)
-        n = len(dotted)
-        found: list[str] = []
-        for parts in by_last.get(dotted[-1], ()):
-            if len(parts) < n or parts[-n:] != dotted:
-                continue
-            root = "/".join(parts[:-n])
-            if not self._package(root) and (n > 1 or self._root_like(root, importer)):
-                found.append(by_parts[parts])
-        return found[0] if len(found) == 1 else None
-
-    def kind(self, importer: str, imported: str, edge: dict) -> str | None:
-        """When the import behind a file-level edge runs, or None for a false edge.
-
-        None means the importing file's own statements cannot mean ``imported``:
-        the resolver matched a name. Edges this cannot judge (a language it does
-        not read, source missing or unparseable) are kept as ``UNCLASSIFIED``.
+        Edges this cannot judge (a language it does not read, source missing or
+        unparseable, or no statement that can mean the file) are kept as
+        ``UNCLASSIFIED``.
         """
         importer, imported = _norm_relpath(importer), _norm_relpath(imported)
         carried = edge.get("runs")
@@ -522,12 +491,8 @@ class ImportChecker:
                 if target else []
             )
         if not kinds:
-            self.rejected.append({
-                "from_file": importer, "to_file": imported,
-                "site": f"{importer}:{edge.get('source_location')}"
-                if edge.get("source_location") else importer,
-            })
-            return None
+            self.unclassified += 1
+            return UNCLASSIFIED
         # One edge may stand for several statements (the graph keeps one per pair
         # of nodes): the one that runs earliest decides.
         return min(kinds, key=lambda k: _RUNTIME_RANK[k])
@@ -555,11 +520,6 @@ class ImportChecker:
         if stmts is None or target is None:
             return None
         return any(self._can_mean(st, importer, target) for st in stmts)
-
-    def resolve_js(self, importer: str, specifier: str, files: set[str]) -> str | None:
-        """The one file of ``files`` a JS/TS specifier names from ``importer``."""
-        found = [f for f in files if _js_can_mean(specifier, importer, f)]
-        return found[0] if len(found) == 1 else None
 
     def _line(self, rel: str, edge: dict) -> str:
         """Source text of the line an edge was recorded at ("" when unavailable)."""
