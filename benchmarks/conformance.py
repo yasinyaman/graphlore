@@ -5441,6 +5441,30 @@ case('csharp', 'null-forgiving-call-result', 'var x = Make<T>()!; is of the type
      [('Use.Run', 'reads', 'Opts.Colors')], [('Use.Run', 'reads', 'Other.Colors')],
      source='csharpstandard §12.8.9 (null-forgiving expressions)', since='8')
 
+# The same run's wrong edges: of 210 the compiler contradicted, 109 were
+# calls. The ones a rule decides (the rest are overloads the facts leave tied,
+# and extensions the repositories write under `#if` for old frameworks).
+case('csharp', 'override-is-no-candidate-beside-another', 'an override is no candidate where the type declares another member of the name: Equals(other) written in override Equals(object) is Equals(Token)',
+     CS, {'A.cs': 'using System;\nusing System.Collections.Generic;\nusing System.Linq;\nusing System.Text;\nnamespace App\n{\n    public class Token\n    {\n        public override bool Equals(object obj)\n        {\n            var other = obj as Token;\n            return other != null && Equals(other);\n        }\n        public bool Equals(Token other) { return true; }\n        public override int GetHashCode() { return 0; }\n    }\n}\n'},
+     [('Token.Equals', 'calls', 'A.cs:App.Token.Equals@14')], [('Token.Equals', 'calls', 'A.cs:App.Token.Equals@9')],
+     source='csharpstandard §12.5 (member lookup: override members are removed from the set)')
+case('csharp', 'object-argument-is-no-project-class', 'an argument declared object converts to no class parameter without a cast: base.Same(obj) is Same(object), not Same(Base)',
+     CS, {'A.cs': 'using System;\nusing System.Collections.Generic;\nusing System.Linq;\nusing System.Text;\nnamespace App\n{\n    public class Base\n    {\n        public virtual bool Same(object obj) { return true; }\n        public bool Same(Base other) { return true; }\n    }\n    public class Derived : Base\n    {\n        public override bool Same(object obj) { return base.Same(obj); }\n    }\n}\n'},
+     [('Derived.Same', 'calls', 'A.cs:App.Base.Same@9')], [('Derived.Same', 'calls', 'A.cs:App.Base.Same@10')],
+     source='csharpstandard §12.6.4.2 (applicable function member: an implicit conversion from the argument)')
+case('csharp', 'extension-called-as-static-method', 'an extension method called as the static method it is takes its receiver as the first argument',
+     CS, {'A.cs': 'using System;\nusing System.Collections.Generic;\nusing System.Linq;\nusing System.Text;\nnamespace App\n{\n    public static class Ext\n    {\n        public static string Delim<T>(this IEnumerable<T> source) { return Delim(source, null); }\n        public static string Delim<T>(this IEnumerable<T> source, string delimiter) { return ""; }\n    }\n    public class Use { public string Run(List<int> xs) { return Ext.Delim(xs, ","); } }\n}\n'},
+     [('Ext.Delim', 'calls', 'A.cs:App.Ext.Delim@10'), ('Use.Run', 'calls', 'A.cs:App.Ext.Delim@10')], [('Use.Run', 'calls', 'A.cs:App.Ext.Delim@9')],
+     source='csharpstandard §12.8.10.3 (an extension method is a static method)')
+case('csharp', 'extension-not-for-the-declared-receiver-type', 'an extension written for another type is no member of a value whose declared type cannot be it',
+     CS, {'A.cs': 'using System;\nusing System.Collections.Generic;\nusing System.Linq;\nusing System.Text;\nnamespace App\n{\n    public class Token { }\n    public static class Ext\n    {\n        public static StringBuilder TrimEnd(this StringBuilder sb) { return sb; }\n        public static int Select(this Token t, Func<Token, int> f) { return 0; }\n    }\n    public class Use\n    {\n        public string Trim(string value) { return value.TrimEnd(); }\n        public int Sel(IEnumerable<string> xs) { return xs.Select(x => x.Length).Count(); }\n        public int Own(Token t) { return t.Select(x => 1); }\n    }\n}\n'},
+     [('Use.Own', 'calls', 'Ext.Select')], [('Use.Trim', 'calls', 'Ext.TrimEnd'), ('Use.Sel', 'calls', 'Ext.Select')],
+     source='csharpstandard §12.8.10.3 (an implicit identity, reference or boxing conversion from the receiver to the first parameter)')
+case('csharp', 'extension-guess-takes-the-arguments', 'an extension that cannot take the arguments written is not what a call of its name means',
+     CS, {'A.cs': 'using System;\nusing System.Collections.Generic;\nusing System.Linq;\nusing System.Text;\nnamespace App\n{\n    public class Maybe<T> { public bool MatchJust(out T value) { value = default(T); return true; } }\n    public static class MaybeExt\n    {\n        public static bool MatchJust<A, B>(this Maybe<Tuple<A, B>> m, out A a, out B b) { a = default(A); b = default(B); return true; }\n    }\n    public class Use\n    {\n        public Func<string, Maybe<int>> Lookup;\n        public bool Run(string text) { return Lookup(text).MatchJust(out var info); }\n    }\n}\n'},
+     [], [('Use.Run', 'calls', 'MaybeExt.MatchJust')],
+     source='csharpstandard §12.8.10.3 (the extension must be applicable to the arguments)')
+
 # --- running ------------------------------------------------------------------
 
 def _matches(node: dict[str, Any], want: str) -> bool:

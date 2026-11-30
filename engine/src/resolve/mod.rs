@@ -997,6 +997,12 @@ const KEEPING_METHODS: &[&str] = &[
 ];
 
 /// Methods of an optional that give what it holds.
+/// C#'s predefined types, as a parameter writes them: a value of one converts
+/// to no class of the project that declares no conversion from it.
+const CSHARP_PREDEFINED: &[&str] = &[
+    "object", "string", "bool", "char", "byte", "sbyte", "short", "ushort", "int", "uint", "long",
+    "ulong", "float", "double", "decimal",
+];
 const UNWRAPPERS: &[&str] = &[
     "get",
     "unwrap",
@@ -2412,9 +2418,25 @@ impl<'a> Project<'a> {
         }
         // a C# extension's first parameter is the receiver (a member of an
         // `extension(T x) { … }` block has it on the block)
+        // (called as the static method it is, `Delim(source, ",")` or
+        // `Ext.Delim(source, ",")`, the receiver is its first argument)
+        let static_form = self.family[c.0] == Some(Family::CSharp)
+            && def.receiver.is_some()
+            && r.kind == RefKind::Call
+            && match r.path.as_slice() {
+                [_] => true,
+                [.., owner, _] => {
+                    !self.is_local_name(f, d, owner)
+                        && def.parent.is_some_and(|p| {
+                            let holder = &self.files.decl(c.0).defs()[p];
+                            holder.kind.is_class_like() && holder.name == *owner
+                        })
+                }
+                [] => false,
+            };
         let plist = match (&def.receiver, self.family[c.0]) {
             (Some(_), Some(Family::CSharp))
-                if !def.plist.is_empty() && !self.in_extension_block(c) =>
+                if !def.plist.is_empty() && !self.in_extension_block(c) && !static_form =>
             {
                 &def.plist[1..]
             }
@@ -2593,6 +2615,25 @@ impl<'a> Project<'a> {
                         .map(|x| norm(x.written.trim_end_matches('?')));
                     if !theirs.is_empty() && given.as_deref() == Some(theirs.as_str()) {
                         score += 2;
+                    }
+                    // (a caller's parameter of a predefined type, `object obj`,
+                    // converts to no class of the project without a cast,
+                    // unless that class declares the conversion: `base.Equals(obj)`
+                    // beside `Equals(Error other)`)
+                    if self.family[c.0] == Some(Family::CSharp)
+                        && given.as_deref().is_some_and(|g| CSHARP_PREDEFINED.contains(&g))
+                        && !param.ty.is_empty()
+                        && !def.type_params.iter().any(|t| t == w)
+                    {
+                        let to = self.type_of_path(c.0, Some(c.1), &param.ty, true).filter(|t| {
+                            matches!(self.def(*t).kind, DefKind::Class | DefKind::Struct)
+                        });
+                        if let Some(t) = to {
+                            let name = format!("operator {}", self.def(t).name);
+                            if self.members(t, &name).is_empty() {
+                                return None;
+                            }
+                        }
                     }
                     if self.family[c.0] == Some(Family::CSharp) {
                         if let (Some(g), Some(p)) =
@@ -3278,6 +3319,10 @@ impl<'a> Project<'a> {
             }
         }
         if all.len() < 2 {
+            // (C#: `m` is an override beside one other member of the name, so
+            // member lookup has only that member: `Equals(other)` written in
+            // `override Equals(object)` is `Equals(Token)`)
+            let m = all.first().copied().unwrap_or(m);
             if self.fit(f, d, m, r).is_none() {
                 let ext = applicable_extensions();
                 if !ext.is_empty() {
@@ -7068,6 +7113,8 @@ impl<'a> Project<'a> {
         // a guess by a method's name on a receiver the source says is a
         // library's (`jar := newJar()` with `func newJar() *cookiejar.Jar`,
         // `c.Flags().HasFlags()`): the method is the library's
+        // (the call being resolved, copied out: `fit` asks for it again)
+        let current = *self.cur.borrow();
         match found {
             // (an extension written for a library's type is what such a
             // receiver can be asked)
@@ -7085,8 +7132,110 @@ impl<'a> Project<'a> {
             {
                 None
             }
+            // C#: an extension guessed by its name on a receiver whose
+            // declared type cannot be the one it is written for
+            // (`value.TrimEnd()` on a `string` beside `TrimEnd(this
+            // StringBuilder)`, `xs.Select(…)` on an `IEnumerable<string>`
+            // beside `Select(this Result r, …)`)
+            Some((Target::Def(t), Confidence::Inferred))
+                if path.len() == 2
+                    && self.family[f] == Some(Family::CSharp)
+                    && self.def(t).receiver.is_some()
+                    && self.csharp_extension_cannot_take(f, d, &path[0], t) =>
+            {
+                None
+            }
+            // C#: nor one that cannot take the arguments the call writes
+            // (`x.MatchJust(out var v)` beside `MatchJust<A, B>(this
+            // Maybe<…> m, out A a, out B b)`: the type's own method is meant)
+            Some((Target::Def(t), Confidence::Inferred))
+                if path.len() >= 2
+                    && self.family[f] == Some(Family::CSharp)
+                    && self.def(t).receiver.is_some()
+                    && current.filter(|(cf, _)| *cf == f).is_some_and(|(cf, ri)| {
+                        let r = &self.files[cf].refs[ri];
+                        r.path == path && self.fit(f, d, t, r).is_none()
+                    }) =>
+            {
+                None
+            }
             other => other,
         }
+    }
+
+    /// Whether the C# extension `t` cannot be called on the local or
+    /// parameter `name`, by the type its declaration writes: a library's
+    /// type is never a type of the project, and a predefined sealed type
+    /// (`string`, `int`) is itself, `object`, an interface or a type
+    /// parameter. What the declaration does not say rules nothing out.
+    fn csharp_extension_cannot_take(
+        &self,
+        f: usize,
+        d: Option<usize>,
+        name: &str,
+        t: DefRef,
+    ) -> bool {
+        let bare = |w: &str| -> Option<String> {
+            let w = w.trim().trim_end_matches('?');
+            if w.is_empty() || w.contains('[') || w.contains('(') {
+                return None;
+            }
+            let head = w.split('<').next().unwrap_or(w);
+            Some(head.rsplit('.').next().unwrap_or(head).trim().to_string())
+        };
+        let defs = &self.files.decl(f).defs();
+        // the declared type of `name`: a parameter's written text, or a
+        // declared local's path
+        let mut declared: Option<String> = None;
+        let mut cur = d;
+        while let Some(x) = cur {
+            if let Some(p) = defs[x].plist.iter().find(|p| p.name == name) {
+                declared = bare(&p.written);
+                break;
+            }
+            if let Some(&li) = self.local_index(&(f, x, name.to_string())) {
+                let l = self.local_at(f, self.local_in_force(f, x, name, li));
+                if l.declared {
+                    declared = l.path.last().cloned();
+                }
+                break;
+            }
+            cur = defs[x].parent;
+        }
+        let Some(declared) = declared.filter(|n| n != "var" && n != "dynamic") else {
+            return false;
+        };
+        let project_type = |n: &str| {
+            self.by_name.get(n).into_iter().flatten().any(|r| {
+                self.family[r.0] == Some(Family::CSharp) && self.def(*r).kind.is_class_like()
+            })
+        };
+        if project_type(&declared) || self.def(t).type_params.contains(&declared) {
+            return false;
+        }
+        // (a type parameter of the definition around says nothing either)
+        let mut cur = d;
+        while let Some(x) = cur {
+            if defs[x].type_params.contains(&declared) {
+                return false;
+            }
+            cur = defs[x].parent;
+        }
+        let Some(written) = self.def(t).receiver.as_deref().and_then(bare) else { return false };
+        if self.def(t).type_params.contains(&written) {
+            return false;
+        }
+        if project_type(&written) {
+            return true;
+        }
+        let interface = written.len() > 1
+            && written.starts_with('I')
+            && written.chars().nth(1).is_some_and(char::is_uppercase);
+        CSHARP_PREDEFINED.contains(&declared.as_str())
+            && declared != "object"
+            && !written.eq_ignore_ascii_case(&declared)
+            && !matches!(written.as_str(), "object" | "Object" | "ValueType")
+            && !interface
     }
 
     /// A call the walk could not follow, by the name of the one extension in

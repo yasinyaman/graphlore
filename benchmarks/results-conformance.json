@@ -1,6 +1,6 @@
 {
- "passed": 1527,
- "total": 1532,
+ "passed": 1532,
+ "total": 1537,
  "cases": [
   {
    "id": "python/module-function",
@@ -7876,6 +7876,36 @@
   },
   {
    "id": "csharp/null-forgiving-call-result",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/override-is-no-candidate-beside-another",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/object-argument-is-no-project-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/extension-called-as-static-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/extension-not-for-the-declared-receiver-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/extension-guess-takes-the-arguments",
    "ok": true,
    "missing": [],
    "unwanted": []

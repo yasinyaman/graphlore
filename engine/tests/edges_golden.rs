@@ -6117,3 +6117,30 @@ fn csharp_property_reads_roslyn_found_missing() {
         ],
     );
 }
+
+#[test]
+fn csharp_overloads_and_extensions_roslyn_contradicted() {
+    // found by Roslyn on whole repositories: an override beside another
+    // member of its name, an `object` argument against a class parameter, an
+    // extension called as a static method, and extensions guessed by name
+    // for a receiver or arguments they cannot take
+    let got = quals("cs-overloads-roslyn", &[(
+        "A.cs",
+        "using System;\nusing System.Collections.Generic;\nusing System.Linq;\nusing System.Text;\nnamespace App\n{\n    public class Token\n    {\n        public override bool Equals(object obj) { var other = obj as Token; return Equals(other); }\n        public bool Equals(Token other) { return true; }\n        public bool Same(object obj) { return true; }\n        public bool Same(Token other) { return true; }\n    }\n    public class Name : Token\n    {\n        public bool Check(object obj) { return base.Same(obj); }\n    }\n    public static class Ext\n    {\n        public static string Delim<T>(this IEnumerable<T> source) { return Delim(source, null); }\n        public static string Delim<T>(this IEnumerable<T> source, string delimiter) { return \"\"; }\n        public static StringBuilder TrimEnd(this StringBuilder sb) { return sb; }\n        public static int Select(this Token t, Func<Token, int> f) { return 0; }\n    }\n    public class Use\n    {\n        public string Trim(string value) { return value.TrimEnd(); }\n        public int Sel(IEnumerable<string> xs) { return xs.Select(x => x.Length).Count(); }\n        public int Own(Token t) { return t.Select(x => 1); }\n    }\n}\n",
+    )]);
+    // (which overload is called is held by the conformance cases: a
+    // qualified name does not tell overloads apart)
+    has(
+        &got,
+        &[
+            ("App.Use.Own", "calls", "App.Ext.Select"),
+            ("App.Token.Equals", "calls", "App.Token.Equals"),
+            ("App.Name.Check", "calls", "App.Token.Same"),
+            ("App.Ext.Delim", "calls", "App.Ext.Delim"),
+        ],
+    );
+    lacks(
+        &got,
+        &[("App.Use.Trim", "calls", "App.Ext.TrimEnd"), ("App.Use.Sel", "calls", "App.Ext.Select")],
+    );
+}

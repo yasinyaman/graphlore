@@ -56,6 +56,17 @@ All notable changes to this project are documented here. The format is based on
   type.
 
 ### Fixed
+- **C# calls Roslyn contradicted** (the same run: 210 wrong edges to 191,
+  precision 98.5% to 98.6%; five conformance cases). An override is no
+  candidate where its type declares another member of the name, so
+  `Equals(other)` written in `override Equals(object)` is `Equals(Token)`,
+  no longer the override itself; an argument declared with a predefined type
+  (`object obj`) fits no parameter of a project class that declares no
+  conversion from it (`base.Equals(obj)`); an extension called as the static
+  method it is (`Delim(source, ",")`) takes its receiver as an argument; and
+  an extension is no longer guessed by its name for a receiver whose declared
+  type cannot be the one it is written for (`value.TrimEnd()` on a `string`
+  beside `TrimEnd(this StringBuilder)`) or for arguments it cannot take.
 - **A C# name converted or declared is no method group.** `(Parsed<T>)result`
   and the name a `var` declares wrote a `uses` edge to the type of the value;
   a method-group reference is kept only where it names a method.

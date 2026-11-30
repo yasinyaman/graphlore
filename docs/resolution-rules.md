@@ -25,7 +25,7 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-11-30 with graphlore-engine 0.5.81: **1527 of 1532 rules hold**
+Measured 2026-11-30 with graphlore-engine 0.5.81: **1532 of 1537 rules hold**
 (the five open ones are C#'s, from the second reading of Roslyn's
 deconstruction and operator binders)
 (356 of the first 406 with 0.5.45). Ten came from the Go type checker and
@@ -163,6 +163,7 @@ Nine of the Java cases came from what scip-java contradicted on gson
 ([concepts](concepts.md#what-could-not-be-measured-here)).
 
 ## The rules
+
 
 
 
@@ -856,11 +857,11 @@ Found by: the specification 20, a compiler 8, comparison 0, the grammar 4, the l
 | a member of the receiver's type comes before an extension method of the name | `member-before-extension` | – | yes |
 | `export inner.f` makes f a member of the object that writes it | `export-clause` | – | yes |
 
-### csharp (429 of 434)
+### csharp (434 of 439)
 
 C# Language Specification, 'Namespace and type names', 'Member lookup', 'Extension method invocations'.
 
-Found by: the specification 39, a compiler 15, comparison 6, the grammar 1, the language's own tools 18, a sweep of them 355. With the place it was read in the language's own tools: 382.
+Found by: the specification 39, a compiler 20, comparison 6, the grammar 1, the language's own tools 18, a sweep of them 355. With the place it was read in the language's own tools: 387.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -1298,6 +1299,11 @@ Found by: the specification 39, a compiler 15, comparison 6, the grammar 1, the 
 | new() { X = v } builds the type its place gives (a parameter, a declared type, the result), and its initializer writes that type's member | `target-typed-new-initializer` | 9– | yes |
 | the type arguments a cast writes type the members read on the value: ((Parsed<Opts>)r).Value.Colors is Opts.Colors | `cast-type-arguments-type-members` | – | yes |
 | var x = Make<T>()!; is of the type the call gives: the operator changes no type | `null-forgiving-call-result` | 8– | yes |
+| an override is no candidate where the type declares another member of the name: Equals(other) written in override Equals(object) is Equals(Token) | `override-is-no-candidate-beside-another` | – | yes |
+| an argument declared object converts to no class parameter without a cast: base.Same(obj) is Same(object), not Same(Base) | `object-argument-is-no-project-class` | – | yes |
+| an extension method called as the static method it is takes its receiver as the first argument | `extension-called-as-static-method` | – | yes |
+| an extension written for another type is no member of a value whose declared type cannot be it | `extension-not-for-the-declared-receiver-type` | – | yes |
+| an extension that cannot take the arguments written is not what a call of its name means | `extension-guess-takes-the-arguments` | – | yes |
 
 ### rust (285 of 285)
 
@@ -1827,4 +1833,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-1527 of 1532 rules hold
+1532 of 1537 rules hold
