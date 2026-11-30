@@ -6012,3 +6012,47 @@ fn csharp_extension_block_operators() {
         ],
     );
 }
+
+#[test]
+fn csharp_deconstruction_of_this_and_of_a_tuple_literals_element() {
+    // `var (x, y) = this;` takes the object apart; a nested list against a
+    // tuple literal takes apart the element it stands against
+    let got = quals("cs-deconstruction-this-literal", &[(
+        "A.cs",
+        "namespace App\n{\n    public class Item { public void Go() { } }\n    public class Inner { public void Deconstruct(out int x, out int y) { x = 0; y = 0; } }\n    public class Decoy { public void Deconstruct(out Item a, out int b) { a = null; b = 0; } }\n    public class P\n    {\n        public void Deconstruct(out Item a, out int b) { a = null; b = 0; }\n        public void Run()\n        {\n            var (x, y) = this;\n            x.Go();\n        }\n        public int Literal(Inner o)\n        {\n            int a;\n            (a, (var b, var c)) = (1, o);\n            return a + b + c;\n        }\n    }\n}\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.P.Run", "calls", "App.P.Deconstruct"),
+            ("App.P.Run", "calls", "App.Item.Go"),
+            ("App.P.Literal", "calls", "App.Inner.Deconstruct"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("App.P.Run", "calls", "App.Decoy.Deconstruct"),
+            ("App.P.Literal", "calls", "App.Decoy.Deconstruct"),
+        ],
+    );
+}
+
+#[test]
+fn csharp_extension_operator_when_the_types_own_does_not_apply() {
+    // Roslyn's BinaryOperatorOverloadResolution: extensions are asked
+    // whenever the type's own operators leave no best candidate
+    let got = quals("cs-extension-operator-inapplicable", &[(
+        "A.cs",
+        "namespace App\n{\n    public class Vec\n    {\n        public static Vec operator +(Vec a, int n) { return a; }\n    }\n    public static class VecExt\n    {\n        extension(Vec)\n        {\n            public static Vec operator +(Vec a, Vec b) { return a; }\n            public static Vec operator -(Vec a) { return a; }\n        }\n    }\n    public class C\n    {\n        public Vec M(Vec a, Vec b) { return a + b; }\n        public Vec N(Vec a) { return a + 1; }\n        public Vec U(Vec a) { return -a; }\n    }\n}\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.C.M", "calls", "App.VecExt.operator+"),
+            ("App.C.N", "calls", "App.Vec.operator+"),
+            ("App.C.U", "calls", "App.VecExt.operator-"),
+        ],
+    );
+    lacks(&got, &[("App.C.M", "calls", "App.Vec.operator+")]);
+}

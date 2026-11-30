@@ -12255,7 +12255,7 @@ fn resolve_file(
         // C# 14: an operator no operand type declares is the one an
         // `extension` block in sight declares for the operand's type
         // (Roslyn's `BinaryOperatorExtensionOverloadResolution`)
-        let found = found.or_else(|| {
+        let extension_operator = || {
             if fam != Family::CSharp || r.context != "operator" || r.path.len() < 2 {
                 return None;
             }
@@ -12268,7 +12268,34 @@ fn resolve_file(
                 }
                 _ => None,
             }
-        });
+        };
+        // (the type's own operator that the operands cannot take leaves no
+        // best candidate either: an operand of a project type against a
+        // predefined parameter type the operand's type declares no
+        // conversion to, `Vec + Vec` beside `operator +(Vec, int)`)
+        let own_inapplicable = |t: DefRef| {
+            fam == Family::CSharp
+                && r.context == "operator"
+                && !p.in_extension_block(t)
+                && r.hints.iter().zip(p.def(t).plist.iter()).any(|(hint, param)| {
+                    let crate::facts::Arg::Path(arg) = &hint.kind else { return false };
+                    if !param.ty.is_empty() || primitive(&param.written).is_none() {
+                        return false;
+                    }
+                    p.type_of_path(f, scope_def, arg, false).is_some_and(|c| {
+                        p.def(c).kind.is_class_like()
+                            && p.best(p.members(c, &format!("operator {}", param.written)))
+                                .is_none()
+                    })
+                })
+        };
+        let found = match found {
+            None => extension_operator(),
+            Some((Target::Def(t), conf)) if own_inapplicable(t) => {
+                extension_operator().or(Some((Target::Def(t), conf)))
+            }
+            other => other,
+        };
         let found =
             found.or_else(|| p.csharp_method_group_extension(f, scope_def, r)).or_else(|| {
                 (fam == Family::CSharp && is_call && r.path.len() == 1)

@@ -1120,6 +1120,12 @@ fn is_cast(n: Node) -> bool {
 
 fn value_type(v: Node, src: &[u8]) -> Option<Vec<String>> {
     match v.kind_str() {
+        // C# `var (x, y) = this;`: the object itself
+        "this" | "this_expression"
+            if crate::parse::current() == Some(crate::lang::Lang::CSharp) =>
+        {
+            Some(vec!["self".into()])
+        }
         // C# `new Repo[n]`: a collection whose elements are Repo.
         "array_creation_expression"
             if crate::parse::current() == Some(crate::lang::Lang::CSharp) =>
@@ -8065,7 +8071,9 @@ fn destructured<'t>(n: Node<'t>, src: &[u8]) -> Option<(Vec<String>, Node<'t>)> 
                 None if p.kind_str() == "tuple_pattern"
                     && crate::parse::current() == Some(crate::lang::Lang::CSharp) =>
                 {
-                    kids(n).into_iter().skip(1).find(|c| !is_comment(c))?
+                    kids(n).into_iter().skip(1).find(|c| !is_comment(c)).or_else(|| {
+                        n.child(n.child_count().checked_sub(1)?).filter(|c| c.kind_str() == "this")
+                    })?
                 }
                 None => return None,
             };
@@ -8169,7 +8177,73 @@ fn csharp_deconstructions(n: Node, src: &[u8]) -> Vec<(Vec<String>, usize)> {
             }
         }
     }
-    let Some((path, count, pattern)) = csharp_deconstruction(n, src) else { return Vec::new() };
+    // an element of a list: the tuple-like it is, under its `argument` /
+    // `declaration_expression`
+    fn tuple_like(c: Node) -> Option<Node> {
+        let mut cur = c;
+        for _ in 0..3 {
+            if matches!(
+                cur.kind_str(),
+                "tuple_pattern" | "tuple_expression" | "parenthesized_variable_designation"
+            ) {
+                return Some(cur);
+            }
+            if !matches!(cur.kind_str(), "argument" | "declaration_expression") {
+                return None;
+            }
+            cur = kids(cur).into_iter().rfind(|c| !is_comment(c))?;
+        }
+        None
+    }
+    // a list against a tuple literal: each nested list takes apart the
+    // element it stands against (`(a, (var b, var c)) = (1, o)`: o)
+    fn against_literal(
+        pattern: Node,
+        value: Node,
+        src: &[u8],
+        out: &mut Vec<(Vec<String>, usize)>,
+    ) {
+        let ps: Vec<Node> = kids(pattern).into_iter().filter(|c| !is_comment(c)).collect();
+        let vs: Vec<Node> = kids(value).into_iter().filter(|c| !is_comment(c)).collect();
+        if ps.len() != vs.len() {
+            return;
+        }
+        for (p, v) in ps.into_iter().zip(vs) {
+            let Some(sub) = tuple_like(p) else { continue };
+            let count = kids(sub).into_iter().filter(|c| !is_comment(c)).count();
+            let v = (v.kind_str() == "argument")
+                .then(|| kids(v).into_iter().rfind(|c| !is_comment(c)))
+                .flatten()
+                .unwrap_or(v);
+            if count < 2 {
+                continue;
+            }
+            if v.kind_str() == "tuple_expression" {
+                against_literal(sub, v, src, out);
+            } else if let Some(path) = path_of(v, src).filter(|p| !p.iter().any(|s| s == UNKNOWN)) {
+                out.push((path.clone(), count));
+                nested(sub, &path, out);
+            }
+        }
+    }
+    let Some((path, count, pattern)) = csharp_deconstruction(n, src) else {
+        let mut out = Vec::new();
+        let sides = match n.kind_str() {
+            "assignment_expression" => n.by_field("left").zip(n.by_field("right")),
+            "variable_declarator" => {
+                let ks = kids(n);
+                ks.first().copied().zip(ks.iter().skip(1).find(|c| !is_comment(c)).copied())
+            }
+            _ => None,
+        };
+        if let Some((left, right)) = sides.filter(|(l, r)| {
+            matches!(l.kind_str(), "tuple_pattern" | "tuple_expression")
+                && r.kind_str() == "tuple_expression"
+        }) {
+            against_literal(left, right, src, &mut out);
+        }
+        return out;
+    };
     let mut out = vec![(path.clone(), count)];
     if let Some(pattern) = pattern {
         nested(pattern, &path, &mut out);
@@ -8190,9 +8264,12 @@ fn csharp_deconstruction<'t>(
         "variable_declarator" => {
             let ks = kids(n);
             let pattern = ks.first().filter(|c| c.kind_str() == "tuple_pattern")?;
-            let value = ks.iter().skip(1).find(|c| !is_comment(c))?;
+            // (`var (x, y) = this;`: `this` is no named node)
+            let value = ks.iter().skip(1).find(|c| !is_comment(c)).copied().or_else(|| {
+                n.child(n.child_count().checked_sub(1)?).filter(|c| c.kind_str() == "this")
+            })?;
             written = Some(*pattern);
-            (*value, named(*pattern), false)
+            (value, named(*pattern), false)
         }
         "assignment_expression" => {
             let left = n.by_field("left").filter(|l| l.kind_str() == "tuple_expression")?;

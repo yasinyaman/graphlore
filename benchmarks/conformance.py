@@ -5337,6 +5337,77 @@ case('csharp', 'is-underscore-type', '`x is _` binds `_` as a type first: where 
      [('C.M', 'references', '_')], [('C.M', 'references', 'Other')],
      source='Roslyn Binder_Operators.cs, BindIsOperator')
 
+# The second readers of the same two files, looking for what the first list
+# lacked: 16 more cases, checked the same way. Seven are open: a conversion
+# operator an element is converted by, a field named `_` as a target, a nested
+# list in a `foreach`, a deconstruction used as a value, an instance compound
+# operator on a property (a field and an auto-property are one kind of
+# definition), and the best common type of `a ?? b` and `c ? a : b`.
+case('csharp', 'deconstruct-element-implicit-conversion', "each element of a deconstruction converts to the written type of its variable, and a user-defined implicit conversion operator is a call: (Target t, int n) = p with Deconstruct(out Item, out int) calls Target.operator Target, not another type's",
+     CS, {'A.cs': 'namespace App\n{\n    public class Item { public void Go() { } }\n    public class Target\n    {\n        public void Go() { }\n        public static implicit operator Target(Item i) { return new Target(); }\n    }\n    public class Other { public static implicit operator Target(Other o) { return null; } }\n    public class P { public void Deconstruct(out Item a, out int b) { a = null; b = 0; } }\n    public class Use\n    {\n        public void Run(P p)\n        {\n            (Target t, int n) = p;\n            t.Go();\n        }\n    }\n}\n'},
+     [('Use.Run', 'calls', 'P.Deconstruct'), ('Use.Run', 'calls', 'Target.operator Target'), ('Use.Run', 'calls', 'Target.Go')], [('Use.Run', 'calls', 'Other.operator Target')],
+     source='Roslyn Binder_Deconstruct.cs, MakeDeconstructionConversion')
+case('csharp', 'deconstruct-tuple-literal-nested-deconstruct', "a nested variable list against a tuple literal element deconstructs that element's type: (a, (var b, var c)) = (1, o) calls Inner.Deconstruct",
+     CS, {'A.cs': 'namespace App\n{\n    public class Inner { public void Deconstruct(out int x, out int y) { x = 0; y = 0; } }\n    public class Decoy { public void Deconstruct(out int x, out int y) { x = 0; y = 0; } }\n    public class Use\n    {\n        public int Run(Inner o)\n        {\n            int a;\n            (a, (var b, var c)) = (1, o);\n            return a + b + c;\n        }\n    }\n}\n'},
+     [('Use.Run', 'calls', 'Inner.Deconstruct')], [('Use.Run', 'calls', 'Decoy.Deconstruct')],
+     source='Roslyn Binder_Deconstruct.cs, MakeDeconstructionConversion', since='10')
+case('csharp', 'deconstruct-interface-and-constraint', "Deconstruct is looked up as an instance member of the right side's type: an interface-typed value or a type parameter constrained by the interface calls the interface's Deconstruct",
+     CS, {'A.cs': 'namespace App\n{\n    public interface IPair { void Deconstruct(out int a, out int b); }\n    public class Decoy { public void Deconstruct(out int a, out int b) { a = 0; b = 0; } }\n    public class Use\n    {\n        public int Run<T>(T p) where T : IPair\n        {\n            var (x, y) = p;\n            return x + y;\n        }\n        public int Run2(IPair p)\n        {\n            var (x, y) = p;\n            return x + y;\n        }\n    }\n}\n'},
+     [('Use.Run', 'calls', 'IPair.Deconstruct'), ('Use.Run2', 'calls', 'IPair.Deconstruct')], [('Use.Run', 'calls', 'Decoy.Deconstruct'), ('Use.Run2', 'calls', 'Decoy.Deconstruct')],
+     source='Roslyn Binder_Deconstruct.cs, MakeDeconstructInvocationExpression')
+case('csharp', 'deconstruct-extension-on-base-class', 'an extension Deconstruct written for a base class applies to a derived value; one written for an unrelated type does not',
+     CS, {'A.cs': 'namespace App\n{\n    public class Base { }\n    public class Derived : Base { }\n    public class Unrelated { }\n    public static class BaseExt { public static void Deconstruct(this Base b, out int x, out int y) { x = 0; y = 0; } }\n    public static class OtherExt { public static void Deconstruct(this Unrelated b, out int x, out int y) { x = 0; y = 0; } }\n    public class Use\n    {\n        public int Run(Derived d)\n        {\n            var (x, y) = d;\n            return x + y;\n        }\n    }\n}\n'},
+     [('Use.Run', 'calls', 'BaseExt.Deconstruct')], [('Use.Run', 'calls', 'OtherExt.Deconstruct')],
+     source='Roslyn Binder_Deconstruct.cs, MakeDeconstructInvocationExpression')
+case('csharp', 'deconstruct-this-receiver', 'var (x, y) = this; calls the Deconstruct of the enclosing class and types x by its out parameter',
+     CS, {'A.cs': 'namespace App\n{\n    public class Item { public void Go() { } }\n    public class Decoy { public void Deconstruct(out Item a, out int b) { a = null; b = 0; } }\n    public class P\n    {\n        public void Deconstruct(out Item a, out int b) { a = null; b = 0; }\n        public void Run()\n        {\n            var (x, y) = this;\n            x.Go();\n        }\n    }\n}\n'},
+     [('P.Run', 'calls', 'P.Deconstruct'), ('P.Run', 'calls', 'Item.Go')], [('P.Run', 'calls', 'Decoy.Deconstruct')],
+     source='Roslyn Binder_Deconstruct.cs, BindDeconstruction')
+case('csharp', 'deconstruct-assigns-members-of-another-object', "(box.A, box.B) = p writes the fields of box's type, not those of a same-named other type",
+     CS, {'A.cs': 'namespace App\n{\n    public class P { public void Deconstruct(out int a, out int b) { a = 0; b = 0; } }\n    public class Box { public int A; public int B; }\n    public class Decoy { public int A; public int B; }\n    public class Use\n    {\n        public void Run(P p, Box box)\n        {\n            (box.A, box.B) = p;\n        }\n    }\n}\n'},
+     [('Use.Run', 'calls', 'P.Deconstruct'), ('Use.Run', 'writes', 'Box.A'), ('Use.Run', 'writes', 'Box.B')], [('Use.Run', 'writes', 'Decoy.A'), ('Use.Run', 'reads', 'Box.A')],
+     source='Roslyn Binder_Deconstruct.cs, BindDeconstructionVariables')
+case('csharp', 'deconstruct-underscore-field-is-not-a-discard', 'a name `_` that lookup finds (a field named `_`) is an assignment target, not a discard: (_, var b) = p writes the field',
+     CS, {'A.cs': 'namespace App\n{\n    public class Item { public void Go() { } }\n    public class P { public void Deconstruct(out Item a, out Item b) { a = null; b = null; } }\n    public class Use\n    {\n        public Item _;\n        public void Run(P p)\n        {\n            (_, var b) = p;\n        }\n    }\n}\n'},
+     [('Use.Run', 'writes', 'Use._'), ('Use.Run', 'calls', 'P.Deconstruct')], [('Use.Run', 'reads', 'Use._')],
+     source='Roslyn Binder_Deconstruct.cs, BindDeconstructionVariables', since='10')
+case('csharp', 'deconstruct-foreach-nested', 'foreach (var (n, (i, t)) in xs) over (int, Pair) calls Pair.Deconstruct for the nested list and types t by its out parameter',
+     CS, {'A.cs': 'namespace App\n{\n    public class Item { public void Go() { } }\n    public class Thing { public void Go() { } }\n    public class Decoy { public void Deconstruct(out Item a, out Thing b) { a = null; b = null; } }\n    public class Pair { public void Deconstruct(out Item a, out Thing b) { a = null; b = null; } }\n    public class Use\n    {\n        public void Run((int, Pair)[] xs)\n        {\n            foreach (var (n, (i, t)) in xs) { t.Go(); }\n        }\n    }\n}\n'},
+     [('Use.Run', 'calls', 'Pair.Deconstruct'), ('Use.Run', 'calls', 'Thing.Go')], [('Use.Run', 'calls', 'Decoy.Deconstruct')],
+     source='Roslyn Binder_Deconstruct.cs, MakeDeconstructionConversion', since='10')
+case('csharp', 'deconstruct-instance-beats-extension', "when the type has an instance Deconstruct of the arity, an extension Deconstruct of the same arity is not chosen: a is typed by the instance's out parameter",
+     CS, {'A.cs': 'namespace App\n{\n    public class Item { public void Go() { } }\n    public class Thing { public void Go() { } }\n    public class P { public void Deconstruct(out Item a, out int b) { a = null; b = 0; } }\n    public static class Ext { public static void Deconstruct(this P p, out Thing a, out int b) { a = null; b = 0; } }\n    public class Use\n    {\n        public void Run(P p) { var (a, b) = p; a.Go(); }\n    }\n}\n'},
+     [('Use.Run', 'calls', 'P.Deconstruct'), ('Use.Run', 'calls', 'Item.Go')], [('Use.Run', 'calls', 'Ext.Deconstruct'), ('Use.Run', 'calls', 'Thing.Go')],
+     source='Roslyn Binder_Deconstruct.cs, MakeDeconstructInvocationExpression')
+case('csharp', 'deconstruct-expression-value-is-lhs-tuple', "a deconstruction used as a value is the tuple of the variables' types, not of the Deconstruct's out types: ((x, n) = p) with Base x gives Item1 of type Base",
+     CS, {'A.cs': 'namespace App\n{\n    public class Base { public void Go() { } }\n    public class Derived : Base { public new void Go() { } }\n    public class P { public void Deconstruct(out Derived a, out int b) { a = null; b = 0; } }\n    public class Use\n    {\n        public void Run(P p)\n        {\n            Base x;\n            int n;\n            var t = ((x, n) = p);\n            t.Item1.Go();\n        }\n    }\n}\n'},
+     [('Use.Run', 'calls', 'P.Deconstruct'), ('Use.Run', 'calls', 'Base.Go')], [('Use.Run', 'calls', 'Derived.Go')],
+     source='Roslyn Binder_Deconstruct.cs, BindDeconstructionAssignment', since='7')
+case('csharp', 'instance-compound-needs-a-variable', 'an instance compound operator `void operator +=(T)` is tried only when the left operand is an assignable variable (a field, local, array element); a property or indexer operand is no location, so the static `operator +` is what `p += b` calls',
+     CS, {'A.cs': 'namespace App\n{\n    public class Vec\n    {\n        public static Vec operator +(Vec a, Vec b) { return a; }\n        public void operator +=(Vec b) { }\n    }\n\n    public class Other\n    {\n        public void operator +=(Other b) { }\n    }\n\n    public class Holder\n    {\n        public Vec Field;\n        public Vec Prop { get; set; }\n    }\n\n    public class C\n    {\n        public void OnField(Holder h, Vec b)\n        {\n            h.Field += b;\n        }\n\n        public void OnProperty(Holder h, Vec b)\n        {\n            h.Prop += b;\n        }\n    }\n}\n'},
+     [('C.OnField', 'calls', 'Vec.operator+='), ('C.OnProperty', 'calls', 'Vec.operator+')], [('C.OnProperty', 'calls', 'Vec.operator+='), ('C.OnField', 'calls', 'Vec.operator+'), ('C.OnField', 'calls', 'Other.operator+=')],
+     source='Roslyn Binder_Operators.cs, BindCompoundAssignment (shouldTryUserDefinedInstanceOperator)', since='14')
+case('csharp', 'extension-operator-when-own-inapplicable', "extension operators are tried whenever the operand types' own operators leave no best candidate, also when they declare operators of that name that are not applicable: `a + b` with only `operator +(Vec, int)` in Vec is the extension `operator +(Vec, Vec)`",
+     CS, {'A.cs': 'namespace App\n{\n    public class Vec\n    {\n        public static Vec operator +(Vec a, int n) { return a; }\n    }\n\n    public static class VecExt\n    {\n        extension(Vec)\n        {\n            public static Vec operator +(Vec a, Vec b) { return a; }\n        }\n    }\n\n    public static class OtherExt\n    {\n        extension(Other)\n        {\n            public static Other operator +(Other a, Other b) { return a; }\n        }\n    }\n\n    public class Other { }\n\n    public class C\n    {\n        public Vec M(Vec a, Vec b)\n        {\n            return a + b;\n        }\n    }\n}\n'},
+     [('C.M', 'calls', 'VecExt.operator+')], [('C.M', 'calls', 'Vec.operator+'), ('C.M', 'calls', 'OtherExt.operator+')],
+     source='Roslyn Binder_Operators.cs, BinaryOperatorOverloadResolution', since='14')
+case('csharp', 'extension-block-unary-operator', 'a unary operator declared in an `extension(T)` block is a candidate for `-a` when the operand type declares none of its own',
+     CS, {'A.cs': 'namespace App\n{\n    public class Vec { }\n\n    public class Other { }\n\n    public static class VecExt\n    {\n        extension(Vec)\n        {\n            public static Vec operator -(Vec a) { return a; }\n        }\n    }\n\n    public static class OtherExt\n    {\n        extension(Other)\n        {\n            public static Other operator -(Other a) { return a; }\n        }\n    }\n\n    public class C\n    {\n        public Vec M(Vec a)\n        {\n            return -a;\n        }\n    }\n}\n'},
+     [('C.M', 'calls', 'VecExt.operator-')], [('C.M', 'calls', 'OtherExt.operator-')],
+     source='Roslyn Binder_Operators.cs, UnaryOperatorOverloadResolution (UnaryOperatorExtensionOverloadResolution)', since='14')
+case('csharp', 'extension-instance-compound-operator', 'an instance operator `void operator +=(T)` declared in an `extension(T v)` block is what `a += b` calls, before a static extension `operator +` of the same scope',
+     CS, {'A.cs': 'namespace App\n{\n    public class Vec { }\n\n    public static class VecExt\n    {\n        extension(Vec v)\n        {\n            public void operator +=(Vec b) { }\n        }\n    }\n\n    public static class VecStatic\n    {\n        extension(Vec)\n        {\n            public static Vec operator +(Vec a, Vec b) { return a; }\n        }\n    }\n\n    public class C\n    {\n        public void M(Vec a, Vec b)\n        {\n            a += b;\n        }\n    }\n}\n'},
+     [('C.M', 'calls', 'VecExt.operator+=')], [('C.M', 'calls', 'VecStatic.operator+')],
+     source='Roslyn Binder_Operators.cs, BindCompoundAssignment (tryApplyUserDefinedExtensionOperator)', since='14')
+case('csharp', 'coalesce-type-b-when-only-a-converts', "the type of `a ?? b` is A when b converts to A, else B when only a converts to B: with a Derived and b a Base the result is a Base, so a member read on it is Base's (not the hiding Derived's)",
+     CS, {'A.cs': 'namespace App\n{\n    public class Base\n    {\n        public int Go() { return 1; }\n    }\n\n    public class Derived : Base\n    {\n        public new int Go() { return 2; }\n    }\n\n    public class C\n    {\n        public int AIsBase(Base a, Derived b)\n        {\n            var p = a ?? b;\n            return p.Go();\n        }\n\n        public int OnlyAConverts(Derived a, Base b)\n        {\n            var p = a ?? b;\n            return p.Go();\n        }\n    }\n}\n'},
+     [('C.AIsBase', 'calls', 'Base.Go'), ('C.OnlyAConverts', 'calls', 'Base.Go')], [('C.AIsBase', 'calls', 'Derived.Go'), ('C.OnlyAConverts', 'calls', 'Derived.Go')],
+     source='Roslyn Binder_Operators.cs, BindNullCoalescingOperator')
+case('csharp', 'conditional-type-best-common-base', "the type of `c ? x : y` is the best common type of the arms: one arm Derived and the other Base is a Base, so a member read on it is Base's",
+     CS, {'A.cs': 'namespace App\n{\n    public class Base\n    {\n        public int Go() { return 1; }\n    }\n\n    public class Derived : Base\n    {\n        public new int Go() { return 2; }\n    }\n\n    public class C\n    {\n        public int M(bool c, Derived a, Base b)\n        {\n            var p = c ? a : b;\n            return p.Go();\n        }\n    }\n}\n'},
+     [('C.M', 'calls', 'Base.Go')], [('C.M', 'calls', 'Derived.Go')],
+     source='Roslyn Binder_Operators.cs, BindValueConditionalOperator')
+
 # --- running ------------------------------------------------------------------
 
 def _matches(node: dict[str, Any], want: str) -> bool:

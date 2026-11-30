@@ -473,7 +473,16 @@ impl State {
         if path.is_empty() || path.iter().any(|s| s == UNKNOWN || s.is_empty()) {
             return;
         }
-        if path.len() == 1 && matches!(path[0].as_str(), "self" | "super" | "crate" | "_") {
+        // (C# `(_, var b) = p`: `_` is a discard only where no variable of
+        // the name is in scope, Roslyn's `BindDeconstructionVariables`; a
+        // write of it names the field `_` or nothing)
+        let underscore_target = kind == RefKind::Write
+            && path == ["_"]
+            && crate::parse::current() == Some(crate::lang::Lang::CSharp);
+        if path.len() == 1
+            && matches!(path[0].as_str(), "self" | "super" | "crate" | "_")
+            && !underscore_target
+        {
             return;
         }
         self.uses.push(RefFact {

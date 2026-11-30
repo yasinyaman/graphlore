@@ -1,6 +1,6 @@
 {
- "passed": 1509,
- "total": 1509,
+ "passed": 1518,
+ "total": 1525,
  "cases": [
   {
    "id": "python/module-function",
@@ -7705,6 +7705,162 @@
    "ok": true,
    "missing": [],
    "unwanted": []
+  },
+  {
+   "id": "csharp/deconstruct-element-implicit-conversion",
+   "ok": false,
+   "missing": [
+    [
+     "Use.Run",
+     "calls",
+     "Target.operator Target"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/deconstruct-tuple-literal-nested-deconstruct",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/deconstruct-interface-and-constraint",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/deconstruct-extension-on-base-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/deconstruct-this-receiver",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/deconstruct-assigns-members-of-another-object",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/deconstruct-underscore-field-is-not-a-discard",
+   "ok": false,
+   "missing": [
+    [
+     "Use.Run",
+     "writes",
+     "Use._"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/deconstruct-foreach-nested",
+   "ok": false,
+   "missing": [
+    [
+     "Use.Run",
+     "calls",
+     "Thing.Go"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/deconstruct-instance-beats-extension",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/deconstruct-expression-value-is-lhs-tuple",
+   "ok": false,
+   "missing": [
+    [
+     "Use.Run",
+     "calls",
+     "Base.Go"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/instance-compound-needs-a-variable",
+   "ok": false,
+   "missing": [
+    [
+     "C.OnProperty",
+     "calls",
+     "Vec.operator+"
+    ]
+   ],
+   "unwanted": [
+    [
+     "C.OnProperty",
+     "calls",
+     "Vec.operator+="
+    ]
+   ]
+  },
+  {
+   "id": "csharp/extension-operator-when-own-inapplicable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/extension-block-unary-operator",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/extension-instance-compound-operator",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/coalesce-type-b-when-only-a-converts",
+   "ok": false,
+   "missing": [
+    [
+     "C.OnlyAConverts",
+     "calls",
+     "Base.Go"
+    ]
+   ],
+   "unwanted": [
+    [
+     "C.OnlyAConverts",
+     "calls",
+     "Derived.Go"
+    ]
+   ]
+  },
+  {
+   "id": "csharp/conditional-type-best-common-base",
+   "ok": false,
+   "missing": [
+    [
+     "C.M",
+     "calls",
+     "Base.Go"
+    ]
+   ],
+   "unwanted": [
+    [
+     "C.M",
+     "calls",
+     "Derived.Go"
+    ]
+   ]
   },
   {
    "id": "ruby/bare-name-as-a-hash-value",
