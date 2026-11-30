@@ -1,5 +1,5 @@
 {
- "passed": 1518,
+ "passed": 1520,
  "total": 1525,
  "cases": [
   {
@@ -7828,39 +7828,15 @@
   },
   {
    "id": "csharp/coalesce-type-b-when-only-a-converts",
-   "ok": false,
-   "missing": [
-    [
-     "C.OnlyAConverts",
-     "calls",
-     "Base.Go"
-    ]
-   ],
-   "unwanted": [
-    [
-     "C.OnlyAConverts",
-     "calls",
-     "Derived.Go"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "csharp/conditional-type-best-common-base",
-   "ok": false,
-   "missing": [
-    [
-     "C.M",
-     "calls",
-     "Base.Go"
-    ]
-   ],
-   "unwanted": [
-    [
-     "C.M",
-     "calls",
-     "Derived.Go"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "ruby/bare-name-as-a-hash-value",

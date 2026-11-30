@@ -18,7 +18,7 @@ All notable changes to this project are documented here. The format is based on
 
 - **C#'s deconstruction and operator binders, the last two files of the C#
   sweep** (Roslyn's `Binder_Deconstruct.cs` and `Binder_Operators.cs`: all 190
-  sections are read, 30 new conformance cases, 23 of them held). A nested
+  sections are read, 30 new conformance cases, 25 of them held). A nested
   deconstruction (`var (a, (b, c)) = o`) also calls the `Deconstruct` of the
   nested part; a variable written with a type keeps it whatever the value is
   (`(Base a, int n) = (d, 1)`); a bare name in a deconstruction is assigned,
@@ -32,11 +32,13 @@ All notable changes to this project are documented here. The format is based on
   first, and also when the type's own operator does not take the operands. A
   second reading of the two files added 16 cases: `var (x, y) = this;` takes
   the object apart, and a nested list against a tuple literal takes apart the
-  element it stands against (`(a, (var b, var c)) = (1, o)`). Seven of them
-  are open defects (a conversion operator an element is converted by, a field
-  named `_` as a target, a nested list in a `foreach`, a deconstruction used
-  as a value, an instance compound operator on a property, the best common
-  type of `a ?? b` and `c ? a : b`).
+  element it stands against (`(a, (var b, var c)) = (1, o)`); `a ?? b` and
+  `c ? a : b` are of the second value's type when only the first converts to
+  it (a base of the first's type), so a member read on the result is that
+  type's. Five of them are open defects (a conversion operator an element is
+  converted by, a field named `_` as a target, the parts of an iterated
+  array of tuples, a deconstruction used as a value, an instance compound
+  operator on a property).
 
 ### Changed
 - **C#'s binding and overload rules are covered end to end** (native engine

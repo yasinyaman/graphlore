@@ -25,8 +25,8 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-11-30 with graphlore-engine 0.5.81: **1518 of 1525 rules hold**
-(the seven open ones are C#'s, from the second reading of Roslyn's
+Measured 2026-11-30 with graphlore-engine 0.5.81: **1520 of 1525 rules hold**
+(the five open ones are C#'s, from the second reading of Roslyn's
 deconstruction and operator binders)
 (356 of the first 406 with 0.5.45). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
@@ -163,6 +163,7 @@ Nine of the Java cases came from what scip-java contradicted on gson
 ([concepts](concepts.md#what-could-not-be-measured-here)).
 
 ## The rules
+
 
 
 
@@ -854,7 +855,7 @@ Found by: the specification 20, a compiler 8, comparison 0, the grammar 4, the l
 | a member of the receiver's type comes before an extension method of the name | `member-before-extension` | – | yes |
 | `export inner.f` makes f a member of the object that writes it | `export-clause` | – | yes |
 
-### csharp (420 of 427)
+### csharp (422 of 427)
 
 C# Language Specification, 'Namespace and type names', 'Member lookup', 'Extension method invocations'.
 
@@ -1287,8 +1288,8 @@ Found by: the specification 39, a compiler 8, comparison 6, the grammar 1, the l
 | extension operators are tried whenever the operand types' own operators leave no best candidate, also when they declare operators of that name that are not applicable: `a + b` with only `operator +(Vec, int)` in Vec is the extension `operator +(Vec, Vec)` | `extension-operator-when-own-inapplicable` | 14– | yes |
 | a unary operator declared in an `extension(T)` block is a candidate for `-a` when the operand type declares none of its own | `extension-block-unary-operator` | 14– | yes |
 | an instance operator `void operator +=(T)` declared in an `extension(T v)` block is what `a += b` calls, before a static extension `operator +` of the same scope | `extension-instance-compound-operator` | 14– | yes |
-| the type of `a ?? b` is A when b converts to A, else B when only a converts to B: with a Derived and b a Base the result is a Base, so a member read on it is Base's (not the hiding Derived's) | `coalesce-type-b-when-only-a-converts` | – | **no**: no C.OnlyAConverts -calls-> Base.Go has C.OnlyAConverts -calls-> Derived.Go |
-| the type of `c ? x : y` is the best common type of the arms: one arm Derived and the other Base is a Base, so a member read on it is Base's | `conditional-type-best-common-base` | – | **no**: no C.M -calls-> Base.Go has C.M -calls-> Derived.Go |
+| the type of `a ?? b` is A when b converts to A, else B when only a converts to B: with a Derived and b a Base the result is a Base, so a member read on it is Base's (not the hiding Derived's) | `coalesce-type-b-when-only-a-converts` | – | yes |
+| the type of `c ? x : y` is the best common type of the arms: one arm Derived and the other Base is a Base, so a member read on it is Base's | `conditional-type-best-common-base` | – | yes |
 
 ### rust (285 of 285)
 
@@ -1818,4 +1819,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-1518 of 1525 rules hold
+1520 of 1525 rules hold

@@ -5338,11 +5338,11 @@ case('csharp', 'is-underscore-type', '`x is _` binds `_` as a type first: where 
      source='Roslyn Binder_Operators.cs, BindIsOperator')
 
 # The second readers of the same two files, looking for what the first list
-# lacked: 16 more cases, checked the same way. Seven are open: a conversion
-# operator an element is converted by, a field named `_` as a target, a nested
-# list in a `foreach`, a deconstruction used as a value, an instance compound
-# operator on a property (a field and an auto-property are one kind of
-# definition), and the best common type of `a ?? b` and `c ? a : b`.
+# lacked: 16 more cases, checked the same way. Five are open: a conversion
+# operator an element is converted by, a field named `_` as a target, the
+# parts of an iterated array of tuples, a deconstruction used as a value, and
+# an instance compound operator on a property (a field and an auto-property
+# are one kind of definition).
 case('csharp', 'deconstruct-element-implicit-conversion', "each element of a deconstruction converts to the written type of its variable, and a user-defined implicit conversion operator is a call: (Target t, int n) = p with Deconstruct(out Item, out int) calls Target.operator Target, not another type's",
      CS, {'A.cs': 'namespace App\n{\n    public class Item { public void Go() { } }\n    public class Target\n    {\n        public void Go() { }\n        public static implicit operator Target(Item i) { return new Target(); }\n    }\n    public class Other { public static implicit operator Target(Other o) { return null; } }\n    public class P { public void Deconstruct(out Item a, out int b) { a = null; b = 0; } }\n    public class Use\n    {\n        public void Run(P p)\n        {\n            (Target t, int n) = p;\n            t.Go();\n        }\n    }\n}\n'},
      [('Use.Run', 'calls', 'P.Deconstruct'), ('Use.Run', 'calls', 'Target.operator Target'), ('Use.Run', 'calls', 'Target.Go')], [('Use.Run', 'calls', 'Other.operator Target')],

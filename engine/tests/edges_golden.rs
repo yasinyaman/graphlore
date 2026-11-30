@@ -6056,3 +6056,30 @@ fn csharp_extension_operator_when_the_types_own_does_not_apply() {
     );
     lacks(&got, &[("App.C.M", "calls", "App.Vec.operator+")]);
 }
+
+#[test]
+fn csharp_coalesce_and_conditional_take_the_common_type() {
+    // the standard's 12.15 and 12.18: `a ?? b` / `c ? a : b` is of b's type
+    // when only a converts to it (a base of a's type), else of a's
+    let got = quals("cs-coalesce-common-type", &[(
+        "A.cs",
+        "namespace App\n{\n    public class Base { public int Go() { return 1; } }\n    public class Derived : Base { public new int Go() { return 2; } }\n    public class C\n    {\n        public int First(Base a, Derived b) { var p = a ?? b; return p.Go(); }\n        public int Second(Derived a, Base b) { var p = a ?? b; return p.Go(); }\n        public int Same(Derived a, Derived b) { var p = a ?? b; return p.Go(); }\n        public int Cond(bool c, Derived a, Base b) { var p = c ? a : b; return p.Go(); }\n    }\n}\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.C.First", "calls", "App.Base.Go"),
+            ("App.C.Second", "calls", "App.Base.Go"),
+            ("App.C.Same", "calls", "App.Derived.Go"),
+            ("App.C.Cond", "calls", "App.Base.Go"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("App.C.First", "calls", "App.Derived.Go"),
+            ("App.C.Second", "calls", "App.Derived.Go"),
+            ("App.C.Cond", "calls", "App.Derived.Go"),
+        ],
+    );
+}

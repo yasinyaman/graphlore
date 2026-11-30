@@ -1219,7 +1219,7 @@ nothing of whose a use is. The inventory has 587 rules (492 held by a case,
 file: 36 rows, 14 new cases, every one compiled, the C# 14 ones with .NET 10,
 and asked of Roslyn; a second reader a file then found 17 rows the first
 lists lacked, 16 of them new cases, which leaves 640 rules, 537 held by a
-case, and all 190 sections read; seven of the 30 cases are open). The engine held 207 of the 397 cases.
+case, and all 190 sections read; five of the 30 cases are open). The engine held 207 of the 397 cases.
 The first fixes (block scopes, as in Go; `[Cache]` as `CacheAttribute`;
 user-defined operators; an object initializer writing the created type's
 members; the class a static member is reached through) brought it to 236;

@@ -324,11 +324,13 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
             if crate::parse::current() == Some(crate::lang::Lang::CSharp)
                 && n.by_field("operator").is_some_and(|op| text(op, src) == "??") =>
         {
-            path_of(n.by_field("left")?, src)
+            either(path_of(n.by_field("left")?, src), n.by_field("right"), src)
         }
         "conditional_expression" if crate::parse::current() == Some(crate::lang::Lang::CSharp) => {
-            path_of(n.by_field("consequence")?, src)
-                .or_else(|| path_of(n.by_field("alternative")?, src))
+            match path_of(n.by_field("consequence")?, src) {
+                Some(first) => either(Some(first), n.by_field("alternative"), src),
+                None => path_of(n.by_field("alternative")?, src),
+            }
         }
         // C# `p with { … }`: a copy of `p`
         "with_expression" => path_of(kids(n).into_iter().find(|c| !is_comment(c))?, src),
@@ -8307,6 +8309,28 @@ fn csharp_deconstruction<'t>(
     Some((path, count, written))
 }
 
+/// What marks a path as one of two values (`a ?? b`, `c ? a : b`): the first
+/// value's path, `[alt N]`, then the `N` segments of the second's. The type
+/// is the first's unless it converts to the second's (a base of it).
+pub const ALT: &str = "[alt ";
+
+/// The path of `a ?? b` / `c ? a : b`: a's, with b's after an `ALT` marker
+/// when b is a plain name or member the reader can write.
+fn either(first: Option<Vec<String>>, second: Option<Node>, src: &[u8]) -> Option<Vec<String>> {
+    let mut path = first?;
+    let other = second
+        .filter(|s| {
+            matches!(s.kind_str(), "identifier" | "member_access_expression" | "this_expression")
+        })
+        .and_then(|s| path_of(s, src))
+        .filter(|p| !p.iter().any(|s| s == UNKNOWN || s.starts_with('[')));
+    if let Some(other) = other.filter(|o| *o != path && !path.iter().any(|s| s.starts_with(ALT))) {
+        path.push(format!("{ALT}{}]", other.len()));
+        path.extend(other);
+    }
+    Some(path)
+}
+
 /// The path segment for what the `i`th argument of a call is given back as,
 /// an `out` parameter (`[out i]`, after the callee's path).
 pub fn out_param(i: usize) -> String {
@@ -9708,6 +9732,29 @@ fn loop_vars(n: Node, src: &[u8]) -> Option<Vec<(String, Vec<String>)>> {
         && pair_names(var, src).is_none()
     {
         return None;
+    }
+    // C# `foreach (var (n, (i, t)) in xs)`: a list of any length, a list in
+    // it the parts of that part
+    if crate::parse::current() == Some(crate::lang::Lang::CSharp)
+        && var.kind_str() == "tuple_pattern"
+        && kids(var).iter().any(|c| c.kind_str() == "tuple_pattern")
+    {
+        fn parts(p: Node, of: &[String], src: &[u8], out: &mut Vec<(String, Vec<String>)>) {
+            for (i, c) in kids(p).into_iter().filter(|c| !is_comment(c)).enumerate() {
+                let mut path = of.to_vec();
+                path.push(tuple_part(i));
+                if c.kind_str() == "tuple_pattern" {
+                    parts(c, &path, src, out);
+                } else if c.kind_str() == "identifier" && text(c, src) != "_" {
+                    out.push((text(c, src), path));
+                }
+            }
+        }
+        let mut of = path_of(iterable, src).filter(|p| p[0] != UNKNOWN)?;
+        of.push(ITERATED.into());
+        let mut out = Vec::new();
+        parts(var, &of, src, &mut out);
+        return Some(out);
     }
     if let Some((key, value)) = pair_names(var, src) {
         // `for ((a, b) in xs.zip(ys))`, Python `zip(xs, ys)`: one of each

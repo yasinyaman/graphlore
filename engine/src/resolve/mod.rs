@@ -2212,12 +2212,49 @@ impl<'a> Project<'a> {
         out
     }
 
+    /// A path of one of two values (`refs::ALT`: `a ?? b`, `c ? a : b`) as
+    /// the path of the one whose type is the expression's: the first's,
+    /// unless the first's type has the second's among its bases (the
+    /// standard's 12.15: B when only a converts to B; 12.18: the best common
+    /// type). What follows the two is kept after it.
+    fn alt_path(&self, f: usize, d: Option<usize>, path: &[String]) -> Option<Vec<String>> {
+        let at = path.iter().position(|s| s.starts_with(crate::refs::ALT))?;
+        let n: usize = path[at][crate::refs::ALT.len()..].trim_end_matches(']').parse().ok()?;
+        let first = &path[..at];
+        let second = path.get(at + 1..at + 1 + n)?;
+        let rest = &path[at + 1 + n..];
+        let takes_second = || {
+            let a = self.type_of_path(f, d, first, false)?;
+            let b = self.type_of_path(f, d, second, false)?;
+            if a == b {
+                return None;
+            }
+            let mut level = vec![a];
+            for _ in 0..8 {
+                level = level.iter().flat_map(|c| self.bases(*c)).collect();
+                if level.is_empty() {
+                    return None;
+                }
+                if level.contains(&b) {
+                    return Some(());
+                }
+            }
+            None
+        };
+        let mut one = if takes_second().is_some() { second.to_vec() } else { first.to_vec() };
+        one.extend(rest.iter().cloned());
+        Some(one)
+    }
+
     fn type_of_path_inner(
         &self,
         f: usize,
         d: Option<usize>,
         path: &[String],
     ) -> Option<(DefRef, Confidence)> {
+        if let Some(one) = self.alt_path(f, d, path) {
+            return self.type_of_path_inner(f, d, &one);
+        }
         // an element of a collection: `xs[]`
         if let Some((last, of)) = path.split_last() {
             if is_element_marker(last) {
@@ -7153,6 +7190,10 @@ impl<'a> Project<'a> {
         // that part of its value
         if let Some(whole) = self.tuple_local_path(f, d, path) {
             return self.resolve_path_inner(f, d, &whole, bases, want_many);
+        }
+        // `a ?? b`, `c ? a : b`: the one of the two whose type both have
+        if let Some(one) = self.alt_path(f, d, path) {
+            return self.resolve_path_inner(f, d, &one, bases, want_many);
         }
         // `await x`, `x?` (`refs::OPENED`): taken out of the path, and kept as
         // where a wrapper is opened (`opened[i]`: before the `i`th name)
