@@ -5408,6 +5408,39 @@ case('csharp', 'conditional-type-best-common-base', "the type of `c ? x : y` is 
      [('C.M', 'calls', 'Base.Go')], [('C.M', 'calls', 'Derived.Go')],
      source='Roslyn Binder_Operators.cs, BindValueConditionalOperator')
 
+# Found by Roslyn on restsharp, commandline, aspnetcore-realworld and todoapi
+# (`oracle_csharp.py`): of the 1059 uses the compiler bound and the graph had
+# no edge for, 846 were properties. Read at their sites, they were these.
+found_by("compiler")
+case('csharp', 'inherited-value-property', 'a property named Value that a base class declares is that property on a derived value, not Nullable<T>.Value',
+     CS, {'A.cs': 'using System;\nusing System.Collections.Generic;\nusing System.Linq;\nnamespace App\n{\n    public class Other { public int Value { get; } }\n    public abstract class Result<T> { public T Value { get; } }\n    public sealed class Parsed<T> : Result<T> { }\n    public class Use { public object Run(Parsed<object> p) { return p.Value; } }\n}\n'},
+     [('Use.Run', 'reads', 'Result.Value')], [('Use.Run', 'reads', 'Other.Value')],
+     source='csharpstandard §12.5 (member lookup: members of the base types)')
+case('csharp', 'null-forgiving-member-read', 'x.Member! reads the member: the null-forgiving operator changes neither the binding nor the value',
+     CS, {'A.cs': 'using System;\nusing System.Collections.Generic;\nusing System.Linq;\nnamespace App\n{\n    public class Other { public string Content { get; set; } }\n    public class Base { public string Content { get; set; } }\n    public class Response : Base { }\n    public class Use { public string Take(string s) => s; public string Run(Response response) => Take(response.Content!); }\n}\n'},
+     [('Use.Run', 'reads', 'Base.Content')], [('Use.Run', 'reads', 'Other.Content'), ('Use.Run', 'writes', 'Base.Content')],
+     source='csharpstandard §12.8.9 (null-forgiving expressions)', since='8')
+case('csharp', 'member-read-of-a-call-result', "a member read of what a call gives is a read of that member of the result's type: tokens.Last().Text",
+     CS, {'A.cs': 'using System;\nusing System.Collections.Generic;\nusing System.Linq;\nnamespace App\n{\n    public class Other { public string Text { get; } }\n    public class Token { public string Text { get; } }\n    public class Use { public string Run(List<Token> tokens) { return tokens.Last().Text; } }\n}\n'},
+     [('Use.Run', 'reads', 'Token.Text')], [('Use.Run', 'reads', 'Other.Text')],
+     source="csharpstandard §12.8.7 (member access on an invocation's result)")
+case('csharp', 'lambda-parameter-from-constructor-delegate', "a lambda passed to a constructor has the parameter types of the delegate the constructor's parameter is written as",
+     CS, {'A.cs': 'using System;\nusing System.Collections.Generic;\nusing System.Linq;\nnamespace App\n{\n    public class Other { public string Help { get; set; } }\n    public class Settings { public string Help { get; set; } }\n    public class Parser { public Parser(Action<Settings> configure) { } }\n    public class Use { public Parser Run(string help) { return new Parser(config => config.Help = help); } }\n}\n'},
+     [('Use.Run', 'writes', 'Settings.Help')], [('Use.Run', 'writes', 'Other.Help')],
+     source="csharpstandard §12.19 (anonymous function conversion to the parameter's delegate type)")
+case('csharp', 'target-typed-new-initializer', "new() { X = v } builds the type its place gives (a parameter, a declared type, the result), and its initializer writes that type's member",
+     CS, {'A.cs': 'using System;\nusing System.Collections.Generic;\nusing System.Linq;\nnamespace App\n{\n    public class Other { public string Content { get; set; } }\n    public class Base { public string Content { get; set; } }\n    public class Response : Base { }\n    public class Use\n    {\n        public Response Make(Response r) => r;\n        public Response Arg() { return Make(new() { Content = "x" }); }\n        public Response Ret() { return new() { Content = "x" }; }\n        public Response Arrow() => new() { Content = "x" };\n        public Response Decl() { Response r = new() { Content = "x" }; return r; }\n    }\n}\n'},
+     [('Use.Arg', 'writes', 'Base.Content'), ('Use.Ret', 'writes', 'Base.Content'), ('Use.Arrow', 'writes', 'Base.Content'), ('Use.Decl', 'writes', 'Base.Content')], [('Use.Arg', 'writes', 'Other.Content'), ('Use.Ret', 'writes', 'Other.Content')],
+     source='csharpstandard §12.8.17.2 (target-typed object creation)', since='9')
+case('csharp', 'cast-type-arguments-type-members', 'the type arguments a cast writes type the members read on the value: ((Parsed<Opts>)r).Value.Colors is Opts.Colors',
+     CS, {'A.cs': 'using System;\nusing System.Collections.Generic;\nusing System.Linq;\nnamespace App\n{\n    public class Other { public string Colors { get; set; } }\n    public class Opts { public string Colors { get; set; } }\n    public abstract class Result<T> { public T Value { get; } }\n    public sealed class Parsed<T> : Result<T> { }\n    public class Use\n    {\n        public object Inline(Result<object> result) { return ((Parsed<Opts>)(object)result).Value.Colors; }\n        public object Local(Result<object> result) { var p = (Parsed<Opts>)(object)result; return p.Value.Colors; }\n        public object As(Result<object> result) { var p = result as object as Parsed<Opts>; return p.Value.Colors; }\n    }\n}\n'},
+     [('Use.Inline', 'reads', 'Opts.Colors'), ('Use.Local', 'reads', 'Opts.Colors'), ('Use.As', 'reads', 'Opts.Colors')], [('Use.Inline', 'reads', 'Other.Colors'), ('Use.Local', 'reads', 'Other.Colors')],
+     source='csharpstandard §12.9.7 (cast expressions), §8.4 (constructed types)')
+case('csharp', 'null-forgiving-call-result', 'var x = Make<T>()!; is of the type the call gives: the operator changes no type',
+     CS, {'A.cs': 'using System;\nusing System.Collections.Generic;\nusing System.Linq;\nnamespace App\n{\n    public class Other { public string Colors { get; set; } }\n    public class Opts { public string Colors { get; set; } }\n    public class Xml { public Opts Read() => null; }\n    public class Use { public object Run(Xml xml) { var output = xml.Read()!; return output.Colors; } }\n}\n'},
+     [('Use.Run', 'reads', 'Opts.Colors')], [('Use.Run', 'reads', 'Other.Colors')],
+     source='csharpstandard §12.8.9 (null-forgiving expressions)', since='8')
+
 # --- running ------------------------------------------------------------------
 
 def _matches(node: dict[str, Any], want: str) -> bool:

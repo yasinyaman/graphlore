@@ -40,6 +40,26 @@ All notable changes to this project are documented here. The format is based on
   array of tuples, a deconstruction used as a value, an instance compound
   operator on a property).
 
+- **C# property reads and writes Roslyn found missing** (`oracle_csharp.py`
+  on restsharp, commandline, aspnetcore-realworld and todoapi: recall 93.9% to
+  97.3% of the uses the compiler binds, precision unchanged at 98.5%; seven
+  conformance cases). A property named `Value` that a base class declares is
+  that property on a derived value, no longer skipped as `Nullable<T>.Value`;
+  `x.Member!` is a read (the null-forgiving operator was taken for an update);
+  a member read of a call's result is a read of that member
+  (`tokens.Last().Text`); a lambda given to a constructor has the parameter
+  types of the constructor's delegate (`new Parser(c => c.Help = h)`);
+  `new() { X = v }` writes the member of the type its place gives (a
+  parameter, a declared type, the result of the member around); the type
+  arguments a cast writes type the members read on the value
+  (`((Parsed<Opts>)r).Value.Colors`), and `var x = Make()!;` is of the call's
+  type.
+
+### Fixed
+- **A C# name converted or declared is no method group.** `(Parsed<T>)result`
+  and the name a `var` declares wrote a `uses` edge to the type of the value;
+  a method-group reference is kept only where it names a method.
+
 ### Changed
 - **C#'s binding and overload rules are covered end to end** (native engine
   0.5.81): all 397 C# conformance cases hold. Member lookup now respects static

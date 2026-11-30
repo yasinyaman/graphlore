@@ -25,7 +25,7 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-11-30 with graphlore-engine 0.5.81: **1520 of 1525 rules hold**
+Measured 2026-11-30 with graphlore-engine 0.5.81: **1527 of 1532 rules hold**
 (the five open ones are C#'s, from the second reading of Roslyn's
 deconstruction and operator binders)
 (356 of the first 406 with 0.5.45). Ten came from the Go type checker and
@@ -163,6 +163,7 @@ Nine of the Java cases came from what scip-java contradicted on gson
 ([concepts](concepts.md#what-could-not-be-measured-here)).
 
 ## The rules
+
 
 
 
@@ -855,11 +856,11 @@ Found by: the specification 20, a compiler 8, comparison 0, the grammar 4, the l
 | a member of the receiver's type comes before an extension method of the name | `member-before-extension` | – | yes |
 | `export inner.f` makes f a member of the object that writes it | `export-clause` | – | yes |
 
-### csharp (422 of 427)
+### csharp (429 of 434)
 
 C# Language Specification, 'Namespace and type names', 'Member lookup', 'Extension method invocations'.
 
-Found by: the specification 39, a compiler 8, comparison 6, the grammar 1, the language's own tools 18, a sweep of them 355. With the place it was read in the language's own tools: 375.
+Found by: the specification 39, a compiler 15, comparison 6, the grammar 1, the language's own tools 18, a sweep of them 355. With the place it was read in the language's own tools: 382.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -1290,6 +1291,13 @@ Found by: the specification 39, a compiler 8, comparison 6, the grammar 1, the l
 | an instance operator `void operator +=(T)` declared in an `extension(T v)` block is what `a += b` calls, before a static extension `operator +` of the same scope | `extension-instance-compound-operator` | 14– | yes |
 | the type of `a ?? b` is A when b converts to A, else B when only a converts to B: with a Derived and b a Base the result is a Base, so a member read on it is Base's (not the hiding Derived's) | `coalesce-type-b-when-only-a-converts` | – | yes |
 | the type of `c ? x : y` is the best common type of the arms: one arm Derived and the other Base is a Base, so a member read on it is Base's | `conditional-type-best-common-base` | – | yes |
+| a property named Value that a base class declares is that property on a derived value, not Nullable<T>.Value | `inherited-value-property` | – | yes |
+| x.Member! reads the member: the null-forgiving operator changes neither the binding nor the value | `null-forgiving-member-read` | 8– | yes |
+| a member read of what a call gives is a read of that member of the result's type: tokens.Last().Text | `member-read-of-a-call-result` | – | yes |
+| a lambda passed to a constructor has the parameter types of the delegate the constructor's parameter is written as | `lambda-parameter-from-constructor-delegate` | – | yes |
+| new() { X = v } builds the type its place gives (a parameter, a declared type, the result), and its initializer writes that type's member | `target-typed-new-initializer` | 9– | yes |
+| the type arguments a cast writes type the members read on the value: ((Parsed<Opts>)r).Value.Colors is Opts.Colors | `cast-type-arguments-type-members` | – | yes |
+| var x = Make<T>()!; is of the type the call gives: the operator changes no type | `null-forgiving-call-result` | 8– | yes |
 
 ### rust (285 of 285)
 
@@ -1819,4 +1827,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-1520 of 1525 rules hold
+1527 of 1532 rules hold

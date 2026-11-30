@@ -8143,7 +8143,7 @@ impl<'a> Project<'a> {
             // recorded by the declaration's type reader.
             if csharp
                 && seg == "Value"
-                && matches!(t, Target::Def(c) if self.def(c).kind.is_class_like() && self.members(c, "Value").is_empty())
+                && matches!(t, Target::Def(c) if self.def(c).kind.is_class_like() && self.class_member(c, "Value", 4).is_none())
             {
                 continue;
             }
@@ -8187,6 +8187,16 @@ impl<'a> Project<'a> {
                     .filter(|x| self.def(*x).kind.is_class_like())?;
                 t = Target::Def(ty);
                 binds = None;
+                continue;
+            }
+            // C# `((Parsed<Opts>)r).Value`: the cast's type arguments bind the
+            // type's parameters
+            if let Some(args) = crate::refs::cast_targs_of(seg) {
+                if let Target::Def(c) = t {
+                    if self.def(c).kind.is_class_like() {
+                        binds = self.binds_for(c, &args, &[], f, d, None);
+                    }
+                }
                 continue;
             }
             // C# `Apply(r => r.Find())`: `r` is the parameter of the delegate
@@ -10455,7 +10465,10 @@ impl<'a> Project<'a> {
         // (of overloads, the ones whose delegate has such a parameter, when
         // they agree: `Apply(Func<int>)` beside `Apply(Func<Repo, int>)`)
         let mut found: Option<DefRef> = None;
-        for o in self.overloads(c) {
+        // (`new Parser(config => …)`: the constructors of the type built)
+        let candidates =
+            if self.def(c).kind.is_class_like() { self.constructors(c) } else { self.overloads(c) };
+        for o in candidates {
             if let Some(t) = self.csharp_lambda_param_of(o, arg, j) {
                 if found.is_some_and(|x| x != t) {
                     return None;
@@ -12474,6 +12487,14 @@ fn resolve_file(
                     _ => continue,
                 }
             }
+        }
+        // C#: a method group is a method; a name that turns out to be a
+        // value (`(Parsed<T>)result`, `var p = other;`) is none
+        if fam == Family::CSharp
+            && r.context == "method_group"
+            && !matches!(&found, Some((Target::Def(t), _)) if p.def(*t).kind.is_callable())
+        {
+            continue;
         }
         // a Kotlin operator (`a + b`) is the operator of a's type, never
         // a guess by its name (`plus` of some other type)

@@ -119,7 +119,15 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
     // selects the member's declaring type. Handle it before the expression
     // wrappers and call-shaped paths below.
     if k == "cast_expression" && crate::parse::current() == Some(crate::lang::Lang::CSharp) {
-        return path_of(n.by_field("type")?, src);
+        let ty = n.by_field("type")?;
+        let mut p = path_of(ty, src)?;
+        // (`((Parsed<Opts>)r).Value.Colors`: the type arguments the cast
+        // writes, for the members its parameters type)
+        let args = targs_of(ty, src);
+        if !args.is_empty() && args.iter().all(|a| !a.is_empty()) {
+            p.push(cast_targs(&args));
+        }
+        return Some(p);
     }
     if SELF_KINDS.contains(&k) {
         return Some(vec![if k == "crate" { "crate".into() } else { "self".into() }]);
@@ -303,6 +311,19 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
     if is_cast(n) {
         let mut p = value_type(n, src).filter(|p| !p.is_empty())?;
         p.push(UNKNOWN.into());
+        // (C# `((Parsed<Opts>)r).Value.Colors`: the type arguments the cast
+        // writes, for the members its parameters type)
+        if crate::parse::current() == Some(crate::lang::Lang::CSharp) {
+            let ty = match n.kind_str() {
+                "cast_expression" => n.by_field("type"),
+                "as_expression" => n.by_field("right"),
+                _ => None,
+            };
+            let args = ty.map(|t| targs_of(t, src)).unwrap_or_default();
+            if !args.is_empty() && args.iter().all(|a| !a.is_empty()) {
+                p.push(cast_targs(&args));
+            }
+        }
         return Some(p);
     }
     match k {
@@ -1122,6 +1143,14 @@ fn is_cast(n: Node) -> bool {
 
 fn value_type(v: Node, src: &[u8]) -> Option<Vec<String>> {
     match v.kind_str() {
+        // C# `Make()!`: the null-forgiving operator changes no type
+        "postfix_unary_expression"
+            if crate::parse::current() == Some(crate::lang::Lang::CSharp)
+                && v.child(v.child_count().saturating_sub(1))
+                    .is_some_and(|c| c.kind_str() == "!") =>
+        {
+            value_type(kids(v).into_iter().find(|c| !is_comment(c))?, src)
+        }
         // C# `var (x, y) = this;`: the object itself
         "this" | "this_expression"
             if crate::parse::current() == Some(crate::lang::Lang::CSharp) =>
@@ -2147,6 +2176,10 @@ fn self_params(n: Node, src: &[u8], name: &str) -> Vec<String> {
 /// The call a declaration's value is (`val x = f(…)`, `var x = a.b<T>()`).
 fn declared_call(n: Node) -> Option<Node> {
     fn call(c: Node) -> Option<Node> {
+        // (C# `Make()!`: the call before the null-forgiving operator)
+        if c.kind_str() == "postfix_unary_expression" {
+            return kids(c).into_iter().next().filter(|x| is_call_kind(x.kind_str()));
+        }
         is_call_kind(c.kind_str()).then_some(c)
     }
     value_node(n).and_then(call).or_else(|| {
@@ -3988,6 +4021,9 @@ fn locals_of(n: Node, src: &[u8], in_params: bool) -> Vec<(String, Vec<String>, 
                                             // (`var sut = Parser.Default`: what
                                             // the member holds)
                                             | "member_access_expression"
+                                            // (`var x = Make()!;`: what is
+                                            // before the `!`)
+                                            | "postfix_unary_expression"
                                     )
                                     || (c.kind_str() == "binary_expression"
                                         && c.by_field("operator")
@@ -5646,7 +5682,9 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     value_args,
                     sealed: declared && written_sealed(n, src),
                     keyed: declared && written_keyed(n, src),
-                    targs: if declared { written_targs(n, src) } else { Vec::new() },
+                    targs: Some(written_targs(n, src))
+                        .filter(|t| declared && !t.is_empty())
+                        .unwrap_or_else(|| csharp_cast_targs(n, src)),
                     targ_elems: if declared { written_targ_elems(n, src) } else { Vec::new() },
                     key: if declared { written_key(n, src) } else { None },
                     // (C / C++: `std` of `std::x`; Java: a primitive, which
@@ -7741,6 +7779,52 @@ fn targs_of(t: Node, src: &[u8]) -> Vec<Vec<String>> {
     }
 }
 
+/// C# `var p = (Parsed<Opts>)result;`, `var p = result as Parsed<Opts>;`: the
+/// type arguments the cast writes are the local's, as a declared type's are.
+fn csharp_cast_targs(n: Node, src: &[u8]) -> Vec<Vec<String>> {
+    if crate::parse::current() != Some(crate::lang::Lang::CSharp) {
+        return Vec::new();
+    }
+    // (the declarator, or the declaration that holds one)
+    let n = match n.kind_str() {
+        "variable_declarator" => n,
+        "variable_declaration" | "local_declaration_statement" => {
+            let mut found = None;
+            let mut stack = kids(n);
+            while let Some(c) = stack.pop() {
+                if c.kind_str() == "variable_declarator" {
+                    found = Some(c);
+                    break;
+                }
+                if c.kind_str() == "variable_declaration" {
+                    stack.extend(kids(c));
+                }
+            }
+            match found {
+                Some(d) => d,
+                None => return Vec::new(),
+            }
+        }
+        _ => return Vec::new(),
+    };
+    let Some(mut value) = kids(n).into_iter().skip(1).find(|c| !is_comment(c)) else {
+        return Vec::new();
+    };
+    // (`(…)!`, `((T)x)`: what is inside)
+    while matches!(value.kind_str(), "parenthesized_expression" | "postfix_unary_expression") {
+        match kids(value).into_iter().find(|c| !is_comment(c)) {
+            Some(inner) => value = inner,
+            None => return Vec::new(),
+        }
+    }
+    let ty = match value.kind_str() {
+        "cast_expression" => value.by_field("type"),
+        "as_expression" => value.by_field("right"),
+        _ => None,
+    };
+    ty.map(|t| targs_of(t, src)).unwrap_or_default()
+}
+
 /// The element type of each type argument a type position writes that is a
 /// collection (`Call<List<Contributor>>`: `[Some(["Contributor"])]`).
 fn targ_elems_of(t: Node, src: &[u8]) -> Vec<Option<Vec<String>>> {
@@ -8309,6 +8393,19 @@ fn csharp_deconstruction<'t>(
     Some((path, count, written))
 }
 
+/// The path segment for the type arguments a cast used where it is written
+/// gives its type (`[of Opts,App.Item]`, after the type and `()`).
+pub fn cast_targs(args: &[Vec<String>]) -> String {
+    let parts: Vec<String> = args.iter().map(|a| a.join(".")).collect();
+    format!("[of {}]", parts.join(","))
+}
+
+/// The type arguments a `cast_targs` segment holds.
+pub fn cast_targs_of(seg: &str) -> Option<Vec<Vec<String>>> {
+    let inner = seg.strip_prefix("[of ")?.strip_suffix(']')?;
+    Some(inner.split(',').map(|a| a.split('.').map(str::to_string).collect()).collect())
+}
+
 /// What marks a path as one of two values (`a ?? b`, `c ? a : b`): the first
 /// value's path, `[alt N]`, then the `N` segments of the second's. The type
 /// is the first's unless it converts to the second's (a base of it).
@@ -8412,8 +8509,9 @@ type DelegateTarget = (Vec<Vec<String>>, Option<Vec<String>>);
 fn csharp_method_group_target(n: Node, src: &[u8]) -> Option<DelegateTarget> {
     let ty = match n.parent() {
         Some(declarator) if declarator.kind_str() == "variable_declarator" => {
+            // (the value, never the name the declarator declares)
             if declarator.by_field("value").is_some_and(|v| v.id() != n.id())
-                || !kids(declarator).iter().any(|v| v.id() == n.id())
+                || !kids(declarator).iter().skip(1).any(|v| v.id() == n.id())
             {
                 return None;
             }
@@ -8471,13 +8569,21 @@ fn csharp_lambda_types(anc: &[Node], n: Node, src: &[u8]) -> Option<Vec<Vec<Stri
         }
         "argument" => {
             let list = up(1).filter(|l| l.kind_str() == "argument_list")?;
-            let call = up(2).filter(|c| c.kind_str() == "invocation_expression")?;
+            // (`new Parser(config => …)`: the constructor's parameter, asked of
+            // the type built)
+            let call = up(2).filter(|c| {
+                matches!(c.kind_str(), "invocation_expression" | "object_creation_expression")
+            })?;
             let at = kids(list)
                 .into_iter()
                 .filter(|c| !is_comment(c))
                 .position(|c| c.id() == parent.id())?;
-            let callee = path_of(call.by_field("function")?, src)
-                .filter(|p| !p.iter().any(|s| s == UNKNOWN))?;
+            let callee = if call.kind_str() == "object_creation_expression" {
+                first_type(call.by_field("type")?, src)
+            } else {
+                path_of(call.by_field("function")?, src)
+            }
+            .filter(|p| !p.is_empty() && !p.iter().any(|s| s == UNKNOWN))?;
             let count = closure_params(n, src).len();
             Some(
                 (0..count)

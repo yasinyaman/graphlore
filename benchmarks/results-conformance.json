@@ -1,6 +1,6 @@
 {
- "passed": 1520,
- "total": 1525,
+ "passed": 1527,
+ "total": 1532,
  "cases": [
   {
    "id": "python/module-function",
@@ -7834,6 +7834,48 @@
   },
   {
    "id": "csharp/conditional-type-best-common-base",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/inherited-value-property",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/null-forgiving-member-read",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/member-read-of-a-call-result",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/lambda-parameter-from-constructor-delegate",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/target-typed-new-initializer",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/cast-type-arguments-type-members",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/null-forgiving-call-result",
    "ok": true,
    "missing": [],
    "unwanted": []

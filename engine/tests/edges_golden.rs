@@ -6083,3 +6083,37 @@ fn csharp_coalesce_and_conditional_take_the_common_type() {
         ],
     );
 }
+
+#[test]
+fn csharp_property_reads_roslyn_found_missing() {
+    // found by Roslyn on whole repositories (`oracle_csharp.py`): an
+    // inherited `Value`, `x.M!`, a member of a call's result, a lambda
+    // given to a constructor, `new() { … }` typed by its place, and the type
+    // arguments a cast writes
+    let got = quals("cs-property-reads", &[(
+        "A.cs",
+        "using System;\nusing System.Collections.Generic;\nusing System.Linq;\nnamespace App\n{\n    public class Opts { public string Colors { get; set; } }\n    public abstract class Result<T> { public T Value { get; } }\n    public sealed class Parsed<T> : Result<T> { }\n    public class Base { public string Content { get; set; } }\n    public class Response : Base { }\n    public class Settings { public string Help { get; set; } }\n    public class Parser { public Parser(Action<Settings> configure) { } }\n    public class Token { public string Text { get; } }\n    public class Xml { public Opts Read() => null; }\n    public class Use\n    {\n        public object Inherited(Parsed<object> p) { return p.Value; }\n        public string Take(string s) => s;\n        public string Forgiving(Response response) => Take(response.Content!);\n        public string Through(List<Token> tokens) { return tokens.Last().Text; }\n        public Parser Lambda(string help) { return new Parser(config => config.Help = help); }\n        public Response Make(Response r) => r;\n        public Response Arg() { return Make(new() { Content = \"x\" }); }\n        public Response Ret() { return new() { Content = \"x\" }; }\n        public object Inline(Result<object> result) { return ((Parsed<Opts>)(object)result).Value.Colors; }\n        public object Local(Result<object> result) { var p = (Parsed<Opts>)(object)result; return p.Value.Colors; }\n        public object Bang(Xml xml) { var output = xml.Read()!; return output.Colors; }\n    }\n}\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.Use.Inherited", "reads", "App.Result.Value"),
+            ("App.Use.Forgiving", "reads", "App.Base.Content"),
+            ("App.Use.Through", "reads", "App.Token.Text"),
+            ("App.Use.Lambda", "writes", "App.Settings.Help"),
+            ("App.Use.Arg", "writes", "App.Base.Content"),
+            ("App.Use.Ret", "writes", "App.Base.Content"),
+            ("App.Use.Inline", "reads", "App.Opts.Colors"),
+            ("App.Use.Local", "reads", "App.Opts.Colors"),
+            ("App.Use.Bang", "reads", "App.Opts.Colors"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("App.Use.Forgiving", "writes", "App.Base.Content"),
+            ("App.Use.Local", "uses", "App.Parsed"),
+            ("App.Use.Inline", "uses", "App.Result"),
+        ],
+    );
+}
