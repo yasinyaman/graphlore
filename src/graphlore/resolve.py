@@ -54,11 +54,16 @@ class Resolved:
         p = self.precision
         if p is None:
             return ""
-        return (
+        text = (
             f"Checked against a SCIP index ({', '.join(p['tools']) or 'unknown indexer'}): "
             f"{p['confirmed']} edge(s) confirmed, {p['added']} added, "
             f"{p['contradicted']} contradicted (marked AMBIGUOUS, kept)."
         )
+        impl = p.get("implementations") or {}
+        if impl.get("confirmed") or impl.get("added"):
+            text += (f" Implementations and overrides the index names: {impl['confirmed']} "
+                     f"confirmed, {impl['added']} added.")
+        return text
 
 
 def _resolved(nodes: list[dict], edges: list[dict]) -> Resolved:
@@ -72,6 +77,11 @@ def _resolved(nodes: list[dict], edges: list[dict]) -> Resolved:
 SCIP_BY = "scip"
 # the nodes a use reads or writes (the native engine's `kind`)
 _STATE_KINDS = frozenset({"variable", "property", "constant", "field"})
+# a type -> a type it is written from or satisfies (Go: a struct that embeds
+# a type has its methods, and so satisfies what that type does)
+_HERITAGE_RELATIONS = frozenset({"inherits", "extends", "implements", "mixes_in", "embeds"})
+# the kinds of symbol a type implements rather than inherits (`scip.KINDS`)
+_IMPLEMENTED_KINDS = frozenset({"Interface", "Trait", "Protocol", "TypeClass", "Concept"})
 _WRITE_OPERATORS = ("=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=",
                     "??=", "&^=", "++", "--")
 # how far a SCIP definition's line may be from the node's (a decorator, a comment
@@ -98,6 +108,13 @@ def _precise(nodes: list[dict], base: Resolved) -> Resolved:
       **contradicted**: a copy with ``confidence: AMBIGUOUS`` and
       ``scip: "contradicted"``. It is never removed.
 
+    What the index says implements what (a symbol's ``is_implementation``
+    relationships) is read the same way: a method and the method it is written
+    for are a ``dispatches_to`` edge from the declaration to the
+    implementation, a type and the type it satisfies ``implements`` (or
+    ``inherits``), confirmed where the graph has the edge and added where it
+    does not; one that a chain of the others already says is left out.
+
     Nothing changes without an index; the result is cached on the identity of
     the lists and of the index (which ``scip.load`` caches on its files)."""
     from . import scip
@@ -120,6 +137,108 @@ def _site_line(e: dict) -> int | None:
     raw = str(e.get("source_location") or "")
     digits = raw.lstrip("Ll").split("-")[0].split(":")[0]
     return int(digits) if digits.isdigit() else None
+
+
+class _Owners:
+    """The node a line of a file belongs to: the innermost definition whose
+    span holds it, else the file's own node."""
+
+    def __init__(self, nodes: list[dict]) -> None:
+        self.nodes = nodes
+        self.by_file = _nodes_by_file(nodes)
+        self.owners: dict[tuple[str, int], str | None] = {}
+        # a native graph's nodes carry their spans: (start, end, id) per file,
+        # and the file's own node for what no definition holds
+        self.regions: dict[str, tuple[list[tuple[int, int, str]], str | None] | None] = {}
+
+    def spans_of(self, file: str) -> tuple[list[tuple[int, int, str]], str | None] | None:
+        if file not in self.regions:
+            rows, hub = [], None
+            for n in self.by_file.get(file, []):
+                if _is_file_hub_node(n):
+                    hub = _node_id(n)
+                    continue
+                try:
+                    end = int(n.get("end_line") or 0)
+                    start = int(n.get("region_start") or _node_line(n))
+                except (TypeError, ValueError):
+                    continue
+                if end >= start > 0:
+                    rows.append((start, end, _node_id(n)))
+            self.regions[file] = (rows, hub) if rows else None
+        return self.regions[file]
+
+    def of(self, file: str, line: int) -> str | None:
+        key = (file, line)
+        if key not in self.owners:
+            known = self.spans_of(file)
+            if known is not None:
+                rows, hub = known
+                inside = [r for r in rows if r[0] <= line <= r[1]]
+                self.owners[key] = (min(inside, key=lambda r: (r[1] - r[0], -r[0]))[2]
+                                    if inside else hub)
+            else:
+                n = (_node_for_location(self.nodes, file, line, line)
+                     if self.by_file.get(file) else None)
+                self.owners[key] = _node_id(n) if n is not None else None
+        return self.owners[key]
+
+
+# (id(nodes), id(index)) -> (nodes, index, the uses)
+_EXTERNAL_CACHE: dict[tuple[int, int], tuple[list[dict], Any, dict]] = {}
+
+
+def _external_uses(nodes: list[dict]) -> dict[str, Any] | None:
+    """The uses of other packages' symbols the project's SCIP index records,
+    None without an index: ``{"tools": [...], "packages": {(manager, name,
+    version): {symbol: {"files": {file: uses}, "by": {node id: file}}}}}``.
+
+    A symbol is another package's when the index defines it nowhere in the
+    project, the compiler did not write it under a type of the project
+    (``Index.synthetic``) and its package is none the project's definitions
+    are of. Imports and the names of modules and packages themselves are left
+    out: what is counted is a use of something a package holds. A lower bound,
+    as the index is: a use under an alias is not read (``mismatched``)."""
+    from . import scip
+
+    index = scip.load()
+    if index is None or not index.documents:
+        return None
+    ident = (id(nodes), id(index))
+    hit = _EXTERNAL_CACHE.get(ident)
+    if hit is not None and hit[0] is nodes and hit[1] is index:
+        return hit[2]
+    own = {scip.package_of(s)[:2] for s in index.defs}
+    owner = _Owners(nodes).of
+    external: dict[str, tuple[str, str, str] | None] = {}
+    packages: dict[tuple[str, str, str], dict[str, dict[str, Any]]] = {}
+    for occ in index.refs:
+        if occ.roles & (scip.DEFINITION | scip.IMPORT):
+            continue
+        pkg = external.get(occ.symbol, ())
+        if pkg == ():
+            pkg = None
+            where = scip.package_of(occ.symbol)
+            desc = scip.descriptor(occ.symbol).rstrip()
+            if (where[1] and where[:2] not in own and desc
+                    and not desc.endswith(("/", "__init__:"))
+                    and scip.bare_name(occ.symbol)
+                    and not index.defs_of(occ.symbol) and not index.synthetic(occ.symbol)):
+                pkg = where
+            external[occ.symbol] = pkg
+        if pkg is None:
+            continue
+        row = packages.setdefault(pkg, {}).setdefault(  # type: ignore[arg-type]
+            occ.symbol, {"files": {}, "by": {}})
+        row["files"][occ.file] = row["files"].get(occ.file, 0) + 1
+        src = owner(occ.file, occ.line)
+        if src is not None:
+            row["by"].setdefault(src, occ.file)
+    out = {"tools": list(index.tools), "packages": packages}
+    if len(_EXTERNAL_CACHE) >= _PRECISE_CACHE_MAX:
+        _EXTERNAL_CACHE.pop(next(iter(_EXTERNAL_CACHE)), None)
+    _EXTERNAL_CACHE[ident] = (nodes, index, out)
+    return out
 
 
 def _apply_scip(nodes: list[dict], base: Resolved, index: Any) -> Resolved:
@@ -169,40 +288,7 @@ def _apply_scip(nodes: list[dict], base: Resolved, index: Any) -> Resolved:
         def_node[symbol] = frozenset(got)
         return def_node[symbol]
 
-    owners: dict[tuple[str, int], str | None] = {}
-    # a native graph's nodes carry their spans: (start, end, id) per file, and
-    # the file's own node for what no definition holds
-    regions: dict[str, tuple[list[tuple[int, int, str]], str | None] | None] = {}
-
-    def spans_of(file: str) -> tuple[list[tuple[int, int, str]], str | None] | None:
-        if file not in regions:
-            rows, hub = [], None
-            for n in by_file.get(file, []):
-                if _is_file_hub_node(n):
-                    hub = _node_id(n)
-                    continue
-                try:
-                    end = int(n.get("end_line") or 0)
-                    start = int(n.get("region_start") or _node_line(n))
-                except (TypeError, ValueError):
-                    continue
-                if end >= start > 0:
-                    rows.append((start, end, _node_id(n)))
-            regions[file] = (rows, hub) if rows else None
-        return regions[file]
-
-    def owner(file: str, line: int) -> str | None:
-        key = (file, line)
-        if key not in owners:
-            known = spans_of(file)
-            if known is not None:
-                rows, hub = known
-                inside = [r for r in rows if r[0] <= line <= r[1]]
-                owners[key] = min(inside, key=lambda r: (r[1] - r[0], -r[0]))[2] if inside else hub
-            else:
-                n = _node_for_location(nodes, file, line, line) if by_file.get(file) else None
-                owners[key] = _node_id(n) if n is not None else None
-        return owners[key]
+    owner = _Owners(nodes).of
 
     lines_of: dict[str, list[str] | None] = {}
 
@@ -232,6 +318,10 @@ def _apply_scip(nodes: list[dict], base: Resolved, index: Any) -> Resolved:
             return "calls"
         if tgt not in state:
             return "references"
+        # an index that marks a write says so; a read it marks says nothing
+        # (scip-go and scip-python mark every use a read, writes too)
+        if occ.roles & scip.WRITE:
+            return "writes"
         if rest.startswith(_WRITE_OPERATORS) and not rest.startswith(("==", "=>")):
             return "writes"
         if occ.file.endswith(".go") and rest.startswith(":") and not rest.startswith(":="):
@@ -285,10 +375,93 @@ def _apply_scip(nodes: list[dict], base: Resolved, index: Any) -> Resolved:
             cur = parent.get(cur)
         return False
 
+    # --- implementations: what the index says is written for what -----------------
+    heritage: dict[tuple[str, str], list[int]] = {}
+    dispatch: dict[tuple[str, str], list[int]] = {}
+    for i, e in enumerate(base.edges):
+        r = _rel(e)
+        if r in _HERITAGE_RELATIONS:
+            heritage.setdefault(_edge_ends(e), []).append(i)
+        elif r in _DISPATCH_RELATIONS:
+            dispatch.setdefault(_edge_ends(e), []).append(i)
+    # (impl type, base type) -> the base's symbol; (base method, impl method)
+    said_types: dict[tuple[str, str], str] = {}
+    said_methods: set[tuple[str, str]] = set()
+    for sym, info in index.info.items():
+        if not info.implements:
+            continue
+        mine = node_of(sym)
+        if len(mine) != 1:
+            continue
+        impl = next(iter(mine))
+        is_type = sym.rstrip().endswith("#")
+        for base_sym in info.implements:
+            if base_sym.rstrip().endswith("#") != is_type:
+                continue
+            theirs = node_of(base_sym)
+            if len(theirs) != 1 or impl in theirs:
+                continue
+            if is_type:
+                said_types.setdefault((impl, next(iter(theirs))), base_sym)
+            else:
+                said_methods.add((next(iter(theirs)), impl))
+
+    def without_chains(said: set[tuple[str, str]],
+                       have: set[tuple[str, str]]) -> list[tuple[str, str]]:
+        """The pairs of ``said`` the graph lacks and no chain of the others
+        says: an indexer lists every base of a type (and every declaration a
+        method is written for), the nearest and the ones above it."""
+        nxt: dict[str, set[str]] = {}
+        for a, b in said | have:
+            nxt.setdefault(a, set()).add(b)
+
+        def reaches(start: str, goal: str) -> bool:
+            seen, todo = {start}, [start]
+            while todo:
+                for n in nxt.get(todo.pop(), ()):
+                    if n == goal:
+                        return True
+                    if n not in seen:
+                        seen.add(n)
+                        todo.append(n)
+            return False
+
+        return sorted((a, b) for a, b in said - have
+                      if not any(mid != b and reaches(mid, b) for mid in nxt.get(a, ())))
+
+    impl_confirmed: set[int] = set()
+    for pair in said_methods:
+        impl_confirmed.update(dispatch.get(pair, ()))
+    for pair in said_types:
+        impl_confirmed.update(heritage.get(pair, ()))
+    file_of = {_node_id(n): _node_file(n) for n in nodes}
+    impl_added: list[dict] = []
+
+    def said_edge(src: str, tgt: str, relation: str, at: str, **extra: str) -> None:
+        impl_added.append({
+            "source": src, "target": tgt, "relation": relation, "confidence": "EXTRACTED",
+            "source_file": _norm_relpath(str(file_of.get(at) or "")),
+            "source_location": f"L{def_line[at]}" if at in def_line else "",
+            **extra, "resolved_by": SCIP_BY, "scip": "added",
+        })
+
+    for decl, impl in without_chains(said_methods, set(dispatch)):
+        said_edge(decl, impl, "dispatches_to", impl, context="override")
+        # a use the index binds to the implementation confirms the graph's
+        # edge to the declaration, as with the graph's own dispatch edges
+        overrider_of.setdefault(impl, set()).add(decl)
+    for impl, base_node in without_chains(set(said_types), set(heritage)):
+        kind = index.info[said_types[(impl, base_node)]].kind if \
+            said_types[(impl, base_node)] in index.info else ""
+        said_edge(impl, base_node,
+                  "implements" if kind in _IMPLEMENTED_KINDS else "inherits", impl)
+
     # what the index names at each site: (file, line) -> [(name, nodes, outside)]
     sites: dict[tuple[str, int], list[tuple[str, frozenset[str], bool]]] = {}
     confirmed: set[int] = set()
-    added: dict[tuple[str, str], dict] = {}
+    # one edge per pair; of state, one per pair and relation (a definition
+    # that reads a field and writes it has both)
+    added: dict[tuple[str, str, str], dict] = {}
     names: dict[str, str] = {}
     # the uses, one per range and name: scip-typescript writes both accessors
     # of a property (`<get>body`, `<set>body`) at every use of it, which is
@@ -325,11 +498,14 @@ def _apply_scip(nodes: list[dict], base: Resolved, index: Any) -> Resolved:
             continue
         # a use of one of several namesakes adds no edge: which one is not said
         tgt = next(iter(tgts))
-        if len(tgts) == 1 and (src, tgt) not in added and not (
+        if len(tgts) != 1 or (src, tgt, "") in added:
+            continue
+        rel_ = relation(occ, tgt) if tgt in state else ""
+        if (src, tgt, rel_) not in added and not (
                 def_line.get(src) == occ.line and holds(tgt, src)):
-            added[(src, tgt)] = {
+            added[(src, tgt, rel_)] = {
                 "source": src, "target": tgt,
-                "relation": relation(occ, tgt),
+                "relation": rel_ or relation(occ, tgt),
                 "confidence": "EXTRACTED", "source_file": occ.file,
                 "source_location": f"L{occ.line}", "resolved_by": SCIP_BY, "scip": "added",
             }
@@ -371,17 +547,21 @@ def _apply_scip(nodes: list[dict], base: Resolved, index: Any) -> Resolved:
         # uses whose source text is not their symbol's name: not read
         "mismatched": index.mismatched,
     }
+    if index.info:
+        precision["implementations"] = {"confirmed": len(impl_confirmed),
+                                        "added": len(impl_added)}
     if index.errors:
         precision["errors"] = index.errors
-    if not (confirmed or added or contradicted):
+    if not (confirmed or added or contradicted or impl_confirmed or impl_added):
         return Resolved(base.edges, precision)
     out: list[dict] = []
     for i, e in enumerate(base.edges):
-        if i in confirmed:
+        if i in confirmed or i in impl_confirmed:
             out.append({**e, "confidence": "EXTRACTED", "scip": "confirmed"})
         elif i in contradicted:
             out.append({**e, "confidence": "AMBIGUOUS", "scip": "contradicted"})
         else:
             out.append(e)
     out += added.values()
+    out += impl_added
     return Resolved(out, precision)

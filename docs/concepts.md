@@ -73,6 +73,60 @@ edges the index has an answer for go where it says, and 92.8% of the uses it
 binds to a definition of the graph have an edge (click 97.7% / 91.3%,
 fastapi-template 100% / 92.4%).
 
+### Beyond the uses: implementations, packages, signatures
+
+An index says more than what each name is bound to, and graphlore reads four
+more things of it, again at read time and never into graph.json. Which of them
+an indexer writes differs, so each was counted first, on an index of one
+repository per indexer (`benchmarks/scip_fields.py`):
+
+| Repository | Indexer | Uses marked read or write | Kind | Signature | Documentation | `is_implementation` | External symbols |
+|---|---|---|---:|---:|---:|---:|---:|
+| chi | scip-go 0.2.10 | every use a read, no write | 100% | 100% | 6% | 127 | 6 |
+| ripgrep | rust-analyzer 1.97 | none | 100% | 100% | 18% | 0 | 0 |
+| commander | scip-typescript 0.6.2 | none | 100% | in the documentation | 100% | 13 | 0 |
+| httpx | scip-python 0.6.8 | every use a read, no write | 0% | in the documentation | 70% | 131 | 278 |
+
+- **Implementations and overrides.** A symbol's `is_implementation`
+  relationships name what it is written for: a method and the declaration it
+  implements or overrides are a `dispatches_to` edge from the declaration to
+  the implementation, a type and the type it satisfies `implements` (or
+  `inherits`, when the index does not call the base an interface, trait or
+  protocol). An edge the graph has is confirmed; one it lacks is added
+  (`resolved_by: "scip"`). An indexer lists every base of a type and every
+  declaration above a method, so a pair a chain of the others already says is
+  left out (a Go struct that satisfies an interface through the struct it
+  embeds). `resolved_edges.precision.implementations` counts both. This is
+  what Go needs most: its interfaces are satisfied without being named, so the
+  engine writes no dispatch edge there, and on chi the index adds 34 (`Router.Get`
+  to `Mux.Get`) and 5 `implements`; `graphlore_impact` and the call paths of
+  shared state walk them. On httpx and commander the engine already has every
+  one the index names (107 and 4 confirmed, none added); rust-analyzer writes
+  no relationships.
+- **Reads and writes.** A use the index marks a write is a `writes` edge.
+  A read it marks says nothing: scip-go and scip-python mark every use a read,
+  the writes too, so what a use of a field or variable is still comes from the
+  source after the name (below). A definition that both reads and writes one
+  gets both edges.
+- **Packages and versions.** A symbol the index defines nowhere in the project
+  belongs to another package, which its name carries with the version (`gomod
+  github.com/golang/go/src go1.24`, `python click 8.5.0`, `cargo regex-syntax
+  0.8.12`). `graphlore_package_apis` adds them as `precise`: per package and
+  version the symbols used, and for one package (named by its name, or by the
+  module or import path: `net/http`) each symbol with the definitions that use
+  it. Imports and the names of modules themselves are not counted.
+- **Signatures and documentation.** `graphlore_node_details` adds `scip`: the
+  symbol's kind, the signature the compiler gives it (inferred types included;
+  scip-typescript and scip-python write it as a code block of the
+  documentation, which is read as the signature), its documentation and what
+  it implements.
+
+An index is of the source it was made from. `graphlore_freshness` reports, as
+`scip`, the documents whose file changed after the index file was written
+(modification times, no git), and `graphlore_node_details` marks such a node's
+answer `stale`: its uses that no longer stand where the index says are left
+out as mismatched, silently otherwise.
+
 ### Go and C#
 
 ```bash
@@ -110,8 +164,8 @@ takes both:
   (mx *Mux) Route(`) adds nothing: the containment edge already says it;
 - a byte-order mark is no character of the first line.
 
-Neither indexer marks a use as a read or a write, so an added edge takes its
-relation from the source after the name: `calls` after a `(`; to a field,
+Neither indexer tells a read from a write (scip-go marks every use a read),
+so an added edge takes its relation from the source after the name: `calls` after a `(`; to a field,
 property or variable, `writes` after an assignment (`=`, `+=`, `++`) or as a
 Go composite literal's key, else `reads`; else `references`.
 

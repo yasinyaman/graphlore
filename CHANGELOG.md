@@ -7,6 +7,27 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **A SCIP index says more than what a name is bound to, and graphlore reads
+  it.** Still at read time, never into graph.json, and only when the project
+  has an index:
+  - *Implementations and overrides.* A symbol's `is_implementation`
+    relationships become edges: `dispatches_to` from a declaration to the
+    method written for it, `implements` / `inherits` between types, confirmed
+    where the graph has them and added where it does not
+    (`resolved_edges.precision.implementations`). Go gains the most: its
+    interfaces are satisfied without being named, so the engine writes no
+    dispatch edge there; on chi scip-go's index adds 34 (`Router.Get` to
+    `Mux.Get`) and `graphlore_impact` walks them.
+  - *Packages and versions.* `graphlore_package_apis` adds `precise`: each
+    package the index names with its version, and for one package its symbols,
+    most used first, with the definitions that use each and its signature.
+  - *Signatures and documentation.* `graphlore_node_details` adds `scip`: the
+    symbol's kind, the signature the compiler gives it, its documentation and
+    what it implements.
+  - *A stale index is said.* `graphlore_freshness` adds `scip`: the documents
+    whose file changed after the index was written.
+  `benchmarks/scip_fields.py` counts what each indexer fills; the table is in
+  `docs/concepts.md`.
 - **Go's conversions, generics and iterators, and Ruby's bare calls**
   (native engine 0.5.81): all 318 Go and 37 Ruby conformance cases hold.
   Go conversion arguments are references, package function values win over
@@ -17,6 +38,11 @@ All notable changes to this project are documented here. The format is based on
   In Ruby a bare call no longer guesses a module method of the same name.
 
 ### Changed
+- **Edges a SCIP index adds to a field or variable are one per relation.** A
+  definition that both reads and writes it gets a `reads` and a `writes` edge
+  (it had only the first use's), and a use the index itself marks a write is a
+  `writes` edge. `resolved_edges.precision.added` counts the edges, so it is a
+  little higher than before on such projects.
 - **C#'s binding and overload rules are covered end to end** (native engine
   0.5.81): all 397 C# conformance cases hold. Member lookup now respects static
   versus instance receivers, overrides and inaccessible candidates; overloads
@@ -151,6 +177,11 @@ All notable changes to this project are documented here. The format is based on
   an import runs, but an edge whose source it cannot match is kept as
   `unclassified`; review and layer replies no longer carry rejected-import
   lists. The unused `GRAPH_REPORT.md` resource fallback was removed too.
+
+### Fixed
+- **A SCIP document of a dotfile keeps its dot.** `.prettierrc.js` was read as
+  `prettierrc.js`, a file the project does not have, so its uses were never
+  checked against the source.
 
 ## [0.9.0] - 2026-11-29
 

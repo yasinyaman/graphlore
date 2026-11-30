@@ -10844,11 +10844,25 @@ def _scip_occ(rng, symbol, roles=0, typed=False):
     return r + _pb(2, symbol) + (_pb(3, roles) if roles else b"")
 
 
-def _scip_index(root, docs):
+def _scip_sym(symbol, kind=0, signature="", docs=(), implements=(), display=""):
+    """One ``SymbolInformation`` message."""
+    out = _pb(1, symbol) + b"".join(_pb(3, d) for d in docs)
+    out += b"".join(_pb(4, _pb(1, s) + _pb(3, 1)) for s in implements)
+    if kind:
+        out += _pb(5, kind)
+    if display:
+        out += _pb(6, display)
+    if signature:
+        out += _pb(7, _pb(5, signature))
+    return out
+
+
+def _scip_index(root, docs, symbols=None, external=()):
     meta = _pb(2, _pb(1, "scip-test")) + _pb(3, root.as_uri())
-    body = b"".join(_pb(2, _pb(1, path) + b"".join(_pb(2, o) for o in occs))
+    body = b"".join(_pb(2, _pb(1, path) + b"".join(_pb(2, o) for o in occs)
+                        + b"".join(_pb(3, s) for s in (symbols or {}).get(path, ())))
                     for path, occs in docs.items())
-    return _pb(1, meta) + body
+    return _pb(1, meta) + body + b"".join(_pb(3, s) for s in external)
 
 
 _SYM = "scip-python python demo 1 `pkg.b`/"
@@ -11104,32 +11118,263 @@ def test_scip_adds_reads_and_writes_of_state(tmp_path, monkeypatch):
         "package m\ntype C struct{ Use string }\n"
         'func New() *C { return &C{Use: "x"} }\n'
         'func Get(c *C) string { c.Use = "y"; return c.Use }\n'
-        "func Read(c *C) string { return c.Use }\n", encoding="utf-8")
+        "func Read(c *C) string { return c.Use }\n"
+        "func Mark(c *C) string { return c.Use }\n", encoding="utf-8")
 
     def node(nid, label, line, kind, end=None):
         return {"id": nid, "label": label, "source_file": "c.go", "source_location": f"L{line}",
                 "file_type": "code", "end_line": end or line, "kind": kind}
 
-    nodes = [node("f", "c.go", 1, "file", 5), node("c", "C", 2, "struct"),
+    nodes = [node("f", "c.go", 1, "file", 6), node("c", "C", 2, "struct"),
              node("use", ".Use", 2, "property"), node("new", "New()", 3, "function"),
-             node("get", "Get()", 4, "function"), node("read", "Read()", 5, "function")]
+             node("get", "Get()", 4, "function"), node("read", "Read()", 5, "function"),
+             node("mark", "Mark()", 6, "function")]
     links = [{"source": s, "target": t, "relation": "contains"}
-             for s, t in [("f", "c"), ("c", "use"), ("f", "new"), ("f", "get"), ("f", "read")]]
+             for s, t in [("f", "c"), ("c", "use"), ("f", "new"), ("f", "get"), ("f", "read"),
+                          ("f", "mark")]]
     _write_graph(tmp_path, {"nodes": nodes, "links": links})
     occs = [_scip_occ(r, _GO + sym, roles=1) for r, sym in [
         ([1, 5, 6], "C#"), ([1, 17, 20], "C#Use."), ([2, 5, 8], "New()."),
-        ([3, 5, 8], "Get()."), ([4, 5, 9], "Read().")]]
-    occs += [_scip_occ(r, _GO + "C#Use.") for r in ([2, 26, 29], [3, 26, 29], [3, 46, 49],
-                                                   [4, 34, 37])]
+        ([3, 5, 8], "Get()."), ([4, 5, 9], "Read()."), ([5, 5, 9], "Mark().")]]
+    # (scip-go marks every use a read, the writes too: a read role says nothing)
+    occs += [_scip_occ(r, _GO + "C#Use.", roles=8) for r in ([2, 26, 29], [3, 26, 29],
+                                                            [3, 46, 49], [4, 34, 37])]
+    # an indexer that marks a write is believed, whatever follows the name
+    occs.append(_scip_occ([5, 34, 37], _GO + "C#Use.", roles=4))
     (tmp_path / "index.scip").write_bytes(_scip_index(tmp_path, {"c.go": occs}))
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     monkeypatch.delenv("GRAPHLORE_SCIP", raising=False)
     server._GRAPH_CACHE.clear()
     nodes, edges = server._nodes_edges(server._load_graph())
-    added = {(e["source"], e["target"]): e["relation"]
+    added = {(e["source"], e["target"], e["relation"])
              for e in resolve._resolved(nodes, edges).edges if e.get("scip") == "added"}
-    # a composite literal's key and an assignment write the field; a use reads it
-    assert added == {("new", "use"): "writes", ("get", "use"): "writes", ("read", "use"): "reads"}
+    # a composite literal's key and an assignment write the field; a use reads
+    # it; a definition that does both has both edges
+    assert added == {("new", "use", "writes"), ("get", "use", "writes"), ("get", "use", "reads"),
+                     ("read", "use", "reads"), ("mark", "use", "writes")}
+
+
+def _scip_shapes(tmp_path, monkeypatch, extra_links=()):
+    """A Go interface, two types that satisfy it (one by embedding the other)
+    and an index that says so, as scip-go does."""
+    (tmp_path / "s.go").write_text(
+        "package m\ntype Shape interface {\n\tArea() int\n}\ntype Base struct{}\n"
+        "func (Base) Area() int { return 1 }\ntype Sq struct{ Base }\n"
+        "func (Sq) Area() int { return 2 }\nfunc Use(s Shape) int { return s.Area() }\n"
+        "func Direct(q Sq) int { return q.Area() }\n", encoding="utf-8")
+
+    def node(nid, label, line, kind, end=None):
+        return {"id": nid, "label": label, "source_file": "s.go", "source_location": f"L{line}",
+                "file_type": "code", "end_line": end or line, "kind": kind}
+
+    nodes = [node("f", "s.go", 1, "file", 10), node("shape", "Shape", 2, "interface", 4),
+             node("sarea", ".Area()", 3, "method"), node("base", "Base", 5, "struct"),
+             node("barea", ".Area()", 6, "method"), node("sq", "Sq", 7, "struct"),
+             node("qarea", ".Area()", 8, "method"), node("use", "Use()", 9, "function"),
+             node("direct", "Direct()", 10, "function")]
+    links = [{"source": s, "target": t, "relation": r} for s, t, r in [
+        ("f", "shape", "contains"), ("f", "base", "contains"), ("f", "sq", "contains"),
+        ("f", "use", "contains"), ("f", "direct", "contains"), ("shape", "sarea", "method"),
+        ("base", "barea", "method"), ("sq", "qarea", "method"), ("sq", "base", "embeds")]]
+    links += [{"source": s, "target": "sarea", "relation": "calls", "confidence": "INFERRED",
+               "source_file": "s.go", "source_location": f"L{line}"}
+              for s, line in (("use", 9), ("direct", 10))]
+    links += list(extra_links)
+    _write_graph(tmp_path, {"nodes": nodes, "links": links})
+    occs = [_scip_occ(r, _GO + sym, roles=1) for r, sym in [
+        ([1, 5, 10], "Shape#"), ([2, 1, 5], "Shape#Area."), ([4, 5, 9], "Base#"),
+        ([5, 12, 16], "Base#Area()."), ([6, 5, 7], "Sq#"), ([7, 10, 14], "Sq#Area()."),
+        ([8, 5, 8], "Use()."), ([9, 5, 11], "Direct().")]]
+    # the interface's method where it is called through the interface, the
+    # type's own where it is called on the type
+    occs += [_scip_occ([8, 33, 37], _GO + "Shape#Area.", roles=8),
+             _scip_occ([9, 33, 37], _GO + "Sq#Area().", roles=8)]
+    symbols = [
+        _scip_sym(_GO + "Shape#", kind=21, signature="type Shape interface { Area() int }",
+                  docs=["Shape is anything with an area."]),
+        _scip_sym(_GO + "Base#", kind=49, implements=[_GO + "Shape#", _STD + "Handler#"]),
+        # (every interface a type satisfies is listed, the one it has through
+        # the type it embeds too)
+        _scip_sym(_GO + "Sq#", kind=49, implements=[_GO + "Shape#"]),
+        _scip_sym(_GO + "Base#Area().", kind=26, signature="func (Base).Area() int",
+                  implements=[_GO + "Shape#Area."]),
+        _scip_sym(_GO + "Sq#Area().", kind=26, signature="func (Sq).Area() int",
+                  implements=[_GO + "Shape#Area."]),
+        _scip_sym("local 4", kind=61),
+    ]
+    (tmp_path / "index.scip").write_bytes(
+        _scip_index(tmp_path, {"s.go": occs}, {"s.go": symbols},
+                    external=[_scip_sym(_STD + "Handler#", docs=["```go\ntype Handler\n```"])]))
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.delenv("GRAPHLORE_SCIP", raising=False)
+    server._GRAPH_CACHE.clear()
+    server._SPAN_CACHE.clear()
+    return server._nodes_edges(server._load_graph())
+
+
+def test_scip_reader_keeps_what_the_index_says_of_a_symbol(tmp_path, monkeypatch):
+    import os
+
+    from graphlore import scip
+
+    _scip_shapes(tmp_path, monkeypatch)
+    idx = scip.load()
+    assert idx is not None and "local 4" not in idx.info
+    shape = idx.info[_GO + "Shape#"]
+    assert (shape.kind, shape.shown_signature()) == ("Interface",
+                                                     "type Shape interface { Area() int }")
+    assert shape.prose() == "Shape is anything with an area."
+    assert idx.info[_GO + "Sq#Area()."].implements == (_GO + "Shape#Area.",)
+    # a library's symbol: named by its package, its signature a code block of
+    # its documentation (as scip-typescript and scip-python write it)
+    assert idx.externals == {_STD + "Handler#"}
+    assert idx.info[_STD + "Handler#"].shown_signature() == "type Handler"
+    assert idx.info[_STD + "Handler#"].prose() == ""
+    assert scip.package_of(_STD + "Handler#") == ("gomod", "github.com/golang/go/src", "go1.24")
+    assert scip.package_of(_CS + "X#") == ("nuget", "", "") and scip.package_of("local 4")[1] == ""
+    # the symbol defined where a node is, by file, line and name
+    assert idx.symbol_at("s.go", 8, "Area") == _GO + "Sq#Area()."
+    assert idx.symbol_at("s.go", 8, "Other") is None and idx.symbol_at("x.go", 8, "Area") is None
+    # a document is stale once its file changes after the index was written
+    assert idx.stale(tmp_path) == []
+    later = (tmp_path / "index.scip").stat().st_mtime + 60
+    os.utime(tmp_path / "s.go", (later, later))
+    assert idx.stale(tmp_path) == ["s.go"]
+    # a document of a dotfile keeps its dot
+    dotted = scip.Index()
+    (tmp_path / ".conf.py").write_text("x = 1\n", encoding="utf-8")
+    scip.read_index(_scip_index(tmp_path, {"./.conf.py": [
+        _scip_occ([0, 0, 1], _SYM + "x.", roles=1)]}), tmp_path, dotted, "d")
+    assert dotted.defs[_SYM + "x."] == (".conf.py", 1)
+
+
+def test_scip_relationships_give_dispatch_and_implements_edges(tmp_path, monkeypatch):
+    from graphlore import resolve
+
+    nodes, edges = _scip_shapes(tmp_path, monkeypatch)
+    r = resolve._resolved(nodes, edges)
+    said = {(e["source"], e["target"], e["relation"]) for e in r.edges
+            if e.get("scip") == "added" and e["relation"] != "references"}
+    # the interface's method to each method written for it; a type to the
+    # interface, but not the one that has it through the type it embeds, and
+    # nothing to a library's interface (no node)
+    assert said == {("sarea", "barea", "dispatches_to"), ("sarea", "qarea", "dispatches_to"),
+                    ("base", "shape", "implements")}
+    row = next(e for e in r.edges if e["target"] == "qarea" and e["relation"] == "dispatches_to")
+    assert (row["context"], row["resolved_by"], row["source_location"]) == (
+        "override", "scip", "L8")
+    assert r.precision["implementations"] == {"confirmed": 0, "added": 3}
+    assert "Implementations and overrides the index names: 0 confirmed, 3 added" in r.note()
+    # a use the index binds to the implementation confirms the graph's edge to
+    # the declaration it is written for, through the edge the index added
+    calls = {e["source"]: e for e in r.edges if e["relation"] == "calls"}
+    assert calls["use"]["scip"] == calls["direct"]["scip"] == "confirmed"
+    assert r.precision["contradicted"] == 0
+    # the tools walk it: what the interface's method can run
+    data = json.loads(server.graphlore_impact("sarea", direction="dependencies", hops=1,
+                                              as_json=True))
+    assert [(x["node"], x["relation"], x["resolved_by"]) for x in data["impacted"]] == [
+        ("Base.Area()", "dispatches_to", "scip"), ("Sq.Area()", "dispatches_to", "scip")]
+
+    # an edge the graph already has is confirmed, not added again
+    (tmp_path / "again").mkdir()
+    nodes, edges = _scip_shapes(tmp_path / "again", monkeypatch, extra_links=[
+        {"source": "sarea", "target": "qarea", "relation": "dispatches_to",
+         "confidence": "INFERRED"}])
+    r = resolve._resolved(nodes, edges)
+    assert r.precision["implementations"] == {"confirmed": 1, "added": 2}
+    have = [e for e in r.edges if e["target"] == "qarea" and e["relation"] == "dispatches_to"]
+    assert len(have) == 1 and have[0]["scip"] == "confirmed"
+    assert have[0]["confidence"] == "EXTRACTED"
+
+
+def _scip_app(tmp_path, monkeypatch):
+    """A Python file that uses a library, and an index that names the
+    library's symbol, package and version."""
+    (tmp_path / "app.py").write_text(
+        'import requests\n\n\ndef run():\n    return requests.get("u")\n', encoding="utf-8")
+    nodes = [{"id": "a", "label": "app.py", "source_file": "app.py", "source_location": "L1",
+              "file_type": "code"},
+             {"id": "run", "label": "run()", "source_file": "app.py", "source_location": "L4",
+              "file_type": "code", "end_line": 5, "kind": "function"}]
+    _write_graph(tmp_path, {"nodes": nodes, "links": [
+        {"source": "a", "target": "run", "relation": "contains"}]})
+    lib = "scip-python python requests 2.31.0 "
+    own = "scip-python python demo 1 app/"
+    occs = [_scip_occ([3, 4, 7], own + "run().", roles=1),
+            _scip_occ([0, 7, 15], lib + "requests/__init__:", roles=2),
+            _scip_occ([4, 11, 19], lib + "requests/__init__:", roles=8),   # the module: no API
+            _scip_occ([4, 20, 23], lib + "`requests.api`/get().", roles=8)]
+    symbols = [_scip_sym(own + "run().", kind=17, signature="def run() -> Response",
+                         docs=["Runs the request."])]
+    external = [_scip_sym(lib + "`requests.api`/get().", docs=[
+        "```python\n(function) def get(\n    url: str\n) -> Response\n```\nSends a GET."])]
+    (tmp_path / "index.scip").write_bytes(
+        _scip_index(tmp_path, {"app.py": occs}, {"app.py": symbols}, external))
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.delenv("GRAPHLORE_SCIP", raising=False)
+    server._GRAPH_CACHE.clear()
+    server._SPAN_CACHE.clear()
+
+
+def test_package_apis_adds_what_a_scip_index_names(tmp_path, monkeypatch):
+    _scip_app(tmp_path, monkeypatch)
+    data = json.loads(server.graphlore_package_apis(as_json=True))
+    assert [p["package"] for p in data["packages"]] == ["requests"]     # read from the source
+    assert data["precise"] == {"tools": ["scip-test"], "total": 1, "packages": [
+        {"package": "requests", "manager": "python", "version": "2.31.0", "symbols": 1,
+         "uses": 1, "top": ["get"]}]}
+    text = server.graphlore_package_apis()
+    assert "From the SCIP index (scip-test), by package and version:" in text
+    assert "requests 2.31.0 — 1 symbol(s), 1 use(s): get" in text
+
+    one = json.loads(server.graphlore_package_apis(package="requests", as_json=True))
+    assert one["symbols"] == ["get"] and one["precise"]["versions"] == ["requests 2.31.0"]
+    assert one["precise"]["symbols"] == [{
+        "symbol": "`requests.api`/get().", "name": "get", "uses": 1, "used_by": ["run()"],
+        "used_by_count": 1, "signature": "(function) def get( url: str ) -> Response"}]
+    assert one["untrusted_fields"] == ["precise.symbols[].signature"]
+    text = server.graphlore_package_apis(package="requests")
+    assert "=== repo text" in text and "`requests.api`/get(). — 1 use(s) by run()" in text
+    # the module or import path a symbol is under names it too, known to the
+    # source reader or not
+    by_module = json.loads(server.graphlore_package_apis(package="requests.api", as_json=True))
+    assert by_module["precise"]["total"] == 1 and by_module["file_count"] == 0
+    assert "error" in json.loads(server.graphlore_package_apis(package="nothing", as_json=True))
+
+    monkeypatch.setenv("GRAPHLORE_SCIP", "off")
+    assert "precise" not in json.loads(server.graphlore_package_apis(as_json=True))
+    assert "precise" not in json.loads(
+        server.graphlore_package_apis(package="requests", as_json=True))
+
+
+def test_node_details_and_freshness_read_the_scip_index(tmp_path, monkeypatch):
+    import os
+
+    _scip_app(tmp_path, monkeypatch)
+    detail = json.loads(server.graphlore_node_details("run", as_json=True))
+    assert detail["scip"] == {
+        "symbol": "scip-python python demo 1 app/run().", "package": "python demo 1",
+        "kind": "Function", "signature": "def run() -> Response",
+        "documentation": "Runs the request."}
+    assert detail["untrusted_fields"] == ["doc", "extra", "scip"]
+    text = server.graphlore_node_details("run")
+    assert "SCIP index: Function, python demo 1" in text and "def run() -> Response" in text
+    assert "scip" not in json.loads(server.graphlore_node_details("app.py", as_json=True))
+
+    fresh = json.loads(server.graphlore_freshness(as_json=True))
+    assert fresh["scip"]["stale"] is False and fresh["scip"]["documents"] == 1
+    assert "none changed since" in server.graphlore_freshness()
+    later = (tmp_path / "index.scip").stat().st_mtime + 60
+    os.utime(tmp_path / "app.py", (later, later))
+    behind = json.loads(server.graphlore_freshness(as_json=True))
+    assert behind["scip"]["stale_files"] == ["app.py"] and behind["scip"]["stale_file_count"] == 1
+    assert "is BEHIND: 1 of its 1 document(s)" in server.graphlore_freshness()
+    assert json.loads(server.graphlore_node_details("run", as_json=True))["scip"]["stale"] is True
+
+    monkeypatch.setenv("GRAPHLORE_SCIP", "off")
+    assert "scip" not in json.loads(server.graphlore_node_details("run", as_json=True))
+    assert "scip" not in json.loads(server.graphlore_freshness(as_json=True))
 
 
 def test_scip_reads_typescript_symbols(tmp_path, monkeypatch):
