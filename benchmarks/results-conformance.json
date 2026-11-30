@@ -1,6 +1,6 @@
 {
- "passed": 1495,
- "total": 1495,
+ "passed": 1507,
+ "total": 1509,
  "cases": [
   {
    "id": "python/module-function",
@@ -7618,6 +7618,102 @@
   },
   {
    "id": "csharp/attribute-generic-arity",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/deconstruct-nested",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/deconstruct-declared-type-wins",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/deconstruct-generic-out-types",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/deconstruct-discard-counts-in-arity",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/deconstruct-mixed-assigns-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/deconstruct-inherited",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/operator-true-false-of-the-declaring-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/instance-compound-assignment-operator",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/instance-increment-operator",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/extension-block-operator",
+   "ok": false,
+   "missing": [
+    [
+     "C.M",
+     "calls",
+     "VecExt.operator+"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/own-operator-before-extension-operator",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/extension-operator-closest-scope",
+   "ok": false,
+   "missing": [
+    [
+     "Inner.C.M",
+     "calls",
+     "InnerExt.operator+"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/tuple-equality-calls-element-operator",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/is-underscore-type",
    "ok": true,
    "missing": [],
    "unwanted": []

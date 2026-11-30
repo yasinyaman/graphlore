@@ -5275,6 +5275,70 @@ case('csharp', 'attribute-generic-arity', "a generic attribute's type arguments 
      [('Target', 'references', 'A.cs:App.MarkAttribute@4'), ('Target', 'references', 'Item'), ('Plain', 'references', 'A.cs:App.MarkAttribute@3')], [('Target', 'references', 'A.cs:App.MarkAttribute@3')],
      source='csharpstandard §23.2 (generic attribute classes since C# 11); Roslyn Binder_Attributes.cs', since='11')
 
+# C#, the last two files of the sweep: Roslyn's Binder_Deconstruct.cs and
+# Binder_Operators.cs, read by a smaller model, each case given to the
+# compiler (.NET 10 for the C# 14 ones), to Roslyn's binding and to the engine
+# before it was written here. The two extension-block operator cases are open:
+# the grammar reads an operator in an `extension` block as a local function
+# named `operator`.
+found_by("sweep")
+case('csharp', 'deconstruct-nested', 'a nested deconstruction var (a, (b, c)) = o calls Deconstruct of the type of the outer out parameter, as well as the outer one',
+     CS, {'A.cs': 'namespace App\n{\n    public class Inner { public void Deconstruct(out int x, out int y) { x = 0; y = 0; } }\n    public class Decoy { public void Deconstruct(out int x, out int y) { x = 0; y = 0; } }\n    public class Outer { public void Deconstruct(out int a, out Inner b) { a = 0; b = null; } }\n    public class Use\n    {\n        public int Run(Outer o) { var (a, (b, c)) = o; return a + b + c; }\n    }\n}\n'},
+     [('Use.Run', 'calls', 'Outer.Deconstruct'), ('Use.Run', 'calls', 'Inner.Deconstruct')], [('Use.Run', 'calls', 'Decoy.Deconstruct')],
+     source='Roslyn Binder_Deconstruct.cs, MakeDeconstructionConversion')
+case('csharp', 'deconstruct-declared-type-wins', '(Base a, int n) = (d, 1) gives a the written type Base: a.Go() is Base.Go, not the hiding Derived.Go',
+     CS, {'A.cs': 'namespace App\n{\n    public class Base { public void Go() { } }\n    public class Derived : Base { public new void Go() { } }\n    public class Use\n    {\n        public void Run(Derived d)\n        {\n            (Base a, int n) = (d, 1);\n            a.Go();\n        }\n    }\n}\n'},
+     [('Use.Run', 'calls', 'Base.Go')], [('Use.Run', 'calls', 'Derived.Go')],
+     source='Roslyn Binder_Deconstruct.cs, MakeMergedTupleType')
+case('csharp', 'deconstruct-generic-out-types', 'var (a, b) = p with p a Pair<Item> whose Deconstruct(out T a, out T b) gives a the type Item',
+     CS, {'A.cs': 'namespace App\n{\n    public class Item { public void Go() { } }\n    public class Decoy { public void Go() { } }\n    public class Pair<T> { public void Deconstruct(out T a, out T b) { a = default(T); b = default(T); } }\n    public class Use\n    {\n        public void Run(Pair<Item> p) { var (a, b) = p; a.Go(); }\n    }\n}\n'},
+     [('Use.Run', 'calls', 'Pair.Deconstruct'), ('Use.Run', 'calls', 'Item.Go')], [('Use.Run', 'calls', 'Decoy.Go')],
+     source='Roslyn Binder_Deconstruct.cs, MakeDeconstructInvocationExpression')
+case('csharp', 'deconstruct-discard-counts-in-arity', 'var (_, b) = p picks the two-out Deconstruct and b is typed by its second out parameter',
+     CS, {'A.cs': 'namespace App\n{\n    public class Item { public void Go() { } }\n    public class Decoy { public void Go() { } }\n    public class P\n    {\n        public void Deconstruct(out Decoy a, out Item b) { a = null; b = null; }\n        public void Deconstruct(out Decoy a, out Item b, out int c) { a = null; b = null; c = 0; }\n    }\n    public class Use\n    {\n        public void Run(P p) { var (_, b) = p; b.Go(); }\n    }\n}\n'},
+     [('Use.Run', 'calls', 'A.cs:App.P.Deconstruct@7'), ('Use.Run', 'calls', 'Item.Go')], [('Use.Run', 'calls', 'A.cs:App.P.Deconstruct@8'), ('Use.Run', 'calls', 'Decoy.Go')],
+     source='Roslyn Binder_Deconstruct.cs, MakeDeconstructInvocationExpression')
+case('csharp', 'deconstruct-mixed-assigns-member', '(Count, var b) = p writes the field Count of the class and types b by the second out parameter',
+     CS, {'A.cs': 'namespace App\n{\n    public class Item { public void Go() { } }\n    public class P { public void Deconstruct(out int a, out Item b) { a = 0; b = null; } }\n    public class Other { public int Count; }\n    public class Use\n    {\n        public int Count;\n        public void Run(P p) { (Count, var b) = p; b.Go(); }\n    }\n}\n'},
+     [('Use.Run', 'writes', 'Use.Count'), ('Use.Run', 'calls', 'P.Deconstruct'), ('Use.Run', 'calls', 'Item.Go')], [('Use.Run', 'reads', 'Use.Count'), ('Use.Run', 'writes', 'Other.Count')],
+     source='Roslyn Binder_Deconstruct.cs, BindDeconstructionVariables', since='10')
+case('csharp', 'deconstruct-inherited', 'var (x, y) = d with d : Derived, Derived : Base, calls Base.Deconstruct',
+     CS, {'A.cs': 'namespace App\n{\n    public class Base { public void Deconstruct(out int a, out int b) { a = 0; b = 0; } }\n    public class Derived : Base { }\n    public class Decoy { public void Deconstruct(out int a, out int b) { a = 0; b = 0; } }\n    public class Use { public void Run(Derived d) { var (x, y) = d; } }\n}\n'},
+     [('Use.Run', 'calls', 'Base.Deconstruct')], [('Use.Run', 'calls', 'Decoy.Deconstruct')],
+     source='Roslyn Binder_Deconstruct.cs, MakeDeconstructInvocationExpression')
+case('csharp', 'operator-true-false-of-the-declaring-type', "the operator true/false that `a && b` calls are looked up in the type that declares the selected `&`, not in the operand's own type",
+     CS, {'A.cs': 'namespace App\n{\n    public class B\n    {\n        public static B operator &(B x, B y) { return x; }\n        public static bool operator true(B x) { return true; }\n        public static bool operator false(B x) { return false; }\n    }\n\n    public class D : B\n    {\n        public static bool operator true(D x) { return true; }\n        public static bool operator false(D x) { return false; }\n    }\n\n    public class C\n    {\n        public void M(D a, D b)\n        {\n            var r = a && b;\n        }\n    }\n}\n'},
+     [('C.M', 'calls', 'B.operator&'), ('C.M', 'calls', 'B.operator false')], [('C.M', 'calls', 'D.operator false')],
+     source='Roslyn Binder_Operators.cs, IsValidUserDefinedConditionalLogicalOperator')
+case('csharp', 'instance-compound-assignment-operator', "a C# 14 instance compound operator `void operator +=(T)` of the left operand's type is what `a += b` calls, before any static `operator +` (also an inherited one)",
+     CS, {'A.cs': 'namespace App\n{\n    public class Base\n    {\n        public static Base operator +(Base a, Base b) { return a; }\n    }\n\n    public class Vec : Base\n    {\n        public void operator +=(Vec b) { }\n    }\n\n    public class Other\n    {\n        public void operator +=(Other b) { }\n    }\n\n    public class C\n    {\n        public void M(Vec a, Vec b)\n        {\n            a += b;\n        }\n    }\n}\n'},
+     [('C.M', 'calls', 'Vec.operator+=')], [('C.M', 'calls', 'Base.operator+'), ('C.M', 'calls', 'Other.operator+=')],
+     source='Roslyn Binder_Operators.cs, BindCompoundAssignment (tryApplyUserDefinedInstanceOperator)', since='14')
+case('csharp', 'instance-increment-operator', "a C# 14 instance increment operator `void operator ++()` of the operand's type is what `c++;` calls, before an inherited static `operator ++`",
+     CS, {'A.cs': 'namespace App\n{\n    public class Base\n    {\n        public static Base operator ++(Base a) { return a; }\n    }\n\n    public class Counter : Base\n    {\n        public void operator ++() { }\n    }\n\n    public class Other\n    {\n        public void operator ++() { }\n    }\n\n    public class C\n    {\n        public void M(Counter c)\n        {\n            c++;\n        }\n    }\n}\n'},
+     [('C.M', 'calls', 'Counter.operator++')], [('C.M', 'calls', 'Base.operator++'), ('C.M', 'calls', 'Other.operator++')],
+     source='Roslyn Binder_Operators.cs, BindIncrementOperator (tryApplyUserDefinedInstanceOperator)', since='14')
+case('csharp', 'extension-block-operator', 'an operator declared in an `extension(T)` block is a candidate for `a + b` when the operand types declare none of their own',
+     CS, {'A.cs': 'namespace App\n{\n    public class Vec { }\n\n    public class Other { }\n\n    public static class VecExt\n    {\n        extension(Vec)\n        {\n            public static Vec operator +(Vec a, Vec b) { return a; }\n        }\n    }\n\n    public static class OtherExt\n    {\n        extension(Other)\n        {\n            public static Other operator +(Other a, Other b) { return a; }\n        }\n    }\n\n    public class C\n    {\n        public Vec M(Vec a, Vec b)\n        {\n            return a + b;\n        }\n    }\n}\n'},
+     [('C.M', 'calls', 'VecExt.operator+')], [('C.M', 'calls', 'OtherExt.operator+')],
+     source='Roslyn Binder_Operators.cs, BinaryOperatorExtensionOverloadResolution', since='14')
+case('csharp', 'own-operator-before-extension-operator', "an extension operator is tried only after the operand types' own operators found nothing: the type's own `operator +` wins over an extension block's",
+     CS, {'A.cs': 'namespace App\n{\n    public class Vec\n    {\n        public static Vec operator +(Vec a, Vec b) { return a; }\n    }\n\n    public static class VecExt\n    {\n        extension(Vec)\n        {\n            public static Vec operator +(Vec a, Vec b) { return b; }\n        }\n    }\n\n    public class C\n    {\n        public Vec M(Vec a, Vec b)\n        {\n            return a + b;\n        }\n    }\n}\n'},
+     [('C.M', 'calls', 'Vec.operator+')], [('C.M', 'calls', 'VecExt.operator+')],
+     source='Roslyn Binder_Operators.cs, BinaryOperatorOverloadResolution', since='14')
+case('csharp', 'extension-operator-closest-scope', 'extension operators are searched scope by scope, the closest namespace first, and the first scope with an applicable one decides',
+     CS, {'A.cs': 'namespace App\n{\n    public class Vec { }\n\n    public static class OuterExt\n    {\n        extension(Vec)\n        {\n            public static Vec operator +(Vec a, Vec b) { return a; }\n        }\n    }\n}\n\nnamespace App.Inner\n{\n    using App;\n\n    public static class InnerExt\n    {\n        extension(Vec)\n        {\n            public static Vec operator +(Vec a, Vec b) { return b; }\n        }\n    }\n\n    public class C\n    {\n        public Vec M(Vec a, Vec b)\n        {\n            return a + b;\n        }\n    }\n}\n'},
+     [('Inner.C.M', 'calls', 'InnerExt.operator+')], [('Inner.C.M', 'calls', 'OuterExt.operator+')],
+     source='Roslyn Binder_Operators.cs, BinaryOperatorExtensionOverloadResolution', since='14')
+case('csharp', 'tuple-equality-calls-element-operator', '`(a, x) == (b, y)` compares element by element: each pair is `==` on the element types, a call of a user-defined `operator ==` of that type',
+     CS, {'A.cs': 'namespace App\n{\n    public class Id\n    {\n        public static bool operator ==(Id a, Id b) { return true; }\n        public static bool operator !=(Id a, Id b) { return false; }\n        public override bool Equals(object o) { return true; }\n        public override int GetHashCode() { return 0; }\n    }\n\n    public class Other\n    {\n        public static bool operator ==(Other a, Other b) { return true; }\n        public static bool operator !=(Other a, Other b) { return false; }\n        public override bool Equals(object o) { return true; }\n        public override int GetHashCode() { return 0; }\n    }\n\n    public class C\n    {\n        public bool M(Id a, Id b)\n        {\n            return (a, 1) == (b, 1);\n        }\n    }\n}\n'},
+     [('C.M', 'calls', 'Id.operator==')], [('C.M', 'calls', 'Other.operator==')],
+     source='Roslyn Binder_Operators.cs, BindSimpleBinaryOperator (BindTupleBinaryOperator)')
+case('csharp', 'is-underscore-type', '`x is _` binds `_` as a type first: where a type named `_` is in scope it is a type test and a use of that type',
+     CS, {'A.cs': 'namespace App\n{\n    public class _ { }\n\n    public class Other { }\n\n    public class C\n    {\n        public bool M(object o)\n        {\n            return o is _;\n        }\n    }\n}\n'},
+     [('C.M', 'references', '_')], [('C.M', 'references', 'Other')],
+     source='Roslyn Binder_Operators.cs, BindIsOperator')
+
 # --- running ------------------------------------------------------------------
 
 def _matches(node: dict[str, Any], want: str) -> bool:

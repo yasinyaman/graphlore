@@ -573,17 +573,22 @@ def _ts_operator_name(node: Any) -> str | None:
     # (a word after `operator` keeps its space, and what follows it:
     # `operator true`, `operator checked +`)
     after: list[str] = []
+    kinds: list[str] = []
     seen = False
     for c in node.children:
         if seen:
             if c.type == "parameter_list":
                 break
             after.append(c.text.decode("utf-8", "replace"))
+            kinds.append(c.type)
         seen = seen or c.type == "operator"
     if not after:
         return None
     if not after[0][:1].isascii() or not after[0][:1].isalpha():
-        return "operator" + after[0]
+        # (C# 14 `void operator +=(T x)`: the grammar reads `+` and leaves the
+        # `=` as an error)
+        assigning = len(after) > 1 and kinds[1] == "ERROR" and after[1].strip() == "="
+        return "operator" + after[0] + ("=" if assigning else "")
     return "operator " + " ".join(after)
 
 

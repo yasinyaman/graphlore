@@ -1215,7 +1215,10 @@ innermost definition's (but a field's type is its type's), a name the
 compiler wrote nothing of is no answer, and two definitions on one line say
 nothing of whose a use is. The inventory has 587 rules (492 held by a case,
 95 not followed) and 188 of the 190 sections read (`Binder_Operators.cs` and
-`Binder_Deconstruct.cs` got no row). The engine held 207 of the 397 cases.
+`Binder_Deconstruct.cs` got no row; they were read afterwards, one reader a
+file: 36 rows, 14 new cases, every one compiled, the C# 14 ones with .NET 10,
+and asked of Roslyn, which leaves 623 rules, 521 held by a case, and all 190
+sections read). The engine held 207 of the 397 cases.
 The first fixes (block scopes, as in Go; `[Cache]` as `CacheAttribute`;
 user-defined operators; an object initializer writing the created type's
 members; the class a static member is reached through) brought it to 236;

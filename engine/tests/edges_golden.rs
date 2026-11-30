@@ -5924,3 +5924,65 @@ fn csharp_deconstruction_element_types() {
         ],
     );
 }
+
+#[test]
+fn csharp_deconstruction_nested_declared_and_assigned() {
+    // Roslyn's Binder_Deconstruct.cs: a nested deconstruction calls the
+    // Deconstruct of the part too; a written type is the local's; a bare
+    // name in the list is assigned, not declared
+    let got = quals("cs-deconstruction-nested", &[(
+        "A.cs",
+        "namespace App { public class Inner { public void Deconstruct(out int x, out int y) { x = 0; y = 0; } } public class Decoy { public void Deconstruct(out int x, out int y) { x = 0; y = 0; } } public class Outer { public void Deconstruct(out int a, out Inner b) { a = 0; b = null; } } public class Base { public void Go() { } } public class Derived : Base { public new void Go() { } } public class Use { public int Count; public int Nested(Outer o) { var (a, (b, c)) = o; return a + b + c; } public void Declared(Derived d) { (Base a, int n) = (d, 1); a.Go(); } public void Mixed(Outer o) { (Count, var b) = o; } } }\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.Use.Nested", "calls", "App.Outer.Deconstruct"),
+            ("App.Use.Nested", "calls", "App.Inner.Deconstruct"),
+            ("App.Use.Declared", "calls", "App.Base.Go"),
+            ("App.Use.Mixed", "writes", "App.Use.Count"),
+            ("App.Use.Mixed", "calls", "App.Outer.Deconstruct"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("App.Use.Nested", "calls", "App.Decoy.Deconstruct"),
+            ("App.Use.Declared", "calls", "App.Derived.Go"),
+            ("App.Use.Mixed", "reads", "App.Use.Count"),
+        ],
+    );
+}
+
+#[test]
+fn csharp_operators_of_the_declaring_type_instance_forms_and_tuples() {
+    // Roslyn's Binder_Operators.cs: `a && b` takes `operator false` from the
+    // type that declares the `&`; a C# 14 instance `operator +=` / `operator
+    // ++` comes before the static operator; a tuple `==` is its elements';
+    // `x is _` names a type `_` the project declares
+    let got = quals("cs-operators-binder", &[(
+        "A.cs",
+        "namespace App\n{\n    public class B\n    {\n        public static B operator &(B x, B y) { return x; }\n        public static bool operator true(B x) { return true; }\n        public static bool operator false(B x) { return false; }\n        public static B operator +(B a, B b) { return a; }\n        public static B operator ++(B a) { return a; }\n    }\n    public class D : B\n    {\n        public static bool operator true(D x) { return true; }\n        public static bool operator false(D x) { return false; }\n        public void operator +=(D b) { }\n        public void operator ++() { }\n    }\n    public class Id\n    {\n        public static bool operator ==(Id a, Id b) { return true; }\n        public static bool operator !=(Id a, Id b) { return false; }\n    }\n    public class _ { }\n    public class C\n    {\n        public void And(D a, D b) { var r = a && b; }\n        public void Add(D a, D b) { a += b; }\n        public void Inc(D a) { a++; }\n        public void Plain(B a, B b) { a += b; a++; }\n        public bool Tuple(Id a, Id b) { return (a, 1) == (b, 1); }\n        public bool Under(object o) { return o is _; }\n    }\n}\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.C.And", "calls", "App.B.operator&"),
+            ("App.C.And", "calls", "App.B.operator false"),
+            ("App.C.Add", "calls", "App.D.operator+="),
+            ("App.C.Inc", "calls", "App.D.operator++"),
+            ("App.C.Plain", "calls", "App.B.operator+"),
+            ("App.C.Plain", "calls", "App.B.operator++"),
+            ("App.C.Tuple", "calls", "App.Id.operator=="),
+            ("App.C.Under", "references", "App._"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("App.C.And", "calls", "App.D.operator false"),
+            ("App.C.Add", "calls", "App.B.operator+"),
+            ("App.C.Inc", "calls", "App.B.operator++"),
+        ],
+    );
+}

@@ -391,7 +391,11 @@ fn operator_name(node: Node, src: &[u8]) -> Option<String> {
     let at = all.iter().position(|c| c.kind_str() == "operator")?;
     let first = text(*all.get(at + 1)?, src);
     if !first.starts_with(|c: char| c.is_ascii_alphabetic()) {
-        return Some(format!("operator{first}"));
+        // (C# 14 `void operator +=(T x)`: the grammar reads `+` and leaves
+        // the `=` as an error)
+        let assigning =
+            all.get(at + 2).is_some_and(|c| c.kind_str() == "ERROR" && text(*c, src).trim() == "=");
+        return Some(format!("operator{first}{}", if assigning { "=" } else { "" }));
     }
     let words: Vec<String> = all[at + 1..]
         .iter()

@@ -25,7 +25,9 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-11-30 with graphlore-engine 0.5.81: **1495 of 1495 rules hold**
+Measured 2026-11-30 with graphlore-engine 0.5.81: **1507 of 1509 rules hold**
+(the two open ones are C# 14 operators in an `extension` block, which the
+grammar does not read)
 (356 of the first 406 with 0.5.45). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
@@ -161,6 +163,7 @@ Nine of the Java cases came from what scip-java contradicted on gson
 ([concepts](concepts.md#what-could-not-be-measured-here)).
 
 ## The rules
+
 
 ### python (52 of 52)
 
@@ -849,11 +852,11 @@ Found by: the specification 20, a compiler 8, comparison 0, the grammar 4, the l
 | a member of the receiver's type comes before an extension method of the name | `member-before-extension` | – | yes |
 | `export inner.f` makes f a member of the object that writes it | `export-clause` | – | yes |
 
-### csharp (397 of 397)
+### csharp (409 of 411)
 
 C# Language Specification, 'Namespace and type names', 'Member lookup', 'Extension method invocations'.
 
-Found by: the specification 39, a compiler 8, comparison 6, the grammar 1, the language's own tools 18, a sweep of them 325. With the place it was read in the language's own tools: 345.
+Found by: the specification 39, a compiler 8, comparison 6, the grammar 1, the language's own tools 18, a sweep of them 339. With the place it was read in the language's own tools: 359.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -1254,6 +1257,20 @@ Found by: the specification 39, a compiler 8, comparison 6, the grammar 1, the l
 | an attribute written with a using alias name means the aliased attribute class | `attribute-using-alias` | – | yes |
 | a namespace-qualified attribute name finds the suffixed class in that namespace only | `attribute-qualified-name` | – | yes |
 | a generic attribute's type arguments choose the class of that arity, not the non-generic class of the same name | `attribute-generic-arity` | 11– | yes |
+| a nested deconstruction var (a, (b, c)) = o calls Deconstruct of the type of the outer out parameter, as well as the outer one | `deconstruct-nested` | – | yes |
+| (Base a, int n) = (d, 1) gives a the written type Base: a.Go() is Base.Go, not the hiding Derived.Go | `deconstruct-declared-type-wins` | – | yes |
+| var (a, b) = p with p a Pair<Item> whose Deconstruct(out T a, out T b) gives a the type Item | `deconstruct-generic-out-types` | – | yes |
+| var (_, b) = p picks the two-out Deconstruct and b is typed by its second out parameter | `deconstruct-discard-counts-in-arity` | – | yes |
+| (Count, var b) = p writes the field Count of the class and types b by the second out parameter | `deconstruct-mixed-assigns-member` | 10– | yes |
+| var (x, y) = d with d : Derived, Derived : Base, calls Base.Deconstruct | `deconstruct-inherited` | – | yes |
+| the operator true/false that `a && b` calls are looked up in the type that declares the selected `&`, not in the operand's own type | `operator-true-false-of-the-declaring-type` | – | yes |
+| a C# 14 instance compound operator `void operator +=(T)` of the left operand's type is what `a += b` calls, before any static `operator +` (also an inherited one) | `instance-compound-assignment-operator` | 14– | yes |
+| a C# 14 instance increment operator `void operator ++()` of the operand's type is what `c++;` calls, before an inherited static `operator ++` | `instance-increment-operator` | 14– | yes |
+| an operator declared in an `extension(T)` block is a candidate for `a + b` when the operand types declare none of their own | `extension-block-operator` | 14– | **no**: no C.M -calls-> VecExt.operator+ |
+| an extension operator is tried only after the operand types' own operators found nothing: the type's own `operator +` wins over an extension block's | `own-operator-before-extension-operator` | 14– | yes |
+| extension operators are searched scope by scope, the closest namespace first, and the first scope with an applicable one decides | `extension-operator-closest-scope` | 14– | **no**: no Inner.C.M -calls-> InnerExt.operator+ |
+| `(a, x) == (b, y)` compares element by element: each pair is `==` on the element types, a call of a user-defined `operator ==` of that type | `tuple-equality-calls-element-operator` | – | yes |
+| `x is _` binds `_` as a type first: where a type named `_` is in scope it is a type test and a use of that type | `is-underscore-type` | – | yes |
 
 ### rust (285 of 285)
 
@@ -1783,4 +1800,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-1495 of 1495 rules hold
+1507 of 1509 rules hold

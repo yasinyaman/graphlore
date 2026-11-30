@@ -12142,6 +12142,7 @@ fn resolve_file(
     p.trace.open();
     p.trace.file(f);
     let st = &mut out.stats;
+    let mut instance_operator_at: Option<usize> = None;
     for (ri, r) in facts.refs.iter().enumerate() {
         let src = p.source_of(f, r);
         // a data model's table, read or written through the ORM
@@ -12208,6 +12209,27 @@ fn resolve_file(
             && (r.kind == RefKind::Decorator || r.context == "attribute_constructor")
         {
             p.csharp_attribute(f, scope_def, &r.path, strict)
+        } else if fam == Family::CSharp
+            && r.context == "operator"
+            && r.path.len() >= 3
+            && matches!(r.path[r.path.len() - 1].as_str(), "operator true" | "operator false")
+            && matches!(r.path[r.path.len() - 2].as_str(), "operator&" | "operator|")
+        {
+            // `a && b`: `operator false` of the type that declares the `&`
+            // chosen, not of a's own type (Roslyn's
+            // `IsValidUserDefinedConditionalLogicalOperator`)
+            let through = &r.path[..r.path.len() - 1];
+            match p.resolve_path(f, scope_def, through, strict) {
+                Some((Target::Def(bit), Confidence::Extracted))
+                    if p.def(bit).kind.is_callable() =>
+                {
+                    p.def(bit)
+                        .parent
+                        .and_then(|c| p.best(p.members((bit.0, c), &r.path[r.path.len() - 1])))
+                        .map(|t| (Target::Def(t), Confidence::Extracted))
+                }
+                _ => None,
+            }
         } else if fam == Family::CSharp
             && r.path.last().is_some_and(|s| s.starts_with("operator checked "))
         {
@@ -12343,6 +12365,28 @@ fn resolve_file(
             if let Some((Target::Def(t), Confidence::Inferred)) = &found {
                 if t.0 == f && r.from_def == Some(t.1) {
                     continue;
+                }
+            }
+        }
+        // C# 14: an instance operator (`void operator +=(T)`, `void operator
+        // ++()`) found for the operand is the one the expression calls: the
+        // static operator asked after it at the same place is not
+        if fam == Family::CSharp && r.context == "operator" {
+            if instance_operator_at == Some(r.byte) {
+                continue;
+            }
+            let last = r.path.last().map(String::as_str).unwrap_or_default();
+            let instance_form = matches!(last, "operator++" | "operator--") && r.args == Some(0)
+                || (last.ends_with('=')
+                    && !matches!(last, "operator==" | "operator!=" | "operator<=" | "operator>="));
+            if instance_form {
+                match &found {
+                    Some((Target::Def(t), Confidence::Extracted))
+                        if p.def(*t).kind.is_callable() && !p.def(*t).is_static =>
+                    {
+                        instance_operator_at = Some(r.byte);
+                    }
+                    _ => continue,
                 }
             }
         }

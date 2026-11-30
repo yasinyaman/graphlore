@@ -5477,15 +5477,47 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                 .then(|| kids(p).into_iter().last())
                                 .flatten()
                                 .unwrap_or(p);
-                            p.by_field("type").and_then(|t| first_type(t, src)).unwrap_or_default()
+                            // a written type is the local's, whatever the value
+                            // is (`(Base a, int n) = (d, 1)`); `var` writes none
+                            p.by_field("type")
+                                .filter(|t| t.kind_str() != "implicit_type")
+                                .map(|t| first_type(t, src).unwrap_or_default())
                         })
                         .collect::<Vec<_>>()
                 })
-                .filter(|ps| ps.len() == names.len() && ps.iter().all(|p| !p.is_empty()));
+                .filter(|ps| ps.len() == names.len());
+                // (C# `(Count, var b) = p`: a bare name is assigned, only a
+                // declaration makes a local, Roslyn's `BindDeconstructionVariables`)
+                let assigns: Vec<bool> = if n.kind_str() == "assignment_expression"
+                    && crate::parse::current() == Some(crate::lang::Lang::CSharp)
+                {
+                    n.by_field("left")
+                        .map(kids)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter(|c| !is_comment(c))
+                        .map(|p| {
+                            let p = (p.kind_str() == "argument")
+                                .then(|| kids(p).into_iter().last())
+                                .flatten()
+                                .unwrap_or(p);
+                            p.kind_str() != "declaration_expression"
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
                 if of.is_some() || literal.is_some() {
-                    for (i, name) in names.iter().enumerate().filter(|(_, n)| *n != "_") {
-                        let mut path = if let Some(part) =
-                            declared_parts.as_ref().and_then(|parts| parts.get(i)).cloned()
+                    for (i, name) in names
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, n)| *n != "_" && !assigns.get(*i).copied().unwrap_or(false))
+                    {
+                        let mut path = if let Some(part) = declared_parts
+                            .as_ref()
+                            .and_then(|parts| parts.get(i))
+                            .cloned()
+                            .flatten()
                         {
                             // `(Item a, Thing b) = p` writes each local's type.
                             part
@@ -5831,12 +5863,20 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 }
             }
         }
+        // (C# `x is _`: `_` is bound as a type first, Roslyn's `BindIsOperator`;
+        // it names one only where the project declares a type `_`)
+        if facts.lang == Some(crate::lang::Lang::CSharp)
+            && n.kind_str() == "is_pattern_expression"
+            && n.by_field("pattern").is_some_and(|p| p.kind_str() == "discard")
+        {
+            push(&mut refs, n, RefKind::Type, vec!["_".into()], "cast", None);
+        }
         // (C# `var (a, b) = p`, `(a, b) = p`, `foreach (var (a, b) in xs)`,
         // `p is (var a, var b)`: the `Deconstruct` of the value's type with as
         // many out parameters as names, the standard's 12.7 and 11.2.5;
         // context `language_call`, kept only where it resolves to one)
         if facts.lang == Some(crate::lang::Lang::CSharp) {
-            if let Some((mut path, count)) = csharp_deconstruction(n, src) {
+            for (mut path, count) in csharp_deconstructions(n, src) {
                 path.push("Deconstruct".into());
                 let at = refs.len();
                 push(&mut refs, n, RefKind::Call, path, "language_call", None);
@@ -8097,15 +8137,61 @@ fn csharp_operator<'t>(n: Node<'t>, src: &[u8]) -> Option<(Node<'t>, String)> {
     }
 }
 
+/// C#: a deconstruction and the ones nested in it (`var (a, (b, c)) = o`: the
+/// `Deconstruct` of o, and that of its second part, Roslyn's
+/// `MakeDeconstructionConversion`): each value's path and how many names it gives.
+fn csharp_deconstructions(n: Node, src: &[u8]) -> Vec<(Vec<String>, usize)> {
+    fn nested(p: Node, path: &[String], out: &mut Vec<(Vec<String>, usize)>) {
+        for (i, c) in kids(p).into_iter().filter(|c| !is_comment(c)).enumerate() {
+            // a tuple's element is an `argument` around a tuple or `var (b, c)`
+            let mut cur = c;
+            for _ in 0..3 {
+                if matches!(
+                    cur.kind_str(),
+                    "tuple_pattern" | "tuple_expression" | "parenthesized_variable_designation"
+                ) {
+                    let count = kids(cur).into_iter().filter(|c| !is_comment(c)).count();
+                    if count >= 2 {
+                        let mut inner = path.to_vec();
+                        inner.push(tuple_part(i));
+                        out.push((inner.clone(), count));
+                        nested(cur, &inner, out);
+                    }
+                    break;
+                }
+                if !matches!(cur.kind_str(), "argument" | "declaration_expression") {
+                    break;
+                }
+                match kids(cur).into_iter().rfind(|c| !is_comment(c)) {
+                    Some(last) => cur = last,
+                    None => break,
+                }
+            }
+        }
+    }
+    let Some((path, count, pattern)) = csharp_deconstruction(n, src) else { return Vec::new() };
+    let mut out = vec![(path.clone(), count)];
+    if let Some(pattern) = pattern {
+        nested(pattern, &path, &mut out);
+    }
+    out
+}
+
 /// C#: the value a deconstruction takes apart (the path of what it is, an
-/// element of it in a `foreach`) and how many names it gives.
-fn csharp_deconstruction(n: Node, src: &[u8]) -> Option<(Vec<String>, usize)> {
+/// element of it in a `foreach`), how many names it gives and the node that
+/// writes them.
+fn csharp_deconstruction<'t>(
+    n: Node<'t>,
+    src: &[u8],
+) -> Option<(Vec<String>, usize, Option<Node<'t>>)> {
     let named = |x: Node| kids(x).into_iter().filter(|c| !is_comment(c)).count();
+    let mut written = None;
     let (value, count, iterated) = match n.kind_str() {
         "variable_declarator" => {
             let ks = kids(n);
             let pattern = ks.first().filter(|c| c.kind_str() == "tuple_pattern")?;
             let value = ks.iter().skip(1).find(|c| !is_comment(c))?;
+            written = Some(*pattern);
             (*value, named(*pattern), false)
         }
         "assignment_expression" => {
@@ -8114,10 +8200,12 @@ fn csharp_deconstruction(n: Node, src: &[u8]) -> Option<(Vec<String>, usize)> {
             if op != "=" {
                 return None;
             }
+            written = Some(left);
             (n.by_field("right")?, named(left), false)
         }
         "foreach_statement" => {
             let left = n.by_field("left").filter(|l| l.kind_str() == "tuple_pattern")?;
+            written = Some(left);
             (n.by_field("right")?, named(left), true)
         }
         "is_pattern_expression" => {
@@ -8139,7 +8227,7 @@ fn csharp_deconstruction(n: Node, src: &[u8]) -> Option<(Vec<String>, usize)> {
     if iterated {
         path.push(ITERATED.into());
     }
-    Some((path, count))
+    Some((path, count, written))
 }
 
 /// The path segment for what the `i`th argument of a call is given back as,
@@ -8541,7 +8629,39 @@ fn csharp_operator_uses<'t>(
             if op == "&&" || op == "||" {
                 let (test, bit) = if op == "&&" { ("false", "&") } else { ("true", "|") };
                 out.push((vec![pathed(l), pathed(r)], format!("operator{bit}"), vec![l, r]));
-                out.push((vec![pathed(l)], format!("operator {test}"), vec![l]));
+                // (`operator true` / `operator false` are those of the type
+                // that declares the `&` chosen: the path goes through it)
+                let through = pathed(l).map(|mut p| {
+                    p.push(format!("operator{bit}"));
+                    p
+                });
+                out.push((vec![through], format!("operator {test}"), vec![l]));
+                return out;
+            }
+            // (`(a, x) == (b, y)` compares element by element: each pair is
+            // an `==` of its own, Roslyn's `BindTupleBinaryOperator`)
+            if matches!(op.as_str(), "==" | "!=")
+                && l.kind_str() == "tuple_expression"
+                && r.kind_str() == "tuple_expression"
+            {
+                let parts = |t: Node<'t>| -> Vec<Node<'t>> {
+                    kids(t)
+                        .into_iter()
+                        .filter(|c| !is_comment(c))
+                        .map(|c| {
+                            (c.kind_str() == "argument")
+                                .then(|| kids(c).into_iter().last())
+                                .flatten()
+                                .unwrap_or(c)
+                        })
+                        .collect()
+                };
+                let (ls, rs) = (parts(l), parts(r));
+                if ls.len() == rs.len() {
+                    for (a, b) in ls.into_iter().zip(rs) {
+                        out.push((vec![pathed(a), pathed(b)], format!("operator{op}"), vec![a, b]));
+                    }
+                }
                 return out;
             }
             if let Some((_, op)) = csharp_operator(n, src) {
@@ -8559,9 +8679,16 @@ fn csharp_operator_uses<'t>(
                 let mut asked = vec![pathed(operand)];
                 if n.kind_str() == "assignment_expression" {
                     if let Some(r) = n.by_field("right") {
+                        // (C# 14: an instance `void operator +=(T)` of the
+                        // left operand's type is asked first, Roslyn's
+                        // `BindCompoundAssignment`)
+                        out.push((vec![pathed(operand)], format!("operator{op}="), vec![r]));
                         args.push(r);
                         asked.push(pathed(r));
                     }
+                } else if matches!(op.as_str(), "++" | "--") {
+                    // (C# 14: an instance `void operator ++()`, asked first)
+                    out.push((vec![pathed(operand)], format!("operator{op}"), Vec::new()));
                 }
                 let name =
                     if checked && args.len() == 2 && matches!(op.as_str(), "+" | "-" | "*" | "/") {

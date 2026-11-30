@@ -994,6 +994,12 @@ fn targets<'t>(
         }
     } else if TARGET_LISTS.contains(&k) {
         for c in kids(t) {
+            // (C# wraps each element of a tuple in `argument`; a
+            // `declaration_expression` there declares, it writes nothing)
+            let c = (c.kind_str() == "argument" && k == "tuple_expression")
+                .then(|| kids(c).into_iter().last())
+                .flatten()
+                .unwrap_or(c);
             targets(c, src, ctx, out, depth + 1);
         }
     }
@@ -1096,6 +1102,10 @@ fn is_write_target<'t>(n: Node<'t>, anc: &[Node<'t>]) -> bool {
         let through = TARGET_LISTS.contains(&pk)
             || rust_destructuring
             || pk == "directly_assignable_expression"
+            // (C# wraps each element of a tuple in `argument`: `(Count, var b) = p`)
+            || (pk == "argument"
+                && crate::parse::current() == Some(crate::lang::Lang::CSharp)
+                && up(anc, i + 1).is_some_and(|g| g.kind_str() == "tuple_expression"))
             || (is_item(pk) && p.named_child(0).is_some_and(|c| c.id() == cur.id()));
         if !through {
             return false;
