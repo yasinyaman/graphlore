@@ -18,7 +18,7 @@ All notable changes to this project are documented here. The format is based on
 
 - **C#'s deconstruction and operator binders, the last two files of the C#
   sweep** (Roslyn's `Binder_Deconstruct.cs` and `Binder_Operators.cs`: all 190
-  sections are read, 14 new conformance cases, 12 of them held). A nested
+  sections are read, 14 new conformance cases, all held). A nested
   deconstruction (`var (a, (b, c)) = o`) also calls the `Deconstruct` of the
   nested part; a variable written with a type keeps it whatever the value is
   (`(Base a, int n) = (d, 1)`); a bare name in a deconstruction is assigned,
@@ -26,9 +26,10 @@ All notable changes to this project are documented here. The format is based on
   `operator false` / `operator true` from the type that declares the `&` /
   `|` chosen; a C# 14 instance `operator +=` or `operator ++` comes before the
   static operator; `(a, x) == (b, y)` calls the `==` of each element pair; and
-  `x is _` names a type `_` the project declares. Two cases stay open: an
-  operator declared in a C# 14 `extension` block, which the grammar does not
-  read.
+  `x is _` names a type `_` the project declares. An operator declared in a
+  C# 14 `extension` block is a definition (`VecExt.operator+`) and is what
+  `a + b` calls when the operand types declare none, the closest namespace
+  first.
 
 ### Changed
 - **C#'s binding and overload rules are covered end to end** (native engine

@@ -12252,6 +12252,23 @@ fn resolve_file(
         } else {
             p.resolve_path(f, scope_def, &r.path, strict)
         };
+        // C# 14: an operator no operand type declares is the one an
+        // `extension` block in sight declares for the operand's type
+        // (Roslyn's `BinaryOperatorExtensionOverloadResolution`)
+        let found = found.or_else(|| {
+            if fam != Family::CSharp || r.context != "operator" || r.path.len() < 2 {
+                return None;
+            }
+            let (name, operand) = r.path.split_last()?;
+            let ty = p.type_of_path(f, scope_def, operand, false)?;
+            let on = p.def(ty).name.clone();
+            match p.extension_method(f, name, Some(&on)) {
+                Some((Target::Def(t), Confidence::Extracted)) if p.in_extension_block(t) => {
+                    Some((Target::Def(t), Confidence::Extracted))
+                }
+                _ => None,
+            }
+        });
         let found =
             found.or_else(|| p.csharp_method_group_extension(f, scope_def, r)).or_else(|| {
                 (fam == Family::CSharp && is_call && r.path.len() == 1)

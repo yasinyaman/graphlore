@@ -1,5 +1,5 @@
 {
- "passed": 1507,
+ "passed": 1509,
  "total": 1509,
  "cases": [
   {
@@ -7678,14 +7678,8 @@
   },
   {
    "id": "csharp/extension-block-operator",
-   "ok": false,
-   "missing": [
-    [
-     "C.M",
-     "calls",
-     "VecExt.operator+"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -7696,14 +7690,8 @@
   },
   {
    "id": "csharp/extension-operator-closest-scope",
-   "ok": false,
-   "missing": [
-    [
-     "Inner.C.M",
-     "calls",
-     "InnerExt.operator+"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {

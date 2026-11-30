@@ -60,9 +60,13 @@ impl LanguageModule for CSharp {
             .filter(|c| extension_block(*c, src));
         let (params, this) = match block {
             Some(c) => {
-                if kids(node)
-                    .iter()
-                    .any(|m| m.kind_str() == "modifier" && text(*m, src) == "static")
+                // (an operator of the block is static and still the
+                // type's: `a + b` looks it up for the operand's type)
+                let operator = node.by_field("name").is_some_and(|n| text(n, src) == "operator");
+                if !operator
+                    && kids(node)
+                        .iter()
+                        .any(|m| m.kind_str() == "modifier" && text(*m, src) == "static")
                 {
                     return None;
                 }
@@ -75,7 +79,12 @@ impl LanguageModule for CSharp {
         };
         let first = kids(params).into_iter().find(|p| p.kind_str() == "parameter")?;
         let this = this || all_kids(first).iter().any(|c| text(*c, src) == "this");
-        let ty = first.by_field("type").filter(|_| this)?;
+        // (`extension(Vec) { … }` names no receiver: the grammar reads the
+        // type as the parameter's name)
+        let ty = first
+            .by_field("type")
+            .or_else(|| first.by_field("name").filter(|_| block.is_some()))
+            .filter(|_| this)?;
         let t = text(ty, src);
         let bare = t.split('<').next().unwrap_or("").trim_end_matches(['?', ']', '[']);
         let last = bare.rsplit('.').next().unwrap_or("").trim();

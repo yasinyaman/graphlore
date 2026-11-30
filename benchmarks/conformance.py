@@ -5278,9 +5278,7 @@ case('csharp', 'attribute-generic-arity', "a generic attribute's type arguments 
 # C#, the last two files of the sweep: Roslyn's Binder_Deconstruct.cs and
 # Binder_Operators.cs, read by a smaller model, each case given to the
 # compiler (.NET 10 for the C# 14 ones), to Roslyn's binding and to the engine
-# before it was written here. The two extension-block operator cases are open:
-# the grammar reads an operator in an `extension` block as a local function
-# named `operator`.
+# before it was written here.
 found_by("sweep")
 case('csharp', 'deconstruct-nested', 'a nested deconstruction var (a, (b, c)) = o calls Deconstruct of the type of the outer out parameter, as well as the outer one',
      CS, {'A.cs': 'namespace App\n{\n    public class Inner { public void Deconstruct(out int x, out int y) { x = 0; y = 0; } }\n    public class Decoy { public void Deconstruct(out int x, out int y) { x = 0; y = 0; } }\n    public class Outer { public void Deconstruct(out int a, out Inner b) { a = 0; b = null; } }\n    public class Use\n    {\n        public int Run(Outer o) { var (a, (b, c)) = o; return a + b + c; }\n    }\n}\n'},

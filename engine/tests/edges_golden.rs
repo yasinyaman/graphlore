@@ -5986,3 +5986,29 @@ fn csharp_operators_of_the_declaring_type_instance_forms_and_tuples() {
         ],
     );
 }
+
+#[test]
+fn csharp_extension_block_operators() {
+    // Roslyn's BinaryOperatorExtensionOverloadResolution: an operator of an
+    // `extension` block is asked when the operand types declare none, the
+    // closest namespace first; the type's own operator comes before it
+    let got = quals("cs-extension-operators", &[(
+        "A.cs",
+        "namespace App\n{\n    public class Vec { }\n    public class Own\n    {\n        public static Own operator +(Own a, Own b) { return a; }\n    }\n    public class Other { }\n    public static class OuterExt\n    {\n        extension(Vec)\n        {\n            public static Vec operator +(Vec a, Vec b) { return a; }\n        }\n        extension(Own)\n        {\n            public static Own operator +(Own a, Own b) { return b; }\n        }\n    }\n    public static class OtherExt\n    {\n        extension(Other)\n        {\n            public static Other operator +(Other a, Other b) { return a; }\n        }\n    }\n    public class C\n    {\n        public Vec M(Vec a, Vec b) { return a + b; }\n        public Own N(Own a, Own b) { return a + b; }\n    }\n}\n\nnamespace App.Inner\n{\n    public static class InnerExt\n    {\n        extension(Vec)\n        {\n            public static Vec operator +(Vec a, Vec b) { return b; }\n        }\n    }\n    public class D\n    {\n        public Vec M(Vec a, Vec b) { return a + b; }\n    }\n}\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.C.M", "calls", "App.OuterExt.operator+"),
+            ("App.C.N", "calls", "App.Own.operator+"),
+            ("App.Inner.D.M", "calls", "App.Inner.InnerExt.operator+"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("App.C.M", "calls", "App.OtherExt.operator+"),
+            ("App.Inner.D.M", "calls", "App.OuterExt.operator+"),
+        ],
+    );
+}

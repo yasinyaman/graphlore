@@ -25,9 +25,7 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-11-30 with graphlore-engine 0.5.81: **1507 of 1509 rules hold**
-(the two open ones are C# 14 operators in an `extension` block, which the
-grammar does not read)
+Measured 2026-11-30 with graphlore-engine 0.5.81: **1509 of 1509 rules hold**
 (356 of the first 406 with 0.5.45). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
@@ -163,6 +161,7 @@ Nine of the Java cases came from what scip-java contradicted on gson
 ([concepts](concepts.md#what-could-not-be-measured-here)).
 
 ## The rules
+
 
 
 ### python (52 of 52)
@@ -852,7 +851,7 @@ Found by: the specification 20, a compiler 8, comparison 0, the grammar 4, the l
 | a member of the receiver's type comes before an extension method of the name | `member-before-extension` | – | yes |
 | `export inner.f` makes f a member of the object that writes it | `export-clause` | – | yes |
 
-### csharp (409 of 411)
+### csharp (411 of 411)
 
 C# Language Specification, 'Namespace and type names', 'Member lookup', 'Extension method invocations'.
 
@@ -1266,9 +1265,9 @@ Found by: the specification 39, a compiler 8, comparison 6, the grammar 1, the l
 | the operator true/false that `a && b` calls are looked up in the type that declares the selected `&`, not in the operand's own type | `operator-true-false-of-the-declaring-type` | – | yes |
 | a C# 14 instance compound operator `void operator +=(T)` of the left operand's type is what `a += b` calls, before any static `operator +` (also an inherited one) | `instance-compound-assignment-operator` | 14– | yes |
 | a C# 14 instance increment operator `void operator ++()` of the operand's type is what `c++;` calls, before an inherited static `operator ++` | `instance-increment-operator` | 14– | yes |
-| an operator declared in an `extension(T)` block is a candidate for `a + b` when the operand types declare none of their own | `extension-block-operator` | 14– | **no**: no C.M -calls-> VecExt.operator+ |
+| an operator declared in an `extension(T)` block is a candidate for `a + b` when the operand types declare none of their own | `extension-block-operator` | 14– | yes |
 | an extension operator is tried only after the operand types' own operators found nothing: the type's own `operator +` wins over an extension block's | `own-operator-before-extension-operator` | 14– | yes |
-| extension operators are searched scope by scope, the closest namespace first, and the first scope with an applicable one decides | `extension-operator-closest-scope` | 14– | **no**: no Inner.C.M -calls-> InnerExt.operator+ |
+| extension operators are searched scope by scope, the closest namespace first, and the first scope with an applicable one decides | `extension-operator-closest-scope` | 14– | yes |
 | `(a, x) == (b, y)` compares element by element: each pair is `==` on the element types, a call of a user-defined `operator ==` of that type | `tuple-equality-calls-element-operator` | – | yes |
 | `x is _` binds `_` as a type first: where a type named `_` is in scope it is a type test and a use of that type | `is-underscore-type` | – | yes |
 
@@ -1800,4 +1799,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-1507 of 1509 rules hold
+1509 of 1509 rules hold

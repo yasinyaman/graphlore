@@ -973,7 +973,14 @@ def _spans_treesitter(src: bytes, rel: str) -> list[tuple[int, int, int, str]]:
                     and (f_body is None or child.child_by_field_id(f_body) is None):
                 pass  # Rust `mod foo;` names a file, it defines nothing here
             elif name_node is not None:
-                base = name_node.text.decode("utf-8", "replace") + _TS_NAME_SUFFIX.get(t, "")
+                base = name_node.text.decode("utf-8", "replace")
+                # (C# 14: an operator in an `extension` block is read as a local
+                # function named `operator`, its symbol left as an error)
+                symbol = name_node.next_sibling
+                if (t == "local_function_statement" and base == "operator"
+                        and symbol is not None and symbol.type == "ERROR"):
+                    base += symbol.text.decode("utf-8", "replace").strip()
+                base += _TS_NAME_SUFFIX.get(t, "")
                 # Go method: prefix the receiver's type
                 recv = child.child_by_field_id(f_recv) if f_recv is not None else None
                 if recv is not None and (rt := _ts_receiver_type(recv)):
