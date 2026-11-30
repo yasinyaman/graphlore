@@ -223,6 +223,22 @@ fn rust() {
 }
 
 #[test]
+fn rust_struct_destructuring_assignment_writes_its_values() {
+    let (got, _) = state(
+        "rs-struct-destructuring",
+        &[
+            ("Cargo.toml", "[package]\nname = \"m\"\nversion = \"0.1.0\"\n"),
+            (
+                "src/lib.rs",
+                "pub struct Position { pub x: u32, pub y: u32 }\n#[allow(non_upper_case_globals)]\npub static mut x: u32 = 0;\npub static mut LAST: u32 = 0;\npub fn run(p: Position) {\n    unsafe { Position { x: LAST, y: _ } = p; }\n}\n",
+            ),
+        ],
+    );
+    has(&got, &[("run()", "writes", "LAST")]);
+    lacks(&got, &[("run()", "reads", "LAST"), ("run()", "writes", "x"), ("run()", "reads", "x")]);
+}
+
+#[test]
 fn java() {
     let (got, g) = state(
         "java",

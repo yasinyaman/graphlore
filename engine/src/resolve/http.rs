@@ -403,6 +403,8 @@ fn handler_id(
             this_of: None,
             recv: None,
             byte: 0,
+            delegate_params: Vec::new(),
+            delegate_type: None,
         };
         p.source_of(f, &r)
     };
@@ -674,6 +676,8 @@ pub(super) fn link_calls(
                     this_of: None,
                     recv: None,
                     byte: 0,
+                    delegate_params: Vec::new(),
+                    delegate_type: None,
                 };
                 p.source_of(f, &r)
             };

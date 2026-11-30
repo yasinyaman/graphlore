@@ -25,7 +25,7 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-11-22 with graphlore-engine 0.5.76: **666 of 666 rules hold**
+Measured 2026-11-30 with graphlore-engine 0.5.81: **1495 of 1495 rules hold**
 (356 of the first 406 with 0.5.45). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
@@ -849,7 +849,7 @@ Found by: the specification 20, a compiler 8, comparison 0, the grammar 4, the l
 | a member of the receiver's type comes before an extension method of the name | `member-before-extension` | – | yes |
 | `export inner.f` makes f a member of the object that writes it | `export-clause` | – | yes |
 
-### csharp (294 of 397)
+### csharp (397 of 397)
 
 C# Language Specification, 'Namespace and type names', 'Member lookup', 'Extension method invocations'.
 
@@ -929,13 +929,13 @@ Found by: the specification 39, a compiler 8, comparison 6, the grammar 1, the l
 | `Outer.Inner` names the nested type | `qualified-nested-type` | – | yes |
 | an argument declared with exactly a parameter's type picks that overload over one taking another constructed type | `identity-conversion-overload` | – | yes |
 | an extension method called in the middle of a chain gives its result, which the next extension is called on | `extension-result-in-a-chain` | – | yes |
-| a namespace and a generic type share a name: `Result.Item` goes through the namespace, `Result<int>` is the type | `namespace-and-generic-type-of-one-name` | – | **no**: no C.M -calls-> Result.Get |
+| a namespace and a generic type share a name: `Result.Item` goes through the namespace, `Result<int>` is the type | `namespace-and-generic-type-of-one-name` | – | yes |
 | a lambda parameter of a name hides a local of the method around, inside the lambda | `lambda-parameter-hides-local` | – | yes |
 | a local declared in one switch section is in scope in a later section, and hides a field of its name | `switch-section-local-scope` | – | yes |
-| a private member of a base is not accessible in a derived class outside it, so a bare name is the member of the class around | `inaccessible-base-member-skipped` | – | **no**: no Derived.M -calls-> Outer.Helper has Derived.M -calls-> Base.Helper |
-| a private member that hides an inherited one hides it only inside its own class: a further derived class names the base's | `inaccessible-hider-hides-nothing` | – | **no**: no MoreDerived.G -calls-> Base.F has MoreDerived.G -calls-> Derived.F |
-| a private nested type of a base class is not a meaning of a type name in the derived class: the namespace's type is | `inaccessible-nested-type-of-a-base` | – | **no**: no Derived.M -references-> A.cs:App.Item; Derived.M -calls-> Item.Run has Derived.M -references-> Base.Item |
-| a derived method hides base methods of the same signature only: a base overload of another signature is still called | `derived-overload-of-another-signature` | – | **no**: no Derived.UseInt -calls-> Base.Show has Derived.UseInt -calls-> Derived.Show |
+| a private member of a base is not accessible in a derived class outside it, so a bare name is the member of the class around | `inaccessible-base-member-skipped` | – | yes |
+| a private member that hides an inherited one hides it only inside its own class: a further derived class names the base's | `inaccessible-hider-hides-nothing` | – | yes |
+| a private nested type of a base class is not a meaning of a type name in the derived class: the namespace's type is | `inaccessible-nested-type-of-a-base` | – | yes |
+| a derived method hides base methods of the same signature only: a base overload of another signature is still called | `derived-overload-of-another-signature` | – | yes |
 | a class's type parameter hides a namespace type of its name in the class, and only there | `class-type-parameter-hides-type` | – | yes |
 | a base class's type parameter is no name in a derived class: `T` there is the namespace's type | `type-parameter-scope-ends-with-its-class` | – | yes |
 | a local's scope ends with its block or its `for`: after it the name is the field again | `local-scope-ends-with-its-block` | – | yes |
@@ -944,16 +944,16 @@ Found by: the specification 39, a compiler 8, comparison 6, the grammar 1, the l
 | a member of a nested type hides every overload of the outer type's of its name: `F(1)` is the inner `F(long)`, not the outer `F(int)` | `inner-member-hides-outer-overloads` | – | yes |
 | an interface's `new` member hides the base interface's of its signature for a value typed by the derived interface | `interface-member-hides-base-interface-member` | – | yes |
 | inside a namespace, `Sub` is its nested namespace, not a global type of that name | `namespace-before-outer-type` | – | yes |
-| `global::Item` is the global namespace's type, `Item` the one of the namespace around | `global-alias-qualifier` | – | **no**: no C.M -calls-> Item.cs:Item.Run has C.M -calls-> A.cs:App.Item.Run |
+| `global::Item` is the global namespace's type, `Item` the one of the namespace around | `global-alias-qualifier` | – | yes |
 | `using L = Lib;` makes `L.Repo` the type of Lib, though `using Other;` imports another Repo | `using-alias-of-a-namespace` | – | yes |
 | `G<int>.H` is the type nested in G, not the namespace's `H` | `nested-type-of-a-constructed-type` | – | yes |
-| a name in a type's base list is looked up outside the type: an inherited nested type is not a meaning | `base-list-ignores-inherited-nested-types` | – | **no**: no Derived -references-> A.cs:App.Inner has Derived -references-> Base.Inner |
+| a name in a type's base list is looked up outside the type: an inherited nested type is not a meaning | `base-list-ignores-inherited-nested-types` | – | yes |
 | a member of a value typed by a type parameter is a member of its constraint (interface or base class) | `type-parameter-constraint-member` | – | yes |
 | `[Cache]` names the attribute class `CacheAttribute`, not a class `Cache` that is no attribute | `attribute-suffix` | – | yes |
 | a local declared in a local function hides a local of the method around, inside the function only | `local-function-local-hides-outer-local` | – | yes |
-| in a `set` accessor `value` is the property's implicit parameter, not a field of that name | `setter-value-hides-field` | – | **no**: no C.Prop -calls-> A.Run has C.Prop -calls-> B.Run |
+| in a `set` accessor `value` is the property's implicit parameter, not a field of that name | `setter-value-hides-field` | – | yes |
 | a `using static N.Outer;` makes the nested type Inner a name of the file | `using-static-nested-type` | – | yes |
-| an explicit interface implementation `void I.M()` is no member of its class by name: `M()` in the class means the inherited `B.M` | `explicit-interface-impl-not-found-by-name` | – | **no**: no C.Run -calls-> B.M has C.Run -calls-> C.M |
+| an explicit interface implementation `void I.M()` is no member of its class by name: `M()` in the class means the inherited `B.M` | `explicit-interface-impl-not-found-by-name` | – | yes |
 | a local function hides a method of its name throughout its block, including a call written before its declaration | `local-function-hides-method-in-whole-block` | – | yes |
 | `if (o is Box x)` declares x for the if statement only: inside it x is the local, after it x is the field | `csharp-pattern-variable-if-scope` | – | yes |
 | `Make(out var x);` declares x in the enclosing block: a later `x.Open()` is the local, not the field x | `csharp-out-variable-block-scope` | – | yes |
@@ -962,53 +962,53 @@ Found by: the specification 39, a compiler 8, comparison 6, the grammar 1, the l
 | a namespace declared in several files is one: its types are visible before a `using`'s | `namespace-open-ended` | – | yes |
 | a `using` alias names a namespace, and `R.Repo` is that namespace's type | `alias-to-namespace` | – | yes |
 | a using alias is hidden by a type of the same name in a nested namespace | `alias-hidden-by-namespace-member` | – | yes |
-| an alias of an inner namespace body hides one of the same name of the file, which holds elsewhere | `alias-innermost-first` | – | **no**: no A.Run -calls-> Other/Repo.cs:Other.Repo.Find has A.Run -calls-> Lib/Repo.cs:Lib.Repo.Find |
+| an alias of an inner namespace body hides one of the same name of the file, which holds elsewhere | `alias-innermost-first` | – | yes |
 | each part of a partial type sees the aliases of its own namespace body | `alias-per-partial-part` | – | yes |
-| a using alias of a closed constructed type is that type | `alias-closed-generic` | – | **no**: no A.Run -calls-> Box.Get |
+| a using alias of a closed constructed type is that type | `alias-closed-generic` | – | yes |
 | `using N;` imports no namespace of N: `Inner.Part` is the global Inner | `using-does-not-import-namespaces` | – | yes |
-| a using of the inner namespace body comes before a type of the namespace around | `inner-using-before-outer-type` | – | **no**: no C.Run -calls-> Lib.Repo.Find has C.Run -calls-> Outer.Repo.Find |
-| `using static C;` makes C's extension methods callable as extensions | `using-static-extension` | – | **no**: no A.Run -calls-> Ext.Shout |
-| `using static T;` imports what T declares, not what its bases declare | `using-static-not-inherited` | – | **no**: no A.Run -calls-> Util.Twice has A.Run -calls-> Base.Twice |
-| `global::Repo` is the type of the global namespace, not the one of the namespace around | `global-qualifier` | – | **no**: has A.Run -calls-> App.Repo.Find |
-| `S::Repo` looks S up only as an alias, never as the type S of the namespace | `alias-qualifier` | – | **no**: has A.Run -references-> App.S |
+| a using of the inner namespace body comes before a type of the namespace around | `inner-using-before-outer-type` | – | yes |
+| `using static C;` makes C's extension methods callable as extensions | `using-static-extension` | – | yes |
+| `using static T;` imports what T declares, not what its bases declare | `using-static-not-inherited` | – | yes |
+| `global::Repo` is the type of the global namespace, not the one of the namespace around | `global-qualifier` | – | yes |
+| `S::Repo` looks S up only as an alias, never as the type S of the namespace | `alias-qualifier` | – | yes |
 | `global.Tool` is the alias named global; `global::Tool` is still the global namespace's | `alias-named-global` | – | yes |
-| a `using` after a file-scoped `namespace App.Sub;` is read before a type of the namespace App around it | `file-scoped-using-before-outer-namespace` | 10– | **no**: no C.M -references-> Lib.Repo; C.M -calls-> Lib.Repo.Find has C.M -references-> App.Repo |
+| a `using` after a file-scoped `namespace App.Sub;` is read before a type of the namespace App around it | `file-scoped-using-before-outer-namespace` | 10– | yes |
 | an alias is the type it names as the qualifier of a static call and in `new` | `using-alias-as-qualifier` | – | yes |
 | `using static T;` imports T's static fields and properties as simple names | `using-static-fields-and-properties` | 6– | yes |
 | a member of the enclosing class comes before a name imported by `using static` | `using-static-hidden-by-own-member` | 6– | yes |
 | `using static Lib.Mode;` makes Mode's members simple names: `Fast` is Mode.Fast, not Other.Fast | `using-static-enum-members` | – | yes |
 | the keyword `string` is System.String whatever a project type is named `String`; the name `String` is the project's | `keyword-alias-is-system-type` | – | yes |
-| a tuple's element is its field by element name or by ItemN, each with its own type | `tuple-element-names` | – | **no**: no C.Left -calls-> Repo.Find; C.Right -calls-> Other.Find |
-| `S?` is Nullable<S>: its `.Value` and the `?.` operand are S, whose members are the ones used | `nullable-value-type-members` | – | **no**: no C.Run -calls-> Point.Len |
+| a tuple's element is its field by element name or by ItemN, each with its own type | `tuple-element-names` | – | yes |
+| `S?` is Nullable<S>: its `.Value` and the `?.` operand are S, whose members are the ones used | `nullable-value-type-members` | – | yes |
 | a nested type named inside a generic class is that class's, written without type arguments | `generic-outer-nested-type` | – | yes |
-| `Box<int>.Make()` is the static member of the generic Box, `Box.Make()` of the non-generic one: the type arguments tell them apart in an expression too | `static-member-of-a-constructed-type` | – | **no**: no C.Plain -calls-> A.cs:App.Box.Make@10 has C.Plain -calls-> A.cs:App.Box.Make@5 |
+| `Box<int>.Make()` is the static member of the generic Box, `Box.Make()` of the non-generic one: the type arguments tell them apart in an expression too | `static-member-of-a-constructed-type` | – | yes |
 | `typeof(Pair<,>)` names the unbound generic type with as many type parameters as there are commas plus one | `typeof-unbound-generic-arity` | – | yes |
 | the types a `where` clause names are uses of those types | `constraint-names-are-uses` | – | yes |
 | in a generic class a name of its type parameters is that parameter, not a type of the namespace | `class-type-parameter-first` | – | yes |
 | a value of a type parameter has the members of the type its constraint names | `type-parameter-constraint-members` | – | yes |
-| `T?` on a reference type is the type T: the annotation changes no meaning | `nullable-reference-annotation` | – | **no**: no C.Run -calls-> Repo.Find |
+| `T?` on a reference type is the type T: the annotation changes no meaning | `nullable-reference-annotation` | – | yes |
 | an argument converts implicitly to a base class: only the overload taking it applies | `overload-base-conversion` | – | yes |
 | an argument converts implicitly to an interface its class implements | `overload-interface-conversion` | – | yes |
-| of two parameter types the argument converts to, the more derived one is better | `overload-more-derived-parameter` | – | **no**: has C.Run -calls-> A.cs:App.Log.Write@17 |
-| an int variable or constant converts implicitly to long, never to string | `overload-numeric-conversion` | – | **no**: has C.Local -calls-> A.cs:App.Log.Write@7 |
+| of two parameter types the argument converts to, the more derived one is better | `overload-more-derived-parameter` | – | yes |
+| an int variable or constant converts implicitly to long, never to string | `overload-numeric-conversion` | – | yes |
 | an int constant in range converts implicitly to byte | `overload-constant-conversion` | – | yes |
-| the literal null converts to a reference type, never to a non-nullable value type | `overload-null-literal` | – | **no**: has C.Run -calls-> A.cs:App.Log.Write@5 |
+| the literal null converts to a reference type, never to a non-nullable value type | `overload-null-literal` | – | yes |
 | a value of a type parameter converts implicitly to its effective base class | `overload-type-parameter-bound` | – | yes |
 | a lambda's untyped parameter has the type of the declared delegate it is assigned to | `lambda-parameter-from-declared-delegate` | – | yes |
 | a lambda passed as an argument takes its parameter types from the delegate type of the parameter | `lambda-parameter-from-method-parameter` | – | yes |
 | a lambda is compatible only with a delegate with as many parameters as it | `overload-by-lambda-arity` | – | yes |
-| a method group converted to a delegate is the overload applicable to the delegate's parameter types | `method-group-picks-overload-by-delegate` | – | **no**: no C.Make -indirect_call-> A.cs:App.C.Handle@9 |
-| an extension method named through an instance is a method group that converts to a delegate | `method-group-extension` | – | **no**: no C.Make -indirect_call-> RepoExt.Size |
+| a method group converted to a delegate is the overload applicable to the delegate's parameter types | `method-group-picks-overload-by-delegate` | – | yes |
+| an extension method named through an instance is a method group that converts to a delegate | `method-group-extension` | – | yes |
 | a method group converted to a delegate is the overload applicable to the delegate's parameter types (passed as an argument) | `method-group-overload-by-delegate-roslyn` | – | yes |
 | the types a generic method's `where` clause names are uses of those types | `generic-method-constraint-is-a-use` | – | yes |
 | an extension method written for a base class is called on a value of a derived class; one written for a sibling class is not | `extension-on-base-class` | – | yes |
-| an extension written for `this string` is called on a string, one written for `this int` on an int | `extension-on-predefined-type` | – | **no**: no Run.Go -calls-> StrExt.Twice; Run.Go2 -calls-> IntExt.Twice |
-| calling a parameter of a declared delegate type gives the delegate's return type | `delegate-invocation-result` | – | **no**: no Run.Go -calls-> Item.Weigh |
+| an extension written for `this string` is called on a string, one written for `this int` on an int | `extension-on-predefined-type` | – | yes |
+| calling a parameter of a declared delegate type gives the delegate's return type | `delegate-invocation-result` | – | yes |
 | `xs[0].M()` on an `Item[]` is Item's M | `array-element-type` | – | yes |
 | `new Handler(OnData)` is a use of the OnData overload that takes the delegate's parameter type | `delegate-creation-method-group` | – | yes |
 | `Func<Item,int> f = x => x.Weigh();` has x of type Item | `lambda-parameter-from-generic-delegate` | – | yes |
-| `(Op)Inc` is a use of the Inc overload that takes Op's parameter type | `cast-method-group-to-delegate` | – | **no**: no Run.Go -indirect_call-> A.cs:App.Run.Inc@4 |
-| members of `t` typed `T : IShape, ISized`, `T : Node` (member of its base) and `T : U` with `U : IShape` are the constraints' members | `type-parameter-several-constraints` | – | **no**: no Run.Go -calls-> ISized.Size; Run.Go3 -calls-> IShape.Draw |
+| `(Op)Inc` is a use of the Inc overload that takes Op's parameter type | `cast-method-group-to-delegate` | – | yes |
+| members of `t` typed `T : IShape, ISized`, `T : Node` (member of its base) and `T : U` with `U : IShape` are the constraints' members | `type-parameter-several-constraints` | – | yes |
 | `Write(i)` with an int variable is the overload taking `int?`, not the one taking string | `overload-nullable-conversion` | – | yes |
 | `Write(0)` is the overload taking the enum, not the one taking string | `overload-enum-zero-literal` | – | yes |
 | `Write(s)` with a struct is the overload taking the interface the struct implements, not the one taking string | `overload-boxing-conversion` | – | yes |
@@ -1023,52 +1023,52 @@ Found by: the specification 39, a compiler 8, comparison 6, the grammar 1, the l
 | the value of a constant is read by a simple name or a member access, in another constant's expression too | `constant-reads-constant` | – | yes |
 | one declaration of several fields declares each as its own member | `multi-declarator-field` | – | yes |
 | a variable initializer is bound in the class: its names are members of the class before a `using static` import | `field-initializer-uses` | – | yes |
-| the expanded form of a params method is not considered when a method of that very signature is declared | `params-expanded-form-yields-to-declared` | – | **no**: has T.Two -calls-> A.cs:App.T.F@5 |
-| a default argument is an expression of the method's own scope | `default-argument-constant` | – | **no**: no C.N -reads-> C.Size |
+| the expanded form of a params method is not considered when a method of that very signature is declared | `params-expanded-form-yields-to-declared` | – | yes |
+| a default argument is an expression of the method's own scope | `default-argument-constant` | – | yes |
 | an `out` argument given as `out var x` is a local of the parameter's type | `out-variable-type` | – | yes |
 | a non-virtual method is the one of the static type of the receiver, hiding or not | `static-type-picks-hidden-method` | – | yes |
 | a call of a virtual method is bound to the declaration of the receiver's static type, an override or a hiding `new virtual` | `override-call-binds-to-override` | – | yes |
 | a call of a partial method is a use of the one method its two parts declare | `partial-method-call` | – | yes |
 | an extension method is the same method called as `Ext.M(x)`, and its first parameter may be an array type | `extension-static-and-array-receiver` | – | yes |
-| a method written `IFoo.Bar` is not the class's member `Bar`: `c.Bar()` is the public one, `((IFoo)c).Bar()` the interface's | `explicit-interface-member-is-no-class-member` | – | **no**: has User.Direct -calls-> A.cs:App.C.Bar@12 |
-| a property of the derived class hides the base's for reading and writing alike; a cast reaches the base's | `cast-reaches-hidden-property` | – | **no**: no C.Write -writes-> A.P |
-| `base.X` and `base.X = v` in an overriding property are the base property's reads and writes | `base-property-access` | – | **no**: no B.X -reads-> A.X; B.Y -reads-> A.Y; B.Y -writes-> A.Y |
-| an auto-property is written in the constructor and read by its name; its initializer is bound in the class | `auto-property-use` | – | **no**: no Point.Point -writes-> Point.X |
-| a method group attached to an event with `+=` or `new Handler(m)` is a use of the method | `method-group-event-subscription` | – | **no**: no Dialog.Wire -indirect_call-> Dialog.OkClicked |
+| a method written `IFoo.Bar` is not the class's member `Bar`: `c.Bar()` is the public one, `((IFoo)c).Bar()` the interface's | `explicit-interface-member-is-no-class-member` | – | yes |
+| a property of the derived class hides the base's for reading and writing alike; a cast reaches the base's | `cast-reaches-hidden-property` | – | yes |
+| `base.X` and `base.X = v` in an overriding property are the base property's reads and writes | `base-property-access` | – | yes |
+| an auto-property is written in the constructor and read by its name; its initializer is bound in the class | `auto-property-use` | – | yes |
+| a method group attached to an event with `+=` or `new Handler(m)` is a use of the method | `method-group-event-subscription` | – | yes |
 | an element access is a use of the indexer picked by the arguments, for reading or writing | `indexer-use` | – | yes |
 | `base[i]` in an overriding indexer is the inherited indexer | `base-indexer-access` | – | yes |
 | an operator expression is a use of the user-defined operator of its operand types, also one a base class declares | `user-defined-operator` | – | yes |
 | an implicit or explicit conversion between a class and another type is a use of the conversion operator | `conversion-operator` | – | yes |
-| a constructor with no initializer calls the base class's parameterless constructor | `implicit-base-constructor` | – | **no**: no B.B -calls-> A.cs:App.A.A@5 |
+| a constructor with no initializer calls the base class's parameterless constructor | `implicit-base-constructor` | – | yes |
 | the parameters of a constructor are names of its initializer, before the fields | `constructor-initializer-parameter-hides-field` | – | yes |
 | the variable of a `foreach` over an iterator method is the iterator's yield type | `foreach-over-iterator` | – | yes |
-| an `override` method is excluded from member lookup, so `d.M(1)` picks the derived class's own applicable `M(double)` over its override `M(int)` | `override-is-no-candidate` | – | **no**: has C.Go -calls-> A.cs:App.Derived.M@10 |
-| `Put(ref x)` is the overload whose parameter is a reference parameter, not the value one | `overload-by-ref-kind` | – | **no**: has C.Go -calls-> A.cs:App.Log.Put@5 |
-| `t.Foo()` with `T : U` and `U : IFoo` is IFoo's member | `constraint-through-type-parameter` | – | **no**: no Box.Run -calls-> IFoo.Foo |
+| an `override` method is excluded from member lookup, so `d.M(1)` picks the derived class's own applicable `M(double)` over its override `M(int)` | `override-is-no-candidate` | – | yes |
+| `Put(ref x)` is the overload whose parameter is a reference parameter, not the value one | `overload-by-ref-kind` | – | yes |
+| `t.Foo()` with `T : U` and `U : IFoo` is IFoo's member | `constraint-through-type-parameter` | – | yes |
 | `t.Describe()` with `T : IFoo` is the extension written for IFoo | `extension-on-constrained-type-parameter` | – | yes |
 | a bare name in a part that names no base is a member of the base another part names, before a type's member of that name elsewhere | `partial-base-in-other-part` | – | yes |
 | `a += b`, `a++`, `-a` and `a && b` call the operator methods of the operand's class | `operator-forms-use-the-operator` | – | yes |
 | `o.secret` and `Shared()` in a nested class are the containing class's private field and static method, not a same-named member of another class | `nested-type-reaches-private-of-container` | – | yes |
 | `await j` where j's type declares GetAwaiter is a call of that type's GetAwaiter, not another type's | `await-getawaiter-pattern` | – | yes |
 | `foreach (var i in b)` over a type with a GetEnumerator method calls it, and `i.V` is the field of the type of Cursor.Current | `foreach-getenumerator-pattern` | – | yes |
-| inside a set accessor `value` is the implicit parameter of the property's type, not a field of that name | `setter-value-parameter` | – | **no**: no C.P -calls-> B.Run has C.P -calls-> A.Run |
+| inside a set accessor `value` is the implicit parameter of the property's type, not a field of that name | `setter-value-parameter` | – | yes |
 | a nested generic class's type parameter named like the outer's is the nested one: members asked of it are those of its own constraint | `nested-type-parameter-hides-outer` | – | yes |
 | M(1, 2) calls M(int, int) rather than the expanded form of M(params int[]) | `params-normal-form-before-expanded` | – | yes |
-| a field named like a base method, invoked, is no candidate: the call is the base class's method | `non-invocable-member-does-not-hide-method` | – | **no**: no U.F -calls-> Base.M |
+| a field named like a base method, invoked, is no candidate: the call is the base class's method | `non-invocable-member-does-not-hide-method` | – | yes |
 | `await foreach (var x in b)` calls the GetAsyncEnumerator the type of b declares, and x has the Current type of what it returns | `await-foreach-pattern` | – | yes |
 | `checked(a + b)` uses `operator checked +`, `unchecked(a + b)` the plain `operator +` | `checked-operator` | 11– | yes |
-| `l[^1]` is a use of the int indexer of l's type and of its Count | `implicit-index-support` | 8– | **no**: no U.F -reads-> L.Count |
+| `l[^1]` is a use of the int indexer of l's type and of its Count | `implicit-index-support` | 8– | yes |
 | `new C { X = …, N = 1 }` writes C.X and C.N, the members of C, not names of the surrounding scope | `object-initializer-member` | – | yes |
 | the members of a partial struct are those of all its parts | `partial-struct` | – | yes |
 | a base list names a class (inherits) and interfaces (implements); a struct names only interfaces | `class-and-interfaces-in-a-base-list` | – | yes |
 | a struct's own override of ToString is what `s.ToString()` means | `struct-overrides-a-valuetype-member` | – | yes |
-| `new S()` of a struct without a parameterless constructor is the implicit one; a constructor with parameters is not called | `struct-default-constructor` | – | **no**: has A.Zero -calls-> Point.Point |
+| `new S()` of a struct without a parameterless constructor is the implicit one; a constructor with parameters is not called | `struct-default-constructor` | – | yes |
 | a member asked of a type parameter is a member of its interface constraint | `constraint-interface-member` | – | yes |
 | the initializer of a static field of a struct names the struct's members | `struct-static-field-initializer` | – | yes |
-| an element of an array is of the array's element type, whatever the rank and nesting | `array-element-access` | – | **no**: no A.Jagged -calls-> Repo.Find; A.Mixed -calls-> Repo.Find |
+| an element of an array is of the array's element type, whatever the rank and nesting | `array-element-access` | – | yes |
 | an extension written for an array type applies to values of that array type | `extension-on-array-type` | – | yes |
-| `new T[n]` is an array of T; its elements are T | `array-creation-element` | – | **no**: no A.Run -calls-> Repo.Find |
-| a range index on an array gives an array of the same element type | `array-slice-keeps-the-array-type` | 8.0– | **no**: no A.Run -calls-> Repo.Find |
+| `new T[n]` is an array of T; its elements are T | `array-creation-element` | – | yes |
+| a range index on an array gives an array of the same element type | `array-slice-keeps-the-array-type` | 8.0– | yes |
 | a `foreach` over an array of T gives T | `array-foreach-element` | – | yes |
 | a member of a base interface is a member of the derived interface | `interface-inherited-member` | – | yes |
 | a member inherited from a constructed interface has its type parameters replaced by the type arguments | `interface-inherited-generic-member` | – | yes |
@@ -1076,7 +1076,7 @@ Found by: the specification 39, a compiler 8, comparison 6, the grammar 1, the l
 | an explicit implementation of an inherited member is qualified by the interface that declares it, not the derived one | `explicit-implementation-names-the-declaring-interface` | – | yes |
 | a member a derived interface declares hides the base interface's member of its name | `interface-member-hides-base` | – | yes |
 | a member hidden on any access path is hidden on all of them | `interface-hidden-on-every-path` | – | yes |
-| the members of unrelated base interfaces are all candidates of an invocation | `interface-overloads-of-two-bases` | – | **no**: no A.RunDouble -calls-> IDouble.Add has A.RunDouble -calls-> IInteger.Add |
+| the members of unrelated base interfaces are all candidates of an invocation | `interface-overloads-of-two-bases` | – | yes |
 | a default method of an interface names the members of its base interfaces by their simple names | `interface-default-method-names-base-member` | 8.0– | yes |
 | the members of a partial interface are those of all its parts | `partial-interface` | – | yes |
 | a static member of an interface is named through the interface | `interface-static-member` | 8.0– | yes |
@@ -1085,33 +1085,33 @@ Found by: the specification 39, a compiler 8, comparison 6, the grammar 1, the l
 | the interface in an explicit implementation's qualified name is the one the name means in that scope | `explicit-implementation-names-its-interface` | – | yes |
 | an explicit interface member implementation is reached through the interface, never the class | `explicit-implementation-through-the-interface` | – | yes |
 | the body of an explicit interface member implementation sees the members of its class by their simple names | `explicit-implementation-body` | – | yes |
-| a public member of a base class implements an interface the derived class lists; a derived `new` member does not take its place | `interface-mapping-through-a-base-class` | – | **no**: no Interface1.F -dispatches_to-> Class1.F |
-| a member declared `new` hides the base member: calls through the base do not reach it | `new-member-overrides-nothing` | – | **no**: has Class1.G -dispatches_to-> Class2.G |
+| a public member of a base class implements an interface the derived class lists; a derived `new` member does not take its place | `interface-mapping-through-a-base-class` | – | yes |
+| a member declared `new` hides the base member: calls through the base do not reach it | `new-member-overrides-nothing` | – | yes |
 | one public member implements the same-named members of every interface the class lists | `interface-mapping-one-member-for-two-interfaces` | – | yes |
 | a class that lists an inherited interface again maps it afresh: onto its own public member | `interface-reimplementation` | – | yes |
 | the integral type name of an enum is a type name, looked up like any other | `enum-underlying-type-name` | – | yes |
 | an enum member's initializer names the other members of its enum by their simple names, before a type of the same name around | `enum-member-initializer` | – | yes |
-| an enum member has the type of its enum: an extension of the enum applies to it | `extension-on-enum-value` | – | **no**: no A.Direct -calls-> ColorExt.Code |
-| a generic delegate type is named by its arity; type arguments give its parameter types | `generic-delegate-type` | – | **no**: no A.Run -calls-> Repo.Find |
+| an enum member has the type of its enum: an extension of the enum applies to it | `extension-on-enum-value` | – | yes |
+| a generic delegate type is named by its arity; type arguments give its parameter types | `generic-delegate-type` | – | yes |
 | `d.Invoke(…)` is the delegate type's Invoke, not a method of another type | `delegate-invoke-member` | – | yes |
-| `new D(x.M)` names the method M of x's type | `delegate-creation-names-a-method` | – | **no**: no Test.Static -indirect_call-> C.M1; Test.Instance -indirect_call-> C.M2 |
+| `new D(x.M)` names the method M of x's type | `delegate-creation-names-a-method` | – | yes |
 | a parameter of delegate type named like a method is what `name(args)` invokes | `delegate-local-hides-method` | – | yes |
-| invoking a field of delegate type is not a call of a method of its name | `delegate-field-invocation` | – | **no**: no A.Run -reads-> A.handler |
-| a delegate declaration's parameter and return types are uses of the types they name, the enclosing class's nested type before a namespace type | `delegate-signature-types` | – | **no**: no Host.Make -references-> Host.Seen |
-| an extension written for a delegate type applies to a value of that delegate type | `extension-on-delegate` | – | **no**: no A.Run -calls-> ExtA.Twice |
-| `Op o = Target;` names the method Target; it is an indirect use | `method-group-to-delegate` | – | **no**: no A.Run -indirect_call-> A.Target |
+| invoking a field of delegate type is not a call of a method of its name | `delegate-field-invocation` | – | yes |
+| a delegate declaration's parameter and return types are uses of the types they name, the enclosing class's nested type before a namespace type | `delegate-signature-types` | – | yes |
+| an extension written for a delegate type applies to a value of that delegate type | `extension-on-delegate` | – | yes |
+| `Op o = Target;` names the method Target; it is an indirect use | `method-group-to-delegate` | – | yes |
 | `b.Current` on an IBox is IBox.Current, and the call on its result is the interface property's type's | `interface-property-access` | – | yes |
-| `var xs = new[] { new Seen() }; xs[0].Mark()` is Seen.Mark | `implicit-array-element` | – | **no**: no A.Run -calls-> Seen.Mark |
+| `var xs = new[] { new Seen() }; xs[0].Mark()` is Seen.Mark | `implicit-array-element` | – | yes |
 | `c.Bump()` on a Counter variable is the extension written `this ref Counter` | `extension-on-ref-struct-receiver` | 7.2– | yes |
 | T.Create() with T : IMake binds to IMake.Create, not Maker.Create or Other.Create | `csharp-interface-static-abstract-through-type-parameter` | 11– | yes |
 | g.Hi() on an IGreet-typed local binds to IGreet.Hi (the default body), not to Plain2.Hi | `csharp-interface-default-method-via-interface` | 8– | yes |
 | b.Get() on IBox<int> binds to the interface member IBox.Get, not to the class's explicit implementations | `csharp-interface-two-closed-generic-implementations` | – | yes |
-| when a name is invoked, a member of the derived type that is not invocable does not hide the base's method of that name | `invoked-name-skips-non-invocable` | – | **no**: no C.M -calls-> Base.Run |
+| when a name is invoked, a member of the derived type that is not invocable does not hide the base's method of that name | `invoked-name-skips-non-invocable` | – | yes |
 | a name written with K type arguments names only the methods with K type parameters | `generic-method-by-type-arguments` | – | yes |
 | from a nested type a bare name is looked up in each enclosing type in turn, so an outer type's static member is in sight | `nested-type-sees-outer-static` | – | yes |
 | a parenthesized expression has the meaning of the expression inside | `parenthesized-receiver` | – | yes |
 | `T.M()` with a type parameter constrained by an interface with a static abstract member names that interface's member | `static-abstract-through-type-parameter` | 11– | yes |
-| after `a?.b` the dependent accesses `.c()` are members of the type of `a.b` | `null-conditional-dependent-access` | – | **no**: no C.M -reads-> Car.Engine |
+| after `a?.b` the dependent accesses `.c()` are members of the type of `a.b` | `null-conditional-dependent-access` | – | yes |
 | an indexer access picks, among the indexers of the type, the one applicable to the arguments | `indexer-by-argument` | – | yes |
 | `a?[i]` is an indexer access on a, and what follows it is a member of the indexer's type | `null-conditional-element-access` | – | yes |
 | `base[i]` is an indexer access on the base class | `base-indexer` | – | yes |
@@ -1120,26 +1120,26 @@ Found by: the specification 39, a compiler 8, comparison 6, the grammar 1, the l
 | each element of a collection initializer calls the Add method of the collection | `collection-initializer-add` | – | yes |
 | `typeof(T)` names the type the type-name lookup finds | `typeof-names-a-type` | – | yes |
 | `default(T)` names the type the type-name lookup finds | `default-expression-names-a-type` | – | yes |
-| `nameof(T.M)` binds its named entity by the rules of simple names and member access | `nameof-names-its-target` | – | **no**: no C.M -references-> Order.Total |
+| `nameof(T.M)` binds its named entity by the rules of simple names and member access | `nameof-names-its-target` | – | yes |
 | `v++` calls the user-defined operator ++ of the operand's type | `increment-calls-operator` | – | yes |
 | `await t` is `t.GetAwaiter().GetResult()`: a member of the awaited value is a member of GetResult's type | `await-custom-awaitable` | – | yes |
 | a switch expression arm's declaration pattern binds a variable of the type it names | `switch-expression-type-pattern` | – | yes |
 | among the operators of one name, the one whose parameters fit the operand types is called | `operator-by-operand-types` | – | yes |
 | `-a` calls the user-defined unary operator of its operand's type | `unary-operator` | – | yes |
-| `a ?? b` has the type of a (its underlying type when nullable), so a member of it is a member of that type | `coalesce-type` | – | **no**: no C.M -calls-> Part.Size |
+| `a ?? b` has the type of a (its underlying type when nullable), so a member of it is a member of that type | `coalesce-type` | – | yes |
 | an `out var` declared in an argument list has the declared type of the parameter | `out-variable-declaration` | – | yes |
-| a variable declared by `var (a, b) = ...` has the type of its tuple element | `deconstruction-variable-types` | – | **no**: no C.M -calls-> Part.Size |
-| `c ? x : y` has the type of its arms, so a member of it is a member of that type | `conditional-type` | – | **no**: no C.M -calls-> Part.Size |
+| a variable declared by `var (a, b) = ...` has the type of its tuple element | `deconstruction-variable-types` | – | yes |
+| `c ? x : y` has the type of its arms, so a member of it is a member of that type | `conditional-type` | – | yes |
 | `x.P = v` assigns the property or field the member lookup finds | `simple-assignment-writes-member` | – | yes |
 | `a += b` is `a = a + b`: it calls the user-defined operator + | `compound-assignment-uses-operator` | – | yes |
-| `e += h` adds to the event the lookup finds and `h` is the method its group names | `event-assignment` | – | **no**: no C.M -references-> C.OnClick |
+| `e += h` adds to the event the lookup finds and `h` is the method its group names | `event-assignment` | – | yes |
 | a deconstructing assignment calls the Deconstruct method of the right side's type | `deconstruction-calls-deconstruct` | – | yes |
 | the Deconstruct overload is the one with as many out parameters as the left side has variables | `deconstruct-overload-by-count` | – | yes |
 | a type with no Deconstruct member is deconstructed by an extension method | `deconstruct-extension` | – | yes |
 | a member named in a `with` initializer is a member of the type of the copied value, and the result has that type | `with-expression-members` | 9– | yes |
 | a lambda parameter may shadow a local of the enclosing method: inside the lambda the name is the parameter, typed as written | `lambda-parameter-shadows-enclosing-local` | 8– | yes |
-| alias::Type.Member: the alias names a namespace, so Type is that namespace's, not another namespace's type of the same name | `qualified-alias-member-access` | – | **no**: no U.Go -calls-> Lib.cs:Util.F |
-| await of a value whose GetAwaiter is an extension method: the call is a use of the extension and the result has the type GetResult returns | `await-extension-get-awaiter` | – | **no**: no U.Go -calls-> Ext.GetAwaiter; U.Go -calls-> Num.Show |
+| alias::Type.Member: the alias names a namespace, so Type is that namespace's, not another namespace's type of the same name | `qualified-alias-member-access` | – | yes |
+| await of a value whose GetAwaiter is an extension method: the call is a use of the extension and the result has the type GetResult returns | `await-extension-get-awaiter` | – | yes |
 | a cast (T)s with a user-defined explicit conversion operator in T calls that operator, not that of another type | `cast-calls-explicit-conversion` | – | yes |
 | a + b on Money? operands calls Money's operator+ (lifted), not another struct's | `lifted-user-operator` | – | yes |
 | an indexer initializer `new Bag { ["x"] = 1 }` names the indexer of the created type | `object-initializer-indexer` | – | yes |
@@ -1151,9 +1151,9 @@ Found by: the specification 39, a compiler 8, comparison 6, the grammar 1, the l
 | b << 2 calls operator << not >> | `cs-operator-shift` | – | yes |
 | checked(a + b) calls operator checked +, unchecked(a + b) the plain operator + | `cs-checked-operator` | 11– | yes |
 | a + b on T : IAdd<T> calls IAdd.operator +, not the implementation | `cs-static-abstract-operator-typeparam` | 11– | yes |
-| s?.Value() / s?.P with S? s are members of S | `cs-null-conditional-nullable-struct` | – | **no**: no Use.Run2 -reads-> S.P |
-| b[^1] reads Bag.Count and the int indexer; b[1..] calls Bag.Slice | `cs-implicit-index-range-support` | – | **no**: no Use.Run -reads-> Bag.Count; Use.Run2 -calls-> Bag.Slice |
-| p switch { { X: 0 } => ... } reads Pt.X | `cs-property-pattern-member` | – | **no**: no Use.Run -reads-> Pt.X |
+| s?.Value() / s?.P with S? s are members of S | `cs-null-conditional-nullable-struct` | – | yes |
+| b[^1] reads Bag.Count and the int indexer; b[1..] calls Bag.Slice | `cs-implicit-index-range-support` | – | yes |
+| p switch { { X: 0 } => ... } reads Pt.X | `cs-property-pattern-member` | – | yes |
 | the deconstruction variable of foreach calls the element type's Deconstruct | `cs-foreach-deconstruct` | – | yes |
 | `a + b` with a user-defined operator is a call of that operator declaration of the operand's type, not another type's | `operator-use-is-a-call` | – | yes |
 | `a += b` is an overload use of operator `+` of a's type | `operator-compound-assignment` | – | yes |
@@ -1163,28 +1163,28 @@ Found by: the specification 39, a compiler 8, comparison 6, the grammar 1, the l
 | if an operator of T is applicable, those of its base classes are not candidates | `operator-of-the-derived-type-first` | – | yes |
 | `a == b` and `a != b` are calls of the type's own `==` and `!=` | `operator-equality` | – | yes |
 | a cast `(T)x` is a use of the user-defined conversion operator that converts to T | `conversion-operator-cast` | – | yes |
-| a method of the most derived type that is applicable removes the base's methods from the candidates, even when a base method is the better match | `derived-applicable-method-hides-base` | – | **no**: no Use.Run3 -calls-> Base.F has Use.Run3 -calls-> Derived.F |
+| a method of the most derived type that is applicable removes the base's methods from the candidates, even when a base method is the better match | `derived-applicable-method-hides-base` | – | yes |
 | a call through a receiver of the derived type is the override, and its result has the override's (covariant) return type | `override-called-through-its-type` | 9– | yes |
 | an instance method of the name that does not take the arguments does not stop the search: the extension that does is called | `extension-when-the-instance-method-is-inapplicable` | – | yes |
 | of the extensions of one namespace, overload resolution chooses by the type of the first parameter: the one written for the more derived type | `extension-better-this-type` | – | yes |
-| an extension declared in a namespace comes before one the namespace imports with `using`, which comes before the enclosing namespace's | `extension-declared-before-imported` | – | **no**: no Use.Run -calls-> E.F; Use.Run2 -calls-> D.G |
-| an extension is eligible only if an identity, reference or boxing conversion leads from the receiver to its first parameter: an `int` receiver does not reach a `long` one | `extension-receiver-conversion` | – | **no**: no Use.Run -calls-> A.cs:App.Ext.Twice@7 |
+| an extension declared in a namespace comes before one the namespace imports with `using`, which comes before the enclosing namespace's | `extension-declared-before-imported` | – | yes |
+| an extension is eligible only if an identity, reference or boxing conversion leads from the receiver to its first parameter: an `int` receiver does not reach a `long` one | `extension-receiver-conversion` | – | yes |
 | a call written with type arguments takes only generic methods with that many type parameters; one written without them prefers the non-generic | `type-argument-list-picks-the-generic` | – | yes |
-| the type arguments of a generic method are inferred from the arguments: the result is the argument's type | `inferred-generic-result` | – | **no**: no Use.Run -calls-> Item.Go |
-| a call through a value does not consider static overloads and one through a type does not consider instance ones, even when they fit better | `receiver-decides-static-or-instance` | – | **no**: has Use.Run -calls-> A.cs:App.Log.Write@6 |
-| a generic method whose inferred type arguments do not satisfy their constraints is not applicable | `generic-constraint-excludes-candidate` | – | **no**: has Use.Run -calls-> A.cs:App.Pick.Take@6 |
-| a value argument takes the value parameter where an `in` one fits too; an `in` argument only the `in` parameter | `overload-value-over-in` | – | **no**: has Use.Run -calls-> A.cs:App.M.M1@7; Use.Run2 -calls-> A.cs:App.M.M1@6 |
-| of two `params` candidates applicable only in the expanded form with the same parameter types, the one with more declared parameters (fewer elements in the array) is better | `overload-params-more-declared-parameters` | – | **no**: no Use.Run -calls-> A.cs:App.Log.Write@7 has Use.Run -calls-> A.cs:App.Log.Write@6 |
+| the type arguments of a generic method are inferred from the arguments: the result is the argument's type | `inferred-generic-result` | – | yes |
+| a call through a value does not consider static overloads and one through a type does not consider instance ones, even when they fit better | `receiver-decides-static-or-instance` | – | yes |
+| a generic method whose inferred type arguments do not satisfy their constraints is not applicable | `generic-constraint-excludes-candidate` | – | yes |
+| a value argument takes the value parameter where an `in` one fits too; an `in` argument only the `in` parameter | `overload-value-over-in` | – | yes |
+| of two `params` candidates applicable only in the expanded form with the same parameter types, the one with more declared parameters (fewer elements in the array) is better | `overload-params-more-declared-parameters` | – | yes |
 | of generic candidates with the same parameter types after inference, the one declared with the more specific parameter type is better | `overload-more-specific-generic` | – | yes |
-| a `null` argument picks the parameter whose type converts to the other's | `overload-null-takes-the-more-specific` | – | **no**: has Use.Run -calls-> A.cs:App.Log.Write@6 |
+| a `null` argument picks the parameter whose type converts to the other's | `overload-null-takes-the-more-specific` | – | yes |
 | when substituting the type arguments of a generic class makes two overloads identical, the one declared with the more specific parameter type is chosen | `generic-class-overload-original-signature` | – | yes |
 | an element access selects among the indexers of the receiver's type by overload resolution | `indexer-overload` | – | yes |
-| calling a value of a delegate type invokes that delegate type | `delegate-invocation` | – | **no**: no Use.Run -calls-> Handler; Use.Run2 -calls-> Other |
-| where a method named `nameof` is in scope the call is a call of it, otherwise `nameof(X)` names X | `nameof-method-in-scope` | – | **no**: has Names.Run -calls-> Use.nameof |
-| a deconstruction calls the `Deconstruct` method of the type, and each new variable has the type of its out parameter | `deconstruct-method-and-element-types` | – | **no**: no Use.Run2 -calls-> Thing.Go |
+| calling a value of a delegate type invokes that delegate type | `delegate-invocation` | – | yes |
+| where a method named `nameof` is in scope the call is a call of it, otherwise `nameof(X)` names X | `nameof-method-in-scope` | – | yes |
+| a deconstruction calls the `Deconstruct` method of the type, and each new variable has the type of its out parameter | `deconstruct-method-and-element-types` | – | yes |
 | a type with no `Deconstruct` method is deconstructed by an extension method of that name | `deconstruct-extension-method` | – | yes |
-| a tuple deconstructs into its elements, each with its element type | `deconstruct-tuple-types` | – | **no**: no Use.Run -calls-> Thing.Go |
-| in `a?.b?.M()` and `a?.F().M()` each member is looked up in the type of the part before it | `null-conditional-chain` | – | **no**: no Use.Run -reads-> Node.Child |
+| a tuple deconstructs into its elements, each with its element type | `deconstruct-tuple-types` | – | yes |
+| in `a?.b?.M()` and `a?.F().M()` each member is looked up in the type of the part before it | `null-conditional-chain` | – | yes |
 | a parameter of an anonymous function written with its type has that type in the body | `lambda-explicit-parameter-type` | – | yes |
 | the parameter of an anonymous function hides a field of its name in the body only | `lambda-parameter-hides-member` | – | yes |
 | a name in the body of an anonymous function that is no parameter of it is looked up outward: an outer local hides a field | `lambda-uses-outer-local` | – | yes |
@@ -1194,7 +1194,7 @@ Found by: the specification 39, a compiler 8, comparison 6, the grammar 1, the l
 | a `let` variable has the type of its expression, a second `from` ranges over the elements of its expression, and earlier range variables stay in scope | `query-let-and-second-from` | – | yes |
 | `join` ranges over its source and compares keys of the two range variables; a continuation `into g` ranges over the groups | `query-join-and-continuation` | – | yes |
 | a query clause is a call of the source's method of that name (`where` is `Where`, `select` is `Select`), found as any method, an instance one before an extension; its lambdas take their parameter types from it | `query-pattern-methods` | – | yes |
-| a private method of the derived type is not a candidate from outside it; the accessible base method is called | `inaccessible-method-not-candidate` | – | **no**: no User.Run -calls-> Base.Put has User.Run -calls-> Box.Put |
+| a private method of the derived type is not a candidate from outside it; the accessible base method is called | `inaccessible-method-not-candidate` | – | yes |
 | t.Draw() with T : IShape is IShape.Draw | `type-parameter-receiver-constraint` | – | yes |
 | a + b on T : IAdd<T> is a use of IAdd.operator+, not of the implementing class's operator | `static-abstract-operator-via-constraint` | 11– | yes |
 | `if (s.TryGet(out var n)) n.Show();` is Num.Show | `out-var-has-parameter-type` | – | yes |
@@ -1202,36 +1202,36 @@ Found by: the specification 39, a compiler 8, comparison 6, the grammar 1, the l
 | x + y inside checked(...) is the `operator checked +`, inside unchecked(...) the plain `operator +` | `checked-operator-by-context` | 11– | yes |
 | `T.Create()` with `where T : IMake<T>` binds to IMake.Create, never to the Create of an implementing class | `static-abstract-call-on-type-parameter` | 11– | yes |
 | in `x => x.Hit()` the `x` is the lambda's parameter (type B), not the enclosing method's local `x` (type A) | `lambda-parameter-hides-outer-local` | 8– | yes |
-| a derived class's method of the name that does not take the arguments does not hide the base's that does | `derived-method-not-applicable-base-used` | – | **no**: no Derived.Run -calls-> Base.M has Derived.Run -calls-> Derived.M |
-| a field that is not of a delegate type does not hide a base method of its name when the name is invoked | `non-invocable-member-skipped` | – | **no**: no Derived.Run -calls-> Base.Size |
+| a derived class's method of the name that does not take the arguments does not hide the base's that does | `derived-method-not-applicable-base-used` | – | yes |
+| a field that is not of a delegate type does not hide a base method of its name when the name is invoked | `non-invocable-member-skipped` | – | yes |
 | `var (x, y) = p` is a call of the two-out-parameter Deconstruct, not the three-out one | `deconstruct-by-arity` | – | yes |
 | `b?[0].Weight()` calls Weight of the indexer's type | `null-conditional-element-access-member` | – | yes |
 | `delegate (Foo f) { f.Go(); }` calls Foo.Go, not the Go of the field f's type | `anonymous-method-parameter-type` | – | yes |
 | `c++` is a call of `operator ++` of c's type | `increment-operator-call` | – | yes |
 | `x` after `into y` is the field x, not the range variable | `query-continuation-ends-range-variables` | – | yes |
-| `First(list).Go()` and `Head(array).Go()` call Foo.Go | `inference-through-interface-and-array` | – | **no**: no C.Run -calls-> Foo.Go |
+| `First(list).Go()` and `Head(array).Go()` call Foo.Go | `inference-through-interface-and-array` | – | yes |
 | `new T("a")` constructs with T(string), not T(int) | `constructor-overload-by-type` | – | yes |
 | `a` in the inner lambda is the outer lambda's `Foo a`, not the field a | `nested-lambda-outer-parameter` | – | yes |
 | `Step(1)` beside a local function Step is the local function, not the method Step | `local-function-hides-method` | – | yes |
 | `Helper()` in a nested class is the enclosing class's static; `Count()` is the nested class's own, not the enclosing one's | `nested-class-calls-enclosing-static` | – | yes |
-| the name left of the colon in a property pattern is a field or property of the input type, not of the enclosing class | `property-pattern-member` | 9.0– | **no**: no Checker.Run -reads-> Person.Name; Checker.Typed -reads-> Person.Age has Checker.Run -reads-> Checker.Name |
-| in `{ Home.City: ... }` Home is a member of the input type and City a member of Home's type | `extended-property-pattern` | 10.0– | **no**: no Checker.Run -reads-> Person.Home; Checker.Run -reads-> Address.City |
+| the name left of the colon in a property pattern is a field or property of the input type, not of the enclosing class | `property-pattern-member` | 9.0– | yes |
+| in `{ Home.City: ... }` Home is a member of the input type and City a member of Home's type | `extended-property-pattern` | 10.0– | yes |
 | `p is (var a, var b)` calls the instance Deconstruct of that arity; three subpatterns call the extension Deconstruct | `positional-pattern-deconstruct` | 8.0– | yes |
-| `x is B` where B names a type of the namespace and a constant of the class: the type pattern (Roslyn binds the type) | `constant-pattern-before-type` | – | **no**: has A.Run -reads-> A.B |
+| `x is B` where B names a type of the namespace and a constant of the class: the type pattern (Roslyn binds the type) | `constant-pattern-before-type` | – | yes |
 | `case Limits.Max:` and `case Zero:` read the constants they name | `constant-pattern-case-label` | – | yes |
-| `c is var d` gives d the type of c | `var-pattern-input-type` | – | **no**: no C.Run -calls-> Circle.Area |
+| `c is var d` gives d the type of c | `var-pattern-input-type` | – | yes |
 | `o is Circle or Square` and `o is not Tri` are uses of the three types | `pattern-combinators` | 9.0– | yes |
 | a local declared in an inner block hides the field only inside that block | `block-local-scope` | – | yes |
 | a `for` variable hides the field of its name only inside the loop | `for-variable-scope` | – | yes |
 | a call written before a local function's declaration still means the local function, not the method of the class | `local-function-before-declaration` | – | yes |
-| with a class named `var` in scope, `var v = new var();` declares a local of that class | `type-named-var` | – | **no**: no C.Run -references-> var; C.Run -calls-> var.A |
+| with a class named `var` in scope, `var v = new var();` declares a local of that class | `type-named-var` | – | yes |
 | a local declared in one switch section is the name in the other sections too | `switch-block-local-scope` | – | yes |
-| `case Circle c when c.R > 0:` binds c in its section only; elsewhere c is the field | `switch-section-pattern-scope` | – | **no**: no Shapes.Run -calls-> Other.Name; Shapes.Arm -calls-> Other.Name has Shapes.Run -calls-> Circle.Name; Shapes.Arm -calls-> Circle.Name |
+| `case Circle c when c.R > 0:` binds c in its section only; elsewhere c is the field | `switch-section-pattern-scope` | – | yes |
 | after `if (!(o is Foo s)) return;` s is the Foo local; after `while (o is Foo s)` s is the field again | `pattern-variable-leaks-from-if` | – | yes |
 | `foreach (var it in bag)` where Bag : IEnumerable<Item> makes it an Item | `foreach-project-ienumerable` | – | yes |
 | foreach over a type whose only GetEnumerator is an extension method types the variable by that enumerator's Current | `foreach-extension-getenumerator` | 9.0– | yes |
 | the variables of a deconstructing foreach have the types of Deconstruct's out parameters | `foreach-deconstruct` | 7.0– | yes |
-| `catch (AppError e) when (e.Code > 0) { e.Log(); }`: e is an AppError in the filter and block, the field e after them | `catch-variable-type` | – | **no**: no C.Run -calls-> AppError.Log; C.Run -reads-> AppError.Code has C.Run -calls-> Other.Log; C.Run -reads-> Other.Code |
+| `catch (AppError e) when (e.Code > 0) { e.Log(); }`: e is an AppError in the filter and block, the field e after them | `catch-variable-type` | – | yes |
 | `using (var r = new Res())` and `using var r = new Res();` declare r as a Res, hiding the field r | `using-resource-variable` | 8.0– | yes |
 | the iteration variable of a foreach is a name of the loop only; after it the name is the member again | `foreach-variable-scope` | – | yes |
 | a public GetEnumerator method of the collection type wins over its IEnumerable<T> implementation: the iteration variable is the pattern enumerator's Current | `foreach-pattern-before-interface` | – | yes |
@@ -1240,22 +1240,22 @@ Found by: the specification 39, a compiler 8, comparison 6, the grammar 1, the l
 | `s.TryGet(out var r)` declares r, typed by the out parameter, in the enclosing block; a later `r.Find()` is on that local, not on the field r | `out-var-types-and-hides` | – | yes |
 | `if (o is not Repo r) return;` leaves r, a Repo, in scope after the statement, hiding a field r | `is-not-pattern-variable` | – | yes |
 | `[Mark]` means `MarkAttribute`, not a non-attribute class `Mark` | `attribute-suffix-omitted` | – | yes |
-| `[Help(Topic = ..., Level = ...)]`: the names are members of the attribute class (own or inherited), not of the decorated type | `attribute-named-argument-member` | – | **no**: no Doc -writes-> BaseAttr.Topic; Doc -writes-> HelpAttribute.Level |
+| `[Help(Topic = ..., Level = ...)]`: the names are members of the attribute class (own or inherited), not of the decorated type | `attribute-named-argument-member` | – | yes |
 | `[@Example]` is the class `Example`, `[ExampleAttribute]` is `ExampleAttribute`, though both exist | `attribute-verbatim-name` | – | yes |
 | `[Mark]` means the `MarkAttribute` of the namespace its own file imports | `attribute-name-per-file-usings` | – | yes |
 | each part of a partial type decorates the type, its attribute name resolved by that part's usings | `attribute-partial-parts-own-usings` | – | yes |
-| `[assembly: Stamp]` means the `StampAttribute` of the namespace the file imports (the file is its source) | `assembly-attribute` | – | **no**: no A.cs -references-> Marks.StampAttribute |
-| `[return: Mark]`, `[type: Mark]`, `[field: Mark]` and a parameter attribute name the same attribute class, on the declaration they are written on | `attribute-target-specifier` | – | **no**: no Holder.P -references-> MarkAttribute; Holder.N -references-> MarkAttribute |
+| `[assembly: Stamp]` means the `StampAttribute` of the namespace the file imports (the file is its source) | `assembly-attribute` | – | yes |
+| `[return: Mark]`, `[type: Mark]`, `[field: Mark]` and a parameter attribute name the same attribute class, on the declaration they are written on | `attribute-target-specifier` | – | yes |
 | `[Limit(Limit)]` on a method or on the class itself: the argument is the class's own constant, not one a `using static` brings | `attribute-argument-scope-member` | – | yes |
-| `[Help("x")]` calls `HelpAttribute`'s constructor, not its base attribute's | `attribute-constructor` | – | **no**: no Doc -calls-> HelpAttribute.HelpAttribute |
+| `[Help("x")]` calls `HelpAttribute`'s constructor, not its base attribute's | `attribute-constructor` | – | yes |
 | a class `Mark` that is no attribute is not what `[Mark]` means when `MarkAttribute` is declared in an outer namespace | `attribute-lookup-skips-non-attribute` | – | yes |
 | typeof(T) and a constant named in an attribute's arguments are uses, from the decorated method, of that type and constant | `csharp-attribute-argument-uses` | – | yes |
-| an attribute on a type is looked up in the scope of that type: its nested attribute class hides the outer one of the same name | `attribute-nested-class-shadows-outer` | – | **no**: no Other -references-> A.cs:MarkAttribute |
+| an attribute on a type is looked up in the scope of that type: its nested attribute class hides the outer one of the same name | `attribute-nested-class-shadows-outer` | – | yes |
 | an attribute written with a using alias name means the aliased attribute class | `attribute-using-alias` | – | yes |
-| a namespace-qualified attribute name finds the suffixed class in that namespace only | `attribute-qualified-name` | – | **no**: no B -references-> Two.MarkAttribute |
-| a generic attribute's type arguments choose the class of that arity, not the non-generic class of the same name | `attribute-generic-arity` | 11– | **no**: no Target -references-> MarkAttribute<T> has Target -references-> MarkAttribute |
+| a namespace-qualified attribute name finds the suffixed class in that namespace only | `attribute-qualified-name` | – | yes |
+| a generic attribute's type arguments choose the class of that arity, not the non-generic class of the same name | `attribute-generic-arity` | 11– | yes |
 
-### rust (197 of 285)
+### rust (285 of 285)
 
 The Rust Reference, 'Names' (name resolution, scopes, paths), 'Method call expressions', 'Field access expressions'.
 
@@ -1341,92 +1341,92 @@ Found by: the specification 37, a compiler 17, comparison 6, the grammar 2, the 
 | `Type::<A>::f()` is the `f` of the `impl Type<A>` block, of several impls of one generic type each with an `f` | `turbofish-picks-the-impl` | – | yes |
 | a method of an impl for the impl's own type parameter (`impl<M: Finder> Finder for &M`) is no method a value of a library's type is asked: `self.s.find('a')` on a `String` field is `str::find` | `blanket-impl-is-no-method-of-a-library-type` | – | yes |
 | a function declared in a block is a name of the block from its start: a call written before the declaration is the block's function, not the module's | `item-before-its-declaration` | – | yes |
-| a project type named like a prelude type is the name in its own module; a module that does not import it still has the prelude's | `module-shadows-the-prelude` | – | **no**: has other.std_box -calls-> Box.new; other.std_box -references-> Box |
+| a project type named like a prelude type is the name in its own module; a module that does not import it still has the prelude's | `module-shadows-the-prelude` | – | yes |
 | a `mod std` of the project is what `std::helper()` means in its parent module, before the extern prelude's std | `module-shadows-the-extern-prelude` | – | yes |
 | a parameter, a closure parameter, a `for` variable and an `if let` binding of the name of a function hide it in their body: the call is of the binding, and the function is still the name elsewhere | `binding-hides-a-function` | – | yes |
 | a nested function's call of `foo` is the module's function, whatever local `foo` the enclosing function declares (after the item); the enclosing function's own `foo()` is the local | `local-declared-after-the-item` | – | yes |
-| a struct declared in a generic function named like the function's type parameter (and like a module type) is the name in the body: `Item::show()` is the local struct's method | `generic-fn-item-shadows-param` | – | **no**: no run -calls-> run.Item.show |
+| a struct declared in a generic function named like the function's type parameter (and like a module type) is the name in the body: `Item::show()` is the local struct's method | `generic-fn-item-shadows-param` | – | yes |
 | one `use m::foo;` binds the module foo (type namespace) and the function foo (value namespace): `foo()` and `foo::g()` are each the one of their namespace | `use-imports-every-namespace` | – | yes |
 | a `use` written in a nested block binds its name in that block only; a call after the block is the module's import | `use-in-an-inner-block` | – | yes |
 | `use m1::*; use m2::*;` where m2 re-exports m1's Thing: `Thing` is that one type | `glob-same-item-twice` | – | yes |
-| in a block, `use glob::*;` brings a name that is closer than the module's `use outer::amb;`: `amb()` there is the glob's, and outside the block the outer import | `glob-in-a-block-beats-an-outer-use` | – | **no**: no run -calls-> glob.amb has run -calls-> outer.amb |
-| edition 2015: `::foo()` in a module is the crate root's foo, never the module's own foo | `edition-2015-global-path` | – | **no**: no b.run -calls-> src/lib.rs:foo has b.run -calls-> b.foo |
+| in a block, `use glob::*;` brings a name that is closer than the module's `use outer::amb;`: `amb()` there is the glob's, and outside the block the outer import | `glob-in-a-block-beats-an-outer-use` | – | yes |
+| edition 2015: `::foo()` in a module is the crate root's foo, never the module's own foo | `edition-2015-global-path` | – | yes |
 | `self::make()` inside an impl is the module's function make, not the associated function `S::make` of the impl's type | `self-path-in-a-method` | – | yes |
-| `super::super::foo()` and `self::super::super::foo()` from a module two levels down are the foo of the grandparent module, not the parent's or the root's | `super-twice` | – | **no**: no a.b.c.run -calls-> a.foo |
+| `super::super::foo()` and `self::super::super::foo()` from a module two levels down are the foo of the grandparent module, not the parent's or the root's | `super-twice` | – | yes |
 | `Buf::<u8>::make()` is the associated function of Buf, not the module's `make` | `turbofish-type-path` | – | yes |
-| `<S as T1>::f()` is the function of `impl T1 for S`; `S::f()` is the inherent one; `<S as T2>::f` would be the other trait's | `qualified-trait-path` | – | **no**: no run -calls-> src/lib.rs:S.f@14 |
-| `use a::*;` does not bring a's private `Thing`: with `use b::*;` bringing a public `Thing`, the name is b's | `glob-skips-private` | – | **no**: no make -references-> b.Thing has make -references-> a.Thing |
-| `r#foo()` is a call of the function named `foo` (the `r#` is no part of the name) | `raw-identifier` | – | **no**: no run -calls-> src/lib.rs:foo |
+| `<S as T1>::f()` is the function of `impl T1 for S`; `S::f()` is the inherent one; `<S as T2>::f` would be the other trait's | `qualified-trait-path` | – | yes |
+| `use a::*;` does not bring a's private `Thing`: with `use b::*;` bringing a public `Thing`, the name is b's | `glob-skips-private` | – | yes |
+| `r#foo()` is a call of the function named `foo` (the `r#` is no part of the name) | `raw-identifier` | – | yes |
 | `ZERO =>` in a match arm, where ZERO is a constant in scope, is a read of that constant and not a binding; a constant of another module of the name is not in scope | `pattern-constant` | – | yes |
-| a struct with named fields has no constructor in the value namespace: `Shape()` is the function of that name | `named-struct-has-no-constructor` | – | **no**: no run -calls-> src/lib.rs:Shape@6 has run -calls-> src/lib.rs:Shape@1 |
+| a struct with named fields has no constructor in the value namespace: `Shape()` is the function of that name | `named-struct-has-no-constructor` | – | yes |
 | a const generic parameter hides a constant of its name in the item it is declared on | `const-generic-parameter-hides-a-constant` | – | yes |
 | a closure that calls a captured local calls the local, not the function of its name | `captured-local-hides-a-function` | – | yes |
-| `Self::LIMIT` is the associated const of the impl, a bare `LIMIT` in its methods the module's constant | `associated-const-is-not-scoped` | – | **no**: no S.own -reads-> src/lib.rs:LIMIT@6 |
+| `Self::LIMIT` is the associated const of the impl, a bare `LIMIT` in its methods the module's constant | `associated-const-is-not-scoped` | – | yes |
 | `use a::Shape::*;` makes the variants of that enum names of the module | `glob-import-of-an-enums-variants` | – | yes |
 | `Alias::Circle(1)` with `type Alias = Shape;` is a variant of Shape | `variant-through-a-type-alias` | – | yes |
-| `extern crate self as demo;` names the crate root: `demo::f()` is the root's `f` | `extern-crate-self-alias` | – | **no**: no g -calls-> src/lib.rs:f has g -calls-> m.f |
+| `extern crate self as demo;` names the crate root: `demo::f()` is the root's `f` | `extern-crate-self-alias` | – | yes |
 | `super::helper()` in a module written inside a function is the enclosing module's `helper`, not an item of the block | `super-from-a-module-in-a-block` | – | yes |
 | `let Cfg { helper } = c;` binds the local `helper`: calling it is not a call of the function `helper` | `struct-pattern-shorthand-binds-a-local` | – | yes |
 | `mod config;` written in util.rs is the file util/config.rs, not src/config.rs | `rust-nested-file-module-is-in-the-parents-directory` | – | yes |
-| `#[path = "other.rs"] mod c;` is the file src/other.rs, never src/c.rs | `rust-path-attribute-names-the-module-file` | – | **no**: no run -calls-> src/other.rs:f has run -calls-> src/c.rs:f |
-| `mod inline { #[path = "other.rs"] mod inner; }` in lib.rs is src/inline/other.rs | `rust-path-attribute-in-an-inline-module` | – | **no**: no run -calls-> src/inline/other.rs:f |
+| `#[path = "other.rs"] mod c;` is the file src/other.rs, never src/c.rs | `rust-path-attribute-names-the-module-file` | – | yes |
+| `mod inline { #[path = "other.rs"] mod inner; }` in lib.rs is src/inline/other.rs | `rust-path-attribute-in-an-inline-module` | – | yes |
 | `use a::{b::{self, f}, g};` binds b (module), f of b and g of a, not the f of a | `rust-nested-use-groups` | – | yes |
 | `use a::deep as d;` makes `d::f()` the f of a::deep, not of the other module named deep | `rust-use-alias-of-a-module` | – | yes |
-| `use a::*;` does not bring a's private `helper`: with `use b::*;` beside it, `helper()` is b's | `rust-glob-skips-private-names` | – | **no**: no run -calls-> b.helper has run -calls-> a.helper |
+| `use a::*;` does not bring a's private `helper`: with `use b::*;` beside it, `helper()` is b's | `rust-glob-skips-private-names` | – | yes |
 | `use shapes::*;` with a project `Vec` makes `Vec::new()` the project's, not std's | `rust-glob-import-shadows-the-prelude` | – | yes |
 | `use a::*;` where a has `pub use crate::b::*;` brings b's f, not the other module's f | `rust-glob-of-a-glob-re-export` | – | yes |
-| edition 2015: `use foo::f;` in `mod bar` is the f of the crate-root `foo`, not of `bar::foo` | `rust-2015-use-paths-start-at-the-crate-root` | – | **no**: no bar.run -calls-> src/lib.rs:foo.f has bar.run -calls-> src/lib.rs:bar.foo.f |
-| `use Example::*;` in a function makes `V1` / `V2` variants of Example, not of Other | `rust-glob-of-an-enum-binds-its-variants` | – | **no**: no run -references-> Example |
+| edition 2015: `use foo::f;` in `mod bar` is the f of the crate-root `foo`, not of `bar::foo` | `rust-2015-use-paths-start-at-the-crate-root` | – | yes |
+| `use Example::*;` in a function makes `V1` / `V2` variants of Example, not of Other | `rust-glob-of-an-enum-binds-its-variants` | – | yes |
 | `use inner::helper;` in a function body makes `helper()` there inner's, before the module's own `helper` | `rust-block-use-shadows-a-module-item` | – | yes |
-| after `use bar::foo::{self};` and a local `fn foo`, `foo()` is the local function and `foo::g()` the module's | `rust-self-import-is-the-type-namespace` | – | **no**: no run -calls-> src/lib.rs:foo has run -calls-> src/lib.rs:bar.foo |
-| `use foo::Zoo as _;` puts Zoo's methods in scope: `z.zoo()` is foo::Zoo::zoo, not the method of another trait of the project that is not imported | `rust-use-as-underscore-brings-a-traits-methods` | – | **no**: no run -calls-> foo.Zoo.zoo |
+| after `use bar::foo::{self};` and a local `fn foo`, `foo()` is the local function and `foo::g()` the module's | `rust-self-import-is-the-type-namespace` | – | yes |
+| `use foo::Zoo as _;` puts Zoo's methods in scope: `z.zoo()` is foo::Zoo::zoo, not the method of another trait of the project that is not imported | `rust-use-as-underscore-brings-a-traits-methods` | – | yes |
 | `use crate as root;` makes `root::f()` the crate root's f, not the f of the module around | `rust-use-crate-as-alias` | – | yes |
-| `use super as parent;` makes `parent::f()` the f of the parent module, not the module's own f | `rust-use-super-as-alias` | – | **no**: no m.n.run -calls-> m.f |
+| `use super as parent;` makes `parent::f()` the f of the parent module, not the module's own f | `rust-use-super-as-alias` | – | yes |
 | `extern crate self as demo;` makes `demo::f()` the crate root's f from any module, not the f of the module around | `rust-extern-crate-self-as` | – | yes |
-| with no feature set, `pick()` is the `#[cfg(not(feature = "fast"))]` definition, never the `#[cfg(feature = "fast")]` one | `rust-cfg-removes-the-disabled-item` | – | **no**: no run -calls-> src/lib.rs:pick@7 has run -calls-> src/lib.rs:pick@2 |
-| `#[cfg_attr(not(any()), path = "first.rs")] #[cfg_attr(any(), path = "second.rs")] mod os;` is src/first.rs | `rust-cfg-attr-path-selects-the-module-file` | – | **no**: no run -calls-> src/first.rs:f |
-| a glob brings only what the importing module can see: a sibling module's private function is no name of `use sibling::*;` | `rust-glob-import-filters-by-visibility` | – | **no**: no run -calls-> src/lib.rs:secret has run -calls-> a.secret |
+| with no feature set, `pick()` is the `#[cfg(not(feature = "fast"))]` definition, never the `#[cfg(feature = "fast")]` one | `rust-cfg-removes-the-disabled-item` | – | yes |
+| `#[cfg_attr(not(any()), path = "first.rs")] #[cfg_attr(any(), path = "second.rs")] mod os;` is src/first.rs | `rust-cfg-attr-path-selects-the-module-file` | – | yes |
+| a glob brings only what the importing module can see: a sibling module's private function is no name of `use sibling::*;` | `rust-glob-import-filters-by-visibility` | – | yes |
 | `use foo::Zoo as _;` does not define the name `Zoo`: the project's own `struct Zoo` stays the only `Zoo` of the module | `rust-underscore-import-defines-no-name` | – | yes |
-| edition 2015: `use foo::*;` in `mod bar` is a glob of the crate-root foo, not of `bar::foo` | `rust-2015-glob-import-is-crate-relative` | – | **no**: no bar.run -calls-> src/lib.rs:foo.f has bar.run -calls-> src/lib.rs:bar.foo.f |
+| edition 2015: `use foo::*;` in `mod bar` is a glob of the crate-root foo, not of `bar::foo` | `rust-2015-glob-import-is-crate-relative` | – | yes |
 | a function declared in an extern block is a name of its module and the call binds to it | `extern-block-function` | – | yes |
-| a private `use` of a module is no name a glob of the module brings elsewhere | `glob-skips-a-private-import` | – | **no**: no c.run -calls-> d.f has c.run -calls-> a.f |
+| a private `use` of a module is no name a glob of the module brings elsewhere | `glob-skips-a-private-import` | – | yes |
 | `use super::*;` in a child module binds what the parent imports privately | `super-glob-brings-the-parents-imports` | – | yes |
-| `super::super::f()` is f of the module two levels up | `super-repeated` | – | **no**: no a.b.c.run -calls-> a.f |
+| `super::super::f()` is f of the module two levels up | `super-repeated` | – | yes |
 | a `use` under a false `#[cfg]` binds no name | `cfg-on-a-use` | – | yes |
 | a parameter written as a tuple pattern binds each name to the matching part of its type | `tuple-pattern-parameter` | – | yes |
 | a parameter written as `Wrapper(inner): Wrapper` binds inner to the field's type | `tuple-struct-pattern-parameter` | – | yes |
 | `size::<Config>()` calls size and names Config | `turbofish-type-argument` | – | yes |
-| `Cookie` and `Cookie {}` written as values are uses of the unit struct | `unit-struct-value` | – | **no**: no jar -references-> Cookie |
-| a unit variant named bare after a glob import of its enum is a use of the enum | `glob-variant-value` | – | **no**: no globbed -references-> Examples |
-| a field read on a union value is the union's field | `union-field` | – | **no**: no read -reads-> Bits.f1 |
+| `Cookie` and `Cookie {}` written as values are uses of the unit struct | `unit-struct-value` | – | yes |
+| a unit variant named bare after a glob import of its enum is a use of the enum | `glob-variant-value` | – | yes |
+| a field read on a union value is the union's field | `union-field` | – | yes |
 | a parameter typed by an alias calls the aliased type's methods | `type-alias-is-its-type` | – | yes |
 | `Cfg { .. }` builds a Config, so its methods are Config's | `struct-expression-through-an-alias` | – | yes |
-| a tuple struct re-exported under another name by `use ... as` is called as its constructor | `alias-by-use-constructor` | – | **no**: no make -calls-> Pair |
-| a const or static declared in a function is that function's name; the module's is read only outside | `const-in-a-block` | – | **no**: has local -reads-> src/lib.rs:LIMIT; local -reads-> src/lib.rs:COUNT |
+| a tuple struct re-exported under another name by `use ... as` is called as its constructor | `alias-by-use-constructor` | – | yes |
+| a const or static declared in a function is that function's name; the module's is read only outside | `const-in-a-block` | – | yes |
 | an `extern` block inside a function declares a name of that block, hiding the module's function | `extern-fn-in-a-block` | – | yes |
 | an inherent impl written inside a function gives its type a method everywhere | `impl-in-a-block-is-visible-outside` | – | yes |
 | a name bound by `let Some(c) = x else { .. };` is a Config in the following statements | `let-else-binding` | – | yes |
 | a function whose first parameter is `self: &Rc<Self>` is a method of Self, found by a call on an `Rc<Self>` value | `typed-self-parameter-is-a-method` | – | yes |
 | a `mut` parameter is a parameter of its declared type: a method called on it is that type's | `mut-parameter-is-typed` | – | yes |
-| `let f = helper;` and `let g: fn() -> i32 = other;` are uses of the module's functions, never of a method named alike | `function-item-bound-to-a-local` | – | **no**: no run -references-> helper; run -references-> other |
+| `let f = helper;` and `let g: fn() -> i32 = other;` are uses of the module's functions, never of a method named alike | `function-item-bound-to-a-local` | – | yes |
 | `Self::Fast` / `Self::Slow(1)` in `impl Mode` name the variants of Mode, not those of Other | `self-variant-is-the-impls-enum` | – | yes |
-| `use super::*;` brings the struct Circle, `use crate::Shape::Circle;` the variant: the named import wins, so `Circle(1)` is the variant | `named-variant-import-shadows-a-glob-struct` | – | **no**: has inner.run -calls-> src/lib.rs:Circle@5 |
+| `use super::*;` brings the struct Circle, `use crate::Shape::Circle;` the variant: the named import wins, so `Circle(1)` is the variant | `named-variant-import-shadows-a-glob-struct` | – | yes |
 | `Low = BASE` reads the constant BASE (the variant is where it is written), not another constant | `discriminant-reads-a-constant` | – | yes |
-| `Bits { i: 1 }` is a use of the union Bits, never of the struct Plain that also has a field i | `union-expression-is-a-use-of-the-union` | – | **no**: no make -references-> Bits |
+| `Bits { i: 1 }` is a use of the union Bits, never of the struct Plain that also has a field i | `union-expression-is-a-use-of-the-union` | – | yes |
 | a method written in `impl Id` (an alias of Wide) is a method of Wide, found by a call on a Wide value | `impl-for-a-type-alias` | – | yes |
-| `for r in rs` with `rs: Repos` and `type Repos = Vec<Repo>` makes r a Repo | `alias-of-a-collection` | – | **no**: no run -calls-> Repo.find |
-| `d.item()` returns `Self::Item`, which `impl Source for Db` binds to Repo: `.find()` on it is Repo's | `associated-type-of-an-impl` | – | **no**: no run -calls-> Repo.find |
+| `for r in rs` with `rs: Repos` and `type Repos = Vec<Repo>` makes r a Repo | `alias-of-a-collection` | – | yes |
+| `d.item()` returns `Self::Item`, which `impl Source for Db` binds to Repo: `.find()` on it is Repo's | `associated-type-of-an-impl` | – | yes |
 | `const BITS = [BIT1]` reads BIT1 from BITS, and BIT2, which it does not name, is not read | `constant-initializer-reads-constants` | – | yes |
 | `static LIMIT: u32 = twice(BASE);` calls twice and reads BASE from LIMIT | `static-initializer-uses` | – | yes |
 | `c_sqrt` is the extern declaration; the Rust function `sqrt` is not what it calls | `link-name-is-no-rust-name` | 2024– | yes |
 | a read of an extern block's static is a read of that declaration, and a module static of another name is not read | `extern-static-is-read` | 2024– | yes |
 | `go()` written before `fn go` in the same block is the block's go, not the module's go or a method | `block-item-is-visible-before-its-declaration` | – | yes |
 | `let r: Repo = make();` makes r a Repo although make is generic | `let-annotation-types-the-variable` | – | yes |
-| an associated function called by a path that starts at a type alias is the aliased type's function | `alias-path-associated-function` | – | **no**: no build -calls-> Wide.make |
+| an associated function called by a path that starts at a type alias is the aliased type's function | `alias-path-associated-function` | – | yes |
 | a value typed by a generic alias has the aliased generic type's fields typed by the alias's arguments | `generic-alias-keeps-its-arguments` | – | yes |
 | a variant written through a type alias of its enum is a use of that enum | `alias-path-enum-variant` | – | yes |
 | a `use` in a block binds in the block only and shadows an item of the module there | `use-declaration-in-a-block` | – | yes |
-| a struct (and its impl) written in a block is the type named there, hiding the module's struct of that name | `struct-in-a-block-hides-the-modules` | – | **no**: no run -calls-> run.Item.show |
+| a struct (and its impl) written in a block is the type named there, hiding the module's struct of that name | `struct-in-a-block-hides-the-modules` | – | yes |
 | a closure's parameter is a local of the closure and hides an item of its name there | `closure-parameter-hides-a-function` | – | yes |
 | an assignment to a static is a write of the static the name means | `static-mut-write` | – | yes |
 | `f().await` of an async function is a value of its declared result type | `await-gives-the-declared-result` | 2018– | yes |
@@ -1437,116 +1437,116 @@ Found by: the specification 37, a compiler 17, comparison 6, the grammar 2, the 
 | a method of a generic trait `Seq<T>` is the implementing type's method on a value of that type | `trait-method-of-a-generic-trait` | – | yes |
 | a `C: Circle` value has the methods of Circle's supertrait Shape | `supertrait-method-on-a-bound` | – | yes |
 | a `&dyn Circle` has the methods of Circle's supertrait Shape | `supertrait-method-on-a-trait-object` | – | yes |
-| in a trait's default method, `self.f()` is a method of a supertrait declared by `where Self: Shape` | `supertrait-method-in-a-default-body` | – | **no**: no Circle.radius -calls-> Shape.area |
-| `Trait::f(x)` and `<T as Trait>::f(x)` name the trait's own function, whichever other trait has an f | `trait-path-and-qualified-path` | – | **no**: no via_b -calls-> B.name |
-| a method a blanket `impl<T: Show> Describe for T` gives is a method of every type that is Show, not another type's method of the name | `blanket-impl-method` | – | **no**: no run -calls-> Describe.describe |
-| `<Foo as Maker>::Out` is the type Foo's impl gives `Out`: a method called on a value of it is that type's | `associated-type-projection` | – | **no**: no run -calls-> Widget.spin |
-| `T::NAME` of `T: Named` is the trait's constant, not a constant of the same name another trait has | `associated-constant-on-a-bound` | – | **no**: no run -reads-> Named.NAME |
+| in a trait's default method, `self.f()` is a method of a supertrait declared by `where Self: Shape` | `supertrait-method-in-a-default-body` | – | yes |
+| `Trait::f(x)` and `<T as Trait>::f(x)` name the trait's own function, whichever other trait has an f | `trait-path-and-qualified-path` | – | yes |
+| a method a blanket `impl<T: Show> Describe for T` gives is a method of every type that is Show, not another type's method of the name | `blanket-impl-method` | – | yes |
+| `<Foo as Maker>::Out` is the type Foo's impl gives `Out`: a method called on a value of it is that type's | `associated-type-projection` | – | yes |
+| `T::NAME` of `T: Named` is the trait's constant, not a constant of the same name another trait has | `associated-constant-on-a-bound` | – | yes |
 | a method with `self: Box<Self>` is called on a `Box<Foo>`: it is Foo's method, not another type's of the name | `box-self-receiver` | – | yes |
-| a method the type lacks is looked up on the target of its `Deref` impl; the type's own method comes first | `deref-impl-method` | – | **no**: no through -calls-> Inner.inner_only |
+| a method the type lacks is looked up on the target of its `Deref` impl; the type's own method comes first | `deref-impl-method` | – | yes |
 | a method called on a `T: Tr` value is the trait's, whichever unrelated type has an inherent method of the name | `method-of-a-bound-not-a-guess-by-name` | – | yes |
 | a trait's method is a candidate only where the trait is in scope: of two traits with the method, the one the file imports | `trait-in-scope` | – | yes |
 | of two trait methods that fit a receiver, the one whose `self` type is the receiver's type is found before one that needs an autoref | `by-value-before-autoref` | – | yes |
 | `T::make()` of `T: Maker` is the trait's function, not another type's `make` | `associated-function-on-a-type-parameter` | – | yes |
 | a parameter written `impl Trait` has the methods of the trait, not a same-named method of an unrelated type | `impl-trait-argument` | – | yes |
-| A private inherent method of another module is no candidate: the trait method of the name is picked | `rust-private-inherent-skipped-for-trait` | – | **no**: no run -calls-> src/lib.rs:m.S.show@15 has run -calls-> src/lib.rs:m.S.show@4 |
-| A where clause on an associated type gives a value of it the bound trait's methods | `rust-where-bound-on-projection` | – | **no**: no run -calls-> Show.show |
+| A private inherent method of another module is no candidate: the trait method of the name is picked | `rust-private-inherent-skipped-for-trait` | – | yes |
+| A where clause on an associated type gives a value of it the bound trait's methods | `rust-where-bound-on-projection` | – | yes |
 | A call on the result of `-> impl Trait` binds the trait's method, not the concrete type's inherent one | `rust-opaque-return-has-trait-methods-only` | – | yes |
-| A method of `impl W<String>` is called on a W<String>, not the same-named method of `impl W<i32>` | `rust-inherent-impl-per-instantiation` | – | **no**: no run -calls-> src/lib.rs:W.show@10 has run -calls-> src/lib.rs:W.show@4 |
+| A method of `impl W<String>` is called on a W<String>, not the same-named method of `impl W<i32>` | `rust-inherent-impl-per-instantiation` | – | yes |
 | `S::make()` names the inherent associated function, not the trait's of the same name | `rust-path-inherent-before-trait-assoc-fn` | – | yes |
 | A method call binds the method, not the same-named function-typed field | `rust-method-call-ignores-field-of-same-name` | – | yes |
-| a trait imported with `as _` brings its methods into scope for a method call; the other trait's method of the name, not in scope, is no candidate | `rust-trait-imported-as-underscore` | – | **no**: no run -calls-> Show.show |
+| a trait imported with `as _` brings its methods into scope for a method call; the other trait's method of the name, not in scope, is no candidate | `rust-trait-imported-as-underscore` | – | yes |
 | `impl dyn Trait { fn f }` gives f to values of type dyn Trait (through Box or a reference); an implementor's own inherent f is not the callee | `rust-inherent-impl-on-dyn-trait` | – | yes |
-| a method called on an array finds the trait impl written for the slice type (the unsize step of the receiver) | `rust-array-unsizes-to-slice-for-methods` | – | **no**: no run -calls-> Total.total |
-| `impl Alias { fn make }` is Foo's associated function and `Alias::make()` calls it | `rust-inherent-impl-through-type-alias` | – | **no**: no run -calls-> Foo.make |
+| a method called on an array finds the trait impl written for the slice type (the unsize step of the receiver) | `rust-array-unsizes-to-slice-for-methods` | – | yes |
+| `impl Alias { fn make }` is Foo's associated function and `Alias::make()` calls it | `rust-inherent-impl-through-type-alias` | – | yes |
 | a const generic parameter `N` is a value name of the item and hides the module's `const N` | `const-parameter-hides-a-const` | – | yes |
-| a value of a type bounded by a where clause has the bound trait's methods | `where-bound-on-a-concrete-type` | – | **no**: no run -calls-> Show.show |
-| `&(dyn Show + Send + 'static)` is a trait object of `Show`: a call on it is Show's method | `parenthesized-dyn-with-auto-traits` | – | **no**: no run -calls-> Show.show |
+| a value of a type bounded by a where clause has the bound trait's methods | `where-bound-on-a-concrete-type` | – | yes |
+| `&(dyn Show + Send + 'static)` is a trait object of `Show`: a call on it is Show's method | `parenthesized-dyn-with-auto-traits` | – | yes |
 | a parameter written `impl Show` has Show's methods, not a same-named method of an unrelated type | `impl-trait-argument-is-a-bound` | – | yes |
 | a call on the result of `-> impl Show` is `Show.show`, not the hidden type's inherent `show` | `impl-trait-return-is-the-trait` | – | yes |
 | a value of `&dyn Child` has the methods of Child's supertrait Base | `trait-object-has-its-supertraits-methods` | – | yes |
 | a closure parameter written with a type is a value of that type inside the closure body | `typed-closure-parameter` | – | yes |
 | calling a parameter of type `fn() -> i32` is the parameter's call, not the module function of its name | `fn-pointer-parameter-hides-a-function` | – | yes |
-| `(h.run)()` reads the field `run` (of function pointer type); `h.run()` would be the method | `fn-pointer-field-call-is-the-field` | – | **no**: has go -calls-> src/lib.rs:Hooks.run@6 |
-| a name bound by a tuple pattern has the type at its position in the tuple's type | `tuple-pattern-types` | – | **no**: no run -calls-> A.go; run -calls-> B.other |
-| `use Mode::*;` makes `Fast` the variant of Mode, not the variant of another enum of that name | `enum-variants-through-a-glob` | – | **no**: no pick -references-> Mode |
-| `b.int` on a `Bits` union is the field `Bits.int` | `union-field-read` | – | **no**: no read -reads-> Bits.int |
+| `(h.run)()` reads the field `run` (of function pointer type); `h.run()` would be the method | `fn-pointer-field-call-is-the-field` | – | yes |
+| a name bound by a tuple pattern has the type at its position in the tuple's type | `tuple-pattern-types` | – | yes |
+| `use Mode::*;` makes `Fast` the variant of Mode, not the variant of another enum of that name | `enum-variants-through-a-glob` | – | yes |
+| `b.int` on a `Bits` union is the field `Bits.int` | `union-field-read` | – | yes |
 | `(*p).find()` on a `*const Repo` is `Repo.find` | `raw-pointer-deref-method` | – | yes |
 | an element of `[Repo; 2]` or `&[Repo]` has Repo's methods | `array-and-slice-element-type` | – | yes |
-| a method call on a value of a type with a `Deref` impl finds the type's own method first and the target's after | `deref-target-method-after-own` | – | **no**: no run -calls-> Inner.only_inner |
-| a value typed `T::Item` has the methods of the trait a where clause bounds `T::Item` by, not a same-named inherent method of an unrelated type | `where-bound-on-an-associated-type` | – | **no**: no render -calls-> Show.show |
+| a method call on a value of a type with a `Deref` impl finds the type's own method first and the target's after | `deref-target-method-after-own` | – | yes |
+| a value typed `T::Item` has the methods of the trait a where clause bounds `T::Item` by, not a same-named inherent method of an unrelated type | `where-bound-on-an-associated-type` | – | yes |
 | a name written inside a fn pointer, tuple, array or raw pointer type is a use of that type, and only of the one written | `types-inside-builtin-generic-types` | – | yes |
-| A generic parameter's default is the type a bare use of the generic stands for: h.v of `Holder` (= Holder<Config>) has Config's methods, not another type's same-named method | `rust-generic-param-default-type` | – | **no**: no run -calls-> Config.show |
+| A generic parameter's default is the type a bare use of the generic stands for: h.v of `Holder` (= Holder<Config>) has Config's methods, not another type's same-named method | `rust-generic-param-default-type` | – | yes |
 | an operator written on values of a project type is a call of the method its `std::ops` trait impl gives that type (`a & b` is `BitAnd::bitand` of a's type) | `bitwise-operator-calls-the-trait-impl` | – | yes |
 | `m::STATIC` names the static item of module m, and reading it is a read of that item | `static-through-a-module-path` | – | yes |
-| `Type::CONST` names the associated constant of that type, not the same-named constant of another type | `associated-const-path` | – | **no**: no run -reads-> src/lib.rs:MAX@4 |
-| a path to an associated function or method used as a value (`Type::method`, no call) is a use of that function | `path-to-a-method-as-a-value` | – | **no**: no run -indirect_call-> Counter.bump |
-| a receiver is dereferenced through a user's `Deref` impl (`type Target`): the target's methods are found, but the wrapper's own method of the name comes first | `user-deref-target` | – | **no**: no run -calls-> Inner.only_inner |
-| an array receiver is finally unsized to a slice: a method of a trait implemented for `[T]` is found on an array | `array-coerces-to-a-slice-receiver` | – | **no**: no run -calls-> [Item].total |
-| candidates are tried type by type in the receiver list (`T`, `&T`, `&mut T`): a trait method taking `&self` is found before an inherent one taking `&mut self` | `trait-method-before-inherent-mut-self` | – | **no**: no run -calls-> src/lib.rs:Foo.bar@14 has run -calls-> src/lib.rs:Foo.bar@8 |
-| `x.f()` calls the method f, `(x.f)()` reads the field f and calls its value | `parenthesized-field-call` | – | **no**: has field -calls-> src/lib.rs:Hook.f@6 |
-| the container operand is any expression: `foo().x`, `(Struct { a: 10 }).a`, a `Box<Struct>` | `field-of-a-call-result` | – | **no**: no literal -calls-> A.go |
-| the container operand is dereferenced through `Deref` as many times as needed to find the field | `user-deref-field` | – | **no**: no run -reads-> Inner.x |
+| `Type::CONST` names the associated constant of that type, not the same-named constant of another type | `associated-const-path` | – | yes |
+| a path to an associated function or method used as a value (`Type::method`, no call) is a use of that function | `path-to-a-method-as-a-value` | – | yes |
+| a receiver is dereferenced through a user's `Deref` impl (`type Target`): the target's methods are found, but the wrapper's own method of the name comes first | `user-deref-target` | – | yes |
+| an array receiver is finally unsized to a slice: a method of a trait implemented for `[T]` is found on an array | `array-coerces-to-a-slice-receiver` | – | yes |
+| candidates are tried type by type in the receiver list (`T`, `&T`, `&mut T`): a trait method taking `&self` is found before an inherent one taking `&mut self` | `trait-method-before-inherent-mut-self` | – | yes |
+| `x.f()` calls the method f, `(x.f)()` reads the field f and calls its value | `parenthesized-field-call` | – | yes |
+| the container operand is any expression: `foo().x`, `(Struct { a: 10 }).a`, a `Box<Struct>` | `field-of-a-call-result` | – | yes |
+| the container operand is dereferenced through `Deref` as many times as needed to find the field | `user-deref-field` | – | yes |
 | a call of a non-function value (a parameter, a local) is a call of that value, never of an outer function of its name | `parameter-called-hides-a-function` | – | yes |
 | `Type::method(&x)` is the method of the trait impl for Type (`Foo::print(&f)`), not the same-named method of another type | `trait-method-by-type-path` | – | yes |
-| `<Type as Trait>::f(x)` is the impl of that very trait, whatever other traits of Type have an `f` | `qualified-path-picks-the-trait` | – | **no**: no run -calls-> src/lib.rs:Bar.print@12 |
+| `<Type as Trait>::f(x)` is the impl of that very trait, whatever other traits of Type have an `f` | `qualified-path-picks-the-trait` | – | yes |
 | the type written after a closure parameter is the parameter's type | `closure-annotated-parameter` | – | yes |
 | a closure's body sees the locals around it: a name it does not declare is the enclosing function's | `closure-captures-a-local` | – | yes |
-| calling a local that holds a closure gives a value of the closure body's type | `closure-result-type` | – | **no**: no run -calls-> Config.show |
+| calling a local that holds a closure gives a value of the closure body's type | `closure-result-type` | – | yes |
 | a tuple struct, a unit struct and a tuple variant named as a value (`let c = Position;`) are uses of their type | `constructor-as-a-value` | – | yes |
 | a field label (and the shorthand `Point { x, y: 0 }`) names the struct's field, never a function or variable of that name, whose value only the shorthand reads | `struct-expression-labels-are-fields` | – | yes |
 | the base after `..` is an expression like any other | `struct-update-base-is-an-expression` | – | yes |
 | `x.await` is the output of the future: `load().await.show()` is a method of load's declared result | `await-gives-the-output` | – | yes |
-| the first operand of a tuple expression is field 0, so a local `(B, A)` has `.1` of type A and `let (x, _) = (B, A)` binds x to a B | `tuple-expression-fields` | – | **no**: no literal -calls-> A.go; destructured -calls-> B.go |
-| `pair().1.go()` and `p.0.go()` of a returned `(A, B)` are the methods of the part's type | `tuple-index-of-a-returned-tuple` | – | **no**: no second -calls-> B.go |
-| an array expression `[A, A]` has elements of the type of its operands, so `xs[0].go()` is A's | `array-list-element-type` | – | **no**: no list -calls-> A.go |
-| `[B; 3]` is an array of B | `array-repeat-element-type` | – | **no**: no repeat -calls-> B.go |
+| the first operand of a tuple expression is field 0, so a local `(B, A)` has `.1` of type A and `let (x, _) = (B, A)` binds x to a B | `tuple-expression-fields` | – | yes |
+| `pair().1.go()` and `p.0.go()` of a returned `(A, B)` are the methods of the part's type | `tuple-index-of-a-returned-tuple` | – | yes |
+| an array expression `[A, A]` has elements of the type of its operands, so `xs[0].go()` is A's | `array-list-element-type` | – | yes |
+| `[B; 3]` is an array of B | `array-repeat-element-type` | – | yes |
 | the length operand and a constant repeat operand are paths to constant items, which the expression reads | `array-length-and-repeat-operand-read-constants` | – | yes |
 | an index expression on another type is a call of its `Index::index` | `index-expression-calls-index` | – | yes |
-| the element of an indexed value is the impl's `type Output`: `g[0].val()` is the Output's method | `index-output-type` | – | **no**: no run -calls-> Cell.val |
+| the element of an indexed value is the impl's `type Output`: `g[0].val()` is the Output's method | `index-output-type` | – | yes |
 | a parenthesized expression is its operand: `(a).go()`, `(helper)()` bind as without parentheses | `grouped-expression-is-its-operand` | – | yes |
 | `_` in a destructuring assignment names nothing, and the other names are the existing places assigned: `(_, TOTAL) = p` writes TOTAL | `tuple-destructuring-assignment-writes` | – | yes |
-| `&x` is a reference to x's type: a method on `r = &c` is c's type's | `borrow-and-dereference-keep-the-type` | – | **no**: no boxed -calls-> Config.show |
+| `&x` is a reference to x's type: a method on `r = &c` is c's type's | `borrow-and-dereference-keep-the-type` | – | yes |
 | on non-pointer types `*x` is `*Deref::deref(&x)`: a call of the type's `deref` | `explicit-deref-calls-deref` | – | yes |
-| `Err(e)` returns `Err(From::from(e))`: `?` calls the `From` impl of the function's error type | `try-converts-with-from` | – | **no**: no run -calls-> AppError.from |
+| `Err(e)` returns `Err(From::from(e))`: `?` calls the `From` impl of the function's error type | `try-converts-with-from` | – | yes |
 | unary `-` and `!` on a project type are calls of its `Neg::neg` / `Not::not` | `unary-operator-calls-the-trait-impl` | – | yes |
 | `a + b` of a project type is a call of `Add::add` of a's type | `binary-operator-calls-the-trait-impl` | – | yes |
 | `a == b` of a project type is a call of its `PartialEq::eq` | `comparison-calls-eq` | – | yes |
 | the type after `as` is in the type namespace: `x as Meters` is the alias, not a function `Meters` | `cast-type-is-in-the-type-namespace` | – | yes |
 | the assignee operand `c.n` is a place: `c.n = 1` and `c.items[0] = 1` write the field, `c.n` read reads it | `field-assignment-writes-the-field` | – | yes |
-| a struct pattern as the assignee names its type; its field labels are fields and the values are existing places: `Position { x: LAST, y: _ } = p` writes LAST | `struct-destructuring-assignment-writes` | – | **no**: no run -writes-> LAST has run -reads-> LAST |
+| a struct pattern as the assignee names its type; its field labels are fields and the values are existing places: `Position { x: LAST, y: _ } = p` writes LAST | `struct-destructuring-assignment-writes` | – | yes |
 | `x += y` of a project type is a call of `AddAssign::add_assign` of x's type | `compound-assignment-calls-the-trait-impl` | – | yes |
-| a method call finds a trait's method only when that trait is in scope: `use a::Run;` makes `s.go()` Run's, never b::Walk's of the same name | `method-trait-in-scope` | – | **no**: no use_run -calls-> a.Run.go |
+| a method call finds a trait's method only when that trait is in scope: `use a::Run;` makes `s.go()` Run's, never b::Walk's of the same name | `method-trait-in-scope` | – | yes |
 | `Show::show(c)` is a call of the trait's method `Show.show`, not of `Dog.show`, another type's impl | `call-trait-path-method` | – | yes |
 | a type written as a generic argument of an expression path (`make::<Widget>()`) is a use of that type | `turbofish-argument-names-a-type` | – | yes |
 | an item of a block is in scope in the whole block, also before its declaration; a `let` only after its statement | `item-before-its-declaration-in-a-block` | – | yes |
-| an item declared in an inner block is no name outside that block | `inner-block-item-is-local` | – | **no**: no outer -calls-> src/lib.rs:helper |
-| a local assigned a block takes the type of the block's final operand | `block-value-local` | – | **no**: no run -calls-> Repo.find |
-| a `while let` binding is a name of the loop body only: it hides a function of its name there, not after the loop | `while-let-binding-scope` | – | **no**: no after -calls-> size |
-| a `while let` binding is typed by the pattern over the scrutinee's type | `while-let-binding-type` | – | **no**: no run -calls-> Repo.find |
+| an item declared in an inner block is no name outside that block | `inner-block-item-is-local` | – | yes |
+| a local assigned a block takes the type of the block's final operand | `block-value-local` | – | yes |
+| a `while let` binding is a name of the loop body only: it hides a function of its name there, not after the loop | `while-let-binding-scope` | – | yes |
+| a `while let` binding is typed by the pattern over the scrutinee's type | `while-let-binding-type` | – | yes |
 | a `for` binding is a name of the body only: it hides a function of its name there, not after the loop | `for-binding-scope` | – | yes |
-| a pattern of a `for` binds the parts of each item, typed by the item | `for-pattern-binding` | – | **no**: no run -calls-> Repo.find |
-| the bindings of an `if let` are not names of its `else` block: a function of the name is the one called there | `if-let-else-block-has-no-binding` | – | **no**: no run -calls-> size |
+| a pattern of a `for` binds the parts of each item, typed by the item | `for-pattern-binding` | – | yes |
+| the bindings of an `if let` are not names of its `else` block: a function of the name is the one called there | `if-let-else-block-has-no-binding` | – | yes |
 | a binding of a `let` in a condition chain is a name of the operands after it and of the block | `if-let-chain-binding` | 2024– | yes |
 | matching a reference with a non-reference pattern binds references to the parts: typed by the part | `default-binding-mode-type` | – | yes |
-| a name bound in every alternative of an or-pattern is a name of the arm, typed by the alternatives | `or-pattern-binding-type` | – | **no**: no run -calls-> Repo.find; run -calls-> Other.find |
+| a name bound in every alternative of an or-pattern is a name of the arm, typed by the alternatives | `or-pattern-binding-type` | – | yes |
 | a guard is in the scope of the arm's bindings: a name in it is the binding, before a function of its name | `match-guard-sees-the-arm-binding` | – | yes |
 | a pattern in a parameter binds names of the body, typed by the parameter's type | `parameter-pattern-binding` | – | yes |
 | `name @ pattern` binds name as the matched value | `ident-pattern-at-subpattern` | – | yes |
 | a `ref` binding is a reference to the matched value: typed by it | `ref-binding-type` | – | yes |
 | a single identifier in a pattern is the constant, struct or variant of that name when one is in scope, never a new binding | `const-pattern-is-a-path` | – | yes |
-| an associated constant written as a path pattern is a use of that constant of that type | `associated-const-pattern` | – | **no**: no check -reads-> A.MAX |
+| an associated constant written as a path pattern is a use of that constant of that type | `associated-const-pattern` | – | yes |
 | a shorthand field of a struct pattern binds a local of the field's name, typed by the field | `struct-pattern-shorthand-binding` | – | yes |
 | `field: name` in a struct pattern binds name typed by that field, not by a field of another name | `struct-pattern-renamed-field` | – | yes |
 | a binding in a tuple struct pattern is typed by the field at its position | `tuple-struct-pattern-binding` | – | yes |
 | a binding in a tuple pattern is typed by the element at its position | `tuple-pattern-binding` | – | yes |
 | a path written as a bound of a range pattern is a read of the constant it names | `range-pattern-bound-is-a-constant` | – | yes |
-| `Pair { 0: first, .. }` binds first as the type of field 0 | `tuple-index-field-pattern` | – | **no**: no run -calls-> Repo.find |
+| `Pair { 0: first, .. }` binds first as the type of field 0 | `tuple-index-field-pattern` | – | yes |
 | `[first, ..]` over `&[T]` binds first as a T | `slice-pattern-element` | – | yes |
 | `let &inner = r;` with `r: &Repo` binds inner as a Repo | `reference-pattern-binding` | – | yes |
-| a binding of a `let` in a `while` condition chain is a name of the operands after it and of the loop body, typed by the pattern | `while-let-chain-binding` | 2024– | **no**: no run -calls-> Repo.find |
+| a binding of a `let` in a `while` condition chain is a name of the operands after it and of the loop body, typed by the pattern | `while-let-chain-binding` | 2024– | yes |
 | a name bound in a struct pattern nested in a struct pattern is typed by the field it sits at | `nested-struct-pattern-binding-type` | – | yes |
-| names of a tuple pattern matched against a tuple expression of locals are typed by the operand at their position | `match-on-a-tuple-expression` | – | **no**: no run -calls-> Repo.find; run -calls-> Other.find |
+| names of a tuple pattern matched against a tuple expression of locals are typed by the operand at their position | `match-on-a-tuple-expression` | – | yes |
 | a function named in a macro's arguments is looked up at the invocation site: the nested `helper` beats the top-level one | `macro-argument-sees-invocation-site` | – | yes |
 
 ### swift (52 of 52)
@@ -1783,4 +1783,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-1304 of 1495 rules hold
+1495 of 1495 rules hold

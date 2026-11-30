@@ -231,6 +231,7 @@ pub fn file_facts(
     }
     let mut facts = FileFacts::new(rel.to_string(), lang, false, src);
     let Some(lang) = lang else { return facts };
+    let original = src;
     let mut at = std::time::Instant::now();
     let prepared = prepare(lang, src);
     let src = &prepared[..];
@@ -242,6 +243,36 @@ pub fn file_facts(
             let module = lang.module();
             facts.parse.has_error = root.has_error();
             facts.defs = generic::walk_defs(module, root, src);
+            if lang == Lang::C && rel.ends_with(".c") && facts.parse.has_error {
+                facts.parse.not_recovered = unrecovered_c_definitions(original, &facts.defs);
+            }
+            if lang == Lang::Rust {
+                let mut nodes = vec![(root, Vec::new())];
+                while let Some((n, inline)) = nodes.pop() {
+                    if !module.enabled(n, src) {
+                        continue;
+                    }
+                    let outlined = n.kind_str() == "mod_item" && n.by_field("body").is_none();
+                    if outlined {
+                        if let Some(name) = n.by_field("name") {
+                            let name = generic::text(name, src);
+                            facts.local_modules.push(name.clone());
+                            if let Some(path) = crate::lang::rust::module_path(n, src) {
+                                facts.module_paths.push((inline.clone(), name, path));
+                            }
+                        }
+                    }
+                    for child in generic::kids(n) {
+                        let mut nested = inline.clone();
+                        if n.kind_str() == "mod_item" && n.by_field("body").is_some() {
+                            if let Some(name) = n.by_field("name") {
+                                nested.push(generic::text(name, src));
+                            }
+                        }
+                        nodes.push((child, nested));
+                    }
+                }
+            }
             step(2, &mut at);
             facts.test_regions = module.test_regions(root, src);
             step(3, &mut at);
@@ -261,6 +292,57 @@ pub fn file_facts(
     facts
 }
 
+/// A deliberately narrow, lower-bound C definition scan for the build report:
+/// a name and `(` at column zero, a `{` at column zero within twelve lines and
+/// a later `}` at column zero. It runs only on a file whose tree has an error.
+/// An all-capital header is a macro, not a function candidate. Two conditional
+/// headers of one body both match the definition's name and closing line.
+fn unrecovered_c_definitions(src: &[u8], defs: &[crate::Def]) -> Vec<crate::facts::UnrecoveredDef> {
+    let lines: Vec<&[u8]> = src.split(|b| *b == b'\n').collect();
+    // `closing[i]` is the next column-zero `}` at or after line `i`. Computing
+    // it backwards keeps this scan linear even for generated source files.
+    let mut closing = vec![None; lines.len()];
+    let mut next = None;
+    for i in (0..lines.len()).rev() {
+        if lines[i].first() == Some(&b'}') {
+            next = Some(i);
+        }
+        closing[i] = next;
+    }
+    let mut out = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        let n = line.iter().take_while(|b| b.is_ascii_alphanumeric() || **b == b'_').count();
+        if n == 0 || line.get(n) != Some(&b'(') {
+            continue;
+        }
+        let name = &line[..n];
+        if !name.iter().any(|b| b.is_ascii_lowercase()) {
+            continue;
+        }
+        let Some(open) =
+            (i + 1..(i + 13).min(lines.len())).find(|&j| lines[j].first() == Some(&b'{'))
+        else {
+            continue;
+        };
+        let Some(close) = closing[open] else { continue };
+        let line_no = (i + 1) as u32;
+        let end_line = (close + 1) as u32;
+        let recovered = defs.iter().any(|d| {
+            d.kind.is_callable()
+                && !d.decl_only
+                && d.name.as_bytes() == name
+                && d.end_line == end_line
+        });
+        if !recovered {
+            out.push(crate::facts::UnrecoveredDef {
+                name: String::from_utf8_lossy(name).into_owned(),
+                line: line_no,
+            });
+        }
+    }
+    out
+}
+
 /// The facts of a file given only its path and contents (detects the language).
 /// The source as the parser is given it: unchanged, or with what would
 /// mislead the grammar blanked.
@@ -276,6 +358,11 @@ fn prepare(lang: Lang, src: &[u8]) -> Cow<'_, [u8]> {
         }
         // (and `int n GUARDED_BY(mu);` without the macro)
         if let Some(b) = blank_annotation_macros(&out) {
+            out = Cow::Owned(b);
+        }
+        // (`u_char * ngx_cdecl` above a function name: a calling-convention
+        // macro the grammar cannot read before preprocessing)
+        if let Some(b) = blank_declarator_macros(&out) {
             out = Cow::Owned(b);
         }
     }
@@ -463,6 +550,71 @@ pub fn blank_class_macros(src: &[u8]) -> Option<Vec<u8>> {
         let Some(m) = found.get(1) else { continue };
         let buf = out.get_or_insert_with(|| src.to_vec());
         for b in &mut buf[m.start()..m.end()] {
+            *b = b' ';
+        }
+    }
+    out
+}
+
+/// C, C++: `u_char * ngx_cdecl` on the line above `ngx_sprintf(…)`. A calling-
+/// convention or export macro between a function's return type and its name is
+/// not necessarily in capitals. Left in, the grammar reads an expression and
+/// its error recovery can swallow several following definitions. Blank just
+/// the extra identifier, keeping every byte and line in place. Requiring a
+/// separate type word (and either whitespace or a pointer before the macro)
+/// leaves the usual `static ngx_int_t\nngx_epoll_init(…)` header untouched.
+pub fn blank_declarator_macros(src: &[u8]) -> Option<Vec<u8>> {
+    static PATTERN: std::sync::OnceLock<regex::bytes::Regex> = std::sync::OnceLock::new();
+    // A simple header line followed by a function name. The header is checked
+    // as words below: regex backtracking must not turn `static ngx_int_t` into
+    // a type `static` plus a macro `ngx_int_t`.
+    let pattern = PATTERN.get_or_init(|| {
+        regex::bytes::Regex::new(r"(?m)^([^\n;{}()]*?)\r?\n[A-Za-z_][A-Za-z0-9_]*[ \t]*\(")
+            .expect("a valid pattern")
+    });
+    const MODIFIERS: &[&str] = &[
+        "static", "extern", "inline", "const", "volatile", "register", "typedef", "struct",
+        "union", "enum",
+    ];
+    const WORDS: &[&str] = &[
+        "static", "extern", "inline", "const", "volatile", "register", "typedef", "struct",
+        "union", "enum", "unsigned", "signed", "long", "short", "int", "char", "void", "float",
+        "double", "auto", "bool", "_Bool",
+    ];
+    let mut out: Option<Vec<u8>> = None;
+    for found in pattern.captures_iter(src) {
+        let Some(header) = found.get(1) else { continue };
+        let bytes = header.as_bytes();
+        let mut end = bytes.len();
+        while end > 0 && bytes[end - 1].is_ascii_whitespace() {
+            end -= 1;
+        }
+        let mut start = end;
+        while start > 0 && (bytes[start - 1].is_ascii_alphanumeric() || bytes[start - 1] == b'_') {
+            start -= 1;
+        }
+        if start == end || !(bytes[start].is_ascii_alphabetic() || bytes[start] == b'_') {
+            continue;
+        }
+        let name = &bytes[start..end];
+        if WORDS.iter().any(|w| w.as_bytes() == name) {
+            continue;
+        }
+        let prefix = &bytes[..start];
+        if !prefix.last().is_some_and(|b| b.is_ascii_whitespace() || *b == b'*')
+            || prefix.iter().any(|b| matches!(b, b'#' | b'/' | b'=' | b'\'' | b'"'))
+        {
+            continue;
+        }
+        let has_type = prefix
+            .split(|b| !b.is_ascii_alphanumeric() && *b != b'_')
+            .filter(|w| !w.is_empty())
+            .any(|w| !MODIFIERS.iter().any(|m| m.as_bytes() == w));
+        if !has_type {
+            continue;
+        }
+        let buf = out.get_or_insert_with(|| src.to_vec());
+        for b in &mut buf[header.start() + start..header.start() + end] {
             *b = b' ';
         }
     }
@@ -664,15 +816,17 @@ pub fn blank_annotation_macros(src: &[u8]) -> Option<Vec<u8>> {
     out
 }
 
-/// C, C++: an `#if` … `#elif`/`#else` … `#endif` whose every branch leaves the
-/// same number of braces open (not none) is one piece of code written once
-/// per configuration (`if (error_code) {` under `#if` and again under
-/// `#else`, closed once after `#endif`). The parser, seeing every branch,
-/// opens one brace per branch and swallows the rest of the file into the
-/// function around. The source with the directive lines and every branch but
-/// the first blanked (each byte but a newline a space, so bytes and lines stay
-/// where they were), or `None` when no group is like that. `spans.py`'s
-/// `_blank_duplicate_branches` is the same rule.
+/// C, C++: an `#if` group that splits a declaration, expression or brace is one
+/// piece of code written once per configuration. Keep its first branch and
+/// blank the directive lines and every later branch (each byte but a newline a
+/// space, so source positions stay where they were). These shapes need this:
+/// every branch opens the same brace; one branch opens or closes a brace its
+/// group cannot balance (the matching brace can be in another `#if`); the first
+/// branch begins/ends in an unfinished statement or continues it with an
+/// operator; or a one-branch group holds only a label before the statement
+/// after `#endif`. Ordinary conditional declarations and statements stay
+/// untouched. `spans.py`'s
+/// `_blank_duplicate_branches` covers the first shape.
 pub fn blank_duplicate_branches(src: &[u8]) -> Option<Vec<u8>> {
     // the lines, as byte ranges without their newline
     let mut lines: Vec<(usize, usize)> = Vec::new();
@@ -686,16 +840,26 @@ pub fn blank_duplicate_branches(src: &[u8]) -> Option<Vec<u8>> {
     if start < src.len() {
         lines.push((start, src.len()));
     }
-    // a group: its directive lines and, per branch, its first line and how
-    // many braces it leaves open
+    // A branch remembers its open braces and first/last significant bytes. A
+    // group also remembers whether its directive started in an unfinished
+    // statement.
+    struct Branch {
+        braces: i64,
+        first: Option<u8>,
+        last: Option<u8>,
+    }
     struct Group {
         directives: Vec<usize>,
-        branches: Vec<(usize, i64)>,
+        branches: Vec<Branch>,
+        inside: bool,
     }
+    let unfinished = |c| !b";{}],):".contains(&c);
+    let continues = |c| matches!(c, b'&' | b'|' | b'+');
     let mut stack: Vec<Group> = Vec::new();
     let mut blank: Vec<(usize, usize)> = Vec::new(); // line ranges, inclusive
     let mut in_comment = false;
     let mut continued = false; // a directive line ending in `\`
+    let mut last = None;
     for (li, &(lo, hi)) in lines.iter().enumerate() {
         let line = &src[lo..hi];
         let was_continued = continued;
@@ -714,37 +878,56 @@ pub fn blank_duplicate_branches(src: &[u8]) -> Option<Vec<u8>> {
                 rest[i..].iter().take_while(|c| c.is_ascii_alphabetic()).copied().collect();
             match word.as_slice() {
                 b"if" | b"ifdef" | b"ifndef" => {
-                    stack.push(Group { directives: vec![li], branches: vec![(li + 1, 0)] })
+                    stack.push(Group {
+                        directives: vec![li],
+                        branches: vec![Branch { braces: 0, first: None, last: None }],
+                        inside: last.is_some_and(unfinished),
+                    });
                 }
                 b"elif" | b"else" | b"elifdef" | b"elifndef" => {
                     if let Some(g) = stack.last_mut() {
                         g.directives.push(li);
-                        g.branches.push((li + 1, 0));
+                        g.branches.push(Branch { braces: 0, first: None, last: None });
                     }
                 }
                 b"endif" => {
                     if let Some(g) = stack.pop() {
-                        let first = g.branches[0].1;
+                        let first = &g.branches[0];
+                        let braces = first.braces;
+                        let first_byte = first.first;
+                        let last_first = first.last;
                         let alike = g.branches.len() >= 2
-                            && first != 0
-                            && g.branches.iter().all(|(_, d)| *d == first);
-                        if alike {
+                            && braces != 0
+                            && g.branches.iter().all(|b| b.braces == braces);
+                        let split = g.branches.len() == 1 && braces != 0;
+                        let label = g.branches.len() == 1 && last_first == Some(b':');
+                        let expression = g.inside
+                            || last_first.is_some_and(unfinished)
+                            || first_byte.is_some_and(continues);
+                        if alike || split || expression || label {
                             for &d in &g.directives {
                                 blank.push((d, d));
                             }
                             blank.push((li, li));
+                            // Keep the first branch: the first window is the
+                            // source between #if and the first #elif/#else.
                             for w in g.directives.windows(2).skip(1) {
                                 blank.push((w[0] + 1, w[1] - 1));
                             }
-                            if let Some(&last) = g.directives.last() {
-                                if g.directives.len() >= 2 {
-                                    blank.push((last + 1, li - 1));
-                                }
+                            if g.directives.len() >= 2 {
+                                let last = g.directives[g.directives.len() - 1];
+                                blank.push((last + 1, li - 1));
                             }
                         }
                         if let Some(parent) = stack.last_mut() {
                             if let Some(b) = parent.branches.last_mut() {
-                                b.1 += first;
+                                b.braces += braces;
+                                if b.first.is_none() {
+                                    b.first = first_byte;
+                                }
+                                if last_first.is_some() {
+                                    b.last = last_first;
+                                }
                             }
                         }
                     }
@@ -753,8 +936,12 @@ pub fn blank_duplicate_branches(src: &[u8]) -> Option<Vec<u8>> {
             }
             continue;
         }
-        // braces outside comments, strings and character literals
+        // Braces and the first/last significant bytes outside comments,
+        // strings and character literals. A comment's trailing `*/` is not an
+        // expression.
         let mut delta = 0i64;
+        let mut begin = None;
+        let mut end = None;
         let mut i = 0;
         while i < line.len() {
             let c = line[i];
@@ -769,6 +956,9 @@ pub fn blank_duplicate_branches(src: &[u8]) -> Option<Vec<u8>> {
                 in_comment = true;
                 i += 1;
             } else if c == b'"' || c == b'\'' {
+                if begin.is_none() {
+                    begin = Some(c);
+                }
                 i += 1;
                 while i < line.len() && line[i] != c {
                     if line[i] == b'\\' {
@@ -776,15 +966,38 @@ pub fn blank_duplicate_branches(src: &[u8]) -> Option<Vec<u8>> {
                     }
                     i += 1;
                 }
+                end = Some(c);
             } else if c == b'{' {
                 delta += 1;
+                if begin.is_none() {
+                    begin = Some(c);
+                }
+                end = Some(c);
             } else if c == b'}' {
                 delta -= 1;
+                if begin.is_none() {
+                    begin = Some(c);
+                }
+                end = Some(c);
+            } else if !c.is_ascii_whitespace() {
+                if begin.is_none() {
+                    begin = Some(c);
+                }
+                end = Some(c);
             }
             i += 1;
         }
         if let Some(b) = stack.last_mut().and_then(|g| g.branches.last_mut()) {
-            b.1 += delta;
+            b.braces += delta;
+            if b.first.is_none() {
+                b.first = begin;
+            }
+            if end.is_some() {
+                b.last = end;
+            }
+        }
+        if end.is_some() {
+            last = end;
         }
     }
     if blank.is_empty() {

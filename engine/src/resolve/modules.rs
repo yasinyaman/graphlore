@@ -39,6 +39,8 @@ pub struct ModuleSystems {
     /// The same by (workspace repository, name): two repositories may each
     /// have a crate of one name.
     pub(super) rs_crates_in: HashMap<(String, String), String>,
+    // Cargo manifest directory -> edition 2015 (absence of `edition` included)
+    rs_2015: Vec<(String, bool)>,
     // Swift: file -> module; module -> files
     swift_module: HashMap<usize, String>,
     swift_files: HashMap<String, Vec<usize>>,
@@ -193,6 +195,10 @@ impl ModuleSystems {
                 }
                 "Cargo.toml" => {
                     if let Some(src) = read_manifest(p, rel) {
+                        let old = toml_value(&src, "package", "edition").as_deref() != Some("2018")
+                            && toml_value(&src, "package", "edition").as_deref() != Some("2021")
+                            && toml_value(&src, "package", "edition").as_deref() != Some("2024");
+                        m.rs_2015.push((dir.clone(), old));
                         let name = toml_value(&src, "lib", "name")
                             .or_else(|| toml_value(&src, "package", "name"));
                         if let Some(name) = name {
@@ -320,11 +326,65 @@ impl ModuleSystems {
                 _ => {}
             }
         }
+        // `#[path]` changes both the file a declaration selects and the logical
+        // module path of that file. An outlined module directly in `util.rs`
+        // is relative to src/, while one in its inline `mod inner` is relative
+        // to src/util/inner/; `inline` is exactly that extra directory chain.
+        let mut moves = Vec::new();
+        for (fi, f) in p.files.iter().enumerate() {
+            if f.lang != Some(Lang::Rust) {
+                continue;
+            }
+            let Some((key, modpath)) = m.rs_mod.get(&fi).cloned() else { continue };
+            for (inline, name, explicit) in &f.module_paths {
+                let dir = inline.iter().fold(dir_of(&f.path).to_string(), |d, part| join(&d, part));
+                let Some(target_path) = normalize(&join(&dir, explicit)) else { continue };
+                let Some(&target) = p.by_path.get(target_path.as_str()) else { continue };
+                let mut logical = modpath.clone();
+                logical.extend(inline.iter().cloned());
+                logical.push(name.clone());
+                moves.push((target, key.clone(), logical));
+            }
+        }
+        for (target, key, logical) in moves {
+            if let Some((old_key, old_path)) = m.rs_mod.remove(&target) {
+                if let Some(files) = m.rs_files.get_mut(&(old_key.clone(), old_path.clone())) {
+                    files.retain(|&f| f != target);
+                    if files.is_empty() {
+                        m.rs_files.remove(&(old_key, old_path));
+                    }
+                }
+            }
+            // A conventional `c.rs` beside `#[path = "other.rs"] mod c;`
+            // is not a second definition of c: only the selected file is.
+            if let Some(existing) = m.rs_files.remove(&(key.clone(), logical.clone())) {
+                for old in existing {
+                    if old != target {
+                        m.rs_mod.remove(&old);
+                    }
+                }
+            }
+            m.rs_files.insert((key.clone(), logical.clone()), vec![target]);
+            m.rs_mod.insert(target, (key, logical));
+        }
         m
     }
 
     pub fn crate_of(&self, f: usize) -> Option<&str> {
         self.rs_mod.get(&f).map(|(k, _)| k.as_str())
+    }
+
+    pub(super) fn rust_2015(&self, p: &Project, f: usize) -> bool {
+        let path = p.files.decl(f).path();
+        self.rs_2015
+            .iter()
+            .filter(|(dir, _)| {
+                dir.is_empty() || path == dir || path.starts_with(&format!("{dir}/"))
+            })
+            .max_by_key(|(dir, _)| dir.len())
+            .map(|(_, old)| *old)
+            // rustc's default edition is 2015, also without a Cargo manifest.
+            .unwrap_or(true)
     }
 }
 
@@ -486,6 +546,28 @@ pub fn submodule(p: &Project, files: &[usize], name: &str) -> Option<Target> {
         }
         _ => None,
     }
+}
+
+/// A file-backed `mod` declared inside a Rust inline `mod` block.
+pub fn inline_submodule(p: &Project, ns: DefRef, name: &str) -> Option<Target> {
+    if p.family[ns.0] != Some(Family::Rust) {
+        return None;
+    }
+    let (key, path) = p.modsys.rs_mod.get(&ns.0)?;
+    let mut child = path.clone();
+    let mut at = Some(ns.1);
+    while let Some(i) = at {
+        let d = p.def((ns.0, i));
+        if d.kind == DefKind::Namespace {
+            child.push(d.name.clone());
+        }
+        at = d.parent;
+    }
+    // The walk above went from the innermost namespace outwards.
+    let file_len = path.len();
+    child[file_len..].reverse();
+    child.push(name.to_string());
+    p.modsys.rs_files.get(&(key.clone(), child)).map(|fs| Target::Module(fs.clone()))
 }
 
 pub fn dir_member(p: &Project, dir: &str, name: &str) -> Option<Target> {
@@ -669,6 +751,19 @@ fn go_resolve(p: &Project, f: usize, path: &str) -> ModRes {
 // ---- namespaces (JVM, C#, PHP) ---------------------------------------------
 
 fn ns_target(p: &Project, fam: Family, f: usize, name: &str) -> Option<Target> {
+    // C# `using IntBox = Lib.Box<int>;`: the alias target is the generic
+    // type of the written arity; its arguments are not part of its FQN.
+    let (name, arity) = if fam == Family::CSharp {
+        name.rfind('<')
+            .filter(|_| name.ends_with('>'))
+            .map(|at| {
+                let args = &name[at + 1..name.len() - 1];
+                (&name[..at], Some(args.split(',').count()))
+            })
+            .unwrap_or((name, None))
+    } else {
+        (name, None)
+    };
     let dotted = name.replace('\\', ".").trim_start_matches('.').to_string();
     let is_package = p.namespaces.contains(&(fam, dotted.clone()));
     // (a Java `module com.acme { … }` in module-info.java declares no type:
@@ -682,6 +777,7 @@ fn ns_target(p: &Project, fam: Family, f: usize, name: &str) -> Option<Target> {
         .filter(|r| {
             p.family[r.0] == Some(fam)
                 && !(is_package && matches!(p.def(*r).kind, DefKind::Module | DefKind::Namespace))
+                && arity.is_none_or(|n| p.def(*r).type_params.len() == n)
         })
         .collect();
     // two repositories of a workspace defining one fully qualified name:
@@ -724,6 +820,17 @@ fn rust_path(p: &Project, f: usize, segs: &[String]) -> ModRes {
             Some(t) => t,
             None => return ModRes::Missing,
         },
+        "::" => {
+            if p.modsys.rust_2015(p, f) {
+                match crate_root(p, f) {
+                    Some(t) => t,
+                    None => return ModRes::Missing,
+                }
+            } else {
+                // Since 2018, `::name` starts in the extern prelude.
+                return rest.first().map(|s| ModRes::Ext(s.clone())).unwrap_or(ModRes::Missing);
+            }
+        }
         "self" => Target::Module(vec![f]),
         "super" => {
             let mut up = modpath.clone();
@@ -836,12 +943,14 @@ pub fn resolve_import(p: &Project, fam: Family, f: usize, imp: &ImportFact) -> M
             }
         }
         Family::Rust => {
-            let segs: Vec<String> =
+            let mut segs: Vec<String> =
                 imp.module.split("::").filter(|s| !s.is_empty()).map(String::from).collect();
+            let old = p.modsys.rust_2015(p, f);
             if segs.is_empty() && imp.form == ImportForm::From {
                 // `use foo;`: foo is the thing imported, a module or a crate
                 let name = imp.names.first().map(|n| n.0.clone()).unwrap_or_default();
-                return match rust_path(p, f, std::slice::from_ref(&name)) {
+                let path = if old { vec!["crate".to_string(), name] } else { vec![name] };
+                return match rust_path(p, f, &path) {
                     ModRes::Target(t) => ModRes::Target(Target::Module(match t {
                         Target::Module(fs) => fs,
                         _ => vec![f],
@@ -849,8 +958,15 @@ pub fn resolve_import(p: &Project, fam: Family, f: usize, imp: &ImportFact) -> M
                     other => other,
                 };
             }
+            if old
+                && segs.first().is_some_and(|s| {
+                    !matches!(s.as_str(), "crate" | "self" | "super" | "std" | "core" | "alloc")
+                })
+            {
+                segs.insert(0, "crate".to_string());
+            }
             // (2018: `use m::f;` in `mod a { … }` is `a`'s own `m` first)
-            if !imp.within.is_empty() {
+            if !old && !imp.within.is_empty() {
                 let mut inner: Vec<String> = imp.within.clone();
                 inner.extend(segs.iter().cloned());
                 if let ModRes::Target(t) = walk(p, Target::Module(vec![f]), &inner) {

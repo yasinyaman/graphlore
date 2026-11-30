@@ -26,6 +26,19 @@ static CFG_NOT_TEST: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\bnot\s*\(\s*test\s*\)").expect("valid regex"));
 static TEST_ATTR: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^#\s*\[\s*(?:[\w:]+::)?test\s*(?:\(|\])").expect("valid regex"));
+static CFG_DISABLED_FEATURE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"^#\s*\[\s*cfg\s*\(\s*feature\s*=\s*\"(?:\\.|[^\"\\])*\"\s*\)\s*\]$"#)
+        .expect("valid regex")
+});
+static MOD_PATH: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"^#\s*\[\s*path\s*=\s*(\"(?:\\.|[^\"\\])*\")\s*\]$"#).expect("valid regex")
+});
+static CFG_MOD_PATH: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"^#\s*\[\s*cfg_attr\s*\(\s*(.*?)\s*,\s*path\s*=\s*(\"(?:\\.|[^\"\\])*\")\s*\)\s*\]$"#,
+    )
+    .expect("valid regex")
+});
 
 fn is_cfg_test(attr: &str) -> bool {
     CFG_TEST.is_match(attr) && !CFG_NOT_TEST.is_match(attr)
@@ -44,6 +57,29 @@ fn attributes(node: Node, src: &[u8]) -> Vec<String> {
         prev = p.prev_named_sibling();
     }
     out
+}
+
+/// The explicit file of a `mod name;`, when its `path` attribute is active.
+/// Only the cfg predicates whose value needs no build configuration are known:
+/// empty `all()` is true, empty `any()` false, and `not` reverses them.
+pub fn module_path(node: Node, src: &[u8]) -> Option<String> {
+    for attr in attributes(node, src) {
+        if let Some(c) = MOD_PATH.captures(&attr) {
+            return serde_json::from_str(c.get(1)?.as_str()).ok();
+        }
+        let Some(c) = CFG_MOD_PATH.captures(&attr) else { continue };
+        let condition =
+            c.get(1)?.as_str().chars().filter(|ch| !ch.is_whitespace()).collect::<String>();
+        let active = match condition.as_str() {
+            "all()" | "not(any())" => true,
+            "any()" | "not(all())" => false,
+            _ => continue,
+        };
+        if active {
+            return serde_json::from_str(c.get(2)?.as_str()).ok();
+        }
+    }
+    None
 }
 
 /// Flatten a `use` tree under `prefix` into `(path, alias, wildcard)` leaves.
@@ -125,7 +161,12 @@ fn use_block(n: Node) -> Option<(usize, usize)> {
 /// `super::x` in `mod tests` is `self::x`, `self::x` is `self::tests::x`.
 /// `None` when it only names the file's own module or one of its items, which
 /// the file's scope holds already.
-fn out_of_inline(path: Vec<String>, inline: &[String], wildcard: bool) -> Option<Vec<String>> {
+fn out_of_inline(
+    path: Vec<String>,
+    inline: &[String],
+    wildcard: bool,
+    aliased: bool,
+) -> Option<Vec<String>> {
     if inline.is_empty() {
         return Some(path);
     }
@@ -145,20 +186,36 @@ fn out_of_inline(path: Vec<String>, inline: &[String], wildcard: bool) -> Option
     } else {
         return Some(path);
     };
-    // `use super::*` / `use super::Thing` in `mod tests`: already in scope
+    // `use super::*` / `use super::Thing` in `mod tests`: already in scope.
+    // An alias of the parent module itself is a new binding, not such a use.
     let own = if wildcard { out.len() == 1 } else { out.len() == 2 };
-    (!(own && out[0] == "self")).then_some(out)
+    (aliased || !(own && out[0] == "self")).then_some(out)
 }
 
 impl LanguageModule for Rust {
+    fn enabled(&self, node: Node, src: &[u8]) -> bool {
+        // No Cargo feature is enabled by the source-only build. Other cfg
+        // predicates stay present: `cfg(test)` also feeds test-region analysis.
+        !attributes(node, src).iter().any(|a| CFG_DISABLED_FEATURE.is_match(a))
+    }
+
     fn needs_import(&self) -> bool {
         true
     }
 
-    /// A struct's named fields: `self.n` in its `impl` reads or writes them.
+    fn private_def(&self, node: Node, _src: &[u8]) -> bool {
+        // A restricted `pub(crate)` / `pub(super)` is still not private to its
+        // own module; the glob visibility walk applies the module relation.
+        !kids(node).iter().any(|c| c.kind_str() == "visibility_modifier")
+    }
+
+    /// A struct's or union's named fields: a value's `u.n` reads or writes them.
     fn state_defs<'t>(&self, n: Node<'t>, _src: &[u8]) -> Vec<(Node<'t>, Node<'t>, DefKind)> {
         if n.kind_str() != "field_declaration"
-            || !n.parent().and_then(|l| l.parent()).is_some_and(|s| s.kind_str() == "struct_item")
+            || !n
+                .parent()
+                .and_then(|l| l.parent())
+                .is_some_and(|s| matches!(s.kind_str(), "struct_item" | "union_item"))
         {
             return Vec::new();
         }
@@ -166,27 +223,15 @@ impl LanguageModule for Rust {
     }
 
     fn extra_def<'t>(&self, n: Node<'t>, _src: &[u8]) -> Option<(Node<'t>, DefKind)> {
-        // `const X: T = …;` / `static X: T = …;` outside a function body
+        // `const X: T = …;` / `static X: T = …;`, including a block-local item.
         if !matches!(n.kind_str(), "const_item" | "static_item") {
             return None;
         }
-        let in_fn = {
-            let mut p = n.parent();
-            let mut inside = false;
-            while let Some(x) = p {
-                if x.kind_str() == "function_item" {
-                    inside = true;
-                    break;
-                }
-                p = x.parent();
-            }
-            inside
-        };
         // a `static` is one place in memory every function shares; a `const`
         // is copied where it is used
         let kind =
             if n.kind_str() == "static_item" { DefKind::Variable } else { DefKind::Constant };
-        (!in_fn).then(|| n.by_field("name").map(|x| (x, kind))).flatten()
+        n.by_field("name").map(|x| (x, kind))
     }
 
     fn imports_of(&self, n: Node, src: &[u8]) -> Option<Vec<ImportFact>> {
@@ -202,7 +247,9 @@ impl LanguageModule for Rust {
                 let public = kids(n).iter().any(|c| c.kind_str() == "visibility_modifier");
                 let mut out: Vec<ImportFact> = Vec::new();
                 for (path, alias, wildcard) in leaves {
-                    let Some(path) = out_of_inline(path, &inline, wildcard) else { continue };
+                    let Some(path) = out_of_inline(path, &inline, wildcard, alias.is_some()) else {
+                        continue;
+                    };
                     if wildcard {
                         out.push(import(n, ImportForm::Wildcard, path.join("::")));
                         continue;
@@ -283,7 +330,9 @@ impl LanguageModule for Rust {
     fn heritage_owner(&self, n: Node, src: &[u8]) -> Option<String> {
         let t = n.by_field("type")?;
         let base = t.by_field("type").unwrap_or(t);
-        path_of(base, src).and_then(|p| p.last().cloned())
+        // A slice, tuple or another constructed type has no name path, but its
+        // impl still needs the same owner spelling the method definitions get.
+        path_of(base, src).and_then(|p| p.last().cloned()).or_else(|| Some(text(base, src)))
     }
 
     /// `spans._test_regions_rust`.

@@ -3227,6 +3227,139 @@ fn rust_rules_from_the_reference() {
     assert_eq!(inner.len(), 1, "inner calls one make: {inner:?}");
 }
 
+#[test]
+fn rust_a_raw_identifier_has_its_plain_name() {
+    let got = quals("rsraw", &[(
+        "src/lib.rs",
+        "pub mod other { pub fn foo() -> i32 { 2 } }\npub fn foo() -> i32 { 1 }\npub fn run() -> i32 { r#foo() }\n",
+    )]);
+    has(&got, &[("run", "calls", "foo")]);
+    lacks(&got, &[("run", "calls", "other.foo")]);
+}
+
+#[test]
+fn rust_a_named_struct_is_no_value_beside_a_function_of_its_name() {
+    let got = edges("rsnamespaces", &[(
+        "src/lib.rs",
+        "pub struct Shape { pub side: i32 }\n#[allow(non_snake_case)]\npub fn Shape() -> i32 { 1 }\npub struct Meters(pub i32);\npub fn run() -> i32 { Shape() }\npub fn measure() -> Meters { Meters(3) }\n",
+    )]);
+    has(&got, &[("run()", "calls", "Shape()"), ("measure()", "calls", "Meters")]);
+    lacks(&got, &[("run()", "calls", "Shape")]);
+}
+
+#[test]
+fn rust_unit_structs_and_unions_are_values_not_calls() {
+    let got = quals("rsvalues", &[(
+        "src/lib.rs",
+        "pub struct Cookie;\npub union Bits { pub i: u32 }\npub struct Plain { pub i: u32 }\npub fn jar() -> i32 { let _c = [Cookie, Cookie {}]; 1 }\npub fn make() -> Bits { Bits { i: 1 } }\npub fn read(u: Bits) -> u32 { unsafe { u.i } }\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("jar", "references", "Cookie"),
+            ("make", "references", "Bits"),
+            ("read", "reads", "Bits.i"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("jar", "calls", "Cookie"),
+            ("make", "calls", "Bits"),
+            ("make", "references", "Plain"),
+            ("read", "reads", "Plain.i"),
+        ],
+    );
+}
+
+#[test]
+fn rust_super_can_be_repeated_and_follow_self() {
+    let got = quals("rssupers", &[(
+        "src/lib.rs",
+        "pub fn f() -> i32 { 0 }\npub mod a {\n    pub fn f() -> i32 { 1 }\n    pub mod b {\n        pub fn f() -> i32 { 2 }\n        pub mod c {\n            pub fn direct() -> i32 { super::super::f() }\n            pub fn from_self() -> i32 { self::super::super::f() }\n        }\n    }\n}\n",
+    )]);
+    has(&got, &[("a.b.c.direct", "calls", "a.f"), ("a.b.c.from_self", "calls", "a.f")]);
+    lacks(
+        &got,
+        &[
+            ("a.b.c.direct", "calls", "a.b.f"),
+            ("a.b.c.from_self", "calls", "a.b.f"),
+            ("a.b.c.direct", "calls", "f"),
+            ("a.b.c.from_self", "calls", "f"),
+        ],
+    );
+}
+
+#[test]
+fn rust_path_attributes_name_the_module_file() {
+    let got = quals("rsmodulepaths", &[
+        (
+            "src/lib.rs",
+            "#[path = \"other.rs\"]\npub mod c;\n\npub mod inline {\n    #[path = \"other.rs\"]\n    pub mod inner;\n}\n\n#[cfg_attr(not(any()), path = \"first.rs\")]\n#[cfg_attr(any(), path = \"second.rs\")]\npub mod os;\n\npub fn run() -> i32 { c::from_c() + inline::inner::from_inline() + os::from_os() }\n",
+        ),
+        ("src/other.rs", "pub fn from_c() -> i32 { 1 }\n"),
+        ("src/c.rs", "pub fn wrong_c() -> i32 { 2 }\n"),
+        ("src/inline/other.rs", "pub fn from_inline() -> i32 { 3 }\n"),
+        ("src/first.rs", "pub fn from_os() -> i32 { 4 }\n"),
+        ("src/second.rs", "pub fn wrong_os() -> i32 { 5 }\n"),
+    ]);
+    has(
+        &got,
+        &[("run", "calls", "from_c"), ("run", "calls", "from_inline"), ("run", "calls", "from_os")],
+    );
+    lacks(&got, &[("run", "calls", "wrong_c"), ("run", "calls", "wrong_os")]);
+}
+
+#[test]
+fn rust_2015_paths_start_at_the_crate_root() {
+    let got = quals("rs2015", &[
+        ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2015\"\n"),
+        (
+            "src/lib.rs",
+            "pub fn root() -> i32 { 1 }\npub mod foo { pub fn f() -> i32 { 1 } }\npub mod bar {\n    pub fn root() -> i32 { 2 }\n    pub mod foo { pub fn f() -> i32 { 2 } }\n    use foo::f;\n    use foo as globbed;\n    pub fn run() -> i32 { f() + ::root() + globbed::f() }\n}\n",
+        ),
+    ]);
+    has(&got, &[("bar.run", "calls", "foo.f"), ("bar.run", "calls", "root")]);
+    lacks(&got, &[("bar.run", "calls", "bar.foo.f"), ("bar.run", "calls", "bar.root")]);
+}
+
+#[test]
+fn rust_globs_import_only_names_visible_from_the_use() {
+    let got = quals("rsglobvisibility", &[(
+        "src/lib.rs",
+        "mod a {\n    fn secret() -> i32 { 1 }\n    pub fn open() -> i32 { secret() }\n}\nmod b {\n    pub fn secret() -> i32 { 2 }\n    use crate::a::open as hidden;\n}\nuse a::*;\nuse b::*;\npub fn run() -> i32 { secret() + open() }\npub fn no_private_import() -> i32 { hidden() }\nmod p {\n    use crate::a::open as inherited;\n    pub mod child {\n        use super::*;\n        pub fn run() -> i32 { inherited() }\n    }\n}\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("run", "calls", "b.secret"),
+            ("run", "calls", "a.open"),
+            ("p.child.run", "calls", "a.open"),
+        ],
+    );
+    lacks(&got, &[("run", "calls", "a.secret"), ("no_private_import", "calls", "a.open")]);
+}
+
+#[test]
+fn rust_a_blocks_glob_beats_the_modules_named_import() {
+    let got = quals("rsblockglob", &[(
+        "src/lib.rs",
+        "pub mod glob { pub fn amb() -> i32 { 1 } }\npub mod outer { pub fn amb() -> i32 { 2 } }\nuse outer::amb;\npub fn top() -> i32 { amb() }\npub fn run() -> i32 {\n    use glob::*;\n    amb()\n}\n",
+    )]);
+    has(&got, &[("top", "calls", "outer.amb"), ("run", "calls", "glob.amb")]);
+    lacks(&got, &[("run", "calls", "outer.amb")]);
+}
+
+#[test]
+fn rust_self_import_leaves_the_local_function_in_the_value_namespace() {
+    let got = quals("rsselfnamespace", &[(
+        "src/lib.rs",
+        "mod bar { pub mod foo { pub fn g() -> i32 { 1 } } pub fn foo() -> i32 { 2 } }\nuse bar::foo::{self};\npub fn foo() -> i32 { 3 }\npub fn run() -> i32 { foo() + foo::g() }\n",
+    )]);
+    has(&got, &[("run", "calls", "foo"), ("run", "calls", "bar.foo.g")]);
+    lacks(&got, &[("run", "calls", "bar.foo")]);
+}
+
 /// Go's rules from the specification (engine 0.5.66): the member at the
 /// shallowest depth of embedding, and each `switch` clause a block.
 #[test]
@@ -3807,6 +3940,233 @@ fn csharp_attributes_operators_and_block_scopes() {
 }
 
 #[test]
+fn csharp_attribute_arguments_targets_constructors_and_generic_arity() {
+    let got = edges("cs-attributes", &[
+        ("Marks.cs", "namespace Marks { public class StampAttribute : System.Attribute { } }\n"),
+        (
+            "A.cs",
+            "using Marks;\n[assembly: Stamp]\nnamespace App\n{\n    public class BaseAttr : System.Attribute { public string Topic { get; set; } }\n    public class HelpAttribute : BaseAttr\n    {\n        public string Level;\n        public HelpAttribute(string s) { }\n    }\n    public class MarkAttribute { }\n    public class MarkAttribute<T> { }\n    public class Item { }\n    [Help(Topic = \"t\", Level = \"l\")]\n    public class Holder\n    {\n        [return: Mark]\n        public int M([Mark] int x) { return x; }\n        [field: Mark]\n        public int P { get; set; }\n    }\n    [Mark<Item>] public class Target { }\n}\n",
+        ),
+    ]);
+    has(
+        &got,
+        &[
+            ("A.cs", "references", "StampAttribute"),
+            ("Holder", "references", "HelpAttribute"),
+            ("Holder", "calls", ".HelpAttribute()"),
+            ("Holder", "writes", "Topic"),
+            ("Holder", "writes", "Level"),
+            (".M()", "references", "MarkAttribute"),
+            ("P", "references", "MarkAttribute"),
+            ("Target", "references", "MarkAttribute"),
+            ("Target", "references", "Item"),
+        ],
+    );
+}
+
+#[test]
+fn csharp_global_and_alias_qualifiers() {
+    let got = edges("cs-qualifiers", &[
+        ("G.cs", "public class Repo { public int Find() { return 1; } }\n"),
+        ("Lib.cs", "namespace App.Lib { public static class Util { public static void F() { } } }\n"),
+        ("Other.cs", "namespace App.Other { public static class Util { public static void F() { } } }\n"),
+        ("Item.cs", "namespace Lib { public class Item { public int Get() { return 1; } } }\n"),
+        (
+            "A.cs",
+            "using S = Lib;\nnamespace App\n{\n    using L = App.Lib;\n    public class Repo { public int Find() { return 2; } }\n    public class S { }\n    public class U\n    {\n        public void Go(global::Repo r, S::Item i) { r.Find(); i.Get(); L::Util.F(); }\n    }\n}\n",
+        ),
+    ]);
+    has(&got, &[(".Go()", "references", "Item"), (".Go()", "calls", ".F()")]);
+    lacks(&got, &[(".Go()", "references", "S")]);
+}
+
+#[test]
+fn csharp_inner_namespace_usings_come_before_outer_types() {
+    let got = quals("cs-using-scopes", &[
+        ("Lib.cs", "namespace Lib { public class Repo { public int Find() { return 1; } } }\n"),
+        ("Other.cs", "namespace Other { public class Repo { public int Find() { return 2; } } }\n"),
+        (
+            "A.cs",
+            "using R = Lib.Repo;\nnamespace Outer\n{\n    public class Repo { public int Find() { return 3; } }\n    namespace Inner\n    {\n        using Lib;\n        using R = Other.Repo;\n        public class C { public int M(Repo r, R other) { return r.Find() + other.Find(); } }\n    }\n}\nnamespace Elsewhere { public class D { public int M(R r) { return r.Find(); } } }\n",
+        ),
+        (
+            "FileScoped.cs",
+            "namespace App.Sub;\nusing Lib;\npublic class C { public int M(Repo r) { return r.Find(); } }\n",
+        ),
+        ("Outer.cs", "namespace App { public class Repo { public int Other() { return 4; } } }\n"),
+    ]);
+    has(
+        &got,
+        &[
+            ("Outer.Inner.C.M", "calls", "Lib.Repo.Find"),
+            ("Outer.Inner.C.M", "calls", "Other.Repo.Find"),
+            ("Elsewhere.D.M", "calls", "Lib.Repo.Find"),
+            ("C.M", "calls", "Lib.Repo.Find"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("Outer.Inner.C.M", "calls", "Lib.Repo.Find.Find"),
+            ("Elsewhere.D.M", "calls", "Other.Repo.Find"),
+            ("C.M", "calls", "App.Repo.Other"),
+        ],
+    );
+}
+
+#[test]
+fn csharp_using_static_imports_declared_members_and_extensions() {
+    let got = quals("cs-using-static", &[
+        (
+            "Lib.cs",
+            "namespace Lib { public class Base { public static int Twice(int n) { return n; } } public class Derived : Base { public static int Thrice(int n) { return n; } } public static class Ext { public static string Shout(this string s) { return s; } } }\n",
+        ),
+        (
+            "Other.cs",
+            "namespace Other { public static class Util { public static int Twice(int n) { return n; } } public static class Decoy { public static string Shout(this string s) { return s; } } }\n",
+        ),
+        (
+            "A.cs",
+            "using static Lib.Derived;\nusing static Other.Util;\nnamespace App { public class C { public int M() { return Twice(2) + Thrice(2); } } }\n",
+        ),
+    ]);
+    has(
+        &got,
+        &[("App.C.M", "calls", "Other.Util.Twice"), ("App.C.M", "calls", "Lib.Derived.Thrice")],
+    );
+    lacks(&got, &[("App.C.M", "calls", "Lib.Base.Twice")]);
+    let ext = quals("cs-using-static-extension", &[
+        (
+            "Lib/E.cs",
+            "namespace Lib\n{\n    public static class Ext\n    {\n        public static string Shout(this string s) { return s; }\n    }\n}\n",
+        ),
+        (
+            "Other/E.cs",
+            "namespace Other\n{\n    public static class Ext2\n    {\n        public static string Shout(this string s) { return s + s; }\n    }\n}\n",
+        ),
+        (
+            "App/A.cs",
+            "using static Lib.Ext;\n\nnamespace App\n{\n    public class A\n    {\n        public string Run()\n        {\n            return \"b\".Shout();\n        }\n    }\n}\n",
+        ),
+    ]);
+    has(&ext, &[("App.A.Run", "calls", "Lib.Ext.Shout")]);
+    lacks(&ext, &[("App.A.Run", "calls", "Other.Ext2.Shout")]);
+}
+
+#[test]
+fn csharp_generic_aliases_and_static_members_use_the_written_arity() {
+    let got = quals("cs-constructed-arity", &[
+        (
+            "Lib.cs",
+            "namespace Lib\n{\n    public class Box<T> { public T Get() { return default(T); } }\n    public class Other { public int Get() { return 1; } }\n}\n",
+        ),
+        (
+            "A.cs",
+            "using IntBox = Lib.Box<int>;\nnamespace App\n{\n    public class Box<T> { public static int Make() { return 1; } }\n    public class Box { public static int Make() { return 2; } }\n    public class C\n    {\n        public int Alias(IntBox b) { return b.Get(); }\n        public int Gen() { return Box<int>.Make(); }\n        public int Plain() { return Box.Make(); }\n    }\n}\n",
+        ),
+    ]);
+    has(
+        &got,
+        &[
+            ("App.C.Alias", "calls", "Lib.Box.Get"),
+            ("App.C.Gen", "calls", "App.Box.Make"),
+            ("App.C.Plain", "calls", "App.Box.Make"),
+        ],
+    );
+    lacks(&got, &[("App.C.Alias", "calls", "Lib.Other.Get")]);
+    let dir = project("cs-constructed-lines", &[(
+        "A.cs",
+        "namespace App\n{\n    public class Box<T>\n    {\n        public static int Make() { return 1; }\n    }\n    public class Box\n    {\n        public static int Make() { return 2; }\n    }\n    public class C\n    {\n        public int Gen() { return Box<int>.Make(); }\n        public int Plain() { return Box.Make(); }\n    }\n}\n",
+    )]);
+    let (g, _) = build_graph(&BuildOptions::new(&dir)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let calls: Vec<(&str, &str)> = g["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["relation"] == "calls")
+        .map(|e| (e["source"].as_str().unwrap(), e["target"].as_str().unwrap()))
+        .collect();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_ne!(calls[0].1, calls[1].1, "generic and plain Make must differ: {calls:?}");
+}
+
+#[test]
+fn csharp_inaccessible_members_do_not_hide_accessible_ones() {
+    let got = quals("cs-private-lookup", &[(
+        "A.cs",
+        "namespace App\n{\n    public class Outer\n    {\n        private static int Helper() { return 1; }\n        public int Own() { return Helper(); }\n        public class Base { private static int Helper(string s) { return 2; } }\n        public class Derived : Base { public int M() { return Helper(); } }\n    }\n    public class Base2 { public static int F(int x) { return 1; } }\n    public class Derived2 : Base2\n    {\n        private new static int F(string s) { return 2; }\n        public int Own() { return F(\"x\"); }\n    }\n    public class MoreDerived2 : Derived2 { public static int G() { return F(1); } }\n    public class Item { public int Run() { return 1; } }\n    public class Base3 { private class Item { } }\n    public class Derived3 : Base3 { public int M(Item i) { return i.Run(); } }\n    public class Base4 { public void Put(int x) { } }\n    public class Box : Base4\n    {\n        private void Put(int x) { }\n        public void Own() { Put(1); }\n    }\n    public class User { public void Run(Box b) { b.Put(1); } }\n    public interface IHolder<T> where T : class { }\n    public class Inner { }\n    public class HolderBase { public struct Inner { } }\n    public class HolderDerived : HolderBase, IHolder<Inner> { }\n}\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.Outer.Own", "calls", "App.Outer.Helper"),
+            ("App.Outer.Derived.M", "calls", "App.Outer.Helper"),
+            ("App.Derived2.Own", "calls", "App.Derived2.F"),
+            ("App.MoreDerived2.G", "calls", "App.Base2.F"),
+            ("App.Derived3.M", "references", "App.Item"),
+            ("App.Derived3.M", "calls", "App.Item.Run"),
+            ("App.Box.Own", "calls", "App.Box.Put"),
+            ("App.User.Run", "calls", "App.Base4.Put"),
+            ("App.HolderDerived", "references", "App.Inner"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("App.Outer.Derived.M", "calls", "App.Outer.Base.Helper"),
+            ("App.MoreDerived2.G", "calls", "App.Derived2.F"),
+            ("App.Derived3.M", "references", "App.Base3.Item"),
+            ("App.User.Run", "calls", "App.Box.Put"),
+            ("App.HolderDerived", "references", "App.HolderBase.Inner"),
+        ],
+    );
+}
+
+#[test]
+fn csharp_patterns_bind_members_and_scoped_variables() {
+    let got = quals("cs-pattern-bindings", &[(
+        "A.cs",
+        "namespace App\n{\n    public class Address { public string City; }\n    public class Person { public string Name; public int Age; public Address Home; }\n    public class Other { public int Area() { return 0; } public int Name() { return 0; } public int Log() { return 2; } public int Code; }\n    public class Circle { public int R; public int Area() { return R; } }\n    public class Square { public int Area() { return 2; } }\n    public class AppError : System.Exception { public int Code; public int Log() { return 1; } }\n    public class B { }\n    public class Pt { public int X; }\n    public static class Limits { public const int Max = 10; }\n    public class Checker\n    {\n        public string Name;\n        public const int B = 1;\n        public const int Zero = 0;\n        public Other c = new Other();\n        public Other e = new Other();\n        public bool Property(Person p) { return p is { Name: \"x\" }; }\n        public bool Typed(object o) { return o is Person { Age: > 3 }; }\n        public bool Extended(Person p) { return p is { Home.City: \"Oslo\" }; }\n        public int SwitchProperty(Pt p) { return p switch { { X: 0 } => 1, _ => 2 }; }\n        public bool Constant(int x) { return x is B; }\n        public int Case(int x) { switch (x) { case Limits.Max: return 1; case Zero: return 2; default: return 3; } }\n        public int Var(Circle c) { if (c is var d) { return d.Area(); } return 0; }\n        public int Sections(object o) { switch (o) { case Circle c when c.R > 0: return c.Area(); case int n: return c.Name(); default: return 0; } }\n        public int Arm(object o) => o switch { Circle c => c.Area(), _ => c.Name() };\n        public int Catch() { try { return 0; } catch (AppError e) when (e.Code > 0) { return e.Log(); } }\n        public int After() { return e.Log(); }\n    }\n}\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.Checker.Property", "reads", "App.Person.Name"),
+            ("App.Checker.Typed", "reads", "App.Person.Age"),
+            ("App.Checker.Extended", "reads", "App.Person.Home"),
+            ("App.Checker.Extended", "reads", "App.Address.City"),
+            ("App.Checker.SwitchProperty", "reads", "App.Pt.X"),
+            ("App.Checker.Constant", "references", "App.B"),
+            ("App.Checker.Case", "reads", "App.Limits.Max"),
+            ("App.Checker.Case", "reads", "App.Checker.Zero"),
+            ("App.Checker.Var", "calls", "App.Circle.Area"),
+            ("App.Checker.Sections", "reads", "App.Circle.R"),
+            ("App.Checker.Sections", "calls", "App.Circle.Area"),
+            ("App.Checker.Sections", "calls", "App.Other.Name"),
+            ("App.Checker.Arm", "calls", "App.Circle.Area"),
+            ("App.Checker.Arm", "calls", "App.Other.Name"),
+            ("App.Checker.Catch", "reads", "App.AppError.Code"),
+            ("App.Checker.Catch", "calls", "App.AppError.Log"),
+            ("App.Checker.After", "calls", "App.Other.Log"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("App.Checker.Property", "reads", "App.Checker.Name"),
+            ("App.Checker.Constant", "reads", "App.Checker.B"),
+            ("App.Checker.Var", "calls", "App.Square.Area"),
+            ("App.Checker.Sections", "calls", "App.Other.Area"),
+            ("App.Checker.Arm", "calls", "App.Other.Area"),
+            ("App.Checker.Catch", "calls", "App.Other.Log"),
+            ("App.Checker.Catch", "reads", "App.Other.Code"),
+            ("App.Checker.After", "calls", "App.AppError.Log"),
+        ],
+    );
+}
+
+#[test]
 fn csharp_object_initializers_write_the_created_type_s_members() {
     let got = edges("cs-init", &[(
         "A.cs",
@@ -4302,4 +4662,1265 @@ fn rust_type_alias_is_its_type() {
     let has = |from: &str, to: &str| calls.contains(&(from.to_string(), to.to_string()));
     assert!(has("through_alias()", "src_lib_config_show"), "{calls:?}");
     assert!(!has("through_alias()", "src_lib_other_show"), "{calls:?}");
+}
+
+// Rust: `use Trait as _` imports the trait's methods but no name; a named
+// trait import inside a block is in scope only there (the reference's use
+// declarations and method lookup).
+#[test]
+fn rust_trait_import_scope_and_underscore() {
+    let calls = call_ids("rust-trait-import-scope", &[
+        ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        (
+            "src/lib.rs",
+            "pub mod one {\n    pub trait Show { fn show(&self) -> i32; }\n    impl Show for i32 { fn show(&self) -> i32 { 1 } }\n}\npub mod two {\n    pub trait Other { fn show(&self) -> i32; }\n    impl Other for i32 { fn show(&self) -> i32 { 2 } }\n}\nuse one::Show as _;\n\npub fn run(x: i32) -> i32 { x.show() }\n\npub mod scoped {\n    pub trait Run { fn go(&self) -> i32; }\n    impl Run for crate::S { fn go(&self) -> i32 { 1 } }\n}\npub mod unscoped {\n    pub trait Walk { fn go(&self) -> i32; }\n    impl Walk for crate::S { fn go(&self) -> i32 { 2 } }\n}\npub struct S;\npub fn inside(s: &S) -> i32 {\n    use crate::scoped::Run;\n    s.go()\n}\npub fn outside(s: &S) -> i32 { s.go() }\n",
+        ),
+    ]);
+    let has = |from: &str, to: &str| calls.contains(&(from.to_string(), to.to_string()));
+    assert!(has("run()", "src_lib_show_show"), "{calls:?}");
+    assert!(!has("run()", "src_lib_other_show"), "{calls:?}");
+    assert!(has("inside()", "src_lib_run_go"), "{calls:?}");
+    assert!(!has("inside()", "src_lib_walk_go"), "{calls:?}");
+    assert!(!calls.iter().any(|(from, _)| from == "outside()"), "{calls:?}");
+
+    let got = edges("rust-underscore-name", &[
+        ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        (
+            "src/lib.rs",
+            "pub mod traits { pub trait Show { fn show(&self); } }\nuse traits::Show as _;\npub struct Show;\n",
+        ),
+    ]);
+    assert!(got.contains(&("lib.rs".into(), "imports_from".into(), "Show".into())), "{got:?}");
+    assert!(!got.contains(&("lib.rs".into(), "imports".into(), "Show".into())), "{got:?}");
+}
+
+// Rust: a short default method of an imported blanket trait is a real method
+// candidate; an unrelated blanket trait of the same method name is not.
+#[test]
+fn rust_blanket_trait_short_default_method() {
+    let calls = call_ids("rust-blanket-default", &[
+        ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        (
+            "src/lib.rs",
+            "mod foo {\n    pub trait Zoo { fn zoo(&self) -> i32 { 1 } }\n    impl<T> Zoo for T {}\n}\nmod bar {\n    pub trait Other { fn zoo(&self) -> i32 { 2 } }\n    impl<T> Other for T {}\n}\nuse self::foo::Zoo as _;\npub struct Zoo;\npub fn run() -> i32 { let z = Zoo; z.zoo() }\n",
+        ),
+    ]);
+    assert!(calls.contains(&("run()".into(), "src_lib_zoo_zoo".into())), "{calls:?}");
+    assert!(!calls.contains(&("run()".into(), "src_lib_other_zoo".into())), "{calls:?}");
+}
+
+// Rust: a private inherent method is visible in its module and descendants,
+// not to an outside caller; the latter may use an in-scope trait method.
+#[test]
+fn rust_private_inherent_method_visibility() {
+    let calls = call_ids("rust-private-inherent", &[
+        ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        (
+            "src/lib.rs",
+            "pub mod m {\n    pub struct S;\n    impl S {\n        fn show(&self) -> i32 { 1 }\n        pub fn go(&self) -> i32 { self.show() }\n    }\n    pub trait Tr { fn show(&self) -> i32; }\n    impl Tr for S { fn show(&self) -> i32 { 2 } }\n}\nuse m::Tr;\npub fn run(s: &m::S) -> i32 { s.show() }\n",
+        ),
+    ]);
+    let has = |from: &str, to: &str| calls.contains(&(from.to_string(), to.to_string()));
+    assert!(has(".go()", "src_lib_s_show"), "{calls:?}");
+    assert!(has("run()", "src_lib_s_show_2"), "{calls:?}");
+    assert!(!has("run()", "src_lib_s_show"), "{calls:?}");
+}
+
+// Rust `<Type as Trait>::member` selects that trait's impl, never the
+// inherent associated function or another trait's impl of the same name.
+#[test]
+fn rust_qualified_trait_path_selects_its_impl() {
+    let calls = call_ids("rust-qualified-trait-path", &[
+        ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        (
+            "src/lib.rs",
+            "pub struct S;\nimpl S { pub fn f() -> i32 { 0 } }\npub trait T1 { fn f() -> i32; }\nimpl T1 for S { fn f() -> i32 { 1 } }\npub trait T2 { fn f() -> i32; }\nimpl T2 for S { fn f() -> i32 { 2 } }\npub fn run() -> i32 { <S as T1>::f() }\npub fn inherent() -> i32 { S::f() }\n\npub trait Pretty { fn print(&self) -> i32; }\npub trait Ugly { fn print(&self) -> i32; }\npub struct Bar;\nimpl Pretty for Bar { fn print(&self) -> i32 { 1 } }\nimpl Ugly for Bar { fn print(&self) -> i32 { 2 } }\npub fn print(b: &Bar) -> i32 { <Bar as Pretty>::print(b) }\n",
+        ),
+    ]);
+    let has = |from: &str, to: &str| calls.contains(&(from.to_string(), to.to_string()));
+    assert!(has("run()", "src_lib_s_f_2"), "{calls:?}");
+    assert!(has("inherent()", "src_lib_s_f"), "{calls:?}");
+    assert!(!has("run()", "src_lib_s_f") && !has("run()", "src_lib_s_f_3"), "{calls:?}");
+    assert!(has("print()", "src_lib_bar_print"), "{calls:?}");
+    assert!(!has("print()", "src_lib_bar_print_2"), "{calls:?}");
+}
+
+// Rust `<Foo as Maker>::Out` in a type position is the associated type that
+// Foo's impl of Maker defines; its value has that type's methods.
+#[test]
+fn rust_qualified_associated_type_has_the_impls_type() {
+    let calls = call_ids("rust-qualified-associated-type", &[
+        ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        (
+            "src/lib.rs",
+            "pub trait Maker { type Out; }\npub struct Foo;\npub struct Widget;\npub struct Gadget;\nimpl Widget { pub fn spin(&self) -> i32 { 1 } }\nimpl Gadget { pub fn spin(&self) -> i32 { 2 } }\nimpl Maker for Foo { type Out = Widget; }\npub fn run(w: <Foo as Maker>::Out) -> i32 { w.spin() }\n",
+        ),
+    ]);
+    assert!(calls.contains(&("run()".into(), "src_lib_widget_spin".into())), "{calls:?}");
+    assert!(!calls.contains(&("run()".into(), "src_lib_gadget_spin".into())), "{calls:?}");
+}
+
+// Rust method lookup walks a user-defined Deref chain only after the
+// receiver's own members. Associated type aliases are owner-attached members.
+#[test]
+fn rust_deref_methods_keep_the_receivers_priority() {
+    let calls = call_ids("rust-deref-methods", &[
+        ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        (
+            "src/lib.rs",
+            "use std::ops::Deref;\npub struct Inner;\nimpl Inner {\n    pub fn inner_only(&self) -> i32 { 1 }\n    pub fn both(&self) -> i32 { 2 }\n}\npub struct Outer(pub Inner);\nimpl Outer { pub fn both(&self) -> i32 { 3 } }\nimpl Deref for Outer {\n    type Target = Inner;\n    fn deref(&self) -> &Inner { &self.0 }\n}\npub fn through(o: &Outer) -> i32 { o.inner_only() }\npub fn own(o: &Outer) -> i32 { o.both() }\n",
+        ),
+    ]);
+    let has = |from: &str, to: &str| calls.contains(&(from.to_string(), to.to_string()));
+    assert!(has("through()", "src_lib_inner_inner_only"), "{calls:?}");
+    assert!(has("own()", "src_lib_outer_both"), "{calls:?}");
+    assert!(!has("own()", "src_lib_inner_both"), "{calls:?}");
+}
+
+// Rust field access follows repeated Deref targets, as method lookup does.
+#[test]
+fn rust_deref_chain_reaches_a_field() {
+    let got = edges("rust-deref-field", &[
+        ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        (
+            "src/lib.rs",
+            "use std::ops::Deref;\npub struct Inner { pub x: i32 }\npub struct Middle(pub Inner);\nimpl Deref for Middle {\n    type Target = Inner;\n    fn deref(&self) -> &Inner { &self.0 }\n}\npub struct Outer(pub Middle);\nimpl Deref for Outer {\n    type Target = Middle;\n    fn deref(&self) -> &Middle { &self.0 }\n}\npub fn run(o: &Outer) -> i32 { o.x }\n",
+        ),
+    ]);
+    assert!(got.contains(&("run()".into(), "reads".into(), "x".into())), "{got:?}");
+}
+
+// Rust associated types type values returned by an impl and produced by its
+// Index implementation: Self::Item and Index::Output are concrete types.
+#[test]
+fn rust_impl_associated_types_type_results() {
+    let calls = call_ids("rust-associated-results", &[
+        ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        (
+            "src/lib.rs",
+            "use std::ops::Index;\npub struct Repo;\nimpl Repo { pub fn find(&self) -> i32 { 1 } }\npub trait Source { type Item; fn item(&self) -> Self::Item; }\npub struct Db;\nimpl Source for Db {\n    type Item = Repo;\n    fn item(&self) -> Self::Item { Repo }\n}\npub fn from_item(d: &Db) -> i32 { d.item().find() }\n\npub struct Cell;\nimpl Cell { pub fn val(&self) -> i32 { 1 } }\npub struct Grid;\nimpl Index<usize> for Grid {\n    type Output = Cell;\n    fn index(&self, _i: usize) -> &Cell { &Cell }\n}\npub fn from_index(g: &Grid) -> i32 { g[0].val() }\n",
+        ),
+    ]);
+    assert!(calls.contains(&("from_item()".into(), "src_lib_repo_find".into())), "{calls:?}");
+    assert!(calls.contains(&("from_index()".into(), "src_lib_cell_val".into())), "{calls:?}");
+}
+
+// Rust where predicates bound generic types and associated projections too;
+// in a trait default body, `where Self: Shape` supplies Shape's methods.
+#[test]
+fn rust_where_bounds_supply_the_receivers_methods() {
+    let calls = call_ids("rust-where-bounds", &[
+        ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        (
+            "src/lib.rs",
+            "pub trait Show { fn show(&self) -> i32; }\npub struct Decoy;\nimpl Decoy { pub fn show(&self) -> i32 { 0 } }\npub struct Wrapper<T>(pub T);\npub fn concrete<T>(w: Wrapper<T>) -> i32 where Wrapper<T>: Show { w.show() }\npub trait Container { type Item; }\npub fn render<T>(x: T::Item) -> i32 where T: Container, T::Item: Show { x.show() }\npub trait Source { type Out; fn get(&self) -> Self::Out; }\npub fn projection<S: Source>(s: &S) -> i32 where S::Out: Show { s.get().show() }\npub trait Shape { fn area(&self) -> f64; }\npub trait Other { fn area(&self) -> f64; }\npub trait Circle where Self: Shape { fn radius(&self) -> f64 { self.area() / 3.0 } }\n",
+        ),
+    ]);
+    let has = |from: &str, to: &str| calls.contains(&(from.to_string(), to.to_string()));
+    assert!(has("concrete()", "src_lib_show_show"), "{calls:?}");
+    assert!(has("render()", "src_lib_show_show"), "{calls:?}");
+    assert!(has("projection()", "src_lib_show_show"), "{calls:?}");
+    assert!(has("projection()", "src_lib_source_get"), "{calls:?}");
+    assert!(has(".radius()", "src_lib_shape_area"), "{calls:?}");
+    assert!(!has(".radius()", "src_lib_other_area"), "{calls:?}");
+    assert!(
+        !has("concrete()", "src_lib_decoy_show") && !has("render()", "src_lib_decoy_show"),
+        "{calls:?}"
+    );
+}
+
+// A blanket impl supplies its trait's method only where the receiver's type
+// satisfies the impl parameter's bounds; an inherent method still wins.
+#[test]
+fn rust_blanket_impl_method_requires_its_bounds() {
+    let calls = call_ids("rust-blanket-impl", &[
+        ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        (
+            "src/lib.rs",
+            "pub trait Show { fn show(&self) -> i32; }\npub trait Describe { fn describe(&self) -> i32; }\nimpl<T: Show> Describe for T {\n    fn describe(&self) -> i32 { self.show() }\n}\npub struct Foo;\nimpl Show for Foo { fn show(&self) -> i32 { 1 } }\npub struct Bar;\nimpl Bar { pub fn describe(&self) -> i32 { 2 } }\npub struct Baz;\npub fn run(f: &Foo) -> i32 { f.describe() }\npub fn inherent(b: &Bar) -> i32 { b.describe() }\npub fn rejected(z: &Baz) -> i32 { z.describe() }\n",
+        ),
+    ]);
+    let has = |from: &str, to: &str| calls.contains(&(from.to_string(), to.to_string()));
+    assert!(has("run()", "src_lib_describe_describe"), "{calls:?}");
+    assert!(has("inherent()", "src_lib_bar_describe"), "{calls:?}");
+    assert!(!has("run()", "src_lib_t_describe"), "{calls:?}");
+    assert!(!calls.iter().any(|(from, _)| from == "rejected()"), "{calls:?}");
+}
+
+// The receiver's written type arguments select the matching inherent impl,
+// whether the receiver is a typed local or a parameter.
+#[test]
+fn rust_inherent_impl_matches_the_receivers_type_arguments() {
+    let calls = call_ids("rust-impl-instantiation", &[
+        ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        (
+            "src/lib.rs",
+            "pub struct W<T>(pub T);\nimpl W<i32> { pub fn show(&self) -> i32 { 1 } }\nimpl W<String> { pub fn show(&self) -> i32 { 2 } }\npub fn local() -> i32 {\n    let w: W<String> = W(String::new());\n    w.show()\n}\npub fn parameter(w: &W<i32>) -> i32 { w.show() }\n",
+        ),
+    ]);
+    assert!(calls.contains(&("local()".into(), "src_lib_w_show_2".into())), "{calls:?}");
+    assert!(calls.contains(&("parameter()".into(), "src_lib_w_show".into())), "{calls:?}");
+    assert!(!calls.contains(&("local()".into(), "src_lib_w_show".into())), "{calls:?}");
+    assert!(!calls.contains(&("parameter()".into(), "src_lib_w_show_2".into())), "{calls:?}");
+}
+
+// An array literal records its element type without becoming that element;
+// method lookup then applies Rust's final array-to-slice unsize step.
+#[test]
+fn rust_array_receivers_find_the_matching_slice_impl() {
+    let source = "pub struct Item;\npub trait Total { fn total(&self) -> i32; }\nimpl Total for [Item] { fn total(&self) -> i32 { 0 } }\nimpl Total for [i32] { fn total(&self) -> i32 { 0 } }\npub struct Other;\nimpl Total for [Other] { fn total(&self) -> i32 { 1 } }\npub fn items() -> i32 { let a = [Item, Item]; a.total() }\npub fn numbers() -> i32 { let a = [1, 2, 3]; a.total() }\n";
+    let facts = graphlore_engine::file_facts(source.as_bytes(), "src/lib.rs");
+    let arrays: Vec<_> = facts.locals.iter().filter(|l| l.name == "a").collect();
+    assert_eq!(arrays.len(), 2, "{arrays:?}");
+    assert_eq!(arrays[0].elem, Some(vec!["Item".into()]));
+    assert_eq!(arrays[1].elem, Some(vec!["i32".into()]));
+    assert!(arrays.iter().all(|l| l.path.is_empty()));
+    let owners: Vec<_> =
+        facts.defs.iter().filter(|d| d.name == "total").map(|d| d.owner.clone()).collect();
+    assert_eq!(owners, [None, Some("[Item]".into()), Some("[i32]".into()), Some("[Other]".into())]);
+    let implements: Vec<_> = facts
+        .refs
+        .iter()
+        .filter(|r| r.from_owner.is_some() && r.path.last().is_some_and(|p| p == "Total"))
+        .map(|r| r.from_owner.clone())
+        .collect();
+    assert_eq!(implements, [Some("[Item]".into()), Some("[i32]".into()), Some("[Other]".into())]);
+
+    let calls = call_ids(
+        "rust-array-unsize",
+        &[
+            ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+            ("src/lib.rs", source),
+        ],
+    );
+    assert!(calls.contains(&("items()".into(), "src_lib_total_2".into())), "{calls:?}");
+    assert!(calls.contains(&("numbers()".into(), "src_lib_total_total".into())), "{calls:?}");
+    assert!(!calls.contains(&("items()".into(), "src_lib_other_total".into())), "{calls:?}");
+}
+
+// Parentheses make the function pointer stored in a field the callee; the
+// same-named method is used only by the unparenthesized method-call syntax.
+#[test]
+fn rust_parenthesized_field_call_reads_the_field() {
+    let got = edges("rust-parenthesized-field-call", &[
+        ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        (
+            "src/lib.rs",
+            "pub struct Hook { pub f: fn() -> i32 }\nimpl Hook { pub fn f(&self) -> i32 { 1 } }\npub fn field(h: &Hook) -> i32 { (h.f)() }\npub fn method(h: &Hook) -> i32 { h.f() }\n",
+        ),
+    ]);
+    has(&got, &[("field()", "reads", "f"), ("method()", "calls", ".f()")]);
+    lacks(&got, &[("field()", "calls", ".f()"), ("method()", "reads", "f")]);
+}
+
+// A shared trait method remains a candidate beside a `&mut self` inherent
+// method; receiver mutability is kept in the extracted definition facts.
+#[test]
+fn rust_shared_trait_receiver_beats_mutable_inherent_method() {
+    let source = "pub trait Bar { fn bar(&self) -> i32; }\npub struct Foo;\nimpl Foo { pub fn bar(&mut self) -> i32 { 0 } }\nimpl Bar for Foo { fn bar(&self) -> i32 { 1 } }\npub fn run() -> i32 { let mut f = Foo; f.bar() }\n";
+    let facts = graphlore_engine::file_facts(source.as_bytes(), "src/lib.rs");
+    let receivers: Vec<_> =
+        facts.defs.iter().filter(|d| d.name == "bar").map(|d| d.rust_mut_self).collect();
+    assert_eq!(receivers, [false, true, false], "{:?}", facts.defs);
+
+    let calls = call_ids(
+        "rust-shared-trait-receiver",
+        &[
+            ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+            ("src/lib.rs", source),
+        ],
+    );
+    assert!(calls.contains(&("run()".into(), "src_lib_foo_bar_2".into())), "{calls:?}");
+    assert!(!calls.contains(&("run()".into(), "src_lib_foo_bar".into())), "{calls:?}");
+}
+
+// Tuple literals retain each operand's type. A returned tuple stays callable
+// until its numbered field selects the declared result part.
+#[test]
+fn rust_tuple_expressions_type_their_numbered_fields() {
+    let source = "pub struct A;\nimpl A { pub fn go(&self) -> i32 { 1 } }\npub struct B;\nimpl B { pub fn go(&self) -> i32 { 2 } }\npub fn pair() -> (A, B) { (A, B) }\npub fn literal() -> i32 { let t = (B, A); t.1.go() }\npub fn destructured() -> i32 { let (x, _y) = (B, A); x.go() }\npub fn first() -> i32 { let p = pair(); p.0.go() }\npub fn second() -> i32 { pair().1.go() }\n";
+    let facts = graphlore_engine::file_facts(source.as_bytes(), "src/lib.rs");
+    let tuple = facts.locals.iter().find(|l| l.name == "t").expect("tuple local");
+    assert_eq!(tuple.tuple, [vec![String::from("B")], vec![String::from("A")]]);
+
+    let calls = call_ids(
+        "rust-tuple-expression-fields",
+        &[
+            ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+            ("src/lib.rs", source),
+        ],
+    );
+    let has = |from: &str, to: &str| calls.contains(&(from.to_string(), to.to_string()));
+    assert!(has("literal()", "src_lib_a_go"), "{calls:?}");
+    assert!(has("destructured()", "src_lib_b_go"), "{calls:?}");
+    assert!(has("first()", "src_lib_a_go"), "{calls:?}");
+    assert!(has("second()", "src_lib_b_go"), "{calls:?}");
+    assert!(!has("literal()", "src_lib_b_go"), "{calls:?}");
+    assert!(!has("second()", "src_lib_a_go"), "{calls:?}");
+}
+
+// Block items are lexical names: an inner function does not leak past its
+// block, and a block struct's impl belongs to that struct, not its namesake.
+#[test]
+fn rust_block_items_keep_their_lexical_scope() {
+    let source = "pub fn helper() -> i32 { 1 }\npub fn outer() -> i32 {\n    let a = {\n        fn helper() -> i32 { 2 }\n        helper()\n    };\n    a + helper()\n}\npub struct Item;\nimpl Item { pub fn show(&self) -> i32 { 1 } }\npub fn run() -> i32 {\n    struct Item;\n    impl Item { fn show(&self) -> i32 { 2 } }\n    let x = Item;\n    x.show()\n}\n";
+    let facts = graphlore_engine::file_facts(source.as_bytes(), "src/lib.rs");
+    let local = facts.defs.iter().find(|d| d.qualname == "outer.helper").expect("local item");
+    assert_eq!(local.scope_lines, Some((3, 6)));
+    let calls = call_ids(
+        "rust-block-item-scopes",
+        &[
+            ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+            ("src/lib.rs", source),
+        ],
+    );
+    let has = |from: &str, to: &str| calls.contains(&(from.to_string(), to.to_string()));
+    assert!(has("outer()", "src_lib_outer_helper"), "{calls:?}");
+    assert!(has("outer()", "src_lib_helper"), "{calls:?}");
+    assert!(has("run()", "src_lib_item_show_2"), "{calls:?}");
+    assert!(!has("run()", "src_lib_item_show"), "{calls:?}");
+}
+
+// A Rust block used as a value has the type of its final operand. A local in
+// that block can therefore type the local assigned the block outside it.
+#[test]
+fn rust_block_final_expression_types_the_assigned_local() {
+    let source = "pub struct Repo;\nimpl Repo { pub fn new() -> Repo { Repo } pub fn find(&self) -> i32 { 1 } }\npub struct Other;\nimpl Other { pub fn find(&self) -> i32 { 2 } }\npub fn run() -> i32 {\n    let r = {\n        let t = Repo::new();\n        t\n    };\n    r.find()\n}\n";
+    let facts = graphlore_engine::file_facts(source.as_bytes(), "src/lib.rs");
+    let local = facts.locals.iter().find(|l| l.name == "r").expect("block local");
+    assert_eq!(local.path, [String::from("t")]);
+
+    let calls = call_ids(
+        "rust-block-value-local",
+        &[
+            ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+            ("src/lib.rs", source),
+        ],
+    );
+    assert!(calls.contains(&("run()".into(), "src_lib_repo_find".into())), "{calls:?}");
+    assert!(!calls.contains(&("run()".into(), "src_lib_other_find".into())), "{calls:?}");
+}
+
+// Const and static items are items of their function's block too: they hide
+// module items there without becoming names outside it.
+#[test]
+fn rust_block_consts_and_statics_shadow_module_items() {
+    let source = "pub const LIMIT: i32 = 1;\npub static COUNT: i32 = 2;\npub fn local() -> i32 {\n    const LIMIT: i32 = 5;\n    static COUNT: i32 = 6;\n    LIMIT + COUNT\n}\npub fn outer() -> i32 { LIMIT + COUNT }\n";
+    let files = [
+        ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        ("src/lib.rs", source),
+    ];
+    let facts = graphlore_engine::file_facts(source.as_bytes(), "src/lib.rs");
+    let local_limit = facts.defs.iter().find(|d| d.qualname == "local.LIMIT").expect("local const");
+    assert_eq!(local_limit.scope_lines, Some((3, 7)));
+
+    let dir = project("rust-block-const-static", &files);
+    let (graph, _) = build_graph(&BuildOptions::new(&dir)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let reads: BTreeSet<(String, String)> = graph["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["relation"] == "reads")
+        .map(|e| (e["source"].as_str().unwrap().into(), e["target"].as_str().unwrap().into()))
+        .collect();
+    assert!(reads.contains(&("src_lib_local".into(), "src_lib_local_limit".into())), "{reads:?}");
+    assert!(reads.contains(&("src_lib_local".into(), "src_lib_local_count".into())), "{reads:?}");
+    assert!(reads.contains(&("src_lib_outer".into(), "src_lib_limit".into())), "{reads:?}");
+    assert!(reads.contains(&("src_lib_outer".into(), "src_lib_count".into())), "{reads:?}");
+    assert!(!reads.contains(&("src_lib_local".into(), "src_lib_limit".into())), "{reads:?}");
+    assert!(!reads.contains(&("src_lib_local".into(), "src_lib_count".into())), "{reads:?}");
+}
+
+// An item of a generic function's body shadows the function's same-named type
+// parameter, just as it shadows a module item of that name.
+#[test]
+fn rust_block_item_shadows_the_enclosing_generic_parameter() {
+    let source = "pub struct Item;\nimpl Item { pub fn show() -> i32 { 1 } }\npub fn run<Item: Default>() -> i32 {\n    struct Item;\n    impl Item { fn show() -> i32 { 2 } }\n    Item::show()\n}\n";
+    let calls = call_ids(
+        "rust-block-item-shadows-generic",
+        &[
+            ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+            ("src/lib.rs", source),
+        ],
+    );
+    assert!(calls.contains(&("run()".into(), "src_lib_item_show_2".into())), "{calls:?}");
+    assert!(!calls.contains(&("run()".into(), "src_lib_item_show".into())), "{calls:?}");
+}
+
+// Auto traits and the lifetime of a trait object are not alternative principal
+// types: parenthesized `dyn Show + Send + 'static` still has Show's methods.
+#[test]
+fn rust_trait_object_auto_traits_keep_the_principal_type() {
+    let source = "pub trait Show { fn show(&self) -> i32; }\npub struct Decoy;\nimpl Decoy { pub fn show(&self) -> i32 { 0 } }\npub fn run(x: &(dyn Show + Send + 'static)) -> i32 { x.show() }\n";
+    let facts = graphlore_engine::file_facts(source.as_bytes(), "src/lib.rs");
+    let local = facts.locals.iter().find(|l| l.name == "x").expect("trait object parameter");
+    assert_eq!(local.path, [String::from("Show")]);
+
+    let calls = call_ids(
+        "rust-parenthesized-dyn-auto-traits",
+        &[
+            ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+            ("src/lib.rs", source),
+        ],
+    );
+    assert!(calls.contains(&("run()".into(), "src_lib_show_show".into())), "{calls:?}");
+    assert!(!calls.contains(&("run()".into(), "src_lib_decoy_show".into())), "{calls:?}");
+}
+
+// Borrowing and dereferencing retain the operand's type. The standard
+// Box::new(Config) also carries Config, while a project's own Box is untouched.
+#[test]
+fn rust_borrow_dereference_and_box_new_keep_the_value_type() {
+    let manifest = "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    let source = "pub struct Config;\nimpl Config { pub fn show(&self) -> i32 { 1 } }\npub struct Other;\nimpl Other { pub fn show(&self) -> i32 { 2 } }\npub fn borrowed() -> i32 { let c = Config; let r = &c; r.show() }\npub fn dereferenced(r: &Config) -> i32 { (*r).show() }\npub fn boxed() -> i32 { let b = Box::new(Config); (*b).show() }\n";
+    let calls =
+        call_ids("rust-borrow-deref-box", &[("Cargo.toml", manifest), ("src/lib.rs", source)]);
+    for from in ["borrowed()", "dereferenced()", "boxed()"] {
+        assert!(calls.contains(&(from.into(), "src_lib_config_show".into())), "{from}: {calls:?}");
+        assert!(!calls.contains(&(from.into(), "src_lib_other_show".into())), "{from}: {calls:?}");
+    }
+
+    let own_box = "pub struct Config;\npub struct Other;\nimpl Other { pub fn show(&self) -> i32 { 2 } }\npub struct Box;\nimpl Box { pub fn new(_v: Config) -> Other { Other } }\npub fn boxed() -> i32 { let b = Box::new(Config); (*b).show() }\n";
+    let calls =
+        call_ids("rust-project-box-new", &[("Cargo.toml", manifest), ("src/lib.rs", own_box)]);
+    assert!(calls.contains(&("boxed()".into(), "src_lib_other_show".into())), "{calls:?}");
+}
+
+// A closure local is callable; only calling it yields its body's type.
+#[test]
+fn rust_closure_call_has_its_expression_bodys_type() {
+    let source = "pub struct Config;\nimpl Config { pub fn show(&self) -> i32 { 1 } }\npub struct Other;\nimpl Other { pub fn show(&self) -> i32 { 2 } }\npub fn run() -> i32 { let make = || Config; make().show() }\n";
+    let facts = graphlore_engine::file_facts(source.as_bytes(), "src/lib.rs");
+    let local = facts.locals.iter().find(|l| l.name == "make").expect("closure local");
+    assert!(local.path.is_empty());
+    assert_eq!(local.call_result, Some(vec![String::from("Config")]));
+
+    let calls = call_ids(
+        "rust-closure-result",
+        &[
+            ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+            ("src/lib.rs", source),
+        ],
+    );
+    assert!(calls.contains(&("run()".into(), "src_lib_config_show".into())), "{calls:?}");
+    assert!(!calls.contains(&("run()".into(), "src_lib_other_show".into())), "{calls:?}");
+}
+
+// A module's own type shadows the prelude there, but is not a name of an
+// inline child module without an import.
+#[test]
+fn rust_a_module_type_does_not_leak_into_an_inline_module() {
+    let source = "pub struct Box;\nimpl Box { pub fn new() -> i32 { 1 } }\npub fn own() -> i32 { Box::new() }\npub mod other {\n    pub fn std_box() -> Box<i32> { Box::new(1) }\n}\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn works() { assert_eq!(own(), 1); }\n}\n";
+    let files = &[
+        ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        ("src/lib.rs", source),
+    ];
+    let calls = call_ids("rust-module-prelude", files);
+    assert!(calls.contains(&("own()".into(), "src_lib_box_new".into())), "{calls:?}");
+    assert!(calls.contains(&("works()".into(), "src_lib_own".into())), "{calls:?}");
+    assert!(!calls.iter().any(|(from, _)| from == "std_box()"), "{calls:?}");
+
+    let got = edges("rust-module-prelude-references", files);
+    assert!(
+        !got.iter().any(|(from, relation, to)| {
+            from == "std_box()" && relation == "references" && to == "Box"
+        }),
+        "{got:?}"
+    );
+}
+
+// An associated const is reached through its type; a bare name in an impl
+// method remains the module's constant.
+#[test]
+fn rust_associated_const_is_not_a_bare_module_name() {
+    let source = "pub const LIMIT: usize = 1;\n\npub struct S;\n\nimpl S {\n    pub const LIMIT: usize = 2;\n\n    pub fn own() -> usize { Self::LIMIT }\n\n    pub fn bare() -> usize { LIMIT }\n}\n";
+    let facts = graphlore_engine::file_facts(source.as_bytes(), "src/lib.rs");
+    let associated = facts.defs.iter().find(|d| d.qualname == "S.LIMIT").expect("associated const");
+    assert_eq!(associated.owner.as_deref(), Some("S"));
+
+    let dir = project(
+        "rust-associated-const-scope",
+        &[
+            ("Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+            ("src/lib.rs", source),
+        ],
+    );
+    let (graph, _) = build_graph(&BuildOptions::new(&dir)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let nodes = graph["nodes"].as_array().unwrap();
+    let id = |label: &str, line: u64| {
+        nodes
+            .iter()
+            .find(|n| n["label"] == label && n["source_location"] == format!("L{line}"))
+            .and_then(|n| n["id"].as_str())
+            .unwrap_or_else(|| panic!("missing {label}@{line}: {nodes:?}"))
+            .to_string()
+    };
+    let module = id("LIMIT", 1);
+    let associated = id("LIMIT", 6);
+    let own = id(".own()", 8);
+    let bare = id(".bare()", 10);
+    let reads = |from: &str, to: &str| {
+        graph["links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["source"] == from && e["target"] == to && e["relation"] == "reads")
+    };
+    assert!(reads(&own, &associated), "{graph:?}");
+    assert!(reads(&bare, &module), "{graph:?}");
+    assert!(!reads(&own, &module), "{graph:?}");
+    assert!(!reads(&bare, &associated), "{graph:?}");
+}
+
+#[test]
+fn rust_an_associated_function_path_is_a_function_value() {
+    let got = quals("rust-associated-function-value", &[(
+        "src/lib.rs",
+        "pub struct Counter;\nimpl Counter {\n    pub fn bump(&self) -> i32 { 1 }\n}\npub struct Other;\nimpl Other {\n    pub fn bump(&self) -> i32 { 2 }\n}\npub fn run(xs: &[Counter]) -> Vec<i32> {\n    xs.iter().map(Counter::bump).collect()\n}\n",
+    )]);
+    has(&got, &[("run", "indirect_call", "Counter.bump")]);
+    lacks(&got, &[("run", "references", "Counter.bump"), ("run", "indirect_call", "Other.bump")]);
+}
+
+#[test]
+fn rust_a_bare_function_bound_to_a_local_is_a_reference() {
+    let got = quals("rust-function-item-local", &[(
+        "src/lib.rs",
+        "pub struct A;\nimpl A {\n    pub fn helper(&self) -> i32 { 1 }\n}\npub fn helper() -> i32 { 2 }\npub fn other() -> i32 { 3 }\npub fn run() -> i32 {\n    let f = helper;\n    let g: fn() -> i32 = other;\n    f() + g()\n}\n",
+    )]);
+    has(&got, &[("run", "references", "helper"), ("run", "references", "other")]);
+    lacks(&got, &[("run", "references", "A.helper"), ("run", "calls", "A.helper")]);
+}
+
+#[test]
+fn rust_a_collection_alias_yields_its_element_type() {
+    let got = quals("rust-collection-alias", &[(
+        "src/lib.rs",
+        "pub struct Repo;\nimpl Repo {\n    pub fn find(&self) -> i32 { 1 }\n}\npub struct Other;\nimpl Other {\n    pub fn find(&self) -> i32 { 2 }\n}\npub type Repos = Vec<Repo>;\npub fn run(rs: Repos) -> i32 {\n    let mut n = 0;\n    for r in rs { n += r.find(); }\n    n\n}\n",
+    )]);
+    has(&got, &[("run", "calls", "Repo.find")]);
+    lacks(&got, &[("run", "calls", "Other.find")]);
+}
+
+#[test]
+fn rust_an_alias_path_reaches_the_aliased_types_function() {
+    let got = quals("rust-alias-associated-function", &[(
+        "src/lib.rs",
+        "pub struct Wide;\npub struct Other;\nimpl Wide {\n    pub fn make() -> Wide { Wide }\n}\nimpl Other {\n    pub fn make() -> Other { Other }\n}\npub type Id = Wide;\npub fn build() -> Wide { Id::make() }\n",
+    )]);
+    has(&got, &[("build", "calls", "Wide.make")]);
+    lacks(&got, &[("build", "calls", "Other.make")]);
+}
+
+#[test]
+fn rust_a_glob_imported_unit_variant_references_its_enum() {
+    let got = quals("rust-glob-unit-variants", &[(
+        "src/lib.rs",
+        "pub enum Mode { Fast, Slow }\npub enum Other { Fast }\npub fn pick() -> u8 {\n    use Mode::*;\n    let _m = Fast;\n    match _m { Slow => 1, _ => 0 }\n}\n",
+    )]);
+    has(&got, &[("pick", "references", "Mode")]);
+    lacks(&got, &[("pick", "references", "Other")]);
+}
+
+#[test]
+fn rust_extern_self_alias_has_only_the_crate_roots_items() {
+    let got = quals("rust-extern-self-root-items", &[(
+        "src/lib.rs",
+        "extern crate self as demo;\npub mod m { pub fn f() -> i32 { 2 } }\npub fn f() -> i32 { 1 }\npub fn g() -> i32 { demo::f() }\n",
+    )]);
+    has(&got, &[("g", "calls", "f")]);
+    lacks(&got, &[("g", "calls", "m.f")]);
+}
+
+#[test]
+fn rust_use_super_as_alias_binds_the_parent_module() {
+    let got = quals("rust-use-super-alias", &[(
+        "src/lib.rs",
+        "pub fn f() -> i32 { 1 }\npub mod m {\n    pub fn f() -> i32 { 2 }\n    pub mod n {\n        use super as parent;\n        pub fn f() -> i32 { 3 }\n        pub fn run() -> i32 { parent::f() }\n    }\n}\n",
+    )]);
+    has(&got, &[("m.n.run", "calls", "m.f")]);
+    lacks(&got, &[("m.n.run", "calls", "m.n.f"), ("m.n.run", "calls", "f")]);
+}
+
+#[test]
+fn rust_a_disabled_feature_definition_is_not_a_candidate() {
+    let source = "#[cfg(feature = \"fast\")]\npub fn pick() -> i32 { 1 }\n\n#[cfg(not(feature = \"fast\"))]\npub fn pick() -> i32 { 2 }\n\npub fn run() -> i32 { pick() }\n";
+    let facts = graphlore_engine::file_facts(source.as_bytes(), "src/lib.rs");
+    let picks = facts.defs.iter().filter(|d| d.name == "pick").collect::<Vec<_>>();
+    assert_eq!(picks.len(), 1, "{picks:?}");
+    assert_eq!(picks[0].def_line, 5);
+    let got = quals("rust-disabled-feature-definition", &[("src/lib.rs", source)]);
+    has(&got, &[("run", "calls", "pick")]);
+}
+
+#[test]
+fn rust_a_generic_default_fills_only_an_absent_type_argument() {
+    let got = quals("rust-generic-default", &[(
+        "src/lib.rs",
+        "pub struct Config;\nimpl Config { pub fn show(&self) -> i32 { 1 } }\npub struct Other;\nimpl Other { pub fn show(&self) -> i32 { 2 } }\npub struct Holder<T = Config> { pub v: T }\npub fn run(h: Holder) -> i32 { h.v.show() }\npub fn explicit(h: Holder<Other>) -> i32 { h.v.show() }\n",
+    )]);
+    has(&got, &[("run", "calls", "Config.show"), ("explicit", "calls", "Other.show")]);
+    lacks(&got, &[("run", "calls", "Other.show"), ("explicit", "calls", "Config.show")]);
+}
+
+#[test]
+fn rust_a_struct_literal_value_keeps_its_fields_types() {
+    let got = quals("rust-struct-literal-field", &[(
+        "src/lib.rs",
+        "pub struct A;\nimpl A { pub fn go(&self) -> i32 { 1 } }\npub struct B;\nimpl B { pub fn go(&self) -> i32 { 2 } }\npub struct Holder { pub inner: A }\npub fn make() -> Holder { Holder { inner: A } }\npub fn call() -> i32 { make().inner.go() }\npub fn literal() -> i32 { (Holder { inner: A }).inner.go() }\npub fn boxed(b: &Box<Holder>) -> i32 { b.inner.go() }\n",
+    )]);
+    has(
+        &got,
+        &[("call", "calls", "A.go"), ("literal", "calls", "A.go"), ("boxed", "calls", "A.go")],
+    );
+    lacks(
+        &got,
+        &[("call", "calls", "B.go"), ("literal", "calls", "B.go"), ("boxed", "calls", "B.go")],
+    );
+}
+
+#[test]
+fn csharp_a_generic_type_beside_a_namespace_keeps_its_arity() {
+    let got = quals("cs-generic-beside-namespace", &[
+        (
+            "Result.cs",
+            "namespace App { public class Result<T> { public int Get() { return 1; } } }\n",
+        ),
+        (
+            "Item.cs",
+            "namespace App.Result { public class Item { public int Run() { return 2; } } }\n",
+        ),
+        (
+            "C.cs",
+            "namespace App { public class C {\n    public int M(Result<int> r) { return r.Get(); }\n    public int N(Result.Item i) { return i.Run(); }\n} }\n",
+        ),
+    ]);
+    has(
+        &got,
+        &[("App.C.M", "calls", "App.Result.Get"), ("App.C.N", "calls", "App.Result.Item.Run")],
+    );
+    lacks(&got, &[("App.C.N", "calls", "App.Result.Get")]);
+}
+
+#[test]
+fn csharp_a_derived_method_hides_only_its_own_signature() {
+    let got = quals("cs-derived-other-signature", &[(
+        "A.cs",
+        "namespace App {\npublic class Base { public int Show(int n) { return 1; } }\npublic class Derived : Base {\n    public int Show(string s) { return 2; }\n    public int UseInt() { return Show(1); }\n    public int UseText() { return Show(\"x\"); }\n} }\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.Derived.UseInt", "calls", "App.Base.Show"),
+            ("App.Derived.UseText", "calls", "App.Derived.Show"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("App.Derived.UseInt", "calls", "App.Derived.Show"),
+            ("App.Derived.UseText", "calls", "App.Base.Show"),
+        ],
+    );
+}
+
+#[test]
+fn csharp_a_setters_value_is_the_propertys_implicit_parameter() {
+    let got = quals("cs-setter-value", &[(
+        "A.cs",
+        "namespace App {\npublic class A { public int Run() { return 1; } }\npublic class B { public int Run() { return 2; } }\npublic class C {\n    private B value = new B();\n    public A Prop { set { value.Run(); } }\n} }\n",
+    )]);
+    has(&got, &[("App.C.Prop", "calls", "App.A.Run")]);
+    lacks(&got, &[("App.C.Prop", "calls", "App.B.Run")]);
+}
+
+#[test]
+fn csharp_an_explicit_interface_method_is_not_a_bare_class_member() {
+    let got = quals("cs-explicit-interface", &[(
+        "A.cs",
+        "namespace App { public interface I { void M(); } public class B { public void M() {} } public class C : B, I { void I.M() {} public void Run() { M(); } } }\n",
+    )]);
+    has(&got, &[("App.C.Run", "calls", "App.B.M")]);
+    lacks(&got, &[("App.C.Run", "calls", "App.C.M"), ("App.C.Run", "calls", "App.I.M")]);
+}
+
+#[test]
+fn csharp_tuple_elements_keep_their_names_and_positions() {
+    let got = quals("cs-tuple-names", &[(
+        "A.cs",
+        "namespace App { public class Repo { public int Find() { return 1; } } public class Other { public int Find() { return 2; } } public class C { public (Repo left, Other right) Pair() { return (new Repo(), new Other()); } public int Left() { var p = Pair(); return p.left.Find(); } public int Right() { var p = Pair(); return p.right.Find(); } public int Item() { var p = Pair(); return p.Item2.Find(); } } }\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.C.Left", "calls", "App.Repo.Find"),
+            ("App.C.Right", "calls", "App.Other.Find"),
+            ("App.C.Item", "calls", "App.Other.Find"),
+        ],
+    );
+    lacks(
+        &got,
+        &[("App.C.Left", "calls", "App.Other.Find"), ("App.C.Right", "calls", "App.Repo.Find")],
+    );
+}
+
+#[test]
+fn csharp_method_groups_and_delegate_results_follow_the_delegate_type() {
+    let got = quals("cs-method-groups", &[(
+        "A.cs",
+        "using System;\nnamespace App { public class Item { public int Weigh() { return 1; } } public delegate Item Maker(); public class Repo {} public static class RepoExt { public static int Size(this Repo r) { return 1; } } public class Other { public int Size() { return 2; } public int Weigh() { return 2; } } public class C { void Handle(int x) {} void Handle(string s) {} public Action<string> Make() { Action<string> a = Handle; return a; } public Func<int> Ext(Repo r) { Func<int> f = r.Size; return f; } public int Go(Maker mk) { return mk().Weigh(); } } }\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.C.Make", "indirect_call", "App.C.Handle"),
+            ("App.C.Ext", "indirect_call", "App.RepoExt.Size"),
+            ("App.C.Go", "calls", "App.Item.Weigh"),
+        ],
+    );
+    assert_eq!(
+        got.iter()
+            .filter(|(from, rel, to)| {
+                from == "App.C.Make" && rel == "indirect_call" && to == "App.C.Handle"
+            })
+            .count(),
+        1
+    );
+    lacks(
+        &got,
+        &[
+            ("App.C.Ext", "indirect_call", "App.Other.Size"),
+            ("App.C.Go", "calls", "App.Other.Weigh"),
+        ],
+    );
+}
+
+#[test]
+fn csharp_cast_and_event_method_groups() {
+    let got = quals("cs-cast-event-groups", &[(
+        "A.cs",
+        "namespace App { public delegate int Op(int a); public delegate void Handler(); public class Dialog { public event Handler Changed; void OkClicked() {} void Wire() { Changed += OkClicked; } } public class Run { static int Inc(int a) { return a + 1; } static int Inc(string s) { return 0; } public object Go() { return (Op)Inc; } } }\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.Dialog.Wire", "indirect_call", "App.Dialog.OkClicked"),
+            ("App.Run.Go", "indirect_call", "App.Run.Inc"),
+        ],
+    );
+    assert_eq!(
+        got.iter()
+            .filter(|(from, rel, to)| {
+                from == "App.Run.Go" && rel == "indirect_call" && to == "App.Run.Inc"
+            })
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn csharp_all_type_parameter_constraints_supply_members() {
+    let got = quals("cs-type-constraints", &[(
+        "A.cs",
+        "namespace App { public interface IShape { void Draw(); } public interface ISized { int Size(); } public class Base { public void Prepare() {} } public class Node : Base {} public class Other { public void Draw() {} public int Size() { return 0; } public void Prepare() {} } public class Run { public void Go<T>(T t) where T : IShape, ISized { t.Draw(); t.Size(); } public void Go2<T>(T t) where T : Node { t.Prepare(); } public void Go3<T, U>(T t) where T : U where U : IShape { t.Draw(); } } }\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.Run.Go", "calls", "App.IShape.Draw"),
+            ("App.Run.Go", "calls", "App.ISized.Size"),
+            ("App.Run.Go2", "calls", "App.Base.Prepare"),
+            ("App.Run.Go3", "calls", "App.IShape.Draw"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("App.Run.Go", "calls", "App.Other.Draw"),
+            ("App.Run.Go", "calls", "App.Other.Size"),
+            ("App.Run.Go2", "calls", "App.Other.Prepare"),
+            ("App.Run.Go3", "calls", "App.Other.Draw"),
+        ],
+    );
+}
+
+#[test]
+fn rust_try_converts_to_the_functions_error_type() {
+    let got = quals("rust-try-from", &[(
+        "src/lib.rs",
+        "pub struct ParseError;\npub struct AppError;\npub struct OtherError;\nimpl From<ParseError> for AppError {\n    fn from(_e: ParseError) -> AppError { AppError }\n}\nimpl From<ParseError> for OtherError {\n    fn from(_e: ParseError) -> OtherError { OtherError }\n}\npub fn parse() -> Result<i32, ParseError> { Err(ParseError) }\npub fn run() -> Result<i32, AppError> {\n    let n = parse()?;\n    Ok(n)\n}\npub fn optional(x: Option<i32>) -> Option<i32> { Some(x?) }\n",
+    )]);
+    has(&got, &[("run", "calls", "AppError.from")]);
+    lacks(&got, &[("run", "calls", "OtherError.from")]);
+}
+
+#[test]
+fn csharp_explicit_implementations_are_not_class_overloads() {
+    let got = quals("cs-explicit-overload", &[(
+        "A.cs",
+        "namespace App { public interface IFoo { int Bar(); } public class C : IFoo { public int Bar() { return 1; } int IFoo.Bar() { return 2; } } public class User { public int Direct(C c) { return c.Bar(); } public int ViaInterface(C c) { return ((IFoo)c).Bar(); } } }\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.User.Direct", "calls", "App.C.Bar"),
+            ("App.User.ViaInterface", "calls", "App.IFoo.Bar"),
+        ],
+    );
+    let direct: Vec<&(String, String, String)> = got
+        .iter()
+        .filter(|(from, relation, _)| from == "App.User.Direct" && relation == "calls")
+        .collect();
+    assert_eq!(direct.len(), 1, "{got:#?}");
+}
+
+#[test]
+fn csharp_default_arguments_read_constants_in_the_method_scope() {
+    let got = quals("cs-default-constant", &[(
+        "A.cs",
+        "namespace App { public class Defaults { public const int Size = 4; } public class C { const int Size = 9; public int M(int n = Defaults.Size) { return n; } public int N(int n = Size) { return n; } } }\n",
+    )]);
+    has(&got, &[("App.C.M", "reads", "App.Defaults.Size"), ("App.C.N", "reads", "App.C.Size")]);
+}
+
+#[test]
+fn csharp_params_expanded_form_yields_to_the_declared_signature() {
+    let got = calls_conf("cs-params-normal-form", &[(
+        "A.cs",
+        "namespace App { public class T { public static int F(params object[] a) { return 1; } public static int F() { return 2; } public static int F(object a0, object a1) { return 3; } public int None() { return F(); } public int Two() { return F(1, 2); } public int One() { return F(1); } } }\n",
+    )]);
+    let calls: BTreeSet<(&str, &str)> = got
+        .iter()
+        .filter(|(from, _, _)| from == ".Two()")
+        .map(|(_, to, conf)| (to.as_str(), conf.as_str()))
+        .collect();
+    assert_eq!(calls, [("a_t_f_3", "EXTRACTED")].into_iter().collect(), "{got:#?}");
+}
+
+#[test]
+fn csharp_extensions_select_the_predefined_receiver_type() {
+    let got = quals("cs-predefined-extension", &[(
+        "A.cs",
+        "namespace App { public static class StrExt { public static string Twice(this string s) { return s + s; } } public static class IntExt { public static int Twice(this int n) { return n * 2; } } public class Run { public string Go(string s) { return s.Twice(); } public int Go2(int n) { return n.Twice(); } } }\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.Run.Go", "calls", "App.StrExt.Twice"),
+            ("App.Run.Go2", "calls", "App.IntExt.Twice"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("App.Run.Go", "calls", "App.IntExt.Twice"),
+            ("App.Run.Go2", "calls", "App.StrExt.Twice"),
+        ],
+    );
+}
+
+#[test]
+fn csharp_a_cast_selects_a_hidden_base_property() {
+    let source = "namespace App { public class A { public int P { set {} } } public class B : A { public new int P { get { return 1; } } } public class C { public int Read(B b) { return b.P; } public void Write(B b) { ((A)b).P = 1; } } }\n";
+    let got = quals("cs-cast-hidden-property", &[("A.cs", source)]);
+    has(&got, &[("App.C.Read", "reads", "App.B.P"), ("App.C.Write", "writes", "App.A.P")]);
+    lacks(&got, &[("App.C.Read", "reads", "App.A.P"), ("App.C.Write", "writes", "App.B.P")]);
+}
+
+#[test]
+fn csharp_base_property_access_is_not_the_overriding_declaration() {
+    let got = quals("cs-base-properties", &[(
+        "A.cs",
+        "namespace App { public class A { int y; public virtual int X { get { return 0; } } public virtual int Y { get { return y; } set { y = value; } } } public class B : A { public override int X { get { return base.X + 1; } } public override int Y { get { return base.Y; } set { base.Y = value; } } } }\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.B.X", "reads", "App.A.X"),
+            ("App.B.Y", "reads", "App.A.Y"),
+            ("App.B.Y", "writes", "App.A.Y"),
+        ],
+    );
+    lacks(&got, &[("App.B.X", "reads", "App.B.X"), ("App.B.Y", "writes", "App.B.Y")]);
+}
+
+#[test]
+fn csharp_a_constructor_writes_an_auto_property() {
+    let got = quals("cs-auto-property-constructor", &[(
+        "A.cs",
+        "namespace App { public class Point { public int X { get; } public Point(int x) { X = x; } public int Use() { return X; } } }\n",
+    )]);
+    has(
+        &got,
+        &[("App.Point.Point", "writes", "App.Point.X"), ("App.Point.Use", "reads", "App.Point.X")],
+    );
+    lacks(&got, &[("App.Point.Use", "writes", "App.Point.X")]);
+}
+
+#[test]
+fn csharp_a_constructor_without_an_initializer_calls_base() {
+    let got = quals("cs-implicit-base-constructor", &[(
+        "A.cs",
+        "namespace App { public class A { public A() {} public A(int n) {} } public class B : A { public B(string s) {} } }\n",
+    )]);
+    let calls: Vec<&(String, String, String)> = got
+        .iter()
+        .filter(|(from, relation, to)| {
+            from == "App.B.B" && relation == "calls" && to.starts_with("App.A.A")
+        })
+        .collect();
+    assert_eq!(calls.len(), 1, "{got:#?}");
+}
+
+#[test]
+fn csharp_a_structs_parameterized_constructor_is_not_its_implicit_default() {
+    let got = quals("cs-struct-default-constructor", &[(
+        "A.cs",
+        "namespace App { public struct Point { int x, y; public Point(int x, int y) { this.x = x; this.y = y; } } public class A { public Point Zero() { return new Point(); } public Point Made() { return new Point(1, 2); } } }\n",
+    )]);
+    has(&got, &[("App.A.Made", "calls", "App.Point.Point")]);
+    lacks(&got, &[("App.A.Zero", "calls", "App.Point.Point")]);
+}
+
+#[test]
+fn csharp_override_methods_are_not_member_lookup_candidates() {
+    let got = calls_conf("cs-override-not-candidate", &[(
+        "A.cs",
+        "namespace App { public class Base { public virtual int M(int a) { return 1; } } public class Derived : Base { public override int M(int a) { return 2; } public int M(double a) { return 3; } } public class C { public int Go(Derived d) { return d.M(1); } } }\n",
+    )]);
+    let calls: BTreeSet<&str> =
+        got.iter().filter(|(from, _, _)| from == ".Go()").map(|(_, to, _)| to.as_str()).collect();
+    assert_eq!(calls, ["a_derived_m_2"].into_iter().collect(), "{got:#?}");
+}
+
+#[test]
+fn csharp_an_override_is_bound_when_no_other_member_replaces_it() {
+    let got = quals("cs-override-only-member", &[(
+        "A.cs",
+        "namespace App { public class Base { public virtual int M() { return 1; } } public class Derived : Base { public override int M() { return 2; } } public struct Counter { public override string ToString() { return \"\"; } } public class C { public int Go(Derived d) { return d.M(); } public string Text(Counter c) { return c.ToString(); } } }\n",
+    )]);
+    has(
+        &got,
+        &[("App.C.Go", "calls", "App.Derived.M"), ("App.C.Text", "calls", "App.Counter.ToString")],
+    );
+    lacks(&got, &[("App.C.Go", "calls", "App.Base.M")]);
+}
+
+#[test]
+fn csharp_invocation_skips_non_invocable_members() {
+    let got = quals("cs-invocable-members", &[
+        (
+            "A.cs",
+            "namespace App { public class Base { public int Size() { return 1; } public void M() {} public static void N() {} } public class Derived : Base { public int Size = 2; public new int M; public new class N { public static int F() { return 1; } } public int Run() { return Size(); } } public class Use { public void F(Derived d) { d.M(); } public int G(Derived d) { return d.Size(); } public int H() { return Derived.N.F(); } } }\n",
+        ),
+    ]);
+    has(
+        &got,
+        &[
+            ("App.Derived.Run", "calls", "App.Base.Size"),
+            ("App.Use.F", "calls", "App.Base.M"),
+            ("App.Use.G", "calls", "App.Base.Size"),
+            ("App.Use.H", "calls", "App.Derived.N.F"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("App.Derived.Run", "reads", "App.Derived.Size"),
+            ("App.Use.F", "reads", "App.Derived.M"),
+            ("App.Use.G", "reads", "App.Derived.Size"),
+        ],
+    );
+}
+
+#[test]
+fn csharp_conditional_access_and_expression_types() {
+    let got = quals("cs-conditional-access-types", &[(
+        "A.cs",
+        "namespace App { public class Leaf { public void Go() {} } public class Other { public void Go() {} } public class Node { public Leaf Child { get; set; } public Leaf Find() { return null; } } public class Car { public Engine Engine { get; set; } } public class Engine { public void Start() {} } public class Part { public int Size() { return 1; } } public struct S { public int Value() { return 1; } public int P => 2; } public class Use { public void A(Car car) { car?.Engine.Start(); } public void B(Node n) { n?.Child?.Go(); } public void C(Node n) { n?.Find().Go(); } public int D(Part a, Part b) { var p = a ?? b; return p.Size(); } public int E(bool c, Part a, Part b) { var p = c ? a : b; return p.Size(); } public int? F(S? s) { return s?.Value(); } public int? G(S? s) { return s?.P; } } }\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.Use.A", "reads", "App.Car.Engine"),
+            ("App.Use.A", "calls", "App.Engine.Start"),
+            ("App.Use.B", "reads", "App.Node.Child"),
+            ("App.Use.B", "calls", "App.Leaf.Go"),
+            ("App.Use.C", "calls", "App.Node.Find"),
+            ("App.Use.C", "calls", "App.Leaf.Go"),
+            ("App.Use.D", "calls", "App.Part.Size"),
+            ("App.Use.E", "calls", "App.Part.Size"),
+            ("App.Use.F", "calls", "App.S.Value"),
+            ("App.Use.G", "reads", "App.S.P"),
+        ],
+    );
+    lacks(&got, &[("App.Use.B", "calls", "App.Other.Go"), ("App.Use.C", "calls", "App.Other.Go")]);
+}
+
+#[test]
+fn csharp_array_creation_indexing_and_slices_keep_the_element_type() {
+    let got = quals("cs-array-elements", &[(
+        "A.cs",
+        "namespace App { public class Repo { public int Find() { return 1; } } public class Other { public int Find() { return 2; } } public class Bag { public int Count => 3; public int this[int i] => i; public Bag Slice(int start, int length) => this; } public class A { public int Flat(Repo[] a) { return a[0].Find(); } public int Grid(Repo[,] g) { return g[0, 1].Find(); } public int Jagged(Repo[][] j) { return j[0][1].Find(); } public int Mixed(Repo[][,] m) { return m[0][1, 2].Find(); } public int Last(Repo[] a) { return a[^1].Find(); } public int Made() { var a = new Repo[3]; return a[0].Find(); } public int Slice(Repo[] a) { return a[1..3][0].Find(); } public int Implicit() { var a = new[] { new Repo() }; return a[0].Find(); } public int FromEnd(Bag b) { return b[^1]; } public Bag Range(Bag b) { return b[1..]; } } }\n",
+    )]);
+    for method in ["Flat", "Grid", "Jagged", "Mixed", "Last", "Made", "Slice", "Implicit"] {
+        let want = (format!("App.A.{method}"), "calls".to_string(), "App.Repo.Find".to_string());
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    has(
+        &got,
+        &[
+            ("App.A.FromEnd", "reads", "App.Bag.Count"),
+            ("App.A.FromEnd", "reads", "App.Bag.this[]"),
+            ("App.A.Range", "calls", "App.Bag.Slice"),
+        ],
+    );
+    lacks(&got, &[("App.A.Flat", "calls", "App.Other.Find")]);
+}
+
+#[test]
+fn csharp_ref_and_in_arguments_select_the_matching_passing_mode() {
+    let got = calls_conf("cs-ref-in-overloads", &[(
+        "A.cs",
+        "namespace App { public class Log { public int Put(int a) { return 1; } public int Put(ref int a) { return 2; } } public class M { public int M1(int p) { return 1; } public int M1(in int p) { return 2; } } public class Use { public int Ref(Log l) { int x = 1; return l.Put(ref x); } public int Value(M m, int i) { return m.M1(i); } public int In(M m, int i) { return m.M1(in i); } } }\n",
+    )]);
+    let calls: BTreeSet<(&str, &str)> = got
+        .iter()
+        .filter(|(from, _, _)| matches!(from.as_str(), ".Ref()" | ".Value()" | ".In()"))
+        .map(|(from, to, _)| (from.as_str(), to.as_str()))
+        .collect();
+    assert_eq!(
+        calls,
+        [(".Ref()", "a_log_put_2"), (".Value()", "a_m_m1"), (".In()", "a_m_m1_2")]
+            .into_iter()
+            .collect(),
+        "{got:#?}"
+    );
+}
+
+#[test]
+fn csharp_interface_overload_sets_and_inherited_dispatch() {
+    let got = quals("cs-interface-overloads-and-mapping", &[(
+        "A.cs",
+        "namespace App { public interface IInteger { void Add(int i); } public interface IDouble { void Add(double d); } public interface INumber : IInteger, IDouble {} public interface IF { void F(); } public class Base { public void F() {} public void G() {} } public class Derived : Base, IF { public new void G() {} } public class A { public void Run(INumber n) { n.Add(1); } public void RunDouble(INumber n) { n.Add(1.0); } } }\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.A.Run", "calls", "App.IInteger.Add"),
+            ("App.A.RunDouble", "calls", "App.IDouble.Add"),
+            ("App.IF.F", "dispatches_to", "App.Base.F"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("App.A.Run", "calls", "App.IDouble.Add"),
+            ("App.A.RunDouble", "calls", "App.IInteger.Add"),
+            ("App.Base.G", "dispatches_to", "App.Derived.G"),
+        ],
+    );
+}
+
+#[test]
+fn csharp_enum_and_delegate_values_keep_their_types() {
+    let got = quals("cs-enum-delegate-values", &[(
+        "A.cs",
+        "namespace App { public enum Color { Red } public enum Size { Small } public static class ColorExt { public static int Code(this Color c) { return 1; } } public static class SizeExt { public static int Code(this Size s) { return 2; } } public delegate T Make<T>(); public delegate int Handler(int n); public delegate int Other(int n); public class Repo { public int Find() { return 1; } } public class Wrong { public int Find() { return 2; } } public static class ExtA { public static int Twice(this Handler h) { return 2; } } public static class ExtB { public static int Twice(this Other o) { return 3; } } public class A { Handler handler; public int Direct() { return Color.Red.Code(); } public int ViaLocal() { var c = Color.Red; return c.Code(); } public int Generic(Make<Repo> m) { return m().Find(); } public int Call(Handler h) { return h(1); } public int CallOther(Other o) { return o(1); } public int Field() { return handler(1); } public int Extension(Handler h) { return h.Twice(); } } }\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.A.Direct", "calls", "App.ColorExt.Code"),
+            ("App.A.ViaLocal", "calls", "App.ColorExt.Code"),
+            ("App.A.Generic", "calls", "App.Repo.Find"),
+            ("App.A.Call", "calls", "App.Handler"),
+            ("App.A.CallOther", "calls", "App.Other"),
+            ("App.A.Field", "reads", "App.A.handler"),
+            ("App.A.Extension", "calls", "App.ExtA.Twice"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("App.A.Direct", "calls", "App.SizeExt.Code"),
+            ("App.A.Generic", "calls", "App.Wrong.Find"),
+            ("App.A.Extension", "calls", "App.ExtB.Twice"),
+        ],
+    );
+}
+
+#[test]
+fn csharp_nameof_event_groups_and_extension_await() {
+    let got = quals("cs-nameof-event-await", &[(
+        "A.cs",
+        "namespace App { public class Order { public int Total { get; set; } } public class Invoice { public int Total { get; set; } } public class Button { public event System.Action Click; } public class Num { public void Show() {} } public class Other { public void Show() {} } public class Waiter { public Num GetResult() { return null; } } public static class Ext { public static Waiter GetAwaiter(this int n) { return null; } } public class C { public string Name() { return nameof(Order.Total); } public void OnClick() {} public void Event(Button b) { b.Click += OnClick; } public async void Go() { var r = await 3; r.Show(); } } }\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.C.Name", "references", "App.Order.Total"),
+            ("App.C.Event", "references", "App.C.OnClick"),
+            ("App.C.Go", "calls", "App.Ext.GetAwaiter"),
+            ("App.C.Go", "calls", "App.Num.Show"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("App.C.Name", "references", "App.Invoice.Total"),
+            ("App.C.Go", "calls", "App.Other.Show"),
+        ],
+    );
+}
+
+#[test]
+fn csharp_var_delegate_creation_and_extension_receiver_conversion() {
+    let got = quals("cs-var-delegate-extension", &[(
+        "A.cs",
+        "namespace App { public class var { public void A() {} } public class OtherVar { public void A() {} } public delegate void D(int x); public class C { public static void M1(int i) {} public void M2(int i) {} } public class Other { public static void M1(int i) {} public void M2(int i) {} } public static class GoodExt { public static void Twice(this long n) {} public static void Twice(this object o) {} } public static class BadExt { public static void Twice(this long n) {} } public class Use { public D Static() { return new D(C.M1); } public D Instance(C t) { return new D(t.M2); } public void Run(int n) { var v = new var(); v.A(); n.Twice(); } } }\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.Use.Static", "indirect_call", "App.C.M1"),
+            ("App.Use.Instance", "indirect_call", "App.C.M2"),
+            ("App.Use.Run", "references", "App.var"),
+            ("App.Use.Run", "calls", "App.var.A"),
+            ("App.Use.Run", "calls", "App.GoodExt.Twice"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("App.Use.Static", "indirect_call", "App.Other.M1"),
+            ("App.Use.Instance", "indirect_call", "App.Other.M2"),
+            ("App.Use.Run", "calls", "App.OtherVar.A"),
+            ("App.Use.Run", "calls", "App.BadExt.Twice"),
+        ],
+    );
+    let dir = project("cs-extension-boxing-overload", &[(
+        "A.cs",
+        "namespace App {\npublic static class Ext {\npublic static void Twice(this long n) {}\npublic static void Twice(this object o) {}\n}\npublic class Use { public void Run(int n) { n.Twice(); } }\n}\n",
+    )]);
+    let (g, _) = build_graph(&BuildOptions::new(&dir)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let nodes = g["nodes"].as_array().unwrap();
+    let targets: BTreeSet<String> = g["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| {
+            e["relation"] == "calls"
+                && nodes
+                    .iter()
+                    .find(|n| n["id"] == e["source"])
+                    .is_some_and(|n| n["qualname"] == "App.Use.Run")
+        })
+        .filter_map(|e| nodes.iter().find(|n| n["id"] == e["target"]))
+        .filter(|n| n["qualname"] == "App.Ext.Twice")
+        .map(|n| n["source_location"].as_str().unwrap_or("").to_string())
+        .collect();
+    assert!(targets.iter().any(|at| at.starts_with("L4")), "object overload: {targets:?}");
+    assert!(!targets.iter().any(|at| at.starts_with("L3")), "long overload: {targets:?}");
+}
+
+#[test]
+fn csharp_static_constraints_params_and_null_overloads() {
+    let dir = project("cs-more-overloads", &[(
+        "A.cs",
+        "namespace App {\npublic class Log {\npublic static int Write(int n) { return 1; }\npublic int Write(long n) { return 2; }\npublic int Write(params int[] all) { return 1; }\npublic int Write(int first, params int[] rest) { return 2; }\npublic int Show(object o) { return 1; }\npublic int Show(string s) { return 2; }\n}\npublic class Pick {\npublic int Take<T>(T x) where T : struct { return 1; }\npublic int Take(object x) { return 2; }\n}\npublic class Use {\npublic int Instance(Log l) { return l.Write(1); }\npublic int Static() { return Log.Write(1); }\npublic int String(Pick p) { return p.Take(\"s\"); }\npublic int Number(Pick p) { return p.Take(1); }\npublic int Expanded(Log l) { return l.Write(1, 2); }\npublic int Null(Log l) { return l.Show(null); }\n}\n}\n",
+    )]);
+    let (g, _) = build_graph(&BuildOptions::new(&dir)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let nodes = g["nodes"].as_array().unwrap();
+    let targets = |from: &str, name: &str| -> BTreeSet<String> {
+        g["links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| {
+                e["relation"] == "calls"
+                    && nodes
+                        .iter()
+                        .find(|n| n["id"] == e["source"])
+                        .is_some_and(|n| n["qualname"] == from)
+            })
+            .filter_map(|e| nodes.iter().find(|n| n["id"] == e["target"]))
+            .filter(|n| n["qualname"] == name)
+            .map(|n| n["source_location"].as_str().unwrap_or("").to_string())
+            .collect()
+    };
+    for (from, name, line) in [
+        ("App.Use.Instance", "App.Log.Write", "L4"),
+        ("App.Use.Static", "App.Log.Write", "L3"),
+        ("App.Use.String", "App.Pick.Take", "L12"),
+        ("App.Use.Number", "App.Pick.Take", "L11"),
+        ("App.Use.Expanded", "App.Log.Write", "L6"),
+        ("App.Use.Null", "App.Log.Show", "L8"),
+    ] {
+        assert_eq!(targets(from, name), BTreeSet::from([line.to_string()]), "{from}");
+    }
+}
+
+#[test]
+fn csharp_inferred_generic_results() {
+    let got = quals("cs-inferred-generic-results", &[(
+        "A.cs",
+        "using System.Collections.Generic;\nnamespace App { public class Item { public void Go() {} } public class Other { public void Go() {} } public static class U { public static T Id<T>(T x) { return x; } public static T First<T>(IEnumerable<T> xs) { return default(T); } public static T Head<T>(T[] xs) { return xs[0]; } } public class Use { public void Run(List<Item> items, Item[] array) { U.Id(new Item()).Go(); U.First(items).Go(); U.Head(array).Go(); } } }\n",
+    )]);
+    has(&got, &[("App.Use.Run", "calls", "App.Item.Go")]);
+    lacks(&got, &[("App.Use.Run", "calls", "App.Other.Go")]);
+}
+
+#[test]
+fn csharp_declared_imported_and_enclosing_extension_order() {
+    let got = quals("cs-extension-order", &[(
+        "A.cs",
+        "namespace N1 { public static class D { public static void F(this int i) {} public static void G(this int i) {} } }\npublic static class C { public static void F(this int i) {} public static void G(this int i) {} public static void H(this int i) {} }\nnamespace N2 { using N1; public static class E { public static void F(this int i) {} } public class Use { public void Run() { 1.F(); } public void Run2() { 2.G(); } public void Run3() { 3.H(); } } }\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("N2.Use.Run", "calls", "N2.E.F"),
+            ("N2.Use.Run2", "calls", "N1.D.G"),
+            ("N2.Use.Run3", "calls", "C.H"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("N2.Use.Run", "calls", "N1.D.F"),
+            ("N2.Use.Run", "calls", "C.F"),
+            ("N2.Use.Run2", "calls", "C.G"),
+        ],
+    );
+}
+
+#[test]
+fn csharp_deconstruction_element_types() {
+    let got = quals("cs-deconstruction-elements", &[(
+        "A.cs",
+        "namespace App { public class Item { public void Go() {} } public class Thing { public void Go() {} } public class Other { public void Go() {} } public class Pair { public void Deconstruct(out Item a, out Thing b) { a = null; b = null; } } public class Use { public void Literal(Item p) { var (a, b) = (p, 1); a.Go(); } public void Method(Pair p) { var (a, b) = p; a.Go(); } public void Declared(Pair p) { (Item a, Thing b) = p; b.Go(); } public void Tuple((Item, Thing) t) { var (a, b) = t; b.Go(); } } }\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.Use.Literal", "calls", "App.Item.Go"),
+            ("App.Use.Method", "calls", "App.Item.Go"),
+            ("App.Use.Declared", "calls", "App.Thing.Go"),
+            ("App.Use.Tuple", "calls", "App.Thing.Go"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("App.Use.Literal", "calls", "App.Other.Go"),
+            ("App.Use.Method", "calls", "App.Thing.Go"),
+            ("App.Use.Declared", "calls", "App.Item.Go"),
+            ("App.Use.Tuple", "calls", "App.Item.Go"),
+        ],
+    );
 }

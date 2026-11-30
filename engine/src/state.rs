@@ -29,6 +29,7 @@ const MEMBER_KINDS: &[&str] = &[
     "member_expression",
     "field_expression",
     "member_access_expression",
+    "conditional_access_expression",
     "navigation_expression",
     "selector_expression",
     "field_access",
@@ -379,6 +380,19 @@ impl State {
             && crate::parse::current() == Some(crate::lang::Lang::Scala)
         {
             // Scala `Local(a = 1)`: an argument given by name writes nothing
+        } else if k == "attribute_argument"
+            && crate::parse::current() == Some(crate::lang::Lang::CSharp)
+            && n.by_field("name").is_some()
+        {
+            // C# `[Help(Topic = "t")]`: the name is the attribute's member;
+            // tree-sitter represents it as an attribute_argument, not an
+            // assignment_expression.
+            if let (Some(name), Some(mut path)) =
+                (n.by_field("name"), csharp_attribute_owner(anc, src))
+            {
+                path.push(text(name, src));
+                self.push(name, RefKind::Write, path, "assign");
+            }
         } else if ASSIGNMENTS.contains(&k) || go_assigning(n, k, src) {
             let target = n
                 .by_field("left")
@@ -393,7 +407,9 @@ impl State {
                 targets(t, src, if augmented { "augmented" } else { "assign" }, &mut out, 0);
                 // C# `new C { X = 1, Inner = { Size = 2 } }`: a member of
                 // what is created (the standard's 12.8.17.3)
-                if let Some(prefix) = csharp_initialized(anc, src) {
+                if let Some(prefix) =
+                    csharp_initialized(anc, src).or_else(|| csharp_attribute_owner(anc, src))
+                {
                     for (_, path, _) in out.iter_mut().filter(|(_, p, _)| p.len() == 1) {
                         let mut full = prefix.clone();
                         full.append(path);
@@ -442,7 +458,11 @@ impl State {
                 self.push(node, RefKind::Write, path, ctx);
             }
         }
-        if BARE_KINDS.contains(&k) {
+        if BARE_KINDS.contains(&k)
+            || (k == "type_identifier" && crate::parse::current() == Some(crate::lang::Lang::Rust))
+        {
+            // Rust's grammar calls a unit struct used as a value a
+            // `type_identifier`; outside a type position it is an ordinary use.
             self.bare(n, src, anc);
         } else if MEMBER_KINDS.contains(&k) {
             self.member(n, src, anc);
@@ -473,6 +493,8 @@ impl State {
             this_of: None,
             recv: None,
             byte: n.start_byte(),
+            delegate_params: Vec::new(),
+            delegate_type: None,
         });
     }
 
@@ -538,6 +560,20 @@ impl State {
         }
         let Some(p) = up(anc, 0) else { return };
         let pk = p.kind_str();
+        if crate::parse::current() == Some(crate::lang::Lang::CSharp) {
+            // A property-pattern member belongs to the pattern input, not to
+            // the enclosing class. `refs` emits it with that input as receiver.
+            if pk == "subpattern" && first_named(p) == Some(n.id()) {
+                return;
+            }
+            // In `x is B`, B is tested as a type, not read as a value. Case
+            // labels (`case Zero:`, `case Limits.Max:`) remain value reads.
+            if pk == "constant_pattern"
+                && up(anc, 1).is_some_and(|g| g.kind_str() == "is_pattern_expression")
+            {
+                return;
+            }
+        }
         // Kotlin `Command(name = "x")`: the name of an argument, no variable
         if pk == "value_argument"
             && p.child(0).is_some_and(|c| c.id() == n.id())
@@ -564,9 +600,18 @@ impl State {
             }
         }
         // (a parameter's name; its default value is read like any other)
-        let default_value = ["value", "default_value"]
+        let default_value = ["value", "default_value", "default"]
             .iter()
-            .any(|f| p.by_field(f).is_some_and(|v| v.id() == n.id()));
+            .any(|f| p.by_field(f).is_some_and(|v| v.id() == n.id()))
+            || (crate::parse::current() == Some(crate::lang::Lang::CSharp) && {
+                // C#'s `parameter` gives its default no field: it follows `=`.
+                let mut cursor = p.walk();
+                let children: Vec<Node> = p.children(&mut cursor).collect();
+                children
+                    .iter()
+                    .position(|c| c.kind_str() == "=")
+                    .is_some_and(|eq| children.iter().skip(eq + 1).any(|c| c.id() == n.id()))
+            });
         if pk.contains("parameter") && !default_value {
             self.declared.push((n.start_byte(), text(n, src)));
             return;
@@ -687,6 +732,12 @@ impl State {
             return;
         }
         let Some(p) = up(anc, 0) else { return };
+        if crate::parse::current() == Some(crate::lang::Lang::CSharp)
+            && p.kind_str() == "subpattern"
+            && first_named(p) == Some(n.id())
+        {
+            return;
+        }
         if is_callee(p, n) || is_write_target(n, anc) {
             return;
         }
@@ -771,7 +822,10 @@ impl State {
             let head = u.path[0].as_str();
             // the declaration of the variable itself is not a use of it
             if let Some(h) = home {
-                if defs[h].extra && defs[h].name == *u.path.last().expect("a path") {
+                if u.path.len() == 1
+                    && defs[h].extra
+                    && defs[h].name == *u.path.last().expect("a path")
+                {
                     continue;
                 }
             }
@@ -926,6 +980,18 @@ fn targets<'t>(
             [base, ..] => targets(*base, src, "item", out, depth + 1),
             [] => {}
         }
+    } else if k == "struct_expression" && crate::parse::current() == Some(crate::lang::Lang::Rust) {
+        // Destructuring assignment is parsed with expression nodes:
+        // `Position { x: LAST, y: _ } = p`. The labels name Position's fields;
+        // only the values on their right are existing places being assigned.
+        for list in kids(t).into_iter().filter(|c| c.kind_str() == "field_initializer_list") {
+            for field in kids(list) {
+                if matches!(field.kind_str(), "field_initializer" | "shorthand_field_initializer") {
+                    let value = field.by_field("value").unwrap_or(field);
+                    targets(value, src, ctx, out, depth + 1);
+                }
+            }
+        }
     } else if TARGET_LISTS.contains(&k) {
         for c in kids(t) {
             targets(c, src, ctx, out, depth + 1);
@@ -945,6 +1011,20 @@ fn is_item(k: &str) -> bool {
 /// tree-sitter finds a parent by walking down from the root again.
 fn up<'t>(anc: &[Node<'t>], i: usize) -> Option<Node<'t>> {
     anc.len().checked_sub(i + 1).map(|j| anc[j])
+}
+
+/// C# `[Help(Topic = "t")]`: the named argument writes the attribute's member.
+fn csharp_attribute_owner(anc: &[Node], src: &[u8]) -> Option<Vec<String>> {
+    if crate::parse::current() != Some(crate::lang::Lang::CSharp) {
+        return None;
+    }
+    let attribute = anc.iter().rev().find(|a| a.kind_str() == "attribute")?;
+    let mut path = path_of(attribute.by_field("name")?, src)?;
+    let last = path.last_mut()?;
+    if !last.ends_with("Attribute") {
+        last.push_str("Attribute");
+    }
+    Some(path)
 }
 
 /// Whether `n` is written: assigned to, updated or deleted.
@@ -1011,7 +1091,10 @@ fn is_write_target<'t>(n: Node<'t>, anc: &[Node<'t>]) -> bool {
         if UPDATES.contains(&pk) || pk == "delete_statement" {
             return true;
         }
+        let rust_destructuring = crate::parse::current() == Some(crate::lang::Lang::Rust)
+            && matches!(pk, "struct_expression" | "field_initializer_list" | "field_initializer");
         let through = TARGET_LISTS.contains(&pk)
+            || rust_destructuring
             || pk == "directly_assignable_expression"
             || (is_item(pk) && p.named_child(0).is_some_and(|c| c.id() == cur.id()));
         if !through {

@@ -1,5 +1,5 @@
 {
- "passed": 1304,
+ "passed": 1495,
  "total": 1495,
  "cases": [
   {
@@ -5674,14 +5674,8 @@
   },
   {
    "id": "csharp/namespace-and-generic-type-of-one-name",
-   "ok": false,
-   "missing": [
-    [
-     "C.M",
-     "calls",
-     "Result.Get"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -5698,80 +5692,27 @@
   },
   {
    "id": "csharp/inaccessible-base-member-skipped",
-   "ok": false,
-   "missing": [
-    [
-     "Derived.M",
-     "calls",
-     "Outer.Helper"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Derived.M",
-     "calls",
-     "Base.Helper"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "csharp/inaccessible-hider-hides-nothing",
-   "ok": false,
-   "missing": [
-    [
-     "MoreDerived.G",
-     "calls",
-     "Base.F"
-    ]
-   ],
-   "unwanted": [
-    [
-     "MoreDerived.G",
-     "calls",
-     "Derived.F"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "csharp/inaccessible-nested-type-of-a-base",
-   "ok": false,
-   "missing": [
-    [
-     "Derived.M",
-     "references",
-     "A.cs:App.Item"
-    ],
-    [
-     "Derived.M",
-     "calls",
-     "Item.Run"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Derived.M",
-     "references",
-     "Base.Item"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "csharp/derived-overload-of-another-signature",
-   "ok": false,
-   "missing": [
-    [
-     "Derived.UseInt",
-     "calls",
-     "Base.Show"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Derived.UseInt",
-     "calls",
-     "Derived.Show"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "csharp/class-type-parameter-hides-type",
@@ -5823,21 +5764,9 @@
   },
   {
    "id": "csharp/global-alias-qualifier",
-   "ok": false,
-   "missing": [
-    [
-     "C.M",
-     "calls",
-     "Item.cs:Item.Run"
-    ]
-   ],
-   "unwanted": [
-    [
-     "C.M",
-     "calls",
-     "A.cs:App.Item.Run"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "csharp/using-alias-of-a-namespace",
@@ -5853,21 +5782,9 @@
   },
   {
    "id": "csharp/base-list-ignores-inherited-nested-types",
-   "ok": false,
-   "missing": [
-    [
-     "Derived",
-     "references",
-     "A.cs:App.Inner"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Derived",
-     "references",
-     "Base.Inner"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "csharp/type-parameter-constraint-member",
@@ -5889,21 +5806,9 @@
   },
   {
    "id": "csharp/setter-value-hides-field",
-   "ok": false,
-   "missing": [
-    [
-     "C.Prop",
-     "calls",
-     "A.Run"
-    ]
-   ],
-   "unwanted": [
-    [
-     "C.Prop",
-     "calls",
-     "B.Run"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "csharp/using-static-nested-type",
@@ -5913,21 +5818,9 @@
   },
   {
    "id": "csharp/explicit-interface-impl-not-found-by-name",
-   "ok": false,
-   "missing": [
-    [
-     "C.Run",
-     "calls",
-     "B.M"
-    ]
-   ],
-   "unwanted": [
-    [
-     "C.Run",
-     "calls",
-     "C.M"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "csharp/local-function-hides-method-in-whole-block",
@@ -5979,21 +5872,9 @@
   },
   {
    "id": "csharp/alias-innermost-first",
-   "ok": false,
-   "missing": [
-    [
-     "A.Run",
-     "calls",
-     "Other/Repo.cs:Other.Repo.Find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "A.Run",
-     "calls",
-     "Lib/Repo.cs:Lib.Repo.Find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "csharp/alias-per-partial-part",
@@ -6003,14 +5884,8 @@
   },
   {
    "id": "csharp/alias-closed-generic",
-   "ok": false,
-   "missing": [
-    [
-     "A.Run",
-     "calls",
-     "Box.Get"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -6021,75 +5896,33 @@
   },
   {
    "id": "csharp/inner-using-before-outer-type",
-   "ok": false,
-   "missing": [
-    [
-     "C.Run",
-     "calls",
-     "Lib.Repo.Find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "C.Run",
-     "calls",
-     "Outer.Repo.Find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "csharp/using-static-extension",
-   "ok": false,
-   "missing": [
-    [
-     "A.Run",
-     "calls",
-     "Ext.Shout"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "csharp/using-static-not-inherited",
-   "ok": false,
-   "missing": [
-    [
-     "A.Run",
-     "calls",
-     "Util.Twice"
-    ]
-   ],
-   "unwanted": [
-    [
-     "A.Run",
-     "calls",
-     "Base.Twice"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "csharp/global-qualifier",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "A.Run",
-     "calls",
-     "App.Repo.Find"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "csharp/alias-qualifier",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "A.Run",
-     "references",
-     "App.S"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "csharp/alias-named-global",
@@ -6099,26 +5932,9 @@
   },
   {
    "id": "csharp/file-scoped-using-before-outer-namespace",
-   "ok": false,
-   "missing": [
-    [
-     "C.M",
-     "references",
-     "Lib.Repo"
-    ],
-    [
-     "C.M",
-     "calls",
-     "Lib.Repo.Find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "C.M",
-     "references",
-     "App.Repo"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "csharp/using-alias-as-qualifier",
@@ -6152,31 +5968,14 @@
   },
   {
    "id": "csharp/tuple-element-names",
-   "ok": false,
-   "missing": [
-    [
-     "C.Left",
-     "calls",
-     "Repo.Find"
-    ],
-    [
-     "C.Right",
-     "calls",
-     "Other.Find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "csharp/nullable-value-type-members",
-   "ok": false,
-   "missing": [
-    [
-     "C.Run",
-     "calls",
-     "Point.Len"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -6187,21 +5986,9 @@
   },
   {
    "id": "csharp/static-member-of-a-constructed-type",
-   "ok": false,
-   "missing": [
-    [
-     "C.Plain",
-     "calls",
-     "A.cs:App.Box.Make@10"
-    ]
-   ],
-   "unwanted": [
-    [
-     "C.Plain",
-     "calls",
-     "A.cs:App.Box.Make@5"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "csharp/typeof-unbound-generic-arity",
@@ -6229,14 +6016,8 @@
   },
   {
    "id": "csharp/nullable-reference-annotation",
-   "ok": false,
-   "missing": [
-    [
-     "C.Run",
-     "calls",
-     "Repo.Find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -6253,27 +6034,15 @@
   },
   {
    "id": "csharp/overload-more-derived-parameter",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "C.Run",
-     "calls",
-     "A.cs:App.Log.Write@17"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "csharp/overload-numeric-conversion",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "C.Local",
-     "calls",
-     "A.cs:App.Log.Write@7"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "csharp/overload-constant-conversion",
@@ -6283,15 +6052,9 @@
   },
   {
    "id": "csharp/overload-null-literal",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "C.Run",
-     "calls",
-     "A.cs:App.Log.Write@5"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "csharp/overload-type-parameter-bound",
@@ -6319,26 +6082,14 @@
   },
   {
    "id": "csharp/method-group-picks-overload-by-delegate",
-   "ok": false,
-   "missing": [
-    [
-     "C.Make",
-     "indirect_call",
-     "A.cs:App.C.Handle@9"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "csharp/method-group-extension",
-   "ok": false,
-   "missing": [
-    [
-     "C.Make",
-     "indirect_call",
-     "RepoExt.Size"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -6361,31 +6112,14 @@
   },
   {
    "id": "csharp/extension-on-predefined-type",
-   "ok": false,
-   "missing": [
-    [
-     "Run.Go",
-     "calls",
-     "StrExt.Twice"
-    ],
-    [
-     "Run.Go2",
-     "calls",
-     "IntExt.Twice"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "csharp/delegate-invocation-result",
-   "ok": false,
-   "missing": [
-    [
-     "Run.Go",
-     "calls",
-     "Item.Weigh"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -6408,31 +6142,14 @@
   },
   {
    "id": "csharp/cast-method-group-to-delegate",
-   "ok": false,
-   "missing": [
-    [
-     "Run.Go",
-     "indirect_call",
-     "A.cs:App.Run.Inc@4"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "csharp/type-parameter-several-constraints",
-   "ok": false,
-   "missing": [
-    [
-     "Run.Go",
-     "calls",
-     "ISized.Size"
-    ],
-    [
-     "Run.Go3",
-     "calls",
-     "IShape.Draw"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -6521,26 +6238,14 @@
   },
   {
    "id": "csharp/params-expanded-form-yields-to-declared",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "T.Two",
-     "calls",
-     "A.cs:App.T.F@5"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "csharp/default-argument-constant",
-   "ok": false,
-   "missing": [
-    [
-     "C.N",
-     "reads",
-     "C.Size"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -6575,72 +6280,32 @@
   },
   {
    "id": "csharp/explicit-interface-member-is-no-class-member",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "User.Direct",
-     "calls",
-     "A.cs:App.C.Bar@12"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "csharp/cast-reaches-hidden-property",
-   "ok": false,
-   "missing": [
-    [
-     "C.Write",
-     "writes",
-     "A.P"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "csharp/base-property-access",
-   "ok": false,
-   "missing": [
-    [
-     "B.X",
-     "reads",
-     "A.X"
-    ],
-    [
-     "B.Y",
-     "reads",
-     "A.Y"
-    ],
-    [
-     "B.Y",
-     "writes",
-     "A.Y"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "csharp/auto-property-use",
-   "ok": false,
-   "missing": [
-    [
-     "Point.Point",
-     "writes",
-     "Point.X"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "csharp/method-group-event-subscription",
-   "ok": false,
-   "missing": [
-    [
-     "Dialog.Wire",
-     "indirect_call",
-     "Dialog.OkClicked"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -6669,14 +6334,8 @@
   },
   {
    "id": "csharp/implicit-base-constructor",
-   "ok": false,
-   "missing": [
-    [
-     "B.B",
-     "calls",
-     "A.cs:App.A.A@5"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -6693,38 +6352,20 @@
   },
   {
    "id": "csharp/override-is-no-candidate",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "C.Go",
-     "calls",
-     "A.cs:App.Derived.M@10"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "csharp/overload-by-ref-kind",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "C.Go",
-     "calls",
-     "A.cs:App.Log.Put@5"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "csharp/constraint-through-type-parameter",
-   "ok": false,
-   "missing": [
-    [
-     "Box.Run",
-     "calls",
-     "IFoo.Foo"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -6765,21 +6406,9 @@
   },
   {
    "id": "csharp/setter-value-parameter",
-   "ok": false,
-   "missing": [
-    [
-     "C.P",
-     "calls",
-     "B.Run"
-    ]
-   ],
-   "unwanted": [
-    [
-     "C.P",
-     "calls",
-     "A.Run"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "csharp/nested-type-parameter-hides-outer",
@@ -6795,14 +6424,8 @@
   },
   {
    "id": "csharp/non-invocable-member-does-not-hide-method",
-   "ok": false,
-   "missing": [
-    [
-     "U.F",
-     "calls",
-     "Base.M"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -6819,14 +6442,8 @@
   },
   {
    "id": "csharp/implicit-index-support",
-   "ok": false,
-   "missing": [
-    [
-     "U.F",
-     "reads",
-     "L.Count"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -6855,15 +6472,9 @@
   },
   {
    "id": "csharp/struct-default-constructor",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "A.Zero",
-     "calls",
-     "Point.Point"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "csharp/constraint-interface-member",
@@ -6879,19 +6490,8 @@
   },
   {
    "id": "csharp/array-element-access",
-   "ok": false,
-   "missing": [
-    [
-     "A.Jagged",
-     "calls",
-     "Repo.Find"
-    ],
-    [
-     "A.Mixed",
-     "calls",
-     "Repo.Find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -6902,26 +6502,14 @@
   },
   {
    "id": "csharp/array-creation-element",
-   "ok": false,
-   "missing": [
-    [
-     "A.Run",
-     "calls",
-     "Repo.Find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "csharp/array-slice-keeps-the-array-type",
-   "ok": false,
-   "missing": [
-    [
-     "A.Run",
-     "calls",
-     "Repo.Find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -6968,21 +6556,9 @@
   },
   {
    "id": "csharp/interface-overloads-of-two-bases",
-   "ok": false,
-   "missing": [
-    [
-     "A.RunDouble",
-     "calls",
-     "IDouble.Add"
-    ]
-   ],
-   "unwanted": [
-    [
-     "A.RunDouble",
-     "calls",
-     "IInteger.Add"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "csharp/interface-default-method-names-base-member",
@@ -7034,27 +6610,15 @@
   },
   {
    "id": "csharp/interface-mapping-through-a-base-class",
-   "ok": false,
-   "missing": [
-    [
-     "Interface1.F",
-     "dispatches_to",
-     "Class1.F"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "csharp/new-member-overrides-nothing",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Class1.G",
-     "dispatches_to",
-     "Class2.G"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "csharp/interface-mapping-one-member-for-two-interfaces",
@@ -7082,26 +6646,14 @@
   },
   {
    "id": "csharp/extension-on-enum-value",
-   "ok": false,
-   "missing": [
-    [
-     "A.Direct",
-     "calls",
-     "ColorExt.Code"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "csharp/generic-delegate-type",
-   "ok": false,
-   "missing": [
-    [
-     "A.Run",
-     "calls",
-     "Repo.Find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -7112,19 +6664,8 @@
   },
   {
    "id": "csharp/delegate-creation-names-a-method",
-   "ok": false,
-   "missing": [
-    [
-     "Test.Static",
-     "indirect_call",
-     "C.M1"
-    ],
-    [
-     "Test.Instance",
-     "indirect_call",
-     "C.M2"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -7135,50 +6676,26 @@
   },
   {
    "id": "csharp/delegate-field-invocation",
-   "ok": false,
-   "missing": [
-    [
-     "A.Run",
-     "reads",
-     "A.handler"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "csharp/delegate-signature-types",
-   "ok": false,
-   "missing": [
-    [
-     "Host.Make",
-     "references",
-     "Host.Seen"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "csharp/extension-on-delegate",
-   "ok": false,
-   "missing": [
-    [
-     "A.Run",
-     "calls",
-     "ExtA.Twice"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "csharp/method-group-to-delegate",
-   "ok": false,
-   "missing": [
-    [
-     "A.Run",
-     "indirect_call",
-     "A.Target"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -7189,14 +6706,8 @@
   },
   {
    "id": "csharp/implicit-array-element",
-   "ok": false,
-   "missing": [
-    [
-     "A.Run",
-     "calls",
-     "Seen.Mark"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -7225,14 +6736,8 @@
   },
   {
    "id": "csharp/invoked-name-skips-non-invocable",
-   "ok": false,
-   "missing": [
-    [
-     "C.M",
-     "calls",
-     "Base.Run"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -7261,14 +6766,8 @@
   },
   {
    "id": "csharp/null-conditional-dependent-access",
-   "ok": false,
-   "missing": [
-    [
-     "C.M",
-     "reads",
-     "Car.Engine"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -7321,14 +6820,8 @@
   },
   {
    "id": "csharp/nameof-names-its-target",
-   "ok": false,
-   "missing": [
-    [
-     "C.M",
-     "references",
-     "Order.Total"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -7363,14 +6856,8 @@
   },
   {
    "id": "csharp/coalesce-type",
-   "ok": false,
-   "missing": [
-    [
-     "C.M",
-     "calls",
-     "Part.Size"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -7381,26 +6868,14 @@
   },
   {
    "id": "csharp/deconstruction-variable-types",
-   "ok": false,
-   "missing": [
-    [
-     "C.M",
-     "calls",
-     "Part.Size"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "csharp/conditional-type",
-   "ok": false,
-   "missing": [
-    [
-     "C.M",
-     "calls",
-     "Part.Size"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -7417,14 +6892,8 @@
   },
   {
    "id": "csharp/event-assignment",
-   "ok": false,
-   "missing": [
-    [
-     "C.M",
-     "references",
-     "C.OnClick"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -7459,31 +6928,14 @@
   },
   {
    "id": "csharp/qualified-alias-member-access",
-   "ok": false,
-   "missing": [
-    [
-     "U.Go",
-     "calls",
-     "Lib.cs:Util.F"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "csharp/await-extension-get-awaiter",
-   "ok": false,
-   "missing": [
-    [
-     "U.Go",
-     "calls",
-     "Ext.GetAwaiter"
-    ],
-    [
-     "U.Go",
-     "calls",
-     "Num.Show"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -7554,43 +7006,20 @@
   },
   {
    "id": "csharp/cs-null-conditional-nullable-struct",
-   "ok": false,
-   "missing": [
-    [
-     "Use.Run2",
-     "reads",
-     "S.P"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "csharp/cs-implicit-index-range-support",
-   "ok": false,
-   "missing": [
-    [
-     "Use.Run",
-     "reads",
-     "Bag.Count"
-    ],
-    [
-     "Use.Run2",
-     "calls",
-     "Bag.Slice"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "csharp/cs-property-pattern-member",
-   "ok": false,
-   "missing": [
-    [
-     "Use.Run",
-     "reads",
-     "Pt.X"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -7649,21 +7078,9 @@
   },
   {
    "id": "csharp/derived-applicable-method-hides-base",
-   "ok": false,
-   "missing": [
-    [
-     "Use.Run3",
-     "calls",
-     "Base.F"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Use.Run3",
-     "calls",
-     "Derived.F"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "csharp/override-called-through-its-type",
@@ -7685,31 +7102,14 @@
   },
   {
    "id": "csharp/extension-declared-before-imported",
-   "ok": false,
-   "missing": [
-    [
-     "Use.Run",
-     "calls",
-     "E.F"
-    ],
-    [
-     "Use.Run2",
-     "calls",
-     "D.G"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "csharp/extension-receiver-conversion",
-   "ok": false,
-   "missing": [
-    [
-     "Use.Run",
-     "calls",
-     "A.cs:App.Ext.Twice@7"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -7720,74 +7120,33 @@
   },
   {
    "id": "csharp/inferred-generic-result",
-   "ok": false,
-   "missing": [
-    [
-     "Use.Run",
-     "calls",
-     "Item.Go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "csharp/receiver-decides-static-or-instance",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Use.Run",
-     "calls",
-     "A.cs:App.Log.Write@6"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "csharp/generic-constraint-excludes-candidate",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Use.Run",
-     "calls",
-     "A.cs:App.Pick.Take@6"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "csharp/overload-value-over-in",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Use.Run",
-     "calls",
-     "A.cs:App.M.M1@7"
-    ],
-    [
-     "Use.Run2",
-     "calls",
-     "A.cs:App.M.M1@6"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "csharp/overload-params-more-declared-parameters",
-   "ok": false,
-   "missing": [
-    [
-     "Use.Run",
-     "calls",
-     "A.cs:App.Log.Write@7"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Use.Run",
-     "calls",
-     "A.cs:App.Log.Write@6"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "csharp/overload-more-specific-generic",
@@ -7797,15 +7156,9 @@
   },
   {
    "id": "csharp/overload-null-takes-the-more-specific",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Use.Run",
-     "calls",
-     "A.cs:App.Log.Write@6"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "csharp/generic-class-overload-original-signature",
@@ -7821,43 +7174,20 @@
   },
   {
    "id": "csharp/delegate-invocation",
-   "ok": false,
-   "missing": [
-    [
-     "Use.Run",
-     "calls",
-     "Handler"
-    ],
-    [
-     "Use.Run2",
-     "calls",
-     "Other"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "csharp/nameof-method-in-scope",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Names.Run",
-     "calls",
-     "Use.nameof"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "csharp/deconstruct-method-and-element-types",
-   "ok": false,
-   "missing": [
-    [
-     "Use.Run2",
-     "calls",
-     "Thing.Go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -7868,26 +7198,14 @@
   },
   {
    "id": "csharp/deconstruct-tuple-types",
-   "ok": false,
-   "missing": [
-    [
-     "Use.Run",
-     "calls",
-     "Thing.Go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "csharp/null-conditional-chain",
-   "ok": false,
-   "missing": [
-    [
-     "Use.Run",
-     "reads",
-     "Node.Child"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -7946,21 +7264,9 @@
   },
   {
    "id": "csharp/inaccessible-method-not-candidate",
-   "ok": false,
-   "missing": [
-    [
-     "User.Run",
-     "calls",
-     "Base.Put"
-    ]
-   ],
-   "unwanted": [
-    [
-     "User.Run",
-     "calls",
-     "Box.Put"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "csharp/type-parameter-receiver-constraint",
@@ -8006,32 +7312,14 @@
   },
   {
    "id": "csharp/derived-method-not-applicable-base-used",
-   "ok": false,
-   "missing": [
-    [
-     "Derived.Run",
-     "calls",
-     "Base.M"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Derived.Run",
-     "calls",
-     "Derived.M"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "csharp/non-invocable-member-skipped",
-   "ok": false,
-   "missing": [
-    [
-     "Derived.Run",
-     "calls",
-     "Base.Size"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -8066,14 +7354,8 @@
   },
   {
    "id": "csharp/inference-through-interface-and-array",
-   "ok": false,
-   "missing": [
-    [
-     "C.Run",
-     "calls",
-     "Foo.Go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -8102,42 +7384,14 @@
   },
   {
    "id": "csharp/property-pattern-member",
-   "ok": false,
-   "missing": [
-    [
-     "Checker.Run",
-     "reads",
-     "Person.Name"
-    ],
-    [
-     "Checker.Typed",
-     "reads",
-     "Person.Age"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Checker.Run",
-     "reads",
-     "Checker.Name"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "csharp/extended-property-pattern",
-   "ok": false,
-   "missing": [
-    [
-     "Checker.Run",
-     "reads",
-     "Person.Home"
-    ],
-    [
-     "Checker.Run",
-     "reads",
-     "Address.City"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -8148,15 +7402,9 @@
   },
   {
    "id": "csharp/constant-pattern-before-type",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "A.Run",
-     "reads",
-     "A.B"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "csharp/constant-pattern-case-label",
@@ -8166,14 +7414,8 @@
   },
   {
    "id": "csharp/var-pattern-input-type",
-   "ok": false,
-   "missing": [
-    [
-     "C.Run",
-     "calls",
-     "Circle.Area"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -8202,19 +7444,8 @@
   },
   {
    "id": "csharp/type-named-var",
-   "ok": false,
-   "missing": [
-    [
-     "C.Run",
-     "references",
-     "var"
-    ],
-    [
-     "C.Run",
-     "calls",
-     "var.A"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -8225,31 +7456,9 @@
   },
   {
    "id": "csharp/switch-section-pattern-scope",
-   "ok": false,
-   "missing": [
-    [
-     "Shapes.Run",
-     "calls",
-     "Other.Name"
-    ],
-    [
-     "Shapes.Arm",
-     "calls",
-     "Other.Name"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Shapes.Run",
-     "calls",
-     "Circle.Name"
-    ],
-    [
-     "Shapes.Arm",
-     "calls",
-     "Circle.Name"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "csharp/pattern-variable-leaks-from-if",
@@ -8277,31 +7486,9 @@
   },
   {
    "id": "csharp/catch-variable-type",
-   "ok": false,
-   "missing": [
-    [
-     "C.Run",
-     "calls",
-     "AppError.Log"
-    ],
-    [
-     "C.Run",
-     "reads",
-     "AppError.Code"
-    ]
-   ],
-   "unwanted": [
-    [
-     "C.Run",
-     "calls",
-     "Other.Log"
-    ],
-    [
-     "C.Run",
-     "reads",
-     "Other.Code"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "csharp/using-resource-variable",
@@ -8353,19 +7540,8 @@
   },
   {
    "id": "csharp/attribute-named-argument-member",
-   "ok": false,
-   "missing": [
-    [
-     "Doc",
-     "writes",
-     "BaseAttr.Topic"
-    ],
-    [
-     "Doc",
-     "writes",
-     "HelpAttribute.Level"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -8388,31 +7564,14 @@
   },
   {
    "id": "csharp/assembly-attribute",
-   "ok": false,
-   "missing": [
-    [
-     "A.cs",
-     "references",
-     "Marks.StampAttribute"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "csharp/attribute-target-specifier",
-   "ok": false,
-   "missing": [
-    [
-     "Holder.P",
-     "references",
-     "MarkAttribute"
-    ],
-    [
-     "Holder.N",
-     "references",
-     "MarkAttribute"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -8423,14 +7582,8 @@
   },
   {
    "id": "csharp/attribute-constructor",
-   "ok": false,
-   "missing": [
-    [
-     "Doc",
-     "calls",
-     "HelpAttribute.HelpAttribute"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -8447,14 +7600,8 @@
   },
   {
    "id": "csharp/attribute-nested-class-shadows-outer",
-   "ok": false,
-   "missing": [
-    [
-     "Other",
-     "references",
-     "A.cs:MarkAttribute"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -8465,33 +7612,15 @@
   },
   {
    "id": "csharp/attribute-qualified-name",
-   "ok": false,
-   "missing": [
-    [
-     "B",
-     "references",
-     "Two.MarkAttribute"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "csharp/attribute-generic-arity",
-   "ok": false,
-   "missing": [
-    [
-     "Target",
-     "references",
-     "MarkAttribute<T>"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Target",
-     "references",
-     "MarkAttribute"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "ruby/bare-name-as-a-hash-value",
@@ -8603,20 +7732,9 @@
   },
   {
    "id": "rust/module-shadows-the-prelude",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "other.std_box",
-     "calls",
-     "Box.new"
-    ],
-    [
-     "other.std_box",
-     "references",
-     "Box"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "rust/module-shadows-the-extern-prelude",
@@ -8638,14 +7756,8 @@
   },
   {
    "id": "rust/generic-fn-item-shadows-param",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "run.Item.show"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -8668,39 +7780,15 @@
   },
   {
    "id": "rust/glob-in-a-block-beats-an-outer-use",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "glob.amb"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "outer.amb"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "rust/edition-2015-global-path",
-   "ok": false,
-   "missing": [
-    [
-     "b.run",
-     "calls",
-     "src/lib.rs:foo"
-    ]
-   ],
-   "unwanted": [
-    [
-     "b.run",
-     "calls",
-     "b.foo"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "rust/self-path-in-a-method",
@@ -8710,14 +7798,8 @@
   },
   {
    "id": "rust/super-twice",
-   "ok": false,
-   "missing": [
-    [
-     "a.b.c.run",
-     "calls",
-     "a.foo"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -8728,44 +7810,20 @@
   },
   {
    "id": "rust/qualified-trait-path",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/lib.rs:S.f@14"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/glob-skips-private",
-   "ok": false,
-   "missing": [
-    [
-     "make",
-     "references",
-     "b.Thing"
-    ]
-   ],
-   "unwanted": [
-    [
-     "make",
-     "references",
-     "a.Thing"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "rust/raw-identifier",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/lib.rs:foo"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -8776,21 +7834,9 @@
   },
   {
    "id": "rust/named-struct-has-no-constructor",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/lib.rs:Shape@6"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/lib.rs:Shape@1"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "rust/const-generic-parameter-hides-a-constant",
@@ -8806,14 +7852,8 @@
   },
   {
    "id": "rust/associated-const-is-not-scoped",
-   "ok": false,
-   "missing": [
-    [
-     "S.own",
-     "reads",
-     "src/lib.rs:LIMIT@6"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -8830,21 +7870,9 @@
   },
   {
    "id": "rust/extern-crate-self-alias",
-   "ok": false,
-   "missing": [
-    [
-     "g",
-     "calls",
-     "src/lib.rs:f"
-    ]
-   ],
-   "unwanted": [
-    [
-     "g",
-     "calls",
-     "m.f"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "rust/super-from-a-module-in-a-block",
@@ -8866,32 +7894,14 @@
   },
   {
    "id": "rust/rust-path-attribute-names-the-module-file",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/other.rs:f"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/c.rs:f"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "rust/rust-path-attribute-in-an-inline-module",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/inline/other.rs:f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -8908,21 +7918,9 @@
   },
   {
    "id": "rust/rust-glob-skips-private-names",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "b.helper"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "a.helper"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "rust/rust-glob-import-shadows-the-prelude",
@@ -8938,32 +7936,14 @@
   },
   {
    "id": "rust/rust-2015-use-paths-start-at-the-crate-root",
-   "ok": false,
-   "missing": [
-    [
-     "bar.run",
-     "calls",
-     "src/lib.rs:foo.f"
-    ]
-   ],
-   "unwanted": [
-    [
-     "bar.run",
-     "calls",
-     "src/lib.rs:bar.foo.f"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "rust/rust-glob-of-an-enum-binds-its-variants",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "references",
-     "Example"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -8974,32 +7954,14 @@
   },
   {
    "id": "rust/rust-self-import-is-the-type-namespace",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/lib.rs:foo"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/lib.rs:bar.foo"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "rust/rust-use-as-underscore-brings-a-traits-methods",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "foo.Zoo.zoo"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9010,14 +7972,8 @@
   },
   {
    "id": "rust/rust-use-super-as-alias",
-   "ok": false,
-   "missing": [
-    [
-     "m.n.run",
-     "calls",
-     "m.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9028,51 +7984,21 @@
   },
   {
    "id": "rust/rust-cfg-removes-the-disabled-item",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/lib.rs:pick@7"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/lib.rs:pick@2"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "rust/rust-cfg-attr-path-selects-the-module-file",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/first.rs:f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/rust-glob-import-filters-by-visibility",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/lib.rs:secret"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "a.secret"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "rust/rust-underscore-import-defines-no-name",
@@ -9082,21 +8008,9 @@
   },
   {
    "id": "rust/rust-2015-glob-import-is-crate-relative",
-   "ok": false,
-   "missing": [
-    [
-     "bar.run",
-     "calls",
-     "src/lib.rs:foo.f"
-    ]
-   ],
-   "unwanted": [
-    [
-     "bar.run",
-     "calls",
-     "src/lib.rs:bar.foo.f"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "rust/extern-block-function",
@@ -9106,21 +8020,9 @@
   },
   {
    "id": "rust/glob-skips-a-private-import",
-   "ok": false,
-   "missing": [
-    [
-     "c.run",
-     "calls",
-     "d.f"
-    ]
-   ],
-   "unwanted": [
-    [
-     "c.run",
-     "calls",
-     "a.f"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "rust/super-glob-brings-the-parents-imports",
@@ -9130,14 +8032,8 @@
   },
   {
    "id": "rust/super-repeated",
-   "ok": false,
-   "missing": [
-    [
-     "a.b.c.run",
-     "calls",
-     "a.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9166,38 +8062,20 @@
   },
   {
    "id": "rust/unit-struct-value",
-   "ok": false,
-   "missing": [
-    [
-     "jar",
-     "references",
-     "Cookie"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/glob-variant-value",
-   "ok": false,
-   "missing": [
-    [
-     "globbed",
-     "references",
-     "Examples"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/union-field",
-   "ok": false,
-   "missing": [
-    [
-     "read",
-     "reads",
-     "Bits.f1"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9214,32 +8092,15 @@
   },
   {
    "id": "rust/alias-by-use-constructor",
-   "ok": false,
-   "missing": [
-    [
-     "make",
-     "calls",
-     "Pair"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/const-in-a-block",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "local",
-     "reads",
-     "src/lib.rs:LIMIT"
-    ],
-    [
-     "local",
-     "reads",
-     "src/lib.rs:COUNT"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "rust/extern-fn-in-a-block",
@@ -9273,19 +8134,8 @@
   },
   {
    "id": "rust/function-item-bound-to-a-local",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "references",
-     "helper"
-    ],
-    [
-     "run",
-     "references",
-     "other"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9296,15 +8146,9 @@
   },
   {
    "id": "rust/named-variant-import-shadows-a-glob-struct",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "inner.run",
-     "calls",
-     "src/lib.rs:Circle@5"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "rust/discriminant-reads-a-constant",
@@ -9314,14 +8158,8 @@
   },
   {
    "id": "rust/union-expression-is-a-use-of-the-union",
-   "ok": false,
-   "missing": [
-    [
-     "make",
-     "references",
-     "Bits"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9332,26 +8170,14 @@
   },
   {
    "id": "rust/alias-of-a-collection",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/associated-type-of-an-impl",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9392,14 +8218,8 @@
   },
   {
    "id": "rust/alias-path-associated-function",
-   "ok": false,
-   "missing": [
-    [
-     "build",
-     "calls",
-     "Wide.make"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9422,14 +8242,8 @@
   },
   {
    "id": "rust/struct-in-a-block-hides-the-modules",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "run.Item.show"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9494,62 +8308,32 @@
   },
   {
    "id": "rust/supertrait-method-in-a-default-body",
-   "ok": false,
-   "missing": [
-    [
-     "Circle.radius",
-     "calls",
-     "Shape.area"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/trait-path-and-qualified-path",
-   "ok": false,
-   "missing": [
-    [
-     "via_b",
-     "calls",
-     "B.name"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/blanket-impl-method",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Describe.describe"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/associated-type-projection",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Widget.spin"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/associated-constant-on-a-bound",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "reads",
-     "Named.NAME"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9560,14 +8344,8 @@
   },
   {
    "id": "rust/deref-impl-method",
-   "ok": false,
-   "missing": [
-    [
-     "through",
-     "calls",
-     "Inner.inner_only"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9602,32 +8380,14 @@
   },
   {
    "id": "rust/rust-private-inherent-skipped-for-trait",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/lib.rs:m.S.show@15"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/lib.rs:m.S.show@4"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "rust/rust-where-bound-on-projection",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Show.show"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9638,21 +8398,9 @@
   },
   {
    "id": "rust/rust-inherent-impl-per-instantiation",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/lib.rs:W.show@10"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/lib.rs:W.show@4"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "rust/rust-path-inherent-before-trait-assoc-fn",
@@ -9668,14 +8416,8 @@
   },
   {
    "id": "rust/rust-trait-imported-as-underscore",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Show.show"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9686,26 +8428,14 @@
   },
   {
    "id": "rust/rust-array-unsizes-to-slice-for-methods",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Total.total"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/rust-inherent-impl-through-type-alias",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Foo.make"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9716,26 +8446,14 @@
   },
   {
    "id": "rust/where-bound-on-a-concrete-type",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Show.show"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/parenthesized-dyn-with-auto-traits",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Show.show"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9770,55 +8488,26 @@
   },
   {
    "id": "rust/fn-pointer-field-call-is-the-field",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "go",
-     "calls",
-     "src/lib.rs:Hooks.run@6"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "rust/tuple-pattern-types",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "A.go"
-    ],
-    [
-     "run",
-     "calls",
-     "B.other"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/enum-variants-through-a-glob",
-   "ok": false,
-   "missing": [
-    [
-     "pick",
-     "references",
-     "Mode"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/union-field-read",
-   "ok": false,
-   "missing": [
-    [
-     "read",
-     "reads",
-     "Bits.int"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9835,26 +8524,14 @@
   },
   {
    "id": "rust/deref-target-method-after-own",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Inner.only_inner"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/where-bound-on-an-associated-type",
-   "ok": false,
-   "missing": [
-    [
-     "render",
-     "calls",
-     "Show.show"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9865,14 +8542,8 @@
   },
   {
    "id": "rust/rust-generic-param-default-type",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Config.show"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9889,104 +8560,50 @@
   },
   {
    "id": "rust/associated-const-path",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "reads",
-     "src/lib.rs:MAX@4"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/path-to-a-method-as-a-value",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "indirect_call",
-     "Counter.bump"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/user-deref-target",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Inner.only_inner"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/array-coerces-to-a-slice-receiver",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "[Item].total"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/trait-method-before-inherent-mut-self",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/lib.rs:Foo.bar@14"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/lib.rs:Foo.bar@8"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "rust/parenthesized-field-call",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "field",
-     "calls",
-     "src/lib.rs:Hook.f@6"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "rust/field-of-a-call-result",
-   "ok": false,
-   "missing": [
-    [
-     "literal",
-     "calls",
-     "A.go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/user-deref-field",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "reads",
-     "Inner.x"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10003,14 +8620,8 @@
   },
   {
    "id": "rust/qualified-path-picks-the-trait",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/lib.rs:Bar.print@12"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10027,14 +8638,8 @@
   },
   {
    "id": "rust/closure-result-type",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Config.show"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10063,55 +8668,26 @@
   },
   {
    "id": "rust/tuple-expression-fields",
-   "ok": false,
-   "missing": [
-    [
-     "literal",
-     "calls",
-     "A.go"
-    ],
-    [
-     "destructured",
-     "calls",
-     "B.go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/tuple-index-of-a-returned-tuple",
-   "ok": false,
-   "missing": [
-    [
-     "second",
-     "calls",
-     "B.go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/array-list-element-type",
-   "ok": false,
-   "missing": [
-    [
-     "list",
-     "calls",
-     "A.go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/array-repeat-element-type",
-   "ok": false,
-   "missing": [
-    [
-     "repeat",
-     "calls",
-     "B.go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10128,14 +8704,8 @@
   },
   {
    "id": "rust/index-output-type",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Cell.val"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10152,14 +8722,8 @@
   },
   {
    "id": "rust/borrow-and-dereference-keep-the-type",
-   "ok": false,
-   "missing": [
-    [
-     "boxed",
-     "calls",
-     "Config.show"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10170,14 +8734,8 @@
   },
   {
    "id": "rust/try-converts-with-from",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "AppError.from"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10212,21 +8770,9 @@
   },
   {
    "id": "rust/struct-destructuring-assignment-writes",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "writes",
-     "LAST"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "reads",
-     "LAST"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "rust/compound-assignment-calls-the-trait-impl",
@@ -10236,14 +8782,8 @@
   },
   {
    "id": "rust/method-trait-in-scope",
-   "ok": false,
-   "missing": [
-    [
-     "use_run",
-     "calls",
-     "a.Run.go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10266,50 +8806,26 @@
   },
   {
    "id": "rust/inner-block-item-is-local",
-   "ok": false,
-   "missing": [
-    [
-     "outer",
-     "calls",
-     "src/lib.rs:helper"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/block-value-local",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/while-let-binding-scope",
-   "ok": false,
-   "missing": [
-    [
-     "after",
-     "calls",
-     "size"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/while-let-binding-type",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10320,26 +8836,14 @@
   },
   {
    "id": "rust/for-pattern-binding",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "rust/if-let-else-block-has-no-binding",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "size"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10356,19 +8860,8 @@
   },
   {
    "id": "rust/or-pattern-binding-type",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ],
-    [
-     "run",
-     "calls",
-     "Other.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10403,14 +8896,8 @@
   },
   {
    "id": "rust/associated-const-pattern",
-   "ok": false,
-   "missing": [
-    [
-     "check",
-     "reads",
-     "A.MAX"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10445,14 +8932,8 @@
   },
   {
    "id": "rust/tuple-index-field-pattern",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10469,14 +8950,8 @@
   },
   {
    "id": "rust/while-let-chain-binding",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10487,19 +8962,8 @@
   },
   {
    "id": "rust/match-on-a-tuple-expression",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ],
-    [
-     "run",
-     "calls",
-     "Other.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {

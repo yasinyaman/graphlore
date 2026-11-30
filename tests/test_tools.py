@@ -221,11 +221,23 @@ def test_routes_and_node_details_read_native_route_nodes(tmp_path, monkeypatch):
     assert client["http"] == {"requests": ["GET /api/users/{id}"]}
     route = json.loads(server.graphlore_node_details("GET /api/users/{id}", as_json=True))
     assert route["http"] == {"handlers": ["read_user()"], "called_by": ["readUserById()"]}
+
     # without the header (a graphify graph) the source is read
     graph.pop("graph")
     (tmp_path / "graphlore-out" / "graph.json").write_text(json.dumps(graph))
     server._GRAPH_CACHE.clear()
     assert json.loads(server.graphlore_routes(as_json=True))["source"] == "source"
+
+    graph["graph"] = {"engine": "graphlore", "schema_version": 5}
+    (tmp_path / "graphlore-out" / "graph.json").write_text(json.dumps(graph))
+    server._GRAPH_CACHE.clear()
+
+    def source_path_must_not_run(*_args):
+        raise AssertionError("native routes must not re-read source files")
+
+    monkeypatch.setattr(server, "_routes_for_file", source_path_must_not_run)
+    monkeypatch.setattr(server, "_route_candidate_files", source_path_must_not_run)
+    assert json.loads(server.graphlore_routes(as_json=True))["source"] == "graph"
 
 
 def test_shared_state_pairs_joined_by_a_call_are_not_hidden(tmp_path, monkeypatch):
@@ -899,7 +911,10 @@ _NATIVE_REPORT = {
     "nodes": 36, "edges": 30, "files": 8, "documents": 1, "definitions": 27,
     "headings": 1, "elapsed_ms": 120,
     "languages": {"python": {"files": 3, "definitions": 3, "parse_errors": 0},
-                  "c": {"files": 2, "definitions": 9, "parse_errors": 1}},
+                  "c": {"files": 2, "definitions": 9, "parse_errors": 1,
+                        "not_recovered": 1, "not_recovered_files": 1}},
+    "not_recovered": [{"language": "c", "path": "src/broken.c", "line": 42,
+                       "name": "lost_function"}],
     "not_read": {".lua": 2}, "too_large": ["vendor/big.c"], "too_large_count": 1,
     "timed_out": [], "timed_out_count": 0, "unreadable": [], "unreadable_count": 0,
     "non_utf8_paths": 1, "id_collisions": 2, "max_file_bytes": 2 * 1024 * 1024,
@@ -932,7 +947,9 @@ def test_build_with_the_native_engine(tmp_path, monkeypatch):
     out = server.graphlore_build(".", update=True)
     assert out.startswith("native engine 0.1.0: 36 nodes, 30 edges from 8 source files")
     assert "not read (no module for these source files): .lua 2" in out
-    assert "parse errors (definitions found are partial): c 1 file" in out
+    assert ("parse errors: c 1 file with error regions; 1 definition not recovered in 1 file"
+            in out)
+    assert "src/broken.c:42" not in out
     assert "skipped as larger than 2048 KB: 1 file (vendor/big.c)" in out
     assert server.engine.NATIVE_GAPS_NO_COMMUNITIES in out   # the gaps are always said
     assert "graph.json ready" in out
@@ -1037,7 +1054,21 @@ def test_engine_render_report_lists_what_was_left_out():
     assert "could not be read: 4 files (a, b, c, +1 more)" in text
     assert "whose name is not UTF-8" in text
     assert "suffixed" not in text
-    assert "suffixed _2" in server.engine.render_report(rep, verbose=True)
+    detailed = server.engine.render_report(rep, verbose=True)
+    assert "suffixed _2" in detailed
+    assert "not recovered: c src/broken.c:42 lost_function" in detailed
+    clean = dict(_NATIVE_REPORT, languages={
+        "c": {"files": 1, "definitions": 1, "parse_errors": 1,
+              "not_recovered": 0, "not_recovered_files": 0}}, not_recovered=[])
+    clean_text = server.engine.render_report(clean)
+    assert "c 1 file with error regions; no unrecovered definitions detected" in clean_text
+    assert "0 definitions not recovered" not in clean_text
+    other = dict(_NATIVE_REPORT, languages={
+        "python": {"files": 1, "definitions": 1, "parse_errors": 1,
+                   "not_recovered": 0, "not_recovered_files": 0}}, not_recovered=[])
+    other_text = server.engine.render_report(other)
+    assert "python 1 file with error regions" in other_text
+    assert "no unrecovered definitions" not in other_text
     many = dict(_NATIVE_REPORT, languages={
         f"l{i}": {"files": i, "definitions": 1, "parse_errors": 0} for i in range(1, 11)})
     assert "+2 more" in server.engine.render_report(many)
@@ -3786,11 +3817,9 @@ def test_package_apis_requires_graph(empty_project):
     assert "ERROR" in server.graphlore_package_apis()
 
 
-def test_api_uses_treesitter_js_go_java(tmp_path, monkeypatch):
-    _skip_without_treesitter()
+def test_api_uses_native_js_go_java(tmp_path, monkeypatch):
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     server._API_CACHE.clear()
-    server._TS_PARSERS.clear()
 
     (tmp_path / "a.js").write_bytes(
         b"import got, {HTTPError as E} from 'got';\n"
@@ -3840,7 +3869,7 @@ def test_api_uses_for_source_public_contract():
     assert symbols == {"fastapi": {"Depends"}, "numpy": {"linalg"}}
     assert paths["numpy"] == {"numpy.linalg.norm"}
     assert api_uses_for_source(b"import requests\n", "APP.PY")[0] == {"requests"}
-    # non-Python goes to the tree-sitter path; without the backend it degrades empty
+    # non-Python uses the native engine's facts; an engine failure degrades empty
     result = api_uses_for_source(b"import got from 'got';\n", "a.js")
     assert isinstance(result, tuple) and len(result) == 3
 
@@ -8652,7 +8681,6 @@ def test_unreferenced_skips_googletest_cases_the_native_engine_names(tmp_path, m
 
 
 def test_package_api_readers_of_eight_more_languages():
-    _skip_without_treesitter()
     from graphlore.apis import api_uses_for_source as uses
 
     def read(rel, src):
@@ -8692,7 +8720,6 @@ def test_package_api_readers_of_eight_more_languages():
 def test_package_apis_leaves_out_what_the_project_declares(tmp_path, monkeypatch):
     # retrofit's own `retrofit2.*` packages, guzzle's namespaces, ureq's crate
     # and hiredis's own headers used to be listed as external packages
-    _skip_without_treesitter()
     files = {
         "src/main/java/app/Svc.java": "package app.svc;\nimport app.model.User;\n"
                                       "import okhttp3.Call;\nclass Svc {}\n",

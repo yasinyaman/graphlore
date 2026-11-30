@@ -4812,7 +4812,7 @@ case('csharp', 'lambda-parameter-shadows-enclosing-local', 'a lambda parameter m
      source='csharpstandard §12.8.4 and §7.7.1 (name hiding in nested functions, C# 8); Roslyn Binder.BindIdentifier / WithLambdaParametersBinder', since='8')
 case('csharp', 'qualified-alias-member-access', "alias::Type.Member: the alias names a namespace, so Type is that namespace's, not another namespace's type of the same name",
      CS, {'Lib.cs': 'namespace App.Lib { public static class Util { public static void F() { } } }\n', 'Other.cs': 'namespace App.Other { public static class Util { public static void F() { } } }\n', 'U.cs': 'namespace App\n{\n    using L = App.Lib;\n    public class U { public void Go() { L::Util.F(); } }\n}\n'},
-     [('U.Go', 'calls', 'Lib.cs:Util.F')], [('U.Go', 'calls', 'Other.cs:Util.F')],
+     [('U.Go', 'calls', 'Lib.cs:App.Lib.Util.F')], [('U.Go', 'calls', 'Other.cs:App.Other.Util.F')],
      source='csharpstandard §12.8.7.1 (qualified_alias_member) and §14.8; Roslyn BindMemberAccess / BindAliasQualifier')
 case('csharp', 'await-extension-get-awaiter', 'await of a value whose GetAwaiter is an extension method: the call is a use of the extension and the result has the type GetResult returns',
      CS, {'A.cs': 'using System;\nusing System.Runtime.CompilerServices;\nnamespace App\n{\n    public class Num { public void Show() { } }\n    public class Other { public void Show() { } }\n    public class Waiter : INotifyCompletion\n    {\n        public bool IsCompleted { get { return true; } }\n        public Num GetResult() { return new Num(); }\n        public void OnCompleted(Action a) { }\n    }\n    public static class Ext { public static Waiter GetAwaiter(this int n) { return new Waiter(); } }\n    public class U\n    {\n        public async void Go() { var r = await 3; r.Show(); }\n    }\n}\n'},
@@ -5260,7 +5260,7 @@ case('csharp', 'csharp-attribute-argument-uses', "typeof(T) and a constant named
      source='csharpstandard §23.3 (attribute arguments are expressions); Binder_Attributes.cs (BindAttributeArguments)')
 case('csharp', 'attribute-nested-class-shadows-outer', 'an attribute on a type is looked up in the scope of that type: its nested attribute class hides the outer one of the same name',
      CS, {'A.cs': 'using System;\nnamespace App {\n  public class MarkAttribute : Attribute { public MarkAttribute(int n) {} }\n  [Mark("x")] public class Host {\n    public class MarkAttribute : Attribute { public MarkAttribute(string s) {} }\n    [Mark("y")] public void M() {}\n  }\n  [Mark(1)] public class Other {}\n}\n'},
-     [('Host', 'references', 'Host.MarkAttribute'), ('Host.M', 'references', 'Host.MarkAttribute'), ('Other', 'references', 'A.cs:MarkAttribute')], [('Host', 'references', 'A.cs:MarkAttribute'), ('Host.M', 'references', 'A.cs:MarkAttribute')],
+     [('Host', 'references', 'Host.MarkAttribute'), ('Host.M', 'references', 'Host.MarkAttribute'), ('Other', 'references', 'A.cs:App.MarkAttribute@3')], [('Host', 'references', 'A.cs:App.MarkAttribute@3'), ('Host.M', 'references', 'A.cs:App.MarkAttribute@3')],
      source="csharpstandard §23.3; Roslyn Binder_Attributes.cs (the attributed symbol's binder); compiled: net8.0 builds with the nested constructor taking string")
 case('csharp', 'attribute-using-alias', 'an attribute written with a using alias name means the aliased attribute class',
      CS, {'A.cs': 'using System;\nnamespace App {\n  public class StampAttribute : Attribute { }\n  public class Alias : Attribute { }\n}\nnamespace Use {\n  using Alias = App.StampAttribute;\n  [Alias] public class Target { }\n}\n'},
@@ -5272,7 +5272,7 @@ case('csharp', 'attribute-qualified-name', 'a namespace-qualified attribute name
      source='csharpstandard §23.3; Roslyn Binder_Attributes.cs (BindAttributeType, qualified name)')
 case('csharp', 'attribute-generic-arity', "a generic attribute's type arguments choose the class of that arity, not the non-generic class of the same name",
      CS, {'A.cs': 'using System;\nnamespace App {\n  public class MarkAttribute : Attribute { }\n  public class MarkAttribute<T> : Attribute { }\n  public class Item { }\n  [Mark<Item>] public class Target { }\n  [Mark] public class Plain { }\n}\n'},
-     [('Target', 'references', 'MarkAttribute<T>'), ('Target', 'references', 'Item'), ('Plain', 'references', 'MarkAttribute')], [('Target', 'references', 'MarkAttribute')],
+     [('Target', 'references', 'A.cs:App.MarkAttribute@4'), ('Target', 'references', 'Item'), ('Plain', 'references', 'A.cs:App.MarkAttribute@3')], [('Target', 'references', 'A.cs:App.MarkAttribute@3')],
      source='csharpstandard §23.2 (generic attribute classes since C# 11); Roslyn Binder_Attributes.cs', since='11')
 
 # --- running ------------------------------------------------------------------
@@ -5741,7 +5741,7 @@ case('rust', 'captured-local-hides-a-function', 'a closure that calls a captured
      source='reference names/namespaces.md r[names.namespaces.kinds]')
 case('rust', 'associated-const-is-not-scoped', "`Self::LIMIT` is the associated const of the impl, a bare `LIMIT` in its methods the module's constant",
      RS, {'Cargo.toml': '[package]\nname = "demo"\nversion = "0.1.0"\nedition = "2021"\n', 'src/lib.rs': 'pub const LIMIT: usize = 1;\n\npub struct S;\n\nimpl S {\n    pub const LIMIT: usize = 2;\n\n    pub fn own() -> usize {\n        Self::LIMIT\n    }\n\n    pub fn bare() -> usize {\n        LIMIT\n    }\n}\n'},
-     [('S.own', 'reads', 'src/lib.rs:LIMIT@6'), ('S.bare', 'reads', 'src/lib.rs:LIMIT@1')], [('S.own', 'reads', 'src/lib.rs:LIMIT@1'), ('S.bare', 'reads', 'src/lib.rs:LIMIT@6')],
+     [('S.own', 'reads', 'src/lib.rs:S.LIMIT@6'), ('S.bare', 'reads', 'src/lib.rs:LIMIT@1')], [('S.own', 'reads', 'src/lib.rs:LIMIT@1'), ('S.bare', 'reads', 'src/lib.rs:S.LIMIT@6')],
      source='reference names/namespaces.md r[names.namespaces.kinds]')
 case('rust', 'glob-import-of-an-enums-variants', '`use a::Shape::*;` makes the variants of that enum names of the module',
      RS, {'Cargo.toml': '[package]\nname = "demo"\nversion = "0.1.0"\nedition = "2021"\n', 'src/lib.rs': 'pub mod a {\n    pub enum Shape {\n        Circle(i32),\n    }\n}\n\npub mod b {\n    pub enum Other {\n        Circle(i32),\n    }\n    pub fn build() -> Other {\n        Other::Circle(2)\n    }\n}\n\nuse a::Shape::*;\n\npub fn make() -> a::Shape {\n    Circle(1)\n}\n'},
@@ -6049,7 +6049,7 @@ case('rust', 'supertrait-method-in-a-default-body', "in a trait's default method
      source='reference items/traits.md r[items.traits.supertraits.decl]')
 case('rust', 'trait-path-and-qualified-path', "`Trait::f(x)` and `<T as Trait>::f(x)` name the trait's own function, whichever other trait has an f",
      RS, {'Cargo.toml': '[package]\nname = "demo"\nversion = "0.1.0"\nedition = "2021"\n', 'src/lib.rs': 'pub trait A {\n    fn name(&self) -> i32;\n}\n\npub trait B {\n    fn name(&self) -> i32;\n}\n\npub struct Foo;\n\nimpl A for Foo {\n    fn name(&self) -> i32 {\n        1\n    }\n}\n\nimpl B for Foo {\n    fn name(&self) -> i32 {\n        2\n    }\n}\n\npub fn via_a(f: &Foo) -> i32 {\n    A::name(f)\n}\n\npub fn via_b(f: &Foo) -> i32 {\n    <Foo as B>::name(f)\n}\n'},
-     [('via_a', 'calls', 'A.name'), ('via_b', 'calls', 'B.name')], [('via_a', 'calls', 'B.name'), ('via_b', 'calls', 'A.name')],
+     [('via_a', 'calls', 'A.name'), ('via_b', 'calls', 'src/lib.rs:Foo.name@18')], [('via_a', 'calls', 'B.name'), ('via_b', 'calls', 'src/lib.rs:Foo.name@12')],
      source='reference items/implementations.md r[items.impl.trait.associated-item-path]; items/associated-items.md r[items.associated.fn.qualified-self]')
 case('rust', 'blanket-impl-method', "a method a blanket `impl<T: Show> Describe for T` gives is a method of every type that is Show, not another type's method of the name",
      RS, {'Cargo.toml': '[package]\nname = "demo"\nversion = "0.1.0"\nedition = "2021"\n', 'src/lib.rs': 'pub trait Show {\n    fn show(&self) -> i32;\n}\n\npub trait Describe {\n    fn describe(&self) -> i32;\n}\n\nimpl<T: Show> Describe for T {\n    fn describe(&self) -> i32 {\n        self.show()\n    }\n}\n\npub struct Foo;\n\nimpl Show for Foo {\n    fn show(&self) -> i32 {\n        1\n    }\n}\n\npub struct Bar;\n\nimpl Bar {\n    pub fn describe(&self) -> i32 {\n        2\n    }\n}\n\npub fn run(f: &Foo) -> i32 {\n    f.describe()\n}\n'},
@@ -6129,8 +6129,8 @@ case('rust', 'rust-array-unsizes-to-slice-for-methods', 'a method called on an a
      source='rustc probe.rs method_autoderef_steps (array unsize step)')
 case('rust', 'rust-inherent-impl-through-type-alias', "`impl Alias { fn make }` is Foo's associated function and `Alias::make()` calls it",
      RS, {'Cargo.toml': '[package]\nname = "demo"\nversion = "0.1.0"\nedition = "2021"\n', 'src/lib.rs': 'pub struct Foo;\npub struct Bar;\n\npub type Alias = Foo;\n\nimpl Alias {\n    pub fn make() -> i32 {\n        1\n    }\n}\n\nimpl Bar {\n    pub fn make() -> i32 {\n        2\n    }\n}\n\npub fn run() -> i32 {\n    Alias::make()\n}\n'},
-     [('run', 'calls', 'Foo.make')], [('run', 'calls', 'Bar.make')],
-     source='reference items/implementations.md; rustc probe.rs assemble_inherent_impl_candidates_for_type (alias normalized)')
+     [('run', 'calls', 'Alias.make')], [('run', 'calls', 'Bar.make')],
+     source='reference items/implementations.md; rustc probe.rs assemble_inherent_impl_candidates_for_type (alias normalized; the graph retains the impl owner written in source)')
 case('rust', 'const-parameter-hides-a-const', "a const generic parameter `N` is a value name of the item and hides the module's `const N`",
      RS, {'Cargo.toml': '[package]\nname = "demo"\nversion = "0.1.0"\nedition = "2021"\n', 'src/lib.rs': 'pub const N: usize = 4;\n\npub fn base() -> usize {\n    1\n}\n\npub fn run<const N: usize>() -> usize {\n    N + base()\n}\n'},
      [('run', 'calls', 'base')], [('run', 'reads', 'N')],
@@ -6213,7 +6213,7 @@ case('rust', 'static-through-a-module-path', '`m::STATIC` names the static item 
      source='The Rust Reference, expressions/path-expr.md r[expr.path.place]')
 case('rust', 'associated-const-path', '`Type::CONST` names the associated constant of that type, not the same-named constant of another type',
      RS, {'Cargo.toml': '[package]\nname = "demo"\nversion = "0.1.0"\nedition = "2021"\n', 'src/lib.rs': 'pub struct Config;\n\nimpl Config {\n    pub const MAX: i32 = 1;\n}\n\npub struct Other;\n\nimpl Other {\n    pub const MAX: i32 = 2;\n}\n\npub fn run() -> i32 {\n    Config::MAX\n}\n'},
-     [('run', 'reads', 'src/lib.rs:MAX@4')], [('run', 'reads', 'src/lib.rs:MAX@10')],
+     [('run', 'reads', 'src/lib.rs:Config.MAX@4')], [('run', 'reads', 'src/lib.rs:Other.MAX@10')],
      source='The Rust Reference, expressions/path-expr.md r[expr.path.const]')
 case('rust', 'path-to-a-method-as-a-value', 'a path to an associated function or method used as a value (`Type::method`, no call) is a use of that function',
      RS, {'Cargo.toml': '[package]\nname = "demo"\nversion = "0.1.0"\nedition = "2021"\n', 'src/lib.rs': 'pub struct Counter;\n\nimpl Counter {\n    pub fn bump(&self) -> i32 {\n        1\n    }\n}\n\npub struct Other;\n\nimpl Other {\n    pub fn bump(&self) -> i32 {\n        2\n    }\n}\n\npub fn run(xs: &[Counter]) -> Vec<i32> {\n    xs.iter().map(Counter::bump).collect()\n}\n'},

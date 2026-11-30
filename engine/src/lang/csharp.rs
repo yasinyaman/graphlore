@@ -23,6 +23,24 @@ pub(crate) fn extension_block(n: Node, src: &[u8]) -> bool {
 }
 
 impl LanguageModule for CSharp {
+    /// C# `private` and `private protected` declarations. The containing
+    /// type's whole body, nested types included, is their accessibility domain.
+    fn private_def(&self, node: Node, src: &[u8]) -> bool {
+        kids(node).into_iter().any(|c| c.kind_str() == "modifier" && text(c, src) == "private")
+    }
+
+    fn override_def(&self, node: Node, src: &[u8]) -> bool {
+        kids(node).into_iter().any(|c| c.kind_str() == "modifier" && text(c, src) == "override")
+    }
+
+    fn new_def(&self, node: Node, src: &[u8]) -> bool {
+        kids(node).into_iter().any(|c| c.kind_str() == "modifier" && text(c, src) == "new")
+    }
+
+    fn static_def(&self, node: Node, src: &[u8]) -> bool {
+        kids(node).into_iter().any(|c| c.kind_str() == "modifier" && text(c, src) == "static")
+    }
+
     /// C# 14 `extension(RestRequest request) { … }`: its members are the
     /// class's (`BodyExtensions.HasFiles`), written for the block's parameter.
     fn scope_only(&self, node: Node, src: &[u8]) -> bool {
@@ -113,6 +131,28 @@ impl LanguageModule for CSharp {
             None => import(n, ImportForm::Wildcard, module),
         };
         f.is_static = is_static;
+        // A using of a namespace body belongs to that body, not the whole
+        // file. A file-scoped namespace is a body too (C# 14.5.1).
+        let mut parent = n.parent();
+        let mut root = n;
+        while let Some(p) = parent {
+            root = p;
+            if matches!(p.kind_str(), "namespace_declaration" | "file_scoped_namespace_declaration")
+            {
+                f.scope = Some((p.start_byte(), p.end_byte()));
+                break;
+            }
+            parent = p.parent();
+        }
+        // The grammar puts the directives after `namespace App.Sub;` beside
+        // it in the compilation unit, not inside its declaration node.
+        if let Some(ns) = all_kids(root)
+            .iter()
+            .find(|p| p.kind_str() == "file_scoped_namespace_declaration")
+            .filter(|ns| f.scope.is_none() && n.start_byte() > ns.start_byte())
+        {
+            f.scope = Some((ns.start_byte(), usize::MAX));
+        }
         // `global using N;`: every file of the project sees it
         f.public = all_kids(n).iter().any(|c| c.kind_str() == "global");
         Some(vec![f])

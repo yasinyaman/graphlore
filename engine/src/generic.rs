@@ -21,6 +21,7 @@ const HINTS: &[&str] = &[
     "constructor",
     "class",
     "struct",
+    "union",
     "interface",
     "enum",
     "trait",
@@ -550,7 +551,7 @@ pub fn kind_of(kind: &str) -> DefKind {
         DefKind::Interface
     } else if has("enum") {
         DefKind::Enum
-    } else if has("struct") {
+    } else if has("struct") || has("union") {
         DefKind::Struct
     } else if has("class") || has("object") || has("record") {
         DefKind::Class
@@ -614,6 +615,9 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
     let mut stack: Vec<Item> = Vec::new();
     push_children(&mut stack, root, "", None, &None, 0);
     while let Some(item) = stack.pop() {
+        if !m.enabled(item.node, src) {
+            continue;
+        }
         match m.classify(item.node, src) {
             Step::Def { name, node, descend, region_start, owner, kind } => {
                 let qual_base = match &owner {
@@ -643,6 +647,13 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
                 defs.push(Def {
                     owner_targs: Vec::new(),
                     blanket: false,
+                    private: m.private_def(node, src),
+                    explicit_interface: kids(node)
+                        .into_iter()
+                        .any(|c| c.kind_str() == "explicit_interface_specifier"),
+                    is_override: m.override_def(node, src),
+                    is_new: m.new_def(node, src),
+                    is_static: m.static_def(node, src),
                     name: bare,
                     qualname: qualname.clone(),
                     kind,
@@ -673,10 +684,12 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
                     targ_elems: Vec::new(),
                     base_targs: Vec::new(),
                     rets: Vec::new(),
+                    ret_names: Vec::new(),
                     part_sealed: Vec::new(),
                     sealed: false,
                     elem: None,
                     receiver: None,
+                    rust_mut_self: false,
                     anonymous: false,
                     misread: false,
                     block: false,
@@ -694,6 +707,9 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
                     attrs: Vec::new(),
                     type_params: Vec::new(),
                     type_bounds: Vec::new(),
+                    type_bounds_all: Vec::new(),
+                    type_defaults: Vec::new(),
+                    where_bounds: Vec::new(),
                     node_id: node.id(),
                     start_byte: node.start_byte(),
                     end_byte: node.end_byte(),

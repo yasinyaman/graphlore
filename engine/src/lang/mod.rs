@@ -23,7 +23,7 @@ mod kotlin;
 mod php;
 mod python;
 mod ruby;
-mod rust;
+pub(crate) mod rust;
 mod scala;
 mod swift;
 
@@ -246,6 +246,12 @@ pub trait LanguageModule: Send + Sync {
         None
     }
 
+    /// Whether this node is present in the configuration being read. A false
+    /// answer excludes its whole subtree from definitions and references.
+    fn enabled(&self, _node: Node, _src: &[u8]) -> bool {
+        true
+    }
+
     /// Whether a definition the generic rule finds is only a scope: no node,
     /// no name and no span (`Def::block`), whose definitions are named as if
     /// it were not there and see its parameters as a function's nested ones
@@ -290,6 +296,26 @@ pub trait LanguageModule: Send + Sync {
     /// What a definition is.
     fn kind_of(&self, node: Node, _src: &[u8]) -> DefKind {
         generic::kind_of(node.kind_str())
+    }
+
+    /// Whether a definition is private where the language has that notion.
+    fn private_def(&self, _node: Node, _src: &[u8]) -> bool {
+        false
+    }
+
+    /// Whether a definition is declared with the language's `override` modifier.
+    fn override_def(&self, _node: Node, _src: &[u8]) -> bool {
+        false
+    }
+
+    /// Whether a definition hides, rather than overrides, an inherited member.
+    fn new_def(&self, _node: Node, _src: &[u8]) -> bool {
+        false
+    }
+
+    /// Whether a definition is declared with the language's `static` modifier.
+    fn static_def(&self, _node: Node, _src: &[u8]) -> bool {
+        false
     }
 
     /// Whether a definition becomes a graph node.

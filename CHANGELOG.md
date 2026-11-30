@@ -16,6 +16,128 @@ All notable changes to this project are documented here. The format is based on
   yield type, and local anonymous structs expose their fields and embeddings.
   In Ruby a bare call no longer guesses a module method of the same name.
 
+### Changed
+- **C#'s binding and overload rules are covered end to end** (native engine
+  0.5.81): all 397 C# conformance cases hold. Member lookup now respects static
+  versus instance receivers, overrides and inaccessible candidates; overloads
+  use argument types, passing modes, generic constraints, `params` expanded
+  form and null conversion specificity. Generic results are inferred from
+  direct, interface and array arguments; deconstruction retains tuple,
+  `Deconstruct` and explicitly declared element types. Method groups, `nameof`,
+  events, attributes, extension receiver conversions and namespace priority
+  resolve to their declared targets.
+- **Rust block items keep their lexical scope.** An item declared in an inner
+  block is no longer a candidate outside it, and an impl in that block resolves
+  its methods against the same-named type declared there rather than the
+  module's type. Such an item also shadows the enclosing function's same-named
+  generic parameter. Block-local consts and statics shadow module items only in
+  their block, and a block used as a value retains its final expression's type.
+- **Rust glob imports respect module scope and visibility.** Private items and
+  named imports no longer leak through a glob into another module, while
+  descendants still inherit them through `use super::*` and public glob
+  re-exports continue to resolve. Imports and globs are confined to their
+  inline module, and an inaccessible glob name cannot become a project-wide
+  name-only guess. A glob in an inner block takes precedence over the module's
+  named import without changing resolution outside that block. At module level,
+  a named enum-variant import takes precedence over a same-named struct brought
+  by a glob. A glob of an enum also binds its unit variants in value and pattern
+  positions, using the enum's visibility rather than a default child-private flag.
+- **Rust inline modules do not inherit parent items implicitly.** A project type
+  that shadows a prelude name resolves in its own module, while an inline child
+  without an import retains the prelude meaning. Glob imports and macro-call
+  sites keep their existing parent-scope behavior.
+- **Rust trait method lookup respects imports and inherent visibility.** Named
+  and `as _` trait imports bring only their trait's methods into scope, block
+  imports end with their block, and an imported blanket trait's short default
+  method is retained. A private inherent method is callable in its own module
+  and descendants but no longer hides an accessible trait method elsewhere.
+- **Rust qualified paths retain their trait and associated type.** `<Type as
+  Trait>::member()` selects that trait's impl rather than an inherent or
+  unrelated trait method, and `<Type as Trait>::Out` resolves to the
+  associated type named by the selected impl.
+- **Rust trait objects keep their principal trait.** Parenthesized `dyn Trait +
+  AutoTrait + 'static` types resolve `Trait`'s methods rather than treating an
+  auto trait or the lifetime as the value's type.
+- **Rust generic defaults bind omitted type arguments.** `Holder<T = Config>`
+  used as plain `Holder` gives fields of `T` Config's members, while an explicit
+  `Holder<Other>` still selects Other. Cached facts record defaults separately
+  from trait bounds (cache format 11).
+- **Rust expression values and assignments retain their semantics.** A field of
+  a parenthesized struct literal resolves through the constructed type, `?` on
+  `Result` calls the `From` impl of the function's declared error type, and
+  struct-destructuring assignments write the value places without reading them
+  or mistaking field labels for same-named statics.
+- **Rust disabled feature items stay out of name resolution.** With no Cargo
+  feature enabled, a definition under `#[cfg(feature = "…")]` emits no node,
+  import or reference, while its `#[cfg(not(feature = "…"))]` counterpart remains.
+- **Rust module aliases keep their target's lexical scope.** `extern crate
+  self as demo` and `use super as parent` resolve through the crate root or
+  parent module without treating an inline child's items as root items. A tuple
+  struct reached through a renamed import also retains its constructor call.
+- **Rust associated constants retain their impl owner.** `Self::LIMIT` and
+  `Type::CONST`, including path patterns, resolve to that type's constant,
+  while a bare `LIMIT` in an impl method remains the module-level constant.
+- **Rust function values use the named item.** `Type::method` produces an
+  `indirect_call` of that type's function, and a bare module function assigned
+  to a local is referenced without guessing a same-named method.
+- **Rust type aliases expose their underlying collection and members.** Iterating
+  `type Repos = Vec<Repo>` yields `Repo`, and an associated-function path through
+  an alias reaches the aliased type. Methods declared by `impl Alias` retain the
+  source-written owner while resolving through the alias.
+- **Rust closure calls retain their result type.** Calling a local that holds a
+  closure resolves members on the value of its expression or block body; the
+  local itself remains callable rather than being typed as that result.
+- **Rust standard `Box::new` retains the boxed value's type.** Dereferencing its
+  result reaches that type's methods; a project's own `Box` keeps its declared
+  return type instead.
+- **Rust user-defined `Deref` chains expose their targets' members.** Associated
+  type aliases are indexed with their impl owner, method and field lookup walk
+  repeated targets, and a wrapper's own methods retain priority at each step.
+- **Rust impl associated types type expression results.** A method returning
+  `Self::Item` resolves the alias in its impl's scope and unwraps its concrete
+  type; indexing a project type uses the `Output` alias of its `Index` impl.
+- **Rust `where` predicates supply methods beyond bare type parameters.** Bounds
+  on `Wrapper<T>` and `T::Item` resolve the bound trait's members, a call result
+  typed `Self::Out` inherits the predicate on `S::Out`, and `where Self: Shape`
+  exposes the supertrait in a trait's default body.
+- **Rust blanket impl methods respect their receiver's bounds.** A method from
+  `impl<T: Show> Describe for T` resolves to `Describe` for implementing types,
+  while inherent methods keep priority and a receiver that does not satisfy the
+  bounds is not linked by a name-only fallback.
+- **Rust inherent impls match the receiver's type arguments.** Typed locals and
+  parameters select the method of `impl W<String>` or `impl W<i32>` that their
+  written instantiation names, using the same candidate choice as turbofish.
+- **Rust array values expose their element and slice methods.** List and repeat
+  literals type indexed elements without treating the array as one element;
+  method lookup's final array-to-slice unsize selects only the matching `[T]`
+  trait impl. Constructed impl owners now retain their implements references.
+- **Rust parenthesized field calls stay field reads.** `(h.run)()` reads the
+  function-pointer field rather than calling a same-named method; `h.run()`
+  retains its ordinary method-call behavior.
+- **Rust receiver mutability participates in method lookup.** A shared trait
+  method taking `&self` is found before an inherent method taking `&mut self`;
+  other inherent-method priority remains unchanged.
+- **Rust tuple expressions retain their part types.** Tuple literals type local
+  fields and destructured bindings by operand position, and a numbered field of
+  a returned tuple selects that part of the callable's declared result.
+- **Rust self-imports keep value and type namespaces distinct.** After
+  `use bar::foo::{self}`, a local `fn foo` answers `foo()` while the imported
+  module still answers `foo::g()`; ordinary named-import shadowing is unchanged.
+- **Rust 2015 paths start at the crate root.** Plain `use` and glob paths no
+  longer prefer an inline module's namesake, and `::foo()` retains its global
+  root marker through reference extraction.
+- **Rust `#[path]` declarations select their actual module files.** Direct and
+  inline-module declarations use the explicit path, including a `cfg_attr`
+  whose empty `any()` / `all()` predicate is known without a build configuration;
+  a conventional namesake file is no longer selected instead.
+- **Package-API extraction uses the native engine.** Non-Python source readers
+  in `apis.py` no longer maintain a second tree-sitter backend: `engine/src/api.rs`
+  turns the engine's own import and reference facts into package symbols and
+  qualified use paths.
+- **Native route queries no longer scan source candidates.** On a native graph,
+  `graphlore_routes` reads only the graph's route nodes and does not walk the
+  project for legacy route-only files.
+
 ### Removed
 - **Roadmap C: graphify compatibility is gone.** Only the native engine's
   `graphlore-out/graph.json` is read; `graphify-out/` and

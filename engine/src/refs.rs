@@ -71,6 +71,7 @@ const TYPE_KINDS: &[&str] = &[
     "nested_type_identifier",
     "generic_name",
     "qualified_name",
+    "alias_qualified_name",
     "scoped_identifier",
     "class_type",
 ];
@@ -114,6 +115,12 @@ fn receiver_word(t: &str) -> Option<&'static str> {
 
 pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
     let k = n.kind_str();
+    // C# `((Base)value).Member`: the cast, not the value converted,
+    // selects the member's declaring type. Handle it before the expression
+    // wrappers and call-shaped paths below.
+    if k == "cast_expression" && crate::parse::current() == Some(crate::lang::Lang::CSharp) {
+        return path_of(n.by_field("type")?, src);
+    }
     if SELF_KINDS.contains(&k) {
         return Some(vec![if k == "crate" { "crate".into() } else { "self".into() }]);
     }
@@ -151,6 +158,10 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
     }
     if NAME_KINDS.contains(&k) {
         let t = text(n, src);
+        if crate::parse::current() == Some(crate::lang::Lang::Rust) && t.starts_with("r#") {
+            // A raw identifier's spelling is not part of its name.
+            return Some(vec![t[2..].to_string()]);
+        }
         // PHP `new static()`, `static::make()`: the class around
         if t == "static" && crate::parse::current() == Some(crate::lang::Lang::Php) {
             return Some(vec!["self".into()]);
@@ -197,12 +208,14 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
             return path_of(object, src);
         }
         let mut p = path_of(object, src).filter(|p| p[0] != UNKNOWN)?;
-        // (Go `grid[i][j]` of a `[][]*Cell`: the element type the walk
-        // reads is the innermost, so a second index takes nothing off)
-        if !(k == "index_expression"
-            && crate::parse::current() == Some(crate::lang::Lang::Go)
-            && p.last().is_some_and(|s| s == ELEMENT))
-        {
+        // Go and C# record the innermost array element type, so a second
+        // index (`grid[i][j]`, a slice followed by an index) adds no marker.
+        let repeated = p.last().is_some_and(|s| s == ELEMENT)
+            && ((k == "index_expression"
+                && crate::parse::current() == Some(crate::lang::Lang::Go))
+                || (k == "element_access_expression"
+                    && crate::parse::current() == Some(crate::lang::Lang::CSharp)));
+        if !repeated {
             p.push(ELEMENT.into());
         }
         return Some(p);
@@ -218,6 +231,13 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
     if k == "composite_literal" && crate::parse::current() == Some(crate::lang::Lang::Go) {
         let (_, mut p) = callee(n, src)?;
         p.push("()".into());
+        return Some(p);
+    }
+    // Rust `(Holder { inner: A }).inner.go()`: the literal is a value of the
+    // type it constructs, including when parentheses put a field after it.
+    if k == "struct_expression" && crate::parse::current() == Some(crate::lang::Lang::Rust) {
+        let (_, mut p) = callee(n, src)?;
+        p.push(UNKNOWN.into());
         return Some(p);
     }
     // `[x.owner for x in xs]`: a collection of what each element gives
@@ -246,6 +266,21 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
             _ => Some(vec![UNKNOWN.into()]),
         };
     }
+    // Rust `<Type as Trait>::member`: preserve both sides of the qualified
+    // path. `as` cannot be an ordinary path segment, so the resolver can
+    // distinguish this from `Type::member` without losing the chosen trait.
+    if k == "bracketed_type" && crate::parse::current() == Some(crate::lang::Lang::Rust) {
+        return kids(n)
+            .into_iter()
+            .find(|c| c.kind_str() == "qualified_type")
+            .and_then(|c| path_of(c, src));
+    }
+    if k == "qualified_type" && crate::parse::current() == Some(crate::lang::Lang::Rust) {
+        let mut p = path_of(n.by_field("type")?, src)?;
+        p.push("as".into());
+        p.extend(path_of(n.by_field("alias")?, src)?);
+        return Some(p);
+    }
     for (obj, member) in MEMBER_FIELDS {
         if let (Some(o), Some(m)) = (n.by_field(obj), n.by_field(member)) {
             // Rust `self::f`: `f` of the module the path is written in
@@ -254,6 +289,12 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
             }
             let mut p = path_of(o, src).unwrap_or_else(|| vec![UNKNOWN.into()]);
             p.extend(member_path(m, src)?);
+            if k == "scoped_identifier"
+                && crate::parse::current() == Some(crate::lang::Lang::Rust)
+                && text(n, src).starts_with("::")
+            {
+                p.insert(0, "::".into());
+            }
             return Some(p);
         }
     }
@@ -277,6 +318,17 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
             } else {
                 None
             }
+        }
+        // C# `a ?? b` and `c ? a : b`: the operands supply the value's type.
+        "binary_expression"
+            if crate::parse::current() == Some(crate::lang::Lang::CSharp)
+                && n.by_field("operator").is_some_and(|op| text(op, src) == "??") =>
+        {
+            path_of(n.by_field("left")?, src)
+        }
+        "conditional_expression" if crate::parse::current() == Some(crate::lang::Lang::CSharp) => {
+            path_of(n.by_field("consequence")?, src)
+                .or_else(|| path_of(n.by_field("alternative")?, src))
         }
         // C# `p with { … }`: a copy of `p`
         "with_expression" => path_of(kids(n).into_iter().find(|c| !is_comment(c))?, src),
@@ -330,6 +382,21 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
             }
             (!p.is_empty()).then_some(p)
         }
+        "alias_qualified_name" => {
+            let alias = n.by_field("alias")?;
+            let name = n.by_field("name")?;
+            let mut p = Vec::new();
+            if crate::parse::current() == Some(crate::lang::Lang::CSharp) {
+                let alias = text(alias, src);
+                // `S::T` is not `S.T`: the qualifier is looked up only as an
+                // alias. `global::T` starts at the global namespace.
+                p.push(if alias == "global" { "\\".to_string() } else { format!("::{alias}") });
+            } else {
+                p.extend(path_of(alias, src)?);
+            }
+            p.extend(path_of(name, src)?);
+            Some(p)
+        }
         "qualified_name" => {
             // PHP: prefix namespace_name + name; C# has qualifier/name fields
             let mut p = Vec::new();
@@ -362,9 +429,20 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
         | "non_null_expression"
         | "reference_expression"
         | "unary_expression" => kids(n).into_iter().find_map(|c| path_of(c, src)),
+        "postfix_unary_expression"
+            if crate::parse::current() == Some(crate::lang::Lang::CSharp) =>
+        {
+            kids(n).into_iter().find_map(|c| path_of(c, src))
+        }
         // `await x`, Rust `x?`: what the wrapper holds
         "await_expression" | "try_expression" => {
-            let mut p = kids(n).into_iter().find_map(|c| path_of(c, src))?;
+            let mut p = kids(n).into_iter().find(|c| !is_comment(c)).and_then(|c| {
+                path_of(c, src).or_else(|| {
+                    (crate::parse::current() == Some(crate::lang::Lang::CSharp)
+                        && c.kind_str() == "integer_literal")
+                        .then(|| vec!["int".into()])
+                })
+            })?;
             if p.last().is_some_and(|s| s != OPENED) {
                 p.push(OPENED.into());
             }
@@ -374,8 +452,9 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
         "scoped_type_identifier" | "scoped_identifier" | "qualified_identifier" => {
             let mut p = Vec::new();
             // C++ `::Helper()`: the global namespace, written `::`
-            if n.kind_str() == "qualified_identifier"
-                && n.by_field("scope").is_none()
+            if ((n.kind_str() == "qualified_identifier" && n.by_field("scope").is_none())
+                || (n.kind_str() == "scoped_identifier"
+                    && crate::parse::current() == Some(crate::lang::Lang::Rust)))
                 && text(n, src).trim_start().starts_with("::")
             {
                 p.push("::".to_string());
@@ -450,7 +529,13 @@ pub fn callee(n: Node, src: &[u8]) -> Option<(RefKind, Vec<String>)> {
                     TYPE_KINDS.contains(&c.kind_str()) || NAME_KINDS.contains(&c.kind_str())
                 })
             })?;
-        let p = path_of(t, src)?;
+        let p = path_of(t, src).or_else(|| {
+            // C# parses the type of `new var()` as `implicit_type`. In an
+            // object creation it is a type name, and a class named `var` wins.
+            (t.kind_str() == "implicit_type"
+                && crate::parse::current() == Some(crate::lang::Lang::CSharp))
+            .then(|| vec![text(t, src)])
+        })?;
         return Some((RefKind::New, p));
     }
     if !is_call_kind(k) {
@@ -485,6 +570,14 @@ pub fn callee(n: Node, src: &[u8]) -> Option<(RefKind, Vec<String>)> {
     if text(f, src) == "Self" && crate::parse::current() == Some(crate::lang::Lang::Swift) {
         return Some((RefKind::New, vec!["self".into()]));
     }
+    // Rust `(h.run)()` reads and calls the field; unlike `h.run()`, its
+    // parenthesized callee is not a method-call expression.
+    if crate::parse::current() == Some(crate::lang::Lang::Rust)
+        && f.kind_str() == "parenthesized_expression"
+        && kids(f).into_iter().any(|c| c.kind_str() == "field_expression")
+    {
+        return Some((RefKind::Attr, path_of(f, src)?));
+    }
     Some((RefKind::Call, path_of(f, src)?))
 }
 
@@ -499,6 +592,23 @@ fn types_in(
     let mut stack = vec![(n, context)];
     while let Some((node, ctx)) = stack.pop() {
         let k = node.kind_str();
+        // A Rust trait object has one principal trait; the remaining bounds
+        // are auto traits or a lifetime, not alternative value types. The
+        // grammar nests `dyn Show + Send + 'static` in `bounded_type` nodes.
+        if matches!(k, "dynamic_type" | "bounded_type")
+            && crate::parse::current() == Some(crate::lang::Lang::Rust)
+        {
+            let children = kids(node);
+            let principal = if k == "dynamic_type" {
+                children.into_iter().find(|c| TYPE_KINDS.contains(&c.kind_str()))
+            } else {
+                children.into_iter().next()
+            };
+            if let Some(principal) = principal {
+                stack.push((principal, ctx));
+            }
+            continue;
+        }
         if matches!(k, "generic_type" | "generic_name" | "parameterized_type" | "template_type")
             || (k == "user_type" && kids(node).iter().any(|c| c.kind_str() == "type_arguments"))
         {
@@ -654,8 +764,9 @@ fn param_types(params: Node, src: &[u8], out: &mut Vec<(Vec<String>, &'static st
     }
 }
 
-/// The decorators, annotations and attributes on a definition.
-fn decorators(def: Node, src: &[u8], out: &mut Vec<Vec<String>>) {
+/// The decorators, annotations and attributes on a definition. For C# the
+/// argument count accompanies an attribute with a constructor call.
+fn decorators(def: Node, src: &[u8], out: &mut Vec<(Vec<String>, Option<u8>, Option<u8>)>) {
     let mut found: Vec<Node> = Vec::new();
     // Python: the decorated_definition around it
     if let Some(p) = def.parent() {
@@ -685,6 +796,19 @@ fn decorators(def: Node, src: &[u8], out: &mut Vec<Vec<String>>) {
             }
         }
     }
+    // A C# parameter's attribute belongs to the callable it declares.
+    if crate::parse::current() == Some(crate::lang::Lang::CSharp) {
+        if let Some(params) = params_field(def) {
+            let mut stack = vec![params];
+            while let Some(n) = stack.pop() {
+                if n.kind_str() == "attribute" {
+                    found.push(n);
+                } else {
+                    stack.extend(kids(n));
+                }
+            }
+        }
+    }
     for d in found {
         let target = d
             .by_field("name")
@@ -703,7 +827,8 @@ fn decorators(def: Node, src: &[u8], out: &mut Vec<Vec<String>>) {
         }
         if let Some(p) = path_of(t, src) {
             if !p.iter().any(|s| s == UNKNOWN) {
-                out.push(p);
+                let arity = p.last().and_then(|name| written_arity(t, name, src));
+                out.push((p, arg_count(d), arity));
             }
         }
     }
@@ -995,6 +1120,23 @@ fn is_cast(n: Node) -> bool {
 
 fn value_type(v: Node, src: &[u8]) -> Option<Vec<String>> {
     match v.kind_str() {
+        // C# `new Repo[n]`: a collection whose elements are Repo.
+        "array_creation_expression"
+            if crate::parse::current() == Some(crate::lang::Lang::CSharp) =>
+        {
+            let mut p = first_type(v.by_field("type")?, src)?;
+            p.push(MANY.into());
+            Some(p)
+        }
+        // C# `new[] { new Repo() }`: the initializer supplies the element type.
+        "implicit_array_creation_expression"
+            if crate::parse::current() == Some(crate::lang::Lang::CSharp) =>
+        {
+            let init = kids(v).into_iter().find(|c| c.kind_str() == "initializer_expression")?;
+            let mut p = kids(init).into_iter().find_map(|c| value_type(c, src))?;
+            p.push(MANY.into());
+            Some(p)
+        }
         // a cast says what the value is: C# / Java `(Foo)x`, C# `x as Foo`
         // (`right`), TS `x as Foo` and Kotlin `x as Foo` / `as?` (the type
         // child), TS `<Foo>x`
@@ -1052,6 +1194,11 @@ fn value_type(v: Node, src: &[u8]) -> Option<Vec<String>> {
             let t = kids(args).into_iter().find(|c| !is_comment(c))?;
             first_type(t, src).or_else(|| path_of(t, src))
         }
+        // A Rust block's value is its final expression, not one of its
+        // statements: `let r = { let t = Repo::new(); t };` gives r t's type.
+        "block" if crate::parse::current() == Some(crate::lang::Lang::Rust) => {
+            kids(v).into_iter().last().and_then(|tail| value_type(tail, src))
+        }
         "parenthesized_expression" | "reference_expression" | "unary_expression" => {
             kids(v).into_iter().find_map(|c| {
                 value_type(c, src).or_else(|| {
@@ -1065,7 +1212,13 @@ fn value_type(v: Node, src: &[u8]) -> Option<Vec<String>> {
         }
         // `let x = load()?`, `val u = await find()`: what the wrapper holds
         "await_expression" | "try_expression" => {
-            let mut p = kids(v).into_iter().find_map(|c| value_type(c, src))?;
+            let mut p = kids(v).into_iter().find_map(|c| {
+                value_type(c, src).or_else(|| {
+                    (crate::parse::current() == Some(crate::lang::Lang::CSharp)
+                        && c.kind_str() == "integer_literal")
+                        .then(|| vec!["int".into()])
+                })
+            })?;
             p.push(OPENED.into());
             Some(p)
         }
@@ -1074,6 +1227,15 @@ fn value_type(v: Node, src: &[u8]) -> Option<Vec<String>> {
         // (a mapping of a collection, `xs.map { it.owner }`, is the
         // collection of what each gives)
         _ => {
+            if crate::parse::current() == Some(crate::lang::Lang::CSharp)
+                && (matches!(
+                    v.kind_str(),
+                    "conditional_expression" | "conditional_access_expression"
+                ) || (v.kind_str() == "binary_expression"
+                    && v.by_field("operator").is_some_and(|op| text(op, src) == "??")))
+            {
+                return path_of(v, src).filter(|p| p.first().is_some_and(|s| s != UNKNOWN));
+            }
             if matches!(
                 v.kind_str(),
                 "list_comprehension" | "set_comprehension" | "generator_expression"
@@ -1802,6 +1964,61 @@ fn type_params_bounds(n: Node, src: &[u8]) -> (Vec<String>, Vec<Option<Vec<Strin
     (names, bounds)
 }
 
+/// Every C# type constraint of each declared type parameter, including the
+/// parameter-to-parameter edges that the legacy single-bound field omits.
+fn csharp_type_bounds(n: Node, src: &[u8], names: &[String]) -> Vec<Vec<Vec<String>>> {
+    let mut out = vec![Vec::new(); names.len()];
+    for clause in
+        kids(n).into_iter().filter(|c| c.kind_str() == "type_parameter_constraints_clause")
+    {
+        let row = kids(clause);
+        let Some(left) = row.first() else { continue };
+        let name = text(*left, src);
+        let Some(i) = names.iter().position(|p| p == &name) else { continue };
+        for constraint in row.iter().skip(1) {
+            let path = first_type(*constraint, src).or_else(|| {
+                kids(*constraint)
+                    .into_iter()
+                    .find_map(|c| first_type(c, src).or_else(|| path_of(c, src)))
+            });
+            if let Some(path) = path.filter(|p| !p.is_empty()) {
+                out[i].push(path);
+            }
+        }
+    }
+    out
+}
+
+/// Rust defaults of a declaration's type parameters, in declaration order.
+fn rust_type_defaults(n: Node, src: &[u8]) -> Vec<Option<Vec<String>>> {
+    n.by_field("type_parameters")
+        .into_iter()
+        .flat_map(kids)
+        .filter(|p| p.kind_str() == "type_parameter")
+        .map(|p| p.by_field("default_type").and_then(|t| path_of(t, src)))
+        .collect()
+}
+
+/// Rust's where predicates, including those whose subject is a generic type,
+/// an associated-type projection or `Self`, not just a type parameter.
+fn rust_where_bounds(n: Node, src: &[u8]) -> Vec<(String, Vec<String>)> {
+    let mut out = Vec::new();
+    for clause in kids(n).into_iter().filter(|c| c.kind_str() == "where_clause") {
+        for row in kids(clause).into_iter().filter(|r| r.kind_str() == "where_predicate") {
+            let parts = kids(row);
+            let Some(left) = row.by_field("left").or_else(|| parts.first().copied()) else {
+                continue;
+            };
+            let subject: String = text(left, src).split_whitespace().collect();
+            let Some(right) = parts.last() else { continue };
+            if let Some(bound) = bound_path(&text(*right, src)) {
+                out.push((subject, bound));
+            }
+        }
+    }
+    out
+}
+
 /// The type a bound names, from its text: `: Sink + Send`, `extends Foo<T>`,
 /// `<: Base`. One named type, alone or the first of several; anything else
 /// (`FnMut(Match) -> bool`, `keyof T`, `[A, B]`, `~int | ~string`, a default
@@ -2166,9 +2383,23 @@ fn arg_facts_of(list: Option<Node>, lambdas: usize, src: &[u8]) -> Vec<crate::fa
             .map(|l| text(l, src).trim_end_matches(':').trim().to_string());
         let value =
             if wrapped { a.by_field("value").or_else(|| ks.last().copied()) } else { Some(a) };
-        out.push(ArgFact { label, kind: value.map_or(Arg::Unknown, |v| arg_kind(v, src)) });
+        let passing = (crate::parse::current() == Some(crate::lang::Lang::CSharp))
+            .then(|| {
+                let mut cursor = a.walk();
+                let mode = a
+                    .children(&mut cursor)
+                    .find(|c| matches!(c.kind_str(), "ref" | "in"))
+                    .map(|c| c.kind_str().to_string());
+                mode
+            })
+            .flatten();
+        out.push(ArgFact {
+            label,
+            kind: value.map_or(Arg::Unknown, |v| arg_kind(v, src)),
+            passing,
+        });
     }
-    out.extend((0..lambdas).map(|_| ArgFact { label: None, kind: Arg::Func }));
+    out.extend((0..lambdas).map(|_| ArgFact { label: None, kind: Arg::Func, passing: None }));
     if out.len() > 8 {
         return Vec::new();
     }
@@ -2188,6 +2419,39 @@ fn declarator_params(n: Node) -> Option<Node> {
             // (`reference_declarator` names no field for what it wraps)
             kids(d).into_iter().find(|c| c.kind_str().ends_with("declarator"))
         })?;
+    }
+    None
+}
+
+/// Whether a Rust callable's receiver is a mutable reference, lifetimes
+/// included (`&mut self`, `&'a mut self`).
+fn rust_mutable_receiver(n: Node, src: &[u8]) -> bool {
+    params_field(n).is_some_and(|params| {
+        kids(params).into_iter().any(|p| {
+            if p.kind_str() != "self_parameter" {
+                return false;
+            }
+            let receiver = text(p, src);
+            receiver.starts_with('&') && receiver.contains("mut self")
+        })
+    })
+}
+
+/// The nearest Rust block around an item. Item names are visible throughout
+/// that block, before their declaration too, and nowhere outside it.
+fn rust_item_scope(n: Node) -> Option<(u32, u32)> {
+    let mut cur = n.parent();
+    while let Some(p) = cur {
+        match p.kind_str() {
+            "block" => {
+                return Some((
+                    line(p),
+                    line(p) + p.end_position().row as u32 - p.start_position().row as u32,
+                ))
+            }
+            "mod_item" | "source_file" => return None,
+            _ => cur = p.parent(),
+        }
     }
     None
 }
@@ -2215,8 +2479,30 @@ fn params_in(holder: Node, only_parameters: bool, src: &[u8]) -> Vec<crate::fact
     use crate::facts::ParamFact;
     let mut out: Vec<ParamFact> = Vec::new();
     let (mut after_eq, mut vararg) = (false, false);
+    // C# puts a lone parameter's type and name directly in its parameter
+    // list: read the list as one parameter, not those children as two.
     let mut cursor = holder.walk();
-    for c in holder.children(&mut cursor) {
+    let raw: Vec<Node> = holder.children(&mut cursor).collect();
+    let lone = holder.kind_str() == "parameter"
+        || (holder.kind_str() == "parameter_list"
+            && raw.iter().any(|c| c.kind_str() == "identifier")
+            && raw.iter().any(|c| c.kind_str().contains("type"))
+            && !raw.iter().any(|c| c.kind_str() == "parameter"));
+    // In a mixed C# parameter list the grammar exposes the final `params`
+    // parameter as direct type / identifier children beside `parameter` nodes.
+    // Read that tail as one parameter below, not each token as its own.
+    let csharp_tail = holder.kind_str() == "parameter_list"
+        && raw.iter().any(|c| c.kind_str() == "parameter")
+        && raw.iter().any(|c| c.kind_str() == "identifier")
+        && raw.iter().any(|c| c.kind_str().contains("type"));
+    let children: Vec<Node> = if lone {
+        vec![holder]
+    } else if csharp_tail {
+        raw.iter().copied().filter(|c| c.kind_str() == "parameter").collect()
+    } else {
+        raw.clone()
+    };
+    for c in children {
         if !c.is_named() {
             // Kotlin and Swift write a default beside the parameter
             after_eq = c.kind_str() == "=";
@@ -2309,12 +2595,43 @@ fn params_in(holder: Node, only_parameters: bool, src: &[u8]) -> Vec<crate::fact
             variadic: std::mem::take(&mut vararg)
                 || dots
                 || ["splat", "variadic", "spread", "rest"].iter().any(|w| k.contains(w))
-                || t.starts_with("params "),
+                || t.trim_start_matches('(').starts_with("params "),
+            passing: (crate::parse::current() == Some(crate::lang::Lang::CSharp))
+                .then(|| {
+                    t.split_whitespace().find(|w| matches!(*w, "ref" | "in")).map(str::to_string)
+                })
+                .flatten(),
             written: c
                 .by_field("type")
                 .map(|ty| text(ty, src).split_whitespace().collect())
                 .unwrap_or_default(),
             alts,
+        });
+    }
+    if csharp_tail {
+        let ty = raw.iter().rev().copied().find(|c| c.kind_str().contains("type"));
+        let name = raw
+            .iter()
+            .rev()
+            .find(|c| c.kind_str() == "identifier")
+            .map(|c| text(*c, src))
+            .unwrap_or_default();
+        let written = ty.map(|t| text(t, src).split_whitespace().collect()).unwrap_or_default();
+        let tail = raw.iter().map(|c| text(*c, src)).collect::<Vec<_>>().join(" ");
+        out.push(ParamFact {
+            name,
+            ty: ty.and_then(|t| first_type(t, src)).unwrap_or_default(),
+            elem: ty.and_then(|t| written_elem(t, src)),
+            keyed: false,
+            key: None,
+            optional: false,
+            variadic: tail.split_whitespace().any(|w| w == "params"),
+            passing: tail
+                .split_whitespace()
+                .find(|w| matches!(*w, "ref" | "in"))
+                .map(str::to_string),
+            written,
+            alts: Vec::new(),
         });
     }
     out
@@ -2370,9 +2687,11 @@ fn bind_closure_params(closures: &[ClosureScope], refs: &mut [RefFact], locals: 
             locals.push(Local {
                 name: format!("{name}@{start}"),
                 path: path.clone(),
+                tuple: Vec::new(),
                 declared: *declared,
                 field: false,
                 assigned: false,
+                call_result: None,
                 given: None,
                 elem: None,
                 value_args: Vec::new(),
@@ -2630,7 +2949,7 @@ type Bound = (String, Vec<String>, bool, Option<(usize, usize)>);
 /// pattern that writes no name (`x is Foo`) binds none. The range is where
 /// the name holds when that is narrower than the block around: a `match`
 /// arm's bindings are the arm's (r[names.scopes.pattern-bindings.match-arm]).
-fn bound_by_pattern(n: Node, src: &[u8]) -> Vec<Bound> {
+fn bound_by_pattern(n: Node, src: &[u8], anc: &[Node]) -> Vec<Bound> {
     let mut out: Vec<Bound> = Vec::new();
     // Go `switch v := x.(type) { case *Repo: … }`: in a clause of one type v
     // is that type, in one of several, `nil` or `default` what x is (the
@@ -2684,31 +3003,92 @@ fn bound_by_pattern(n: Node, src: &[u8]) -> Vec<Bound> {
             typed(n.by_field("type"), name, &mut out);
         }
         "instanceof_expression" => typed(n.by_field("right"), n.by_field("name"), &mut out),
-        "declaration_pattern" => typed(n.by_field("type"), n.by_field("name"), &mut out),
+        "declaration_pattern" => {
+            let csharp = crate::parse::current() == Some(crate::lang::Lang::CSharp);
+            let implicit =
+                csharp && n.by_field("type").is_some_and(|t| t.kind_str() == "implicit_type");
+            if implicit {
+                // C# `value is var bound`: the binding has the input's type,
+                // not a type named `var` (C# standard, pattern variables).
+                if let Some(path) = anc
+                    .last()
+                    .filter(|p| p.kind_str() == "is_pattern_expression")
+                    .and_then(|p| p.by_field("expression"))
+                    .and_then(|v| path_of(v, src))
+                    .filter(|p| !p.iter().any(|s| s == UNKNOWN))
+                {
+                    if let Some(name) = n.by_field("name").map(|x| text(x, src)) {
+                        out.push((name, path, false, None));
+                    }
+                }
+            } else {
+                typed(n.by_field("type"), n.by_field("name"), &mut out);
+            }
+            // A switch pattern variable belongs to its section or arm alone:
+            // neither another section nor another arm can refer to it.
+            if csharp {
+                if let Some(scope) = anc
+                    .last()
+                    .filter(|p| matches!(p.kind_str(), "switch_section" | "switch_expression_arm"))
+                {
+                    for binding in &mut out {
+                        binding.3 = Some((scope.start_byte(), scope.end_byte()));
+                    }
+                }
+            }
+        }
+        "catch_declaration" if crate::parse::current() == Some(crate::lang::Lang::CSharp) => {
+            typed(n.by_field("type"), n.by_field("name"), &mut out);
+            // The exception variable covers both the filter and the body, and
+            // ends with the catch clause.
+            if let Some(scope) = anc.last().filter(|p| p.kind_str() == "catch_clause") {
+                for binding in &mut out {
+                    binding.3 = Some((scope.start_byte(), scope.end_byte()));
+                }
+            }
+        }
         "let_condition" | "let_declaration" => {
             let pattern = n.by_field("pattern");
-            let value = n.by_field("value").and_then(|v| held_path(v, src));
-            // (`let (a, b) = f();` of plain names is `destructured`'s)
+            let scrutinee = n.by_field("value");
+            let value = scrutinee.and_then(|v| held_path(v, src));
+            // (`let (a, b) = f();` of plain names is `destructured`'s unless
+            // the source writes the type of the value being taken apart)
             let plain_tuple = |p: Node| {
                 n.kind_str() == "let_declaration"
                     && p.kind_str() == "tuple_pattern"
                     && kids(p).iter().all(|c| matches!(c.kind_str(), "identifier" | "mut_pattern"))
             };
-            match (pattern, n.by_field("type")) {
-                // `let (a, b): (A, B) = …;`: the parts of the written type
-                (Some(p), Some(t))
-                    if n.kind_str() == "let_declaration" && p.kind_str() != "identifier" =>
-                {
+            let written = n
+                .by_field("type")
+                .or_else(|| scrutinee.and_then(|v| rust_scrutinee_type(v, src, anc)));
+            match (pattern, written) {
+                (Some(p), Some(t)) if p.kind_str() != "identifier" => {
                     let mut found = Vec::new();
-                    rust_pattern_binds(p, value, Some(t), src, &mut found, 0);
+                    rust_pattern_binds(p, value, Some(t), src, anc, &mut found, 0);
                     out.extend(found.into_iter().map(|(a, b, c)| (a, b, c, None)));
                 }
                 (Some(p), _) if !plain_tuple(p) => out.extend(
-                    held_by_pattern(p, value.as_deref(), src)
+                    held_by_pattern(p, value.as_deref(), src, anc)
                         .into_iter()
                         .map(|(a, b, c)| (a, b, c, None)),
                 ),
                 _ => {}
+            }
+            if n.kind_str() == "let_condition" {
+                // A condition binding covers the operands after it and the
+                // selected body, never an `else` block or code after a loop.
+                let range = anc.iter().rev().find_map(|a| match a.kind_str() {
+                    "if_expression" => {
+                        a.by_field("consequence").map(|body| (n.start_byte(), body.end_byte()))
+                    }
+                    "while_expression" => Some((n.start_byte(), a.end_byte())),
+                    _ => None,
+                });
+                if let Some(range) = range {
+                    for binding in &mut out {
+                        binding.3 = Some(range);
+                    }
+                }
             }
         }
         // Rust `fn run((a, b): (A, B))`: a parameter that takes its value apart
@@ -2716,16 +3096,20 @@ fn bound_by_pattern(n: Node, src: &[u8]) -> Vec<Bound> {
             if let (Some(p), Some(t)) = (n.by_field("pattern"), n.by_field("type")) {
                 if !matches!(p.kind_str(), "identifier" | "self" | "mut_pattern") {
                     let mut found = Vec::new();
-                    rust_pattern_binds(p, None, Some(t), src, &mut found, 0);
+                    rust_pattern_binds(p, None, Some(t), src, anc, &mut found, 0);
                     out.extend(found.into_iter().map(|(a, b, c)| (a, b, c, None)));
                 }
             }
         }
         // Rust `for (k, v) in xs`: the parts of each element
         "for_expression" if crate::parse::current() == Some(crate::lang::Lang::Rust) => {
-            let p = n
-                .by_field("pattern")
-                .filter(|p| p.kind_str() != "identifier" && pair_names(*p, src).is_none());
+            let item_ty = n
+                .by_field("value")
+                .and_then(|v| first_type_argument(rust_parameter_type(v, src, anc)?))
+                .filter(|t| t.kind_str() == "tuple_type");
+            let p = n.by_field("pattern").filter(|p| {
+                p.kind_str() != "identifier" && (item_ty.is_some() || pair_names(*p, src).is_none())
+            });
             let of = n.by_field("value").and_then(|v| path_of(v, src)).filter(|v| v[0] != UNKNOWN);
             if let Some(p) = p {
                 let mut found = Vec::new();
@@ -2733,23 +3117,42 @@ fn bound_by_pattern(n: Node, src: &[u8]) -> Vec<Bound> {
                     v.push(ITERATED.into());
                     v
                 });
-                rust_pattern_binds(p, each, None, src, &mut found, 0);
+                rust_pattern_binds(p, each, item_ty, src, anc, &mut found, 0);
                 let range = Some((n.start_byte(), n.end_byte()));
                 out.extend(found.into_iter().map(|(a, b, c)| (a, b, c, range)));
             }
         }
         "match_expression" => {
-            let value = n.by_field("value").and_then(|v| held_path(v, src));
+            let scrutinee = n.by_field("value");
+            let value = scrutinee.and_then(|v| held_path(v, src));
             let arms = n.by_field("body").map(kids).unwrap_or_default();
             for arm in arms.into_iter().filter(|a| a.kind_str() == "match_arm") {
                 let pattern = arm.by_field("pattern").and_then(|p| kids(p).into_iter().next());
                 if let Some(p) = pattern {
                     let arm_range = Some((arm.start_byte(), arm.end_byte()));
-                    out.extend(
-                        held_by_pattern(p, value.as_deref(), src)
-                            .into_iter()
-                            .map(|(a, b, c)| (a, b, c, arm_range)),
-                    );
+                    let tuple_values =
+                        scrutinee.filter(|v| v.kind_str() == "tuple_expression").map(kids);
+                    if let (Some(values), "tuple_pattern") = (tuple_values, p.kind_str()) {
+                        for (part, v) in pattern_items(p, None).into_iter().zip(values) {
+                            let mut found = Vec::new();
+                            rust_pattern_binds(
+                                part,
+                                held_path(v, src),
+                                rust_scrutinee_type(v, src, anc),
+                                src,
+                                anc,
+                                &mut found,
+                                0,
+                            );
+                            out.extend(found.into_iter().map(|(a, b, c)| (a, b, c, arm_range)));
+                        }
+                    } else {
+                        out.extend(
+                            held_by_pattern(p, value.as_deref(), src, anc)
+                                .into_iter()
+                                .map(|(a, b, c)| (a, b, c, arm_range)),
+                        );
+                    }
                 }
             }
         }
@@ -2798,6 +3201,23 @@ fn held_path(v: Node, src: &[u8]) -> Option<Vec<String>> {
 /// A Rust operator expression's operand and the trait method it calls
 /// (`a + b`: `a`, `add`), or None for an operator no trait gives (`&&`,
 /// `||`, `&x`) or a node that is no operator.
+/// Rust `?` on a Result converts its error with `From::from` into the error
+/// type the enclosing function declares. The destination, not the operand,
+/// selects the impl; Option's `?` performs no conversion.
+fn rust_try_from(n: Node, src: &[u8], anc: &[Node]) -> Option<Vec<String>> {
+    if n.kind_str() != "try_expression" {
+        return None;
+    }
+    let result = anc.iter().rev().find_map(|a| a.by_field("return_type"))?;
+    if path_of(result, src)?.last()? != "Result" {
+        return None;
+    }
+    let args = kids(result).into_iter().find(|c| c.kind_str() == "type_arguments")?;
+    let mut path = kids(args).into_iter().filter_map(|c| path_of(c, src)).nth(1)?;
+    path.push("from".into());
+    Some(path)
+}
+
 fn rust_operator<'t>(n: Node<'t>, src: &[u8]) -> Option<(Node<'t>, &'static str)> {
     let binary = |op: &str| -> Option<&'static str> {
         Some(match op {
@@ -2883,6 +3303,7 @@ fn rust_pattern_binds(
     value: Option<Vec<String>>,
     ty: Option<Node>,
     src: &[u8],
+    anc: &[Node],
     out: &mut Vec<(String, Vec<String>, bool)>,
     depth: usize,
 ) {
@@ -2922,15 +3343,15 @@ fn rust_pattern_binds(
         "captured_pattern" => {
             let ks: Vec<Node> = kids(p).into_iter().filter(|c| !is_comment(c)).collect();
             if let Some(first) = ks.first().filter(|c| c.kind_str() == "identifier") {
-                rust_pattern_binds(*first, value.clone(), ty, src, out, depth + 1);
+                rust_pattern_binds(*first, value.clone(), ty, src, anc, out, depth + 1);
             }
             if let Some(last) = ks.last().filter(|c| ks.len() > 1 && !rest(c)) {
-                rust_pattern_binds(*last, value, ty, src, out, depth + 1);
+                rust_pattern_binds(*last, value, ty, src, anc, out, depth + 1);
             }
         }
         "or_pattern" => {
             for alt in kids(p).into_iter().filter(|c| !is_comment(c)) {
-                rust_pattern_binds(alt, value.clone(), ty, src, out, depth + 1);
+                rust_pattern_binds(alt, value.clone(), ty, src, anc, out, depth + 1);
             }
         }
         "tuple_pattern" => {
@@ -2944,12 +3365,12 @@ fn rust_pattern_binds(
                 }
                 let v = if known { part(&value, tuple_part(i)) } else { None };
                 let t = if known { parts.get(i).copied() } else { None };
-                rust_pattern_binds(c, v, t, src, out, depth + 1);
+                rust_pattern_binds(c, v, t, src, anc, out, depth + 1);
             }
         }
         "slice_pattern" => {
             for c in kids(p).into_iter().filter(|c| !is_comment(c) && !rest(c)) {
-                rust_pattern_binds(c, part(&value, ELEMENT.into()), None, src, out, depth + 1);
+                rust_pattern_binds(c, part(&value, ELEMENT.into()), None, src, anc, out, depth + 1);
             }
         }
         "tuple_struct_pattern" => {
@@ -2959,13 +3380,25 @@ fn rust_pattern_binds(
             match variant.as_str() {
                 "Some" | "Ok" => {
                     let v = part(&value, OPENED.into());
+                    let inner = ty.map(|t| {
+                        let outer = text(t, src);
+                        let outer = outer.split('<').next().unwrap_or(&outer);
+                        if matches!(outer.trim(), "Option" | "Result") {
+                            first_type_argument(t).unwrap_or(t)
+                        } else {
+                            // `pop()` on Vec<T> yields Option<T>: the pattern
+                            // opens that option, but the written scrutinee
+                            // type supplied here is already its item T.
+                            t
+                        }
+                    });
                     for c in binds {
-                        rust_pattern_binds(c, v.clone(), None, src, out, depth + 1);
+                        rust_pattern_binds(c, v.clone(), inner, src, anc, out, depth + 1);
                     }
                 }
                 "Err" | "None" => {
                     for c in binds {
-                        rust_pattern_binds(c, None, None, src, out, depth + 1);
+                        rust_pattern_binds(c, None, None, src, anc, out, depth + 1);
                     }
                 }
                 _ => {
@@ -2977,23 +3410,45 @@ fn rust_pattern_binds(
                             continue;
                         }
                         let v = if known { part(&base, tuple_part(i)) } else { None };
-                        rust_pattern_binds(c, v, None, src, out, depth + 1);
+                        let field = rust_variant_part_type(t, i, src, anc);
+                        rust_pattern_binds(c, v, field, src, anc, out, depth + 1);
                     }
                 }
             }
         }
         "struct_pattern" => {
             let base = p.by_field("type").and_then(|t| path_of(t, src));
-            for f in kids(p).into_iter().filter(|c| c.kind_str() == "field_pattern") {
+            let children = kids(p);
+            for (at, f) in
+                children.iter().enumerate().filter(|(_, c)| c.kind_str() == "field_pattern")
+            {
                 let Some(name) = f.by_field("name").map(|x| text(x, src)) else { continue };
-                // (`Pair { 0: first, .. }`: a tuple struct's numbered field)
-                let field = match name.parse::<usize>() {
-                    Ok(i) => tuple_part(i),
-                    Err(_) => name.clone(),
+                // tree-sitter puts the number of `Pair { 0: first, .. }` in an
+                // ERROR node before the field; it is still the numbered field.
+                let numbered = children[..at].iter().rev().find_map(|c| {
+                    (c.kind_str() == "ERROR")
+                        .then(|| kids(*c).into_iter().find(|x| x.kind_str() == "integer_literal"))
+                        .flatten()
+                });
+                let field = match name
+                    .parse::<usize>()
+                    .ok()
+                    .or_else(|| numbered.and_then(|n| text(n, src).parse::<usize>().ok()))
+                {
+                    Some(i) => tuple_part(i),
+                    None => name.clone(),
                 };
+                let field_ty = numbered
+                    .and_then(|n| text(n, src).parse::<usize>().ok())
+                    .or_else(|| name.parse::<usize>().ok())
+                    .and_then(|i| rust_variant_part_type(p.by_field("type")?, i, src, anc));
                 let v = part(&base, field);
                 match f.by_field("pattern") {
-                    Some(inner) => rust_pattern_binds(inner, v, None, src, out, depth + 1),
+                    Some(inner) => rust_pattern_binds(inner, v, field_ty, src, anc, out, depth + 1),
+                    None if name != "_" && field_ty.is_some() => {
+                        let typed = first_type(field_ty.unwrap(), src).unwrap_or_default();
+                        out.push((name, typed, true));
+                    }
                     None if name != "_" => out.push((name, v.unwrap_or_default(), false)),
                     None => {}
                 }
@@ -3003,6 +3458,95 @@ fn rust_pattern_binds(
     }
 }
 
+/// The type a function parameter writes for the value a Rust pattern matches.
+fn rust_parameter_type<'t>(v: Node<'t>, src: &[u8], anc: &[Node<'t>]) -> Option<Node<'t>> {
+    let path = path_of(v, src)?;
+    let [name] = path.as_slice() else { return None };
+    for a in anc.iter().rev() {
+        let Some(params) = a.by_field("parameters") else { continue };
+        for p in kids(params).into_iter().filter(|p| p.kind_str() == "parameter") {
+            if p.by_field("pattern").is_some_and(|p| text(p, src) == *name) {
+                return p.by_field("type");
+            }
+        }
+    }
+    None
+}
+
+/// The written type of a pattern's scrutinee, including what `Vec<T>::pop`
+/// returns. The resolver still handles values whose type is not written here.
+fn rust_scrutinee_type<'t>(v: Node<'t>, src: &[u8], anc: &[Node<'t>]) -> Option<Node<'t>> {
+    if let Some(t) = rust_parameter_type(v, src, anc) {
+        return Some(t);
+    }
+    if v.kind_str() != "call_expression" {
+        return None;
+    }
+    let fun = v.by_field("function")?;
+    if fun.by_field("field").is_none_or(|f| text(f, src) != "pop") {
+        return None;
+    }
+    let receiver = fun.by_field("value")?;
+    first_type_argument(rust_parameter_type(receiver, src, anc)?)
+}
+
+/// The type of a tuple struct's or enum variant's `i`th field, read from its
+/// declaration in the same source tree (`E::X(n) | E::Y(n)`).
+fn rust_variant_part_type<'t>(
+    written: Node<'t>,
+    i: usize,
+    src: &[u8],
+    anc: &[Node<'t>],
+) -> Option<Node<'t>> {
+    let root = *anc.first()?;
+    let written_name = text(written, src);
+    let names: Vec<&str> = written_name.split("::").collect();
+    let (type_name, variant) = match names.as_slice() {
+        [one] => (*one, None),
+        [owner, variant] => (*owner, Some(*variant)),
+        _ => return None,
+    };
+    let mut stack = vec![root];
+    while let Some(n) = stack.pop() {
+        if matches!(n.kind_str(), "enum_item" | "struct_item")
+            && n.by_field("name").is_some_and(|name| text(name, src) == type_name)
+        {
+            let fields = if let Some(variant) = variant {
+                kids(n).into_iter().find_map(|body| {
+                    (body.kind_str() == "enum_variant_list")
+                        .then(|| {
+                            kids(body).into_iter().find(|v| {
+                                v.kind_str() == "enum_variant"
+                                    && v.by_field("name")
+                                        .is_some_and(|name| text(name, src) == variant)
+                            })
+                        })
+                        .flatten()
+                })
+            } else {
+                Some(n)
+            }?;
+            let list = kids(fields)
+                .into_iter()
+                .find(|c| c.kind_str() == "ordered_field_declaration_list")?;
+            return kids(list)
+                .into_iter()
+                .filter_map(|c| {
+                    if c.kind_str() == "field_declaration" {
+                        c.by_field("type")
+                    } else {
+                        (matches!(c.kind_str(), "type_identifier" | "primitive_type")
+                            || c.kind_str().ends_with("_type"))
+                        .then_some(c)
+                    }
+                })
+                .nth(i);
+        }
+        stack.extend(kids(n));
+    }
+    None
+}
+
 /// What a Rust pattern binds out of a value: `Some(p)` / `Ok(p)` is what the
 /// value holds once opened, `Slot::Full(a, b)` the fields of that variant.
 /// `Err(e)` and a pattern that names nothing bind nothing the source types.
@@ -3010,6 +3554,7 @@ fn held_by_pattern(
     p: Node,
     value: Option<&[String]>,
     src: &[u8],
+    anc: &[Node],
 ) -> Vec<(String, Vec<String>, bool)> {
     let mut p = p;
     while matches!(p.kind_str(), "reference_pattern" | "ref_pattern" | "mut_pattern") {
@@ -3028,7 +3573,7 @@ fn held_by_pattern(
             .is_some_and(|t| !matches!(text(t, src).as_str(), "Some" | "Ok" | "Err" | "None")))
     {
         let mut out = Vec::new();
-        rust_pattern_binds(p, value.map(<[String]>::to_vec), None, src, &mut out, 0);
+        rust_pattern_binds(p, value.map(<[String]>::to_vec), None, src, anc, &mut out, 0);
         return out;
     }
     if p.kind_str() != "tuple_struct_pattern" {
@@ -3059,10 +3604,9 @@ fn held_by_pattern(
             let mut path = value.to_vec();
             path.push(OPENED.into());
             // (`if let Some(x) = x`: the name goes on meaning what it meant)
-            name_of(*one)
-                .filter(|n| value != [n.clone()])
-                .map(|n| vec![(n, path, false)])
-                .unwrap_or_default()
+            let mut out = Vec::new();
+            rust_pattern_binds(*one, Some(path), None, src, anc, &mut out, 0);
+            out.into_iter().filter(|(name, _, _)| value != [name.clone()]).collect()
         }
         "Err" | "None" => untyped(&binds),
         _ => {
@@ -3187,6 +3731,21 @@ fn locals_of(n: Node, src: &[u8], in_params: bool) -> Vec<(String, Vec<String>, 
                 if name != "self" && name != "this" {
                     out.push((name, ty.clone(), true, field));
                 }
+            }
+        }
+        return out;
+    }
+    // A C# setter's implicit `value` parameter has the property's type and
+    // hides a field of the same name throughout the accessor body.
+    if k == "accessor_declaration"
+        && crate::parse::current() == Some(crate::lang::Lang::CSharp)
+        && n.child(0).is_some_and(|c| matches!(c.kind_str(), "set" | "init"))
+    {
+        if let Some(property) =
+            n.parent().and_then(|p| p.parent()).filter(|p| p.kind_str() == "property_declaration")
+        {
+            if let Some(ty) = property.by_field("type").and_then(|t| first_type(t, src)) {
+                out.push(("value".into(), ty, true, false));
             }
         }
         return out;
@@ -3414,10 +3973,17 @@ fn locals_of(n: Node, src: &[u8], in_params: bool) -> Vec<(String, Vec<String>, 
                                         c.kind_str(),
                                         "await_expression"
                                             | "try_expression"
+                                            | "conditional_expression"
+                                            | "conditional_access_expression"
+                                            | "array_creation_expression"
+                                            | "implicit_array_creation_expression"
                                             // (`var sut = Parser.Default`: what
                                             // the member holds)
                                             | "member_access_expression"
                                     )
+                                    || (c.kind_str() == "binary_expression"
+                                        && c.by_field("operator")
+                                            .is_some_and(|op| text(op, src) == "??"))
                             })
                         })
                         .or_else(beside);
@@ -3425,7 +3991,15 @@ fn locals_of(n: Node, src: &[u8], in_params: bool) -> Vec<(String, Vec<String>, 
                     let valued = value.and_then(|v| value_type(v, src));
                     match (&d_type, valued) {
                         (Some(t), _) => out.push((name, t.clone(), true, field)),
-                        (None, Some(t)) => out.push((name, t, cast, field)),
+                        (None, Some(t)) => {
+                            // With a class named `var` in scope, `var v = new var()`
+                            // declares that type; the value's path is not the
+                            // implicit-type keyword to discard.
+                            let named_var = crate::parse::current()
+                                == Some(crate::lang::Lang::CSharp)
+                                && t == ["var"];
+                            out.push((name, t, cast || named_var, field));
+                        }
                         // `val n = 5` in a function: a local all the same,
                         // which hides the outer name
                         _ if k == "property_declaration" && !field => {
@@ -3682,9 +4256,30 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         if path.is_empty() || path.last().is_some_and(|s| s == UNKNOWN || s.is_empty()) {
             return;
         }
-        let arity = (csharp && matches!(kind, RefKind::Type | RefKind::New))
-            .then(|| path.last().and_then(|name| written_arity(n, name, src)))
-            .flatten();
+        let arity = (csharp
+            && (matches!(kind, RefKind::Type | RefKind::New)
+                || (kind == RefKind::Call
+                    && path.len() >= 2
+                    && path[0].chars().next().is_some_and(|c| c.is_uppercase()))))
+        .then(|| {
+            let name = if kind == RefKind::Call { &path[0] } else { path.last()? };
+            // A call's reference node can be just `Make`; its receiver
+            // `Box<int>` is beside it in the enclosing member access.
+            let mut at = Some(n);
+            let mut depth = 0;
+            while let Some(x) = at {
+                if let Some(arity) = written_arity(x, name, src) {
+                    return Some(arity);
+                }
+                at = x.parent();
+                depth += 1;
+                if depth == 5 {
+                    break;
+                }
+            }
+            None
+        })
+        .flatten();
         refs.push(RefFact {
             line: line(n),
             kind,
@@ -3702,6 +4297,8 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             this_of: None,
             recv: None,
             byte: n.start_byte(),
+            delegate_params: Vec::new(),
+            delegate_type: None,
         });
     };
     // `(span node, name node, kind, from state_defs)`
@@ -3743,6 +4340,9 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
     let mut declared: Option<(usize, usize)> = None;
     let mut value_nodes: HashMap<usize, Option<(usize, usize)>> = HashMap::new();
     while let Some((n, depth)) = stack.pop() {
+        if !m.enabled(n, src) {
+            continue;
+        }
         for l in locals[stamped..].iter_mut().filter(|l| !l.field && l.until == 0) {
             l.until = until;
             l.scope = scope;
@@ -3855,6 +4455,19 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             imports.extend(found);
             continue;
         }
+        // C# `[assembly: Stamp]`: no declaration owns it; the file is its source.
+        if n.kind_str() == "global_attribute" {
+            for a in kids(n).into_iter().filter(|a| a.kind_str() == "attribute") {
+                if let Some(path) = a.by_field("name").and_then(|name| path_of(name, src)) {
+                    let arity = a.by_field("name").and_then(|name| {
+                        path.last().and_then(|last| written_arity(name, last, src))
+                    });
+                    let at = refs.len();
+                    push(&mut refs, a, RefKind::Decorator, path, "decorator", None);
+                    refs[at].arity = arity;
+                }
+            }
+        }
         // Rust `impl RequestBuilder<WithBody> { fn new() … }`: the impl's type
         // arguments, on each function of its body
         if n.kind_str() == "impl_item" {
@@ -3889,6 +4502,25 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 extras.push((n, name, kind, false));
             }
             extras.extend(m.state_defs(n, src).into_iter().map(|(a, b, k)| (a, b, k, true)));
+            // C# properties are added as extra definitions below. Their
+            // attributes still belong to the property at this source span.
+            if crate::parse::current() == Some(crate::lang::Lang::CSharp)
+                && n.kind_str() == "property_declaration"
+            {
+                let mut decos = Vec::new();
+                decorators(n, src, &mut decos);
+                for (p, args, arity) in decos {
+                    let at = refs.len();
+                    push(&mut refs, n, RefKind::Decorator, p.clone(), "decorator", None);
+                    refs[at].arity = arity;
+                    if args.is_some() {
+                        let at = refs.len();
+                        push(&mut refs, n, RefKind::New, p, "attribute_constructor", None);
+                        refs[at].args = args;
+                        refs[at].arity = arity;
+                    }
+                }
+            }
             let found = m.heritage_of(n, src);
             if !found.is_empty() {
                 let owner = m.heritage_owner(n, src);
@@ -3902,6 +4534,8 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             }
         }
         if let Some(&di) = by_node.get(&n.id()) {
+            facts.defs[di].private = m.private_def(n, src);
+            facts.defs[di].is_static = m.static_def(n, src);
             if let Some(o) = m.object_of(n, src) {
                 facts.defs[di].object = Some(o);
             }
@@ -3917,6 +4551,13 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 // `class Response<T>`: what a declaration's type arguments bind
                 facts.defs[di].type_params = type_params(n, src);
                 facts.defs[di].type_bounds = type_params_bounds(n, src).1;
+                if csharp {
+                    facts.defs[di].type_bounds_all =
+                        csharp_type_bounds(n, src, &facts.defs[di].type_params);
+                }
+                if rust {
+                    facts.defs[di].type_defaults = rust_type_defaults(n, src);
+                }
                 // `class UserRepo : Repo<User>`: what it binds its bases' to
                 facts.defs[di].base_targs = base_targs(n, src);
                 // Rust `struct Script(Arc<Mutex<State>>)`: its numbered fields
@@ -3945,6 +4586,17 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             // `type Either<L, A> = …`: its parameters are names of its own
             if facts.defs[di].kind == crate::facts::DefKind::TypeAlias {
                 facts.defs[di].type_params = type_params(n, src);
+                if n.kind_str() == "delegate_declaration" {
+                    facts.defs[di].plist = param_list(n, src);
+                    facts.defs[di].params = u8::try_from(facts.defs[di].plist.len()).ok();
+                }
+                // Rust `type Repos = Vec<Repo>`: iterating the alias yields
+                // the collection's element, not the alias itself.
+                if n.kind_str() == "type_item"
+                    && crate::parse::current() == Some(crate::lang::Lang::Rust)
+                {
+                    facts.defs[di].elem = written_elem(n, src);
+                }
                 // Go `type byName []*Command`, `type Header map[string][]string`:
                 // a defined collection type holds its element (and keys)
                 if matches!(n.kind_str(), "type_spec" | "type_alias")
@@ -3984,6 +4636,10 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 facts.defs[di].lambda_receiver = lambda_receiver(n, src);
                 facts.defs[di].type_params = type_params(n, src);
                 facts.defs[di].type_bounds = type_params_bounds(n, src).1;
+                if csharp {
+                    facts.defs[di].type_bounds_all =
+                        csharp_type_bounds(n, src, &facts.defs[di].type_params);
+                }
                 // Go `func (b Box[U]) Go(u U)`: the receiver's type arguments
                 // are the method's names for the type's parameters (bounded
                 // as the type's are: `type_param_around`)
@@ -3997,13 +4653,14 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 facts.defs[di].key = return_key(n, src);
                 facts.defs[di].targs = return_targs(n, src);
                 facts.defs[di].targ_elems = return_targ_elems(n, src);
-                facts.defs[di].rets = return_tuple(n, src);
+                (facts.defs[di].rets, facts.defs[di].ret_names) = return_tuple(n, src);
                 if let Some((inner, sealed)) = return_wraps(n, src) {
                     facts.defs[di].wraps = Some(inner);
                     facts.defs[di].sealed = sealed;
                 }
                 facts.defs[di].plist = param_list(n, src);
                 facts.defs[di].params = u8::try_from(facts.defs[di].plist.len()).ok();
+                facts.defs[di].rust_mut_self = rust && rust_mutable_receiver(n, src);
                 if let Some(v) = body_value(n) {
                     if let Some(path) = returned_path(v, src) {
                         note_return(&mut facts.defs[di], path);
@@ -4011,6 +4668,10 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     note_parts(&mut facts.defs[di], v, src);
                     note_members(&mut facts.defs[di], v, src);
                 }
+            }
+            if rust {
+                facts.defs[di].where_bounds = rust_where_bounds(n, src);
+                facts.defs[di].scope_lines = rust_item_scope(n);
             }
             if facts.defs[di].kind.is_class_like() {
                 let name = facts.defs[di].name.clone();
@@ -4022,12 +4683,20 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             }
             let mut decos = Vec::new();
             decorators(n, src, &mut decos);
-            for p in decos {
-                push(&mut refs, n, RefKind::Decorator, p, "decorator", Some(di));
+            for (p, args, arity) in decos {
+                let at = refs.len();
+                push(&mut refs, n, RefKind::Decorator, p.clone(), "decorator", Some(di));
+                refs[at].arity = arity;
+                if crate::parse::current() == Some(crate::lang::Lang::CSharp) && args.is_some() {
+                    let at = refs.len();
+                    push(&mut refs, n, RefKind::New, p, "attribute_constructor", Some(di));
+                    refs[at].args = args;
+                    refs[at].arity = arity;
+                }
             }
             // (a scope with parameters is one for them too: C# 14
             // `extension(RestRequest request) { … }`, whose members use `request`)
-            if is_callable(def.kind) || def.block {
+            if is_callable(def.kind) || def.block || n.kind_str() == "delegate_declaration" {
                 let mut types = Vec::new();
                 signature_types(n, src, &mut types);
                 for (p, ctx) in types {
@@ -4077,9 +4746,11 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                     locals.push(Local {
                                         name,
                                         path: Vec::new(),
+                                        tuple: Vec::new(),
                                         declared: false,
                                         field: false,
                                         assigned: false,
+                                        call_result: None,
                                         given: None,
                                         elem: None,
                                         value_args: Vec::new(),
@@ -4120,9 +4791,11 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                     locals.push(Local {
                                         name,
                                         path: Vec::new(),
+                                        tuple: Vec::new(),
                                         declared: false,
                                         field: false,
                                         assigned: false,
+                                        call_result: None,
                                         given: None,
                                         elem: None,
                                         value_args: Vec::new(),
@@ -4154,15 +4827,24 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             targs: own.map(|c| written_targs(c, src)).unwrap_or_default(),
                             name,
                             path,
+                            tuple: own
+                                .and_then(|c| c.by_field("type"))
+                                .map(|t| tuple_parts(t, src).0)
+                                .unwrap_or_default(),
                             declared,
                             field,
                             assigned: false,
+                            call_result: None,
                             given: None,
                             elem: None,
                             value_args: Vec::new(),
                             targ_elems: own.map(|c| written_targ_elems(c, src)).unwrap_or_default(),
                             key: own.and_then(|c| written_key(c, src)),
-                            written_head: None,
+                            // A predefined C# parameter type has no resolvable
+                            // value path; retain what the declaration writes.
+                            written_head: (facts.lang == Some(crate::lang::Lang::CSharp))
+                                .then(|| own.and_then(|c| written_head(c, src)))
+                                .flatten(),
                             from_def: Some(di),
                             byte: ps.start_byte(),
                             until: 0,
@@ -4207,9 +4889,11 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                     targs: own.map(|c| written_targs(c, src)).unwrap_or_default(),
                                     name,
                                     path,
+                                    tuple: Vec::new(),
                                     declared,
                                     field: true,
                                     assigned: false,
+                                    call_result: None,
                                     given: None,
                                     elem: None,
                                     value_args: Vec::new(),
@@ -4733,13 +5417,15 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 closures.push((body.start_byte(), body.end_byte(), params));
             }
             // `for (x in xs)`, `for x in xs`, `for _, x := range xs`
-            for (name, of) in loop_variable(n, src) {
+            for (name, of) in loop_variable(n, src, &anc) {
                 locals.push(Local {
                     name,
                     path: of,
+                    tuple: Vec::new(),
                     declared: false,
                     field: false,
                     assigned: false,
+                    call_result: None,
                     given: None,
                     elem: None,
                     value_args: Vec::new(),
@@ -4765,16 +5451,65 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             // `let (a, b) = f()`: each name is a part of what `f` returns
             let parts = destructured(n, src);
             if let Some((names, value)) = &parts {
-                if let Some(of) = value_type(*value, src) {
+                let of = value_type(*value, src);
+                let literal: Option<Vec<_>> = (value.kind_str() == "tuple_expression").then(|| {
+                    kids(*value)
+                        .into_iter()
+                        .map(|part| {
+                            // C# wraps each tuple element in `argument`.
+                            let part = (part.kind_str() == "argument")
+                                .then(|| kids(part).into_iter().last())
+                                .flatten()
+                                .unwrap_or(part);
+                            path_of(part, src)
+                        })
+                        .collect::<Vec<_>>()
+                });
+                let declared_parts = (n.kind_str() == "assignment_expression"
+                    && crate::parse::current() == Some(crate::lang::Lang::CSharp))
+                .then(|| {
+                    n.by_field("left")
+                        .map(kids)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|p| {
+                            let p = (p.kind_str() == "argument")
+                                .then(|| kids(p).into_iter().last())
+                                .flatten()
+                                .unwrap_or(p);
+                            p.by_field("type").and_then(|t| first_type(t, src)).unwrap_or_default()
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .filter(|ps| ps.len() == names.len() && ps.iter().all(|p| !p.is_empty()));
+                if of.is_some() || literal.is_some() {
                     for (i, name) in names.iter().enumerate().filter(|(_, n)| *n != "_") {
-                        let mut path = of.clone();
-                        path.push(tuple_part(i));
+                        let mut path = if let Some(part) =
+                            declared_parts.as_ref().and_then(|parts| parts.get(i)).cloned()
+                        {
+                            // `(Item a, Thing b) = p` writes each local's type.
+                            part
+                        } else if let Some(part) =
+                            literal.as_ref().and_then(|parts| parts.get(i)).cloned().flatten()
+                        {
+                            // A tuple literal's element is the value itself,
+                            // more direct than a part of the tuple's type.
+                            part
+                        } else if let Some(of) = &of {
+                            let mut path = of.clone();
+                            path.push(tuple_part(i));
+                            path
+                        } else {
+                            Vec::new()
+                        };
                         locals.push(Local {
                             name: name.clone(),
-                            path,
+                            path: std::mem::take(&mut path),
+                            tuple: Vec::new(),
                             declared: false,
                             field: false,
                             assigned: plain_assignment,
+                            call_result: None,
                             given: None,
                             elem: None,
                             value_args: Vec::new(),
@@ -4794,13 +5529,15 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 }
             }
             // `for (Pet pet : pets)`, `o is Pet p`, `if let Some(p) = e`
-            for (name, path, declared, range) in bound_by_pattern(n, src) {
+            for (name, path, declared, range) in bound_by_pattern(n, src, &anc) {
                 locals.push(Local {
                     name,
                     path,
+                    tuple: Vec::new(),
                     declared,
                     field: false,
                     assigned: false,
+                    call_result: None,
                     given: None,
                     elem: None,
                     value_args: Vec::new(),
@@ -4850,11 +5587,22 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 locals.push(Local {
                     name,
                     path,
+                    tuple: if declared { Vec::new() } else { rust_tuple_value_parts(n, src) },
                     declared,
                     field,
                     assigned: plain_assignment,
+                    call_result: (!declared)
+                        .then(|| n.by_field("value"))
+                        .flatten()
+                        .filter(|v| v.kind_str() == "closure_expression")
+                        .and_then(|v| v.by_field("body"))
+                        .and_then(|v| returned_path(v, src)),
                     given,
-                    elem: if declared { written_elem(n, src) } else { None },
+                    elem: if declared {
+                        written_elem(n, src)
+                    } else {
+                        rust_array_value_elem(n, src)
+                    },
                     value_args,
                     sealed: declared && written_sealed(n, src),
                     keyed: declared && written_keyed(n, src),
@@ -4880,12 +5628,68 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 });
             }
         }
+        // C# `p is { Name: "…", Home.City: "…" }`: the names before the
+        // colons are members of the pattern input. A typed recursive pattern
+        // supplies that type directly; otherwise it is the `is` input (or the
+        // value of a switch statement).
+        if facts.lang == Some(crate::lang::Lang::CSharp)
+            && n.kind_str() == "property_pattern_clause"
+        {
+            let pattern = anc.last().filter(|p| p.kind_str() == "recursive_pattern");
+            let receiver = pattern
+                .and_then(|p| p.by_field("type"))
+                .and_then(|t| first_type(t, src))
+                .or_else(|| {
+                    anc.iter()
+                        .find(|a| a.kind_str() == "is_pattern_expression")
+                        .and_then(|a| a.by_field("expression"))
+                        .and_then(|v| path_of(v, src))
+                })
+                .or_else(|| {
+                    anc.iter()
+                        .find(|a| matches!(a.kind_str(), "switch_statement" | "switch_expression"))
+                        .and_then(|a| a.by_field("value").or_else(|| kids(*a).into_iter().next()))
+                        .and_then(|v| path_of(v, src))
+                })
+                .filter(|p| !p.iter().any(|s| s == UNKNOWN));
+            if let Some(receiver) = receiver {
+                for sub in kids(n).into_iter().filter(|c| c.kind_str() == "subpattern") {
+                    if let Some(path) =
+                        kids(sub).into_iter().next().and_then(|member| path_of(member, src))
+                    {
+                        // Each dotted step reads its own member: resolving
+                        // `p.Home.City` must not leave `Person.Home` implicit.
+                        let mut full = receiver.clone();
+                        for member in path {
+                            full.push(member);
+                            push(
+                                &mut refs,
+                                sub,
+                                RefKind::Attr,
+                                full.clone(),
+                                "property_read",
+                                None,
+                            );
+                        }
+                    }
+                }
+            }
+        }
         // type arguments anywhere: `Deserialize<Person>()`, `IRequest<Envelope>`,
         // `List<Foo>` in a body (signatures repeat them; edges are unique)
         if matches!(n.kind_str(), "type_arguments" | "type_argument_list") {
+            // C# looks up every name of a base list outside the type being
+            // declared, including the arguments of a constructed base.
+            let context = if facts.lang == Some(crate::lang::Lang::CSharp)
+                && anc.iter().any(|a| a.kind_str() == "base_list")
+            {
+                "base_type_arg"
+            } else {
+                "generic_arg"
+            };
             let mut types = Vec::new();
             for c in kids(n) {
-                types_in(c, src, "generic_arg", &mut types);
+                types_in(c, src, context, &mut types);
             }
             for (p, ctx) in types {
                 push(&mut refs, n, RefKind::Type, p, ctx, None);
@@ -4927,6 +5731,13 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     }
                 }
             }
+            if let Some(path) = rust_try_from(n, src, &anc) {
+                let at = refs.len();
+                push(&mut refs, n, RefKind::Call, path, "operator", None);
+                if let Some(r) = refs.get_mut(at) {
+                    r.args = Some(1);
+                }
+            }
         }
         // (C# `a + b`, `-a`, `a++`, `a += b`: the user-defined operator of the
         // operand's type, the standard's 12.4.3 to 12.4.5; kept only where it
@@ -4940,7 +5751,11 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 let count = u8::try_from(args.len()).ok();
                 let hints: Vec<crate::facts::ArgFact> = args
                     .iter()
-                    .map(|a| crate::facts::ArgFact { label: None, kind: arg_kind(*a, src) })
+                    .map(|a| crate::facts::ArgFact {
+                        label: None,
+                        kind: arg_kind(*a, src),
+                        passing: None,
+                    })
                     .collect();
                 let mut seen: Vec<Vec<String>> = Vec::new();
                 for operand in operands {
@@ -4966,14 +5781,52 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         // 12.8.12.4; kept only where it resolves to one)
         if facts.lang == Some(crate::lang::Lang::CSharp) {
             if let Some((mut path, list, uses)) = csharp_indexer(n, src) {
-                path.push(INDEXER.into());
-                let args = u8::try_from(kids(list).iter().filter(|c| !is_comment(c)).count()).ok();
-                for context in uses {
+                let first = kids(list).into_iter().find(|c| !is_comment(c));
+                let value = first.and_then(|a| kids(a).into_iter().next().or(Some(a)));
+                let from_end = value.is_some_and(|v| {
+                    v.kind_str() == "prefix_unary_expression"
+                        && text(v, src).trim_start().starts_with('^')
+                });
+                let range = value.is_some_and(|v| v.kind_str() == "range_expression");
+                if from_end {
+                    // `b[^1]`: the translation reads Count and uses the int
+                    // indexer with Count - 1 (C# implicit index support).
+                    let mut count = path.clone();
+                    count.push("Count".into());
+                    push(&mut refs, n, RefKind::Read, count, "read", None);
+                }
+                if range {
+                    // `b[1..]`: the pattern-based translation calls
+                    // Slice(start, length), rather than the indexer.
+                    path.push("Slice".into());
                     let at = refs.len();
-                    push(&mut refs, n, RefKind::Call, path.clone(), context, None);
+                    push(&mut refs, n, RefKind::Call, path, "language_call", None);
                     if let Some(r) = refs.get_mut(at) {
-                        r.args = args;
-                        r.hints = arg_facts_of(Some(list), 0, src);
+                        r.args = Some(2);
+                        r.hints = (0..2)
+                            .map(|_| crate::facts::ArgFact {
+                                label: None,
+                                kind: crate::facts::Arg::Int,
+                                passing: None,
+                            })
+                            .collect();
+                    }
+                } else {
+                    path.push(INDEXER.into());
+                    let args =
+                        u8::try_from(kids(list).iter().filter(|c| !is_comment(c)).count()).ok();
+                    for context in uses {
+                        let at = refs.len();
+                        push(&mut refs, n, RefKind::Call, path.clone(), context, None);
+                        if let Some(r) = refs.get_mut(at) {
+                            r.args = args;
+                            r.hints = arg_facts_of(Some(list), 0, src);
+                            if from_end {
+                                if let Some(first) = r.hints.first_mut() {
+                                    first.kind = crate::facts::Arg::Int;
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -5026,7 +5879,10 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         // (C# `await c` calls the `GetAwaiter` of c's type, the standard's
         // 12.9.8.2; context `language_call`, kept only where it resolves to one)
         if facts.lang == Some(crate::lang::Lang::CSharp) && n.kind_str() == "await_expression" {
-            let of = kids(n).into_iter().find(|c| !is_comment(c)).and_then(|x| path_of(x, src));
+            let of = kids(n).into_iter().find(|c| !is_comment(c)).and_then(|x| {
+                path_of(x, src)
+                    .or_else(|| (x.kind_str() == "integer_literal").then(|| vec!["int".into()]))
+            });
             if let Some(mut path) = of.filter(|p| !p.iter().any(|s| s == UNKNOWN)) {
                 path.push("GetAwaiter".into());
                 let at = refs.len();
@@ -5288,6 +6144,66 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 r.args = args;
             }
         }
+        // A class named `var` makes the apparent implicit type of a local
+        // declaration an ordinary type name (`var v = new var()`).
+        if csharp
+            && matches!(n.kind_str(), "implicit_type" | "identifier")
+            && text(n, src) == "var"
+            && n.parent().is_some_and(|p| {
+                matches!(p.kind_str(), "local_variable_declaration" | "variable_declaration")
+            })
+            && facts.defs.iter().any(|d| d.kind.is_class_like() && d.name == "var")
+        {
+            push(&mut refs, n, RefKind::Type, vec!["var".into()], "declared", None);
+        }
+        // C# `nameof(Order.Total)`: its argument is bound as a name/member
+        // access, not evaluated. If a real method named nameof is in scope,
+        // the invocation still resolves to that method as usual.
+        if csharp && n.kind_str() == "invocation_expression" {
+            let is_nameof = n
+                .by_field("function")
+                .and_then(|f| path_of(f, src))
+                .is_some_and(|p| p == ["nameof"]);
+            if is_nameof {
+                if let Some(arg) = n
+                    .by_field("arguments")
+                    .map(kids)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .find(|a| !is_comment(a))
+                    .and_then(|a| kids(a).into_iter().find(|c| !is_comment(c)))
+                    .and_then(|a| path_of(a, src))
+                {
+                    push(&mut refs, n, RefKind::Attr, arg, "nameof", None);
+                }
+            }
+        }
+        // C# `Action<string> a = Handle` / `Func<int> f = r.Size`: a method
+        // group converted to the delegate type written on its declaration.
+        if csharp && matches!(n.kind_str(), "identifier" | "member_access_expression") {
+            let target = csharp_method_group_target(n, src);
+            let event = n.parent().is_some_and(|p| {
+                p.kind_str() == "assignment_expression"
+                    && p.by_field("right").is_some_and(|right| right.id() == n.id())
+                    && {
+                        let written = text(p, src);
+                        written.contains("+=") || written.contains("-=")
+                    }
+            });
+            if target.is_some() || event {
+                if let Some(path) = path_of(n, src) {
+                    let at = refs.len();
+                    push(&mut refs, n, RefKind::Indirect, path.clone(), "method_group", None);
+                    if let Some((params, delegate)) = target {
+                        refs[at].delegate_params = params;
+                        refs[at].delegate_type = delegate;
+                    }
+                    if event {
+                        push(&mut refs, n, RefKind::Attr, path, "event_method_group", None);
+                    }
+                }
+            }
+        }
         // `this::helper`, `Util::twice`, `::handle`: the function the
         // reference names; Kotlin `Foo::class`: the class
         if matches!(n.kind_str(), "callable_reference" | "method_reference") {
@@ -5364,6 +6280,21 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             push(&mut refs, n, RefKind::New, vec![head.to_string()], "constructor", None);
             if let Some(r) = refs.get_mut(at) {
                 r.args = passed.and_then(|n| u8::try_from(n).ok());
+            }
+        }
+        // C#: an instance constructor with no initializer calls the base's
+        // parameterless constructor implicitly (the standard's 15.11.2).
+        if n.kind_str() == "constructor_declaration"
+            && facts.lang == Some(crate::lang::Lang::CSharp)
+            && !kids(n).into_iter().any(|c| {
+                c.kind_str() == "constructor_initializer"
+                    || (c.kind_str() == "modifier" && text(c, src) == "static")
+            })
+        {
+            let at = refs.len();
+            push(&mut refs, n, RefKind::New, vec!["super".to_string()], "constructor", None);
+            if let Some(r) = refs.get_mut(at) {
+                r.args = Some(0);
             }
         }
         // PHP `Repo::class`: the class named
@@ -5665,9 +6596,11 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 locals.push(Local {
                     name,
                     path: ty,
+                    tuple: Vec::new(),
                     declared: true,
                     field: false,
                     assigned: false,
+                    call_result: None,
                     given: None,
                     elem: None,
                     value_args: Vec::new(),
@@ -5711,6 +6644,23 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         }
     }
     add_extras(&mut facts.defs, &extras, m, src);
+    // Extra definitions receive their indices only now. Attach a C#
+    // property's attribute refs to that property rather than its outer type.
+    if csharp {
+        for (di, def) in
+            facts.defs.iter().enumerate().filter(|(_, d)| d.kind == crate::facts::DefKind::Property)
+        {
+            for r in refs.iter_mut().filter(|r| {
+                r.from_def.is_none()
+                    && matches!(r.kind, RefKind::Decorator | RefKind::New)
+                    && (r.context == "decorator" || r.context == "attribute_constructor")
+                    && def.start_byte <= r.byte
+                    && r.byte < def.end_byte
+            }) {
+                r.from_def = Some(di);
+            }
+        }
+    }
     // Go `const ( A Color = iota; B )`: a spec with no type and no value
     // repeats the one before it, type and all (the spec's "Constant
     // declarations")
@@ -5813,7 +6763,10 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         locals.retain(|l| l.field || !named.iter().any(|(d, n)| *d == l.from_def && *n == l.name));
     }
     // one per (definition, name, field): a declared type over a guessed one
-    locals.retain(|l| !matches!(l.path.as_slice(), [t] if t == "var" || t == "auto" || t == "let"));
+    locals.retain(|l| {
+        !matches!(l.path.as_slice(), [t] if t == "var" || t == "auto" || t == "let")
+            || (facts.lang == Some(crate::lang::Lang::CSharp) && l.path == ["var"])
+    });
     locals.sort_by(|a, b| {
         (a.from_def, &a.name, !a.field, a.assigned, a.until, !a.declared).cmp(&(
             b.from_def,
@@ -6911,34 +7864,41 @@ pub fn tuple_index(seg: &str) -> Option<usize> {
 
 /// The parts of the tuple a type position names: `(A, B)` (Rust, Swift, C#,
 /// TS `[A, B]`), `Pair<A, B>`, `Triple`, `tuple[A, B]`, `Tuple<A, B>`.
-fn tuple_parts(t: Node, src: &[u8]) -> Vec<Vec<String>> {
+fn tuple_parts(t: Node, src: &[u8]) -> (Vec<Vec<String>>, Vec<String>) {
     let mut stack = vec![(t, 0)];
     while let Some((n, depth)) = stack.pop() {
         if n.kind_str() == "tuple_type" {
-            return kids(n)
-                .into_iter()
-                .filter(|c| !is_comment(c))
+            let items: Vec<Node> = kids(n).into_iter().filter(|c| !is_comment(c)).collect();
+            let parts = items
+                .iter()
                 .map(|c| {
-                    let ty = c.by_field("type").unwrap_or(c);
+                    let ty = c.by_field("type").unwrap_or(*c);
                     first_type(ty, src).unwrap_or_default()
                 })
                 .collect();
+            let names = items
+                .iter()
+                .map(|c| c.by_field("name").map(|n| text(n, src)).unwrap_or_default())
+                .collect();
+            return (parts, names);
         }
         if let Some((name, given)) = generic_args(n, src) {
             if matches!(name.as_str(), "Pair" | "Triple" | "tuple" | "Tuple" | "ValueTuple") {
-                return given.into_iter().map(|a| first_type(a, src).unwrap_or_default()).collect();
+                let parts =
+                    given.into_iter().map(|a| first_type(a, src).unwrap_or_default()).collect();
+                return (parts, Vec::new());
             }
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         }
         if depth < 3 && matches!(n.kind_str(), "type_annotation" | "type" | "nullable_type") {
             stack.extend(kids(n).into_iter().map(|c| (c, depth + 1)));
         }
     }
-    Vec::new()
+    (Vec::new(), Vec::new())
 }
 
 /// The parts of the tuple a callable declares it returns (Go: its results).
-fn return_tuple(def: Node, src: &[u8]) -> Vec<Vec<String>> {
+fn return_tuple(def: Node, src: &[u8]) -> (Vec<Vec<String>>, Vec<String>) {
     let mut cursor = def.walk();
     for (i, child) in def.children(&mut cursor).enumerate() {
         let result = match def.field_name_for_child(i as u32) {
@@ -6951,7 +7911,11 @@ fn return_tuple(def: Node, src: &[u8]) -> Vec<Vec<String>> {
                         c.by_field("type").and_then(|t| first_type(t, src)).unwrap_or_default()
                     })
                     .collect();
-                return if parts.len() >= 2 { parts } else { Vec::new() };
+                return if parts.len() >= 2 {
+                    (parts, Vec::new())
+                } else {
+                    (Vec::new(), Vec::new())
+                };
             }
             Some("result") => true,
             Some("type") => {
@@ -6969,7 +7933,7 @@ fn return_tuple(def: Node, src: &[u8]) -> Vec<Vec<String>> {
             return tuple_parts(child, src);
         }
     }
-    Vec::new()
+    (Vec::new(), Vec::new())
 }
 
 /// A declaration that takes a tuple apart (`let (a, b) = f()`, `val (a, b) =
@@ -6977,17 +7941,25 @@ fn return_tuple(def: Node, src: &[u8]) -> Vec<Vec<String>> {
 /// f()`): its names in order (`_` where none is bound) and its value.
 fn destructured<'t>(n: Node<'t>, src: &[u8]) -> Option<(Vec<String>, Node<'t>)> {
     let one = |c: Node| -> String {
-        let mut cur = c;
+        // C# tuple elements are arguments around their declaration / value.
+        let mut cur =
+            (c.kind_str() == "argument").then(|| kids(c).into_iter().last()).flatten().unwrap_or(c);
         for _ in 0..3 {
             if matches!(cur.kind_str(), "identifier" | "simple_identifier") {
                 return text(cur, src);
+            }
+            if let Some(name) = cur.by_field("name").and_then(|n| bound_name(n, src)) {
+                return name;
             }
             let ks: Vec<Node> = kids(cur).into_iter().filter(|x| !is_comment(x)).collect();
             match ks.last() {
                 Some(x)
                     if matches!(
                         cur.kind_str(),
-                        "mut_pattern" | "variable_declaration" | "pattern"
+                        "mut_pattern"
+                            | "variable_declaration"
+                            | "declaration_expression"
+                            | "pattern"
                     ) =>
                 {
                     cur = *x
@@ -7007,7 +7979,9 @@ fn destructured<'t>(n: Node<'t>, src: &[u8]) -> Option<(Vec<String>, Node<'t>)> 
                 | "pattern"
                 | "expression_list"
                 | "parenthesized_variable_designation"
-        ) {
+        ) && !(p.kind_str() == "tuple_expression"
+            && crate::parse::current() == Some(crate::lang::Lang::CSharp))
+        {
             return None;
         }
         let names: Vec<String> = kids(p).into_iter().filter(|c| !is_comment(c)).map(one).collect();
@@ -7015,6 +7989,9 @@ fn destructured<'t>(n: Node<'t>, src: &[u8]) -> Option<(Vec<String>, Node<'t>)> 
     };
     let (pattern, value) = match n.kind_str() {
         "let_declaration" => (n.by_field("pattern")?, n.by_field("value")?),
+        "assignment_expression" if crate::parse::current() == Some(crate::lang::Lang::CSharp) => {
+            (n.by_field("left")?, n.by_field("right")?)
+        }
         "assignment" | "short_var_declaration" => {
             let right = n.by_field("right")?;
             let right = if right.kind_str() == "expression_list" {
@@ -7235,6 +8212,47 @@ pub fn csharp_delegate_params(name: &str, args: &[Vec<String>]) -> Option<Vec<Ve
         "Action" | "Predicate" | "Comparison" | "EventHandler" => Some(args.to_vec()),
         "Converter" => Some(args.iter().take(1).cloned().collect()),
         _ => None,
+    }
+}
+
+/// The delegate parameters of a method group assigned in a typed C# variable
+/// declaration (`Action<string> a = Handle`). Primitive arguments are kept as
+/// written too, so `int` and `string` overloads remain distinguishable.
+type DelegateTarget = (Vec<Vec<String>>, Option<Vec<String>>);
+
+fn csharp_method_group_target(n: Node, src: &[u8]) -> Option<DelegateTarget> {
+    let ty = match n.parent() {
+        Some(declarator) if declarator.kind_str() == "variable_declarator" => {
+            if declarator.by_field("value").is_some_and(|v| v.id() != n.id())
+                || !kids(declarator).iter().any(|v| v.id() == n.id())
+            {
+                return None;
+            }
+            declarator
+                .parent()
+                .filter(|p| p.kind_str() == "variable_declaration")?
+                .by_field("type")?
+        }
+        Some(cast)
+            if cast.kind_str() == "cast_expression"
+                && cast.by_field("value").is_some_and(|v| v.id() == n.id()) =>
+        {
+            cast.by_field("type")?
+        }
+        // `new D(x.M)`: the constructed delegate supplies the method group's
+        // target signature just as a typed variable declaration does.
+        Some(argument) if argument.kind_str() == "argument" => argument
+            .parent()
+            .filter(|p| p.kind_str() == "argument_list")?
+            .parent()
+            .filter(|p| p.kind_str() == "object_creation_expression")?
+            .by_field("type")?,
+        _ => return None,
+    };
+    let (name, args) = split_generic(&text(ty, src));
+    match csharp_delegate_params(&name, &args) {
+        Some(params) => Some((params, None)),
+        None => Some((Vec::new(), path_of(ty, src))),
     }
 }
 
@@ -7744,6 +8762,36 @@ fn map_value(t: Node, src: &[u8]) -> Option<Vec<String>> {
         }
     }
     None
+}
+
+/// The operand types of an unannotated Rust tuple literal, in field order.
+fn rust_tuple_value_parts(node: Node, src: &[u8]) -> Vec<Vec<String>> {
+    if crate::parse::current() != Some(crate::lang::Lang::Rust) {
+        return Vec::new();
+    }
+    let Some(value) = node.by_field("value").filter(|v| v.kind_str() == "tuple_expression") else {
+        return Vec::new();
+    };
+    let parts: Option<Vec<_>> = kids(value).into_iter().map(|part| path_of(part, src)).collect();
+    parts.filter(|parts| parts.len() >= 2).unwrap_or_default()
+}
+
+/// The element type an unannotated Rust array literal gives its local. An
+/// unsuffixed integer element has Rust's default `i32` type. Keeping this in
+/// `elem`, rather than `path`, does not mistake the array for one element.
+fn rust_array_value_elem(node: Node, src: &[u8]) -> Option<Vec<String>> {
+    if crate::parse::current() != Some(crate::lang::Lang::Rust) {
+        return None;
+    }
+    let value = node.by_field("value")?;
+    if value.kind_str() != "array_expression" {
+        return None;
+    }
+    let first = kids(value).into_iter().next()?;
+    if first.kind_str() == "integer_literal" {
+        return Some(vec!["i32".to_string()]);
+    }
+    path_of(first, src)
 }
 
 /// The element type of the collection a declaration or a parameter is
@@ -8362,7 +9410,19 @@ fn pair_names(var: Node, src: &[u8]) -> Option<(String, String)> {
 /// The variables of a loop over a collection, and the paths of what they
 /// are: one name is what the iteration gives (`[*]`), two taken apart are a
 /// key or index and the value beside it (`[v]`), Go's `range` its own pair.
-fn loop_variable(n: Node, src: &[u8]) -> Vec<(String, Vec<String>)> {
+fn loop_variable(n: Node, src: &[u8], anc: &[Node]) -> Vec<(String, Vec<String>)> {
+    if crate::parse::current() == Some(crate::lang::Lang::Rust)
+        && n.kind_str() == "for_expression"
+        && n.by_field("pattern").is_some_and(|p| p.kind_str() != "identifier")
+        && (n.by_field("pattern").is_some_and(|p| pair_names(p, src).is_none())
+            || n.by_field("value").is_some_and(|v| {
+                rust_parameter_type(v, src, anc)
+                    .and_then(first_type_argument)
+                    .is_some_and(|t| t.kind_str() == "tuple_type")
+            }))
+    {
+        return Vec::new();
+    }
     loop_vars(n, src).unwrap_or_default()
 }
 
@@ -8437,8 +9497,8 @@ fn loop_vars(n: Node, src: &[u8]) -> Option<Vec<(String, Vec<String>)>> {
         }
         _ => return None,
     };
-    // (a Rust pattern of a loop other than a pair of names, `(k, v)` of a map
-    // or of `enumerate()`, is `bound_by_pattern`'s: each its part)
+    // (a Rust pattern of a loop other than a pair of names is
+    // `bound_by_pattern`'s; a typed pair is sorted out in `loop_variable`)
     if crate::parse::current() == Some(crate::lang::Lang::Rust)
         && var.kind_str() != "identifier"
         && pair_names(var, src).is_none()
@@ -8844,6 +9904,11 @@ fn add_blocks(
         defs.push(Def {
             owner_targs: Vec::new(),
             blanket: false,
+            private: false,
+            explicit_interface: false,
+            is_override: false,
+            is_new: false,
+            is_static: false,
             name: String::new(),
             qualname: String::new(),
             kind: crate::facts::DefKind::Other,
@@ -8873,10 +9938,12 @@ fn add_blocks(
             targ_elems: Vec::new(),
             base_targs: Vec::new(),
             rets: Vec::new(),
+            ret_names: Vec::new(),
             part_sealed: Vec::new(),
             sealed: false,
             elem: None,
             receiver: None,
+            rust_mut_self: false,
             anonymous: false,
             misread: false,
             block: true,
@@ -8894,6 +9961,9 @@ fn add_blocks(
             attrs: Vec::new(),
             type_params: Vec::new(),
             type_bounds: Vec::new(),
+            type_bounds_all: Vec::new(),
+            type_defaults: Vec::new(),
+            where_bounds: Vec::new(),
             node_id,
             start_byte: start,
             end_byte: end,
@@ -9017,9 +10087,25 @@ fn add_extras(
                 continue;
             }
         }
-        let qualname = match parent {
-            Some(p) => format!("{}.{name}", defs[p].qualname),
-            None => name.clone(),
+        // An associated const/static belongs to the impl's type, not to the
+        // module's bare-value namespace. Impl blocks have no Def of their own,
+        // so retain the same owner spelling as their methods.
+        let owner = (crate::parse::current() == Some(crate::lang::Lang::Rust) && kind.is_state())
+            .then(|| {
+                let mut around = node.parent();
+                while let Some(a) = around {
+                    if a.kind_str() == "impl_item" {
+                        return m.heritage_owner(a, src);
+                    }
+                    around = a.parent();
+                }
+                None
+            })
+            .flatten();
+        let qualname = match (&owner, parent) {
+            (Some(owner), _) => format!("{owner}.{name}"),
+            (None, Some(p)) => format!("{}.{name}", defs[p].qualname),
+            (None, None) => name.clone(),
         };
         // C, C++ `struct { … } ev;`, Go `DB struct { … }`: a field of an
         // anonymous struct type
@@ -9051,14 +10137,25 @@ fn add_extras(
             .and_then(|v| returned_path(v, src))
             .into_iter()
             .collect();
-        let scope_lines = block.and_then(|_| {
-            let around = node.parent()?.parent()?;
-            matches!(around.kind_str(), "do_block" | "block")
-                .then(|| (line(around), m.end_line(around)))
-        });
+        let scope_lines = if crate::parse::current() == Some(crate::lang::Lang::Rust) {
+            rust_item_scope(*node)
+        } else {
+            block.and_then(|_| {
+                let around = node.parent()?.parent()?;
+                matches!(around.kind_str(), "do_block" | "block")
+                    .then(|| (line(around), m.end_line(around)))
+            })
+        };
         defs.push(Def {
             owner_targs: Vec::new(),
             blanket: false,
+            private: m.private_def(*node, src),
+            explicit_interface: kids(*node)
+                .into_iter()
+                .any(|c| c.kind_str() == "explicit_interface_specifier"),
+            is_override: m.override_def(*node, src),
+            is_new: m.new_def(*node, src),
+            is_static: m.static_def(*node, src),
             name,
             qualname,
             kind: *kind,
@@ -9066,7 +10163,7 @@ fn add_extras(
             def_line,
             end_line: m.end_line(*node),
             parent,
-            owner: None,
+            owner,
             is_test: false,
             object: None,
             extra: true,
@@ -9090,8 +10187,10 @@ fn add_extras(
             targ_elems: written_targ_elems(*node, src),
             base_targs: Vec::new(),
             rets: Vec::new(),
+            ret_names: Vec::new(),
             part_sealed: Vec::new(),
             receiver: None,
+            rust_mut_self: false,
             anonymous: false,
             misread: false,
             block: false,
@@ -9109,6 +10208,9 @@ fn add_extras(
             attrs: Vec::new(),
             type_params: Vec::new(),
             type_bounds: Vec::new(),
+            type_bounds_all: Vec::new(),
+            type_defaults: Vec::new(),
+            where_bounds: Vec::new(),
             node_id: node.id(),
             start_byte: node.start_byte(),
             end_byte: node.end_byte(),

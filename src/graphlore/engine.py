@@ -268,12 +268,24 @@ def render_report(report: dict[str, Any], verbose: bool = False, update: bool = 
     communities = report.get("communities")
     if isinstance(communities, dict) and communities.get("count"):
         lines.append("  " + render_communities(communities))
-    errors = {k: v["parse_errors"] for k, v in langs.items() if v.get("parse_errors")}
+    errors = {k: v for k, v in langs.items() if v.get("parse_errors")}
     if errors:
-        lines.append(
-            "  parse errors (definitions found are partial): "
-            + ", ".join(f"{k} {_plural(v, 'file')}" for k, v in sorted(errors.items()))
-        )
+        rows = []
+        for lang, stats in sorted(errors.items()):
+            row = f"{lang} {_plural(stats['parse_errors'], 'file')} with error regions"
+            missing = stats.get("not_recovered", 0)
+            if missing:
+                row += (f"; {_plural(missing, 'definition')} not recovered in "
+                        f"{_plural(stats.get('not_recovered_files', 0), 'file')}")
+            elif lang == "c" and "not_recovered" in stats:
+                row += "; no unrecovered definitions detected"
+            rows.append(row)
+        lines.append("  parse errors: " + ", ".join(rows))
+    gaps = report.get("not_recovered") or []
+    if verbose:
+        for d in gaps:
+            lines.append(f"  not recovered: {d.get('language', '?')} "
+                         f"{d.get('path', '?')}:{d.get('line', '?')} {d.get('name', '?')}")
     not_read = report.get("not_read") or {}
     if not_read:
         lines.append(

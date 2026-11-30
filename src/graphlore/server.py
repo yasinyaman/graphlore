@@ -7323,8 +7323,8 @@ def graphlore_package_apis(
     touches a symbol listed here. First-party packages are left out
     (``first_party_skipped``). A lower bound: dynamic imports, getattr and
     ``import *`` are invisible; files in a language with no reader are counted in
-    ``not_read``. Python is read with ast; other languages need the [treesitter]
-    extra.
+    ``not_read``. Python is read with ast; the native engine reads every other
+    supported language from the same facts as its code graph.
 
     Args:
         package: One package in detail (files per symbol). Empty -> all packages.
@@ -7663,7 +7663,7 @@ def graphlore_routes(
     code whose requests reach it). A lower bound: dynamic registration and
     prefixes set in configuration are invisible; files in a language with no
     reader are counted in ``not_read``. Zero routes means no visibility, not no
-    routes. Non-Python files need the [treesitter] extra.
+    routes. Native graphs need no source parser or [treesitter] extra.
 
     Args:
         framework: Keep one framework label, e.g. "fastapi", "express", "spring",
@@ -7681,13 +7681,13 @@ def graphlore_routes(
     view = _scope_view(nodes, edges, scope, as_json, default_tests=False)
     if isinstance(view, str):
         return view
+    native = _native_routes(nodes)
     graph_files = {_norm_relpath(_node_file(n)) for n in nodes} - {""}
     in_scope = {_norm_relpath(_node_file(n)) for n in view.nodes} - {""}
-    files = sorted(in_scope | {
+    extra = set() if native else {
         f for f in _route_candidate_files(graph_files) if view.keeps_file(f)
-    })
-
-    native = _native_routes(nodes)
+    }
+    files = sorted(in_scope | extra)
     rows: list[dict[str, Any]] = (
         _graph_routes(nodes, edges, view) if native else [])
     server_import: bool | None = None  # does any JS/TS file import a server framework

@@ -76,6 +76,15 @@ fn file_facts(py: Python<'_>, src: &[u8], rel: &str) -> PyResult<String> {
     serde_json::to_string(&facts).map_err(|e| PyRuntimeError::new_err(e.to_string()))
 }
 
+/// External-package API uses of one file, as a JSON string. Python's reader
+/// stays in graphlore; every tree-sitter language shares the graph's facts.
+#[pyfunction]
+fn api_uses(py: Python<'_>, src: &[u8], rel: &str) -> PyResult<String> {
+    let src = src.to_vec();
+    let uses = py.detach(|| crate::api::from_facts(&crate::file_facts(&src, rel)));
+    serde_json::to_string(&uses).map_err(|e| PyRuntimeError::new_err(e.to_string()))
+}
+
 /// `(language, [extensions])` for every language the engine reads.
 #[pyfunction]
 fn languages() -> Vec<(&'static str, Vec<&'static str>)> {
@@ -158,6 +167,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(file_spans, m)?)?;
     m.add_function(wrap_pyfunction!(definition_spans, m)?)?;
     m.add_function(wrap_pyfunction!(file_facts, m)?)?;
+    m.add_function(wrap_pyfunction!(api_uses, m)?)?;
     m.add_function(wrap_pyfunction!(languages, m)?)?;
     Ok(())
 }

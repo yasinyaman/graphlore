@@ -36,7 +36,7 @@ graphlore is a Python MCP server (MCP Python SDK v2: `mcp.server.mcpserver.MCPSe
 - Set `read_only_hint` / `destructive_hint` on every tool to match what it does.
 - A tool that ranks or audits the graph takes `scope: str = ""` and goes through `_scope_view`; it reports `view.payload()` and wraps its text in `_with_note`, so what the scope left out (vendored/minified files, external nodes) is always stated.
 - A tool that lifts import edges to file level passes `ImportChecker().kind` (one instance per call) so each edge says when its import runs. What cannot be judged is kept as `unclassified`; no edge is rejected.
-- A new source reader covers every language the project already parses — Python via `ast`, the rest via tree-sitter, as in `apis.py` — or says per language why there is nothing to read. Don't add a Python-only analysis.
+- A new source reader covers every language the project already parses — Python via `ast`, the rest through native facts, as in `engine/src/api.rs` — or says per language why there is nothing to read. Don't add a Python-only analysis.
 - A row that prints its own `file:line` uses `labels.name(id)`, not `labels.get(id)`, so the location is shown once.
 - Every tool taking a node name resolves it with `_pick_node`, reports `_matched(key, picked)` and answers a miss with `_not_found` (adds `did_you_mean`); never `_resolve_node` directly.
 - A budget or limit that drops rows says so: `truncated` plus a count or the names left out, and a `hint` (`_cut_hint`). `graphlore_package_apis` / `graphlore_routes` count source files with no extractor in `not_read`.

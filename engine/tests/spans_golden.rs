@@ -295,7 +295,7 @@ fn properties_and_constants_are_extra_definitions() {
     let rs = "const MAX: usize = 3;\nfn f() { const LOCAL: u8 = 1; }\n";
     let facts = file_facts(rs.as_bytes(), "a.rs");
     let extra: Vec<&str> = facts.defs.iter().filter(|d| d.extra).map(|d| d.name.as_str()).collect();
-    assert_eq!(extra, ["MAX"]);
+    assert_eq!(extra, ["MAX", "LOCAL"]);
 }
 
 #[test]
@@ -388,6 +388,96 @@ fn c_a_macro_alone_on_a_line_is_no_type() {
     assert_eq!(quals("t.c", src), set(&["testA", "testB"]));
     let facts = file_facts(src.as_bytes(), "t.c");
     assert!(facts.refs.iter().any(|r| r.path.last().is_some_and(|n| n == "TEST_ASSERT")));
+}
+
+#[test]
+fn c_a_declarator_macro_does_not_swallow_the_functions_after_it() {
+    // nginx's ngx_string.c: an empty calling-convention macro between the
+    // return type and the name, then a clean function after three such headers.
+    let src = "u_char * ngx_cdecl\nngx_sprintf(u_char *buf, const char *fmt, ...)\n{\n    return ngx_vslprintf(buf, fmt);\n}\nu_char * ngx_cdecl\nngx_snprintf(u_char *buf, const char *fmt, ...)\n{\n    return ngx_vslprintf(buf, fmt);\n}\nu_char * ngx_cdecl\nngx_slprintf(u_char *buf, const char *fmt, ...)\n{\n    return ngx_vslprintf(buf, fmt);\n}\nu_char *\nngx_vslprintf(u_char *buf, const char *fmt)\n{\n    u_char *p;\n    int d;\n    p = buf;\n    d = 1;\n    return p + d;\n}\n";
+    assert_eq!(
+        quals("ngx_string.c", src),
+        set(&["ngx_sprintf", "ngx_snprintf", "ngx_slprintf", "ngx_vslprintf"])
+    );
+    assert_eq!(span("ngx_string.c", src, "ngx_vslprintf"), (16, 24, 16));
+    let facts = file_facts(src.as_bytes(), "ngx_string.c");
+    assert!(!facts.parse.has_error);
+    assert!(!facts
+        .defs
+        .iter()
+        .any(|d| matches!(d.name.as_str(), "p" | "d") && d.kind == DefKind::Variable));
+    assert!(facts.refs.iter().any(|r| {
+        r.path.last().is_some_and(|n| n == "ngx_vslprintf")
+            && r.from_def.is_some_and(|i| facts.defs[i].name == "ngx_sprintf")
+    }));
+}
+
+#[test]
+fn c_a_preprocessor_branch_inside_parameters_keeps_the_function() {
+    // nginx's ngx_ssl_parse_time: the directive lines go, the first branch
+    // (`const`) stays; declarations in the body are locals, never file state.
+    let src = "static time_t\nngx_ssl_parse_time(\n#if OPENSSL_VERSION_NUMBER > 0x10100000L\n    const\n#endif\n    ASN1_TIME *asn1time, ngx_log_t *log)\n{\n    int len;\n    long time;\n    len = 0;\n    time = len;\n    return time;\n}\nstatic int after(void)\n{\n    return 1;\n}\n";
+    assert_eq!(quals("ngx_event_openssl.c", src), set(&["ngx_ssl_parse_time", "after"]));
+    assert_eq!(span("ngx_event_openssl.c", src, "ngx_ssl_parse_time"), (1, 13, 1));
+    let facts = file_facts(src.as_bytes(), "ngx_event_openssl.c");
+    assert!(!facts.parse.has_error);
+    assert!(!facts
+        .defs
+        .iter()
+        .any(|d| matches!(d.name.as_str(), "asn1time" | "len" | "time")
+            && d.kind == DefKind::Variable));
+    assert!(facts.locals.iter().any(|l| l.name == "asn1time"
+        && l.from_def.is_some_and(|i| facts.defs[i].name == "ngx_ssl_parse_time")));
+}
+
+#[test]
+fn c_preprocessor_braces_split_across_two_groups_keep_the_function() {
+    // One #if opens the brace and a later, independent #if closes it.
+    let src = "static peer_t *\nget_peer(int which)\n{\n    peer_t *peer;\n    peer = 0;\n#if (NGX_HTTP_UPSTREAM_SID)\n    if (which) {\n#endif\n        peer = (peer_t *) 1;\n#if (NGX_HTTP_UPSTREAM_SID)\n    }\n#endif\n    return peer;\n}\nstatic int after(void)\n{\n    return 1;\n}\n";
+    assert_eq!(quals("round_robin.c", src), set(&["get_peer", "after"]));
+    assert_eq!(span("round_robin.c", src, "get_peer"), (1, 14, 1));
+    let facts = file_facts(src.as_bytes(), "round_robin.c");
+    assert!(!facts.parse.has_error);
+    assert!(!facts.defs.iter().any(|d| d.name == "peer" && d.kind == DefKind::Variable));
+}
+
+#[test]
+fn c_a_preprocessor_branch_inside_an_assignment_keeps_the_function() {
+    // nginx's ngx_epoll_init: keep the first value of the conditional
+    // expression and the continuation after #endif.
+    let src = "static ngx_int_t\nngx_epoll_init(void)\n{\n    int flags;\n    flags = 0;\n#if (NGX_HAVE_CLEAR_EVENT)\n    flags = NGX_USE_CLEAR_EVENT\n#else\n    flags = NGX_USE_LEVEL_EVENT\n#endif\n                  | NGX_USE_GREEDY_EVENT;\n    return flags;\n}\n";
+    assert_eq!(quals("ngx_epoll_module.c", src), set(&["ngx_epoll_init"]));
+    assert_eq!(span("ngx_epoll_module.c", src, "ngx_epoll_init"), (1, 13, 1));
+    assert!(!file_facts(src.as_bytes(), "ngx_epoll_module.c").parse.has_error);
+}
+
+#[test]
+fn c_preprocessor_continuations_and_labels_keep_the_functions() {
+    // nginx's resolver and least-conn/least-time upstream modules. A condition
+    // can continue with an operator after the conditional group, and a label
+    // alone inside #if still belongs to the statement after #endif.
+    let src = "static int\nresolver_like(int a, int b, int c)\n{\n    return a\n#if (NGX_HAVE_INET6)\n           && b\n#endif\n           && c;\n}\nstatic void\nlabelled(int again)\n{\n#if (NGX_HTTP_UPSTREAM_SID)\nretry:\n#endif\n    if (again) {\n        goto retry;\n    }\n}\nstatic int after(void)\n{\n    return 1;\n}\n";
+    assert_eq!(quals("resolver.c", src), set(&["resolver_like", "labelled", "after"]));
+    assert_eq!(span("resolver.c", src, "resolver_like"), (1, 9, 1));
+    assert_eq!(span("resolver.c", src, "labelled"), (10, 19, 10));
+    assert!(!file_facts(src.as_bytes(), "resolver.c").parse.has_error);
+}
+
+#[test]
+fn c_error_regions_and_unrecovered_definitions_are_counted_separately() {
+    // A comment inside an unknown lower-case declarator macro puts it outside
+    // the masking rules. The source scan still sees the function, so the report
+    // names it. A parse error inside another body does not itself count as loss.
+    let src = "u_char * ngx_/**/cdecl\nlost(u_char *buf, const char *fmt, ...)\n{\n    return buf;\n}\n#if VARIADIC\nvoid\nsame(int x)\n#else\nvoid\nsame(long x)\n#endif\n{\n}\nint\nkept(void)\n{\n    int x = ;\n    return x;\n}\n";
+    let facts = file_facts(src.as_bytes(), "broken.c");
+    assert!(facts.parse.has_error);
+    assert!(quals("broken.c", src).contains("kept"));
+    let missing: Vec<(&str, u32)> =
+        facts.parse.not_recovered.iter().map(|d| (d.name.as_str(), d.line)).collect();
+    assert_eq!(missing, [("lost", 2)], "conditional headers share one body");
+    // The report's source-level measurement covers .c files, not inline header
+    // definitions (whose layout follows different rules).
+    assert!(file_facts(src.as_bytes(), "broken.h").parse.not_recovered.is_empty());
 }
 
 #[test]

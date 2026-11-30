@@ -2631,8 +2631,9 @@ roadmap below, release B).
 6. **No CLI behind the CLI tools.** Done for the tools: `query`, `path` and
    `explain` are answered over graph.json in Python, community naming is MCP
    sampling or `graphlore_set_labels` only, and `graphlore://report` is made
-   from graph.json. Left: the package-API extractors moved into the language
-   modules (not a graphify dependency; `apis.py` reads either graph).
+   from graph.json. The package-API extractor is native too: `api.rs` reads the
+   same import and reference facts as the code graph, and `apis.py` retains only
+   the stdlib-ast Python reader and the public result conversion.
 7. **Native by default, in three releases.**
    - **A (done):** the `graphlore-engine` wheels on PyPI
      (`.github/workflows/engine-wheels.yml`: Linux x86-64 and ARM on glibc,

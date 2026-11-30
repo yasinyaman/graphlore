@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use rayon::prelude::*;
 use serde_json::{json, Map, Value};
 
+pub mod api;
 pub mod cache;
 pub mod community;
 pub mod coupling;
@@ -362,6 +363,7 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
     let mut known_hashes: Vec<Option<u64>> = Vec::new();
     let mut unreadable = Vec::new();
     let mut timed_out = Vec::new();
+    let mut not_recovered = Vec::new();
     report.incremental.cache = cached.is_some();
     for r in reads {
         match r {
@@ -383,6 +385,16 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
                     stats.files += 1;
                     stats.definitions += f.defs.len();
                     stats.parse_errors += usize::from(f.parse.has_error);
+                    stats.not_recovered += f.parse.not_recovered.len();
+                    stats.not_recovered_files += usize::from(!f.parse.not_recovered.is_empty());
+                    for d in &f.parse.not_recovered {
+                        not_recovered.push(report::NotRecovered {
+                            language: lang.name().to_string(),
+                            path: f.path.clone(),
+                            line: d.line,
+                            name: d.name.clone(),
+                        });
+                    }
                     report.files += 1;
                     report.definitions += f.defs.len();
                     if f.parse.timed_out {
@@ -401,6 +413,10 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
     drop(cached);
     (report.unreadable, report.unreadable_count) = report::sample(unreadable);
     (report.timed_out, report.timed_out_count) = report::sample(timed_out);
+    not_recovered.sort_by(|a, b| {
+        (&a.language, &a.path, a.line, &a.name).cmp(&(&b.language, &b.path, b.line, &b.name))
+    });
+    report.not_recovered = not_recovered;
 
     let mut assembled = graph::assemble::assemble(&facts);
     lap("assemble", &mut phases);

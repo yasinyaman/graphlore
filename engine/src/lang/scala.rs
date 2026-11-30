@@ -46,15 +46,25 @@ impl LanguageModule for Scala {
         if n.kind_str() != "import_declaration" {
             return None;
         }
-        let mut path = Vec::new();
+        let mut paths = vec![String::new()];
         let mut cursor = n.walk();
         for (i, c) in n.children(&mut cursor).enumerate() {
             if n.field_name_for_child(i as u32) == Some("path") && c.is_named() {
-                path.push(text(c, src));
+                let path = paths.last_mut().unwrap();
+                if !path.is_empty() {
+                    path.push('.');
+                }
+                path.push_str(&text(c, src));
+            } else if text(c, src) == "," {
+                paths.push(String::new());
             }
         }
-        let base = path.join(".");
-        let mut out = Vec::new();
+        let base = paths.pop().unwrap_or_default();
+        let mut out: Vec<ImportFact> = paths
+            .into_iter()
+            .filter(|path| !path.is_empty())
+            .map(|path| dotted_import(n, &path, false, None))
+            .collect();
         let mut selectors = false;
         for c in kids(n) {
             match c.kind_str() {

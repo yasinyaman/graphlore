@@ -99,11 +99,34 @@ pub struct Def {
     /// The type this definition belongs to when that is not its lexical parent:
     /// a Go receiver, a Rust `impl` target, C++ `Session::Get`, a Swift extension.
     pub owner: Option<String>,
+    /// C#: declared `private` (including `private protected`). Such a member is
+    /// a candidate only where its containing type's body can see it.
+    #[serde(default)]
+    pub private: bool,
+    /// C#: an explicit interface implementation, which is not a member of its
+    /// class under the bare method name (`void I.M()`).
+    #[serde(default)]
+    pub explicit_interface: bool,
+    /// C#: declared with `override`. Member lookup leaves it to the virtual
+    /// member it overrides; dispatch still reaches its body.
+    #[serde(default)]
+    pub is_override: bool,
+    /// C#: declared with `new`. It hides an inherited member but neither
+    /// overrides it nor replaces an interface mapping supplied by a base class.
+    #[serde(default)]
+    pub is_new: bool,
+    /// C#: declared with `static`; a receiver through a value cannot invoke it,
+    /// and a receiver through a type cannot invoke an instance overload.
+    #[serde(default)]
+    pub is_static: bool,
     /// The type an extension function or method is written for (Kotlin `fun
     /// Km.toSpec()`, C# `static R Name(this string s)`): a member of that type
     /// to its callers, a plain function where it is defined.
     #[serde(default)]
     pub receiver: Option<String>,
+    /// Rust: the method's receiver is written `&mut self`.
+    #[serde(default)]
+    pub rust_mut_self: bool,
     /// A class with no name of its own (Java `new Callback<T>() { … }`, a
     /// Kotlin `object : Listener { … }`), which goes by the type it
     /// implements: no name lookup finds it.
@@ -163,6 +186,18 @@ pub struct Def {
     /// `where T : Foo`): what a member asked of the parameter is a member of.
     #[serde(default)]
     pub type_bounds: Vec<Option<Vec<String>>>,
+    /// C#: every interface, class and type-parameter constraint of each type
+    /// parameter (`where T : IShape, ISized`), in declaration order.
+    #[serde(default)]
+    pub type_bounds_all: Vec<Vec<Vec<String>>>,
+    /// Rust: the default type of each type parameter (`<T = Config>`), used
+    /// only when the corresponding written type argument is absent.
+    #[serde(default)]
+    pub type_defaults: Vec<Option<Vec<String>>>,
+    /// Rust `where` predicates whose left side is a type, not necessarily a
+    /// bare type parameter (`Wrapper<T>: Show`, `T::Item: Show`, `Self: Shape`).
+    #[serde(default)]
+    pub where_bounds: Vec<(String, Vec<String>)>,
     /// The type parameters of a type that are bound by the type itself
     /// (`interface Builder<T : Builder<T>>`): a method that returns one
     /// returns the type it was called on.
@@ -264,6 +299,10 @@ pub struct Def {
     /// fields, in order; an empty path for a part with no type to name.
     #[serde(default)]
     pub rets: Vec<Vec<String>>,
+    /// C# tuple return element names (`(Repo left, Other right)`), aligned
+    /// with `rets`; unnamed elements use `Item1`, `Item2`, … instead.
+    #[serde(default)]
+    pub ret_names: Vec<String>,
     /// Which of those parts is a closed wrapper (a Rust tuple struct's
     /// `Arc<Mutex<State>>` field); empty when none is recorded.
     #[serde(default)]
@@ -456,6 +495,13 @@ pub struct Local {
     pub name: String,
     /// The type's path, or the constructor call's (`["Foo", "new"]`).
     pub path: Vec<String>,
+    /// Rust: what a closure assigned to this local returns when called. This
+    /// is deliberately not `path`: the local holds a callable, not its result.
+    #[serde(default)]
+    pub call_result: Option<Vec<String>>,
+    /// Rust: the operand types of the tuple literal assigned to this local.
+    #[serde(default)]
+    pub tuple: Vec<Vec<String>>,
     /// Written as the variable's type (parameter, field, `Foo x`), not
     /// guessed from what it is assigned.
     pub declared: bool,
@@ -583,6 +629,12 @@ pub struct RefFact {
     pub this_of: Option<Vec<String>>,
     #[serde(default)]
     pub byte: usize,
+    /// C# method group: the parameter types of the delegate it converts to.
+    #[serde(default)]
+    pub delegate_params: Vec<Vec<String>>,
+    /// C# method group: a project delegate type it is cast or assigned to.
+    #[serde(default)]
+    pub delegate_type: Option<Vec<String>>,
 }
 
 /// What types a Swift implicit member expression (`.name(…)`, the path
@@ -623,6 +675,9 @@ pub struct ParamFact {
     pub optional: bool,
     /// It takes any number of arguments (`vararg`, `...`, `params`).
     pub variadic: bool,
+    /// C#: the argument-passing mode written on it (`ref` or `in`).
+    #[serde(default)]
+    pub passing: Option<String>,
     /// Its type exactly as written, type arguments and all, without spaces
     /// (`IRequest<TResponse>`); empty where the grammar has no `type` field.
     #[serde(default)]
@@ -667,6 +722,9 @@ pub enum Arg {
 pub struct ArgFact {
     pub label: Option<String>,
     pub kind: Arg,
+    /// C#: `ref` or `in` written before the argument.
+    #[serde(default)]
+    pub passing: Option<String>,
 }
 
 /// Where the implicit receiver of a lambda comes from.
@@ -686,12 +744,23 @@ pub struct ReceiverScope {
     pub outer: Option<u16>,
 }
 
+/// A source-level function header whose body the parser did not recover.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct UnrecoveredDef {
+    pub name: String,
+    pub line: u32,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ParseStatus {
-    /// The tree has ERROR or MISSING nodes; the definitions found are partial.
+    /// The tree has ERROR or MISSING nodes. This alone does not mean a
+    /// definition was lost: the error can be confined to one expression.
     pub has_error: bool,
     /// The parse ran past its deadline and was abandoned.
     pub timed_out: bool,
+    /// C functions found by the source-level header scan but not by the parser.
+    #[serde(default)]
+    pub not_recovered: Vec<UnrecoveredDef>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -711,6 +780,13 @@ pub struct FileFacts {
     pub doc_mentions: Vec<DocMention>,
     pub test_regions: Vec<(u32, u32)>,
     pub imports: Vec<ImportFact>,
+    /// Rust `mod name;` declarations: file-backed modules local to this file.
+    #[serde(default)]
+    pub local_modules: Vec<String>,
+    /// Rust `#[path = "…"] mod name;`: the enclosing inline modules, declared
+    /// name and explicit file path. An unknown `cfg_attr` condition adds none.
+    #[serde(default)]
+    pub module_paths: Vec<(Vec<String>, String, String)>,
     /// `(local name, exported name)` for names a module exports under another
     /// name or as its default (JS/TS `export { a as b }`, `export default X`,
     /// `module.exports = X`).
@@ -794,6 +870,8 @@ impl FileFacts {
             doc_mentions: Vec::new(),
             test_regions: Vec::new(),
             imports: Vec::new(),
+            local_modules: Vec::new(),
+            module_paths: Vec::new(),
             exports: Vec::new(),
             ns_aliases: Vec::new(),
             inline_namespaces: Vec::new(),

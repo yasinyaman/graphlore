@@ -147,6 +147,40 @@ fn writes_atomically_and_skips_the_out_dir() {
 }
 
 #[test]
+fn c_error_regions_and_unrecovered_definitions_are_reported_separately() {
+    let tmp = std::env::temp_dir().join(format!("graphlore-engine-gaps-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+    std::fs::write(
+        tmp.join("broken.c"),
+        "u_char * ngx_/**/cdecl\nlost(u_char *buf, const char *fmt, ...)\n{\n    return buf;\n}\n",
+    )
+    .unwrap();
+    std::fs::write(tmp.join("partial.c"), "int\nkept(void)\n{\n    int x = ;\n    return x;\n}\n")
+        .unwrap();
+    let mut opts = BuildOptions::new(&tmp);
+    opts.out = Some(tmp.join("graphlore-out/graph.json"));
+    let report = graphlore_engine::build(&opts).unwrap();
+    let stats = &report.languages["c"];
+    assert_eq!((stats.parse_errors, stats.not_recovered, stats.not_recovered_files), (2, 1, 1));
+    assert_eq!(report.not_recovered.len(), 1);
+    let gap = &report.not_recovered[0];
+    assert_eq!(
+        (gap.language.as_str(), gap.path.as_str(), gap.line, gap.name.as_str()),
+        ("c", "broken.c", 2, "lost")
+    );
+
+    // The gaps are facts too: an unchanged incremental build reports the ones
+    // read back from the cache, not only those parsed in this process.
+    opts.incremental = true;
+    let cached = graphlore_engine::build(&opts).unwrap();
+    assert_eq!(cached.incremental.reused, 2);
+    assert_eq!(cached.languages["c"].not_recovered, 1);
+    assert_eq!(cached.not_recovered[0].path, "broken.c");
+    std::fs::remove_dir_all(&tmp).unwrap();
+}
+
+#[test]
 fn reads_names_saved_under_graphify_s_file_name() {
     let tmp = std::env::temp_dir().join(format!("graphlore-engine-labels-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);

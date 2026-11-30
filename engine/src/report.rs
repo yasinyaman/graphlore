@@ -11,7 +11,19 @@ pub const SAMPLE: usize = 20;
 pub struct LangStats {
     pub files: usize,
     pub definitions: usize,
+    /// Files with an ERROR or MISSING node, whether or not a definition was lost.
     pub parse_errors: usize,
+    /// Source-level function definitions the parser did not recover.
+    pub not_recovered: usize,
+    pub not_recovered_files: usize,
+}
+
+#[derive(Serialize)]
+pub struct NotRecovered {
+    pub language: String,
+    pub path: String,
+    pub line: u32,
+    pub name: String,
 }
 
 #[derive(Default, Serialize)]
@@ -30,6 +42,9 @@ pub struct BuildReport {
     /// `documents` edges: a document naming one definition of the project.
     pub doc_links: usize,
     pub languages: BTreeMap<String, LangStats>,
+    /// Every unrecovered definition, sorted by language, path and line. Unlike
+    /// the diagnostic samples this is not truncated: verbose output lists all.
+    pub not_recovered: Vec<NotRecovered>,
     /// Source files with an extension graphlore knows but no module reads.
     pub not_read: BTreeMap<String, usize>,
     pub too_large: Vec<String>,
