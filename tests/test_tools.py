@@ -11154,6 +11154,35 @@ def test_scip_adds_reads_and_writes_of_state(tmp_path, monkeypatch):
                      ("read", "use", "reads"), ("mark", "use", "writes")}
 
 
+def test_scip_member_is_not_a_namesake_outside_its_type(tmp_path, monkeypatch):
+    from graphlore import resolve
+
+    # Go's embedded field `Base` of `Svc` has no node; `var Base` three lines
+    # above it has the name and is not it
+    (tmp_path / "a.go").write_text(
+        "package m\n\nvar Base = 1\n\ntype Svc struct {\n\tInner\n}\n"
+        "func Use(s Svc) { _ = s.Base }\n", encoding="utf-8")
+
+    def node(nid, label, line, kind, end=None):
+        return {"id": nid, "label": label, "source_file": "a.go", "source_location": f"L{line}",
+                "file_type": "code", "end_line": end or line, "kind": kind}
+
+    nodes = [node("f", "a.go", 1, "file", 8), node("base", "Base", 3, "variable"),
+             node("svc", "Svc", 5, "struct", 7), node("use", "Use()", 8, "function")]
+    _write_graph(tmp_path, {"nodes": nodes, "links": [
+        {"source": "f", "target": t, "relation": "contains"} for t in ("base", "svc", "use")]})
+    occs = [_scip_occ(r, _GO + sym, roles=1) for r, sym in [
+        ([2, 4, 8], "Base."), ([4, 5, 8], "Svc#"), ([5, 1, 6], "Svc#Base."),
+        ([7, 5, 8], "Use().")]]
+    occs.append(_scip_occ([7, 24, 28], _GO + "Svc#Base.", roles=8))
+    (tmp_path / "index.scip").write_bytes(_scip_index(tmp_path, {"a.go": occs}))
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.delenv("GRAPHLORE_SCIP", raising=False)
+    server._GRAPH_CACHE.clear()
+    nodes, edges = server._nodes_edges(server._load_graph())
+    assert not [e for e in resolve._resolved(nodes, edges).edges if e.get("scip")]
+
+
 def _scip_shapes(tmp_path, monkeypatch, extra_links=()):
     """A Go interface, two types that satisfy it (one by embedding the other)
     and an index that says so, as scip-go does."""

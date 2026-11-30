@@ -256,6 +256,9 @@ def _apply_scip(nodes: list[dict], base: Resolved, index: Any) -> Resolved:
         name = scip.bare_name(symbol)
         # a constructor is named as its type, or (TypeScript) `constructor`
         wanted = {name, "constructor"} if scip.constructed_type(symbol) else {name}
+        # the nodes of the type a member hangs off (`…/Svc#Base.` is `…/Svc#`'s)
+        held_by = scip.owner_of(symbol) if name else ""
+        types = node_of(held_by) if held_by.endswith("#") else frozenset()
         for file, line in (index.defs_of(symbol) if name else []):
             best = None
             for n in by_file.get(file, []):
@@ -264,6 +267,11 @@ def _apply_scip(nodes: list[dict], base: Resolved, index: Any) -> Resolved:
                 try:
                     d = abs(int(_node_line(n)) - line)
                 except (TypeError, ValueError):
+                    continue
+                # a namesake a few lines off is the member only when its type
+                # holds it (Go's embedded field `util.Base` of `Svc` has no
+                # node, and `var Base` three lines above is not it)
+                if d and types and not any(holds(t, _node_id(n)) for t in types):
                     continue
                 if d <= _DEF_LINE_SLACK and (best is None or d < best[0]):
                     best = (d, _node_id(n))

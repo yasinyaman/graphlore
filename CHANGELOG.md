@@ -182,6 +182,11 @@ All notable changes to this project are documented here. The format is based on
 - **A SCIP document of a dotfile keeps its dot.** `.prettierrc.js` was read as
   `prettierrc.js`, a file the project does not have, so its uses were never
   checked against the source.
+- **A SCIP member is not a namesake outside its type.** A symbol of a type's
+  member with no node of its own (Go's embedded field `util.Base` of `Svc`)
+  was matched to a definition of the name a few lines away (`var Base`), and
+  its uses became edges to that. A node off the symbol's line is the member
+  only when the type holds it.
 
 ## [0.9.0] - 2026-11-29
 
