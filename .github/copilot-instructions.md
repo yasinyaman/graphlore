@@ -6,7 +6,7 @@ graphlore is a Python MCP server (MCP Python SDK v2: `mcp.server.mcpserver.MCPSe
 
 ## Checks
 
-- `ruff check .`, `mypy`, `pytest -q` (CI runs these on Python 3.10–3.12; keep code 3.10-compatible).
+- `ruff check .`, `mypy`, `pytest -q` (CI runs these on Python 3.10–3.12 with the engine built from `engine/`, not PyPI; keep code 3.10-compatible).
 - Do not run `ruff format .` across the repo: most files are not ruff-formatted and CI does not check formatting. Match the surrounding style.
 
 ## Layout
