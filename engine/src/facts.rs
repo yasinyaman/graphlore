@@ -127,6 +127,10 @@ pub struct Def {
     /// Rust: the method's receiver is written `&mut self`.
     #[serde(default)]
     pub rust_mut_self: bool,
+    /// Rust: a function written under `impl Trait for Type` (an inherent
+    /// `impl Type` after it in the file is not that trait's).
+    #[serde(default)]
+    pub trait_impl: bool,
     /// A class with no name of its own (Java `new Callback<T>() { … }`, a
     /// Kotlin `object : Listener { … }`), which goes by the type it
     /// implements: no name lookup finds it.
@@ -446,7 +450,8 @@ pub struct ImportFact {
     /// Rust `pub use`: what it imports, the module passes on.
     #[serde(default)]
     pub public: bool,
-    #[serde(skip)]
+    /// Where the import is written: resolution reads it (the inline module a
+    /// Rust `use` belongs to), so it is kept in the facts cache.
     pub byte: usize,
     /// Rust: the block a `use` is written in (`fn f() { use m::g; … }`), whose
     /// names only it sees; `None` for a `use` of the module.

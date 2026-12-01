@@ -1,6 +1,6 @@
 {
- "passed": 1495,
- "total": 1495,
+ "passed": 1506,
+ "total": 1506,
  "cases": [
   {
    "id": "python/module-function",
@@ -8968,6 +8968,72 @@
   },
   {
    "id": "rust/macro-argument-sees-invocation-site",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "rust/edition-inherited-from-the-workspace",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "rust/edition-2015-use-of-a-dependency-crate",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "rust/super-glob-in-a-file-module",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "rust/super-name-in-a-file-module",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "rust/variant-has-its-enums-visibility",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "rust/inline-modules-each-import-a-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "rust/inherent-impl-below-a-trait-impl",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "rust/private-item-of-a-parent-file-module",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "rust/prelude-trait-method-needs-no-use",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "rust/trait-object-function-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "rust/module-path-beside-a-function",
    "ok": true,
    "missing": [],
    "unwanted": []

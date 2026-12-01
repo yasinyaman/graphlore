@@ -25,7 +25,7 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-11-30 with graphlore-engine 0.5.81: **1495 of 1495 rules hold**
+Measured 2026-12-01 with graphlore-engine 0.5.81 (source, after its published wheel): **1506 of 1506 rules hold**
 (356 of the first 406 with 0.5.45). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
@@ -1255,11 +1255,11 @@ Found by: the specification 39, a compiler 8, comparison 6, the grammar 1, the l
 | a namespace-qualified attribute name finds the suffixed class in that namespace only | `attribute-qualified-name` | – | yes |
 | a generic attribute's type arguments choose the class of that arity, not the non-generic class of the same name | `attribute-generic-arity` | 11– | yes |
 
-### rust (285 of 285)
+### rust (296 of 296)
 
 The Rust Reference, 'Names' (name resolution, scopes, paths), 'Method call expressions', 'Field access expressions'.
 
-Found by: the specification 37, a compiler 17, comparison 6, the grammar 2, the language's own tools 15, a sweep of them 208. With the place it was read in the language's own tools: 230.
+Found by: the specification 37, a compiler 28, comparison 6, the grammar 2, the language's own tools 15, a sweep of them 208. With the place it was read in the language's own tools: 241.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -1548,6 +1548,17 @@ Found by: the specification 37, a compiler 17, comparison 6, the grammar 2, the 
 | a name bound in a struct pattern nested in a struct pattern is typed by the field it sits at | `nested-struct-pattern-binding-type` | – | yes |
 | names of a tuple pattern matched against a tuple expression of locals are typed by the operand at their position | `match-on-a-tuple-expression` | – | yes |
 | a function named in a macro's arguments is looked up at the invocation site: the nested `helper` beats the top-level one | `macro-argument-sees-invocation-site` | – | yes |
+| `edition.workspace = true` takes `[workspace.package] edition`: `use b::Glob;` is crate b's Glob, not a crate-relative path of edition 2015 | `edition-inherited-from-the-workspace` | – | yes |
+| edition 2015: `use b::Glob;` whose `b` the crate root does not have is the crate b | `edition-2015-use-of-a-dependency-crate` | –2015 | yes |
+| `use super::*;` in `mod tests` of a file module binds that file's items, private ones too | `super-glob-in-a-file-module` | – | yes |
+| `use super::{helper, Stepper};` in `mod tests` binds the parent's items, an inline module inheriting nothing else | `super-name-in-a-file-module` | – | yes |
+| an enum variant written with no visibility is as visible as its enum: `CaseMode::Smart` from another module | `variant-has-its-enums-visibility` | – | yes |
+| two inline modules of a file each `use` a name the file also imports: each module's own import is the one | `inline-modules-each-import-a-name` | – | yes |
+| a method of `impl Type` written below an `impl Trait for Type` is inherent, callable without the trait in scope | `inherent-impl-below-a-trait-impl` | – | yes |
+| a private item of `flags/mod.rs` is visible in `flags/defs.rs`, a descendant module | `private-item-of-a-parent-file-module` | – | yes |
+| `Error::from(e)` with `impl From<io::Error> for Error`: From is in the prelude, its impl's method is the call | `prelude-trait-method-needs-no-use` | – | yes |
+| `dyn Fn(&DirEntry) -> bool + Send` writes DirEntry and the result type | `trait-object-function-type` | – | yes |
+| `use crate::agent::Agent;` beside `pub fn agent()` in the crate root: a module path's names are modules | `module-path-beside-a-function` | – | yes |
 
 ### swift (52 of 52)
 
@@ -1783,4 +1794,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-1495 of 1495 rules hold
+1506 of 1506 rules hold
