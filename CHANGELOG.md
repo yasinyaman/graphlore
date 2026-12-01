@@ -17,6 +17,9 @@ All notable changes to this project are documented here. The format is based on
   In Ruby a bare call no longer guesses a module method of the same name.
 
 ### Changed
+- **The Action's description fits the GitHub Marketplace** (`action.yml`):
+  115 characters instead of 219, under the Marketplace's 125. `docs/review.md`
+  pins the Action to `v0.9.0`.
 - **C#'s binding and overload rules are covered end to end** (native engine
   0.5.82): all 397 C# conformance cases hold. Member lookup now respects static
   versus instance receivers, overrides and inaccessible candidates; overloads
