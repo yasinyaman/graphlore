@@ -18,7 +18,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 - **C#'s binding and overload rules are covered end to end** (native engine
-  0.5.81): all 397 C# conformance cases hold. Member lookup now respects static
+  0.5.82): all 397 C# conformance cases hold. Member lookup now respects static
   versus instance receivers, overrides and inaccessible candidates; overloads
   use argument types, passing modes, generic constraints, `params` expanded
   form and null conversion specificity. Generic results are inferred from
@@ -140,7 +140,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 - **Rust graphs no longer regress against the published engine 0.5.81**
-  (native engine, unreleased source). On ripgrep, read against
+  (native engine 0.5.82). On ripgrep, read against
   rust-analyzer's SCIP index, precision is back to 99.7% (it had fallen to
   96.6%) and recall is 87.3% (73.4%; the published wheel gives 85.9%); on
   ureq recall outside `#[cfg(feature = "…")]` code is level with the wheel.
