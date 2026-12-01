@@ -1,7 +1,7 @@
 name: graphlore review
 description: >-
-  Review pull requests by their code graph: changed definitions, dependents,
-  tests, import cycles and layer rules. Offline.
+  Code-graph PR review: touched definitions, dependents, tests, new import
+  cycles and layer violations. 14 languages.
 author: yasinyaman
 branding:
   icon: git-pull-request
