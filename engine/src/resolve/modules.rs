@@ -132,11 +132,22 @@ fn toml_value(src: &str, section: &str, key: &str) -> Option<String> {
         }
         if let Some((k, v)) = t.split_once('=') {
             if k.trim() == key {
-                return Some(v.trim().trim_matches('"').trim_matches('\'').to_string());
+                // (a quoted value ends at its closing quote: `"2021"  # note`)
+                let v = v.trim();
+                let v = match v.chars().next() {
+                    Some(q @ ('"' | '\'')) => v[1..].find(q).map_or(v, |end| &v[..end + 2]),
+                    _ => v,
+                };
+                return Some(v.trim_matches('"').trim_matches('\'').to_string());
             }
         }
     }
     None
+}
+
+/// A Cargo `edition` value that is the 2015 edition (or none this engine knows).
+fn edition_2015(edition: &str) -> bool {
+    !matches!(edition, "2018" | "2021" | "2024")
 }
 
 impl ModuleSystems {
@@ -145,6 +156,10 @@ impl ModuleSystems {
         // Rust crates whose root file the manifest names (`[[bin]] path =
         // "crates/core/main.rs"`): its directory and the file
         let mut rs_roots: Vec<(String, String)> = Vec::new();
+        // Cargo manifests: the edition a workspace gives its members, and the
+        // crates that take theirs from it
+        let mut rs_workspace_editions: Vec<(String, bool)> = Vec::new();
+        let mut rs_inherited: Vec<String> = Vec::new();
         for (rel, _) in &p.manifests {
             let base = rel.rsplit('/').next().unwrap_or(rel);
             let dir = dir_of(rel).to_string();
@@ -195,10 +210,25 @@ impl ModuleSystems {
                 }
                 "Cargo.toml" => {
                     if let Some(src) = read_manifest(p, rel) {
-                        let old = toml_value(&src, "package", "edition").as_deref() != Some("2018")
-                            && toml_value(&src, "package", "edition").as_deref() != Some("2021")
-                            && toml_value(&src, "package", "edition").as_deref() != Some("2024");
-                        m.rs_2015.push((dir.clone(), old));
+                        if let Some(e) = toml_value(&src, "workspace.package", "edition") {
+                            rs_workspace_editions.push((dir.clone(), edition_2015(&e)));
+                        }
+                        // (a virtual manifest, `[workspace]` alone, is no crate)
+                        if toml_value(&src, "package", "name").is_some() {
+                            match toml_value(&src, "package", "edition") {
+                                Some(e) if e.starts_with('{') && e.contains("workspace") => {
+                                    rs_inherited.push(dir.clone());
+                                }
+                                Some(e) => m.rs_2015.push((dir.clone(), edition_2015(&e))),
+                                None if toml_value(&src, "package", "edition.workspace")
+                                    .is_some_and(|v| v == "true") =>
+                                {
+                                    rs_inherited.push(dir.clone());
+                                }
+                                // rustc's default without an `edition` key
+                                None => m.rs_2015.push((dir.clone(), true)),
+                            }
+                        }
                         let name = toml_value(&src, "lib", "name")
                             .or_else(|| toml_value(&src, "package", "name"));
                         if let Some(name) = name {
@@ -229,6 +259,18 @@ impl ModuleSystems {
                 }
                 _ => {}
             }
+        }
+        // `edition.workspace = true`: the edition `[workspace.package]` states in
+        // the nearest manifest at or above the crate. A workspace root outside
+        // the project says nothing; a crate that inherits is no 2015 crate
+        // then (inheritance is younger than the 2021 edition).
+        for dir in rs_inherited {
+            let old = rs_workspace_editions
+                .iter()
+                .filter(|(ws, _)| ws.is_empty() || dir == *ws || dir.starts_with(&format!("{ws}/")))
+                .max_by_key(|(ws, _)| ws.len())
+                .is_some_and(|(_, old)| *old);
+            m.rs_2015.push((dir, old));
         }
         m.go_modules.sort_by_key(|(path, _)| std::cmp::Reverse(path.len()));
         m.tsconfigs.sort_by_key(|t| std::cmp::Reverse(t.dir.len()));
@@ -368,6 +410,11 @@ impl ModuleSystems {
             m.rs_mod.insert(target, (key, logical));
         }
         m
+    }
+
+    /// A Rust file's crate and module path in it.
+    pub(super) fn rust_module(&self, f: usize) -> Option<(&str, &[String])> {
+        self.rs_mod.get(&f).map(|(k, path)| (k.as_str(), path.as_slice()))
     }
 
     pub fn crate_of(&self, f: usize) -> Option<&str> {
@@ -815,7 +862,7 @@ fn rust_path(p: &Project, f: usize, segs: &[String]) -> ModRes {
         Some(x) => x.clone(),
         None => return ModRes::Missing,
     };
-    let mut t = match first.as_str() {
+    let t = match first.as_str() {
         "crate" => match crate_root(p, f) {
             Some(t) => t,
             None => return ModRes::Missing,
@@ -847,7 +894,14 @@ fn rust_path(p: &Project, f: usize, segs: &[String]) -> ModRes {
             return walk(p, Target::Module(files), r);
         }
         name => {
-            if let Some(t) = p.member(&Target::Module(vec![f]), name, 0) {
+            let here = Target::Module(vec![f]);
+            if let Some(t) = p.member(&here, name, 0).map(|t| match &t {
+                // (`agent` beside `fn agent()`: the module, as in `rust_segment`)
+                Target::Def(r) if p.def(*r).kind.is_callable() => {
+                    submodule(p, &[f], name).unwrap_or(t)
+                }
+                _ => t,
+            }) {
                 t
             } else if let Some(k) = p
                 .modsys
@@ -864,8 +918,38 @@ fn rust_path(p: &Project, f: usize, segs: &[String]) -> ModRes {
             }
         }
     };
-    for s in rest {
-        match p.member(&t, s, 2) {
+    walk(p, t, rest)
+}
+
+/// Edition 2015: a `use` path starts at the crate root. A first name the
+/// root does not have is a crate (`extern crate` puts it there, and the
+/// engine reads no such binding): the project's own, or a library.
+fn rust_2015_path(p: &Project, f: usize, segs: &[String]) -> ModRes {
+    let mut rooted = vec!["crate".to_string()];
+    rooted.extend(segs.iter().cloned());
+    let found = rust_path(p, f, &rooted);
+    if matches!(found, ModRes::Target(_)) {
+        return found;
+    }
+    let Some((first, rest)) = segs.split_first() else { return found };
+    if crate_root(p, f).is_some_and(|root| p.member(&root, first, 0).is_some()) {
+        return found;
+    }
+    let krate = p
+        .modsys
+        .rs_crates_in
+        .get(&(p.repo[f].clone(), first.clone()))
+        .or_else(|| p.modsys.rs_crates.get(first.as_str()))
+        .and_then(|k| p.modsys.rs_files.get(&(k.clone(), Vec::new())));
+    match krate {
+        Some(fs) => walk(p, Target::Module(fs.clone()), rest),
+        None => ModRes::Ext(first.clone()),
+    }
+}
+
+fn walk(p: &Project, mut t: Target, segs: &[String]) -> ModRes {
+    for s in segs {
+        match rust_segment(p, &t, s) {
             Some(x) => t = x,
             None => return ModRes::Missing,
         }
@@ -873,14 +957,21 @@ fn rust_path(p: &Project, f: usize, segs: &[String]) -> ModRes {
     ModRes::Target(t)
 }
 
-fn walk(p: &Project, mut t: Target, segs: &[String]) -> ModRes {
-    for s in segs {
-        match p.member(&t, s, 2) {
-            Some(x) => t = x,
-            None => return ModRes::Missing,
+/// One name of a Rust module path (what a `use` imports from, or a module it
+/// imports): a module is in the type namespace, so a module of the name comes
+/// before a function of it (`mod agent;` beside `pub fn agent()`:
+/// `use crate::agent::Agent;` is the module's, r[names.namespaces.kinds]).
+fn rust_segment(p: &Project, t: &Target, name: &str) -> Option<Target> {
+    let found = p.member(t, name, 2);
+    let callable = matches!(&found, Some(Target::Def(r)) if p.def(*r).kind.is_callable());
+    if callable {
+        if let Target::Module(files) = t {
+            if let Some(sub) = submodule(p, files, name) {
+                return Some(sub);
+            }
         }
     }
-    ModRes::Target(t)
+    found
 }
 
 // ---- C / C++, Ruby, PHP files ------------------------------------------------
@@ -943,14 +1034,18 @@ pub fn resolve_import(p: &Project, fam: Family, f: usize, imp: &ImportFact) -> M
             }
         }
         Family::Rust => {
-            let mut segs: Vec<String> =
+            let segs: Vec<String> =
                 imp.module.split("::").filter(|s| !s.is_empty()).map(String::from).collect();
             let old = p.modsys.rust_2015(p, f);
             if segs.is_empty() && imp.form == ImportForm::From {
                 // `use foo;`: foo is the thing imported, a module or a crate
                 let name = imp.names.first().map(|n| n.0.clone()).unwrap_or_default();
-                let path = if old { vec!["crate".to_string(), name] } else { vec![name] };
-                return match rust_path(p, f, &path) {
+                let found = if old {
+                    rust_2015_path(p, f, std::slice::from_ref(&name))
+                } else {
+                    rust_path(p, f, std::slice::from_ref(&name))
+                };
+                return match found {
                     ModRes::Target(t) => ModRes::Target(Target::Module(match t {
                         Target::Module(fs) => fs,
                         _ => vec![f],
@@ -963,7 +1058,7 @@ pub fn resolve_import(p: &Project, fam: Family, f: usize, imp: &ImportFact) -> M
                     !matches!(s.as_str(), "crate" | "self" | "super" | "std" | "core" | "alloc")
                 })
             {
-                segs.insert(0, "crate".to_string());
+                return rust_2015_path(p, f, &segs);
             }
             // (2018: `use m::f;` in `mod a { … }` is `a`'s own `m` first)
             if !old && !imp.within.is_empty() {

@@ -600,7 +600,10 @@ fn types_in(
         {
             let children = kids(node);
             let principal = if k == "dynamic_type" {
-                children.into_iter().find(|c| TYPE_KINDS.contains(&c.kind_str()))
+                // (`dyn Fn(&DirEntry) -> bool`: the trait is a function type,
+                // whose parameter and result types are written in it)
+                node.by_field("trait")
+                    .or_else(|| children.into_iter().find(|c| TYPE_KINDS.contains(&c.kind_str())))
             } else {
                 children.into_iter().next()
             };
@@ -4487,11 +4490,13 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 t.kind_str() == "type_identifier"
                     && type_params(n, src).iter().any(|p| *p == text(t, src))
             });
-            if !targs.is_empty() || blanket {
+            let of_trait = n.by_field("trait").is_some();
+            if !targs.is_empty() || blanket || of_trait {
                 for item in n.by_field("body").map(kids).unwrap_or_default() {
                     if let Some(&di) = by_node.get(&item.id()) {
                         facts.defs[di].owner_targs = targs.clone();
                         facts.defs[di].blanket = blanket;
+                        facts.defs[di].trait_impl = of_trait;
                     }
                 }
             }
@@ -9944,6 +9949,7 @@ fn add_blocks(
             elem: None,
             receiver: None,
             rust_mut_self: false,
+            trait_impl: false,
             anonymous: false,
             misread: false,
             block: true,
@@ -10191,6 +10197,7 @@ fn add_extras(
             part_sealed: Vec::new(),
             receiver: None,
             rust_mut_self: false,
+            trait_impl: false,
             anonymous: false,
             misread: false,
             block: false,
