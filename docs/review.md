@@ -76,7 +76,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0          # the base commit's history
-      - uses: yasinyaman/graphlore@v0.8.0
+      - uses: yasinyaman/graphlore@v0.9.0
         with:
           fail-on: cycle,layer    # optional; empty reports only
 ```
