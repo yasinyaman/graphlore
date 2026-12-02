@@ -79,6 +79,12 @@ All notable changes to this project are documented here. The format is based on
   In Ruby a bare call no longer guesses a module method of the same name.
 
 ### Changed
+- **A module of test support is test code** (`graph._is_test_path`, the
+  native engine's `is_test_path`, the viewer): a path part or file name that
+  ends in `TestHelpers`, `TestHelper`, `TestSupport`, `TestUtils` or
+  `TestUtil` after a lowercase letter or a dot (swift-argument-parser's
+  `Sources/ArgumentParserTestHelpers`) is test code, as one ending in `Tests`
+  already was.
 - **Edges a SCIP index adds to a field or variable are one per relation.** A
   definition that both reads and writes it gets a `reads` and a `writes` edge
   (it had only the first use's), and a use the index itself marks a write is a

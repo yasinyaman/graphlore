@@ -7961,11 +7961,15 @@ def test_test_paths_of_gradle_dotnet_and_ruby():
     assert is_test("src/owner/OwnerControllerTests.java")
     assert is_test("examples/client_spec.rb")
     assert is_test("test/structures_tests.cpp")
+    assert is_test("Sources/ArgumentParserTestHelpers/TestHelpers.swift")  # test support
+    assert is_test("Sources/NetworkTestSupport/Stub.swift")
+    assert is_test("src/fooTestUtils.ts")
     # production names that only look close
     assert not is_test("kotlinpoet/src/jvmMain/kotlin/com/squareup/TypeSpec.kt")
     assert not is_test("src/main/java/app/Latest.java")
     assert not is_test("src/main/java/app/Contest.java")
     assert not is_test("src/attestation/verify.go")
+    assert not is_test("Sources/App/TestHelpersView.swift")
 
 
 def test_test_definitions_of_go_benchmarks_and_xunit_classes():
