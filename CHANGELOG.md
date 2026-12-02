@@ -174,6 +174,15 @@ All notable changes to this project are documented here. The format is based on
   project for legacy route-only files.
 
 ### Fixed
+- **An annotated definition's line is the one it is written on** (native
+  engine and `spans.py`). In Java, Kotlin, Scala, C#, PHP and Swift the
+  grammar puts `@Entity` / `[Serializable]` / `#[Attr]` inside the
+  definition's node, so `source_location` and every `file:line` named the
+  first annotation, where Python's decorated `def` names its own line. The
+  definition line is now past them (`region_start` still starts at the first
+  annotation). A SCIP index names the class's own line, so a class with four
+  annotations or more (Lombok, JPA, Spring) now meets its node:
+  scip-java on quarkus-realworld, precision 82.6% -> 93.4%.
 - **A C# argument converts to `object` again** (native engine). A rule of the
   unreleased C# work ruled out an overload whose parameter is `object` (or a
   type parameter) for an argument typed `string` or `int`, so `p.M(s, 1)` went

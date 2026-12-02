@@ -222,6 +222,18 @@ _SNIPPETS = {
                "  fun exec(str: String): RegExpMatch?\n}\n",
     "cart.rb": (FIXTURES / "polyglot" / "lib" / "shop" / "cart.rb").read_text(encoding="utf-8"),
     "Stack.php": (FIXTURES / "polyglot" / "php" / "src" / "Stack.php").read_text(encoding="utf-8"),
+    # annotations inside a definition's node: its line is the one it is written on
+    "Profile.java": "@Getter\n@Setter\n@JsonRootName(\"profile\")\n@RegisterForReflection\n"
+                    "public class Profile {\n  @Override\n"
+                    "  public String toString() { return \"\"; }\n}\n",
+    "Annotated.kt": "@Deprecated(\"x\")\n@JvmInline\nvalue class A(val v: Int) {\n"
+                    "  @JvmStatic\n  fun f() {}\n}\n",
+    "Attributed.cs": "[Serializable]\n[Obsolete]\npublic class A {\n"
+                     "  [Obsolete]\n  public void F() {}\n}\n",
+    "Attributed.php": "<?php\n#[Attr]\n#[Other]\nclass A {\n"
+                      "  #[Attr]\n  public function f() {}\n}\n",
+    "Annotated.swift": "@available(iOS 13, *)\n@MainActor\nclass A {\n  @objc\n  func f() {}\n}\n",
+    "Annotated.scala": "@deprecated(\"x\")\n@inline\nclass A {\n  @inline\n  def f() = 1\n}\n",
 }
 
 

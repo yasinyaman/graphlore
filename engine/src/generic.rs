@@ -143,6 +143,34 @@ pub fn is_symbol(kind: &str) -> bool {
     t.split('_').any(|w| WORD_HINTS.contains(&w))
 }
 
+/// `_ts_def_line`: the line a definition is written on, past the annotations,
+/// attributes and decorators its grammar puts inside its node (Java, Kotlin,
+/// Scala, C#, PHP, Swift: `@Entity` / `[Serializable]` / `#[Attr]` above
+/// `class X`), as a compiler and Python's `def` line give it. A `modifiers`
+/// group of annotations only is passed over too; one with a word in it
+/// (`public`) is where the definition starts. The region still starts at the
+/// first annotation (`region_start`).
+pub fn def_line(node: Node) -> u32 {
+    let annotation = |k: &str| {
+        let k = k.to_ascii_lowercase();
+        ["comment", "decorator", "annotation", "attribute"].iter().any(|h| k.contains(h))
+    };
+    for c in all_kids(node) {
+        let k = c.kind_str();
+        if annotation(k) {
+            continue;
+        }
+        if k.to_ascii_lowercase().contains("modifier") && c.child_count() > 0 {
+            match all_kids(c).into_iter().find(|g| !annotation(g.kind_str())) {
+                Some(g) => return line(g),
+                None => continue,
+            }
+        }
+        return line(c);
+    }
+    line(node)
+}
+
 /// `_ts_region_start`: extend upward over adjacent doc comments, decorators,
 /// annotations and attributes; a blank line detaches them.
 pub fn region_start(node: Node, def_line: u32) -> u32 {
@@ -627,7 +655,7 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
                 let qualname = format!("{}{}", item.prefix, qual_base);
                 let (name_owner, bare) = split_qualified(&name);
                 let owner = owner.or(name_owner).or_else(|| item.owner.clone());
-                let def_line = line(node);
+                let def_line = def_line(node);
                 // a scope and no definition: its definitions are named as if
                 // it were not there (C# 14 `extension(T x) { … }`)
                 let scope_only = item.parent.is_some_and(|p| defs[p].kind.is_class_like())
@@ -658,7 +686,7 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
                     qualname: qualname.clone(),
                     kind,
                     region_start: region_start
-                        .unwrap_or_else(|| m.region_start_in(node, def_line, src)),
+                        .unwrap_or_else(|| m.region_start_in(node, line(node), src)),
                     def_line,
                     end_line: m.end_line(node),
                     parent: item.parent,

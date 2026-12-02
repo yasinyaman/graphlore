@@ -312,6 +312,29 @@ def _spans_python(src: bytes) -> list[tuple[int, int, int, str]]:
     return spans
 
 
+def _ts_def_line(node: Any) -> int:
+    """The line a definition is written on, past the annotations, attributes
+    and decorators its grammar puts inside its node (Java, Kotlin, Scala, C#,
+    PHP, Swift: ``@Entity`` / ``[Serializable]`` / ``#[Attr]`` above
+    ``class X``), as a compiler and Python's ``def`` line give it. A
+    ``modifiers`` group of annotations only is passed over too; one with a
+    word in it (``public``) is where the definition starts. The region still
+    starts at the first annotation. The engine's ``generic::def_line``."""
+    def annotation(kind: str) -> bool:
+        kind = kind.lower()
+        return any(h in kind for h in ("comment", "decorator", "annotation", "attribute"))
+    for c in node.children:
+        if annotation(c.type):
+            continue
+        if "modifier" in c.type.lower() and c.child_count > 0:
+            first = next((g for g in c.children if not annotation(g.type)), None)
+            if first is None:
+                continue
+            return first.start_point[0] + 1
+        return c.start_point[0] + 1
+    return node.start_point[0] + 1
+
+
 def _ts_region_start(child: Any, def_line: int) -> int:
     """Extend a symbol's region upward over its leading doc-comment / decorator /
     annotation / attribute siblings (Go/Java/JS/Rust doc style), mirroring Python's
@@ -930,9 +953,9 @@ def _spans_treesitter(src: bytes, rel: str) -> list[tuple[int, int, int, str]]:
     symbol_cache = _TS_SYMBOL_CACHE
 
     def add(child: Any, qual: str) -> None:
-        def_line = child.start_point[0] + 1
+        def_line = _ts_def_line(child)
         end = child.end_point[0] + 1
-        spans.append((_ts_region_start(child, def_line), end, def_line, qual))
+        spans.append((_ts_region_start(child, child.start_point[0] + 1), end, def_line, qual))
 
     # Every check below is the one the generic rules make; they are only ordered
     # so that a node pays for the lookups that can still change the answer.
