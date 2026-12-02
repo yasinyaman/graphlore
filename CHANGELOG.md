@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **Rocket routes** (Rust, native engine and `routes.py`): in a file that
+  uses `rocket`, `#[get("/users/<id>")]` on a handler is a route, and
+  `rocket::build().mount("/api", routes![users::show])` puts the prefix on
+  the handlers it lists, in another module too (each handler is a router of
+  its own that the mount names).
 - **A SCIP index says more than what a name is bound to, and graphlore reads
   it.** Still at read time, never into graph.json, and only when the project
   has an index:

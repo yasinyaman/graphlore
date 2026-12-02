@@ -903,6 +903,8 @@ def _routes_csharp(root: Any) -> list[RouteRow]:
 # Rust: axum and actix-web
 # ---------------------------------------------------------------------------
 
+# (`use rocket::get;`, `pub use rocket::{…}`: the first segment is the crate)
+_RUST_USES_ROCKET = re.compile(r"(?:pub(?:\([^)]*\))?\s+)?use\s+(?:::)?rocket\b")
 _RUST_VERB_ATTR = re.compile(
     r"^#\s*\[\s*(?:actix_web::)?(get|post|put|delete|patch|head|options|trace|route)"
     r"\s*\(\s*\"([^\"]*)\"(.*)\)\s*\]\s*$", re.S)
@@ -910,12 +912,14 @@ _RUST_METHOD_ARG = re.compile(r"method\s*=\s*\"(\w+)\"")
 
 
 def _routes_rust(root: Any) -> list[RouteRow]:
-    """actix-web ``#[get("/x")] async fn f`` and builders
+    """actix-web and Rocket ``#[get("/x")] async fn f`` and actix's builders
     (``web::scope("/api").service(web::resource("/x").route(web::get().to(f)))``),
     axum ``Router::new().route("/x", get(h).post(h2)).nest("/api", r)``. Gated on
     the crate being used in the file; the crate also picks the label."""
     used = " ".join(_text(u) for u in _all(root, "use_declaration"))
-    label = "axum" if "axum" in used else "actix-web" if "actix_web" in used else None
+    rocket = any(_RUST_USES_ROCKET.match(_text(u)) for u in _all(root, "use_declaration"))
+    label = ("axum" if "axum" in used else "actix-web" if "actix_web" in used
+             else "rocket" if rocket else None)
     if label is None:
         return []
     rows: list[RouteRow] = []
@@ -928,7 +932,8 @@ def _routes_rust(root: Any) -> list[RouteRow]:
             if m is not None and name is not None:
                 verb, path, rest = m.groups()
                 methods = _RUST_METHOD_ARG.findall(rest) if verb == "route" else [verb]
-                rows += [_row("actix-web", meth, _join_path("", path), _text(name),
+                framework = "rocket" if label == "rocket" else "actix-web"
+                rows += [_row(framework, meth, _join_path("", path), _text(name),
                               name.start_point[0] + 1) for meth in methods or ["ANY"]]
             prev = prev.prev_named_sibling
 

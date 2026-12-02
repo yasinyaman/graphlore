@@ -568,3 +568,35 @@ fn a_framework_taken_by_relative_path_in_its_own_repository() {
     let (got, _) = routes("own-other", &other);
     assert!(got.is_empty(), "{got:#?}");
 }
+
+/// Rocket: `#[get("/<id>")]` on a handler, and `.mount("/api", routes![…])`
+/// putting a prefix on the handlers it lists, in another module too; a verb
+/// attribute in a file that uses no Rocket is no Rocket route.
+#[test]
+fn rocket_routes_and_mounts_across_files() {
+    let (got, g) = routes(
+        "rocket",
+        &[
+            ("Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\n"),
+            (
+                "src/main.rs",
+                "mod users;\n\nuse rocket::{get, launch, routes};\n\n#[get(\"/\")]\nfn index() -> &'static str { \"hi\" }\n\n#[launch]\nfn rocket() -> _ {\n    rocket::build()\n        .mount(\"/\", routes![index])\n        .mount(\"/api\", routes![users::show, users::create])\n}\n",
+            ),
+            (
+                "src/users.rs",
+                "use rocket::{get, post};\n\n#[get(\"/users/<id>\")]\npub fn show(id: u32) -> String { id.to_string() }\n\n#[post(\"/users\", data = \"<body>\")]\npub fn create(body: String) -> String { body }\n",
+            ),
+        ],
+    );
+    has(
+        &got,
+        &[("GET /", "index()"), ("GET /api/users/<id>", "show()"), ("POST /api/users", "create()")],
+    );
+    let frameworks: BTreeSet<String> = g["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|n| n["framework"].as_str().map(str::to_string))
+        .collect();
+    assert!(frameworks.contains("rocket"), "{frameworks:?}");
+}

@@ -8822,6 +8822,13 @@ def test_routes_rust_axum_and_actix():
         ("actix-web", "GET", "/hello/{name}", "greet"),
         ("actix-web", "POST", "/api/users", "register")]
     assert _routes_of("c.rs", "fn f() { router.route(\"/x\", get(h)); }\n") == []   # no crate
+    # Rocket: a verb attribute in a file that uses rocket (and not in one of
+    # another crate whose name starts the same)
+    assert _routes_of("d.rs", (
+        "use rocket::{get, post};\n#[get(\"/users/<id>\")]\npub fn show(id: u32) {}\n"
+        "#[post(\"/users\", data = \"<body>\")]\npub fn create(body: String) {}\n")) == [
+        ("rocket", "GET", "/users/<id>", "show"), ("rocket", "POST", "/users", "create")]
+    assert _routes_of("e.rs", "use rocket_lib::get;\n#[get(\"/x\")]\nfn f() {}\n") == []
 
 
 def test_routes_ruby_rails_and_sinatra():
