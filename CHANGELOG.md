@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **C++ file streams are file resources** (native engine): the file a
+  `std::ifstream in("config.txt")` / `std::ofstream` / `std::fstream`
+  declaration opens, and a temporary `std::ofstream("x")`, are reads or
+  writes of that file (an `fstream` writes with an `out` or `app` mode), as
+  `fopen` already was.
 - **cask and http4s routes** (Scala, native engine and `routes.py`):
   `@cask.get("/hello/:name")` / `@cask.route("/x", methods = Seq("get",
   "post"))` on a method, and in a file that imports http4s `case GET -> Root

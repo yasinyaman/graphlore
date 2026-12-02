@@ -229,3 +229,28 @@ fn orm_models_couple_through_their_table() {
     );
     has(&got, &[(".create()", "writes", "table:post"), (".index()", "reads", "table:post")]);
 }
+
+/// C++: the file a stream a declaration constructs opens (`std::ifstream
+/// in("x")` reads, `std::ofstream` writes, an `fstream` writes with an `out`
+/// or `app` mode), and a temporary stream.
+#[test]
+fn cpp_streams_open_files() {
+    let (got, _) = uses(
+        "cpp-streams",
+        &[(
+            "src/store.cpp",
+            "#include <fstream>\n#include <string>\n\nvoid save(const std::string& s) { std::ofstream out(\"data.txt\"); out << s; }\nstd::string load() { std::ifstream in(\"data.txt\"); std::string s; in >> s; return s; }\nvoid append() { std::fstream f(\"data.txt\", std::ios::out | std::ios::app); }\nvoid peek() { std::fstream f(\"data.txt\", std::ios::in); }\nvoid log() { std::ofstream(\"audit.log\") << \"x\"; }\nvoid audit() { std::ifstream(\"audit.log\"); }\n",
+        )],
+    );
+    has(
+        &got,
+        &[
+            ("save()", "writes", "file:data.txt"),
+            ("load()", "reads", "file:data.txt"),
+            ("append()", "writes", "file:data.txt"),
+            ("peek()", "reads", "file:data.txt"),
+            ("log()", "writes", "file:audit.log"),
+            ("audit()", "reads", "file:audit.log"),
+        ],
+    );
+}

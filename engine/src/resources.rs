@@ -170,6 +170,8 @@ const CALLS: &[(Langs, &str, ResourceKind, bool)] = &[
     (&[Lang::Swift], "FileManager.default.contents", ResourceKind::File, false),
     (&[Lang::Swift], "FileManager.default.createFile", ResourceKind::File, true),
     (&[Lang::Swift], "FileManager.default.removeItem", ResourceKind::File, true),
+    (&[Lang::Cpp], "std::ifstream", ResourceKind::File, false),
+    (&[Lang::Cpp], "std::ofstream", ResourceKind::File, true),
 ];
 
 /// Calls that open a file in a mode: `(languages, callee suffix, index of the
@@ -314,10 +316,38 @@ pub fn visit<'t>(
     if is_call_kind(k) || matches!(k, "new_expression" | "object_creation_expression") {
         call(n, src, lang, out);
     }
+    if lang == Lang::Cpp && k == "init_declarator" {
+        cpp_stream(n, src, anc, out);
+    }
     env_access(n, src, lang, anc, out);
     if is_string(k) && !anc.last().is_some_and(|p| is_string(p.kind_str())) {
         sql(n, src, out);
     }
+}
+
+/// C++ `std::ifstream in("config.txt");` (`ofstream`, `fstream`): a file
+/// opened by the stream a declaration constructs, written by an `ofstream`
+/// and by an `fstream` whose mode says `out` or `app`.
+fn cpp_stream(n: Node, src: &[u8], anc: &[Node], out: &mut Vec<ResourceUse>) {
+    let Some(args) = n.by_field("value").filter(|v| v.kind_str() == "argument_list") else {
+        return;
+    };
+    let Some(ty) = anc.last().and_then(|d| d.by_field("type")).map(|t| text(t, src)) else {
+        return;
+    };
+    let stream = ty.rsplit("::").next().unwrap_or("").trim();
+    let args = kids(args);
+    let Some(key) = args.first().and_then(|a| literal(*a, src)).filter(|k| is_path(k)) else {
+        return;
+    };
+    let mode = args.get(1).map(|m| text(*m, src)).unwrap_or_default();
+    let write = match stream {
+        "ofstream" | "wofstream" => true,
+        "ifstream" | "wifstream" => false,
+        "fstream" | "wfstream" => mode.contains("out") || mode.contains("app"),
+        _ => return,
+    };
+    push(out, n, ResourceKind::File, write, key, "open", true);
 }
 
 fn is_string(k: &str) -> bool {
