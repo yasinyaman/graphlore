@@ -6115,3 +6115,49 @@ fn rust_default_features_are_on() {
         assert!(!got.iter().any(|(_, _, t)| t == gone), "{gone}: {got:#?}");
     }
 }
+
+/// Java: a variable of a primitive type takes the overload of its own type,
+/// else the nearest widening (`int` to `long` before `float` and `double`),
+/// never `boolean` or a boxed type; a boxed `Integer` is a `Number` (JLS
+/// 15.12.2: phase 1 before boxing). gson's `JsonWriter.value`.
+#[test]
+fn java_a_primitive_variable_takes_the_nearest_overload() {
+    let got = call_ids("java-primitive-overloads", &[
+        ("W.java", "class W {\n  W value(String s) { return this; }\n  W value(boolean b) { return this; }\n  W value(Boolean b) { return this; }\n  W value(float f) { return this; }\n  W value(double d) { return this; }\n  W value(long l) { return this; }\n  W value(Number n) { return this; }\n}\n"),
+        ("U.java", "class U {\n  void widens(W out) { int v = 3; out.value(v); }\n  void same(W out) { double v = 3.0; out.value(v); }\n  void flag(W out) { boolean v = true; out.value(v); }\n  void param(W out, long v) { out.value(v); }\n  void boxed(W out, Integer v) { out.value(v); }\n}\n"),
+    ]);
+    // the overloads in order: value (String), _2 boolean, _3 Boolean, _4 float,
+    // _5 double, _6 long, _7 Number
+    for (from, to) in [
+        (".widens()", "w_w_value_6"),
+        (".same()", "w_w_value_5"),
+        (".flag()", "w_w_value_2"),
+        (".param()", "w_w_value_6"),
+        (".boxed()", "w_w_value_7"),
+    ] {
+        let picked: Vec<_> =
+            got.iter().filter(|(f, t)| f == from && t.starts_with("w_w_value")).collect();
+        assert_eq!(picked, [&(from.to_string(), to.to_string())], "{from}: {got:#?}");
+    }
+}
+
+/// Java: a JDK method of one result type gives its argument that type
+/// (`isPresent` a boolean, `length` an int), a `BigDecimal` is a `Number`;
+/// a method of the project of the same name is never read so.
+#[test]
+fn java_a_library_result_takes_its_overload() {
+    let got = call_ids("java-library-results", &[
+        ("W.java", "class W {\n  W value(String s) { return this; }\n  W value(boolean b) { return this; }\n  W value(Boolean b) { return this; }\n  W value(float f) { return this; }\n  W value(double d) { return this; }\n  W value(long l) { return this; }\n  W value(Number n) { return this; }\n}\n"),
+        ("Box.java", "class Box {\n  String size() { return \"\"; }\n}\n"),
+        ("U.java", "import java.math.BigDecimal;\nimport java.util.Optional;\nclass U {\n  void flag(W out, Optional<String> o) { out.value(o.isPresent()); }\n  void length(W out, String s) { out.value(s.length()); }\n  void decimal(W out, BigDecimal d) { out.value(d); }\n  void own(W out, Box b) { out.value(b.size()); }\n}\n"),
+    ]);
+    for (from, to) in
+        [(".flag()", "w_w_value_2"), (".length()", "w_w_value_6"), (".decimal()", "w_w_value_7")]
+    {
+        let picked: Vec<_> =
+            got.iter().filter(|(f, t)| f == from && t.starts_with("w_w_value")).collect();
+        assert_eq!(picked, [&(from.to_string(), to.to_string())], "{from}: {got:#?}");
+    }
+    // `Box.size()` is the project's: its result is no JDK `int`
+    assert!(!got.contains(&(".own()".to_string(), "w_w_value_6".to_string())), "{got:#?}");
+}

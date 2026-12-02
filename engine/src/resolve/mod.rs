@@ -1204,6 +1204,117 @@ fn primitive(name: &str) -> Option<Prim> {
     })
 }
 
+/// A Java primitive type's place among the numeric ones (`boolean` is none
+/// of them), for the widening of JLS 5.1.2.
+const JAVA_NUMERIC: [&str; 7] = ["byte", "short", "char", "int", "long", "float", "double"];
+
+/// A Java primitive type's name, as written.
+fn java_primitive(name: &str) -> Option<&str> {
+    (name == "boolean" || JAVA_NUMERIC.contains(&name)).then_some(name)
+}
+
+/// The primitive a Java boxed type holds (`Integer` is `int`).
+fn java_unboxed(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "Integer" => "int",
+        "Long" => "long",
+        "Short" => "short",
+        "Byte" => "byte",
+        "Double" => "double",
+        "Float" => "float",
+        "Character" => "char",
+        "Boolean" => "boolean",
+        _ => return None,
+    })
+}
+
+/// Whether a primitive widens to another (JLS 5.1.2): up the numeric order,
+/// never to `char`, and `boolean` to nothing.
+fn java_widens(from: &str, to: &str) -> Option<usize> {
+    let a = JAVA_NUMERIC.iter().position(|x| *x == from)?;
+    let b = JAVA_NUMERIC.iter().position(|x| *x == to)?;
+    (b > a && to != "char").then(|| b - a)
+}
+
+/// What a JDK method of one result type gives, whatever it is called on
+/// (`Optional.isPresent`, `Number.longValue`, `String.length`): read only for
+/// a receiver the project does not type.
+fn java_library_result(method: &str) -> Option<&'static str> {
+    Some(match method {
+        "isPresent" | "isEmpty" | "hasNext" | "booleanValue" | "isNaN" | "isInfinite" => "boolean",
+        "intValue" | "length" | "size" | "ordinal" | "getTotalSeconds" => "int",
+        "longValue" | "toEpochMilli" | "getTime" => "long",
+        "doubleValue" => "double",
+        "floatValue" => "float",
+        "getCurrencyCode" | "toExternalForm" | "getHostAddress" | "getSimpleName"
+        | "toPlainString" => "String",
+        _ => return None,
+    })
+}
+
+/// JDK classes that extend `Number` and hold no primitive (no unboxing).
+const JAVA_NUMBER_CLASSES: [&str; 6] =
+    ["BigDecimal", "BigInteger", "AtomicInteger", "AtomicLong", "LongAdder", "DoubleAdder"];
+
+/// A value of the Java type `from` (primitive or boxed) passed for a
+/// parameter written `to`: `Some(None)` when it cannot be, `Some(Some(score))`
+/// when it can (phase 1 above phase 2, the nearest widening first), `None`
+/// when neither is a primitive or a boxed type this reads.
+fn java_primitive_fit(from: &str, to: &str) -> Option<Option<i32>> {
+    const PHASE1: i32 = 20;
+    let boxed_numeric = |n: &str| java_unboxed(n).is_some_and(|p| p != "boolean" && p != "char");
+    let supertype_of_boxed = |n: &str| matches!(n, "Object" | "Serializable" | "Comparable");
+    if let Some(p) = java_primitive(from) {
+        if from == to {
+            return Some(Some(PHASE1));
+        }
+        if java_primitive(to).is_some() {
+            return Some(java_widens(p, to).map(|d| PHASE1 - d as i32));
+        }
+        // boxing (phase 2): to its own box, or a supertype of the box
+        if java_unboxed(to) == Some(p) {
+            return Some(Some(3));
+        }
+        if java_unboxed(to).is_some() || (to == "Number" && !matches!(p, "boolean" | "char")) {
+            return Some(if to == "Number" { Some(2) } else { None });
+        }
+        if supertype_of_boxed(to) {
+            return Some(Some(1));
+        }
+        return None;
+    }
+    if JAVA_NUMBER_CLASSES.contains(&from) {
+        return Some(match to {
+            _ if to == from => Some(PHASE1),
+            "Number" => Some(PHASE1 - 1),
+            _ if supertype_of_boxed(to) => Some(PHASE1 - 2),
+            _ if java_primitive(to).is_some() || java_unboxed(to).is_some() || to == "String" => {
+                None
+            }
+            _ => return None,
+        });
+    }
+    let held = java_unboxed(from)?;
+    if from == to {
+        return Some(Some(PHASE1));
+    }
+    // subtyping (phase 1): a boxed number is a Number
+    if to == "Number" && boxed_numeric(from) {
+        return Some(Some(PHASE1 - 1));
+    }
+    if java_unboxed(to).is_some() {
+        return Some(None);
+    }
+    // unboxing (phase 2), and widening after it
+    if java_primitive(to).is_some() {
+        return Some(if held == to { Some(3) } else { java_widens(held, to).map(|_| 2) });
+    }
+    if supertype_of_boxed(to) {
+        return Some(Some(PHASE1 - 2));
+    }
+    None
+}
+
 /// `(definition, name)` -> the member names used on that name there.
 type UsedOn = HashMap<(usize, String), Vec<(String, bool)>>;
 
@@ -2550,7 +2661,9 @@ impl<'a> Project<'a> {
                 // array's element type, not to the array itself.
                 element = param.elem.clone().unwrap_or_default();
                 &element
-            } else if literal
+            } else if (literal
+                || (self.files.decl(c.0).lang() == Some(crate::lang::Lang::Java)
+                    && java_primitive(w).is_some()))
                 && (matches!(self.family[c.0], Some(Family::CSharp | Family::C))
                     || self.files.decl(c.0).lang() == Some(crate::lang::Lang::Java))
                 && param.ty.is_empty()
@@ -2787,6 +2900,14 @@ impl<'a> Project<'a> {
                             .then(|| self.local_written_head(f, d, &path[0]).map(str::to_string))
                             .flatten()
                     });
+                    // (Java: a JDK method of a fixed result type called on a
+                    // value the project does not type, `o.isPresent()`)
+                    let written = written.or_else(|| {
+                        (java && path.len() >= 2 && !self.names_project_callable(f, d, path))
+                            .then(|| path.last().and_then(|m| java_library_result(m)))
+                            .flatten()
+                            .map(str::to_string)
+                    });
                     if java {
                         if let Some(fits) =
                             self.java_library_arg(f, d, c, path, written.as_deref(), ty)
@@ -2867,6 +2988,13 @@ impl<'a> Project<'a> {
         {
             return None;
         }
+        // A primitive or boxed value, by the phases of JLS 15.12.2: what
+        // applies by identity, widening or subtyping (phase 1) before what
+        // needs boxing or unboxing (phase 2), and of widenings the nearest
+        // (15.12.2.5: int <: long <: float <: double)
+        if let Some(score) = java_primitive_fit(named, name) {
+            return Some(score);
+        }
         let stringy = |n: &str| matches!(n, "String" | "CharSequence");
         let chary = |n: &str| matches!(n, "char" | "Character");
         Some(if named == name.as_str() {
@@ -2882,6 +3010,17 @@ impl<'a> Project<'a> {
                 _ => Some(0),
             }
         })
+    }
+
+    /// Whether a path names a callable of the project (its own `size()`,
+    /// whatever its result): then no library's result is read for it.
+    fn names_project_callable(&self, f: usize, d: Option<usize>, path: &[String]) -> bool {
+        let recv = self.recv.replace(None);
+        let calling = self.calling.replace(true);
+        let found = self.resolve_path(f, d, path, false);
+        *self.calling.borrow_mut() = calling;
+        *self.recv.borrow_mut() = recv;
+        matches!(found, Some((Target::Def(p), _)) if self.def(p).kind.is_callable())
     }
 
     /// The field, property, variable or constant a path names, if it names one.

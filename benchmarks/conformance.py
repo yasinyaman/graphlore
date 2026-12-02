@@ -6584,6 +6584,25 @@ case('rust', 'cfg-feature-a-default-feature-enables', 'a feature a default featu
      RS, {'Cargo.toml': "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[features]\ndefault = [\"full\"]\nfull = [\"fast\"]\nfast = []\nslow = []\n", 'src/lib.rs': "#[cfg(feature = \"fast\")]\npub fn pick() -> i32 {\n    1\n}\n\n#[cfg(not(feature = \"fast\"))]\npub fn pick() -> i32 {\n    2\n}\n\n#[cfg(feature = \"slow\")]\npub fn other() -> i32 {\n    3\n}\n\n#[cfg(not(feature = \"slow\"))]\npub fn other() -> i32 {\n    4\n}\n\npub fn run() -> i32 {\n    pick() + other()\n}\n"},
      [('run', 'calls', 'src/lib.rs:pick@2'), ('run', 'calls', 'src/lib.rs:other@17')], [('run', 'calls', 'src/lib.rs:pick@7'), ('run', 'calls', 'src/lib.rs:other@12')],
      source='cargo reference features.md "The [features] section" (a feature enables the features it lists)')
+case("java", "overload-primitive-variable-widens", "a variable of a primitive type takes the overload of its own type, else the nearest widening (int to long before float and double), never boolean or a boxed type; a boxed Integer is a Number",
+     JAVA, {"app/W.java": "package app;\n\npublic class W {\n    public W value(String s) { return this; }\n    public W value(boolean b) { return this; }\n    public W value(Boolean b) { return this; }\n    public W value(float f) { return this; }\n    public W value(double d) { return this; }\n    public W value(long l) { return this; }\n    public W value(Number n) { return this; }\n}\n", "app/U.java": "package app;\n\npublic class U {\n    void widens(W out) { int v = 3; out.value(v); }\n    void same(W out) { double v = 3.0; out.value(v); }\n    void flag(W out) { boolean v = true; out.value(v); }\n    void param(W out, long v) { out.value(v); }\n    void boxed(W out, Integer v) { out.value(v); }\n}\n"},
+     [("U.widens", "calls", "app/W.java:W.value@9"), ("U.same", "calls", "app/W.java:W.value@8"),
+      ("U.flag", "calls", "app/W.java:W.value@5"), ("U.param", "calls", "app/W.java:W.value@9"),
+      ("U.boxed", "calls", "app/W.java:W.value@10")],
+     [("U.widens", "calls", "app/W.java:W.value@5"), ("U.widens", "calls", "app/W.java:W.value@7"),
+      ("U.widens", "calls", "app/W.java:W.value@8"), ("U.same", "calls", "app/W.java:W.value@7"),
+      ("U.flag", "calls", "app/W.java:W.value@6"), ("U.param", "calls", "app/W.java:W.value@8"),
+      ("U.boxed", "calls", "app/W.java:W.value@9")],
+     source="JLS 15.12.2.2 (phase 1: no boxing), 15.12.2.5 (most specific), 5.1.2 (widening primitive conversion); gson's JsonWriter.value (scip-java)")
+case("java", "overload-by-a-library-result", "a JDK method of a fixed result type gives its argument that type (isPresent a boolean, longValue a long, length an int, toString a String), and a BigDecimal is a Number",
+     JAVA, {"app/W.java": "package app;\n\npublic class W {\n    public W value(String s) { return this; }\n    public W value(boolean b) { return this; }\n    public W value(Boolean b) { return this; }\n    public W value(float f) { return this; }\n    public W value(double d) { return this; }\n    public W value(long l) { return this; }\n    public W value(Number n) { return this; }\n}\n", "app/U.java": "package app;\n\nimport java.math.BigDecimal;\nimport java.util.Optional;\n\npublic class U {\n    void flag(W out, Optional<String> o) { out.value(o.isPresent()); }\n    void unboxed(W out, Long n) { out.value(n.longValue()); }\n    void length(W out, String s) { out.value(s.length()); }\n    void text(W out, Object x) { out.value(x.toString()); }\n    void decimal(W out, BigDecimal d) { out.value(d); }\n}\n"},
+     [("U.flag", "calls", "app/W.java:W.value@5"), ("U.unboxed", "calls", "app/W.java:W.value@9"),
+      ("U.length", "calls", "app/W.java:W.value@9"), ("U.text", "calls", "app/W.java:W.value@4"),
+      ("U.decimal", "calls", "app/W.java:W.value@10")],
+     [("U.flag", "calls", "app/W.java:W.value@6"), ("U.unboxed", "calls", "app/W.java:W.value@8"),
+      ("U.length", "calls", "app/W.java:W.value@7"), ("U.text", "calls", "app/W.java:W.value@10"),
+      ("U.decimal", "calls", "app/W.java:W.value@8")],
+     source="JLS 15.12.2; java.util.Optional.isPresent, java.lang.Long.longValue, String.length, Object.toString, java.math.BigDecimal extends Number; gson's JsonWriter.value (scip-java)")
 
 
 def _run_scip(cases: list[dict[str, Any]], jobs: int) -> dict[str, dict[str, Any]]:

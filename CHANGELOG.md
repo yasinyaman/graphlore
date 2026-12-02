@@ -174,6 +174,17 @@ All notable changes to this project are documented here. The format is based on
   project for legacy route-only files.
 
 ### Fixed
+- **A Java overload taken by a variable's primitive type** (native engine).
+  A parameter written `long` or `boolean` has no type path, so a variable
+  passed for it fit every primitive overload alike and each became an
+  `INFERRED` guess (gson's `JsonWriter.value`). Java has no user-defined
+  conversions, so a variable's argument is read against the written type
+  too, by the phases of JLS 15.12.2: its own type, then the nearest widening
+  (`int` to `long` before `float` and `double`), then boxing; a boxed
+  `Integer` is a `Number`. A JDK method of one result type called on a value
+  the project does not type gives its argument that type (`isPresent` a
+  boolean, `length` an int), and `BigDecimal` / `BigInteger` / the atomic
+  numbers are `Number`s. scip-java on gson: 44 fewer wrong edges.
 - **An annotated definition's line is the one it is written on** (native
   engine and `spans.py`). In Java, Kotlin, Scala, C#, PHP and Swift the
   grammar puts `@Entity` / `[Serializable]` / `#[Attr]` inside the

@@ -25,7 +25,7 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-02 with graphlore-engine 0.5.82: **1510 of 1510 rules hold**
+Measured 2026-12-02 with graphlore-engine 0.5.82: **1512 of 1512 rules hold**
 (356 of the first 406 with 0.5.45). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
@@ -660,11 +660,11 @@ Found by: the specification 23, a compiler 13, comparison 2, the grammar 5, the 
 | a package type named any hides the universe's any: x.Run() on a parameter of type any is the package interface's method | `package-type-hides-the-predeclared-any` | 1.18– | yes |
 | a local's value names what is in scope where the local is declared: `in := in.B` in a later block is the receiver's field, not the earlier block's `in` | `local-value-is-read-where-it-is-declared` | – | yes |
 
-### java (71 of 71)
+### java (73 of 73)
 
 The Java Language Specification, 6.4 'Shadowing and Obscuring', 15.12 'Method Invocation Expressions'.
 
-Found by: the specification 41, a compiler 12, comparison 0, the grammar 4, the language's own tools 14. With the place it was read in the language's own tools: 23.
+Found by: the specification 41, a compiler 14, comparison 0, the grammar 4, the language's own tools 14. With the place it was read in the language's own tools: 25.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -739,6 +739,8 @@ Found by: the specification 41, a compiler 12, comparison 0, the grammar 4, the 
 | a local declared with a primitive type hides the field of its name: `count++` after `int count = 0;` writes no field | `primitive-local-hides-field` | – | yes |
 | a string literal is a `String`, a final class: no `Throwable` parameter takes it, so `error(m, "x", arg)` is `error(Method, String, Object...)`, not `error(Method, Throwable, String, Object...)` | `string-literal-is-no-other-class` | – | yes |
 | a field declared with a primitive type, passed by name, is the field, not a reference to a method of its name | `primitive-field-argument` | – | yes |
+| a variable of a primitive type takes the overload of its own type, else the nearest widening (int to long before float and double), never boolean or a boxed type; a boxed Integer is a Number | `overload-primitive-variable-widens` | – | yes |
+| a JDK method of a fixed result type gives its argument that type (isPresent a boolean, longValue a long, length an int, toString a String), and a BigDecimal is a Number | `overload-by-a-library-result` | – | yes |
 
 ### kotlin (55 of 55)
 
@@ -1799,4 +1801,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-1510 of 1510 rules hold
+1512 of 1512 rules hold

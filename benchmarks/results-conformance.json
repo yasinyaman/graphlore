@@ -1,6 +1,6 @@
 {
- "passed": 1510,
- "total": 1510,
+ "passed": 1512,
+ "total": 1512,
  "cases": [
   {
    "id": "python/module-function",
@@ -9058,6 +9058,18 @@
   },
   {
    "id": "rust/cfg-feature-a-default-feature-enables",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/overload-primitive-variable-widens",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/overload-by-a-library-result",
    "ok": true,
    "missing": [],
    "unwanted": []
