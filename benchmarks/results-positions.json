@@ -59,8 +59,8 @@
   },
   "declaration.type": {
    "example": "",
-   "read": 409,
-   "seen": 409
+   "read": 411,
+   "seen": 411
   },
   "dependent_type.-": {
    "example": "",
@@ -69,8 +69,8 @@
   },
   "field_declaration.type": {
    "example": "",
-   "read": 321,
-   "seen": 321
+   "read": 329,
+   "seen": 329
   },
   "for_range_loop.type": {
    "example": "include/cpr/range.h:32  for (Range const range : ranges) {",
@@ -114,8 +114,8 @@
   },
   "parameter_declaration.type": {
    "example": "include/cpr/api.h:106  template <session_action_t SessionAction, typename T, typename... Ts>",
-   "read": 1286,
-   "seen": 1291
+   "read": 1295,
+   "seen": 1300
   },
   "parameter_pack_expansion.pattern": {
    "example": "",
@@ -125,7 +125,7 @@
   "parenthesized_declarator.-": {
    "example": "tests/unity/src/unity_internals.h:319  typedef void (*UnityTestFunction)(void);",
    "read": 0,
-   "seen": 1
+   "seen": 8
   },
   "template_function.arguments": {
    "example": "",
@@ -215,8 +215,8 @@
    "seen": 2
   },
   "parameter_declaration.type": {
-   "example": "",
-   "read": 399,
+   "example": "db/db_test.cc:1777  TEST_F(DBTest, NoSpace) {",
+   "read": 397,
    "seen": 399
   },
   "parenthesized_declarator.-": {
@@ -248,33 +248,33 @@
  "csharp": {
   "array_creation_expression.type": {
    "example": "",
-   "read": 30,
-   "seen": 30
+   "read": 5,
+   "seen": 5
   },
   "as_expression.right": {
-   "example": "",
-   "read": 4,
-   "seen": 4
-  },
-  "base_list.-": {
-   "example": "",
-   "read": 255,
-   "seen": 255
-  },
-  "cast_expression.type": {
-   "example": "",
-   "read": 330,
-   "seen": 330
-  },
-  "conversion_operator_declaration.type": {
    "example": "",
    "read": 2,
    "seen": 2
   },
+  "base_list.-": {
+   "example": "",
+   "read": 180,
+   "seen": 180
+  },
+  "cast_expression.type": {
+   "example": "",
+   "read": 118,
+   "seen": 118
+  },
+  "conversion_operator_declaration.type": {
+   "example": "",
+   "read": 1,
+   "seen": 1
+  },
   "declaration_pattern.type": {
    "example": "",
-   "read": 21,
-   "seen": 21
+   "read": 17,
+   "seen": 17
   },
   "default_expression.type": {
    "example": "",
@@ -282,24 +282,14 @@
    "seen": 2
   },
   "delegate_declaration.type": {
-   "example": "src/RestSharp/Response/RestResponse.cs:100  public delegate ResponseStatus CalculateResponseStatus(HttpResponseMessage httpResponse);",
-   "read": 0,
-   "seen": 1
-  },
-  "foreach_statement.type": {
-   "example": "tests/CommandLine.Tests/Unit/Issue6Tests.cs:71  foreach (Error e in errors)",
-   "read": 0,
-   "seen": 2
-  },
-  "indexer_declaration.type": {
    "example": "",
    "read": 1,
    "seen": 1
   },
   "invocation_expression.function": {
    "example": "",
-   "read": 78,
-   "seen": 78
+   "read": 2,
+   "seen": 2
   },
   "lambda_expression.type": {
    "example": "",
@@ -308,53 +298,53 @@
   },
   "local_function_statement.type": {
    "example": "",
-   "read": 8,
-   "seen": 8
+   "read": 6,
+   "seen": 6
   },
   "method_declaration.returns": {
    "example": "",
-   "read": 529,
-   "seen": 529
+   "read": 407,
+   "seen": 407
   },
   "object_creation_expression.type": {
    "example": "",
-   "read": 1913,
-   "seen": 1913
+   "read": 884,
+   "seen": 884
   },
   "parameter.type": {
-   "example": "src/CommandLine/Text/CopyrightInfo.cs:142  public static implicit operator string(CopyrightInfo info)",
-   "read": 960,
-   "seen": 972
+   "example": "",
+   "read": 668,
+   "seen": 668
   },
   "parameter_list.type": {
-   "example": "",
-   "read": 3,
-   "seen": 3
-  },
-  "property_declaration.type": {
-   "example": "",
-   "read": 291,
-   "seen": 291
-  },
-  "receiver_parameter.type": {
-   "example": "src/RestSharp/Response/ResponseThrowExtension.cs:26  extension<T>(RestResponse<T> response) {",
-   "read": 25,
-   "seen": 26
-  },
-  "type_parameter_constraint.type": {
    "example": "",
    "read": 2,
    "seen": 2
   },
+  "property_declaration.type": {
+   "example": "",
+   "read": 124,
+   "seen": 124
+  },
+  "receiver_parameter.type": {
+   "example": "",
+   "read": 14,
+   "seen": 14
+  },
+  "type_parameter_constraint.type": {
+   "example": "",
+   "read": 1,
+   "seen": 1
+  },
   "typeof_expression.type": {
    "example": "",
-   "read": 194,
-   "seen": 194
+   "read": 32,
+   "seen": 32
   },
   "variable_declaration.type": {
    "example": "",
-   "read": 164,
-   "seen": 164
+   "read": 86,
+   "seen": 86
   }
  },
  "go": {
@@ -442,125 +432,120 @@
  "java": {
   "annotation_type_element_declaration.type": {
    "example": "src/main/java/org/example/realworldapi/infrastructure/web/security/annotation/Secured.java:14  Role[] value() default {};",
-   "read": 1,
-   "seen": 2
+   "read": 0,
+   "seen": 1
   },
   "array_creation_expression.type": {
    "example": "",
-   "read": 48,
-   "seen": 48
+   "read": 8,
+   "seen": 8
   },
   "cast_expression.type": {
    "example": "",
-   "read": 315,
-   "seen": 315
+   "read": 87,
+   "seen": 87
   },
   "catch_type.-": {
    "example": "",
-   "read": 18,
-   "seen": 18
+   "read": 5,
+   "seen": 5
   },
   "class_literal.-": {
    "example": "",
-   "read": 1609,
-   "seen": 1609
-  },
-  "constant_declaration.type": {
-   "example": "",
-   "read": 4,
-   "seen": 4
+   "read": 454,
+   "seen": 454
   },
   "enhanced_for_statement.type": {
    "example": "",
-   "read": 72,
-   "seen": 72
+   "read": 24,
+   "seen": 24
   },
   "extends_interfaces.-": {
    "example": "",
-   "read": 6,
-   "seen": 6
+   "read": 5,
+   "seen": 5
   },
   "field_declaration.type": {
    "example": "",
-   "read": 956,
-   "seen": 956
+   "read": 330,
+   "seen": 330
   },
   "formal_parameter.type": {
    "example": "",
-   "read": 2013,
-   "seen": 2013
+   "read": 562,
+   "seen": 562
   },
   "instanceof_expression.right": {
    "example": "",
-   "read": 121,
-   "seen": 121
+   "read": 52,
+   "seen": 52
   },
   "local_variable_declaration.type": {
    "example": "",
-   "read": 4107,
-   "seen": 4107
+   "read": 1433,
+   "seen": 1433
   },
   "method_declaration.type": {
    "example": "",
-   "read": 1475,
-   "seen": 1475
+   "read": 428,
+   "seen": 428
   },
   "method_invocation.type_arguments": {
    "example": "",
-   "read": 6,
-   "seen": 6
+   "read": 3,
+   "seen": 3
   },
   "object_creation_expression.type": {
    "example": "",
-   "read": 4304,
-   "seen": 4304
+   "read": 1525,
+   "seen": 1525
   },
   "spread_parameter.-": {
    "example": "",
-   "read": 12,
-   "seen": 12
+   "read": 1,
+   "seen": 1
   },
   "super_interfaces.-": {
    "example": "",
-   "read": 287,
-   "seen": 287
+   "read": 102,
+   "seen": 102
   },
   "superclass.-": {
    "example": "",
-   "read": 281,
-   "seen": 281
+   "read": 77,
+   "seen": 77
   },
   "throws.-": {
    "example": "",
-   "read": 62,
-   "seen": 62
+   "read": 23,
+   "seen": 23
   },
   "type_bound.-": {
    "example": "",
-   "read": 3,
-   "seen": 3
+   "read": 2,
+   "seen": 2
   }
  },
  "kotlin": {
   "annotation.-": {
    "example": "interop/kotlin-metadata/src/test/kotlin/com/squareup/kotlinpoet/metadata/specs/KotlinPoetMetadataSpecsTest.kt:2000  input2: @TypeAnnotation (@TypeAnnotation Int) -> @TypeAnnotation String,",
-   "read": 47,
-   "seen": 61
+   "read": 44,
+   "seen": 57
   },
   "as_expression.-": {
    "example": "",
-   "read": 40,
-   "seen": 40
+   "read": 25,
+   "seen": 25
   },
   "call_suffix.-": {
    "example": "",
-   "read": 288,
-   "seen": 288
+   "read": 112,
+   "seen": 112
   },
   "callable_reference.-": {
    "example": "",
-   "read": 187,
-   "seen": 187
+   "read": 124,
+   "seen": 124
   },
   "catch_block.-": {
    "example": "",
@@ -569,53 +554,53 @@
   },
   "check_expression.-": {
    "example": "",
-   "read": 36,
-   "seen": 36
+   "read": 29,
+   "seen": 29
   },
   "class_declaration.-": {
    "example": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/command/CoreChainedCliktCommand.kt:12  abstract class CoreChainedCliktCommand<T>(",
-   "read": 27,
-   "seen": 955
+   "read": 25,
+   "seen": 388
   },
   "class_parameter.-": {
    "example": "",
-   "read": 213,
-   "seen": 213
+   "read": 186,
+   "seen": 186
   },
   "constructor_invocation.-": {
    "example": "interop/kotlin-metadata/src/test/kotlin/com/squareup/kotlinpoet/metadata/specs/FacadeFile.kt:17  @file:FileAnnotation(\"file annotations!\")",
-   "read": 590,
-   "seen": 591
+   "read": 135,
+   "seen": 136
   },
   "delegation_specifier.-": {
    "example": "",
-   "read": 202,
-   "seen": 202
+   "read": 168,
+   "seen": 168
   },
   "explicit_delegation.-": {
    "example": "",
-   "read": 20,
-   "seen": 20
+   "read": 16,
+   "seen": 16
   },
   "function_declaration.-": {
    "example": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/sources/ValueSource.kt:86  fun envvarKey(): (Context, Option) -> String = { context, option ->",
-   "read": 851,
-   "seen": 855
+   "read": 676,
+   "seen": 680
   },
   "object_declaration.-": {
    "example": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/completion/BashCompletionGenerator.kt:7  internal object BashCompletionGenerator {",
    "read": 0,
-   "seen": 34
+   "seen": 29
   },
   "parameter.-": {
    "example": "",
-   "read": 828,
-   "seen": 828
+   "read": 675,
+   "seen": 675
   },
   "receiver_type.-": {
    "example": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/command/CoreChainedCliktCommand.kt:74  fun <T> CoreChainedCliktCommand<T>.parse(argv: List<String>, initial: T): T {",
-   "read": 172,
-   "seen": 373
+   "read": 116,
+   "seen": 308
   },
   "this_expression.-": {
    "example": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/core/BaseCliktCommand.kt:355  append(\"<${this@BaseCliktCommand.classSimpleName()} name=$commandName\")",
@@ -629,60 +614,55 @@
   },
   "type_test.-": {
    "example": "",
-   "read": 77,
-   "seen": 77
+   "read": 51,
+   "seen": 51
   },
   "variable_declaration.-": {
    "example": "",
-   "read": 303,
-   "seen": 303
+   "read": 181,
+   "seen": 181
   }
  },
  "php": {
   "anonymous_function.return_type": {
    "example": "",
-   "read": 12,
-   "seen": 12
+   "read": 7,
+   "seen": 7
   },
   "base_clause.-": {
    "example": "",
-   "read": 218,
-   "seen": 218
+   "read": 107,
+   "seen": 107
   },
   "catch_clause.type": {
    "example": "",
-   "read": 155,
-   "seen": 155
+   "read": 24,
+   "seen": 24
   },
   "class_interface_clause.-": {
    "example": "",
-   "read": 67,
-   "seen": 67
-  },
-  "function_definition.return_type": {
-   "example": "",
-   "read": 1,
-   "seen": 1
+   "read": 31,
+   "seen": 31
   },
   "method_declaration.return_type": {
    "example": "",
-   "read": 140,
-   "seen": 140
+   "read": 79,
+   "seen": 79
   },
   "property_declaration.type": {
    "example": "",
-   "read": 62,
-   "seen": 62
+   "read": 42,
+   "seen": 42
   },
   "property_promotion_parameter.type": {
    "example": "",
-   "read": 17,
-   "seen": 17
+   "read": 10,
+   "seen": 10
   },
   "simple_parameter.type": {
    "example": "",
-   "read": 532,
-   "seen": 532
+   "read": 264,
+   "seen": 264
   },
   "variadic_parameter.type": {
    "example": "",
@@ -693,23 +673,23 @@
  "python": {
   "assignment.type": {
    "example": "",
-   "read": 40,
-   "seen": 40
+   "read": 55,
+   "seen": 55
   },
   "function_definition.return_type": {
    "example": "",
-   "read": 207,
-   "seen": 207
+   "read": 280,
+   "seen": 280
   },
   "typed_default_parameter.type": {
    "example": "",
-   "read": 116,
-   "seen": 116
+   "read": 401,
+   "seen": 401
   },
   "typed_parameter.type": {
    "example": "",
-   "read": 341,
-   "seen": 341
+   "read": 468,
+   "seen": 468
   }
  },
  "rust": {
@@ -724,18 +704,18 @@
    "seen": 15
   },
   "field_declaration.type": {
-   "example": "",
-   "read": 463,
-   "seen": 463
+   "example": "src/agent.rs:96  pub(crate) jar: Arc<crate::cookies::SharedCookieJar>,",
+   "read": 460,
+   "seen": 462
   },
   "function_item.return_type": {
-   "example": "",
-   "read": 2147,
-   "seen": 2147
+   "example": "crates/printer/src/stats.rs:155  ) -> Result<S::Ok, S::Error> {",
+   "read": 2112,
+   "seen": 2131
   },
   "function_signature_item.return_type": {
-   "example": "",
-   "read": 34,
+   "example": "src/util.rs:320  fn try_into_url(&self) -> Result<url::Url, Error>;",
+   "read": 33,
    "seen": 34
   },
   "generic_function.type_arguments": {
@@ -744,29 +724,29 @@
    "seen": 64
   },
   "impl_item.trait": {
-   "example": "",
-   "read": 297,
+   "example": "src/error.rs:331  impl From<serde_json::Error> for Error {",
+   "read": 291,
    "seen": 297
   },
   "impl_item.type": {
    "example": "src/app/users.rs:126  impl UserResponse {",
-   "read": 31,
-   "seen": 754
+   "read": 26,
+   "seen": 749
   },
   "let_declaration.type": {
-   "example": "",
-   "read": 53,
+   "example": "src/body/charset.rs:145  let agent: Agent = Agent::config_builder().max_redirects(0).build().into();",
+   "read": 46,
    "seen": 53
   },
   "ordered_field_declaration_list.type": {
-   "example": "",
-   "read": 128,
+   "example": "crates/core/search.rs:196  PCRE2(grep::pcre2::RegexMatcher),",
+   "read": 117,
    "seen": 128
   },
   "parameter.type": {
-   "example": "",
-   "read": 1091,
-   "seen": 1091
+   "example": "src/config.rs:548  pub fn tls_config(mut self, v: TlsConfig) -> Self {",
+   "read": 1082,
+   "seen": 1089
   },
   "parameters.-": {
    "example": "src/unversioned/transport/mod.rs:242  dyn Fn(&ConnectionDetails) -> Result<Box<dyn Transport>, Error> + Send + Sync;",
@@ -784,9 +764,9 @@
    "seen": 14
   },
   "trait_bounds.-": {
-   "example": "crates/matcher/src/lib.rs:551  type Captures: Captures;",
-   "read": 198,
-   "seen": 200
+   "example": "src/unversioned/transport/mod.rs:497  impl<In: Transport> Connector<In> for WarnOnMissingTlsProvider {",
+   "read": 196,
+   "seen": 197
   },
   "type_cast_expression.type": {
    "example": "",
@@ -981,25 +961,20 @@
   }
  },
  "typescript": {
-  "abstract_method_signature.return_type": {
-   "example": "",
-   "read": 2,
-   "seen": 2
-  },
   "arrow_function.return_type": {
    "example": "",
-   "read": 139,
-   "seen": 139
+   "read": 76,
+   "seen": 76
   },
   "as_expression.-": {
    "example": "",
-   "read": 511,
-   "seen": 511
+   "read": 188,
+   "seen": 188
   },
   "call_expression.type_arguments": {
    "example": "",
-   "read": 1121,
-   "seen": 1121
+   "read": 400,
+   "seen": 400
   },
   "call_signature.return_type": {
    "example": "",
@@ -1008,138 +983,123 @@
   },
   "constraint.-": {
    "example": "",
-   "read": 725,
-   "seen": 725
+   "read": 159,
+   "seen": 159
   },
-  "construct_signature.type": {
+  "constructor_type.type": {
    "example": "",
    "read": 1,
    "seen": 1
   },
-  "constructor_type.type": {
-   "example": "",
-   "read": 4,
-   "seen": 4
-  },
   "default_type.-": {
    "example": "",
-   "read": 312,
-   "seen": 312
-  },
-  "extends_clause.type_arguments": {
-   "example": "",
-   "read": 75,
-   "seen": 75
+   "read": 39,
+   "seen": 39
   },
   "extends_type_clause.type": {
    "example": "frontend/src/client/client/types.gen.ts:62  ServerSentEventsOptions<TData>,",
-   "read": 709,
-   "seen": 710
+   "read": 64,
+   "seen": 65
   },
   "function_declaration.return_type": {
    "example": "",
-   "read": 301,
-   "seen": 301
+   "read": 96,
+   "seen": 96
   },
   "function_signature.return_type": {
    "example": "",
-   "read": 52,
-   "seen": 52
+   "read": 16,
+   "seen": 16
   },
   "implements_clause.-": {
    "example": "",
-   "read": 4,
-   "seen": 4
+   "read": 3,
+   "seen": 3
   },
   "index_signature.type": {
    "example": "",
-   "read": 120,
-   "seen": 120
+   "read": 27,
+   "seen": 27
   },
   "infer_type.-": {
-   "example": "packages/zod/src/v3/tests/firstpartyschematypes.test.ts:8  type ZodFirstPartySchemaForType<T extends ZodFirstPartyTypeKind> = ZodFirstPartySchemaTypes extends ",
-   "read": 29,
-   "seen": 32
+   "example": "",
+   "read": 19,
+   "seen": 19
   },
-  "instantiation_expression.type_arguments": {
+  "mapped_type_clause.alias": {
    "example": "",
    "read": 2,
    "seen": 2
   },
-  "mapped_type_clause.alias": {
-   "example": "packages/zod/src/v4/core/schemas.ts:1996  -readonly [k in keyof T as T[k] extends OptionalInSchema ? k : never]?: T[k][\"_zod\"][\"input\"];",
-   "read": 4,
-   "seen": 9
-  },
   "mapped_type_clause.type": {
    "example": "frontend/src/client/core/types.gen.ts:32  [K in HttpMethod]: MethodFn;",
-   "read": 101,
-   "seen": 102
+   "read": 18,
+   "seen": 19
   },
   "method_definition.return_type": {
-   "example": "",
-   "read": 223,
-   "seen": 223
-  },
-  "method_signature.return_type": {
-   "example": "",
-   "read": 198,
-   "seen": 198
-  },
-  "new_expression.type_arguments": {
-   "example": "",
-   "read": 48,
-   "seen": 48
-  },
-  "opting_type_annotation.-": {
-   "example": "",
-   "read": 9,
-   "seen": 9
-  },
-  "optional_parameter.type": {
-   "example": "source/core/index.ts:165  & ((name: 'retry', listener: (retryCount: number, error: RequestError, createRetryStream: (options?:",
-   "read": 653,
-   "seen": 658
-  },
-  "property_signature.type": {
-   "example": "",
-   "read": 1163,
-   "seen": 1163
-  },
-  "public_field_definition.type": {
-   "example": "",
-   "read": 62,
-   "seen": 62
-  },
-  "required_parameter.type": {
-   "example": "typings/index.d.ts:1088  text: (context: AddHelpTextContext) => string,",
-   "read": 1621,
-   "seen": 1669
-  },
-  "satisfies_expression.-": {
    "example": "",
    "read": 84,
    "seen": 84
   },
+  "method_signature.return_type": {
+   "example": "",
+   "read": 25,
+   "seen": 25
+  },
+  "new_expression.type_arguments": {
+   "example": "",
+   "read": 28,
+   "seen": 28
+  },
+  "opting_type_annotation.-": {
+   "example": "",
+   "read": 4,
+   "seen": 4
+  },
+  "optional_parameter.type": {
+   "example": "source/core/index.ts:165  & ((name: 'retry', listener: (retryCount: number, error: RequestError, createRetryStream: (options?:",
+   "read": 249,
+   "seen": 254
+  },
+  "property_signature.type": {
+   "example": "",
+   "read": 255,
+   "seen": 255
+  },
+  "public_field_definition.type": {
+   "example": "",
+   "read": 45,
+   "seen": 45
+  },
+  "required_parameter.type": {
+   "example": "typings/index.d.ts:1088  text: (context: AddHelpTextContext) => string,",
+   "read": 785,
+   "seen": 798
+  },
+  "satisfies_expression.-": {
+   "example": "",
+   "read": 5,
+   "seen": 5
+  },
   "template_literal_type.-": {
    "example": "packages/zod/src/v4/classic/tests/template-literal.test.ts:155  expectTypeOf<z.infer<typeof brandedString>>().toEqualTypeOf<`${string & z.core.$brand<\"myBrand\">}`>(",
-   "read": 8,
-   "seen": 11
+   "read": 0,
+   "seen": 1
   },
   "type_alias_declaration.value": {
-   "example": "packages/zod/src/v3/tests/firstpartyschematypes.test.ts:10  ? Schema",
-   "read": 1255,
-   "seen": 1257
+   "example": "",
+   "read": 593,
+   "seen": 593
   },
   "type_predicate.type": {
    "example": "",
-   "read": 20,
-   "seen": 20
+   "read": 8,
+   "seen": 8
   },
   "variable_declarator.type": {
    "example": "",
-   "read": 937,
-   "seen": 937
+   "read": 172,
+   "seen": 172
   }
  }
 }
