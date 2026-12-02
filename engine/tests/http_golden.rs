@@ -640,3 +640,42 @@ fn vapor_routes_groups_and_collections() {
         "{links:?}"
     );
 }
+
+/// Scala: cask's `@cask.get("/x")` on a method, http4s's `case GET -> Root
+/// / "users" / IntVar(id) =>` (its handler the project function the case
+/// calls), and requests-scala's `requests.get(url)` reaching a route.
+#[test]
+fn scala_cask_http4s_and_requests() {
+    let (got, g) = routes(
+        "scala",
+        &[
+            (
+                "app/App.scala",
+                "object App extends cask.MainRoutes {\n  @cask.get(\"/hello/:name\")\n  def hello(name: String) = s\"hi $name\"\n\n  @cask.route(\"/items\", methods = Seq(\"get\", \"post\"))\n  def items(request: cask.Request) = \"x\"\n\n  initialize()\n}\n",
+            ),
+            (
+                "svc/Users.scala",
+                "import org.http4s._\nimport org.http4s.dsl.io._\n\nobject Users {\n  val routes = HttpRoutes.of[IO] {\n    case GET -> Root / \"users\" / IntVar(id) => Ok(\"x\")\n    case req @ POST -> Root / \"users\" => create(req)\n  }\n\n  def create(req: Request[IO]) = Ok(\"made\")\n}\n",
+            ),
+            (
+                "client/Client.scala",
+                "object Client {\n  def fetch() = requests.get(\"http://localhost:8080/users/7\")\n}\n",
+            ),
+        ],
+    );
+    has(
+        &got,
+        &[
+            ("GET /hello/:name", ".hello()"),
+            ("GET /items", ".items()"),
+            ("POST /items", ".items()"),
+            ("POST /users", ".create()"),
+        ],
+    );
+    assert!(got.iter().any(|(r, _)| r == "GET /users/{id}"), "{got:#?}");
+    let links: Vec<(String, String)> = calls(&g).into_iter().map(|(a, b, _)| (a, b)).collect();
+    assert!(
+        links.iter().any(|(from, to)| from.contains("fetch") && to == "GET /users/{id}"),
+        "{links:?}"
+    );
+}

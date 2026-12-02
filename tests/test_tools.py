@@ -8242,22 +8242,22 @@ def test_extractors_say_which_source_files_they_did_not_read(tmp_path, monkeypat
     _skip_without_treesitter()
     (tmp_path / "app.py").write_text("import os\n", encoding="utf-8")
     (tmp_path / "main.lua").write_text("local x = require('x')\n", encoding="utf-8")
-    (tmp_path / "App.scala").write_text("import scala.io.Source\n", encoding="utf-8")
+    (tmp_path / "app.c").write_text("#include <stdio.h>\n", encoding="utf-8")
 
     def hub(name):
         return {"id": name, "label": name, "source_file": name, "source_location": "L1"}
 
     _write_graph(tmp_path, {
-        "nodes": [hub("app.py"), hub("main.lua"), hub("util.lua"), hub("App.scala"),
+        "nodes": [hub("app.py"), hub("main.lua"), hub("util.lua"), hub("app.c"),
                   {"id": "doc", "label": "README.md", "source_file": "README.md"}],
         "edges": [],
     })
     server._GRAPH_CACHE.clear()
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
-    # Lua has no extractor of either kind; Scala has a package-API reader only
+    # Lua has no extractor of either kind; C has a package-API reader only
     assert json.loads(server.graphlore_package_apis(as_json=True))["not_read"] == {".lua": 2}
     assert json.loads(server.graphlore_routes(as_json=True))["not_read"] == {
-        ".lua": 2, ".scala": 1}
+        ".lua": 2, ".c": 1}
     assert "Not read — no extractor for these source files: 2 .lua." \
         in server.graphlore_package_apis()
 
@@ -8845,6 +8845,24 @@ def test_routes_swift_vapor():
         ("vapor", "PATCH", "/x/:id", "patchIt")]
     # no Vapor imported: no route
     assert _routes_of("a.swift", "import Foundation\nfunc f() { app.get(\"x\") { } }\n") == []
+
+
+def test_routes_scala_cask_and_http4s():
+    _skip_without_treesitter()
+    assert _routes_of("App.scala", (
+        "object App extends cask.MainRoutes {\n  @cask.get(\"/hello/:name\")\n"
+        "  def hello(name: String) = s\"hi $name\"\n"
+        "  @cask.route(\"/items\", methods = Seq(\"get\", \"post\"))\n"
+        "  def items(request: cask.Request) = \"x\"\n}\n")) == [
+        ("cask", "GET", "/hello/:name", "hello"), ("cask", "GET", "/items", "items"),
+        ("cask", "POST", "/items", "items")]
+    assert _routes_of("Users.scala", (
+        "import org.http4s._\nobject Users {\n  val routes = HttpRoutes.of[IO] {\n"
+        "    case GET -> Root / \"users\" / IntVar(id) => Ok(\"x\")\n"
+        "    case req @ POST -> Root / \"users\" => create(req)\n  }\n}\n")) == [
+        ("http4s", "GET", "/users/{id}", "<inline>"), ("http4s", "POST", "/users", "create")]
+    # no http4s imported: a pattern of the same shape is no route
+    assert _routes_of("B.scala", "object B { x match { case GET -> Root => 1 } }\n") == []
 
 
 def test_routes_ruby_rails_and_sinatra():

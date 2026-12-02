@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **cask and http4s routes** (Scala, native engine and `routes.py`):
+  `@cask.get("/hello/:name")` / `@cask.route("/x", methods = Seq("get",
+  "post"))` on a method, and in a file that imports http4s `case GET -> Root
+  / "users" / IntVar(id) =>` (a name or an extractor is a path parameter;
+  the handler is the project function the case calls). On a native graph
+  requests-scala's `requests.get(url)` is a request linked to the routes.
+  `graphlore_routes` no longer counts `.scala` files in `not_read`.
 - **Vapor routes** (Swift, native engine and `routes.py`): in a file that
   imports Vapor, `app.get("hello", ":name")`, `todos.post(use: create)` and
   `app.on(.PATCH, "x", use: h)` are routes, with the path written as the

@@ -1455,6 +1455,78 @@ def _routes_swift(root: Any) -> list[RouteRow]:
     return rows
 
 
+_SCALA_VERBS = ("get", "post", "put", "delete", "patch", "head", "options")
+
+
+def _routes_scala(root: Any) -> list[RouteRow]:
+    """cask's ``@cask.get("/x") def f`` (``@cask.route("/x", methods =
+    Seq("get", "post"))``), and http4s's ``case GET -> Root / "users" /
+    IntVar(id) => …`` in a file that imports http4s (a name or an extractor is
+    a path parameter; the handler is the project function the case calls)."""
+    rows: list[RouteRow] = []
+    http4s = any(_text(i).split()[1:2] and _text(i).split()[1].startswith("org.http4s")
+                 for i in _all(root, "import_declaration"))
+
+    for fn in _all(root, "function_definition"):
+        name = fn.child_by_field_name("name")
+        for a in (c for c in fn.named_children if c.type == "annotation"):
+            ann = a.child_by_field_name("name")
+            verb = _text(ann)[len("cask."):] if ann is not None and \
+                _text(ann).startswith("cask.") else None
+            args = a.child_by_field_name("arguments")
+            strings = [n for n in _all(args, "string")] if args is not None else []
+            if verb is None or not strings or name is None:
+                continue
+            path = _join_path("", _strip_quotes(_text(strings[0])))
+            methods = [verb] if verb in _SCALA_VERBS else \
+                [m for m in (_strip_quotes(_text(s)).lower() for s in strings[1:])
+                 if m in _SCALA_VERBS] if verb == "route" else []
+            rows += [_row("cask", m, path, _text(name), name.start_point[0] + 1) for m in methods]
+
+    def pattern(p: Any, segs: list[str]) -> str | None:
+        if p is None or p.type != "infix_pattern":
+            return None
+        op = p.child_by_field_name("operator")
+        left, right = p.child_by_field_name("left"), p.child_by_field_name("right")
+        if op is None or left is None or right is None:
+            return None
+        if _text(op) == "->":
+            method = left.child_by_field_name("pattern") if left.type == "capture_pattern" else left
+            m = _text(method) if method is not None else ""
+            return m if m.upper() == m and m.lower() in _SCALA_VERBS and _text(right) == "Root" \
+                else None
+        if _text(op) != "/":
+            return None
+        method = pattern(left, segs)
+        if method is None:
+            return None
+        if right.type == "string":
+            segs.append(_strip_quotes(_text(right)))
+        elif right.type == "case_class_pattern":
+            inner = next((c for c in right.named_children if c.type == "identifier"), None)
+            segs.append("{" + (_text(inner) if inner is not None else "") + "}")
+        elif right.type == "identifier":
+            segs.append("{" + _text(right) + "}")
+        else:
+            segs.append("{}")
+        return method
+
+    if http4s:
+        for case in _all(root, "case_clause"):
+            segs: list[str] = []
+            method = pattern(case.child_by_field_name("pattern"), segs)
+            if method is None:
+                continue
+            body = case.child_by_field_name("body")
+            fn_node = body.child_by_field_name("function") if body is not None and \
+                body.type == "call_expression" else None
+            handler = _text(fn_node) if fn_node is not None and fn_node.type == "identifier" \
+                and _text(fn_node)[:1].islower() else "<inline>"
+            path = "/" + "/".join(segs) if segs else "/"
+            rows.append(_row("http4s", method, path, handler, case.start_point[0] + 1))
+    return rows
+
+
 _TS_ROUTE_EXTRACTORS = {
     "javascript": _routes_js,
     "typescript": _routes_js,
@@ -1468,6 +1540,7 @@ _TS_ROUTE_EXTRACTORS = {
     "ruby": _routes_ruby,
     "php": _routes_php,
     "swift": _routes_swift,
+    "scala": _routes_scala,
 }
 
 

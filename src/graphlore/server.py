@@ -7359,10 +7359,10 @@ class _FirstParty:
 # through tree-sitter.
 _ROUTE_EXTS = frozenset({
     ".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".go", ".java",
-    ".kt", ".kts", ".cs", ".rs", ".rb", ".php", ".swift",
+    ".kt", ".kts", ".cs", ".rs", ".rb", ".php", ".swift", ".scala",
 })
 _API_EXTS = _ROUTE_EXTS | frozenset({
-    ".scala", ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hxx", ".m", ".mm",
+    ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hxx", ".m", ".mm",
 })
 
 
