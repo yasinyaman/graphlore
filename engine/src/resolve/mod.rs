@@ -11899,6 +11899,9 @@ impl<'a> Project<'a> {
         if self.family[f] == Some(Family::Go) {
             return self.gorm_use(f, r);
         }
+        if self.family[f] == Some(Family::Rust) {
+            return self.sea_orm_use(f, r);
+        }
         let method = r.path.last()?.as_str();
         let write = if ORM_WRITES.contains(&method) {
             true
@@ -11929,6 +11932,51 @@ impl<'a> Project<'a> {
         let (target, _) = self.resolve_path(f, r.from_def, &prefix, true)?;
         let Target::Def(t) = target else { return None };
         self.def(t).table.clone().map(|table| (table, write))
+    }
+
+    /// SeaORM: `cake::Entity::find()`, `Cake::find()` under `use
+    /// …::cake::Entity as Cake`, `Entity::insert(m)` in the entity's own
+    /// module. The macro writes `Entity`, so the table is the one the module's
+    /// `Model` declares (`#[sea_orm(table_name = "cake")]`, `Def::table`).
+    fn sea_orm_use(&self, f: usize, r: &RefFact) -> Option<(String, bool)> {
+        let method = r.path.last()?.as_str();
+        let write = match method {
+            "find" | "find_by_id" | "find_related" | "find_also_related" | "find_with_related" => {
+                false
+            }
+            "insert" | "insert_many" | "update" | "update_many" | "delete" | "delete_by_id"
+            | "delete_many" => true,
+            _ => return None,
+        };
+        let owner = &r.path[..r.path.len() - 1];
+        let module: Vec<String> = match owner {
+            [.., last] if last == "Entity" => owner[..owner.len() - 1].to_vec(),
+            [alias] => {
+                let imports = self.files.decl(f).imports();
+                let i = imports.iter().find(|i| {
+                    i.names.iter().any(|(n, a)| n == "Entity" && a.as_deref() == Some(alias))
+                })?;
+                i.module.split("::").map(str::to_string).collect()
+            }
+            _ => return None,
+        };
+        let files = if module.is_empty() {
+            vec![f]
+        } else {
+            match self.resolve_path(f, r.from_def, &module, false)? {
+                (Target::Module(files), _) => files,
+                _ => return None,
+            }
+        };
+        files.into_iter().find_map(|g| {
+            self.files
+                .decl(g)
+                .defs()
+                .iter()
+                .find(|d| d.name == "Model" && d.parent.is_none())
+                .and_then(|d| d.table.clone())
+                .map(|t| (t, write))
+        })
     }
 
     /// Slick: a `TableQuery[Users]` value (`Def::table` with `SLICK_QUERY`)

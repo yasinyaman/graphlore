@@ -762,12 +762,14 @@ stream or page emits) and cache keys (`localStorage`, Redis-like stores).
 A data model names its table (`__tablename__`, Django `Meta.db_table`, `@Table`
 / `@Entity`, `[Table]`, Laravel `$table`, Rails `table_name`, an ORM base class,
 EF `DbSet<T>`, `mongoose.model`, Fluent `schema`, GRDB `databaseTableName`,
-Slick `Table[T](tag, "name")`), and a call through it (`User.objects.filter`,
+Slick `Table[T](tag, "name")`, SeaORM `#[sea_orm(table_name = …)]`), and a call through it (`User.objects.filter`,
 `Post.create`, `user.save()`, `db.Items.Add`, `Todo.query(on:)`, `users +=
 u` on a `TableQuery`) reads or writes that table (`INFERRED`). GORM names the
 model by the argument (`db.Create(&u)`, the `Model(&User{})` of a chain) and
 the table by `TableName()` or its snake-case plural; Diesel by the `table!`
-module a query starts at (`users::table`, a `dsl::*` import). A resource is a node (`res_<kind>_<key>`) only when two
+module a query starts at (`users::table`, a `dsl::*` import). SeaORM's `Entity` is the
+macro's, so `cake::Entity::find()` names the table of its module's `Model`;
+Quill's `query[Person]` names the class's. A resource is a node (`res_<kind>_<key>`) only when two
 definitions or more touch it; the rest are counted in the build reply.
 
 On the 31 audit repositories:

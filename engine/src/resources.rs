@@ -322,6 +322,9 @@ pub fn visit<'t>(
     if lang == Lang::Rust && k == "call_expression" {
         diesel(n, src, out);
     }
+    if lang == Lang::Scala && k == "generic_function" {
+        quill(n, src, anc, out);
+    }
     env_access(n, src, lang, anc, out);
     if is_string(k) && !anc.last().is_some_and(|p| is_string(p.kind_str())) {
         sql(n, src, out);
@@ -427,6 +430,56 @@ fn diesel(n: Node, src: &[u8], out: &mut Vec<ResourceUse>) {
         }
         _ => {}
     }
+}
+
+/// Quill: `query[Person]` (`querySchema[Person]("people")`) names the table
+/// of its class (or the one written); the chain around it writes it when it
+/// inserts, updates or deletes.
+fn quill(n: Node, src: &[u8], anc: &[Node], out: &mut Vec<ResourceUse>) {
+    let Some(f) = n.by_field("function").filter(|f| f.kind_str() == "identifier") else {
+        return;
+    };
+    let name = text(f, src);
+    if name != "query" && name != "querySchema" {
+        return;
+    }
+    let targs: Vec<Node> = kids(n)
+        .into_iter()
+        .find(|c| c.kind_str() == "type_arguments")
+        .map(kids)
+        .unwrap_or_default();
+    let [ty] = targs.as_slice() else { return };
+    let mut table = text(*ty, src).rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    if name == "querySchema" {
+        let call = anc.last().filter(|c| c.kind_str() == "call_expression");
+        let Some(written) = call
+            .and_then(|c| c.by_field("arguments"))
+            .and_then(|a| kids(a).into_iter().next())
+            .and_then(|a| literal(a, src))
+        else {
+            return;
+        };
+        table = written.to_ascii_lowercase();
+    }
+    if table.is_empty() {
+        return;
+    }
+    // the names the chain calls on it, up to the expression it ends in
+    let mut write = false;
+    for a in anc.iter().rev() {
+        match a.kind_str() {
+            "field_expression" => {
+                let field = a.by_field("field").map(|x| text(x, src)).unwrap_or_default();
+                write |= matches!(
+                    field.as_str(),
+                    "insert" | "insertValue" | "update" | "updateValue" | "delete"
+                );
+            }
+            "call_expression" | "generic_function" => {}
+            _ => break,
+        }
+    }
+    push(out, n, ResourceKind::Table, write, table, "orm", false);
 }
 
 fn is_string(k: &str) -> bool {
@@ -738,6 +791,24 @@ pub fn declared_table(n: Node, src: &[u8], lang: Option<Lang>, name: &str) -> Op
             SLICK.get_or_init(|| Regex::new(r"=\s*TableQuery\s*\[\s*([\w.]+)\s*\]").unwrap());
         return slick.captures(t).map(|c| format!("{SLICK_QUERY}{}", &c[1]));
     };
+    if lang == Lang::Rust {
+        // SeaORM `#[sea_orm(table_name = "cake")] pub struct Model`: the
+        // attributes are the struct's siblings in the tree
+        static SEA: OnceLock<Regex> = OnceLock::new();
+        let sea = SEA.get_or_init(|| {
+            Regex::new(r#"#\[sea_orm\([^\]]*\btable_name\s*=\s*"([\w.]+)""#).unwrap()
+        });
+        let mut prev = n.prev_named_sibling();
+        while let Some(a) =
+            prev.filter(|a| matches!(a.kind_str(), "attribute_item" | "line_comment"))
+        {
+            if let Some(c) = sea.captures(&text(a, src)) {
+                return Some(c[1].to_ascii_lowercase());
+            }
+            prev = a.prev_named_sibling();
+        }
+        return None;
+    }
     if lang == Lang::Scala {
         // Slick `class Users(tag: Tag) extends Table[User](tag, "users")`
         static TABLE: OnceLock<Regex> = OnceLock::new();

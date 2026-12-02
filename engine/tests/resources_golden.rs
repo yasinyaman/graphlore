@@ -394,3 +394,58 @@ fn slick_queries_name_their_tables() {
         ],
     );
 }
+
+/// SeaORM: an entity module's `Model` names its table
+/// (`#[sea_orm(table_name = "cake")]`); `cake::Entity::find()`, `Cake::find()`
+/// under `use …::cake::Entity as Cake` and `Entity::insert` in the module
+/// itself read or write it.
+#[test]
+fn sea_orm_entities_name_their_tables() {
+    let (got, _) = uses(
+        "sea-orm",
+        &[
+            ("Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+            ("src/lib.rs", "pub mod entity;\npub mod service;\n"),
+            ("src/entity/mod.rs", "pub mod cake;\n"),
+            (
+                "src/entity/cake.rs",
+                "use sea_orm::entity::prelude::*;\n\n#[derive(Clone, Debug, DeriveEntityModel)]\n#[sea_orm(table_name = \"cakes\")]\npub struct Model {\n    #[sea_orm(primary_key)]\n    pub id: i32,\n}\n\npub async fn add(db: &DbConn, m: ActiveModel) {\n    Entity::insert(m).exec(db).await.unwrap();\n}\n",
+            ),
+            (
+                "src/service.rs",
+                "use crate::entity::cake;\nuse crate::entity::cake::Entity as Cake;\n\npub async fn all(db: &DbConn) {\n    Cake::find().all(db).await.unwrap();\n}\n\npub async fn drop_one(db: &DbConn) {\n    cake::Entity::delete_by_id(1).exec(db).await.unwrap();\n}\n",
+            ),
+        ],
+    );
+    has(
+        &got,
+        &[
+            ("add()", "writes", "table:cakes"),
+            ("all()", "reads", "table:cakes"),
+            ("drop_one()", "writes", "table:cakes"),
+        ],
+    );
+}
+
+/// Quill: `query[Person]` names the class's table, `querySchema[Person]("people")`
+/// the one written; an `insertValue` / `update` / `delete` in the chain
+/// writes it.
+#[test]
+fn quill_queries_name_their_tables() {
+    let (got, _) = uses(
+        "quill",
+        &[(
+            "src/main/scala/app/Dao.scala",
+            "package app\n\nimport io.getquill._\n\nobject Dao {\n  def adults() = ctx.run(query[Person].filter(p => p.age > 18))\n  def add(p: Person) = ctx.run(query[Person].insertValue(lift(p)))\n  def archived() = ctx.run(querySchema[Person](\"people\"))\n  def purge() = ctx.run(querySchema[Person](\"people\").delete)\n}\n",
+        )],
+    );
+    has(
+        &got,
+        &[
+            (".adults()", "reads", "table:person"),
+            (".add()", "writes", "table:person"),
+            (".archived()", "reads", "table:people"),
+            (".purge()", "writes", "table:people"),
+        ],
+    );
+}

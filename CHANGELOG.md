@@ -31,6 +31,12 @@ All notable changes to this project are documented here. The format is based on
   / `fetchAll` and written by `save` / `insert` / `delete`. Slick's
   `Table[User](tag, "users")`, read and written through a `TableQuery` of it
   (`users.result`, `users.filter(…)`, `users += u`, `insertOrUpdate`).
+- **SeaORM and Quill tables** (native engine): a SeaORM entity module's
+  `#[sea_orm(table_name = "cake")] struct Model` names its table, read by
+  `cake::Entity::find()` / `Cake::find()` (under `use …::cake::Entity as
+  Cake`) and written by `insert` / `update` / `delete(_by_id)`. Quill's
+  `query[Person]` is the class's table and `querySchema[Person]("people")`
+  the one written, written when the chain inserts, updates or deletes.
 - **C++ file streams are file resources** (native engine): the file a
   `std::ifstream in("config.txt")` / `std::ofstream` / `std::fstream`
   declaration opens, and a temporary `std::ofstream("x")`, are reads or
