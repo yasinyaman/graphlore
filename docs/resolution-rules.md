@@ -25,7 +25,7 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-01 with graphlore-engine 0.5.82: **1506 of 1506 rules hold**
+Measured 2026-12-02 with graphlore-engine 0.5.82: **1508 of 1508 rules hold**
 (356 of the first 406 with 0.5.45). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
@@ -161,6 +161,7 @@ Nine of the Java cases came from what scip-java contradicted on gson
 ([concepts](concepts.md#what-could-not-be-measured-here)).
 
 ## The rules
+
 
 ### python (52 of 52)
 
@@ -849,11 +850,11 @@ Found by: the specification 20, a compiler 8, comparison 0, the grammar 4, the l
 | a member of the receiver's type comes before an extension method of the name | `member-before-extension` | – | yes |
 | `export inner.f` makes f a member of the object that writes it | `export-clause` | – | yes |
 
-### csharp (397 of 397)
+### csharp (399 of 399)
 
 C# Language Specification, 'Namespace and type names', 'Member lookup', 'Extension method invocations'.
 
-Found by: the specification 39, a compiler 8, comparison 6, the grammar 1, the language's own tools 18, a sweep of them 325. With the place it was read in the language's own tools: 345.
+Found by: the specification 39, a compiler 10, comparison 6, the grammar 1, the language's own tools 18, a sweep of them 325. With the place it was read in the language's own tools: 347.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -1254,6 +1255,8 @@ Found by: the specification 39, a compiler 8, comparison 6, the grammar 1, the l
 | an attribute written with a using alias name means the aliased attribute class | `attribute-using-alias` | – | yes |
 | a namespace-qualified attribute name finds the suffixed class in that namespace only | `attribute-qualified-name` | – | yes |
 | a generic attribute's type arguments choose the class of that arity, not the non-generic class of the same name | `attribute-generic-arity` | 11– | yes |
+| a string parameter passed on converts to `object` (a reference conversion), an int one by boxing: `l.Put(s, 1)` is Put(object, int), never the three-parameter Put; `l.Show(n)` is Show(object), never Show(string) | `overload-reference-conversion-to-object` | – | yes |
+| `new Body(s, 1)` with a string parameter constructs with Body(object, int): restsharp's `new BodyParameter(body, contentType)` | `constructor-reference-conversion-to-object` | – | yes |
 
 ### rust (296 of 296)
 
@@ -1794,4 +1797,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-1506 of 1506 rules hold
+1508 of 1508 rules hold

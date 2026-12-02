@@ -1,6 +1,6 @@
 {
- "passed": 1506,
- "total": 1506,
+ "passed": 1508,
+ "total": 1508,
  "cases": [
   {
    "id": "python/module-function",
@@ -9034,6 +9034,18 @@
   },
   {
    "id": "rust/module-path-beside-a-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/overload-reference-conversion-to-object",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/constructor-reference-conversion-to-object",
    "ok": true,
    "missing": [],
    "unwanted": []
