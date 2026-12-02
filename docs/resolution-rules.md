@@ -25,7 +25,7 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-02 with graphlore-engine 0.5.82: **1515 of 1515 rules hold**
+Measured 2026-12-02 with graphlore-engine 0.5.82: **1516 of 1516 rules hold**
 (356 of the first 406 with 0.5.45). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
@@ -659,11 +659,11 @@ Found by: the specification 23, a compiler 13, comparison 2, the grammar 5, the 
 | a package type named any hides the universe's any: x.Run() on a parameter of type any is the package interface's method | `package-type-hides-the-predeclared-any` | 1.18– | yes |
 | a local's value names what is in scope where the local is declared: `in := in.B` in a later block is the receiver's field, not the earlier block's `in` | `local-value-is-read-where-it-is-declared` | – | yes |
 
-### java (76 of 76)
+### java (77 of 77)
 
 The Java Language Specification, 6.4 'Shadowing and Obscuring', 15.12 'Method Invocation Expressions'.
 
-Found by: the specification 41, a compiler 17, comparison 0, the grammar 4, the language's own tools 14. With the place it was read in the language's own tools: 28.
+Found by: the specification 41, a compiler 18, comparison 0, the grammar 4, the language's own tools 14. With the place it was read in the language's own tools: 29.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -743,6 +743,7 @@ Found by: the specification 41, a compiler 17, comparison 0, the grammar 4, the 
 | a floating literal is a double, one with `f` a float, an integer literal with `L` a long, and a cast to a primitive is that primitive: each takes its own overload | `overload-by-a-floating-or-long-literal` | – | yes |
 | a JDK class's constant or static method (Double.NaN a double, String.valueOf a String, Double.valueOf a Double, which is a Number) and a JDK method whose receiver's written type fixes its result (OptionalLong.orElse a long, AtomicBoolean.get a boolean) give the argument that type | `overload-by-a-jdk-constant-or-member` | – | yes |
 | a JDK generic's member gives its type argument (Map<K, String>.get a String, Map.Entry<String, Elem>.getValue an Elem, Iterator<?>.next an Object), an element of a primitive array is that primitive, a project method declared to give a JDK type gives it (getAsNumber a Number), and any other JDK value is no type of the project (Calendar.getInstance() takes toJson(Object), not toJson(Elem)) | `overload-by-a-library-generic-or-result` | – | yes |
+| a JDK type is a value of its supertypes and of no other JDK type (getClass() a Class, so a Type and never an Appendable; a StringReader a Reader, never a String; a StringWriter an Appendable), a String method gives a String, a signed literal is its literal, an array no type of the project, and null takes the most specific reference parameter (a type of the project over Object, never a primitive) | `overload-by-a-jdk-supertype-or-null` | – | yes |
 
 ### kotlin (55 of 55)
 
@@ -1803,4 +1804,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-1515 of 1515 rules hold
+1516 of 1516 rules hold

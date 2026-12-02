@@ -109,7 +109,12 @@ All notable changes to this project are documented here. The format is based on
   primitive array its primitive, a project method the type it writes as its
   result (`Number`), and another JDK class's static method a value of no type
   of the project (`Calendar.getInstance()` takes `toJson(Object)`, not
-  `toJson(JsonElement)`): 117 left, gson's precision 99.0%.
+  `toJson(JsonElement)`): 117 left, gson's precision 99.0%. A JDK type is a
+  value of its supertypes and of no other JDK type (`getClass()` a `Class`, so
+  a `Type`, never an `Appendable`; a `StringReader` a `Reader`, never a
+  `String`), a `String` method gives a `String`, a signed literal is that
+  literal, an array no type of the project, and `null` takes the most
+  specific reference parameter (JLS 15.12.2.5): 56 left, 99.5%.
 - **`benchmarks/oracle_scip.py` judges a construction as the graph writes
   it**: at `new X(…)` the index names the constructor, and the graph's call
   of the class `X` there was counted wrong; the class now answers too. gson's

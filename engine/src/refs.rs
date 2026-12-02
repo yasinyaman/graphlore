@@ -2244,6 +2244,22 @@ fn arg_kind(v: Node, src: &[u8]) -> crate::facts::Arg {
     if let Some(name) = implicit {
         return Arg::Implicit(name);
     }
+    let java = crate::parse::current() == Some(crate::lang::Lang::Java);
+    // Java `-1`, `-0.5f`: the literal the sign is written on
+    if java && k == "unary_expression" {
+        let op = v.by_field("operator").map(|o| text(o, src)).unwrap_or_default();
+        if let Some(operand) = v.by_field("operand").filter(|_| op == "-" || op == "+") {
+            if operand.kind_str().ends_with("_literal") {
+                return arg_kind(operand, src);
+            }
+        }
+    }
+    // Java `new String[] {…}`: an array, which no type of the project is
+    if java && k == "array_creation_expression" {
+        if let Some(t) = v.by_field("type") {
+            return Arg::Written(format!("{}[]", text(t, src)));
+        }
+    }
     if k == "character_literal" && crate::parse::current() == Some(crate::lang::Lang::Java) {
         Arg::Char
     } else if k.contains("string") || k.contains("char_literal") || k == "character_literal" {
@@ -4043,7 +4059,8 @@ fn locals_of(n: Node, src: &[u8], in_params: bool) -> Vec<(String, Vec<String>, 
                         // definition of its own)
                         _ if crate::parse::current() == Some(crate::lang::Lang::Java)
                             && !field
-                            && java_primitive_type(n, src).is_some() =>
+                            && (java_primitive_type(n, src).is_some()
+                                || java_primitive_array(n, src).is_some()) =>
                         {
                             out.push((name, Vec::new(), true, field));
                         }

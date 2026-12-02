@@ -1,6 +1,6 @@
 {
- "passed": 1515,
- "total": 1515,
+ "passed": 1516,
+ "total": 1516,
  "cases": [
   {
    "id": "python/module-function",
@@ -9088,6 +9088,12 @@
   },
   {
    "id": "java/overload-by-a-library-generic-or-result",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/overload-by-a-jdk-supertype-or-null",
    "ok": true,
    "missing": [],
    "unwanted": []

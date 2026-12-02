@@ -6631,6 +6631,17 @@ case("java", "overload-by-a-library-generic-or-result", "a JDK generic's member 
       ("U.entry", "calls", "app/G.java:G.push@7"), ("U.next", "calls", "app/G.java:G.push@7"),
       ("U.number", "calls", "app/G.java:G.value@8")],
      source="JLS 15.12.2, 4.5.2 (members of a parameterized type), 10.7 (array components); java.util.Map.get, Map.Entry.getValue, Iterator.next; gson's Gson.toJson, JsonWriter.value, JsonTreeReader.push (scip-java)")
+case("java", "overload-by-a-jdk-supertype-or-null", "a JDK type is a value of its supertypes and of no other JDK type (getClass() a Class, so a Type and never an Appendable; a StringReader a Reader, never a String; a StringWriter an Appendable), a String method gives a String, a signed literal is its literal, an array no type of the project, and null takes the most specific reference parameter (a type of the project over Object, never a primitive)",
+     JAVA, {"app/Elem.java": "package app;\n\npublic class Elem {}\n", "app/G.java": "package app;\n\nimport java.io.Reader;\nimport java.lang.reflect.Type;\n\npublic class G {\n    public String toJson(Object src, Type t) { return \"\"; }\n    public void toJson(Object src, Appendable w) {}\n    public String toJson(Object src) { return \"\"; }\n    public String toJson(Elem e) { return \"\"; }\n    public Object fromJson(String json) { return null; }\n    public Object fromJson(Reader in) { return null; }\n    public void value(String s) {}\n    public void value(boolean b) {}\n    public void value(long l) {}\n}\n", "app/U.java": "package app;\n\nimport java.io.StringReader;\nimport java.io.StringWriter;\n\npublic class U {\n    void cls(G g, Object o) { g.toJson(o, o.getClass()); }\n    void writer(G g, Object o, StringWriter w) { g.toJson(o, w); }\n    void reader(G g, String s) { g.fromJson(new StringReader(s)); }\n    void text(G g, String s) { g.fromJson(s.replace('a', 'b')); }\n    void lower(G g, String s) { g.value(s.toLowerCase()); }\n    void signed(G g) { g.value(-1); }\n    void array(G g) { g.toJson(new String[] {\"a\"}); }\n    void none(G g) { g.toJson(null); }\n}\n"},
+     [("U.cls", "calls", "app/G.java:G.toJson@7"), ("U.writer", "calls", "app/G.java:G.toJson@8"),
+      ("U.reader", "calls", "app/G.java:G.fromJson@12"), ("U.text", "calls", "app/G.java:G.fromJson@11"),
+      ("U.lower", "calls", "app/G.java:G.value@13"), ("U.signed", "calls", "app/G.java:G.value@15"),
+      ("U.array", "calls", "app/G.java:G.toJson@9"), ("U.none", "calls", "app/G.java:G.toJson@10")],
+     [("U.cls", "calls", "app/G.java:G.toJson@8"), ("U.writer", "calls", "app/G.java:G.toJson@7"),
+      ("U.reader", "calls", "app/G.java:G.fromJson@11"), ("U.text", "calls", "app/G.java:G.fromJson@12"),
+      ("U.lower", "calls", "app/G.java:G.value@14"), ("U.signed", "calls", "app/G.java:G.value@14"),
+      ("U.array", "calls", "app/G.java:G.toJson@10"), ("U.none", "calls", "app/G.java:G.toJson@9")],
+     source="JLS 15.12.2.5 (the most specific method), 4.10 (subtyping), 15.15.4 (unary minus); java.lang.Class implements java.lang.reflect.Type, java.io.StringReader extends Reader, java.io.StringWriter extends Writer implements Appendable; gson's Gson.toJson / fromJson, JsonWriter.value (scip-java)")
 
 def _run_scip(cases: list[dict[str, Any]], jobs: int) -> dict[str, dict[str, Any]]:
     def index(c: dict[str, Any]) -> tuple[str, dict[str, Any] | str]:

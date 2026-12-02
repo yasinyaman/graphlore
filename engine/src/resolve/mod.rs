@@ -1247,9 +1247,72 @@ fn java_library_result(method: &str) -> Option<&'static str> {
         "doubleValue" => "double",
         "floatValue" => "float",
         "getCurrencyCode" | "toExternalForm" | "getHostAddress" | "getSimpleName"
-        | "toPlainString" => "String",
+        | "toPlainString" | "toLowerCase" | "toUpperCase" | "getName" | "getCanonicalName"
+        | "getTypeName" => "String",
+        "getClass" => "Class",
         _ => return None,
     })
+}
+
+/// The supertypes of a JDK type, the nearest first, all of them (but
+/// `Object`): a type this does not list is no supertype of it.
+fn java_jdk_supertypes(t: &str) -> Option<&'static [&'static str]> {
+    Some(match t {
+        "Class" => &["Type", "GenericDeclaration", "AnnotatedElement", "Serializable"],
+        "ParameterizedType" | "WildcardType" | "TypeVariable" | "GenericArrayType" => &["Type"],
+        "String" => &["CharSequence", "Comparable", "Serializable"],
+        "StringBuilder" | "StringBuffer" => &["CharSequence", "Appendable", "Serializable"],
+        "StringReader" | "InputStreamReader" | "BufferedReader" | "CharArrayReader" => {
+            &["Reader", "Readable", "Closeable", "AutoCloseable"]
+        }
+        "Reader" => &["Readable", "Closeable", "AutoCloseable"],
+        "StringWriter" | "PrintWriter" | "BufferedWriter" | "OutputStreamWriter"
+        | "CharArrayWriter" => &["Writer", "Appendable", "Closeable", "Flushable", "AutoCloseable"],
+        "Writer" => &["Appendable", "Closeable", "Flushable", "AutoCloseable"],
+        "PrintStream" => {
+            &["FilterOutputStream", "OutputStream", "Appendable", "Closeable", "Flushable"]
+        }
+        _ => return None,
+    })
+}
+
+/// Whether a JDK type is one whose supertypes `java_jdk_supertypes` lists, or
+/// one of the supertypes it lists: what it says of another type is known.
+fn is_known_jdk(t: &str) -> bool {
+    java_jdk_supertypes(t).is_some()
+        || matches!(
+            t,
+            "Type"
+                | "CharSequence"
+                | "Appendable"
+                | "Readable"
+                | "Closeable"
+                | "Flushable"
+                | "AutoCloseable"
+                | "Number"
+                | "Integer"
+                | "Long"
+                | "Double"
+                | "Float"
+                | "Short"
+                | "Byte"
+                | "Boolean"
+                | "Character"
+                | "int"
+                | "long"
+                | "double"
+                | "float"
+                | "short"
+                | "byte"
+                | "boolean"
+                | "char"
+        )
+}
+
+/// A written name that looks like a type parameter (`T`, `E2`): no JDK type.
+fn type_param_named(n: &str) -> bool {
+    let mut cs = n.chars();
+    cs.next().is_some_and(char::is_uppercase) && cs.all(|c| c.is_ascii_digit())
 }
 
 /// Java: what an argument of some JDK type the source does not name is
@@ -1348,6 +1411,11 @@ fn java_library_member(receiver: &str, member: &str) -> Option<&'static str> {
         ("ZoneId" | "ZoneOffset", "getId") => "String",
         ("Duration", "toSeconds" | "toMillis" | "getSeconds" | "toNanos") => "long",
         ("Class", "getName" | "getSimpleName" | "getCanonicalName") => "String",
+        (
+            "String",
+            "replace" | "replaceAll" | "replaceFirst" | "trim" | "strip" | "substring" | "concat"
+            | "repeat" | "formatted" | "intern" | "stripLeading" | "stripTrailing",
+        ) => "String",
         _ => return None,
     })
 }
@@ -2961,6 +3029,21 @@ impl<'a> Project<'a> {
             {
                 None
             }
+            // (Java: `null` is no primitive, and of the references it is
+            // passed as the most specific is taken, a type of the project
+            // over `Object`, JLS 15.12.2.5)
+            Arg::Null if java => {
+                if matches!(
+                    name.as_str(),
+                    "int" | "long" | "short" | "byte" | "double" | "float" | "char" | "boolean"
+                ) {
+                    None
+                } else if name == "Object" || type_param() {
+                    Some(0)
+                } else {
+                    Some(1)
+                }
+            }
             Arg::Unknown | Arg::Null => Some(0),
             // (Java: a `double` / `float` / `long` literal, a primitive cast)
             Arg::Written(w) if java => {
@@ -3065,9 +3148,9 @@ impl<'a> Project<'a> {
                         }
                         let member = path.last()?.as_str();
                         let head = path[0].as_str();
-                        let jdk_class = path.len() == 2
-                            && head.chars().next().is_some_and(char::is_uppercase)
-                            && self.type_of_path(f, d, &path[..1], true).is_none();
+                        let jdk_class = head.chars().next().is_some_and(char::is_uppercase)
+                            && self.type_of_path(f, d, &path[..1], true).is_none()
+                            && !path.iter().any(|s| s.starts_with('['));
                         if jdk_class {
                             if let Some(t) = java_library_static(head, member) {
                                 return Some(t.to_string());
@@ -3179,6 +3262,21 @@ impl<'a> Project<'a> {
         }
         let stringy = |n: &str| matches!(n, "String" | "CharSequence");
         let chary = |n: &str| matches!(n, "char" | "Character");
+        // a JDK type whose supertypes this knows: one of them takes it (the
+        // nearer the better), another JDK type does not
+        if let Some(supers) = java_jdk_supertypes(named) {
+            if named != name.as_str() && self.param_type(c, ty).is_none() && !type_param_named(name)
+            {
+                return Some(
+                    supers
+                        .iter()
+                        .position(|s| s == name)
+                        .map(|i| 1 - i32::from(i > 0))
+                        .or_else(|| (name == "Object").then_some(0))
+                        .or_else(|| (!is_known_jdk(name)).then_some(0)),
+                );
+            }
+        }
         Some(if named == name.as_str() {
             Some(2)
         } else if (stringy(named) && chary(name))

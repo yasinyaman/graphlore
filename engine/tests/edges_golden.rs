@@ -6215,3 +6215,28 @@ fn java_generic_members_and_written_results_take_their_overload() {
         assert_eq!(picked, [&(from.to_string(), to.to_string())], "{from}: {got:#?}");
     }
 }
+
+/// Java: a JDK type is a value of its supertypes and of no other JDK type
+/// (`getClass()` a `Class`, so a `Type`; a `StringReader` a `Reader`), a
+/// `String` method gives a `String`, `-1` is a literal, and `null` takes the
+/// most specific reference parameter.
+#[test]
+fn java_jdk_supertypes_and_null_take_their_overload() {
+    let got = call_ids("java-jdk-supertypes", &[
+        ("Elem.java", "class Elem {}\n"),
+        ("G.java", "import java.io.Reader;\nimport java.lang.reflect.Type;\nclass G {\n  String toJson(Object src, Type t) { return \"\"; }\n  void toJson(Object src, Appendable w) {}\n  String toJson(Object src) { return \"\"; }\n  String toJson(Elem e) { return \"\"; }\n  Object fromJson(String json) { return null; }\n  Object fromJson(Reader in) { return null; }\n  void value(String s) {}\n  void value(boolean b) {}\n  void value(long l) {}\n}\n"),
+        ("U.java", "import java.io.StringReader;\nimport java.io.StringWriter;\nclass U {\n  void cls(G g, Object o) { g.toJson(o, o.getClass()); }\n  void writer(G g, Object o, StringWriter w) { g.toJson(o, w); }\n  void reader(G g, String s) { g.fromJson(new StringReader(s)); }\n  void lower(G g, String s) { g.value(s.toLowerCase()); }\n  void signed(G g) { g.value(-1); }\n  void none(G g) { g.toJson(null); }\n}\n"),
+    ]);
+    for (from, prefix, to) in [
+        (".cls()", "g_g_tojson", "g_g_tojson"),
+        (".writer()", "g_g_tojson", "g_g_tojson_2"),
+        (".reader()", "g_g_fromjson", "g_g_fromjson_2"),
+        (".lower()", "g_g_value", "g_g_value"),
+        (".signed()", "g_g_value", "g_g_value_3"),
+        (".none()", "g_g_tojson", "g_g_tojson_4"),
+    ] {
+        let picked: Vec<_> =
+            got.iter().filter(|(f, t)| f == from && t.starts_with(prefix)).collect();
+        assert_eq!(picked, [&(from.to_string(), to.to_string())], "{from}: {got:#?}");
+    }
+}
