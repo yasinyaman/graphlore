@@ -679,3 +679,51 @@ fn scala_cask_http4s_and_requests() {
         "{links:?}"
     );
 }
+
+/// C++: cpp-httplib's `svr.Get("/x", h)` on a declared `Server`, Crow's
+/// `CROW_ROUTE(app, "/x")(h)` with `.methods(…)`, Drogon's
+/// `registerHandler`; an httplib `Client` and cpr make requests, linked to
+/// the routes. A header the file does not include reads nothing.
+#[test]
+fn cpp_httplib_crow_drogon_and_cpr() {
+    let (got, g) = routes(
+        "cpp",
+        &[
+            (
+                "src/server.cpp",
+                "#include \"httplib.h\"\n\nvoid handle_user(const httplib::Request& req, httplib::Response& res) {}\n\nint main() {\n  httplib::Server svr;\n  svr.Get(\"/hi\", [](const httplib::Request&, httplib::Response& res) { res.set_content(\"x\", \"text/plain\"); });\n  svr.Post(\"/users/:id\", handle_user);\n  svr.listen(\"0.0.0.0\", 8080);\n}\n",
+            ),
+            (
+                "src/crow_app.cpp",
+                "#include \"crow.h\"\n\ncrow::response create_json(const crow::request& req) { return {}; }\n\nvoid setup(crow::SimpleApp& app) {\n  CROW_ROUTE(app, \"/add/<int>/<int>\")([](int a, int b) { return a + b; });\n  CROW_ROUTE(app, \"/json\").methods(\"POST\"_method, \"PUT\"_method)(create_json);\n}\n",
+            ),
+            (
+                "src/drogon_app.cpp",
+                "#include <drogon/drogon.h>\nusing namespace drogon;\n\nvoid wire() {\n  app().registerHandler(\"/test?username={name}\", [](const HttpRequestPtr& req, std::function<void(const HttpResponsePtr&)>&& cb) {}, {Get, Post});\n}\n",
+            ),
+            (
+                "src/client.cpp",
+                "#include \"httplib.h\"\n#include <cpr/cpr.h>\n\nvoid ping() {\n  httplib::Client cli(\"http://localhost:8080\");\n  auto r = cli.Get(\"/hi\");\n}\n\nvoid fetch() {\n  auto p = cpr::Post(cpr::Url{\"http://localhost:8080/users/7\"}, cpr::Body{\"x\"});\n}\n",
+            ),
+            (
+                "src/other.cpp",
+                "#include \"store.h\"\n\nvoid put(Store& s) { s.Get(\"/x\", [](int) {}); }\n",
+            ),
+        ],
+    );
+    has(
+        &got,
+        &[
+            ("POST /users/:id", "handle_user()"),
+            ("POST /json", "create_json()"),
+            ("PUT /json", "create_json()"),
+        ],
+    );
+    for r in ["GET /hi", "GET /add/<int>/<int>", "GET /test", "POST /test"] {
+        assert!(got.iter().any(|(x, _)| x == r), "{r} in {got:#?}");
+    }
+    assert!(!got.iter().any(|(x, _)| x == "GET /x"), "{got:#?}");
+    let links: Vec<(String, String)> = calls(&g).into_iter().map(|(a, b, _)| (a, b)).collect();
+    assert!(links.iter().any(|(f, t)| f.contains("ping") && t == "GET /hi"), "{links:?}");
+    assert!(links.iter().any(|(f, t)| f.contains("fetch") && t == "POST /users/:id"), "{links:?}");
+}

@@ -1527,6 +1527,119 @@ def _routes_scala(root: Any) -> list[RouteRow]:
     return rows
 
 
+_HTTPLIB_VERBS = ("Get", "Post", "Put", "Patch", "Delete", "Options")
+_CPP_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS")
+
+
+def _routes_cpp(root: Any) -> list[RouteRow]:
+    """cpp-httplib's ``svr.Get("/users/:id", h)`` on a receiver declared a
+    ``Server`` (or handed a lambda by one the file does not declare; a
+    ``Client`` makes requests), Crow's ``CROW_ROUTE(app, "/x")(h)`` with its
+    ``.methods("POST"_method)``, and Drogon's ``app().registerHandler("/x", h,
+    {Get, Post})``, each only in a file that includes the framework's header."""
+    heads = [_strip_quotes(_text(p)).strip("<>")
+             for i in _all(root, "preproc_include")
+             if (p := i.child_by_field_name("path")) is not None]
+
+    def includes(name: str) -> bool:
+        return any(h.split("/")[0] == name or h.rsplit("/", 1)[-1].startswith(name) for h in heads)
+
+    httplib, crow, drogon = includes("httplib"), includes("crow"), includes("drogon")
+    if not (httplib or crow or drogon):
+        return []
+    rows: list[RouteRow] = []
+    servers: set[str] = set()
+    clients: set[str] = set()
+    if httplib:
+        for d in _all(root, "declaration"):
+            ty = d.child_by_field_name("type")
+            last = _text(ty).rsplit("::", 1)[-1].strip() if ty is not None else ""
+            if last not in ("Server", "SSLServer", "Client", "SSLClient"):
+                continue
+            for c in d.named_children:
+                name = c.child_by_field_name("declarator") if c.type == "init_declarator" else \
+                    c if c.type == "identifier" else None
+                if name is not None:
+                    (servers if "Server" in last else clients).add(_text(name))
+
+    def path_of(n: Any) -> str | None:
+        if n is None or n.type not in ("string_literal", "raw_string_literal"):
+            return None
+        return _join_path("", _strip_quotes(_text(n)).split("?")[0])
+
+    def handler(h: Any) -> str | None:
+        if h is None:
+            return None
+        if h.type == "lambda_expression":
+            return "<inline>"
+        if h.type == "pointer_expression":
+            return handler(h.child_by_field_name("argument"))
+        return _text(h) if h.type in ("identifier", "qualified_identifier") else None
+
+    for call in _all(root, "call_expression"):
+        fn = call.child_by_field_name("function")
+        args_node = call.child_by_field_name("arguments")
+        args = list(args_node.named_children) if args_node is not None else []
+        if fn is None:
+            continue
+        if fn.type == "field_expression":
+            field = fn.child_by_field_name("field")
+            recv = fn.child_by_field_name("argument")
+            method = _text(field) if field is not None else ""
+            if httplib and method in _HTTPLIB_VERBS and recv is not None and len(args) == 2:
+                name = _text(recv)
+                h = handler(args[1])
+                lam = args[1].type == "lambda_expression"
+                if (name in servers and h) or (name not in clients and lam):
+                    path = path_of(args[0])
+                    if path is not None and h is not None:
+                        rows.append(_row("httplib", method, path, h, call.start_point[0] + 1))
+            elif drogon and method == "registerHandler" and len(args) >= 2:
+                path, h = path_of(args[0]), handler(args[1])
+                if path is None or h is None:
+                    continue
+                ms = [m for m in (_text(x).rsplit("::", 1)[-1].upper() for x in
+                                  (args[2].named_children if len(args) > 2
+                                   and args[2].type == "initializer_list" else []))
+                      if m in _CPP_METHODS] or ["ANY"]
+                rows += [_row("drogon", m, path, h, call.start_point[0] + 1) for m in ms]
+        elif fn.type == "call_expression" and crow:
+            methods: list[str] = []
+            cur = fn
+            ok = False
+            while cur is not None and cur.type == "call_expression":
+                callee = cur.child_by_field_name("function")
+                if callee is None:
+                    break
+                if callee.type == "identifier":
+                    ok = _text(callee) in ("CROW_ROUTE", "CROW_BP_ROUTE")
+                    break
+                field = callee.child_by_field_name("field") if callee.type == "field_expression" \
+                    else None
+                if field is None or _text(field) != "methods":
+                    break
+                margs = cur.child_by_field_name("arguments")
+                for m in (margs.named_children if margs is not None else []):
+                    if m.type == "user_defined_literal":
+                        lit = next((c for c in m.named_children
+                                    if c.type == "string_literal"), None)
+                        if lit is not None:
+                            methods.append(_strip_quotes(_text(lit)).upper())
+                    else:
+                        methods.append(_text(m).rsplit("::", 1)[-1].upper())
+                cur = callee.child_by_field_name("argument")
+            if not ok or cur is None:
+                continue
+            rargs = cur.child_by_field_name("arguments")
+            rlist = list(rargs.named_children) if rargs is not None else []
+            path = path_of(rlist[1]) if len(rlist) > 1 else None
+            h = handler(args[0]) if args else None
+            if path is None or h is None:
+                continue
+            rows += [_row("crow", m, path, h, call.start_point[0] + 1) for m in methods or ["GET"]]
+    return rows
+
+
 _TS_ROUTE_EXTRACTORS = {
     "javascript": _routes_js,
     "typescript": _routes_js,
@@ -1541,6 +1654,7 @@ _TS_ROUTE_EXTRACTORS = {
     "php": _routes_php,
     "swift": _routes_swift,
     "scala": _routes_scala,
+    "cpp": _routes_cpp,
 }
 
 

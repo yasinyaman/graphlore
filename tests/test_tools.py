@@ -8869,6 +8869,27 @@ def test_routes_scala_cask_and_http4s():
     assert _routes_of("B.scala", "object B { x match { case GET -> Root => 1 } }\n") == []
 
 
+def test_routes_cpp_httplib_crow_and_drogon():
+    _skip_without_treesitter()
+    assert _routes_of("src/server.cpp", (
+        "#include \"httplib.h\"\nint main() {\n  httplib::Server svr;\n"
+        "  svr.Get(\"/hi\", [](const httplib::Request&, httplib::Response& res) {});\n"
+        "  svr.Post(\"/users/:id\", handle_user);\n"
+        "  httplib::Client cli(\"http://localhost:8080\");\n  cli.Post(\"/hi\", body);\n}\n")) == [
+        ("httplib", "GET", "/hi", "<inline>"), ("httplib", "POST", "/users/:id", "handle_user")]
+    assert _routes_of("src/app.cpp", (
+        "#include \"crow.h\"\n#include <drogon/drogon.h>\nvoid setup(crow::SimpleApp& app) {\n"
+        "  CROW_ROUTE(app, \"/add/<int>\")([](int a) { return a; });\n"
+        "  CROW_ROUTE(app, \"/json\").methods(\"POST\"_method)(create_json);\n"
+        "  drogon::app().registerHandler(\"/t?u={name}\", [](auto req) {}, {Get, Post});\n"
+        "}\n")) == [
+        ("crow", "GET", "/add/<int>", "<inline>"), ("crow", "POST", "/json", "create_json"),
+        ("drogon", "GET", "/t", "<inline>"), ("drogon", "POST", "/t", "<inline>")]
+    # no framework header included: a call of the same shape is no route
+    assert _routes_of("src/other.cpp", "#include \"store.h\"\nvoid f(Store s) "
+                      "{ s.Get(\"/x\", [](int) {}); }\n") == []
+
+
 def test_routes_ruby_rails_and_sinatra():
     _skip_without_treesitter()
     rails = _routes_of("config/routes.rb", (

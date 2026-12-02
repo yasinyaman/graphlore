@@ -7359,11 +7359,10 @@ class _FirstParty:
 # through tree-sitter.
 _ROUTE_EXTS = frozenset({
     ".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".go", ".java",
-    ".kt", ".kts", ".cs", ".rs", ".rb", ".php", ".swift", ".scala",
+    ".kt", ".kts", ".cs", ".rs", ".rb", ".php", ".swift", ".scala", ".cc", ".cpp", ".cxx",
+    ".hpp", ".hxx",
 })
-_API_EXTS = _ROUTE_EXTS | frozenset({
-    ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hxx", ".m", ".mm",
-})
+_API_EXTS = _ROUTE_EXTS | frozenset({".c", ".h", ".m", ".mm"})
 
 
 def _not_read(files: Iterable[str], readable_exts: frozenset[str]) -> dict[str, int]:

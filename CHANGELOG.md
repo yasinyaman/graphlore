@@ -7,6 +7,16 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **C++ routes and requests** (native engine and `routes.py`): in a file
+  that includes the framework's header, cpp-httplib's `svr.Get("/users/:id",
+  handler)` (`Post`, `Put`, `Patch`, `Delete`, `Options`) on a receiver
+  declared a `Server` (or handed a lambda by one the file does not declare),
+  Crow's `CROW_ROUTE(app, "/x")(handler)` with `.methods("POST"_method)`, and
+  Drogon's `app().registerHandler("/x", handler, {Get, Post})` are routes. On
+  a native graph a cpp-httplib `Client`'s `cli.Get("/x")` (its constructor's
+  URL the base) and cpr's `cpr::Get(cpr::Url{"http://…"})` are requests
+  linked to the routes. `graphlore_routes` no longer counts `.cc` / `.cpp` /
+  `.cxx` / `.hpp` / `.hxx` files in `not_read`.
 - **ORM tables in Go, Rust, Swift and Scala** (native engine): a data
   model's table is read and written through its ORM, as Django, Rails,
   Laravel, JPA, EF and Mongoose models already were. GORM, in a file that
