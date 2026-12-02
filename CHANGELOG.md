@@ -103,7 +103,13 @@ All notable changes to this project are documented here. The format is based on
   type gives its result (`OptionalLong.orElse`, `AtomicBoolean.get`,
   `Class.getName`): each takes the overload JLS 15.12.2 picks for it, where
   the overloads used to tie. On gson, measured against scip-java, the wrong
-  `INFERRED` call edges fell from 262 to 182.
+  `INFERRED` call edges fell from 262 to 182. A JDK generic's member gives its
+  written type argument (`Map<K, String>.get` a `String`, `Map.Entry<String,
+  Elem>.getValue` an `Elem`, `Iterator<?>.next` an `Object`), an element of a
+  primitive array its primitive, a project method the type it writes as its
+  result (`Number`), and another JDK class's static method a value of no type
+  of the project (`Calendar.getInstance()` takes `toJson(Object)`, not
+  `toJson(JsonElement)`): 117 left, gson's precision 99.0%.
 - **`benchmarks/oracle_scip.py` judges a construction as the graph writes
   it**: at `new X(…)` the index names the constructor, and the graph's call
   of the class `X` there was counted wrong; the class now answers too. gson's

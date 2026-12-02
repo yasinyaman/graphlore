@@ -2354,6 +2354,13 @@ fn arg_kind(v: Node, src: &[u8]) -> crate::facts::Arg {
             (Arg::Int | Arg::Num, Arg::Int | Arg::Num) => Arg::Num,
             _ => Arg::Unknown,
         }
+    } else if k == "array_access"
+        && crate::parse::current() == Some(crate::lang::Lang::Java)
+        && v.by_field("array").is_some_and(|a| a.kind_str() == "identifier")
+    {
+        // `vs[i]`: an element of the array a name holds
+        let name = v.by_field("array").map(|a| text(a, src)).unwrap_or_default();
+        Arg::Path(vec![name, ELEMENT.to_string()])
     } else if k == "cast_expression"
         && crate::parse::current() == Some(crate::lang::Lang::Java)
         && v.by_field("type").is_some_and(|t| {
@@ -4718,6 +4725,11 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     note_members(&mut facts.defs[di], v, src);
                 }
             }
+            // Java: the result type a method writes, as written (`Number`,
+            // `List<Elem>`): an argument's type where it is no project type
+            if facts.lang == Some(crate::lang::Lang::Java) && n.kind_str() == "method_declaration" {
+                facts.defs[di].written_head = n.by_field("type").map(|t| text(t, src));
+            }
             // GORM: `func (Order) TableName() string { return "orders" }`
             if facts.lang == Some(crate::lang::Lang::Go)
                 && n.kind_str() == "method_declaration"
@@ -4877,6 +4889,14 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                         // what its own declaration writes (`Optional<User> u`,
                         // `Map<K, V> m`, `Call<Contact> call`)
                         let own = declared.then(|| param_node(ps, &name, src)).flatten();
+                        // (Java: a primitive or an array of one, which the
+                        // path leaves empty: `int i`, `long[] vs`)
+                        let java_head = (facts.lang == Some(crate::lang::Lang::Java))
+                            .then(|| param_node(ps, &name, src))
+                            .flatten()
+                            .and_then(|c| {
+                                java_primitive_type(c, src).or_else(|| java_primitive_array(c, src))
+                            });
                         locals.push(Local {
                             sealed: own.is_some_and(|c| written_sealed(c, src)),
                             keyed: own.is_some_and(|c| written_keyed(c, src)),
@@ -4900,7 +4920,8 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             // value path; retain what the declaration writes.
                             written_head: (facts.lang == Some(crate::lang::Lang::CSharp))
                                 .then(|| own.and_then(|c| written_head(c, src)))
-                                .flatten(),
+                                .flatten()
+                                .or(java_head),
                             from_def: Some(di),
                             byte: ps.start_byte(),
                             until: 0,
@@ -5672,7 +5693,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     {
                         written_head(n, src)
                     } else if facts.lang == Some(crate::lang::Lang::Java) {
-                        java_primitive_type(n, src)
+                        java_primitive_type(n, src).or_else(|| java_primitive_array(n, src))
                     } else {
                         None
                     },
@@ -9649,6 +9670,15 @@ fn java_primitive_type(node: Node, src: &[u8]) -> Option<String> {
             matches!(t.kind_str(), "integral_type" | "floating_point_type" | "boolean_type")
         })
         .map(|t| text(t, src))
+}
+
+/// A Java array of a primitive a declaration writes (`int[]`, `long[]`), as
+/// written: its element is that primitive.
+fn java_primitive_array(node: Node, src: &[u8]) -> Option<String> {
+    let t = node.by_field("type").filter(|t| t.kind_str() == "array_type")?;
+    let element = t.by_field("element")?;
+    matches!(element.kind_str(), "integral_type" | "floating_point_type" | "boolean_type")
+        .then(|| format!("{}[]", text(element, src)))
 }
 
 /// The first name of the outer type a declaration writes (see

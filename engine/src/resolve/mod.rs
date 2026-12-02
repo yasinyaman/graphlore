@@ -1252,6 +1252,55 @@ fn java_library_result(method: &str) -> Option<&'static str> {
     })
 }
 
+/// Java: what an argument of some JDK type the source does not name is
+/// written as: no type of the project (`java_library_arg`).
+const JDK_VALUE: &str = "<jdk>";
+
+/// JDK static methods that give one of their arguments back: their result
+/// can be a type of the project.
+const JAVA_IDENTITY_STATICS: &[&str] = &[
+    "requireNonNull",
+    "requireNonNullElse",
+    "requireNonNullElseGet",
+    "max",
+    "min",
+    "firstNonNull",
+    "getOnlyElement",
+    "getFirst",
+    "getLast",
+    "cast",
+    "identity",
+];
+
+/// Java: which type argument a JDK generic's member gives (`Map<K, V>.get` the
+/// second, `Iterator<E>.next` the first), `None` for a member this does not
+/// know.
+fn java_generic_member(receiver: &str, member: &str) -> Option<usize> {
+    let receiver = receiver.rsplit('.').next().unwrap_or(receiver);
+    Some(match (receiver, member) {
+        (
+            "Map" | "HashMap" | "LinkedHashMap" | "TreeMap" | "SortedMap" | "NavigableMap"
+            | "ConcurrentMap" | "ConcurrentHashMap",
+            "get" | "remove" | "getOrDefault" | "put" | "putIfAbsent",
+        ) => 1,
+        ("Entry", "getKey") => 0,
+        ("Entry", "getValue" | "setValue") => 1,
+        (
+            "List" | "ArrayList" | "LinkedList" | "Deque" | "ArrayDeque" | "Queue" | "Stack"
+            | "Vector",
+            "get" | "getFirst" | "getLast" | "removeFirst" | "removeLast" | "poll" | "peek" | "pop"
+            | "element" | "remove" | "pollFirst" | "pollLast" | "peekFirst" | "peekLast",
+        ) => 0,
+        ("Iterator" | "ListIterator" | "Enumeration", "next" | "previous" | "nextElement") => 0,
+        ("Optional", "get" | "orElse" | "orElseThrow" | "orElseGet") => 0,
+        (
+            "Supplier" | "Callable" | "AtomicReference" | "ThreadLocal" | "Future",
+            "get" | "call",
+        ) => 0,
+        _ => return None,
+    })
+}
+
 /// Java: what a JDK class's constant or static method is (`Double.NaN` a
 /// `double`, `Long.parseLong(s)` a `long`, `String.valueOf(x)` a `String`).
 fn java_library_static(class: &str, member: &str) -> Option<&'static str> {
@@ -2941,6 +2990,16 @@ impl<'a> Project<'a> {
                 // with, or its value's
                 let held = if at.is_none() { self.state_of(f, d, path) } else { None };
                 let at = at.or_else(|| held.and_then(|p| self.held_type(p)));
+                // (Java: a JDK generic's member, `Map.Entry<String, Elem>
+                // .getValue()`, gives the project type it is written with)
+                let generic =
+                    if java && at.is_none() { self.java_generic_result(f, d, path) } else { None };
+                let at = at.or_else(|| {
+                    generic
+                        .as_ref()
+                        .and_then(|t| self.type_of_path(f, d, t, true))
+                        .filter(|t| self.is_type_like(*t))
+                });
                 let Some(at) = at else {
                     // no type of the project: the type the source writes for
                     // the name still says a string from a number, and whether
@@ -2961,6 +3020,45 @@ impl<'a> Project<'a> {
                     // JDK class's constant or static method, `Double.NaN`,
                     // `String.valueOf(x)`; a JDK method whose result its
                     // receiver's written type fixes, `OptionalLong.orElse`)
+                    // (Java: an element of an array of a primitive, `vs[i]`;
+                    // a JDK generic's member, `Map<K, String>.get` a `String`;
+                    // the result a project method writes, `Number`)
+                    let written = written.or_else(|| {
+                        if !java || path.len() != 2 {
+                            return None;
+                        }
+                        if path[1] == crate::refs::ELEMENT {
+                            return self
+                                .local_written_head(f, d, &path[0])?
+                                .strip_suffix("[]")
+                                .map(str::to_string);
+                        }
+                        generic.as_ref().and_then(|t| t.last().cloned())
+                    });
+                    let written = written.or_else(|| {
+                        if !java || path.len() < 2 {
+                            return None;
+                        }
+                        let recv = self.recv.replace(None);
+                        let calling = self.calling.replace(true);
+                        let found = self.resolve_path(f, d, path, false);
+                        *self.calling.borrow_mut() = calling;
+                        *self.recv.borrow_mut() = recv;
+                        match found {
+                            Some((Target::Def(p), _)) if self.def(p).kind.is_callable() => {
+                                let w = self.def(p).written_head.as_deref()?;
+                                let head = w.split('<').next().unwrap_or(w).trim();
+                                // (a type parameter of the method or its class
+                                // can be any type)
+                                let own = self.def(p).type_params.iter().any(|t| t == head)
+                                    || self.class_of(p.0, self.def(p).parent).is_some_and(|k| {
+                                        self.def(k).type_params.iter().any(|t| t == head)
+                                    });
+                                (!head.is_empty() && !own).then(|| head.to_string())
+                            }
+                            _ => None,
+                        }
+                    });
                     let written = written.or_else(|| {
                         if !java || path.len() < 2 || self.names_project_callable(f, d, path) {
                             return None;
@@ -2984,7 +3082,13 @@ impl<'a> Project<'a> {
                                 return Some(t.to_string());
                             }
                         }
-                        java_library_result(member).map(str::to_string)
+                        java_library_result(member).map(str::to_string).or_else(|| {
+                            // any other JDK class's static method gives a value
+                            // of no type of the project (but what gives its
+                            // argument back, `Objects.requireNonNull(x)`)
+                            (jdk_class && !JAVA_IDENTITY_STATICS.contains(&member))
+                                .then(|| JDK_VALUE.to_string())
+                        })
                     });
                     if java {
                         if let Some(fits) =
@@ -3088,6 +3192,63 @@ impl<'a> Project<'a> {
                 _ => Some(0),
             }
         })
+    }
+
+    /// Java: the type argument a JDK generic's member gives, for a receiver
+    /// written with it (`names.get(k)` of `Map<K, String> names`: `String`;
+    /// `it.next()` of `Iterator<?> it`: `Object`), `None` where the type
+    /// argument is a type parameter or the member is not one this knows.
+    fn java_generic_result(
+        &self,
+        f: usize,
+        d: Option<usize>,
+        path: &[String],
+    ) -> Option<Vec<String>> {
+        let [recv, member] = path else { return None };
+        let defs = &self.files.decl(f).defs();
+        let mut local = None;
+        let mut cur = d;
+        while let Some(x) = cur {
+            if let Some(&li) = self.local_index(&(f, x, recv.clone())) {
+                local = Some(li);
+                break;
+            }
+            cur = defs[x].parent;
+        }
+        let (head, targs) = if let Some(li) = local {
+            let l = self.local_at(f, li);
+            if !l.declared {
+                return None;
+            }
+            (l.path.last()?.clone(), l.targs.clone())
+        } else {
+            let p = self.state_of(f, d, std::slice::from_ref(recv))?;
+            let def = self.def(p);
+            (def.declared_type.as_ref()?.last()?.clone(), def.targs.clone())
+        };
+        // (a type of the project of that name is no JDK generic)
+        if self.type_of_path(f, d, std::slice::from_ref(&head), true).is_some() {
+            return None;
+        }
+        let i = java_generic_member(&head, member)?;
+        if targs.is_empty() {
+            // a raw type or `?`: an `Object`
+            return Some(vec!["Object".to_string()]);
+        }
+        let t = targs.get(i)?;
+        // (a type parameter of what is around says nothing)
+        let name = t.last()?;
+        let type_param = |x: Option<usize>| {
+            let mut cur = x;
+            while let Some(k) = cur {
+                if defs[k].type_params.iter().any(|p| p == name) {
+                    return true;
+                }
+                cur = defs[k].parent;
+            }
+            false
+        };
+        (!type_param(d)).then(|| t.clone())
     }
 
     /// Whether a path names a callable of the project (its own `size()`,

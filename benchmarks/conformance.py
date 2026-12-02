@@ -6620,6 +6620,17 @@ case("java", "overload-by-a-jdk-constant-or-member", "a JDK class's constant or 
       ("U.text", "calls", "app/W.java:W.value@5"), ("U.boxed", "calls", "app/W.java:W.value@8"),
       ("U.opt", "calls", "app/W.java:W.value@7"), ("U.flag", "calls", "app/W.java:W.value@6")],
      source="JLS 15.12.2; java.lang.Double.NaN, Float.NaN, String.valueOf, Double.valueOf, java.util.OptionalLong.orElse, java.util.concurrent.atomic.AtomicBoolean.get; gson's JsonWriter.value (scip-java)")
+case("java", "overload-by-a-library-generic-or-result", "a JDK generic's member gives its type argument (Map<K, String>.get a String, Map.Entry<String, Elem>.getValue an Elem, Iterator<?>.next an Object), an element of a primitive array is that primitive, a project method declared to give a JDK type gives it (getAsNumber a Number), and any other JDK value is no type of the project (Calendar.getInstance() takes toJson(Object), not toJson(Elem))",
+     JAVA, {"app/Elem.java": "package app;\n\npublic class Elem {\n    public Number getAsNumber() { return 1; }\n}\n", "app/G.java": "package app;\n\npublic class G {\n    public String toJson(Object o) { return \"\"; }\n    public String toJson(Elem e) { return \"\"; }\n    public void push(Object o) {}\n    public void push(int i) {}\n    public void value(String s) {}\n    public void value(long l) {}\n    public void value(Number n) {}\n    public void value(boolean b) {}\n}\n", "app/U.java": "package app;\n\nimport java.util.Calendar;\nimport java.util.Iterator;\nimport java.util.Map;\n\npublic class U<K> {\n    private Map<K, String> names;\n    void factory(G g) { g.toJson(Calendar.getInstance()); }\n    void array(G g, int[] xs) { g.toJson(xs); }\n    void element(G g, long[] vs) { g.value(vs[0]); }\n    void lookup(G g, K k) { g.value(names.get(k)); }\n    void entry(G g, Map.Entry<String, Elem> e) { g.push(e.getValue()); }\n    void next(G g, Iterator<?> it) { g.push(it.next()); }\n    void number(G g, Elem p) { g.value(p.getAsNumber()); }\n}\n"},
+     [("U.factory", "calls", "app/G.java:G.toJson@4"), ("U.array", "calls", "app/G.java:G.toJson@4"),
+      ("U.element", "calls", "app/G.java:G.value@9"), ("U.lookup", "calls", "app/G.java:G.value@8"),
+      ("U.entry", "calls", "app/G.java:G.push@6"), ("U.next", "calls", "app/G.java:G.push@6"),
+      ("U.number", "calls", "app/G.java:G.value@10")],
+     [("U.factory", "calls", "app/G.java:G.toJson@5"), ("U.array", "calls", "app/G.java:G.toJson@5"),
+      ("U.element", "calls", "app/G.java:G.value@8"), ("U.lookup", "calls", "app/G.java:G.value@9"),
+      ("U.entry", "calls", "app/G.java:G.push@7"), ("U.next", "calls", "app/G.java:G.push@7"),
+      ("U.number", "calls", "app/G.java:G.value@8")],
+     source="JLS 15.12.2, 4.5.2 (members of a parameterized type), 10.7 (array components); java.util.Map.get, Map.Entry.getValue, Iterator.next; gson's Gson.toJson, JsonWriter.value, JsonTreeReader.push (scip-java)")
 
 def _run_scip(cases: list[dict[str, Any]], jobs: int) -> dict[str, dict[str, Any]]:
     def index(c: dict[str, Any]) -> tuple[str, dict[str, Any] | str]:

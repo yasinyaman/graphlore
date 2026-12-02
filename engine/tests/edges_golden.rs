@@ -6188,3 +6188,30 @@ fn java_typed_literals_and_jdk_values_take_their_overload() {
         assert_eq!(picked, [&(from.to_string(), to.to_string())], "{from}: {got:#?}");
     }
 }
+
+/// Java: a JDK generic's member gives its written type argument
+/// (`Map<K, String>.get` a `String`, `Map.Entry<String, Elem>.getValue` an
+/// `Elem`, `Iterator<?>.next` an `Object`), an element of a primitive array is
+/// the primitive, a project method gives the type it writes (`Number`), and
+/// another JDK class's static method no type of the project.
+#[test]
+fn java_generic_members_and_written_results_take_their_overload() {
+    let got = call_ids("java-generic-results", &[
+        ("Elem.java", "class Elem {\n  Number getAsNumber() { return 1; }\n}\n"),
+        ("G.java", "class G {\n  String toJson(Object o) { return \"\"; }\n  String toJson(Elem e) { return \"\"; }\n  void push(Object o) {}\n  void push(int i) {}\n  void value(String s) {}\n  void value(long l) {}\n  void value(Number n) {}\n  void value(boolean b) {}\n}\n"),
+        ("U.java", "import java.util.Calendar;\nimport java.util.Iterator;\nimport java.util.Map;\nclass U<K> {\n  private Map<K, String> names;\n  void factory(G g) { g.toJson(Calendar.getInstance()); }\n  void array(G g, int[] xs) { g.toJson(xs); }\n  void element(G g, long[] vs) { g.value(vs[0]); }\n  void lookup(G g, K k) { g.value(names.get(k)); }\n  void entry(G g, Map.Entry<String, Elem> e) { g.push(e.getValue()); }\n  void next(G g, Iterator<?> it) { g.push(it.next()); }\n  void number(G g, Elem p) { g.value(p.getAsNumber()); }\n}\n"),
+    ]);
+    for (from, prefix, to) in [
+        (".factory()", "g_g_tojson", "g_g_tojson"),
+        (".array()", "g_g_tojson", "g_g_tojson"),
+        (".element()", "g_g_value", "g_g_value_2"),
+        (".lookup()", "g_g_value", "g_g_value"),
+        (".entry()", "g_g_push", "g_g_push"),
+        (".next()", "g_g_push", "g_g_push"),
+        (".number()", "g_g_value", "g_g_value_3"),
+    ] {
+        let picked: Vec<_> =
+            got.iter().filter(|(f, t)| f == from && t.starts_with(prefix)).collect();
+        assert_eq!(picked, [&(from.to_string(), to.to_string())], "{from}: {got:#?}");
+    }
+}
