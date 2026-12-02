@@ -6079,3 +6079,24 @@ fn rust_module_path_beside_a_function() {
     ]);
     has(&got, &[("run", "calls", "Agent.new"), ("run", "calls", "Agent.shutdown")]);
 }
+
+/// C#: `object` takes any argument (a reference conversion, or boxing): a
+/// string or int parameter passed on picks the overload written with `object`
+/// (restsharp's `new BodyParameter(body, contentType)`).
+#[test]
+fn csharp_an_argument_converts_to_object() {
+    let got = call_ids("cs-to-object", &[(
+        "a.cs",
+        "namespace App\n{\n    public class Log\n    {\n        public int Put(string name, object value, int n) { return 1; }\n\n        public int Put(object value, int n) { return 2; }\n\n        public int Show(string s) { return 3; }\n\n        public int Show(object o) { return 4; }\n    }\n\n    public class Body\n    {\n        public Body(string name, object value, int n) { }\n\n        public Body(object value, int n) { }\n    }\n\n    public class C\n    {\n        public int Text(Log l, string s) { return l.Put(s, 1); }\n\n        public int Boxed(Log l, int n) { return l.Show(n); }\n\n        public Body Make(string s) { return new Body(s, 1); }\n    }\n}\n",
+    )]);
+    for (from, to) in
+        [(".Text()", "a_log_put_2"), (".Boxed()", "a_log_show_2"), (".Make()", "a_body_body_2")]
+    {
+        assert!(got.contains(&(from.to_string(), to.to_string())), "{from} -> {to}: {got:#?}");
+    }
+    for (from, to) in
+        [(".Text()", "a_log_put"), (".Boxed()", "a_log_show"), (".Make()", "a_body_body")]
+    {
+        assert!(!got.contains(&(from.to_string(), to.to_string())), "{from} -/-> {to}: {got:#?}");
+    }
+}

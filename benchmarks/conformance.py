@@ -6564,6 +6564,14 @@ case('rust', 'module-path-beside-a-function', "`use crate::agent::Agent;` beside
      [('run', 'calls', 'Agent.new'), ('run', 'calls', 'Agent.shutdown')],
      source="reference names/namespaces.md r[names.namespaces.kinds] (modules are in the type namespace, functions in the value namespace)")
 
+case('csharp', 'overload-reference-conversion-to-object', "a string parameter passed on converts to `object` (a reference conversion), an int one by boxing: `l.Put(s, 1)` is Put(object, int), never the three-parameter Put; `l.Show(n)` is Show(object), never Show(string)",
+     CS, {'A.cs': 'namespace App\n{\n    public class Log\n    {\n        public int Put(string name, object value, int n) { return 1; }\n\n        public int Put(object value, int n) { return 2; }\n\n        public int Show(string s) { return 3; }\n\n        public int Show(object o) { return 4; }\n    }\n\n    public class C\n    {\n        public int Text(Log l, string s) { return l.Put(s, 1); }\n\n        public int Boxed(Log l, int n) { return l.Show(n); }\n    }\n}\n'},
+     [('C.Text', 'calls', 'A.cs:App.Log.Put@7'), ('C.Boxed', 'calls', 'A.cs:App.Log.Show@11')], [('C.Text', 'calls', 'A.cs:App.Log.Put@5'), ('C.Boxed', 'calls', 'A.cs:App.Log.Show@9')],
+     source='csharpstandard §10.2.8 (implicit reference conversions: to object), §10.2.9 (boxing), §12.6.4.2 (applicable function member)')
+case('csharp', 'constructor-reference-conversion-to-object', "`new Body(s, 1)` with a string parameter constructs with Body(object, int): restsharp's `new BodyParameter(body, contentType)`",
+     CS, {'A.cs': 'namespace App\n{\n    public class Body\n    {\n        public Body(string name, object value, int n) { }\n\n        public Body(object value, int n) { }\n    }\n\n    public class C\n    {\n        public Body Make(string s) { return new Body(s, 1); }\n    }\n}\n'},
+     [('C.Make', 'calls', 'A.cs:App.Body.Body@7')], [('C.Make', 'calls', 'A.cs:App.Body.Body@5')],
+     source='csharpstandard §10.2.8, §12.8.17.2 (object creation: overload resolution of the instance constructors)')
 
 def run_case(c: dict[str, Any]) -> dict[str, Any]:
     with tempfile.TemporaryDirectory() as tmp:

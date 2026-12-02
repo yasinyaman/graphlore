@@ -168,6 +168,14 @@ All notable changes to this project are documented here. The format is based on
   project for legacy route-only files.
 
 ### Fixed
+- **A C# argument converts to `object` again** (native engine). A rule of the
+  unreleased C# work ruled out an overload whose parameter is `object` (or a
+  type parameter) for an argument typed `string` or `int`, so `p.M(s, 1)` went
+  to the three-parameter `M(string, object, int)` and restsharp's
+  `new BodyParameter(body, contentType)` called no constructor. A reference
+  conversion or boxing to `object` is applicable (C# §10.2.8–9); the
+  conformance cases `overload-reference-conversion-to-object` and
+  `constructor-reference-conversion-to-object` hold it.
 - **Rust graphs no longer regress against the published engine 0.5.81**
   (native engine 0.5.82). On ripgrep, read against
   rust-analyzer's SCIP index, precision is back to 99.7% (it had fallen to

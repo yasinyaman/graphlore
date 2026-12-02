@@ -2594,9 +2594,12 @@ impl<'a> Project<'a> {
                         score += 2;
                     }
                     if self.family[c.0] == Some(Family::CSharp) {
-                        if let (Some(g), Some(p)) =
-                            (given.as_deref().and_then(primitive), primitive(w))
-                        {
+                        // (`object` and a type parameter take any argument:
+                        // a reference conversion, or boxing, §10.2.8–9)
+                        if let (Some(g), Some(p)) = (
+                            given.as_deref().and_then(primitive),
+                            primitive(w).filter(|p| *p != Prim::Any),
+                        ) {
                             if g != p {
                                 return None;
                             }
