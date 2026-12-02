@@ -6489,6 +6489,82 @@ case('rust', 'macro-argument-sees-invocation-site', "a function named in a macro
      source="reference macros-by-example.md r[macro.decl.hygiene.intro]; rustc_resolve macros.rs (invocation args are ordinary AST resolved in the invocation's parent scope)")
 
 
+# What rust-analyzer's SCIP index showed on ripgrep and ureq against the
+# engine built from source (`oracle_scip.py`): rules of the unreleased Rust
+# work that lost uses the published 0.5.81 found.
+found_by("compiler")
+_PKG = '[package]\nname = "{n}"\nversion = "0.1.0"\nedition.workspace = true\n'
+_GLOB = "pub struct Glob;\n\nimpl Glob {\n    pub fn new() -> Glob {\n        Glob\n    }\n\n    pub fn go(&self) -> u8 {\n        %d\n    }\n}\n"
+case('rust', 'edition-inherited-from-the-workspace', "`edition.workspace = true` takes `[workspace.package] edition`: `use b::Glob;` is crate b's Glob, not a crate-relative path of edition 2015",
+     RS, {'Cargo.toml': '[workspace]\nmembers = ["a", "b", "c"]\nresolver = "2"\n\n[workspace.package]\nedition = "2021"\n',
+          'a/Cargo.toml': _PKG.format(n="a") + '\n[dependencies]\nb = { path = "../b" }\n',
+          'a/src/lib.rs': "use b::Glob;\n\npub fn run() -> u8 {\n    let g = Glob::new();\n    g.go()\n}\n",
+          'b/Cargo.toml': _PKG.format(n="b"), 'b/src/lib.rs': _GLOB % 1,
+          'c/Cargo.toml': _PKG.format(n="c"), 'c/src/lib.rs': _GLOB % 2},
+     [('run', 'calls', 'b/src/lib.rs:Glob.new'), ('run', 'calls', 'b/src/lib.rs:Glob.go')],
+     [('run', 'calls', 'c/src/lib.rs:Glob.new'), ('run', 'calls', 'c/src/lib.rs:Glob.go')],
+     source="cargo reference specifying-dependencies / workspaces.md ([workspace.package] inherited by `key.workspace = true`); ripgrep's manifests")
+case('rust', 'edition-2015-use-of-a-dependency-crate', "edition 2015: `use b::Glob;` whose `b` the crate root does not have is the crate b",
+     RS, {'Cargo.toml': '[workspace]\nmembers = ["a", "b", "c"]\nresolver = "2"\n',
+          'a/Cargo.toml': '[package]\nname = "a"\nversion = "0.1.0"\nedition = "2015"\n\n[dependencies]\nb = { path = "../b" }\n',
+          'a/src/lib.rs': "extern crate b;\n\nuse b::Glob;\n\npub fn run() -> u8 {\n    let g = Glob::new();\n    g.go()\n}\n",
+          'b/Cargo.toml': '[package]\nname = "b"\nversion = "0.1.0"\nedition = "2015"\n', 'b/src/lib.rs': _GLOB % 1,
+          'c/Cargo.toml': '[package]\nname = "c"\nversion = "0.1.0"\nedition = "2015"\n', 'c/src/lib.rs': _GLOB % 2},
+     [('run', 'calls', 'b/src/lib.rs:Glob.new')], [('run', 'calls', 'c/src/lib.rs:Glob.new')],
+     source="reference items/use-declarations.md r[items.use.path.edition2018] (2015: paths start at the crate root, where `extern crate b` puts b)", until="2015")
+_TESTS = "use crate::error::Error;\n\npub struct Stepper;\n\nimpl Stepper {\n    pub fn new() -> Stepper {\n        Stepper\n    }\n\n    pub fn next(&self) -> Error {\n        Error::new()\n    }\n}\n\nfn helper() {}\n\n#[cfg(test)]\nmod tests {\n    %s\n\n    fn m() {\n        helper();\n        let s = Stepper::new();\n        s.next();\n    }\n}\n"
+_ERR = "pub struct Error;\n\nimpl Error {\n    pub fn new() -> Error {\n        Error\n    }\n}\n"
+case('rust', 'super-glob-in-a-file-module', "`use super::*;` in `mod tests` of a file module binds that file's items, private ones too",
+     RS, {'Cargo.toml': CARGO21, 'src/lib.rs': "mod error;\nmod lines;\n", 'src/error.rs': _ERR, 'src/lines.rs': _TESTS % "use super::*;"},
+     [('tests.m', 'calls', 'helper'), ('tests.m', 'calls', 'Stepper.new'), ('tests.m', 'calls', 'Stepper.next')],
+     source="reference items/use-declarations.md r[items.use.glob]; r[vis.access] (a private item is visible in its module and descendants)")
+case('rust', 'super-name-in-a-file-module', "`use super::{helper, Stepper};` in `mod tests` binds the parent's items, an inline module inheriting nothing else",
+     RS, {'Cargo.toml': CARGO21, 'src/lib.rs': "mod error;\nmod lines;\n", 'src/error.rs': _ERR, 'src/lines.rs': _TESTS % "use super::{helper, Stepper};"},
+     [('tests.m', 'calls', 'helper'), ('tests.m', 'calls', 'Stepper.new')],
+     source="reference items/use-declarations.md r[items.use.path.super]")
+_LOW = "pub(crate) enum CaseMode {\n    Smart,\n    Sensitive,\n}\n\npub(crate) struct Args {\n    pub(crate) case: CaseMode,\n}\n"
+case('rust', 'variant-has-its-enums-visibility', "an enum variant written with no visibility is as visible as its enum: `CaseMode::Smart` from another module",
+     RS, {'Cargo.toml': CARGO21, 'src/lib.rs': "mod low;\nmod defs;\n", 'src/low.rs': _LOW,
+          'src/defs.rs': "use crate::low::{Args, CaseMode};\n\npub(crate) fn run(args: &mut Args) {\n    args.case = CaseMode::Smart;\n}\n"},
+     [('run', 'references', 'CaseMode')],
+     source="reference visibility-and-privacy.md r[vis.default] (enum variants are public with their enum)")
+case('rust', 'inline-modules-each-import-a-name', "two inline modules of a file each `use` a name the file also imports: each module's own import is the one",
+     RS, {'Cargo.toml': CARGO21, 'src/lib.rs': "mod error;\nmod other;\nmod strip;\n", 'src/error.rs': _ERR,
+          'src/other.rs': "pub struct Error;\n\nimpl Error {\n    pub fn new() -> Error {\n        Error\n    }\n}\n",
+          'src/strip.rs': "use crate::other::Error;\n\npub fn strip() -> Error {\n    Error::new()\n}\n\n#[cfg(test)]\nmod tests {\n    use crate::error::Error;\n\n    fn roundtrip() -> Error {\n        Error::new()\n    }\n}\n"},
+     [('strip', 'calls', 'src/other.rs:Error.new'), ('tests.roundtrip', 'calls', 'src/error.rs:Error.new')],
+     [('tests.roundtrip', 'calls', 'src/other.rs:Error.new')],
+     source="reference items/use-declarations.md r[items.use.intro] (a `use` binds in the module it is written in)")
+case('rust', 'inherent-impl-below-a-trait-impl', "a method of `impl Type` written below an `impl Trait for Type` is inherent, callable without the trait in scope",
+     RS, {'Cargo.toml': CARGO21, 'src/lib.rs': "pub mod walk;\npub mod run;\n",
+          'src/walk.rs': "pub trait Named {\n    fn name(&self) -> u8;\n}\n\npub struct WalkBuilder;\n\nimpl Named for WalkBuilder {\n    fn name(&self) -> u8 {\n        0\n    }\n}\n\nimpl WalkBuilder {\n    pub fn new() -> WalkBuilder {\n        WalkBuilder\n    }\n\n    pub fn follow_links(&mut self, _yes: bool) -> &mut WalkBuilder {\n        self\n    }\n}\n",
+          'src/run.rs': "use crate::walk::WalkBuilder;\n\npub fn run() {\n    let mut b = WalkBuilder::new();\n    b.follow_links(true);\n}\n"},
+     [('run', 'calls', 'WalkBuilder.new'), ('run', 'calls', 'WalkBuilder.follow_links')],
+     source="reference items/implementations.md r[items.impl.inherent]")
+case('rust', 'private-item-of-a-parent-file-module', "a private item of `flags/mod.rs` is visible in `flags/defs.rs`, a descendant module",
+     RS, {'Cargo.toml': CARGO21, 'src/lib.rs': "mod flags;\n",
+          'src/flags/mod.rs': "mod defs;\n\nstruct Flag;\n\nimpl Flag {\n    fn name_long(&self) -> u8 {\n        1\n    }\n}\n",
+          'src/flags/defs.rs': "use super::Flag;\n\nfn check(flag: &Flag) -> u8 {\n    flag.name_long()\n}\n"},
+     [('check', 'calls', 'Flag.name_long')],
+     source="reference visibility-and-privacy.md r[vis.access] (private: visible in the current module and its descendants)")
+case('rust', 'prelude-trait-method-needs-no-use', "`Error::from(e)` with `impl From<io::Error> for Error`: From is in the prelude, its impl's method is the call",
+     RS, {'Cargo.toml': CARGO21, 'src/lib.rs': "mod error;\nmod walk;\n",
+          'src/error.rs': "pub struct Error;\n\nimpl From<std::io::Error> for Error {\n    fn from(_e: std::io::Error) -> Error {\n        Error\n    }\n}\n",
+          'src/walk.rs': "use crate::error::Error;\n\npub fn wrap(e: std::io::Error) -> Error {\n    Error::from(e)\n}\n"},
+     [('wrap', 'calls', 'Error.from')],
+     source="std prelude v1 (From, Into, Clone, Iterator, …); reference r[expr.method.candidate-receivers] (traits in scope)")
+case('rust', 'trait-object-function-type', "`dyn Fn(&DirEntry) -> bool + Send` writes DirEntry and the result type",
+     RS, {'Cargo.toml': CARGO21, 'src/lib.rs': "pub struct DirEntry;\n\npub enum WalkState {\n    Continue,\n}\n\npub struct Filter(Box<dyn Fn(&DirEntry) -> bool + Send + Sync + 'static>);\n\npub type Visitor<'s> = Box<dyn FnMut(&DirEntry) -> WalkState + Send + 's>;\n"},
+     [('Filter', 'references', 'DirEntry'), ('Visitor', 'references', 'WalkState')],
+     source="reference types/trait-object.md r[type.trait-object.syntax]; types/function-pointer.md (the Fn sugar's parameters and result)")
+case('rust', 'module-path-beside-a-function', "`use crate::agent::Agent;` beside `pub fn agent()` in the crate root: a module path's names are modules",
+     RS, {'Cargo.toml': CARGO21, 'src/lib.rs': "mod agent;\nmod run;\n\npub use agent::Agent;\n\npub fn agent() -> Agent {\n    Agent::new()\n}\n",
+          'src/agent.rs': "pub struct Agent;\n\nimpl Agent {\n    pub fn new() -> Agent {\n        Agent\n    }\n\n    pub fn shutdown(self) {}\n}\n",
+          'src/run.rs': "use crate::agent::Agent;\n\npub fn run() {\n    Agent::new().shutdown();\n}\n"},
+     [('run', 'calls', 'Agent.new'), ('run', 'calls', 'Agent.shutdown')],
+     source="reference names/namespaces.md r[names.namespaces.kinds] (modules are in the type namespace, functions in the value namespace)")
+
+
 def run_case(c: dict[str, Any]) -> dict[str, Any]:
     with tempfile.TemporaryDirectory() as tmp:
         return _judge(c, _prepare(c, Path(tmp) / "project", Path(tmp) / "graph.json"))

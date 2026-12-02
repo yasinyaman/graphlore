@@ -104,6 +104,7 @@ pub fn ranks(facts: &FileFacts) -> Ranks {
     }
     for i in &facts.imports {
         lines.push(u64::from(i.line));
+        bytes.push(i.byte as u64);
         if let Some((a, b)) = i.scope {
             bytes.extend([a as u64, b as u64]);
         }
@@ -175,6 +176,7 @@ fn ranked_ref(x: &RefFact, r: &Ranks) -> RefFact {
 fn ranked_import(i: &ImportFact, r: &Ranks) -> ImportFact {
     let mut i = i.clone();
     i.line = r.line(i.line);
+    i.byte = r.byte(i.byte);
     i.scope = i.scope.map(|(a, b)| (r.byte(a), r.byte(b)));
     i
 }

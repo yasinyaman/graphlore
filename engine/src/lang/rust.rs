@@ -159,8 +159,8 @@ fn use_block(n: Node) -> Option<(usize, usize)> {
 
 /// A `use` path written inside inline modules, as the file's module sees it:
 /// `super::x` in `mod tests` is `self::x`, `self::x` is `self::tests::x`.
-/// `None` when it only names the file's own module or one of its items, which
-/// the file's scope holds already.
+/// `None` when it only names the file's own module, which the file's scope
+/// holds already.
 fn out_of_inline(
     path: Vec<String>,
     inline: &[String],
@@ -186,10 +186,10 @@ fn out_of_inline(
     } else {
         return Some(path);
     };
-    // `use super::*` / `use super::Thing` in `mod tests`: already in scope.
-    // An alias of the parent module itself is a new binding, not such a use.
-    let own = if wildcard { out.len() == 1 } else { out.len() == 2 };
-    (aliased || !(own && out[0] == "self")).then_some(out)
+    // `use super::{self};` in `mod tests` names the file's own module, which
+    // the file's scope holds already; an alias of it is a new binding.
+    let own_module = !wildcard && out.len() == 2 && out[0] == "self" && out[1] == "self";
+    (aliased || !own_module).then_some(out)
 }
 
 impl LanguageModule for Rust {
@@ -255,6 +255,17 @@ impl LanguageModule for Rust {
                         continue;
                     }
                     let Some((last, module)) = path.split_last() else { continue };
+                    // `use super::Thing;` in `mod tests`: Thing as the file's own
+                    // module has it, an item or a name it imports. A glob of
+                    // that module limited to the one name: a binding of the
+                    // name would stand where the file's own import of it does.
+                    if !inline.is_empty() && alias.is_none() && module == ["self"] && last != "self"
+                    {
+                        let mut f = import(n, ImportForm::Wildcard, "self");
+                        f.names.push((last.clone(), None));
+                        out.push(f);
+                        continue;
+                    }
                     if last == "self" {
                         let mut f = import(n, ImportForm::Module, module.join("::"));
                         f.alias = alias;

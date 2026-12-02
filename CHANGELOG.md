@@ -43,8 +43,11 @@ All notable changes to this project are documented here. The format is based on
   (it had only the first use's), and a use the index itself marks a write is a
   `writes` edge. `resolved_edges.precision.added` counts the edges, so it is a
   little higher than before on such projects.
+- **The Action's description fits the GitHub Marketplace** (`action.yml`):
+  115 characters instead of 219, under the Marketplace's 125. `docs/review.md`
+  pins the Action to `v0.9.0`.
 - **C#'s binding and overload rules are covered end to end** (native engine
-  0.5.81): all 397 C# conformance cases hold. Member lookup now respects static
+  0.5.82): all 397 C# conformance cases hold. Member lookup now respects static
   versus instance receivers, overrides and inaccessible candidates; overloads
   use argument types, passing modes, generic constraints, `params` expanded
   form and null conversion specificity. Generic results are inferred from
@@ -164,6 +167,37 @@ All notable changes to this project are documented here. The format is based on
   `graphlore_routes` reads only the graph's route nodes and does not walk the
   project for legacy route-only files.
 
+### Fixed
+- **Rust graphs no longer regress against the published engine 0.5.81**
+  (native engine 0.5.82). On ripgrep, read against
+  rust-analyzer's SCIP index, precision is back to 99.7% (it had fallen to
+  96.6%) and recall is 87.3% (73.4%; the published wheel gives 85.9%); on
+  ureq recall outside `#[cfg(feature = "…")]` code is level with the wheel.
+  A crate that writes `edition.workspace = true` takes the workspace's
+  edition instead of being read as edition 2015 (which turned `use globset::Glob`
+  into a crate-relative path and sent the name to a namesake in another
+  crate); an edition 2015 `use b::X` whose `b` the crate root lacks is the
+  crate b; `use super::*` and `use super::Thing` in `mod tests` see the
+  parent's items again, private ones included; an enum variant has its
+  enum's visibility; each inline module keeps its own `use` of a name the
+  file also imports; a method of an inherent `impl T` below an
+  `impl Trait for T` is no trait method; a private item is visible in the
+  descendant modules of other files; a trait brought by a glob, a prelude
+  trait (`From`, `Clone`, `Iterator`, …) and the trait of a `dyn Trait` or a
+  bound count as in scope; `dyn Fn(&A) -> B + Send` keeps its types; a module
+  path's names are modules before a function of the name (`use
+  crate::agent::Agent` beside `pub fn agent()`). An import's position is now
+  kept in the facts cache (cache format 12), so an update scopes imports as a
+  full build does. Eleven Rust conformance cases hold the rules.
+- **A SCIP document of a dotfile keeps its dot.** `.prettierrc.js` was read as
+  `prettierrc.js`, a file the project does not have, so its uses were never
+  checked against the source.
+- **A SCIP member is not a namesake outside its type.** A symbol of a type's
+  member with no node of its own (Go's embedded field `util.Base` of `Svc`)
+  was matched to a definition of the name a few lines away (`var Base`), and
+  its uses became edges to that. A node off the symbol's line is the member
+  only when the type holds it.
+
 ### Removed
 - **Roadmap C: graphify compatibility is gone.** Only the native engine's
   `graphlore-out/graph.json` is read; `graphify-out/` and
@@ -177,16 +211,6 @@ All notable changes to this project are documented here. The format is based on
   an import runs, but an edge whose source it cannot match is kept as
   `unclassified`; review and layer replies no longer carry rejected-import
   lists. The unused `GRAPH_REPORT.md` resource fallback was removed too.
-
-### Fixed
-- **A SCIP document of a dotfile keeps its dot.** `.prettierrc.js` was read as
-  `prettierrc.js`, a file the project does not have, so its uses were never
-  checked against the source.
-- **A SCIP member is not a namesake outside its type.** A symbol of a type's
-  member with no node of its own (Go's embedded field `util.Base` of `Svc`)
-  was matched to a definition of the name a few lines away (`var Base`), and
-  its uses became edges to that. A node off the symbol's line is the member
-  only when the type holds it.
 
 ## [0.9.0] - 2026-11-29
 

@@ -193,6 +193,10 @@ struct BoundArg {
 struct Scope {
     /// Local name -> what it is bound to, and the import that bound it.
     bindings: HashMap<String, (Bind, usize)>,
+    /// Rust: what later imports of the file bind a name `bindings` already
+    /// has to (a `use` of an inline module beside the file's own of the name:
+    /// `rust_binding` takes the one of the module the use is in).
+    again: Vec<(String, Bind, usize)>,
     /// Rust: names a `use` in a block binds there only: the block's range,
     /// the name, what it is bound to, the import.
     scoped: Vec<(usize, usize, String, Bind, usize)>,
@@ -577,6 +581,33 @@ const RUST_PRIMITIVES: &[&str] = &[
 /// written with one of these, where the project defines none of the name,
 /// is the standard library's.
 const RUST_PRELUDE_TYPES: &[&str] = &["String", "Vec", "Option", "Result", "Box"];
+
+/// The traits Rust's prelude names in every module: their methods need no
+/// `use` (`Error::from(e)`, `x.clone()`), where the project defines no trait
+/// of the name.
+const RUST_PRELUDE_TRAITS: &[&str] = &[
+    "AsMut",
+    "AsRef",
+    "Clone",
+    "Default",
+    "DoubleEndedIterator",
+    "Drop",
+    "Eq",
+    "ExactSizeIterator",
+    "Extend",
+    "From",
+    "FromIterator",
+    "Into",
+    "IntoIterator",
+    "Iterator",
+    "Ord",
+    "PartialEq",
+    "PartialOrd",
+    "ToOwned",
+    "ToString",
+    "TryFrom",
+    "TryInto",
+];
 
 /// Methods of C++'s standard library (`std::string::c_str`).
 const CPP_CORE_METHODS: &[&str] = &[
@@ -1696,7 +1727,8 @@ impl<'a> Project<'a> {
         for f in 0..files.len() {
             let mut more = Vec::new();
             let scoped = p.scopes[f].scoped.iter().map(|(_, _, _, b, _)| b);
-            for b in p.scopes[f].bindings.values().map(|(b, _)| b).chain(scoped) {
+            let again = p.scopes[f].again.iter().map(|(_, b, _)| b);
+            for b in p.scopes[f].bindings.values().map(|(b, _)| b).chain(scoped).chain(again) {
                 if let Some(Target::Def((g, _))) = p.eval(b, 2) {
                     more.push(g);
                 }
@@ -2053,6 +2085,10 @@ impl<'a> Project<'a> {
         names.sort_by(|a, b| a.0.cmp(b.0));
         for (n, (b, i)) in names {
             h.write(format!("b{n}={}#{i}", bind(b)).as_bytes());
+            h.sep();
+        }
+        for (n, b, i) in &scope.again {
+            h.write(format!("a{n}={}#{i}", bind(b)).as_bytes());
             h.sep();
         }
         for (lo, hi, n, b, i) in &scope.scoped {
@@ -5423,6 +5459,10 @@ impl<'a> Project<'a> {
                         s.scoped.push((lo, hi, name, bind, i));
                         continue;
                     }
+                    if fam == Family::Rust && s.bindings.contains_key(&name) {
+                        s.again.push((name, bind, i));
+                        continue;
+                    }
                     s.bindings.entry(name).or_insert((bind, i));
                 }
                 if imp.form == ImportForm::Wildcard || modules::is_star(fam, imp) {
@@ -5781,7 +5821,10 @@ impl<'a> Project<'a> {
             .filter(|m| self.rust_method_accessible(*m))
             .filter(|m| {
                 let Some((f, _)) = *self.site.borrow() else { return true };
-                self.family[m.0] != Some(Family::Rust)
+                // (a member asked of the trait itself, `dyn Trait` or a
+                // bound `T: Trait`, needs no `use` of the trait)
+                self.def(c).kind == DefKind::Interface
+                    || self.family[m.0] != Some(Family::Rust)
                     || self
                         .rust_impl_trait(*m)
                         .is_none_or(|tr| self.rust_trait_in_scope(f, *m, &tr))
@@ -5932,19 +5975,18 @@ impl<'a> Project<'a> {
     }
 
     /// A private Rust inherent method is visible in its module and that
-    /// module's descendants, not to a caller outside it.
+    /// module's descendants, not to a caller outside it. (A variant is
+    /// written with no visibility of its own: it has its enum's.)
     fn rust_method_accessible(&self, m: DefRef) -> bool {
         if self.family[m.0] != Some(Family::Rust)
             || !self.def(m).private
+            || self.def(m).kind == DefKind::EnumMember
             || self.rust_impl_trait(m).is_some()
         {
             return true;
         }
         let Some((f, at)) = *self.site.borrow() else { return true };
-        if f != m.0 {
-            return false;
-        }
-        let defs = &self.files.decl(f).defs();
+        let defs = &self.files.decl(m.0).defs();
         let module_at = |at| {
             defs.iter()
                 .enumerate()
@@ -5954,7 +5996,19 @@ impl<'a> Project<'a> {
                 .min_by_key(|(_, d)| d.end_byte - d.start_byte)
                 .map(|(i, _)| i)
         };
-        let Some(owner) = module_at(self.def(m).start_byte) else { return true };
+        let owner = module_at(self.def(m).start_byte);
+        if f != m.0 {
+            // a module in a file of its own below the method's
+            // (`flags/defs.rs` calls what `flags/mod.rs` keeps private)
+            return owner.is_none()
+                && match (self.modsys.rust_module(m.0), self.modsys.rust_module(f)) {
+                    (Some((theirs, above)), Some((mine, below))) => {
+                        theirs == mine && below.len() > above.len() && below.starts_with(above)
+                    }
+                    _ => false,
+                };
+        }
+        let Some(owner) = owner else { return true };
         let mut here = module_at(at);
         while let Some(i) = here {
             if i == owner {
@@ -6336,20 +6390,18 @@ impl<'a> Project<'a> {
                         return Some(Target::Def(d));
                     }
                     if self.family[c.0] == Some(Family::Rust) {
-                        if depth > 0 {
-                            let scope = &self.scopes[c.0];
-                            if let Some((b, _)) = scope
-                                .bindings
-                                .get(name)
-                                .filter(|(_, imp)| self.rust_import_in_scope(c.0, Some(c.1), *imp))
-                            {
-                                if let Some(t) = self.eval(b, depth - 1) {
+                        // (no scope yet while the scopes are being built: an
+                        // import's own path is walked then, as for a file)
+                        if let Some(scope) = self.scopes.get(c.0).filter(|_| depth > 0) {
+                            if let Some((b, _)) = self.rust_binding(c.0, Some(c.1), name) {
+                                if let Some(t) = self.eval(&b, depth - 1) {
                                     return Some(t);
                                 }
                             }
                             for (star, imp) in &scope.stars {
                                 if matches!(star, Target::Ext(..))
                                     || !self.rust_import_in_scope(c.0, Some(c.1), *imp)
+                                    || !self.star_brings(c.0, *imp, name)
                                 {
                                     continue;
                                 }
@@ -6441,8 +6493,9 @@ impl<'a> Project<'a> {
                     if let Some(t) = modules::reexport(self, f, name, depth - 1) {
                         return Some(t);
                     }
-                    for (star, _) in self.scopes.get(f).map(|s| s.stars.as_slice()).unwrap_or(&[]) {
-                        if matches!(star, Target::Ext(..)) {
+                    for (star, imp) in self.scopes.get(f).map(|s| s.stars.as_slice()).unwrap_or(&[])
+                    {
+                        if matches!(star, Target::Ext(..)) || !self.star_brings(f, *imp, name) {
                             continue;
                         }
                         if let Some(t) = self.member(star, name, depth - 1) {
@@ -6765,12 +6818,10 @@ impl<'a> Project<'a> {
             }
         }
         let scope = &self.scopes[f];
-        if let Some((b, imp)) =
-            scope.bindings.get(name).filter(|(_, imp)| self.rust_import_in_scope(f, d, *imp))
-        {
-            if let Some(t) = self.eval(b, 3) {
+        if let Some((b, imp)) = self.rust_binding(f, d, name) {
+            if let Some(t) = self.eval(&b, 3) {
                 if self.acceptable(&t) {
-                    self.note_use(f, *imp, &t);
+                    self.note_use(f, imp, &t);
                     return Some(t);
                 }
             }
@@ -6798,7 +6849,10 @@ impl<'a> Project<'a> {
         }
         for (star, imp) in &scope.stars {
             // an external module's contents are unknown: it names nothing
-            if matches!(star, Target::Ext(..)) || !self.rust_import_in_scope(f, d, *imp) {
+            if matches!(star, Target::Ext(..))
+                || !self.rust_import_in_scope(f, d, *imp)
+                || !self.star_brings(f, *imp, name)
+            {
                 continue;
             }
             let import = self.files.decl(f).imports().get(*imp);
@@ -10827,16 +10881,9 @@ impl<'a> Project<'a> {
             // `private` flag is only the default for a child definition.
             if self.def(*r).kind == DefKind::EnumMember {
                 let Some(parent) = self.def(*r).parent.map(|p| (r.0, p)) else { return false };
-                return !self.def(parent).private || self.rust_module_in_sight(f, d, parent);
+                return !self.def(parent).private || self.rust_private_in_reach(f, d, parent);
             }
-            if !self.def(*r).private {
-                return true;
-            }
-            return match star {
-                Target::Def(ns) => ancestor(*ns),
-                Target::Module(fs) => fs.contains(&f),
-                _ => true,
-            };
+            return !self.def(*r).private || self.rust_private_in_reach(f, d, *r);
         }
         let ns = match star {
             Target::Def(ns) if self.def(*ns).kind == DefKind::Namespace => *ns,
@@ -10846,12 +10893,8 @@ impl<'a> Project<'a> {
             return true;
         }
         let scope = &self.scopes[ns.0];
-        if let Some((_, imp)) = scope
-            .bindings
-            .get(name)
-            .filter(|(_, imp)| self.rust_import_in_scope(ns.0, Some(ns.1), *imp))
-        {
-            return self.files.decl(ns.0).imports().get(*imp).is_some_and(|imp| imp.public);
+        if let Some((_, imp)) = self.rust_binding(ns.0, Some(ns.1), name) {
+            return self.files.decl(ns.0).imports().get(imp).is_some_and(|imp| imp.public);
         }
         // A public glob re-export has no named binding of its own. It must
         // actually reach this answer; an unrelated public glob must not make
@@ -10859,6 +10902,66 @@ impl<'a> Project<'a> {
         scope.stars.iter().any(|(through, imp)| {
             self.files.decl(ns.0).imports().get(*imp).is_some_and(|imp| imp.public)
                 && self.member(through, name, 1).as_ref() == Some(found)
+        })
+    }
+
+    /// A private Rust item is visible in the module that declares it and in
+    /// that module's descendants: the inline modules below it in its file,
+    /// and, for an item of the file's own module, the files below the file
+    /// (`flags/defs.rs` under `flags/mod.rs`).
+    fn rust_private_in_reach(&self, f: usize, d: Option<usize>, item: DefRef) -> bool {
+        let defs = &self.files.decl(item.0).defs();
+        let mut owner = defs[item.1].parent;
+        while let Some(i) = owner.filter(|i| defs[*i].kind != DefKind::Namespace) {
+            owner = defs[i].parent;
+        }
+        if f != item.0 {
+            return owner.is_none()
+                && match (self.modsys.rust_module(item.0), self.modsys.rust_module(f)) {
+                    (Some((theirs, above)), Some((mine, below))) => {
+                        theirs == mine && below.len() > above.len() && below.starts_with(above)
+                    }
+                    _ => false,
+                };
+        }
+        let Some(owner) = owner else { return true };
+        let mut cur = d;
+        while let Some(x) = cur {
+            if x == owner {
+                return true;
+            }
+            cur = defs[x].parent;
+        }
+        false
+    }
+
+    /// What an import of the file binds `name` to where `d` is: in Rust the
+    /// `use` of the module around `d`, of the several the file's modules
+    /// may each write for one name.
+    fn rust_binding(&self, f: usize, d: Option<usize>, name: &str) -> Option<(Bind, usize)> {
+        let scope = &self.scopes[f];
+        let first = scope.bindings.get(name)?;
+        if self.rust_import_in_scope(f, d, first.1) {
+            return Some(first.clone());
+        }
+        scope
+            .again
+            .iter()
+            .find(|(n, _, imp)| n == name && self.rust_import_in_scope(f, d, *imp))
+            .map(|(_, b, imp)| (b.clone(), *imp))
+    }
+
+    /// Whether a glob import brings `name`. Rust `use super::Thing;` in an
+    /// inline module is read as a glob of the file's own module that brings
+    /// that one name (`Rust::imports_of`); every other glob brings any.
+    fn star_brings(&self, f: usize, imp: usize, name: &str) -> bool {
+        if self.family[f] != Some(Family::Rust) {
+            return true;
+        }
+        self.files.decl(f).imports().get(imp).is_none_or(|i| {
+            i.form != ImportForm::Wildcard
+                || i.names.is_empty()
+                || i.names.iter().any(|(n, _)| n == name)
         })
     }
 
@@ -10900,7 +11003,10 @@ impl<'a> Project<'a> {
     fn rust_private_glob_blocks(&self, f: usize, d: Option<usize>, name: &str) -> bool {
         let mut blocked = false;
         for (star, imp) in &self.scopes[f].stars {
-            if matches!(star, Target::Ext(..)) || !self.rust_import_in_scope(f, d, *imp) {
+            if matches!(star, Target::Ext(..))
+                || !self.rust_import_in_scope(f, d, *imp)
+                || !self.star_brings(f, *imp, name)
+            {
                 continue;
             }
             if let Some(found) = self.member(star, name, 2) {
@@ -11257,6 +11363,11 @@ impl<'a> Project<'a> {
         if let Some(parent) = d.parent.filter(|p| self.def((r.0, *p)).kind == DefKind::Interface) {
             return Some(self.def((r.0, parent)).name.clone());
         }
+        // (an inherent `impl Type` below an `impl Trait for Type` is no part
+        // of the trait's)
+        if !d.trait_impl {
+            return None;
+        }
         let owner = d.owner.as_deref()?;
         let owner = owner.split('<').next()?.rsplit(['.', ':']).next()?.trim();
         self.files
@@ -11313,7 +11424,7 @@ impl<'a> Project<'a> {
         let project_trait = self.by_name.get(name).into_iter().flatten().any(|tr| {
             self.family[tr.0] == Some(Family::Rust) && self.def(*tr).kind == DefKind::Interface
         });
-        if !project_trait && matches!(name, "Default" | "PartialEq") {
+        if !project_trait && RUST_PRELUDE_TRAITS.contains(&name) {
             return true;
         }
         let d = current.and_then(|(cf, ri)| self.files[cf].refs[ri].from_def);
@@ -11332,11 +11443,30 @@ impl<'a> Project<'a> {
             return true;
         }
         let at = (*self.site.borrow()).filter(|(sf, _)| *sf == f).map(|(_, at)| at);
-        self.files.decl(f).imports().iter().enumerate().any(|(i, imp)| {
+        let named = self.files.decl(f).imports().iter().enumerate().any(|(i, imp)| {
             self.rust_import_in_scope(f, d, i)
                 && imp.scope.is_none_or(|(lo, hi)| at.is_some_and(|at| lo <= at && at < hi))
                 && imp.names.iter().any(|(imported, _)| imported == name)
-        })
+        });
+        // … or a glob in scope brings the trait (`use super::*;` in `mod
+        // tests`, a prelude module of the project)
+        named
+            || self.scopes[f].stars.iter().any(|(star, imp)| {
+                !matches!(star, Target::Ext(..))
+                    && self.rust_import_in_scope(f, d, *imp)
+                    && self.star_brings(f, *imp, name)
+                    && self
+                        .files
+                        .decl(f)
+                        .imports()
+                        .get(*imp)
+                        .and_then(|imp| imp.scope)
+                        .is_none_or(|(lo, hi)| at.is_some_and(|at| lo <= at && at < hi))
+                    && matches!(
+                        self.member(star, name, 2),
+                        Some(Target::Def(tr)) if self.def(tr).kind == DefKind::Interface
+                    )
+            })
     }
 
     /// The bare name of the type a Rust method is written for, when the
@@ -11456,6 +11586,13 @@ impl<'a> Project<'a> {
         if core.contains(&name) {
             return None;
         }
+        let trait_in_scope = fam == Some(Family::Rust)
+            && self.by_name.get(name).into_iter().flatten().any(|r| {
+                self.family[r.0] == fam
+                    && self
+                        .rust_impl_trait(*r)
+                        .is_some_and(|tr| self.rust_trait_in_scope(f, *r, &tr))
+            });
         let cands: Vec<DefRef> = self
             .by_name
             .get(name)?
@@ -11463,10 +11600,18 @@ impl<'a> Project<'a> {
             .copied()
             .filter(|r| self.family[r.0] == fam)
             .filter(|r| {
+                // (with no trait of the name in scope, the trait's own
+                // declaration answers: a `dyn Trait` or a bounded type
+                // parameter needs no `use` of it)
                 fam != Some(Family::Rust)
                     || self
                         .rust_impl_trait(*r)
                         .is_none_or(|tr| self.rust_trait_in_scope(f, *r, &tr))
+                    || (!trait_in_scope
+                        && self
+                            .def(*r)
+                            .parent
+                            .is_some_and(|p| self.def((r.0, p)).kind == DefKind::Interface))
             })
             .filter(|r| {
                 let d = self.def(*r);

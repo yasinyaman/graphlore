@@ -1,8 +1,7 @@
 name: graphlore review
 description: >-
-  What a pull request changes, read off its code graph: the definitions it
-  touches, what depends on them, the tests that reach them, and the import
-  cycles and layer rules it brings in. Deterministic and offline: no model.
+  Code-graph PR review: touched definitions, dependents, tests, new import
+  cycles and layer violations. 14 languages.
 author: yasinyaman
 branding:
   icon: git-pull-request
