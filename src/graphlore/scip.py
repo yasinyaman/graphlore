@@ -35,7 +35,29 @@ GENERATED = 0x10
 TEST = 0x20
 FORWARD_DEFINITION = 0x40
 
+# SymbolInformation.Kind (scip.proto), by number
+KINDS = {
+    1: "Array", 2: "Assertion", 3: "AssociatedType", 4: "Attribute", 5: "Axiom", 6: "Boolean",
+    7: "Class", 8: "Constant", 9: "Constructor", 10: "DataFamily", 11: "Enum", 12: "EnumMember",
+    13: "Event", 14: "Fact", 15: "Field", 16: "File", 17: "Function", 18: "Getter", 19: "Grammar",
+    20: "Instance", 21: "Interface", 22: "Key", 23: "Lang", 24: "Lemma", 25: "Macro", 26: "Method",
+    27: "MethodReceiver", 28: "Message", 29: "Module", 30: "Namespace", 31: "Null", 32: "Number",
+    33: "Object", 34: "Operator", 35: "Package", 36: "PackageObject", 37: "Parameter",
+    38: "ParameterLabel", 39: "Pattern", 40: "Predicate", 41: "Property", 42: "Protocol",
+    43: "Quasiquoter", 44: "SelfParameter", 45: "Setter", 46: "Signature", 47: "Subscript",
+    48: "String", 49: "Struct", 50: "Tactic", 51: "Theorem", 52: "ThisParameter", 53: "Trait",
+    54: "Type", 55: "TypeAlias", 56: "TypeClass", 57: "TypeFamily", 58: "TypeParameter",
+    59: "Union", 60: "Value", 61: "Variable", 62: "Contract", 63: "Error", 64: "Library",
+    65: "Modifier", 66: "AbstractMethod", 67: "MethodSpecification", 68: "ProtocolMethod",
+    69: "PureVirtualMethod", 70: "TraitMethod", 71: "TypeClassMethod", 72: "Accessor",
+    73: "Delegate", 74: "MethodAlias", 75: "SingletonClass", 76: "SingletonMethod",
+    77: "StaticDataMember", 78: "StaticEvent", 79: "StaticField", 80: "StaticMethod",
+    81: "StaticProperty", 82: "StaticVariable", 84: "Extension", 85: "Mixin", 86: "Concept",
+}
+
 DEFAULT_NAME = "index.scip"
+# what is kept of one symbol's documentation (hover text can be pages long)
+MAX_DOC_CHARS = 4000
 # an index larger than this is not read: decoding it in Python would take minutes
 MAX_BYTES = 512 * 1024 * 1024
 
@@ -49,6 +71,40 @@ class Occurrence:
     end_char: int
     symbol: str
     roles: int
+
+
+_CODE_BLOCK = re.compile(r"```[^\n`]*\n(.*?)```", re.S)
+
+
+@dataclass
+class SymbolInfo:
+    """What the index says of a symbol beyond where it is used
+    (``SymbolInformation``). Indexers fill different parts: scip-go and
+    rust-analyzer a signature and a kind, scip-typescript and scip-python
+    the signature as a code block of the documentation."""
+    kind: str = ""
+    display_name: str = ""
+    signature: str = ""
+    documentation: str = ""
+    # the symbols this one implements or overrides (``is_implementation``): a
+    # type's bases and interfaces, a method's declarations in them
+    implements: tuple[str, ...] = ()
+    # the symbols of this one's type (``is_type_definition``)
+    type_of: tuple[str, ...] = ()
+
+    def shown_signature(self) -> str:
+        """The signature: the indexer's own, else the first code block of the
+        documentation (where scip-typescript and scip-python write it)."""
+        if self.signature.strip():
+            return self.signature.strip()
+        m = _CODE_BLOCK.search(self.documentation)
+        return m.group(1).strip() if m else ""
+
+    def prose(self) -> str:
+        """The documentation without the code block that is the signature."""
+        if self.signature.strip():
+            return self.documentation.strip()
+        return _CODE_BLOCK.sub("", self.documentation, count=1).strip()
 
 
 @dataclass
@@ -76,6 +132,13 @@ class Index:
     # package to a neighbour of it), an alias (`import numpy as np`), or a file
     # that changed since the index was made
     mismatched: int = 0
+    # symbol -> what the index says of it; local symbols are left out
+    info: dict[str, SymbolInfo] = field(default_factory=dict)
+    # the symbols of other packages the index describes (``external_symbols``)
+    externals: set[str] = field(default_factory=set)
+    # document -> modification time (ns) of the index file that holds it
+    made: dict[str, int] = field(default_factory=dict)
+    _by_place: dict[str, list[tuple[int, str]]] | None = field(default=None, repr=False)
     _by_descriptor: dict[str, list[tuple[str, tuple[str, int]]]] | None = field(
         default=None, repr=False)
 
@@ -124,6 +187,44 @@ class Index:
         found = self.more_defs.get(symbol) or [first]
         return found + [d for d in declared if d not in found]
 
+
+    def symbol_at(self, file: str, line: int, name: str, slack: int = 3) -> str | None:
+        """The symbol defined in ``file`` nearest ``line`` (within ``slack``
+        lines) whose name is ``name``; None when there is none, or two as near."""
+        if self._by_place is None:
+            self._by_place = {}
+            for sym, where in self.defs.items():
+                for f, ln in self.more_defs.get(sym) or [where]:
+                    self._by_place.setdefault(f, []).append((ln, sym))
+            for sym, places in self.decls.items():
+                for f, ln in places:
+                    self._by_place.setdefault(f, []).append((ln, sym))
+        best: tuple[int, set[str]] | None = None
+        for ln, sym in self._by_place.get(file, ()):
+            d = abs(ln - line)
+            if d > slack:
+                continue
+            got = bare_name(sym)
+            if got != name and not (constructed_type(sym) and name == "constructor"):
+                continue
+            if best is None or d < best[0]:
+                best = (d, {sym})
+            elif d == best[0]:
+                best[1].add(sym)
+        return next(iter(best[1])) if best is not None and len(best[1]) == 1 else None
+
+    def stale(self, project: Path) -> list[str]:
+        """The documents whose source changed after their index file was
+        written (by modification time), sorted. A file that is gone counts."""
+        out = []
+        for rel, made in self.made.items():
+            try:
+                changed = (project / rel).stat().st_mtime_ns > made
+            except OSError:
+                changed = True
+            if changed:
+                out.append(rel)
+        return sorted(out)
 
     def synthetic(self, symbol: str) -> bool:
         """A symbol with no definition whose owner, a type or an object, is the
@@ -249,10 +350,68 @@ def _root_prefix(project_root: str, project: Path) -> str | None:
         return None
 
 
-def read_index(data: bytes, project: Path, into: Index, source: str) -> None:
-    """Add what one encoded ``Index`` message says to ``into``."""
+def _symbol_information(buf: bytes, into: Index, external: bool = False) -> None:
+    """Keep what one ``SymbolInformation`` message says of a global symbol."""
+    symbol = ""
+    kind = 0
+    display = signature = ""
+    docs: list[str] = []
+    implements: list[str] = []
+    type_of: list[str] = []
+    for num, wire, v in _fields(buf):
+        if num == 1 and wire == 2:
+            symbol = _str(v)
+            if symbol.startswith("local "):
+                return
+        elif num == 3 and wire == 2:
+            docs.append(_str(v))
+        elif num == 4 and wire == 2:
+            target = ""
+            flags = set()
+            for k, w, x in _fields(v):  # type: ignore[arg-type]
+                if k == 1 and w == 2:
+                    target = _str(x)
+                elif w == 0 and x:
+                    flags.add(k)
+            if target and not target.startswith("local "):
+                if 3 in flags and target not in implements:
+                    implements.append(target)
+                if 4 in flags and target not in type_of:
+                    type_of.append(target)
+        elif num == 5 and wire == 0:
+            kind = int(v)  # type: ignore[call-overload]
+        elif num == 6 and wire == 2:
+            display = _str(v)
+        elif num == 7 and wire == 2:
+            # a Signature (a Document in older indexes): its text is field 5
+            signature = next((_str(x) for k, w, x in _fields(v) if k == 5 and w == 2), "")  # type: ignore[arg-type]
+    if not symbol:
+        return
+    if external:
+        into.externals.add(symbol)
+    doc = "\n\n".join(d.strip() for d in docs if d.strip())
+    got = SymbolInfo(KINDS.get(kind, ""), display, signature[:MAX_DOC_CHARS],
+                     doc[:MAX_DOC_CHARS], tuple(implements), tuple(type_of))
+    known = into.info.get(symbol)
+    if known is None:
+        into.info[symbol] = got
+        return
+    # one symbol described twice (a partial type, an index per module): what
+    # either says, the first to say it
+    known.kind = known.kind or got.kind
+    known.display_name = known.display_name or got.display_name
+    known.signature = known.signature or got.signature
+    known.documentation = known.documentation or got.documentation
+    known.implements += tuple(s for s in got.implements if s not in known.implements)
+    known.type_of += tuple(s for s in got.type_of if s not in known.type_of)
+
+
+def read_index(data: bytes, project: Path, into: Index, source: str, made: int = 0) -> None:
+    """Add what one encoded ``Index`` message says to ``into``; ``made`` is the
+    index file's modification time (ns), kept per document for ``Index.stale``."""
     prefix = ""
     docs: list[bytes] = []
+    external: list[bytes] = []
     for num, wire, v in _fields(data):
         if num == 1 and wire == 2:  # Metadata
             for m, w, x in _fields(v):  # type: ignore[arg-type]
@@ -274,8 +433,12 @@ def read_index(data: bytes, project: Path, into: Index, source: str) -> None:
                         into.tools.append(name)
         elif num == 2 and wire == 2:
             docs.append(v)  # type: ignore[arg-type]
+        elif num == 3 and wire == 2:
+            external.append(v)  # type: ignore[arg-type]
     for doc in docs:
-        _read_document(doc, prefix, into, project)
+        _read_document(doc, prefix, into, project, made)
+    for sym in external:
+        _symbol_information(sym, into, external=True)
     # a symbol whose only definition is a C++ `using` declaration says nothing
     # of which declaration it is: its uses are no answer, not a library's
     if into.aliased:
@@ -286,18 +449,24 @@ def read_index(data: bytes, project: Path, into: Index, source: str) -> None:
     into.sources.append(source)
 
 
-def _read_document(doc: bytes, prefix: str, into: Index, project: Path) -> None:
+def _read_document(doc: bytes, prefix: str, into: Index, project: Path, made: int = 0) -> None:
     rel = ""
     occs: list[bytes] = []
+    symbols: list[bytes] = []
     encoding = 0
     for num, wire, v in _fields(doc):
         if num == 1 and wire == 2:
             rel = _str(v)
         elif num == 2 and wire == 2:
             occs.append(v)  # type: ignore[arg-type]
+        elif num == 3 and wire == 2:
+            symbols.append(v)  # type: ignore[arg-type]
         elif num == 6 and wire == 0:
             encoding = int(v)  # type: ignore[call-overload]
-    rel = rel.lstrip("./").replace("\\", "/")
+    rel = rel.replace("\\", "/")
+    while rel.startswith("./"):  # (never the dot of `.eslintrc.js`)
+        rel = rel[2:]
+    rel = rel.lstrip("/")
     if not rel or ".." in rel.split("/"):
         return
     if prefix == "?":
@@ -311,6 +480,10 @@ def _read_document(doc: bytes, prefix: str, into: Index, project: Path) -> None:
     else:
         rel = prefix + rel
     into.documents += 1
+    if made:
+        into.made[rel] = made
+    for sym in symbols:
+        _symbol_information(sym, into)
     lines = _lines(project / rel)
     c_family = rel.rsplit(".", 1)[-1].lower() in C_FAMILY_SUFFIXES
     for occ in occs:
@@ -462,6 +635,18 @@ def descriptor(symbol: str) -> str:
     return parts[4] if len(parts) == 5 and not symbol.startswith("local ") else ""
 
 
+def package_of(symbol: str) -> tuple[str, str, str]:
+    """(manager, name, version) of the package a global symbol belongs to:
+    ``scip-go gomod github.com/golang/go/src go1.24 `net/http`/Handler#`` is
+    ``("gomod", "github.com/golang/go/src", "go1.24")``. A part the indexer
+    leaves out is written ``.`` and read as ""; a local symbol has none."""
+    parts = symbol.split(" ", 4)
+    if len(parts) != 5 or symbol.startswith("local "):
+        return "", "", ""
+    manager, name, version = ("" if p == "." else p for p in parts[1:4])
+    return manager, name, version
+
+
 def _module_and_rest(desc: str) -> tuple[str, str]:
     """`` `click.utils`/echo().`` -> (``click.utils``, ``echo().``); a
     descriptor with no namespace first is all rest."""
@@ -565,7 +750,7 @@ def load(project: Path | None = None) -> Index | None:
             out.errors.append(f"{name}: larger than {MAX_BYTES // (1024 * 1024)} MB, not read")
             continue
         try:
-            read_index(f.read_bytes(), root, out, name)
+            read_index(f.read_bytes(), root, out, name, f.stat().st_mtime_ns)
         except (OSError, ValueError, IndexError) as e:
             out.errors.append(f"{name}: not a SCIP index ({e})")
     if len(_CACHE) >= _CACHE_MAX:
