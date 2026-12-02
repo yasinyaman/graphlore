@@ -319,6 +319,9 @@ pub fn visit<'t>(
     if lang == Lang::Cpp && k == "init_declarator" {
         cpp_stream(n, src, anc, out);
     }
+    if lang == Lang::Rust && k == "call_expression" {
+        diesel(n, src, out);
+    }
     env_access(n, src, lang, anc, out);
     if is_string(k) && !anc.last().is_some_and(|p| is_string(p.kind_str())) {
         sql(n, src, out);
@@ -348,6 +351,82 @@ fn cpp_stream(n: Node, src: &[u8], anc: &[Node], out: &mut Vec<ResourceUse>) {
         _ => return,
     };
     push(out, n, ResourceKind::File, write, key, "open", true);
+}
+
+/// Diesel's queries name the table the `table!` macro declares: a chain that
+/// starts at `users::table` (or at `users` in a file that imports
+/// `users::dsl`) read by `load` / `first` / `get_result(s)`, and
+/// `diesel::insert_into(users::table)`, `diesel::update(users.find(id))`,
+/// `diesel::delete(…)` writes.
+fn diesel(n: Node, src: &[u8], out: &mut Vec<ResourceUse>) {
+    let Some(f) = n.by_field("function") else { return };
+    // `load::<User>`: the generic function's own function
+    let f =
+        if f.kind_str() == "generic_function" { f.by_field("function").unwrap_or(f) } else { f };
+    let table_head = |mut e: Node| -> Option<String> {
+        loop {
+            match e.kind_str() {
+                "call_expression" => e = e.by_field("function")?,
+                "generic_function" => e = e.by_field("function")?,
+                "field_expression" => e = e.by_field("value")?,
+                "scoped_identifier" => {
+                    let name = e.by_field("name").map(|x| text(x, src))?;
+                    let path = e.by_field("path")?;
+                    return (name == "table" && path.kind_str() == "identifier")
+                        .then(|| text(path, src));
+                }
+                "identifier" => {
+                    // `use crate::schema::posts::dsl::*;` makes `posts` the table
+                    let head = text(e, src);
+                    let dsl = format!("{head}::dsl");
+                    let t = std::str::from_utf8(src).unwrap_or("");
+                    return t
+                        .match_indices(&dsl)
+                        .any(|(i, _)| {
+                            i == 0
+                                || !t.as_bytes()[i - 1].is_ascii_alphanumeric()
+                                    && t.as_bytes()[i - 1] != b'_'
+                        })
+                        .then_some(head);
+                }
+                _ => return None,
+            }
+        }
+    };
+    match f.kind_str() {
+        "field_expression" => {
+            let method = f.by_field("field").map(|x| text(x, src)).unwrap_or_default();
+            if !matches!(
+                method.as_str(),
+                "load" | "first" | "get_result" | "get_results" | "load_iter"
+            ) {
+                return;
+            }
+            let Some(table) = f.by_field("value").and_then(table_head) else { return };
+            push(out, n, ResourceKind::Table, false, table, "orm", false);
+        }
+        "scoped_identifier" | "identifier" => {
+            let path = text(f, src);
+            let write = matches!(
+                path.as_str(),
+                "diesel::insert_into"
+                    | "diesel::replace_into"
+                    | "diesel::insert_or_ignore_into"
+                    | "diesel::update"
+                    | "diesel::delete"
+                    | "insert_into"
+                    | "replace_into"
+            );
+            if !write {
+                return;
+            }
+            let Some(arg) = arguments(n).into_iter().next() else { return };
+            if let Some(table) = table_head(arg) {
+                push(out, n, ResourceKind::Table, true, table, "orm", false);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn is_string(k: &str) -> bool {
@@ -624,6 +703,10 @@ fn sql(n: Node, src: &[u8], out: &mut Vec<ResourceUse>) {
     }
 }
 
+/// What `Def::table` of a Slick `TableQuery[T]` value starts with: the rest is
+/// the class `T` as written, whose own table it is.
+pub const SLICK_QUERY: &str = "\u{1}slick:";
+
 /// The table a data model maps to (see `Def::table`): a class declaration with
 /// `lang`, or a property / constant declaration (`lang` is `None` then).
 pub fn declared_table(n: Node, src: &[u8], lang: Option<Lang>, name: &str) -> Option<String> {
@@ -645,8 +728,26 @@ pub fn declared_table(n: Node, src: &[u8], lang: Option<Lang>, name: &str) -> Op
         }
         let mongoose = MONGOOSE
             .get_or_init(|| Regex::new(r#"\bmongoose\s*\.\s*model\s*\(\s*['"](\w+)['"]"#).unwrap());
-        return mongoose.captures(t).map(|c| c[1].to_ascii_lowercase());
+        if let Some(c) = mongoose.captures(t) {
+            return Some(c[1].to_ascii_lowercase());
+        }
+        // Slick `val users = TableQuery[Users]`: the table of the class it
+        // names, which resolution looks up (`SLICK_QUERY`)
+        static SLICK: OnceLock<Regex> = OnceLock::new();
+        let slick =
+            SLICK.get_or_init(|| Regex::new(r"=\s*TableQuery\s*\[\s*([\w.]+)\s*\]").unwrap());
+        return slick.captures(t).map(|c| format!("{SLICK_QUERY}{}", &c[1]));
     };
+    if lang == Lang::Scala {
+        // Slick `class Users(tag: Tag) extends Table[User](tag, "users")`
+        static TABLE: OnceLock<Regex> = OnceLock::new();
+        let table = TABLE.get_or_init(|| {
+            Regex::new(r#"\bextends\s+Table\s*\[[^\]]*\]\s*\(\s*\w+\s*,\s*(?:Some\(\s*"\w+"\s*\)\s*,\s*)?"([\w.]+)""#)
+                .unwrap()
+        });
+        let header = t.split('{').next().unwrap_or("");
+        return table.captures(header).map(|c| c[1].to_ascii_lowercase());
+    }
     let explicit = EXPLICIT.get_or_init(|| {
         Regex::new(concat!(
             r#"(?:__tablename__|db_table|self\.table_name|\$table)\s*=\s*['"]([\w.]+)['"]|"#,
@@ -655,6 +756,29 @@ pub fn declared_table(n: Node, src: &[u8], lang: Option<Lang>, name: &str) -> Op
         ))
         .unwrap()
     });
+    if lang == Lang::Swift {
+        // Fluent `static let schema = "todos"`, GRDB `static let
+        // databaseTableName = "player"`, else a GRDB record named after itself
+        static SWIFT: OnceLock<Regex> = OnceLock::new();
+        static RECORD: OnceLock<Regex> = OnceLock::new();
+        let swift = SWIFT.get_or_init(|| {
+            Regex::new(
+                r#"\bstatic\s+(?:let|var)\s+(?:schema|databaseTableName)\s*(?::\s*String\s*)?=\s*"([\w.]+)""#,
+            )
+            .unwrap()
+        });
+        if let Some(c) = swift.captures(t) {
+            return Some(c[1].to_ascii_lowercase());
+        }
+        let record = RECORD.get_or_init(|| {
+            Regex::new(
+                r"^[^{]*:[^{]*\b(?:Mutable)?(?:PersistableRecord|FetchableRecord|TableRecord)\b",
+            )
+            .unwrap()
+        });
+        let header = t.split('{').next().unwrap_or("");
+        return record.is_match(header).then(|| name.to_ascii_lowercase());
+    }
     if let Some(c) = explicit.captures(t) {
         let table = c.get(1).or_else(|| c.get(2)).or_else(|| c.get(3))?.as_str();
         return Some(table.rsplit('.').next().unwrap_or(table).to_ascii_lowercase());
@@ -711,5 +835,15 @@ mod tests {
         assert_eq!(table(Some(Lang::Ruby), "u.rb", rb, "Tag").as_deref(), Some("tag"));
         let php = "<?php\nclass Article extends Model { protected $table = 'posts'; }\n";
         assert_eq!(table(Some(Lang::Php), "a.php", php, "Article").as_deref(), Some("posts"));
+        let swift = "final class Todo: Model {\n    static let schema = \"todos\"\n    init() {}\n}\nstruct Player: Codable, FetchableRecord {\n    var name: String\n}\nstruct Plain: Codable {\n}\n";
+        assert_eq!(table(Some(Lang::Swift), "t.swift", swift, "Todo").as_deref(), Some("todos"));
+        assert_eq!(table(Some(Lang::Swift), "t.swift", swift, "Player").as_deref(), Some("player"));
+        assert_eq!(table(Some(Lang::Swift), "t.swift", swift, "Plain"), None);
+        let scala = "class Users(tag: Tag) extends Table[User](tag, \"app_users\") {\n  def id = column[Int](\"id\")\n}\nclass Plain(tag: Tag) {\n}\n";
+        assert_eq!(
+            table(Some(Lang::Scala), "u.scala", scala, "Users").as_deref(),
+            Some("app_users")
+        );
+        assert_eq!(table(Some(Lang::Scala), "u.scala", scala, "Plain"), None);
     }
 }

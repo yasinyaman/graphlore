@@ -7,6 +7,20 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **ORM tables in Go, Rust, Swift and Scala** (native engine): a data
+  model's table is read and written through its ORM, as Django, Rails,
+  Laravel, JPA, EF and Mongoose models already were. GORM, in a file that
+  imports it: the model passed to `db.Create(&u)` / `db.Find(&users)` / `First`
+  / `Delete` / `Save`, or to the `Model(&User{})` of a chain, names the
+  table its `TableName()` returns, else GORM's snake-case plural
+  (`UserProfile` → `user_profiles`). Diesel: a chain that starts at
+  `users::table` (or at `posts` under `use …::posts::dsl::*`) read by
+  `load` / `first` / `get_result(s)`, and `diesel::insert_into` / `update` /
+  `delete` writes. Fluent's `static let schema = "todos"`, GRDB's
+  `databaseTableName` or a GRDB record's own name, read by `query(on:)…all()`
+  / `fetchAll` and written by `save` / `insert` / `delete`. Slick's
+  `Table[User](tag, "users")`, read and written through a `TableQuery` of it
+  (`users.result`, `users.filter(…)`, `users += u`, `insertOrUpdate`).
 - **C++ file streams are file resources** (native engine): the file a
   `std::ifstream in("config.txt")` / `std::ofstream` / `std::fstream`
   declaration opens, and a temporary `std::ofstream("x")`, are reads or

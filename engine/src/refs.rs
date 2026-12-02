@@ -4092,6 +4092,28 @@ fn locals_of(n: Node, src: &[u8], in_params: bool) -> Vec<(String, Vec<String>, 
 }
 
 /// The text of a string literal without its quotes.
+/// The string literal a Go function's body returns when its one statement is
+/// `return "x"`.
+fn go_returned_string(n: Node, src: &[u8]) -> Option<String> {
+    let body = n.by_field("body")?;
+    let stmts: Vec<Node> = kids(body).into_iter().filter(|c| !is_comment(c)).collect();
+    let stmts = match stmts.as_slice() {
+        [one] if one.kind_str() == "statement_list" => kids(*one),
+        _ => stmts,
+    };
+    let [ret] = stmts.as_slice() else { return None };
+    if ret.kind_str() != "return_statement" {
+        return None;
+    }
+    let mut v = ret.named_child(0)?;
+    if v.kind_str() == "expression_list" {
+        v = v.named_child(0)?;
+    }
+    matches!(v.kind_str(), "interpreted_string_literal" | "raw_string_literal")
+        .then(|| string_value(v, src))
+        .filter(|s| !s.is_empty())
+}
+
 pub fn string_value(n: Node, src: &[u8]) -> String {
     let mut stack = vec![n];
     while let Some(c) = stack.pop() {
@@ -4673,6 +4695,13 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     note_parts(&mut facts.defs[di], v, src);
                     note_members(&mut facts.defs[di], v, src);
                 }
+            }
+            // GORM: `func (Order) TableName() string { return "orders" }`
+            if facts.lang == Some(crate::lang::Lang::Go)
+                && n.kind_str() == "method_declaration"
+                && facts.defs[di].name == "TableName"
+            {
+                facts.defs[di].table = go_returned_string(n, src);
             }
             if rust {
                 facts.defs[di].where_bounds = rust_where_bounds(n, src);

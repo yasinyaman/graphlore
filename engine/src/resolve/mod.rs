@@ -11812,14 +11812,29 @@ impl<'a> Project<'a> {
     /// `Article::where()`, `user.save()`, `db.Items.Add(x)`, when what the
     /// method is called on is a data model (`Def::table`).
     fn orm_use(&self, f: usize, r: &RefFact) -> Option<(String, bool)> {
+        if self.files.decl(f).lang() == Some(crate::lang::Lang::Scala) {
+            return self.slick_use(f, r);
+        }
         if r.kind != RefKind::Call || r.path.len() < 2 {
             return None;
+        }
+        if self.family[f] == Some(Family::Go) {
+            return self.gorm_use(f, r);
         }
         let method = r.path.last()?.as_str();
         let write = if ORM_WRITES.contains(&method) {
             true
         } else if ORM_READS.contains(&method) {
             false
+        } else if method == "query" && self.family[f] == Some(Family::Swift) {
+            // Fluent `Todo.query(on: db)…`: what the chain ends with on the
+            // line (Swift writes the links after a call as `()`, name)
+            self.files[f].refs.iter().any(|x| {
+                x.line == r.line
+                    && x.path.len() == 2
+                    && x.path[0] == "()"
+                    && ORM_WRITES.contains(&x.path[1].as_str())
+            })
         } else {
             return None;
         };
@@ -11836,6 +11851,87 @@ impl<'a> Project<'a> {
         let (target, _) = self.resolve_path(f, r.from_def, &prefix, true)?;
         let Target::Def(t) = target else { return None };
         self.def(t).table.clone().map(|table| (table, write))
+    }
+
+    /// Slick: a `TableQuery[Users]` value (`Def::table` with `SLICK_QUERY`)
+    /// read (`users.result`, `users.filter(…)`) or written (`users += u`,
+    /// `users.insertOrUpdate(u)`); its table is the one `Users` declares.
+    fn slick_use(&self, f: usize, r: &RefFact) -> Option<(String, bool)> {
+        let (head, write) = match (r.kind, r.path.as_slice()) {
+            (RefKind::Write, [h]) => (h, true),
+            (RefKind::Attr, [h, m]) if m == "result" => (h, false),
+            (RefKind::Call, [h, m]) => {
+                let write =
+                    matches!(m.as_str(), "insertOrUpdate" | "insertOrUpdateAll" | "forceInsert");
+                if !write && !matches!(m.as_str(), "filter" | "filterOpt" | "sortBy" | "take") {
+                    return None;
+                }
+                (h, write)
+            }
+            _ => return None,
+        };
+        let (target, _) = self.resolve_path(f, r.from_def, std::slice::from_ref(head), true)?;
+        let Target::Def(q) = target else { return None };
+        let qd = self.def(q);
+        let class = qd.table.as_ref()?.strip_prefix(crate::resources::SLICK_QUERY)?;
+        let class: Vec<String> = class.split('.').map(String::from).collect();
+        let t = self.type_of_path(q.0, qd.parent, &class, true)?;
+        let table = self.def(t).table.clone()?;
+        (!table.starts_with(crate::resources::SLICK_QUERY)).then_some((table, write))
+    }
+
+    /// GORM, in a file that imports it: `db.Create(&u)`, `db.Find(&users)`,
+    /// `db.Model(&User{}).Where(…).Update(…)`, the model the argument (or the
+    /// `Model(…)` of the chain) is, a struct of the project. Its table is what
+    /// its `TableName()` returns (`Def::table` of that method), else GORM's
+    /// own name for it (`gorm_table`).
+    fn gorm_use(&self, f: usize, r: &RefFact) -> Option<(String, bool)> {
+        let imports = self.files.decl(f).imports();
+        if !imports
+            .iter()
+            .any(|i| i.module == "gorm.io/gorm" || i.module == "github.com/jinzhu/gorm")
+        {
+            return None;
+        }
+        let method = r.path.last()?.as_str();
+        let write = if GORM_WRITES.contains(&method) {
+            true
+        } else if GORM_READS.contains(&method) {
+            false
+        } else {
+            return None;
+        };
+        let first = |hints: &[crate::facts::ArgFact]| match hints.first().map(|a| &a.kind) {
+            Some(crate::facts::Arg::Path(p)) => Some(p.clone()),
+            _ => None,
+        };
+        // the argument, else what `Model(…)` earlier in the chain is given
+        // (`db.Model(&u).Where(…).Count(&n)`: `n` is no model)
+        let model = |arg: Option<Vec<String>>| {
+            let arg = arg?;
+            self.value_type_of(f, r.from_def, &arg)
+                .or_else(|| self.elem_of(f, r.from_def, &arg).map(|(t, _)| t))
+                .filter(|t| self.def(*t).kind == DefKind::Struct)
+        };
+        let chained = || {
+            let at = r.path.iter().position(|s| s == "Model")?;
+            if r.path.get(at + 1).map(String::as_str) != Some("()") || at + 2 >= r.path.len() {
+                return None;
+            }
+            let head = &r.path[..=at];
+            self.files[f]
+                .refs
+                .iter()
+                .find(|x| x.kind == RefKind::Call && x.line == r.line && x.path == head)
+                .and_then(|x| first(&x.hints))
+        };
+        let t = model(first(&r.hints)).or_else(|| model(chained()))?;
+        let td = self.def(t);
+        if td.kind != DefKind::Struct {
+            return None;
+        }
+        let named = self.class_member(t, "TableName", 1).and_then(|m| self.def(m).table.clone());
+        Some((named.unwrap_or_else(|| gorm_table(&td.name)), write))
     }
 
     /// Of the overloads of `c`, the one other than `c` whose result has a
@@ -13927,6 +14023,10 @@ const ORM_READS: &[&str] = &[
     "CountAsync",
     "findAndCountAll",
     "fetch",
+    "fetchAll",
+    "fetchOne",
+    "fetchCount",
+    "fetchCursor",
 ];
 const ORM_WRITES: &[&str] = &[
     "create",
@@ -13966,12 +14066,55 @@ const ORM_WRITES: &[&str] = &[
     "update!",
     "destroy!",
     "delete_all",
+    "deleteAll",
     "update_all",
     "insert_all",
     "upsert_all",
     "forceDelete",
     "truncate",
 ];
+
+/// GORM's methods that read rows of a model's table, and that write them.
+const GORM_READS: &[&str] =
+    &["First", "Find", "Take", "Last", "FindInBatches", "Count", "Pluck", "Scan"];
+const GORM_WRITES: &[&str] = &[
+    "Create",
+    "CreateInBatches",
+    "Save",
+    "Delete",
+    "Update",
+    "Updates",
+    "UpdateColumn",
+    "UpdateColumns",
+    "FirstOrCreate",
+];
+
+/// The table GORM names a model after: the struct's name in snake case,
+/// made plural (`UserProfile` → `user_profiles`, `Category` → `categories`).
+fn gorm_table(name: &str) -> String {
+    let cs: Vec<char> = name.chars().collect();
+    let mut snake = String::new();
+    for (i, c) in cs.iter().enumerate() {
+        if c.is_uppercase() && i > 0 {
+            let prev = cs[i - 1];
+            let next_lower = cs.get(i + 1).is_some_and(|n| n.is_lowercase());
+            if prev.is_lowercase() || prev.is_ascii_digit() || (prev.is_uppercase() && next_lower) {
+                snake.push('_');
+            }
+        }
+        snake.extend(c.to_lowercase());
+    }
+    let consonant_y =
+        snake.ends_with('y') && !snake[..snake.len() - 1].ends_with(['a', 'e', 'i', 'o', 'u']);
+    if consonant_y {
+        snake.pop();
+        snake + "ies"
+    } else if snake.ends_with(['s', 'x', 'z']) || snake.ends_with("ch") || snake.ends_with("sh") {
+        snake + "es"
+    } else {
+        snake + "s"
+    }
+}
 
 /// Names a type's constructor-like functions go by.
 fn is_factory(name: &str) -> bool {
