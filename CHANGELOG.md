@@ -7,6 +7,16 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **Vapor routes** (Swift, native engine and `routes.py`): in a file that
+  imports Vapor, `app.get("hello", ":name")`, `todos.post(use: create)` and
+  `app.on(.PATCH, "x", use: h)` are routes, with the path written as the
+  literal components; `let api = app.grouped("api")` and a `group("x") { r
+  in … }` closure are groups. On a native graph a function's router
+  parameter (`func boot(routes: RoutesBuilder)`) is mounted where
+  `register(collection: TodoController())` names its type, across files, and
+  Alamofire's `AF.request(url)` / a session's `request(url)` is a request
+  linked to the routes. `graphlore_routes` no longer counts `.swift` files
+  in `not_read`.
 - **Rocket routes** (Rust, native engine and `routes.py`): in a file that
   uses `rocket`, `#[get("/users/<id>")]` on a handler is a route, and
   `rocket::build().mount("/api", routes![users::show])` puts the prefix on

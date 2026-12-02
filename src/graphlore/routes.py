@@ -1354,6 +1354,107 @@ def _routes_php(root: Any) -> list[RouteRow]:
     return rows
 
 
+_SWIFT_VERBS = ("get", "post", "put", "patch", "delete")
+
+
+def _routes_swift(root: Any) -> list[RouteRow]:
+    """Vapor: verb methods on a router with the path as literal components
+    (``app.get("hello", ":name") { req in … }``, ``todos.post(use: create)``,
+    ``app.on(.GET, "x", use: h)``), a group bound to a name
+    (``let api = app.grouped("api")``) and a ``group("x") { r in … }``
+    closure, within the file (a ``RouteCollection`` registered from another
+    file is the native graph's). Gated on the file importing Vapor."""
+    if not any(_text(i).split()[-1:] == ["Vapor"] for i in _all(root, "import_declaration")):
+        return []
+    rows: list[RouteRow] = []
+
+    def call_parts(call: Any) -> tuple[str, Any | None, list[tuple[str, Any]], Any | None] | None:
+        if call is None or call.type != "call_expression" or not call.named_children:
+            return None
+        callee = call.named_children[0]
+        suffix = next((c for c in call.named_children if c.type == "call_suffix"), None)
+        if suffix is None:
+            return None
+        if callee.type == "navigation_expression":
+            nav = callee.child_by_field_name("suffix")
+            name_node = nav.child_by_field_name("suffix") if nav is not None else None
+            name, recv = (_text(name_node) if name_node is not None else ""), \
+                callee.child_by_field_name("target")
+        elif callee.type == "simple_identifier":
+            name, recv = _text(callee), None
+        else:
+            return None
+        args: list[tuple[str, Any]] = []
+        closure = None
+        for c in suffix.named_children:
+            if c.type == "value_arguments":
+                for a in c.named_children:
+                    if a.type != "value_argument":
+                        continue
+                    label = a.child_by_field_name("name")
+                    value = a.child_by_field_name("value")
+                    if value is not None:
+                        args.append(((_text(label).rstrip(":").strip() if label is not None
+                                      else ""), value))
+            elif c.type == "lambda_literal":
+                closure = c
+        return name, recv, args, closure
+
+    def components(args: list[tuple[str, Any]]) -> str:
+        path = ""
+        for label, v in args:
+            if not label and v.type == "line_string_literal":
+                path = _join_path(path, _strip_quotes(_text(v)))
+        return path or "/"
+
+    def prefix_of(recv: Any, groups: dict[str, str]) -> str:
+        chained = ""
+        while (parts := call_parts(recv)) is not None and parts[0] == "grouped" \
+                and parts[3] is None:
+            chained = _join_path(components(parts[2]), chained)
+            recv = parts[1]
+        return _join_path(groups.get(_text(recv), ""), chained) if recv is not None else chained
+
+    def walk(node: Any, groups: dict[str, str]) -> None:
+        for c in node.named_children:
+            if c.type == "function_declaration":
+                walk(c, {})
+                continue
+            if c.type == "property_declaration":
+                name = c.child_by_field_name("name")
+                bound = name.child_by_field_name("bound_identifier") if name is not None else None
+                parts = call_parts(c.child_by_field_name("value"))
+                if bound is not None and parts is not None and parts[0] == "grouped" \
+                        and parts[1] is not None:
+                    groups[_text(bound)] = _join_path(prefix_of(parts[1], groups),
+                                                      components(parts[2]))
+            parts = call_parts(c) if c.type == "call_expression" else None
+            if parts is not None and parts[1] is not None:
+                name, recv, args, closure = parts
+                method = name.upper() if name in _SWIFT_VERBS else None
+                if name == "on" and args and not args[0][0]:
+                    verb = _text(args[0][1]).lstrip(".").upper()
+                    method = verb if verb.isalpha() and verb.isupper() else None
+                if method is not None:
+                    handler = next((_text(v) for label, v in args if label == "use"), "<inline>")
+                    rows.append(_row("vapor", method,
+                                     _join_path(prefix_of(recv, groups), components(args)),
+                                     handler, c.start_point[0] + 1))
+                    continue
+                if name == "group" and closure is not None:
+                    param = next((p.child_by_field_name("name")
+                                  for p in _all(closure, "lambda_parameter")), None)
+                    if param is not None:
+                        inner = dict(groups)
+                        inner[_text(param)] = _join_path(prefix_of(recv, groups), components(args))
+                        walk(closure, inner)
+                        continue
+            walk(c, groups)
+
+    walk(root, {})
+    return rows
+
+
 _TS_ROUTE_EXTRACTORS = {
     "javascript": _routes_js,
     "typescript": _routes_js,
@@ -1366,6 +1467,7 @@ _TS_ROUTE_EXTRACTORS = {
     "rust": _routes_rust,
     "ruby": _routes_ruby,
     "php": _routes_php,
+    "swift": _routes_swift,
 }
 
 

@@ -18,6 +18,7 @@ pub mod php;
 pub mod python;
 pub mod ruby;
 pub mod rust;
+pub mod swift;
 
 use crate::parse::Fields;
 use crate::parse::Kinds;
@@ -187,6 +188,7 @@ pub fn read(lang: Lang, root: Node, src: &[u8], facts: &mut FileFacts) {
         Lang::Rust => rust::read(root, src, facts),
         Lang::Ruby => ruby::read(root, src, facts),
         Lang::Php => php::read(root, src, facts),
+        Lang::Swift => swift::read(root, src, facts),
         _ => return,
     };
     facts.http = http;

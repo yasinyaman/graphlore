@@ -600,3 +600,43 @@ fn rocket_routes_and_mounts_across_files() {
         .collect();
     assert!(frameworks.contains("rocket"), "{frameworks:?}");
 }
+
+/// Vapor: verb methods with the path as literal components, a group bound
+/// to a name, a `group` closure, and a `RouteCollection` registered from
+/// another file (its `boot` parameter is the router it is registered on);
+/// Alamofire's `AF.request` reaches the route.
+#[test]
+fn vapor_routes_groups_and_collections() {
+    let (got, g) = routes(
+        "vapor",
+        &[
+            (
+                "Sources/App/routes.swift",
+                "import Vapor\n\nfunc routes(_ app: Application) throws {\n    app.get(\"hello\", \":name\") { req in \"hi\" }\n    let api = app.grouped(\"api\")\n    api.post(\"login\", use: login)\n    api.group(\"admin\") { admin in\n        admin.delete(\"cache\", use: clearCache)\n    }\n    try api.register(collection: TodoController())\n}\n\nfunc login(req: Request) -> String { \"\" }\n\nfunc clearCache(req: Request) -> String { \"\" }\n",
+            ),
+            (
+                "Sources/App/TodoController.swift",
+                "import Vapor\n\nstruct TodoController: RouteCollection {\n    func boot(routes: RoutesBuilder) throws {\n        let todos = routes.grouped(\"todos\")\n        todos.get(use: index)\n        todos.on(.PATCH, \":id\", use: update)\n    }\n\n    func index(req: Request) -> String { \"\" }\n\n    func update(req: Request) -> String { \"\" }\n}\n",
+            ),
+            (
+                "Sources/Client/Api.swift",
+                "import Alamofire\n\nfunc fetchTodos() {\n    AF.request(\"http://localhost:8080/api/todos\")\n}\n",
+            ),
+        ],
+    );
+    has(
+        &got,
+        &[
+            ("GET /hello/:name", "routes()"),
+            ("POST /api/login", "login()"),
+            ("DELETE /api/admin/cache", "clearCache()"),
+            ("GET /api/todos", ".index()"),
+            ("PATCH /api/todos/:id", ".update()"),
+        ],
+    );
+    let links: Vec<(String, String)> = calls(&g).into_iter().map(|(a, b, _)| (a, b)).collect();
+    assert!(
+        links.iter().any(|(from, to)| from.contains("fetchTodos") && to.contains("/api/todos")),
+        "{links:?}"
+    );
+}

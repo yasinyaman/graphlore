@@ -8242,22 +8242,22 @@ def test_extractors_say_which_source_files_they_did_not_read(tmp_path, monkeypat
     _skip_without_treesitter()
     (tmp_path / "app.py").write_text("import os\n", encoding="utf-8")
     (tmp_path / "main.lua").write_text("local x = require('x')\n", encoding="utf-8")
-    (tmp_path / "App.swift").write_text("import Foundation\n", encoding="utf-8")
+    (tmp_path / "App.scala").write_text("import scala.io.Source\n", encoding="utf-8")
 
     def hub(name):
         return {"id": name, "label": name, "source_file": name, "source_location": "L1"}
 
     _write_graph(tmp_path, {
-        "nodes": [hub("app.py"), hub("main.lua"), hub("util.lua"), hub("App.swift"),
+        "nodes": [hub("app.py"), hub("main.lua"), hub("util.lua"), hub("App.scala"),
                   {"id": "doc", "label": "README.md", "source_file": "README.md"}],
         "edges": [],
     })
     server._GRAPH_CACHE.clear()
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
-    # Lua has no extractor of either kind; Swift has a package-API reader only
+    # Lua has no extractor of either kind; Scala has a package-API reader only
     assert json.loads(server.graphlore_package_apis(as_json=True))["not_read"] == {".lua": 2}
     assert json.loads(server.graphlore_routes(as_json=True))["not_read"] == {
-        ".lua": 2, ".swift": 1}
+        ".lua": 2, ".scala": 1}
     assert "Not read — no extractor for these source files: 2 .lua." \
         in server.graphlore_package_apis()
 
@@ -8829,6 +8829,22 @@ def test_routes_rust_axum_and_actix():
         "#[post(\"/users\", data = \"<body>\")]\npub fn create(body: String) {}\n")) == [
         ("rocket", "GET", "/users/<id>", "show"), ("rocket", "POST", "/users", "create")]
     assert _routes_of("e.rs", "use rocket_lib::get;\n#[get(\"/x\")]\nfn f() {}\n") == []
+
+
+def test_routes_swift_vapor():
+    _skip_without_treesitter()
+    assert _routes_of("Sources/App/routes.swift", (
+        "import Vapor\n\nfunc routes(_ app: Application) throws {\n"
+        "    app.get(\"hello\", \":name\") { req in \"hi\" }\n"
+        "    let api = app.grouped(\"api\")\n    api.post(\"login\", use: login)\n"
+        "    api.group(\"admin\") { admin in\n"
+        "        admin.delete(\"cache\", use: clearCache)\n    }\n"
+        "    app.on(.PATCH, \"x\", \":id\", use: patchIt)\n}\n")) == [
+        ("vapor", "GET", "/hello/:name", "<inline>"), ("vapor", "POST", "/api/login", "login"),
+        ("vapor", "DELETE", "/api/admin/cache", "clearCache"),
+        ("vapor", "PATCH", "/x/:id", "patchIt")]
+    # no Vapor imported: no route
+    assert _routes_of("a.swift", "import Foundation\nfunc f() { app.get(\"x\") { } }\n") == []
 
 
 def test_routes_ruby_rails_and_sinatra():
