@@ -6604,6 +6604,22 @@ case("java", "overload-by-a-library-result", "a JDK method of a fixed result typ
       ("U.decimal", "calls", "app/W.java:W.value@8")],
      source="JLS 15.12.2; java.util.Optional.isPresent, java.lang.Long.longValue, String.length, Object.toString, java.math.BigDecimal extends Number; gson's JsonWriter.value (scip-java)")
 
+case("java", "overload-by-a-floating-or-long-literal", "a floating literal is a double, one with `f` a float, an integer literal with `L` a long, and a cast to a primitive is that primitive: each takes its own overload",
+     JAVA, {"app/W.java": "package app;\n\npublic class W {\n    public W value(String s) { return this; }\n    public W value(boolean b) { return this; }\n    public W value(Boolean b) { return this; }\n    public W value(float f) { return this; }\n    public W value(double d) { return this; }\n    public W value(long l) { return this; }\n    public W value(Number n) { return this; }\n}\n", "app/A.java": "package app;\n\npublic class A {\n    public void add(Character c) {}\n    public void add(Number n) {}\n}\n", "app/U.java": "package app;\n\npublic class U {\n    void d(W out) { out.value(123.4); }\n    void f(W out) { out.value(1.0f); }\n    void l(W out) { out.value(5L); }\n    void c(A a) { a.add((char) 111); }\n}\n"},
+     [("U.d", "calls", "app/W.java:W.value@8"), ("U.f", "calls", "app/W.java:W.value@7"),
+      ("U.l", "calls", "app/W.java:W.value@9"), ("U.c", "calls", "app/A.java:A.add@4")],
+     [("U.d", "calls", "app/W.java:W.value@7"), ("U.f", "calls", "app/W.java:W.value@8"),
+      ("U.l", "calls", "app/W.java:W.value@7"), ("U.c", "calls", "app/A.java:A.add@5")],
+     source="JLS 3.10.1 (an integer literal with L is a long), 3.10.2 (a floating literal is a double unless it ends in f or F), 15.16 (a cast's type), 15.12.2; gson's JsonWriter.value and JsonArray.add (scip-java)")
+case("java", "overload-by-a-jdk-constant-or-member", "a JDK class's constant or static method (Double.NaN a double, String.valueOf a String, Double.valueOf a Double, which is a Number) and a JDK method whose receiver's written type fixes its result (OptionalLong.orElse a long, AtomicBoolean.get a boolean) give the argument that type",
+     JAVA, {"app/W.java": "package app;\n\npublic class W {\n    public W value(String s) { return this; }\n    public W value(boolean b) { return this; }\n    public W value(Boolean b) { return this; }\n    public W value(float f) { return this; }\n    public W value(double d) { return this; }\n    public W value(long l) { return this; }\n    public W value(Number n) { return this; }\n}\n", "app/U.java": "package app;\n\nimport java.util.OptionalLong;\nimport java.util.concurrent.atomic.AtomicBoolean;\n\npublic class U {\n    void nan(W out) { out.value(Double.NaN); }\n    void fnan(W out) { out.value(Float.NaN); }\n    void text(W out) { out.value(String.valueOf(3)); }\n    void boxed(W out) { out.value(Double.valueOf(1)); }\n    void opt(W out, OptionalLong o) { out.value(o.orElse(0)); }\n    void flag(W out, AtomicBoolean a) { out.value(a.get()); }\n}\n"},
+     [("U.nan", "calls", "app/W.java:W.value@8"), ("U.fnan", "calls", "app/W.java:W.value@7"),
+      ("U.text", "calls", "app/W.java:W.value@4"), ("U.boxed", "calls", "app/W.java:W.value@10"),
+      ("U.opt", "calls", "app/W.java:W.value@9"), ("U.flag", "calls", "app/W.java:W.value@5")],
+     [("U.nan", "calls", "app/W.java:W.value@7"), ("U.fnan", "calls", "app/W.java:W.value@8"),
+      ("U.text", "calls", "app/W.java:W.value@5"), ("U.boxed", "calls", "app/W.java:W.value@8"),
+      ("U.opt", "calls", "app/W.java:W.value@7"), ("U.flag", "calls", "app/W.java:W.value@6")],
+     source="JLS 15.12.2; java.lang.Double.NaN, Float.NaN, String.valueOf, Double.valueOf, java.util.OptionalLong.orElse, java.util.concurrent.atomic.AtomicBoolean.get; gson's JsonWriter.value (scip-java)")
 
 def _run_scip(cases: list[dict[str, Any]], jobs: int) -> dict[str, dict[str, Any]]:
     def index(c: dict[str, Any]) -> tuple[str, dict[str, Any] | str]:

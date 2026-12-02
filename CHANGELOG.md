@@ -89,6 +89,19 @@ All notable changes to this project are documented here. The format is based on
   In Ruby a bare call no longer guesses a module method of the same name.
 
 ### Changed
+- **Java overloads by typed literals and JDK values** (native engine): a
+  floating literal is a `double` (`1.0f` a `float`, `5L` a `long`), a cast to
+  a primitive is that primitive, a JDK class's constant or static method has
+  its type (`Double.NaN`, `String.valueOf(x)`, `Double.valueOf(x)` a
+  `Double`, so a `Number`), and a JDK method on a receiver written as a JDK
+  type gives its result (`OptionalLong.orElse`, `AtomicBoolean.get`,
+  `Class.getName`): each takes the overload JLS 15.12.2 picks for it, where
+  the overloads used to tie. On gson, measured against scip-java, the wrong
+  `INFERRED` call edges fell from 262 to 182.
+- **`benchmarks/oracle_scip.py` judges a construction as the graph writes
+  it**: at `new X(…)` the index names the constructor, and the graph's call
+  of the class `X` there was counted wrong; the class now answers too. gson's
+  precision reads 98.6% (93.6% before, of which 637 rows were this).
 - **A module of test support is test code** (`graph._is_test_path`, the
   native engine's `is_test_path`, the viewer): a path part or file name that
   ends in `TestHelpers`, `TestHelper`, `TestSupport`, `TestUtils` or

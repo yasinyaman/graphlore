@@ -720,6 +720,10 @@ pub enum Arg {
     /// A Java character literal (`'x'`): a `char`, boxed to `Character`, never
     /// a `String` (a string literal is `Str`).
     Char,
+    /// Java: a value whose type the source fixes and the project defines no
+    /// type of: a floating or long literal (`1.5` a `double`, `1.5f` a
+    /// `float`, `3L` a `long`) or a cast to a primitive (`(char) 111`).
+    Written(String),
 }
 
 /// An argument: the name it is passed under, if any, and what it is.

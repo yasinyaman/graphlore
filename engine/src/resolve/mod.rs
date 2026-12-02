@@ -1252,6 +1252,57 @@ fn java_library_result(method: &str) -> Option<&'static str> {
     })
 }
 
+/// Java: what a JDK class's constant or static method is (`Double.NaN` a
+/// `double`, `Long.parseLong(s)` a `long`, `String.valueOf(x)` a `String`).
+fn java_library_static(class: &str, member: &str) -> Option<&'static str> {
+    let constant = matches!(
+        member,
+        "NaN" | "POSITIVE_INFINITY" | "NEGATIVE_INFINITY" | "MAX_VALUE" | "MIN_VALUE"
+    );
+    Some(match (class, member) {
+        ("Double", _) if constant => "double",
+        ("Float", _) if constant => "float",
+        ("Long", _) if constant => "long",
+        ("Integer", _) if constant => "int",
+        ("Short", _) if constant => "short",
+        ("Byte", _) if constant => "byte",
+        ("Double", "parseDouble") => "double",
+        ("Float", "parseFloat") => "float",
+        ("Long", "parseLong") => "long",
+        ("Integer", "parseInt") => "int",
+        ("Boolean", "parseBoolean") => "boolean",
+        ("Double", "valueOf") => "Double",
+        ("Float", "valueOf") => "Float",
+        ("Long", "valueOf") => "Long",
+        ("Integer", "valueOf") => "Integer",
+        ("Boolean", "valueOf") => "Boolean",
+        ("Boolean", "TRUE" | "FALSE") => "Boolean",
+        ("String", "valueOf" | "format" | "join") => "String",
+        ("Integer" | "Long" | "Double" | "Boolean", "toString") => "String",
+        _ => return None,
+    })
+}
+
+/// Java: what a JDK method gives on a receiver written as a JDK type
+/// (`OptionalLong.orElse` a `long`, `AtomicBoolean.get` a `boolean`).
+fn java_library_member(receiver: &str, member: &str) -> Option<&'static str> {
+    let receiver = receiver.split('<').next().unwrap_or(receiver).trim();
+    Some(match (receiver, member) {
+        ("OptionalLong", "orElse" | "getAsLong") => "long",
+        ("OptionalInt", "orElse" | "getAsInt") => "int",
+        ("OptionalDouble", "orElse" | "getAsDouble") => "double",
+        ("AtomicLong", "get" | "getAndIncrement" | "incrementAndGet" | "getAndAdd") => "long",
+        ("AtomicInteger", "get" | "getAndIncrement" | "incrementAndGet" | "getAndAdd") => "int",
+        ("AtomicBoolean", "get") => "boolean",
+        ("AtomicLongArray", "get") => "long",
+        ("AtomicIntegerArray", "get") => "int",
+        ("ZoneId" | "ZoneOffset", "getId") => "String",
+        ("Duration", "toSeconds" | "toMillis" | "getSeconds" | "toNanos") => "long",
+        ("Class", "getName" | "getSimpleName" | "getCanonicalName") => "String",
+        _ => return None,
+    })
+}
+
 /// JDK classes that extend `Number` and hold no primitive (no unboxing).
 const JAVA_NUMBER_CLASSES: [&str; 6] =
     ["BigDecimal", "BigInteger", "AtomicInteger", "AtomicLong", "LongAdder", "DoubleAdder"];
@@ -2862,6 +2913,11 @@ impl<'a> Project<'a> {
                 None
             }
             Arg::Unknown | Arg::Null => Some(0),
+            // (Java: a `double` / `float` / `long` literal, a primitive cast)
+            Arg::Written(w) if java => {
+                self.java_library_arg(f, d, c, &[], Some(w), ty).unwrap_or(Some(0))
+            }
+            Arg::Written(_) => Some(0),
             // `.status(301)`: a static member of the parameter's type. A
             // type that has it is the one meant; one that has none is not,
             // unless it is a protocol (its conforming types add their own)
@@ -2901,12 +2957,34 @@ impl<'a> Project<'a> {
                             .flatten()
                     });
                     // (Java: a JDK method of a fixed result type called on a
-                    // value the project does not type, `o.isPresent()`)
+                    // value the project does not type, `o.isPresent()`; a
+                    // JDK class's constant or static method, `Double.NaN`,
+                    // `String.valueOf(x)`; a JDK method whose result its
+                    // receiver's written type fixes, `OptionalLong.orElse`)
                     let written = written.or_else(|| {
-                        (java && path.len() >= 2 && !self.names_project_callable(f, d, path))
-                            .then(|| path.last().and_then(|m| java_library_result(m)))
-                            .flatten()
-                            .map(str::to_string)
+                        if !java || path.len() < 2 || self.names_project_callable(f, d, path) {
+                            return None;
+                        }
+                        let member = path.last()?.as_str();
+                        let head = path[0].as_str();
+                        let jdk_class = path.len() == 2
+                            && head.chars().next().is_some_and(char::is_uppercase)
+                            && self.type_of_path(f, d, &path[..1], true).is_none();
+                        if jdk_class {
+                            if let Some(t) = java_library_static(head, member) {
+                                return Some(t.to_string());
+                            }
+                        }
+                        if path.len() == 2 {
+                            let recv = self.local_written_type(f, d, head).or_else(|| {
+                                self.state_of(f, d, &path[..1])
+                                    .and_then(|p| self.written_field_type(p))
+                            });
+                            if let Some(t) = recv.and_then(|r| java_library_member(&r, member)) {
+                                return Some(t.to_string());
+                            }
+                        }
+                        java_library_result(member).map(str::to_string)
                     });
                     if java {
                         if let Some(fits) =

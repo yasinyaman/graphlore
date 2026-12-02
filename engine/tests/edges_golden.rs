@@ -6161,3 +6161,30 @@ fn java_a_library_result_takes_its_overload() {
     // `Box.size()` is the project's: its result is no JDK `int`
     assert!(!got.contains(&(".own()".to_string(), "w_w_value_6".to_string())), "{got:#?}");
 }
+
+/// Java: a floating literal is a `double` (`f` a `float`, an integer with `L`
+/// a `long`), a JDK constant or static method has its type (`Double.NaN`,
+/// `String.valueOf`, `Double.valueOf` a `Double`, so a `Number`), and a JDK
+/// method on a receiver written as a JDK type gives its result
+/// (`OptionalLong.orElse` a `long`, `AtomicBoolean.get` a `boolean`).
+#[test]
+fn java_typed_literals_and_jdk_values_take_their_overload() {
+    let got = call_ids("java-typed-literals", &[
+        ("W.java", "class W {\n  W value(String s) { return this; }\n  W value(boolean b) { return this; }\n  W value(Boolean b) { return this; }\n  W value(float f) { return this; }\n  W value(double d) { return this; }\n  W value(long l) { return this; }\n  W value(Number n) { return this; }\n}\n"),
+        ("U.java", "import java.util.OptionalLong;\nimport java.util.concurrent.atomic.AtomicBoolean;\nclass U {\n  void d(W out) { out.value(123.4); }\n  void f(W out) { out.value(1.0f); }\n  void l(W out) { out.value(5L); }\n  void nan(W out) { out.value(Double.NaN); }\n  void text(W out) { out.value(String.valueOf(3)); }\n  void boxed(W out) { out.value(Double.valueOf(1)); }\n  void opt(W out, OptionalLong o) { out.value(o.orElse(0)); }\n  void flag(W out, AtomicBoolean a) { out.value(a.get()); }\n}\n"),
+    ]);
+    for (from, to) in [
+        (".d()", "w_w_value_5"),
+        (".f()", "w_w_value_4"),
+        (".l()", "w_w_value_6"),
+        (".nan()", "w_w_value_5"),
+        (".text()", "w_w_value"),
+        (".boxed()", "w_w_value_7"),
+        (".opt()", "w_w_value_6"),
+        (".flag()", "w_w_value_2"),
+    ] {
+        let picked: Vec<_> =
+            got.iter().filter(|(f, t)| f == from && t.starts_with("w_w_value")).collect();
+        assert_eq!(picked, [&(from.to_string(), to.to_string())], "{from}: {got:#?}");
+    }
+}

@@ -68,6 +68,12 @@ def uses_of(index: scip.Index, imports: dict[str, set[int]] | None = None) -> li
         if not name:
             continue
         decls = index.defs_of(o.symbol)
+        # `new X(…)`: the graph writes a construction as a call of the class
+        # as well as of its constructor, so the class answers a use the index
+        # binds to the constructor
+        built = scip.constructed_type(o.symbol)
+        if decls and built:
+            decls = decls + [d for d in index.defs_of(built) if d not in decls]
         # (one the compiler writes under a type of the project: no answer)
         if not decls and index.synthetic(o.symbol):
             continue

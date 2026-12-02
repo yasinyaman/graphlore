@@ -2263,6 +2263,20 @@ fn arg_kind(v: Node, src: &[u8]) -> crate::facts::Arg {
             && t.trim_start_matches('-').chars().next().is_some_and(|c| c.is_ascii_digit());
         if int {
             Arg::Int
+        } else if crate::parse::current() == Some(crate::lang::Lang::Java) && !hex {
+            // (JLS 3.10.1, 3.10.2: `L` a long, `f` a float, any other
+            // floating literal a double)
+            let low = t.to_ascii_lowercase();
+            Arg::Written(
+                if low.ends_with('l') {
+                    "long"
+                } else if low.ends_with('f') {
+                    "float"
+                } else {
+                    "double"
+                }
+                .to_string(),
+            )
         } else {
             Arg::Num
         }
@@ -2340,6 +2354,14 @@ fn arg_kind(v: Node, src: &[u8]) -> crate::facts::Arg {
             (Arg::Int | Arg::Num, Arg::Int | Arg::Num) => Arg::Num,
             _ => Arg::Unknown,
         }
+    } else if k == "cast_expression"
+        && crate::parse::current() == Some(crate::lang::Lang::Java)
+        && v.by_field("type").is_some_and(|t| {
+            matches!(t.kind_str(), "integral_type" | "floating_point_type" | "boolean_type")
+        })
+    {
+        // Java `(char) 111`: the primitive it is cast to
+        Arg::Written(v.by_field("type").map(|t| text(t, src)).unwrap_or_default())
     } else if matches!(k, "cast_expression" | "as_expression") {
         // `(Foo) x`, `x as Foo`: the type it is cast to
         v.by_field("type")
