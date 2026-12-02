@@ -521,11 +521,6 @@
   }
  },
  "csharp": {
-  "ERROR.-": {
-   "example": "src/RestSharp/RestClient.Extensions.cs:157  public async IAsyncEnumerable<T> StreamJsonAsync<T>(",
-   "read": 0,
-   "seen": 1
-  },
   "anonymous_object_creation_expression.-": {
    "example": "",
    "read": 88,
@@ -728,8 +723,8 @@
   },
   "invocation_expression.function[member]": {
    "example": "src/RestSharp/Ensure.cs:21  var s = value as string ?? value?.ToString();",
-   "read": 2484,
-   "seen": 2485
+   "read": 2479,
+   "seen": 2480
   },
   "is_pattern_expression.expression[member]": {
    "example": "",
@@ -745,11 +740,6 @@
    "example": "",
    "read": 107,
    "seen": 107
-  },
-  "local_function_statement.name": {
-   "example": "src/RestSharp/RestClient.cs:260  void ConfigureSerializers(ConfigureSerialization? configureSerialization) {",
-   "read": 0,
-   "seen": 1
   },
   "method_declaration.returns": {
    "example": "",
@@ -1105,11 +1095,6 @@
    "read": 1,
    "seen": 1
   },
-  "enum_constant.name": {
-   "example": "gson/src/test/java/com/google/gson/functional/EnumWithObfuscatedTest.java:45  FEMALE",
-   "read": 0,
-   "seen": 2
-  },
   "inferred_parameters.-": {
    "example": "gson/src/test/java/com/google/gson/GsonBuilderTest.java:95  (src, typeOfSrc, context) -> new JsonPrimitive(\"custom-hierarchy-adapter\"));",
    "read": 0,
@@ -1381,13 +1366,13 @@
   },
   "call_expression.-": {
    "example": "",
-   "read": 2130,
-   "seen": 2130
+   "read": 2121,
+   "seen": 2121
   },
   "call_expression.-[member]": {
    "example": "",
-   "read": 9566,
-   "seen": 9566
+   "read": 9533,
+   "seen": 9533
   },
   "callable_reference.-": {
    "example": "",
@@ -1474,11 +1459,6 @@
    "read": 41,
    "seen": 44
   },
-  "enum_entry.-": {
-   "example": "",
-   "read": 1,
-   "seen": 1
-  },
   "equality_expression.-": {
    "example": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/parameters/groups/CoOccurringOptionGroup.kt:80  if (occurred == true) g",
    "read": 56,
@@ -1508,11 +1488,6 @@
    "example": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/internal/Util.kt:9  internal val Option.group: ParameterGroup? get() = (this as? GroupableOption)?.parameterGroup",
    "read": 5,
    "seen": 6
-  },
-  "function_declaration.-": {
-   "example": "",
-   "read": 1449,
-   "seen": 1449
   },
   "if_expression.condition": {
    "example": "",
@@ -2439,12 +2414,12 @@
   },
   "arguments.-": {
    "example": "src/app/mod.rs:113  .route(web::get().to_async(tags::get))",
-   "read": 288,
-   "seen": 317
+   "read": 289,
+   "seen": 313
   },
   "arguments.-[member]": {
    "example": "src/app/mod.rs:109  .route(web::delete().to_async(articles::comments::delete))",
-   "read": 361,
+   "read": 371,
    "seen": 402
   },
   "array_expression.-": {
@@ -2454,7 +2429,7 @@
   },
   "array_expression.-[member]": {
    "example": "src/lib.rs:1311  tls::TlsProvider::NativeTls,",
-   "read": 35,
+   "read": 36,
    "seen": 37
   },
   "array_expression.length": {
@@ -2513,14 +2488,14 @@
    "seen": 210
   },
   "call_expression.function": {
-   "example": "crates/printer/src/stats.rs:158  let mut state = s.serialize_struct(\"Stats\", 7)?;",
-   "read": 2416,
-   "seen": 2443
+   "example": "src/body/charset.rs:147  let res = agent",
+   "read": 2427,
+   "seen": 2438
   },
   "call_expression.function[member]": {
    "example": "crates/cli/src/process.rs:113  StderrReader::r#async(child.stderr.take().unwrap())",
-   "read": 8969,
-   "seen": 9115
+   "read": 9025,
+   "seen": 9134
   },
   "closure_expression.body": {
    "example": "crates/ignore/src/dir.rs:403  .filter(|&(_, &matched)| matched)",
@@ -2605,7 +2580,7 @@
   "let_declaration.pattern": {
    "example": "src/body/charset.rs:145  let agent: Agent = Agent::config_builder().max_redirects(0).build().into();",
    "read": 0,
-   "seen": 13
+   "seen": 7
   },
   "let_declaration.value": {
    "example": "",
@@ -2659,7 +2634,7 @@
   },
   "match_pattern.-[member]": {
    "example": "crates/core/flags/hiargs.rs:424  BoundaryMode::Word => builder.word(true),",
-   "read": 242,
+   "read": 243,
    "seen": 249
   },
   "match_pattern.condition[member]": {
@@ -2690,11 +2665,11 @@
   "reference_expression.value": {
    "example": "src/unversioned/transport/test.rs:686  w.write_all(&bytes)?;",
    "read": 24,
-   "seen": 26
+   "seen": 25
   },
   "reference_expression.value[member]": {
-   "example": "crates/printer/src/stats.rs:168  state.serialize_field(\"matches\", &self.matches)?;",
-   "read": 52,
+   "example": "crates/regex/src/ast.rs:124  self.from_ast_class_set(&x.kind);",
+   "read": 58,
    "seen": 62
   },
   "reference_pattern.-": {
@@ -2714,7 +2689,7 @@
   },
   "scoped_type_identifier.path": {
    "example": "src/cookies.rs:144  pub fn load_json<R: io::BufRead>(&mut self, reader: R) -> Result<(), Error> {",
-   "read": 540,
+   "read": 547,
    "seen": 558
   },
   "scoped_type_identifier.path[member]": {
@@ -2729,8 +2704,8 @@
   },
   "token_tree.-": {
    "example": "src/schema.rs:75  comments,",
-   "read": 5849,
-   "seen": 6236
+   "read": 5850,
+   "seen": 6233
   },
   "tuple_expression.-": {
    "example": "",
@@ -2745,7 +2720,7 @@
   "tuple_pattern.-": {
    "example": "src/db/articles.rs:328  let (favorited, following) = match user_id {",
    "read": 2,
-   "seen": 6
+   "seen": 5
   },
   "tuple_pattern.-[member]": {
    "example": "",
@@ -3343,8 +3318,8 @@
   },
   "pattern.bound_identifier": {
    "example": "Examples/math/Math.swift:40  var hexadecimalOutput = false",
-   "read": 114,
-   "seen": 127
+   "read": 113,
+   "seen": 126
   },
   "prefix_expression.target": {
    "example": "Source/Core/DataRequest.swift:450  emptyRequestMethods: Set<HTTPMethod> = DecodableResponseSerializer<Value>.defaultEmptyRequestMethods",

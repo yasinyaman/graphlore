@@ -174,6 +174,15 @@ All notable changes to this project are documented here. The format is based on
   project for legacy route-only files.
 
 ### Fixed
+- **`graphlore_package_apis` reads a Rust file with its crate's default
+  features on**, as a build does. A Rust file's imports under
+  `#[cfg(feature = "…")]` counted as absent even when the crate's `default`
+  turns the feature on (`use serde_json::Value` under ureq's `json`). The
+  engine's Python API takes the features (`file_facts` / `api_uses`
+  `features=`, and `default_features(cargo_toml)`), and `apis.py` reads them
+  from the nearest `Cargo.toml` with a `[package]`, cached on its
+  modification time; an engine older than this one reads every feature as
+  off, as before. `benchmarks/positions.py` reads Rust files the same way.
 - **A Java overload taken by a variable's primitive type** (native engine).
   A parameter written `long` or `boolean` has no type path, so a variable
   passed for it fit every primitive overload alike and each became an

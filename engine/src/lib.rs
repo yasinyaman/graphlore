@@ -819,6 +819,23 @@ pub fn file_facts(src: &[u8], rel: &str) -> FileFacts {
     parse::facts_for_source(rel, src, Some(DEFAULT_PARSE_TIMEOUT))
 }
 
+/// `file_facts` with the Cargo features of the file's crate on (a Rust
+/// file read as a build does, `rust_features`): what a caller that has the
+/// crate's `Cargo.toml` at hand reads.
+pub fn file_facts_with_features(src: &[u8], rel: &str, features: &[String]) -> FileFacts {
+    if features.is_empty() {
+        return file_facts(src, rel);
+    }
+    let set = features.iter().map(|f| format!("{}{f}", lang::rust::FEATURE_PREFIX)).collect();
+    parse::with_shadowed(std::sync::Arc::new(set), || file_facts(src, rel))
+}
+
+/// The features a build of the crate with no flags turns on, from its
+/// `Cargo.toml` (`default` and what it lists).
+pub fn cargo_default_features(cargo_toml: &str) -> Vec<String> {
+    lang::rust::default_features(cargo_toml)
+}
+
 /// `spans._spans_treesitter`'s answer for one file:
 /// `(region_start, end_line, def_line, qualname)` per definition, source order.
 pub fn file_spans(src: &[u8], rel: &str) -> Vec<(u32, u32, u32, String)> {

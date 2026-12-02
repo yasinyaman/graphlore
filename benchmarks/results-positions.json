@@ -705,12 +705,12 @@
   },
   "field_declaration.type": {
    "example": "src/agent.rs:96  pub(crate) jar: Arc<crate::cookies::SharedCookieJar>,",
-   "read": 460,
+   "read": 461,
    "seen": 462
   },
   "function_item.return_type": {
-   "example": "crates/printer/src/stats.rs:155  ) -> Result<S::Ok, S::Error> {",
-   "read": 2112,
+   "example": "src/agent.rs:190  pub fn cookie_jar_lock(&self) -> crate::cookies::CookieJar<'_> {",
+   "read": 2119,
    "seen": 2131
   },
   "function_signature_item.return_type": {
@@ -725,27 +725,27 @@
   },
   "impl_item.trait": {
    "example": "src/error.rs:331  impl From<serde_json::Error> for Error {",
-   "read": 291,
+   "read": 293,
    "seen": 297
   },
   "impl_item.type": {
    "example": "src/app/users.rs:126  impl UserResponse {",
-   "read": 26,
-   "seen": 749
+   "read": 27,
+   "seen": 752
   },
   "let_declaration.type": {
    "example": "src/body/charset.rs:145  let agent: Agent = Agent::config_builder().max_redirects(0).build().into();",
-   "read": 46,
+   "read": 49,
    "seen": 53
   },
   "ordered_field_declaration_list.type": {
    "example": "crates/core/search.rs:196  PCRE2(grep::pcre2::RegexMatcher),",
-   "read": 117,
+   "read": 121,
    "seen": 128
   },
   "parameter.type": {
-   "example": "src/config.rs:548  pub fn tls_config(mut self, v: TlsConfig) -> Self {",
-   "read": 1082,
+   "example": "src/error.rs:332  fn from(value: serde_json::Error) -> Self {",
+   "read": 1085,
    "seen": 1089
   },
   "parameters.-": {
@@ -764,8 +764,8 @@
    "seen": 14
   },
   "trait_bounds.-": {
-   "example": "src/unversioned/transport/mod.rs:497  impl<In: Transport> Connector<In> for WarnOnMissingTlsProvider {",
-   "read": 196,
+   "example": "",
+   "read": 197,
    "seen": 197
   },
   "type_cast_expression.type": {

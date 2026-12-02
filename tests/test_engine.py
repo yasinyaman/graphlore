@@ -4,6 +4,7 @@ spans.py's. Skipped when the engine is not installed (build it with
 ``maturin develop -m engine/Cargo.toml --release``)."""
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -692,3 +693,30 @@ def test_a_scip_index_of_the_project_checks_the_native_graph(tmp_path, monkeypat
     imp = json.loads(server.graphlore_impact("save", direction="dependents", as_json=True))
     p = imp["resolved_edges"]["precision"]
     assert p["tools"] == ["scip-python"] and p["confirmed"] >= 3 and p["contradicted"] == 0
+
+
+def test_package_apis_read_a_rust_file_with_its_crates_default_features(tmp_path, monkeypatch):
+    """A Rust file's imports under `#[cfg(feature = …)]` count when its crate's
+    `default` turns the feature on, as a build reads them, and not otherwise."""
+    from graphlore import apis
+
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    manifest = ('[package]\nname = "demo"\nversion = "0.1.0"\nedition = "2021"\n\n'
+                '[features]\ndefault = [{on}]\njson = []\n')
+    (tmp_path / "src").mkdir()
+    (tmp_path / "Cargo.toml").write_text(manifest.format(on='"json"'), encoding="utf-8")
+    (tmp_path / "src" / "lib.rs").write_text(
+        '#[cfg(feature = "json")]\nuse serde_json::Value;\n\n'
+        '#[cfg(feature = "json")]\n'
+        'pub fn parse(s: &str) -> Value { serde_json::from_str(s).unwrap() }\n',
+        encoding="utf-8")
+    assert graphlore_engine.default_features(manifest.format(on='"json"')) == ["default", "json"]
+    packages, _symbols, _paths = apis._api_uses_for_file("src/lib.rs")
+    assert "serde_json" in packages
+    # the default list changed: the file is read again with every feature off
+    cargo = tmp_path / "Cargo.toml"
+    cargo.write_text(manifest.format(on=""), encoding="utf-8")
+    stat = cargo.stat()
+    os.utime(cargo, (stat.st_atime, stat.st_mtime + 5))
+    packages, _symbols, _paths = apis._api_uses_for_file("src/lib.rs")
+    assert "serde_json" not in packages
