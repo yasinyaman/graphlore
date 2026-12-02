@@ -298,7 +298,10 @@ def binding(c: dict[str, Any], tool: Path | list[str]) -> dict[str, Any]:
         srcs = {id(n) for n in nodes if conformance._matches(n, src) and n.get("type") != "external"}
         wanted = [n for n in nodes if conformance._matches(n, dst) and n.get("type") != "external"]
         dsts = [_span(n) for n in wanted]
-        impls = [_span(m) for n in wanted for m in dispatched.get(id(n), [])]
+        # (only rust-analyzer names the implementation for the trait's
+        # method; Roslyn and go/types name the member the call is bound to, so
+        # an override does not stand for the base member it overrides)
+        impls = [_span(m) for n in wanted for m in dispatched.get(id(n), [])] if c["lang"] == "rust" else []
         if not srcs or not dsts or not all(d[1] for d in dsts):
             return None
         names = {d[4] for d in dsts}
