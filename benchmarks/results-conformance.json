@@ -1,6 +1,6 @@
 {
- "passed": 1508,
- "total": 1508,
+ "passed": 1510,
+ "total": 1510,
  "cases": [
   {
    "id": "python/module-function",
@@ -9046,6 +9046,18 @@
   },
   {
    "id": "csharp/constructor-reference-conversion-to-object",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "rust/cfg-default-feature-is-on",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "rust/cfg-feature-a-default-feature-enables",
    "ok": true,
    "missing": [],
    "unwanted": []

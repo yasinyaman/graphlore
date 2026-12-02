@@ -6100,3 +6100,18 @@ fn csharp_an_argument_converts_to_object() {
         assert!(!got.contains(&(from.to_string(), to.to_string())), "{from} -/-> {to}: {got:#?}");
     }
 }
+
+/// Rust: a build with no flags turns `default` on and, from it, the features
+/// it lists; an item under `#[cfg(feature = …)]` of such a feature is there,
+/// its `#[cfg(not(feature = …))]` twin is not, and a feature no default
+/// reaches stays off.
+#[test]
+fn rust_default_features_are_on() {
+    let lib = "#[cfg(feature = \"fast\")]\npub fn fast_on() -> u8 { 1 }\n#[cfg(not(feature = \"fast\"))]\npub fn fast_off() -> u8 { 2 }\n#[cfg(feature = \"slow\")]\npub fn slow_on() -> u8 { 3 }\n#[cfg(not(feature = \"slow\"))]\npub fn slow_off() -> u8 { 4 }\npub fn run() -> u8 { fast_on() + fast_off() + slow_on() + slow_off() }\n";
+    let manifest = format!("{RS_2021}\n[features]\ndefault = [\"full\"] # what a plain build has\nfull = [\n    \"fast\",\n    \"dep:serde\",\n]\nfast = []\nslow = []\n");
+    let got = quals("rs-default-features", &[("Cargo.toml", &manifest), ("src/lib.rs", lib)]);
+    has(&got, &[("run", "calls", "fast_on"), ("run", "calls", "slow_off")]);
+    for gone in ["fast_off", "slow_on"] {
+        assert!(!got.iter().any(|(_, _, t)| t == gone), "{gone}: {got:#?}");
+    }
+}

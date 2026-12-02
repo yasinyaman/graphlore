@@ -39,8 +39,9 @@ pub struct Stamp {
 }
 
 /// What the cache keeps of a file: its stamp, its facts, the names it was
-/// read with as the project's own types (`parse::shadowed`, sorted) and the
-/// hash of its facts (`facts_hash`).
+/// read with (`parse::shadowed`, sorted: the project's own types named like a
+/// wrapper, and `feature:NAME` for each Cargo feature its crate turns on) and
+/// the hash of its facts (`facts_hash`).
 #[derive(Serialize, Deserialize)]
 pub struct Entry {
     pub stamp: Stamp,

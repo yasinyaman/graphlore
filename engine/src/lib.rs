@@ -96,16 +96,57 @@ impl BuildOptions {
 #[allow(clippy::large_enum_variant)] // one per file, moved once
 enum Read {
     /// A file's facts, its stamp, whether they came from the cache, the
-    /// names it was read with as the project's own types, and the hash of
+    /// names it was read with (the project's own types named like a wrapper,
+    /// and a Rust file's crate's features, `rust_features`), and the hash of
     /// its facts when the cache had it.
     Facts(FileFacts, cache::Stamp, bool, Vec<String>, Option<u64>),
     Unreadable(String),
+}
+
+/// The Cargo features a build with no flags turns on, per crate: the
+/// directory of each `Cargo.toml` with a `[package]` and its
+/// `lang::rust::default_features`, as the names a file is read with
+/// (`FEATURE_PREFIX`), deepest directory first.
+fn rust_features(manifests: &[(String, std::path::PathBuf)]) -> Vec<(String, Vec<String>)> {
+    let mut out: Vec<(String, Vec<String>)> = manifests
+        .iter()
+        .filter(|(rel, _)| rel == "Cargo.toml" || rel.ends_with("/Cargo.toml"))
+        .filter_map(|(rel, abs)| {
+            let src = std::fs::read_to_string(abs).ok()?;
+            if !src.lines().any(|l| l.trim() == "[package]") {
+                return None;
+            }
+            let dir = rel.strip_suffix("Cargo.toml")?.trim_end_matches('/').to_string();
+            let on: Vec<String> = lang::rust::default_features(&src)
+                .into_iter()
+                .map(|f| format!("{}{f}", lang::rust::FEATURE_PREFIX))
+                .collect();
+            Some((dir, on))
+        })
+        .collect();
+    out.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(&b.0)));
+    out
+}
+
+/// The features of the crate a Rust file belongs to (the nearest
+/// `Cargo.toml` with a `[package]` at or above it), sorted; none for a file
+/// of another language.
+fn features_of(c: &walk::Candidate, crates: &[(String, Vec<String>)]) -> Vec<String> {
+    if !matches!(c.kind, walk::FileKind::Code(Lang::Rust)) {
+        return Vec::new();
+    }
+    crates
+        .iter()
+        .find(|(dir, _)| dir.is_empty() || c.rel.starts_with(&format!("{dir}/")))
+        .map(|(_, on)| on.clone())
+        .unwrap_or_default()
 }
 
 fn read_all(
     files: &[walk::Candidate],
     timeout: Option<Duration>,
     cached: Option<&cache::Cache>,
+    crates: &[(String, Vec<String>)],
 ) -> Vec<Read> {
     files
         .par_iter()
@@ -124,16 +165,23 @@ fn read_all(
             if let Some(e) = cached.and_then(|k| k.same_content(&c.rel, stamp.size, stamp.hash)) {
                 return Read::Facts(e.facts, stamp, true, e.shadowed, Some(e.facts_hash));
             }
+            let names = features_of(c, crates);
             let facts = match c.kind {
                 walk::FileKind::Code(lang) => {
                     let lang = lang::detect(&c.rel, Some(&src)).unwrap_or(lang);
-                    parse::file_facts(&c.rel, &src, Some(lang), None, timeout)
+                    let read = || parse::file_facts(&c.rel, &src, Some(lang), None, timeout);
+                    if names.is_empty() {
+                        read()
+                    } else {
+                        let set = names.iter().cloned().collect();
+                        parse::with_shadowed(std::sync::Arc::new(set), read)
+                    }
                 }
                 walk::FileKind::Doc(kind) => {
                     parse::file_facts(&c.rel, &src, None, Some(kind), timeout)
                 }
             };
-            Read::Facts(facts, stamp, false, Vec::new(), None)
+            Read::Facts(facts, stamp, false, names, None)
         })
         .collect()
 }
@@ -152,6 +200,7 @@ fn reread_shadowed(
     reads: &mut [Read],
     files: &[walk::Candidate],
     timeout: Option<Duration>,
+    crates: &[(String, Vec<String>)],
 ) -> usize {
     use std::collections::{HashMap, HashSet};
     // (language, name) -> the files that define a type of that name
@@ -178,8 +227,11 @@ fn reread_shadowed(
     let mut again_with: Vec<(usize, Vec<String>)> = Vec::new();
     for (i, r) in reads.iter().enumerate() {
         let Read::Facts(_, _, _, shadowed, _) = r else { continue };
+        // (and, of a Rust file, the features its crate turns on)
         let mut names: Vec<String> = plan.remove(&i).into_iter().flatten().collect();
+        names.extend(features_of(&files[i], crates));
         names.sort();
+        names.dedup();
         if names != *shadowed {
             again_with.push((i, names));
         }
@@ -317,13 +369,14 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
         None
     };
     lap("cache_load", &mut phases);
+    let crates = rust_features(&found.manifests);
     let reads = match opts.threads {
         Some(n) => rayon::ThreadPoolBuilder::new()
             .num_threads(n.max(1))
             .build()
             .map_err(|e| e.to_string())?
-            .install(|| read_all(&found.files, opts.parse_timeout, cached.as_ref())),
-        None => read_all(&found.files, opts.parse_timeout, cached.as_ref()),
+            .install(|| read_all(&found.files, opts.parse_timeout, cached.as_ref(), &crates)),
+        None => read_all(&found.files, opts.parse_timeout, cached.as_ref(), &crates),
     };
 
     let mut reads = reads;
@@ -338,7 +391,7 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
             .collect();
         eprintln!("parse steps (summed over threads): {}", steps.join(", "));
     }
-    let reread = reread_shadowed(&mut reads, &found.files, opts.parse_timeout);
+    let reread = reread_shadowed(&mut reads, &found.files, opts.parse_timeout, &crates);
     lap("reread", &mut phases);
     let mut report = BuildReport {
         engine: "graphlore",

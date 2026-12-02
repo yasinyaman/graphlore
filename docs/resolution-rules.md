@@ -25,7 +25,7 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-02 with graphlore-engine 0.5.82: **1508 of 1508 rules hold**
+Measured 2026-12-02 with graphlore-engine 0.5.82: **1510 of 1510 rules hold**
 (356 of the first 406 with 0.5.45). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
@@ -1258,11 +1258,11 @@ Found by: the specification 39, a compiler 10, comparison 6, the grammar 1, the 
 | a string parameter passed on converts to `object` (a reference conversion), an int one by boxing: `l.Put(s, 1)` is Put(object, int), never the three-parameter Put; `l.Show(n)` is Show(object), never Show(string) | `overload-reference-conversion-to-object` | – | yes |
 | `new Body(s, 1)` with a string parameter constructs with Body(object, int): restsharp's `new BodyParameter(body, contentType)` | `constructor-reference-conversion-to-object` | – | yes |
 
-### rust (296 of 296)
+### rust (298 of 298)
 
 The Rust Reference, 'Names' (name resolution, scopes, paths), 'Method call expressions', 'Field access expressions'.
 
-Found by: the specification 37, a compiler 28, comparison 6, the grammar 2, the language's own tools 15, a sweep of them 208. With the place it was read in the language's own tools: 241.
+Found by: the specification 37, a compiler 30, comparison 6, the grammar 2, the language's own tools 15, a sweep of them 208. With the place it was read in the language's own tools: 243.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -1562,6 +1562,8 @@ Found by: the specification 37, a compiler 28, comparison 6, the grammar 2, the 
 | `Error::from(e)` with `impl From<io::Error> for Error`: From is in the prelude, its impl's method is the call | `prelude-trait-method-needs-no-use` | – | yes |
 | `dyn Fn(&DirEntry) -> bool + Send` writes DirEntry and the result type | `trait-object-function-type` | – | yes |
 | `use crate::agent::Agent;` beside `pub fn agent()` in the crate root: a module path's names are modules | `module-path-beside-a-function` | – | yes |
+| a feature `default` lists is on in a build: `pick()` is the `#[cfg(feature = "fast")]` definition, never the `#[cfg(not(feature = "fast"))]` one | `cfg-default-feature-is-on` | – | yes |
+| a feature a default feature lists is on too, one no default reaches stays off: `pick()` is `#[cfg(feature = "fast")]`'s, `other()` `#[cfg(not(feature = "slow"))]`'s | `cfg-feature-a-default-feature-enables` | – | yes |
 
 ### swift (52 of 52)
 
@@ -1797,4 +1799,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-1508 of 1508 rules hold
+1510 of 1510 rules hold

@@ -96,9 +96,15 @@ All notable changes to this project are documented here. The format is based on
   `Result` calls the `From` impl of the function's declared error type, and
   struct-destructuring assignments write the value places without reading them
   or mistaking field labels for same-named statics.
-- **Rust disabled feature items stay out of name resolution.** With no Cargo
-  feature enabled, a definition under `#[cfg(feature = "…")]` emits no node,
-  import or reference, while its `#[cfg(not(feature = "…"))]` counterpart remains.
+- **Rust disabled feature items stay out of name resolution.** The features
+  on are those a build with no flags turns on: `default` in the crate's
+  `Cargo.toml` and every feature a feature on lists (`dep:x` and `x/feat`
+  turn on none of the crate's own). A definition under
+  `#[cfg(feature = "…")]` of a feature that is off emits no node, import or
+  reference, and one under `#[cfg(not(feature = "…"))]` of a feature that is
+  on emits none either. A change to the `default` list reads the crate's
+  files again on an update. On ureq, read against rust-analyzer, recall goes
+  from 76.2% to 78.3% (156 more right edges; precision 98.6%).
 - **Rust module aliases keep their target's lexical scope.** `extern crate
   self as demo` and `use super as parent` resolve through the crate root or
   parent module without treating an inline child's items as root items. A tuple

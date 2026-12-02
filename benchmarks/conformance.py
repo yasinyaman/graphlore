@@ -6576,6 +6576,14 @@ case('csharp', 'constructor-reference-conversion-to-object', "`new Body(s, 1)` w
 def run_case(c: dict[str, Any]) -> dict[str, Any]:
     with tempfile.TemporaryDirectory() as tmp:
         return _judge(c, _prepare(c, Path(tmp) / "project", Path(tmp) / "graph.json"))
+case('rust', 'cfg-default-feature-is-on', 'a feature `default` lists is on in a build: `pick()` is the `#[cfg(feature = "fast")]` definition, never the `#[cfg(not(feature = "fast"))]` one',
+     RS, {'Cargo.toml': "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[features]\ndefault = [\"fast\"]\nfast = []\n", 'src/lib.rs': "#[cfg(feature = \"fast\")]\npub fn pick() -> i32 {\n    1\n}\n\n#[cfg(not(feature = \"fast\"))]\npub fn pick() -> i32 {\n    2\n}\n\npub fn run() -> i32 {\n    pick()\n}\n"},
+     [('run', 'calls', 'src/lib.rs:pick@2')], [('run', 'calls', 'src/lib.rs:pick@7')],
+     source='cargo reference features.md "The default feature"; reference conditional-compilation.md r[cfg.option-key-value]; ureq\'s gzip and rustls code read as off (rust-analyzer)')
+case('rust', 'cfg-feature-a-default-feature-enables', 'a feature a default feature lists is on too, one no default reaches stays off: `pick()` is `#[cfg(feature = "fast")]`\'s, `other()` `#[cfg(not(feature = "slow"))]`\'s',
+     RS, {'Cargo.toml': "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[features]\ndefault = [\"full\"]\nfull = [\"fast\"]\nfast = []\nslow = []\n", 'src/lib.rs': "#[cfg(feature = \"fast\")]\npub fn pick() -> i32 {\n    1\n}\n\n#[cfg(not(feature = \"fast\"))]\npub fn pick() -> i32 {\n    2\n}\n\n#[cfg(feature = \"slow\")]\npub fn other() -> i32 {\n    3\n}\n\n#[cfg(not(feature = \"slow\"))]\npub fn other() -> i32 {\n    4\n}\n\npub fn run() -> i32 {\n    pick() + other()\n}\n"},
+     [('run', 'calls', 'src/lib.rs:pick@2'), ('run', 'calls', 'src/lib.rs:other@17')], [('run', 'calls', 'src/lib.rs:pick@7'), ('run', 'calls', 'src/lib.rs:other@12')],
+     source='cargo reference features.md "The [features] section" (a feature enables the features it lists)')
 
 
 def _run_scip(cases: list[dict[str, Any]], jobs: int) -> dict[str, dict[str, Any]]:
