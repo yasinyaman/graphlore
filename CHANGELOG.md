@@ -132,8 +132,13 @@ All notable changes to this project are documented here. The format is based on
   `outer.new Inner()` is the member class of `outer`'s type;
   `((A & B) o).m()` and `<T extends C & I>` have the members of each type;
   `permits` names types; `new Object() { void hi() {} }.hi()` is the
-  anonymous class's method. 61 of the 69 open Java cases hold (1690 of 1698
-  in all).
+  anonymous class's method. A variable arity method is a fixed arity method
+  of an array before its arguments are taken as elements (`m(null)` is
+  `m(Object...)`, `h(x)` is `h(Object)` beside `h(Object...)`, and of
+  `f(Base...)` and `f(Sub...)` the subtype's is called); an `Integer` passed
+  to `g(long)` and `g(double)` unboxes and takes the nearest widening; a
+  method named like its class (`int Box()`) is no constructor of `new Box()`.
+  65 of the 69 open Java cases hold (1694 of 1698 in all).
 - **Java overloads by typed literals and JDK values** (native engine): a
   floating literal is a `double` (`1.0f` a `float`, `5L` a `long`), a cast to
   a primitive is that primitive, a JDK class's constant or static method has

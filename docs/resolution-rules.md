@@ -25,7 +25,7 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-03 with graphlore-engine 0.5.82: **1690 of 1698 rules hold**
+Measured 2026-12-03 with graphlore-engine 0.5.82: **1694 of 1698 rules hold**
 (356 of the first 406 with 0.5.45). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
@@ -659,7 +659,7 @@ Found by: the specification 23, a compiler 13, comparison 2, the grammar 5, the 
 | a package type named any hides the universe's any: x.Run() on a parameter of type any is the package interface's method | `package-type-hides-the-predeclared-any` | 1.18– | yes |
 | a local's value names what is in scope where the local is declared: `in := in.B` in a later block is the receiver's field, not the earlier block's `in` | `local-value-is-read-where-it-is-declared` | – | yes |
 
-### java (251 of 259)
+### java (255 of 259)
 
 The Java Language Specification, 6.4 'Shadowing and Obscuring', 15.12 'Method Invocation Expressions'.
 
@@ -806,7 +806,7 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | a member class of an implemented interface is a type name in the class, before a type of the package | `interface-member-type-inherited` | – | yes |
 | which constructor `new P(…)` calls is chosen by overload resolution, as a method is | `constructor-overload-by-arity` | – | yes |
 | `this(…)` calls the constructor of the class that takes its arguments, and a bare name in them is a static field of the class | `alternate-constructor-call-by-arguments` | – | yes |
-| a method may be named like its class: `Box()` is the method, `new Box()` the constructor (constructors are never invoked by method invocation expressions) | `method-named-like-its-class` | – | **no**: has Box.make -calls-> app/Box.java:Box.Box@4 |
+| a method may be named like its class: `Box()` is the method, `new Box()` the constructor (constructors are never invoked by method invocation expressions) | `method-named-like-its-class` | – | yes |
 | an enum constant's arguments are given to the constructor chosen by overload resolution | `enum-constant-argument-picks-constructor` | – | yes |
 | the class body of an enum constant is a subclass of the enum: its bare method name is the enum's, before the class around the enum | `enum-constant-body-inherits-the-enum-members` | – | yes |
 | a case label of a switch over an enum names the enum's constant, whatever a field of that name the class has | `switch-case-label-is-an-enum-constant` | – | yes |
@@ -831,7 +831,7 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | a member of a raw type has the erasure of its type: a type variable becomes its bound | `raw-type-member-is-erased-to-the-bound` | – | yes |
 | the members of an intersection type `(A & B) x` are those of A and of B | `intersection-cast-has-the-members-of-each-type` | – | yes |
 | `Sub[]` is a subtype of `Base[]`, which is a subtype of `Object`: of the applicable overloads the array of the supertype is the most specific | `array-of-a-subtype-is-an-array-of-the-supertype` | – | yes |
-| of two variable arity methods applicable to the call, the one whose element type is the subtype is the most specific | `variable-arity-most-specific-by-element-type` | – | **no**: has U.run -calls-> app/U.java:U.f@4 |
+| of two variable arity methods applicable to the call, the one whose element type is the subtype is the most specific | `variable-arity-most-specific-by-element-type` | – | yes |
 | the supertype chain of the primitive types is byte, short, int: of `f(short)` and `f(int)` a byte takes the nearer | `byte-widens-to-short-before-int` | – | yes |
 | `int >1 char`: a char argument takes `f(int)` before `f(long)` | `char-widens-to-int-before-long` | – | yes |
 | the supertypes are the closure of the direct supertypes: a method of an interface two levels up is a member | `superinterface-of-a-superinterface-is-a-supertype` | – | yes |
@@ -856,7 +856,7 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | the candidates of a name are the class's own methods and the inherited ones together: a subclass's `m(String)` does not hide the base's `m(int)` | `overloads-are-of-the-class-and-what-it-inherits` | – | yes |
 | an overridden method is not a candidate beside its overrider: `s.m()` on a Sub is Sub.m | `override-is-the-method-found` | – | yes |
 | a method is more specific than another when each of its parameter types is: of three overloads the one more specific in both parameters | `most-specific-needs-every-parameter-no-less-specific` | – | yes |
-| in the first phase a variable arity method is a fixed arity method of an array: `m(Object...)` is more specific than `m(Object)` for `m(null)` | `variable-arity-method-is-fixed-arity-in-the-first-phase` | – | **no**: no U.run -calls-> app/U.java:U.m@8 has U.run -calls-> app/U.java:U.m@4 |
+| in the first phase a variable arity method is a fixed arity method of an array: `m(Object...)` is more specific than `m(Object)` for `m(null)` | `variable-arity-method-is-fixed-arity-in-the-first-phase` | – | yes |
 | of override-equivalent methods exactly one is concrete: the superclass's method, not the interface's abstract declaration | `class-method-is-chosen-over-an-abstract-interface-method` | – | yes |
 | of two default methods of one signature the one of the subinterface overrides: `c.name()` is J.name | `default-method-of-the-subinterface-overrides` | – | yes |
 | a private method is not overridden: a call of it in the base is the base's, whatever a subclass declares under the name | `private-method-is-not-overridden` | – | yes |
@@ -866,7 +866,7 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | of a superclass's concrete method and an interface's default method with one signature, the call is the superclass's | `class-method-before-interface-default` | 8– | yes |
 | `new Object() { void hi() {} }.hi()` calls the anonymous class's own method, not another class's hi | `call-on-anonymous-class-creation` | – | yes |
 | an int argument to f(Number) and f(Object) takes the more specific f(Number) (boxing then widening reference) | `boxing-then-widening-reference` | – | yes |
-| an Integer argument to g(long) and g(double) takes g(long) (unboxing then the nearer widening) | `unboxing-then-widening-primitive` | – | **no**: has U.run -calls-> app/U.java:U.g@4 |
+| an Integer argument to g(long) and g(double) takes g(long) (unboxing then the nearer widening) | `unboxing-then-widening-primitive` | – | yes |
 | `this` passed as an argument has the type of the class around it, which picks the overload | `this-is-a-value-of-the-class-around` | – | yes |
 | `(x).m()` is the method of the type of x: a parenthesized expression has the type of what it holds | `parenthesized-receiver` | – | yes |
 | an anonymous class's bare method name is a member it inherits from the class it instantiates, before the method of the class around | `anonymous-class-inherited-method-before-enclosing` | – | yes |
@@ -1986,4 +1986,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-1690 of 1698 rules hold
+1694 of 1698 rules hold

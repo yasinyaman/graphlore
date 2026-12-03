@@ -2737,6 +2737,13 @@ fn params_in(holder: Node, only_parameters: bool, src: &[u8]) -> Vec<crate::fact
                 .then(|| c.by_field("type").and_then(|t| first_type(t, src)))
                 .flatten()
         });
+        // (Java `Base... a`: an array of Base, its type a child of no field)
+        let spread = (k == "spread_parameter")
+            .then(|| {
+                kids(c).into_iter().find(|x| x.is_named() && x.kind_str() != "variable_declarator")
+            })
+            .flatten();
+        let elem = elem.or_else(|| spread.and_then(|t| first_type(t, src)));
         out.push(ParamFact {
             name,
             ty,
@@ -2758,7 +2765,15 @@ fn params_in(holder: Node, only_parameters: bool, src: &[u8]) -> Vec<crate::fact
                 .flatten(),
             written: c
                 .by_field("type")
-                .map(|ty| text(ty, src).split_whitespace().collect())
+                .or(spread)
+                .map(|ty| {
+                    let w: String = text(ty, src).split_whitespace().collect();
+                    if spread.is_some() {
+                        w + "[]"
+                    } else {
+                        w
+                    }
+                })
                 .unwrap_or_default(),
             alts,
         });

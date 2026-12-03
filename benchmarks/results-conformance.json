@@ -1,5 +1,5 @@
 {
- "passed": 1690,
+ "passed": 1694,
  "total": 1698,
  "cases": [
   {
@@ -9478,15 +9478,9 @@
   },
   {
    "id": "java/method-named-like-its-class",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Box.make",
-     "calls",
-     "app/Box.java:Box.Box@4"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "java/enum-constant-argument-picks-constructor",
@@ -9646,15 +9640,9 @@
   },
   {
    "id": "java/variable-arity-most-specific-by-element-type",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "U.run",
-     "calls",
-     "app/U.java:U.f@4"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "java/byte-widens-to-short-before-int",
@@ -9802,21 +9790,9 @@
   },
   {
    "id": "java/variable-arity-method-is-fixed-arity-in-the-first-phase",
-   "ok": false,
-   "missing": [
-    [
-     "U.run",
-     "calls",
-     "app/U.java:U.m@8"
-    ]
-   ],
-   "unwanted": [
-    [
-     "U.run",
-     "calls",
-     "app/U.java:U.m@4"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "java/class-method-is-chosen-over-an-abstract-interface-method",
@@ -9874,15 +9850,9 @@
   },
   {
    "id": "java/unboxing-then-widening-primitive",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "U.run",
-     "calls",
-     "app/U.java:U.g@4"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "java/this-is-a-value-of-the-class-around",

@@ -1491,7 +1491,13 @@ fn java_primitive_fit(from: &str, to: &str) -> Option<Option<i32>> {
     }
     // unboxing (phase 2), and widening after it
     if java_primitive(to).is_some() {
-        return Some(if held == to { Some(3) } else { java_widens(held, to).map(|_| 2) });
+        // (`g(long)` is more specific than `g(double)`: the nearest
+        // widening of the unboxed value first)
+        return Some(if held == to {
+            Some(9)
+        } else {
+            java_widens(held, to).map(|d| 9 - d.min(6) as i32)
+        });
     }
     if supertype_of_boxed(to) {
         return Some(Some(PHASE1 - 2));
@@ -2724,6 +2730,17 @@ impl<'a> Project<'a> {
             return None;
         }
         let variadic = plist.iter().any(|x| x.variadic);
+        // Java: a variable arity method is a fixed arity method of an array
+        // in the first two phases (`m(null)` passes the array), and applies
+        // with its arguments as the array's elements only in the third,
+        // after every method the first two find (JLS 15.12.2.1–4)
+        let java_lang = self.files.decl(c.0).lang() == Some(crate::lang::Lang::Java);
+        let java_expanded = java_lang
+            && variadic
+            && !(r.args.is_some_and(|a| usize::from(a) == plist.len())
+                && r.hints
+                    .get(plist.len().wrapping_sub(1))
+                    .is_some_and(|h| matches!(h.kind, crate::facts::Arg::Null)));
         // A C# method group converts to the delegate whose parameter list the
         // method matches; the delegate's return type does not select an overload.
         let custom_delegate;
@@ -2836,7 +2853,22 @@ impl<'a> Project<'a> {
             // predefined one through an `implicit operator`)
             let literal = !matches!(a.kind, crate::facts::Arg::Path(_));
             let element;
-            let ty = if self.family[c.0] == Some(Family::CSharp)
+            let ty = if java_lang && param.variadic {
+                // (each argument an element, or `null` the array itself)
+                element = if java_expanded {
+                    param.elem.clone().unwrap_or_else(|| {
+                        let bare = param.written.trim_end_matches("[]");
+                        if bare.is_empty() {
+                            Vec::new()
+                        } else {
+                            vec![bare.to_string()]
+                        }
+                    })
+                } else {
+                    vec![param.written.clone()]
+                };
+                &element
+            } else if self.family[c.0] == Some(Family::CSharp)
                 && param.variadic
                 && r.args.is_some_and(|n| usize::from(n) != plist.len())
                 && param.elem.is_some()
@@ -2915,7 +2947,9 @@ impl<'a> Project<'a> {
         }
         // a `params` member applicable only in its expanded form is worse than
         // one applicable in its normal form (C# §12.6.4.3)
-        if variadic && r.args.is_some_and(|a| usize::from(a) != plist.len()) {
+        if java_expanded {
+            score -= 100;
+        } else if variadic && r.args.is_some_and(|a| usize::from(a) != plist.len()) {
             score -= 1;
         }
         Some(score)
@@ -6740,6 +6774,9 @@ impl<'a> Project<'a> {
                 let d = self.def(*r);
                 (d.kind == DefKind::Constructor && d.name != "deinit")
                     || (d.kind.is_callable()
+                        // (a Java method of its class's name is a method: a
+                        // constructor is declared without a result type)
+                        && self.files.decl(r.0).lang() != Some(crate::lang::Lang::Java)
                         && (d.name == *cname
                             || matches!(
                                 d.name.as_str(),

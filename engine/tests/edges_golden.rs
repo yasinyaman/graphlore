@@ -6539,3 +6539,26 @@ fn java_an_anonymous_class_is_no_name_of_its_own() {
     // (`getClass()` is Object's: no edge to the anonymous class)
     assert!(!got.iter().any(|(s, r, _)| s == ".m()" && r == "references"), "{got:#?}");
 }
+
+#[test]
+fn java_variable_arity_phases_unboxing_and_a_method_named_like_its_class() {
+    let got = call_ids(
+        "java-overload-phases",
+        &[(
+            "app/U.java",
+            "class Base {}\nclass Sub extends Base {}\nclass U {\n  int f(Base... a) { return 1; }\n  int f(Sub... a) { return 2; }\n  int m(Object o) { return 1; }\n  int m(Object... os) { return 2; }\n  static void g(long n) {}\n  static void g(double o) {}\n  int U() { return 0; }\n  int h(Object o) { return 1; }\n  int h(Object... os) { return 2; }\n  int run(Sub s, Sub t, Integer boxed, String x) {\n    g(boxed);\n    h(x);\n    new U();\n    return f(s, t) + m(null) + U();\n  }\n}\n",
+        )],
+    );
+    let run = |t: &str| got.contains(&(".run()".to_string(), t.to_string()));
+    // the element type that is the subtype; `null` for the array of a
+    // variable arity method (phase 1); a fixed arity method before an
+    // expanded one; the nearest widening after unboxing (`long`)
+    for t in ["app_u_u_f_2", "app_u_u_m_2", "app_u_u_h", "app_u_u_g", "app_u_u_u", "app_u_u"] {
+        assert!(run(t), "{t}: {got:#?}");
+    }
+    for t in ["app_u_u_f", "app_u_u_m", "app_u_u_h_2", "app_u_u_g_2"] {
+        assert!(!run(t), "{t}: {got:#?}");
+    }
+    // `new U()` calls no method named U
+    assert_eq!(got.iter().filter(|(_, t)| t == "app_u_u_u").count(), 1, "{got:#?}");
+}
