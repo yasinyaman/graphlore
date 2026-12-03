@@ -1,6 +1,6 @@
 {
- "passed": 1517,
- "total": 1517,
+ "passed": 1518,
+ "total": 1518,
  "cases": [
   {
    "id": "python/module-function",
@@ -9100,6 +9100,12 @@
   },
   {
    "id": "java/overload-the-arguments-rule-out-is-the-library-base-s",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/overload-by-a-lambda-s-shape",
    "ok": true,
    "missing": [],
    "unwanted": []

@@ -115,6 +115,13 @@ All notable changes to this project are documented here. The format is based on
   `String`), a `String` method gives a `String`, a signed literal is that
   literal, an array no type of the project, and `null` takes the most
   specific reference parameter (JLS 15.12.2.5): 56 left, 99.5%.
+  A lambda fits a functional interface whose one method takes as many
+  parameters and gives what its body can (a block with no `return x;` only a
+  void one, an expression that is no statement only a value one), and of a
+  body that is either, the method that gives a value is the more specific:
+  `transaction(() -> em.find(…))` is `transaction(Work<T>)`, not
+  `transaction(Runnable)`. quarkus-realworld's precision reads 99.6%. The facts
+  cache's format is 13, so an update reads Java files anew.
 - **`benchmarks/oracle_scip.py` judges a construction as the graph writes
   it**: at `new X(…)` the index names the constructor, and the graph's call
   of the class `X` there was counted wrong; the class now answers too. gson's

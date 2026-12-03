@@ -6254,3 +6254,26 @@ fn java_a_call_the_arguments_rule_out_is_the_library_base_s() {
     assert!(to_count(".total()"), "{got:#?}");
     assert!(!to_count(".exists()"), "{got:#?}");
 }
+
+/// Java: a lambda fits a functional interface whose one method takes as many
+/// parameters and gives what its body can; a call as the body fits both a
+/// void and a value method, and the value one is the more specific.
+#[test]
+fn java_a_lambda_s_shape_takes_its_overload() {
+    let got = call_ids("java-lambda-shape", &[
+        ("Work.java", "interface Work<T> {\n  T run();\n}\n"),
+        ("Each.java", "interface Each {\n  void take(String s);\n}\n"),
+        ("Db.java", "import java.util.function.Supplier;\nclass Db {\n  void transaction(Runnable r) {}\n  <T> T transaction(Work<T> w) { return null; }\n  void loop(Each e) {}\n  void loop(Supplier<String> s) {}\n  String find() { return \"\"; }\n}\n"),
+        ("U.java", "class U {\n  Object value(Db db) { return db.transaction(() -> db.find()); }\n  void plain(Db db) { db.transaction(() -> { db.find(); }); }\n  void each(Db db) { db.loop(s -> db.find()); }\n  void gives(Db db) { db.loop(() -> { return \"x\"; }); }\n}\n"),
+    ]);
+    for (from, prefix, to) in [
+        (".value()", "db_db_transaction", "db_db_transaction_2"),
+        (".plain()", "db_db_transaction", "db_db_transaction"),
+        (".each()", "db_db_loop", "db_db_loop"),
+        (".gives()", "db_db_loop", "db_db_loop_2"),
+    ] {
+        let picked: Vec<_> =
+            got.iter().filter(|(f, t)| f == from && t.starts_with(prefix)).collect();
+        assert_eq!(picked, [&(from.to_string(), to.to_string())], "{from}: {got:#?}");
+    }
+}

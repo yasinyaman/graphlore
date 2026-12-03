@@ -2254,6 +2254,38 @@ fn arg_kind(v: Node, src: &[u8]) -> crate::facts::Arg {
             }
         }
     }
+    // Java `() -> em.find(x)`: its parameters and what its body can give
+    if java && k == "lambda_expression" {
+        use crate::facts::{JAVA_LAMBDA_EITHER, JAVA_LAMBDA_VALUE, JAVA_LAMBDA_VOID};
+        let params = match v.by_field("parameters") {
+            Some(p) if p.kind_str() == "identifier" => 1,
+            Some(p) => kids(p).len(),
+            None => 0,
+        };
+        let shape = match v.by_field("body") {
+            Some(b) if b.kind_str() == "block" => {
+                if java_block_returns_value(b) {
+                    JAVA_LAMBDA_VALUE
+                } else {
+                    JAVA_LAMBDA_VOID
+                }
+            }
+            Some(b)
+                if matches!(
+                    b.kind_str(),
+                    "method_invocation"
+                        | "assignment_expression"
+                        | "update_expression"
+                        | "object_creation_expression"
+                ) =>
+            {
+                JAVA_LAMBDA_EITHER
+            }
+            Some(_) => JAVA_LAMBDA_VALUE,
+            None => JAVA_LAMBDA_EITHER,
+        };
+        return u8::try_from(params).map_or(Arg::Func, |n| Arg::JavaLambda(n, shape));
+    }
     // Java `new String[] {…}`: an array, which no type of the project is
     if java && k == "array_creation_expression" {
         if let Some(t) = v.by_field("type") {
@@ -4138,6 +4170,20 @@ fn locals_of(n: Node, src: &[u8], in_params: bool) -> Vec<(String, Vec<String>, 
 }
 
 /// The text of a string literal without its quotes.
+/// Whether a Java lambda's block body returns a value (`return x;`), not
+/// counting a lambda or class written inside it.
+fn java_block_returns_value(block: Node) -> bool {
+    let mut stack = kids(block);
+    while let Some(n) = stack.pop() {
+        match n.kind_str() {
+            "lambda_expression" | "class_body" => continue,
+            "return_statement" if n.named_child_count() > 0 => return true,
+            _ => stack.extend(kids(n)),
+        }
+    }
+    false
+}
+
 /// The string literal a Go function's body returns when its one statement is
 /// `return "x"`.
 fn go_returned_string(n: Node, src: &[u8]) -> Option<String> {

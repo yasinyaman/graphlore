@@ -1315,6 +1315,22 @@ fn type_param_named(n: &str) -> bool {
     cs.next().is_some_and(char::is_uppercase) && cs.all(|c| c.is_ascii_digit())
 }
 
+/// A JDK functional interface's one method: how many parameters it takes
+/// and whether it gives a value.
+fn java_jdk_functional(name: &str) -> Option<(u8, bool)> {
+    Some(match name {
+        "Runnable" => (0, false),
+        "Callable" | "Supplier" | "BooleanSupplier" | "IntSupplier" | "LongSupplier"
+        | "DoubleSupplier" => (0, true),
+        "Consumer" | "IntConsumer" | "LongConsumer" | "DoubleConsumer" => (1, false),
+        "Function" | "UnaryOperator" | "Predicate" | "IntFunction" | "ToIntFunction"
+        | "ToLongFunction" | "ToDoubleFunction" | "IntPredicate" | "Comparable" => (1, true),
+        "BiConsumer" => (2, false),
+        "BiFunction" | "BinaryOperator" | "BiPredicate" | "Comparator" => (2, true),
+        _ => return None,
+    })
+}
+
 /// Java: what an argument of some JDK type the source does not name is
 /// written as: no type of the project (`java_library_arg`).
 const JDK_VALUE: &str = "<jdk>";
@@ -2840,6 +2856,11 @@ impl<'a> Project<'a> {
             {
                 written = vec![w.to_string()];
                 &written
+            } else if matches!(a.kind, crate::facts::Arg::JavaLambda(..)) && !w.is_empty() {
+                // (Java: the interface a lambda is passed for, by the name
+                // written: the path of `Supplier<String>` is its argument's)
+                written = vec![w.split('<').next().unwrap_or(w).trim().to_string()];
+                &written
             } else {
                 &param.ty
             };
@@ -3010,6 +3031,11 @@ impl<'a> Project<'a> {
             // a lambda is something to call: no string, number, flag or
             // class (it may be an interface of one method, which a class of
             // the project can be)
+            // (Java: a lambda fits a functional interface whose one method
+            // takes as many parameters and gives what the body can; of a
+            // body that is either, the one that gives a value is the more
+            // specific, JLS 15.12.2.5)
+            Arg::JavaLambda(n, shape) => self.java_lambda_fit(c, ty, *n, *shape),
             Arg::Func | Arg::Lambda(_) => match prim {
                 Some(Prim::Func) => Some(1),
                 // a name the project gives a type (`typealias Validation =
@@ -3347,6 +3373,52 @@ impl<'a> Project<'a> {
             false
         };
         (!type_param(d)).then(|| t.clone())
+    }
+
+    /// Java: how a lambda of `n` parameters and body `shape` fits a parameter
+    /// written `ty`: the functional interface's one method (a JDK one this
+    /// knows, or the project's) must take `n` and give what the body can.
+    fn java_lambda_fit(&self, c: DefRef, ty: &[String], n: u8, shape: u8) -> Option<i32> {
+        use crate::facts::{JAVA_LAMBDA_EITHER, JAVA_LAMBDA_VALUE, JAVA_LAMBDA_VOID};
+        let name = ty.last()?;
+        // (arity, gives a value) of the one method
+        let sam = match self.param_type(c, ty) {
+            Some(t) if self.def(t).kind == DefKind::Interface => {
+                let methods: Vec<&Def> = self.children[t.0]
+                    .get(&t.1)
+                    .into_iter()
+                    .flat_map(|m| m.values())
+                    .flatten()
+                    .map(|&i| self.def((t.0, i)))
+                    .filter(|d| d.kind.is_callable())
+                    .collect();
+                match methods.as_slice() {
+                    [m] => Some((
+                        u8::try_from(m.plist.len()).ok()?,
+                        m.written_head.as_deref().is_some_and(|w| w.trim() != "void"),
+                    )),
+                    _ => None,
+                }
+            }
+            Some(_) => return None,
+            None => java_jdk_functional(name),
+        };
+        let Some((arity, value)) = sam else {
+            // a type this does not know: no reason against it
+            return if primitive(name).is_some_and(|p| p != Prim::Func && p != Prim::Any) {
+                None
+            } else {
+                Some(0)
+            };
+        };
+        if arity != n {
+            return None;
+        }
+        match (shape, value) {
+            (JAVA_LAMBDA_VOID, true) | (JAVA_LAMBDA_VALUE, false) => None,
+            (JAVA_LAMBDA_EITHER, true) => Some(2),
+            _ => Some(1),
+        }
     }
 
     /// Whether a call the arguments rule `m` out for is a library's: a typed

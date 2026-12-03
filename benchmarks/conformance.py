@@ -6647,6 +6647,13 @@ case("java", "overload-the-arguments-rule-out-is-the-library-base-s", "a call th
      [("Out.lists", "calls", "app/Out.java:Out.append@7")],
      [("Out.text", "calls", "app/Out.java:Out.append@7")],
      source="JLS 15.12.2.1 (potentially applicable methods: arity), 8.4.8 (inherited members); java.io.StringWriter.append(CharSequence); quarkus-realworld's ArticleRepositoryPanache.count beside PanacheRepositoryBase.count(String, Object...) (scip-java)")
+case("java", "overload-by-a-lambda-s-shape", "a lambda fits a functional interface whose one method takes as many parameters and gives what its body can: a call written as the body fits both a void and a value method and the one that gives a value is the more specific; a block with no return of a value fits only the void one; a block that returns a value only the other; one parameter only the one-parameter interface",
+     JAVA, {"app/Work.java": "package app;\n\npublic interface Work<T> {\n    T run();\n}\n", "app/Each.java": "package app;\n\npublic interface Each {\n    void take(String s);\n}\n", "app/Db.java": "package app;\n\nimport java.util.function.Supplier;\n\npublic class Db {\n    public void transaction(Runnable r) {}\n    public <T> T transaction(Work<T> w) { return null; }\n    public void loop(Each e) {}\n    public void loop(Supplier<String> s) {}\n    String find() { return \"\"; }\n}\n", "app/U.java": "package app;\n\npublic class U {\n    Object value(Db db) { return db.transaction(() -> db.find()); }\n    void plain(Db db) { db.transaction(() -> { db.find(); }); }\n    void each(Db db) { db.loop(s -> db.find()); }\n    void gives(Db db) { db.loop(() -> { return \"x\"; }); }\n}\n"},
+     [("U.value", "calls", "app/Db.java:Db.transaction@7"), ("U.plain", "calls", "app/Db.java:Db.transaction@6"),
+      ("U.each", "calls", "app/Db.java:Db.loop@8"), ("U.gives", "calls", "app/Db.java:Db.loop@9")],
+     [("U.value", "calls", "app/Db.java:Db.transaction@6"), ("U.plain", "calls", "app/Db.java:Db.transaction@7"),
+      ("U.each", "calls", "app/Db.java:Db.loop@9"), ("U.gives", "calls", "app/Db.java:Db.loop@8")],
+     source="JLS 15.27.2 (lambda bodies: void- and value-compatible), 15.27.3 (congruence with a function type), 15.12.2.5 (a value-giving function type over a void one for an explicitly typed lambda); quarkus-realworld's DatabaseIntegrationTest.transaction (scip-java)")
 
 def _run_scip(cases: list[dict[str, Any]], jobs: int) -> dict[str, dict[str, Any]]:
     def index(c: dict[str, Any]) -> tuple[str, dict[str, Any] | str]:

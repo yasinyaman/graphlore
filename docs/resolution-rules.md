@@ -25,7 +25,7 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-02 with graphlore-engine 0.5.82: **1517 of 1517 rules hold**
+Measured 2026-12-02 with graphlore-engine 0.5.82: **1518 of 1518 rules hold**
 (356 of the first 406 with 0.5.45). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
@@ -659,11 +659,11 @@ Found by: the specification 23, a compiler 13, comparison 2, the grammar 5, the 
 | a package type named any hides the universe's any: x.Run() on a parameter of type any is the package interface's method | `package-type-hides-the-predeclared-any` | 1.18– | yes |
 | a local's value names what is in scope where the local is declared: `in := in.B` in a later block is the receiver's field, not the earlier block's `in` | `local-value-is-read-where-it-is-declared` | – | yes |
 
-### java (78 of 78)
+### java (79 of 79)
 
 The Java Language Specification, 6.4 'Shadowing and Obscuring', 15.12 'Method Invocation Expressions'.
 
-Found by: the specification 41, a compiler 19, comparison 0, the grammar 4, the language's own tools 14. With the place it was read in the language's own tools: 30.
+Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the language's own tools 14. With the place it was read in the language's own tools: 31.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -745,6 +745,7 @@ Found by: the specification 41, a compiler 19, comparison 0, the grammar 4, the 
 | a JDK generic's member gives its type argument (Map<K, String>.get a String, Map.Entry<String, Elem>.getValue an Elem, Iterator<?>.next an Object), an element of a primitive array is that primitive, a project method declared to give a JDK type gives it (getAsNumber a Number), and any other JDK value is no type of the project (Calendar.getInstance() takes toJson(Object), not toJson(Elem)) | `overload-by-a-library-generic-or-result` | – | yes |
 | a JDK type is a value of its supertypes and of no other JDK type (getClass() a Class, so a Type and never an Appendable; a StringReader a Reader, never a String; a StringWriter an Appendable), a String method gives a String, a signed literal is its literal, an array no type of the project, and null takes the most specific reference parameter (a type of the project over Object, never a primitive) | `overload-by-a-jdk-supertype-or-null` | – | yes |
 | a call the project's one method of the name cannot take (one argument, two parameters) in a class with a library's base is the library's overload: no edge to the project's method; a call it can take keeps the edge | `overload-the-arguments-rule-out-is-the-library-base-s` | – | yes |
+| a lambda fits a functional interface whose one method takes as many parameters and gives what its body can: a call written as the body fits both a void and a value method and the one that gives a value is the more specific; a block with no return of a value fits only the void one; a block that returns a value only the other; one parameter only the one-parameter interface | `overload-by-a-lambda-s-shape` | – | yes |
 
 ### kotlin (55 of 55)
 
@@ -1805,4 +1806,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-1517 of 1517 rules hold
+1518 of 1518 rules hold

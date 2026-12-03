@@ -724,7 +724,17 @@ pub enum Arg {
     /// type of: a floating or long literal (`1.5` a `double`, `1.5f` a
     /// `float`, `3L` a `long`) or a cast to a primitive (`(char) 111`).
     Written(String),
+    /// A Java lambda: how many parameters it writes, and what its body can
+    /// give (`JAVA_LAMBDA_VOID`: a block with no `return x;`;
+    /// `JAVA_LAMBDA_VALUE`: an expression no statement can be, or a block
+    /// that returns a value; `JAVA_LAMBDA_EITHER`: a call, an assignment, a
+    /// construction). JLS 15.27.2–3.
+    JavaLambda(u8, u8),
 }
+
+pub const JAVA_LAMBDA_VOID: u8 = 0;
+pub const JAVA_LAMBDA_VALUE: u8 = 1;
+pub const JAVA_LAMBDA_EITHER: u8 = 2;
 
 /// An argument: the name it is passed under, if any, and what it is.
 #[derive(Clone, Debug, Serialize, Deserialize)]
