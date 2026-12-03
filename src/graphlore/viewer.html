@@ -1579,7 +1579,8 @@ function paint() {
     for (let j = 0; j < links.length && written < 90; j++) {
       const l = links[j];
       if (!l.text || (near && !near.links.has(j)) || (!near && !view.linkText) || (off(l.a) && off(l.b))) continue;
-      const x = (sx[l.a] + sx[l.b]) / 2, y = (sy[l.a] + sy[l.b]) / 2, tw = ctx.measureText(l.text).width;
+      const at = view.columns ? 0.72 : 0.5, tw = ctx.measureText(l.text).width;
+      const x = sx[l.a] + (sx[l.b] - sx[l.a]) * at, y = sy[l.a] + (sy[l.b] - sy[l.a]) * at;
       ctx.fillStyle = pal.bg; ctx.globalAlpha = 0.85; ctx.fillRect(x - tw / 2 - 3, y - 7, tw + 6, 14);
       ctx.globalAlpha = 1; ctx.fillStyle = l.colour || pal.muted; ctx.fillText(l.text, x, y);
       written++;
@@ -1590,7 +1591,7 @@ function paint() {
   for (let k = 0; k < it.length; k++) {
     if (off(k)) continue;
     const p = it[k], r = Math.max(1.5, p.r * s);
-    ctx.globalAlpha = lit(k) ? 1 : 0.22;
+    ctx.globalAlpha = lit(k) ? 1 : 0.3;
     shapePath(p.shape || "dot", sx[k], sy[k], r);
     if (p.shape === "ring") { ctx.strokeStyle = p.colour; ctx.lineWidth = Math.max(1.2, r * 0.35); ctx.stroke(); }
     else { ctx.fillStyle = p.colour; ctx.fill(); }
@@ -1609,11 +1610,12 @@ function paint() {
   ctx.font = "12px system-ui, sans-serif"; ctx.textBaseline = "middle";
   const taken = new Set(), cellW = 96, cellH = 15;
   const claim = (x, y, tw) => {
-    const y0 = Math.floor(y / cellH), keys = [];
-    for (let c = Math.floor(x / cellW); c <= Math.floor((x + tw) / cellW); c++) {
-      if (taken.has(c * 4099 + y0)) return false;
-      keys.push(c * 4099 + y0);
-    }
+    const keys = [];
+    for (let c = Math.floor(x / cellW); c <= Math.floor((x + tw) / cellW); c++)
+      for (let row = Math.floor((y - 6) / cellH); row <= Math.floor((y + 6) / cellH); row++) {
+        if (taken.has(c * 4099 + row)) return false;
+        keys.push(c * 4099 + row);
+      }
     for (const key of keys) taken.add(key);
     return true;
   };
@@ -1655,7 +1657,7 @@ function paint() {
   const room = view.static ? 2000 : Math.round(Math.min(160, 40 + 60 * s));
   for (const k of view.labelOrder) {
     if (written >= room) break;
-    if (k === picked || k === hover || (dim && !lit(k) && !view.static)) continue;
+    if (k === picked || k === hover || (dim && !lit(k) && !view.static && it.length > 80)) continue;
     if (!view.static && it[k].r * s < 2.2 && written > 12) break;
     if (write(k, false)) written++;
   }
@@ -2112,7 +2114,7 @@ function mapCommunities() {
   }
   return { title: "Communities", rows: D.comms.map((c, k) => k).filter(k => vis.sizes[k] > 0),
     cols: [C.text("name", "Community", k => D.comms[k][1], { w: "minmax(160px, 3fr)" }),
-           C.num("nodes", "Nodes", k => vis.sizes[k]), C.num("links", "Edges to others", k => linksOf[k])],
+           C.num("nodes", "Nodes", k => vis.sizes[k]), C.num("links", "Edges to others", k => linksOf[k], "140px")],
     sort: { col: "nodes", dir: "d" }, comm: same, view: overviewView, inspect: inspectCommunity,
     open: k => ({ v: "c", c: D.comms[k][0], k: -1 }), summary: graphSummary };
 }
@@ -2267,7 +2269,7 @@ function testsScreen(r) {
     : { tier: "hint", node: fileNode(w.file), via: -1, why: w.why, file: w.file });
   const get = x => x.node;
   const view = () => {
-    const callers = uniq(rows.map(x => x.via)), tests = uniq(rows.filter(x => x.tier !== "hint").map(x => x.node)).slice(0, opts.cap);
+    const callers = uniq(rows.map(x => x.via)).slice(0, MAX_ROWS * 2), tests = uniq(rows.filter(x => x.tier !== "hint").map(x => x.node)).slice(0, opts.cap);
     const hints = uniq(rows.filter(x => x.tier === "hint").map(x => x.node)).filter(n => !tests.includes(n)).slice(0, 60);
     const cols = [[...tests, ...hints].map(n => nodeItem(n, { sub: shortPath(nFile(n)), dimLabel: hints.includes(n) })),
                   callers.map(n => nodeItem(n, { sub: shortPath(nFile(n)) })), [nodeItem(i, { mark: true })]];
@@ -2478,14 +2480,14 @@ function bridgeView(level, title) {
   const item = (name, node, r) => {
     if (!at.has(name)) {
       at.set(name, items.length);
-      items.push(node >= 0 ? nodeItem(node, { id: "u" + name }) : pseudoItem("u" + name, name, { tip: level }));
+      items.push(node >= 0 ? nodeItem(node, { id: "u" + name, r: 6 }) : pseudoItem("u" + name, name, { tip: level }));
     }
     if (r) items[at.get(name)].r = Math.max(items[at.get(name)].r, r);
     return at.get(name);
   };
   part.bridges.forEach(b => links.push({ a: item(b.between[0], b.nodes[0]), b: item(b.between[1], b.nodes[1]),
     colour: pal.accent, arrow: false, text: `cuts off ${b.cuts_off}`, w: 1 }));
-  part.cut_points.forEach(c => item(c.node, c.at, 4 + Math.min(12, Math.sqrt(c.cuts_off))));
+  part.cut_points.forEach(c => item(c.node, c.at, 6 + Math.min(12, Math.sqrt(c.cuts_off))));
   return { kind: "nodes", items, links, title, names: at,
            note: `the ${level} units the listed bridges and cut points name; a link is a bridge` };
 }
@@ -2627,7 +2629,7 @@ function sharedStateScreen() {
   return { title: "Shared state", rows, node: r => r.state,
     cols: [C.text("name", "State", r => r.label, { w: "minmax(180px, 3fr)" }), C.text("kind", "Kind", r => r.kind, { dim: true }),
            C.num("writers", "Writers", r => r.writers), C.num("readers", "Readers", r => r.readers),
-           C.num("hidden", "No call path", r => r.hidden), C.num("score", "Score", r => r.score, "70px"),
+           C.num("hidden", "No call path", r => r.hidden, "120px"), C.num("score", "Score", r => r.score, "70px"),
            C.text("strength", "Strength", r => r.strength, { dim: true, w: "90px" })],
     view: () => nodeSetView(uniq(rows.map(r => r.state)), { keepAll: true, title: "Shared state" }),
     rowView: r => (r.state >= 0 ? stateView(r.state, r.label) : null),
@@ -2647,7 +2649,7 @@ function stateNodesScreen() {
   return nodeScreen("State nodes", ids, {
     cols: [C.name(same), C.kind(same), C.num("writers", "Writers", i => n(i, 0)), C.num("readers", "Readers", i => n(i, 1)),
            C.num("pairs", "Pairs", i => (couplingOf.has(i) ? couplingOf.get(i)[1] : 0)),
-           C.num("hidden", "No call path", i => (couplingOf.has(i) ? couplingOf.get(i)[2] : 0)), C.where(same)],
+           C.num("hidden", "No call path", i => (couplingOf.has(i) ? couplingOf.get(i)[2] : 0), "120px"), C.where(same)],
     rowView: i => (use.has(i) ? stateView(i, nName(i)) : null),
     summary: () => [el("h3", {}, "State nodes"), muted(`${plural(ids.length, "node")} that hold state: who writes each and who reads it.`),
       muted("A pair is a writer and another definition that touches the same state from another file; \"no call path\" counts the pairs nothing joins.")] });
@@ -2674,8 +2676,8 @@ function routesScreen() {
   const call = "graphlore_routes()";
   return { title: "Routes", rows, node: r => (r.node >= 0 ? r.node : r.handler), nodes: r => [r.node, ...r.handlers, ...r.callers],
     cols: [C.text("method", "Method", r => r.method, { w: "80px" }), C.text("pattern", "Path", r => r.pattern, { w: "minmax(180px, 3fr)", mono: true }),
-           C.text("handler", "Handler", r => (r.handler >= 0 ? nName(r.handler) : r.label || ""), { w: "minmax(140px, 2fr)" }),
-           C.num("callers", "Requested by", r => r.callers.length), C.text("fw", "Framework", r => r.framework, { dim: true }),
+           C.text("handler", "Handler", r => (r.handler >= 0 ? nName(r.handler) : r.label || ""), { w: "minmax(180px, 3fr)" }),
+           C.num("callers", "Requested by", r => r.callers.length, "120px"), C.text("fw", "Framework", r => r.framework, { dim: true }),
            C.text("where", "Where", r => r.file + (r.line ? ":" + r.line : ""), { dim: true, w: "minmax(120px, 2fr)" })],
     view: () => nodeSetView(uniq(rows.flatMap(r => [r.node, ...r.handlers, ...r.callers])), { keepAll: true, title: "Routes" }),
     rowView,
@@ -2704,7 +2706,7 @@ function packagesScreen() {
       note: `the ${top.length} most used packages; size: the files that use each` };
   };
   const rowView = r => {
-    const files = r.files.filter(i => i >= 0).slice(0, 120), syms = r.symbols.slice(0, MAX_ROWS);
+    const all = r.files.filter(i => i >= 0), files = all.slice(0, MAX_ROWS * 2), syms = r.symbols.slice(0, MAX_ROWS);
     const cols = [files.map(i => nodeItem(i, { label: shortPath(nFile(i)) || nName(i) })),
                   [pseudoItem("pkg", r.package, { mark: true, shape: "ring", r: 10 })],
                   syms.map(([name, n], k) => pseudoItem("s" + k, name, { shape: "dot", r: 3 + Math.min(7, Math.sqrt(n)), sub: `${n}×`, tip: plural(n, "use") }))];
@@ -2714,13 +2716,15 @@ function packagesScreen() {
     const shift = c => (files.length ? c : c - 1);
     return columnsView(cols.filter(c => c.length), links.map(l => ({ from: [shift(l.from[0]), l.from[1]], to: [shift(l.to[0]), l.to[1]], style: l.style })),
       { sides: files.length ? [-1, 1, 1] : [1, 1], title: r.package,
-        note: "the files that use it, and what they take from it" + (r.symbols.length > syms.length ? ` (${syms.length} of ${r.symbols.length} symbols)` : "") });
+        note: "the files that use it, and what they take from it"
+          + (all.length > files.length ? ` · ${files.length} of ${fmt(r.file_count)} files drawn` : "")
+          + (r.symbols.length > syms.length ? ` · ${syms.length} of ${r.symbols.length} symbols drawn` : "") });
   };
   const call = r => `graphlore_package_apis(package=${JSON.stringify(r.package)})`;
   return { title: "Packages", rows, node: r => (r.files.find(i => i >= 0) === undefined ? -1 : r.files.find(i => i >= 0)), nodes: r => r.files,
     items: r => { const k = rows.indexOf(r); return k < 80 ? [k] : []; },
     cols: [C.text("package", "Package", r => r.package, { w: "minmax(160px, 3fr)" }), C.num("files", "Files", r => r.file_count),
-           C.num("symbols", "Symbols", r => r.symbols.length), C.num("uses", "Uses", uses), C.num("paths", "Import paths", r => r.paths)],
+           C.num("symbols", "Symbols", r => r.symbols.length), C.num("uses", "Uses", uses), C.num("paths", "Paths", r => r.paths)],
     view, rowView,
     inspect: r => [el("h3", {}, r.package),
       muted(`Used in ${plural(r.file_count, "file")}: ${plural(r.symbols.length, "symbol")}, ${plural(uses(r), "use")}.`),
@@ -3031,9 +3035,14 @@ function applySelection(keep, fresh) {
   renderHud(missing ? "the selected row is not among the nodes drawn (Enter opens it)" : "");
   need();
 }
+// the table's order, when it is not the one the screen starts with
+function sortChosen() {
+  const a = table.sort, b = screen.sort;
+  return a && !(b && a.col === b.col && a.dir === b.dir) ? a : undefined;
+}
 function selectRow(k) {
   peeked = -1; route.k = k;
-  route.sort = table.sort || undefined;
+  route.sort = sortChosen();
   replaceHash(); applySelection(true, false);
   if (narrow() && k >= 0) sheet(true, "details");
 }
@@ -3189,7 +3198,7 @@ function setHops(h) {
   route.h = h; route.k = -1; replaceHash(); showRoute(route);
 }
 $("hops").addEventListener("change", ev => setHops(+ev.target.value));
-function onTableSort() { route.sort = table.sort || undefined; replaceHash(); }
+function onTableSort() { route.sort = sortChosen(); replaceHash(); }
 document.addEventListener("click", ev => {     // a click elsewhere closes the View box
   const pop = $("view-pop");
   if (pop.open && !pop.contains(ev.target)) pop.open = false;
