@@ -1,0 +1,7 @@
+{
+  "layers": {
+    "api/routes": ["api/services", "api/models.py"],
+    "api/services": ["api/repositories", "api/models.py", "api/config.py", "api/cache.py"],
+    "api/repositories": ["api/models.py", "api/config.py"]
+  }
+}

@@ -1,0 +1,4 @@
+graphlore-out/
+__pycache__/
+node_modules/
+*.db

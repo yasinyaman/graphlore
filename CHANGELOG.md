@@ -7,6 +7,18 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **A sample application, and a tour of what graphlore answers about it.**
+  `examples/storefront` is a small shop in three languages (a FastAPI backend,
+  a TypeScript web client, a Go worker) whose programs meet only in an HTTP
+  API, a database table, an environment variable and an event bus.
+  `examples/storefront/tour.py` copies it to a working directory, builds the
+  graph and asks 14 questions (a change followed from Python through a route
+  into TypeScript, shared state with no call path, import cycles, layer rules,
+  dead code, copies), then writes a pull request that `graphlore review
+  --fail-on cycle,layer,untested` refuses. Each reply is the tool's own, with
+  its tokens beside those of the files a reader opens for the same answer;
+  `TOUR.md` is its output. The script exits 1 when a reply stops containing
+  what its step claims, and `tests/test_engine.py` runs it.
 - **A SCIP index says more than what a name is bound to, and graphlore reads
   it.** Still at read time, never into graph.json, and only when the project
   has an index:
