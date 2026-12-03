@@ -169,6 +169,14 @@ pub struct Def {
     /// object is created from (`http.IncomingMessage.prototype`).
     #[serde(default)]
     pub created_from: Option<Vec<String>>,
+    /// Python `class C(metaclass=Meta)`: the metaclass written, whose
+    /// methods are attributes of the class (3.3.3.1).
+    #[serde(default)]
+    pub metaclass: Option<Vec<String>>,
+    /// Python `__match_args__ = ("repo", "other")`: the attributes a class
+    /// pattern's positional captures take, in order (8.6.4.9).
+    #[serde(default)]
+    pub match_args: Vec<String>,
     /// JS `const Article = mongoose.model('Article')`: the model it names.
     #[serde(default)]
     pub model_name: Option<String>,
@@ -821,6 +829,15 @@ pub struct FileFacts {
     /// clause and the path to each member it forwards (`["p", "print"]`).
     #[serde(default)]
     pub forwards: Vec<(usize, Vec<String>)>,
+    /// Python comprehensions and lambdas written in a class body: the bytes
+    /// of each and of the part of it read in the class scope (a
+    /// comprehension's first iterable; none of a lambda's body).
+    #[serde(default)]
+    pub class_inner_scopes: Vec<(usize, usize, usize, usize)>,
+    /// Python `global x` statements: the definition written with one and the
+    /// name, which is the module's there and in the functions inside it.
+    #[serde(default)]
+    pub py_globals: Vec<(usize, String)>,
     pub refs: Vec<RefFact>,
     pub locals: Vec<Local>,
     /// Names a type answers to without a definition of that name: Ruby
@@ -895,6 +912,8 @@ impl FileFacts {
             ns_aliases: Vec::new(),
             inline_namespaces: Vec::new(),
             forwards: Vec::new(),
+            class_inner_scopes: Vec::new(),
+            py_globals: Vec::new(),
             refs: Vec::new(),
             locals: Vec::new(),
             attrs: Vec::new(),

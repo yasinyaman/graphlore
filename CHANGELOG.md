@@ -137,6 +137,34 @@ All notable changes to this project are documented here. The format is based on
   of `first, *rest = xs`. 36 of the 65 open Python cases hold (1790 of 1823
   in all); against scip-python httpx's recall goes from 92.8% to 93.1%,
   click and fastapi-template are unchanged, precision too.
+- **Python's class bodies, def headers and `type` statements** (native
+  engine): a def's decorators, annotations and default values are read where
+  the `def` is written, so in a class body they name the class's own
+  attributes, nested classes and functions (a PEP 695 type parameter only in
+  the annotations); a lambda's defaults are read outside it; what is written
+  directly in a class body sees the class's names once their statement has
+  run, a comprehension's first iterable too, while its element, a lambda's
+  body and a method's body do not. A class subscripted by its name
+  (`Stack[int]()`, `class Sub(Base[int])`) is the class. `type Items[T] =
+  …` (3.12) is a type alias definition, and a module's type alias is the
+  source of the types its value names.
+- **Python's remaining binding rules** (native engine): a string annotation
+  (`x: "Later"`) names its class; member lookup follows the C3 order
+  (`D(B, C)` with `B(A)`, `C(A)`: C's method before A's) and then the
+  metaclass (`class C(metaclass=Meta)`); `__class__` in a method is its
+  class; a private `__name` overrides nothing; a `global` in an enclosing
+  function makes the name the module's in the functions inside it; a
+  package (`pkg/__init__.py`) comes before a module of its name; `pkg.m.x`
+  through `import pkg.m` is a read or write of `x`; a keyword argument's
+  name is no use of a function of that name; `case consts.LIMIT:` reads the
+  constant, `case shapes.Circle():` names the class, and `case Holder(a,
+  b):` gives `a` and `b` the attributes `__match_args__` lists. Every one of
+  the 177 Python cases holds (1819 of 1823 in all); against scip-python
+  click's recall goes from 91.3% to 92.1% and httpx's to 93.3%. click's
+  precision reads 97.7% (from 97.8%): its six new "wrong" rows are the
+  `click.INT` reads `import click` now gives, the right definition, which
+  scip-python names `click.types/INT#` where a test reads it and
+  `src.click.types/INT.INT.` where it is defined.
 - **Java scopes, arrays, `var` and inheritance from the sweep's cases**
   (native engine): a Java local holds from its declaration to the end of its
   block, a `for` variable in its loop, an enhanced `for` variable in the body

@@ -105,7 +105,7 @@ fn python_self_type(n: Node, src: &[u8]) -> bool {
 /// parameter `base`, a Java parameter `cls`).
 fn receiver_word(t: &str) -> Option<&'static str> {
     use crate::lang::Lang as L;
-    if !matches!(t, "this" | "self" | "cls" | "Self" | "super" | "base" | "parent") {
+    if !matches!(t, "this" | "self" | "cls" | "Self" | "super" | "base" | "parent" | "__class__") {
         return None;
     }
     let word = if matches!(t, "super" | "base" | "parent") { "super" } else { "self" };
@@ -116,7 +116,8 @@ fn receiver_word(t: &str) -> Option<&'static str> {
         // (`self` stays the object everywhere: where it is no keyword it is
         // the alias of one, JavaScript `var self = this`)
         "self" | "Self" => true,
-        "cls" => lang == L::Python,
+        // (`__class__` in a method: the class being defined, 3.3.3.6)
+        "cls" | "__class__" => lang == L::Python,
         "super" => !matches!(lang, L::Go | L::C | L::Cpp | L::CSharp | L::Php),
         "base" => lang == L::CSharp,
         _ => lang == L::Php, // `parent`
@@ -672,6 +673,34 @@ pub fn callee(n: Node, src: &[u8]) -> Option<(RefKind, Vec<String>)> {
 
 /// The types a type position names: `Foo`, `pkg.Foo`, the arguments of
 /// `List<Foo>` (as `generic_arg`).
+/// The dotted names a Python string annotation writes (`"Optional[a.B]"`:
+/// `Optional`, `a.B`); nothing of a string that is no type expression.
+fn forward_reference_names(s: &str) -> Vec<Vec<String>> {
+    if s.len() > 200 || !s.chars().all(|c| c.is_alphanumeric() || c == '_' || " .,[]|".contains(c))
+    {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    for c in s.chars().chain(std::iter::once(' ')) {
+        if c.is_alphanumeric() || c == '_' || c == '.' {
+            cur.push(c);
+            continue;
+        }
+        let name = std::mem::take(&mut cur);
+        let parts: Vec<String> = name.split('.').map(str::to_string).collect();
+        let ok = !name.is_empty()
+            && parts
+                .iter()
+                .all(|p| p.chars().next().is_some_and(|x| x.is_alphabetic() || x == '_'))
+            && name != "None";
+        if ok {
+            out.push(parts);
+        }
+    }
+    out
+}
+
 fn types_in(
     n: Node,
     src: &[u8],
@@ -681,6 +710,14 @@ fn types_in(
     let mut stack = vec![(n, context)];
     while let Some((node, ctx)) = stack.pop() {
         let k = node.kind_str();
+        // Python `x: "Later"`, `-> "list[Item]"`: a forward reference names
+        // the types written in the string (PEP 484, 563)
+        if k == "string" && crate::parse::current() == Some(crate::lang::Lang::Python) {
+            for c in kids(node).into_iter().filter(|c| c.kind_str() == "string_content") {
+                out.extend(forward_reference_names(&text(c, src)).into_iter().map(|p| (p, ctx)));
+            }
+            continue;
+        }
         // A Rust trait object has one principal trait; the remaining bounds
         // are auto traits or a lifetime, not alternative value types. The
         // grammar nests `dyn Show + Send + 'static` in `bounded_type` nodes.
@@ -709,8 +746,15 @@ fn types_in(
                 .by_field("type")
                 .filter(|t| t.kind_str() == "stable_type_identifier")
                 .map(|t| stable_path(t, src));
-            if let Some(p) = stable.or_else(|| path_of(node, src)) {
+            let written = stable.or_else(|| path_of(node, src));
+            // (Python `Literal["a", "b"]`: its arguments are values)
+            let literal = written.as_ref().and_then(|p| p.last()).is_some_and(|l| l == "Literal")
+                && crate::parse::current() == Some(crate::lang::Lang::Python);
+            if let Some(p) = written {
                 out.push((p, ctx));
+            }
+            if literal {
+                continue;
             }
             for c in kids(node) {
                 if matches!(
@@ -4691,7 +4735,24 @@ fn locals_of(n: Node, src: &[u8], in_params: bool) -> Vec<(String, Vec<String>, 
             if let Some(d) = capture.filter(|d| d.named_child_count() == 1) {
                 let name = text(d, src);
                 if name != "_" {
-                    out.push((name, Vec::new(), false, false));
+                    // (`case Holder(a, b):`: the `i`th positional capture is
+                    // the attribute `__match_args__` lists `i`th, `[#i]`)
+                    let positional = (k == "case_pattern")
+                        .then(|| n.parent())
+                        .flatten()
+                        .filter(|p| p.kind_str() == "class_pattern")
+                        .and_then(|p| {
+                            let class =
+                                kids(p).into_iter().find(|c| c.kind_str() == "dotted_name")?;
+                            let at = kids(p)
+                                .into_iter()
+                                .filter(|c| c.kind_str() == "case_pattern")
+                                .position(|c| c.id() == n.id())?;
+                            let mut path = path_of(class, src)?;
+                            path.push(tuple_part(at));
+                            Some(path)
+                        });
+                    out.push((name, positional.unwrap_or_default(), false, false));
                 }
             }
         }
@@ -5116,6 +5177,18 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     (if statement { a.start_byte() } else { 0 }, a.end_byte())
                 });
         }
+        if python && n.kind_str() == "lambda" {
+            let in_class = anc
+                .iter()
+                .rev()
+                .find(|a| {
+                    matches!(a.kind_str(), "function_definition" | "lambda" | "class_definition")
+                })
+                .is_some_and(|a| a.kind_str() == "class_definition");
+            if let (true, Some(b)) = (in_class, n.by_field("body")) {
+                facts.class_inner_scopes.push((b.start_byte(), b.end_byte(), 0, 0));
+            }
+        }
         if python && n.kind_str() == "for_in_clause" {
             if let Some(c) = n.parent().filter(|c| {
                 matches!(
@@ -5130,6 +5203,26 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 let first = kids(c).into_iter().find(|x| x.kind_str() == "for_in_clause");
                 if first.is_some_and(|x| x.id() == n.id()) {
                     py_after = n.by_field("right").map_or(0, |r| r.end_byte());
+                    // (one written in a class body: only its first iterable
+                    // is read in the class scope, 6.2.6 / 4.2.2)
+                    let in_class = anc
+                        .iter()
+                        .rev()
+                        .find(|a| {
+                            matches!(
+                                a.kind_str(),
+                                "function_definition" | "lambda" | "class_definition"
+                            )
+                        })
+                        .is_some_and(|a| a.kind_str() == "class_definition");
+                    if let (true, Some(r)) = (in_class, n.by_field("right")) {
+                        facts.class_inner_scopes.push((
+                            c.start_byte(),
+                            c.end_byte(),
+                            r.start_byte(),
+                            r.end_byte(),
+                        ));
+                    }
                 }
             }
         }
@@ -5819,6 +5912,25 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 }
             }
         }
+        // Python `type Items[T] = list[T] | Item`: the types its value names,
+        // but its own type parameters
+        if n.kind_str() == "type_alias_statement" {
+            let own: Vec<String> = n
+                .by_field("left")
+                .and_then(|l| kids(l).into_iter().find(|c| c.kind_str() == "generic_type"))
+                .and_then(|g| kids(g).into_iter().find(|c| c.kind_str() == "type_parameter"))
+                .map(|tp| kids(tp).into_iter().map(|c| text(c, src)).collect())
+                .unwrap_or_default();
+            if let Some(t) = n.by_field("right") {
+                let mut types = Vec::new();
+                types_in(t, src, "alias", &mut types);
+                for (p, ctx) in types {
+                    if !(p.len() == 1 && own.contains(&p[0])) {
+                        push(&mut refs, n, RefKind::Type, p, ctx, None);
+                    }
+                }
+            }
+        }
         // TypeScript: the types a type alias is written with, and those of an
         // interface's property, call, construct and index signatures
         if ecma
@@ -5877,6 +5989,18 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             }
             for (p, ctx) in types {
                 push(&mut refs, n, RefKind::Type, p, ctx, None);
+            }
+        }
+        // Python `case shapes.Circle():` names the class, `case consts.LIMIT:`
+        // reads the value (a dotted name is a value pattern, 8.6.4.3)
+        if python && matches!(n.kind_str(), "class_pattern" | "case_pattern") {
+            let dotted = kids(n).into_iter().find(|c| c.kind_str() == "dotted_name");
+            if let Some(p) = dotted.and_then(|d| path_of(d, src)) {
+                if n.kind_str() == "class_pattern" {
+                    push(&mut refs, n, RefKind::Type, p, "pattern", None);
+                } else if p.len() > 1 && kids(n).len() == 1 {
+                    push(&mut refs, n, RefKind::Read, p, "read", None);
+                }
             }
         }
         // Scala patterns that name a type: `case Succ(p)`, `case o: Obj[In]`
@@ -6291,7 +6415,16 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                         facts.callbacks.push((body.start_byte(), callee, names));
                     }
                 }
-                closures.push((body.start_byte(), body.end_byte(), params));
+                // (a Python lambda's defaults are read before its parameters
+                // are names: its scope starts at its body)
+                let start = if body.kind_str() == "lambda"
+                    && crate::parse::current() == Some(crate::lang::Lang::Python)
+                {
+                    body.by_field("body").unwrap_or(body).start_byte()
+                } else {
+                    body.start_byte()
+                };
+                closures.push((start, body.end_byte(), params));
             }
             // `for (x in xs)`, `for x in xs`, `for _, x := range xs`
             for (name, of) in loop_variable(n, src, &anc) {
@@ -6939,7 +7072,14 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 }
             }
         } else if let Some((kind, path)) = callee(n, src) {
-            let context = if kind == RefKind::New { "constructor" } else { "call" };
+            let context = if kind == RefKind::New {
+                "constructor"
+            } else if crate::state::python_default(n, &anc) {
+                // (Python: a call in a default value, run where the `def` is)
+                "default_call"
+            } else {
+                "call"
+            };
             // `new Callback<T>() { … }` is a definition itself: the class has
             // that type as its base, and the method around it constructs it
             let anon = by_node.get(&n.id()).copied().filter(|_| {
@@ -7039,11 +7179,14 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                         | "tuple" | "keyword_argument" | "pair" | "dictionary" | "object"
                         | "array_literal" | "collection_literal" => {
                             let ctx_kids = kids(a);
-                            st.extend(
-                                ctx_kids.into_iter().filter(|c| {
-                                    !matches!(c.kind_str(), "lambda" | "arrow_function")
-                                }),
-                            );
+                            // (Python `f(b=2)`: `b` names a parameter, no value)
+                            let keyword = (a.kind_str() == "keyword_argument")
+                                .then(|| a.by_field("name").map(|x| x.id()))
+                                .flatten();
+                            st.extend(ctx_kids.into_iter().filter(|c| {
+                                !matches!(c.kind_str(), "lambda" | "arrow_function")
+                                    && Some(c.id()) != keyword
+                            }));
                         }
                         _ => {}
                     }
@@ -7387,11 +7530,53 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 }
             }
         }
+        // Python `class C(metaclass=Meta)`: the metaclass, whose methods are
+        // the class's attributes
+        if python && n.kind_str() == "class_definition" {
+            let meta = n.by_field("superclasses").and_then(|b| {
+                kids(b).into_iter().find(|k| {
+                    k.kind_str() == "keyword_argument"
+                        && k.by_field("name").is_some_and(|x| text(x, src) == "metaclass")
+                })
+            });
+            if let (Some(&di), Some(p)) = (
+                by_node.get(&n.id()),
+                meta.and_then(|k| k.by_field("value")).and_then(|v| path_of(v, src)),
+            ) {
+                facts.defs[di].metaclass = Some(p);
+            }
+            // `__match_args__ = ("repo", "other")` in its body
+            let listed = n.by_field("body").into_iter().flat_map(kids).find_map(|st| {
+                let a = kids(st).into_iter().find(|c| c.kind_str() == "assignment")?;
+                a.by_field("left").filter(|l| text(*l, src) == "__match_args__")?;
+                let right = a.by_field("right").filter(|r| r.kind_str() == "tuple")?;
+                kids(right)
+                    .into_iter()
+                    .map(|x| {
+                        (x.kind_str() == "string")
+                            .then(|| kids(x).into_iter().find(|c| c.kind_str() == "string_content"))
+                            .flatten()
+                            .map(|c| text(c, src))
+                    })
+                    .collect::<Option<Vec<String>>>()
+            });
+            if let (Some(&di), Some(names)) = (by_node.get(&n.id()), listed) {
+                facts.defs[di].match_args = names;
+            }
+        }
         // Python `global x` / `nonlocal x`: an assignment to x in the function
         // binds the module's (or the enclosing function's) name, no local
         if matches!(n.kind_str(), "global_statement" | "nonlocal_statement") {
+            // (`global x` makes x the module's in the functions written in
+            // this one too, 4.2.2: the function is kept with the name)
+            let home = (n.kind_str() == "global_statement")
+                .then(|| anc.iter().rev().find_map(|a| by_node.get(&a.id()).copied()))
+                .flatten();
             for c in kids(n).into_iter().filter(|c| c.kind_str() == "identifier") {
                 outer_names.push((n.start_byte(), text(c, src)));
+                if let Some(di) = home {
+                    facts.py_globals.push((di, text(c, src)));
+                }
             }
         }
         // Scala `export p.print` / `export q.{a, b}`: members forwarded
@@ -11095,6 +11280,8 @@ fn add_blocks(
             unspanned: false,
             inline_body: None,
             created_from: None,
+            metaclass: None,
+            match_args: Vec::new(),
             model_name: None,
             params: None,
             plist: Vec::new(),
@@ -11343,6 +11530,8 @@ fn add_extras(
             unspanned: false,
             inline_body: inline,
             created_from: kind.is_state().then(|| created_from(*node, src)).flatten(),
+            metaclass: None,
+            match_args: Vec::new(),
             model_name: kind.is_state().then(|| model_named(*node, src)).flatten(),
             params: block.map(|_| 0),
             plist: Vec::new(),

@@ -7485,7 +7485,7 @@ case('python', 'type-parameter-visible-in-method-body', 'the type parameter of a
      source='4.2.3 Annotation scopes (annotation scopes behave mostly like function scopes)', since='3.12')
 case('python', 'type-statement-forward-reference', 'the value of a `type` alias is looked up lazily: it names a class defined after it',
      PY, {'a.py': 'type Expr = Later | int\n\n\nclass Later:\n    pass\n\n\ndef run(x: Expr):\n    return x\n'},
-     [('a.py', 'references', 'Later')], [],
+     [('Expr', 'references', 'Later')], [],
      source='4.2.4 Lazy evaluation; 7.14 The type statement', since='3.12')
 case('python', 'free-variable-of-a-later-global', 'a free name resolves at run time: a function reads the module variable whatever is assigned to it later',
      PY, {'a.py': 'i = 10\n\n\ndef f():\n    return i\n\n\ni = 42\n'},

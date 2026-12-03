@@ -1,5 +1,5 @@
 {
- "passed": 1790,
+ "passed": 1819,
  "total": 1823,
  "cases": [
   {
@@ -10233,67 +10233,21 @@
   },
   {
    "id": "python/global-in-middle-scope-makes-free-names-global",
-   "ok": false,
-   "missing": [
-    [
-     "outer.middle.inner",
-     "calls",
-     "a.py:helper"
-    ]
-   ],
-   "unwanted": [
-    [
-     "outer.middle.inner",
-     "calls",
-     "outer.helper"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "python/python-method-default-and-decorator-read-class-scope",
-   "ok": false,
-   "missing": [
-    [
-     "C.m",
-     "reads",
-     "C.DEFAULT"
-    ],
-    [
-     "C.m",
-     "references",
-     "C.deco"
-    ]
-   ],
-   "unwanted": [
-    [
-     "C.m",
-     "reads",
-     "a.py:DEFAULT"
-    ],
-    [
-     "C.m",
-     "references",
-     "a.py:deco"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "python/package-beats-module-of-same-name",
-   "ok": false,
-   "missing": [
-    [
-     "main.py:run",
-     "calls",
-     "pkg/__init__.py:f"
-    ]
-   ],
-   "unwanted": [
-    [
-     "main.py:run",
-     "calls",
-     "pkg.py:f"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "python/module-beats-namespace-directory",
@@ -10327,14 +10281,8 @@
   },
   {
    "id": "python/type-statement-binds-its-name",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "references",
-     "Point"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10363,21 +10311,9 @@
   },
   {
    "id": "python/class-comprehension-skips-class-scope",
-   "ok": false,
-   "missing": [
-    [
-     "A",
-     "calls",
-     "Thing.items"
-    ]
-   ],
-   "unwanted": [
-    [
-     "A",
-     "calls",
-     "Other.items"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "python/class-body-name-falls-back-to-global",
@@ -10393,44 +10329,20 @@
   },
   {
    "id": "python/annotation-in-class-sees-class-names",
-   "ok": false,
-   "missing": [
-    [
-     "Owner.get",
-     "references",
-     "Owner.Result"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Owner.get",
-     "references",
-     "a.py:Result"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "python/type-statement-in-class-sees-class-names",
-   "ok": false,
-   "missing": [
-    [
-     "A",
-     "references",
-     "A.Nested"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/type-parameter-not-in-default",
-   "ok": false,
-   "missing": [
-    [
-     "keep",
-     "calls",
-     "T"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10591,19 +10503,8 @@
   },
   {
    "id": "python/module-attribute-variable",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "writes",
-     "pkg/m.py:counter"
-    ],
-    [
-     "run",
-     "reads",
-     "pkg/m.py:counter"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10620,21 +10521,9 @@
   },
   {
    "id": "python/c3-diamond-takes-the-subclass-before-the-shared-base",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "C.m"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "A.m"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "python/class-attribute-assigned-through-the-class",
@@ -10656,14 +10545,8 @@
   },
   {
    "id": "python/attribute-of-a-class-falls-back-to-its-metaclass",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Meta.create"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10674,108 +10557,39 @@
   },
   {
    "id": "python/dunder-class-names-the-class",
-   "ok": false,
-   "missing": [
-    [
-     "Repo.run",
-     "calls",
-     "Repo.helper"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/generic-base-subscript-is-the-base",
-   "ok": false,
-   "missing": [
-    [
-     "Sub",
-     "inherits",
-     "Base"
-    ],
-    [
-     "Sub.run",
-     "calls",
-     "Base.m"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/string-annotation-names-the-class",
-   "ok": false,
-   "missing": [
-    [
-     "make",
-     "references",
-     "Later"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/decorator-in-class-body-is-the-class-scope-name",
-   "ok": false,
-   "missing": [
-    [
-     "K.m",
-     "references",
-     "K.deco"
-    ]
-   ],
-   "unwanted": [
-    [
-     "K.m",
-     "references",
-     "a.py:deco"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "python/annotation-in-method-sees-class-scope",
-   "ok": false,
-   "missing": [
-    [
-     "Shop.add",
-     "references",
-     "Shop.Item"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Shop.add",
-     "references",
-     "a.py:Item"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "python/base-written-in-class-body",
-   "ok": false,
-   "missing": [
-    [
-     "Outer.Sub",
-     "inherits",
-     "Outer.Base"
-    ],
-    [
-     "Outer.Sub.run",
-     "calls",
-     "Outer.Base.m"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Outer.Sub",
-     "inherits",
-     "a.py:Base"
-    ],
-    [
-     "Outer.Sub.run",
-     "calls",
-     "a.py:Base.m"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "python/base-written-in-function",
@@ -10785,74 +10599,33 @@
   },
   {
    "id": "python/pep695-default-is-outside-the-type-parameters",
-   "ok": false,
-   "missing": [
-    [
-     "f",
-     "references",
-     "T"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/pep695-generic-class-base-sees-the-type-parameter",
-   "ok": false,
-   "missing": [
-    [
-     "Bag",
-     "inherits",
-     "Base"
-    ],
-    [
-     "Bag.add",
-     "calls",
-     "Base.m"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/type-statement-names-its-value",
-   "ok": false,
-   "missing": [
-    [
-     "Items",
-     "references",
-     "Item"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/method-default-reads-class-attribute",
-   "ok": false,
-   "missing": [
-    [
-     "A.f",
-     "reads",
-     "A.LIMIT"
-    ]
-   ],
-   "unwanted": [
-    [
-     "A.f",
-     "reads",
-     "m.py:LIMIT"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "python/private-name-is-not-overridden",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Base.__helper",
-     "dispatches_to",
-     "Derived.__helper"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "python/comprehension-target-hides-outer-local",
@@ -10868,21 +10641,9 @@
   },
   {
    "id": "python/comprehension-iterable-in-enclosing-scope",
-   "ok": false,
-   "missing": [
-    [
-     "A",
-     "calls",
-     "A.helper"
-    ]
-   ],
-   "unwanted": [
-    [
-     "A",
-     "calls",
-     "a.py:helper"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "python/comprehension-body-skips-class-scope",
@@ -10922,19 +10683,8 @@
   },
   {
    "id": "python/subscripted-class-call",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Stack"
-    ],
-    [
-     "run",
-     "calls",
-     "Stack.push"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10951,15 +10701,9 @@
   },
   {
    "id": "python/keyword-argument-name-is-no-use",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "indirect_call",
-     "b"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "python/binary-operator-is-__add__",
@@ -10987,14 +10731,8 @@
   },
   {
    "id": "python/lambda-default-in-enclosing-scope",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "size"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11173,19 +10911,8 @@
   },
   {
    "id": "python/match-args-types-positional-captures",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ],
-    [
-     "run",
-     "calls",
-     "Other.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11226,26 +10953,14 @@
   },
   {
    "id": "python/python-match-bare-name-captures-dotted-name-reads",
-   "ok": false,
-   "missing": [
-    [
-     "classify",
-     "reads",
-     "consts.py:LIMIT"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/python-class-pattern-dotted-class",
-   "ok": false,
-   "missing": [
-    [
-     "describe",
-     "references",
-     "shapes.py:Circle"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {

@@ -1290,11 +1290,11 @@ engine 0.5.82 writes the calls the language makes by name (`__add__`,
 `__iter__`, `__radd__`, `__iadd__`, `__await__`, `__aiter__`), what such a
 call and a `with` target give, unpacking (starred, `enumerate`, slices) and
 the bindings of a walrus, `del`, a capture pattern and an annotation alone,
-and holds 96. Open: a class body's own scope (its annotations, decorators,
-defaults, `type` statements and the first iterable of a comprehension), PEP
-695 defaults and generic bases, `match` patterns (class patterns by
-`__match_args__`, dotted values), string annotations, metaclasses and
-`__class__`.
+and holds 96; the rest of 0.5.82 (a def's header read where the def is, a
+class body's own scope, a class subscripted by its name, `type` statements,
+string annotations, the C3 order and metaclasses, `__class__`, private
+names, `global` across scopes, a package before a module of its name, and
+`match` patterns by `__match_args__` and dotted names) holds all 125.
 
 Rust, the third: the Reference file by file (one section per file, a rule
 id going to the file of its longest prefix) and rustc's resolver

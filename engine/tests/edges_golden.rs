@@ -6611,3 +6611,115 @@ fn python_results_of_await_iteration_subscription_and_unpacking() {
         assert!(!got.contains(&(f.to_string(), "a_other_find".to_string())), "{f}: {got:#?}");
     }
 }
+
+fn id_edges(name: &str, files: &[(&str, &str)]) -> BTreeSet<(String, String, String)> {
+    let dir = project(name, files);
+    let (g, _) = build_graph(&BuildOptions::new(&dir)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    g["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                e["source"].as_str().unwrap().to_string(),
+                e["relation"].as_str().unwrap().to_string(),
+                e["target"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn python_a_class_body_and_a_def_header_are_read_where_they_are_written() {
+    let got = id_edges(
+        "py-class-scope",
+        &[(
+            "a.py",
+            "from typing import Generic, TypeVar\n\nT = TypeVar(\"T\")\n\nLIMIT = 10\n\n\ndef deco(f):\n    return f\n\n\ndef helper():\n    return [1]\n\n\ndef tag():\n    return 1\n\n\nclass Item:\n    pass\n\n\nclass Stack(Generic[T]):\n    def push(self, x):\n        return x\n\n\nclass Other:\n    def push(self, x):\n        return x\n\n\nclass Shop:\n    LIMIT = 1\n\n    class Item:\n        pass\n\n    def deco(f):\n        return f\n\n    def helper():\n        return [2]\n\n    def tag():\n        return 2\n\n    @deco\n    def add(self, x: Item, n=LIMIT) -> Item:\n        return x\n\n    first = [x for x in helper()]\n    later = [tag() for _ in range(2)]\n    key = lambda self: tag()\n\n\nclass Sub(Stack[int]):\n    pass\n\n\ntype Items = list[Item]\n\n\ndef run():\n    s = Stack[int]()\n    return s.push(1)\n\n\ndef make(size=helper()):\n    return lambda size=helper(): size\n",
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    // (a method's decorator, annotations and defaults: the class body's)
+    for want in [
+        e("a_shop_add", "references", "a_shop_deco"),
+        e("a_shop_add", "references", "a_shop_item"),
+        e("a_shop_add", "reads", "a_shop_limit"),
+        // (a comprehension's first iterable is the class body's, its element
+        // and a lambda's body are not)
+        e("a_shop", "calls", "a_shop_helper"),
+        e("a_shop", "calls", "a_tag"),
+        // (a class subscripted by its name is the class)
+        e("a_sub", "inherits", "a_stack"),
+        e("a_run", "calls", "a_stack"),
+        e("a_run", "calls", "a_stack_push"),
+        // (a `type` statement is a definition of its own uses)
+        e("a_items", "references", "a_item"),
+        // (defaults, a lambda's too, are read outside the function)
+        e("a_make", "calls", "a_helper"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("a_shop_add", "references", "a_deco"),
+        e("a_shop_add", "references", "a_item"),
+        e("a_shop_add", "reads", "a_limit"),
+        e("a_shop", "calls", "a_helper"),
+        e("a_shop", "calls", "a_shop_tag"),
+        e("a_run", "calls", "a_other_push"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+#[test]
+fn python_names_the_language_binds_by_its_own_rules() {
+    let got = id_edges(
+        "py-binding-rules",
+        &[
+            ("pkg/__init__.py", "def f():\n    return 1\n"),
+            ("pkg.py", "def f():\n    return 2\n"),
+            ("pkg/m.py", "counter = 0\n"),
+            ("shapes.py", "class Circle:\n    pass\n"),
+            ("consts.py", "LIMIT = 10\n"),
+            (
+                "a.py",
+                "import consts\nimport pkg\nimport pkg.m\nimport shapes\n\n\ndef helper():\n    return 1\n\n\nclass Repo:\n    def find(self):\n        return 1\n\n\nclass Other:\n    def find(self):\n        return 2\n\n\nclass Meta(type):\n    def create(cls):\n        return cls()\n\n\nclass A:\n    def m(self):\n        return 1\n\n\nclass B(A):\n    pass\n\n\nclass C(A):\n    def m(self):\n        return 2\n\n\nclass D(B, C, metaclass=Meta):\n    def __hide(self):\n        return 1\n\n    def go(self):\n        return __class__.__hide(self)\n\n\nclass E(D):\n    def __hide(self):\n        return 2\n\n\nclass Holder:\n    __match_args__ = (\"repo\", \"other\")\n\n    def __init__(self, repo: Repo, other: Other):\n        self.repo = repo\n        self.other = other\n\n\ndef run(x: \"Repo\", h: Holder, v):\n    pkg.m.counter = 5\n    pkg.f()\n    D().m()\n    D.create()\n    helper(helper=1)\n    match v:\n        case consts.LIMIT:\n            pass\n        case shapes.Circle():\n            pass\n    match h:\n        case Holder(a, b):\n            a.find()\n\n\ndef outer():\n    def helper():\n        return 2\n\n    def middle():\n        global helper\n\n        def inner():\n            return helper()\n\n        return inner\n\n    return middle\n",
+            ),
+        ],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        // (a string annotation names the class)
+        e("a_run", "references", "a_repo"),
+        // (a module variable written through its module)
+        e("a_run", "writes", "pkg_m_counter"),
+        // (a package before a module of its name)
+        e("a_run", "calls", "pkg_init_f"),
+        // (the C3 order: D, B, C, A)
+        e("a_run", "calls", "a_c_m"),
+        // (a metaclass's method is an attribute of the class)
+        e("a_run", "calls", "a_meta_create"),
+        // (a dotted value pattern reads, a dotted class pattern names)
+        e("a_run", "reads", "consts_limit"),
+        e("a_run", "references", "shapes_circle"),
+        // (a positional capture is the attribute `__match_args__` lists)
+        e("a_run", "calls", "a_repo_find"),
+        // (`__class__` is the class being defined)
+        e("a_d_go", "calls", "a_d_hide"),
+        // (a `global` in the scope around makes the name the module's)
+        e("a_outer_middle_inner", "calls", "a_helper"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("a_run", "calls", "pkg_f"),
+        e("a_run", "calls", "a_a_m"),
+        e("a_run", "calls", "a_other_find"),
+        e("a_run", "indirect_call", "a_helper"),
+        e("a_outer_middle_inner", "calls", "a_outer_helper"),
+        e("a_d_hide", "dispatches_to", "a_e_hide"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}

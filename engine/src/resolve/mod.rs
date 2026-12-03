@@ -14,7 +14,7 @@
 //! How a module path names files is the one thing each language does its own
 //! way; that lives in `modules.rs`.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -1776,6 +1776,9 @@ pub struct Project<'a> {
     types_only: RefCell<bool>,
     /// The path being resolved is the callee of a call.
     calling: RefCell<bool>,
+    /// `elem_of_as` is asking what a path holds (its `[]` is no subscript
+    /// written in the source)
+    asking_elem: Cell<bool>,
     /// The receiver lambda the use being resolved sits in: `(file, index)`.
     recv: RefCell<Option<(usize, u16)>>,
     /// Names some type answers to without defining them (`FileFacts::attrs`).
@@ -1983,6 +1986,7 @@ impl<'a> Project<'a> {
             depth: RefCell::new(0),
             types_only: RefCell::new(false),
             calling: RefCell::new(false),
+            asking_elem: Cell::new(false),
             recv: RefCell::new(None),
             attrs: NamedSet::new("attrs", tr()),
             attr_owners: Named::new("attr_owners", tr()),
@@ -2558,6 +2562,21 @@ impl<'a> Project<'a> {
         // an element of a collection: `xs[]`
         if let Some((last, of)) = path.split_last() {
             if is_element_marker(last) {
+                // (Python `Stack[int]`: a class subscripted by its name is
+                // the class, a generic alias)
+                if let [name] = of {
+                    if self.family[f] == Some(Family::Python)
+                        && last == crate::refs::ELEMENT
+                        && name != "self"
+                        && !self.is_local_name(f, d, name)
+                    {
+                        if let Some((Target::Def(c), conf)) = self.resolve_path(f, d, of, true) {
+                            if self.def(c).kind.is_class_like() {
+                                return Some((c, conf));
+                            }
+                        }
+                    }
+                }
                 return self.elem_of_as(f, d, of, last);
             }
         }
@@ -4819,7 +4838,9 @@ impl<'a> Project<'a> {
         let types = self.types_only.replace(false);
         let mut marked = path.to_vec();
         marked.push(how.to_string());
+        let asking = self.asking_elem.replace(true);
         let found = self.resolve_path_inner(f, d, &marked, true, false);
+        self.asking_elem.set(asking);
         *self.types_only.borrow_mut() = types;
         *self.calling.borrow_mut() = calling;
         *self.recv.borrow_mut() = recv;
@@ -6504,6 +6525,40 @@ impl<'a> Project<'a> {
 
     /// A member of a type, through its bases. An inaccessible C# member is
     /// not a candidate: lookup continues with the bases and outer scopes.
+    /// A Python class's C3 linearization, `c` first; none when the bases
+    /// give no consistent order (or none deeper than `depth`).
+    fn python_mro(&self, c: DefRef, depth: usize) -> Option<Vec<DefRef>> {
+        let bases = self.bases(c);
+        if bases.is_empty() {
+            return Some(vec![c]);
+        }
+        if depth == 0 || bases.contains(&c) {
+            return None;
+        }
+        let mut seqs: Vec<Vec<DefRef>> =
+            bases.iter().map(|b| self.python_mro(*b, depth - 1)).collect::<Option<_>>()?;
+        seqs.push(bases);
+        let mut out = vec![c];
+        loop {
+            seqs.retain(|s| !s.is_empty());
+            if seqs.is_empty() {
+                return Some(out);
+            }
+            // the first head that is in no other list's tail
+            let head =
+                seqs.iter().map(|s| s[0]).find(|h| seqs.iter().all(|s| !s[1..].contains(h)))?;
+            if out.contains(&head) {
+                return None;
+            }
+            out.push(head);
+            for s in seqs.iter_mut() {
+                if s[0] == head {
+                    s.remove(0);
+                }
+            }
+        }
+    }
+
     fn class_member(&self, c: DefRef, name: &str, depth: usize) -> Option<DefRef> {
         let mut own: Vec<DefRef> = self
             .members(c, name)
@@ -6592,6 +6647,26 @@ impl<'a> Project<'a> {
                 level = level.iter().flat_map(|b| self.bases(*b)).collect();
             }
             return None;
+        }
+        // Python: the bases in the order of the class's C3 linearization
+        // (`D(B, C)` with `B(A)`, `C(A)`: D, B, C, A; the data model's
+        // "Resolving MRO entries"); an order C3 cannot give is read as before
+        if self.family[c.0] == Some(Family::Python) {
+            if let Some(mro) = self.python_mro(c, depth.min(8)) {
+                let found = mro.iter().skip(1).find_map(|k| self.best(self.members(*k, name)));
+                // (else the metaclass's, of the class or of a base: what
+                // `type.__getattribute__` falls back to)
+                return found.or_else(|| {
+                    mro.iter().find_map(|k| {
+                        let def = self.def(*k);
+                        let meta = def.metaclass.as_ref()?;
+                        let m = self.type_of_path(k.0, def.parent, meta, true)?;
+                        (m != c && self.def(m).kind.is_class_like())
+                            .then(|| self.class_member(m, name, depth - 1))
+                            .flatten()
+                    })
+                });
+            }
         }
         // Java: of the default methods several interfaces give, the one of the
         // most specific interface (JLS 8.4.8.4, 9.4.1.3); a class's method
@@ -7420,11 +7495,35 @@ impl<'a> Project<'a> {
             .map(|(cf, ri)| self.files[cf].refs[ri].line)
             .or_else(|| d.map(|x| defs[x].def_line));
         let mut cur = d;
+        // (Python: what is written directly in a class body sees the class's
+        // names; a method's body, a lambda's and a comprehension's past its
+        // first iterable do not, 4.2.2 / 6.2.6)
+        let mut python_body = fam == Family::Python
+            && !site.is_some_and(|at| {
+                self.files[f]
+                    .class_inner_scopes
+                    .iter()
+                    .any(|&(a, b, ia, ib)| a <= at && at < b && !(ia <= at && at < ib))
+            });
         while let Some(x) = cur {
+            // (Python: a scope that declares the name `global` binds it as
+            // the module's, for itself and the functions inside it)
+            if fam == Family::Python
+                && self.files[f].py_globals.iter().any(|(g, n)| *g == x && n == name)
+            {
+                break;
+            }
+            let python_member = python_body && defs[x].kind.is_class_like();
+            if defs[x].kind.is_callable() || defs[x].block || defs[x].kind.is_class_like() {
+                python_body = false;
+            }
             if let Some(k) = self.children[f].get(&x).and_then(|m| m.get(name)) {
                 // (a closure no definition holds is a scope like a function)
                 let callable_scope = defs[x].kind.is_callable() || defs[x].block;
-                let member_scope = fam.implicit_this() && defs[x].kind.is_class_like();
+                // (Python: a class body's names are seen by what is written
+                // directly in it, never by its methods' bodies)
+                let member_scope =
+                    (fam.implicit_this() && defs[x].kind.is_class_like()) || python_member;
                 if callable_scope || member_scope || defs[x].kind == DefKind::Namespace {
                     // (Java: a local class is a name from its declaration on,
                     // JLS 6.3; before it the outer meaning holds)
@@ -7434,8 +7533,13 @@ impl<'a> Project<'a> {
                             && site.is_some_and(|at| at < defs[i].start_byte)
                             && self.files.decl(f).lang() == Some(Lang::Java)
                     };
+                    // (Python: a class body runs in order: a name is the
+                    // class's once its statement has run)
+                    let python_unbound =
+                        |i: usize| python_member && site.is_some_and(|at| at < defs[i].end_byte);
                     let candidates = k.iter().copied().filter(|&i| {
                         !java_local_before(i)
+                            && !python_unbound(i)
                             && !defs[i].explicit_interface
                             && self.csharp_invocable((f, i))
                             && (fam != Family::Rust
@@ -8920,6 +9024,19 @@ impl<'a> Project<'a> {
         let mut unwrapping = false;
         let csharp = fam == Family::CSharp;
         for (i, seg) in rest.iter().enumerate() {
+            // Python `Stack[int]`, `Base[T]`: a class subscripted by its name
+            // is the class (a generic alias, `__class_getitem__`)
+            if i == 0
+                && fam == Family::Python
+                && seg == crate::refs::ELEMENT
+                && !(self.asking_elem.get() && rest.len() == 1)
+                && head != "self"
+                && head_def.is_none()
+                && matches!(t, Target::Def(c) if self.def(c).kind.is_class_like())
+                && !self.is_local_name(f, d, head)
+            {
+                continue;
+            }
             // An enumerator used as a value has its enum's type. Extensions
             // are therefore looked up on Color, not on the Color.Red member.
             if csharp {
@@ -9043,6 +9160,14 @@ impl<'a> Project<'a> {
                 }
                 let Target::Def(c) = t else { return None };
                 let def = self.def(c);
+                // Python `case Holder(a, b):`: the attribute `__match_args__`
+                // lists at that place
+                if def.kind.is_class_like() && !def.match_args.is_empty() {
+                    let name = def.match_args.get(part)?.clone();
+                    t = Target::Def(self.field_type(c, &name, 3)?.0);
+                    binds = None;
+                    continue;
+                }
                 // C# `var (a, b) = p`: the out parameters of the type's
                 // `Deconstruct`
                 if def.kind.is_class_like()
@@ -12879,7 +13004,12 @@ impl<'a> Project<'a> {
                 // (a Rust `const` / `static` item of a module: its type and
                 // what its value names are its own, there being no type
                 // around to have them)
-                || (rust_item(x) && defs[x].extra);
+                || (rust_item(x) && defs[x].extra)
+                // (a Python type alias of a module: the types its value
+                // names are its own, `type Items = list[Item]`)
+                || (self.family[f] == Some(Family::Python)
+                    && defs[x].kind == DefKind::TypeAlias
+                    && defs[x].parent.is_none_or(|p| !defs[p].kind.is_class_like()));
             let skip = defs[x].extra && !defs[x].kind.is_callable() && !own;
             if skip {
                 cur = defs[x].parent;
@@ -12906,7 +13036,12 @@ impl<'a> Project<'a> {
     fn overrides(&self, m: DefRef, base: DefRef) -> bool {
         let (x, y) = (self.def(m), self.def(base));
         let method = |d: &Def| d.kind.is_callable() && d.kind != DefKind::Constructor;
-        if m == base || !method(x) || !method(y) || x.anonymous || y.anonymous {
+        // (Python `__helper`: mangled with its class, `_Base__helper`, so a
+        // subclass's of the name is another attribute, 6.2.1)
+        let private = self.family[m.0] == Some(Family::Python)
+            && y.name.starts_with("__")
+            && !y.name.ends_with("__");
+        if m == base || private || !method(x) || !method(y) || x.anonymous || y.anonymous {
             return false;
         }
         // what builds an object is called on the class that is named, never
@@ -13399,7 +13534,20 @@ fn resolve_file(
                 | RefKind::Embeds
         );
         let base_type_arg = fam == Family::CSharp && r.context == "base_type_arg";
-        let scope_def = if heritage || base_type_arg {
+        // (Python: a def's decorators, annotations and defaults are evaluated
+        // where the `def` is written, in the scope around it — a class body
+        // too — except a name of its own PEP 695 type parameters)
+        let python_header = fam == Family::Python
+            && matches!(
+                r.context,
+                "decorator" | "parameter_type" | "return_type" | "default" | "default_call"
+            )
+            && r.from_def.is_some_and(|d| {
+                facts.defs[d].kind.is_callable()
+                    && !(matches!(r.context, "parameter_type" | "return_type")
+                        && r.path.first().is_some_and(|h| facts.defs[d].type_params.contains(h)))
+            });
+        let scope_def = if heritage || base_type_arg || python_header {
             r.from_def.and_then(|d| facts.defs[d].parent)
         } else {
             r.from_def

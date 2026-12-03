@@ -25,7 +25,7 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-03 with graphlore-engine 0.5.82: **1790 of 1823 rules hold**
+Measured 2026-12-03 with graphlore-engine 0.5.82: **1819 of 1823 rules hold**
 (356 of the first 406 with 0.5.45). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
@@ -162,7 +162,7 @@ Nine of the Java cases came from what scip-java contradicted on gson
 
 ## The rules
 
-### python (148 of 177)
+### python (177 of 177)
 
 The Python Language Reference, 'Naming and binding' (4.2) and 'The import system'.
 
@@ -224,25 +224,25 @@ Found by: the specification 36, a compiler 7, comparison 0, the grammar 1, the l
 | `self.request = request` in `__init__` with `request: Request` types the field, also in a class with a library base | `field-typed-by-its-parameter` | – | yes |
 | a function or class definition binds its name in the block it is written in, hiding an outer one | `nested-function-hides-module-function` | – | yes |
 | with `nonlocal helper` an assignment in the inner function rebinds the outer function's name, so a call of helper there is the outer one; without it the assignment makes helper local | `nonlocal-keeps-the-outer-name` | – | yes |
-| a `global` in the nearest enclosing scope that binds the name makes the inner function's free name the module's, not an outer function's | `global-in-middle-scope-makes-free-names-global` | – | **no**: no outer.middle.inner -calls-> a.py:helper has outer.middle.inner -calls-> outer.helper |
-| a default value and a decorator written on a method are evaluated in the class body, where a class attribute / function of that name hides the module's | `python-method-default-and-decorator-read-class-scope` | – | **no**: no C.m -reads-> C.DEFAULT; C.m -references-> C.deco has C.m -reads-> a.py:DEFAULT; C.m -references-> a.py:deco |
-| pkg/__init__.py wins over pkg.py for `import pkg` in the same directory | `package-beats-module-of-same-name` | – | **no**: no main.py:run -calls-> pkg/__init__.py:f has main.py:run -calls-> pkg.py:f |
+| a `global` in the nearest enclosing scope that binds the name makes the inner function's free name the module's, not an outer function's | `global-in-middle-scope-makes-free-names-global` | – | yes |
+| a default value and a decorator written on a method are evaluated in the class body, where a class attribute / function of that name hides the module's | `python-method-default-and-decorator-read-class-scope` | – | yes |
+| pkg/__init__.py wins over pkg.py for `import pkg` in the same directory | `package-beats-module-of-same-name` | – | yes |
 | `import ns` is ns.py when ns/ is a directory with no __init__.py | `module-beats-namespace-directory` | 3.3– | yes |
 | an assignment expression `(h := Maker())` binds h in the current block, so it hides a function of its name there | `walrus-binds-a-local` | 3.8– | yes |
 | a `for` loop target binds the name in the block: it hides a function of its name in the whole function | `for-target-hides-function` | – | yes |
 | the names after `as` in `with` and `except` bind in the block and hide a function of their name there | `as-target-hides-function` | – | yes |
 | a capture pattern of a `match` case binds its name in the block, hiding a function of its name | `match-capture-hides-function` | 3.10– | yes |
-| a `type X = ...` statement binds X in its block: it is a definition other code names | `type-statement-binds-its-name` | 3.12– | **no**: no run -references-> Point |
+| a `type X = ...` statement binds X in its block: it is a definition other code names | `type-statement-binds-its-name` | 3.12– | yes |
 | a name that is the target of a `del` is bound in the block, so it is local to all of it | `del-target-is-local` | – | yes |
 | a comprehension's iteration variable is a name of the comprehension only: after it the name is the enclosing scope's | `comprehension-variable-does-not-leak` | – | yes |
 | a module-level definition is found before the builtins namespace | `module-function-shadows-builtin` | – | yes |
 | `nonlocal x` names the binding of the nearest enclosing function that has one | `nonlocal-nearest-binding` | – | yes |
-| in a class body a comprehension's outermost iterable is read in the class scope, its element expression is not: there a name is the global one | `class-comprehension-skips-class-scope` | – | **no**: no A -calls-> Thing.items has A -calls-> Other.items |
+| in a class body a comprehension's outermost iterable is read in the class scope, its element expression is not: there a name is the global one | `class-comprehension-skips-class-scope` | – | yes |
 | in a class body a name assigned there is still the global one on the right of its own first assignment | `class-body-name-falls-back-to-global` | – | yes |
 | a class defined in a function reads that function's locals from its body (the class scope is skipped only for methods) | `class-body-sees-enclosing-function-local` | – | yes |
-| a method's annotation is read in the class scope: it names a class nested in the class before a module-level one | `annotation-in-class-sees-class-names` | – | **no**: no Owner.get -references-> Owner.Result has Owner.get -references-> a.py:Result |
-| an annotation scope directly in a class sees the class's names: the value of a `type` alias in a class body is looked up in the class first | `type-statement-in-class-sees-class-names` | 3.12– | **no**: no A -references-> A.Nested |
-| a generic function's default values are evaluated outside its annotation scope: a type parameter hides a class only in annotations | `type-parameter-not-in-default` | 3.12– | **no**: no keep -calls-> T |
+| a method's annotation is read in the class scope: it names a class nested in the class before a module-level one | `annotation-in-class-sees-class-names` | – | yes |
+| an annotation scope directly in a class sees the class's names: the value of a `type` alias in a class body is looked up in the class first | `type-statement-in-class-sees-class-names` | 3.12– | yes |
+| a generic function's default values are evaluated outside its annotation scope: a type parameter hides a class only in annotations | `type-parameter-not-in-default` | 3.12– | yes |
 | a generic function's decorators are evaluated outside its annotation scope: `@T` is the class T, not the type parameter | `decorator-not-in-type-parameter-scope` | 3.12– | yes |
 | a type parameter's bound is the class it names and types the parameter's members | `type-parameter-bound-names-a-class` | 3.12– | yes |
 | the type parameter of a generic class is a name of its methods (the annotation scope is not the class scope) | `type-parameter-visible-in-method-body` | 3.12– | yes |
@@ -269,45 +269,45 @@ Found by: the specification 36, a compiler 7, comparison 0, the grammar 1, the l
 | a star import binds the names the module itself imported (no `__all__`, no underscore): g, imported by m from n, is a name of m | `star-import-includes-imported-names` | – | yes |
 | `__all__ = ["m"]` in a package's `__init__` makes `from pkg import *` bind the submodule m | `star-import-all-names-submodule` | – | yes |
 | with `from __future__ import annotations` a parameter annotated with a class defined further down is typed by it: `r.find()` is Repo.find | `future-annotations-forward-reference` | 3.7– | yes |
-| `pkg.m.counter` written or read through the module is a write or read of the module variable counter of m | `module-attribute-variable` | – | **no**: no run -writes-> pkg/m.py:counter; run -reads-> pkg/m.py:counter |
+| `pkg.m.counter` written or read through the module is a write or read of the module variable counter of m | `module-attribute-variable` | – | yes |
 | `m.f()` where m defines both f and a module `__getattr__` is m's f | `module-getattr-only-when-missing` | 3.7– | yes |
 | an absolute `import util` in pkg/a.py is the top-level util.py, not the sibling pkg/util.py | `absolute-import-ignores-sibling` | – | yes |
-| in a diamond `D(B, C)` with `B(A)` and `C(A)` the MRO is D, B, C, A: `D().m()` is C.m, not the A.m that B inherits | `c3-diamond-takes-the-subclass-before-the-shared-base` | – | **no**: no run -calls-> C.m has run -calls-> A.m |
+| in a diamond `D(B, C)` with `B(A)` and `C(A)` the MRO is D, B, C, A: `D().m()` is C.m, not the A.m that B inherits | `c3-diamond-takes-the-subclass-before-the-shared-base` | – | yes |
 | `Config.limit = 3` assigns the class attribute of Config, not another class's `limit` | `class-attribute-assigned-through-the-class` | – | yes |
 | `m.size` where `size = Field()` in the class (a descriptor) is a read of that class attribute, not of another class's `size` | `descriptor-attribute-is-read-as-the-class-attribute` | – | yes |
 | `class C(metaclass=Meta)` names the class Meta: a use of it from C | `metaclass-keyword-is-a-use` | – | yes |
-| `C.create()` where C does not define `create` and its metaclass does: the metaclass's method is the one called | `attribute-of-a-class-falls-back-to-its-metaclass` | – | **no**: no run -calls-> Meta.create |
+| `C.create()` where C does not define `create` and its metaclass does: the metaclass's method is the one called | `attribute-of-a-class-falls-back-to-its-metaclass` | – | yes |
 | a class body defined in a function sees the function's locals (a nested def) before the module's names | `class-body-sees-enclosing-function` | – | yes |
-| `__class__` in a method is the implicit closure cell of the class being defined: `__class__.helper(self)` is that class's helper | `dunder-class-names-the-class` | – | **no**: no Repo.run -calls-> Repo.helper |
-| a base written `Base[int]` is a use of the class Base: the subscript only parameterizes it, so the subclass inherits Base's methods | `generic-base-subscript-is-the-base` | – | **no**: no Sub -inherits-> Base; Sub.run -calls-> Base.m |
-| a string annotation (a forward reference) `"Later"` is a use of the class of that name | `string-annotation-names-the-class` | – | **no**: no make -references-> Later |
-| a decorator is evaluated in the scope that contains the definition: in a class body a name bound there is the one meant, not the module's | `decorator-in-class-body-is-the-class-scope-name` | – | **no**: no K.m -references-> K.deco has K.m -references-> a.py:deco |
-| a parameter or return annotation is evaluated where the def is written: in a method, a class named in the class body is the one meant | `annotation-in-method-sees-class-scope` | – | **no**: no Shop.add -references-> Shop.Item has Shop.add -references-> a.py:Item |
-| the inheritance list is evaluated in the scope that holds the class statement: inside a class body a base named there is the class-scope one | `base-written-in-class-body` | – | **no**: no Outer.Sub -inherits-> Outer.Base; Outer.Sub.run -calls-> Outer.Base.m has Outer.Sub -inherits-> a.py:Base; Outer.Sub.run -calls-> a.py:Base.m |
+| `__class__` in a method is the implicit closure cell of the class being defined: `__class__.helper(self)` is that class's helper | `dunder-class-names-the-class` | – | yes |
+| a base written `Base[int]` is a use of the class Base: the subscript only parameterizes it, so the subclass inherits Base's methods | `generic-base-subscript-is-the-base` | – | yes |
+| a string annotation (a forward reference) `"Later"` is a use of the class of that name | `string-annotation-names-the-class` | – | yes |
+| a decorator is evaluated in the scope that contains the definition: in a class body a name bound there is the one meant, not the module's | `decorator-in-class-body-is-the-class-scope-name` | – | yes |
+| a parameter or return annotation is evaluated where the def is written: in a method, a class named in the class body is the one meant | `annotation-in-method-sees-class-scope` | – | yes |
+| the inheritance list is evaluated in the scope that holds the class statement: inside a class body a base named there is the class-scope one | `base-written-in-class-body` | – | yes |
 | a class defined in a function takes a base written there from the function's locals, not the module's class of that name | `base-written-in-function` | – | yes |
-| a parameter's default value is evaluated outside the annotation scope of `def f[T]`: `T` there is the module's class, while `T` in an annotation is the type parameter | `pep695-default-is-outside-the-type-parameters` | 3.12– | **no**: no f -references-> T |
-| `class Bag[T](Base[T])`: the base is the class Base subscripted, written in the type scope where T is the type parameter, never the module's class T; a method's annotation `T` is the type parameter too | `pep695-generic-class-base-sees-the-type-parameter` | 3.12– | **no**: no Bag -inherits-> Base; Bag.add -calls-> Base.m |
-| a `type` statement's value is read in its own annotation scope: `Item` in `type Items[T] = list[T] \| Item` is the module class, `T` is the alias's type parameter, not the module class T | `type-statement-names-its-value` | 3.12– | **no**: no Items -references-> Item |
-| a method's default value is evaluated in the class body: `n=LIMIT` is the class attribute A.LIMIT, not the module's LIMIT | `method-default-reads-class-attribute` | – | **no**: no A.f -reads-> A.LIMIT has A.f -reads-> m.py:LIMIT |
-| a private name (`__helper`) is mangled with its class: Base's and Derived's are two attributes, so the base's does not dispatch to the derived one | `private-name-is-not-overridden` | – | **no**: has Base.__helper -dispatches_to-> Derived.__helper |
+| a parameter's default value is evaluated outside the annotation scope of `def f[T]`: `T` there is the module's class, while `T` in an annotation is the type parameter | `pep695-default-is-outside-the-type-parameters` | 3.12– | yes |
+| `class Bag[T](Base[T])`: the base is the class Base subscripted, written in the type scope where T is the type parameter, never the module's class T; a method's annotation `T` is the type parameter too | `pep695-generic-class-base-sees-the-type-parameter` | 3.12– | yes |
+| a `type` statement's value is read in its own annotation scope: `Item` in `type Items[T] = list[T] \| Item` is the module class, `T` is the alias's type parameter, not the module class T | `type-statement-names-its-value` | 3.12– | yes |
+| a method's default value is evaluated in the class body: `n=LIMIT` is the class attribute A.LIMIT, not the module's LIMIT | `method-default-reads-class-attribute` | – | yes |
+| a private name (`__helper`) is mangled with its class: Base's and Derived's are two attributes, so the base's does not dispatch to the derived one | `private-name-is-not-overridden` | – | yes |
 | a comprehension's target hides a parameter of its name inside the comprehension only: after it the parameter's own type is the receiver | `comprehension-target-hides-outer-local` | – | yes |
 | `[helper for helper in xs]` binds helper in the comprehension only: a later `helper()` is the module's function | `comprehension-target-does-not-leak` | – | yes |
-| in a class body the leftmost iterable of a comprehension is read in the class scope: `helper()` there is the class's helper, not the module's | `comprehension-iterable-in-enclosing-scope` | – | **no**: no A -calls-> A.helper has A -calls-> a.py:helper |
+| in a class body the leftmost iterable of a comprehension is read in the class scope: `helper()` there is the class's helper, not the module's | `comprehension-iterable-in-enclosing-scope` | – | yes |
 | the element of a comprehension in a class body does not see the class's names: `tag()` there is the module's | `comprehension-body-skips-class-scope` | – | yes |
 | in `[leaf.find() for g in groups for leaf in g.leaves]` the second iterable is typed by the first target | `comprehension-later-clause-sees-target` | – | yes |
 | `(last := x)` in a comprehension binds `last` in the enclosing function: `last()` there is no call of the module's `last` | `assignment-expression-binds-enclosing-function` | 3.8– | yes |
 | a generator expression's variable over `list[T]` is a T | `generator-expression-variable` | – | yes |
 | `handler = Repo.find` refers to Repo's method | `method-named-as-value` | – | yes |
 | `repos[0]` over `list[Repo]` and `byname['a']` over `dict[str, Repo]` are Repos | `subscript-of-annotated-collection` | – | yes |
-| `Stack[int]()` constructs Stack, and its result has Stack's methods | `subscripted-class-call` | – | **no**: no run -calls-> Stack; run -calls-> Stack.push |
+| `Stack[int]()` constructs Stack, and its result has Stack's methods | `subscripted-class-call` | – | yes |
 | a subscription of a typed value calls its class's __getitem__ | `subscription-is-__getitem__` | – | yes |
 | `a[0] = 1` on a typed value calls its class's __setitem__ | `subscript-assignment-is-__setitem__` | – | yes |
-| the `b` of `f(a=1, b=2)` names a parameter: it is no reference to a module function `b` | `keyword-argument-name-is-no-use` | – | **no**: has run -indirect_call-> b |
+| the `b` of `f(a=1, b=2)` names a parameter: it is no reference to a module function `b` | `keyword-argument-name-is-no-use` | – | yes |
 | a binary operator on a typed value calls its class's method (`a + a` is Money.__add__) | `binary-operator-is-__add__` | – | yes |
 | an order comparison of a typed value calls its class's __lt__ | `comparison-is-__lt__` | – | yes |
 | `1 in a` on a typed value calls its class's __contains__ | `in-operator-is-__contains__` | – | yes |
 | a class with __iter__ and __getitem__ but no __contains__: `in` iterates through __iter__, not __getitem__ | `in-operator-falls-back-to-__iter__` | – | yes |
-| the default `size()` of `lambda size=size(): ...` is the module's function, read outside the lambda where the parameter is not yet a name | `lambda-default-in-enclosing-scope` | – | **no**: no run -calls-> size |
+| the default `size()` of `lambda size=size(): ...` is the module's function, read outside the lambda where the parameter is not yet a name | `lambda-default-in-enclosing-scope` | – | yes |
 | `lambda: repo.find()` reads the enclosing function's local `repo`, a Repo | `lambda-sees-enclosing-local` | – | yes |
 | `key = lambda self: helper()` in a class body calls the module's helper, not the class's method of the name | `lambda-in-class-skips-class-scope` | – | yes |
 | a name bound by unpacking a tuple of constructions has the type of its own element | `tuple-unpacking-names-each-value` | – | yes |
@@ -337,15 +337,15 @@ Found by: the specification 36, a compiler 7, comparison 0, the grammar 1, the l
 | an `as` pattern binds the subject, narrowed by the class pattern, and the guard and the block use it | `match-as-pattern-and-guard` | 3.10– | yes |
 | `case Circle(radius=r):` is a reference to the class Circle | `match-class-pattern-names-the-class` | 3.10– | yes |
 | `case Mode.FAST:` is a use of Mode, not of another enum with a member of that name | `match-value-pattern-names-the-enum` | 3.10– | yes |
-| `case Holder(a, b):` binds a and b to the attributes `__match_args__` lists, so `a.find()` is the first attribute's type's method | `match-args-types-positional-captures` | 3.10– | **no**: no run -calls-> Repo.find; run -calls-> Other.find |
+| `case Holder(a, b):` binds a and b to the attributes `__match_args__` lists, so `a.find()` is the first attribute's type's method | `match-args-types-positional-captures` | 3.10– | yes |
 | `async with Manager() as r:` binds r to what `Manager.__aenter__` returns, so `r.find()` is that type's method, never the manager's own | `async-with-target-is-the-aenter-result` | – | yes |
 | `await fetch()` is a call of the `async def fetch` | `await-calls-the-coroutine-function` | – | yes |
 | a loop variable of `async for` over `AsyncIterator[T]` is a T | `async-for-over-annotated-iterator` | – | yes |
 | `make()` of a function whose `return` constructs a Repo has Repo's methods, with no annotation | `unannotated-return-types-the-call` | – | yes |
 | a loop variable over the call of a generator function annotated `Iterator[T]` is a T | `for-over-a-generator-call` | – | yes |
 | `raise NotFound from Original` is a reference to NotFound and to Original | `raise-from-names-both` | – | yes |
-| in a match statement a bare name pattern binds a local (it does not read the imported constant of that name), while a dotted name pattern reads the attribute | `python-match-bare-name-captures-dotted-name-reads` | 3.10– | **no**: no classify -reads-> consts.py:LIMIT |
-| the class named by a dotted class pattern is the class of the imported module, not a same-named class elsewhere | `python-class-pattern-dotted-class` | 3.10– | **no**: no describe -references-> shapes.py:Circle |
+| in a match statement a bare name pattern binds a local (it does not read the imported constant of that name), while a dotted name pattern reads the attribute | `python-match-bare-name-captures-dotted-name-reads` | 3.10– | yes |
+| the class named by a dotted class pattern is the class of the imported module, not a same-named class elsewhere | `python-class-pattern-dotted-class` | 3.10– | yes |
 | the call after `yield from` is bound by the ordinary name resolution: the imported function | `python-yield-from-call-binds-import` | – | yes |
 
 ### javascript (31 of 31)
@@ -2111,4 +2111,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-1790 of 1823 rules hold
+1819 of 1823 rules hold

@@ -725,7 +725,15 @@ impl State {
             self.push(n, RefKind::Write, path.clone(), "mutate");
         }
         // (the object of `a.b` is read on the way to `b`: no value of its own)
-        let ctx = if MEMBER_KINDS.contains(&pk) { "object" } else { "read" };
+        let ctx = if MEMBER_KINDS.contains(&pk) {
+            "object"
+        } else if python_default(n, anc) {
+            // (read where the `def` is written: the resolver looks it up in
+            // the scope around the function)
+            "default"
+        } else {
+            "read"
+        };
         self.push(n, RefKind::Read, path, ctx);
     }
 
@@ -826,6 +834,10 @@ impl State {
                     known.insert(a.as_str());
                 }
                 known.extend(imp.module.rsplit(['.', '/', ':']).next());
+                // (Python `import pkg.m` binds `pkg`)
+                if crate::parse::current() == Some(crate::lang::Lang::Python) {
+                    known.extend(imp.module.split('.').next());
+                }
             }
         }
         let star = imports.iter().any(|i| i.form == crate::facts::ImportForm::Wildcard);
@@ -1209,6 +1221,29 @@ fn calls_mutator<'t>(n: Node<'t>, src: &[u8], anc: &[Node<'t>]) -> bool {
         }
         cur = call;
         i += 2;
+    }
+    false
+}
+
+/// `n` is (in) a Python parameter's default value: evaluated when the
+/// `def` runs, in the scope around it (Language Reference 8.7).
+pub(crate) fn python_default(n: Node, anc: &[Node]) -> bool {
+    if crate::parse::current() != Some(crate::lang::Lang::Python) {
+        return false;
+    }
+    let mut child = n;
+    for i in 0..anc.len() {
+        let Some(a) = up(anc, i) else { return false };
+        match a.kind_str() {
+            "default_parameter" | "typed_default_parameter" => {
+                // (a lambda's defaults are read in the function around it,
+                // whose scope the use already has)
+                return a.by_field("value").is_some_and(|v| v.id() == child.id())
+                    && up(anc, i + 1).is_some_and(|l| l.kind_str() == "parameters");
+            }
+            "function_definition" | "lambda" | "class_definition" | "module" => return false,
+            _ => child = a,
+        }
     }
     false
 }

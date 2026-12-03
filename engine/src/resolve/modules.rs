@@ -309,8 +309,22 @@ impl ModuleSystems {
                     if let Some(last) = parts.last() {
                         m.py_by_last.entry(last.clone()).or_default().push(parts.clone());
                     }
-                    // a .py next to a .pyi: the module is the .py
-                    m.py_parts.entry(parts).or_insert(fi);
+                    // a .py next to a .pyi: the module is the .py; a package
+                    // before a module of its name in one directory
+                    // (`pkg/__init__.py` over `pkg.py`: FileFinder looks for
+                    // the directory first)
+                    let package = stem.ends_with("__init__");
+                    match m.py_parts.entry(parts) {
+                        std::collections::hash_map::Entry::Vacant(v) => {
+                            v.insert(fi);
+                        }
+                        std::collections::hash_map::Entry::Occupied(mut o) => {
+                            let had = p.files[*o.get()].path.rsplit_once('.').map(|x| x.0);
+                            if package && !had.is_some_and(|h| h.ends_with("__init__")) {
+                                o.insert(fi);
+                            }
+                        }
+                    }
                     let mut d = dir_of(path);
                     while !d.is_empty() {
                         m.py_dirs.insert(d.to_string());
