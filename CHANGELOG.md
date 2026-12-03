@@ -107,6 +107,16 @@ All notable changes to this project are documented here. The format is based on
   In Ruby a bare call no longer guesses a module method of the same name.
 
 ### Changed
+- **Java scopes, arrays, `var` and inheritance from the sweep's cases**
+  (native engine): a Java local holds from its declaration to the end of its
+  block, a `for` variable in its loop, an enhanced `for` variable in the body
+  only, an exception parameter in its catch block and a resource in its try
+  block; a pattern variable holds where its match is true (the `if` or `?:`
+  branch, the case rule; negated, the `else` branch or after the `if`); `xs[i]`
+  and `Item r[]` give an element of the array, `var x = new T<…>()` and
+  `try (var r = open())` the type of the value; a subclass inherits no
+  `private` member and an implementing class no `static` interface method.
+  34 of the 69 open Java cases hold (1663 of 1698 in all).
 - **Java overloads by typed literals and JDK values** (native engine): a
   floating literal is a `double` (`1.0f` a `float`, `5L` a `long`), a cast to
   a primitive is that primitive, a JDK class's constant or static method has

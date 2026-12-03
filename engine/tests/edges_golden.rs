@@ -6277,3 +6277,87 @@ fn java_a_lambda_s_shape_takes_its_overload() {
         assert_eq!(picked, [&(from.to_string(), to.to_string())], "{from}: {got:#?}");
     }
 }
+
+/// Java scopes (JLS 6.3): a local holds from its declaration to the end of
+/// its block, a `for` variable in its loop, an enhanced `for` variable in the
+/// body only (not the expression iterated), an exception parameter in its
+/// catch block, a resource in the try block; elsewhere the name is the
+/// field's.
+#[test]
+fn java_locals_hold_in_their_block_from_their_declaration() {
+    let got = call_ids("java-local-scopes", &[
+        ("Repo.java", "class Repo implements AutoCloseable {\n  int find() { return 1; }\n  Repo[] all() { return null; }\n  public void close() {}\n}\n"),
+        ("Other.java", "class Other {\n  int find() { return 2; }\n  Repo[] all() { return null; }\n}\n"),
+        ("Err.java", "class Err extends Exception {\n  int find() { return 3; }\n}\n"),
+        ("A.java", "class A {\n  Other f = new Other();\n  void before() { f.find(); Repo f = new Repo(); }\n  void block() { { Repo f = new Repo(); } f.find(); }\n  void loop() { for (Repo f = new Repo(); false;) {} f.find(); }\n  void each() { for (Repo f : f.all()) {} }\n  void thrower() throws Err {}\n  void caught() { try { thrower(); } catch (Err f) { f.find(); } }\n  void resource() { try (Repo f = new Repo()) {} catch (RuntimeException x) { f.find(); } }\n}\n"),
+    ]);
+    for (from, to) in [
+        (".before()", "other_other_find"),
+        (".block()", "other_other_find"),
+        (".loop()", "other_other_find"),
+        (".each()", "other_other_all"),
+        (".caught()", "err_err_find"),
+        (".resource()", "other_other_find"),
+    ] {
+        assert!(got.contains(&(from.to_string(), to.to_string())), "{from} -> {to}: {got:#?}");
+    }
+    for (from, to) in [(".before()", "repo_repo_find"), (".each()", "repo_repo_all")] {
+        assert!(!got.contains(&(from.to_string(), to.to_string())), "{from} -> {to}: {got:#?}");
+    }
+}
+
+/// Java pattern variables (JLS 6.3.1): where the match is true — the `if`
+/// branch, the `?:` branch, the case rule — and, negated, the `else` branch
+/// or after an `if` that has none; in the other branch the name is the
+/// field's.
+#[test]
+fn java_pattern_variables_hold_where_the_match_is_true() {
+    let got = call_ids("java-pattern-scopes", &[
+        ("Item.java", "class Item {\n  int go() { return 1; }\n}\n"),
+        ("Other.java", "class Other {\n  int go() { return 2; }\n}\n"),
+        ("U.java", "class U {\n  Other s;\n  int branch(Object o) { if (o instanceof Item s) { return 0; } else { return s.go(); } }\n  int cond(Object o) { return o instanceof Item s ? 0 : s.go(); }\n  int label(Object o) { return switch (o) { case Item s -> s.go(); default -> 0; }; }\n  int negated(Object o) { if (!(o instanceof Item s)) { return 0; } return s.go(); }\n}\n"),
+    ]);
+    for (from, to) in [
+        (".branch()", "other_other_go"),
+        (".cond()", "other_other_go"),
+        (".label()", "item_item_go"),
+        (".negated()", "item_item_go"),
+    ] {
+        assert!(got.contains(&(from.to_string(), to.to_string())), "{from} -> {to}: {got:#?}");
+    }
+    assert!(!got.contains(&(".label()".to_string(), "other_other_go".to_string())), "{got:#?}");
+}
+
+/// Java: `xs[i]` is an element of the array (`Item[] xs`, `Item xs[]`), and a
+/// `var` is the type of the creation or the value it is given.
+#[test]
+fn java_arrays_and_var_give_their_types() {
+    let got = call_ids("java-arrays-var", &[
+        ("Item.java", "import java.util.ArrayList;\nclass Item implements AutoCloseable {\n  int label() { return 1; }\n  public void close() {}\n}\n"),
+        ("U.java", "import java.util.ArrayList;\nclass U {\n  Item open() { return null; }\n  int param(Item[] xs) { return xs[0].label(); }\n  int brackets(int i) { Item r[] = new Item[2]; return r[i].label(); }\n  int created() { var xs = new ArrayList<Item>(); return xs.get(0).label(); }\n  int resource() throws Exception { try (var r = open()) { return r.label(); } }\n}\n"),
+    ]);
+    for from in [".param()", ".brackets()", ".created()", ".resource()"] {
+        assert!(
+            got.contains(&(from.to_string(), "item_item_label".to_string())),
+            "{from}: {got:#?}"
+        );
+    }
+}
+
+/// Java: a subclass inherits no `private` member of its base (JLS 8.2) and an
+/// implementing class no `static` method of an interface (JLS 8.4.8): a bare
+/// name in a class nested in another is then the outer class's.
+#[test]
+fn java_private_and_interface_static_members_are_not_inherited() {
+    let got = call_ids("java-not-inherited", &[
+        ("Base.java", "class Base {\n  private int size() { return 1; }\n}\n"),
+        ("Maker.java", "interface Maker {\n  static int make() { return 2; }\n}\n"),
+        ("A.java", "class A {\n  int size() { return 3; }\n  int make() { return 4; }\n  class Inner extends Base implements Maker {\n    int run() { return size() + make(); }\n  }\n}\n"),
+    ]);
+    for to in ["a_a_size", "a_a_make"] {
+        assert!(got.contains(&(".run()".to_string(), to.to_string())), "{to}: {got:#?}");
+    }
+    for to in ["base_base_size", "maker_maker_make"] {
+        assert!(!got.contains(&(".run()".to_string(), to.to_string())), "{to}: {got:#?}");
+    }
+}

@@ -1,5 +1,5 @@
 {
- "passed": 1629,
+ "passed": 1663,
  "total": 1698,
  "cases": [
   {
@@ -9118,14 +9118,8 @@
   },
   {
    "id": "java/pattern-variable-not-in-the-else-branch",
-   "ok": false,
-   "missing": [
-    [
-     "U.run",
-     "calls",
-     "app/B.java:B.go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9142,75 +9136,33 @@
   },
   {
    "id": "java/pattern-variable-in-a-conditional",
-   "ok": false,
-   "missing": [
-    [
-     "U.run",
-     "calls",
-     "app/B.java:B.go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "java/pattern-variable-in-a-case-label",
-   "ok": false,
-   "missing": [
-    [
-     "U.run",
-     "calls",
-     "app/A.java:A.go"
-    ]
-   ],
-   "unwanted": [
-    [
-     "U.run",
-     "calls",
-     "app/B.java:B.go"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "java/field-before-the-local-declaration",
-   "ok": false,
-   "missing": [
-    [
-     "U.run",
-     "calls",
-     "app/B.java:B.go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "java/for-variable-ends-with-the-loop",
-   "ok": false,
-   "missing": [
-    [
-     "U.run",
-     "calls",
-     "app/B.java:B.go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "java/catch-parameter-ends-with-the-block",
-   "ok": false,
-   "missing": [
-    [
-     "U.run",
-     "calls",
-     "app/Fail.java:Fail.go"
-    ]
-   ],
-   "unwanted": [
-    [
-     "U.run",
-     "calls",
-     "app/B.java:B.go"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "java/sibling-loops-redeclare-a-name",
@@ -9364,21 +9316,9 @@
   },
   {
    "id": "java/private-method-is-not-inherited",
-   "ok": false,
-   "missing": [
-    [
-     "U.Sub.run",
-     "calls",
-     "U.m"
-    ]
-   ],
-   "unwanted": [
-    [
-     "U.Sub.run",
-     "calls",
-     "U.Base.m"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "java/outer-field",
@@ -9436,14 +9376,8 @@
   },
   {
    "id": "java/while-pattern-variable-body-only",
-   "ok": false,
-   "missing": [
-    [
-     "Wh.f",
-     "calls",
-     "app/Wh.java:Wh.Other.visit"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9496,21 +9430,9 @@
   },
   {
    "id": "java/private-method-not-inherited",
-   "ok": false,
-   "missing": [
-    [
-     "A.Inner.run",
-     "calls",
-     "A.size"
-    ]
-   ],
-   "unwanted": [
-    [
-     "A.Inner.run",
-     "calls",
-     "Base.size"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "java/field-hides-inherited-field",
@@ -9526,21 +9448,9 @@
   },
   {
    "id": "java/private-field-not-inherited",
-   "ok": false,
-   "missing": [
-    [
-     "A.Inner.run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "A.Inner.run",
-     "calls",
-     "Other.find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "java/constant-inherited-by-two-paths",
@@ -9674,21 +9584,9 @@
   },
   {
    "id": "java/interface-static-method-not-inherited",
-   "ok": false,
-   "missing": [
-    [
-     "A.Inner.run",
-     "calls",
-     "A.make"
-    ]
-   ],
-   "unwanted": [
-    [
-     "A.Inner.run",
-     "calls",
-     "Maker.make"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "java/interface-field-hides-superinterface-field",
@@ -9818,11 +9716,6 @@
      "A.run",
      "calls",
      "Beta.beta"
-    ],
-    [
-     "A.run",
-     "references",
-     "Beta"
     ]
    ],
    "unwanted": []
@@ -9877,26 +9770,14 @@
   },
   {
    "id": "java/array-component-is-the-element-type",
-   "ok": false,
-   "missing": [
-    [
-     "A.run",
-     "calls",
-     "Item.label"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "java/exception-parameter-is-its-declared-type",
-   "ok": false,
-   "missing": [
-    [
-     "A.run",
-     "calls",
-     "AppException.code"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9973,21 +9854,9 @@
   },
   {
    "id": "java/private-method-of-the-base-is-not-a-member",
-   "ok": false,
-   "missing": [
-    [
-     "Outer.Inner.run",
-     "calls",
-     "Outer.helper"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Outer.Inner.run",
-     "calls",
-     "Base.helper"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "java/private-method-is-no-candidate-of-the-subclass",
@@ -10009,21 +9878,9 @@
   },
   {
    "id": "java/private-field-of-the-base-is-not-a-member",
-   "ok": false,
-   "missing": [
-    [
-     "Outer.Inner.run",
-     "reads",
-     "Outer.x"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Outer.Inner.run",
-     "reads",
-     "Base.x"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "java/explicit-type-arguments-count-selects-the-generic-method",
@@ -10123,21 +9980,9 @@
   },
   {
    "id": "java/interface-static-not-inherited",
-   "ok": false,
-   "missing": [
-    [
-     "Outer.Inner.run",
-     "calls",
-     "app/Outer.java:Outer.helper"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Outer.Inner.run",
-     "calls",
-     "app/I.java:I.helper"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "java/class-method-before-interface-default",
@@ -10231,14 +10076,8 @@
   },
   {
    "id": "java/array-access-gives-the-element-type",
-   "ok": false,
-   "missing": [
-    [
-     "Host.run",
-     "calls",
-     "app/Item.java:Item.size"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10279,14 +10118,8 @@
   },
   {
    "id": "java/intersection-cast-names-both-types",
-   "ok": false,
-   "missing": [
-    [
-     "Host.run",
-     "references",
-     "app/Sized.java:Sized"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10410,38 +10243,15 @@
   },
   {
    "id": "java/switch-pattern-binding-hides-a-field",
-   "ok": false,
-   "missing": [
-    [
-     "U.go",
-     "calls",
-     "app/Item.java:Item.size"
-    ],
-    [
-     "U.go",
-     "references",
-     "app/Item.java:Item"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "java/record-pattern-binding-hides-a-field",
-   "ok": false,
-   "missing": [
-    [
-     "U.go",
-     "calls",
-     "app/Item.java:Item.size"
-    ]
-   ],
-   "unwanted": [
-    [
-     "U.go",
-     "reads",
-     "app/U.java:U.item"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "java/for-each-var",
@@ -10451,14 +10261,8 @@
   },
   {
    "id": "java/try-resource-var",
-   "ok": false,
-   "missing": [
-    [
-     "A.run",
-     "calls",
-     "app/Repo.java:Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10469,26 +10273,14 @@
   },
   {
    "id": "java/var-generic-initializer",
-   "ok": false,
-   "missing": [
-    [
-     "A.run",
-     "calls",
-     "app/Repo.java:Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "java/declarator-brackets",
-   "ok": false,
-   "missing": [
-    [
-     "A.run",
-     "calls",
-     "app/Repo.java:Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10499,50 +10291,26 @@
   },
   {
    "id": "java/local-scope-starts-at-declaration",
-   "ok": false,
-   "missing": [
-    [
-     "A.run",
-     "calls",
-     "app/Other.java:Other.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "java/block-ends-scope",
-   "ok": false,
-   "missing": [
-    [
-     "A.run",
-     "calls",
-     "app/Other.java:Other.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "java/for-init-scope",
-   "ok": false,
-   "missing": [
-    [
-     "A.run",
-     "calls",
-     "app/Other.java:Other.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "java/for-each-scope",
-   "ok": false,
-   "missing": [
-    [
-     "A.run",
-     "calls",
-     "app/Other.java:Other.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10559,14 +10327,8 @@
   },
   {
    "id": "java/catch-parameter-scope",
-   "ok": false,
-   "missing": [
-    [
-     "A.run",
-     "calls",
-     "app/Err.java:Err.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10583,14 +10345,8 @@
   },
   {
    "id": "java/try-resource-scope",
-   "ok": false,
-   "missing": [
-    [
-     "A.run",
-     "calls",
-     "app/Other.java:Other.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10613,21 +10369,9 @@
   },
   {
    "id": "java/switch-pattern-variable",
-   "ok": false,
-   "missing": [
-    [
-     "A.run",
-     "calls",
-     "app/Repo.java:Repo.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "A.run",
-     "calls",
-     "app/Other.java:Other.find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "java/record-pattern-nested-var",
@@ -10649,26 +10393,14 @@
   },
   {
    "id": "java/record-pattern-type-use",
-   "ok": false,
-   "missing": [
-    [
-     "A.run",
-     "calls",
-     "app/Other.java:Other.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "java/pattern-variable-scope-negation",
-   "ok": false,
-   "missing": [
-    [
-     "A.run",
-     "calls",
-     "app/Other.java:Other.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10697,14 +10429,8 @@
   },
   {
    "id": "java/java-enhanced-for-expression-outside-variable",
-   "ok": false,
-   "missing": [
-    [
-     "Loop.m",
-     "calls",
-     "app/Repo.java:Repo.items"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10715,21 +10441,9 @@
   },
   {
    "id": "java/java-switch-rule-block-local-not-shared",
-   "ok": false,
-   "missing": [
-    [
-     "Sw.m",
-     "calls",
-     "app/Repo.java:Repo.go"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Sw.m",
-     "calls",
-     "app/Item.java:Item.go"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "java/java-pattern-variable-after-negated-if",

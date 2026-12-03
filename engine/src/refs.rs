@@ -197,6 +197,7 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
             | "indexing_expression"
             | "subscript"
             | "element_reference"
+            | "array_access"
     ) {
         let object = ["object", "operand", "value", "expression", "array"]
             .iter()
@@ -3029,6 +3030,82 @@ type Bound = (String, Vec<String>, bool, Option<(usize, usize)>);
 /// pattern that writes no name (`x is Foo`) binds none. The range is where
 /// the name holds when that is narrower than the block around: a `match`
 /// arm's bindings are the arm's (r[names.scopes.pattern-bindings.match-arm]).
+/// Where a Java pattern variable is in scope (JLS 6.3.1): of an `instanceof`
+/// in the condition of an `if`, `while` or `?:`, the branch its match is true
+/// in; negated (`!(o instanceof T t)`), the `else` branch, or after an `if` or
+/// `while` that has none (`(start, 0)`: to the end of the block around). Of a
+/// pattern elsewhere (an argument, a `return`): nothing narrower than the
+/// block (`None`).
+fn java_pattern_scope(inst: Node, anc: &[Node]) -> Option<(usize, usize)> {
+    let mut negated = false;
+    let mut conjunct = false;
+    let mut from = inst;
+    for a in anc.iter().rev() {
+        match a.kind_str() {
+            "parenthesized_expression" => {}
+            "unary_expression" => {
+                if a.by_field("operator").map(|o| o.kind_str()) != Some("!") {
+                    return None;
+                }
+                negated = !negated;
+            }
+            "binary_expression" => {
+                let op = a.by_field("operator").map(|o| o.kind_str());
+                // `a && b`: true in b and where the whole is; `a || b`: false
+                // in b and where the whole is false
+                match op {
+                    Some("&&") if !negated => conjunct = true,
+                    Some("||") if negated => conjunct = true,
+                    _ => return None,
+                }
+            }
+            "if_statement" | "while_statement" | "ternary_expression" => {
+                if a.by_field("condition").map(|c| c.id()) != Some(from.id()) {
+                    return None;
+                }
+                let then = a.by_field("consequence").or_else(|| a.by_field("body"));
+                let other = a.by_field("alternative");
+                return if !negated {
+                    then.map(|t| (inst.start_byte(), t.end_byte()))
+                } else if let Some(o) = other {
+                    Some((o.start_byte(), o.end_byte()))
+                } else if a.kind_str() == "ternary_expression" || conjunct {
+                    None
+                } else {
+                    Some((a.end_byte(), 0))
+                };
+            }
+            _ => return None,
+        }
+        from = *a;
+    }
+    None
+}
+
+/// The scope of a Java type or record pattern's variable: the switch rule or
+/// group of its case label (JLS 6.3.3), or that of the `instanceof` it is
+/// written in.
+fn java_pattern_home(anc: &[Node]) -> Option<(usize, usize)> {
+    for (i, a) in anc.iter().enumerate().rev() {
+        match a.kind_str() {
+            "switch_label" => {
+                let rule = anc[..i].iter().rev().find(|r| {
+                    matches!(r.kind_str(), "switch_rule" | "switch_block_statement_group")
+                })?;
+                return Some((a.start_byte(), rule.end_byte()));
+            }
+            "instanceof_expression" => return java_pattern_scope(*a, &anc[..i]),
+            "pattern"
+            | "type_pattern"
+            | "record_pattern"
+            | "record_pattern_body"
+            | "record_pattern_component" => {}
+            _ => return None,
+        }
+    }
+    None
+}
+
 fn bound_by_pattern(n: Node, src: &[u8], anc: &[Node]) -> Vec<Bound> {
     let mut out: Vec<Bound> = Vec::new();
     // Go `switch v := x.(type) { case *Repo: … }`: in a clause of one type v
@@ -3074,15 +3151,91 @@ fn bound_by_pattern(n: Node, src: &[u8], anc: &[Node]) -> Vec<Bound> {
             out.push((name, ty, true, None));
         }
     };
+    let java = crate::parse::current() == Some(crate::lang::Lang::Java);
     match n.kind_str() {
         // Scala `case r: Repo =>`, Java `try (Repo r = open())`
         "typed_pattern" => typed(n.by_field("type"), n.by_field("pattern"), &mut out),
-        "resource" => typed(n.by_field("type"), n.by_field("name"), &mut out),
+        "resource" => {
+            typed(n.by_field("type"), n.by_field("name"), &mut out);
+            // `try (var r = open())`: what its value is
+            let var = n.by_field("type").is_some_and(|t| text(t, src) == "var");
+            if let (true, Some(name), Some(value)) = (var, n.by_field("name"), n.by_field("value"))
+            {
+                if let Some(path) =
+                    value_type(value, src).filter(|p| p.first().is_some_and(|h| h != UNKNOWN))
+                {
+                    out.push((text(name, src), path, false, None));
+                }
+            }
+            // Java: the rest of the resources and the try block, never a
+            // catch or finally block (JLS 14.20.3)
+            if java {
+                let body = anc
+                    .iter()
+                    .rev()
+                    .find(|a| a.kind_str() == "try_with_resources_statement")
+                    .and_then(|t| t.by_field("body"));
+                if let Some(body) = body {
+                    for b in &mut out {
+                        b.3 = Some((n.start_byte(), body.end_byte()));
+                    }
+                }
+            }
+        }
         "enhanced_for_statement" | "foreach_statement" => {
             let name = n.by_field("name").or_else(|| n.by_field("left"));
             typed(n.by_field("type"), name, &mut out);
+            // Java: the loop's body, not the expression iterated (JLS 14.14.2)
+            if let Some(body) = n.by_field("body").filter(|_| java) {
+                for b in &mut out {
+                    b.3 = Some((body.start_byte(), body.end_byte()));
+                }
+            }
         }
-        "instanceof_expression" => typed(n.by_field("right"), n.by_field("name"), &mut out),
+        "instanceof_expression" => {
+            typed(n.by_field("right"), n.by_field("name"), &mut out);
+            if java {
+                let range = java_pattern_scope(n, anc);
+                for b in &mut out {
+                    b.3 = range;
+                }
+            }
+        }
+        // Java `case Repo r ->`, `o instanceof Box(Repo r)`: the type, then
+        // the name, with no field names
+        "type_pattern" | "record_pattern_component" if java => {
+            let named = kids(n);
+            let name = named.last().copied().filter(|x| x.kind_str() == "identifier");
+            let ty = named.first().copied().filter(|t| t.kind_str() != "identifier");
+            if named.len() == 2 {
+                typed(ty, name, &mut out);
+            }
+            let range = java_pattern_home(anc);
+            for b in &mut out {
+                b.3 = range;
+            }
+        }
+        // Java `catch (Fail e) { … }`: the catch block (JLS 14.20); a
+        // multi-catch's type is the alternatives' lub, which is not written
+        "catch_formal_parameter" if java => {
+            let types: Vec<Node> = kids(n)
+                .into_iter()
+                .filter(|c| c.kind_str() == "catch_type")
+                .flat_map(kids)
+                .collect();
+            if let [one] = types.as_slice() {
+                typed(Some(*one), n.by_field("name"), &mut out);
+            }
+            let body = anc
+                .last()
+                .filter(|c| c.kind_str() == "catch_clause")
+                .and_then(|c| c.by_field("body"));
+            if let Some(body) = body {
+                for b in &mut out {
+                    b.3 = Some((body.start_byte(), body.end_byte()));
+                }
+            }
+        }
         "declaration_pattern" => {
             let csharp = crate::parse::current() == Some(crate::lang::Lang::CSharp);
             let implicit =
@@ -5222,6 +5375,12 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 } else {
                     n.by_field("type").into_iter().collect()
                 }
+            } else if n.kind_str() == "cast_expression"
+                && facts.lang == Some(crate::lang::Lang::Java)
+            {
+                // (Java `(A & B) x`: each type of the intersection)
+                let mut cursor = n.walk();
+                n.children_by_field_name("type", &mut cursor).collect()
             } else if let Some(t) = n.by_field("type").or_else(|| n.by_field("right")) {
                 vec![t]
             } else if n.kind_str() == "catch_clause" {
@@ -5230,7 +5389,10 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 // (after the value tested: what is left that writes a type)
                 let tested = usize::from(
                     !(n.kind_str().starts_with("catch")
-                        || matches!(n.kind_str(), "type_test" | "typeof_expression")),
+                        || matches!(
+                            n.kind_str(),
+                            "type_test" | "typeof_expression" | "type_pattern"
+                        )),
                 );
                 ks.into_iter()
                     .skip(tested)
@@ -5724,6 +5886,17 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                         path = of;
                     }
                 }
+                // Java `var xs = new ArrayList<Repo>();`: the type the
+                // creation writes, its arguments included (JLS 14.4.1)
+                let mut declared = declared;
+                let mut written = n;
+                if let Some(made) = java_var_creation(n, src) {
+                    if let Some(p) = made.by_field("type").and_then(|t| first_type(t, src)) {
+                        path = p;
+                        declared = true;
+                        written = made;
+                    }
+                }
                 locals.push(Local {
                     name,
                     path,
@@ -5739,16 +5912,20 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                         .and_then(|v| returned_path(v, src)),
                     given,
                     elem: if declared {
-                        written_elem(n, src)
+                        written_elem(written, src)
                     } else {
                         rust_array_value_elem(n, src)
                     },
                     value_args,
-                    sealed: declared && written_sealed(n, src),
-                    keyed: declared && written_keyed(n, src),
-                    targs: if declared { written_targs(n, src) } else { Vec::new() },
-                    targ_elems: if declared { written_targ_elems(n, src) } else { Vec::new() },
-                    key: if declared { written_key(n, src) } else { None },
+                    sealed: declared && written_sealed(written, src),
+                    keyed: declared && written_keyed(written, src),
+                    targs: if declared { written_targs(written, src) } else { Vec::new() },
+                    targ_elems: if declared {
+                        written_targ_elems(written, src)
+                    } else {
+                        Vec::new()
+                    },
+                    key: if declared { written_key(written, src) } else { None },
                     // (C / C++: `std` of `std::x`; Java: a primitive, which
                     // the path of a written type leaves empty, `boolean b`)
                     written_head: if declared
@@ -8934,9 +9111,38 @@ fn rust_array_value_elem(node: Node, src: &[u8]) -> Option<Vec<String>> {
     path_of(first, src)
 }
 
+/// The creation a Java `var` declaration of one variable is given (`var xs
+/// = new ArrayList<Repo>();`), when it makes no anonymous class.
+fn java_var_creation<'t>(n: Node<'t>, src: &[u8]) -> Option<Node<'t>> {
+    if crate::parse::current() != Some(crate::lang::Lang::Java)
+        || n.kind_str() != "local_variable_declaration"
+        || n.by_field("type").is_none_or(|t| text(t, src) != "var")
+    {
+        return None;
+    }
+    let mut cursor = n.walk();
+    let decls: Vec<Node> = n.children_by_field_name("declarator", &mut cursor).collect();
+    let [one] = decls.as_slice() else { return None };
+    one.by_field("value").filter(|v| {
+        v.kind_str() == "object_creation_expression"
+            && !kids(*v).iter().any(|c| c.kind_str() == "class_body")
+    })
+}
+
 /// The element type of the collection a declaration or a parameter is
 /// written as.
 fn written_elem(node: Node, src: &[u8]) -> Option<Vec<String>> {
+    // Java `Repo r[]`: the brackets after the name make the type an array
+    // of the one written (JLS 10.2)
+    if crate::parse::current() == Some(crate::lang::Lang::Java) {
+        let ty = node.by_field("type").filter(|t| t.kind_str() != "array_type");
+        let dims = std::iter::once(node)
+            .chain(node.by_field("declarator"))
+            .any(|n| n.by_field("dimensions").is_some());
+        if let (Some(ty), true) = (ty, dims) {
+            return first_type(ty, src);
+        }
+    }
     let mut places = vec![node];
     places.extend(
         kids(node).into_iter().filter(|c| {
@@ -9212,6 +9418,7 @@ fn indexed(decl: Node, src: &[u8]) -> Option<Vec<String>> {
                 | "indexing_expression"
                 | "subscript"
                 | "element_reference"
+                | "array_access"
         )
     }
     let v = value_node(decl).filter(|v| subscript(*v)).or_else(|| {

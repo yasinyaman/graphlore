@@ -1250,7 +1250,9 @@ construction and method reference, bound by `Trees.getElement`), which
 agrees with all 79 earlier cases. Of the 180 distinct new cases all compiled
 (one only on a second try: the check's compile step failed once) and javac
 contradicted none. The inventory has 391 rules (327 held by a case, 64 not
-followed) and 114 of 114 sections read. The engine held 111 of the 180.
+followed) and 114 of 114 sections read. The engine held 111 of the 180;
+the fixes that followed (block and pattern scopes, arrays, `var`, members
+no subclass inherits) bring it to 145.
 
 Rust, the third: the Reference file by file (one section per file, a rule
 id going to the file of its longest prefix) and rustc's resolver

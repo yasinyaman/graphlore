@@ -4268,9 +4268,11 @@ impl<'a> Project<'a> {
 
     /// The type of a local name or parameter seen from `d`.
     fn local_type(&self, f: usize, d: Option<usize>, name: &str) -> Option<(DefRef, Confidence)> {
-        // Go, C#: a local of a block the use is not written in (`if x :=
-        // f(); …` ended with the `if`, `{ var y = … }`) types nothing there
-        if matches!(self.family[f], Some(Family::Go | Family::CSharp))
+        // Go, C#, Java: a local of a block the use is not written in (`if x
+        // := f(); …` ended with the `if`, `{ var y = … }`), or one declared
+        // after the use (Java), types nothing there
+        if (matches!(self.family[f], Some(Family::Go | Family::CSharp))
+            || self.files.decl(f).lang() == Some(Lang::Java))
             && (*self.site.borrow()).is_some_and(|(sf, _)| sf == f)
             && !self.is_local_name(f, d, name)
         {
@@ -5832,10 +5834,14 @@ impl<'a> Project<'a> {
                 // it is declared with outside it, and a parameter's is the
                 // body: the spec's Declarations and scope)
                 let go = self.family[f] == Some(Family::Go);
+                // (Java: from its declarator on, its own value included:
+                // JLS 6.3)
+                let java = self.files.decl(f).lang() == Some(Lang::Java);
                 let in_scope = |at: usize, i: usize| {
                     let l = &locals[i];
                     (l.until == 0 || at < l.until)
                         && (!go || (l.byte <= at && (l.declared || l.after == 0 || l.after <= at)))
+                        && (!java || l.byte <= at)
                 };
                 if at.is_none_or(|at| each.any(|i| in_scope(at, i))) {
                     return true;
@@ -6483,7 +6489,25 @@ impl<'a> Project<'a> {
             }
             return None;
         }
-        self.bases(c).into_iter().find_map(|b| self.class_member(b, name, depth - 1))
+        self.bases(c)
+            .into_iter()
+            .find_map(|b| self.class_member(b, name, depth - 1).filter(|m| self.java_inherited(*m)))
+    }
+
+    /// Java: whether a subclass or an implementing class inherits member `m`
+    /// of its base: never a `private` member (JLS 8.2), nor a `static` method
+    /// of an interface (JLS 8.4.8, 9.4.1).
+    fn java_inherited(&self, m: DefRef) -> bool {
+        if self.files.decl(m.0).lang() != Some(Lang::Java) {
+            return true;
+        }
+        let d = self.def(m);
+        if d.private {
+            return false;
+        }
+        !(d.is_static
+            && d.kind.is_callable()
+            && d.parent.is_some_and(|p| self.def((m.0, p)).kind == DefKind::Interface))
     }
 
     /// A method a blanket impl supplies when the receiver's concrete type
