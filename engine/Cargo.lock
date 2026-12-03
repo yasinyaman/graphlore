@@ -104,7 +104,7 @@ dependencies = [
 
 [[package]]
 name = "graphlore-engine"
-version = "0.5.82"
+version = "0.5.83"
 dependencies = [
  "bincode",
  "ignore",

@@ -168,6 +168,19 @@ All notable changes to this project are documented here. The format is based on
   project for legacy route-only files.
 
 ### Fixed
+- **An `UPDATE` or `REPLACE` at the very start of a string is read as SQL**
+  (native engine 0.5.83). The reader took a literal's prefix letters off
+  (`f"…"`, `rb'…'`) and went on past the quote, so a statement that begins with
+  one of `r f b u` lost its first letter: `"UPDATE orders SET status = ?"` and
+  `"REPLACE INTO orders …"` were no statement, and their function had no
+  `writes` edge to the table. `INSERT`, `SELECT` and `DELETE` were read, and so
+  was an `UPDATE` after a space or a newline. Letters are now a prefix only
+  before the opening quote. A project that updates its tables gains those
+  `writes` edges, and with them the coupling pairs and `couples_with` edges of
+  the writers: on Django's sources 4 edges and 2 tables (`schema_node`,
+  `sqlite_sequence`), on goose, datasette and sqlite-utils 2, 2 and 1, every
+  one a real `UPDATE`. The engine's version keys the facts cache, so the first
+  `update=True` after the upgrade reads every file again.
 - **Rust graphs no longer regress against the published engine 0.5.81**
   (native engine 0.5.82). On ripgrep, read against
   rust-analyzer's SCIP index, precision is back to 99.7% (it had fallen to

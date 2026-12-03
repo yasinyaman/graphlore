@@ -187,6 +187,117 @@ fn go_ruby_php_and_c() {
     );
 }
 
+/// A statement that begins the literal with a letter a string prefix can be
+/// (`UPDATE`, `REPLACE`, `update`, …) is read like any other: only the letters
+/// before the opening quote are a prefix.
+#[test]
+fn a_statement_at_the_start_of_a_literal_keeps_its_first_letter() {
+    let (got, _) = uses(
+        "sql-py",
+        &[(
+            "a.py",
+            "def save(c):\n    c.execute(\"INSERT INTO orders (id) VALUES (?)\", (1,))\n\n\ndef set_status(c, s):\n    c.execute(\"UPDATE orders SET status = ? WHERE id = ?\", (s, 1))\n\n\ndef swap(c, s):\n    c.execute(\"REPLACE INTO orders (id) VALUES (?)\", (s,))\n\n\ndef touch(c):\n    c.execute('update orders set seen = 1 where id = ?', (1,))\n\n\ndef rename(c):\n    c.execute(\"Update orders SET name = ? WHERE id = ?\", (1, 2))\n\n\ndef close(c):\n    c.execute(\"\"\"UPDATE orders SET open = 0 WHERE id = ?\"\"\", (1,))\n\n\ndef padded(c):\n    c.execute(\" UPDATE orders SET pad = 1 WHERE id = ?\", (1,))\n\n\ndef find(c):\n    return c.execute(\"SELECT id FROM orders WHERE id = ?\", (1,))\n",
+        )],
+    );
+    has(
+        &got,
+        &[
+            ("save()", "writes", "table:orders"),
+            ("set_status()", "writes", "table:orders"),
+            ("swap()", "writes", "table:orders"),
+            ("touch()", "writes", "table:orders"),
+            ("rename()", "writes", "table:orders"),
+            ("close()", "writes", "table:orders"),
+            ("padded()", "writes", "table:orders"),
+            ("find()", "reads", "table:orders"),
+        ],
+    );
+    // the prefix of a literal is still no part of the statement
+    let (got, _) = uses(
+        "sql-py-prefix",
+        &[(
+            "a.py",
+            "def find(c):\n    return c.execute(\"SELECT id FROM orders WHERE id = ?\", (1,))\n\n\ndef set_status(c, s, i):\n    c.execute(f\"UPDATE orders SET status = {s} WHERE id = {i}\")\n\n\ndef swap(c):\n    c.execute(r\"REPLACE INTO orders (id) VALUES (?)\", (1,))\n\n\ndef raw(c):\n    c.execute(rb'UPDATE orders SET raw = 1 WHERE id = ?', (1,))\n\n\ndef older(c):\n    c.execute(u\"DELETE FROM orders WHERE id = ?\", (1,))\n\n\ndef both(c, i):\n    c.execute(Rf\"\"\"INSERT INTO orders (id) VALUES ({i})\"\"\")\n",
+        )],
+    );
+    has(
+        &got,
+        &[
+            ("find()", "reads", "table:orders"),
+            ("set_status()", "writes", "table:orders"),
+            ("swap()", "writes", "table:orders"),
+            ("raw()", "writes", "table:orders"),
+            ("older()", "writes", "table:orders"),
+            ("both()", "writes", "table:orders"),
+        ],
+    );
+    let (got, _) = uses(
+        "sql-go",
+        &[
+            ("go.mod", "module example.com/m\n"),
+            (
+                "a.go",
+                "package m\n\nimport \"database/sql\"\n\nfunc Save(db *sql.DB) {\n\tdb.Exec(\"INSERT INTO orders (id) VALUES (?)\", 1)\n}\n\nfunc SetLabel(db *sql.DB, url string) {\n\tdb.Exec(\"UPDATE orders SET label_url = ? WHERE id = ?\", url, 1)\n}\n\nfunc Swap(db *sql.DB) {\n\tdb.Exec(\"REPLACE INTO orders (id) VALUES (?)\", 1)\n}\n\nfunc Ship(db *sql.DB) {\n\tdb.Exec(`UPDATE orders SET shipped = 1 WHERE id = ?`, 1)\n}\n\nfunc Find(db *sql.DB) {\n\tdb.Query(\"SELECT id FROM orders WHERE id = ?\", 1)\n}\n",
+            ),
+        ],
+    );
+    has(
+        &got,
+        &[
+            ("Save()", "writes", "table:orders"),
+            ("SetLabel()", "writes", "table:orders"),
+            ("Swap()", "writes", "table:orders"),
+            ("Ship()", "writes", "table:orders"),
+            ("Find()", "reads", "table:orders"),
+        ],
+    );
+    // C#'s `@` and Rust's `r#` stand before the quote too
+    let (got, _) = uses(
+        "sql-cs",
+        &[(
+            "A.cs",
+            "class Store {\n    void Save(Db db) { db.Execute(\"INSERT INTO orders (id) VALUES (@id)\"); }\n    void SetStatus(Db db) { db.Execute(\"UPDATE orders SET status = @s WHERE id = @id\"); }\n    void Swap(Db db) { db.Execute(@\"REPLACE INTO orders (id) VALUES (@id)\"); }\n    void Ship(Db db) { db.Execute(@\"UPDATE orders SET shipped = 1 WHERE id = @id\"); }\n}\n",
+        )],
+    );
+    has(
+        &got,
+        &[
+            (".Save()", "writes", "table:orders"),
+            (".SetStatus()", "writes", "table:orders"),
+            (".Swap()", "writes", "table:orders"),
+            (".Ship()", "writes", "table:orders"),
+        ],
+    );
+    let (got, _) = uses(
+        "sql-rs",
+        &[
+            ("Cargo.toml", "[package]\nname = \"m\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+            (
+                "src/lib.rs",
+                "pub fn save(c: &Conn) {\n    c.execute(\"INSERT INTO orders (id) VALUES (?1)\");\n}\n\npub fn set_status(c: &Conn) {\n    c.execute(\"UPDATE orders SET status = ?1 WHERE id = ?2\");\n}\n\npub fn swap(c: &Conn) {\n    c.execute(r#\"REPLACE INTO orders (id) VALUES (?1)\"#);\n}\n\npub fn ship(c: &Conn) {\n    c.execute(r\"UPDATE orders SET shipped = 1 WHERE id = ?1\");\n}\n",
+            ),
+        ],
+    );
+    has(
+        &got,
+        &[
+            ("save()", "writes", "table:orders"),
+            ("set_status()", "writes", "table:orders"),
+            ("swap()", "writes", "table:orders"),
+            ("ship()", "writes", "table:orders"),
+        ],
+    );
+    // a sentence that begins with the verb is still no statement
+    let (got, _) = uses(
+        "sql-prose",
+        &[(
+            "a.py",
+            "def a():\n    \"\"\"Update the orders set on disk.\"\"\"\n    raise ValueError(\"Update orders first\")\n\n\ndef b():\n    \"\"\"Replace the orders set on disk.\"\"\"\n    raise ValueError(\"Replace orders now\")\n",
+        )],
+    );
+    assert!(!got.iter().any(|(_, _, t)| t.starts_with("table:")), "{got:#?}");
+}
+
 #[test]
 fn orm_models_couple_through_their_table() {
     // two views that never call each other, one writing users, one reading them
