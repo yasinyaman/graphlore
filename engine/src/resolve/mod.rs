@@ -3349,6 +3349,36 @@ impl<'a> Project<'a> {
         (!type_param(d)).then(|| t.clone())
     }
 
+    /// Whether a call the arguments rule `m` out for is a library's: a typed
+    /// language (Java, Kotlin, C#), and the class `m` is a member of, or a
+    /// base of it, has a base the project does not define.
+    fn library_overload_meant(&self, f: usize, d: Option<usize>, m: DefRef, r: &RefFact) -> bool {
+        // (only a call written as one: an operator, indexer or a call the
+        // language makes, `Add` of a collection initializer, has arguments
+        // of its own reading)
+        if !matches!(self.family[m.0], Some(Family::Jvm | Family::CSharp))
+            || r.args.is_none()
+            || r.context != "call"
+            || self.fit(f, d, m, r).is_some()
+        {
+            return false;
+        }
+        let Some(owner) = self.class_of(m.0, self.def(m).parent) else { return false };
+        let mut level = vec![owner];
+        let mut seen = HashSet::new();
+        for _ in 0..6 {
+            level.retain(|c| seen.insert(*c));
+            if level.is_empty() {
+                return false;
+            }
+            if level.iter().any(|c| self.implements_library_type(*c)) {
+                return true;
+            }
+            level = level.iter().flat_map(|c| self.bases(*c)).collect();
+        }
+        false
+    }
+
     /// Whether a path names a callable of the project (its own `size()`,
     /// whatever its result): then no library's result is read for it.
     fn names_project_callable(&self, f: usize, d: Option<usize>, path: &[String]) -> bool {
@@ -13033,7 +13063,15 @@ fn resolve_file(
                     .collect();
                 // one of several that fit alike: each is a guess
                 let conf = if tied.is_empty() { conf } else { Confidence::Inferred };
-                Some((Target::Def(picked[0]), conf))
+                // the one method of the name the arguments rule out, in a
+                // class with a library's base: the library's overload is
+                // the one called (Panache's `count(String, Object...)` beside
+                // the project's `count(List, List, List)`)
+                if tied.is_empty() && p.library_overload_meant(f, scope_def, picked[0], r) {
+                    None
+                } else {
+                    Some((Target::Def(picked[0]), conf))
+                }
             }
             other => other,
         };

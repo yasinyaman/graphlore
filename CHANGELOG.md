@@ -261,6 +261,18 @@ All notable changes to this project are documented here. The format is based on
   project for legacy route-only files.
 
 ### Fixed
+- **A call the project's method cannot take, in a class with a library
+  base, is the library's** (native engine; Java, Kotlin, C#): where the one
+  method of the name has another number of parameters than the call writes
+  arguments and the class (or a base of it) extends a type the project does
+  not define, no edge is written. quarkus-realworld's `count("upper(slug)",
+  slug)` beside its own `count(List, List, List)` is Panache's
+  `count(String, Object...)`.
+- **`benchmarks/oracle_typescript.py` / `oracle_scip.py` leave a read made
+  through an accessor call unjudged**: Lombok's `getSlug()` writes a `reads`
+  of the field, but the name written is the generated getter's, which no
+  source defines; those 41 rows were counted wrong. quarkus-realworld's
+  precision reads 99.0%.
 - **`graphlore_package_apis` reads a Rust file with its crate's default
   features on**, as a build does. A Rust file's imports under
   `#[cfg(feature = "…")]` counted as absent even when the crate's `default`

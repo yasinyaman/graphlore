@@ -6642,6 +6642,11 @@ case("java", "overload-by-a-jdk-supertype-or-null", "a JDK type is a value of it
       ("U.lower", "calls", "app/G.java:G.value@14"), ("U.signed", "calls", "app/G.java:G.value@14"),
       ("U.array", "calls", "app/G.java:G.toJson@10"), ("U.none", "calls", "app/G.java:G.toJson@9")],
      source="JLS 15.12.2.5 (the most specific method), 4.10 (subtyping), 15.15.4 (unary minus); java.lang.Class implements java.lang.reflect.Type, java.io.StringReader extends Reader, java.io.StringWriter extends Writer implements Appendable; gson's Gson.toJson / fromJson, JsonWriter.value (scip-java)")
+case("java", "overload-the-arguments-rule-out-is-the-library-base-s", "a call the project's one method of the name cannot take (one argument, two parameters) in a class with a library's base is the library's overload: no edge to the project's method; a call it can take keeps the edge",
+     JAVA, {"app/Out.java": "package app;\n\nimport java.io.StringWriter;\nimport java.util.List;\n\npublic class Out extends StringWriter {\n    public Out append(List<String> a, List<String> b) { return this; }\n    void text() { append(\"x\"); }\n    void lists(List<String> a) { append(a, a); }\n}\n"},
+     [("Out.lists", "calls", "app/Out.java:Out.append@7")],
+     [("Out.text", "calls", "app/Out.java:Out.append@7")],
+     source="JLS 15.12.2.1 (potentially applicable methods: arity), 8.4.8 (inherited members); java.io.StringWriter.append(CharSequence); quarkus-realworld's ArticleRepositoryPanache.count beside PanacheRepositoryBase.count(String, Object...) (scip-java)")
 
 def _run_scip(cases: list[dict[str, Any]], jobs: int) -> dict[str, dict[str, Any]]:
     def index(c: dict[str, Any]) -> tuple[str, dict[str, Any] | str]:

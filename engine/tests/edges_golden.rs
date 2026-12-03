@@ -6240,3 +6240,17 @@ fn java_jdk_supertypes_and_null_take_their_overload() {
         assert_eq!(picked, [&(from.to_string(), to.to_string())], "{from}: {got:#?}");
     }
 }
+
+/// Java: a written call the project's one method of the name cannot take (two
+/// arguments, three parameters), in a class with a library's base, is the
+/// library's overload: no edge; a call it can take keeps its edge.
+#[test]
+fn java_a_call_the_arguments_rule_out_is_the_library_base_s() {
+    let got = call_ids("java-library-overload", &[
+        ("Base.java", "import io.quarkus.hibernate.orm.panache.PanacheRepositoryBase;\nabstract class Base<E> implements PanacheRepositoryBase<E, Long> {}\n"),
+        ("Repo.java", "import java.util.List;\nclass Repo extends Base<String> {\n  long count(List<String> a, List<String> b, List<String> c) { return 0; }\n  boolean exists(String slug) { return count(\"upper(slug)\", slug) > 0; }\n  long total(List<String> a) { return count(a, a, a); }\n}\n"),
+    ]);
+    let to_count = |from: &str| got.iter().any(|(f, t)| f == from && t == "repo_repo_count");
+    assert!(to_count(".total()"), "{got:#?}");
+    assert!(!to_count(".exists()"), "{got:#?}");
+}
