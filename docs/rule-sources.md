@@ -1252,7 +1252,11 @@ agrees with all 79 earlier cases. Of the 180 distinct new cases all compiled
 contradicted none. The inventory has 391 rules (327 held by a case, 64 not
 followed) and 114 of 114 sections read. The engine held 111 of the 180;
 the fixes that followed (block and pattern scopes, arrays, `var`, members
-no subclass inherits) bring it to 145.
+no subclass inherits, lambdas typed by their target, `super` forms, default
+methods, enum constants' constructors) bring it to 157; five cases had the
+edge's source or relation of another shape than the graph's (a lambda a
+local is given is a definition of its own; a method reference is an
+`indirect_call`) and were corrected, their targets unchanged.
 
 Rust, the third: the Reference file by file (one section per file, a rule
 id going to the file of its longest prefix) and rustc's resolver

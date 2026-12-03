@@ -6701,7 +6701,7 @@ case('java', 'sibling-loops-redeclare-a-name', 'two `for` loops that do not cont
      source='JLS 6.4 (local variables with the same name may be declared in two separate blocks or for statements)')
 case('java', 'lambda-parameter-hides-a-field', "a lambda's parameter shadows a field of its name in the lambda's body",
      JAVA, {'app/A.java': 'package app;\n\npublic class A {\n    public int go() {\n        return 1;\n    }\n}\n', 'app/B.java': 'package app;\n\npublic class B {\n    public int go() {\n        return 2;\n    }\n}\n', 'app/U.java': 'package app;\n\nimport java.util.function.Function;\n\npublic class U {\n    B x;\n\n    int run() {\n        Function<A, Integer> f = x -> x.go();\n        return f.apply(new A());\n    }\n}\n'},
-     [('U.run', 'calls', 'app/A.java:A.go')], [('U.run', 'calls', 'app/B.java:B.go')],
+     [('U.run.f', 'calls', 'app/A.java:A.go')], [('U.run.f', 'calls', 'app/B.java:B.go')],
      source='JLS 6.3, 6.4.1 (a formal parameter of a lambda expression shadows a field)')
 case('java', 'local-redeclared-in-a-nested-class', "a local of an enclosing method may be redeclared inside an anonymous class's method, whose own declaration then shadows it",
      JAVA, {'app/A.java': 'package app;\n\npublic class A {\n    public int go() {\n        return 1;\n    }\n}\n', 'app/B.java': 'package app;\n\npublic class B {\n    public int go() {\n        return 2;\n    }\n}\n', 'app/U.java': 'package app;\n\npublic class U {\n    int run() {\n        A v = new A();\n        Runnable r = new Runnable() {\n            public void run() {\n                B v = new B();\n                v.go();\n            }\n        };\n        r.run();\n        return v.go();\n    }\n}\n'},
@@ -6953,7 +6953,7 @@ case('java', 'annotation-element-value-names-a-constant', 'an element value is a
      source='JLS 9.7.1 (ElementValue is a ConditionalExpression), 6.5.6 (expression names)')
 case('java', 'lambda-parameter-typed-by-function-type', "a lambda's untyped parameter has the type the function type of its target interface gives",
      JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/Handler.java': 'package app;\n\npublic interface Handler {\n    int handle(Repo r);\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int run() {\n        Handler h = r -> r.find();\n        return h.handle(new Repo());\n    }\n}\n'},
-     [('A.run', 'calls', 'Repo.find')], [('A.run', 'calls', 'Other.find')],
+     [('A.run.h', 'calls', 'Repo.find')], [('A.run.h', 'calls', 'Other.find')],
      source="JLS 9.9 (the function type's formal parameter types), 15.27.3")
 case('java', 'array-members-are-no-project-members', "an array's members are `length` and `clone`: `rs.length` and `rs.clone()` on an array are no use of a field or method of a project class of that name",
      JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A implements Cloneable {\n    int length = 3;\n\n    public A clone() {\n        return this;\n    }\n\n    int size(Repo[] rs) {\n        return rs.length;\n    }\n\n    Repo[] copy(Repo[] rs) {\n        return rs.clone();\n    }\n}\n'},
@@ -7153,7 +7153,7 @@ case('java', 'parenthesized-receiver', '`(x).m()` is the method of the type of x
      source='JLS 15.8.5 (a parenthesized expression has the type of the contained expression)')
 case('java', 'anonymous-class-inherited-method-before-enclosing', "an anonymous class's bare method name is a member it inherits from the class it instantiates, before the method of the class around",
      JAVA, {'app/Base.java': 'package app;\n\npublic class Base {\n    int helper() {\n        return 1;\n    }\n}\n', 'app/Host.java': 'package app;\n\npublic class Host {\n    int helper() {\n        return 2;\n    }\n\n    Base run() {\n        return new Base() {\n            int go() {\n                return helper();\n            }\n        };\n    }\n}\n'},
-     [('Host.run', 'calls', 'app/Base.java:Base.helper')], [('Host.run', 'calls', 'app/Host.java:Host.helper')],
+     [('Host.run.Base.go', 'calls', 'app/Base.java:Base.helper')], [('Host.run.Base.go', 'calls', 'app/Host.java:Host.helper')],
      source='JLS 15.9.5 (the class body declares members of an anonymous direct subclass of C), 6.4.1, 15.12.1; javac Resolve.findFun')
 case('java', 'constructor-overload-by-argument-type', "of the constructors of a class one arity, `new C(x)` calls the one the argument's type fits",
      JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    Repo(String name) {\n    }\n\n    Repo(int size) {\n    }\n}\n', 'app/Host.java': 'package app;\n\npublic class Host {\n    Repo run() {\n        return new Repo("x");\n    }\n}\n'},
@@ -7245,7 +7245,7 @@ case('java', 'chained-field-assignment-writes-the-last', 'a.b.c = v writes c of 
      source='JLS 15.26; Attr.visitAssign, visitSelect')
 case('java', 'this-in-a-lambda-is-the-enclosing-instance', 'this.ping() inside a lambda is U.ping',
      JAVA, {'app/U.java': 'package app;\npublic class U {\n    void ping() {}\n    void go() {\n        Runnable r = () -> this.ping();\n        r.run();\n    }\n}\n'},
-     [('U.go', 'calls', 'app/U.java:U.ping')], [],
+     [('U.go.r', 'calls', 'app/U.java:U.ping')], [],
      source='JLS 15.27.2; Attr.visitLambda')
 case('java', 'anonymous-class-inherited-field-hides-a-local', "size in the anonymous subclass's method is Base.size, not the enclosing method's local size",
      JAVA, {'app/Base.java': 'package app;\npublic class Base { protected int size; }\n', 'app/U.java': 'package app;\npublic class U {\n    int go() {\n        int size = 5;\n        Base b = new Base() {\n            int twice() { return size * 2; }\n        };\n        return size;\n    }\n}\n'},
@@ -7253,7 +7253,7 @@ case('java', 'anonymous-class-inherited-field-hides-a-local', "size in the anony
      source='JLS 6.4.1, 15.9.5; Resolve.findVar (class members before the enclosing scope)')
 case('java', 'interface-super-method-reference', 'Greeter.super::hi names Greeter.hi, though U overrides hi',
      JAVA, {'app/Greeter.java': 'package app;\npublic interface Greeter { default String hi() { return "hi"; } }\n', 'app/U.java': 'package app;\nimport java.util.function.Supplier;\npublic class U implements Greeter {\n    public String hi() { return "own"; }\n    Supplier<String> go() { return Greeter.super::hi; }\n}\n'},
-     [('U.go', 'references', 'app/Greeter.java:Greeter.hi')], [('U.go', 'references', 'app/U.java:U.hi')],
+     [('U.go', 'indirect_call', 'app/Greeter.java:Greeter.hi')], [('U.go', 'indirect_call', 'app/U.java:U.hi')],
      source='JLS 15.13.1; Attr.visitReference, Resolve (super reference with a qualifying interface)')
 case('java', 'switch-pattern-binding-hides-a-field', 'i.size() in a case with pattern Item i is Item.size and i is the binding, not field U.i',
      JAVA, {'app/Item.java': 'package app;\npublic class Item { public int size() { return 1; } }\n', 'app/U.java': 'package app;\npublic class U {\n    int i;\n    int go(Object o) {\n        return switch (o) {\n            case Item i -> i.size();\n            default -> 0;\n        };\n    }\n}\n'},

@@ -3687,6 +3687,7 @@ impl<'a> Project<'a> {
                     let def = self.def(x);
                     if def.kind.is_callable()
                         && !def.decl_only
+                        && self.java_inherited(x)
                         && !out.iter().any(|o| shape(*o) == shape(x))
                     {
                         out.push(x);
@@ -6489,9 +6490,34 @@ impl<'a> Project<'a> {
             }
             return None;
         }
-        self.bases(c)
-            .into_iter()
-            .find_map(|b| self.class_member(b, name, depth - 1).filter(|m| self.java_inherited(*m)))
+        // Java: of the default methods several interfaces give, the one of the
+        // most specific interface (JLS 8.4.8.4, 9.4.1.3); a class's method
+        // wins over an interface's
+        if self.files.decl(c.0).lang() == Some(Lang::Java) {
+            let owner = |m: &DefRef| self.def(*m).parent.map(|p| (m.0, p));
+            let from_interface =
+                |m: &DefRef| owner(m).is_some_and(|o| self.def(o).kind == DefKind::Interface);
+            let bases = self.bases(c);
+            let look = |b: &DefRef| {
+                self.class_member(*b, name, depth - 1).filter(|m| self.java_inherited(*m))
+            };
+            let (at, first) =
+                bases.iter().enumerate().find_map(|(i, b)| look(b).map(|m| (i, m)))?;
+            if !from_interface(&first) {
+                return Some(first);
+            }
+            let mut found = vec![first];
+            found.extend(bases[at + 1..].iter().filter_map(look));
+            return found
+                .iter()
+                .copied()
+                .find(|m| {
+                    let Some(o) = owner(m) else { return false };
+                    !found.iter().any(|x| owner(x).is_some_and(|ox| ox != o && self.is_a(ox, o, 6)))
+                })
+                .or(Some(first));
+        }
+        self.bases(c).into_iter().find_map(|b| self.class_member(b, name, depth - 1))
     }
 
     /// Java: whether a subclass or an implementing class inherits member `m`
@@ -8324,7 +8350,17 @@ impl<'a> Project<'a> {
                 }
                 let name = rest.first()?;
                 let m = self.bases(c).into_iter().find_map(|b| self.class_member(b, name, 4))?;
-                return self.walk(Target::Def(m), &rest[1..], conf);
+                if let Some(found) = self.walk(Target::Def(m), &rest[1..], conf) {
+                    return Some(found);
+                }
+                // (`super.repo.find()`: what a field of a base holds)
+                if rest.len() < 2 || self.def(m).kind.is_callable() {
+                    return None;
+                }
+                let (t, fc) =
+                    self.bases(c).into_iter().find_map(|b| self.field_type(b, name, 4))?;
+                let conf = if fc == Confidence::Inferred { fc } else { conf };
+                return self.walk(Target::Def(t), &rest[1..], conf);
             }
             "crate" if fam == Family::Rust => modules::crate_root(self, f)?,
             "()" => {
@@ -8791,6 +8827,26 @@ impl<'a> Project<'a> {
             {
                 continue;
             }
+            // Java `Outer.super.m()`: the superclass of the class named;
+            // `I.super.m()` of an interface, that interface's (JLS 15.12.1)
+            if seg == "super"
+                && i == 0
+                && self.files.decl(f).lang() == Some(crate::lang::Lang::Java)
+            {
+                if let Target::Def(c) = t {
+                    if self.def(c).kind.is_class_like() && self.def(c).name == *head {
+                        if self.def(c).kind != DefKind::Interface {
+                            let base = self
+                                .bases(c)
+                                .into_iter()
+                                .find(|b| self.def(*b).kind != DefKind::Interface)?;
+                            t = Target::Def(base);
+                            binds = None;
+                        }
+                        continue;
+                    }
+                }
+            }
             // C# `TryGet(k, out var r)`: `r` has the out parameter's type
             if let Some(arg) = crate::refs::out_param_index(seg) {
                 let Target::Def(c) = t else { return None };
@@ -8812,6 +8868,14 @@ impl<'a> Project<'a> {
             if let Some((arg, j)) = crate::refs::lambda_param_index(seg) {
                 let Target::Def(c) = t else { return None };
                 t = Target::Def(self.csharp_lambda_param(c, arg, j)?);
+                binds = None;
+                continue;
+            }
+            // Java `Handler h = r -> r.find()`: `r` is the parameter of the
+            // one abstract method of the functional interface
+            if let Some(j) = crate::refs::functional_param_index(seg) {
+                let Target::Def(c) = t else { return None };
+                t = Target::Def(self.java_functional_param(c, j)?);
                 binds = None;
                 continue;
             }
@@ -11084,6 +11148,47 @@ impl<'a> Project<'a> {
         found
     }
 
+    /// The type of the `j`th parameter of the one abstract method of the Java
+    /// functional interface `c` (JLS 9.8): its one method that is neither
+    /// static nor private, a base interface's when it declares none.
+    fn java_functional_param(&self, c: DefRef, j: usize) -> Option<DefRef> {
+        if self.def(c).kind != DefKind::Interface {
+            return None;
+        }
+        let mut at = vec![c];
+        for _ in 0..4 {
+            let mut abstract_methods: Vec<DefRef> = Vec::new();
+            for i in &at {
+                let own: Vec<usize> = self.children[i.0]
+                    .get(&i.1)
+                    .into_iter()
+                    .flat_map(|m| m.values())
+                    .flatten()
+                    .copied()
+                    .collect();
+                abstract_methods.extend(own.into_iter().map(|x| (i.0, x)).filter(|m| {
+                    let d = self.def(*m);
+                    d.kind.is_callable() && !d.is_static && !d.private
+                }));
+            }
+            if let [m] = abstract_methods.as_slice() {
+                let d = self.def(*m);
+                let p = d.plist.get(j).filter(|p| !p.ty.is_empty())?;
+                return self
+                    .type_of_path(m.0, Some(m.1), &p.ty, true)
+                    .filter(|t| self.def(*t).kind.is_class_like());
+            }
+            if !abstract_methods.is_empty() {
+                return None;
+            }
+            at = at.iter().flat_map(|i| self.bases(*i)).collect();
+            if at.is_empty() {
+                return None;
+            }
+        }
+        None
+    }
+
     fn csharp_lambda_param_of(&self, c: DefRef, arg: usize, j: usize) -> Option<DefRef> {
         let def = self.def(c);
         if !def.kind.is_callable() {
@@ -11096,8 +11201,15 @@ impl<'a> Project<'a> {
             self.type_of_path(file, scope, path, true).filter(|t| self.def(*t).kind.is_class_like())
         };
         let (bare, args) = crate::refs::split_generic(written);
+        let java = self.files.decl(c.0).lang() == Some(Lang::Java);
         if !args.is_empty() {
-            if let Some(params) = crate::refs::csharp_delegate_params(&bare, &args) {
+            let bare_name = bare.rsplit('.').next().unwrap_or(&bare);
+            let params = if java {
+                crate::refs::java_functional_params(bare_name, &args)
+            } else {
+                crate::refs::csharp_delegate_params(&bare, &args)
+            };
+            if let Some(params) = params {
                 let p = params.get(j)?;
                 return typed(p, c.0, Some(c.1));
             }
@@ -11107,6 +11219,10 @@ impl<'a> Project<'a> {
             return None;
         }
         let d = self.type_of_path(c.0, Some(c.1), &param.ty, true)?;
+        // (Java: a functional interface of the project)
+        if java {
+            return self.java_functional_param(d, j);
+        }
         let dd = self.def(d);
         if dd.kind.is_class_like() {
             return None;

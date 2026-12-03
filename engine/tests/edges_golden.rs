@@ -6361,3 +6361,82 @@ fn java_private_and_interface_static_members_are_not_inherited() {
         assert!(!got.contains(&(".run()".to_string(), to.to_string())), "{to}: {got:#?}");
     }
 }
+
+/// Java lambdas (JLS 15.27.3): an untyped parameter is the parameter of the
+/// target's one abstract method — a declared local's type (a JDK
+/// `Function<A, R>` gives `A`), a method's result for a `return`, the
+/// parameter of the call it is passed to — and hides a field of its name.
+#[test]
+fn java_a_lambda_parameter_is_its_target_s() {
+    let got = call_ids("java-lambda-target", &[
+        ("Item.java", "class Item {\n  int label() { return 1; }\n}\n"),
+        ("Other.java", "class Other {\n  int label() { return 2; }\n}\n"),
+        ("Fn.java", "interface Fn {\n  int apply(Item i);\n}\n"),
+        ("U.java", "import java.util.function.Function;\nclass U {\n  Other i;\n  int take(Fn f) { return 0; }\n  int declared() { Fn f = i -> i.label(); return 0; }\n  int jdk() { Function<Item, Integer> g = i -> i.label(); return 0; }\n  Fn returned() { return i -> i.label(); }\n  int passed() { return take(i -> i.label()); }\n}\n"),
+    ]);
+    for from in ["f()", "g()", ".returned()", ".passed()"] {
+        assert!(
+            got.contains(&(from.to_string(), "item_item_label".to_string())),
+            "{from}: {got:#?}"
+        );
+        assert!(
+            !got.contains(&(from.to_string(), "other_other_label".to_string())),
+            "{from}: {got:#?}"
+        );
+    }
+}
+
+/// Java inheritance (JLS 8.4.8, 15.12.1): of two interfaces' default methods
+/// the subinterface's is the one; a base's private method is no overload of
+/// a subclass's; `Outer.super.m()` is the superclass of the class named, and
+/// `super.f.m()` a member of what the base's field holds.
+#[test]
+fn java_supers_defaults_and_private_overloads() {
+    let got = call_ids("java-supers", &[
+        ("I.java", "interface I {\n  default String name() { return \"i\"; }\n}\n"),
+        ("J.java", "interface J extends I {\n  default String name() { return \"j\"; }\n}\n"),
+        ("C.java", "class C implements I, J {}\n"),
+        ("Repo.java", "class Repo {\n  int find() { return 1; }\n}\n"),
+        ("Other.java", "class Other {\n  int find() { return 2; }\n}\n"),
+        ("Sup.java", "class Sup {\n  Repo repo = new Repo();\n  int foo() { return 1; }\n  private static int two(int i) { return i; }\n}\n"),
+        ("Sub.java", "class Sub extends Sup {\n  Other repo = new Other();\n  int foo() { return 2; }\n  static long two(long j) { return j; }\n  String named(C c) { return c.name(); }\n  long overload() { return two(3); }\n  int field() { return super.repo.find(); }\n  class In {\n    int outer() { return Sub.super.foo(); }\n  }\n}\n"),
+    ]);
+    for (from, to) in [
+        (".named()", "j_j_name"),
+        (".overload()", "sub_sub_two"),
+        (".field()", "repo_repo_find"),
+        (".outer()", "sup_sup_foo"),
+    ] {
+        assert!(got.contains(&(from.to_string(), to.to_string())), "{from} -> {to}: {got:#?}");
+    }
+    for (from, to) in [
+        (".named()", "i_i_name"),
+        (".overload()", "sup_sup_two"),
+        (".field()", "other_other_find"),
+        (".outer()", "sub_sub_foo"),
+    ] {
+        assert!(!got.contains(&(from.to_string(), to.to_string())), "{from} -> {to}: {got:#?}");
+    }
+}
+
+/// Java: an enum constant's arguments pick its enum's constructor (JLS
+/// 8.9.1), and a multi-catch parameter has the members of what its
+/// alternatives share (JLS 14.20).
+#[test]
+fn java_enum_constants_and_multi_catch() {
+    let got = call_ids("java-enum-catch", &[
+        ("Level.java", "enum Level {\n  LOW(1),\n  HIGH(\"x\");\n  Level(int n) {}\n  Level(String s) {}\n}\n"),
+        ("Base.java", "class Base extends Exception {\n  int find() { return 3; }\n}\n"),
+        ("ErrA.java", "class ErrA extends Base {}\n"),
+        ("ErrB.java", "class ErrB extends Base {}\n"),
+        ("A.java", "class A {\n  void thrower() throws ErrA, ErrB {}\n  int run() { try { thrower(); } catch (ErrA | ErrB e) { return e.find(); } return 0; }\n}\n"),
+    ]);
+    for (from, to) in [
+        ("LOW", "level_level_level"),
+        ("HIGH", "level_level_level_2"),
+        (".run()", "base_base_find"),
+    ] {
+        assert!(got.contains(&(from.to_string(), to.to_string())), "{from} -> {to}: {got:#?}");
+    }
+    assert!(!got.contains(&("LOW".to_string(), "level_level_level_2".to_string())), "{got:#?}");
+}

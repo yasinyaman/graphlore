@@ -554,6 +554,14 @@ pub fn callee(n: Node, src: &[u8]) -> Option<(RefKind, Vec<String>)> {
                 Some(r) => path_of(r, src).unwrap_or_else(|| vec![UNKNOWN.into()]),
                 None => Vec::new(),
             };
+            // Java `Outer.super.m()`: the superclass of the class named
+            // (JLS 15.12.1)
+            if recv.is_some_and(|r| r.kind_str() != "super")
+                && crate::parse::current() == Some(crate::lang::Lang::Java)
+                && kids(n).iter().any(|c| c.kind_str() == "super")
+            {
+                p.push("super".into());
+            }
             p.extend(path_of(name, src)?);
             return Some((RefKind::Call, p));
         }
@@ -3215,16 +3223,17 @@ fn bound_by_pattern(n: Node, src: &[u8], anc: &[Node]) -> Vec<Bound> {
                 b.3 = range;
             }
         }
-        // Java `catch (Fail e) { … }`: the catch block (JLS 14.20); a
-        // multi-catch's type is the alternatives' lub, which is not written
+        // Java `catch (Fail e) { … }`: the catch block (JLS 14.20)
         "catch_formal_parameter" if java => {
             let types: Vec<Node> = kids(n)
                 .into_iter()
                 .filter(|c| c.kind_str() == "catch_type")
                 .flat_map(kids)
                 .collect();
-            if let [one] = types.as_slice() {
-                typed(Some(*one), n.by_field("name"), &mut out);
+            // (of a multi-catch, the first alternative: a member the code
+            // can use is one of their lub, which each of them inherits)
+            if let Some(first) = types.first() {
+                typed(Some(*first), n.by_field("name"), &mut out);
             }
             let body = anc
                 .last()
@@ -5003,6 +5012,60 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 if let Some(ps) = declarator_params(n) {
                     pstack.push(ps);
                 }
+                // Java `Handler h = r -> r.find()`: the lambda's parameters,
+                // typed by the target type (JLS 15.27.3); `r` alone is no list
+                let lambda = (facts.lang == Some(crate::lang::Lang::Java))
+                    .then(|| {
+                        if n.kind_str() == "lambda_expression" {
+                            Some((n, anc.to_vec()))
+                        } else {
+                            n.by_field("value").filter(|v| v.kind_str() == "lambda_expression").map(
+                                |v| {
+                                    let mut up = anc.to_vec();
+                                    up.push(n);
+                                    (v, up)
+                                },
+                            )
+                        }
+                    })
+                    .flatten();
+                if let Some((lam, up)) = lambda {
+                    pstack.clear();
+                    let types = java_lambda_types(&up, lam, src).unwrap_or_default();
+                    for (j, (name, written, _)) in closure_params(lam, src).into_iter().enumerate()
+                    {
+                        // (a type either way; untyped and with no target,
+                        // it still hides a field of its name)
+                        let path = if written.is_empty() {
+                            types.get(j).cloned().unwrap_or_default()
+                        } else {
+                            written
+                        };
+                        locals.push(Local {
+                            name,
+                            path,
+                            tuple: Vec::new(),
+                            declared: true,
+                            field: false,
+                            assigned: false,
+                            call_result: None,
+                            given: None,
+                            elem: None,
+                            value_args: Vec::new(),
+                            sealed: false,
+                            keyed: false,
+                            targs: Vec::new(),
+                            targ_elems: Vec::new(),
+                            key: None,
+                            written_head: None,
+                            from_def: Some(di),
+                            byte: lam.start_byte(),
+                            until: 0,
+                            scope: 0,
+                            after: 0,
+                        });
+                    }
+                }
                 while let Some(ps) = pstack.pop() {
                     // (Rust `(a, b): (A, B)`: `bound_by_pattern` binds the parts)
                     if facts.lang == Some(crate::lang::Lang::Rust)
@@ -5686,6 +5749,26 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     for (j, p) in params.iter_mut().enumerate() {
                         if let Some(t) = types.get(j).filter(|_| p.1.is_empty()) {
                             p.1 = t.clone();
+                        }
+                    }
+                }
+            }
+            // Java `r -> r.find()` where a functional interface is the target:
+            // a declared local's or field's type, the method's result for a
+            // `return`, or the parameter of the call it is an argument of
+            // (JLS 15.27.3)
+            if facts.lang == Some(crate::lang::Lang::Java)
+                && n.kind_str() == "lambda_expression"
+                && params.iter().any(|(_, path, _)| path.is_empty())
+            {
+                if let Some(types) = java_lambda_types(&anc, n, src) {
+                    for (j, p) in params.iter_mut().enumerate() {
+                        if let Some(t) = types.get(j).filter(|t| p.1.is_empty() && !t.is_empty()) {
+                            p.1 = t.clone();
+                            // (a type, unless it is asked of a call's
+                            // parameter, which a library's method leaves
+                            // unnamed)
+                            p.2 = t.last().is_none_or(|x| lambda_param_index(x).is_none());
                         }
                     }
                 }
@@ -6597,6 +6680,19 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             push(&mut refs, n, RefKind::New, vec![head.to_string()], "constructor", None);
             if let Some(r) = refs.get_mut(at) {
                 r.args = passed.and_then(|n| u8::try_from(n).ok());
+            }
+        }
+        // Java `LOW(1)` in an enum: the enum's constructor the arguments
+        // pick (JLS 8.9.1), from the constant
+        if n.kind_str() == "enum_constant" && facts.lang == Some(crate::lang::Lang::Java) {
+            if let Some(list) = n.by_field("arguments") {
+                let at = refs.len();
+                push(&mut refs, n, RefKind::New, vec!["self".to_string()], "constructor", None);
+                if let Some(r) = refs.get_mut(at) {
+                    let hints = arg_facts_of(Some(list), 0, src);
+                    r.args = u8::try_from(hints.len()).ok();
+                    r.hints = hints;
+                }
             }
         }
         // C#: an instance constructor with no initializer calls the base's
@@ -8619,6 +8715,119 @@ fn csharp_lambda_types(anc: &[Node], n: Node, src: &[u8]) -> Option<Vec<Vec<Stri
         }
         _ => None,
     }
+}
+
+/// What a path segment after a Java functional interface names: the type of
+/// the `j`th parameter of its one abstract method (`[fn.0]`).
+pub fn functional_param(j: usize) -> String {
+    format!("[fn.{j}]")
+}
+
+/// Which parameter a `functional_param` segment names.
+pub fn functional_param_index(seg: &str) -> Option<usize> {
+    seg.strip_prefix("[fn.")?.strip_suffix(']')?.parse().ok()
+}
+
+/// The parameters of a JDK functional interface written with its type
+/// arguments (`Function<Repo, Integer>`: `Repo`), by position among them.
+pub fn java_functional_params(name: &str, args: &[Vec<String>]) -> Option<Vec<Vec<String>>> {
+    let at: &[usize] = match name {
+        "Consumer" | "Function" | "Predicate" | "UnaryOperator" | "ToIntFunction"
+        | "ToLongFunction" | "ToDoubleFunction" | "Comparable" => &[0],
+        "BiConsumer" | "BiFunction" | "BiPredicate" | "ToIntBiFunction" | "ToLongBiFunction"
+        | "ToDoubleBiFunction" => &[0, 1],
+        "BinaryOperator" | "Comparator" => &[0, 0],
+        "ObjIntConsumer" | "ObjLongConsumer" | "ObjDoubleConsumer" => &[0],
+        _ => return None,
+    };
+    at.iter().map(|i| args.get(*i).cloned()).collect()
+}
+
+/// The types of a Java lambda's parameters from its target type (JLS
+/// 15.27.3): a declared local's or field's type, the result of the method a
+/// `return` is in, or the parameter of the call it is passed to. A JDK
+/// functional interface written with type arguments gives them; any other
+/// type is asked for its one abstract method (`[fn.j]`), a call's parameter
+/// for the delegate it is written as (`[λi.j]`).
+fn java_lambda_types(anc: &[Node], n: Node, src: &[u8]) -> Option<Vec<Vec<String>>> {
+    let count = closure_params(n, src).len();
+    let up = |i: usize| anc.len().checked_sub(i + 1).map(|j| anc[j]);
+    let parent = up(0)?;
+    let of_type = |ty: Node| -> Option<Vec<Vec<String>>> {
+        if ty.kind_str() == "generic_type" {
+            let ks = kids(ty);
+            let name = text(*ks.first()?, src);
+            let name = name.rsplit('.').next().unwrap_or(&name).to_string();
+            if let Some(list) = ks.iter().find(|c| c.kind_str() == "type_arguments") {
+                let args: Vec<Vec<String>> = kids(*list)
+                    .into_iter()
+                    .filter(|c| !is_comment(c))
+                    .map(|a| first_type(a, src).unwrap_or_default())
+                    .collect();
+                if let Some(params) = java_functional_params(&name, &args) {
+                    return Some(params);
+                }
+            }
+        }
+        let head = first_type(ty, src)?;
+        Some(
+            (0..count)
+                .map(|j| {
+                    let mut p = head.clone();
+                    p.push(functional_param(j));
+                    p
+                })
+                .collect(),
+        )
+    };
+    match parent.kind_str() {
+        "variable_declarator" => {
+            let decl = up(1)?;
+            if !matches!(decl.kind_str(), "local_variable_declaration" | "field_declaration") {
+                return None;
+            }
+            of_type(decl.by_field("type")?)
+        }
+        "return_statement" => {
+            let m = anc.iter().rev().find(|a| {
+                matches!(a.kind_str(), "method_declaration" | "lambda_expression" | "class_body")
+            })?;
+            if m.kind_str() != "method_declaration" {
+                return None;
+            }
+            of_type(m.by_field("type")?)
+        }
+        "argument_list" => {
+            let call = up(1).filter(|c| c.kind_str() == "method_invocation")?;
+            let at = kids(parent)
+                .into_iter()
+                .filter(|c| !is_comment(c))
+                .position(|c| c.id() == n.id())?;
+            let callee = path_of_callee_java(call, src)?;
+            Some(
+                (0..count)
+                    .map(|j| {
+                        let mut p = callee.clone();
+                        p.push(lambda_param(at, j));
+                        p
+                    })
+                    .collect(),
+            )
+        }
+        _ => None,
+    }
+}
+
+/// The path of what a Java method invocation calls: its object's path and
+/// the method's name.
+fn path_of_callee_java(call: Node, src: &[u8]) -> Option<Vec<String>> {
+    let name = text(call.by_field("name")?, src);
+    let mut p = match call.by_field("object") {
+        Some(o) => path_of(o, src).filter(|p| !p.iter().any(|s| s == UNKNOWN))?,
+        None => Vec::new(),
+    };
+    p.push(name);
+    Some(p)
 }
 
 /// The name a C# indexer is declared under (`generic::KEYWORD_NAMES`).

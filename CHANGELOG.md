@@ -116,7 +116,14 @@ All notable changes to this project are documented here. The format is based on
   and `Item r[]` give an element of the array, `var x = new T<…>()` and
   `try (var r = open())` the type of the value; a subclass inherits no
   `private` member and an implementing class no `static` interface method.
-  34 of the 69 open Java cases hold (1663 of 1698 in all).
+  A lambda's untyped parameter is the parameter of its target's one abstract
+  method (a declared local's type, a JDK `Function<A, R>`'s `A`, the
+  method's result for a `return`, the parameter of the call it is passed
+  to); of two interfaces' default methods the subinterface's is called;
+  `Outer.super.m()` is the superclass's and `super.f.m()` a member of the
+  base field's type; an enum constant's arguments pick its constructor; a
+  multi-catch parameter has its alternatives' shared members. 46 of the 69
+  open Java cases hold (1675 of 1698 in all).
 - **Java overloads by typed literals and JDK values** (native engine): a
   floating literal is a `double` (`1.0f` a `float`, `5L` a `long`), a cast to
   a primitive is that primitive, a JDK class's constant or static method has

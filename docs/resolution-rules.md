@@ -25,7 +25,7 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-03 with graphlore-engine 0.5.82: **1663 of 1698 rules hold**
+Measured 2026-12-03 with graphlore-engine 0.5.82: **1675 of 1698 rules hold**
 (356 of the first 406 with 0.5.45). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
@@ -659,7 +659,7 @@ Found by: the specification 23, a compiler 13, comparison 2, the grammar 5, the 
 | a package type named any hides the universe's any: x.Run() on a parameter of type any is the package interface's method | `package-type-hides-the-predeclared-any` | 1.18– | yes |
 | a local's value names what is in scope where the local is declared: `in := in.B` in a later block is the receiver's field, not the earlier block's `in` | `local-value-is-read-where-it-is-declared` | – | yes |
 
-### java (224 of 259)
+### java (236 of 259)
 
 The Java Language Specification, 6.4 'Shadowing and Obscuring', 15.12 'Method Invocation Expressions'.
 
@@ -756,7 +756,7 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | a variable declared in a `for` header is in scope in the loop only: after it the name is the field again | `for-variable-ends-with-the-loop` | – | yes |
 | an exception parameter is in scope in the catch block only: after it the name is the field | `catch-parameter-ends-with-the-block` | – | yes |
 | two `for` loops that do not contain each other each declare their own variable of one name, of different types | `sibling-loops-redeclare-a-name` | – | yes |
-| a lambda's parameter shadows a field of its name in the lambda's body | `lambda-parameter-hides-a-field` | – | **no**: no U.run -calls-> app/A.java:A.go |
+| a lambda's parameter shadows a field of its name in the lambda's body | `lambda-parameter-hides-a-field` | – | yes |
 | a local of an enclosing method may be redeclared inside an anonymous class's method, whose own declaration then shadows it | `local-redeclared-in-a-nested-class` | – | yes |
 | `import static p.C.*;` makes every static member of C available by its simple name | `static-import-on-demand` | – | yes |
 | a single-static import shadows a static-on-demand import of the same name and signature | `single-static-import-before-on-demand` | – | yes |
@@ -793,7 +793,7 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | `o.new Inner()` names the member class Inner of the type of `o` | `qualified-inner-class-creation` | – | yes |
 | the names in a `permits` clause are type names: a type of the package before one an on-demand import brings | `permits-clause-names-types` | 17– | **no**: no Shape -references-> app/Circle.java:Circle |
 | a private method of the superclass is not a member of the subclass: the call is the method of the class around | `private-method-not-inherited` | – | yes |
-| a field hides the field of its name in the superclass: the simple name is the own one, `super.f` and a cast to the superclass reach the hidden one | `field-hides-inherited-field` | – | **no**: no A.viaSuper -calls-> Repo.find |
+| a field hides the field of its name in the superclass: the simple name is the own one, `super.f` and a cast to the superclass reach the hidden one | `field-hides-inherited-field` | – | yes |
 | a private field of the superclass is not a member of the subclass: the name is the field of the class around | `private-field-not-inherited` | – | yes |
 | a field inherited from one interface by two paths is one field: its simple name is no ambiguity | `constant-inherited-by-two-paths` | – | yes |
 | a formal parameter hides the field of its name in the body of the method | `parameter-hides-field` | – | yes |
@@ -807,7 +807,7 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | which constructor `new P(…)` calls is chosen by overload resolution, as a method is | `constructor-overload-by-arity` | – | yes |
 | `this(…)` calls the constructor of the class that takes its arguments, and a bare name in them is a static field of the class | `alternate-constructor-call-by-arguments` | – | yes |
 | a method may be named like its class: `Box()` is the method, `new Box()` the constructor (constructors are never invoked by method invocation expressions) | `method-named-like-its-class` | – | **no**: has Box.make -calls-> app/Box.java:Box.Box@4 |
-| an enum constant's arguments are given to the constructor chosen by overload resolution | `enum-constant-argument-picks-constructor` | – | **no**: no Level.LOW -calls-> app/Level.java:Level.Level@7; Level.HIGH -calls-> app/Level.java:Level.Level@10 |
+| an enum constant's arguments are given to the constructor chosen by overload resolution | `enum-constant-argument-picks-constructor` | – | yes |
 | the class body of an enum constant is a subclass of the enum: its bare method name is the enum's, before the class around the enum | `enum-constant-body-inherits-the-enum-members` | – | yes |
 | a case label of a switch over an enum names the enum's constant, whatever a field of that name the class has | `switch-case-label-is-an-enum-constant` | – | yes |
 | a record component is a private field in the record's body and a public accessor outside: both have the component's type | `record-component-field-and-accessor` | – | **no**: no Pair.go -calls-> Repo.find; A.accessor -calls-> Other.find |
@@ -819,7 +819,7 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | the result type of an annotation element and the enum constant of its default value are uses of the enum | `annotation-element-type-and-default` | – | **no**: no Ann.mode -references-> Mode |
 | `@Marker` names an annotation interface by the type-name rules: a single-type import before a type of the package | `annotation-names-a-type` | – | yes |
 | an element value is an expression: `Limits.MAX` is the constant of Limits, a bare `MAX` the field of the class around | `annotation-element-value-names-a-constant` | – | **no**: no A.g -reads-> A.MAX |
-| a lambda's untyped parameter has the type the function type of its target interface gives | `lambda-parameter-typed-by-function-type` | – | **no**: no A.run -calls-> Repo.find |
+| a lambda's untyped parameter has the type the function type of its target interface gives | `lambda-parameter-typed-by-function-type` | – | yes |
 | an array's members are `length` and `clone`: `rs.length` and `rs.clone()` on an array are no use of a field or method of a project class of that name | `array-members-are-no-project-members` | – | yes |
 | a member class a class inherits is named through the subclass: `Sub.Node` is the `Node` Base declares | `inherited-member-type-by-subclass-name` | – | yes |
 | a static method a class inherits is called through the subclass name or by its bare name inside the subclass, and is the superclass's method | `inherited-static-method-by-subclass-name` | – | yes |
@@ -840,16 +840,16 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | an array component is a variable of the array's component type: `xs[0]` of an `Item[]` is an Item | `array-component-is-the-element-type` | – | yes |
 | an exception parameter is a variable of the type the catch clause declares | `exception-parameter-is-its-declared-type` | – | yes |
 | a lambda parameter written with a type is a variable of that type | `lambda-parameter-is-its-declared-type` | – | yes |
-| a lambda parameter written without a type is a variable of the parameter type of the functional interface the lambda is returned as | `lambda-parameter-is-the-function-type-s` | – | **no**: no A.make -calls-> Item.label |
+| a lambda parameter written without a type is a variable of the parameter type of the functional interface the lambda is returned as | `lambda-parameter-is-the-function-type-s` | – | yes |
 | an `Integer` argument is applicable to `f(Object)` by strict invocation (a widening reference conversion), so `f(int)`, which needs unboxing, is not looked at | `boxed-argument-takes-subtyping-before-unboxing` | – | yes |
 | an `int` argument boxes to Integer, which is a subtype of Object: both are applicable by loose invocation and `f(Integer)` is the more specific | `boxing-then-widening-picks-the-most-specific-box` | – | yes |
 | an invocation context has no implicit narrowing of a constant: `f(37)` is `f(int)`, never `f(byte)` | `no-implicit-narrowing-of-a-constant-in-a-call` | – | yes |
 | `super.m()` searches the direct superclass and what it inherits: a method of the grandparent | `super-method-is-found-up-the-superclasses` | – | yes |
 | `I.super.m()` is the default method of the direct superinterface I, not the class's own override | `interface-super-call-is-the-default-method` | – | yes |
-| `C.super.m()` in a class inside C is the superclass of C | `qualified-super-call-is-the-enclosing-class-s-superclass` | – | **no**: no Sub.In.go -calls-> Sup.foo has Sub.In.go -calls-> Sub.foo |
+| `C.super.m()` in a class inside C is the superclass of C | `qualified-super-call-is-the-enclosing-class-s-superclass` | – | yes |
 | the comb rule is by name: a method of the inner class named m hides the outer class's m, even where the outer one fits the arguments better | `enclosing-class-is-not-searched-when-the-inner-class-has-the-name` | – | yes |
 | a private method is not inherited: the class around, which has a member of the name, is the one searched | `private-method-of-the-base-is-not-a-member` | – | yes |
-| a private method of the superclass is not a candidate: `two(3)` in the subclass is its own `two(long)` | `private-method-is-no-candidate-of-the-subclass` | – | **no**: no Test.run -calls-> Test.two has Test.run -calls-> Doubler.two |
+| a private method of the superclass is not a candidate: `two(3)` in the subclass is its own `two(long)` | `private-method-is-no-candidate-of-the-subclass` | – | yes |
 | a private field is not inherited: the bare name is the field of the class around | `private-field-of-the-base-is-not-a-member` | – | yes |
 | a generic method is potentially applicable to a call with explicit type arguments only when their number is its number of type parameters | `explicit-type-arguments-count-selects-the-generic-method` | – | yes |
 | a method a single-static-import brings is searched before the on-demand imports, even where one of them fits the arguments better | `single-static-import-hides-the-on-demand-ones-of-its-name` | – | yes |
@@ -858,7 +858,7 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | a method is more specific than another when each of its parameter types is: of three overloads the one more specific in both parameters | `most-specific-needs-every-parameter-no-less-specific` | – | yes |
 | in the first phase a variable arity method is a fixed arity method of an array: `m(Object...)` is more specific than `m(Object)` for `m(null)` | `variable-arity-method-is-fixed-arity-in-the-first-phase` | – | **no**: no U.run -calls-> app/U.java:U.m@8 has U.run -calls-> app/U.java:U.m@4 |
 | of override-equivalent methods exactly one is concrete: the superclass's method, not the interface's abstract declaration | `class-method-is-chosen-over-an-abstract-interface-method` | – | yes |
-| of two default methods of one signature the one of the subinterface overrides: `c.name()` is J.name | `default-method-of-the-subinterface-overrides` | – | **no**: no A.run -calls-> J.name has A.run -calls-> I.name |
+| of two default methods of one signature the one of the subinterface overrides: `c.name()` is J.name | `default-method-of-the-subinterface-overrides` | – | yes |
 | a private method is not overridden: a call of it in the base is the base's, whatever a subclass declares under the name | `private-method-is-not-overridden` | – | yes |
 | a field a local class inherits is a name of its body before the local variable of the method around | `member-of-a-local-class-hides-the-enclosing-local` | – | **no**: no A.run.L.get -reads-> Base.count |
 | a constructor is chosen among the class's constructors by the arguments, as a method is | `constructor-overloads-by-argument-type` | – | yes |
@@ -869,7 +869,7 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | an Integer argument to g(long) and g(double) takes g(long) (unboxing then the nearer widening) | `unboxing-then-widening-primitive` | – | **no**: has U.run -calls-> app/U.java:U.g@4 |
 | `this` passed as an argument has the type of the class around it, which picks the overload | `this-is-a-value-of-the-class-around` | – | yes |
 | `(x).m()` is the method of the type of x: a parenthesized expression has the type of what it holds | `parenthesized-receiver` | – | yes |
-| an anonymous class's bare method name is a member it inherits from the class it instantiates, before the method of the class around | `anonymous-class-inherited-method-before-enclosing` | – | **no**: no Host.run -calls-> app/Base.java:Base.helper |
+| an anonymous class's bare method name is a member it inherits from the class it instantiates, before the method of the class around | `anonymous-class-inherited-method-before-enclosing` | – | yes |
 | of the constructors of a class one arity, `new C(x)` calls the one the argument's type fits | `constructor-overload-by-argument-type` | – | yes |
 | in `outer.new Inner()` the class is the member named Inner of the type of `outer`, not a class of that name elsewhere in the package | `qualified-instance-creation-names-a-member-of-the-outer-type` | – | **no**: no Host.run -calls-> app/Outer.java:Outer.Inner has Host.run -calls-> app/Inner.java:Inner |
 | the element type of `new Item[n]` is a use of Item | `array-creation-element-type` | – | yes |
@@ -892,9 +892,9 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | a name followed by `(` is looked up among methods and a name used as a value among variables: a field and a method of one name are each their own | `a-name-written-as-a-call-is-a-method-whatever-field-it-shares` | – | **no**: no Host.run -calls-> app/Host.java:Host.size@6; Host.get -reads-> app/Host.java:Host.size@4 |
 | Type.member where Type inherits a static member is the superclass's member | `static-member-through-subclass-name` | – | yes |
 | a.b.c = v writes c of the type of a.b and reads b of the type of a | `chained-field-assignment-writes-the-last` | – | yes |
-| this.ping() inside a lambda is U.ping | `this-in-a-lambda-is-the-enclosing-instance` | – | **no**: no U.go -calls-> app/U.java:U.ping |
+| this.ping() inside a lambda is U.ping | `this-in-a-lambda-is-the-enclosing-instance` | – | yes |
 | size in the anonymous subclass's method is Base.size, not the enclosing method's local size | `anonymous-class-inherited-field-hides-a-local` | – | **no**: no U.go.Base.twice -reads-> app/Base.java:Base.size |
-| Greeter.super::hi names Greeter.hi, though U overrides hi | `interface-super-method-reference` | – | **no**: no U.go -references-> app/Greeter.java:Greeter.hi |
+| Greeter.super::hi names Greeter.hi, though U overrides hi | `interface-super-method-reference` | – | yes |
 | i.size() in a case with pattern Item i is Item.size and i is the binding, not field U.i | `switch-pattern-binding-hides-a-field` | 21– | yes |
 | item.size() after `instanceof Box(Item item)` is the binding's method, not the field U.item | `record-pattern-binding-hides-a-field` | 21– | yes |
 | `for (var x : xs)` has the element type of xs: the component type of an array, X of an Iterable<X> | `for-each-var` | – | yes |
@@ -910,7 +910,7 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | a local declared in one switch labeled statement group is a name in the groups after it | `switch-group-scope` | – | yes |
 | a local declared in a switch group hides the field of its name in the later groups | `switch-group-scope-hides-field` | – | yes |
 | an exception parameter hides the field of its name in the catch block only | `catch-parameter-scope` | – | yes |
-| the exception parameter of a multi-catch has the lub of the alternatives: a member of the common superclass | `multi-catch-members` | – | **no**: no A.run -calls-> app/Base.java:Base.find |
+| the exception parameter of a multi-catch has the lub of the alternatives: a member of the common superclass | `multi-catch-members` | – | yes |
 | a resource variable is a name of the try block only: in a catch block the name is the field's | `try-resource-scope` | – | yes |
 | `try (res)` names an existing variable: a use (read) of that field | `try-resource-existing-variable` | – | **no**: no A.run -reads-> A.res |
 | a `case` constant that is the name of an enum constant is a constant of the selector's enum, whatever a field of that name the class has | `switch-enum-constant-label` | – | yes |
@@ -1986,4 +1986,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-1663 of 1698 rules hold
+1675 of 1698 rules hold

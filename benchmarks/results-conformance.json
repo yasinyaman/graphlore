@@ -1,5 +1,5 @@
 {
- "passed": 1663,
+ "passed": 1675,
  "total": 1698,
  "cases": [
   {
@@ -9172,14 +9172,8 @@
   },
   {
    "id": "java/lambda-parameter-hides-a-field",
-   "ok": false,
-   "missing": [
-    [
-     "U.run",
-     "calls",
-     "app/A.java:A.go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9436,14 +9430,8 @@
   },
   {
    "id": "java/field-hides-inherited-field",
-   "ok": false,
-   "missing": [
-    [
-     "A.viaSuper",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9532,19 +9520,8 @@
   },
   {
    "id": "java/enum-constant-argument-picks-constructor",
-   "ok": false,
-   "missing": [
-    [
-     "Level.LOW",
-     "calls",
-     "app/Level.java:Level.Level@7"
-    ],
-    [
-     "Level.HIGH",
-     "calls",
-     "app/Level.java:Level.Level@10"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9638,14 +9615,8 @@
   },
   {
    "id": "java/lambda-parameter-typed-by-function-type",
-   "ok": false,
-   "missing": [
-    [
-     "A.run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9788,14 +9759,8 @@
   },
   {
    "id": "java/lambda-parameter-is-the-function-type-s",
-   "ok": false,
-   "missing": [
-    [
-     "A.make",
-     "calls",
-     "Item.label"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9830,21 +9795,9 @@
   },
   {
    "id": "java/qualified-super-call-is-the-enclosing-class-s-superclass",
-   "ok": false,
-   "missing": [
-    [
-     "Sub.In.go",
-     "calls",
-     "Sup.foo"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Sub.In.go",
-     "calls",
-     "Sub.foo"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "java/enclosing-class-is-not-searched-when-the-inner-class-has-the-name",
@@ -9860,21 +9813,9 @@
   },
   {
    "id": "java/private-method-is-no-candidate-of-the-subclass",
-   "ok": false,
-   "missing": [
-    [
-     "Test.run",
-     "calls",
-     "Test.two"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Test.run",
-     "calls",
-     "Doubler.two"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "java/private-field-of-the-base-is-not-a-member",
@@ -9938,21 +9879,9 @@
   },
   {
    "id": "java/default-method-of-the-subinterface-overrides",
-   "ok": false,
-   "missing": [
-    [
-     "A.run",
-     "calls",
-     "J.name"
-    ]
-   ],
-   "unwanted": [
-    [
-     "A.run",
-     "calls",
-     "I.name"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "java/private-method-is-not-overridden",
@@ -10034,14 +9963,8 @@
   },
   {
    "id": "java/anonymous-class-inherited-method-before-enclosing",
-   "ok": false,
-   "missing": [
-    [
-     "Host.run",
-     "calls",
-     "app/Base.java:Base.helper"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10207,14 +10130,8 @@
   },
   {
    "id": "java/this-in-a-lambda-is-the-enclosing-instance",
-   "ok": false,
-   "missing": [
-    [
-     "U.go",
-     "calls",
-     "app/U.java:U.ping"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10231,14 +10148,8 @@
   },
   {
    "id": "java/interface-super-method-reference",
-   "ok": false,
-   "missing": [
-    [
-     "U.go",
-     "references",
-     "app/Greeter.java:Greeter.hi"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10333,14 +10244,8 @@
   },
   {
    "id": "java/multi-catch-members",
-   "ok": false,
-   "missing": [
-    [
-     "A.run",
-     "calls",
-     "app/Base.java:Base.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
