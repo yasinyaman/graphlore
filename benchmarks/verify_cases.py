@@ -28,7 +28,7 @@ A language with no toolchain on this machine is listed as not checked.
 That a case compiles does not say which definition a name in it reaches.
 `--binding` asks that too, where a type checker answers (Go: go/types, through
 `oracle_go.py`'s program; C#: Roslyn; Rust: rust-analyzer, `oracle_rust.py
---dump`): for each edge a case expects, the compiler must bind
+--dump`; Java: javac's tree API, `oracle_java/JavaBinder.java`): for each edge a case expects, the compiler must bind
 a use inside the source definition to the target definition; for each edge it
 says is absent, it must not. A case whose expectation the compiler contradicts
 is wrong, whatever the engine does with it. Edges that are no binding of a name
@@ -177,7 +177,7 @@ def verify(c: dict[str, Any]) -> dict[str, Any]:
 # relations that bind no name the compiler could be asked about
 NOT_BINDINGS = {"imports", "imports_from", "re_exports", "contains", "method", "defines",
                 "case_of", "dispatches_to", "couples_with", "documents", "handles", "http_calls"}
-BINDERS = {"go", "csharp", "rust"}
+BINDERS = {"go", "csharp", "rust", "java"}
 
 
 def binder(lang: str, tmp: Path) -> list[str] | None:
@@ -200,6 +200,11 @@ def binder(lang: str, tmp: Path) -> list[str] | None:
                                env={**os.environ, "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1"})
         dll = tool / "out" / "oracle.dll"
         return ["dotnet", str(dll)] if built.returncode == 0 and dll.exists() else None
+    if lang == "java":
+        import shutil
+        if shutil.which("java") is None:
+            return None
+        return ["java", str(Path(__file__).resolve().parent / "oracle_java" / "JavaBinder.java")]
     if lang == "rust":
         import shutil
         if shutil.which("rust-analyzer") is None:

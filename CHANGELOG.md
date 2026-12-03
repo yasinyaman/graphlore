@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **`verify_cases.py --binding` answers for Java**: javac's own tree API
+  (`benchmarks/oracle_java/JavaBinder.java`, run as a single-file program)
+  attributes a case's project and prints what each name, construction and
+  method reference is bound to; all 79 Java cases agree with it. Java's
+  sections (the JLS by its two-level sections, javac's `Resolve`, `Attr`,
+  `TypeEnter`, `MemberEnter`) are in `rule_inventory.py` for a sweep, with
+  the reasons of the 50 that bind no name.
 - **C++ routes and requests** (native engine and `routes.py`): in a file
   that includes the framework's header, cpp-httplib's `svr.Get("/users/:id",
   handler)` (`Post`, `Put`, `Patch`, `Delete`, `Options`) on a receiver

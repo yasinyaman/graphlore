@@ -656,6 +656,36 @@ SECTIONS["csharp"] = [
 ]
 
 
+# Java: the JLS (SE 21) by its two-level sections, a three-level one counted
+# in the section it is under (`JLS 6.4.1` is read under `JLS 6.4`), and
+# javac's binder files by their class name (`Resolve findVar` is read under
+# `Resolve`).
+def _jls(group: str, *sections: str) -> list[tuple[str, str]]:
+    return [(f"JLS {s}", group) for s in sections]
+
+
+SECTIONS["java"] = [
+    *_jls("names", "6.1", "6.2", "6.3", "6.4", "6.5", "6.6", "6.7",
+          "7.1", "7.3", "7.4", "7.5", "7.6", "7.7"),
+    ("TypeEnter", "names"),
+    *_jls("classes", "8.1", "8.2", "8.3", "8.4", "8.5", "8.8", "8.9", "8.10",
+          "9.1", "9.2", "9.3", "9.4", "9.5", "9.6", "9.7", "9.8", "9.9", "10.7"),
+    ("MemberEnter", "classes"),
+    *_jls("invocation", "4.3", "4.4", "4.5", "4.8", "4.9", "4.10", "4.12",
+          "5.1", "5.2", "5.3", "15.12"),
+    ("Resolve", "invocation"),
+    *_jls("expressions", "15.8", "15.9", "15.10", "15.11", "15.13", "15.14", "15.16",
+          "15.18", "15.25", "15.26", "15.27"),
+    ("Attr", "expressions"),
+    *_jls("statements", "14.2", "14.3", "14.4", "14.11", "14.14", "14.20", "14.30"),
+    *_jls("no rule", "4.1", "4.2", "4.6", "4.7", "4.11", "5.4", "5.5", "5.6", "7.2",
+          "8.6", "8.7", "10.1", "10.2", "10.3", "10.4", "10.5", "10.6", "10.8", "10.9",
+          "14.1", "14.5", "14.6", "14.7", "14.8", "14.9", "14.10", "14.12", "14.13",
+          "14.15", "14.16", "14.17", "14.18", "14.19", "14.21", "14.22",
+          "15.1", "15.2", "15.3", "15.4", "15.5", "15.6", "15.7", "15.15", "15.17",
+          "15.19", "15.20", "15.21", "15.22", "15.23", "15.24"),
+]
+
 # Rust: one section per file of the Reference, named by the rule ids it
 # defines (`r[names.scopes.items.module]` is in `names/scopes.md`: an id goes to
 # the file of its longest prefix, `REF_PREFIXES`), and the rustc files of
@@ -2918,6 +2948,59 @@ NO_RULE["csharp"].update({
     'csharpstandard §13.15': "The yield statement turns a block into an iterator; it binds no name (the enumerator's Current and MoveNext are generated).",
     'csharpstandard §22.4': 'no rule of name binding',
 })
+
+NO_RULE["java"] = {
+    "JLS 4.1": "the kinds of types: no name is bound",
+    "JLS 4.2": "primitive types and their values; their names are keywords",
+    "JLS 4.6": "erasure: a run-time view of types, no name is bound",
+    "JLS 4.7": "which types are reifiable",
+    "JLS 4.11": "a list of where types are written; what a written type names is 6.5.5",
+    "JLS 5.4": "string contexts: what `+` converts, no name is bound",
+    "JLS 5.5": "casting contexts: which casts are allowed; the type a cast names is 15.16",
+    "JLS 5.6": "numeric promotion of operands",
+    "JLS 7.2": "how a host stores packages",
+    "JLS 8.6": "instance initializers: the names in them follow 6.3 like a method body's",
+    "JLS 8.7": "static initializers: the names in them follow 6.3",
+    "JLS 10.1": "array types are written with a component type; naming it is 6.5.5",
+    "JLS 10.2": "array variables",
+    "JLS 10.3": "array creation at run time",
+    "JLS 10.4": "array access at run time; its typing is 15.10.3",
+    "JLS 10.5": "an exception thrown at run time",
+    "JLS 10.6": "array initializers: their expressions bind no name",
+    "JLS 10.8": "the `Class` of an array at run time",
+    "JLS 10.9": "char arrays are no strings",
+    "JLS 14.1": "normal and abrupt completion",
+    "JLS 14.5": "the list of statements",
+    "JLS 14.6": "the empty statement",
+    "JLS 14.7": "labels: a label is no name of the graph",
+    "JLS 14.8": "expression statements: their expression is 15",
+    "JLS 14.9": "`if`: its condition is an expression; pattern variables are 6.3.2",
+    "JLS 14.10": "`assert`",
+    "JLS 14.12": "`while`: pattern variables are 6.3.2",
+    "JLS 14.13": "`do`: pattern variables are 6.3.2",
+    "JLS 14.15": "`break`: a label",
+    "JLS 14.16": "`continue`: a label",
+    "JLS 14.17": "`return`",
+    "JLS 14.18": "`throw`",
+    "JLS 14.19": "`synchronized`",
+    "JLS 14.21": "`yield`",
+    "JLS 14.22": "unreachable statements",
+    "JLS 15.1": "evaluation and denotation",
+    "JLS 15.2": "the forms of expressions",
+    "JLS 15.3": "the type of an expression: each form's section says it",
+    "JLS 15.4": "floating-point strictness",
+    "JLS 15.5": "run-time checks",
+    "JLS 15.6": "abrupt completion of evaluation",
+    "JLS 15.7": "evaluation order",
+    "JLS 15.15": "unary operators: no operator is declared in Java",
+    "JLS 15.17": "multiplicative operators: no operator is declared in Java",
+    "JLS 15.19": "shift operators",
+    "JLS 15.20": "relational operators; `instanceof`'s type and pattern are 14.30 and 6.3.1",
+    "JLS 15.21": "equality operators",
+    "JLS 15.22": "bitwise and logical operators",
+    "JLS 15.23": "`&&`: pattern variables are 6.3.1",
+    "JLS 15.24": "`||`: pattern variables are 6.3.1",
+}
 
 NO_RULE["rust"] = {
     'reference abi.md': 'how an item is exported and linked: `no_mangle`, `link_section`, `export_name` name symbols for the linker, no name of the source',
