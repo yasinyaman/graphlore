@@ -7,11 +7,11 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
-- **Java's rules read section by section** (,
-  ): a sweep of the JLS and javac's binder added 180 cases,
+- **Java's rules read section by section** (`benchmarks/conformance.py`,
+  `rule_inventory.py`): a sweep of the JLS and javac's binder added 180 cases,
   each compiled and checked against javac's bindings; the inventory has 391
   rules and every section of the sources is read. The engine holds 111 of
-  the new cases; the other 69 are open ().
+  the new cases; the other 69 are open (`docs/resolution-rules.md`).
 - **`verify_cases.py --binding` answers for Java**: javac's own tree API
   (`benchmarks/oracle_java/JavaBinder.java`, run as a single-file program)
   attributes a case's project and prints what each name, construction and
