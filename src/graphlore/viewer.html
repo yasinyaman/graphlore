@@ -1442,7 +1442,9 @@ function setView(v, keep) {
   need();
 }
 
-function fitBox(v) {             // the camera around every item, with a margin
+// The camera around every item, with a margin. A drawing of columns is fitted
+// to be read first; `whole` fits all of it whatever the size.
+function fitBox(v, whole) {
   if (!v || !v.items.length) return { x: 0, y: 0, scale: 1 };
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const pad = v.pad !== undefined ? v.pad : v.columns ? 150 : 0;   // room for the labels beside the items
@@ -1452,9 +1454,10 @@ function fitBox(v) {             // the camera around every item, with a margin
   }
   const w = Math.max(40, x1 - x0), h = Math.max(40, y1 - y0);
   const labelRoom = v.columns || v.pad !== undefined ? 0 : Math.min(140, cv.clientWidth * 0.25);
-  let scale = Math.max(0.03, Math.min(2.5, Math.min((cv.clientWidth - 60 - labelRoom) / w, (cv.clientHeight - 60) / h)));
-  let x = (x0 + x1) / 2 + labelRoom / 2 / scale, y = (y0 + y1) / 2;
-  if (v.columns) {
+  const noteRoom = v.note ? 44 : 0;                 // the note lies over the foot of the drawing
+  let scale = Math.max(0.03, Math.min(2.5, Math.min((cv.clientWidth - 60 - labelRoom) / w, (cv.clientHeight - 60 - noteRoom) / h)));
+  let x = (x0 + x1) / 2 + labelRoom / 2 / scale, y = (y0 + y1) / 2 + noteRoom / 2 / scale;
+  if (v.columns && !whole) {
     // legible before complete: columns that do not fit are panned to, and the
     // middle of the drawing stays in the middle part of the screen
     // the marked item stays in the middle part of the screen
@@ -1483,7 +1486,13 @@ function animateTo(t) {
   userMoved = true; need();
 }
 const zoomBy = f => animateTo({ x: cam.x, y: cam.y, scale: cam.scale * f });
-function fitView() { if (view) { animateTo(fitBox(view)); userMoved = false; } }
+// Fit the drawing; asked again where the fit is already the camera, all of it.
+function fitView() {
+  if (!view) return;
+  const a = fitBox(view), same = Math.abs(cam.scale - a.scale) < 1e-3 && Math.abs(cam.x - a.x) < 1 && Math.abs(cam.y - a.y) < 1;
+  animateTo(same ? fitBox(view, true) : a);
+  userMoved = same;
+}
 // bring item k into sight, without zooming out of a readable scale
 function panTo(k) {
   if (!view || k < 0) return;
@@ -1547,7 +1556,7 @@ function paint() {
     const [colour, dash, strong] = key.split("|");
     ctx.strokeStyle = colour; ctx.fillStyle = colour;
     ctx.setLineDash(DASHES[+dash] || []);
-    ctx.globalAlpha = strong === "1" ? 0.95 : dim ? 0.12 : onScreen > 4000 ? 0.22 : 0.5;
+    ctx.globalAlpha = strong === "1" ? 0.95 : dim ? 0.12 : onScreen > 4000 ? 0.22 : onScreen > 400 ? 0.32 : 0.5;
     ctx.beginPath();
     for (const j of js) {
       const l = links[j];
@@ -1635,7 +1644,8 @@ function paint() {
     const under = view.kind === "overview";
     const x = under ? sx[k] - tw / 2 : left ? sx[k] - r - 6 - tw : sx[k] + r + 6, y = under ? sy[k] + r + 9 : sy[k];
     // a drawing of columns has a row for each label; elsewhere a label takes its place first
-    if (!view.columns && !claim(x, y, tw) && !force) return false;
+    // while its rows are apart enough to read
+    if (!(view.columns && ROW * s >= 12) && !claim(x, y, tw) && !force) return false;
     ctx.globalAlpha = lit(k) || force ? 1 : 0.3;
     ctx.textAlign = "left";
     if (force) { ctx.fillStyle = pal.bg; ctx.globalAlpha = 0.85; ctx.fillRect(x - 2, y - 8, tw + 4, 16); ctx.globalAlpha = 1; }
@@ -1835,17 +1845,24 @@ function nodeSetView(ids, o) {
 function columnsView(cols, links, o) {
   o = o || {};
   const items = [], place = new Map();
+  const partsOf = col => Math.max(1, Math.ceil(col.length / MAX_ROWS));
+  // columns as wide as the screen has room for, between a width a name fits in and COL_W
+  let gaps = 0;
+  cols.forEach((col, c) => { gaps += (partsOf(col) - 1) * 0.8 + (c < cols.length - 1 ? 1 : 0); });
+  const W = gaps ? Math.max(210, Math.min(COL_W, ((cv.clientWidth - 60) / READABLE - 300) / gaps)) : COL_W;
   let x = 0, split = false;
   cols.forEach((col, c) => {
-    const parts = Math.max(1, Math.ceil(col.length / MAX_ROWS)), per = Math.ceil(col.length / parts) || 1;
+    const parts = partsOf(col), per = Math.ceil(col.length / parts) || 1;
     if (parts > 1) split = true;
     col.forEach((it, r) => {
       const part = Math.floor(r / per), row = r % per, rows = Math.min(per, col.length - part * per);
-      it.x = x + part * (COL_W * 0.8); it.y = (row - (rows - 1) / 2) * ROW * (o.loose ? 1.6 : 1);
+      it.x = x + part * (W * 0.8); it.y = (row - (rows - 1) / 2) * ROW * (o.loose ? 1.6 : 1);
       if (o.sides) it.side = o.sides[c];
+      // in a column a method is named with its class: several rows are `.get()` otherwise
+      if (it.node !== undefined && it.label === nLabel(it.node)) it.label = nName(it.node);
       place.set(c + ":" + r, items.length); items.push(it);
     });
-    x += COL_W + (parts - 1) * (COL_W * 0.8);
+    x += W + (parts - 1) * (W * 0.8);
   });
   const ls = [];
   for (const l of links) {
@@ -1854,7 +1871,7 @@ function columnsView(cols, links, o) {
   }
   const mid = items.find(it => it.mark) || items[0];
   return { kind: "columns", items, links: ls, static: true, columns: true, linkText: !!o.linkText,
-           labelSpan: (split ? COL_W * 0.8 : COL_W) - 16,
+           labelSpan: (split ? W * 0.8 : W) - 16,
            note: o.note || "", title: o.title || "", cx: mid ? mid.x : 0, cy: mid ? mid.y : 0 };
 }
 
@@ -1874,12 +1891,14 @@ function overviewView() {
     for (const k of [a, b]) { if (!per.has(k)) per.set(k, []); per.get(k).push(l); }
   }
   const kept = new Set();
-  for (const ls of per.values()) ls.sort((x, y) => y.w - x.w).slice(0, OVERVIEW_LINKS).forEach(l => kept.add(l));
+  // fewer links each where there are many communities: the drawing is of the strongest
+  const keep = shown.length > 120 ? 2 : OVERVIEW_LINKS;
+  for (const ls of per.values()) ls.sort((x, y) => y.w - x.w).slice(0, keep).forEach(l => kept.add(l));
   const links = all.filter(l => kept.has(l));
   const notes = [], left = order.length - shown.length;
   if (vis.hidden) notes.push(`${fmt(vis.hidden)} communities of ${hiddenKinds()} code only hidden by the filters`);
   if (left > 0) notes.push(`${fmt(left)} smaller communities not drawn`);
-  if (links.length < all.length) notes.push(`the ${OVERVIEW_LINKS} strongest links of each community drawn, of ${fmt(all.length)}`);
+  if (links.length < all.length) notes.push(`the ${keep} strongest links of each community drawn, of ${fmt(all.length)}`);
   return { kind: "overview", items, links, note: notes.join(" · "), title: "All communities" };
 }
 
@@ -2491,13 +2510,19 @@ function bridgeView(level, title) {
   return { kind: "nodes", items, links, title, names: at,
            note: `the ${level} units the listed bridges and cut points name; a link is a bridge` };
 }
-function levelPicker(tab) {
+// the level a bridges tab opens at: the first that has something to list
+function bridgeLevel(cuts) {
+  const has = l => A && A.bridges && A.bridges[l] && (cuts ? A.bridges[l].cut_points : A.bridges[l].bridges).length;
+  return LEVELS.find(has) || "file";
+}
+function levelPicker(tab, level) {
   return el("span", { class: "rowline" }, el("span", { class: "muted" }, "between"),
-    LEVELS.map(l => el("button", { class: (route.l || "file") === l ? "on" : "", onclick: () => go(Object.assign(sec("structure." + tab), { l })) },
+    LEVELS.map(l => el("button", { class: level === l ? "on" : "", onclick: () => go(Object.assign(sec("structure." + tab), { l })) },
       l === "file" ? "files" : l === "directory" ? "directories" : "nodes")));
 }
 function bridgesScreen(tab) {
-  const level = LEVELS.includes(route.l) ? route.l : "file", cuts = tab === "cuts";
+  const cuts = tab === "cuts";
+  const level = LEVELS.includes(route.l) ? route.l : bridgeLevel(cuts);
   const title = cuts ? "Cut points" : "Bridges";
   const miss = lacking("bridges." + level);
   if (miss) return blank(title, miss);
@@ -2524,7 +2549,7 @@ function bridgesScreen(tab) {
         : `The only link between two parts: ${fmt(r.cuts_off)} of ${fmt(r.component)} units, on the side of ${r.with}, hang on it (${plural(r.edges, "edge")}).`],
       null, (cuts ? [r.at] : r.nodes).filter(i => i >= 0), call),
     summary: () => sectionSummary(`${title} between ${level === "directory" ? "directories" : level + "s"}`, lines, A.bridges, call),
-    cut: [levelPicker(tab), ...listedLine(rows.length, listed, call)],
+    cut: [levelPicker(tab, level), ...listedLine(rows.length, listed, call)],
     empty: `No ${cuts ? "cut point" : "bridge"} at this level cuts off ${A.bridges.min_size} units or more.` };
 }
 function cyclesScreen() {
@@ -2846,8 +2871,8 @@ const SECTIONS = [
     { id: "degree", label: "Degree", make: () => rankScreen("degree") }] },
   { id: "structure", label: "Structure", hot: true, tabs: [
     { id: "cycles", label: "Cycles", make: cyclesScreen, count: len("cycles"), finding: true },
-    { id: "bridges", label: "Bridges", make: () => bridgesScreen("bridges"), count: () => (lacking("bridges.file") ? null : A.bridges.file.bridges.length) },
-    { id: "cuts", label: "Cut points", make: () => bridgesScreen("cuts"), count: () => (lacking("bridges.file") ? null : A.bridges.file.cut_points.length) },
+    { id: "bridges", label: "Bridges", make: () => bridgesScreen("bridges"), count: () => (lacking("bridges.file") ? null : A.bridges[bridgeLevel(false)].bridges.length) },
+    { id: "cuts", label: "Cut points", make: () => bridgesScreen("cuts"), count: () => (lacking("bridges.file") ? null : A.bridges[bridgeLevel(true)].cut_points.length) },
     { id: "layers", label: "Layers", make: layersScreen, finding: true,
       count: () => (lacking("layers") ? null : A.layers.total) }] },
   { id: "state", label: "HTTP & State", tabs: [
