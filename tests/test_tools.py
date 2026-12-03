@@ -5211,6 +5211,54 @@ def test_the_viewer_lists_the_routes_graphlore_routes_lists(tmp_path, monkeypatc
     assert json.loads(server.graphlore_routes(as_json=True))["count"] == 3
 
 
+def test_the_viewer_lays_out_through_a_grid_as_it_would_pair_by_pair():
+    """The page's force layout (its layout:begin / layout:end block) finds the
+    pairs that push each other through a grid of cells; the grid must give the
+    forces that comparing every two items gives: the same positions after a
+    step, from crowded and from spread-out starts."""
+    import shutil as _sh
+    import subprocess as _sp
+
+    import pytest
+    node = _sh.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    page = server.viz.TEMPLATE.read_text(encoding="utf-8")
+    block = page.split("// layout:begin", 1)[1].split("// layout:end", 1)[0]
+    script = block + """
+let seed = 7;
+const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+const worst = [];
+const cases = [[400, 300, 150], [400, 3000, 150], [250, 1500, 500], [60, 5, 260]];
+for (const [n, spread, cut] of cases) {
+  const item = () => ({ x: (rnd() - 0.5) * spread, y: (rnd() - 0.5) * spread, vx: 0, vy: 0,
+                        r: 3 + rnd() * 9, pinned: rnd() < 0.02 });
+  const make = () => { seed = n + spread; return Array.from({ length: n }, item); };
+  const a = make(), b = make();
+  const links = Array.from({ length: n * 2 }, (_, k) => (
+    { a: k % n, b: (k * 7 + 3) % n, w: 1 + k % 5, s: 1 / (1 + k % 3) }));
+  let far = 0, moved = 0;
+  for (let step = 0; step < 3; step++) {
+    const o = { k: 900, len: 46, overview: step === 2, cut, alpha: 1 };
+    layoutStep(a, links, o, false); layoutStep(b, links, o, true);
+    for (let i = 0; i < n; i++) {
+      far = Math.max(far, Math.abs(a[i].x - b[i].x), Math.abs(a[i].y - b[i].y));
+      moved = Math.max(moved, Math.abs(a[i].vx), Math.abs(a[i].vy));
+      // each step is compared from one state
+      b[i].x = a[i].x; b[i].y = a[i].y; b[i].vx = a[i].vx; b[i].vy = a[i].vy;
+    }
+  }
+  worst.push([far, moved]);
+}
+process.stdout.write(JSON.stringify(worst));
+"""
+    run = _sp.run([node, "-e", script], capture_output=True, text=True, timeout=60)
+    assert run.returncode == 0, run.stderr[-800:]
+    for far, moved in json.loads(run.stdout):
+        assert moved > 0.1, "the items were pushed"
+        assert far < 1e-6, f"the grid and the pairs disagree by {far}"
+
+
 def test_the_viewer_script_parses():
     # the page has no build step: a slip of syntax would only show in a browser
     import shutil as _sh
