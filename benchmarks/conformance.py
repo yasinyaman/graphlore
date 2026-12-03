@@ -6821,7 +6821,7 @@ case('java', 'while-pattern-variable-body-only', 'a pattern variable introduced 
      source='JLS 6.3.2.3 (while statements)', since='16')
 case('java', 'anonymous-inherited-field-over-local', "in the body of an anonymous class, a field inherited from its supertype hides both the enclosing method's local of that name and the outer class's field",
      JAVA, {'app/Base.java': 'package app;\n\npublic class Base {\n    public int x;\n}\n', 'app/An.java': 'package app;\n\npublic class An {\n    int x;\n    void f() {\n        Object x = null;\n        new Base() {\n            void g() { x = 1; }\n        };\n    }\n}\n'},
-     [('An.f', 'writes', 'app/Base.java:Base.x')], [('An.f', 'writes', 'app/An.java:An.x')],
+     [('An.f.Base.g', 'writes', 'app/Base.java:Base.x')], [('An.f.Base.g', 'writes', 'app/An.java:An.x')],
      source='JLS 6.3 / 6.4.1 (member scope is the whole body; a member declaration shadows a local of an enclosing scope)')
 case('java', 'inherited-interface-member-class-over-outer', 'a member class inherited from an implemented interface shadows a member class of the same name of the class around',
      JAVA, {'app/Itf.java': 'package app;\n\npublic class Itf {\n    interface Shape { class Dot { void hit() {} } }\n    static class Dot { void hit() {} }\n    static class Impl implements Shape {\n        void f() { new Dot().hit(); }\n    }\n}\n'},

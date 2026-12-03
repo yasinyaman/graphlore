@@ -5848,6 +5848,15 @@ impl<'a> Project<'a> {
                     return true;
                 }
             }
+            // (Java: a field a local or anonymous class inherits hides a
+            // local of the method around it, JLS 6.4.1)
+            if defs[x].kind.is_class_like()
+                && defs[x].parent.is_some_and(|p| defs[p].kind.is_callable())
+                && self.files.decl(f).lang() == Some(Lang::Java)
+                && self.class_member((f, x), name, 4).is_some_and(|m| self.def(m).kind.is_state())
+            {
+                return false;
+            }
             cur = defs[x].parent;
         }
         false
@@ -7320,8 +7329,17 @@ impl<'a> Project<'a> {
                 let callable_scope = defs[x].kind.is_callable() || defs[x].block;
                 let member_scope = fam.implicit_this() && defs[x].kind.is_class_like();
                 if callable_scope || member_scope || defs[x].kind == DefKind::Namespace {
+                    // (Java: a local class is a name from its declaration on,
+                    // JLS 6.3; before it the outer meaning holds)
+                    let java_local_before = |i: usize| {
+                        callable_scope
+                            && defs[i].kind.is_class_like()
+                            && site.is_some_and(|at| at < defs[i].start_byte)
+                            && self.files.decl(f).lang() == Some(Lang::Java)
+                    };
                     let candidates = k.iter().copied().filter(|&i| {
-                        !defs[i].explicit_interface
+                        !java_local_before(i)
+                            && !defs[i].explicit_interface
                             && self.csharp_invocable((f, i))
                             && (fam != Family::Rust
                                 || item_line.is_some_and(|line| {
@@ -7948,7 +7966,11 @@ impl<'a> Project<'a> {
         // C# `where T : IShape, ISized`: a value of T has the effective
         // members of every constraint, including constraints reached through
         // another type parameter.
-        if fam == Family::CSharp && rest.len() == 1 && !bases {
+        if (fam == Family::CSharp
+            || (fam == Family::Jvm && self.files.decl(f).lang() == Some(Lang::Java)))
+            && rest.len() == 1
+            && !bases
+        {
             if let Some(param) = self.local_path(f, d, head).filter(|p| p.len() == 1).cloned() {
                 if let Some(m) = self.csharp_type_param_member(f, d, &param[0], &rest[0], 8) {
                     return Some((Target::Def(m), Confidence::Extracted));
@@ -8222,6 +8244,23 @@ impl<'a> Project<'a> {
         let plain_word = !has_word
             && (self.is_local_name(f, d, head) || self.resolve_name(f, d, head).is_some());
         let mut t = match head.as_str() {
+            // Java `new Object() { void hi() {} }.hi()`: the anonymous class
+            // made there (JLS 15.9.3)
+            _ if crate::refs::anonymous_at(head).is_some() => {
+                let at = crate::refs::anonymous_at(head)?;
+                let x = self
+                    .files
+                    .decl(f)
+                    .defs()
+                    .iter()
+                    .position(|x| x.anonymous && x.start_byte == at)?;
+                // (a member it does not have, `getClass()`, is a library's)
+                // (and the class alone is no name the source writes)
+                if rest.first().is_none_or(|m| self.class_member((f, x), m, 4).is_none()) {
+                    return None;
+                }
+                Target::Def((f, x))
+            }
             _ if head_many.is_some() => {
                 let (elem, c) = head_many?;
                 conf = c;
@@ -8847,6 +8886,26 @@ impl<'a> Project<'a> {
                     }
                 }
             }
+            // Java `((Alpha & Beta) o).beta()`: the first type of the
+            // intersection that has the member asked next (JLS 4.9)
+            if let Some(alt) = crate::refs::intersected_type(seg) {
+                let Target::Def(c) = t else { return None };
+                let next = rest[i + 1..].iter().find(|s| {
+                    *s != crate::refs::UNKNOWN && crate::refs::intersected_type(s).is_none()
+                });
+                let has = next.is_none_or(|m| self.class_member(c, m, 4).is_some());
+                if !has {
+                    let alt: Vec<String> = alt.split('.').map(str::to_string).collect();
+                    if let Some(x) = self
+                        .type_of_path(f, d, &alt, true)
+                        .filter(|x| self.def(*x).kind.is_class_like())
+                    {
+                        t = Target::Def(x);
+                        binds = None;
+                    }
+                }
+                continue;
+            }
             // C# `TryGet(k, out var r)`: `r` has the out parameter's type
             if let Some(arg) = crate::refs::out_param_index(seg) {
                 let Target::Def(c) = t else { return None };
@@ -9371,11 +9430,21 @@ impl<'a> Project<'a> {
             // with more after it, the name is the field
             if let (Target::Def(c), Some(Target::Def(m))) = (&t, &found) {
                 let read = rest.get(i + 1).is_some_and(|s| s != "()");
-                if read && fam != Family::Ruby && self.def(*m).kind.is_callable() {
+                // (Java `Outer.Inner.go()`: a field before a member class of
+                // its name, JLS 6.5.2)
+                let java_type = self.def(*m).kind.is_class_like()
+                    && self.files.decl(f).lang() == Some(Lang::Java);
+                if read && fam != Family::Ruby && (self.def(*m).kind.is_callable() || java_type) {
                     let field =
                         self.members(*c, seg).into_iter().find(|x| self.def(*x).kind.is_state());
                     if let Some(field) = field {
                         found = Some(Target::Def(field));
+                    } else if java_type {
+                        // (a field whose node is its class's namesake: its
+                        // declared type)
+                        if let Some((ft, _)) = self.field_type(*c, seg, 3) {
+                            found = Some(Target::Def(ft));
+                        }
                     }
                 }
             }
@@ -10713,7 +10782,20 @@ impl<'a> Project<'a> {
     }
 
     fn walk_target(&self, mut t: Target, rest: &[String]) -> Option<Target> {
-        for seg in rest {
+        // (Java: a field named with more after it is what it holds)
+        let java_held = |t: Target| match t {
+            Target::Def(r)
+                if self.def(r).kind.is_state()
+                    && self.files.decl(r.0).lang() == Some(Lang::Java) =>
+            {
+                self.held_type(r).map(Target::Def)
+            }
+            _ => Some(t),
+        };
+        if !rest.is_empty() {
+            t = java_held(t)?;
+        }
+        for (i, seg) in rest.iter().enumerate() {
             // Invoking a value of a declared C# delegate type yields that
             // delegate's return type (`Maker mk; mk().Weigh()`).
             if seg == "()" {
@@ -10727,6 +10809,10 @@ impl<'a> Project<'a> {
                 }
             }
             t = self.member(&t, seg, 3)?;
+            // Java `lib.Consts.MAIN.go()` (JLS 6.5.2)
+            if i + 1 < rest.len() {
+                t = java_held(t)?;
+            }
         }
         Some(t)
     }

@@ -122,8 +122,18 @@ All notable changes to this project are documented here. The format is based on
   to); of two interfaces' default methods the subinterface's is called;
   `Outer.super.m()` is the superclass's and `super.f.m()` a member of the
   base field's type; an enum constant's arguments pick its constructor; a
-  multi-catch parameter has its alternatives' shared members. 46 of the 69
-  open Java cases hold (1675 of 1698 in all).
+  multi-catch parameter has its alternatives' shared members. `try (res)`
+  reads the variable it names; `(c ? a : b).m()` is the branches' type's
+  member; a record's components are its fields and accessors, and
+  `o instanceof Holder(var r)` types `r` by the component; a local class is
+  a name from its declaration on; a field a local or anonymous class
+  inherits hides the method's local around it; `lib.Consts.MAIN.go()` and
+  `Outer.Inner.go()` (a field beside a member class) go through the field;
+  `outer.new Inner()` is the member class of `outer`'s type;
+  `((A & B) o).m()` and `<T extends C & I>` have the members of each type;
+  `permits` names types; `new Object() { void hi() {} }.hi()` is the
+  anonymous class's method. 61 of the 69 open Java cases hold (1690 of 1698
+  in all).
 - **Java overloads by typed literals and JDK values** (native engine): a
   floating literal is a `double` (`1.0f` a `float`, `5L` a `long`), a cast to
   a primitive is that primitive, a JDK class's constant or static method has

@@ -1253,10 +1253,18 @@ contradicted none. The inventory has 391 rules (327 held by a case, 64 not
 followed) and 114 of 114 sections read. The engine held 111 of the 180;
 the fixes that followed (block and pattern scopes, arrays, `var`, members
 no subclass inherits, lambdas typed by their target, `super` forms, default
-methods, enum constants' constructors) bring it to 157; five cases had the
-edge's source or relation of another shape than the graph's (a lambda a
-local is given is a definition of its own; a method reference is an
-`indirect_call`) and were corrected, their targets unchanged.
+methods, enum constants' constructors, record components and patterns,
+local classes in scope from their declaration, fields a local class
+inherits, qualified names through fields, intersection casts and bounds,
+`outer.new Inner()`, a call on an anonymous class) bring it to 172; six
+cases had the edge's source or relation of another shape than the graph's
+(a lambda a local is given, and a method of an anonymous class, are
+definitions of their own; a method reference is an `indirect_call`) and
+were corrected, their targets unchanged. Of the 8 still open, a field and a
+method of one name need two nodes the graph gives one id, an annotation
+element is no definition of the span rule, an enum constant in a `case` is
+a reference to its enum in the graph, and four are overloads (variable
+arity, unboxing then widening).
 
 Rust, the third: the Reference file by file (one section per file, a rule
 id going to the file of its longest prefix) and rustc's resolver

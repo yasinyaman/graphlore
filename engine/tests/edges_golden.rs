@@ -6440,3 +6440,102 @@ fn java_enum_constants_and_multi_catch() {
     }
     assert!(!got.contains(&("LOW".to_string(), "level_level_level_2".to_string())), "{got:#?}");
 }
+
+#[test]
+fn java_resources_records_and_local_classes() {
+    let got = edges("java-res-rec", &[
+        ("Repo.java", "class Repo implements AutoCloseable {\n  int find() { return 1; }\n  public void close() {}\n}\n"),
+        ("Other.java", "class Other {\n  int seek() { return 2; }\n}\n"),
+        ("Holder.java", "record Holder(Repo repo) {}\n"),
+        ("Pair.java", "record Pair(Repo left, Other right) {\n  int go() { return left.find(); }\n}\n"),
+        ("A.java", "class A {\n  final Repo res = new Repo();\n  int closes() throws Exception { try (res) { return 1; } }\n  int matches(Object o) { if (o instanceof Holder(var r)) { return r.find(); } return 0; }\n  int accessor(Pair p) { return p.right().seek(); }\n  int local() {\n    int n = new Repo().find();\n    class Repo { int mine() { return 5; } }\n    return n + new Repo().mine();\n  }\n}\n"),
+    ]);
+    has(
+        &got,
+        &[
+            (".closes()", "reads", "res"),
+            (".matches()", "calls", ".find()"),
+            (".go()", "calls", ".find()"),
+            (".accessor()", "calls", ".seek()"),
+            (".local()", "calls", ".find()"),
+            (".local()", "calls", ".mine()"),
+        ],
+    );
+}
+
+#[test]
+fn java_ternaries_casts_bounds_and_permits() {
+    let got = edges("java-cast-bound", &[
+        ("Item.java", "class Item {\n  int size() { return 1; }\n}\n"),
+        ("Alpha.java", "interface Alpha {\n  int alpha();\n}\n"),
+        ("Beta.java", "interface Beta {\n  int beta();\n}\n"),
+        ("C.java", "class C {\n  int fromClass() { return 1; }\n}\n"),
+        ("I.java", "interface I {\n  int fromInterface();\n}\n"),
+        ("Circle.java", "final class Circle implements Shape {}\n"),
+        ("Shape.java", "sealed interface Shape permits Circle {}\n"),
+        ("Host.java", "class Host {\n  int either(boolean c, Item a, Item b) { return (c ? a : b).size(); }\n  int both(Object o) { return ((Alpha & Beta) o).beta(); }\n  <T extends C & I> int bounded(T t) { return t.fromInterface() + t.fromClass(); }\n}\n"),
+    ]);
+    has(
+        &got,
+        &[
+            (".either()", "calls", ".size()"),
+            (".both()", "calls", ".beta()"),
+            (".bounded()", "calls", ".fromInterface()"),
+            (".bounded()", "calls", ".fromClass()"),
+            ("Shape", "references", "Circle"),
+        ],
+    );
+}
+
+#[test]
+fn java_qualified_names_and_anonymous_creations() {
+    let got = call_ids("java-qualified", &[
+        ("lib/Consts.java", "package lib;\npublic class Consts {\n  public static final Item MAIN = new Item();\n}\n"),
+        ("lib/Item.java", "package lib;\npublic class Item {\n  public int go() { return 1; }\n}\n"),
+        ("app/Tool.java", "package app;\npublic class Tool {\n  public int use() { return 2; }\n}\n"),
+        ("app/Outer.java", "package app;\npublic class Outer {\n  public static Tool Inner = new Tool();\n  public static class Inner {\n    public static int use() { return 1; }\n  }\n  public class Member {\n    int size() { return 1; }\n  }\n}\n"),
+        ("app/Member.java", "package app;\npublic class Member {}\n"),
+        ("app/U.java", "package app;\npublic class U {\n  int packaged() { return lib.Consts.MAIN.go(); }\n  int field() { return Outer.Inner.use(); }\n  int inner(Outer outer) { Outer.Member m = outer.new Member(); return m.size(); }\n  void anonymous() { new Object() { void hi() {} }.hi(); }\n}\n"),
+    ]);
+    for (from, to) in [
+        (".packaged()", "lib_item_item_go"),
+        (".field()", "app_tool_tool_use"),
+        (".inner()", "app_outer_outer_member"),
+        (".anonymous()", "app_u_u_anonymous_object_hi"),
+    ] {
+        assert!(got.contains(&(from.to_string(), to.to_string())), "{from} -> {to}: {got:#?}");
+    }
+    for (from, to) in [(".field()", "app_outer_outer_inner_use"), (".inner()", "app_member_member")]
+    {
+        assert!(!got.contains(&(from.to_string(), to.to_string())), "{from} -> {to}: {got:#?}");
+    }
+}
+
+#[test]
+fn java_a_field_a_local_class_inherits_hides_a_local() {
+    let got = edges("java-inherited-field", &[
+        ("Base.java", "class Base {\n  protected int size;\n}\n"),
+        ("U.java", "class U {\n  int size;\n  int go() {\n    int size = 5;\n    Base b = new Base() {\n      int twice() { return size * 2; }\n    };\n    Runnable r = new Runnable() {\n      public void run() { System.out.println(size); }\n    };\n    return size;\n  }\n}\n"),
+    ]);
+    // (`size` is Base's: U's own field is no member of the anonymous class,
+    // and a local the other anonymous class captures stays the local)
+    has(&got, &[(".twice()", "reads", "size")]);
+    assert!(!got.iter().any(|(s, r, _)| s == ".run()" && r == "reads"), "{got:#?}");
+    assert!(!got.iter().any(|(s, r, _)| s == ".go()" && r == "reads"), "{got:#?}");
+}
+
+#[test]
+fn java_an_anonymous_class_is_no_name_of_its_own() {
+    let got = edges(
+        "java-anon-name",
+        &[
+            ("Base.java", "class Base {}\n"),
+            (
+                "T.java",
+                "class T {\n  void m() {\n    Class<?> c = new Base() {}.getClass();\n  }\n}\n",
+            ),
+        ],
+    );
+    // (`getClass()` is Object's: no edge to the anonymous class)
+    assert!(!got.iter().any(|(s, r, _)| s == ".m()" && r == "references"), "{got:#?}");
+}

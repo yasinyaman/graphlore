@@ -1,5 +1,5 @@
 {
- "passed": 1675,
+ "passed": 1690,
  "total": 1698,
  "cases": [
   {
@@ -9256,32 +9256,14 @@
   },
   {
    "id": "java/field-before-member-type-in-a-qualified-name",
-   "ok": false,
-   "missing": [
-    [
-     "U.run",
-     "calls",
-     "app/Tool.java:Tool.go"
-    ]
-   ],
-   "unwanted": [
-    [
-     "U.run",
-     "calls",
-     "Outer.Inner.go"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "java/package-qualified-field",
-   "ok": false,
-   "missing": [
-    [
-     "U.run",
-     "calls",
-     "lib/Item.java:Item.go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9376,14 +9358,8 @@
   },
   {
    "id": "java/anonymous-inherited-field-over-local",
-   "ok": false,
-   "missing": [
-    [
-     "An.f",
-     "writes",
-     "app/Base.java:Base.x"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9412,14 +9388,8 @@
   },
   {
    "id": "java/permits-clause-names-types",
-   "ok": false,
-   "missing": [
-    [
-     "Shape",
-     "references",
-     "app/Circle.java:Circle"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9538,19 +9508,8 @@
   },
   {
    "id": "java/record-component-field-and-accessor",
-   "ok": false,
-   "missing": [
-    [
-     "Pair.go",
-     "calls",
-     "Repo.find"
-    ],
-    [
-     "A.accessor",
-     "calls",
-     "Other.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9645,14 +9604,8 @@
   },
   {
    "id": "java/type-variable-members-are-its-bound-s",
-   "ok": false,
-   "missing": [
-    [
-     "Test.test",
-     "calls",
-     "I.mI"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9681,14 +9634,8 @@
   },
   {
    "id": "java/intersection-cast-has-the-members-of-each-type",
-   "ok": false,
-   "missing": [
-    [
-     "A.run",
-     "calls",
-     "Beta.beta"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9891,14 +9838,8 @@
   },
   {
    "id": "java/member-of-a-local-class-hides-the-enclosing-local",
-   "ok": false,
-   "missing": [
-    [
-     "A.run.L.get",
-     "reads",
-     "Base.count"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9921,14 +9862,8 @@
   },
   {
    "id": "java/call-on-anonymous-class-creation",
-   "ok": false,
-   "missing": [
-    [
-     "U.run",
-     "calls",
-     "app/U.java:U.run.Object.hi"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9975,21 +9910,9 @@
   },
   {
    "id": "java/qualified-instance-creation-names-a-member-of-the-outer-type",
-   "ok": false,
-   "missing": [
-    [
-     "Host.run",
-     "calls",
-     "app/Outer.java:Outer.Inner"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Host.run",
-     "calls",
-     "app/Inner.java:Inner"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "java/array-creation-element-type",
@@ -10047,14 +9970,8 @@
   },
   {
    "id": "java/conditional-of-one-type-gives-its-members",
-   "ok": false,
-   "missing": [
-    [
-     "Host.run",
-     "calls",
-     "app/Item.java:Item.size"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10136,14 +10053,8 @@
   },
   {
    "id": "java/anonymous-class-inherited-field-hides-a-local",
-   "ok": false,
-   "missing": [
-    [
-     "U.go.Base.twice",
-     "reads",
-     "app/Base.java:Base.size"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10256,14 +10167,8 @@
   },
   {
    "id": "java/try-resource-existing-variable",
-   "ok": false,
-   "missing": [
-    [
-     "A.run",
-     "reads",
-     "A.res"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10280,21 +10185,9 @@
   },
   {
    "id": "java/record-pattern-nested-var",
-   "ok": false,
-   "missing": [
-    [
-     "A.run",
-     "calls",
-     "app/Repo.java:Repo.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "A.run",
-     "calls",
-     "app/Other.java:Other.find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "java/record-pattern-type-use",
@@ -10310,14 +10203,8 @@
   },
   {
    "id": "java/local-before-declaration",
-   "ok": false,
-   "missing": [
-    [
-     "A.run",
-     "calls",
-     "app/Repo.java:Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {

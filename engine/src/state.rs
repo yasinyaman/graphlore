@@ -507,6 +507,11 @@ impl State {
         if go_assigning(n, k, src) {
             return;
         }
+        // Java `try (res)`: an existing variable named, no declaration
+        // (JLS 14.20.3)
+        if k == "resource" && n.by_field("name").is_none() {
+            return;
+        }
         // JS `for ([a, b] of rows)` with no `let` / `const` / `var` assigns
         // names declared elsewhere
         if k == "for_in_statement"
@@ -790,10 +795,20 @@ impl State {
                 }
             }
         }
+        // (Java: a local or anonymous class may inherit a field of the name,
+        // which hides the method's local around it; resolution knows its
+        // bases, so the use is kept for it: JLS 6.4.1)
+        let java = crate::parse::current() == Some(crate::lang::Lang::Java);
         let shadowed = |mut d: Option<usize>, name: &str| -> bool {
             while let Some(x) = d {
                 if locals.get(&x).is_some_and(|s| s.contains(name)) {
                     return true;
+                }
+                if java
+                    && defs[x].kind.is_class_like()
+                    && defs[x].parent.is_some_and(|p| defs[p].kind.is_callable())
+                {
+                    return false;
                 }
                 d = defs[x].parent;
             }
@@ -836,11 +851,23 @@ impl State {
             }
             // (or the name of a block the use is written in, unless what the
             // block declares by it is a function: `const f = () => …`)
+            // (Java: a local or anonymous class between the block and the use,
+            // as above)
+            let class_between = |lo: usize| {
+                java && defs.iter().any(|d| {
+                    d.kind.is_class_like()
+                        && d.parent.is_some_and(|p| defs[p].kind.is_callable())
+                        && lo <= d.start_byte
+                        && d.start_byte <= u.byte
+                        && u.byte < d.end_byte
+                })
+            };
             if u.path.len() == 1
                 && self.blocked.iter().any(|(lo, hi, n)| {
                     n == head
                         && *lo <= u.byte
                         && u.byte < *hi
+                        && !class_between(*lo)
                         && !defs.iter().any(|d| {
                             d.name == *n
                                 && d.kind.is_callable()

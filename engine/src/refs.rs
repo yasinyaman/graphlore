@@ -249,6 +249,14 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
         let each = path_of(n.by_field("body")?, src)?;
         return mapped(&of, &var, each);
     }
+    // Java `new Object() { … }.hi()`: the anonymous class, by where it is
+    // made
+    if k == "object_creation_expression"
+        && crate::parse::current() == Some(crate::lang::Lang::Java)
+        && kids(n).iter().any(|c| c.kind_str() == "class_body")
+    {
+        return Some(vec![format!("[new@{}]", n.start_byte())]);
+    }
     if is_call_kind(k) || matches!(k, "new_expression" | "object_creation_expression") {
         // the callee is read once: a chain of calls is as deep as it is long
         let called = callee(n, src);
@@ -303,6 +311,19 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
     // `x.(*Foo).m()`): a value of the type it names
     if is_cast(n) {
         let mut p = value_type(n, src).filter(|p| !p.is_empty())?;
+        // Java `(Alpha & Beta) o`: the members of each (JLS 4.9), the
+        // others after the first as `[&Beta]`
+        if n.kind_str() == "cast_expression"
+            && crate::parse::current() == Some(crate::lang::Lang::Java)
+        {
+            let mut cursor = n.walk();
+            let types: Vec<Node> = n.children_by_field_name("type", &mut cursor).collect();
+            for t in types.iter().skip(1) {
+                if let Some(q) = first_type(*t, src).filter(|q| !q.is_empty()) {
+                    p.push(intersected(&q.join(".")));
+                }
+            }
+        }
         p.push(UNKNOWN.into());
         return Some(p);
     }
@@ -435,6 +456,17 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
         {
             kids(n).into_iter().find_map(|c| path_of(c, src))
         }
+        // Java `(c ? a : b).m()`: the branches' type, read from the first
+        // (`null` takes the other's; JLS 15.25)
+        "ternary_expression" if crate::parse::current() == Some(crate::lang::Lang::Java) => {
+            let a = n.by_field("consequence")?;
+            let b = n.by_field("alternative")?;
+            if a.kind_str() == "null_literal" {
+                path_of(b, src)
+            } else {
+                path_of(a, src)
+            }
+        }
         // `await x`, Rust `x?`: what the wrapper holds
         "await_expression" | "try_expression" => {
             let mut p = kids(n).into_iter().find(|c| !is_comment(c)).and_then(|c| {
@@ -519,6 +551,19 @@ pub fn callee(n: Node, src: &[u8]) -> Option<(RefKind, Vec<String>)> {
         });
         if let Some(st) = stable {
             return Some((RefKind::New, stable_path(st, src)));
+        }
+        // Java `outer.new Inner()`: the member class of the type of `outer`
+        // (JLS 15.9.1)
+        if k == "object_creation_expression"
+            && crate::parse::current() == Some(crate::lang::Lang::Java)
+        {
+            let ty = n.by_field("type");
+            let outer = n.child(0).filter(|c| c.is_named() && ty.is_none_or(|t| t.id() != c.id()));
+            if let (Some(outer), Some(ty)) = (outer, ty) {
+                let mut p = path_of(outer, src)?;
+                p.extend(first_type(ty, src)?);
+                return Some((RefKind::New, p));
+            }
         }
         let t = n
             .by_field("constructor")
@@ -2001,6 +2046,27 @@ fn csharp_type_bounds(n: Node, src: &[u8], names: &[String]) -> Vec<Vec<Vec<Stri
     out
 }
 
+/// Every bound of each Java type parameter: `<T extends C & I>` (JLS 4.4).
+fn java_type_bounds(n: Node, src: &[u8], names: &[String]) -> Vec<Vec<Vec<String>>> {
+    let mut out = vec![Vec::new(); names.len()];
+    for p in n.by_field("type_parameters").into_iter().flat_map(kids) {
+        if p.kind_str() != "type_parameter" {
+            continue;
+        }
+        let ks = kids(p);
+        let Some(name) = ks.iter().find(|c| c.kind_str().ends_with("identifier")) else {
+            continue;
+        };
+        let Some(i) = names.iter().position(|x| *x == text(*name, src)) else { continue };
+        for b in ks.iter().filter(|c| c.kind_str() == "type_bound").flat_map(|b| kids(*b)) {
+            if let Some(path) = first_type(b, src).filter(|p| !p.is_empty()) {
+                out[i].push(path);
+            }
+        }
+    }
+    out
+}
+
 /// Rust defaults of a declaration's type parameters, in declaration order.
 fn rust_type_defaults(n: Node, src: &[u8]) -> Vec<Option<Vec<String>>> {
     n.by_field("type_parameters")
@@ -3215,8 +3281,28 @@ fn bound_by_pattern(n: Node, src: &[u8], anc: &[Node]) -> Vec<Bound> {
             let named = kids(n);
             let name = named.last().copied().filter(|x| x.kind_str() == "identifier");
             let ty = named.first().copied().filter(|t| t.kind_str() != "identifier");
-            if named.len() == 2 {
+            let var = ty.is_some_and(|t| text(t, src) == "var");
+            if named.len() == 2 && !var {
                 typed(ty, name, &mut out);
+            }
+            // `Holder(var r)`: the record's component of that position
+            // (JLS 14.30.1)
+            if let (true, Some(name), Some(body)) = (var, name, anc.last()) {
+                let record = anc
+                    .len()
+                    .checked_sub(2)
+                    .map(|i| anc[i])
+                    .filter(|r| r.kind_str() == "record_pattern")
+                    .and_then(|r| kids(r).into_iter().next())
+                    .and_then(|t| path_of(t, src));
+                let at = kids(*body)
+                    .into_iter()
+                    .filter(|c| c.kind_str().starts_with("record_pattern"))
+                    .position(|c| c.id() == n.id());
+                if let (Some(mut path), Some(at)) = (record, at) {
+                    path.push(tuple_part(at));
+                    out.push((text(name, src), path, false, None));
+                }
             }
             let range = java_pattern_home(anc);
             for b in &mut out {
@@ -4531,6 +4617,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
     // JS: what a `this` at each byte belongs to (`RefFact::this_of`)
     let mut this_at: HashMap<usize, Vec<String>> = HashMap::new();
     let csharp = facts.lang == Some(crate::lang::Lang::CSharp);
+    let java = facts.lang == Some(crate::lang::Lang::Java);
     let push = |refs: &mut Vec<RefFact>, n: Node, kind, path: Vec<String>, context, def| {
         if path.is_empty() || path.last().is_some_and(|s| s == UNKNOWN || s.is_empty()) {
             return;
@@ -4575,7 +4662,19 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             arity,
             this_of: None,
             recv: None,
-            byte: n.start_byte(),
+            // (Java `new Object() { … }.hi()`: the call is the method's
+            // around, not the anonymous class's it starts with)
+            byte: java
+                .then(|| {
+                    n.by_field("object")
+                        .filter(|o| {
+                            o.kind_str() == "object_creation_expression"
+                                && kids(*o).iter().any(|c| c.kind_str() == "class_body")
+                        })
+                        .and_then(|_| n.by_field("name"))
+                })
+                .flatten()
+                .map_or(n.start_byte(), |x| x.start_byte()),
             delegate_params: Vec::new(),
             delegate_type: None,
         });
@@ -4835,6 +4934,9 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 if csharp {
                     facts.defs[di].type_bounds_all =
                         csharp_type_bounds(n, src, &facts.defs[di].type_params);
+                } else if java {
+                    facts.defs[di].type_bounds_all =
+                        java_type_bounds(n, src, &facts.defs[di].type_params);
                 }
                 if rust {
                     facts.defs[di].type_defaults = rust_type_defaults(n, src);
@@ -4854,6 +4956,21 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                         types.iter().map(|t| first_type(*t, src).unwrap_or_default()).collect();
                     facts.defs[di].part_sealed =
                         types.iter().map(|t| sealed_type(*t, src)).collect();
+                }
+                // Java `record Holder(Repo repo)`: its components, in order
+                // (what a record pattern takes apart)
+                if n.kind_str() == "record_declaration" {
+                    if let Some(ps) = n.by_field("parameters") {
+                        facts.defs[di].rets = kids(ps)
+                            .into_iter()
+                            .filter(|c| c.kind_str() == "formal_parameter")
+                            .map(|c| {
+                                c.by_field("type")
+                                    .and_then(|t| first_type(t, src))
+                                    .unwrap_or_default()
+                            })
+                            .collect();
+                    }
                 }
                 // Kotlin `class Name(val a: A, b: B = …)`: the primary
                 // constructor's parameters are the class's
@@ -4920,6 +5037,9 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 if csharp {
                     facts.defs[di].type_bounds_all =
                         csharp_type_bounds(n, src, &facts.defs[di].type_params);
+                } else if java {
+                    facts.defs[di].type_bounds_all =
+                        java_type_bounds(n, src, &facts.defs[di].type_params);
                 }
                 // Go `func (b Box[U]) Go(u U)`: the receiver's type arguments
                 // are the method's names for the type's parameters (bounded
@@ -5214,11 +5334,14 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             // Scala `class A(val x: B)`): their types are the class's
             if def.kind.is_class_like() {
                 let mut types = Vec::new();
+                // (Java `record Pair(Repo left, …)`: its components)
+                let record = n.kind_str() == "record_declaration";
                 for c in kids(n) {
                     if matches!(
                         c.kind_str(),
                         "parameter_list" | "primary_constructor" | "class_parameters"
-                    ) {
+                    ) || (record && c.kind_str() == "formal_parameters")
+                    {
                         param_types(c, src, &mut types);
                     }
                 }
@@ -5230,6 +5353,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 for c in kids(n) {
                     if matches!(c.kind_str(), "primary_constructor" | "class_parameters")
                         || (csharp && c.kind_str() == "parameter_list")
+                        || (record && c.kind_str() == "formal_parameters")
                     {
                         let mut st = vec![c];
                         while let Some(x) = st.pop() {
@@ -5512,6 +5636,12 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 "throws" | "throws_clause" => {
                     for t in kids(n) {
                         types_in(t, src, "throws", &mut types);
+                    }
+                }
+                // Java `sealed interface Shape permits Circle`
+                "permits" if crate::parse::current() == Some(crate::lang::Lang::Java) => {
+                    for t in kids(n) {
+                        types_in(t, src, "permits", &mut types);
                     }
                 }
                 // Java `El... many`
@@ -8266,6 +8396,22 @@ fn member_path(m: Node, src: &[u8]) -> Option<Vec<String>> {
 }
 
 /// The marker of the `i`th part of a tuple (`[#0]`, `[#1]`).
+/// The anonymous class a `[new@BYTE]` path head names: where it is made.
+pub fn anonymous_at(seg: &str) -> Option<usize> {
+    seg.strip_prefix("[new@")?.strip_suffix(']')?.parse().ok()
+}
+
+/// Another type of a Java intersection cast: `[&Beta]`, asked when the
+/// first does not have the member.
+pub fn intersected(t: &str) -> String {
+    format!("[&{t}]")
+}
+
+/// The type an `[&T]` segment names, dotted.
+pub fn intersected_type(seg: &str) -> Option<&str> {
+    seg.strip_prefix("[&")?.strip_suffix(']')
+}
+
 pub fn tuple_part(i: usize) -> String {
     format!("[#{i}]")
 }
