@@ -294,7 +294,8 @@ def page_data(
         k = kinds.setdefault(_kind(n), len(kinds))
         flags = ((1 if _is_test(n) else 0) | (2 if _external(n) else 0)
                  | (4 if _is_state_node(n) else 0) | (8 if _is_document(n) else 0)
-                 | (16 if _is_external_node(n) else 0))
+                 | (16 if _is_external_node(n) else 0)
+                 | (32 if _is_test_path(_node_file(n)) else 0))
         line = str(_node_line(n))
         lang = _text(n.get("language"))
         rows.append([_node_id(n), _node_label(n), _node_file(n),
@@ -303,7 +304,7 @@ def page_data(
                      langs.setdefault(lang, len(langs)) if lang else -1])
         if _is_route_node(n):
             routes.append([i, str(n.get("method") or ""), str(n.get("pattern") or ""),
-                           str(n.get("framework") or "")])
+                           str(n.get("framework") or ""), 1 if n.get("prefix_unresolved") else 0])
         cp = n.get("coupling")
         if isinstance(cp, dict):
             listed = []

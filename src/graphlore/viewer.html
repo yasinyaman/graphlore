@@ -320,15 +320,18 @@ function compact(graph, names) {
     }
     const kind = kindOf(n);
     if (!kinds.has(kind)) kinds.set(kind, kinds.size);
-    const flags = (n.test === true || isTestPath(nodeFile(n)) ? 1 : 0) | (outside(n) ? 2 : 0) | (isState(n) ? 4 : 0)
-      | (String(n.file_type || "").toLowerCase() === "document" ? 8 : 0) | (isExternal(n) ? 16 : 0);
+    const onTestPath = isTestPath(nodeFile(n));
+    const flags = (n.test === true || onTestPath ? 1 : 0) | (outside(n) ? 2 : 0) | (isState(n) ? 4 : 0)
+      | (String(n.file_type || "").toLowerCase() === "document" ? 8 : 0) | (isExternal(n) ? 16 : 0)
+      | (onTestPath ? 32 : 0);
     const line = String(nodeLine(n));
     const lang = text(n.language);
     rows.push([nodeId(n), nodeLabel(n), nodeFile(n), /^\d+$/.test(line) ? parseInt(line, 10) : 0,
                c, kinds.get(kind), flags, degree[i], int(n.end_line), qualname(n),
                lang ? langs.at(lang) : -1]);
     if (String(n.type === undefined ? "" : n.type).toLowerCase() === "route")
-      routes.push([i, str(n.method || ""), str(n.pattern || ""), str(n.framework || "")]);
+      routes.push([i, str(n.method || ""), str(n.pattern || ""), str(n.framework || ""),
+                   truthy(n.prefix_unresolved) ? 1 : 0]);
     const cp = n.coupling;
     if (cp && typeof cp === "object" && !Array.isArray(cp)) {
       const listed = [];
@@ -642,6 +645,338 @@ function withResolved(data) {
   return first;
 }
 // impact:end
+
+// walk:begin
+// The node tools as the page works them out from its own data (`data` is
+// viz.page_data's): graphlore_path, graphlore_neighbors, graphlore_tests_for,
+// graphlore_routes on the graph's route nodes and graphlore_validate over the
+// whole graph. Each follows its tool in server.py step by step, and a test runs
+// this block under node against the tool on every node. What the page cannot
+// have, and says: an edge with a missing end (dropped here, counted in
+// `data.dangling`), and the tools' display names, which a file is read for
+// (two neighbours alike in every other way are ordered by their plain label).
+const WALK_SETS = {
+  containment: ["contains", "method", "defines", "case_of"],
+  imports: ["imports", "imports_from", "dynamic_import", "re_exports", "requires"],
+  calls: ["calls", "indirect_call"],
+  state: ["reads", "writes"],
+  coupling: ["couples_with"],
+  documents: ["documents"],
+  docstring: ["rationale_for"],
+};
+WALK_SETS.nonDependency = [...WALK_SETS.containment, ...WALK_SETS.coupling, ...WALK_SETS.documents,
+                           ...WALK_SETS.docstring];
+
+// The graph in the shape the walks need, built once: edges by source, by
+// target and by either end, each list in graph.json's order.
+function walkGraph(data) {
+  const n = data.nodes.length, E = data.edges, m = E.length / 4, R = Math.max(1, data.rels.length);
+  const raw = data.rels.map(r => r[0]), norm = raw.map(x => x.trim().toLowerCase());
+  const lists = pick => {
+    const start = new Int32Array(n + 1);
+    for (let j = 0; j < m; j++) for (const x of pick(j)) start[x + 1]++;
+    for (let i = 0; i < n; i++) start[i + 1] += start[i];
+    const fill = start.slice(0, n), list = new Int32Array(start[n]);
+    for (let j = 0; j < m; j++) for (const x of pick(j)) list[fill[x]++] = j;
+    return { start, list };
+  };
+  const extra = new Uint8Array(n);
+  for (const i of (data.analysis && data.analysis.tests_extra) || []) if (i >= 0 && i < n) extra[i] = 1;
+  const G = {
+    data, n, m, R, raw, norm,
+    src: j => E[4 * j], dst: j => E[4 * j + 1], rel: j => E[4 * j + 2], conf: j => E[4 * j + 3],
+    out: lists(j => [E[4 * j]]),
+    inn: lists(j => [E[4 * j + 1]]),
+    both: lists(j => [E[4 * j], E[4 * j + 1]]),
+    // a relation's place in a set of names, as written (`rel in skip`) or normalized (`_rel(e)`)
+    named: (names, normalized) => (normalized ? norm : raw).map(x => names.includes(x)),
+    key: (s, t, r) => (s * n + t) * R + r,
+    // test code as the tools see it (spans._is_test_node): the page's own flag,
+    // put right where the source says otherwise (the analysis' tests_extra)
+    isTestNode: i => ((data.nodes[i][6] & 1) !== 0) !== (extra[i] === 1),
+    isHub: i => {
+      const [, label, f] = data.nodes[i];
+      return !!f && (label === f.split("/").pop() || f === label || f.endsWith("/" + label));
+    },
+    _triples: null,
+  };
+  // every (source, target, relation) of the graph, and for those with an edge
+  // worth a mark (not plainly extracted) the first such edge's confidence
+  G.triples = () => {
+    if (!G._triples) {
+      const has = new Set(), flagged = new Map();
+      for (let j = 0; j < m; j++) {
+        const k = G.key(E[4 * j], E[4 * j + 1], E[4 * j + 2]);
+        has.add(k);
+        if (E[4 * j + 3] !== 0 && !flagged.has(k)) flagged.set(k, E[4 * j + 3]);
+      }
+      G._triples = { has, flagged };
+    }
+    return G._triples;
+  };
+  // a step along an edge the extractor inferred or found ambiguous, whichever
+  // way the walk takes it
+  G.guessed = (s, t, r) => {
+    const { has, flagged } = G.triples();
+    const f = has.has(G.key(s, t, r)) ? flagged.get(G.key(s, t, r)) : flagged.get(G.key(t, s, r));
+    return f !== undefined && ((f & 3) === 1 || (f & 3) === 2);
+  };
+  return G;
+}
+
+// The neighbours of `cur` over one of the graph's lists, in its order:
+// calls back(neighbour, relation).
+function walkNeighbours(G, lists, cur, back) {
+  for (let p = lists.start[cur]; p < lists.start[cur + 1]; p++) {
+    const j = lists.list[p], s = G.src(j), t = G.dst(j);
+    back(lists === G.out ? t : lists === G.inn ? s : s === cur ? t : s, G.rel(j), j);
+  }
+}
+
+// algorithms.certain_route: the walk with the fewest guessed steps, then the
+// fewest steps; null when `dst` cannot be reached, [] when the two are one.
+function certainRoute(G, lists, src, dst, skip, avoid) {
+  if (src === dst) return [];
+  const n = G.n, unc = new Int32Array(n).fill(-1), steps = new Int32Array(n);
+  const prev = new Int32Array(n).fill(-1), prevRel = new Int32Array(n), done = new Uint8Array(n);
+  const heap = [];   // [uncertain, steps, order pushed, node]
+  const less = (a, b) => a[0] !== b[0] ? a[0] < b[0] : a[1] !== b[1] ? a[1] < b[1] : a[2] < b[2];
+  const push = item => {
+    let i = heap.push(item) - 1;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (!less(heap[i], heap[p])) break;
+      [heap[i], heap[p]] = [heap[p], heap[i]]; i = p;
+    }
+  };
+  const pop = () => {
+    const top = heap[0], last = heap.pop();
+    if (heap.length) {
+      heap[0] = last;
+      for (let i = 0; ;) {
+        const l = 2 * i + 1, r = l + 1;
+        let s = i;
+        if (l < heap.length && less(heap[l], heap[s])) s = l;
+        if (r < heap.length && less(heap[r], heap[s])) s = r;
+        if (s === i) break;
+        [heap[i], heap[s]] = [heap[s], heap[i]]; i = s;
+      }
+    }
+    return top;
+  };
+  let seq = 0;
+  unc[src] = 0;
+  push([0, 0, 0, src]);
+  while (heap.length) {
+    const [u, st, , cur] = pop();
+    if (done[cur]) continue;
+    done[cur] = 1;
+    if (cur === dst) break;
+    walkNeighbours(G, lists, cur, (nb, rel) => {
+      if (skip[rel] || nb === src || done[nb] || (avoid && avoid[nb] && nb !== dst)) return;
+      const cu = u + (G.guessed(cur, nb, rel) ? 1 : 0), cs = st + 1;
+      if (unc[nb] < 0 || cu < unc[nb] || (cu === unc[nb] && cs < steps[nb])) {
+        unc[nb] = cu; steps[nb] = cs; prev[nb] = cur; prevRel[nb] = rel;
+        push([cu, cs, ++seq, nb]);
+      }
+    });
+  }
+  if (prev[dst] < 0) return null;
+  const out = [];
+  for (let at = dst; at !== src; at = prev[at]) out.push([prev[at], at, prevRel[at]]);
+  return out.reverse();
+}
+
+// graph._route: the shortest walk, as a breadth-first search finds it.
+function shortRoute(G, lists, src, dst, skip, avoid) {
+  if (src === dst) return [];
+  const prev = new Int32Array(G.n).fill(-1), prevRel = new Int32Array(G.n);
+  const queue = [src];
+  for (let q = 0; q < queue.length; q++) {
+    const cur = queue[q];
+    let found = false;
+    walkNeighbours(G, lists, cur, (nb, rel) => {
+      if (found || skip[rel] || nb === src || prev[nb] >= 0 || (avoid && avoid[nb] && nb !== dst)) return;
+      prev[nb] = cur; prevRel[nb] = rel;
+      if (nb === dst) found = true; else queue.push(nb);
+    });
+    if (found) {
+      const out = [];
+      for (let at = dst; at !== src; at = prev[at]) out.push([prev[at], at, prevRel[at]]);
+      return out.reverse();
+    }
+  }
+  return null;
+}
+
+// graphlore_path: how `a` reaches `b`. Along the edges' direction first, then
+// against it, then either way (without containment, then with it; never
+// through an external package).
+function pathBetween(G, a, b) {
+  const flags = i => G.data.nodes[i][6];
+  const docEnd = (flags(a) & 8) !== 0 || (flags(b) & 8) !== 0;
+  const never = G.named(docEnd ? WALK_SETS.coupling : [...WALK_SETS.coupling, ...WALK_SETS.documents]);
+  const against = steps => steps && steps.map(([s, t, r]) => [t, s, r]).reverse();
+  let direction = "forward", walked = [G.out, a, b, never, null];
+  let steps = certainRoute(G, ...walked), viaContainment = false;
+  if (steps === null) {
+    direction = "backward"; walked = [G.out, b, a, never, null];
+    steps = against(certainRoute(G, ...walked));
+  }
+  if (steps === null) {
+    direction = "undirected";
+    const outside = new Uint8Array(G.n);
+    for (let i = 0; i < G.n; i++) if (flags(i) & 16) outside[i] = 1;
+    const contain = G.named(WALK_SETS.containment);
+    walked = [G.both, a, b, never.map((x, r) => x || contain[r]), outside];
+    steps = certainRoute(G, ...walked);
+    if (steps === null) {
+      walked = [G.both, a, b, never, outside];
+      steps = certainRoute(G, ...walked);
+      viaContainment = steps !== null;
+    }
+  }
+  let shortest = null;
+  if (steps && steps.length) {
+    let plain = shortRoute(G, ...walked);
+    if (plain && direction === "backward") plain = against(plain);
+    if (plain && plain.length < steps.length)
+      shortest = { hops: plain.length, inferred: plain.filter(([s, t, r]) => G.guessed(s, t, r)).length };
+  }
+  const has = G.triples().has;
+  const rows = (steps || []).map(([s, t, r]) => ({
+    from: s, to: t, rel: r, forward: has.has(G.key(s, t, r)), guessed: G.guessed(s, t, r) }));
+  return { found: steps !== null, direction: steps !== null ? direction : null, steps: rows,
+           inferred: rows.filter(r => r.guessed).length, viaContainment, shortest };
+}
+
+// graphlore_neighbors (server._neighbor_rows): one row per edge of `x` with
+// its true direction, production code before tests, the most connected first.
+// A row is [neighbour, relation, out?, the edge's confidence mark or 0].
+function neighboursOf(G, x) {
+  const nodes = G.data.nodes, { has, flagged } = G.triples();
+  const around = [];
+  walkNeighbours(G, G.both, x, (nb, rel) => around.push([nb, rel]));
+  const degree = i => G.both.start[i + 1] - G.both.start[i];
+  const rank = ([i]) => [G.isTestNode(i) ? 1 : 0, -degree(i), nodes[i][1]];
+  const ranked = around.map((e, at) => [e, rank(e), at]).sort((p, q) => {
+    const a = p[1], b = q[1];
+    return a[0] - b[0] || a[1] - b[1] || (a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : p[2] - q[2]);
+  });
+  const rows = [], listed = new Set();
+  for (const [[t, rel]] of ranked) {
+    const ways = t === x ? [true] : [true, false].filter(d => has.has(d ? G.key(x, t, rel) : G.key(t, x, rel)));
+    const out = ways.find(d => !listed.has(`${t} ${rel} ${d}`));
+    if (out === undefined) continue;
+    listed.add(`${t} ${rel} ${out}`);
+    rows.push([t, rel, out, flagged.get(out ? G.key(x, t, rel) : G.key(t, x, rel)) || 0]);
+  }
+  return rows;
+}
+
+// graph._bare_name: `.dump()` -> dump, `helper()` -> helper, `A::B` -> B.
+function bareName(label) {
+  let name = label.trim();
+  if (name.endsWith("()")) name = name.slice(0, -2);
+  const stripped = name.replace(/^\.+/, ""), lt = stripped.indexOf("<");
+  const head = lt < 0 ? stripped : stripped.slice(0, lt);
+  if (!head) return stripped;
+  return head.replace(/::/g, ".").split(".").pop() + (lt < 0 ? "" : stripped.slice(lt));
+}
+
+// graphlore_tests_for: the tests that reach `x` by an edge (`direct`), those
+// that reach one of its callers (`through`, with the caller), and the hints
+// with no edge behind them (`weak`: a test file importing its file, a test
+// named after it). A test is [node, edge], through one caller [node, caller, edge].
+function testsOf(G, x) {
+  const nodes = G.data.nodes;
+  const notAUse = G.named([...WALK_SETS.nonDependency, ...WALK_SETS.state, ...WALK_SETS.imports], true);
+  const family = new Set([x]);
+  walkNeighbours(G, G.out, x, (nb, rel) => { if (G.norm[rel] === "method") family.add(nb); });
+  const byId = (a, b) => (nodes[a][0] < nodes[b][0] ? -1 : nodes[a][0] > nodes[b][0] ? 1 : 0);
+  const users = targets => {
+    const found = [];
+    for (const t of [...targets].sort(byId))
+      walkNeighbours(G, G.inn, t, (s, rel, j) => { if (!targets.has(s) && !notAUse[rel]) found.push([s, j]); });
+    return found;
+  };
+  const named = (name, file) => /^(test|Test|TEST|Benchmark|Example|Fuzz)/.test(name)
+    || /(Test|Tests|TestCase)$/.test(name) || /^(setup|teardown)/.test(name.toLowerCase());
+  const isTest = i => {
+    const [, label, file, , , , flags] = nodes[i];
+    if (!(flags & 32)) return G.isTestNode(i) && !G.isHub(i);
+    const low = file.toLowerCase();
+    return G.isHub(i) || !(low.endsWith(".py") || low.endsWith(".go")) || named(bareName(label), file);
+  };
+  const direct = new Map(), callers = new Map(), through = new Map();
+  for (const [s, j] of users(family)) {
+    const into = isTest(s) ? direct : callers;
+    if (!into.has(s)) into.set(s, j);
+  }
+  for (const caller of callers.keys())
+    for (const [s, j] of users(new Set([caller])))
+      if (isTest(s) && !direct.has(s) && !family.has(s) && !through.has(s)) through.set(s, [caller, j]);
+  const bySite = (a, b) => (nodes[a[0]][2] < nodes[b[0]][2] ? -1 : nodes[a[0]][2] > nodes[b[0]][2] ? 1
+                            : nodes[a[0]][3] - nodes[b[0]][3]);
+  const directRows = [...direct].sort(bySite);
+  const throughRows = [...through].map(([s, [caller, j]]) => [s, caller, j]).sort(bySite);
+  const weak = [];
+  const covered = new Set([...directRows, ...throughRows].map(r => nodes[r[0]][2]));
+  const target = nodes[x][2].trim().replace(/^\.\//, "");
+  if (target) {
+    const imports = G.named(WALK_SETS.imports, true), files = new Set();
+    for (let j = 0; j < G.m; j++) {
+      if (!imports[G.rel(j)]) continue;
+      const s = nodes[G.src(j)], t = nodes[G.dst(j)];
+      if (s[2] && t[2] && s[2] !== t[2] && t[2] === target && (s[6] & 32)) files.add(s[2]);
+    }
+    for (const f of [...files].sort()) if (!covered.has(f)) weak.push({ file: f, why: "imports " + target });
+  }
+  const name = bareName(nodes[x][1]).replace(/^_+|_+$/g, "").toLowerCase();
+  if (name.length >= 4)
+    for (let i = 0; i < G.n; i++) {
+      if (direct.has(i) || through.has(i) || !bareName(nodes[i][1]).toLowerCase().includes(name) || !isTest(i))
+        continue;
+      weak.push({ test: i, why: "named after it" });
+    }
+  return { direct: directRows, through: throughRows, weak };
+}
+
+// graphlore_routes on a graph with route nodes (server._graph_routes): each
+// route with its handler(s) and who requests it, in the tool's order.
+function routesOf(G) {
+  const nodes = G.data.nodes, handlers = new Map(), callers = new Map();
+  const add = (map, k, v) => { if (!map.has(k)) map.set(k, []); map.get(k).push(v); };
+  for (let j = 0; j < G.m; j++) {
+    const rel = G.norm[G.rel(j)];
+    if (rel === "handles") add(handlers, G.src(j), G.dst(j));
+    else if (rel === "http_calls") add(callers, G.dst(j), G.src(j));
+  }
+  const rows = (G.data.routes || []).map(([node, method, pattern, framework, loose], at) => {
+    const hs = handlers.get(node) || [];
+    const cs = [...new Set(callers.get(node) || [])].sort(
+      (a, b) => (nodes[a][1] < nodes[b][1] ? -1 : nodes[a][1] > nodes[b][1] ? 1 : a - b));
+    return { node, method, pattern, framework, handler: hs.length ? hs[0] : -1, handlers: hs, callers: cs,
+             file: nodes[node][2].trim().replace(/^\.\//, ""), line: nodes[node][3],
+             prefixUnresolved: !!loose, at };
+  });
+  return rows.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line || a.at - b.at));
+}
+
+// graphlore_validate(scope="all") on the edges the page holds: self-loops that
+// are no call, calls of oneself, repeated edges, nodes with no edge at all.
+function lintOf(G) {
+  const calls = G.named(WALK_SETS.calls, true), seen = new Set();
+  const selfLoops = [], recursive = [], duplicates = [], orphans = [];
+  for (let j = 0; j < G.m; j++) {
+    const s = G.src(j), t = G.dst(j), r = G.rel(j), k = G.key(s, t, r);
+    if (s === t) (calls[r] ? recursive : selfLoops).push(j);
+    if (seen.has(k)) duplicates.push(j); else seen.add(k);
+  }
+  for (let i = 0; i < G.n; i++) if (G.both.start[i + 1] === G.both.start[i]) orphans.push(i);
+  return { dangling: G.data.dangling || 0, selfLoops, recursive, duplicates, orphans };
+}
+// walk:end
 
 function impactView(i, hops) {
   const deps = impactOf(D, i, hops, into);
