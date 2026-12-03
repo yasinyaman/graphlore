@@ -4728,6 +4728,44 @@ def test_graph_html_carries_what_the_native_engine_writes():
     assert attrs[3] == [7, -1, data["runs"].index("deferred")]
     walks = {name: walk for name, _g, walk in data["rels"]}
     assert walks["writes"] == 2 and walks["rationale_for"] == 0 and walks["handles"] == 1
+    # a resource has no file either: outside to graphlore_path's walk (16), the
+    # project's own to the page's filters (not 2)
+    assert rows["env"][6] & 16 and not rows["env"][6] & 2
+
+
+def _viz_confidence_graph():
+    """Every way an edge says how sure it is, as graph._edge_flags reads them."""
+    return {
+        "nodes": [{"id": "a", "label": "a()", "source_file": "a.py"},
+                  {"id": "b", "label": "b()", "source_file": "b.py"}],
+        "links": [
+            {"source": "a", "target": "b", "relation": "calls"},
+            {"source": "a", "target": "b", "relation": "calls", "confidence": "extracted"},
+            {"source": "a", "target": "b", "relation": "calls", "confidence": "inferred"},
+            {"source": "a", "target": "b", "relation": "calls", "confidence": "AMBIGUOUS"},
+            {"source": "a", "target": "b", "relation": "calls", "confidence": "likely"},
+            {"source": "a", "target": "b", "relation": "calls", "confidence": []},
+            {"source": "a", "target": "b", "relation": "calls", "confidence": 0.5},
+            {"source": "a", "target": "b", "relation": "calls", "resolved_by": "scip"},
+            {"source": "a", "target": "b", "relation": "calls", "confidence": "INFERRED",
+             "scip": "contradicted"},
+            {"source": "a", "target": "b", "relation": "calls", "scip": "", "resolved_by": {}},
+            {"source": "a", "target": "nowhere", "relation": "calls"},
+            {"source": "nowhere", "target": "elsewhere", "relation": "calls"},
+        ],
+    }
+
+
+def test_graph_html_says_how_sure_each_edge_is():
+    viz = server.viz
+    data = viz.page_data(_viz_confidence_graph())
+    assert data["edges"][3::4] == [
+        viz.CONF_EXTRACTED, viz.CONF_EXTRACTED, viz.CONF_INFERRED, viz.CONF_AMBIGUOUS,
+        viz.CONF_OTHER, viz.CONF_EXTRACTED, viz.CONF_OTHER, viz.CONF_FLAGGED,
+        viz.CONF_INFERRED | viz.CONF_FLAGGED, viz.CONF_EXTRACTED]
+    assert data["dangling"] == 2 and data["meta"]["edges"] == 10
+    # what graphlore_path takes for a guess is one of the two classes
+    assert server._GUESSED_CONFIDENCES == {"INFERRED", "AMBIGUOUS"}
 
 
 def test_graph_html_data_is_compact_and_complete():
@@ -4745,6 +4783,8 @@ def test_graph_html_data_is_compact_and_complete():
     assert rows["t"][6] & 1 and rows["a"][3] == 3 and rows["a"][7] == 3      # test, line, degree
     flat = data["edges"]
     assert len(flat) == 12 and flat[-1] == 1                                  # inferred flag
+    assert data["dangling"] == 1                 # the edge to "gone": counted, not drawn
+    assert rows["os"][6] & 16 and not rows["a"][6] & 16
     assert len(data["eattrs"]) == 9 and "analysis" not in data
     assert rows["a"][8:] == [0, "", -1]                       # no span end, qualname, language
     assert data["cedges"] == [0, 1, 1]          # test_run (1) calls run (0): one edge between
@@ -4796,7 +4836,7 @@ def test_the_viewer_reads_a_raw_graph_as_python_does():
 
     import pytest
     fixtures = Path(__file__).parent / "fixtures"
-    graphs = [_viz_graph(), _viz_native_graph(),
+    graphs = [_viz_graph(), _viz_native_graph(), _viz_confidence_graph(),
               json.loads((fixtures / "graph.json").read_text(encoding="utf-8")),
               json.loads((fixtures / "polyglot" / "graph.json").read_text(encoding="utf-8")),
               {"vertices": [{"name": 0, "file": "a/tests/x.py", "line": "7", "cluster": 2},

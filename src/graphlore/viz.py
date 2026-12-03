@@ -205,6 +205,23 @@ def _kind(n: dict) -> str:
     return _node_type(n) or "node"
 
 
+# An edge's fourth number: how sure it is, as the tools read it (graph._edge_flags).
+CONF_EXTRACTED, CONF_INFERRED, CONF_AMBIGUOUS, CONF_OTHER = 0, 1, 2, 3
+# Added to it: the edge says who resolved it or what a SCIP index made of it.
+CONF_FLAGGED = 4
+
+
+def _confidence(e: dict) -> int:
+    """``CONF_*`` of an edge: its confidence (absent is extracted), plus
+    ``CONF_FLAGGED`` when it carries ``resolved_by`` or ``scip``. Of several
+    edges of one (source, target, relation) the tools read the first that is
+    not plainly extracted, which the page can only tell with both."""
+    conf = str(e.get("confidence") or "EXTRACTED").upper()
+    cls = {"EXTRACTED": CONF_EXTRACTED, "INFERRED": CONF_INFERRED,
+           "AMBIGUOUS": CONF_AMBIGUOUS}.get(conf, CONF_OTHER)
+    return cls | (CONF_FLAGGED if e.get("resolved_by") or e.get("scip") else 0)
+
+
 def _is_document(n: dict) -> bool:
     """A document's file or heading node: what graph.json calls a document."""
     return str(n.get("file_type") or "").lower() == "document"
@@ -240,15 +257,16 @@ def page_data(
     rels: dict[str, int] = {}
     ctxs: dict[str, int] = {}
     runs: dict[str, int] = {}
+    dangling = 0
     for e in edges:
         s, t = _edge_ends(e)
         si, ti = index.get(s), index.get(t)
         if si is None or ti is None:
-            continue  # a dangling edge: graphlore_validate reports it
+            dangling += 1  # graphlore_validate reports it; the page counts it
+            continue
         rel = _edge_rel(e) or "related"
         r = rels.setdefault(rel, len(rels))
-        inferred = str(e.get("confidence", "")).upper() == "INFERRED"
-        flat_edges += [si, ti, r, 1 if inferred else 0]
+        flat_edges += [si, ti, r, _confidence(e)]
         context, run = _text(e.get("context")), _text(e.get("runs"))
         eattrs += [_loc_line(e), ctxs.setdefault(context, len(ctxs)) if context else -1,
                    runs.setdefault(run, len(runs)) if run else -1]
@@ -275,7 +293,8 @@ def page_data(
                 comm_name[c] = str(given) if given else f"Community {key}"
         k = kinds.setdefault(_kind(n), len(kinds))
         flags = ((1 if _is_test(n) else 0) | (2 if _external(n) else 0)
-                 | (4 if _is_state_node(n) else 0) | (8 if _is_document(n) else 0))
+                 | (4 if _is_state_node(n) else 0) | (8 if _is_document(n) else 0)
+                 | (16 if _is_external_node(n) else 0))
         line = str(_node_line(n))
         lang = _text(n.get("language"))
         rows.append([_node_id(n), _node_label(n), _node_file(n),
@@ -329,6 +348,7 @@ def page_data(
         "eattrs": eattrs,
         "routes": routes,
         "coupling": coupling,
+        "dangling": dangling,
     }
     if analysis is not None:
         data["analysis"] = analysis

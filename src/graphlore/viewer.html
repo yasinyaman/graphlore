@@ -275,20 +275,30 @@ function compact(graph, names) {
     return m ? parseInt(m[0], 10) : 0;
   };
   const table = () => { const m = new Map(); m.at = k => { if (!m.has(k)) m.set(k, m.size); return m.get(k); }; return m; };
+  // what Python takes for true: an empty list or object is not
+  const truthy = v => v !== undefined && v !== null && v !== "" && v !== 0 && v !== false
+    && !(typeof v === "object" && !(Array.isArray(v) ? v.length : Object.keys(v).length));
+  // how sure an edge is (viz._confidence): 0 extracted, 1 inferred, 2 ambiguous, 3
+  // anything else; +4 when it says who resolved it or what a SCIP index made of it
+  const confidence = e => {
+    const c = (truthy(e.confidence) ? str(e.confidence) : "EXTRACTED").toUpperCase();
+    return (c === "EXTRACTED" ? 0 : c === "INFERRED" ? 1 : c === "AMBIGUOUS" ? 2 : 3)
+      | (truthy(e.resolved_by) || truthy(e.scip) ? 4 : 0);
+  };
 
   const index = new Map();
   nodes.forEach((n, i) => { const id = nodeId(n); if (!index.has(id)) index.set(id, i); });
   const degree = new Array(nodes.length).fill(0), flat = [], rels = new Map();
   const eattrs = [], ctxs = table(), runs = table();
+  let dangling = 0;
   for (const e of edges) {
     const s = first(e, ["source", "from", "src"]), t = first(e, ["target", "to", "dst"]);
     const si = index.get(s === null ? "?" : str(s)), ti = index.get(t === null ? "?" : str(t));
-    if (si === undefined || ti === undefined) continue;    // dangling
+    if (si === undefined || ti === undefined) { dangling += 1; continue; }
     const r0 = first(e, ["relation", "label", "type"]);
     const rel = (r0 === null ? "->" : str(r0)) || "related";
     if (!rels.has(rel)) rels.set(rel, rels.size);
-    const inferred = String(e.confidence === undefined ? "" : e.confidence).toUpperCase() === "INFERRED";
-    flat.push(si, ti, rels.get(rel), inferred ? 1 : 0);
+    flat.push(si, ti, rels.get(rel), confidence(e));
     const context = text(e.context), run = text(e.runs);
     eattrs.push(locLine(e), context ? ctxs.at(context) : -1, run ? runs.at(run) : -1);
     degree[si] += 1; degree[ti] += 1;
@@ -311,7 +321,7 @@ function compact(graph, names) {
     const kind = kindOf(n);
     if (!kinds.has(kind)) kinds.set(kind, kinds.size);
     const flags = (n.test === true || isTestPath(nodeFile(n)) ? 1 : 0) | (outside(n) ? 2 : 0) | (isState(n) ? 4 : 0)
-      | (String(n.file_type || "").toLowerCase() === "document" ? 8 : 0);
+      | (String(n.file_type || "").toLowerCase() === "document" ? 8 : 0) | (isExternal(n) ? 16 : 0);
     const line = String(nodeLine(n));
     const lang = text(n.language);
     rows.push([nodeId(n), nodeLabel(n), nodeFile(n), /^\d+$/.test(line) ? parseInt(line, 10) : 0,
@@ -362,6 +372,7 @@ function compact(graph, names) {
     eattrs,
     routes,
     coupling,
+    dangling,
   };
 }
 // compact:end
@@ -385,7 +396,7 @@ const nDeg = i => D.nodes[i][7], nEnd = i => D.nodes[i][8] || 0, nQual = i => D.
 const nLang = i => (D.nodes[i][10] >= 0 ? D.langs[D.nodes[i][10]] : "");
 const nState = i => (D.nodes[i][6] & 4) !== 0;
 const eS = j => D.edges[4 * j], eT = j => D.edges[4 * j + 1], eR = j => D.edges[4 * j + 2];
-const eInf = j => D.edges[4 * j + 3] === 1;
+const eInf = j => { const c = D.edges[4 * j + 3] & 3; return c === 1 || c === 2; };
 const eSite = j => D.eattrs[3 * j] || 0;
 const eCtx = j => (D.eattrs[3 * j + 1] >= 0 ? D.ctxs[D.eattrs[3 * j + 1]] : "");
 const eRuns = j => (D.eattrs[3 * j + 2] >= 0 ? D.runs[D.eattrs[3 * j + 2]] : "");
