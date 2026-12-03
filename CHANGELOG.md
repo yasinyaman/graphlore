@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **Python's rules read section by section** (`benchmarks/conformance.py`,
+  `rule_inventory.py`): a sweep of the Language Reference, CPython's
+  `symtable.c` and importlib added 125 cases, each compiled, imported and
+  checked against scip-python's bindings (CPython's answer where the two
+  differ); the inventory has 278 rules and every one of the 148 sections is
+  read. The engine holds 60 of the new cases; the other 65 are open
+  (`docs/resolution-rules.md`).
 - **Java's rules read section by section** (`benchmarks/conformance.py`,
   `rule_inventory.py`): a sweep of the JLS and javac's binder added 180 cases,
   each compiled and checked against javac's bindings; the inventory has 391

@@ -1267,6 +1267,35 @@ method of one name need two nodes the graph gives one id, an annotation
 element is no definition of the span rule, and an enum constant in a `case`
 is a reference to its enum in the graph.
 
+Python, the fifth: the Language Reference by its numbered sections, CPython's
+`Python/symtable.c` and importlib's `_bootstrap.py`, 148 sections in 5 groups
+(57 with no rule of name binding, settled by hand, and 8 more the readers
+found none in). The readers returned 264 rows: 126 new cases, 76 held, 60 not
+followed, 15 sections with no rule. scip-python answers `verify_cases.py
+--binding` for Python (`oracle_scip.py --dump`: each use it binds in a case's
+project), and agreed with all 52 earlier cases. Of the 125 distinct new cases
+all compiled; the binding check flagged 6. Three named an edge the case left
+ambiguous (`helper` both the module's and a nested function's), qualified by
+hand; two were right where pyright is not, CPython being the judge (a
+package's `__init__.py` before a module of its name in one directory, a
+module before a namespace directory), and kept. The inventory has 278 rules
+(222 held by a case, 56 not followed) and 148 of 148 sections read. Eight
+reasons the readers gave for "not followed" were rewritten against the
+engine's own rule: an operator, a `for`, an `await`, a subscription and a
+call of an instance are calls the language makes by name, written as C#'s
+and Rust's are, so their rows are cases; the `with` protocol's
+`__enter__` / `__exit__` are not written yet. The engine holds 60 of the 125;
+open, by size: the calls the language makes by name (`__add__`, `__lt__`,
+`__contains__`, `__getitem__`, `__setitem__`, `__call__`, `__iter__`,
+`__radd__`, `__iadd__`, `__await__`, `__aiter__`), what such a call and a
+`with` target give (`__enter__`'s result, an awaited coroutine's, an
+iterator's element), unpacking (starred, `enumerate`, slices), the bindings
+of a walrus, `del`, a capture pattern and an annotation alone, a class body's
+own scope (its annotations, decorators, defaults, `type` statements and the
+first iterable of a comprehension), PEP 695 defaults and generic bases,
+`match` patterns (class patterns by `__match_args__`, `as`, guards, dotted
+values), string annotations, metaclasses and `__class__`.
+
 Rust, the third: the Reference file by file (one section per file, a rule
 id going to the file of its longest prefix) and rustc's resolver
 (`rustc_resolve`'s `ident.rs`, `late.rs`, `imports.rs`,

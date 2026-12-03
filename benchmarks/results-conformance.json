@@ -1,6 +1,6 @@
 {
- "passed": 1694,
- "total": 1698,
+ "passed": 1754,
+ "total": 1823,
  "cases": [
   {
    "id": "python/module-function",
@@ -10215,6 +10215,1291 @@
   },
   {
    "id": "java/java-resource-seen-by-later-resource",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/nested-function-hides-module-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/nonlocal-keeps-the-outer-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/global-in-middle-scope-makes-free-names-global",
+   "ok": false,
+   "missing": [
+    [
+     "outer.middle.inner",
+     "calls",
+     "a.py:helper"
+    ]
+   ],
+   "unwanted": [
+    [
+     "outer.middle.inner",
+     "calls",
+     "outer.helper"
+    ]
+   ]
+  },
+  {
+   "id": "python/python-method-default-and-decorator-read-class-scope",
+   "ok": false,
+   "missing": [
+    [
+     "C.m",
+     "reads",
+     "C.DEFAULT"
+    ],
+    [
+     "C.m",
+     "references",
+     "C.deco"
+    ]
+   ],
+   "unwanted": [
+    [
+     "C.m",
+     "reads",
+     "a.py:DEFAULT"
+    ],
+    [
+     "C.m",
+     "references",
+     "a.py:deco"
+    ]
+   ]
+  },
+  {
+   "id": "python/package-beats-module-of-same-name",
+   "ok": false,
+   "missing": [
+    [
+     "main.py:run",
+     "calls",
+     "pkg/__init__.py:f"
+    ]
+   ],
+   "unwanted": [
+    [
+     "main.py:run",
+     "calls",
+     "pkg.py:f"
+    ]
+   ]
+  },
+  {
+   "id": "python/module-beats-namespace-directory",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/walrus-binds-a-local",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Maker.make"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/for-target-hides-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/as-target-hides-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/match-capture-hides-function",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "helper"
+    ]
+   ]
+  },
+  {
+   "id": "python/type-statement-binds-its-name",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "references",
+     "Point"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/del-target-is-local",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "helper"
+    ]
+   ]
+  },
+  {
+   "id": "python/comprehension-variable-does-not-leak",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Thing.go"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/module-function-shadows-builtin",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/nonlocal-nearest-binding",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/class-comprehension-skips-class-scope",
+   "ok": false,
+   "missing": [
+    [
+     "A",
+     "calls",
+     "Thing.items"
+    ]
+   ],
+   "unwanted": [
+    [
+     "A",
+     "calls",
+     "Other.items"
+    ]
+   ]
+  },
+  {
+   "id": "python/class-body-name-falls-back-to-global",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/class-body-sees-enclosing-function-local",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/annotation-in-class-sees-class-names",
+   "ok": false,
+   "missing": [
+    [
+     "Owner.get",
+     "references",
+     "Owner.Result"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Owner.get",
+     "references",
+     "a.py:Result"
+    ]
+   ]
+  },
+  {
+   "id": "python/type-statement-in-class-sees-class-names",
+   "ok": false,
+   "missing": [
+    [
+     "A",
+     "references",
+     "A.Nested"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/type-parameter-not-in-default",
+   "ok": false,
+   "missing": [
+    [
+     "keep",
+     "calls",
+     "T"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/decorator-not-in-type-parameter-scope",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/type-parameter-bound-names-a-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/type-parameter-visible-in-method-body",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/type-statement-forward-reference",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/free-variable-of-a-later-global",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/tuple-unpacking-binds-each-target",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/chained-assignment-binds-every-target",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/augmented-assignment-makes-a-local",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/annotation-alone-makes-a-local",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Maker.make"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "Other.make"
+    ]
+   ]
+  },
+  {
+   "id": "python/walrus-in-comprehension-binds-outside",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Maker.make"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/python-private-name-mangling",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/python-type-param-bound-lazy",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/package-init-definition",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/namespace-subpackage-in-regular-package",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/namespace-package",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/import-binds-top-level-name-only",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/submodule-is-attribute-of-parent",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/relative-import-parent-package",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/relative-import-dot-module",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/from-import-attribute-before-submodule",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/import-several-clauses",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/import-follows-global-statement",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/import-in-class-body-not-in-methods",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/star-import-includes-imported-names",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/star-import-all-names-submodule",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/future-annotations-forward-reference",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/module-attribute-variable",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "writes",
+     "pkg/m.py:counter"
+    ],
+    [
+     "run",
+     "reads",
+     "pkg/m.py:counter"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/module-getattr-only-when-missing",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/absolute-import-ignores-sibling",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/c3-diamond-takes-the-subclass-before-the-shared-base",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "C.m"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "A.m"
+    ]
+   ]
+  },
+  {
+   "id": "python/class-attribute-assigned-through-the-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/descriptor-attribute-is-read-as-the-class-attribute",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/metaclass-keyword-is-a-use",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/attribute-of-a-class-falls-back-to-its-metaclass",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Meta.create"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/class-body-sees-enclosing-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/dunder-class-names-the-class",
+   "ok": false,
+   "missing": [
+    [
+     "Repo.run",
+     "calls",
+     "Repo.helper"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/generic-base-subscript-is-the-base",
+   "ok": false,
+   "missing": [
+    [
+     "Sub",
+     "inherits",
+     "Base"
+    ],
+    [
+     "Sub.run",
+     "calls",
+     "Base.m"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/string-annotation-names-the-class",
+   "ok": false,
+   "missing": [
+    [
+     "make",
+     "references",
+     "Later"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/decorator-in-class-body-is-the-class-scope-name",
+   "ok": false,
+   "missing": [
+    [
+     "K.m",
+     "references",
+     "K.deco"
+    ]
+   ],
+   "unwanted": [
+    [
+     "K.m",
+     "references",
+     "a.py:deco"
+    ]
+   ]
+  },
+  {
+   "id": "python/annotation-in-method-sees-class-scope",
+   "ok": false,
+   "missing": [
+    [
+     "Shop.add",
+     "references",
+     "Shop.Item"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Shop.add",
+     "references",
+     "a.py:Item"
+    ]
+   ]
+  },
+  {
+   "id": "python/base-written-in-class-body",
+   "ok": false,
+   "missing": [
+    [
+     "Outer.Sub",
+     "inherits",
+     "Outer.Base"
+    ],
+    [
+     "Outer.Sub.run",
+     "calls",
+     "Outer.Base.m"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Outer.Sub",
+     "inherits",
+     "a.py:Base"
+    ],
+    [
+     "Outer.Sub.run",
+     "calls",
+     "a.py:Base.m"
+    ]
+   ]
+  },
+  {
+   "id": "python/base-written-in-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/pep695-default-is-outside-the-type-parameters",
+   "ok": false,
+   "missing": [
+    [
+     "f",
+     "references",
+     "T"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/pep695-generic-class-base-sees-the-type-parameter",
+   "ok": false,
+   "missing": [
+    [
+     "Bag",
+     "inherits",
+     "Base"
+    ],
+    [
+     "Bag.add",
+     "calls",
+     "Base.m"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/type-statement-names-its-value",
+   "ok": false,
+   "missing": [
+    [
+     "Items",
+     "references",
+     "Item"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/method-default-reads-class-attribute",
+   "ok": false,
+   "missing": [
+    [
+     "A.f",
+     "reads",
+     "A.LIMIT"
+    ]
+   ],
+   "unwanted": [
+    [
+     "A.f",
+     "reads",
+     "m.py:LIMIT"
+    ]
+   ]
+  },
+  {
+   "id": "python/private-name-is-not-overridden",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Base.__helper",
+     "dispatches_to",
+     "Derived.__helper"
+    ]
+   ]
+  },
+  {
+   "id": "python/comprehension-target-hides-outer-local",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/comprehension-target-does-not-leak",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "helper"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/comprehension-iterable-in-enclosing-scope",
+   "ok": false,
+   "missing": [
+    [
+     "A",
+     "calls",
+     "A.helper"
+    ]
+   ],
+   "unwanted": [
+    [
+     "A",
+     "calls",
+     "a.py:helper"
+    ]
+   ]
+  },
+  {
+   "id": "python/comprehension-body-skips-class-scope",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/comprehension-later-clause-sees-target",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/assignment-expression-binds-enclosing-function",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "last"
+    ]
+   ]
+  },
+  {
+   "id": "python/generator-expression-variable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/method-named-as-value",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/subscript-of-annotated-collection",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/subscripted-class-call",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Stack"
+    ],
+    [
+     "run",
+     "calls",
+     "Stack.push"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/subscription-is-__getitem__",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Money.__getitem__"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/subscript-assignment-is-__setitem__",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Money.__setitem__"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/keyword-argument-name-is-no-use",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "indirect_call",
+     "b"
+    ]
+   ]
+  },
+  {
+   "id": "python/binary-operator-is-__add__",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Money.__add__"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/comparison-is-__lt__",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Money.__lt__"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/in-operator-is-__contains__",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Money.__contains__"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/in-operator-falls-back-to-__iter__",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Bag.__iter__"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/lambda-default-in-enclosing-scope",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "size"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/lambda-sees-enclosing-local",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/lambda-in-class-skips-class-scope",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/tuple-unpacking-names-each-value",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/starred-unpacking-element",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/instance-call-is-__call__",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Money.__call__"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/for-loop-is-__iter__",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Money.__iter__"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/reflected-operator-is-__radd__",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Money.__radd__"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/augmented-assignment-is-__iadd__",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Money.__iadd__"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/await-is-__await__",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Money.__await__"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/async-for-is-__aiter__",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Money.__aiter__"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/await-gives-the-annotated-result",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/async-generator-element-type",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/iter-annotation-gives-the-element",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/getitem-annotation-gives-the-result",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/operator-result-is-the-annotated-result",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/enumerate-pair-unpacking",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/slice-keeps-the-element-type",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/module-definition-hides-a-builtin",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/class-body-sees-the-enclosing-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/comprehension-iterable-before-its-own-target",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/for-target-hides",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/except-target-is-the-caught-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/except-star-clause",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/with-target-is-the-enter-result",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "Manager.find"
+    ]
+   ]
+  },
+  {
+   "id": "python/with-items-bind-each-target",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ],
+    [
+     "run",
+     "calls",
+     "Cache.get"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/match-capture-hides",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "helper"
+    ]
+   ]
+  },
+  {
+   "id": "python/match-as-pattern-and-guard",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Circle.big"
+    ],
+    [
+     "run",
+     "calls",
+     "Circle.area"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/match-class-pattern-names-the-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/match-value-pattern-names-the-enum",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/match-args-types-positional-captures",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ],
+    [
+     "run",
+     "calls",
+     "Other.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/async-with-target-is-the-aenter-result",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "Manager.find"
+    ]
+   ]
+  },
+  {
+   "id": "python/await-calls-the-coroutine-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/async-for-over-annotated-iterator",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/unannotated-return-types-the-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/for-over-a-generator-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/raise-from-names-both",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/python-match-bare-name-captures-dotted-name-reads",
+   "ok": false,
+   "missing": [
+    [
+     "classify",
+     "reads",
+     "consts.py:LIMIT"
+    ]
+   ],
+   "unwanted": [
+    [
+     "classify",
+     "reads",
+     "consts.py:LOW"
+    ]
+   ]
+  },
+  {
+   "id": "python/python-class-pattern-dotted-class",
+   "ok": false,
+   "missing": [
+    [
+     "describe",
+     "references",
+     "shapes.py:Circle"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "python/python-yield-from-call-binds-import",
    "ok": true,
    "missing": [],
    "unwanted": []

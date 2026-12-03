@@ -7380,6 +7380,515 @@ case('java', 'java-resource-seen-by-later-resource', "a later resource's initial
      [('Res.m', 'calls', 'app/Item.java:Item.next'), ('Res.m', 'calls', 'app/Item.java:Item.only')], [('Res.m', 'calls', 'app/Repo.java:Repo.next')],
      source='JLS 14.20.3')
 
+# Python, the sweep (docs/rule-sources.md, 'Phase 2b: the sweep'): the
+# Language Reference, CPython's symtable.c and importlib's _bootstrap.py read
+# section by section by a smaller model, each case then compiled, imported and
+# its bindings asked of scip-python (`verify_cases.py --binding`; where pyright
+# and CPython differ, CPython's answer) before it was written here. A failing
+# one is an open defect.
+found_by("sweep")
+case('python', 'nested-function-hides-module-function', 'a function or class definition binds its name in the block it is written in, hiding an outer one',
+     PY, {'a.py': 'def helper():\n    return 1\n\n\ndef run():\n    def helper():\n        return 2\n\n    return helper()\n'},
+     [('run', 'calls', 'run.helper')], [('run', 'calls', 'a.py:helper')],
+     source='4.2.1 (function definitions and class definitions bind names)')
+case('python', 'nonlocal-keeps-the-outer-name', "with `nonlocal helper` an assignment in the inner function rebinds the outer function's name, so a call of helper there is the outer one; without it the assignment makes helper local",
+     PY, {'a.py': 'def helper():\n    return 0\n\n\ndef outer():\n    def helper():\n        return 1\n\n    def inner():\n        nonlocal helper\n        helper = print\n        return helper()\n\n    return inner\n\n\ndef plain():\n    def helper():\n        return 1\n\n    def inner():\n        helper = print\n        return helper()\n\n    return inner\n'},
+     [('outer.inner', 'calls', 'outer.helper')], [('outer.inner', 'calls', 'a.py:helper'), ('plain.inner', 'calls', 'plain.helper')],
+     source='7.13 The nonlocal statement; 4.2.1 (local unless declared nonlocal or global)')
+case('python', 'global-in-middle-scope-makes-free-names-global', "a `global` in the nearest enclosing scope that binds the name makes the inner function's free name the module's, not an outer function's",
+     PY, {'a.py': 'def helper():\n    return 1\n\n\ndef outer():\n    def helper():\n        return 2\n\n    def middle():\n        global helper\n\n        def inner():\n            return helper()\n\n        return inner\n\n    return middle\n\n\ndef plain():\n    def helper():\n        return 3\n\n    def inner():\n        return helper()\n\n    return inner\n'},
+     [('outer.middle.inner', 'calls', 'a.py:helper'), ('plain.inner', 'calls', 'plain.helper')], [('outer.middle.inner', 'calls', 'outer.helper'), ('plain.inner', 'calls', 'a.py:helper')],
+     source="4.2.2 'If the nearest enclosing scope for a free variable contains a global statement, the free variable is treated as a global'; symtable.c analyze_name")
+case('python', 'python-method-default-and-decorator-read-class-scope', "a default value and a decorator written on a method are evaluated in the class body, where a class attribute / function of that name hides the module's",
+     PY, {'a.py': 'DEFAULT = 1\n\n\ndef deco(f):\n    return f\n\n\nclass C:\n    DEFAULT = 2\n\n    def deco(f):\n        return f\n\n    @deco\n    def m(self, x=DEFAULT):\n        return x\n'},
+     [('C.m', 'reads', 'C.DEFAULT'), ('C.m', 'references', 'C.deco')], [('C.m', 'reads', 'a.py:DEFAULT'), ('C.m', 'references', 'a.py:deco')],
+     source='4.2.2 Resolution of names (class block scope; defaults and decorators run in the enclosing block)')
+case('python', 'package-beats-module-of-same-name', 'pkg/__init__.py wins over pkg.py for `import pkg` in the same directory',
+     PY, {'pkg/__init__.py': 'def f():\n    return 1\n', 'pkg.py': 'def f():\n    return 2\n', 'main.py': 'import pkg\n\n\ndef run():\n    return pkg.f()\n'},
+     [('main.py:run', 'calls', 'pkg/__init__.py:f')], [('main.py:run', 'calls', 'pkg.py:f')],
+     source='5.3 Searching; importlib _bootstrap_external FileFinder.find_spec')
+case('python', 'module-beats-namespace-directory', '`import ns` is ns.py when ns/ is a directory with no __init__.py',
+     PY, {'ns/f.py': 'def g():\n    return 1\n', 'ns.py': 'def g():\n    return 2\n', 'main.py': 'import ns\n\n\ndef run():\n    return ns.g()\n'},
+     [('main.py:run', 'calls', 'ns.py:g')], [('main.py:run', 'calls', 'ns/f.py:g')],
+     source='5.2.2 Namespace packages; FileFinder.find_spec', since='3.3')
+case('python', 'walrus-binds-a-local', 'an assignment expression `(h := Maker())` binds h in the current block, so it hides a function of its name there',
+     PY, {'a.py': 'class Maker:\n    def make(self):\n        return 1\n\n\ndef helper():\n    return 2\n\n\ndef run():\n    if (helper := Maker()):\n        return helper.make()\n    return 0\n'},
+     [('run', 'calls', 'Maker.make')], [('run', 'calls', 'helper')],
+     source='6.12 Assignment expressions; 4.2.1 (assignment expressions bind names)', since='3.8')
+case('python', 'for-target-hides-function', 'a `for` loop target binds the name in the block: it hides a function of its name in the whole function',
+     PY, {'a.py': 'def helper():\n    return 1\n\n\ndef run(items):\n    for helper in items:\n        helper()\n\n\ndef other():\n    return helper()\n'},
+     [('other', 'calls', 'helper')], [('run', 'calls', 'helper')],
+     source='4.2.1 (identifiers that are targets of a for loop header bind names)')
+case('python', 'as-target-hides-function', 'the names after `as` in `with` and `except` bind in the block and hide a function of their name there',
+     PY, {'a.py': 'import contextlib\n\n\ndef helper():\n    return 1\n\n\ndef use_with():\n    with contextlib.nullcontext() as helper:\n        return helper()\n\n\ndef use_except():\n    try:\n        pass\n    except ValueError as helper:\n        return helper()\n\n\ndef other():\n    return helper()\n'},
+     [('other', 'calls', 'helper')], [('use_with', 'calls', 'helper'), ('use_except', 'calls', 'helper')],
+     source='4.2.1 (after as in a with statement, except clause)')
+case('python', 'match-capture-hides-function', 'a capture pattern of a `match` case binds its name in the block, hiding a function of its name',
+     PY, {'a.py': 'def helper():\n    return 1\n\n\ndef run(value):\n    match value:\n        case [helper]:\n            return helper()\n        case {"k": other}:\n            return other\n\n\ndef after():\n    return helper()\n'},
+     [('after', 'calls', 'helper')], [('run', 'calls', 'helper')],
+     source='4.2.1 (a capture pattern in structural pattern matching)', since='3.10')
+case('python', 'type-statement-binds-its-name', 'a `type X = ...` statement binds X in its block: it is a definition other code names',
+     PY, {'a.py': 'type Point = tuple[int, int]\n\n\nclass Other:\n    pass\n\n\ndef run(p: Point) -> Point:\n    return p\n'},
+     [('run', 'references', 'Point')], [],
+     source='4.2.1 (type statements bind names); 7.14 The type statement', since='3.12')
+case('python', 'del-target-is-local', 'a name that is the target of a `del` is bound in the block, so it is local to all of it',
+     PY, {'a.py': 'def helper():\n    return 1\n\n\ndef other():\n    return 2\n\n\ndef run():\n    other()\n    helper()\n    del helper\n'},
+     [('run', 'calls', 'other')], [('run', 'calls', 'helper')],
+     source="4.2.1 'A target occurring in a del statement is also considered bound for this purpose'; 7.5 The del statement")
+case('python', 'comprehension-variable-does-not-leak', "a comprehension's iteration variable is a name of the comprehension only: after it the name is the enclosing scope's",
+     PY, {'a.py': 'class Thing:\n    def go(self):\n        return 1\n\n\nclass Other:\n    def go(self):\n        return 2\n\n\nitem = Thing()\n\n\ndef run(xs: list[Other]):\n    [item.go() for item in xs]\n    return item.go()\n'},
+     [('run', 'calls', 'Thing.go'), ('run', 'calls', 'Other.go')], [],
+     source='4.2.1 / symtable.c inline_comprehension (the iteration variables stay their own scope after PEP 709)')
+case('python', 'module-function-shadows-builtin', 'a module-level definition is found before the builtins namespace',
+     PY, {'a.py': 'def max(xs):\n    return xs[0]\n\n\ndef run(xs):\n    return max(xs)\n'},
+     [('run', 'calls', 'max')], [],
+     source='4.2.2 (the global namespace is searched first; then the builtins namespace)')
+case('python', 'nonlocal-nearest-binding', '`nonlocal x` names the binding of the nearest enclosing function that has one',
+     PY, {'a.py': 'def outer():\n    def helper():\n        return 1\n\n    def middle():\n        def helper():\n            return 2\n\n        def inner():\n            nonlocal helper\n            return helper()\n\n        return inner\n\n    return middle\n'},
+     [('outer.middle.inner', 'calls', 'outer.middle.helper')], [('outer.middle.inner', 'calls', 'outer.helper')],
+     source='7.13 The nonlocal statement')
+case('python', 'class-comprehension-skips-class-scope', "in a class body a comprehension's outermost iterable is read in the class scope, its element expression is not: there a name is the global one",
+     PY, {'a.py': 'class Thing:\n    def go(self):\n        return 1\n\n    def items(self):\n        return [1]\n\n\nclass Other:\n    def go(self):\n        return 2\n\n    def items(self):\n        return [2]\n\n\na = Other()\n\n\nclass A:\n    a = Thing()\n    firsts = [i for i in a.items()]\n    seconds = [a.go() for i in range(3)]\n'},
+     [('A', 'calls', 'Thing.items'), ('A', 'calls', 'Other.go')], [('A', 'calls', 'Other.items'), ('A', 'calls', 'Thing.go')],
+     source='4.2.2 (class names do not extend to comprehensions); symtable.c (the first iterable is visited in the enclosing scope)')
+case('python', 'class-body-name-falls-back-to-global', 'in a class body a name assigned there is still the global one on the right of its own first assignment',
+     PY, {'a.py': 'def build():\n    return 1\n\n\nclass A:\n    build = build()\n\n    def other(self):\n        return 2\n\n    again = other\n'},
+     [('A', 'calls', 'build')], [('A', 'calls', 'A.build')],
+     source="4.2.2 'unbound local variables are looked up in the global namespace'")
+case('python', 'class-body-sees-enclosing-function-local', "a class defined in a function reads that function's locals from its body (the class scope is skipped only for methods)",
+     PY, {'a.py': 'class Maker:\n    def make(self):\n        return 1\n\n\nclass Other:\n    def make(self):\n        return 2\n\n\ntool = Other()\n\n\ndef outer():\n    tool = Maker()\n\n    class K:\n        made = tool.make()\n\n    return K\n'},
+     [('outer.K', 'calls', 'Maker.make')], [('outer.K', 'calls', 'Other.make')],
+     source='4.2.2 (a class block is looked up like a nested scope; free names resolve in the enclosing function)')
+case('python', 'annotation-in-class-sees-class-names', "a method's annotation is read in the class scope: it names a class nested in the class before a module-level one",
+     PY, {'a.py': 'class Result:\n    pass\n\n\nclass Owner:\n    class Result:\n        pass\n\n    def get(self) -> Result:\n        raise NotImplementedError\n'},
+     [('Owner.get', 'references', 'Owner.Result')], [('Owner.get', 'references', 'a.py:Result')],
+     source='4.2.2 / 4.2.3 (annotations are evaluated where the def is, in the class body, whose names they see)')
+case('python', 'type-statement-in-class-sees-class-names', "an annotation scope directly in a class sees the class's names: the value of a `type` alias in a class body is looked up in the class first",
+     PY, {'a.py': 'class Nested:\n    pass\n\n\nclass A:\n    class Nested:\n        pass\n\n    type Alias = Nested\n'},
+     [('A', 'references', 'A.Nested')], [('A', 'references', 'a.py:Nested')],
+     source='4.2.2 / 4.2.3 (class A: type Alias = Nested; class Nested: pass)', since='3.12')
+case('python', 'type-parameter-not-in-default', "a generic function's default values are evaluated outside its annotation scope: a type parameter hides a class only in annotations",
+     PY, {'a.py': 'class T:\n    pass\n\n\ndef keep[T](x: T = T()) -> T:\n    return x\n'},
+     [('keep', 'calls', 'T')], [('keep', 'references', 'T')],
+     source='4.2.3 Annotation scopes', since='3.12')
+case('python', 'decorator-not-in-type-parameter-scope', "a generic function's decorators are evaluated outside its annotation scope: `@T` is the class T, not the type parameter",
+     PY, {'a.py': 'class T:\n    def __init__(self, f):\n        self.f = f\n\n\n@T\ndef keep[T](x: T) -> T:\n    return x\n'},
+     [('keep', 'references', 'T')], [],
+     source='4.2.3 Annotation scopes', since='3.12')
+case('python', 'type-parameter-bound-names-a-class', "a type parameter's bound is the class it names and types the parameter's members",
+     PY, {'a.py': 'class Base:\n    def go(self):\n        return 1\n\n\nclass Other:\n    def go(self):\n        return 2\n\n\ndef run[T: Base](x: T):\n    return x.go()\n'},
+     [('run', 'calls', 'Base.go')], [('run', 'calls', 'Other.go')],
+     source='4.2.3 Annotation scopes (bounds of type parameters are evaluated in the annotation scope)', since='3.12')
+case('python', 'type-parameter-visible-in-method-body', 'the type parameter of a generic class is a name of its methods (the annotation scope is not the class scope)',
+     PY, {'a.py': 'class T:\n    def go(self):\n        return 1\n\n\nclass Box[T]:\n    def run(self, x: T):\n        return x.go()\n'},
+     [], [('Box.run', 'calls', 'T.go'), ('Box.run', 'references', 'T')],
+     source='4.2.3 Annotation scopes (annotation scopes behave mostly like function scopes)', since='3.12')
+case('python', 'type-statement-forward-reference', 'the value of a `type` alias is looked up lazily: it names a class defined after it',
+     PY, {'a.py': 'type Expr = Later | int\n\n\nclass Later:\n    pass\n\n\ndef run(x: Expr):\n    return x\n'},
+     [('a.py', 'references', 'Later')], [],
+     source='4.2.4 Lazy evaluation; 7.14 The type statement', since='3.12')
+case('python', 'free-variable-of-a-later-global', 'a free name resolves at run time: a function reads the module variable whatever is assigned to it later',
+     PY, {'a.py': 'i = 10\n\n\ndef f():\n    return i\n\n\ni = 42\n'},
+     [('f', 'reads', 'i')], [],
+     source='4.2.6 Interaction with dynamic features')
+case('python', 'tuple-unpacking-binds-each-target', 'each identifier of a target list is bound, to its item of the value',
+     PY, {'a.py': 'class Maker:\n    def make(self):\n        return 1\n\n\nclass Other:\n    def build(self):\n        return 2\n\n\ndef pair() -> tuple[Maker, Other]:\n    return Maker(), Other()\n\n\ndef run():\n    m, o = pair()\n    return m.make() + o.build()\n'},
+     [('run', 'calls', 'Maker.make'), ('run', 'calls', 'Other.build')], [],
+     source='7.2 Assignment statements (the items are assigned, from left to right, to the corresponding targets)')
+case('python', 'chained-assignment-binds-every-target', '`a = b = value` binds the value to every target',
+     PY, {'a.py': 'class Maker:\n    def make(self):\n        return 1\n\n\nclass Other:\n    def make(self):\n        return 2\n\n\ndef run():\n    a = b = Maker()\n    return b.make()\n'},
+     [('run', 'calls', 'Maker.make')], [('run', 'calls', 'Other.make')],
+     source='7.2 Assignment statements')
+case('python', 'augmented-assignment-makes-a-local', 'an augmented assignment target is a binding: `counter += 1` in a function with no `global` makes counter local',
+     PY, {'a.py': 'counter = 0\n\n\ndef helper():\n    return 1\n\n\ndef run():\n    count = helper()\n    counter = 0\n    counter += count\n    return counter\n\n\ndef bump():\n    global counter\n    counter += 1\n'},
+     [('run', 'calls', 'helper'), ('bump', 'writes', 'counter')], [('run', 'writes', 'counter')],
+     source='7.2.1 Augmented assignment statements (the assignment is handled the same way as a normal one); 4.2.2')
+case('python', 'annotation-alone-makes-a-local', 'a name annotated in a function (`conf: Maker`, no value) is local to it and has the annotated type',
+     PY, {'a.py': 'class Maker:\n    def make(self):\n        return 1\n\n\nclass Other:\n    def make(self):\n        return 2\n\n\nconf = Other()\n\n\ndef run():\n    conf: Maker\n    return conf.make()\n'},
+     [('run', 'calls', 'Maker.make')], [('run', 'calls', 'Other.make')],
+     source='7.2.2 Annotated assignment statements; symtable.c DEF_ANNOT')
+case('python', 'walrus-in-comprehension-binds-outside', 'an assignment expression inside a comprehension binds its target in the containing function, not in the comprehension',
+     PY, {'a.py': 'class Maker:\n    def make(self):\n        return 1\n\n\nclass Other:\n    def make(self):\n        return 2\n\n\ndef run(xs):\n    [last := Maker() for _ in xs]\n    return last.make()\n'},
+     [('run', 'calls', 'Maker.make')], [('run', 'calls', 'Other.make')],
+     source='PEP 572 / symtable.c symtable_extend_namedexpr_scope (the target belongs to the enclosing non-comprehension scope)', since='3.8')
+case('python', 'python-private-name-mangling', "a `__name` written in a class body is the private name of that class, so a call in A reaches A's method, not the same-spelled one of a subclass",
+     PY, {'a.py': 'class A:\n    def __helper(self):\n        return 1\n\n    def run(self):\n        return self.__helper()\n\n\nclass B(A):\n    def __helper(self):\n        return 2\n'},
+     [('A.run', 'calls', 'A.__helper')], [('A.run', 'calls', 'B.__helper')],
+     source='4.2.2 / symtable.c _Py_Mangle used by symtable_add_def')
+case('python', 'python-type-param-bound-lazy', "a type parameter's bound names a class defined after the function (lazy evaluation)",
+     PY, {'a.py': 'def f[T: Later](x: T):\n    return x\n\n\nclass Later:\n    def go(self):\n        return 1\n'},
+     [('f', 'references', 'Later')], [],
+     source='4.2.4 Lazy evaluation', since='3.12')
+case('python', 'package-init-definition', "a function defined in a package's `__init__.py` is a name of the package: `from pkg import helper` and `pkg.helper()` are that definition",
+     PY, {'pkg/__init__.py': 'def helper():\n    return 1\n', 'other/__init__.py': '', 'other/m.py': 'def helper():\n    return 2\n', 'app.py': 'from pkg import helper\nimport pkg\n\n\ndef run():\n    return helper() + pkg.helper()\n'},
+     [('run', 'calls', 'pkg/__init__.py:helper')], [('run', 'calls', 'other/m.py:helper')],
+     source="The Python Language Reference 5.2.1 'Regular packages'")
+case('python', 'namespace-subpackage-in-regular-package', "a directory with no `__init__.py` inside a regular package is a namespace subpackage: `from pkg.sub.m import f` is pkg/sub/m.py's f",
+     PY, {'pkg/__init__.py': '', 'pkg/sub/m.py': 'def f():\n    return 1\n', 'm.py': 'def f():\n    return 2\n', 'app.py': 'from pkg.sub.m import f\n\n\ndef run():\n    return f()\n'},
+     [('run', 'calls', 'pkg/sub/m.py:f')], [('run', 'calls', 'm.py:f')],
+     source="The Python Language Reference 5.2.1 'Regular packages' (namespace subpackage), 5.2.2", since='3.3')
+case('python', 'namespace-package', "a top-level directory with no `__init__.py` is a namespace package: `from ns.sub.m import f` is ns/sub/m.py's f",
+     PY, {'ns/sub/m.py': 'def f():\n    return 1\n', 'other/__init__.py': '', 'other/m.py': 'def f():\n    return 2\n', 'app.py': 'from ns.sub.m import f\n\n\ndef run():\n    return f()\n'},
+     [('run', 'calls', 'ns/sub/m.py:f')], [('run', 'calls', 'other/m.py:f')],
+     source="The Python Language Reference 5.2.2 'Namespace packages' (PEP 420)", since='3.3')
+case('python', 'import-binds-top-level-name-only', "`import pkg.m` binds `pkg`, not `m`: a bare `m.f()` is no call of pkg/m.py's f nor of a root module m's",
+     PY, {'pkg/__init__.py': '', 'pkg/m.py': 'def f():\n    return 1\n', 'm.py': 'def f():\n    return 2\n', 'app.py': 'import pkg.m\n\n\ndef run():\n    return pkg.m.f()\n\n\ndef broken():\n    return m.f()\n'},
+     [('run', 'calls', 'pkg/m.py:f')], [('broken', 'calls', 'm.py:f'), ('broken', 'calls', 'pkg/m.py:f')],
+     source="The Python Language Reference 7.11 'The import statement' (third bullet); 5.3 'Searching'")
+case('python', 'submodule-is-attribute-of-parent', "a package whose `__init__` imports from `.foo` has the submodule `foo` as an attribute: `import spam; spam.foo.make()` is spam/foo.py's make",
+     PY, {'spam/__init__.py': 'from .foo import Foo\n', 'spam/foo.py': 'class Foo:\n    pass\n\n\ndef make():\n    return 1\n', 'other/__init__.py': '', 'other/foo.py': 'def make():\n    return 2\n', 'app.py': 'import spam\n\n\ndef run():\n    return spam.foo.make()\n'},
+     [('run', 'calls', 'spam/foo.py:make')], [('run', 'calls', 'other/foo.py:make')],
+     source="The Python Language Reference 5.4.2 'Submodules'; importlib _bootstrap.py _find_and_load_unlocked (setattr(parent_module, child, module))")
+case('python', 'relative-import-parent-package', '`from ..m import f` imports from the parent package of the importer, not from its own package',
+     PY, {'pkg/__init__.py': '', 'pkg/m.py': 'def f():\n    return 1\n', 'pkg/sub/__init__.py': '', 'pkg/sub/m.py': 'def f():\n    return 2\n', 'pkg/sub/a.py': 'from ..m import f\n\n\ndef run():\n    return f()\n'},
+     [('run', 'calls', 'pkg/m.py:f')], [('run', 'calls', 'pkg/sub/m.py:f')],
+     source="The Python Language Reference 5.7 'Package Relative Imports'; importlib _bootstrap.py _resolve_name (package.rsplit('.', level - 1))")
+case('python', 'relative-import-dot-module', "`from . import m` binds the submodule m of the importer's own package, so `m.f()` is that module's f",
+     PY, {'pkg/__init__.py': '', 'pkg/m.py': 'def f():\n    return 1\n', 'other/__init__.py': '', 'other/m.py': 'def f():\n    return 2\n', 'pkg/a.py': 'from . import m\n\n\ndef run():\n    return m.f()\n'},
+     [('run', 'calls', 'pkg/m.py:f')], [('run', 'calls', 'other/m.py:f')],
+     source="The Python Language Reference 5.7 'Package Relative Imports'; 7.11 ('from . import mod' imports pkg.mod)")
+case('python', 'from-import-attribute-before-submodule', '`from pkg import m` is the attribute `m` of pkg when its `__init__` defines one, not the submodule pkg/m.py',
+     PY, {'pkg/__init__.py': 'class m:\n    @staticmethod\n    def f():\n        return 0\n', 'pkg/m.py': 'def f():\n    return 1\n', 'app.py': 'from pkg import m\n\n\ndef run():\n    return m.f()\n'},
+     [('run', 'calls', 'm.f')], [('run', 'calls', 'pkg/m.py:f')],
+     source="The Python Language Reference 7.11 'The import statement' (the from form); importlib _bootstrap.py _handle_fromlist (elif not hasattr(module, x))")
+case('python', 'import-several-clauses', 'each comma-separated clause of an import statement binds its own name, with its own `as`; a parenthesised from-list too',
+     PY, {'pkg/__init__.py': '', 'pkg/m.py': 'def f():\n    return 1\n\n\ndef h():\n    return 3\n', 'other/__init__.py': '', 'other/m.py': 'def f():\n    return 2\n\n\ndef n():\n    return 4\n', 'other/n.py': 'def n():\n    return 5\n', 'app.py': 'import pkg.m, other.n as on\nfrom pkg.m import (f as g,\n                   h)\n\n\ndef run():\n    return pkg.m.f() + on.n() + g() + h()\n'},
+     [('run', 'calls', 'pkg/m.py:f'), ('run', 'calls', 'other/n.py:n'), ('run', 'calls', 'pkg/m.py:h')], [('run', 'calls', 'other/m.py:f'), ('run', 'calls', 'other/m.py:n')],
+     source="The Python Language Reference 7.11 'The import statement' (multiple clauses; import_stmt grammar)")
+case('python', 'import-follows-global-statement', 'an import after `global f` binds the module-level name f, which another function then calls',
+     PY, {'pkg/__init__.py': '', 'pkg/m.py': 'def f():\n    return 1\n', 'a.py': 'def setup():\n    global f\n    from pkg.m import f\n\n\ndef run():\n    return f()\n'},
+     [('run', 'calls', 'pkg/m.py:f')], [],
+     source="The Python Language Reference 7.11 'The import statement' (second step)")
+case('python', 'import-in-class-body-not-in-methods', "`from pkg.m import f` written in a class body binds a class attribute; a method's bare `f()` is the module-level f",
+     PY, {'pkg/__init__.py': '', 'pkg/m.py': 'def f():\n    return 1\n', 'a.py': 'def f():\n    return 2\n\n\nclass A:\n    from pkg.m import f\n\n    def run(self):\n        return f()\n'},
+     [('A.run', 'calls', 'a.py:f')], [('A.run', 'calls', 'pkg/m.py:f')],
+     source="The Python Language Reference 7.11 (the name is defined in the scope of the statement) with 4.2.2 (a class body's names are no names of its methods)")
+case('python', 'star-import-includes-imported-names', 'a star import binds the names the module itself imported (no `__all__`, no underscore): g, imported by m from n, is a name of m',
+     PY, {'pkg/__init__.py': '', 'pkg/n.py': 'def g():\n    return 1\n', 'pkg/m.py': 'from pkg.n import g\n', 'pkg/a.py': 'from pkg.m import *\n\n\ndef run():\n    return g()\n'},
+     [('run', 'calls', 'pkg/n.py:g')], [],
+     source="The Python Language Reference 7.11 'The import statement' (all names found in the module's namespace; __all__ names 'defined or imported by that module')")
+case('python', 'star-import-all-names-submodule', '`__all__ = ["m"]` in a package\'s `__init__` makes `from pkg import *` bind the submodule m',
+     PY, {'pkg/__init__.py': '__all__ = ["m"]\n', 'pkg/m.py': 'def f():\n    return 1\n', 'other/__init__.py': '', 'other/m.py': 'def f():\n    return 2\n', 'a.py': 'from pkg import *\n\n\ndef run():\n    return m.f()\n'},
+     [('run', 'calls', 'pkg/m.py:f')], [('run', 'calls', 'other/m.py:f')],
+     source="importlib _bootstrap.py _handle_fromlist (the '*' entry imports the names of __all__); The Python Language Reference 7.11")
+case('python', 'future-annotations-forward-reference', 'with `from __future__ import annotations` a parameter annotated with a class defined further down is typed by it: `r.find()` is Repo.find',
+     PY, {'a.py': 'from __future__ import annotations\n\n\ndef run(r: Repo):\n    return r.find()\n\n\nclass Repo:\n    def find(self):\n        return 1\n\n\nclass Other:\n    def find(self):\n        return 2\n'},
+     [('run', 'references', 'Repo'), ('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="The Python Language Reference 7.11.2 'Future statements' (PEP 563)", since='3.7')
+case('python', 'module-attribute-variable', '`pkg.m.counter` written or read through the module is a write or read of the module variable counter of m',
+     PY, {'pkg/__init__.py': '', 'pkg/m.py': 'counter = 0\n', 'other/__init__.py': '', 'other/m.py': 'counter = 9\n', 'app.py': 'import pkg.m\n\n\ndef run():\n    pkg.m.counter = 5\n    return pkg.m.counter\n'},
+     [('run', 'writes', 'pkg/m.py:counter'), ('run', 'reads', 'pkg/m.py:counter')], [('run', 'writes', 'other/m.py:counter'), ('run', 'reads', 'other/m.py:counter')],
+     source="The Python Language Reference 3.2.9 'Modules' (attribute assignment updates the module's namespace dictionary)")
+case('python', 'module-getattr-only-when-missing', "`m.f()` where m defines both f and a module `__getattr__` is m's f",
+     PY, {'pkg/__init__.py': '', 'pkg/m.py': 'def f():\n    return 1\n\n\ndef __getattr__(name):\n    return lambda: 2\n', 'app.py': 'import pkg.m\n\n\ndef run():\n    return pkg.m.f()\n'},
+     [('run', 'calls', 'pkg/m.py:f')], [('run', 'calls', 'pkg/m.py:__getattr__')],
+     source="The Python Language Reference 3.3.2.1 'Customizing module attribute access' (PEP 562)", since='3.7')
+case('python', 'absolute-import-ignores-sibling', 'an absolute `import util` in pkg/a.py is the top-level util.py, not the sibling pkg/util.py',
+     PY, {'util.py': 'def helper():\n    return 1\n', 'pkg/__init__.py': '', 'pkg/util.py': 'def helper():\n    return 2\n', 'pkg/a.py': 'import util\n\n\ndef run():\n    return util.helper()\n'},
+     [('pkg/a.py:run', 'calls', 'util.py:helper')], [('pkg/a.py:run', 'calls', 'pkg/util.py:helper')],
+     source='5.3 Searching / 7.11 The import statement (absolute imports)')
+case('python', 'c3-diamond-takes-the-subclass-before-the-shared-base', 'in a diamond `D(B, C)` with `B(A)` and `C(A)` the MRO is D, B, C, A: `D().m()` is C.m, not the A.m that B inherits',
+     PY, {'a.py': "class A:\n    def m(self):\n        return 'A'\n\n\nclass B(A):\n    pass\n\n\nclass C(A):\n    def m(self):\n        return 'C'\n\n\nclass D(B, C):\n    pass\n\n\ndef run():\n    return D().m()\n"},
+     [('run', 'calls', 'C.m')], [('run', 'calls', 'A.m')],
+     source='Python Language Reference 8.8.1 Multiple inheritance (the MRO always lists a child class before any of its bases); 3.2.10 (C3 method resolution order)')
+case('python', 'class-attribute-assigned-through-the-class', "`Config.limit = 3` assigns the class attribute of Config, not another class's `limit`",
+     PY, {'a.py': 'class Config:\n    limit = 10\n\n\nclass Other:\n    limit = 5\n\n\ndef run():\n    Config.limit = 3\n'},
+     [('run', 'writes', 'Config.limit')], [('run', 'writes', 'Other.limit')],
+     source="Python Language Reference 3.2.10 Custom classes (class attribute assignments update the class's dictionary)")
+case('python', 'descriptor-attribute-is-read-as-the-class-attribute', "`m.size` where `size = Field()` in the class (a descriptor) is a read of that class attribute, not of another class's `size`",
+     PY, {'a.py': 'class Field:\n    def __get__(self, obj, owner=None):\n        return 1\n\n\nclass Model:\n    size = Field()\n\n\nclass Other:\n    size = 7\n\n\ndef run(m: Model):\n    return m.size\n'},
+     [('run', 'reads', 'Model.size')], [('run', 'reads', 'Other.size')],
+     source="Python Language Reference 3.3.2.2 Implementing Descriptors (the descriptor must be in the owner's class dictionary or one of its parents)")
+case('python', 'metaclass-keyword-is-a-use', '`class C(metaclass=Meta)` names the class Meta: a use of it from C',
+     PY, {'a.py': 'class Meta(type):\n    pass\n\n\nclass Other(type):\n    pass\n\n\nclass C(metaclass=Meta):\n    pass\n'},
+     [('C', 'references', 'Meta')], [('C', 'references', 'Other')],
+     source='Python Language Reference 3.3.3 Metaclasses (the metaclass keyword argument in the class definition line)')
+case('python', 'attribute-of-a-class-falls-back-to-its-metaclass', "`C.create()` where C does not define `create` and its metaclass does: the metaclass's method is the one called",
+     PY, {'a.py': 'class Meta(type):\n    def create(cls):\n        return cls()\n\n\nclass Other:\n    @classmethod\n    def create(cls):\n        return 1\n\n\nclass C(metaclass=Meta):\n    pass\n\n\ndef run():\n    return C.create()\n'},
+     [('run', 'calls', 'Meta.create')], [('run', 'calls', 'Other.create')],
+     source="Python Language Reference 3.3.3 Metaclasses (classes are instances of their metaclass); 3.3.2.3 (a lookup on a class goes through the class's MRO, then the metaclass)")
+case('python', 'class-body-sees-enclosing-function', "a class body defined in a function sees the function's locals (a nested def) before the module's names",
+     PY, {'a.py': 'def helper():\n    return 1\n\n\ndef outer():\n    def helper():\n        return 2\n\n    class C:\n        limit = helper()\n\n    return C\n'},
+     [('outer.C', 'calls', 'outer.helper')], [('outer.C', 'calls', 'a.py:helper')],
+     source="Python Language Reference 3.3.3 'Executing the class body' (lexical scoping allows the class body to reference names from the outer scopes when the class definition occurs inside a function)")
+case('python', 'dunder-class-names-the-class', "`__class__` in a method is the implicit closure cell of the class being defined: `__class__.helper(self)` is that class's helper",
+     PY, {'a.py': 'class Other:\n    def helper(self):\n        return 2\n\n\nclass Repo:\n    def helper(self):\n        return 1\n\n    def run(self):\n        return __class__.helper(self)\n'},
+     [('Repo.run', 'calls', 'Repo.helper')], [('Repo.run', 'calls', 'Other.helper')],
+     source="Python Language Reference 3.3.3 'Creating the class object' (`__class__` is an implicit closure reference created by the compiler)")
+case('python', 'generic-base-subscript-is-the-base', "a base written `Base[int]` is a use of the class Base: the subscript only parameterizes it, so the subclass inherits Base's methods",
+     PY, {'a.py': "from typing import Generic, TypeVar\n\nT = TypeVar('T')\n\n\nclass Base(Generic[T]):\n    def m(self):\n        return 1\n\n\nclass Other:\n    def m(self):\n        return 2\n\n\nclass Sub(Base[int]):\n    def run(self):\n        return self.m()\n"},
+     [('Sub', 'inherits', 'Base'), ('Sub.run', 'calls', 'Base.m')], [('Sub.run', 'calls', 'Other.m')],
+     source='Python Language Reference 3.3.5 Emulating generic types (a class is parameterized by square brackets: `Base[int]` is Base specialized)')
+case('python', 'string-annotation-names-the-class', 'a string annotation (a forward reference) `"Later"` is a use of the class of that name',
+     PY, {'a.py': 'def make(x: "Later") -> "Later":\n    return x\n\n\nclass Later:\n    pass\n'},
+     [('make', 'references', 'Later')], [],
+     source="PEP 484 'Forward references'; Python Language Reference 3.3.12 Annotations (annotations are arbitrary expressions, a string is evaluated later)")
+case('python', 'decorator-in-class-body-is-the-class-scope-name', "a decorator is evaluated in the scope that contains the definition: in a class body a name bound there is the one meant, not the module's",
+     PY, {'a.py': 'def deco(f):\n    return f\n\n\nclass K:\n    def deco(f):\n        return f\n\n    @deco\n    def m(self):\n        return 1\n'},
+     [('K.m', 'references', 'K.deco')], [('K.m', 'references', 'a.py:deco')],
+     source='Python Language Reference 8.7 Function definitions (decorator expressions are evaluated when the function is defined, in the scope that contains the function definition)')
+case('python', 'annotation-in-method-sees-class-scope', 'a parameter or return annotation is evaluated where the def is written: in a method, a class named in the class body is the one meant',
+     PY, {'a.py': 'class Item:\n    pass\n\n\nclass Shop:\n    class Item:\n        pass\n\n    def add(self, x: Item) -> Item:\n        return x\n'},
+     [('Shop.add', 'references', 'Shop.Item')], [('Shop.add', 'references', 'a.py:Item')],
+     source="Python Language Reference 8.7 Function definitions (annotations; scope of the def); 3.3.3 'Executing the class body'")
+case('python', 'base-written-in-class-body', 'the inheritance list is evaluated in the scope that holds the class statement: inside a class body a base named there is the class-scope one',
+     PY, {'a.py': 'class Base:\n    def m(self):\n        return 1\n\n\nclass Outer:\n    class Base:\n        def m(self):\n            return 2\n\n    class Sub(Base):\n        def run(self):\n            return self.m()\n'},
+     [('Outer.Sub', 'inherits', 'Outer.Base'), ('Outer.Sub.run', 'calls', 'Outer.Base.m')], [('Outer.Sub', 'inherits', 'a.py:Base'), ('Outer.Sub.run', 'calls', 'a.py:Base.m')],
+     source='Python Language Reference 8.8 Class definitions (the inheritance list gives the base classes, evaluated where the class statement is executed)')
+case('python', 'base-written-in-function', "a class defined in a function takes a base written there from the function's locals, not the module's class of that name",
+     PY, {'a.py': 'class Base:\n    def m(self):\n        return 1\n\n\ndef make():\n    class Base:\n        def m(self):\n            return 2\n\n    class Sub(Base):\n        def run(self):\n            return self.m()\n\n    return Sub\n'},
+     [('make.Sub', 'inherits', 'make.Base'), ('make.Sub.run', 'calls', 'make.Base.m')], [('make.Sub', 'inherits', 'a.py:Base'), ('make.Sub.run', 'calls', 'a.py:Base.m')],
+     source="Python Language Reference 8.8 Class definitions; 3.3.3 'Executing the class body' (lexical scoping reaches the enclosing function)")
+case('python', 'pep695-default-is-outside-the-type-parameters', "a parameter's default value is evaluated outside the annotation scope of `def f[T]`: `T` there is the module's class, while `T` in an annotation is the type parameter",
+     PY, {'a.py': 'class T:\n    pass\n\n\ndef f[T](x: T, y: object = T) -> T:\n    return x\n'},
+     [('f', 'references', 'T')], [],
+     source="Python Language Reference 8.10.1 Generic functions (the annotations of generic functions are evaluated within the annotation scope used for declaring the type parameters, but the function's defaults and decorators are not)", since='3.12')
+case('python', 'pep695-generic-class-base-sees-the-type-parameter', "`class Bag[T](Base[T])`: the base is the class Base subscripted, written in the type scope where T is the type parameter, never the module's class T; a method's annotation `T` is the type parameter too",
+     PY, {'a.py': 'class T:\n    pass\n\n\nclass Base[X]:\n    def m(self):\n        return 1\n\n\nclass Bag[T](Base[T]):\n    def add(self, arg: T) -> None:\n        self.m()\n'},
+     [('Bag', 'inherits', 'Base'), ('Bag.add', 'calls', 'Base.m')], [('Bag', 'references', 'T'), ('Bag.add', 'references', 'T')],
+     source='Python Language Reference 8.10.2 Generic classes (the base classes and keyword arguments of generic classes are evaluated within the type scope for the type parameters)', since='3.12')
+case('python', 'type-statement-names-its-value', "a `type` statement's value is read in its own annotation scope: `Item` in `type Items[T] = list[T] | Item` is the module class, `T` is the alias's type parameter, not the module class T",
+     PY, {'a.py': 'class Item:\n    pass\n\n\nclass T:\n    pass\n\n\ntype Items[T] = list[T] | Item\n'},
+     [('Items', 'references', 'Item')], [('Items', 'references', 'T')],
+     source='Python Language Reference 8.10.3 Generic type aliases', since='3.12')
+case('python', 'method-default-reads-class-attribute', "a method's default value is evaluated in the class body: `n=LIMIT` is the class attribute A.LIMIT, not the module's LIMIT",
+     PY, {'m.py': 'LIMIT = 10\n\n\nclass A:\n    LIMIT = 1\n\n    def f(self, n=LIMIT):\n        return n\n'},
+     [('A.f', 'reads', 'A.LIMIT')], [('A.f', 'reads', 'm.py:LIMIT')],
+     source='8.7 Function definitions (default values are evaluated when the definition is executed, in the scope that contains the def); 4.2.2 Resolution of names')
+case('python', 'private-name-is-not-overridden', "a private name (`__helper`) is mangled with its class: Base's and Derived's are two attributes, so the base's does not dispatch to the derived one",
+     PY, {'a.py': 'class Base:\n    def __helper(self):\n        return 1\n\n    def run(self):\n        return self.__helper()\n\n\nclass Derived(Base):\n    def __helper(self):\n        return 2\n\n    def go(self):\n        return self.__helper()\n'},
+     [('Base.run', 'calls', 'Base.__helper'), ('Derived.go', 'calls', 'Derived.__helper')], [('Base.__helper', 'dispatches_to', 'Derived.__helper'), ('Base.run', 'calls', 'Derived.__helper')],
+     source="The Python Language Reference 6.2.2 'Private name mangling' (the identifier __spam occurring in a class named Foo is transformed to _Foo__spam); scip-python agrees on both uses; it does not model the mangling for a name only the base defines (self.__secret in Derived is an AttributeError at run time), so that case is left out")
+case('python', 'comprehension-target-hides-outer-local', "a comprehension's target hides a parameter of its name inside the comprehension only: after it the parameter's own type is the receiver",
+     PY, {'a.py': 'class Repo:\n    def find(self):\n        return 1\n\n\nclass Other:\n    def find(self):\n        return 2\n\n\ndef run(r: Other, rs: list[Repo]):\n    inside = [r.find() for r in rs]\n    return inside, r.find()\n'},
+     [('run', 'calls', 'Repo.find'), ('run', 'calls', 'Other.find')], [],
+     source="The Python Language Reference 6.2.6 (names assigned to in the target list don't leak); scip-python binds line 12 to Repo.find and line 13 to Other.find; symtable.c symtable_handle_comprehension")
+case('python', 'comprehension-target-does-not-leak', "`[helper for helper in xs]` binds helper in the comprehension only: a later `helper()` is the module's function",
+     PY, {'a.py': 'def helper():\n    return 1\n\n\ndef run(xs):\n    ys = [helper for helper in xs]\n    return ys, helper()\n'},
+     [('run', 'calls', 'helper')], [],
+     source="The Python Language Reference 6.2.6 (the target is local to the comprehension); scip-python binds the call on line 7 to the module's helper; symtable.c symtable_handle_comprehension")
+case('python', 'comprehension-iterable-in-enclosing-scope', "in a class body the leftmost iterable of a comprehension is read in the class scope: `helper()` there is the class's helper, not the module's",
+     PY, {'a.py': 'def helper():\n    return [1]\n\n\nclass A:\n    def helper():\n        return [2]\n\n    first = [x for x in helper()]\n'},
+     [('A', 'calls', 'A.helper')], [('A', 'calls', 'a.py:helper')],
+     source="The Python Language Reference 6.2.6 (the iterable expression in the leftmost for clause is evaluated directly in the enclosing scope); scip-python binds line 9 to the class's helper (line 6); symtable.c symtable_handle_comprehension (the first iterator is visited in the enclosing block)")
+case('python', 'comprehension-body-skips-class-scope', "the element of a comprehension in a class body does not see the class's names: `tag()` there is the module's",
+     PY, {'a.py': 'def tag():\n    return 1\n\n\nclass A:\n    def tag():\n        return 2\n\n    second = [tag() for x in range(3)]\n'},
+     [('A', 'calls', 'a.py:tag')], [('A', 'calls', 'A.tag')],
+     source="The Python Language Reference 4.2.2 (the scope of names defined in a class block does not extend to nested scopes) with 6.2.6; scip-python binds the use to the module's tag")
+case('python', 'comprehension-later-clause-sees-target', 'in `[leaf.find() for g in groups for leaf in g.leaves]` the second iterable is typed by the first target',
+     PY, {'a.py': 'class Leaf:\n    def find(self):\n        return 1\n\n\nclass Other:\n    def find(self):\n        return 2\n\n\nclass Group:\n    leaves: list[Leaf]\n\n\ndef run(groups: list[Group]):\n    return [leaf.find() for g in groups for leaf in g.leaves]\n'},
+     [('run', 'calls', 'Leaf.find')], [('run', 'calls', 'Other.find')],
+     source="The Python Language Reference 6.2.6 'Complex comprehensions'; scip-python binds find to Leaf.find and leaves to Group.leaves")
+case('python', 'assignment-expression-binds-enclosing-function', "`(last := x)` in a comprehension binds `last` in the enclosing function: `last()` there is no call of the module's `last`",
+     PY, {'a.py': 'def last():\n    return 1\n\n\ndef other():\n    return last()\n\n\ndef run(xs):\n    ys = [last for x in xs if (last := x)]\n    return ys, last()\n'},
+     [('other', 'calls', 'last')], [('run', 'calls', 'last')],
+     source="python/cpython Python/symtable.c symtable_extend_namedexpr_scope (an assignment expression in a comprehension binds in the containing function); Doc/reference/expressions.rst 'Assignment expressions'; scip-python binds only other's call to last", since='3.8')
+case('python', 'generator-expression-variable', "a generator expression's variable over `list[T]` is a T",
+     PY, {'a.py': 'class Repo:\n    def find(self):\n        return 1\n\n\nclass Other:\n    def find(self):\n        return 2\n\n\ndef run(repos: list[Repo]):\n    return sum(r.find() for r in repos)\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='The Python Language Reference 6.2.7 (equivalent to a generator function of the iterable); scip-python binds find to Repo.find')
+case('python', 'method-named-as-value', "`handler = Repo.find` refers to Repo's method",
+     PY, {'a.py': 'class Repo:\n    def find(self):\n        return 1\n\n\nclass Other:\n    def find(self):\n        return 2\n\n\ndef run():\n    handler = Repo.find\n    return handler\n'},
+     [('run', 'references', 'Repo.find')], [('run', 'references', 'Other.find')],
+     source='The Python Language Reference 6.3.1; scip-python binds find to Repo.find')
+case('python', 'subscript-of-annotated-collection', "`repos[0]` over `list[Repo]` and `byname['a']` over `dict[str, Repo]` are Repos",
+     PY, {'a.py': 'class Repo:\n    def find(self):\n        return 1\n\n\nclass Other:\n    def find(self):\n        return 2\n\n\ndef run(repos: list[Repo], byname: dict[str, Repo]):\n    return repos[0].find(), byname["a"].find()\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='The Python Language Reference 6.3.2 and 3.3.7 (__getitem__ of the built-in containers); scip-python binds find to Repo.find')
+case('python', 'subscripted-class-call', "`Stack[int]()` constructs Stack, and its result has Stack's methods",
+     PY, {'a.py': 'from typing import Generic, TypeVar\n\nT = TypeVar("T")\n\n\nclass Stack(Generic[T]):\n    def push(self, x):\n        return x\n\n\nclass Other:\n    def push(self, x):\n        return x\n\n\ndef run():\n    s = Stack[int]()\n    return s.push(1)\n'},
+     [('run', 'calls', 'Stack'), ('run', 'calls', 'Stack.push')], [('run', 'calls', 'Other.push')],
+     source='The Python Language Reference 6.3.2 (__class_getitem__ of a generic type) and 6.3.3 (a class object: a new instance is returned); scip-python binds Stack on line 17 and push on line 18')
+case('python', 'subscription-is-__getitem__', "a subscription of a typed value calls its class's __getitem__",
+     PY, {'a.py': 'class Money:\n    def __getitem__(self, *a):\n        return self\n\n\nclass Other:\n    def __getitem__(self, *a):\n        return self\n\n\ndef run(a: Money):\n    return a[0]\n'},
+     [('run', 'calls', 'Money.__getitem__')], [('run', 'calls', 'Other.__getitem__')],
+     source='The Python Language Reference 6.3.2 and 3.3.7; scip-python records no occurrence at the bracket, so the oracle neither confirms nor contradicts it')
+case('python', 'subscript-assignment-is-__setitem__', "`a[0] = 1` on a typed value calls its class's __setitem__",
+     PY, {'a.py': 'class Money:\n    def __setitem__(self, *a):\n        return self\n\n\nclass Other:\n    def __setitem__(self, *a):\n        return self\n\n\ndef run(a: Money):\n    a[0] = 1\n'},
+     [('run', 'calls', 'Money.__setitem__')], [('run', 'calls', 'Other.__setitem__')],
+     source='The Python Language Reference 6.3.2')
+case('python', 'keyword-argument-name-is-no-use', 'the `b` of `f(a=1, b=2)` names a parameter: it is no reference to a module function `b`',
+     PY, {'a.py': 'def b():\n    return 1\n\n\ndef f(a, b):\n    return a + b\n\n\ndef run():\n    return f(a=1, b=2)\n'},
+     [('run', 'calls', 'f')], [('run', 'indirect_call', 'b'), ('run', 'calls', 'b'), ('run', 'references', 'b')],
+     source='The Python Language Reference 6.3.3 (for each keyword argument, the identifier is used to determine the corresponding slot); scip-python binds only f')
+case('python', 'binary-operator-is-__add__', "a binary operator on a typed value calls its class's method (`a + a` is Money.__add__)",
+     PY, {'a.py': 'class Money:\n    def __add__(self, *a):\n        return self\n\n\nclass Other:\n    def __add__(self, *a):\n        return self\n\n\ndef run(a: Money):\n    return a + a\n'},
+     [('run', 'calls', 'Money.__add__')], [('run', 'calls', 'Other.__add__')],
+     source='The Python Language Reference 6.7 and 3.3.8; scip-python records no occurrence at the operator')
+case('python', 'comparison-is-__lt__', "an order comparison of a typed value calls its class's __lt__",
+     PY, {'a.py': 'class Money:\n    def __lt__(self, *a):\n        return self\n\n\nclass Other:\n    def __lt__(self, *a):\n        return self\n\n\ndef run(a: Money):\n    return a < a\n'},
+     [('run', 'calls', 'Money.__lt__')], [('run', 'calls', 'Other.__lt__')],
+     source='The Python Language Reference 6.10.1 and 3.3.1 (rich comparison methods)')
+case('python', 'in-operator-is-__contains__', "`1 in a` on a typed value calls its class's __contains__",
+     PY, {'a.py': 'class Money:\n    def __contains__(self, *a):\n        return self\n\n\nclass Other:\n    def __contains__(self, *a):\n        return self\n\n\ndef run(a: Money):\n    return 1 in a\n'},
+     [('run', 'calls', 'Money.__contains__')], [('run', 'calls', 'Other.__contains__')],
+     source='The Python Language Reference 6.10.2')
+case('python', 'in-operator-falls-back-to-__iter__', 'a class with __iter__ and __getitem__ but no __contains__: `in` iterates through __iter__, not __getitem__',
+     PY, {'a.py': 'class Bag:\n    def __iter__(self):\n        return iter(())\n\n    def __getitem__(self, i):\n        return i\n\n\ndef run(b: Bag):\n    return 1 in b\n'},
+     [('run', 'calls', 'Bag.__iter__')], [('run', 'calls', 'Bag.__getitem__')],
+     source='The Python Language Reference 6.10.2')
+case('python', 'lambda-default-in-enclosing-scope', "the default `size()` of `lambda size=size(): ...` is the module's function, read outside the lambda where the parameter is not yet a name",
+     PY, {'a.py': 'def size():\n    return 1\n\n\ndef run():\n    return lambda size=size(): size + 1\n'},
+     [('run', 'calls', 'size')], [],
+     source="The Python Language Reference 6.14 (behaves like a def) and 8.7 (defaults are evaluated when the function is defined); scip-python binds the default to the module's size")
+case('python', 'lambda-sees-enclosing-local', "`lambda: repo.find()` reads the enclosing function's local `repo`, a Repo",
+     PY, {'a.py': 'class Repo:\n    def find(self):\n        return 1\n\n\nclass Other:\n    def find(self):\n        return 2\n\n\ndef run():\n    repo = Repo()\n    return lambda: repo.find()\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='The Python Language Reference 6.14 and 4.2.2 (free variables resolve in the enclosing function); scip-python binds find to Repo.find')
+case('python', 'lambda-in-class-skips-class-scope', "`key = lambda self: helper()` in a class body calls the module's helper, not the class's method of the name",
+     PY, {'a.py': 'def helper():\n    return 1\n\n\nclass A:\n    def helper(self):\n        return 2\n\n    key = lambda self: helper()\n'},
+     [('A', 'calls', 'a.py:helper')], [('A', 'calls', 'A.helper')],
+     source="The Python Language Reference 6.14 with 4.2.2 (the scope of names defined in a class block does not extend to nested functions); scip-python binds the call to the module's helper")
+case('python', 'tuple-unpacking-names-each-value', 'a name bound by unpacking a tuple of constructions has the type of its own element',
+     PY, {'a.py': 'class Repo:\n    def find(self):\n        return 1\n\n\nclass Other:\n    def find(self):\n        return 2\n\n\ndef run():\n    a, _ = Repo(), Other()\n    return a.find()\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='The Python Language Reference 6.15.1 and 7.2 (assignment of a tuple to a target list); scip-python binds find to Repo.find')
+case('python', 'starred-unpacking-element', 'the unstarred name of `first, *rest = repos` is an element of `list[Repo]`',
+     PY, {'a.py': 'class Repo:\n    def find(self):\n        return 1\n\n\nclass Other:\n    def find(self):\n        return 2\n\n\ndef run(repos: list[Repo]):\n    first, *rest = repos\n    return first.find()\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='The Python Language Reference 6.15.1 and 7.2 (a starred target); scip-python binds find to Repo.find')
+case('python', 'instance-call-is-__call__', "calling a typed instance calls its class's __call__",
+     PY, {'a.py': 'class Money:\n    def __call__(self, *a):\n        return self\n\n\nclass Other:\n    def __call__(self, *a):\n        return self\n\n\ndef run(a: Money):\n    return a()\n'},
+     [('run', 'calls', 'Money.__call__')], [('run', 'calls', 'Other.__call__')],
+     source='The Python Language Reference 3.3.6 and 6.3.3 (a class instance); scip-python records no occurrence at the call')
+case('python', 'for-loop-is-__iter__', "a `for` over a typed value calls its class's __iter__",
+     PY, {'a.py': 'class Money:\n    def __iter__(self, *a):\n        return self\n\n\nclass Other:\n    def __iter__(self, *a):\n        return self\n\n\ndef run(a: Money):\n    for x in a:\n        pass\n'},
+     [('run', 'calls', 'Money.__iter__')], [('run', 'calls', 'Other.__iter__')],
+     source='The Python Language Reference 3.3.7 and 8.3 (the for statement)')
+case('python', 'reflected-operator-is-__radd__', '`p + m` where Plain has no __add__ calls Money.__radd__',
+     PY, {'a.py': 'class Plain:\n    pass\n\n\nclass Money:\n    def __radd__(self, other):\n        return self\n\n\nclass Other:\n    def __radd__(self, other):\n        return self\n\n\ndef run(p: Plain, m: Money):\n    return p + m\n'},
+     [('run', 'calls', 'Money.__radd__')], [('run', 'calls', 'Other.__radd__')],
+     source='The Python Language Reference 3.3.8 (__radd__ is called when the left operand does not support the operation)')
+case('python', 'augmented-assignment-is-__iadd__', '`m += n` calls Money.__iadd__, not __add__, when both exist',
+     PY, {'a.py': 'class Money:\n    def __add__(self, other):\n        return self\n\n    def __iadd__(self, other):\n        return self\n\n\ndef run(m: Money, n: Money):\n    m += n\n    return m\n'},
+     [('run', 'calls', 'Money.__iadd__')], [('run', 'calls', 'Money.__add__')],
+     source='The Python Language Reference 3.3.8 (if a method is not defined, the augmented assignment falls back to the normal methods)')
+case('python', 'await-is-__await__', "awaiting a typed value calls its class's __await__",
+     PY, {'a.py': 'class Money:\n    def __await__(self, *a):\n        return self\n\n\nclass Other:\n    def __await__(self, *a):\n        return self\n\n\nasync def run(a: Money):\n    return await a\n'},
+     [('run', 'calls', 'Money.__await__')], [('run', 'calls', 'Other.__await__')],
+     source='The Python Language Reference 3.4.1 and 6.4', since='3.5')
+case('python', 'async-for-is-__aiter__', "an `async for` over a typed value calls its class's __aiter__",
+     PY, {'a.py': 'class Money:\n    def __aiter__(self, *a):\n        return self\n\n\nclass Other:\n    def __aiter__(self, *a):\n        return self\n\n\nasync def run(a: Money):\n    async for x in a:\n        pass\n'},
+     [('run', 'calls', 'Money.__aiter__')], [('run', 'calls', 'Other.__aiter__')],
+     source='The Python Language Reference 3.4.3 (__aiter__ must return an asynchronous iterator) and 8.9.2 (the async for statement)', since='3.5')
+case('python', 'await-gives-the-annotated-result', '`await load()` of `async def load() -> Repo` is a Repo',
+     PY, {'a.py': 'class Repo:\n    def find(self):\n        return 1\n\nclass Other:\n    def find(self):\n        return 2\n\nasync def load() -> Repo:\n    return Repo()\n\nasync def run():\n    r = await load()\n    return r.find()\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='6.4 Await expression; 3.4.1 Awaitable Objects')
+case('python', 'async-generator-element-type', '`async for r in repos()` over an `AsyncIterator[Repo]` generator types r as Repo',
+     PY, {'a.py': 'from typing import AsyncIterator\n\nclass Repo:\n    def find(self):\n        return 1\n\nclass Other:\n    def find(self):\n        return 2\n\nasync def repos() -> AsyncIterator[Repo]:\n    yield Repo()\n\nasync def run():\n    async for r in repos():\n        r.find()\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='3.4.3 Asynchronous Iterators')
+case('python', 'iter-annotation-gives-the-element', '`for r in box` where `Box.__iter__ -> Iterator[Repo]` types r as Repo',
+     PY, {'a.py': 'from typing import Iterator\n\nclass Repo:\n    def find(self):\n        return 1\n\nclass Other:\n    def find(self):\n        return 2\n\nclass Box:\n    def __iter__(self) -> Iterator[Repo]:\n        return iter([Repo()])\n\ndef run(b: Box):\n    for r in b:\n        r.find()\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='3.3.7 Emulating container types')
+case('python', 'getitem-annotation-gives-the-result', '`b[0].find()` with `Box.__getitem__ -> Repo` is Repo.find',
+     PY, {'a.py': 'class Repo:\n    def find(self):\n        return 1\n\nclass Other:\n    def find(self):\n        return 2\n\nclass Box:\n    def __getitem__(self, i: int) -> Repo:\n        return Repo()\n\ndef run(b: Box):\n    b[0].find()\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='6.3.2 Subscriptions and slicings')
+case('python', 'operator-result-is-the-annotated-result', '`(b + b).find()` with `Box.__add__ -> Repo` is Repo.find',
+     PY, {'a.py': "class Repo:\n    def find(self):\n        return 1\n\nclass Other:\n    def find(self):\n        return 2\n\nclass Box:\n    def __add__(self, o: 'Box') -> Repo:\n        return Repo()\n\ndef run(b: Box):\n    (b + b).find()\n"},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='6.7 Binary arithmetic operations; 3.3.8 Emulating numeric types')
+case('python', 'enumerate-pair-unpacking', '`for i, r in enumerate(repos)` types r by the element of repos',
+     PY, {'a.py': 'class Repo:\n    def find(self):\n        return 1\n\nclass Other:\n    def find(self):\n        return 2\n\ndef run(repos: list[Repo]):\n    for i, r in enumerate(repos):\n        r.find()\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='6.15.1 Iterable unpacking')
+case('python', 'slice-keeps-the-element-type', '`for r in repos[1:]` over `list[Repo]` types r as Repo',
+     PY, {'a.py': 'class Repo:\n    def find(self):\n        return 1\n\nclass Other:\n    def find(self):\n        return 2\n\ndef run(repos: list[Repo]):\n    for r in repos[1:]:\n        r.find()\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='6.3.2 Subscriptions and slicings')
+case('python', 'module-definition-hides-a-builtin', "a module-level `def filter` hides the builtin `filter` in its module; another module's `filter` call is the builtin",
+     PY, {'a.py': 'def filter(xs):\n    return xs\n\ndef run():\n    return filter([1])\n', 'b.py': 'def run2():\n    return filter(None, [1])\n'},
+     [('a.py:run', 'calls', 'filter')], [('b.py:run2', 'calls', 'a.py:filter')],
+     source='6.2.2 Identifiers (Names); executionmodel Resolution of names')
+case('python', 'class-body-sees-the-enclosing-function', "`tool()` in a class body inside `make` is make's local `tool`, not the module's",
+     PY, {'a.py': 'def tool():\n    return 1\n\ndef make():\n    def tool():\n        return 2\n    class K:\n        x = tool()\n    return K\n'},
+     [('make.K', 'calls', 'make.tool')], [('make.K', 'calls', 'a.py:tool')],
+     source='6.2.2 Identifiers (Names)')
+case('python', 'comprehension-iterable-before-its-own-target', "in `[repo for repo in repo.find()]` the iterable's `repo` is the enclosing parameter",
+     PY, {'a.py': 'class Repo:\n    def find(self):\n        return [1]\n\nclass Other:\n    def find(self):\n        return [2]\n\ndef run(repo: Repo):\n    return [repo for repo in repo.find()]\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='6.2.6 Comprehensions')
+case('python', 'for-target-hides', "a name a `for` target binds is local to the function: calling it is no call of the module's function of that name",
+     PY, {'a.py': 'def helper():\n    return 1\n\n\ndef run(items):\n    for helper in items:\n        helper()\n'},
+     [], [('run', 'calls', 'helper')],
+     source="Python Language Reference 8.3 'The for statement' (the target list is assigned by the standard rules), 4.2.2 (a name bound in a block is local to it)")
+case('python', 'except-target-is-the-caught-type', "`except Failure as e:` binds e to a Failure: `e.describe()` is Failure's method",
+     PY, {'a.py': 'class Failure(Exception):\n    def describe(self):\n        return "failure"\n\n\nclass Decoy(Exception):\n    def describe(self):\n        return "decoy"\n\n\ndef run():\n    try:\n        pass\n    except Failure as e:\n        return e.describe()\n'},
+     [('run', 'references', 'Failure'), ('run', 'calls', 'Failure.describe')], [('run', 'calls', 'Decoy.describe')],
+     source="Python Language Reference 8.4.1 'except clause' (the exception, an instance of the class or a subclass the clause names, is assigned to the target)")
+case('python', 'except-star-clause', '`except* E as eg:` and `except* (A, B):` name the types matched',
+     PY, {'a.py': 'class Exit(Exception):\n    pass\n\n\nclass Abort(Exception):\n    pass\n\n\nclass Decoy(Exception):\n    pass\n\n\ndef run():\n    try:\n        pass\n    except* Exit as eg:\n        print(eg)\n    except* (Abort, ValueError):\n        pass\n'},
+     [('run', 'references', 'Exit'), ('run', 'references', 'Abort')], [('run', 'references', 'Decoy')],
+     source="Python Language Reference 8.4.2 'except* clause'", since='3.11')
+case('python', 'with-target-is-the-enter-result', "`with Manager() as r:` binds r to what `Manager.__enter__` returns, so `r.find()` is that type's method, never the manager's own `find`",
+     PY, {'a.py': 'class Repo:\n    def find(self):\n        return 1\n\n\nclass Other:\n    def find(self):\n        return 2\n\n\nclass Manager:\n    def __enter__(self) -> Repo:\n        return Repo()\n\n    def __exit__(self, *args):\n        return False\n\n    def find(self):\n        return 3\n\n\ndef run():\n    with Manager() as r:\n        return r.find()\n'},
+     [('run', 'calls', 'Manager'), ('run', 'calls', 'Repo.find')], [('run', 'calls', 'Manager.find'), ('run', 'calls', 'Other.find')],
+     source="Python Language Reference 8.5 'The with statement' step 5, 3.3.9 (the with statement binds __enter__'s return value)")
+case('python', 'with-items-bind-each-target', "`with A() as a, B() as b:` binds a and b each to its own manager's __enter__ result",
+     PY, {'a.py': 'class Repo:\n    def find(self):\n        return 1\n\n\nclass Cache:\n    def get(self):\n        return 3\n\n\nclass Decoy:\n    def get(self):\n        return 4\n\n\nclass OpenRepo:\n    def __enter__(self) -> Repo:\n        return Repo()\n\n    def __exit__(self, *args):\n        return False\n\n\nclass OpenCache:\n    def __enter__(self) -> Cache:\n        return Cache()\n\n    def __exit__(self, *args):\n        return False\n\n\ndef run():\n    with OpenRepo() as r, OpenCache() as c:\n        r.find()\n        c.get()\n'},
+     [('run', 'calls', 'Repo.find'), ('run', 'calls', 'Cache.get')], [('run', 'calls', 'Decoy.get')],
+     source="Python Language Reference 8.5 'The with statement' (multi-item form)")
+case('python', 'match-capture-hides', "a name a `case` pattern captures is local to the function: calling it is no call of the module's function of that name",
+     PY, {'a.py': 'def helper():\n    return 1\n\n\ndef run(v):\n    match v:\n        case [helper, _]:\n            return helper()\n'},
+     [], [('run', 'calls', 'helper')],
+     source="Python Language Reference 8.6.4 'Capture Patterns' (the binding follows PEP 572 scoping: a local of the closest function)", since='3.10')
+case('python', 'match-as-pattern-and-guard', 'an `as` pattern binds the subject, narrowed by the class pattern, and the guard and the block use it',
+     PY, {'a.py': 'class Circle:\n    def area(self):\n        return 1\n\n    def big(self):\n        return True\n\n\nclass Square:\n    def area(self):\n        return 2\n\n    def big(self):\n        return False\n\n\ndef run(shape: Circle | Square):\n    match shape:\n        case Circle() as c if c.big():\n            return c.area()\n'},
+     [('run', 'references', 'Circle'), ('run', 'calls', 'Circle.big'), ('run', 'calls', 'Circle.area')], [('run', 'calls', 'Square.area'), ('run', 'calls', 'Square.big')],
+     source="Python Language Reference 8.6.2 'Guards', 8.6.4 'AS Patterns' (all name bindings have happened when the guard is evaluated)", since='3.10')
+case('python', 'match-class-pattern-names-the-class', '`case Circle(radius=r):` is a reference to the class Circle',
+     PY, {'a.py': 'class Circle:\n    def __init__(self, radius):\n        self.radius = radius\n\n\nclass Square:\n    def __init__(self, side):\n        self.side = side\n\n\ndef run(shape):\n    match shape:\n        case Circle(radius=r):\n            return r\n'},
+     [('run', 'references', 'Circle')], [('run', 'references', 'Square')],
+     source="Python Language Reference 8.6.4 'Class Patterns' (name_or_attr must be a class; it is tested with isinstance)", since='3.10')
+case('python', 'match-value-pattern-names-the-enum', '`case Mode.FAST:` is a use of Mode, not of another enum with a member of that name',
+     PY, {'a.py': 'import enum\n\n\nclass Mode(enum.Enum):\n    FAST = 1\n    SLOW = 2\n\n\nclass Speed(enum.Enum):\n    FAST = 1\n    SLOW = 2\n\n\ndef run(m):\n    match m:\n        case Mode.FAST:\n            return 1\n        case _:\n            return 0\n'},
+     [('run', 'references', 'Mode')], [('run', 'references', 'Speed')],
+     source="Python Language Reference 8.6.4 'Value Patterns'", since='3.10')
+case('python', 'match-args-types-positional-captures', "`case Holder(a, b):` binds a and b to the attributes `__match_args__` lists, so `a.find()` is the first attribute's type's method",
+     PY, {'a.py': 'class Repo:\n    def find(self):\n        return 1\n\n\nclass Other:\n    def find(self):\n        return 2\n\n\nclass Holder:\n    __match_args__ = ("repo", "other")\n\n    def __init__(self, repo: Repo, other: Other):\n        self.repo = repo\n        self.other = other\n\n\ndef run(h: Holder):\n    match h:\n        case Holder(a, b):\n            a.find()\n            return b.find()\n'},
+     [('run', 'references', 'Holder'), ('run', 'calls', 'Repo.find'), ('run', 'calls', 'Other.find')], [],
+     source="Python Language Reference 3.3.10 'Customizing positional arguments in class pattern matching' (__match_args__ turns positional patterns into keyword patterns)", since='3.10')
+case('python', 'async-with-target-is-the-aenter-result', "`async with Manager() as r:` binds r to what `Manager.__aenter__` returns, so `r.find()` is that type's method, never the manager's own",
+     PY, {'a.py': 'class Repo:\n    def find(self):\n        return 1\n\n\nclass Other:\n    def find(self):\n        return 2\n\n\nclass Manager:\n    async def __aenter__(self) -> Repo:\n        return Repo()\n\n    async def __aexit__(self, *args):\n        return False\n\n    def find(self):\n        return 3\n\n\nasync def run():\n    async with Manager() as r:\n        return r.find()\n'},
+     [('run', 'calls', 'Manager'), ('run', 'calls', 'Repo.find')], [('run', 'calls', 'Manager.find'), ('run', 'calls', 'Other.find')],
+     source="Python Language Reference 8.9.3 'The async with statement', 3.4.4 'Asynchronous Context Managers'")
+case('python', 'await-calls-the-coroutine-function', '`await fetch()` is a call of the `async def fetch`',
+     PY, {'a.py': 'async def fetch():\n    return 1\n\n\nasync def fetch_other():\n    return 2\n\n\nasync def run():\n    return await fetch()\n'},
+     [('run', 'calls', 'fetch')], [('run', 'calls', 'fetch_other')],
+     source="Python Language Reference 8.9 'Coroutines' (a coroutine function is defined by async def and called like a function)")
+case('python', 'async-for-over-annotated-iterator', 'a loop variable of `async for` over `AsyncIterator[T]` is a T',
+     PY, {'a.py': 'from typing import AsyncIterator\n\n\nclass Repo:\n    def find(self):\n        return 1\n\n\nclass Other:\n    def find(self):\n        return 2\n\n\nasync def run(repos: AsyncIterator[Repo]):\n    async for r in repos:\n        r.find()\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="Python Language Reference 8.9.2 'The async for statement'")
+case('python', 'unannotated-return-types-the-call', "`make()` of a function whose `return` constructs a Repo has Repo's methods, with no annotation",
+     PY, {'a.py': 'class Repo:\n    def find(self):\n        return 1\n\n\nclass Other:\n    def find(self):\n        return 2\n\n\ndef make():\n    return Repo()\n\n\ndef run():\n    return make().find()\n'},
+     [('run', 'calls', 'make'), ('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="Python Language Reference 7.6 'The return statement'")
+case('python', 'for-over-a-generator-call', 'a loop variable over the call of a generator function annotated `Iterator[T]` is a T',
+     PY, {'a.py': 'from typing import Iterator\n\n\nclass Repo:\n    def find(self):\n        return 1\n\n\nclass Other:\n    def find(self):\n        return 2\n\n\ndef repos() -> Iterator[Repo]:\n    yield Repo()\n\n\ndef run():\n    for r in repos():\n        r.find()\n'},
+     [('run', 'calls', 'repos'), ('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="Python Language Reference 7.7 'The yield statement', 8.3 'The for statement'")
+case('python', 'raise-from-names-both', '`raise NotFound from Original` is a reference to NotFound and to Original',
+     PY, {'a.py': 'class NotFound(Exception):\n    pass\n\n\nclass Original(Exception):\n    pass\n\n\nclass Decoy(Exception):\n    pass\n\n\ndef run():\n    raise NotFound from Original\n'},
+     [('run', 'references', 'NotFound'), ('run', 'references', 'Original')], [('run', 'references', 'Decoy')],
+     source="Python Language Reference 7.8 'The raise statement' (a class is instantiated with no arguments when needed)")
+case('python', 'python-match-bare-name-captures-dotted-name-reads', 'in a match statement a bare name pattern binds a local (it does not read the imported constant of that name), while a dotted name pattern reads the attribute',
+     PY, {'consts.py': 'LIMIT = 10\nLOW = 1\n', 'other.py': 'LIMIT = 99\nLOW = 98\n', 'app.py': 'import consts\nfrom consts import LOW\n\n\ndef classify(v):\n    match v:\n        case consts.LIMIT:\n            return "limit"\n        case LOW:\n            return LOW\n'},
+     [('classify', 'reads', 'consts.py:LIMIT')], [('classify', 'reads', 'consts.py:LOW'), ('classify', 'reads', 'other.py:LIMIT')],
+     source='8.6.4 Patterns (capture patterns, value patterns)', since='3.10')
+case('python', 'python-class-pattern-dotted-class', 'the class named by a dotted class pattern is the class of the imported module, not a same-named class elsewhere',
+     PY, {'shapes.py': 'class Circle:\n    def area(self):\n        return 3\n', 'other.py': 'class Circle:\n    pass\n', 'app.py': 'import shapes\n\n\ndef describe(s):\n    match s:\n        case shapes.Circle():\n            return "circle"\n'},
+     [('describe', 'references', 'shapes.py:Circle')], [('describe', 'references', 'other.py:Circle')],
+     source='8.6.4 Patterns (class patterns)', since='3.10')
+case('python', 'python-yield-from-call-binds-import', 'the call after `yield from` is bound by the ordinary name resolution: the imported function',
+     PY, {'gen.py': 'def inner():\n    yield 1\n', 'other.py': 'def inner():\n    yield 2\n', 'app.py': 'from gen import inner\n\n\ndef outer():\n    yield from inner()\n'},
+     [('outer', 'calls', 'gen.py:inner')], [('outer', 'calls', 'other.py:inner')],
+     source='7.7 The yield statement')
+
+
 def _run_scip(cases: list[dict[str, Any]], jobs: int) -> dict[str, dict[str, Any]]:
     def index(c: dict[str, Any]) -> tuple[str, dict[str, Any] | str]:
         tmp = tempfile.mkdtemp(prefix="conformance-")
