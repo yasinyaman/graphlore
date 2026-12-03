@@ -4950,7 +4950,8 @@ def _viewer_walks(data):
         "\nconst edge = j => [id(G.src(j)), id(G.dst(j)), rel(G.rel(j))];"
         "\nconst out = { sets: WALK_SETS, paths: {}, neighbours: {}, tests: {} };"
         "\nfor (let a = 0; a < n; a++) {"
-        "\n  out.neighbours[id(a)] = neighboursOf(G, a).map(([t, r, o, f]) => [id(t), rel(r), o, f]);"
+        "\n  out.neighbours[id(a)] = neighboursOf(G, a).map("
+        "\n    ([t, r, o, f]) => [id(t), rel(r), o, f]);"
         "\n  const t = testsOf(G, a);"
         "\n  out.tests[id(a)] = { direct: t.direct.map(([s, j]) => [id(s), ...edge(j)]),"
         "\n    through: t.through.map(([s, c, j]) => [id(s), id(c), ...edge(j)]),"
@@ -4989,7 +4990,7 @@ def _random_graphs(count, seed=7):
     names = ["run", "load", "test_run", "TestLoad", "helper", "Config", "setUp", "main",
              "runner", "loader"]
     graphs = []
-    for g in range(count):
+    for _ in range(count):
         n = rng.randint(6, 12)
         nodes = []
         for i in range(n):
@@ -5062,6 +5063,7 @@ def test_the_viewer_walks_the_graph_as_the_node_tools_do(tmp_path, monkeypatch):
         nodes, _edges = server._nodes_edges(graph)
         shown = server._display_labels(nodes)
         ids = [server._node_id(n) for n in nodes]
+        at = {nid: i for i, nid in enumerate(ids)}
         got = _viewer_walks(server.viz.page_data(graph))
 
         def tool(tool_name, *args, **kw):
@@ -5080,10 +5082,9 @@ def test_the_viewer_walks_the_graph_as_the_node_tools_do(tmp_path, monkeypatch):
             # graphlore_tests_for: the three tiers
             want = tool("graphlore_tests_for", a, limit=10**6)
             tiers = got["tests"][a]
-            pos = {n: i for i, n in enumerate(ids)}
 
-            def site(nid):
-                n = nodes[pos[nid]]
+            def site(nid, at=at, nodes=nodes):
+                n = nodes[at[nid]]
                 return (server._node_file(n), server._node_line(n) or None)
 
             assert [(*site(t), rel) for t, _s, _t, rel in tiers["direct"]] == [
@@ -5111,8 +5112,8 @@ def test_the_viewer_walks_the_graph_as_the_node_tools_do(tmp_path, monkeypatch):
                     for r in want["path"]], (name, a, b)
                 assert p["inferred"] == want["inferred_steps"]
                 short = want.get("shortest")
-                assert p["shortest"] == (short and {"hops": short["hops"],
-                                                    "inferred": short["inferred_steps"]}), (name, a, b)
+                assert p["shortest"] == (short and {
+                    "hops": short["hops"], "inferred": short["inferred_steps"]}), (name, a, b)
                 checked["paths"] += 1
                 checked["found"] += bool(p["steps"])
                 checked["undirected"] += p["direction"] == "undirected"
@@ -5136,7 +5137,8 @@ def test_the_viewer_walks_the_graph_as_the_node_tools_do(tmp_path, monkeypatch):
     sets = got["sets"]
     for key, python in (("containment", server._CONTAINMENT_RELATIONS),
                         ("imports", server._IMPORT_RELATIONS), ("calls", server._CALL_RELATIONS),
-                        ("state", server._STATE_RELATIONS), ("coupling", server._COUPLING_RELATIONS),
+                        ("state", server._STATE_RELATIONS),
+                        ("coupling", server._COUPLING_RELATIONS),
                         ("documents", server._DOCUMENT_RELATIONS),
                         ("nonDependency", server._NON_DEPENDENCY_RELATIONS)):
         assert set(sets[key]) == set(python) and len(sets[key]) == len(python), key
@@ -5158,7 +5160,8 @@ def _viz_routes_graph():
     return {
         "graph": {"engine": "graphlore", "schema_version": 6},
         "nodes": [
-            fn("list_items", "list_items()", "app/api.py", 10), fn("alias", "alias()", "app/api.py", 30),
+            fn("list_items", "list_items()", "app/api.py", 10),
+            fn("alias", "alias()", "app/api.py", 30),
             fn("client", "fetch()", "web/client.py", 5), fn("other", "other()", "web/other.py", 7),
             fn("t", "test_items()", "tests/test_api.py", 3),
             route("r_items", "GET", "/items", "app/api.py", 9),
