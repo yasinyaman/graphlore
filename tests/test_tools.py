@@ -4932,10 +4932,12 @@ def test_the_overview_counts_what_the_show_filters_leave():
     assert all(comm["t"] not in gone["cedges"][j:j + 2] for j in range(0, len(gone["cedges"]), 3))
 
 
-def _viewer_walks(data):
+def _viewer_walks(data, resolved=False):
     """The page's node tools (its walk:begin / walk:end block) under node, on
     every node of ``data``: the path of every ordered pair, each node's
-    neighbours and tests, the routes and the lint. None without node."""
+    neighbours and tests, the routes and the lint. None without node.
+    ``resolved``: after the page's ``withResolved`` (its impact block) has put
+    what a SCIP index made of the edges into ``data``, as the page does."""
     import shutil as _sh
     import subprocess as _sp
     node = _sh.which("node")
@@ -4943,8 +4945,11 @@ def _viewer_walks(data):
         return None
     page = server.viz.TEMPLATE.read_text(encoding="utf-8")
     block = page.split("// walk:begin", 1)[1].split("// walk:end", 1)[0]
+    if resolved:
+        block = page.split("// impact:begin", 1)[1].split("// impact:end", 1)[0] + block
     script = block + (
         "\nconst data = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+        + ("\nwithResolved(data);" if resolved else "") +
         "\nconst G = walkGraph(data), n = data.nodes.length;"
         "\nconst id = i => i < 0 ? null : data.nodes[i][0], rel = r => data.rels[r][0];"
         "\nconst edge = j => [id(G.src(j)), id(G.dst(j)), rel(G.rel(j))];"
@@ -5143,6 +5148,72 @@ def test_the_viewer_walks_the_graph_as_the_node_tools_do(tmp_path, monkeypatch):
                         ("nonDependency", server._NON_DEPENDENCY_RELATIONS)):
         assert set(sets[key]) == set(python) and len(sets[key]) == len(python), key
     assert set(sets["nonDependency"] + sets["state"]) == set(server._CYCLE_IGNORED_RELATIONS)
+
+
+def test_the_viewer_walks_what_a_scip_index_made_of_the_edges(tmp_path, monkeypatch):
+    """With a SCIP index the node tools read the edges it confirmed, added and
+    contradicted. The page reads them from the analysis (`resolved`,
+    `edge_conf`): its neighbours, paths and impact are the tools' there too."""
+    import pytest
+    _scip_project(tmp_path, monkeypatch)
+    gp = tmp_path / "graphlore-out" / "graph.json"
+    graph = json.loads(gp.read_text(encoding="utf-8"))
+    analysis, _note = server._viz_analysis(gp)
+    viz = server.viz
+    # run -> helper of b.py confirmed, run -> helper of c.py contradicted, run -> other added
+    assert analysis["edge_conf"] == [4, viz.CONF_EXTRACTED | viz.CONF_FLAGGED,
+                                     5, viz.CONF_AMBIGUOUS | viz.CONF_FLAGGED]
+    assert analysis["resolved"] == [[1, 4, "references", viz.GROUPS.index("references"),
+                                     viz.impact_walk("references"),
+                                     viz.CONF_EXTRACTED | viz.CONF_FLAGGED, 6]]
+    data = viz.page_data(graph, analysis=analysis)
+    got = _viewer_walks(data, resolved=True)
+    if got is None:
+        pytest.skip("node is not installed")
+    nodes, _edges = server._nodes_edges(graph)
+    shown = server._display_labels(nodes)
+    ids = [server._node_id(n) for n in nodes]
+
+    def tool(tool_name, *args, **kw):
+        return json.loads(getattr(server, tool_name)(*args, as_json=True, **kw))
+
+    rows_seen = 0
+    for a in ids:
+        want = tool("graphlore_neighbors", a, limit=10**6)["neighbors"]
+        rows = got["neighbours"][a]
+        assert [(shown.get(t, t), rel, "out" if out else "in") for t, rel, out, _f in rows] == [
+            (r["node"], r["relation"], r["direction"]) for r in want], a
+        assert [f & 3 for _t, _r, _o, f in rows] == [
+            _CONF_CLASS.get(r.get("confidence", "EXTRACTED"), 3) for r in want], a
+        rows_seen += len(rows)
+        for b in ids:
+            want = tool("graphlore_path", a, b)
+            p = got["paths"][f"{a} {b}"]
+            assert (p["found"], p["direction"], p["inferred"]) == (
+                want["found"], want["direction"], want["inferred_steps"]), (a, b)
+            assert [(shown.get(s, s), shown.get(t, t), rel, "forward" if fwd else "backward",
+                     guessed) for s, t, rel, fwd, guessed in p["steps"]] == [
+                (r["from"], r["to"], r["relation"], r["edge"], "confidence" in r)
+                for r in want["path"]], (a, b)
+    assert rows_seen
+    # the edge the index added is one of them, and the contradicted one is a guess
+    assert ["bo", "references", True] in [r[:3] for r in got["neighbours"]["run"]]
+    assert [f & 3 for t, _r, _o, f in got["neighbours"]["run"] if t == "ch"] == [
+        viz.CONF_AMBIGUOUS]
+    walked = _viewer_impact(viz.page_data(graph, analysis=analysis))
+    for nid in ids:
+        want = {r["node"]: r["distance"]
+                for r in tool("graphlore_impact", nid, budget_tokens=10**6)["impacted"]}
+        assert {shown.get(k, k): h for k, h in walked[nid].items()} == want, nid
+    assert walked["bo"]            # run depends on other() only through the index
+    # a project with no index has neither key
+    (tmp_path / "index.scip").unlink()
+    server._GRAPH_CACHE.clear()
+    import os as _os
+    later = gp.stat().st_mtime + 60
+    _os.utime(gp, (later, later))
+    plain, _note = server._viz_analysis(gp)
+    assert "resolved" not in plain and "edge_conf" not in plain
 
 
 def _viz_routes_graph():

@@ -606,15 +606,20 @@ function impactOf(data, start, hops, inward) {
   return dist;
 }
 
-// Pages written before roadmap release C could carry edges graphlore had
-// resolved from the source (the analysis' `resolved`); current pages have none.
-// Returns the index of the first one added.
+// What a SCIP index made of the edges (server._viz_resolved), so that the page
+// walks the edges the node tools walk: the analysis' `edge_conf` is the
+// confidence of the edges the index confirmed or contradicted (pairs: edge,
+// confidence), its `resolved` the edges it added. Returns the index of the
+// first one added. A page of a project with no index has neither.
 function withResolved(data) {
+  const a = data.analysis || {}, conf = a.edge_conf || [];
+  for (let k = 0; k + 1 < conf.length; k += 2)
+    if (conf[k] >= 0 && 4 * conf[k] + 3 < data.edges.length) data.edges[4 * conf[k] + 3] = conf[k + 1];
   const first = data.edges.length / 4;
-  for (const [s, t, rel, g, walk, inf] of (data.analysis && data.analysis.resolved) || []) {
+  for (const [s, t, rel, g, walk, inf, line] of a.resolved || []) {
     let r = data.rels.findIndex(x => x[0] === rel);
     if (r < 0) { r = data.rels.length; data.rels.push([rel, g, walk]); }
-    data.edges.push(s, t, r, inf); data.eattrs.push(0, -1, -1);
+    data.edges.push(s, t, r, inf); data.eattrs.push(line || 0, -1, -1);
   }
   return first;
 }

@@ -2395,6 +2395,40 @@ def _viz_tests_extra(ctx: _VizCtx) -> None:
                               if (_node_id(n) in tests) != viz._is_test(n)]
 
 
+def _viz_resolved(ctx: _VizCtx) -> None:
+    """What a SCIP index made of the edges (``_resolved``), so that the page's
+    own walks read the edges the node tools read: ``resolved`` holds the edges
+    the index added (rows ``[source, target, relation, group, walk, confidence,
+    line]``, the first two as positions in graph.json) and ``edge_conf`` the
+    confidence of the edges it confirmed or contradicted (flat pairs: the edge's
+    position among the page's edges, which leave out those with a missing end,
+    and its ``viz.CONF_*``). Neither key without an index."""
+    res = _resolved(ctx.nodes, ctx.edges).edges
+    if res is ctx.edges:
+        return
+    conf: list[int] = []
+    k = 0
+    for raw, e in zip(ctx.edges, res, strict=False):
+        s, t = _edge_ends(raw)
+        if ctx.pos(s) < 0 or ctx.pos(t) < 0:
+            continue
+        c = viz._confidence(e)
+        if c != viz._confidence(raw):
+            conf += [k, c]
+        k += 1
+    added: list[list[Any]] = []
+    for e in res[len(ctx.edges):]:
+        s, t = _edge_ends(e)
+        si, ti = ctx.pos(s), ctx.pos(t)
+        if si < 0 or ti < 0:
+            continue
+        rel = _edge_rel(e) or "related"
+        added.append([si, ti, rel, viz.GROUPS.index(viz.relation_group(rel)),
+                      viz.impact_walk(rel), viz._confidence(e), viz._loc_line(e)])
+    ctx.out["resolved"] = added
+    ctx.out["edge_conf"] = conf
+
+
 def _viz_vendored(ctx: _VizCtx) -> None:
     files = sorted({str(f) for f in map(_node_file, ctx.nodes) if f})
     ctx.out["vendored_files"] = [f for f in files if _is_vendored_file(f)]
@@ -2421,6 +2455,7 @@ _VIZ_SECTIONS: list[tuple[str, Callable[[_VizCtx], None]]] = [
     ("health", _viz_health),
     ("freshness", _viz_freshness),
     ("tests_extra", _viz_tests_extra),
+    ("resolved", _viz_resolved),
     ("vendored files", _viz_vendored),
 ]
 _VIZ_TIMINGS: dict[str, float] = {}
