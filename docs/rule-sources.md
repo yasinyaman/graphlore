@@ -1240,6 +1240,18 @@ extensions are written for (`await 3`), aliases and `global::`, attribute
 targets, accessibility, nullable value types, and the finer points of
 overload resolution.
 
+Java, the fourth: the JLS (SE 21) by its two-level sections and javac's
+, ,  and , 114 sections in 5 groups
+(53 with no rule of name binding, settled by hand). 10 readers (one round of
+gap hunting) returned 367 rows: 183 new cases, 118 held, 60 not followed, 6
+sections with no rule. Java's binding check is javac's own tree API
+(: each identifier, member select,
+construction and method reference, bound by ), which
+agrees with all 79 earlier cases. Of the 180 distinct new cases all compiled
+(one only on a second try: the check's compile step failed once) and javac
+contradicted none. The inventory has 391 rules (327 held by a case, 64 not
+followed) and 114 of 114 sections read. The engine held 111 of the 180.
+
 Rust, the third: the Reference file by file (one section per file, a rule
 id going to the file of its longest prefix) and rustc's resolver
 (`rustc_resolve`'s `ident.rs`, `late.rs`, `imports.rs`,

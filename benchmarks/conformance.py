@@ -6655,6 +6655,731 @@ case("java", "overload-by-a-lambda-s-shape", "a lambda fits a functional interfa
       ("U.each", "calls", "app/Db.java:Db.loop@9"), ("U.gives", "calls", "app/Db.java:Db.loop@8")],
      source="JLS 15.27.2 (lambda bodies: void- and value-compatible), 15.27.3 (congruence with a function type), 15.12.2.5 (a value-giving function type over a void one for an explicitly typed lambda); quarkus-realworld's DatabaseIntegrationTest.transaction (scip-java)")
 
+found_by("sweep")
+# Java, read section by section (docs/rule-sources.md, "Phase 2b: the sweep"):
+# the JLS SE 21 and javac's binder, each case compiled and its bindings asked
+# of javac (`verify_cases.py --binding`, oracle_java/JavaBinder.java).
+case('java', 'pattern-variable-after-a-negated-if', 'a pattern variable introduced when false by an `if` that cannot complete normally is in scope for the rest of the block, hiding a field of its name',
+     JAVA, {'app/A.java': 'package app;\n\npublic class A {\n    public int go() {\n        return 1;\n    }\n}\n', 'app/B.java': 'package app;\n\npublic class B {\n    public int go() {\n        return 2;\n    }\n}\n', 'app/U.java': 'package app;\n\npublic class U {\n    B s;\n\n    int run(Object o) {\n        if (!(o instanceof A s)) {\n            return 0;\n        }\n        return s.go();\n    }\n\n    int field() {\n        return s.go();\n    }\n}\n'},
+     [('U.run', 'calls', 'app/A.java:A.go'), ('U.field', 'calls', 'app/B.java:B.go')], [('U.run', 'calls', 'app/B.java:B.go')],
+     source='JLS 6.3.2.2 (an if statement introduces the pattern variable of e when false if S cannot complete normally)')
+case('java', 'pattern-variable-not-in-the-else-branch', "a pattern variable is in scope in the then-branch only: in the else branch its name is the field's",
+     JAVA, {'app/A.java': 'package app;\n\npublic class A {\n    public int go() {\n        return 1;\n    }\n}\n', 'app/B.java': 'package app;\n\npublic class B {\n    public int go() {\n        return 2;\n    }\n}\n', 'app/U.java': 'package app;\n\npublic class U {\n    B s;\n\n    int run(Object o) {\n        if (o instanceof A s) {\n            return s.go();\n        } else {\n            return s.go() + 10;\n        }\n    }\n}\n'},
+     [('U.run', 'calls', 'app/A.java:A.go'), ('U.run', 'calls', 'app/B.java:B.go')], [],
+     source='JLS 6.3.2.2 (s not in scope in the else statement)')
+case('java', 'pattern-variable-in-a-conjunction', 'a pattern variable introduced by `a` when true is in scope in `b` of `a && b`, hiding a field',
+     JAVA, {'app/A.java': 'package app;\n\npublic class A {\n    public int go() {\n        return 1;\n    }\n}\n', 'app/B.java': 'package app;\n\npublic class B {\n    public int go() {\n        return 2;\n    }\n}\n', 'app/U.java': 'package app;\n\npublic class U {\n    B s;\n\n    boolean run(Object o) {\n        return o instanceof A s && s.go() > 0;\n    }\n}\n'},
+     [('U.run', 'calls', 'app/A.java:A.go')], [('U.run', 'calls', 'app/B.java:B.go')],
+     source='JLS 6.3.1.1 (a pattern variable introduced by a when true is definitely matched at b)')
+case('java', 'pattern-variable-in-a-disjunction', 'a pattern variable introduced by `a` when false is in scope in `b` of `a || b`, hiding a field',
+     JAVA, {'app/A.java': 'package app;\n\npublic class A {\n    public int go() {\n        return 1;\n    }\n}\n', 'app/B.java': 'package app;\n\npublic class B {\n    public int go() {\n        return 2;\n    }\n}\n', 'app/U.java': 'package app;\n\npublic class U {\n    B s;\n\n    boolean run(Object o) {\n        return !(o instanceof A s) || s.go() > 0;\n    }\n}\n'},
+     [('U.run', 'calls', 'app/A.java:A.go')], [('U.run', 'calls', 'app/B.java:B.go')],
+     source='JLS 6.3.1.2 (a pattern variable introduced by a when false is definitely matched at b)')
+case('java', 'pattern-variable-in-a-conditional', 'a pattern variable introduced by the condition when true is in scope in the second operand of `c ? x : y`, and not in the third',
+     JAVA, {'app/A.java': 'package app;\n\npublic class A {\n    public int go() {\n        return 1;\n    }\n}\n', 'app/B.java': 'package app;\n\npublic class B {\n    public int go() {\n        return 2;\n    }\n}\n', 'app/U.java': 'package app;\n\npublic class U {\n    B s;\n\n    int run(Object o) {\n        return o instanceof A s ? s.go() : s.go() + 10;\n    }\n}\n'},
+     [('U.run', 'calls', 'app/A.java:A.go'), ('U.run', 'calls', 'app/B.java:B.go')], [],
+     source='JLS 6.3.1.4 (a pattern variable introduced by a when true is definitely matched at b; none at c)')
+case('java', 'pattern-variable-in-a-case-label', "a type pattern in a `case` label declares a variable of the case's rule, hiding a field",
+     JAVA, {'app/A.java': 'package app;\n\npublic class A {\n    public int go() {\n        return 1;\n    }\n}\n', 'app/B.java': 'package app;\n\npublic class B {\n    public int go() {\n        return 2;\n    }\n}\n', 'app/U.java': 'package app;\n\npublic class U {\n    B s;\n\n    int run(Object o) {\n        return switch (o) {\n            case A s -> s.go();\n            default -> 0;\n        };\n    }\n}\n'},
+     [('U.run', 'calls', 'app/A.java:A.go')], [('U.run', 'calls', 'app/B.java:B.go')],
+     source='JLS 6.3.3, 6.3.1.6 (a pattern variable introduced by a switch label is matched in the switch rule)', since='21')
+case('java', 'field-before-the-local-declaration', "a local variable's scope starts at its declaration: a use of the name before it is the field",
+     JAVA, {'app/A.java': 'package app;\n\npublic class A {\n    public int go() {\n        return 1;\n    }\n}\n', 'app/B.java': 'package app;\n\npublic class B {\n    public int go() {\n        return 2;\n    }\n}\n', 'app/U.java': 'package app;\n\npublic class U {\n    B v;\n\n    int run() {\n        int before = v.go();\n        A v = new A();\n        return before + v.go();\n    }\n}\n'},
+     [('U.run', 'calls', 'app/B.java:B.go'), ('U.run', 'calls', 'app/A.java:A.go')], [],
+     source='JLS 6.3 (the scope of a local variable is the rest of the block, starting with its own initializer)')
+case('java', 'for-variable-ends-with-the-loop', 'a variable declared in a `for` header is in scope in the loop only: after it the name is the field again',
+     JAVA, {'app/A.java': 'package app;\n\npublic class A {\n    public int go() {\n        return 1;\n    }\n}\n', 'app/B.java': 'package app;\n\npublic class B {\n    public int go() {\n        return 2;\n    }\n}\n', 'app/U.java': 'package app;\n\npublic class U {\n    B it;\n\n    int run() {\n        int n = 0;\n        for (A it = new A(); n < 1; n++) {\n            n += it.go();\n        }\n        return it.go();\n    }\n}\n'},
+     [('U.run', 'calls', 'app/A.java:A.go'), ('U.run', 'calls', 'app/B.java:B.go')], [],
+     source='JLS 6.3 (the scope of a local variable declared in the ForInit part is the for statement)')
+case('java', 'catch-parameter-ends-with-the-block', 'an exception parameter is in scope in the catch block only: after it the name is the field',
+     JAVA, {'app/A.java': 'package app;\n\npublic class A {\n    public int go() {\n        return 1;\n    }\n}\n', 'app/B.java': 'package app;\n\npublic class B {\n    public int go() {\n        return 2;\n    }\n}\n', 'app/Fail.java': 'package app;\n\npublic class Fail extends Exception {\n    public int go() {\n        return 3;\n    }\n}\n', 'app/U.java': 'package app;\n\npublic class U {\n    B e;\n\n    int run() {\n        try {\n            throw new Fail();\n        } catch (Fail e) {\n            return e.go();\n        }\n    }\n\n    int after() {\n        return e.go();\n    }\n}\n'},
+     [('U.run', 'calls', 'app/Fail.java:Fail.go'), ('U.after', 'calls', 'app/B.java:B.go')], [('U.run', 'calls', 'app/B.java:B.go'), ('U.after', 'calls', 'app/Fail.java:Fail.go')],
+     source='JLS 6.3 (the scope of an exception parameter is the block of the catch)')
+case('java', 'sibling-loops-redeclare-a-name', 'two `for` loops that do not contain each other each declare their own variable of one name, of different types',
+     JAVA, {'app/A.java': 'package app;\n\npublic class A {\n    public int go() {\n        return 1;\n    }\n}\n', 'app/B.java': 'package app;\n\npublic class B {\n    public int go() {\n        return 2;\n    }\n}\n', 'app/U.java': 'package app;\n\npublic class U {\n    int run() {\n        int n = 0;\n        for (A i = new A(); n < 1; n++) {\n            n += i.go();\n        }\n        for (B i = new B(); n < 5; n++) {\n            n += i.go();\n        }\n        return n;\n    }\n}\n'},
+     [('U.run', 'calls', 'app/A.java:A.go'), ('U.run', 'calls', 'app/B.java:B.go')], [],
+     source='JLS 6.4 (local variables with the same name may be declared in two separate blocks or for statements)')
+case('java', 'lambda-parameter-hides-a-field', "a lambda's parameter shadows a field of its name in the lambda's body",
+     JAVA, {'app/A.java': 'package app;\n\npublic class A {\n    public int go() {\n        return 1;\n    }\n}\n', 'app/B.java': 'package app;\n\npublic class B {\n    public int go() {\n        return 2;\n    }\n}\n', 'app/U.java': 'package app;\n\nimport java.util.function.Function;\n\npublic class U {\n    B x;\n\n    int run() {\n        Function<A, Integer> f = x -> x.go();\n        return f.apply(new A());\n    }\n}\n'},
+     [('U.run', 'calls', 'app/A.java:A.go')], [('U.run', 'calls', 'app/B.java:B.go')],
+     source='JLS 6.3, 6.4.1 (a formal parameter of a lambda expression shadows a field)')
+case('java', 'local-redeclared-in-a-nested-class', "a local of an enclosing method may be redeclared inside an anonymous class's method, whose own declaration then shadows it",
+     JAVA, {'app/A.java': 'package app;\n\npublic class A {\n    public int go() {\n        return 1;\n    }\n}\n', 'app/B.java': 'package app;\n\npublic class B {\n    public int go() {\n        return 2;\n    }\n}\n', 'app/U.java': 'package app;\n\npublic class U {\n    int run() {\n        A v = new A();\n        Runnable r = new Runnable() {\n            public void run() {\n                B v = new B();\n                v.go();\n            }\n        };\n        r.run();\n        return v.go();\n    }\n}\n'},
+     [('U.run', 'calls', 'app/A.java:A.go')], [],
+     source='JLS 6.4 (a local may be redeclared within a class declaration contained in its scope)')
+case('java', 'static-import-on-demand', '`import static p.C.*;` makes every static member of C available by its simple name',
+     JAVA, {'lib/Util.java': 'package lib;\n\npublic class Util {\n    public static int twice(int x) {\n        return 2 * x;\n    }\n\n    public static int LIMIT = 3;\n}\n', 'app/A.java': 'package app;\n\nimport static lib.Util.*;\n\npublic class A {\n    int run() {\n        return twice(LIMIT);\n    }\n}\n'},
+     [('A.run', 'calls', 'Util.twice'), ('A.run', 'reads', 'Util.LIMIT')], [],
+     source='JLS 7.5.4; javac TypeEnter importStaticAll')
+case('java', 'single-static-import-before-on-demand', 'a single-static import shadows a static-on-demand import of the same name and signature',
+     JAVA, {'lib/Util.java': 'package lib;\n\npublic class Util {\n    public static int twice(int x) {\n        return 2 * x;\n    }\n\n    public static int LIMIT = 3;\n}\n', 'other/Util.java': 'package other;\n\npublic class Util {\n    public static int twice(int x) {\n        return 4 * x;\n    }\n\n    public static int LIMIT = 4;\n}\n', 'app/A.java': 'package app;\n\nimport static lib.Util.twice;\nimport static other.Util.*;\n\npublic class A {\n    int run() {\n        return twice(1);\n    }\n}\n'},
+     [('A.run', 'calls', 'lib/Util.java:Util.twice')], [('A.run', 'calls', 'other/Util.java:Util.twice')],
+     source='JLS 6.4.1 (a single-static-import shadows a static method imported on demand); javac Resolve.findFun (namedImportScope before starImportScope)')
+case('java', 'single-static-import-of-a-field-before-on-demand', 'a single-static import of a field shadows a static-on-demand import of a field of its name',
+     JAVA, {'lib/Util.java': 'package lib;\n\npublic class Util {\n    public static int twice(int x) {\n        return 2 * x;\n    }\n\n    public static int LIMIT = 3;\n}\n', 'other/Util.java': 'package other;\n\npublic class Util {\n    public static int twice(int x) {\n        return 4 * x;\n    }\n\n    public static int LIMIT = 4;\n}\n', 'app/A.java': 'package app;\n\nimport static lib.Util.LIMIT;\nimport static other.Util.*;\n\npublic class A {\n    int run() {\n        return LIMIT;\n    }\n}\n'},
+     [('A.run', 'reads', 'lib/Util.java:Util.LIMIT')], [('A.run', 'reads', 'other/Util.java:Util.LIMIT')],
+     source='JLS 6.4.1 (a single-static-import of a field shadows one imported on demand); javac Resolve.findVar')
+case('java', 'own-field-before-static-import', 'a field of the class shadows a field a static import brings',
+     JAVA, {'lib/Util.java': 'package lib;\n\npublic class Util {\n    public static int twice(int x) {\n        return 2 * x;\n    }\n\n    public static int LIMIT = 3;\n}\n', 'app/A.java': 'package app;\n\nimport static lib.Util.LIMIT;\n\npublic class A {\n    int LIMIT = 9;\n\n    int run() {\n        return LIMIT;\n    }\n}\n'},
+     [('A.run', 'reads', 'A.LIMIT')], [('A.run', 'reads', 'lib/Util.java:Util.LIMIT')],
+     source='JLS 6.4.1 (a field declaration in scope shadows a static import); javac Resolve.findVar (member fields of the class before the imports)')
+case('java', 'static-import-of-an-inherited-member', "a static import names a member the class inherits: the declaration is the superclass's",
+     JAVA, {'lib/Base.java': 'package lib;\n\npublic class Base {\n    public static int twice(int x) {\n        return 2 * x;\n    }\n}\n', 'lib/Sub.java': 'package lib;\n\npublic class Sub extends Base {\n}\n', 'app/A.java': 'package app;\n\nimport static lib.Sub.twice;\n\npublic class A {\n    int run() {\n        return twice(2);\n    }\n}\n'},
+     [('A.run', 'calls', 'Base.twice')], [],
+     source='JLS 7.5.3 (the named class inherits the static members it imports)')
+case('java', 'static-import-of-a-member-class', '`import static p.C.Node;` brings the static member class Node by its simple name',
+     JAVA, {'lib/Holder.java': 'package lib;\n\npublic class Holder {\n    public static class Node {\n        public int size() {\n            return 1;\n        }\n    }\n}\n', 'app/A.java': 'package app;\n\nimport static lib.Holder.Node;\n\npublic class A {\n    int run(Node n) {\n        return n.size();\n    }\n}\n'},
+     [('A.run', 'calls', 'Holder.Node.size')], [],
+     source='JLS 7.5.3 (a single-static-import imports static member classes); javac TypeEnter importNamedStatic')
+case('java', 'single-type-import-of-a-member-class', '`import p.Outer.Inner;` binds Inner by its canonical name, and shadows an on-demand import of the name',
+     JAVA, {'lib/Outer.java': 'package lib;\n\npublic class Outer {\n    public static class Inner {\n        public int size() {\n            return 1;\n        }\n    }\n}\n', 'other/Inner.java': 'package other;\n\npublic class Inner {\n    public int size() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\nimport lib.Outer.Inner;\nimport other.*;\n\npublic class A {\n    int run(Inner n) {\n        return n.size();\n    }\n}\n'},
+     [('A.run', 'calls', 'Outer.Inner.size')], [('A.run', 'calls', 'other/Inner.java:Inner.size')],
+     source='JLS 7.5.1 (the TypeName is the canonical name of a class or interface, a member class included)')
+case('java', 'type-import-on-demand-of-a-class', '`import p.Outer.*;` brings the member classes of Outer',
+     JAVA, {'lib/Outer.java': 'package lib;\n\npublic class Outer {\n    public static class Inner {\n        public int size() {\n            return 1;\n        }\n    }\n}\n', 'app/A.java': 'package app;\n\nimport lib.Outer.*;\n\npublic class A {\n    int run(Inner n) {\n        return n.size();\n    }\n}\n'},
+     [('A.run', 'calls', 'Outer.Inner.size')], [],
+     source='JLS 7.5.2 (a type-import-on-demand names a package, a class or an interface)')
+case('java', 'package-type-before-java-lang', 'a type of the package shadows one of java.lang, which is imported on demand',
+     JAVA, {'app/Thread.java': 'package app;\n\npublic class Thread {\n    public Thread(int n) {\n    }\n\n    public int go() {\n        return 1;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int run() {\n        Thread t = new Thread(1);\n        return t.go();\n    }\n}\n'},
+     [('A.run', 'calls', 'app/Thread.java:Thread.go'), ('A.run', 'calls', 'Thread.Thread')], [],
+     source='JLS 7.3 (java.lang is imported as if import java.lang.*), 7.5.2 and 6.4.1 (on-demand imports never shadow a type of the package)')
+case('java', 'class-type-parameter-hides-a-class', "a generic class's type parameter hides a class of its name in the class's body, and its bound gives the members",
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item {\n    public int go() {\n        return 1;\n    }\n}\n', 'app/Base.java': 'package app;\n\npublic class Base {\n    public int go() {\n        return 2;\n    }\n}\n', 'app/Box.java': 'package app;\n\npublic class Box<Item extends Base> {\n    Item held;\n\n    int run() {\n        return held.go();\n    }\n}\n'},
+     [('Box.run', 'calls', 'app/Base.java:Base.go')], [('Box.run', 'calls', 'app/Item.java:Item.go'), ('Box', 'references', 'app/Item.java:Item')],
+     source="JLS 6.3 (scope of a class's type parameter), 6.4.1 (shadows a type); javac Resolve.findType (type variables of the class before the package)")
+case('java', 'field-and-method-of-one-name', "a field and a method of one name are told apart by the context: `n()` is the method, `n.go()` the field's",
+     JAVA, {'app/A.java': 'package app;\n\npublic class A {\n    public int go() {\n        return 1;\n    }\n}\n', 'app/B.java': 'package app;\n\npublic class B {\n    public int go() {\n        return 2;\n    }\n}\n', 'app/U.java': 'package app;\n\npublic class U {\n    B n;\n\n    A n() {\n        return new A();\n    }\n\n    int run() {\n        return n().go() + n.go();\n    }\n}\n'},
+     [('U.run', 'calls', 'U.n'), ('U.run', 'calls', 'app/A.java:A.go'), ('U.run', 'calls', 'app/B.java:B.go')], [],
+     source='JLS 6.5.1 (a name before `(` is a MethodName), 6.4.2 (field names cannot obscure method names)')
+case('java', 'variable-obscures-a-type', 'a simple name that could be a variable or a type is the variable: `Util.go()` is the call on the field `Util`',
+     JAVA, {'app/Util.java': 'package app;\n\npublic class Util {\n    public static int go() {\n        return 1;\n    }\n}\n', 'app/Tool.java': 'package app;\n\npublic class Tool {\n    public int go() {\n        return 2;\n    }\n}\n', 'app/U.java': 'package app;\n\npublic class U {\n    Tool Util = new Tool();\n\n    int run() {\n        return Util.go();\n    }\n}\n'},
+     [('U.run', 'calls', 'app/Tool.java:Tool.go')], [('U.run', 'calls', 'app/Util.java:Util.go')],
+     source='JLS 6.4.2, 6.5.2 (a variable is chosen in preference to a type); javac Resolve.findIdent (KindSelector VAL before TYP)')
+case('java', 'field-before-member-type-in-a-qualified-name', 'in `Q.Id` where Q names a class, a field Id of the class is chosen before a member class Id',
+     JAVA, {'app/Tool.java': 'package app;\n\npublic class Tool {\n    public int go() {\n        return 2;\n    }\n}\n', 'app/Outer.java': 'package app;\n\npublic class Outer {\n    public static Tool Inner = new Tool();\n\n    public static class Inner {\n        public static int go() {\n            return 1;\n        }\n    }\n}\n', 'app/U.java': 'package app;\n\npublic class U {\n    int run() {\n        return Outer.Inner.go();\n    }\n}\n'},
+     [('U.run', 'calls', 'app/Tool.java:Tool.go')], [('U.run', 'calls', 'Outer.Inner.go')],
+     source='JLS 6.5.2 (if the Identifier is the name of a method or field of the type denoted by TypeName, the name is an ExpressionName)')
+case('java', 'package-qualified-field', '`p.C.F.m()` is the field F of the class C of the package p',
+     JAVA, {'lib/Consts.java': 'package lib;\n\npublic class Consts {\n    public static final Item MAIN = new Item();\n}\n', 'lib/Item.java': 'package lib;\n\npublic class Item {\n    public int go() {\n        return 1;\n    }\n}\n', 'app/Item.java': 'package app;\n\npublic class Item {\n    public int go() {\n        return 2;\n    }\n}\n', 'app/U.java': 'package app;\n\npublic class U {\n    int run() {\n        return lib.Consts.MAIN.go();\n    }\n}\n'},
+     [('U.run', 'calls', 'lib/Item.java:Item.go')], [('U.run', 'calls', 'app/Item.java:Item.go')],
+     source='JLS 6.5.2 (a package name, then a TypeName, then an ExpressionName, left to right)')
+case('java', 'qualified-member-type-inherited', '`Sub.Node` names the member class Node that Sub inherits from Base',
+     JAVA, {'app/Base.java': 'package app;\n\npublic class Base {\n    public static class Node {\n        public int size() {\n            return 1;\n        }\n    }\n}\n', 'app/Sub.java': 'package app;\n\npublic class Sub extends Base {\n}\n', 'app/U.java': 'package app;\n\npublic class U {\n    int run(Sub.Node n) {\n        return n.size();\n    }\n}\n'},
+     [('U.run', 'calls', 'Base.Node.size')], [],
+     source='JLS 6.5.5.2, 6.7 (p.O2.I and p.O1.I name one member class); javac Resolve.findMemberType through supertypes')
+case('java', 'static-field-through-a-subclass', '`Sub.F` is the static field F that Sub inherits from Base',
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item {\n    public int go() {\n        return 1;\n    }\n}\n', 'app/Base.java': 'package app;\n\npublic class Base {\n    public static Item F = new Item();\n}\n', 'app/Sub.java': 'package app;\n\npublic class Sub extends Base {\n}\n', 'app/U.java': 'package app;\n\npublic class U {\n    int run() {\n        return Sub.F.go();\n    }\n}\n'},
+     [('U.run', 'calls', 'Item.go')], [],
+     source='JLS 6.5.6.2 (a type name Q and a field Id of the class type, inherited ones included)')
+case('java', 'extends-names-a-member-type-of-the-class-around', 'the extends clause of a nested class is resolved in the class around, whose member type hides a top-level class of its name',
+     JAVA, {'app/Base.java': 'package app;\n\npublic class Base {\n    public int go() {\n        return 1;\n    }\n}\n', 'app/Holder.java': 'package app;\n\npublic class Holder {\n    static class Base {\n        int go() {\n            return 2;\n        }\n    }\n\n    static class Sub extends Base {\n        int run() {\n            return go();\n        }\n    }\n}\n'},
+     [('Holder.Sub', 'inherits', 'Holder.Base'), ('Holder.Sub.run', 'calls', 'Holder.Base.go')], [('Holder.Sub', 'inherits', 'app/Base.java:Base')],
+     source="JLS 6.3 (a member's scope is the entire body of the class, nested classes and their headers included), 6.4.1; javac TypeEnter baseEnv")
+case('java', 'extends-does-not-see-the-class-s-own-members', "the extends clause of a class does not see the class's own member types: `class Sub extends Item` is the package's Item even when Sub declares a member Item",
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item {\n    public int go() {\n        return 1;\n    }\n}\n', 'app/Sub.java': 'package app;\n\npublic class Sub extends Item {\n    static class Item {\n        int go() {\n            return 2;\n        }\n    }\n\n    int run() {\n        return go();\n    }\n}\n'},
+     [('Sub', 'inherits', 'app/Item.java:Item'), ('Sub.run', 'calls', 'app/Item.java:Item.go')], [('Sub', 'inherits', 'Sub.Item')],
+     source="javac TypeEnter.baseEnv (the base clause can't see members of this class); JLS 6.3 (the scope of a member is the body of the class)")
+case('java', 'private-method-is-not-inherited', 'a private method of a base is no member of a subclass: an unqualified call finds the method of the class around instead',
+     JAVA, {'app/U.java': 'package app;\n\npublic class U {\n    int m() {\n        return 1;\n    }\n\n    static class Base {\n        private int m() {\n            return 2;\n        }\n    }\n\n    class Sub extends Base {\n        int run() {\n            return m();\n        }\n    }\n}\n'},
+     [('U.Sub.run', 'calls', 'U.m')], [('U.Sub.run', 'calls', 'U.Base.m')],
+     source='JLS 6.6.1, 8.2 (a private member is not inherited); javac Resolve.findMethod (isInheritedIn)')
+case('java', 'outer-field', "an inner class's simple name is a field of the class around when it has none of its own",
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item {\n    public int go() {\n        return 1;\n    }\n}\n', 'app/U.java': 'package app;\n\npublic class U {\n    private Item held = new Item();\n\n    class Inner {\n        int run() {\n            return held.go();\n        }\n    }\n}\n'},
+     [('U.Inner.run', 'calls', 'Item.go')], [],
+     source='JLS 6.3 (the scope of a member is the entire body of its class, nested classes included); javac Resolve.findVar (env outward)')
+case('java', 'enum-constant-in-a-case-label', "a simple name in a `case` label of a switch on an enum is the enum's constant, whatever a field of that name is",
+     JAVA, {'app/Color.java': 'package app;\n\npublic enum Color {\n    RED,\n    BLUE\n}\n', 'app/U.java': 'package app;\n\npublic class U {\n    static final int RED = 1;\n\n    int run(Color c) {\n        switch (c) {\n            case RED:\n                return 1;\n            default:\n                return 0;\n        }\n    }\n}\n'},
+     [('U.run', 'reads', 'Color.RED')], [('U.run', 'reads', 'U.RED')],
+     source="JLS 6.5.6.1 (a CaseConstant naming a constant of the selector's enum is that constant); javac Attr.enumConstant")
+case('java', 'annotation-is-a-use-of-its-type', '`@Name` is a use of the annotation interface Name',
+     JAVA, {'app/Marker.java': 'package app;\n\npublic @interface Marker {\n}\n', 'app/U.java': 'package app;\n\npublic class U {\n    @Marker\n    int run() {\n        return 1;\n    }\n}\n'},
+     [('U.run', 'references', 'Marker')], [],
+     source='JLS 6.5.1 (a name after @ in an annotation is a TypeName)')
+case('java', 'type-parameter-bound', 'the bound of a type parameter (`<T extends Base>`) is a use of Base',
+     JAVA, {'app/Base.java': 'package app;\n\npublic class Base {\n}\n', 'app/U.java': 'package app;\n\npublic class U {\n    <T extends Base> T keep(T t) {\n        return t;\n    }\n}\n'},
+     [('U.keep', 'references', 'Base')], [],
+     source='JLS 6.5.1 (an extends clause of a type parameter declaration is a TypeName)')
+case('java', 'array-creation-and-wildcard-bound', 'the element type of `new T[n]` and a wildcard bound `List<? extends T>` are uses of T',
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item {\n}\n', 'app/Part.java': 'package app;\n\npublic class Part {\n}\n', 'app/U.java': 'package app;\n\nimport java.util.List;\n\npublic class U {\n    Object make() {\n        return new Item[3];\n    }\n\n    int count(List<? extends Part> xs) {\n        return xs.size();\n    }\n}\n'},
+     [('U.make', 'references', 'Item'), ('U.count', 'references', 'Part')], [],
+     source="JLS 6.5.1 (the element type of an array creation and a wildcard's extends clause are TypeNames)")
+case('java', 'constructor-reference', "`C::new` is a use of C's constructor",
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item {\n    public Item() {\n    }\n}\n', 'app/U.java': 'package app;\n\nimport java.util.function.Supplier;\n\npublic class U {\n    Supplier<Item> make() {\n        return Item::new;\n    }\n}\n'},
+     [('U.make', 'references', 'Item')], [],
+     source='JLS 6.5.1 (the class type of a method reference expression is a TypeName), 15.13')
+case('java', 'local-class-hides-a-package-class', 'a local class hides a top-level class of its name for the rest of its block only',
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item {\n    public int go() {\n        return 1;\n    }\n}\n', 'app/U.java': 'package app;\n\npublic class U {\n    int run() {\n        class Item {\n            int go() {\n                return 2;\n            }\n        }\n        return new Item().go();\n    }\n\n    int plain(Item i) {\n        return i.go();\n    }\n}\n'},
+     [('U.plain', 'calls', 'app/Item.java:Item.go')], [('U.plain', 'calls', 'U.run.Item.go')],
+     source='JLS 6.3, 6.4.1 (a local class shadows a type of its name throughout its scope only)')
+case('java', 'switch-group-local-scope', 'a local declared in one case group of a switch block is in scope in the later groups, and hides the field of its name there',
+     JAVA, {'app/Sw.java': 'package app;\n\npublic class Sw {\n    int v;\n    static class Holder { int v; }\n    int f(int k) {\n        switch (k) {\n            case 1:\n                Holder v = new Holder();\n                v.v = 1;\n                break;\n            case 2:\n                v = new Holder();\n                return v.v;\n        }\n        return 0;\n    }\n}\n'},
+     [('Sw.f', 'writes', 'app/Sw.java:Sw.Holder.v'), ('Sw.f', 'reads', 'app/Sw.java:Sw.Holder.v')], [('Sw.f', 'reads', 'app/Sw.java:Sw.v'), ('Sw.f', 'writes', 'app/Sw.java:Sw.v')],
+     source='JLS 6.3 (local variable scope: the rest of the block, a switch block is one block)')
+case('java', 'while-pattern-variable-body-only', 'a pattern variable introduced when true by a while condition is in scope in the body and hides the field of its name there; after the loop the name is the field',
+     JAVA, {'app/Wh.java': 'package app;\n\npublic class Wh {\n    static class Node { Node next; void visit() {} }\n    static class Other { void visit() {} }\n    Other n;\n    void f(Object o) {\n        while (o instanceof Node n) {\n            n.visit();\n            o = n.next;\n        }\n        n.visit();\n    }\n}\n'},
+     [('Wh.f', 'calls', 'app/Wh.java:Wh.Node.visit'), ('Wh.f', 'reads', 'app/Wh.java:Wh.Node.next'), ('Wh.f', 'calls', 'app/Wh.java:Wh.Other.visit')], [],
+     source='JLS 6.3.2.3 (while statements)', since='16')
+case('java', 'anonymous-inherited-field-over-local', "in the body of an anonymous class, a field inherited from its supertype hides both the enclosing method's local of that name and the outer class's field",
+     JAVA, {'app/Base.java': 'package app;\n\npublic class Base {\n    public int x;\n}\n', 'app/An.java': 'package app;\n\npublic class An {\n    int x;\n    void f() {\n        Object x = null;\n        new Base() {\n            void g() { x = 1; }\n        };\n    }\n}\n'},
+     [('An.f', 'writes', 'app/Base.java:Base.x')], [('An.f', 'writes', 'app/An.java:An.x')],
+     source='JLS 6.3 / 6.4.1 (member scope is the whole body; a member declaration shadows a local of an enclosing scope)')
+case('java', 'inherited-interface-member-class-over-outer', 'a member class inherited from an implemented interface shadows a member class of the same name of the class around',
+     JAVA, {'app/Itf.java': 'package app;\n\npublic class Itf {\n    interface Shape { class Dot { void hit() {} } }\n    static class Dot { void hit() {} }\n    static class Impl implements Shape {\n        void f() { new Dot().hit(); }\n    }\n}\n'},
+     [('Itf.Impl.f', 'calls', 'app/Itf.java:Itf.Shape.Dot.hit')], [('Itf.Impl.f', 'calls', 'app/Itf.java:Itf.Dot.hit@5')],
+     source='JLS 6.3 and 8.5 (member types are inherited from interfaces; comb rule for types)')
+case('java', 'extends-clause-does-not-see-own-member-types', "the name in a class's `extends` clause is looked up outside the class's body: a member type of the class itself does not hide the package's type",
+     JAVA, {'app/Node.java': 'package app;\n\npublic class Node {\n    int size() {\n        return 1;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A extends Node {\n    static class Node {\n        int size() {\n            return 2;\n        }\n    }\n}\n'},
+     [('A', 'inherits', 'app/Node.java:Node')], [('A', 'inherits', 'app/A.java:A.Node')],
+     source="JLS 6.3 (the scope of a member is the entire body of the class), 8.1.4; MemberEnter/TypeEnter baseEnv (the supertype is attributed in an environment without the class's members)")
+case('java', 'type-parameter-bound-gives-members', "a value typed by a type parameter has the members of the parameter's bound, whether the parameter is the class's or the method's",
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/Box.java': 'package app;\n\npublic class Box<T extends Repo> {\n    int use(T t) {\n        return t.find();\n    }\n\n    <U extends Repo> int pick(U u) {\n        return u.find();\n    }\n}\n'},
+     [('Box.use', 'calls', 'Repo.find'), ('Box.pick', 'calls', 'Repo.find')], [('Box.use', 'calls', 'Other.find'), ('Box.pick', 'calls', 'Other.find')],
+     source='JLS 8.1.2, 8.4.4 (type parameters with a bound), 4.4 (the members of a type variable are those of its bound)')
+case('java', 'qualified-inner-class-creation', '`o.new Inner()` names the member class Inner of the type of `o`',
+     JAVA, {'app/Outer.java': 'package app;\n\npublic class Outer {\n    public class Inner {\n        public int size() {\n            return 1;\n        }\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public class Inner {\n        public int size() {\n            return 2;\n        }\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int run(Outer o) {\n        Outer.Inner i = o.new Inner();\n        return i.size();\n    }\n}\n'},
+     [('A.run', 'calls', 'Outer.Inner.size')], [('A.run', 'calls', 'Other.Inner.size')],
+     source='JLS 8.1.3 (tail.new Zipper<S>()), 15.9.1 (the class is a member class of the type of the primary)')
+case('java', 'permits-clause-names-types', 'the names in a `permits` clause are type names: a type of the package before one an on-demand import brings',
+     JAVA, {'lib/Circle.java': 'package lib;\n\npublic class Circle {\n}\n', 'app/Circle.java': 'package app;\n\npublic final class Circle implements Shape {\n}\n', 'app/Shape.java': 'package app;\n\nimport lib.*;\n\npublic sealed interface Shape permits Circle {\n}\n'},
+     [('Shape', 'references', 'app/Circle.java:Circle')], [('Shape', 'references', 'lib/Circle.java:Circle')],
+     source='JLS 8.1.6, 9.1.4 (permits TypeName, every TypeName must name an accessible class), 6.4.1, 7.5.2', since='17')
+case('java', 'private-method-not-inherited', 'a private method of the superclass is not a member of the subclass: the call is the method of the class around',
+     JAVA, {'app/Base.java': 'package app;\n\npublic class Base {\n    private int size() {\n        return 1;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int size() {\n        return 2;\n    }\n\n    class Inner extends Base {\n        int run() {\n            return size();\n        }\n    }\n}\n'},
+     [('A.Inner.run', 'calls', 'A.size')], [('A.Inner.run', 'calls', 'Base.size')],
+     source='JLS 8.2 (members declared private are not inherited); Resolve.java findFun (an inaccessible method does not stop the search of the enclosing class)')
+case('java', 'field-hides-inherited-field', 'a field hides the field of its name in the superclass: the simple name is the own one, `super.f` and a cast to the superclass reach the hidden one',
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/Base.java': 'package app;\n\npublic class Base {\n    protected Repo repo = new Repo();\n}\n', 'app/A.java': 'package app;\n\npublic class A extends Base {\n    Other repo = new Other();\n\n    int own() {\n        return repo.find();\n    }\n\n    int viaSuper() {\n        return super.repo.find();\n    }\n\n    int viaCast() {\n        return ((Base) this).repo.find();\n    }\n}\n'},
+     [('A.own', 'calls', 'Other.find'), ('A.viaSuper', 'calls', 'Repo.find'), ('A.viaCast', 'calls', 'Repo.find')], [('A.own', 'calls', 'Repo.find'), ('A.viaSuper', 'calls', 'Other.find'), ('A.viaCast', 'calls', 'Other.find')],
+     source='JLS 8.3 (hiding), 8.3.1.1-3 Example (`x + " " + super.x`, `((Point)sample).x`)')
+case('java', 'private-field-not-inherited', 'a private field of the superclass is not a member of the subclass: the name is the field of the class around',
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/Base.java': 'package app;\n\npublic class Base {\n    private Other repo = new Other();\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    Repo repo = new Repo();\n\n    class Inner extends Base {\n        int run() {\n            return repo.find();\n        }\n    }\n}\n'},
+     [('A.Inner.run', 'calls', 'Repo.find')], [('A.Inner.run', 'calls', 'Other.find')],
+     source='JLS 8.3 (a private field is never inherited by a subclass); Resolve.java findVar (findField is not accessible, the outer environment is searched)')
+case('java', 'constant-inherited-by-two-paths', 'a field inherited from one interface by two paths is one field: its simple name is no ambiguity',
+     JAVA, {'app/Colors.java': 'package app;\n\npublic interface Colors {\n    int RED = 1;\n}\n', 'app/Rainbow.java': 'package app;\n\npublic interface Rainbow extends Colors {\n}\n', 'app/Print.java': 'package app;\n\npublic interface Print extends Colors {\n}\n', 'app/A.java': 'package app;\n\npublic class A implements Rainbow, Print {\n    int run() {\n        return RED;\n    }\n}\n'},
+     [('A.run', 'reads', 'Colors.RED')], [],
+     source='JLS 8.3 Example 8.3-2, 9.3 Example 9.3-2 (the field is considered to be inherited only once)')
+case('java', 'parameter-hides-field', 'a formal parameter hides the field of its name in the body of the method',
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    Repo repo = new Repo();\n\n    int run(Other repo) {\n        return repo.find();\n    }\n}\n'},
+     [('A.run', 'calls', 'Other.find')], [('A.run', 'calls', 'Repo.find')],
+     source='JLS 8.4.1 (the scope and shadowing of a formal parameter is specified in 6.3 and 6.4), 6.4.1')
+case('java', 'static-method-hiding-by-declared-type', "a static method is chosen by the declared type of the receiver or the class named, never by the object: `Super s; s.greeting()` is Super's",
+     JAVA, {'app/Super.java': 'package app;\n\npublic class Super {\n    static int greeting() {\n        return 1;\n    }\n}\n', 'app/Sub.java': 'package app;\n\npublic class Sub extends Super {\n    static int greeting() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int viaSuper(Super s) {\n        return s.greeting();\n    }\n\n    int viaSub(Sub s) {\n        return s.greeting();\n    }\n\n    int byName() {\n        return Super.greeting();\n    }\n}\n'},
+     [('A.viaSuper', 'calls', 'Super.greeting'), ('A.viaSub', 'calls', 'Sub.greeting'), ('A.byName', 'calls', 'Super.greeting')], [('A.viaSuper', 'calls', 'Sub.greeting'), ('A.viaSub', 'calls', 'Super.greeting'), ('A.byName', 'calls', 'Sub.greeting')],
+     source='JLS 8.4.8.2 Example 8.4.8.2-1 (the invocation of greeting uses the type of s, namely Super, at compile time)')
+case('java', 'override-one-overload-inherit-the-other', 'a subclass that overrides one overload still inherits the others: `s.f("x")` is the inherited f(String), `s.f(1)` the overriding f(int)',
+     JAVA, {'app/Base.java': 'package app;\n\npublic class Base {\n    int f(int n) {\n        return 1;\n    }\n\n    int f(String s) {\n        return 2;\n    }\n}\n', 'app/Sub.java': 'package app;\n\npublic class Sub extends Base {\n    int f(int n) {\n        return 3;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int text(Sub s) {\n        return s.f("x");\n    }\n\n    int number(Sub s) {\n        return s.f(1);\n    }\n}\n'},
+     [('A.text', 'calls', 'app/Base.java:Base.f@8'), ('A.number', 'calls', 'Sub.f')], [('A.text', 'calls', 'Sub.f'), ('A.number', 'calls', 'app/Base.java:Base.f@4')],
+     source='JLS 8.4.8 (methods are overridden or hidden on a signature-by-signature basis; the subclass still inherits the other method), 8.4.9 Example 8.4.9-2')
+case('java', 'concrete-superclass-method-before-abstract-interface-method', "a concrete method a class inherits from its superclass is the member; it overrides the interface's abstract method of the same signature",
+     JAVA, {'app/Store.java': 'package app;\n\npublic interface Store {\n    int find();\n}\n', 'app/Base.java': 'package app;\n\npublic class Base {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/C.java': 'package app;\n\npublic class C extends Base implements Store {\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int run(C c) {\n        return c.find();\n    }\n}\n'},
+     [('A.run', 'calls', 'Base.find')], [('A.run', 'calls', 'Store.find')],
+     source='JLS 8.4.8 (a concrete method inherited from the superclass prevents the inheritance of an abstract method), 8.4.8.1 (a method inherited from a class can override a superinterface method)')
+case('java', 'abstract-class-inherits-interface-method', "an abstract class that does not declare the method inherits the abstract method of its interface: a call on it is the interface's",
+     JAVA, {'app/Store.java': 'package app;\n\npublic interface Store {\n    int find();\n}\n', 'app/Base.java': 'package app;\n\npublic abstract class Base implements Store {\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int run(Base b) {\n        return b.find();\n    }\n}\n'},
+     [('A.run', 'calls', 'Store.find')], [],
+     source='JLS 8.4.8 (a class inherits from its direct superinterface types all abstract and default methods)')
+case('java', 'covariant-return-of-an-override', "the result of a call is the declared result of the method found in the receiver's class: an override with a covariant return gives the narrower type",
+     JAVA, {'app/Base.java': 'package app;\n\npublic class Base {\n    int size() {\n        return 1;\n    }\n}\n', 'app/Derived.java': 'package app;\n\npublic class Derived extends Base {\n    int size() {\n        return 2;\n    }\n}\n', 'app/Maker.java': 'package app;\n\npublic class Maker {\n    Base make() {\n        return new Base();\n    }\n}\n', 'app/SubMaker.java': 'package app;\n\npublic class SubMaker extends Maker {\n    Derived make() {\n        return new Derived();\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int run(SubMaker m) {\n        return m.make().size();\n    }\n}\n'},
+     [('A.run', 'calls', 'Derived.size')], [('A.run', 'calls', 'Base.size')],
+     source='JLS 8.4.5 (return-type-substitutability supports covariant returns), 15.12.3 (the compile-time declaration)')
+case('java', 'member-type-hides-inherited-member-type', 'a member class a class declares hides the member class of its name in the superclass',
+     JAVA, {'app/Base.java': 'package app;\n\npublic class Base {\n    static class Node {\n        int size() {\n            return 1;\n        }\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A extends Base {\n    static class Node {\n        int size() {\n            return 2;\n        }\n    }\n\n    int run(Node n) {\n        return n.size();\n    }\n}\n'},
+     [('A.run', 'calls', 'A.Node.size')], [('A.run', 'calls', 'Base.Node.size')],
+     source='JLS 8.5 (the declaration of the member class is said to hide any and all accessible declarations of member classes with the same name in superclasses and superinterfaces)')
+case('java', 'interface-member-type-inherited', 'a member class of an implemented interface is a type name in the class, before a type of the package',
+     JAVA, {'app/Node.java': 'package app;\n\npublic class Node {\n    int size() {\n        return 2;\n    }\n}\n', 'app/Shapes.java': 'package app;\n\npublic interface Shapes {\n    class Node {\n        int size() {\n            return 1;\n        }\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A implements Shapes {\n    int run(Node n) {\n        return n.size();\n    }\n}\n'},
+     [('A.run', 'calls', 'Shapes.Node.size')], [('A.run', 'calls', 'app/Node.java:Node.size')],
+     source='JLS 9.5 (an interface inherits the member classes of its superinterfaces), 8.5 (a class inherits those of its superinterfaces), 6.4.1')
+case('java', 'constructor-overload-by-arity', 'which constructor `new P(…)` calls is chosen by overload resolution, as a method is',
+     JAVA, {'app/P.java': 'package app;\n\npublic class P {\n    public P(int a) {\n    }\n\n    public P(int a, int b) {\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    P one() {\n        return new P(1);\n    }\n\n    P two() {\n        return new P(1, 2);\n    }\n}\n'},
+     [('A.one', 'calls', 'app/P.java:P.P@4'), ('A.two', 'calls', 'app/P.java:P.P@7')], [('A.one', 'calls', 'app/P.java:P.P@7'), ('A.two', 'calls', 'app/P.java:P.P@4')],
+     source='JLS 8.8.8 (overloading of constructors is identical in behavior to overloading of methods), 15.9.3')
+case('java', 'alternate-constructor-call-by-arguments', '`this(…)` calls the constructor of the class that takes its arguments, and a bare name in them is a static field of the class',
+     JAVA, {'app/Point.java': 'package app;\n\npublic class Point {\n    Point(int x, int y) {\n    }\n}\n', 'app/ColoredPoint.java': 'package app;\n\npublic class ColoredPoint extends Point {\n    static final int WHITE = 0;\n\n    ColoredPoint(int x, int y) {\n        this(x, y, WHITE);\n    }\n\n    ColoredPoint(int x, int y, int color) {\n        super(x, y);\n    }\n}\n'},
+     [('app/ColoredPoint.java:ColoredPoint.ColoredPoint@6', 'calls', 'app/ColoredPoint.java:ColoredPoint.ColoredPoint@10'), ('app/ColoredPoint.java:ColoredPoint.ColoredPoint@6', 'reads', 'ColoredPoint.WHITE')], [('app/ColoredPoint.java:ColoredPoint.ColoredPoint@6', 'calls', 'app/ColoredPoint.java:ColoredPoint.ColoredPoint@6')],
+     source='JLS 8.8.7.1 Example 8.8.7-1 (`this(x, y, WHITE)` invokes the second constructor), 8.8.8')
+case('java', 'method-named-like-its-class', 'a method may be named like its class: `Box()` is the method, `new Box()` the constructor (constructors are never invoked by method invocation expressions)',
+     JAVA, {'app/Box.java': 'package app;\n\npublic class Box {\n    int Box() {\n        return 1;\n    }\n\n    static Box make() {\n        return new Box();\n    }\n\n    int run() {\n        return Box();\n    }\n}\n'},
+     [('Box.run', 'calls', 'app/Box.java:Box.Box@4'), ('Box.make', 'calls', 'app/Box.java:Box')], [('Box.make', 'calls', 'app/Box.java:Box.Box@4'), ('Box.run', 'calls', 'app/Box.java:Box')],
+     source="JLS 8.8 (constructors are never invoked by method invocation expressions), 8.8 (the SimpleTypeName must be the class's name)")
+case('java', 'enum-constant-argument-picks-constructor', "an enum constant's arguments are given to the constructor chosen by overload resolution",
+     JAVA, {'app/Level.java': 'package app;\n\npublic enum Level {\n    LOW(1),\n    HIGH("x");\n\n    Level(int n) {\n    }\n\n    Level(String s) {\n    }\n}\n'},
+     [('Level.LOW', 'calls', 'app/Level.java:Level.Level@7'), ('Level.HIGH', 'calls', 'app/Level.java:Level.Level@10')], [('Level.LOW', 'calls', 'app/Level.java:Level.Level@10'), ('Level.HIGH', 'calls', 'app/Level.java:Level.Level@7')],
+     source='JLS 8.9.1 (the constructor to be invoked is chosen using the normal rules of overload resolution)')
+case('java', 'enum-constant-body-inherits-the-enum-members', "the class body of an enum constant is a subclass of the enum: its bare method name is the enum's, before the class around the enum",
+     JAVA, {'app/Outer.java': 'package app;\n\npublic class Outer {\n    int helper() {\n        return 1;\n    }\n\n    enum Mode {\n        FAST {\n            int run() {\n                return helper();\n            }\n        };\n\n        int helper() {\n            return 2;\n        }\n    }\n}\n'},
+     [('Outer.Mode.FAST.run', 'calls', 'Outer.Mode.helper')], [('Outer.Mode.FAST.run', 'calls', 'Outer.helper')],
+     source='JLS 8.9.1 (the class body of an enum constant declares an anonymous class that is a direct subclass of the enum), 15.12.1')
+case('java', 'switch-case-label-is-an-enum-constant', "a case label of a switch over an enum names the enum's constant, whatever a field of that name the class has",
+     JAVA, {'app/Coin.java': 'package app;\n\npublic enum Coin {\n    PENNY,\n    DIME\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    static final int PENNY = 7;\n\n    int value(Coin c) {\n        switch (c) {\n            case PENNY:\n                return 1;\n            default:\n                return 0;\n        }\n    }\n}\n'},
+     [('A.value', 'references', 'Coin')], [('A.value', 'reads', 'A.PENNY')],
+     source='JLS 8.9.3 Example 8.9.3-2 (`case PENNY:` over a Coin), 14.11.1 (an enum constant name as case constant)')
+case('java', 'record-component-field-and-accessor', "a record component is a private field in the record's body and a public accessor outside: both have the component's type",
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/Pair.java': 'package app;\n\npublic record Pair(Repo left, Other right) {\n    int go() {\n        return left.find();\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int accessor(Pair p) {\n        return p.right().find();\n    }\n}\n'},
+     [('Pair.go', 'calls', 'Repo.find'), ('A.accessor', 'calls', 'Other.find')], [('Pair.go', 'calls', 'Other.find'), ('A.accessor', 'calls', 'Repo.find')],
+     source="JLS 8.10.3 (for each record component, a component field and an accessor method of the component's type)")
+case('java', 'local-variable-does-not-hide-a-method', 'a local variable of the name of a method does not hide the method: `int gcd = gcd(a, b)` calls it',
+     JAVA, {'app/Rational.java': 'package app;\n\npublic record Rational(int num, int denom) {\n    private static int gcd(int a, int b) {\n        return b == 0 ? a : gcd(b, a % b);\n    }\n\n    public Rational {\n        int gcd = gcd(num, denom);\n        num /= gcd;\n    }\n}\n'},
+     [('Rational.Rational', 'calls', 'Rational.gcd')], [],
+     source='JLS 8.10.4.2 Example (`int gcd = gcd(num, denom);`), 6.4.1 and 6.5.1 (a method name is looked up as a method, never as a variable)')
+case('java', 'interface-static-method-not-inherited', 'a static method of an interface is not inherited by an implementing class: a bare call is the method of the class around',
+     JAVA, {'app/Maker.java': 'package app;\n\npublic interface Maker {\n    static int make() {\n        return 1;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int make() {\n        return 2;\n    }\n\n    class Inner implements Maker {\n        int run() {\n            return make();\n        }\n    }\n}\n'},
+     [('A.Inner.run', 'calls', 'A.make')], [('A.Inner.run', 'calls', 'Maker.make')],
+     source='JLS 8.4.8 (a class does not inherit private or static methods from its superinterface types), 9.4.1 (an interface does not inherit private or static methods)')
+case('java', 'interface-field-hides-superinterface-field', "a field an interface declares hides the field of its name in a superinterface: a class implementing the subinterface sees the subinterface's",
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/Base.java': 'package app;\n\npublic interface Base {\n    Repo R = new Repo();\n}\n', 'app/Sub.java': 'package app;\n\npublic interface Sub extends Base {\n    Other R = new Other();\n}\n', 'app/A.java': 'package app;\n\npublic class A implements Sub {\n    int run() {\n        return R.find();\n    }\n}\n'},
+     [('A.run', 'calls', 'Other.find')], [('A.run', 'calls', 'Repo.find')],
+     source='JLS 9.3 (the declaration of that field is said to hide any and all accessible declarations of fields with the same name in superinterfaces), 9.2')
+case('java', 'interface-qualified-super-call', "`I.super.m()` calls the default method of the superinterface I, not another superinterface's",
+     JAVA, {'app/I.java': 'package app;\n\npublic interface I {\n    default int hello() {\n        return 1;\n    }\n}\n', 'app/J.java': 'package app;\n\npublic interface J {\n    default int hello() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A implements I, J {\n    public int hello() {\n        return I.super.hello();\n    }\n}\n'},
+     [('A.hello', 'calls', 'I.hello')], [('A.hello', 'calls', 'J.hello')],
+     source='JLS 9.4.1.1 (an overridden default method can be accessed by a method invocation expression that contains the keyword super qualified by a superinterface name), 15.12.1')
+case('java', 'overriding-default-method-wins-over-its-overridden', "of two inherited paths, a default method that overrides another is the one a subinterface inherits: `Bottom.name()` is Left's, not Top's",
+     JAVA, {'app/Top.java': 'package app;\n\npublic interface Top {\n    default int name() {\n        return 1;\n    }\n}\n', 'app/Left.java': 'package app;\n\npublic interface Left extends Top {\n    default int name() {\n        return 2;\n    }\n}\n', 'app/Right.java': 'package app;\n\npublic interface Right extends Top {\n}\n', 'app/Bottom.java': 'package app;\n\npublic interface Bottom extends Left, Right {\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int run(Bottom b) {\n        return b.name();\n    }\n}\n'},
+     [('A.run', 'calls', 'Left.name')], [('A.run', 'calls', 'Top.name')],
+     source="JLS 9.4.1 (Bottom inherits name() from Left, not Right: Left's overrides Top's)")
+case('java', 'annotation-element-type-and-default', 'the result type of an annotation element and the enum constant of its default value are uses of the enum',
+     JAVA, {'app/Mode.java': 'package app;\n\npublic enum Mode {\n    FAST,\n    SLOW\n}\n', 'app/Ann.java': 'package app;\n\npublic @interface Ann {\n    Mode mode() default Mode.FAST;\n}\n'},
+     [('Ann.mode', 'references', 'Mode')], [],
+     source="JLS 9.6.1 (an element's return type may be an enum class type), 9.6.2 (default ElementValue)")
+case('java', 'annotation-names-a-type', '`@Marker` names an annotation interface by the type-name rules: a single-type import before a type of the package',
+     JAVA, {'lib/Marker.java': 'package lib;\n\npublic @interface Marker {\n}\n', 'app/Marker.java': 'package app;\n\npublic @interface Marker {\n}\n', 'app/A.java': 'package app;\n\nimport lib.Marker;\n\n@Marker\npublic class A {\n}\n'},
+     [('A', 'references', 'lib/Marker.java:Marker')], [('A', 'references', 'app/Marker.java:Marker')],
+     source='JLS 9.7.1 (@ TypeName: the TypeName specifies the annotation interface), 6.4.1')
+case('java', 'annotation-element-value-names-a-constant', 'an element value is an expression: `Limits.MAX` is the constant of Limits, a bare `MAX` the field of the class around',
+     JAVA, {'app/Ann.java': 'package app;\n\npublic @interface Ann {\n    int value();\n}\n', 'app/Limits.java': 'package app;\n\npublic class Limits {\n    public static final int MAX = 3;\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    static final int MAX = 9;\n\n    @Ann(Limits.MAX)\n    int f() {\n        return 0;\n    }\n\n    @Ann(MAX)\n    int g() {\n        return 0;\n    }\n}\n'},
+     [('A.f', 'reads', 'Limits.MAX'), ('A.g', 'reads', 'A.MAX')], [('A.f', 'reads', 'A.MAX'), ('A.g', 'reads', 'Limits.MAX')],
+     source='JLS 9.7.1 (ElementValue is a ConditionalExpression), 6.5.6 (expression names)')
+case('java', 'lambda-parameter-typed-by-function-type', "a lambda's untyped parameter has the type the function type of its target interface gives",
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/Handler.java': 'package app;\n\npublic interface Handler {\n    int handle(Repo r);\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int run() {\n        Handler h = r -> r.find();\n        return h.handle(new Repo());\n    }\n}\n'},
+     [('A.run', 'calls', 'Repo.find')], [('A.run', 'calls', 'Other.find')],
+     source="JLS 9.9 (the function type's formal parameter types), 15.27.3")
+case('java', 'array-members-are-no-project-members', "an array's members are `length` and `clone`: `rs.length` and `rs.clone()` on an array are no use of a field or method of a project class of that name",
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A implements Cloneable {\n    int length = 3;\n\n    public A clone() {\n        return this;\n    }\n\n    int size(Repo[] rs) {\n        return rs.length;\n    }\n\n    Repo[] copy(Repo[] rs) {\n        return rs.clone();\n    }\n}\n'},
+     [], [('A.size', 'reads', 'A.length'), ('A.copy', 'calls', 'A.clone')],
+     source='JLS 10.7 (the members of an array type are the field length and the method clone)')
+case('java', 'inherited-member-type-by-subclass-name', 'a member class a class inherits is named through the subclass: `Sub.Node` is the `Node` Base declares',
+     JAVA, {'app/Base.java': 'package app;\npublic class Base {\n    public static class Node { public void visit() {} }\n}\n', 'app/Sub.java': 'package app;\npublic class Sub extends Base {}\n', 'app/Use.java': 'package app;\npublic class Use {\n    public void go() { Sub.Node n = new Sub.Node(); n.visit(); }\n}\n'},
+     [('Use.go', 'references', 'app/Base.java:Base.Node'), ('Use.go', 'calls', 'app/Base.java:Base.Node.visit')], [],
+     source='JLS 8.5')
+case('java', 'inherited-static-method-by-subclass-name', "a static method a class inherits is called through the subclass name or by its bare name inside the subclass, and is the superclass's method",
+     JAVA, {'app/Base.java': 'package app;\npublic class Base {\n    public static void helper() {}\n}\n', 'app/Sub.java': 'package app;\npublic class Sub extends Base {\n    public void go() { helper(); }\n}\n', 'app/Use.java': 'package app;\npublic class Use {\n    public void go() { Sub.helper(); }\n}\n'},
+     [('Sub.go', 'calls', 'app/Base.java:Base.helper'), ('Use.go', 'calls', 'app/Base.java:Base.helper')], [],
+     source='JLS 8.4.8')
+case('java', 'qualified-type-is-an-inherited-member-type', '`T.id` as a type names a member type of T, an inherited one included, never a top-level type of that name',
+     JAVA, {'app/Base.java': 'package app;\n\npublic class Base {\n    public static class Inner {\n        public int go() {\n            return 1;\n        }\n    }\n}\n', 'app/Sub.java': 'package app;\n\npublic class Sub extends Base {\n}\n', 'app/Inner.java': 'package app;\n\npublic class Inner {\n    public int go() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int run() {\n        Sub.Inner i = new Sub.Inner();\n        return i.go();\n    }\n}\n'},
+     [('A.run', 'calls', 'Base.Inner.go')], [('A.run', 'calls', 'app/Inner.java:Inner.go')],
+     source='JLS 4.3')
+case('java', 'type-variable-members-are-its-bound-s', "the members of a type variable are the members of its bound, an additional bound's included",
+     JAVA, {'app/C.java': 'package app;\n\npublic class C {\n    public int mCPublic() {\n        return 1;\n    }\n}\n', 'app/I.java': 'package app;\n\npublic interface I {\n    int mI();\n}\n', 'app/CT.java': 'package app;\n\npublic class CT extends C implements I {\n    public int mI() {\n        return 2;\n    }\n    public int mCPublic() {\n        return 3;\n    }\n}\n', 'app/Test.java': 'package app;\n\npublic class Test {\n    <T extends C & I> int test(T t) {\n        return t.mI() + t.mCPublic();\n    }\n}\n'},
+     [('Test.test', 'calls', 'I.mI'), ('Test.test', 'calls', 'C.mCPublic')], [('Test.test', 'calls', 'CT.mI'), ('Test.test', 'calls', 'CT.mCPublic')],
+     source='JLS 4.4')
+case('java', 'class-type-parameter-hides-an-inherited-member-type', "a class's type parameter hides a member type the class inherits under its name",
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item {\n    public int label() {\n        return 1;\n    }\n}\n', 'app/Base.java': 'package app;\n\npublic class Base {\n    public static class T {\n        public int label() {\n            return 2;\n        }\n    }\n}\n', 'app/Gen.java': 'package app;\n\npublic class Gen<T extends Item> extends Base {\n    T held;\n\n    int run() {\n        return held.label();\n    }\n}\n'},
+     [('Gen.run', 'calls', 'Item.label')], [('Gen.run', 'calls', 'Base.T.label')],
+     source='Resolve findType')
+case('java', 'wildcard-upper-bound-gives-the-members', "a member of `Box<? extends Item>` has the wildcard's bound as the type argument (capture conversion)",
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item {\n    public int label() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int label() {\n        return 2;\n    }\n}\n', 'app/Box.java': 'package app;\n\npublic class Box<T> {\n    T held;\n\n    public T get() {\n        return held;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int run(Box<? extends Item> b) {\n        return b.get().label();\n    }\n}\n'},
+     [('A.run', 'calls', 'Box.get'), ('A.run', 'calls', 'Item.label'), ('A.run', 'references', 'Item')], [('A.run', 'calls', 'Other.label')],
+     source='JLS 4.5.2, 5.1.10')
+case('java', 'supertype-arguments-bind-an-inherited-member', "a member a class inherits from `Base<Item>` has the type of the base's parameter substituted: `T get()` is an Item",
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item {\n    public int label() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int label() {\n        return 2;\n    }\n}\n', 'app/Base.java': 'package app;\n\npublic class Base<T> {\n    T held;\n\n    public T get() {\n        return held;\n    }\n}\n', 'app/Sub.java': 'package app;\n\npublic class Sub extends Base<Item> {\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int run(Sub s) {\n        return s.get().label();\n    }\n}\n'},
+     [('A.run', 'calls', 'Base.get'), ('A.run', 'calls', 'Item.label')], [('A.run', 'calls', 'Other.label')],
+     source='JLS 4.5.2')
+case('java', 'raw-type-member-is-erased-to-the-bound', 'a member of a raw type has the erasure of its type: a type variable becomes its bound',
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item {\n    public int label() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int label() {\n        return 2;\n    }\n}\n', 'app/Box.java': 'package app;\n\npublic class Box<T extends Item> {\n    T held;\n\n    public T get() {\n        return held;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    @SuppressWarnings("rawtypes")\n    int run(Box raw) {\n        return raw.get().label();\n    }\n}\n'},
+     [('A.run', 'calls', 'Box.get'), ('A.run', 'calls', 'Item.label')], [('A.run', 'calls', 'Other.label')],
+     source='JLS 4.8, 4.6')
+case('java', 'intersection-cast-has-the-members-of-each-type', 'the members of an intersection type `(A & B) x` are those of A and of B',
+     JAVA, {'app/Alpha.java': 'package app;\n\npublic interface Alpha {\n    int alpha();\n}\n', 'app/Beta.java': 'package app;\n\npublic interface Beta {\n    int beta();\n}\n', 'app/Gamma.java': 'package app;\n\npublic class Gamma {\n    public int beta() {\n        return 3;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int run(Object o) {\n        return ((Alpha & Beta) o).beta();\n    }\n}\n'},
+     [('A.run', 'calls', 'Beta.beta'), ('A.run', 'references', 'Alpha'), ('A.run', 'references', 'Beta')], [('A.run', 'calls', 'Gamma.beta')],
+     source='JLS 4.9, 15.16')
+case('java', 'array-of-a-subtype-is-an-array-of-the-supertype', '`Sub[]` is a subtype of `Base[]`, which is a subtype of `Object`: of the applicable overloads the array of the supertype is the most specific',
+     JAVA, {'app/Base.java': 'package app;\n\npublic class Base {\n}\n', 'app/Sub.java': 'package app;\n\npublic class Sub extends Base {\n}\n', 'app/U.java': 'package app;\n\npublic class U {\n    int f(Object o) {\n        return 1;\n    }\n\n    int f(Base[] a) {\n        return 2;\n    }\n\n    int run(Sub[] subs) {\n        return f(subs);\n    }\n}\n'},
+     [('U.run', 'calls', 'app/U.java:U.f@8')], [('U.run', 'calls', 'app/U.java:U.f@4')],
+     source='JLS 4.10.3, 15.12.2.5')
+case('java', 'variable-arity-most-specific-by-element-type', 'of two variable arity methods applicable to the call, the one whose element type is the subtype is the most specific',
+     JAVA, {'app/Base.java': 'package app;\n\npublic class Base {\n}\n', 'app/Sub.java': 'package app;\n\npublic class Sub extends Base {\n}\n', 'app/U.java': 'package app;\n\npublic class U {\n    int f(Base... a) {\n        return 1;\n    }\n\n    int f(Sub... a) {\n        return 2;\n    }\n\n    int run(Sub s, Sub t) {\n        return f(s, t);\n    }\n}\n'},
+     [('U.run', 'calls', 'app/U.java:U.f@8')], [('U.run', 'calls', 'app/U.java:U.f@4')],
+     source='JLS 15.12.2.5')
+case('java', 'byte-widens-to-short-before-int', 'the supertype chain of the primitive types is byte, short, int: of `f(short)` and `f(int)` a byte takes the nearer',
+     JAVA, {'app/U.java': 'package app;\n\npublic class U {\n    int f(short s) {\n        return 1;\n    }\n\n    int f(int i) {\n        return 2;\n    }\n\n    int run(byte b) {\n        return f(b);\n    }\n}\n'},
+     [('U.run', 'calls', 'app/U.java:U.f@4')], [('U.run', 'calls', 'app/U.java:U.f@8')],
+     source='JLS 4.10.1, 5.1.2')
+case('java', 'char-widens-to-int-before-long', '`int >1 char`: a char argument takes `f(int)` before `f(long)`',
+     JAVA, {'app/U.java': 'package app;\n\npublic class U {\n    int f(long l) {\n        return 1;\n    }\n\n    int f(int i) {\n        return 2;\n    }\n\n    int run(char c) {\n        return f(c);\n    }\n}\n'},
+     [('U.run', 'calls', 'app/U.java:U.f@8')], [('U.run', 'calls', 'app/U.java:U.f@4')],
+     source='JLS 4.10.1, 5.1.2')
+case('java', 'superinterface-of-a-superinterface-is-a-supertype', 'the supertypes are the closure of the direct supertypes: a method of an interface two levels up is a member',
+     JAVA, {'app/I.java': 'package app;\n\npublic interface I {\n    int fromI();\n}\n', 'app/J.java': 'package app;\n\npublic interface J extends I {\n    int fromJ();\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int fromI() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int run(J j) {\n        return j.fromI();\n    }\n}\n'},
+     [('A.run', 'calls', 'I.fromI')], [('A.run', 'calls', 'Other.fromI')],
+     source='JLS 4.10, 4.10.2')
+case('java', 'variable-is-searched-by-its-declared-type', 'a variable has its declared type, not the class of the object it holds: `Base b = new Sub()` searches Base',
+     JAVA, {'app/Base.java': 'package app;\n\npublic class Base {\n    public int x;\n\n    public int m() {\n        return 1;\n    }\n}\n', 'app/Sub.java': 'package app;\n\npublic class Sub extends Base {\n    public int x;\n\n    public int m() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int run() {\n        Base b = new Sub();\n        return b.m() + b.x;\n    }\n}\n'},
+     [('A.run', 'calls', 'Base.m'), ('A.run', 'reads', 'Base.x')], [('A.run', 'calls', 'Sub.m'), ('A.run', 'reads', 'Sub.x')],
+     source='JLS 4.12, 15.12.1')
+case('java', 'static-method-through-a-variable-is-its-declared-type-s', "a static method called through an expression is that of the expression's declared type: a static method is not overridden",
+     JAVA, {'app/Base.java': 'package app;\n\npublic class Base {\n    public static int s() {\n        return 1;\n    }\n}\n', 'app/Sub.java': 'package app;\n\npublic class Sub extends Base {\n    public static int s() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    @SuppressWarnings("static")\n    int run(Sub x) {\n        Base b = x;\n        return b.s();\n    }\n}\n'},
+     [('A.run', 'calls', 'Base.s')], [('A.run', 'calls', 'Sub.s')],
+     source='JLS 15.12.4.4, 15.12.1')
+case('java', 'array-component-is-the-element-type', "an array component is a variable of the array's component type: `xs[0]` of an `Item[]` is an Item",
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item {\n    public int label() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int label() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int run(Item[] xs) {\n        return xs[0].label();\n    }\n}\n'},
+     [('A.run', 'calls', 'Item.label')], [('A.run', 'calls', 'Other.label')],
+     source='JLS 4.12.3, 15.10.3')
+case('java', 'exception-parameter-is-its-declared-type', 'an exception parameter is a variable of the type the catch clause declares',
+     JAVA, {'app/AppException.java': 'package app;\n\npublic class AppException extends Exception {\n    public int code() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int code() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int run() {\n        try {\n            throw new AppException();\n        } catch (AppException e) {\n            return e.code();\n        }\n    }\n}\n'},
+     [('A.run', 'calls', 'AppException.code')], [('A.run', 'calls', 'Other.code')],
+     source='JLS 4.12.3')
+case('java', 'lambda-parameter-is-its-declared-type', 'a lambda parameter written with a type is a variable of that type',
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item {\n    public int label() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int label() {\n        return 2;\n    }\n}\n', 'app/Fn.java': 'package app;\n\npublic interface Fn {\n    int apply(Item i);\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    Fn make() {\n        return (Item i) -> i.label();\n    }\n}\n'},
+     [('A.make', 'calls', 'Item.label')], [('A.make', 'calls', 'Other.label')],
+     source='JLS 4.12.3')
+case('java', 'lambda-parameter-is-the-function-type-s', 'a lambda parameter written without a type is a variable of the parameter type of the functional interface the lambda is returned as',
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item {\n    public int label() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int label() {\n        return 2;\n    }\n}\n', 'app/Fn.java': 'package app;\n\npublic interface Fn {\n    int apply(Item i);\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    Fn make() {\n        return i -> i.label();\n    }\n}\n'},
+     [('A.make', 'calls', 'Item.label')], [('A.make', 'calls', 'Other.label')],
+     source='JLS 4.12.3, 15.27.3')
+case('java', 'boxed-argument-takes-subtyping-before-unboxing', 'an `Integer` argument is applicable to `f(Object)` by strict invocation (a widening reference conversion), so `f(int)`, which needs unboxing, is not looked at',
+     JAVA, {'app/U.java': 'package app;\n\npublic class U {\n    int f(int i) {\n        return 1;\n    }\n\n    int f(Object o) {\n        return 2;\n    }\n\n    int run(Integer boxed) {\n        return f(boxed);\n    }\n}\n'},
+     [('U.run', 'calls', 'app/U.java:U.f@8')], [('U.run', 'calls', 'app/U.java:U.f@4')],
+     source='JLS 5.3, 5.1.8, 15.12.2.2')
+case('java', 'boxing-then-widening-picks-the-most-specific-box', 'an `int` argument boxes to Integer, which is a subtype of Object: both are applicable by loose invocation and `f(Integer)` is the more specific',
+     JAVA, {'app/U.java': 'package app;\n\npublic class U {\n    int f(Object o) {\n        return 1;\n    }\n\n    int f(Integer i) {\n        return 2;\n    }\n\n    int run(int n) {\n        return f(n);\n    }\n}\n'},
+     [('U.run', 'calls', 'app/U.java:U.f@8')], [('U.run', 'calls', 'app/U.java:U.f@4')],
+     source='JLS 5.1.7, 5.3, 15.12.2.3')
+case('java', 'no-implicit-narrowing-of-a-constant-in-a-call', 'an invocation context has no implicit narrowing of a constant: `f(37)` is `f(int)`, never `f(byte)`',
+     JAVA, {'app/U.java': 'package app;\n\npublic class U {\n    int f(byte b) {\n        return 1;\n    }\n\n    int f(int i) {\n        return 2;\n    }\n\n    int run() {\n        return f(37);\n    }\n}\n'},
+     [('U.run', 'calls', 'app/U.java:U.f@8')], [('U.run', 'calls', 'app/U.java:U.f@4')],
+     source='JLS 5.3')
+case('java', 'super-method-is-found-up-the-superclasses', '`super.m()` searches the direct superclass and what it inherits: a method of the grandparent',
+     JAVA, {'app/Grand.java': 'package app;\n\npublic class Grand {\n    public int m() {\n        return 1;\n    }\n}\n', 'app/Parent.java': 'package app;\n\npublic class Parent extends Grand {\n}\n', 'app/Child.java': 'package app;\n\npublic class Child extends Parent {\n    public int m() {\n        return super.m();\n    }\n}\n'},
+     [('Child.m', 'calls', 'Grand.m')], [('Child.m', 'calls', 'Child.m')],
+     source='JLS 15.12.1')
+case('java', 'interface-super-call-is-the-default-method', "`I.super.m()` is the default method of the direct superinterface I, not the class's own override",
+     JAVA, {'app/Named.java': 'package app;\n\npublic interface Named {\n    default String foo() {\n        return "hi";\n    }\n}\n', 'app/Sub.java': 'package app;\n\npublic class Sub implements Named {\n    public String foo() {\n        return "no";\n    }\n\n    String tweak() {\n        return Named.super.foo();\n    }\n}\n'},
+     [('Sub.tweak', 'calls', 'Named.foo')], [('Sub.tweak', 'calls', 'Sub.foo')],
+     source='JLS 15.12.1')
+case('java', 'qualified-super-call-is-the-enclosing-class-s-superclass', '`C.super.m()` in a class inside C is the superclass of C',
+     JAVA, {'app/Sup.java': 'package app;\n\npublic class Sup {\n    public int foo() {\n        return 1;\n    }\n}\n', 'app/Sub.java': 'package app;\n\npublic class Sub extends Sup {\n    public int foo() {\n        throw new UnsupportedOperationException();\n    }\n\n    class In {\n        int go() {\n            return Sub.super.foo();\n        }\n    }\n}\n'},
+     [('Sub.In.go', 'calls', 'Sup.foo')], [('Sub.In.go', 'calls', 'Sub.foo')],
+     source='JLS 15.12.1')
+case('java', 'enclosing-class-is-not-searched-when-the-inner-class-has-the-name', "the comb rule is by name: a method of the inner class named m hides the outer class's m, even where the outer one fits the arguments better",
+     JAVA, {'app/Outer.java': 'package app;\n\npublic class Outer {\n    int m(String s) {\n        return 1;\n    }\n\n    class Inner {\n        int m(Object o) {\n            return 2;\n        }\n\n        int run() {\n            return m("x");\n        }\n    }\n}\n'},
+     [('Outer.Inner.run', 'calls', 'Outer.Inner.m')], [('Outer.Inner.run', 'calls', 'Outer.m')],
+     source='JLS 15.12.1')
+case('java', 'private-method-of-the-base-is-not-a-member', 'a private method is not inherited: the class around, which has a member of the name, is the one searched',
+     JAVA, {'app/Base.java': 'package app;\n\npublic class Base {\n    private int helper() {\n        return 1;\n    }\n}\n', 'app/Outer.java': 'package app;\n\npublic class Outer {\n    int helper() {\n        return 2;\n    }\n\n    class Inner extends Base {\n        int run() {\n            return helper();\n        }\n    }\n}\n'},
+     [('Outer.Inner.run', 'calls', 'Outer.helper')], [('Outer.Inner.run', 'calls', 'Base.helper')],
+     source='JLS 15.12.2.1, 15.12.1')
+case('java', 'private-method-is-no-candidate-of-the-subclass', 'a private method of the superclass is not a candidate: `two(3)` in the subclass is its own `two(long)`',
+     JAVA, {'app/Doubler.java': 'package app;\n\npublic class Doubler {\n    static int two() {\n        return two(1);\n    }\n\n    private static int two(int i) {\n        return 2 * i;\n    }\n}\n', 'app/Test.java': 'package app;\n\npublic class Test extends Doubler {\n    static long two(long j) {\n        return j + j;\n    }\n\n    public static long run() {\n        return two(3);\n    }\n}\n'},
+     [('Test.run', 'calls', 'Test.two')], [('Test.run', 'calls', 'Doubler.two')],
+     source='JLS 15.12.2')
+case('java', 'private-field-of-the-base-is-not-a-member', 'a private field is not inherited: the bare name is the field of the class around',
+     JAVA, {'app/Base.java': 'package app;\n\npublic class Base {\n    private int x = 1;\n}\n', 'app/Outer.java': 'package app;\n\npublic class Outer {\n    int x = 2;\n\n    class Inner extends Base {\n        int run() {\n            return x;\n        }\n    }\n}\n'},
+     [('Outer.Inner.run', 'reads', 'Outer.x')], [('Outer.Inner.run', 'reads', 'Base.x')],
+     source='JLS 6.4.1, 8.2')
+case('java', 'explicit-type-arguments-count-selects-the-generic-method', 'a generic method is potentially applicable to a call with explicit type arguments only when their number is its number of type parameters',
+     JAVA, {'app/Base.java': 'package app;\n\npublic class Base {\n}\n', 'app/Item.java': 'package app;\n\npublic class Item extends Base {\n}\n', 'app/U.java': 'package app;\n\npublic class U {\n    <T> int m(Item a) {\n        return 1;\n    }\n\n    <T, V> int m(Base a) {\n        return 2;\n    }\n\n    int run(Item item) {\n        return this.<String, String>m(item);\n    }\n}\n'},
+     [('U.run', 'calls', 'app/U.java:U.m@8')], [('U.run', 'calls', 'app/U.java:U.m@4')],
+     source='JLS 15.12.2.1')
+case('java', 'single-static-import-hides-the-on-demand-ones-of-its-name', 'a method a single-static-import brings is searched before the on-demand imports, even where one of them fits the arguments better',
+     JAVA, {'app/A.java': 'package app;\n\npublic class A {\n    public static int m(Object o) {\n        return 1;\n    }\n}\n', 'app/B.java': 'package app;\n\npublic class B {\n    public static int m(String s) {\n        return 2;\n    }\n}\n', 'app/U.java': 'package app;\n\nimport static app.A.m;\nimport static app.B.*;\n\npublic class U {\n    int run() {\n        return m("x");\n    }\n}\n'},
+     [('U.run', 'calls', 'A.m')], [('U.run', 'calls', 'B.m')],
+     source='Resolve findFun; JLS 6.4.1')
+case('java', 'overloads-are-of-the-class-and-what-it-inherits', "the candidates of a name are the class's own methods and the inherited ones together: a subclass's `m(String)` does not hide the base's `m(int)`",
+     JAVA, {'app/Base.java': 'package app;\n\npublic class Base {\n    public int m(int i) {\n        return 1;\n    }\n}\n', 'app/Sub.java': 'package app;\n\npublic class Sub extends Base {\n    public int m(String s) {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int run(Sub s) {\n        return s.m(1);\n    }\n}\n'},
+     [('A.run', 'calls', 'Base.m')], [('A.run', 'calls', 'Sub.m')],
+     source='JLS 15.12.2.1; Resolve findMethod')
+case('java', 'override-is-the-method-found', 'an overridden method is not a candidate beside its overrider: `s.m()` on a Sub is Sub.m',
+     JAVA, {'app/Base.java': 'package app;\n\npublic class Base {\n    public int m() {\n        return 1;\n    }\n}\n', 'app/Sub.java': 'package app;\n\npublic class Sub extends Base {\n    public int m() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int run(Sub s) {\n        return s.m();\n    }\n}\n'},
+     [('A.run', 'calls', 'Sub.m')], [('A.run', 'calls', 'Base.m')],
+     source='Resolve selectBest')
+case('java', 'most-specific-needs-every-parameter-no-less-specific', 'a method is more specific than another when each of its parameter types is: of three overloads the one more specific in both parameters',
+     JAVA, {'app/Point.java': 'package app;\n\npublic class Point {\n}\n', 'app/ColoredPoint.java': 'package app;\n\npublic class ColoredPoint extends Point {\n}\n', 'app/U.java': 'package app;\n\npublic class U {\n    int test(ColoredPoint p, Point q) {\n        return 1;\n    }\n\n    int test(Point p, ColoredPoint q) {\n        return 2;\n    }\n\n    int test(ColoredPoint p, ColoredPoint q) {\n        return 3;\n    }\n\n    int run(ColoredPoint cp) {\n        return test(cp, cp);\n    }\n}\n'},
+     [('U.run', 'calls', 'app/U.java:U.test@12')], [('U.run', 'calls', 'app/U.java:U.test@4'), ('U.run', 'calls', 'app/U.java:U.test@8')],
+     source='JLS 15.12.2.5')
+case('java', 'variable-arity-method-is-fixed-arity-in-the-first-phase', 'in the first phase a variable arity method is a fixed arity method of an array: `m(Object...)` is more specific than `m(Object)` for `m(null)`',
+     JAVA, {'app/U.java': 'package app;\n\npublic class U {\n    int m(Object o) {\n        return 1;\n    }\n\n    int m(Object... os) {\n        return 2;\n    }\n\n    @SuppressWarnings("all")\n    int run() {\n        return m(null);\n    }\n}\n'},
+     [('U.run', 'calls', 'app/U.java:U.m@8')], [('U.run', 'calls', 'app/U.java:U.m@4')],
+     source='JLS 15.12.2')
+case('java', 'class-method-is-chosen-over-an-abstract-interface-method', "of override-equivalent methods exactly one is concrete: the superclass's method, not the interface's abstract declaration",
+     JAVA, {'app/I.java': 'package app;\n\npublic interface I {\n    int m();\n}\n', 'app/B.java': 'package app;\n\npublic class B {\n    public int m() {\n        return 1;\n    }\n}\n', 'app/C.java': 'package app;\n\npublic class C extends B implements I {\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int run(C c) {\n        return c.m();\n    }\n}\n'},
+     [('A.run', 'calls', 'B.m')], [('A.run', 'calls', 'I.m')],
+     source='JLS 15.12.2.5')
+case('java', 'default-method-of-the-subinterface-overrides', 'of two default methods of one signature the one of the subinterface overrides: `c.name()` is J.name',
+     JAVA, {'app/I.java': 'package app;\n\npublic interface I {\n    default String name() {\n        return "i";\n    }\n}\n', 'app/J.java': 'package app;\n\npublic interface J extends I {\n    default String name() {\n        return "j";\n    }\n}\n', 'app/C.java': 'package app;\n\npublic class C implements I, J {\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    String run(C c) {\n        return c.name();\n    }\n}\n'},
+     [('A.run', 'calls', 'J.name')], [('A.run', 'calls', 'I.name')],
+     source='Resolve mostSpecific')
+case('java', 'private-method-is-not-overridden', "a private method is not overridden: a call of it in the base is the base's, whatever a subclass declares under the name",
+     JAVA, {'app/Base.java': 'package app;\n\npublic class Base {\n    private int helper() {\n        return 1;\n    }\n\n    public int run() {\n        return helper();\n    }\n}\n', 'app/Sub.java': 'package app;\n\npublic class Sub extends Base {\n    public int helper() {\n        return 2;\n    }\n}\n'},
+     [('Base.run', 'calls', 'Base.helper')], [('Base.run', 'calls', 'Sub.helper')],
+     source='JLS 15.12.4.4')
+case('java', 'member-of-a-local-class-hides-the-enclosing-local', 'a field a local class inherits is a name of its body before the local variable of the method around',
+     JAVA, {'app/Base.java': 'package app;\n\npublic class Base {\n    public int count = 1;\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int count = 2;\n\n    int run() {\n        int count = 3;\n        class L extends Base {\n            int get() {\n                return count;\n            }\n        }\n        return new L().get() + count;\n    }\n}\n'},
+     [('A.run.L.get', 'reads', 'Base.count')], [('A.run.L.get', 'reads', 'A.count')],
+     source='Resolve findVar; JLS 6.4.1')
+case('java', 'constructor-overloads-by-argument-type', "a constructor is chosen among the class's constructors by the arguments, as a method is",
+     JAVA, {'app/Base.java': 'package app;\n\npublic class Base {\n    public Base(int size) {\n    }\n\n    public Base(String name) {\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    Base run() {\n        return new Base("x");\n    }\n}\n'},
+     [('A.run', 'calls', 'app/Base.java:Base.Base@7')], [('A.run', 'calls', 'app/Base.java:Base.Base@4')],
+     source='Resolve findConstructor')
+case('java', 'interface-static-not-inherited', 'a static method of an interface is not a member of the class implementing it, so the comb rule passes on to the enclosing class',
+     JAVA, {'app/I.java': 'package app;\npublic interface I { static int helper() { return 1; } default void d() {} }\n', 'app/Outer.java': 'package app;\npublic class Outer {\n    static int helper() { return 2; }\n    class Inner implements I {\n        int run() { return helper(); }\n    }\n}\n'},
+     [('Outer.Inner.run', 'calls', 'app/Outer.java:Outer.helper')], [('Outer.Inner.run', 'calls', 'app/I.java:I.helper')],
+     source='JLS 8.4.8 via 15.12.1 (Resolve.findFun / findMethod: interface static methods are skipped in inheritance)', since='8')
+case('java', 'class-method-before-interface-default', "of a superclass's concrete method and an interface's default method with one signature, the call is the superclass's",
+     JAVA, {'app/I.java': 'package app;\npublic interface I { default String name() { return "i"; } }\n', 'app/Base.java': 'package app;\npublic class Base { public String name() { return "b"; } }\n', 'app/C.java': 'package app;\npublic class C extends Base implements I {\n    String run() { return name(); }\n}\n'},
+     [('C.run', 'calls', 'app/Base.java:Base.name')], [('C.run', 'calls', 'app/I.java:I.name')],
+     source='JLS 8.4.8 / 15.12.2.5; Resolve.mostSpecific (concrete over abstract/default, class over interface)', since='8')
+case('java', 'call-on-anonymous-class-creation', "`new Object() { void hi() {} }.hi()` calls the anonymous class's own method, not another class's hi",
+     JAVA, {'app/Other.java': 'package app;\npublic class Other { void hi() {} }\n', 'app/U.java': 'package app;\npublic class U {\n    void run() { new Object() { void hi() {} }.hi(); }\n}\n'},
+     [('U.run', 'calls', 'app/U.java:U.run.Object.hi')], [('U.run', 'calls', 'app/Other.java:Other.hi')],
+     source='JLS 15.12.1, 15.9.3; Attr.visitApply on a JCNewClass whose type is the anonymous class')
+case('java', 'boxing-then-widening-reference', 'an int argument to f(Number) and f(Object) takes the more specific f(Number) (boxing then widening reference)',
+     JAVA, {'app/U.java': 'package app;\npublic class U {\n    static void f(Number n) {}\n    static void f(Object o) {}\n    void run() { f(5); }\n}\n'},
+     [('U.run', 'calls', 'app/U.java:U.f@3')], [('U.run', 'calls', 'app/U.java:U.f@4')],
+     source='JLS 5.3 loose invocation, 15.12.2.3; Resolve phase BOX, mostSpecific')
+case('java', 'unboxing-then-widening-primitive', 'an Integer argument to g(long) and g(double) takes g(long) (unboxing then the nearer widening)',
+     JAVA, {'app/U.java': 'package app;\npublic class U {\n    static void g(long n) {}\n    static void g(double o) {}\n    void run(Integer boxed) { g(boxed); }\n}\n'},
+     [('U.run', 'calls', 'app/U.java:U.g@3')], [('U.run', 'calls', 'app/U.java:U.g@4')],
+     source='JLS 5.3 loose invocation, 15.12.2.5; Resolve phase BOX')
+case('java', 'this-is-a-value-of-the-class-around', '`this` passed as an argument has the type of the class around it, which picks the overload',
+     JAVA, {'app/Host.java': 'package app;\n\npublic class Host {\n    int take(Host h) {\n        return 1;\n    }\n\n    int take(String s) {\n        return 2;\n    }\n\n    int run() {\n        return take(this);\n    }\n}\n'},
+     [('Host.run', 'calls', 'app/Host.java:Host.take@4')], [('Host.run', 'calls', 'app/Host.java:Host.take@8')],
+     source='JLS 15.8.3 (the type of this is C), 15.12.2.2')
+case('java', 'parenthesized-receiver', '`(x).m()` is the method of the type of x: a parenthesized expression has the type of what it holds',
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item {\n    int size() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    int size() {\n        return 2;\n    }\n}\n', 'app/Host.java': 'package app;\n\npublic class Host {\n    int run(Item item) {\n        return (item).size();\n    }\n}\n'},
+     [('Host.run', 'calls', 'app/Item.java:Item.size')], [('Host.run', 'calls', 'app/Other.java:Other.size')],
+     source='JLS 15.8.5 (a parenthesized expression has the type of the contained expression)')
+case('java', 'anonymous-class-inherited-method-before-enclosing', "an anonymous class's bare method name is a member it inherits from the class it instantiates, before the method of the class around",
+     JAVA, {'app/Base.java': 'package app;\n\npublic class Base {\n    int helper() {\n        return 1;\n    }\n}\n', 'app/Host.java': 'package app;\n\npublic class Host {\n    int helper() {\n        return 2;\n    }\n\n    Base run() {\n        return new Base() {\n            int go() {\n                return helper();\n            }\n        };\n    }\n}\n'},
+     [('Host.run', 'calls', 'app/Base.java:Base.helper')], [('Host.run', 'calls', 'app/Host.java:Host.helper')],
+     source='JLS 15.9.5 (the class body declares members of an anonymous direct subclass of C), 6.4.1, 15.12.1; javac Resolve.findFun')
+case('java', 'constructor-overload-by-argument-type', "of the constructors of a class one arity, `new C(x)` calls the one the argument's type fits",
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    Repo(String name) {\n    }\n\n    Repo(int size) {\n    }\n}\n', 'app/Host.java': 'package app;\n\npublic class Host {\n    Repo run() {\n        return new Repo("x");\n    }\n}\n'},
+     [('Host.run', 'calls', 'app/Repo.java:Repo.Repo@4')], [('Host.run', 'calls', 'app/Repo.java:Repo.Repo@7')],
+     source='JLS 15.9.3 (the constructor is chosen as a method is, 15.12.2), 15.12.2.5')
+case('java', 'qualified-instance-creation-names-a-member-of-the-outer-type', 'in `outer.new Inner()` the class is the member named Inner of the type of `outer`, not a class of that name elsewhere in the package',
+     JAVA, {'app/Inner.java': 'package app;\n\npublic class Inner {\n}\n', 'app/Outer.java': 'package app;\n\npublic class Outer {\n    public class Inner {\n        int size() {\n            return 1;\n        }\n    }\n}\n', 'app/Host.java': 'package app;\n\npublic class Host {\n    int run(Outer outer) {\n        Outer.Inner in = outer.new Inner();\n        return in.size();\n    }\n}\n'},
+     [('Host.run', 'calls', 'app/Outer.java:Outer.Inner')], [('Host.run', 'calls', 'app/Inner.java:Inner')],
+     source='JLS 15.9.1 (the Identifier must denote an inner class that is a member of the compile-time type of the Primary), javac Attr.visitNewClass (clazz becomes T.C)')
+case('java', 'array-creation-element-type', 'the element type of `new Item[n]` is a use of Item',
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item {\n}\n', 'app/Host.java': 'package app;\n\npublic class Host {\n    Object[] run() {\n        return new Item[3];\n    }\n}\n'},
+     [('Host.run', 'references', 'app/Item.java:Item')], [],
+     source='JLS 15.10.1 (new ClassOrInterfaceType DimExprs), javac Attr.visitNewArray')
+case('java', 'array-access-gives-the-element-type', '`xs[i].m()` is a member of the element type of `xs`, an array of Item',
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item {\n    int size() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    int size() {\n        return 2;\n    }\n}\n', 'app/Host.java': 'package app;\n\npublic class Host {\n    int run(Item[] xs) {\n        return xs[0].size();\n    }\n}\n'},
+     [('Host.run', 'calls', 'app/Item.java:Item.size')], [('Host.run', 'calls', 'app/Other.java:Other.size')],
+     source='JLS 15.10.3 (the type of the array access is T for an array T[]), javac Attr.visitIndexed (types.elemtype)')
+case('java', 'field-access-uses-the-static-type', '`s.x` is the field x of the declared type of `s`, though a subclass of that type declares a field x of its own',
+     JAVA, {'app/S.java': 'package app;\n\npublic class S {\n    int x = 0;\n}\n', 'app/T.java': 'package app;\n\npublic class T extends S {\n    int x = 1;\n}\n', 'app/Host.java': 'package app;\n\npublic class Host {\n    int run(S s) {\n        return s.x;\n    }\n}\n'},
+     [('Host.run', 'reads', 'app/S.java:S.x')], [('Host.run', 'reads', 'app/T.java:T.x')],
+     source='JLS 15.11.1 (only the type of the Primary, not the class of the object, is used to determine which field to use; Example 15.11.1-1)')
+case('java', 'super-field-is-the-superclass-field-the-class-hides', '`super.x` is the field x of the superclass, though the class declares a field x that hides it',
+     JAVA, {'app/S.java': 'package app;\n\npublic class S {\n    int x = 0;\n}\n', 'app/T.java': 'package app;\n\npublic class T extends S {\n    int x = 1;\n\n    int run() {\n        return super.x;\n    }\n}\n'},
+     [('T.run', 'reads', 'app/S.java:S.x')], [('T.run', 'reads', 'app/T.java:T.x')],
+     source='JLS 15.11.2 (super.f is treated as this.f in the body of class S, even if hidden by a field f in C)')
+case('java', 'this-selects-the-field-over-the-parameter', '`this.x = x` writes the field x, the bare `x` is the parameter that hides it',
+     JAVA, {'app/Host.java': 'package app;\n\npublic class Host {\n    int x;\n\n    void set(int x) {\n        this.x = x;\n    }\n}\n'},
+     [('Host.set', 'writes', 'app/Host.java:Host.x')], [('Host.set', 'reads', 'app/Host.java:Host.x')],
+     source='JLS 15.11.1 (Primary . Identifier names a member field of the type of Primary), 6.4.1 (a parameter shadows a field)')
+case('java', 'method-reference-super', "`super::m` is the method m of the superclass, the class's own override of it is not meant",
+     JAVA, {'app/Base.java': 'package app;\n\npublic class Base {\n    String name() {\n        return "b";\n    }\n}\n', 'app/Host.java': 'package app;\n\nimport java.util.function.Supplier;\n\npublic class Host extends Base {\n    @Override\n    String name() {\n        return "h";\n    }\n\n    Supplier<String> run() {\n        return super::name;\n    }\n}\n'},
+     [('Host.run', 'indirect_call', 'app/Base.java:Base.name')], [('Host.run', 'indirect_call', 'app/Host.java:Host.name')],
+     source='JLS 15.13.1 (for super :: Identifier the type to search is the superclass type of the enclosing class)')
+case('java', 'method-reference-on-a-variable', '`holder::m` is the method m of the declared type of the variable `holder`',
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item {\n    String name() {\n        return "i";\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    String name() {\n        return "o";\n    }\n}\n', 'app/Host.java': 'package app;\n\nimport java.util.function.Supplier;\n\npublic class Host {\n    Supplier<String> run(Item holder) {\n        return holder::name;\n    }\n}\n'},
+     [('Host.run', 'indirect_call', 'app/Item.java:Item.name')], [('Host.run', 'indirect_call', 'app/Other.java:Other.name')],
+     source='JLS 15.13.1 (for ExpressionName :: Identifier the type to search is the type of the expression before ::)')
+case('java', 'increment-writes-and-reads-the-field', '`count++` on a field reads and writes that field',
+     JAVA, {'app/Host.java': 'package app;\n\npublic class Host {\n    int count;\n\n    void tick() {\n        count++;\n    }\n}\n'},
+     [('Host.tick', 'writes', 'app/Host.java:Host.count')], [],
+     source='JLS 15.14.1 (the operand of a postfix expression is an ExpressionName, a variable that is read and stored back)')
+case('java', 'intersection-cast-names-both-types', '`(A & B) x` is a use of each of the types it lists',
+     JAVA, {'app/Named.java': 'package app;\n\npublic interface Named {\n}\n', 'app/Sized.java': 'package app;\n\npublic interface Sized {\n}\n', 'app/Host.java': 'package app;\n\npublic class Host {\n    Object run(Object o) {\n        return (Named & Sized) o;\n    }\n}\n'},
+     [('Host.run', 'references', 'app/Named.java:Named'), ('Host.run', 'references', 'app/Sized.java:Sized')], [],
+     source='JLS 15.16 (CastExpression: ( ReferenceType {AdditionalBound} ) …; the target type is the intersection of the types listed)')
+case('java', 'conditional-of-one-type-gives-its-members', '`(c ? a : b).m()` is a member of the common type of both branches',
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item {\n    int size() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    int size() {\n        return 2;\n    }\n}\n', 'app/Host.java': 'package app;\n\npublic class Host {\n    int run(boolean c, Item a, Item b) {\n        return (c ? a : b).size();\n    }\n}\n'},
+     [('Host.run', 'calls', 'app/Item.java:Item.size')], [('Host.run', 'calls', 'app/Other.java:Other.size')],
+     source="JLS 15.25 (a reference conditional's type is the type of both operands when they are the same), javac Attr.visitConditional")
+case('java', 'assignment-to-a-field-of-a-variable', '`holder.value = 1` writes the field value of the declared type of `holder`',
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item {\n    int value;\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    int value;\n}\n', 'app/Host.java': 'package app;\n\npublic class Host {\n    void run(Item holder) {\n        holder.value = 1;\n    }\n}\n'},
+     [('Host.run', 'writes', 'app/Item.java:Item.value')], [('Host.run', 'writes', 'app/Other.java:Other.value')],
+     source='JLS 15.26 (LeftHandSide: ExpressionName, FieldAccess, ArrayAccess), 15.11.1')
+case('java', 'compound-assignment-writes-a-field-of-the-class', "`total += n` writes the field `total` of the class (an inherited one too) and not an outer class's field of that name",
+     JAVA, {'app/Base.java': 'package app;\n\npublic class Base {\n    protected int total;\n}\n', 'app/Host.java': 'package app;\n\npublic class Host {\n    int total;\n\n    class Counter extends Base {\n        void add(int n) {\n            total += n;\n        }\n    }\n}\n'},
+     [('Host.Counter.add', 'writes', 'app/Base.java:Base.total')], [('Host.Counter.add', 'writes', 'app/Host.java:Host.total')],
+     source='JLS 15.26.2 (compound assignment; the left-hand ExpressionName is a name like any other), 6.4.1 (an inherited field shadows a field of the class around)')
+case('java', 'lambda-declared-parameter-type', 'a lambda parameter written with a type is a variable of that type in the body',
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item {\n    int size() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    int size() {\n        return 2;\n    }\n}\n', 'app/Host.java': 'package app;\n\nimport java.util.function.Function;\n\npublic class Host {\n    Function<Item, Integer> run() {\n        return (Item i) -> i.size();\n    }\n}\n'},
+     [('Host.run', 'calls', 'app/Item.java:Item.size')], [('Host.run', 'calls', 'app/Other.java:Other.size')],
+     source='JLS 15.27.1 (a formal parameter specified by a parameter specifier has a declared type), javac Attr.visitLambda (attribStats of explicit params)')
+case('java', 'lambda-body-does-not-see-the-functional-interface', 'the body of a lambda has the names of the surrounding context: a bare call is the method of the class around, not a method of the functional interface the lambda implements',
+     JAVA, {'app/Fn.java': 'package app;\n\npublic interface Fn {\n    String name();\n}\n', 'app/Host.java': 'package app;\n\npublic class Host {\n    String name() {\n        return "h";\n    }\n\n    Fn run() {\n        return () -> name();\n    }\n}\n'},
+     [('Host.run', 'calls', 'app/Host.java:Host.name')], [('Host.run', 'calls', 'app/Fn.java:Fn.name')],
+     source='JLS 15.27.2 (the meaning of names in a lambda body is the same as in the surrounding context; unlike code in an anonymous class)')
+case('java', 'type-variable-member-is-the-bound-s', "`t.m()` on a variable typed by a type parameter is a member of the parameter's bound",
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item {\n    int size() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    int size() {\n        return 2;\n    }\n}\n', 'app/Host.java': 'package app;\n\npublic class Host {\n    <T extends Item> int run(T t) {\n        return t.size();\n    }\n}\n'},
+     [('Host.run', 'calls', 'app/Item.java:Item.size')], [('Host.run', 'calls', 'app/Other.java:Other.size')],
+     source='javac Attr.selectSym (case TYPEVAR: the members are those of the upper bound), JLS 4.4')
+case('java', 'static-method-through-an-instance', "a static method called through an expression is the static method of the expression's declared type",
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item {\n    static int make() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    static int make() {\n        return 2;\n    }\n}\n', 'app/Host.java': 'package app;\n\npublic class Host {\n    int run(Item item) {\n        return item.make();\n    }\n}\n'},
+     [('Host.run', 'calls', 'app/Item.java:Item.make')], [('Host.run', 'calls', 'app/Other.java:Other.make')],
+     source="JLS 15.12.1 / 15.11.1 (the type of the Primary is searched), javac Attr.visitSelect (a static item selected through a non-type site is found in the site's type)")
+case('java', 'pattern-binding-in-the-false-branch-of-a-conditional', 'in `!(o instanceof Item i) ? 0 : i.size()` the binding i is in scope in the false branch and hides a field i',
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item {\n    int size() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    int size() {\n        return 2;\n    }\n}\n', 'app/Host.java': 'package app;\n\npublic class Host {\n    Other i;\n\n    int run(Object o) {\n        return !(o instanceof Item i) ? 0 : i.size();\n    }\n}\n'},
+     [('Host.run', 'calls', 'app/Item.java:Item.size')], [('Host.run', 'calls', 'app/Other.java:Other.size'), ('Host.run', 'reads', 'app/Host.java:Host.i')],
+     source='javac Attr.visitConditional (bindingEnv: bindingsWhenTrue in the true part, bindingsWhenFalse in the false part), JLS 6.3.1.1', since='16')
+case('java', 'a-name-written-as-a-call-is-a-method-whatever-field-it-shares', 'a name followed by `(` is looked up among methods and a name used as a value among variables: a field and a method of one name are each their own',
+     JAVA, {'app/Host.java': 'package app;\n\npublic class Host {\n    int size;\n\n    int size() {\n        return 1;\n    }\n\n    int run() {\n        return size();\n    }\n\n    int get() {\n        return size;\n    }\n}\n'},
+     [('Host.run', 'calls', 'app/Host.java:Host.size@6'), ('Host.get', 'reads', 'app/Host.java:Host.size@4')], [('Host.get', 'calls', 'app/Host.java:Host.size@6')],
+     source='javac Attr.visitIdent (a method prototype goes to Resolve.resolveMethod, otherwise to resolveIdent with the expected kind), JLS 6.5.2')
+case('java', 'static-member-through-subclass-name', "Type.member where Type inherits a static member is the superclass's member",
+     JAVA, {'app/Base.java': 'package app;\npublic class Base {\n    public static int LIMIT = 3;\n    public static int helper() { return 1; }\n}\n', 'app/Sub.java': 'package app;\npublic class Sub extends Base {\n}\n', 'app/Other.java': 'package app;\npublic class Other {\n    public static int LIMIT = 9;\n    public static int helper() { return 2; }\n}\n', 'app/U.java': 'package app;\npublic class U {\n    int go() { return Sub.helper() + Sub.LIMIT; }\n}\n'},
+     [('U.go', 'calls', 'app/Base.java:Base.helper'), ('U.go', 'reads', 'app/Base.java:Base.LIMIT')], [('U.go', 'calls', 'app/Other.java:Other.helper'), ('U.go', 'reads', 'app/Other.java:Other.LIMIT')],
+     source='Attr.visitSelect / Resolve.findField, findMethod (members inherited by the selected type)')
+case('java', 'chained-field-assignment-writes-the-last', 'a.b.c = v writes c of the type of a.b and reads b of the type of a',
+     JAVA, {'app/Inner.java': 'package app;\npublic class Inner { public int value; }\n', 'app/Holder.java': 'package app;\npublic class Holder { public Inner inner; public int value; }\n', 'app/U.java': 'package app;\npublic class U {\n    void go(Holder h) { h.inner.value = 1; }\n}\n'},
+     [('U.go', 'writes', 'app/Inner.java:Inner.value'), ('U.go', 'reads', 'app/Holder.java:Holder.inner')], [('U.go', 'writes', 'app/Holder.java:Holder.value')],
+     source='JLS 15.26; Attr.visitAssign, visitSelect')
+case('java', 'this-in-a-lambda-is-the-enclosing-instance', 'this.ping() inside a lambda is U.ping',
+     JAVA, {'app/U.java': 'package app;\npublic class U {\n    void ping() {}\n    void go() {\n        Runnable r = () -> this.ping();\n        r.run();\n    }\n}\n'},
+     [('U.go', 'calls', 'app/U.java:U.ping')], [],
+     source='JLS 15.27.2; Attr.visitLambda')
+case('java', 'anonymous-class-inherited-field-hides-a-local', "size in the anonymous subclass's method is Base.size, not the enclosing method's local size",
+     JAVA, {'app/Base.java': 'package app;\npublic class Base { protected int size; }\n', 'app/U.java': 'package app;\npublic class U {\n    int go() {\n        int size = 5;\n        Base b = new Base() {\n            int twice() { return size * 2; }\n        };\n        return size;\n    }\n}\n'},
+     [('U.go.Base.twice', 'reads', 'app/Base.java:Base.size')], [('U.go', 'reads', 'app/Base.java:Base.size')],
+     source='JLS 6.4.1, 15.9.5; Resolve.findVar (class members before the enclosing scope)')
+case('java', 'interface-super-method-reference', 'Greeter.super::hi names Greeter.hi, though U overrides hi',
+     JAVA, {'app/Greeter.java': 'package app;\npublic interface Greeter { default String hi() { return "hi"; } }\n', 'app/U.java': 'package app;\nimport java.util.function.Supplier;\npublic class U implements Greeter {\n    public String hi() { return "own"; }\n    Supplier<String> go() { return Greeter.super::hi; }\n}\n'},
+     [('U.go', 'references', 'app/Greeter.java:Greeter.hi')], [('U.go', 'references', 'app/U.java:U.hi')],
+     source='JLS 15.13.1; Attr.visitReference, Resolve (super reference with a qualifying interface)')
+case('java', 'switch-pattern-binding-hides-a-field', 'i.size() in a case with pattern Item i is Item.size and i is the binding, not field U.i',
+     JAVA, {'app/Item.java': 'package app;\npublic class Item { public int size() { return 1; } }\n', 'app/U.java': 'package app;\npublic class U {\n    int i;\n    int go(Object o) {\n        return switch (o) {\n            case Item i -> i.size();\n            default -> 0;\n        };\n    }\n}\n'},
+     [('U.go', 'calls', 'app/Item.java:Item.size'), ('U.go', 'references', 'app/Item.java:Item')], [('U.go', 'reads', 'app/U.java:U.i')],
+     source='Attr.visitTypeTest / handleSwitch, bindings of a pattern label (JLS 14.30.3, 6.3.4)', since='21')
+case('java', 'record-pattern-binding-hides-a-field', "item.size() after `instanceof Box(Item item)` is the binding's method, not the field U.item",
+     JAVA, {'app/Item.java': 'package app;\npublic class Item { public int size() { return 1; } }\n', 'app/Box.java': 'package app;\npublic record Box(Item item) {}\n', 'app/U.java': 'package app;\npublic class U {\n    int item;\n    int go(Object o) {\n        if (o instanceof Box(Item item)) { return item.size(); }\n        return 0;\n    }\n}\n'},
+     [('U.go', 'calls', 'app/Item.java:Item.size'), ('U.go', 'references', 'app/Box.java:Box')], [('U.go', 'reads', 'app/U.java:U.item')],
+     source='Attr.visitRecordPattern; JLS 14.30.1, 6.3.4', since='21')
+case('java', 'for-each-var', '`for (var x : xs)` has the element type of xs: the component type of an array, X of an Iterable<X>',
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\nimport java.util.List;\n\npublic class A {\n    int run(List<Repo> repos, Repo[] arr) {\n        int n = 0;\n        for (var r : repos) {\n            n += r.find();\n        }\n        for (var r : arr) {\n            n += r.find();\n        }\n        return n;\n    }\n}\n'},
+     [('A.run', 'calls', 'app/Repo.java:Repo.find')], [('A.run', 'calls', 'app/Other.java:Other.find')],
+     source='JLS 14.14.2 (if the LocalVariableType is var, R is the component type of the array, else X of Iterable<X>)')
+case('java', 'try-resource-var', '`try (var r = open())` declares r with the type of its initializer',
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo implements AutoCloseable {\n    public int find() {\n        return 1;\n    }\n\n    public void close() {\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    Repo open() {\n        return new Repo();\n    }\n\n    int run() {\n        try (var r = open()) {\n            return r.find();\n        }\n    }\n}\n'},
+     [('A.run', 'calls', 'app/Repo.java:Repo.find')], [('A.run', 'calls', 'app/Other.java:Other.find')],
+     source='JLS 14.20.3 (the type of a resource is specified in 14.4.1), 14.4.1 (var: the type of the initializer)')
+case('java', 'var-method-result', '`var r = make();` has the declared result type of the method called',
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    Repo make() {\n        return new Repo();\n    }\n\n    int run() {\n        var r = make();\n        return r.find();\n    }\n}\n'},
+     [('A.run', 'calls', 'app/Repo.java:Repo.find')], [('A.run', 'calls', 'app/Other.java:Other.find')],
+     source='JLS 14.4.1 (the type of var is the type of the initializer expression)')
+case('java', 'var-generic-initializer', '`var xs = new ArrayList<Repo>();` has type ArrayList<Repo>: its get gives a Repo',
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\nimport java.util.ArrayList;\n\npublic class A {\n    int run() {\n        var xs = new ArrayList<Repo>();\n        xs.add(new Repo());\n        return xs.get(0).find();\n    }\n}\n'},
+     [('A.run', 'calls', 'app/Repo.java:Repo.find')], [('A.run', 'calls', 'app/Other.java:Other.find')],
+     source='JLS 14.4.1 (var: the type of the initializer, here a parameterized class instance)')
+case('java', 'declarator-brackets', '`Repo r[]` and `Repo[] a` are arrays of Repo: an element of one is a Repo',
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int run(int i) {\n        Repo r[] = new Repo[2];\n        return r[i].find();\n    }\n}\n'},
+     [('A.run', 'calls', 'app/Repo.java:Repo.find')], [('A.run', 'calls', 'app/Other.java:Other.find')],
+     source='JLS 14.4.1 (bracket pairs in the VariableDeclaratorId: the type is specified by 10.2)')
+case('java', 'multiple-declarators', 'each declarator of `Repo a = x, b = y;` declares a variable of the type Repo',
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int run() {\n        Repo a = new Repo(), b = new Repo();\n        return a.find() + b.find();\n    }\n}\n'},
+     [('A.run', 'calls', 'app/Repo.java:Repo.find')], [('A.run', 'calls', 'app/Other.java:Other.find')],
+     source='JLS 14.4.1 (each declarator declares one local variable; the declared type is the UnannType)')
+case('java', 'local-scope-starts-at-declaration', "a local variable's scope starts at its declaration: before it, the name is the field's",
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    Other f = new Other();\n\n    int run() {\n        int a = f.find();\n        Repo f = new Repo();\n        return a + f.find();\n    }\n}\n'},
+     [('A.run', 'calls', 'app/Other.java:Other.find'), ('A.run', 'calls', 'app/Repo.java:Repo.find')], [],
+     source='JLS 14.4.2, 6.3 (the scope of a local variable declaration in a block is the rest of the block, starting at its own declarator)')
+case('java', 'block-ends-scope', "a local declared in an inner block is out of scope after the block: the name is the field's again",
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    Other f = new Other();\n\n    int run() {\n        {\n            Repo f = new Repo();\n            f.find();\n        }\n        return f.find();\n    }\n}\n'},
+     [('A.run', 'calls', 'app/Repo.java:Repo.find'), ('A.run', 'calls', 'app/Other.java:Other.find')], [],
+     source='JLS 14.2, 6.3 (the scope of a local variable is the rest of the block that contains the declaration)')
+case('java', 'for-init-scope', "a variable declared in the for header is a name of the loop only: after it, the field's",
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    Other r = new Other();\n\n    int run() {\n        int n = 0;\n        for (Repo r = new Repo(); n < 1; n++) {\n            r.find();\n        }\n        return r.find();\n    }\n}\n'},
+     [('A.run', 'calls', 'app/Repo.java:Repo.find'), ('A.run', 'calls', 'app/Other.java:Other.find')], [],
+     source='JLS 14.14.1, 6.3 (the scope of a local variable declared in the ForInit part is that part, the condition, the update and the contained statement)')
+case('java', 'for-each-scope', "an enhanced for variable is a name of the loop body only: after it, the field's",
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    Other r = new Other();\n\n    int run(Repo[] rs) {\n        int n = 0;\n        for (Repo r : rs) {\n            n += r.find();\n        }\n        return n + r.find();\n    }\n}\n'},
+     [('A.run', 'calls', 'app/Repo.java:Repo.find'), ('A.run', 'calls', 'app/Other.java:Other.find')], [],
+     source='JLS 14.14.2, 6.3 (the scope of the variable of an enhanced for is the contained statement)')
+case('java', 'switch-group-scope', 'a local declared in one switch labeled statement group is a name in the groups after it',
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    Other r = new Other();\n\n    int run(int n) {\n        switch (n) {\n            case 1:\n                Repo x = new Repo();\n                return x.find();\n            case 2:\n                x = new Repo();\n                return x.find();\n            default:\n                return r.find();\n        }\n    }\n}\n'},
+     [('A.run', 'calls', 'app/Repo.java:Repo.find'), ('A.run', 'calls', 'app/Other.java:Other.find')], [],
+     source='JLS 14.11.1, 6.3 (the scope of a local variable declared in a switch block statement group is the rest of the switch block)')
+case('java', 'switch-group-scope-hides-field', 'a local declared in a switch group hides the field of its name in the later groups',
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    Other r = new Other();\n\n    int run(int n) {\n        switch (n) {\n            case 1:\n                Repo r = new Repo();\n                return r.find();\n            default:\n                r = new Repo();\n                return r.find();\n        }\n    }\n}\n'},
+     [('A.run', 'calls', 'app/Repo.java:Repo.find')], [('A.run', 'calls', 'app/Other.java:Other.find')],
+     source='JLS 14.11.1, 6.3, 6.4.1 (the local declared in the switch block shadows the field in the whole rest of the block)')
+case('java', 'catch-parameter-scope', 'an exception parameter hides the field of its name in the catch block only',
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/Err.java': 'package app;\n\npublic class Err extends Exception {\n    public int find() {\n        return 3;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    Other e = new Other();\n\n    void thrower() throws Err {\n    }\n\n    int run() {\n        try {\n            thrower();\n        } catch (Err e) {\n            return e.find();\n        }\n        return e.find();\n    }\n}\n'},
+     [('A.run', 'calls', 'app/Err.java:Err.find'), ('A.run', 'calls', 'app/Other.java:Other.find')], [],
+     source='JLS 14.20, 6.3 (the scope of an exception parameter is the catch block), 6.4.1')
+case('java', 'multi-catch-members', 'the exception parameter of a multi-catch has the lub of the alternatives: a member of the common superclass',
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/Base.java': 'package app;\n\npublic class Base extends Exception {\n    public int find() {\n        return 3;\n    }\n}\n', 'app/ErrA.java': 'package app;\n\npublic class ErrA extends Base {\n}\n', 'app/ErrB.java': 'package app;\n\npublic class ErrB extends Base {\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    void thrower() throws ErrA, ErrB {\n    }\n\n    int run() {\n        try {\n            thrower();\n        } catch (ErrA | ErrB e) {\n            return e.find();\n        }\n        return 0;\n    }\n}\n'},
+     [('A.run', 'calls', 'app/Base.java:Base.find'), ('A.run', 'references', 'ErrA'), ('A.run', 'references', 'ErrB')], [('A.run', 'calls', 'app/Other.java:Other.find')],
+     source='JLS 14.20 (the declared type of a multi-catch parameter is lub(D1, ..., Dn); each alternative is a class type written there)')
+case('java', 'try-resource-scope', "a resource variable is a name of the try block only: in a catch block the name is the field's",
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo implements AutoCloseable {\n    public int find() {\n        return 1;\n    }\n\n    public void close() {\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    Other r = new Other();\n\n    int run() {\n        try (Repo r = new Repo()) {\n            return r.find();\n        } catch (RuntimeException x) {\n            return r.find();\n        }\n    }\n}\n'},
+     [('A.run', 'calls', 'app/Repo.java:Repo.find'), ('A.run', 'calls', 'app/Other.java:Other.find')], [],
+     source='JLS 14.20.3, 6.3 (the scope of a resource declared in the specification is the rest of the specification and the try block, not the catch or finally)')
+case('java', 'try-resource-existing-variable', '`try (res)` names an existing variable: a use (read) of that field',
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo implements AutoCloseable {\n    public int find() {\n        return 1;\n    }\n\n    public void close() {\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other implements AutoCloseable {\n    final Repo res = new Repo();\n\n    public void close() {\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    final Repo res = new Repo();\n\n    int run() throws Exception {\n        try (res) {\n            return 1;\n        }\n    }\n}\n'},
+     [('A.run', 'reads', 'A.res')], [('A.run', 'reads', 'Other.res')],
+     source='JLS 14.20.3 (Resource: VariableAccess: ExpressionName | FieldAccess, an existing variable referred to by name)')
+case('java', 'switch-enum-constant-label', "a `case` constant that is the name of an enum constant is a constant of the selector's enum, whatever a field of that name the class has",
+     JAVA, {'app/Color.java': 'package app;\n\npublic enum Color {\n    RED, GREEN\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    static final int RED = 1;\n\n    int run(Color c) {\n        switch (c) {\n            case RED:\n                return 1;\n            default:\n                return 0;\n        }\n    }\n}\n'},
+     [('A.run', 'references', 'Color')], [('A.run', 'reads', 'A.RED')],
+     source='JLS 14.11.1 (every case constant must be a constant expression or the name of an enum constant)')
+case('java', 'switch-pattern-variable', "a switch case pattern declares a variable of its type for the rule's body and guard",
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    Other o = new Other();\n\n    int run(Object x) {\n        return switch (x) {\n            case Repo o when o.find() > 0 -> o.find();\n            default -> 0;\n        };\n    }\n}\n'},
+     [('A.run', 'calls', 'app/Repo.java:Repo.find')], [('A.run', 'calls', 'app/Other.java:Other.find')],
+     source='JLS 14.11.1, 14.30.1, 6.3.4 (a pattern variable of a case label is in scope in its guard and its rule or statements)', since='21')
+case('java', 'record-pattern-nested-var', 'in `o instanceof Holder(var r)` r has the type of the record component',
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/Holder.java': 'package app;\n\npublic record Holder(Repo repo) {\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    Other r = new Other();\n\n    int run(Object o) {\n        if (o instanceof Holder(var r)) {\n            return r.find();\n        }\n        return 0;\n    }\n}\n'},
+     [('A.run', 'calls', 'app/Repo.java:Repo.find')], [('A.run', 'calls', 'app/Other.java:Other.find')],
+     source="JLS 14.30.1 (a var in a record pattern's list is the upward projection of the record component's type)", since='21')
+case('java', 'record-pattern-type-use', 'the type of a record pattern is a use of that record: the one the name means in scope',
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/Holder.java': 'package app;\n\npublic record Holder(Repo repo) {\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    record Holder(Other other) {\n    }\n\n    int run(Object o) {\n        if (o instanceof Holder(Other w)) {\n            return w.find();\n        }\n        return 0;\n    }\n}\n'},
+     [('A.run', 'references', 'A.Holder'), ('A.run', 'calls', 'app/Other.java:Other.find')], [('A.run', 'references', 'app/Holder.java:Holder')],
+     source='JLS 14.30.1 (RecordPattern: ReferenceType ( [PatternList] ) names the record class), 6.4.1', since='21')
+case('java', 'pattern-variable-scope-negation', "a pattern variable is in scope only where the match succeeded: in the branch of a failed match the name is the field's",
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    Other r = new Other();\n\n    int run(Object o) {\n        if (!(o instanceof Repo r)) {\n            return r.find();\n        }\n        return r.find();\n    }\n}\n'},
+     [('A.run', 'calls', 'app/Other.java:Other.find'), ('A.run', 'calls', 'app/Repo.java:Repo.find')], [],
+     source='JLS 14.30 (pattern variables are only in scope where pattern matching succeeds), 6.3.2.2')
+case('java', 'local-before-declaration', "a name written before a local class's declaration is the outer meaning, after it the local class",
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int run() {\n        int n = new Repo().find();\n        class Repo {\n            int find() {\n                return 5;\n            }\n        }\n        return n + new Repo().find();\n    }\n}\n'},
+     [('A.run', 'calls', 'app/Repo.java:Repo.find'), ('A.run', 'calls', 'A.run.Repo.find')], [],
+     source='JLS 14.3 (Example 14.3-1: the first statement creates the member class rather than the local class, since it precedes the scope of the local class declaration)')
+case('java', 'local-record', 'a local record is a name of the rest of its block and hides a class of its name',
+     JAVA, {'app/Repo.java': 'package app;\n\npublic class Repo {\n    public int find() {\n        return 1;\n    }\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int run() {\n        record Repo(int v) {\n            int find() {\n                return v;\n            }\n        }\n        return new Repo(1).find();\n    }\n}\n'},
+     [('A.run', 'calls', 'A.run.Repo.find')], [('A.run', 'calls', 'app/Repo.java:Repo.find')],
+     source='JLS 14.3 (a local class may be a record class; its scope and shadowing are specified in 6.3 and 6.4)', since='16')
+case('java', 'local-interface', 'a local interface is a name of the rest of its block and hides a type of its name',
+     JAVA, {'app/Finder.java': 'package app;\n\npublic interface Finder {\n    int find();\n}\n', 'app/Other.java': 'package app;\n\npublic class Other {\n    public int find() {\n        return 2;\n    }\n}\n', 'app/A.java': 'package app;\n\npublic class A {\n    int run() {\n        interface Finder {\n            int find();\n        }\n        Finder f = () -> 3;\n        return f.find();\n    }\n}\n'},
+     [('A.run', 'calls', 'A.run.Finder.find')], [('A.run', 'calls', 'app/Finder.java:Finder.find')],
+     source='JLS 14.3 (a local interface is a nested interface immediately contained by a block; scope in 6.3, shadowing in 6.4)', since='16')
+case('java', 'java-enhanced-for-expression-outside-variable', "the iterated expression of an enhanced for is not in the loop variable's scope: the name is the field's there",
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item implements AutoCloseable {\n    public void close() {}\n    public void go() {}\n    public void only() {}\n    public boolean more() { return false; }\n    public Item next() { return this; }\n    public Item child() { return this; }\n}\n', 'app/Repo.java': 'package app;\n\npublic class Repo {\n    public void go() {}\n    public boolean more() { return false; }\n    public Item child() { return new Item(); }\n    public Item[] items() { return new Item[0]; }\n}\n', 'app/Loop.java': 'package app;\n\npublic class Loop {\n    Repo r = new Repo();\n    void m() {\n        for (Item r : r.items()) {\n            r.only();\n        }\n    }\n}\n'},
+     [('Loop.m', 'calls', 'app/Repo.java:Repo.items'), ('Loop.m', 'calls', 'app/Item.java:Item.only')], [('Loop.m', 'calls', 'app/Item.java:Item.items')],
+     source='JLS 14.14.2')
+case('java', 'java-for-init-variable-in-condition-and-update', "a for-init variable is the name in the loop's condition and update, hiding the field of its name",
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item implements AutoCloseable {\n    public void close() {}\n    public void go() {}\n    public void only() {}\n    public boolean more() { return false; }\n    public Item next() { return this; }\n    public Item child() { return this; }\n}\n', 'app/Repo.java': 'package app;\n\npublic class Repo {\n    public void go() {}\n    public boolean more() { return false; }\n    public Item child() { return new Item(); }\n    public Item[] items() { return new Item[0]; }\n}\n', 'app/Loop.java': 'package app;\n\npublic class Loop {\n    Repo r = new Repo();\n    void h() {\n        for (Item r = new Item(); r.more(); r = r.next()) {\n        }\n    }\n}\n'},
+     [('Loop.h', 'calls', 'app/Item.java:Item.more'), ('Loop.h', 'calls', 'app/Item.java:Item.next')], [('Loop.h', 'calls', 'app/Repo.java:Repo.more')],
+     source='JLS 14.14.1')
+case('java', 'java-switch-rule-block-local-not-shared', "a local of a switch rule's block is not visible in the other rules: the name there is the field",
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item implements AutoCloseable {\n    public void close() {}\n    public void go() {}\n    public void only() {}\n    public boolean more() { return false; }\n    public Item next() { return this; }\n    public Item child() { return this; }\n}\n', 'app/Repo.java': 'package app;\n\npublic class Repo {\n    public void go() {}\n    public boolean more() { return false; }\n    public Item child() { return new Item(); }\n    public Item[] items() { return new Item[0]; }\n}\n', 'app/Sw.java': 'package app;\n\npublic class Sw {\n    Repo v = new Repo();\n    void m(int k) {\n        switch (k) {\n            case 1 -> {\n                Item v = new Item();\n                v.only();\n            }\n            default -> {\n                v.go();\n            }\n        }\n    }\n}\n'},
+     [('Sw.m', 'calls', 'app/Item.java:Item.only'), ('Sw.m', 'calls', 'app/Repo.java:Repo.go')], [('Sw.m', 'calls', 'app/Item.java:Item.go')],
+     source='JLS 14.11.1', since='14')
+case('java', 'java-pattern-variable-after-negated-if', 'after `if (!(o instanceof T v)) return;` the name v is the pattern variable for the rest of the block',
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item implements AutoCloseable {\n    public void close() {}\n    public void go() {}\n    public void only() {}\n    public boolean more() { return false; }\n    public Item next() { return this; }\n    public Item child() { return this; }\n}\n', 'app/Repo.java': 'package app;\n\npublic class Repo {\n    public void go() {}\n    public boolean more() { return false; }\n    public Item child() { return new Item(); }\n    public Item[] items() { return new Item[0]; }\n}\n', 'app/Neg.java': 'package app;\n\npublic class Neg {\n    Repo r = new Repo();\n    void m(Object o) {\n        if (!(o instanceof Item r)) {\n            return;\n        }\n        r.only();\n    }\n}\n'},
+     [('Neg.m', 'calls', 'app/Item.java:Item.only'), ('Neg.m', 'references', 'app/Item.java:Item')], [('Neg.m', 'calls', 'app/Repo.java:Repo.only')],
+     source='JLS 6.3.2.2, 14.30.1', since='16')
+case('java', 'java-resource-seen-by-later-resource', "a later resource's initializer sees the earlier resource variable, hiding a field of its name",
+     JAVA, {'app/Item.java': 'package app;\n\npublic class Item implements AutoCloseable {\n    public void close() {}\n    public void go() {}\n    public void only() {}\n    public boolean more() { return false; }\n    public Item next() { return this; }\n    public Item child() { return this; }\n}\n', 'app/Repo.java': 'package app;\n\npublic class Repo {\n    public void go() {}\n    public boolean more() { return false; }\n    public Item child() { return new Item(); }\n    public Item[] items() { return new Item[0]; }\n}\n', 'app/Res.java': 'package app;\n\npublic class Res {\n    Repo a = new Repo();\n    void m() throws Exception {\n        try (Item a = new Item(); Item b = a.next()) {\n            b.only();\n        }\n    }\n}\n'},
+     [('Res.m', 'calls', 'app/Item.java:Item.next'), ('Res.m', 'calls', 'app/Item.java:Item.only')], [('Res.m', 'calls', 'app/Repo.java:Repo.next')],
+     source='JLS 14.20.3')
+
 def _run_scip(cases: list[dict[str, Any]], jobs: int) -> dict[str, dict[str, Any]]:
     def index(c: dict[str, Any]) -> tuple[str, dict[str, Any] | str]:
         tmp = tempfile.mkdtemp(prefix="conformance-")

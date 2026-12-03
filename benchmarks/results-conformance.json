@@ -1,6 +1,6 @@
 {
- "passed": 1518,
- "total": 1518,
+ "passed": 1629,
+ "total": 1698,
  "cases": [
   {
    "id": "python/module-function",
@@ -9106,6 +9106,1639 @@
   },
   {
    "id": "java/overload-by-a-lambda-s-shape",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/pattern-variable-after-a-negated-if",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/pattern-variable-not-in-the-else-branch",
+   "ok": false,
+   "missing": [
+    [
+     "U.run",
+     "calls",
+     "app/B.java:B.go"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/pattern-variable-in-a-conjunction",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/pattern-variable-in-a-disjunction",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/pattern-variable-in-a-conditional",
+   "ok": false,
+   "missing": [
+    [
+     "U.run",
+     "calls",
+     "app/B.java:B.go"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/pattern-variable-in-a-case-label",
+   "ok": false,
+   "missing": [
+    [
+     "U.run",
+     "calls",
+     "app/A.java:A.go"
+    ]
+   ],
+   "unwanted": [
+    [
+     "U.run",
+     "calls",
+     "app/B.java:B.go"
+    ]
+   ]
+  },
+  {
+   "id": "java/field-before-the-local-declaration",
+   "ok": false,
+   "missing": [
+    [
+     "U.run",
+     "calls",
+     "app/B.java:B.go"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/for-variable-ends-with-the-loop",
+   "ok": false,
+   "missing": [
+    [
+     "U.run",
+     "calls",
+     "app/B.java:B.go"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/catch-parameter-ends-with-the-block",
+   "ok": false,
+   "missing": [
+    [
+     "U.run",
+     "calls",
+     "app/Fail.java:Fail.go"
+    ]
+   ],
+   "unwanted": [
+    [
+     "U.run",
+     "calls",
+     "app/B.java:B.go"
+    ]
+   ]
+  },
+  {
+   "id": "java/sibling-loops-redeclare-a-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/lambda-parameter-hides-a-field",
+   "ok": false,
+   "missing": [
+    [
+     "U.run",
+     "calls",
+     "app/A.java:A.go"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/local-redeclared-in-a-nested-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/static-import-on-demand",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/single-static-import-before-on-demand",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/single-static-import-of-a-field-before-on-demand",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/own-field-before-static-import",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/static-import-of-an-inherited-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/static-import-of-a-member-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/single-type-import-of-a-member-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/type-import-on-demand-of-a-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/package-type-before-java-lang",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/class-type-parameter-hides-a-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/field-and-method-of-one-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/variable-obscures-a-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/field-before-member-type-in-a-qualified-name",
+   "ok": false,
+   "missing": [
+    [
+     "U.run",
+     "calls",
+     "app/Tool.java:Tool.go"
+    ]
+   ],
+   "unwanted": [
+    [
+     "U.run",
+     "calls",
+     "Outer.Inner.go"
+    ]
+   ]
+  },
+  {
+   "id": "java/package-qualified-field",
+   "ok": false,
+   "missing": [
+    [
+     "U.run",
+     "calls",
+     "lib/Item.java:Item.go"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/qualified-member-type-inherited",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/static-field-through-a-subclass",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/extends-names-a-member-type-of-the-class-around",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/extends-does-not-see-the-class-s-own-members",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/private-method-is-not-inherited",
+   "ok": false,
+   "missing": [
+    [
+     "U.Sub.run",
+     "calls",
+     "U.m"
+    ]
+   ],
+   "unwanted": [
+    [
+     "U.Sub.run",
+     "calls",
+     "U.Base.m"
+    ]
+   ]
+  },
+  {
+   "id": "java/outer-field",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/enum-constant-in-a-case-label",
+   "ok": false,
+   "missing": [
+    [
+     "U.run",
+     "reads",
+     "Color.RED"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/annotation-is-a-use-of-its-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/type-parameter-bound",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/array-creation-and-wildcard-bound",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/constructor-reference",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/local-class-hides-a-package-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/switch-group-local-scope",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/while-pattern-variable-body-only",
+   "ok": false,
+   "missing": [
+    [
+     "Wh.f",
+     "calls",
+     "app/Wh.java:Wh.Other.visit"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/anonymous-inherited-field-over-local",
+   "ok": false,
+   "missing": [
+    [
+     "An.f",
+     "writes",
+     "app/Base.java:Base.x"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/inherited-interface-member-class-over-outer",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/extends-clause-does-not-see-own-member-types",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/type-parameter-bound-gives-members",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/qualified-inner-class-creation",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/permits-clause-names-types",
+   "ok": false,
+   "missing": [
+    [
+     "Shape",
+     "references",
+     "app/Circle.java:Circle"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/private-method-not-inherited",
+   "ok": false,
+   "missing": [
+    [
+     "A.Inner.run",
+     "calls",
+     "A.size"
+    ]
+   ],
+   "unwanted": [
+    [
+     "A.Inner.run",
+     "calls",
+     "Base.size"
+    ]
+   ]
+  },
+  {
+   "id": "java/field-hides-inherited-field",
+   "ok": false,
+   "missing": [
+    [
+     "A.viaSuper",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/private-field-not-inherited",
+   "ok": false,
+   "missing": [
+    [
+     "A.Inner.run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "A.Inner.run",
+     "calls",
+     "Other.find"
+    ]
+   ]
+  },
+  {
+   "id": "java/constant-inherited-by-two-paths",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/parameter-hides-field",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/static-method-hiding-by-declared-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/override-one-overload-inherit-the-other",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/concrete-superclass-method-before-abstract-interface-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/abstract-class-inherits-interface-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/covariant-return-of-an-override",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/member-type-hides-inherited-member-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/interface-member-type-inherited",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/constructor-overload-by-arity",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/alternate-constructor-call-by-arguments",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/method-named-like-its-class",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Box.make",
+     "calls",
+     "app/Box.java:Box.Box@4"
+    ]
+   ]
+  },
+  {
+   "id": "java/enum-constant-argument-picks-constructor",
+   "ok": false,
+   "missing": [
+    [
+     "Level.LOW",
+     "calls",
+     "app/Level.java:Level.Level@7"
+    ],
+    [
+     "Level.HIGH",
+     "calls",
+     "app/Level.java:Level.Level@10"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/enum-constant-body-inherits-the-enum-members",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/switch-case-label-is-an-enum-constant",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/record-component-field-and-accessor",
+   "ok": false,
+   "missing": [
+    [
+     "Pair.go",
+     "calls",
+     "Repo.find"
+    ],
+    [
+     "A.accessor",
+     "calls",
+     "Other.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/local-variable-does-not-hide-a-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/interface-static-method-not-inherited",
+   "ok": false,
+   "missing": [
+    [
+     "A.Inner.run",
+     "calls",
+     "A.make"
+    ]
+   ],
+   "unwanted": [
+    [
+     "A.Inner.run",
+     "calls",
+     "Maker.make"
+    ]
+   ]
+  },
+  {
+   "id": "java/interface-field-hides-superinterface-field",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/interface-qualified-super-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/overriding-default-method-wins-over-its-overridden",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/annotation-element-type-and-default",
+   "ok": false,
+   "missing": [
+    [
+     "Ann.mode",
+     "references",
+     "Mode"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/annotation-names-a-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/annotation-element-value-names-a-constant",
+   "ok": false,
+   "missing": [
+    [
+     "A.g",
+     "reads",
+     "A.MAX"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/lambda-parameter-typed-by-function-type",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/array-members-are-no-project-members",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/inherited-member-type-by-subclass-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/inherited-static-method-by-subclass-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/qualified-type-is-an-inherited-member-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/type-variable-members-are-its-bound-s",
+   "ok": false,
+   "missing": [
+    [
+     "Test.test",
+     "calls",
+     "I.mI"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/class-type-parameter-hides-an-inherited-member-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/wildcard-upper-bound-gives-the-members",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/supertype-arguments-bind-an-inherited-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/raw-type-member-is-erased-to-the-bound",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/intersection-cast-has-the-members-of-each-type",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "Beta.beta"
+    ],
+    [
+     "A.run",
+     "references",
+     "Beta"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/array-of-a-subtype-is-an-array-of-the-supertype",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/variable-arity-most-specific-by-element-type",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "U.run",
+     "calls",
+     "app/U.java:U.f@4"
+    ]
+   ]
+  },
+  {
+   "id": "java/byte-widens-to-short-before-int",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/char-widens-to-int-before-long",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/superinterface-of-a-superinterface-is-a-supertype",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/variable-is-searched-by-its-declared-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/static-method-through-a-variable-is-its-declared-type-s",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/array-component-is-the-element-type",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "Item.label"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/exception-parameter-is-its-declared-type",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "AppException.code"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/lambda-parameter-is-its-declared-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/lambda-parameter-is-the-function-type-s",
+   "ok": false,
+   "missing": [
+    [
+     "A.make",
+     "calls",
+     "Item.label"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/boxed-argument-takes-subtyping-before-unboxing",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/boxing-then-widening-picks-the-most-specific-box",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/no-implicit-narrowing-of-a-constant-in-a-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/super-method-is-found-up-the-superclasses",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/interface-super-call-is-the-default-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/qualified-super-call-is-the-enclosing-class-s-superclass",
+   "ok": false,
+   "missing": [
+    [
+     "Sub.In.go",
+     "calls",
+     "Sup.foo"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Sub.In.go",
+     "calls",
+     "Sub.foo"
+    ]
+   ]
+  },
+  {
+   "id": "java/enclosing-class-is-not-searched-when-the-inner-class-has-the-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/private-method-of-the-base-is-not-a-member",
+   "ok": false,
+   "missing": [
+    [
+     "Outer.Inner.run",
+     "calls",
+     "Outer.helper"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Outer.Inner.run",
+     "calls",
+     "Base.helper"
+    ]
+   ]
+  },
+  {
+   "id": "java/private-method-is-no-candidate-of-the-subclass",
+   "ok": false,
+   "missing": [
+    [
+     "Test.run",
+     "calls",
+     "Test.two"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Test.run",
+     "calls",
+     "Doubler.two"
+    ]
+   ]
+  },
+  {
+   "id": "java/private-field-of-the-base-is-not-a-member",
+   "ok": false,
+   "missing": [
+    [
+     "Outer.Inner.run",
+     "reads",
+     "Outer.x"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Outer.Inner.run",
+     "reads",
+     "Base.x"
+    ]
+   ]
+  },
+  {
+   "id": "java/explicit-type-arguments-count-selects-the-generic-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/single-static-import-hides-the-on-demand-ones-of-its-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/overloads-are-of-the-class-and-what-it-inherits",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/override-is-the-method-found",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/most-specific-needs-every-parameter-no-less-specific",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/variable-arity-method-is-fixed-arity-in-the-first-phase",
+   "ok": false,
+   "missing": [
+    [
+     "U.run",
+     "calls",
+     "app/U.java:U.m@8"
+    ]
+   ],
+   "unwanted": [
+    [
+     "U.run",
+     "calls",
+     "app/U.java:U.m@4"
+    ]
+   ]
+  },
+  {
+   "id": "java/class-method-is-chosen-over-an-abstract-interface-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/default-method-of-the-subinterface-overrides",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "J.name"
+    ]
+   ],
+   "unwanted": [
+    [
+     "A.run",
+     "calls",
+     "I.name"
+    ]
+   ]
+  },
+  {
+   "id": "java/private-method-is-not-overridden",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/member-of-a-local-class-hides-the-enclosing-local",
+   "ok": false,
+   "missing": [
+    [
+     "A.run.L.get",
+     "reads",
+     "Base.count"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/constructor-overloads-by-argument-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/interface-static-not-inherited",
+   "ok": false,
+   "missing": [
+    [
+     "Outer.Inner.run",
+     "calls",
+     "app/Outer.java:Outer.helper"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Outer.Inner.run",
+     "calls",
+     "app/I.java:I.helper"
+    ]
+   ]
+  },
+  {
+   "id": "java/class-method-before-interface-default",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/call-on-anonymous-class-creation",
+   "ok": false,
+   "missing": [
+    [
+     "U.run",
+     "calls",
+     "app/U.java:U.run.Object.hi"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/boxing-then-widening-reference",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/unboxing-then-widening-primitive",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "U.run",
+     "calls",
+     "app/U.java:U.g@4"
+    ]
+   ]
+  },
+  {
+   "id": "java/this-is-a-value-of-the-class-around",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/parenthesized-receiver",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/anonymous-class-inherited-method-before-enclosing",
+   "ok": false,
+   "missing": [
+    [
+     "Host.run",
+     "calls",
+     "app/Base.java:Base.helper"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/constructor-overload-by-argument-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/qualified-instance-creation-names-a-member-of-the-outer-type",
+   "ok": false,
+   "missing": [
+    [
+     "Host.run",
+     "calls",
+     "app/Outer.java:Outer.Inner"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Host.run",
+     "calls",
+     "app/Inner.java:Inner"
+    ]
+   ]
+  },
+  {
+   "id": "java/array-creation-element-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/array-access-gives-the-element-type",
+   "ok": false,
+   "missing": [
+    [
+     "Host.run",
+     "calls",
+     "app/Item.java:Item.size"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/field-access-uses-the-static-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/super-field-is-the-superclass-field-the-class-hides",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/this-selects-the-field-over-the-parameter",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/method-reference-super",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/method-reference-on-a-variable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/increment-writes-and-reads-the-field",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/intersection-cast-names-both-types",
+   "ok": false,
+   "missing": [
+    [
+     "Host.run",
+     "references",
+     "app/Sized.java:Sized"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/conditional-of-one-type-gives-its-members",
+   "ok": false,
+   "missing": [
+    [
+     "Host.run",
+     "calls",
+     "app/Item.java:Item.size"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/assignment-to-a-field-of-a-variable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/compound-assignment-writes-a-field-of-the-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/lambda-declared-parameter-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/lambda-body-does-not-see-the-functional-interface",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/type-variable-member-is-the-bound-s",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/static-method-through-an-instance",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/pattern-binding-in-the-false-branch-of-a-conditional",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/a-name-written-as-a-call-is-a-method-whatever-field-it-shares",
+   "ok": false,
+   "missing": [
+    [
+     "Host.run",
+     "calls",
+     "app/Host.java:Host.size@6"
+    ],
+    [
+     "Host.get",
+     "reads",
+     "app/Host.java:Host.size@4"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/static-member-through-subclass-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/chained-field-assignment-writes-the-last",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/this-in-a-lambda-is-the-enclosing-instance",
+   "ok": false,
+   "missing": [
+    [
+     "U.go",
+     "calls",
+     "app/U.java:U.ping"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/anonymous-class-inherited-field-hides-a-local",
+   "ok": false,
+   "missing": [
+    [
+     "U.go.Base.twice",
+     "reads",
+     "app/Base.java:Base.size"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/interface-super-method-reference",
+   "ok": false,
+   "missing": [
+    [
+     "U.go",
+     "references",
+     "app/Greeter.java:Greeter.hi"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/switch-pattern-binding-hides-a-field",
+   "ok": false,
+   "missing": [
+    [
+     "U.go",
+     "calls",
+     "app/Item.java:Item.size"
+    ],
+    [
+     "U.go",
+     "references",
+     "app/Item.java:Item"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/record-pattern-binding-hides-a-field",
+   "ok": false,
+   "missing": [
+    [
+     "U.go",
+     "calls",
+     "app/Item.java:Item.size"
+    ]
+   ],
+   "unwanted": [
+    [
+     "U.go",
+     "reads",
+     "app/U.java:U.item"
+    ]
+   ]
+  },
+  {
+   "id": "java/for-each-var",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/try-resource-var",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "app/Repo.java:Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/var-method-result",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/var-generic-initializer",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "app/Repo.java:Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/declarator-brackets",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "app/Repo.java:Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/multiple-declarators",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/local-scope-starts-at-declaration",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "app/Other.java:Other.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/block-ends-scope",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "app/Other.java:Other.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/for-init-scope",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "app/Other.java:Other.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/for-each-scope",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "app/Other.java:Other.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/switch-group-scope",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/switch-group-scope-hides-field",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/catch-parameter-scope",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "app/Err.java:Err.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/multi-catch-members",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "app/Base.java:Base.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/try-resource-scope",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "app/Other.java:Other.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/try-resource-existing-variable",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "reads",
+     "A.res"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/switch-enum-constant-label",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/switch-pattern-variable",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "app/Repo.java:Repo.find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "A.run",
+     "calls",
+     "app/Other.java:Other.find"
+    ]
+   ]
+  },
+  {
+   "id": "java/record-pattern-nested-var",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "app/Repo.java:Repo.find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "A.run",
+     "calls",
+     "app/Other.java:Other.find"
+    ]
+   ]
+  },
+  {
+   "id": "java/record-pattern-type-use",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "app/Other.java:Other.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/pattern-variable-scope-negation",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "app/Other.java:Other.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/local-before-declaration",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "app/Repo.java:Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/local-record",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/local-interface",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/java-enhanced-for-expression-outside-variable",
+   "ok": false,
+   "missing": [
+    [
+     "Loop.m",
+     "calls",
+     "app/Repo.java:Repo.items"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "java/java-for-init-variable-in-condition-and-update",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/java-switch-rule-block-local-not-shared",
+   "ok": false,
+   "missing": [
+    [
+     "Sw.m",
+     "calls",
+     "app/Repo.java:Repo.go"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Sw.m",
+     "calls",
+     "app/Item.java:Item.go"
+    ]
+   ]
+  },
+  {
+   "id": "java/java-pattern-variable-after-negated-if",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "java/java-resource-seen-by-later-resource",
    "ok": true,
    "missing": [],
    "unwanted": []
