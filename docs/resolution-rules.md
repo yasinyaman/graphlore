@@ -25,7 +25,7 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-03 with graphlore-engine 0.5.82: **1754 of 1823 rules hold**
+Measured 2026-12-03 with graphlore-engine 0.5.82: **1790 of 1823 rules hold**
 (356 of the first 406 with 0.5.45). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
@@ -162,7 +162,7 @@ Nine of the Java cases came from what scip-java contradicted on gson
 
 ## The rules
 
-### python (112 of 177)
+### python (148 of 177)
 
 The Python Language Reference, 'Naming and binding' (4.2) and 'The import system'.
 
@@ -228,13 +228,13 @@ Found by: the specification 36, a compiler 7, comparison 0, the grammar 1, the l
 | a default value and a decorator written on a method are evaluated in the class body, where a class attribute / function of that name hides the module's | `python-method-default-and-decorator-read-class-scope` | – | **no**: no C.m -reads-> C.DEFAULT; C.m -references-> C.deco has C.m -reads-> a.py:DEFAULT; C.m -references-> a.py:deco |
 | pkg/__init__.py wins over pkg.py for `import pkg` in the same directory | `package-beats-module-of-same-name` | – | **no**: no main.py:run -calls-> pkg/__init__.py:f has main.py:run -calls-> pkg.py:f |
 | `import ns` is ns.py when ns/ is a directory with no __init__.py | `module-beats-namespace-directory` | 3.3– | yes |
-| an assignment expression `(h := Maker())` binds h in the current block, so it hides a function of its name there | `walrus-binds-a-local` | 3.8– | **no**: no run -calls-> Maker.make |
+| an assignment expression `(h := Maker())` binds h in the current block, so it hides a function of its name there | `walrus-binds-a-local` | 3.8– | yes |
 | a `for` loop target binds the name in the block: it hides a function of its name in the whole function | `for-target-hides-function` | – | yes |
 | the names after `as` in `with` and `except` bind in the block and hide a function of their name there | `as-target-hides-function` | – | yes |
-| a capture pattern of a `match` case binds its name in the block, hiding a function of its name | `match-capture-hides-function` | 3.10– | **no**: has run -calls-> helper |
+| a capture pattern of a `match` case binds its name in the block, hiding a function of its name | `match-capture-hides-function` | 3.10– | yes |
 | a `type X = ...` statement binds X in its block: it is a definition other code names | `type-statement-binds-its-name` | 3.12– | **no**: no run -references-> Point |
-| a name that is the target of a `del` is bound in the block, so it is local to all of it | `del-target-is-local` | – | **no**: has run -calls-> helper |
-| a comprehension's iteration variable is a name of the comprehension only: after it the name is the enclosing scope's | `comprehension-variable-does-not-leak` | – | **no**: no run -calls-> Thing.go |
+| a name that is the target of a `del` is bound in the block, so it is local to all of it | `del-target-is-local` | – | yes |
+| a comprehension's iteration variable is a name of the comprehension only: after it the name is the enclosing scope's | `comprehension-variable-does-not-leak` | – | yes |
 | a module-level definition is found before the builtins namespace | `module-function-shadows-builtin` | – | yes |
 | `nonlocal x` names the binding of the nearest enclosing function that has one | `nonlocal-nearest-binding` | – | yes |
 | in a class body a comprehension's outermost iterable is read in the class scope, its element expression is not: there a name is the global one | `class-comprehension-skips-class-scope` | – | **no**: no A -calls-> Thing.items has A -calls-> Other.items |
@@ -251,8 +251,8 @@ Found by: the specification 36, a compiler 7, comparison 0, the grammar 1, the l
 | each identifier of a target list is bound, to its item of the value | `tuple-unpacking-binds-each-target` | – | yes |
 | `a = b = value` binds the value to every target | `chained-assignment-binds-every-target` | – | yes |
 | an augmented assignment target is a binding: `counter += 1` in a function with no `global` makes counter local | `augmented-assignment-makes-a-local` | – | yes |
-| a name annotated in a function (`conf: Maker`, no value) is local to it and has the annotated type | `annotation-alone-makes-a-local` | – | **no**: no run -calls-> Maker.make has run -calls-> Other.make |
-| an assignment expression inside a comprehension binds its target in the containing function, not in the comprehension | `walrus-in-comprehension-binds-outside` | 3.8– | **no**: no run -calls-> Maker.make |
+| a name annotated in a function (`conf: Maker`, no value) is local to it and has the annotated type | `annotation-alone-makes-a-local` | – | yes |
+| an assignment expression inside a comprehension binds its target in the containing function, not in the comprehension | `walrus-in-comprehension-binds-outside` | 3.8– | yes |
 | a `__name` written in a class body is the private name of that class, so a call in A reaches A's method, not the same-spelled one of a subclass | `python-private-name-mangling` | – | yes |
 | a type parameter's bound names a class defined after the function (lazy evaluation) | `python-type-param-bound-lazy` | 3.12– | yes |
 | a function defined in a package's `__init__.py` is a name of the package: `from pkg import helper` and `pkg.helper()` are that definition | `package-init-definition` | – | yes |
@@ -290,61 +290,61 @@ Found by: the specification 36, a compiler 7, comparison 0, the grammar 1, the l
 | a `type` statement's value is read in its own annotation scope: `Item` in `type Items[T] = list[T] \| Item` is the module class, `T` is the alias's type parameter, not the module class T | `type-statement-names-its-value` | 3.12– | **no**: no Items -references-> Item |
 | a method's default value is evaluated in the class body: `n=LIMIT` is the class attribute A.LIMIT, not the module's LIMIT | `method-default-reads-class-attribute` | – | **no**: no A.f -reads-> A.LIMIT has A.f -reads-> m.py:LIMIT |
 | a private name (`__helper`) is mangled with its class: Base's and Derived's are two attributes, so the base's does not dispatch to the derived one | `private-name-is-not-overridden` | – | **no**: has Base.__helper -dispatches_to-> Derived.__helper |
-| a comprehension's target hides a parameter of its name inside the comprehension only: after it the parameter's own type is the receiver | `comprehension-target-hides-outer-local` | – | **no**: no run -calls-> Repo.find |
-| `[helper for helper in xs]` binds helper in the comprehension only: a later `helper()` is the module's function | `comprehension-target-does-not-leak` | – | **no**: no run -calls-> helper |
+| a comprehension's target hides a parameter of its name inside the comprehension only: after it the parameter's own type is the receiver | `comprehension-target-hides-outer-local` | – | yes |
+| `[helper for helper in xs]` binds helper in the comprehension only: a later `helper()` is the module's function | `comprehension-target-does-not-leak` | – | yes |
 | in a class body the leftmost iterable of a comprehension is read in the class scope: `helper()` there is the class's helper, not the module's | `comprehension-iterable-in-enclosing-scope` | – | **no**: no A -calls-> A.helper has A -calls-> a.py:helper |
 | the element of a comprehension in a class body does not see the class's names: `tag()` there is the module's | `comprehension-body-skips-class-scope` | – | yes |
 | in `[leaf.find() for g in groups for leaf in g.leaves]` the second iterable is typed by the first target | `comprehension-later-clause-sees-target` | – | yes |
-| `(last := x)` in a comprehension binds `last` in the enclosing function: `last()` there is no call of the module's `last` | `assignment-expression-binds-enclosing-function` | 3.8– | **no**: has run -calls-> last |
+| `(last := x)` in a comprehension binds `last` in the enclosing function: `last()` there is no call of the module's `last` | `assignment-expression-binds-enclosing-function` | 3.8– | yes |
 | a generator expression's variable over `list[T]` is a T | `generator-expression-variable` | – | yes |
 | `handler = Repo.find` refers to Repo's method | `method-named-as-value` | – | yes |
 | `repos[0]` over `list[Repo]` and `byname['a']` over `dict[str, Repo]` are Repos | `subscript-of-annotated-collection` | – | yes |
 | `Stack[int]()` constructs Stack, and its result has Stack's methods | `subscripted-class-call` | – | **no**: no run -calls-> Stack; run -calls-> Stack.push |
-| a subscription of a typed value calls its class's __getitem__ | `subscription-is-__getitem__` | – | **no**: no run -calls-> Money.__getitem__ |
-| `a[0] = 1` on a typed value calls its class's __setitem__ | `subscript-assignment-is-__setitem__` | – | **no**: no run -calls-> Money.__setitem__ |
+| a subscription of a typed value calls its class's __getitem__ | `subscription-is-__getitem__` | – | yes |
+| `a[0] = 1` on a typed value calls its class's __setitem__ | `subscript-assignment-is-__setitem__` | – | yes |
 | the `b` of `f(a=1, b=2)` names a parameter: it is no reference to a module function `b` | `keyword-argument-name-is-no-use` | – | **no**: has run -indirect_call-> b |
-| a binary operator on a typed value calls its class's method (`a + a` is Money.__add__) | `binary-operator-is-__add__` | – | **no**: no run -calls-> Money.__add__ |
-| an order comparison of a typed value calls its class's __lt__ | `comparison-is-__lt__` | – | **no**: no run -calls-> Money.__lt__ |
-| `1 in a` on a typed value calls its class's __contains__ | `in-operator-is-__contains__` | – | **no**: no run -calls-> Money.__contains__ |
-| a class with __iter__ and __getitem__ but no __contains__: `in` iterates through __iter__, not __getitem__ | `in-operator-falls-back-to-__iter__` | – | **no**: no run -calls-> Bag.__iter__ |
+| a binary operator on a typed value calls its class's method (`a + a` is Money.__add__) | `binary-operator-is-__add__` | – | yes |
+| an order comparison of a typed value calls its class's __lt__ | `comparison-is-__lt__` | – | yes |
+| `1 in a` on a typed value calls its class's __contains__ | `in-operator-is-__contains__` | – | yes |
+| a class with __iter__ and __getitem__ but no __contains__: `in` iterates through __iter__, not __getitem__ | `in-operator-falls-back-to-__iter__` | – | yes |
 | the default `size()` of `lambda size=size(): ...` is the module's function, read outside the lambda where the parameter is not yet a name | `lambda-default-in-enclosing-scope` | – | **no**: no run -calls-> size |
 | `lambda: repo.find()` reads the enclosing function's local `repo`, a Repo | `lambda-sees-enclosing-local` | – | yes |
 | `key = lambda self: helper()` in a class body calls the module's helper, not the class's method of the name | `lambda-in-class-skips-class-scope` | – | yes |
-| a name bound by unpacking a tuple of constructions has the type of its own element | `tuple-unpacking-names-each-value` | – | **no**: no run -calls-> Repo.find |
-| the unstarred name of `first, *rest = repos` is an element of `list[Repo]` | `starred-unpacking-element` | – | **no**: no run -calls-> Repo.find |
-| calling a typed instance calls its class's __call__ | `instance-call-is-__call__` | – | **no**: no run -calls-> Money.__call__ |
-| a `for` over a typed value calls its class's __iter__ | `for-loop-is-__iter__` | – | **no**: no run -calls-> Money.__iter__ |
-| `p + m` where Plain has no __add__ calls Money.__radd__ | `reflected-operator-is-__radd__` | – | **no**: no run -calls-> Money.__radd__ |
-| `m += n` calls Money.__iadd__, not __add__, when both exist | `augmented-assignment-is-__iadd__` | – | **no**: no run -calls-> Money.__iadd__ |
-| awaiting a typed value calls its class's __await__ | `await-is-__await__` | 3.5– | **no**: no run -calls-> Money.__await__ |
-| an `async for` over a typed value calls its class's __aiter__ | `async-for-is-__aiter__` | 3.5– | **no**: no run -calls-> Money.__aiter__ |
-| `await load()` of `async def load() -> Repo` is a Repo | `await-gives-the-annotated-result` | – | **no**: no run -calls-> Repo.find |
-| `async for r in repos()` over an `AsyncIterator[Repo]` generator types r as Repo | `async-generator-element-type` | – | **no**: no run -calls-> Repo.find |
-| `for r in box` where `Box.__iter__ -> Iterator[Repo]` types r as Repo | `iter-annotation-gives-the-element` | – | **no**: no run -calls-> Repo.find |
-| `b[0].find()` with `Box.__getitem__ -> Repo` is Repo.find | `getitem-annotation-gives-the-result` | – | **no**: no run -calls-> Repo.find |
-| `(b + b).find()` with `Box.__add__ -> Repo` is Repo.find | `operator-result-is-the-annotated-result` | – | **no**: no run -calls-> Repo.find |
-| `for i, r in enumerate(repos)` types r by the element of repos | `enumerate-pair-unpacking` | – | **no**: no run -calls-> Repo.find |
-| `for r in repos[1:]` over `list[Repo]` types r as Repo | `slice-keeps-the-element-type` | – | **no**: no run -calls-> Repo.find |
+| a name bound by unpacking a tuple of constructions has the type of its own element | `tuple-unpacking-names-each-value` | – | yes |
+| the unstarred name of `first, *rest = repos` is an element of `list[Repo]` | `starred-unpacking-element` | – | yes |
+| calling a typed instance calls its class's __call__ | `instance-call-is-__call__` | – | yes |
+| a `for` over a typed value calls its class's __iter__ | `for-loop-is-__iter__` | – | yes |
+| `p + m` where Plain has no __add__ calls Money.__radd__ | `reflected-operator-is-__radd__` | – | yes |
+| `m += n` calls Money.__iadd__, not __add__, when both exist | `augmented-assignment-is-__iadd__` | – | yes |
+| awaiting a typed value calls its class's __await__ | `await-is-__await__` | 3.5– | yes |
+| an `async for` over a typed value calls its class's __aiter__ | `async-for-is-__aiter__` | 3.5– | yes |
+| `await load()` of `async def load() -> Repo` is a Repo | `await-gives-the-annotated-result` | – | yes |
+| `async for r in repos()` over an `AsyncIterator[Repo]` generator types r as Repo | `async-generator-element-type` | – | yes |
+| `for r in box` where `Box.__iter__ -> Iterator[Repo]` types r as Repo | `iter-annotation-gives-the-element` | – | yes |
+| `b[0].find()` with `Box.__getitem__ -> Repo` is Repo.find | `getitem-annotation-gives-the-result` | – | yes |
+| `(b + b).find()` with `Box.__add__ -> Repo` is Repo.find | `operator-result-is-the-annotated-result` | – | yes |
+| `for i, r in enumerate(repos)` types r by the element of repos | `enumerate-pair-unpacking` | – | yes |
+| `for r in repos[1:]` over `list[Repo]` types r as Repo | `slice-keeps-the-element-type` | – | yes |
 | a module-level `def filter` hides the builtin `filter` in its module; another module's `filter` call is the builtin | `module-definition-hides-a-builtin` | – | yes |
 | `tool()` in a class body inside `make` is make's local `tool`, not the module's | `class-body-sees-the-enclosing-function` | – | yes |
 | in `[repo for repo in repo.find()]` the iterable's `repo` is the enclosing parameter | `comprehension-iterable-before-its-own-target` | – | yes |
 | a name a `for` target binds is local to the function: calling it is no call of the module's function of that name | `for-target-hides` | – | yes |
 | `except Failure as e:` binds e to a Failure: `e.describe()` is Failure's method | `except-target-is-the-caught-type` | – | yes |
 | `except* E as eg:` and `except* (A, B):` name the types matched | `except-star-clause` | 3.11– | yes |
-| `with Manager() as r:` binds r to what `Manager.__enter__` returns, so `r.find()` is that type's method, never the manager's own `find` | `with-target-is-the-enter-result` | – | **no**: no run -calls-> Repo.find has run -calls-> Manager.find |
-| `with A() as a, B() as b:` binds a and b each to its own manager's __enter__ result | `with-items-bind-each-target` | – | **no**: no run -calls-> Repo.find; run -calls-> Cache.get |
-| a name a `case` pattern captures is local to the function: calling it is no call of the module's function of that name | `match-capture-hides` | 3.10– | **no**: has run -calls-> helper |
-| an `as` pattern binds the subject, narrowed by the class pattern, and the guard and the block use it | `match-as-pattern-and-guard` | 3.10– | **no**: no run -calls-> Circle.big; run -calls-> Circle.area |
+| `with Manager() as r:` binds r to what `Manager.__enter__` returns, so `r.find()` is that type's method, never the manager's own `find` | `with-target-is-the-enter-result` | – | yes |
+| `with A() as a, B() as b:` binds a and b each to its own manager's __enter__ result | `with-items-bind-each-target` | – | yes |
+| a name a `case` pattern captures is local to the function: calling it is no call of the module's function of that name | `match-capture-hides` | 3.10– | yes |
+| an `as` pattern binds the subject, narrowed by the class pattern, and the guard and the block use it | `match-as-pattern-and-guard` | 3.10– | yes |
 | `case Circle(radius=r):` is a reference to the class Circle | `match-class-pattern-names-the-class` | 3.10– | yes |
 | `case Mode.FAST:` is a use of Mode, not of another enum with a member of that name | `match-value-pattern-names-the-enum` | 3.10– | yes |
 | `case Holder(a, b):` binds a and b to the attributes `__match_args__` lists, so `a.find()` is the first attribute's type's method | `match-args-types-positional-captures` | 3.10– | **no**: no run -calls-> Repo.find; run -calls-> Other.find |
-| `async with Manager() as r:` binds r to what `Manager.__aenter__` returns, so `r.find()` is that type's method, never the manager's own | `async-with-target-is-the-aenter-result` | – | **no**: no run -calls-> Repo.find has run -calls-> Manager.find |
+| `async with Manager() as r:` binds r to what `Manager.__aenter__` returns, so `r.find()` is that type's method, never the manager's own | `async-with-target-is-the-aenter-result` | – | yes |
 | `await fetch()` is a call of the `async def fetch` | `await-calls-the-coroutine-function` | – | yes |
-| a loop variable of `async for` over `AsyncIterator[T]` is a T | `async-for-over-annotated-iterator` | – | **no**: no run -calls-> Repo.find |
+| a loop variable of `async for` over `AsyncIterator[T]` is a T | `async-for-over-annotated-iterator` | – | yes |
 | `make()` of a function whose `return` constructs a Repo has Repo's methods, with no annotation | `unannotated-return-types-the-call` | – | yes |
 | a loop variable over the call of a generator function annotated `Iterator[T]` is a T | `for-over-a-generator-call` | – | yes |
 | `raise NotFound from Original` is a reference to NotFound and to Original | `raise-from-names-both` | – | yes |
-| in a match statement a bare name pattern binds a local (it does not read the imported constant of that name), while a dotted name pattern reads the attribute | `python-match-bare-name-captures-dotted-name-reads` | 3.10– | **no**: no classify -reads-> consts.py:LIMIT has classify -reads-> consts.py:LOW |
+| in a match statement a bare name pattern binds a local (it does not read the imported constant of that name), while a dotted name pattern reads the attribute | `python-match-bare-name-captures-dotted-name-reads` | 3.10– | **no**: no classify -reads-> consts.py:LIMIT |
 | the class named by a dotted class pattern is the class of the imported module, not a same-named class elsewhere | `python-class-pattern-dotted-class` | 3.10– | **no**: no describe -references-> shapes.py:Circle |
 | the call after `yield from` is bound by the ordinary name resolution: the imported function | `python-yield-from-call-binds-import` | – | yes |
 
@@ -2111,4 +2111,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-1754 of 1823 rules hold
+1790 of 1823 rules hold

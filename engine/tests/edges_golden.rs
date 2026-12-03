@@ -6562,3 +6562,52 @@ fn java_variable_arity_phases_unboxing_and_a_method_named_like_its_class() {
     // `new U()` calls no method named U
     assert_eq!(got.iter().filter(|(_, t)| t == "app_u_u_u").count(), 1, "{got:#?}");
 }
+
+#[test]
+fn python_bindings_and_the_special_methods_the_language_calls() {
+    let got = call_ids(
+        "py-protocols",
+        &[(
+            "a.py",
+            "class Repo:\n    def find(self):\n        return 1\n\n\nclass Other:\n    def find(self):\n        return 2\n\n\nclass Money:\n    def __add__(self, o):\n        return self\n\n    def __iadd__(self, o):\n        return self\n\n    def __contains__(self, x):\n        return True\n\n    def __getitem__(self, i):\n        return self\n\n    def __iter__(self):\n        return iter(())\n\n    def __call__(self):\n        return self\n\n\nclass Plain:\n    pass\n\n\nclass Back:\n    def __radd__(self, o):\n        return self\n\n\nclass Manager:\n    def __enter__(self) -> Repo:\n        return Repo()\n\n    def __exit__(self, *a):\n        return False\n\n    def find(self):\n        return 3\n\n\nitem = Other()\n\n\ndef helper():\n    return 0\n\n\ndef ops(m: Money, n: Money, p: Plain, b: Back):\n    m + n\n    m += n\n    1 in m\n    m[0]\n    m()\n    p + b\n    for x in m:\n        pass\n\n\ndef binds(rs: list[Repo], v):\n    if (h := Repo()):\n        h.find()\n    [item.find() for item in rs]\n    item.find()\n    with Manager() as r:\n        r.find()\n    match v:\n        case [helper]:\n            helper()\n",
+        )],
+    );
+    let has = |s: &str, t: &str| got.contains(&(s.to_string(), t.to_string()));
+    for t in [
+        "a_money_add",
+        "a_money_iadd",
+        "a_money_contains",
+        "a_money_getitem",
+        "a_money_call",
+        "a_back_radd",
+        "a_money_iter",
+    ] {
+        assert!(has("ops()", t), "{t}: {got:#?}");
+    }
+    // `m += n` takes `__iadd__`, never `__add__` twice over; Plain has no
+    // `__add__`, so `p + b` is Back's `__radd__`
+    for t in ["a_repo_find", "a_other_find"] {
+        assert!(has("binds()", t), "{t}: {got:#?}");
+    }
+    // (`with … as r` is `__enter__`'s Repo, never the manager's own find;
+    // a captured `helper` is a local, no call of the module's function)
+    assert!(!has("binds()", "a_manager_find"), "{got:#?}");
+    assert!(!has("binds()", "a_helper"), "{got:#?}");
+}
+
+#[test]
+fn python_results_of_await_iteration_subscription_and_unpacking() {
+    let got = call_ids(
+        "py-results",
+        &[(
+            "a.py",
+            "from typing import AsyncIterator, Iterator\n\n\nclass Repo:\n    def find(self):\n        return 1\n\n\nclass Other:\n    def find(self):\n        return 2\n\n\nclass Box:\n    def __iter__(self) -> Iterator[Repo]:\n        return iter([])\n\n    def __getitem__(self, i: int) -> Repo:\n        return Repo()\n\n    def __add__(self, o: 'Box') -> Repo:\n        return Repo()\n\n\nasync def load() -> Repo:\n    return Repo()\n\n\nasync def f1():\n    r = await load()\n    r.find()\n\n\ndef f2(b: Box):\n    for x in b:\n        x.find()\n\n\ndef f3(b: Box):\n    b[0].find()\n\n\ndef f4(b: Box):\n    (b + b).find()\n\n\ndef f5(rs: list[Repo]):\n    for i, y in enumerate(rs):\n        y.find()\n\n\ndef f6(rs: list[Repo]):\n    for z in rs[1:]:\n        z.find()\n\n\ndef f7():\n    a, _ = Repo(), Other()\n    a.find()\n\n\ndef f8(rs: list[Repo]):\n    first, *rest = rs\n    first.find()\n\n\nasync def f9(it: AsyncIterator[Repo]):\n    async for w in it:\n        w.find()\n",
+        )],
+    );
+    // (`await`, `__iter__`, `__getitem__`, `__add__`, `enumerate`, a slice,
+    // a tuple of values, a starred target, `async for`: each a Repo)
+    for f in ["f1()", "f2()", "f3()", "f4()", "f5()", "f6()", "f7()", "f8()", "f9()"] {
+        assert!(got.contains(&(f.to_string(), "a_repo_find".to_string())), "{f}: {got:#?}");
+        assert!(!got.contains(&(f.to_string(), "a_other_find".to_string())), "{f}: {got:#?}");
+    }
+}

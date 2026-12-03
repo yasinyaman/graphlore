@@ -1,5 +1,5 @@
 {
- "passed": 1754,
+ "passed": 1790,
  "total": 1823,
  "cases": [
   {
@@ -10303,14 +10303,8 @@
   },
   {
    "id": "python/walrus-binds-a-local",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Maker.make"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10327,15 +10321,9 @@
   },
   {
    "id": "python/match-capture-hides-function",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "helper"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "python/type-statement-binds-its-name",
@@ -10351,26 +10339,14 @@
   },
   {
    "id": "python/del-target-is-local",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "helper"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "python/comprehension-variable-does-not-leak",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Thing.go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10507,32 +10483,14 @@
   },
   {
    "id": "python/annotation-alone-makes-a-local",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Maker.make"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "Other.make"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "python/walrus-in-comprehension-binds-outside",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Maker.make"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10898,26 +10856,14 @@
   },
   {
    "id": "python/comprehension-target-hides-outer-local",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/comprehension-target-does-not-leak",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "helper"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -10952,15 +10898,9 @@
   },
   {
    "id": "python/assignment-expression-binds-enclosing-function",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "last"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "python/generator-expression-variable",
@@ -10999,26 +10939,14 @@
   },
   {
    "id": "python/subscription-is-__getitem__",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Money.__getitem__"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/subscript-assignment-is-__setitem__",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Money.__setitem__"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11035,50 +10963,26 @@
   },
   {
    "id": "python/binary-operator-is-__add__",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Money.__add__"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/comparison-is-__lt__",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Money.__lt__"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/in-operator-is-__contains__",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Money.__contains__"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/in-operator-falls-back-to-__iter__",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Bag.__iter__"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11107,182 +11011,92 @@
   },
   {
    "id": "python/tuple-unpacking-names-each-value",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/starred-unpacking-element",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/instance-call-is-__call__",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Money.__call__"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/for-loop-is-__iter__",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Money.__iter__"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/reflected-operator-is-__radd__",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Money.__radd__"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/augmented-assignment-is-__iadd__",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Money.__iadd__"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/await-is-__await__",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Money.__await__"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/async-for-is-__aiter__",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Money.__aiter__"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/await-gives-the-annotated-result",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/async-generator-element-type",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/iter-annotation-gives-the-element",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/getitem-annotation-gives-the-result",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/operator-result-is-the-annotated-result",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/enumerate-pair-unpacking",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/slice-keeps-the-element-type",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11323,66 +11137,26 @@
   },
   {
    "id": "python/with-target-is-the-enter-result",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "Manager.find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "python/with-items-bind-each-target",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ],
-    [
-     "run",
-     "calls",
-     "Cache.get"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "python/match-capture-hides",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "helper"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "python/match-as-pattern-and-guard",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Circle.big"
-    ],
-    [
-     "run",
-     "calls",
-     "Circle.area"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11416,21 +11190,9 @@
   },
   {
    "id": "python/async-with-target-is-the-aenter-result",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "Manager.find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "python/await-calls-the-coroutine-function",
@@ -11440,14 +11202,8 @@
   },
   {
    "id": "python/async-for-over-annotated-iterator",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11478,13 +11234,7 @@
      "consts.py:LIMIT"
     ]
    ],
-   "unwanted": [
-    [
-     "classify",
-     "reads",
-     "consts.py:LOW"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "python/python-class-pattern-dotted-class",

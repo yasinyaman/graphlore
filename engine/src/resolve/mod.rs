@@ -2695,7 +2695,7 @@ impl<'a> Project<'a> {
         let def = self.def(c);
         if self.family[c.0] == Some(Family::CSharp)
             && def.receiver.is_none()
-            && r.context != "operator"
+            && !r.context.starts_with("operator")
             && r.path.len() >= 2
         {
             let head = &r.path[0];
@@ -4307,7 +4307,7 @@ impl<'a> Project<'a> {
         // := f(); …` ended with the `if`, `{ var y = … }`), or one declared
         // after the use (Java), types nothing there
         if (matches!(self.family[f], Some(Family::Go | Family::CSharp))
-            || self.files.decl(f).lang() == Some(Lang::Java))
+            || matches!(self.files.decl(f).lang(), Some(Lang::Java | Lang::Python)))
             && (*self.site.borrow()).is_some_and(|(sf, _)| sf == f)
             && !self.is_local_name(f, d, name)
         {
@@ -4431,6 +4431,18 @@ impl<'a> Project<'a> {
             (locals[*i].until == 0 || at < locals[*i].until)
                 && (locals[*i].after == 0 || locals[*i].after <= at || at < locals[*i].byte)
         };
+        // (Python: a comprehension's target is its name in the whole
+        // comprehension, its body written before it included: the innermost)
+        if self.files.decl(f).lang() == Some(Lang::Python) {
+            if let Some(i) = all
+                .iter()
+                .copied()
+                .filter(|&i| locals[i].until != 0 && inside(&i))
+                .min_by_key(|&i| locals[i].until)
+            {
+                return i;
+            }
+        }
         let before = || all.iter().rev().copied().filter(|&i| locals[i].byte <= at);
         let Some(last) = before().find(inside).or_else(|| before().next()) else {
             return all.iter().copied().find(inside).unwrap_or(all[0]);
@@ -4783,7 +4795,10 @@ impl<'a> Project<'a> {
                     }
                     // C#: a value of a project type with an enumerator or an
                     // indexer of its own, which the walk below asks
-                    if !(l.declared && !l.path.is_empty() && self.family[f] == Some(Family::CSharp))
+                    // (Python: `__iter__` / `__getitem__`, `python_item`)
+                    if !(l.declared
+                        && !l.path.is_empty()
+                        && matches!(self.family[f], Some(Family::CSharp | Family::Python)))
                     {
                         return None;
                     }
@@ -4884,6 +4899,38 @@ impl<'a> Project<'a> {
         None
     }
 
+    /// A special method Python calls without its name (`a + b`, `x in a`,
+    /// `a[i]`, `for x in a`): the first of the `|`-separated names of the
+    /// path's last part that is a method of the operand's type. A
+    /// subscription of a class (`Stack[int]`) is the class's generic form,
+    /// no `__getitem__` of its instances.
+    fn python_protocol(
+        &self,
+        f: usize,
+        d: Option<usize>,
+        path: &[String],
+        strict: bool,
+    ) -> Option<(Target, Confidence)> {
+        let (last, head) = path.split_last()?;
+        if head.len() == 1
+            && last.starts_with("__getitem__")
+            && !self.is_local_name(f, d, &head[0])
+            && matches!(self.resolve_path(f, d, head, true), Some((Target::Def(t), _)) if self.def(t).kind.is_class_like())
+        {
+            return None;
+        }
+        for name in last.split('|') {
+            let mut q = head.to_vec();
+            q.push(name.to_string());
+            let found = self.resolve_path(f, d, &q, strict);
+            if matches!(found, Some((Target::Def(t), Confidence::Extracted)) if self.def(t).kind.is_callable())
+            {
+                return found;
+            }
+        }
+        None
+    }
+
     /// Whether callable `c` declares that it returns a type parameter its
     /// type binds to itself (`fun tag(x: Any): T` in `Builder<T : Builder<T>>`).
     fn returns_self_param(&self, c: DefRef) -> bool {
@@ -4891,6 +4938,15 @@ impl<'a> Project<'a> {
             x.from_def == Some(c.1) && x.kind == RefKind::Type && x.context == "return_type"
         });
         let Some(ret) = ret.filter(|r| r.path.len() == 1) else { return false };
+        // (Python `def __enter__(self: T) -> T`: a type variable the method's
+        // own `self` is annotated with)
+        if self.files.decl(c.0).lang() == Some(Lang::Python)
+            && self.def(c).plist.first().is_some_and(|p| {
+                matches!(p.name.as_str(), "self" | "cls") && p.written == ret.path[0]
+            })
+        {
+            return true;
+        }
         self.class_of(c.0, Some(c.1))
             .is_some_and(|o| self.def(o).self_params.contains(&ret.path[0]))
     }
@@ -4910,7 +4966,7 @@ impl<'a> Project<'a> {
             }
             // (an operator written `a + b` or `a upTo b` says nothing of what
             // a is: a library type answers to it as well)
-            if r.context == "operator" {
+            if r.context.starts_with("operator") {
                 continue;
             }
             // called there, or only read
@@ -5872,11 +5928,15 @@ impl<'a> Project<'a> {
                 // (Java: from its declarator on, its own value included:
                 // JLS 6.3)
                 let java = self.files.decl(f).lang() == Some(Lang::Java);
+                // (Python: a comprehension's target is no name of its first
+                // iterable, 6.2.6)
+                let python = self.files.decl(f).lang() == Some(Lang::Python);
                 let in_scope = |at: usize, i: usize| {
                     let l = &locals[i];
                     (l.until == 0 || at < l.until)
                         && (!go || (l.byte <= at && (l.declared || l.after == 0 || l.after <= at)))
                         && (!java || l.byte <= at)
+                        && (!python || l.after == 0 || at < l.byte || l.after <= at)
                 };
                 if at.is_none_or(|at| each.any(|i| in_scope(at, i))) {
                     return true;
@@ -9047,6 +9107,18 @@ impl<'a> Project<'a> {
                             continue;
                         }
                     }
+                    // Python `for r in box` / `box[0]` over a project type:
+                    // the element its `__iter__` (`__aiter__`) declares, what
+                    // its `__getitem__` returns (the Reference's 3.3.7)
+                    if self.def(c).kind.is_class_like()
+                        && self.family[c.0] == Some(Family::Python)
+                        && (seg == crate::refs::ITERATED || seg == crate::refs::ELEMENT)
+                    {
+                        if let Some(x) = self.python_item(c, seg == crate::refs::ITERATED) {
+                            t = Target::Def(x);
+                            continue;
+                        }
+                    }
                     // C# `shelf[0]` of a type with an indexer: what the
                     // indexer gives (of several, the first that says)
                     if self.def(c).kind.is_class_like() && seg == crate::refs::ELEMENT {
@@ -9275,6 +9347,19 @@ impl<'a> Project<'a> {
                         }
                         one = after_element;
                         unwrapping = !after_element;
+                        skip = usize::from(rest.get(i + 1).is_some_and(|s| s == "()"));
+                        continue;
+                    }
+                }
+            }
+            // Python `with Manager() as r:`: r is what `__enter__` returns,
+            // the manager itself when its class declares none (a library
+            // base's `__enter__` returns self)
+            if matches!(seg.as_str(), "__enter__" | "__aenter__")
+                && self.files.decl(f).lang() == Some(crate::lang::Lang::Python)
+            {
+                if let Target::Def(c) = t {
+                    if self.def(c).kind.is_class_like() && self.class_member(c, seg, 4).is_none() {
                         skip = usize::from(rest.get(i + 1).is_some_and(|s| s == "()"));
                         continue;
                     }
@@ -11405,6 +11490,30 @@ impl<'a> Project<'a> {
         }
     }
 
+    /// What a Python `for` over (`iterated`) or a subscription of a value
+    /// of the project class `c` gives: the element of the iterator its
+    /// `__iter__` or `__aiter__` declares (`-> Iterator[Repo]`), else of its
+    /// `__getitem__`; what `__getitem__` returns. The class and its bases.
+    fn python_item(&self, c: DefRef, iterated: bool) -> Option<DefRef> {
+        let names: &[&str] =
+            if iterated { &["__iter__", "__aiter__", "__getitem__"] } else { &["__getitem__"] };
+        for name in names {
+            let Some(m) = self.class_member(c, name, 4).filter(|m| self.def(*m).kind.is_callable())
+            else {
+                continue;
+            };
+            let got = if iterated && *name != "__getitem__" {
+                self.elem_type_of(m)
+            } else {
+                self.return_type(m).map(|(r, _)| r)
+            };
+            if let Some(x) = got.filter(|x| self.def(*x).kind.is_class_like()) {
+                return Some(x);
+            }
+        }
+        None
+    }
+
     /// What a C# `foreach` over a value of the project type `c` gives: the
     /// type of the `Current` of what `c`'s `GetEnumerator` (or
     /// `GetAsyncEnumerator`, or such an extension for `c`) returns, the
@@ -12262,7 +12371,7 @@ impl<'a> Project<'a> {
         let current = (*self.cur.borrow()).filter(|(cf, _)| *cf == f);
         // Operators resolve through their language trait whether or not a
         // `use` names it. Default and PartialEq are also in Rust's prelude.
-        if current.is_some_and(|(cf, ri)| self.files[cf].refs[ri].context == "operator") {
+        if current.is_some_and(|(cf, ri)| self.files[cf].refs[ri].context.starts_with("operator")) {
             return true;
         }
         let project_trait = self.by_name.get(name).into_iter().flatten().any(|tr| {
@@ -13353,6 +13462,34 @@ fn resolve_file(
                 }
                 p.resolve_path(f, scope_def, &plain, strict)
             })
+        } else if fam == Family::Python
+            && is_call
+            && r.path.len() == 1
+            && p.is_local_name(f, scope_def, &r.path[0])
+        {
+            // calling an instance calls its class's `__call__` (3.3.6)
+            let q = [r.path[0].clone(), "__call__".to_string()];
+            p.python_protocol(f, scope_def, &q, strict)
+                .or_else(|| p.resolve_path(f, scope_def, &r.path, strict))
+        } else if fam == Family::Python && r.context.starts_with("operator") {
+            // the names Python tries in turn (`__iadd__|__add__`), each only
+            // a method of the operand's type; a reflected one only where the
+            // operand before it has none (`b.__radd__` of `a + b`)
+            let before = (r.context == "operator_reflected")
+                .then(|| ri.checked_sub(1).map(|i| &facts.refs[i]))
+                .flatten()
+                .filter(|b| b.byte == r.byte && b.context == "operator");
+            let taken = before.is_some_and(|b| {
+                matches!(
+                    p.python_protocol(f, scope_def, &b.path, strict),
+                    Some((Target::Def(t), Confidence::Extracted)) if p.def(t).kind.is_callable()
+                )
+            });
+            if taken {
+                None
+            } else {
+                p.python_protocol(f, scope_def, &r.path, strict)
+            }
         } else if fam == Family::CSharp
             && r.context == "language_call"
             && r.path == ["int", "GetAwaiter"]
@@ -13489,7 +13626,8 @@ fn resolve_file(
         }
         // a Kotlin operator (`a + b`) is the operator of a's type, never
         // a guess by its name (`plus` of some other type)
-        if (matches!(r.context, "operator" | "language_call") || r.context.starts_with("indexer"))
+        if (matches!(r.context, "operator" | "operator_reflected" | "language_call")
+            || r.context.starts_with("indexer"))
             && !matches!(
                 &found,
                 Some((Target::Def(t), Confidence::Extracted)) if p.def(*t).kind.is_callable()

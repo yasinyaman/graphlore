@@ -86,6 +86,17 @@ pub const UNKNOWN: &str = "()";
 /// the object in its place.
 const BOUND: &str = "[?.]";
 
+/// Python `typing.Self`, `t.Self`, `typing_extensions.Self`: `Self` read
+/// through the module that defines it.
+fn python_self_type(n: Node, src: &[u8]) -> bool {
+    crate::parse::current() == Some(crate::lang::Lang::Python)
+        && n.by_field("attribute").is_some_and(|a| text(a, src) == "Self")
+        && n.by_field("object").is_some_and(|o| {
+            o.kind_str() == "identifier"
+                && matches!(text(o, src).as_str(), "typing" | "typing_extensions" | "t")
+        })
+}
+
 /// The dotted path a node names, as far as the walk can tell.
 /// Whether a plain name is the language's word for the object a method is
 /// called on (`self`) or for its base (`super`): `this`, `self`, `cls`,
@@ -115,6 +126,18 @@ fn receiver_word(t: &str) -> Option<&'static str> {
 
 pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
     let k = n.kind_str();
+    // Python `-> typing.Self` / `t.Self`: the class the method is declared in
+    if k == "attribute" && python_self_type(n, src) {
+        return Some(vec!["self".into()]);
+    }
+    // Python `(a + b).m()`: what the left operand's `__add__` returns
+    if k == "binary_operator" && crate::parse::current() == Some(crate::lang::Lang::Python) {
+        let uses = python_protocol_uses(n, src, None);
+        let (mut p, method, _) = uses.into_iter().find(|(_, _, reflected)| !reflected)?;
+        p.push(method);
+        p.push(UNKNOWN.into());
+        return Some(p);
+    }
     // C# `((Base)value).Member`: the cast, not the value converted,
     // selects the member's declaring type. Handle it before the expression
     // wrappers and call-shaped paths below.
@@ -206,6 +229,13 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
         // Go `NewStack[int]()`, `Box[Item].Get`: an instantiation, the
         // generic thing itself
         if k == "index_expression" && go_instantiation(n, object, src) {
+            return path_of(object, src);
+        }
+        // Python `xs[1:]`: a slice is a collection of the same kind
+        if k == "subscript"
+            && n.by_field("subscript").is_some_and(|s| s.kind_str() == "slice")
+            && crate::parse::current() == Some(crate::lang::Lang::Python)
+        {
             return path_of(object, src);
         }
         let mut p = path_of(object, src).filter(|p| p[0] != UNKNOWN)?;
@@ -466,6 +496,11 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
             } else {
                 path_of(a, src)
             }
+        }
+        // Python `await load()`: an `async def`'s annotation is the result
+        // already (the coroutine is no wrapper the source writes)
+        "await" if crate::parse::current() == Some(crate::lang::Lang::Python) => {
+            kids(n).into_iter().find(|c| !is_comment(c)).and_then(|c| path_of(c, src))
         }
         // `await x`, Rust `x?`: what the wrapper holds
         "await_expression" | "try_expression" => {
@@ -1266,6 +1301,9 @@ fn value_type(v: Node, src: &[u8]) -> Option<Vec<String>> {
                     .flatten()
                 })
             })
+        }
+        "await" if crate::parse::current() == Some(crate::lang::Lang::Python) => {
+            kids(v).into_iter().find_map(|c| value_type(c, src))
         }
         // `let x = load()?`, `val u = await find()`: what the wrapper holds
         "await_expression" | "try_expression" => {
@@ -3620,6 +3658,200 @@ fn rust_operator<'t>(n: Node<'t>, src: &[u8]) -> Option<(Node<'t>, &'static str)
     }
 }
 
+/// The special methods a Python expression or statement calls without
+/// writing their names: `(operand path, method names, reflected)`, the names
+/// joined by `|` in the order Python tries them. A reflected use (`b.__radd__`
+/// of `a + b`) stands only where the use before it names nothing.
+fn python_protocol_uses(
+    n: Node,
+    src: &[u8],
+    parent: Option<Node>,
+) -> Vec<(Vec<String>, String, bool)> {
+    let mut out = Vec::new();
+    let path =
+        |x: Node| path_of(x, src).filter(|p| !p.is_empty() && !p.iter().any(|s| s == UNKNOWN));
+    let binary = |op: &str| -> Option<&'static str> {
+        Some(match op {
+            "+" => "add",
+            "-" => "sub",
+            "*" => "mul",
+            "@" => "matmul",
+            "/" => "truediv",
+            "//" => "floordiv",
+            "%" => "mod",
+            "**" => "pow",
+            "<<" => "lshift",
+            ">>" => "rshift",
+            "&" => "and",
+            "|" => "or",
+            "^" => "xor",
+            _ => return None,
+        })
+    };
+    let async_kw = |x: Node| x.child(0).is_some_and(|c| c.kind_str() == "async");
+    match n.kind_str() {
+        "binary_operator" => {
+            let op = n.by_field("operator").map(|o| text(o, src)).unwrap_or_default();
+            if let (Some(name), Some(l), Some(r)) =
+                (binary(&op), n.by_field("left"), n.by_field("right"))
+            {
+                if let Some(p) = path(l) {
+                    out.push((p, format!("__{name}__"), false));
+                }
+                if let Some(p) = path(r) {
+                    out.push((p, format!("__r{name}__"), true));
+                }
+            }
+        }
+        "augmented_assignment" => {
+            let op = n.by_field("operator").map(|o| text(o, src)).unwrap_or_default();
+            if let (Some(name), Some(l)) = (binary(op.trim_end_matches('=')), n.by_field("left")) {
+                if let Some(p) = path(l) {
+                    out.push((p, format!("__i{name}__|__{name}__"), false));
+                }
+            }
+        }
+        "unary_operator" => {
+            let op = n.by_field("operator").map(|o| text(o, src)).unwrap_or_default();
+            let name = match op.as_str() {
+                "-" => "__neg__",
+                "+" => "__pos__",
+                "~" => "__invert__",
+                _ => return out,
+            };
+            if let Some(p) = n.by_field("argument").and_then(path) {
+                out.push((p, name.into(), false));
+            }
+        }
+        "comparison_operator" => {
+            let mut operands: Vec<Node> = Vec::new();
+            let mut ops: Vec<String> = Vec::new();
+            let mut cursor = n.walk();
+            for c in n.children(&mut cursor) {
+                if c.is_named() {
+                    operands.push(c);
+                } else {
+                    let w = text(c, src);
+                    match (ops.last().map(String::as_str), w.as_str()) {
+                        (Some("not"), "in") | (Some("is"), "not") => {
+                            let last = ops.pop().unwrap_or_default();
+                            ops.push(format!("{last} {w}"));
+                        }
+                        _ if ops.len() + 1 == operands.len() => ops.push(w),
+                        _ => {
+                            if let Some(last) = ops.last_mut() {
+                                last.push(' ');
+                                last.push_str(&w);
+                            }
+                        }
+                    }
+                }
+            }
+            for (i, op) in ops.iter().enumerate() {
+                let (Some(&l), Some(&r)) = (operands.get(i), operands.get(i + 1)) else { break };
+                let (name, reflected) = match op.as_str() {
+                    "<" => ("lt", "gt"),
+                    ">" => ("gt", "lt"),
+                    "<=" => ("le", "ge"),
+                    ">=" => ("ge", "le"),
+                    "==" => ("eq", "eq"),
+                    "!=" => ("ne", "ne"),
+                    "in" | "not in" => {
+                        if let Some(p) = path(r) {
+                            out.push((p, "__contains__|__iter__|__getitem__".into(), false));
+                        }
+                        continue;
+                    }
+                    _ => continue,
+                };
+                if let Some(p) = path(l) {
+                    out.push((p, format!("__{name}__"), false));
+                }
+                if let Some(p) = path(r) {
+                    out.push((p, format!("__{reflected}__"), true));
+                }
+            }
+        }
+        "subscript" => {
+            // (a subscript in an annotation is a generic's arguments)
+            if parent.is_some_and(|a| matches!(a.kind_str(), "type" | "generic_type")) {
+                return out;
+            }
+            let name = match parent {
+                Some(a)
+                    if a.kind_str() == "assignment"
+                        && a.by_field("left").is_some_and(|l| l.id() == n.id()) =>
+                {
+                    "__setitem__"
+                }
+                Some(a) if a.kind_str() == "augmented_assignment" => return out,
+                Some(a) if a.kind_str() == "delete_statement" => "__delitem__",
+                Some(a)
+                    if a.kind_str() == "expression_list"
+                        && a.parent().is_some_and(|d| d.kind_str() == "delete_statement") =>
+                {
+                    "__delitem__"
+                }
+                _ => "__getitem__",
+            };
+            if let Some(p) = n.by_field("value").and_then(path) {
+                out.push((p, name.into(), false));
+            }
+        }
+        "for_statement" | "for_in_clause" => {
+            let name = if async_kw(n) { "__aiter__" } else { "__iter__" };
+            if let Some(p) = n.by_field("right").and_then(path) {
+                out.push((p, name.into(), false));
+            }
+        }
+        "await" => {
+            // (awaiting a call of an `async def` awaits its coroutine)
+            if let Some(x) = kids(n).into_iter().next().filter(|x| x.kind_str() != "call") {
+                if let Some(p) = path(x) {
+                    out.push((p, "__await__".into(), false));
+                }
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+/// Python `a, b = Repo(), Other()`: each name the value at its place;
+/// `first, *rest = xs`: the names an element of xs, the starred one a
+/// list of them (the Reference's 7.2). Anything else is `destructured`'s.
+fn python_unpacking(l: Node, r: Node, src: &[u8]) -> Vec<(String, Vec<String>, bool, bool)> {
+    let names: Vec<Node> = kids(l).into_iter().filter(|c| !is_comment(c)).collect();
+    let mut out = Vec::new();
+    let starred = names.iter().any(|c| c.kind_str() == "list_splat_pattern");
+    let values: Vec<Node> = if r.kind_str() == "expression_list" {
+        kids(r).into_iter().filter(|c| !is_comment(c)).collect()
+    } else {
+        Vec::new()
+    };
+    if starred {
+        let Some(of) = path_of(r, src).filter(|p| p[0] != UNKNOWN) else { return out };
+        for c in names {
+            if c.kind_str() == "list_splat_pattern" {
+                if let Some(x) = kids(c).into_iter().find(|x| x.kind_str() == "identifier") {
+                    out.push((text(x, src), of.clone(), false, false));
+                }
+            } else if c.kind_str() == "identifier" && text(c, src) != "_" {
+                let mut p = of.clone();
+                p.push(ITERATED.into());
+                out.push((text(c, src), p, false, false));
+            }
+        }
+    } else if values.len() == names.len() {
+        for (c, v) in names.into_iter().zip(values) {
+            if c.kind_str() == "identifier" && text(c, src) != "_" {
+                out.push((text(c, src), value_type(v, src).unwrap_or_default(), false, false));
+            }
+        }
+    }
+    out
+}
+
 /// The parts of a Rust tuple or tuple struct pattern in the order written,
 /// `_` (an unnamed node) included: what says which part each one takes.
 fn pattern_items<'t>(p: Node<'t>, ty: Option<Node<'t>>) -> Vec<Node<'t>> {
@@ -4109,9 +4341,27 @@ fn locals_of(n: Node, src: &[u8], in_params: bool) -> Vec<(String, Vec<String>, 
             }) {
                 return out;
             }
+            // (Python `conf: Maker` with no value: an annotation alone makes
+            // the name a local of the function, of that type, 7.2.2)
+            if let (Some(l), None, Some(ty)) =
+                (n.by_field("left"), n.by_field("right"), n.by_field("type"))
+            {
+                if l.kind_str() == "identifier"
+                    && crate::parse::current() == Some(crate::lang::Lang::Python)
+                {
+                    let path = first_type(ty, src).unwrap_or_default();
+                    out.push((text(l, src), path, true, false));
+                }
+                return out;
+            }
             let (Some(l), Some(r)) = (n.by_field("left"), n.by_field("right")) else {
                 return out;
             };
+            if crate::parse::current() == Some(crate::lang::Lang::Python)
+                && matches!(l.kind_str(), "pattern_list" | "tuple_pattern")
+            {
+                return python_unpacking(l, r, src);
+            }
             let Some(ty) = value_type(r, src) else {
                 // assigned something the walk cannot type: still a local that
                 // shadows outer names
@@ -4364,13 +4614,84 @@ fn locals_of(n: Node, src: &[u8], in_params: bool) -> Vec<(String, Vec<String>, 
                 }
             }
         }
-        // Python `with Foo() as x:`
+        // Python `with Foo() as x:`: what the manager's `__enter__` returns
+        // (`__aenter__` under `async with`; the walk stays on the manager
+        // when its class declares none: the Reference's 8.5); `case Circle()
+        // as c:` the class the pattern names, else the subject
         "as_pattern" => {
             let value = kids(n).into_iter().next();
-            let alias = n.by_field("alias").and_then(|a| bound_name(a, src));
+            // (a pattern's `as` name has no field: the last child)
+            let alias = n
+                .by_field("alias")
+                .or_else(|| kids(n).into_iter().skip(1).rfind(|c| c.kind_str() == "identifier"))
+                .and_then(|a| bound_name(a, src));
             if let (Some(v), Some(name)) = (value, alias) {
-                if let Some(t) = value_type(v, src) {
+                if v.kind_str() == "case_pattern" {
+                    let class = kids(v).into_iter().find(|c| c.kind_str() == "class_pattern");
+                    let ty = class
+                        .and_then(|c| kids(c).into_iter().find(|x| x.kind_str() == "dotted_name"))
+                        .map(|d| {
+                            kids(d)
+                                .into_iter()
+                                .filter(|x| x.kind_str() == "identifier")
+                                .map(|x| text(x, src))
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_default();
+                    out.push((name, ty, class.is_some(), false));
+                } else if let Some(mut t) = value_type(v, src) {
+                    if n.parent().is_some_and(|p| p.kind_str() == "with_item") {
+                        let in_async = n
+                            .parent()
+                            .and_then(|p| p.parent())
+                            .and_then(|p| p.parent())
+                            .is_some_and(|w| w.child(0).is_some_and(|c| c.kind_str() == "async"));
+                        // (a local's value path is what is called: `f()` is `f`)
+                        if v.kind_str() == "call" && t.last().is_some_and(|s| s != UNKNOWN) {
+                            t.push(UNKNOWN.into());
+                        }
+                        t.push(if in_async { "__aenter__" } else { "__enter__" }.into());
+                        t.push(UNKNOWN.into());
+                    }
                     out.push((name, t, false, false));
+                }
+            }
+        }
+        // Python `(h := Maker())`: a local of the function the expression is
+        // in, a comprehension's included (the Reference's 6.12)
+        "named_expression" => {
+            if let Some(name) = n.by_field("name").and_then(|x| bound_name(x, src)) {
+                let ty = n.by_field("value").and_then(|v| value_type(v, src)).unwrap_or_default();
+                out.push((name, ty, false, false));
+            }
+        }
+        // Python `del x`: the target is a name bound in the block (4.2.1)
+        "delete_statement" => {
+            let targets = kids(n);
+            let targets = match targets.first() {
+                Some(l) if l.kind_str() == "expression_list" => kids(*l),
+                _ => targets,
+            };
+            for x in targets.into_iter().filter(|x| x.kind_str() == "identifier") {
+                out.push((text(x, src), Vec::new(), false, false));
+            }
+        }
+        // Python `case [helper]:`, `case {"k": v}:`, `Circle(radius=r)`: a
+        // capture pattern binds its name in the function (8.6.4); a dotted
+        // name is a value pattern and binds nothing
+        "case_pattern" | "keyword_pattern" => {
+            let capture = if k == "case_pattern" {
+                kids(n)
+                    .into_iter()
+                    .find(|c| c.kind_str() == "dotted_name")
+                    .filter(|_| n.named_child_count() == 1)
+            } else {
+                kids(n).into_iter().rfind(|c| c.kind_str() == "dotted_name")
+            };
+            if let Some(d) = capture.filter(|d| d.named_child_count() == 1) {
+                let name = text(d, src);
+                if name != "_" {
+                    out.push((name, Vec::new(), false, false));
                 }
             }
         }
@@ -4727,8 +5048,13 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         )
     );
     let go = facts.lang == Some(crate::lang::Lang::Go);
+    let python = facts.lang == Some(crate::lang::Lang::Python);
     let mut stamped = 0usize;
     let mut until = 0usize;
+    // (Python: a comprehension's targets are its own names, 6.2.6; its first
+    // iterable is evaluated in the scope around it: the local is out of
+    // force from its target to that iterable's end)
+    let mut py_after = 0usize;
     let mut scope = 0usize;
     let mut declared: Option<(usize, usize)> = None;
     let mut value_nodes: HashMap<usize, Option<(usize, usize)>> = HashMap::new();
@@ -4742,8 +5068,12 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             if let Some((_, end)) = declared.filter(|(value, _)| l.byte < *value && scoped) {
                 l.after = end;
             }
+            if py_after != 0 {
+                l.after = py_after;
+            }
         }
         stamped = locals.len();
+        py_after = 0;
         anc.truncate(depth);
         until = 0;
         scope = 0;
@@ -4785,6 +5115,23 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     let statement = go && GO_STATEMENT_BLOCKS.contains(&a.kind_str());
                     (if statement { a.start_byte() } else { 0 }, a.end_byte())
                 });
+        }
+        if python && n.kind_str() == "for_in_clause" {
+            if let Some(c) = n.parent().filter(|c| {
+                matches!(
+                    c.kind_str(),
+                    "list_comprehension"
+                        | "set_comprehension"
+                        | "dictionary_comprehension"
+                        | "generator_expression"
+                )
+            }) {
+                until = c.end_byte();
+                let first = kids(c).into_iter().find(|x| x.kind_str() == "for_in_clause");
+                if first.is_some_and(|x| x.id() == n.id()) {
+                    py_after = n.by_field("right").map_or(0, |r| r.end_byte());
+                }
+            }
         }
         steps += 1;
         if steps > 2_000_000 {
@@ -6284,6 +6631,26 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 }
             }
         }
+        // Python: the special methods the language calls by name (the
+        // Reference's 3.3.6 to 3.3.8, 3.4): `a + b` is `a.__add__(b)`, else
+        // `b.__radd__(a)`; `a += b` `__iadd__`, else `__add__`; `x in a`
+        // `__contains__`, else `__iter__`, else `__getitem__`; `a[i]`
+        // `__getitem__` (`__setitem__` assigned, `__delitem__` deleted); `for
+        // x in a` `__iter__` (`__aiter__`), `await a` `__await__`; context
+        // `operator`, kept only where it resolves to a method of the
+        // operand's type (`|` separates the names tried in turn)
+        if python {
+            for (path, method, reflected) in python_protocol_uses(n, src, anc.last().copied()) {
+                let mut path = path;
+                path.push(method);
+                let at = refs.len();
+                let context = if reflected { "operator_reflected" } else { "operator" };
+                push(&mut refs, n, RefKind::Call, path, context, None);
+                if let Some(r) = refs.get_mut(at) {
+                    r.args = Some(1);
+                }
+            }
+        }
         // (C# `a + b`, `-a`, `a++`, `a += b`: the user-defined operator of the
         // operand's type, the standard's 12.4.3 to 12.4.5; kept only where it
         // resolves to one)
@@ -7186,6 +7553,9 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         l.scope = scope;
         if let Some((_, end)) = declared.filter(|(value, _)| l.byte < *value && scoped) {
             l.after = end;
+        }
+        if py_after != 0 {
+            l.after = py_after;
         }
     }
     // (what the signature of a misread declaration wrote is no use: its
@@ -8159,8 +8529,35 @@ fn elem_type(t: Node, src: &[u8]) -> Option<Vec<String>> {
     if COLLECTIONS.contains(&outer.last()?.as_str()) && args.len() == 1 {
         return Some(args[0].clone());
     }
+    // (Python's `typing` / `collections.abc` iterables: `Generator[Y, S,
+    // R]` and `AsyncGenerator[Y, S]` yield their first argument)
+    if crate::parse::current() == Some(crate::lang::Lang::Python) && !args.is_empty() {
+        let name = outer.last()?.as_str();
+        let first = PY_ITERABLES.contains(&name) && args.len() == 1
+            || matches!(name, "Generator" | "AsyncGenerator");
+        if first {
+            return Some(args[0].clone());
+        }
+    }
     map_value(t, src)
 }
+
+/// Python's iterable types of one element type beside `COLLECTIONS`.
+const PY_ITERABLES: &[&str] = &[
+    "AsyncIterator",
+    "AsyncIterable",
+    "Iterable",
+    "Iterator",
+    "Sequence",
+    "MutableSequence",
+    "Collection",
+    "AbstractSet",
+    "MutableSet",
+    "Reversible",
+    "KeysView",
+    "ValuesView",
+    "deque",
+];
 
 /// Names of map types whose second type argument is their values' type.
 const MAPS: &[&str] = &[
@@ -8579,6 +8976,12 @@ fn destructured<'t>(n: Node<'t>, src: &[u8]) -> Option<(Vec<String>, Node<'t>)> 
             // Go's comma-ok forms (`v, ok := m[k]`, `x.(T)`, `<-ch`) give a
             // value and a bool, no tuple: the first name is the value
             if go_comma_ok(right, src) {
+                return None;
+            }
+            // (Python `first, *rest = xs`: elements, `python_unpacking`'s)
+            if n.by_field("left")
+                .is_some_and(|l| kids(l).iter().any(|c| c.kind_str() == "list_splat_pattern"))
+            {
                 return None;
             }
             (n.by_field("left")?, right)
@@ -10232,6 +10635,19 @@ fn loop_vars(n: Node, src: &[u8]) -> Option<Vec<(String, Vec<String>)>> {
             }
             out.retain(|(n, _)| n != "_");
             return Some(out);
+        }
+        // Python `for i, x in enumerate(xs)`: an index and an element of xs
+        if crate::parse::current() == Some(crate::lang::Lang::Python)
+            && iterable.kind_str() == "call"
+            && iterable.by_field("function").is_some_and(|f| text(f, src) == "enumerate")
+        {
+            let arg = iterable
+                .by_field("arguments")
+                .and_then(|a| kids(a).into_iter().find(|c| c.is_named() && !is_comment(c)));
+            let mut of = arg.and_then(|a| path_of(a, src)).filter(|p| p[0] != UNKNOWN)?;
+            of.push(ITERATED.into());
+            let out = vec![(key, Vec::new()), (value, of)];
+            return Some(out.into_iter().filter(|(n, _)| n != "_").collect());
         }
         let of = path_of(iterable, src).filter(|p| p[0] != UNKNOWN)?;
         // C# `foreach (var (a, b) in xs)`: the parts of each element

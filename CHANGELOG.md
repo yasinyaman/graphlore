@@ -114,6 +114,29 @@ All notable changes to this project are documented here. The format is based on
   In Ruby a bare call no longer guesses a module method of the same name.
 
 ### Changed
+- **Python bindings and the special methods the language calls** (native
+  engine): a walrus (`(h := Maker())`, inside a comprehension too), a `del`
+  target, an annotation with no value (`conf: Maker`) and a name a `case`
+  pattern captures are locals of the function; a comprehension's target is
+  its own name, out of force in its first iterable and gone after it;
+  `with M() as r` is what `M.__enter__` returns (`__aenter__` under `async
+  with`; the manager itself when its class declares none, and `self: T -> T`
+  or `-> typing.Self` the manager's type); `case Circle() as c` is a Circle.
+  The special methods Python calls without their names are calls: `a + b`
+  is `__add__`, else the right operand's `__radd__`, `a += b` `__iadd__`,
+  else `__add__`, comparisons, unary operators, `x in a` `__contains__`,
+  else `__iter__`, else `__getitem__`, `a[i]` `__getitem__` /
+  `__setitem__` / `__delitem__` (never `Stack[int]`), `for` and a
+  comprehension `__iter__` / `__aiter__`, `await x` `__await__`, and a
+  typed instance called its class's `__call__`; each only where it is a
+  method of the operand's type. What they give types what follows: the
+  element an `__iter__` / `__aiter__` declares (`-> Iterator[Repo]`), what
+  `__getitem__` or `__add__` returns, an awaited `async def`'s annotation,
+  an `AsyncIterator[T]` / `Generator[T, …]`'s `T`, a slice of a list, the
+  element of `enumerate(xs)`, `a, b = A(), B()` part by part and the names
+  of `first, *rest = xs`. 36 of the 65 open Python cases hold (1790 of 1823
+  in all); against scip-python httpx's recall goes from 92.8% to 93.1%,
+  click and fastapi-template are unchanged, precision too.
 - **Java scopes, arrays, `var` and inheritance from the sweep's cases**
   (native engine): a Java local holds from its declaration to the end of its
   block, a `for` variable in its loop, an enhanced `for` variable in the body
