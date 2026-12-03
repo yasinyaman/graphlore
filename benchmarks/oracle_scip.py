@@ -17,6 +17,7 @@ the others.
     npx @sourcegraph/scip-python index REPO --project-name x --output REPO/index.scip
     python benchmarks/oracle_scip.py REPO                 # reads REPO/index.scip
     python benchmarks/oracle_scip.py REPO --index other.scip --samples 20 --json out.json
+    python benchmarks/oracle_scip.py --dump PROJECT       # scip-python's bindings, one line each (verify_cases.py --binding)
 """
 from __future__ import annotations
 
@@ -109,7 +110,37 @@ def judge(root: Path, index_path: Path) -> dict[str, Any] | None:
     return result
 
 
+def dump(root: Path) -> int:
+    """Each use scip-python binds to a definition of a Python project, one
+    JSON line in `oracle_go.py`'s shape (`file`, `line`, `expr`, `to_file`,
+    `to_line`): what `verify_cases.py --binding` reads. The index is written
+    to a temporary directory, never into the project."""
+    import json
+    import subprocess
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "index.scip"
+        done = subprocess.run(["scip-python", "index", ".", "--project-name", "case",
+                               "--project-version", "0", "--output", str(out), "--quiet"],
+                              cwd=root, capture_output=True, text=True)
+        if not out.is_file():
+            print(done.stdout[-300:] + done.stderr[-300:], file=sys.stderr)
+            return 1
+        index = scip.Index()
+        scip.read_index(out.read_bytes(), root, index, out.name)
+    files = {o.file for o in index.refs}
+    for u in uses_of(index, import_lines(root, files)):
+        if u["declares"]:
+            continue
+        for to_file, to_line in u["decls"]:
+            print(json.dumps({"file": u["file"], "line": u["line"], "expr": u["expr"],
+                              "to_file": to_file, "to_line": to_line}))
+    return 0
+
+
 def main() -> int:
+    if sys.argv[1:2] == ["--dump"] and len(sys.argv) == 3:
+        return dump(Path(sys.argv[2]).resolve())
     ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     ap.add_argument("repos", nargs="+", help="repositories, each with its SCIP index")
     ap.add_argument("--index", help="the index file (default: REPO/index.scip); one repository only")
