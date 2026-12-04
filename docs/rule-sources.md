@@ -1324,8 +1324,15 @@ augmented modules, and module resolution by `package.json` `imports` /
 fixes took 38 of them (module resolution, ambient and augmented modules,
 the global scope, declaration merging, static against instance members,
 aliases of one type, `this` parameters and results, block scopes): the
-engine holds 185 of the 234, and the 49 still open are narrowing,
-structural and contextual typing, and generic inference.
+engine holds 185 of the 234. The second took 37 more (narrowing by
+`instanceof`, type predicates, assertion functions and assignment; members
+of unions and intersections; object literals and spreads, binding
+patterns, `typeof`, indexed access and index signatures, call and construct
+signatures, generators' elements, bounds that name another type parameter,
+decorator factories): 222 of the 234 hold, and the 12 still open are
+mapped types, tuples, a class expression, generic aliases, generic call
+inference, overloads chosen by their result, contextual typing of
+callbacks and object literal methods, and a UMD global.
 
 Rust, the third: the Reference file by file (one section per file, a rule
 id going to the file of its longest prefix) and rustc's resolver

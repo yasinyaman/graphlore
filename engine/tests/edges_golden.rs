@@ -7038,3 +7038,260 @@ declare global {
         assert!(!got.contains(&never), "unexpected {never:?}");
     }
 }
+
+#[test]
+fn typescript_narrowing_and_unions() {
+    let got = id_edges(
+        "ts-narrowing",
+        &[(
+            "a.ts",
+            r##"export class Repo {
+  repo = 1;
+  find(): number { return 1; }
+  swim(): number { return 1; }
+}
+export class Other {
+  other = 2;
+  find(): number { return 2; }
+  fly(): number { return 2; }
+}
+export interface Named { name(): string }
+export interface Aged { age(): number }
+export function isRepo(x: Repo | Other): x is Repo {
+  return x instanceof Repo;
+}
+export function assertRepo(x: unknown): asserts x is Repo {
+  if (!(x instanceof Repo)) throw new Error();
+}
+export function isValid(x: Repo): boolean {
+  return true;
+}
+export function both(x: Repo | Other): number {
+  return x.find();
+}
+export function only(x: Repo | Other): number {
+  return x.fly();
+}
+export function guarded(x: Repo | Other): number {
+  if (x instanceof Repo) {
+    return x.find();
+  }
+  return 0;
+}
+export function early(x: Repo | Other): number {
+  if (!(x instanceof Other)) {
+    return 0;
+  }
+  return x.fly() + x.find();
+}
+export function predicate(x: Repo | Other): number {
+  if (isRepo(x)) {
+    return x.swim();
+  }
+  return 0;
+}
+export function asserted(x: Repo | Other): number {
+  assertRepo(x);
+  return x.find();
+}
+export function plain(x: Repo): number {
+  if (isValid(x)) {
+    return x.find();
+  }
+  return 0;
+}
+export function reassigned(): number {
+  let x: Repo | Other = new Other();
+  x = new Repo();
+  return x.find();
+}
+export function joined(p: Named & Aged): number {
+  p.name();
+  return p.age();
+}
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        // (a member of a union is each type's)
+        e("a_both", "calls", "a_repo_find"),
+        e("a_both", "calls", "a_other_find"),
+        // (only the type that has it)
+        e("a_only", "calls", "a_other_fly"),
+        // (`instanceof` narrows the branch)
+        e("a_guarded", "calls", "a_repo_find"),
+        // (a negated test that returns narrows the rest of the block)
+        e("a_early", "calls", "a_other_fly"),
+        e("a_early", "calls", "a_other_find"),
+        // (a type predicate `x is Repo`)
+        e("a_predicate", "calls", "a_repo_swim"),
+        // (an assertion function `asserts x is Repo`)
+        e("a_asserted", "calls", "a_repo_find"),
+        // (a call that is no predicate narrows nothing)
+        e("a_plain", "calls", "a_repo_find"),
+        // (an assignment narrows to what is assigned)
+        e("a_reassigned", "calls", "a_repo_find"),
+        // (an intersection has the members of both)
+        e("a_joined", "calls", "a_named_name"),
+        e("a_joined", "calls", "a_aged_age"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("a_guarded", "calls", "a_other_find"),
+        e("a_early", "calls", "a_repo_find"),
+        e("a_predicate", "calls", "a_other_find"),
+        e("a_asserted", "calls", "a_other_find"),
+        e("a_reassigned", "calls", "a_other_find"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+#[test]
+fn typescript_structural_types() {
+    let got = id_edges(
+        "ts-structural",
+        &[(
+            "a.ts",
+            r##"export class Repo {
+  find(): number { return 1; }
+}
+export class Other {
+  find(): number { return 2; }
+}
+export class Svc {
+  repo: Repo = new Repo();
+}
+export interface Opts {
+  repo?: Repo;
+}
+export interface Box<T> {
+  contents: T;
+}
+export interface Dict {
+  [key: string]: Repo;
+}
+export interface Maker {
+  (n: number): Repo;
+}
+export interface Ctor {
+  new (name: string): Repo;
+}
+export const handlers = { onTick() { return 1; } };
+function* gen(): Generator<Repo> {
+  yield new Repo();
+}
+export function color(value: string) {
+  return function (target: any): any { return target; };
+}
+export function literal(): number {
+  const o = { repo: new Repo(), other: new Other() };
+  return o.repo.find();
+}
+export function spread(s: Svc): number {
+  const o = { ...s, other: new Other() };
+  return o.repo.find();
+}
+export const obj = {
+  repo: new Repo(),
+  run(): number {
+    return this.repo.find();
+  },
+};
+export function pattern({ repo }: Svc, { a: b }: { a: Repo; c: Other }): number {
+  return repo.find() + b.find();
+}
+export function defaulted(r = new Repo()): number {
+  return r.find();
+}
+export function optional(o: Opts, b: Box<Repo>): number {
+  return o.repo!.find() + b.contents.find();
+}
+export function looked(r: Svc['repo'], d: Dict): number {
+  return r.find() + d['x'].find();
+}
+export function keyed(r: Repo): number {
+  return r["find"]();
+}
+export function queried(t: typeof handlers): number {
+  return t.onTick();
+}
+export function iterated(): number {
+  let n = 0;
+  for (const r of gen()) {
+    n += r.find();
+  }
+  return n;
+}
+export function signatures(m: Maker, c: Ctor): number {
+  const r = new c("x");
+  return m(1).find() + r.find();
+}
+export function iife(): number {
+  return ((r) => r.find())(new Repo());
+}
+export function bounded<T extends Repo, U extends T>(u: U): number {
+  return u.find();
+}
+export class Job {
+  color(value: string): number { return 1; }
+  @color("red")
+  run(): number { return 1; }
+}
+export class U { u = 1; }
+export class K { k = 1; }
+export type Unwrap<T> = T extends Array<infer U> ? U : never;
+export type Mapped = { [K in keyof Svc]: Repo };
+export type Cfg = typeof handlers;
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        // (an object literal's property, and through a spread)
+        e("a_literal", "calls", "a_repo_find"),
+        e("a_spread", "calls", "a_repo_find"),
+        // (`this` in an object literal's method)
+        e("a_run", "calls", "a_repo_find"),
+        // (binding patterns of parameters)
+        e("a_pattern", "calls", "a_repo_find"),
+        // (a default value types the parameter)
+        e("a_defaulted", "calls", "a_repo_find"),
+        // (an interface's optional property, a generic interface's)
+        e("a_optional", "calls", "a_repo_find"),
+        // (an indexed access type, an index signature)
+        e("a_looked", "calls", "a_repo_find"),
+        // (`r["find"]()`)
+        e("a_keyed", "calls", "a_repo_find"),
+        // (`typeof` a value, as a type and as a use)
+        e("a_queried", "calls", "a_ontick"),
+        e("a_queried", "references", "a_handlers"),
+        e("a_cfg", "references", "a_handlers"),
+        // (a generator's element)
+        e("a_iterated", "calls", "a_repo_find"),
+        // (call and construct signatures)
+        e("a_signatures", "calls", "a_repo_find"),
+        // (an IIFE's parameter is its argument)
+        e("a_iife", "calls", "a_repo_find"),
+        // (a bound that is another type parameter)
+        e("a_bounded", "calls", "a_repo_find"),
+        // (a decorator factory is called, the module's, not the method)
+        e("a_job_run", "calls", "a_color"),
+        // (a mapped type's value and key source)
+        e("a_mapped", "references", "a_repo"),
+        e("a_mapped", "references", "a_svc"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("a_literal", "calls", "a_other_find"),
+        e("a_spread", "calls", "a_other_find"),
+        e("a_job_run", "calls", "a_job_color"),
+        e("a_unwrap", "references", "a_u"),
+        e("a_mapped", "references", "a_k"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}

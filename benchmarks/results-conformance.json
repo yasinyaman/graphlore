@@ -1,5 +1,5 @@
 {
- "passed": 1944,
+ "passed": 1981,
  "total": 1997,
  "cases": [
   {
@@ -11073,14 +11073,8 @@
   },
   {
    "id": "typescript/destructuring-rename",
-   "ok": false,
-   "missing": [
-    [
-     "g",
-     "calls",
-     "A.run"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11553,38 +11547,20 @@
   },
   {
    "id": "typescript/intersection-members",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Named.name"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "typescript/union-member",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "typescript/index-signature-element",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11601,14 +11577,8 @@
   },
   {
    "id": "typescript/this-in-object-literal",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11649,14 +11619,8 @@
   },
   {
    "id": "typescript/optional-property",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11691,43 +11655,20 @@
   },
   {
    "id": "typescript/generic-interface-member",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "typescript/indexed-access-type",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "typescript/element-access-literal-key",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ],
-    [
-     "run",
-     "calls",
-     "Repo.save"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11738,26 +11679,14 @@
   },
   {
    "id": "typescript/type-guard-narrows-member",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Dog.bark"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "typescript/typeof-object-literal-member",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "onTick"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11768,14 +11697,8 @@
   },
   {
    "id": "typescript/parameter-default-type",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11792,14 +11715,8 @@
   },
   {
    "id": "typescript/binding-parameter-pattern",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11816,14 +11733,8 @@
   },
   {
    "id": "typescript/for-of-generator",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11846,14 +11757,8 @@
   },
   {
    "id": "typescript/typeof-local-value",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11882,62 +11787,32 @@
   },
   {
    "id": "typescript/narrow-discriminant",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "reads",
-     "Circle.radius"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "typescript/spread-object-members",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "typescript/spread-then-override",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "typescript/object-literal-property-type",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "typescript/object-shorthand-property-type",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11966,105 +11841,39 @@
   },
   {
    "id": "typescript/narrow-in-operator",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.swim"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "typescript/narrow-instanceof-member",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "Other.find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "typescript/narrow-by-assignment",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "Other.find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "typescript/narrow-early-return",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "Other.find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "typescript/narrow-type-predicate",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "Other.find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "typescript/assertion-function-narrows",
-   "ok": false,
-   "missing": [
-    [
-     "use",
-     "calls",
-     "Foo.run"
-    ]
-   ],
-   "unwanted": [
-    [
-     "use",
-     "calls",
-     "Bar.run"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "typescript/class-type-parameter-bound",
@@ -12074,14 +11883,8 @@
   },
   {
    "id": "typescript/type-parameter-bound-chain",
-   "ok": false,
-   "missing": [
-    [
-     "f",
-     "calls",
-     "Foo.run"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -12092,21 +11895,9 @@
   },
   {
    "id": "typescript/type-guard-narrows",
-   "ok": false,
-   "missing": [
-    [
-     "use",
-     "calls",
-     "Foo.run"
-    ]
-   ],
-   "unwanted": [
-    [
-     "use",
-     "calls",
-     "Bar.run"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "typescript/conditional-type-uses",
@@ -12116,55 +11907,26 @@
   },
   {
    "id": "typescript/infer-declares-a-name",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Unwrap",
-     "references",
-     "U"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "typescript/mapped-type-key-is-local",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "N",
-     "references",
-     "K"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "typescript/typeof-value-is-a-use",
-   "ok": false,
-   "missing": [
-    [
-     "Cfg",
-     "references",
-     "config"
-    ],
-    [
-     "f",
-     "references",
-     "config"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "typescript/indexed-access-type-uses",
-   "ok": false,
-   "missing": [
-    [
-     "E",
-     "references",
-     "list"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -12240,38 +12002,20 @@
   },
   {
    "id": "typescript/construct-signature-result",
-   "ok": false,
-   "missing": [
-    [
-     "make",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "typescript/decorator-factory-is-called",
-   "ok": false,
-   "missing": [
-    [
-     "Job.run",
-     "calls",
-     "a.ts:color"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "typescript/call-signature-result",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -12300,14 +12044,8 @@
   },
   {
    "id": "typescript/iife-parameter-is-its-argument",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -12318,14 +12056,8 @@
   },
   {
    "id": "typescript/destructured-parameter-by-declared-type",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {

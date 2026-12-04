@@ -4393,11 +4393,18 @@ impl<'a> Project<'a> {
                 // before it that it can: most often its value is made from
                 // that one (`let timings = mem::take(timings);`), and the
                 // walk has no blocks to say the earlier one is out of scope
+                // (a TypeScript condition that narrows nothing leaves the
+                // name what it was: `if (isValid(x))`)
                 if out.is_none() {
+                    let narrowed = self.local_at(f, li).path.last().is_some_and(|s| {
+                        s == crate::refs::NARROWED
+                            || s == crate::refs::ASSERTED
+                            || s == crate::refs::REASSIGNED
+                    });
                     let mut at = li;
                     while let Some(prev) = self.declared_before(f, x, name, at) {
-                        if let Some((t, _)) = self.local_type_at(f, x, prev, name) {
-                            return Some((t, Confidence::Inferred));
+                        if let Some((t, c)) = self.local_type_at(f, x, prev, name) {
+                            return Some((t, if narrowed { c } else { Confidence::Inferred }));
                         }
                         at = prev;
                     }
@@ -4407,6 +4414,101 @@ impl<'a> Project<'a> {
             cur = defs[x].parent;
         }
         None
+    }
+
+    /// The type a TypeScript condition narrows a name to: what `instanceof`
+    /// names (`[Repo, "[is]"]`), or what the predicate of the function called
+    /// says of the parameter given (`[isRepo, "()", "[is]"]` with `isRepo(x):
+    /// x is Repo`; `[assertRepo, "()", "[asserts]"]` with `asserts x is
+    /// Repo`). Nothing when the function's result is no such predicate.
+    fn ts_narrowed_type(
+        &self,
+        f: usize,
+        x: usize,
+        path: &[String],
+        declared: bool,
+    ) -> Option<(DefRef, Confidence)> {
+        let (mark, path) = path.split_last()?;
+        if mark == crate::refs::REASSIGNED {
+            let t = self.type_of_path(f, Some(x), path, false)?;
+            return self.is_type_like(t).then_some((t, Confidence::Inferred));
+        }
+        if declared {
+            let t = self.type_of_path(f, Some(x), path, true)?;
+            return self.is_type_like(t).then_some((t, Confidence::Extracted));
+        }
+        let callee = path.strip_suffix(&["()".to_string()])?;
+        let Some((Target::Def(func), _)) = self.resolve_path(f, Some(x), callee, false) else {
+            return None;
+        };
+        let d = self.def(func);
+        let (word, param) = d.written_head.as_deref()?.split_once(' ')?;
+        let wanted = if mark == crate::refs::NARROWED { "is" } else { "asserts" };
+        if word != wanted || d.plist.first().map(|p| p.name.as_str()) != Some(param) {
+            return None;
+        }
+        self.return_type(func).map(|(t, _)| (t, Confidence::Extracted))
+    }
+
+    /// TypeScript `{ repo }: Svc`, `r: Holder['repo']`: the path `[Svc, "()",
+    /// repo]` of a property of an instance of a type that may be an
+    /// interface, which is no value to call: the type of each field in turn.
+    fn ts_instance_property(&self, f: usize, x: usize, path: &[String]) -> Option<DefRef> {
+        if self.family[f] != Some(Family::Ecma) || path.len() < 3 || path[1] != "()" {
+            return None;
+        }
+        let mut t = self.type_of_path(f, Some(x), &path[..1], true)?;
+        for seg in &path[2..] {
+            if !self.def(t).kind.is_class_like() {
+                return None;
+            }
+            t = self.field_type(t, seg, 4)?.0;
+        }
+        Some(t)
+    }
+
+    /// `x.m` where `x` is a TypeScript parameter written as a union (`x: Repo
+    /// | Other`) or an intersection (`p: Named & Aged`) and no condition
+    /// narrows it there: the member `m` of each of its types that has one
+    /// (the compiler's union and intersection properties).
+    fn ts_union_members(&self, f: usize, d: Option<usize>, path: &[String]) -> Vec<DefRef> {
+        if path.len() != 2
+            || !matches!(self.files.decl(f).lang(), Some(Lang::TypeScript | Lang::Tsx))
+        {
+            return Vec::new();
+        }
+        let name = &path[0];
+        let defs = self.files.decl(f).defs();
+        let mut cur = d;
+        while let Some(x) = cur {
+            if let Some(&li) = self.local_index(&(f, x, name.clone())) {
+                let li = self.local_in_force(f, x, name, li);
+                let first = self
+                    .shadow_list(&(f, x, name.clone()))
+                    .is_none_or(|all| all.first() == Some(&li));
+                let Some(p) = defs[x].plist.iter().find(|p| p.name == *name) else {
+                    return Vec::new();
+                };
+                if !first || p.alts.len() < 2 {
+                    return Vec::new();
+                }
+                let mut out: Vec<DefRef> = Vec::new();
+                for alt in &p.alts {
+                    let Some(t) = self.type_of_path(f, Some(x), alt, true) else { continue };
+                    if !self.def(t).kind.is_class_like() {
+                        continue;
+                    }
+                    if let Some(m) = self.class_member(t, &path[1], 4) {
+                        if !out.contains(&m) {
+                            out.push(m);
+                        }
+                    }
+                }
+                return out;
+            }
+            cur = defs[x].parent;
+        }
+        Vec::new()
     }
 
     /// The declaration of the name before local `li` in the definition.
@@ -4578,6 +4680,11 @@ impl<'a> Project<'a> {
             // type that answers everything asked of it here
             return self.structural_type(f, x, name).map(|t| (t, Confidence::Inferred));
         }
+        if l.path.last().is_some_and(|s| {
+            s == crate::refs::NARROWED || s == crate::refs::ASSERTED || s == crate::refs::REASSIGNED
+        }) {
+            return self.ts_narrowed_type(f, x, &l.path, l.declared);
+        }
         if self.family[f] == Some(Family::CSharp)
             && l.path.len() == 2
             && l.path[1] == crate::refs::OPENED
@@ -4597,7 +4704,8 @@ impl<'a> Project<'a> {
             .or_else(|| self.rust_box_new_result(f, x, l))
             .or_else(|| self.given_result(f, x, l))
             .or_else(|| self.bound_result(f, x, l))
-            .or_else(|| self.accessed(f, x, l));
+            .or_else(|| self.accessed(f, x, l))
+            .or_else(|| self.ts_instance_property(f, x, &l.path));
         let Some(t) = t else {
             // a value the walk cannot type, unless it is of a
             // library's type: the same
@@ -4610,6 +4718,18 @@ impl<'a> Project<'a> {
                 return None;
             }
             return self.structural_type(f, x, name).map(|t| (t, Confidence::Inferred));
+        };
+        // TS `const r = new c("x")`, `c: Ctor` with `new (…): Repo`: what
+        // the construct (or call) signature of c's interface gives
+        let t = if self.family[f] == Some(Family::Ecma)
+            && !l.declared
+            && l.path.len() == 1
+            && self.def(t).kind == DefKind::Interface
+            && self.is_local_name(f, Some(x), &l.path[0])
+        {
+            self.return_type(t).map_or(t, |(r, _)| r)
+        } else {
+            t
         };
         let conf = if l.declared { Confidence::Extracted } else { Confidence::Inferred };
         Some((t, conf))
@@ -7967,6 +8087,16 @@ impl<'a> Project<'a> {
         path: &[String],
         bases: bool,
     ) -> Option<(Target, Confidence)> {
+        // JS / TS `r["find"]`: the member of that name, else an element
+        if let Some(i) = path.iter().position(|s| crate::refs::keyed_member_name(s).is_some()) {
+            let mut named = path.to_vec();
+            named[i] = crate::refs::keyed_member_name(&path[i])?.to_string();
+            if let Some(found) = self.resolve_path(f, d, &named, bases) {
+                return Some(found);
+            }
+            named[i] = crate::refs::ELEMENT.to_string();
+            return self.resolve_path(f, d, &named, bases);
+        }
         let found = self.resolve_path_inner(f, d, path, bases, false);
         let found = self.ecma_instance_member(f, d, path, found);
         // `new Name(text)` inside a class with a method `Name`: `new` names a
@@ -9459,6 +9589,22 @@ impl<'a> Project<'a> {
                             continue;
                         }
                     }
+                    // TS `d['x']` of `interface Dict { [key: string]: Repo }`:
+                    // what the index signature gives
+                    if self.def(c).kind.is_class_like()
+                        && seg == crate::refs::ELEMENT
+                        && self.family[c.0] == Some(Family::Ecma)
+                    {
+                        let given = self
+                            .def(c)
+                            .elem
+                            .as_ref()
+                            .and_then(|e| self.type_of_path(c.0, self.def(c).parent, e, true));
+                        if let Some(x) = given {
+                            t = Target::Def(x);
+                            continue;
+                        }
+                    }
                     // C# `shelf[0]` of a type with an indexer: what the
                     // indexer gives (of several, the first that says)
                     if self.def(c).kind.is_class_like() && seg == crate::refs::ELEMENT {
@@ -9752,6 +9898,18 @@ impl<'a> Project<'a> {
                         t = Target::Def(result);
                         binds = None;
                         continue;
+                    }
+                    // TS: a value typed by an interface with a call or
+                    // construct signature (`(n: number): Repo`, `new (…):
+                    // Repo`), called, is what the signature gives
+                    if self.family[c.0] == Some(Family::Ecma)
+                        && self.def(c).kind == DefKind::Interface
+                    {
+                        if let Some((r, _)) = self.return_type(c) {
+                            t = Target::Def(r);
+                            binds = None;
+                            continue;
+                        }
                     }
                     // (Go `Celsius(x)`: a conversion gives a value of the
                     // type, a defined non-struct type as a struct)
@@ -13806,7 +13964,15 @@ fn resolve_file(
         let ts_decorator = fam == Family::Ecma
             && r.from_def.is_some()
             && facts.decorator_spans.iter().any(|&(a, b)| a <= r.byte && r.byte < b);
-        let scope_def = if heritage || base_type_arg || python_header || ts_header || ts_decorator {
+        let scope_def = if ts_decorator {
+            // (… nor are its members: `@color('red')` beside a method
+            // `color` is the module's)
+            let mut up = r.from_def.and_then(|d| facts.defs[d].parent);
+            while let Some(u) = up.filter(|&u| facts.defs[u].kind.is_class_like()) {
+                up = facts.defs[u].parent;
+            }
+            up
+        } else if heritage || base_type_arg || python_header || ts_header {
             r.from_def.and_then(|d| facts.defs[d].parent)
         } else {
             r.from_def
@@ -13914,6 +14080,22 @@ fn resolve_file(
                     .flatten()
                     .map(|t| (Target::Def(t), Confidence::Extracted))
             });
+        // (TypeScript `x: Repo | Other`: `x.find()` is each type's find)
+        let mut union_rest: Vec<DefRef> = Vec::new();
+        let found = if fam == Family::Ecma
+            && matches!(r.kind, RefKind::Call | RefKind::Attr | RefKind::Read | RefKind::Write)
+        {
+            let members = p.ts_union_members(f, scope_def, &r.path);
+            match members.split_first() {
+                Some((first, rest)) => {
+                    union_rest = rest.to_vec();
+                    Some((Target::Def(*first), Confidence::Extracted))
+                }
+                None => found,
+            }
+        } else {
+            found
+        };
         *p.types_only.borrow_mut() = false;
         *p.calling.borrow_mut() = false;
         *p.recv.borrow_mut() = None;
@@ -13954,6 +14136,7 @@ fn resolve_file(
             }
             other => other,
         };
+        tied.extend(union_rest);
         let found = match found {
             Some((Target::Def(m), conf)) if fam == Family::Rust && is_call => {
                 Some((Target::Def(p.rust_inline_trait_declaration(m).unwrap_or(m)), conf))
@@ -14232,7 +14415,11 @@ fn resolve_file(
                     RefKind::MixesIn => "mixes_in",
                     RefKind::Embeds => "embeds",
                     RefKind::Type => {
-                        if !(tk.is_class_like() || tk == DefKind::TypeAlias) {
+                        // (TS `typeof config`: the value is used)
+                        let queried = r.context == "type_query"
+                            && fam == Family::Ecma
+                            && (tk.is_state() || tk.is_callable());
+                        if !(tk.is_class_like() || tk == DefKind::TypeAlias || queried) {
                             continue;
                         }
                         "references"

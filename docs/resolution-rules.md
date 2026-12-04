@@ -25,7 +25,7 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-04 with graphlore-engine 0.5.82: **1944 of 1997 rules hold**
+Measured 2026-12-04 with graphlore-engine 0.5.82: **1981 of 1997 rules hold**
 (356 of the first 406 with 0.5.45). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
@@ -389,7 +389,7 @@ Found by: the specification 29, a compiler 0, comparison 0, the grammar 0, the l
 | a `var` declared in a block is a name of the whole function | `var-is-the-functions` | – | yes |
 | the name of a function expression is a name of its own body only | `named-function-expression` | – | yes |
 
-### typescript (185 of 234)
+### typescript (222 of 234)
 
 TypeScript Handbook, 'Modules', 'Classes', 'Generics' (types are the compiler's, tsc).
 
@@ -474,7 +474,7 @@ Found by: the specification 30, a compiler 21, comparison 0, the grammar 2, the 
 | a `for … of` variable hides a parameter of its name only inside the loop | `for-binding-is-the-loops` | – | yes |
 | a `const` in a case clause is a name of the switch block: after the switch the parameter of its name is meant | `case-clause-declaration-is-the-switchs` | – | yes |
 | a name a destructured parameter binds hides a module variable of its name in the body | `destructured-parameter-shadows-outer` | – | yes |
-| `const { a: b } = o` binds b to o's property a, not to o's property b | `destructuring-rename` | – | **no**: no g -calls-> A.run |
+| `const { a: b } = o` binds b to o's property a, not to o's property b | `destructuring-rename` | – | yes |
 | `const [x, y] = pair` of a `[A, B]` binds y to the B | `tuple-destructuring-positions` | – | yes |
 | inside an enum, a bare name is a member of the enum before a variable of the file; `Base.P` names another enum's member | `enum-member-initializer` | – | yes |
 | a namespace merged with an enum does not see the enum's members as bare names: there the outer name is meant | `enum-namespace-merge` | – | yes |
@@ -550,80 +550,80 @@ Found by: the specification 30, a compiler 21, comparison 0, the grammar 2, the 
 | `interface Handle extends Repo`: a Handle's `find()` is Repo's | `interface-extends-class` | – | yes |
 | `interface Handle extends Shape` with `type Shape = { find(): number }`: a Handle's `find()` is the alias's member | `interface-extends-alias` | – | yes |
 | a property of `{ [K in 'a' \| 'b']: Repo }` is a Repo | `mapped-type-member` | – | **no**: no run -calls-> Repo.find |
-| `p: Named & Aged`: `p.name()` is Named's, `p.age()` is Aged's | `intersection-members` | – | **no**: no run -calls-> Named.name |
-| `x: Repo \| Other`: `x.find()` is both Repo's and Other's find | `union-member` | – | **no**: no run -calls-> Repo.find |
-| `d['x']` on a type with `[key: string]: Repo` is a Repo | `index-signature-element` | – | **no**: no run -calls-> Repo.find |
+| `p: Named & Aged`: `p.name()` is Named's, `p.age()` is Aged's | `intersection-members` | – | yes |
+| `x: Repo \| Other`: `x.find()` is both Repo's and Other's find | `union-member` | – | yes |
+| `d['x']` on a type with `[key: string]: Repo` is a Repo | `index-signature-element` | – | yes |
 | an arrow function in a method sees the method's `this` | `this-in-arrow` | – | yes |
 | `function run(this: Repo)`: `this.find()` is Repo's | `this-parameter` | – | yes |
-| `this.repo` in a method of an object literal is the literal's `repo` property | `this-in-object-literal` | – | **no**: no run -calls-> Repo.find |
+| `this.repo` in a method of an object literal is the literal's `repo` property | `this-in-object-literal` | – | yes |
 | `this.b()` in a static method is the class's static b, not a function of the module | `this-in-static-method` | – | yes |
 | `this.setup()` in a static block is the class's static setup | `static-block-this` | – | yes |
 | `super.greet()` is Base's greet, not the method it is written in | `super-method-call` | – | yes |
 | `super(1)` calls the base class's constructor | `super-constructor-call` | – | yes |
 | `super.make()` in a static method is Base's static make | `super-static-method` | – | yes |
 | `this.#x` is the private field `#x`, not the property `x` | `private-name-is-not-property` | – | yes |
-| an optional property's declared type gives the members of what is read through `!` | `optional-property` | – | **no**: no run -calls-> Repo.find |
+| an optional property's declared type gives the members of what is read through `!` | `optional-property` | – | yes |
 | `b.set().clear()` where `set(): this` is inherited: the result is the derived class | `this-type-chain` | – | yes |
 | `Svc.repo.find()` through a static field's declared type | `static-field-type` | – | yes |
 | `new Maker().make()` of `const Maker = class {…}` has the declared result type of make | `class-expression` | – | **no**: no run -calls-> Repo.find |
 | `new c()` with `c: new () => Repo` is a Repo | `construct-signature` | – | yes |
-| `b: Box<Repo>`: `b.contents` is a Repo | `generic-interface-member` | – | **no**: no run -calls-> Repo.find |
-| `Holder['repo']` written as a type is the type of Holder's property repo | `indexed-access-type` | – | **no**: no run -calls-> Repo.find |
-| r["find"]() is Repo.find, not Cache.find or a function find | `element-access-literal-key` | – | **no**: no run -calls-> Repo.find; run -calls-> Repo.save |
+| `b: Box<Repo>`: `b.contents` is a Repo | `generic-interface-member` | – | yes |
+| `Holder['repo']` written as a type is the type of Holder's property repo | `indexed-access-type` | – | yes |
+| r["find"]() is Repo.find, not Cache.find or a function find | `element-access-literal-key` | – | yes |
 | a member added to an imported class by a module augmentation is found through its instances | `module-augmentation-member` | – | yes |
-| inside `if (isDog(a))` the union member access a.bark() is the Dog member, not another class's bark | `type-guard-narrows-member` | – | **no**: no run -calls-> Dog.bark |
-| a value typed `typeof obj` has the methods of the object literal, not those of a class of the same name | `typeof-object-literal-member` | – | **no**: no run -calls-> onTick |
+| inside `if (isDog(a))` the union member access a.bark() is the Dog member, not another class's bark | `type-guard-narrows-member` | – | yes |
+| a value typed `typeof obj` has the methods of the object literal, not those of a class of the same name | `typeof-object-literal-member` | – | yes |
 | a `const` with no annotation has the type of its initializer | `inferred-initializer` | – | yes |
-| a parameter with no annotation and a default value has the type of the default | `parameter-default-type` | – | **no**: no run -calls-> Repo.find |
+| a parameter with no annotation and a default value has the type of the default | `parameter-default-type` | – | yes |
 | `const { repo } = s` is the type of the property `repo` of s | `binding-element-property` | – | yes |
 | `const [a, b] = xs` over a tuple type: a is the first element's type | `binding-element-tuple` | – | yes |
-| a parameter `{ repo }: Svc` binds `repo` with the type of Svc's property | `binding-parameter-pattern` | – | **no**: no run -calls-> Repo.find |
+| a parameter `{ repo }: Svc` binds `repo` with the type of Svc's property | `binding-parameter-pattern` | – | yes |
 | a call of a function with no declared result is the type its body returns | `inferred-return-type` | – | yes |
 | `await load()` of an async function with no declared result is the type its body returns | `async-inferred-await` | – | yes |
-| a `for … of` variable over a `Generator<T>` is a T | `for-of-generator` | – | **no**: no run -calls-> Repo.find |
+| a `for … of` variable over a `Generator<T>` is a T | `for-of-generator` | – | yes |
 | `t[0]` of a tuple type is the first element's type | `tuple-index` | – | **no**: no run -calls-> Repo.find |
 | a parameter typed by an alias `type R = Repo` has Repo's members | `alias-of-class-type` | – | yes |
-| a parameter typed `typeof base` has the members of base's type | `typeof-local-value` | – | **no**: no run -calls-> Repo.find |
+| a parameter typed `typeof base` has the members of base's type | `typeof-local-value` | – | yes |
 | `Box<Repo>` of `type Box<T> = { value: T }`: value is a Repo | `generic-alias-argument` | – | **no**: no run -calls-> Repo.find |
 | `identity(new Repo())` of `identity<T>(x: T): T` is a Repo | `generic-call-inference` | – | **no**: no run -calls-> Repo.find |
-| `if (s.kind === 'circle')` narrows `Circle \| Square` to Circle: `s.radius` is Circle's | `narrow-discriminant` | – | **no**: no run -reads-> Circle.radius |
-| `{ ...s }` has the properties of s with their types | `spread-object-members` | – | **no**: no run -calls-> Repo.find |
-| `{ ...s, repo: new Repo() }`: repo is the later property's type, not the spread's | `spread-then-override` | – | **no**: no run -calls-> Repo.find |
-| `o.repo` of an object literal is the type of the value written for repo | `object-literal-property-type` | – | **no**: no run -calls-> Repo.find |
-| `{ repo }` has a property repo typed as the local repo | `object-shorthand-property-type` | – | **no**: no run -calls-> Repo.find |
+| `if (s.kind === 'circle')` narrows `Circle \| Square` to Circle: `s.radius` is Circle's | `narrow-discriminant` | – | yes |
+| `{ ...s }` has the properties of s with their types | `spread-object-members` | – | yes |
+| `{ ...s, repo: new Repo() }`: repo is the later property's type, not the spread's | `spread-then-override` | – | yes |
+| `o.repo` of an object literal is the type of the value written for repo | `object-literal-property-type` | – | yes |
+| `{ repo }` has a property repo typed as the local repo | `object-shorthand-property-type` | – | yes |
 | `for (const [k, r] of m)` over a `Map<string, Repo>`: r is a Repo | `for-of-map-entries` | – | yes |
 | after `typeof x !== 'string'`, `x: Repo \| string` is a Repo | `narrow-typeof-leaves-class` | – | yes |
 | inside `if (x)` a `Repo \| null` is a Repo | `narrow-truthiness` | – | yes |
 | inside `x === y`, `x: Repo \| null` is a Repo as y is | `narrow-equality` | – | yes |
-| `'swim' in x` narrows `Repo \| Other` to Repo: `x.swim()` is Repo's, `x.fly()` after it Other's | `narrow-in-operator` | – | **no**: no run -calls-> Repo.swim |
-| inside `x instanceof Repo`, `x: Repo \| Other` is a Repo: `x.find()` is Repo.find | `narrow-instanceof-member` | – | **no**: no run -calls-> Repo.find has run -calls-> Other.find |
-| `let x: Repo \| Other = new Other(); x = new Repo();` then `x.find()` is Repo.find | `narrow-by-assignment` | – | **no**: no run -calls-> Repo.find has run -calls-> Other.find |
-| after `if (!(x instanceof Repo)) return`, `x` is a Repo | `narrow-early-return` | – | **no**: no run -calls-> Repo.find has run -calls-> Other.find |
-| `if (isRepo(x))` with `isRepo(x): x is Repo` makes x a Repo | `narrow-type-predicate` | – | **no**: no run -calls-> Repo.find has run -calls-> Other.find |
-| after `assertFoo(x)` (asserts x is Foo) a member called on x is Foo's, not the other union member's | `assertion-function-narrows` | – | **no**: no use -calls-> Foo.run has use -calls-> Bar.run |
+| `'swim' in x` narrows `Repo \| Other` to Repo: `x.swim()` is Repo's, `x.fly()` after it Other's | `narrow-in-operator` | – | yes |
+| inside `x instanceof Repo`, `x: Repo \| Other` is a Repo: `x.find()` is Repo.find | `narrow-instanceof-member` | – | yes |
+| `let x: Repo \| Other = new Other(); x = new Repo();` then `x.find()` is Repo.find | `narrow-by-assignment` | – | yes |
+| after `if (!(x instanceof Repo)) return`, `x` is a Repo | `narrow-early-return` | – | yes |
+| `if (isRepo(x))` with `isRepo(x): x is Repo` makes x a Repo | `narrow-type-predicate` | – | yes |
+| after `assertFoo(x)` (asserts x is Foo) a member called on x is Foo's, not the other union member's | `assertion-function-narrows` | – | yes |
 | in a generic class `Box<T extends Foo>` a field typed T has the members of Foo | `class-type-parameter-bound` | – | yes |
-| `U extends T` with `T extends Foo`: a value typed U has Foo's members | `type-parameter-bound-chain` | – | **no**: no f -calls-> Foo.run |
+| `U extends T` with `T extends Foo`: a value typed U has Foo's members | `type-parameter-bound-chain` | – | yes |
 | the default of a type parameter `T = Foo` names the class Foo | `type-parameter-default-is-a-use` | – | yes |
-| in `if (isFoo(x))` a member called on x is Foo's, not the other union member's | `type-guard-narrows` | – | **no**: no use -calls-> Foo.run has use -calls-> Bar.run |
+| in `if (isFoo(x))` a member called on x is Foo's, not the other union member's | `type-guard-narrows` | – | yes |
 | `T extends Foo ? Bar : Baz` uses Foo, Bar and Baz | `conditional-type-uses` | – | yes |
-| `infer U` is a name of the true branch: the U there is not the class U declared in the file | `infer-declares-a-name` | – | **no**: has Unwrap -references-> U |
-| in `{ [K in keyof Src]: Val }` K is declared by the mapped type, not the class K of the file | `mapped-type-key-is-local` | – | **no**: has N -references-> K |
-| `typeof config` in a type is a use of the variable config, not of a type | `typeof-value-is-a-use` | – | **no**: no Cfg -references-> config; f -references-> config |
-| the object type of an indexed access type, and a `typeof` variable inside it, are uses | `indexed-access-type-uses` | – | **no**: no E -references-> list |
+| `infer U` is a name of the true branch: the U there is not the class U declared in the file | `infer-declares-a-name` | – | yes |
+| in `{ [K in keyof Src]: Val }` K is declared by the mapped type, not the class K of the file | `mapped-type-key-is-local` | – | yes |
+| `typeof config` in a type is a use of the variable config, not of a type | `typeof-value-is-a-use` | – | yes |
+| the object type of an indexed access type, and a `typeof` variable inside it, are uses | `indexed-access-type-uses` | – | yes |
 | `(<Foo>x).run()` calls Foo.run and uses Foo | `angle-bracket-assertion` | – | yes |
 | the overload a call's arguments select gives its result type: pick(1) is an Other, pick('a') a Repo | `overload-result-by-argument` | – | **no**: no byNumber -calls-> Other.find has byNumber -calls-> Repo.find |
 | a generic call's result is its type parameter instantiated: by explicit type arguments or inferred from the arguments | `generic-call-result` | – | **no**: no infer -calls-> Repo.find; explicit -calls-> Repo.find |
 | of several overloads the first whose parameters accept the argument is the one chosen: a literal 'a' matches the string overload before the general one | `overload-first-applicable` | – | **no**: no byBoth -calls-> Other.find has byBoth -calls-> Repo.find |
 | a tagged template calls its tag, the module's function and not a member of a class of its name | `tagged-template-calls-the-tag` | – | yes |
 | `new C(...)` calls C's constructor and constructs C, not another class's constructor | `new-calls-the-constructor` | – | yes |
-| `new c()` through a value typed by a construct signature is an instance of the signature's result type | `construct-signature-result` | – | **no**: no make -calls-> Repo.find |
-| `@color('red')` calls the module's factory `color`, not a method of the class of that name (a class's members are no names in its decorators) | `decorator-factory-is-called` | – | **no**: no Job.run -calls-> a.ts:color |
-| calling a value typed by an interface with a call signature gives that signature's result type | `call-signature-result` | – | **no**: no run -calls-> Repo.find |
+| `new c()` through a value typed by a construct signature is an instance of the signature's result type | `construct-signature-result` | – | yes |
+| `@color('red')` calls the module's factory `color`, not a method of the class of that name (a class's members are no names in its decorators) | `decorator-factory-is-called` | – | yes |
+| calling a value typed by an interface with a call signature gives that signature's result type | `call-signature-result` | – | yes |
 | a callback's untyped parameter takes the type the called function declares for that callback's parameter | `contextual-callback-parameter` | – | **no**: no run -calls-> Repo.find |
 | a method of an object literal assigned to a declared interface type has its untyped parameters typed by the interface's member | `contextual-object-literal-method` | – | **no**: no a.ts:handle -calls-> Repo.find |
-| an untyped parameter of an immediately invoked function is typed by the argument passed | `iife-parameter-is-its-argument` | – | **no**: no run -calls-> Repo.find |
+| an untyped parameter of an immediately invoked function is typed by the argument passed | `iife-parameter-is-its-argument` | – | yes |
 | a rest parameter is an array of its element type: rs[0] is an element | `rest-parameter-elements` | – | yes |
-| a name bound by an object pattern parameter typed by an interface has that interface's property type | `destructured-parameter-by-declared-type` | – | **no**: no run -calls-> Repo.find |
+| a name bound by an object pattern parameter typed by an interface has that interface's property type | `destructured-parameter-by-declared-type` | – | yes |
 | `<Button />` uses the component Button; `<button />` is intrinsic and does not use a function named button | `jsx-value-element-is-a-use` | – | yes |
 | super.m() resolves to the base class's m | `ts-super-method-call-is-base-member` | – | yes |
 | a method of a generic class returns the type argument the instance is written with | `ts-generic-class-method-result-binds-type-argument` | – | yes |
@@ -2286,4 +2286,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-1944 of 1997 rules hold
+1981 of 1997 rules hold

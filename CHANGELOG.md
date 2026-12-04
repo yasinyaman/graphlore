@@ -122,6 +122,25 @@ All notable changes to this project are documented here. The format is based on
   In Ruby a bare call no longer guesses a module method of the same name.
 
 ### Changed
+- **TypeScript's narrowing, unions and structural types** (native engine):
+  a member of a union parameter is each type's that has it (`x.find()` of
+  `Repo | Other` names both), an intersection's member is the type's that
+  declares it; `if (x instanceof Repo)` narrows the branch, a negated test
+  whose branch returns narrows the rest of the block, a type predicate
+  (`x is Repo`) and an assertion function (`asserts x is Repo`) narrow as
+  the compiler does, and an assignment narrows to what is assigned. An
+  object literal's properties, shorthands and spreads are members
+  (`o.repo.find()`, `{ ...s }`, `this` in a literal's method); a binding
+  pattern of a parameter is typed by the type it is written with; a
+  parameter's default value types it; `typeof handlers` is the value's
+  type and a use of it; `Svc['repo']`, an index signature (`d['x']`),
+  `r["find"]()`, an interface's properties (optional ones included), a
+  generator's element (`Generator<Repo>`, `Iterable<…>` and the rest), a
+  call or construct signature (`m(1)`, `new c()`), an IIFE's parameter
+  (its argument) and a type parameter bounded by another (`U extends T`)
+  are followed; a decorator factory (`@color("red")`) is called. `infer U`
+  and a mapped type's key are no references. 37 more of the open
+  TypeScript cases now hold (1981 of 1997 overall).
 - **TypeScript's modules, merged declarations and scopes** (native engine):
   a tsconfig's `paths` take the exact pattern, else the longest prefix, and
   are read through what the tsconfig `extends` (`tsconfig.base.json` and
