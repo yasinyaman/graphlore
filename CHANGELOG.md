@@ -168,6 +168,21 @@ All notable changes to this project are documented here. The format is based on
   project for legacy route-only files.
 
 ### Fixed
+- **`graphlore review --fail-on cycle` no longer passes a loop closed inside a
+  group that was already cyclic.** A cycle group is a strongly connected
+  component, and the review asked only whether an import of the one loop it
+  names was on a changed line: when the change made the group larger or added
+  a second loop to it, that loop was usually the old one, the report said
+  "already there" and the gate did not fire. A group is now `introduced` when
+  the change wrote an import that lies on one of its loops: an import between
+  two of its files, of a kind its tier counts (module-level for `runtime`),
+  with every such import from the one file to the other on a changed line.
+  The loop shown goes through that import, and the report says where it is
+  written (`sites` in the JSON). An import inside a function or under
+  `if TYPE_CHECKING:` on a changed line no longer marks a runtime group
+  (it did, when it sat on the named loop), nor does a second import of a file
+  the importer already imports on an unchanged line; an import that closes a
+  runtime loop marks the runtime group, not the deferred group around it.
 - **Rust graphs no longer regress against the published engine 0.5.81**
   (native engine 0.5.82). On ripgrep, read against
   rust-analyzer's SCIP index, precision is back to 99.7% (it had fallen to

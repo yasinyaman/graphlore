@@ -10250,16 +10250,18 @@ _REVIEW_BASE = {
 }
 
 
-def _review_repo(tmp_path, monkeypatch, changes, extra_nodes=(), extra_edges=(), built="HEAD"):
-    """A git repository with two commits (the base files, then ``changes``) and a
-    hand-written graph of the head, recorded as built at ``built``."""
+def _review_repo(tmp_path, monkeypatch, changes, extra_nodes=(), extra_edges=(), built="HEAD",
+                 base=None):
+    """A git repository with two commits (the base files and those of ``base``,
+    then ``changes``) and a hand-written graph of the head, recorded as built
+    at ``built``."""
     import subprocess
 
     def git(*args):
         return subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True,
                               text=True).stdout.strip()
 
-    for rel, text in _REVIEW_BASE.items():
+    for rel, text in {**_REVIEW_BASE, **(base or {})}.items():
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text(text, encoding="utf-8")
     (tmp_path / ".gitignore").write_text("graphlore-out/\n", encoding="utf-8")
@@ -10408,6 +10410,117 @@ def test_review_gates_an_introduced_import_cycle_and_an_untested_definition(tmp_
     assert change_review.run("HEAD~1", "HEAD", build=False, fmt="json",
                              output=str(out)) == 0
     assert json.loads(out.read_text())["cycles"][0]["introduced"] is True
+
+
+def _shop(tmp_path, monkeypatch, base, changes, imports):
+    """A review repository with a package ``shop``: ``base`` its files at the
+    base commit, ``changes`` at the head, ``imports`` the head graph's import
+    edges as ``(importing module, imported module or node id, line)``."""
+    files = sorted({*base, *changes})
+    nodes = [{"id": f"shop_{name}", "label": f"{name}.py", "source_file": f"shop/{name}.py",
+              "source_location": "L1", "file_type": "code"} for name in files]
+    nodes.append({"id": "reserve", "label": "reserve()", "source_file": "shop/inventory.py",
+                  "source_location": "L4", "file_type": "code"})
+    edges = [{"source": f"shop_{a}", "target": b if b == "reserve" else f"shop_{b}",
+              "relation": "imports" if b == "reserve" else "imports_from",
+              "confidence": "EXTRACTED", "source_file": f"shop/{a}.py",
+              "source_location": f"L{line}"} for a, b, line in imports]
+    _review_repo(tmp_path, monkeypatch,
+                 {f"shop/{name}.py": text for name, text in changes.items()},
+                 extra_nodes=nodes, extra_edges=edges,
+                 base={"shop/__init__.py": "",
+                       **{f"shop/{name}.py": text for name, text in base.items()}})
+
+
+_SHOP_CHECKOUT = ("from shop import inventory\nfrom shop import pricing\n\n\n"
+                  "def total(cart):\n    return pricing.price(cart) + inventory.reserve(cart)\n")
+_SHOP_INVENTORY = "from shop import checkout\n\n\ndef reserve(cart):\n    return len(cart)\n"
+_SHOP_PRICING = "def price(cart):\n    return sum(cart)\n"
+
+
+def test_review_gates_a_loop_closed_inside_a_group_that_was_already_cyclic(tmp_path,
+                                                                           monkeypatch):
+    from graphlore import change_review
+
+    # checkout and inventory import each other at the base; the change makes
+    # pricing, which checkout imports, import checkout: one group, a new loop
+    _shop(tmp_path, monkeypatch,
+          {"checkout": _SHOP_CHECKOUT, "inventory": _SHOP_INVENTORY, "pricing": _SHOP_PRICING},
+          {"pricing": "from shop import checkout\n\n\n" + _SHOP_PRICING
+                      + "\n\ndef again(cart):\n    return checkout.total(cart)\n"},
+          [("checkout", "inventory", 1), ("checkout", "pricing", 2),
+           ("inventory", "checkout", 1), ("pricing", "checkout", 1)])
+    r = change_review.analyze("HEAD~1", "HEAD", build=False, fail_on=("cycle",))
+    (cycle,) = r["cycles"]
+    assert cycle["introduced"] is True and cycle["runs"] == "runtime"
+    assert cycle["files"] == ["shop/checkout.py", "shop/inventory.py", "shop/pricing.py"]
+    # the loop the change closed, not the one that was there
+    assert cycle["path"] == ["shop/pricing.py", "shop/checkout.py", "shop/pricing.py"]
+    assert cycle["sites"] == ["shop/pricing.py:1"]
+    assert r["failed"] == ["cycle"]
+    md = change_review.render_markdown(r)
+    assert ("- **introduced**, runtime: `shop/pricing.py` → `shop/checkout.py` → "
+            "`shop/pricing.py` (the import at `shop/pricing.py:1`)") in md
+    assert change_review.run("HEAD~1", "HEAD", build=False, fail_on=("cycle",),
+                             output=str(tmp_path / "review.md")) == 1
+
+
+def test_review_leaves_a_runtime_cycle_as_it_was_when_the_change_closes_no_runtime_loop(
+        tmp_path, monkeypatch):
+    from graphlore import change_review
+
+    # the three files are one runtime group at the base. The change adds an
+    # import inside a function (inventory -> pricing) and a second import of a
+    # file checkout imports already, on an unchanged line: no new runtime loop
+    _shop(tmp_path, monkeypatch,
+          {"checkout": _SHOP_CHECKOUT, "inventory": _SHOP_INVENTORY,
+           "pricing": "from shop import checkout\n\n\n" + _SHOP_PRICING},
+          {"checkout": _SHOP_CHECKOUT.replace(
+              "\n\n\ndef", "\nfrom shop.inventory import reserve\n\n\ndef", 1)
+              + "\n\ndef held(cart):\n    return reserve(cart)\n",
+           "inventory": _SHOP_INVENTORY + ("\n\ndef cost(cart):\n    from shop import pricing\n"
+                                           "    return pricing.price(cart)\n")},
+          [("checkout", "inventory", 1), ("checkout", "pricing", 2), ("checkout", "reserve", 3),
+           ("inventory", "checkout", 1), ("inventory", "pricing", 9),
+           ("pricing", "checkout", 1)])
+    r = change_review.analyze("HEAD~1", "HEAD", build=False, fail_on=("cycle",))
+    assert {f["path"] for f in r["files"]} == {"shop/checkout.py", "shop/inventory.py"}
+    (cycle,) = r["cycles"]
+    assert cycle["introduced"] is False and cycle["runs"] == "runtime"
+    assert len(cycle["files"]) == 3 and "sites" not in cycle
+    assert r["failed"] == []
+    assert "- already there, runtime: " in change_review.render_markdown(r)
+    assert change_review.run("HEAD~1", "HEAD", build=False, fail_on=("cycle",),
+                             output=str(tmp_path / "review.md")) == 0
+
+
+def test_review_names_the_tier_whose_loop_a_changed_import_closes(tmp_path, monkeypatch):
+    from graphlore import change_review
+
+    # checkout -> inventory at module level, inventory -> pricing in a function,
+    # pricing -> checkout at module level: a deferred group at the base. The
+    # change makes inventory import checkout at module level: that loop is a
+    # runtime one, and the deferred group around it is as it was
+    inventory = ("def reserve(cart):\n    return len(cart)\n\n\n"
+                 "def cost(cart):\n    from shop import pricing\n"
+                 "    return pricing.price(cart)\n")
+    _shop(tmp_path, monkeypatch,
+          {"checkout": "from shop import inventory\n\n\ndef total(cart):\n"
+                       "    return inventory.reserve(cart)\n",
+           "inventory": inventory,
+           "pricing": "from shop import checkout\n\n\n" + _SHOP_PRICING},
+          {"inventory": "from shop import checkout\n\n\n" + inventory
+                        + "\n\ndef again(cart):\n    return checkout.total(cart)\n"},
+          [("checkout", "inventory", 1), ("inventory", "checkout", 1),
+           ("inventory", "pricing", 9), ("pricing", "checkout", 1)])
+    r = change_review.analyze("HEAD~1", "HEAD", build=False, fail_on=("cycle",))
+    runtime, deferred = r["cycles"]
+    assert runtime["introduced"] is True and runtime["runs"] == "runtime"
+    assert runtime["path"] == ["shop/inventory.py", "shop/checkout.py", "shop/inventory.py"]
+    assert runtime["sites"] == ["shop/inventory.py:1"]
+    assert deferred["introduced"] is False and deferred["runs"] == "deferred"
+    assert len(deferred["files"]) == 3
+    assert r["failed"] == ["cycle"]
 
 
 def test_review_refuses_what_it_cannot_review(tmp_path, monkeypatch, capsys):
