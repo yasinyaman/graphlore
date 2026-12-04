@@ -111,18 +111,27 @@ def judge(root: Path, index_path: Path) -> dict[str, Any] | None:
 
 
 def dump(root: Path) -> int:
-    """Each use scip-python binds to a definition of a Python project, one
-    JSON line in `oracle_go.py`'s shape (`file`, `line`, `expr`, `to_file`,
-    `to_line`): what `verify_cases.py --binding` reads. The index is written
-    to a temporary directory, never into the project."""
+    """Each use scip-python (or, for a TypeScript project, scip-typescript)
+    binds to a definition of the project, one JSON line in `oracle_go.py`'s
+    shape (`file`, `line`, `expr`, `to_file`, `to_line`): what
+    `verify_cases.py --binding` reads. The index is written to a temporary
+    directory, never into the project."""
     import json
     import subprocess
     import tempfile
+    typescript = any(p.suffix in (".ts", ".tsx") for p in root.rglob("*")
+                     if "node_modules" not in p.parts)
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "index.scip"
-        done = subprocess.run(["scip-python", "index", ".", "--project-name", "case",
-                               "--project-version", "0", "--output", str(out), "--quiet"],
-                              cwd=root, capture_output=True, text=True)
+        if typescript:
+            # (no tsconfig.json of its own: scip-typescript infers one)
+            cmd = ["scip-typescript", "index", "--cwd", str(root), "--output", str(out)]
+            if not (root / "tsconfig.json").exists():
+                cmd.append("--infer-tsconfig")
+        else:
+            cmd = ["scip-python", "index", ".", "--project-name", "case",
+                   "--project-version", "0", "--output", str(out), "--quiet"]
+        done = subprocess.run(cmd, cwd=root, capture_output=True, text=True)
         if not out.is_file():
             print(done.stdout[-300:] + done.stderr[-300:], file=sys.stderr)
             return 1

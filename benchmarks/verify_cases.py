@@ -177,13 +177,14 @@ def verify(c: dict[str, Any]) -> dict[str, Any]:
 # relations that bind no name the compiler could be asked about
 NOT_BINDINGS = {"imports", "imports_from", "re_exports", "contains", "method", "defines",
                 "case_of", "dispatches_to", "couples_with", "documents", "handles", "http_calls"}
-BINDERS = {"go", "csharp", "rust", "java", "python"}
+BINDERS = {"go", "csharp", "rust", "java", "python", "typescript"}
 
 
 def binder(lang: str, tmp: Path) -> list[str] | None:
     """The command that prints a project's bindings in `oracle_go.py`'s
     shape (`file`, `line`, `expr`, `to_file`, `to_line`), built once under
-    `tmp`: go/types for Go, Roslyn for C#, rust-analyzer for Rust, scip-python for Python. None when
+    `tmp`: go/types for Go, Roslyn for C#, rust-analyzer for Rust, scip-python for Python,
+    scip-typescript for TypeScript. None when
     it cannot be built."""
     if lang == "go":
         import oracle_go
@@ -205,9 +206,9 @@ def binder(lang: str, tmp: Path) -> list[str] | None:
         if shutil.which("java") is None:
             return None
         return ["java", str(Path(__file__).resolve().parent / "oracle_java" / "JavaBinder.java")]
-    if lang == "python":
+    if lang in ("python", "typescript"):
         import shutil
-        if shutil.which("scip-python") is None:
+        if shutil.which("scip-python" if lang == "python" else "scip-typescript") is None:
             return None
         return [sys.executable, str(Path(__file__).resolve().parent / "oracle_scip.py"), "--dump"]
     if lang == "rust":
