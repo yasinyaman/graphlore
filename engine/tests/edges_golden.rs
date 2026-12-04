@@ -7812,3 +7812,86 @@ fun fail(): Int {
         assert!(!got.contains(&never), "unexpected {never:?}");
     }
 }
+
+/// Kotlin's loops, destructuring and the order of locals: `for` calls the
+/// `iterator()` / `next()` the iterated type declares, `E.entries` is a
+/// collection of E, `val (a, _) = p` is the data class's first property, and
+/// a local `val` names the local only after its declaration.
+#[test]
+fn kotlin_loops_destructuring_and_local_order() {
+    let got = id_edges(
+        "kotlin_loops",
+        &[(
+            "app/Loop.kt",
+            r##"package app
+
+val count = 1
+
+class Repo {
+    fun find(): Int = 1
+}
+
+class Other {
+    fun find(): Int = 2
+}
+
+class Cursor {
+    operator fun hasNext(): Boolean = false
+    operator fun next(): Repo = Repo()
+}
+
+class Bag {
+    operator fun iterator(): Cursor = Cursor()
+}
+
+enum class Color {
+    RED;
+
+    fun label(): String = "r"
+}
+
+data class Both(val first: Repo, val second: Other)
+
+fun walk(b: Bag) {
+    for (r in b) {
+        r.find()
+    }
+}
+
+fun colors() {
+    for (c in Color.entries) {
+        c.label()
+    }
+}
+
+fun split(p: Both): Int {
+    val (a, _) = p
+    return a.find()
+}
+
+fun later(): Int {
+    val before = count
+    val count = 2
+    return before + count
+}
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_loop_walk", "calls", "app_loop_bag_iterator"),
+        e("app_loop_walk", "calls", "app_loop_cursor_next"),
+        e("app_loop_walk", "calls", "app_loop_repo_find"),
+        e("app_loop_colors", "calls", "app_loop_color_label"),
+        e("app_loop_split", "calls", "app_loop_repo_find"),
+        e("app_loop_later", "reads", "app_loop_count"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_loop_walk", "calls", "app_loop_other_find"),
+        e("app_loop_split", "calls", "app_loop_other_find"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}

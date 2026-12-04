@@ -285,6 +285,10 @@ pub struct State {
     blocked: Vec<(usize, usize, String)>,
     /// Python `global x` / `nonlocal x`: assignments of `x` are not locals.
     outer: Vec<(usize, String)>,
+    /// Kotlin: where a declaration of `declared` ends, by its `(byte, name)`;
+    /// the name is the local's only after it (a use before the declaration,
+    /// or in its own initializer, is the outer name).
+    after: HashMap<(usize, String), usize>,
     /// An assignment to a bare name declares a local (Python).
     pub assignment_declares: bool,
 }
@@ -367,13 +371,28 @@ impl State {
                 })
                 .filter(|&i| scoped && !hoisted && !of_type(chain[i].kind_str()) && !ns_body(i))
                 .map(|i| chain[i]);
+            // (Kotlin: a `val` / `var` is the local's from the end of its
+            // declaration on, its own `variable_declaration` included)
+            let kotlin_end = (lang == Some(Lang::Kotlin))
+                .then(|| {
+                    std::iter::once(n)
+                        .chain((0..2).filter_map(|i| up(anc, i)))
+                        .find(|x| x.kind_str() == "property_declaration")
+                        .map(|x| x.end_byte())
+                })
+                .flatten();
             if let Some(scope) = scope {
                 let (lo, hi) = (scope.start_byte(), scope.end_byte());
+                let lo = kotlin_end.map_or(lo, |e| lo.max(e));
                 let names: Vec<String> =
                     self.declared[had..].iter().map(|(_, name)| name.clone()).collect();
                 self.blocked.extend(names.into_iter().map(|name| (lo, hi, name)));
                 // (its range says where it hides: no local of the whole function)
                 self.declared.truncate(had);
+            } else if let Some(e) = kotlin_end {
+                for (b, name) in &self.declared[had..] {
+                    self.after.insert((*b, name.clone()), e);
+                }
             }
         }
         if k == "infix_expression" && scala_compound(n, src) {
@@ -836,11 +855,14 @@ impl State {
         };
         let outer: HashSet<(usize, String)> =
             at(&self.outer).into_iter().filter_map(|(d, n)| Some((owner(d)?, n))).collect();
-        let mut locals: HashMap<usize, HashSet<String>> = HashMap::new();
-        for (d, name) in at(&self.declared) {
+        // (each name with the first byte it hides from: 0, the whole function)
+        let mut locals: HashMap<usize, HashMap<String, usize>> = HashMap::new();
+        for ((d, name), (b, _)) in at(&self.declared).into_iter().zip(&self.declared) {
             if let Some(f) = owner(d) {
                 if !outer.contains(&(f, name.clone())) {
-                    locals.entry(f).or_default().insert(name);
+                    let from = self.after.get(&(*b, name.clone())).copied().unwrap_or(0);
+                    let e = locals.entry(f).or_default().entry(name).or_insert(from);
+                    *e = (*e).min(from);
                 }
             }
         }
@@ -848,9 +870,9 @@ impl State {
         // which hides the method's local around it; resolution knows its
         // bases, so the use is kept for it: JLS 6.4.1)
         let java = crate::parse::current() == Some(crate::lang::Lang::Java);
-        let shadowed = |mut d: Option<usize>, name: &str| -> bool {
+        let shadowed = |mut d: Option<usize>, name: &str, byte: usize| -> bool {
             while let Some(x) = d {
-                if locals.get(&x).is_some_and(|s| s.contains(name)) {
+                if locals.get(&x).and_then(|s| s.get(name)).is_some_and(|&from| from <= byte) {
                     return true;
                 }
                 if java
@@ -899,7 +921,7 @@ impl State {
             }
             // a local of the same name hides a variable; `local.field` is the
             // field of the object the local holds, which resolution types
-            if u.path.len() == 1 && shadowed(home, head) {
+            if u.path.len() == 1 && shadowed(home, head, u.byte) {
                 continue;
             }
             // (or the name of a block the use is written in, unless what the
@@ -934,7 +956,7 @@ impl State {
             // (`ctx.headers` of a parameter or local `ctx`: the member of the
             // object it holds, which resolution types)
             let of_local = u.path.len() > 1
-                && (shadowed(home, head)
+                && (shadowed(home, head, u.byte)
                     || self
                         .blocked
                         .iter()

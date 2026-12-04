@@ -1356,10 +1356,11 @@ merged; the operator conventions (`+`, `+=`, `in`, `<`, `++`, `a[i] = v`,
 delegate's `getValue` / `setValue`), smart casts, labeled `this` and
 `super`, an extension's receiver as `this`, the scopes of a class header
 and of a constructor's plain parameters, and the type of `if`, `when`,
-`try`, `?:`, `let` and `takeIf` used as a value brought it to 217. The open
-96 are the type of a lambda's parameters and of a loop variable, the
-scopes of a default value, an enum entry and
-a local declared later, the companion
+`try`, `?:`, `let` and `takeIf` used as a value, a loop variable's type
+(`iterator()` / `next()`, `E.entries`), a data class taken apart and a local
+named only after its declaration brought it to 227. The open 86 are the type
+of a lambda's parameters, the scopes of a default value and an enum entry,
+the companion
 through an alias or an import, private members of a base, and overloads
 chosen by literal kind, generics, lambda arity and callable references.
 

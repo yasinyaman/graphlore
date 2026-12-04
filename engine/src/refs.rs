@@ -11054,7 +11054,11 @@ fn destructured<'t>(n: Node<'t>, src: &[u8]) -> Option<(Vec<String>, Node<'t>)> 
             })?;
             let v = n
                 .by_field("value")
-                .or_else(|| kids(n).into_iter().rev().find(|c| callee(*c, src).is_some()))?;
+                .or_else(|| kids(n).into_iter().rev().find(|c| callee(*c, src).is_some()))
+                // (Kotlin `val (a, b) = p`: whatever follows the `=`)
+                .or_else(|| {
+                    value_node(n).filter(|_| p.kind_str() == "multi_variable_declaration")
+                })?;
             (p, v)
         }
         _ => return None,

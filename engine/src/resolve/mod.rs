@@ -4621,7 +4621,7 @@ impl<'a> Project<'a> {
         // := f(); …` ended with the `if`, `{ var y = … }`), or one declared
         // after the use (Java), types nothing there
         if (matches!(self.family[f], Some(Family::Go | Family::CSharp))
-            || matches!(self.files.decl(f).lang(), Some(Lang::Java | Lang::Python)))
+            || matches!(self.files.decl(f).lang(), Some(Lang::Java | Lang::Python | Lang::Kotlin)))
             && (*self.site.borrow()).is_some_and(|(sf, _)| sf == f)
             && !self.is_local_name(f, d, name)
         {
@@ -5246,10 +5246,13 @@ impl<'a> Project<'a> {
                     }
                     // C#: a value of a project type with an enumerator or an
                     // indexer of its own, which the walk below asks
-                    // (Python: `__iter__` / `__getitem__`, `python_item`)
+                    // (Python: `__iter__` / `__getitem__`, `python_item`;
+                    // Kotlin: `iterator()` / `get`, `kotlin_item`)
                     if !(l.declared
                         && !l.path.is_empty()
-                        && matches!(self.family[f], Some(Family::CSharp | Family::Python)))
+                        && (matches!(self.family[f], Some(Family::CSharp | Family::Python))
+                            || (self.files.decl(f).lang() == Some(Lang::Kotlin)
+                                && how == crate::refs::ITERATED)))
                     {
                         return None;
                     }
@@ -6420,11 +6423,15 @@ impl<'a> Project<'a> {
                 // (Python: a comprehension's target is no name of its first
                 // iterable, 6.2.6)
                 let python = self.files.decl(f).lang() == Some(Lang::Python);
+                // (Kotlin: from its declaration on, and not in its own
+                // initializer, which names the outer one)
+                let kotlin = self.files.decl(f).lang() == Some(Lang::Kotlin);
                 let in_scope = |at: usize, i: usize| {
                     let l = &locals[i];
                     (l.until == 0 || at < l.until)
                         && (!go || (l.byte <= at && (l.declared || l.after == 0 || l.after <= at)))
                         && (!java || l.byte <= at)
+                        && (!kotlin || l.field || (l.byte <= at && (l.after == 0 || l.after <= at)))
                         && (!python || l.after == 0 || at < l.byte || l.after <= at)
                 };
                 if at.is_none_or(|at| each.any(|i| in_scope(at, i))) {
@@ -9779,6 +9786,27 @@ impl<'a> Project<'a> {
             {
                 continue;
             }
+            // Kotlin `Color.entries`, `Color.values()`: the enum's entries,
+            // a collection of it
+            if !many && matches!(seg.as_str(), "entries" | "values") {
+                if let Target::Def(c) = t {
+                    // (an `enum class` reads as a class with entries)
+                    let entries = self.def(c).kind == DefKind::Enum
+                        || self.children[c.0].get(&c.1).is_some_and(|m| {
+                            m.values()
+                                .flatten()
+                                .any(|&x| self.def((c.0, x)).kind == DefKind::EnumMember)
+                        });
+                    if entries
+                        && self.files.decl(c.0).lang() == Some(Lang::Kotlin)
+                        && self.class_member(c, seg, 4).is_none()
+                    {
+                        many = true;
+                        skip = usize::from(rest.get(i + 1).is_some_and(|s| s == "()"));
+                        continue;
+                    }
+                }
+            }
             // An enumerator used as a value has its enum's type. Extensions
             // are therefore looked up on Color, not on the Color.Red member.
             if csharp {
@@ -9929,6 +9957,14 @@ impl<'a> Project<'a> {
                     binds = None;
                     continue;
                 }
+                // Kotlin `val (a, b) = p`: what the type's `componentN`
+                // returns (a data class's: its primary constructor's
+                // property at that place)
+                if def.kind.is_class_like() && self.files.decl(c.0).lang() == Some(Lang::Kotlin) {
+                    t = Target::Def(self.kotlin_component(f, c, part)?);
+                    binds = None;
+                    continue;
+                }
                 // C# `var (a, b) = p`: the out parameters of the type's
                 // `Deconstruct`
                 if def.kind.is_class_like()
@@ -9989,6 +10025,18 @@ impl<'a> Project<'a> {
                         && self.family[c.0] == Some(Family::CSharp)
                     {
                         if let Some(x) = self.csharp_iterated(f, c) {
+                            t = Target::Def(x);
+                            continue;
+                        }
+                    }
+                    // Kotlin `for (r in rows)` / `rows[0]` over a project
+                    // type: what the `next` of its `iterator()` returns, what
+                    // its `get` returns (the operator conventions)
+                    if self.def(c).kind.is_class_like()
+                        && self.files.decl(c.0).lang() == Some(Lang::Kotlin)
+                        && (seg == crate::refs::ITERATED || seg == crate::refs::ELEMENT)
+                    {
+                        if let Some(x) = self.kotlin_item(f, c, seg == crate::refs::ITERATED) {
                             t = Target::Def(x);
                             continue;
                         }
@@ -12455,6 +12503,50 @@ impl<'a> Project<'a> {
             Some((Target::Def(m), Confidence::Extracted)) => typed(m, 1),
             _ => None,
         }
+    }
+
+    /// The operator function `name` of the Kotlin type `c`: its member, its
+    /// bases', else an extension written for it.
+    fn kotlin_operator(&self, f: usize, c: DefRef, name: &str) -> Option<DefRef> {
+        self.class_member(c, name, 4).filter(|m| self.def(*m).kind.is_callable()).or_else(|| {
+            match self.extension_for(f, name, c) {
+                Some((Target::Def(m), Confidence::Extracted)) => Some(m),
+                _ => None,
+            }
+        })
+    }
+
+    /// A class-like result of a Kotlin callable.
+    fn kotlin_result(&self, m: DefRef) -> Option<DefRef> {
+        self.return_type(m).map(|(r, _)| r).filter(|x| self.def(*x).kind.is_class_like())
+    }
+
+    /// What a Kotlin `for` over (`iterated`) or an index of a value of the
+    /// project type `c` gives: the result of the `next` of what its
+    /// `iterator()` returns, the result of its `get`.
+    fn kotlin_item(&self, f: usize, c: DefRef, iterated: bool) -> Option<DefRef> {
+        if !iterated {
+            return self.kotlin_result(self.kotlin_operator(f, c, "get")?);
+        }
+        let m = self.kotlin_operator(f, c, "iterator")?;
+        match self.kotlin_result(m) {
+            Some(it) => self.kotlin_result(self.kotlin_operator(f, it, "next")?),
+            // (`Iterator<Repo>`: the library's, whose element is written)
+            None => self.elem_type_of(m).filter(|x| self.def(*x).kind.is_class_like()),
+        }
+    }
+
+    /// The `part`th name of a Kotlin destructuring of a value of type `c`:
+    /// what `component{part + 1}` returns, else, for a data class, the type
+    /// of its primary constructor's property at that place.
+    fn kotlin_component(&self, f: usize, c: DefRef, part: usize) -> Option<DefRef> {
+        let name = format!("component{}", part + 1);
+        if let Some(m) = self.kotlin_operator(f, c, &name) {
+            return self.kotlin_result(m);
+        }
+        let p = self.def(c).plist.get(part).filter(|p| !p.ty.is_empty())?;
+        self.type_of_path(c.0, self.def(c).parent, &p.ty, true)
+            .filter(|t| self.def(*t).kind.is_class_like())
     }
 
     /// What a Python `for` over (`iterated`) or a subscription of a value

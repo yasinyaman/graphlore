@@ -1,5 +1,5 @@
 {
- "passed": 2214,
+ "passed": 2224,
  "total": 2310,
  "cases": [
   {
@@ -11992,26 +11992,14 @@
   },
   {
    "id": "kotlin/local-declared-later-is-not-seen",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "reads",
-     "count"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/local-initializer-sees-outer",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "reads",
-     "base"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13838,17 +13826,7 @@
     [
      "go",
      "calls",
-     "B.get"
-    ],
-    [
-     "go",
-     "calls",
      "B.set"
-    ],
-    [
-     "go",
-     "calls",
-     "A.inc"
     ]
    ],
    "unwanted": []
@@ -13861,14 +13839,8 @@
   },
   {
    "id": "kotlin/destructuring-variable-type",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Other.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13926,14 +13898,8 @@
   },
   {
    "id": "kotlin/for-loop-variable-is-next",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13944,26 +13910,9 @@
   },
   {
    "id": "kotlin/kotlin-for-loop-variable-scope-is-the-body",
-   "ok": false,
-   "missing": [
-    [
-     "after",
-     "calls",
-     "Outer.go"
-    ],
-    [
-     "after",
-     "reads",
-     "item"
-    ]
-   ],
-   "unwanted": [
-    [
-     "after",
-     "calls",
-     "Item.go"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/kotlin-invoke-convention-operator",
@@ -14129,21 +14078,9 @@
   },
   {
    "id": "kotlin/block-local-ends-with-its-block",
-   "ok": false,
-   "missing": [
-    [
-     "Svc.run",
-     "calls",
-     "Other.stop"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Svc.run",
-     "calls",
-     "Item.stop"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/catch-parameter-members",
@@ -14416,38 +14353,20 @@
   },
   {
    "id": "kotlin/enum-entries-element",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Color.label"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/for-iterator-convention",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/for-custom-iterator-members",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14614,14 +14533,8 @@
   },
   {
    "id": "kotlin/data-class-component",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
