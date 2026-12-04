@@ -397,7 +397,8 @@ def _ts_bound_function(node: Any,
     if vt == "class" and (node.type != "variable_declarator"
                           or _ts_field(node, "type", fields) is not None):
         return None
-    if vt != "class" and not any(h in vt for h in ("function", "arrow", "lambda", "closure", "func")):
+    if vt != "class" and not any(
+            h in vt for h in ("function", "arrow", "lambda", "closure", "func")):
         return None
     if vt.endswith("_type"):
         return None  # a type written out (Go `map[string]func() int`), not a function
