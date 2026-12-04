@@ -1296,6 +1296,32 @@ string annotations, the C3 order and metaclasses, `__class__`, private
 names, `global` across scopes, a package before a module of its name, and
 `match` patterns by `__match_args__` and dotted names) holds all 125.
 
+TypeScript, the sixth: no current specification, so the compiler's Go port
+(`tsc/internal`: `NameResolver.Resolve` branch by branch, the binder's
+declarations, the checker functions that say what a name or member means,
+the module resolver) and the handbook (TypeScript-Website, section by
+section), 310 sections in 8 groups (50 with no rule of name binding, settled
+by hand, and 14 more the readers found none in). 16 readers (one round of
+gap hunting) returned 385 rows: 178 new cases, 136 held, 55 not followed, 16
+sections with no rule. scip-typescript answers `verify_cases.py --binding`
+for TypeScript (`oracle_scip.py --dump` indexes a `.ts` project with it) and
+agreed with all 60 earlier cases. Of the 174 distinct new cases two did not
+compile (`export as namespace` outside a `.d.ts`, JSX with no `--jsx`) and
+were fixed; the binding check flagged 10. Six were the case's own mistake:
+an absent edge named by a bare name another definition also ends with
+(`find` both a method and a function), a narrowing between two classes the
+compiler holds structurally equal (no member tells them apart, so nothing
+narrows), and a namespace merged with an enum, whose members are names of
+the enum's body only (the expectation was the other way round). One,
+`import { f as g }`, is scip-typescript's blind spot (it binds `g` to the
+specifier) and was kept on the rule. The inventory has 400 rules (340 held
+by a case, 60 not followed) and 310 of 310 sections read. The engine held 147
+of the 234 cases; the open 87 are narrowing, structural types (mapped,
+intersection, indexed access, tuples, spread), contextual typing, generic
+inference, declaration merging across blocks and files, ambient and
+augmented modules, and module resolution by `package.json` `imports` /
+`main`, `paths`' longest prefix, `extends` and `.mts`.
+
 Rust, the third: the Reference file by file (one section per file, a rule
 id going to the file of its longest prefix) and rustc's resolver
 (`rustc_resolve`'s `ident.rs`, `late.rs`, `imports.rs`,

@@ -7,6 +7,14 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **TypeScript's rules read section by section** (`benchmarks/conformance.py`,
+  `rule_inventory.py`): a sweep of the compiler's Go port (its name
+  resolver, binder, checker and module resolver) and the handbook added 174
+  cases, each compiled by tsc and checked against scip-typescript's
+  bindings, which `verify_cases.py --binding` now asks for TypeScript; the
+  inventory has 400 rules and every one of the 310 sections is read. The
+  engine holds 87 of the new cases; the other 87 are open
+  (`docs/resolution-rules.md`).
 - **Python's rules read section by section** (`benchmarks/conformance.py`,
   `rule_inventory.py`): a sweep of the Language Reference, CPython's
   `symtable.c` and importlib added 125 cases, each compiled, imported and

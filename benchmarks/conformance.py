@@ -7889,6 +7889,711 @@ case('python', 'python-yield-from-call-binds-import', 'the call after `yield fro
      source='7.7 The yield statement')
 
 
+# TypeScript, the sweep (docs/rule-sources.md, 'Phase 2b: the sweep'): the
+# compiler's Go port (tsc/internal: the binder's NameResolver, the checker,
+# the module resolver) and the handbook read section by section by a smaller
+# model, each case then compiled by tsc and its bindings asked of
+# scip-typescript (`verify_cases.py --binding`) before it was written here.
+# A failing one is an open defect.
+TSW = "TypeScript compiler (tsc/internal) and the TypeScript handbook"
+case('typescript', 'function-in-block-is-block-scoped', "a function declared in a block is a name of that block: after the block the module's function of the name is meant",
+     TSW, {'a.ts': 'export function helper(): number { return 0; }\nexport function after() {\n  {\n    function helper(): number { return 1; }\n  }\n  return helper();\n}\nexport function inside() {\n  {\n    function helper(): number { return 1; }\n    return helper();\n  }\n}\n'},
+     [('inside', 'calls', 'inside.helper'), ('after', 'calls', 'a.ts:helper')], [('after', 'calls', 'after.helper')],
+     source='nameresolver.go Resolve (locals of the block); binder.go bindFunctionDeclaration / bindBlockScopedDeclaration')
+case('typescript', 'local-type-is-no-name-of-the-parameter-list', 'a type alias declared in a function body is no name of its parameter list or return type: there the outer type of the name is meant',
+     TSW, {'a.ts': 'export type L = string;\nexport function g(x: L): L {\n  type L = number;\n  return x;\n}\nexport function h() {\n  type L = number;\n  const y: L = 1;\n  return y;\n}\n'},
+     [('g', 'references', 'a.ts:L'), ('h', 'references', 'h.L')], [('g', 'references', 'g.L')],
+     source='nameresolver.go Resolve (locals: function-like, `lastLocation != location.Body()`)')
+case('typescript', 'namespace-blocks-merge', 'a function a namespace exports in one block is a name in another block of the same namespace',
+     TSW, {'a.ts': 'export function f(): number { return 0; }\nexport namespace N {\n  export function f(): number { return 1; }\n}\nexport namespace N {\n  export function g(): number { return f(); }\n}\n'},
+     [('N.g', 'calls', 'N.f')], [('N.g', 'calls', 'a.ts:f')],
+     source='nameresolver.go Resolve (KindModuleDeclaration: moduleSymbol.Exports(), the merged symbol)')
+case('typescript', 'nested-namespace-sees-enclosing-exports', 'a function a namespace exports is a name in the namespaces nested in it',
+     TSW, {'a.ts': 'export function f2(): number { return 3; }\nexport namespace Outer {\n  export function f2(): number { return 2; }\n  export namespace Inner {\n    export function h(): number { return f2(); }\n  }\n}\n'},
+     [('Outer.Inner.h', 'calls', 'Outer.f2')], [('Outer.Inner.h', 'calls', 'a.ts:f2')],
+     source='nameresolver.go Resolve (KindModuleDeclaration: climbing from the inner module to the outer one)')
+case('typescript', 'export-default-local-name', "the local name of an `export default function exec` is a name inside its file, not another file's `exec`",
+     TSW, {'a.ts': 'export function exec(): number { return 0; }\n', 'b.ts': 'export default function exec(): number { return 1; }\nexport function go() { return exec(); }\n'},
+     [('go', 'calls', 'b.ts:exec')], [('go', 'calls', 'a.ts:exec')],
+     source='nameresolver.go Resolve (KindSourceFile: moduleExports.Get(default), GetLocalSymbolForExportDefault)')
+case('typescript', 'class-expression-name-hides-import', 'the name of a class expression is a name of its body only: inside it hides an import of the name, outside the import is meant',
+     TSW, {'a.ts': 'export class Inner { hi() {} }\n', 'b.ts': 'import { Inner } from "./a";\nexport const Made = class Inner {\n  static make() { return new Inner(); }\n};\nexport function use() { return new Inner(); }\n'},
+     [('Inner.make', 'calls', 'b.ts:Inner'), ('use', 'calls', 'a.ts:Inner')], [('Inner.make', 'calls', 'a.ts:Inner'), ('use', 'calls', 'b.ts:Inner')],
+     source='nameresolver.go Resolve (KindClassDeclaration / KindClassExpression)')
+case('typescript', 'method-type-parameter-hides-the-classs', "a method's type parameter hides the class's type parameter of its name: the method's constraint gives the members",
+     TSW, {'a.ts': 'export class A { run() {} }\nexport class B { run() {} }\nexport class Box<T extends A> {\n  m<T extends B>(x: T) { x.run(); }\n  n(x: T) { x.run(); }\n}\n'},
+     [('Box.m', 'calls', 'B.run'), ('Box.n', 'calls', 'A.run')], [('Box.m', 'calls', 'A.run')],
+     source='nameresolver.go Resolve (locals of the method before KindClassDeclaration members)')
+case('typescript', 'heritage-expression-skips-type-parameter', 'the expression after `extends` is a value: a type parameter of the class with its name does not hide the class meant',
+     TSW, {'a.ts': 'export class Base { run() {} }\nexport class C<Base> extends Base {}\n'},
+     [('C', 'inherits', 'Base')], [],
+     source='nameresolver.go Resolve (KindExpressionWithTypeArguments, KindClassDeclaration: `meaning&SymbolFlagsType`)')
+case('typescript', 'parameter-default-sees-earlier-parameter', "a parameter's default value names the parameters before it, not an outer variable of the name",
+     TSW, {'a.ts': 'export class A { run(): number { return 1; } }\nexport class B { run(): number { return 2; } }\nexport const a = new B();\nexport function f(a: A, b = a.run()) {\n  return b;\n}\n'},
+     [('f', 'calls', 'A.run')], [('f', 'calls', 'B.run')],
+     source='nameresolver.go Resolve (function-like: `lastLocation.Kind == KindParameter`)')
+case('typescript', 'class-decorator-skips-class-type-parameters', 'a type written in a class decorator is the outer type, not a type parameter of the class',
+     TSW, {'a.ts': 'export type T = string;\nexport function dec(x: T): any { return (t: any) => t; }\n@dec("x" as T)\nexport class C<T> {\n  v: T;\n}\n'},
+     [('C', 'references', 'T')], [],
+     source='nameresolver.go Resolve (KindDecorator)')
+case('typescript', 'binding-element-default-sees-earlier-name', "a default value in a parameter's destructuring pattern names what the pattern bound before it",
+     TSW, {'a.ts': 'export class A { run(): number { return 1; } }\nexport class B { run(): number { return 2; } }\nexport const a = new B();\nexport function g({ a, b = a.run() }: { a: A; b?: number }) {\n  return b;\n}\n'},
+     [('g', 'calls', 'A.run')], [('g', 'calls', 'B.run')],
+     source='nameresolver.go Resolve (KindBindingElement); binder.go bindVariableDeclarationOrBindingElement (IsPartOfParameterDeclaration)')
+case('typescript', 'infer-is-visible-in-the-true-branch', '`infer T` is a name of the true branch only: in the false branch the outer type T is meant',
+     TSW, {'a.ts': 'export type T = string;\nexport type Yes<U> = U extends (infer T)[] ? T : U;\nexport type No<U> = U extends (infer T)[] ? U : T;\n'},
+     [('No', 'references', 'T')], [('Yes', 'references', 'T')],
+     source='nameresolver.go Resolve (locals: KindConditionalType, `useResult = lastLocation == TrueType`); binder.go bindTypeParameter (getInferTypeContainer)')
+case('typescript', 'value-skips-type-parameter', 'a call looks for a value: a type parameter of its name does not hide the function',
+     TSW, {'a.ts': 'export function T(): number { return 1; }\nexport function f<T>(x: T) {\n  return T();\n}\n'},
+     [('f', 'calls', 'T')], [],
+     source='nameresolver.go Resolve (r.lookup: meaning)')
+case('typescript', 'script-file-declarations-are-global', "a function declared in a script file (no import or export) is a global name of every file; a module's non-exported function is not",
+     TSW, {'a.ts': 'function helper(): number { return 1; }\nfunction g() { return helper(); }\n', 'b.ts': 'function helper(): number { return 2; }\nexport function other() { return helper(); }\n', 'c.ts': 'function user() { return helper(); }\n'},
+     [('user', 'calls', 'a.ts:helper')], [('user', 'calls', 'b.ts:helper')],
+     source='nameresolver.go Resolve (`locals != nil && !ast.IsGlobalSourceFile(location)`, then r.Globals)')
+case('typescript', 'for-binding-is-the-loops', 'a `for … of` variable hides a parameter of its name only inside the loop',
+     TSW, {'a.ts': 'export class A { run() {} }\nexport class B { go() {} run() {} }\nexport function f(x: A, ys: B[]) {\n  for (const x of ys) {\n    x.go();\n  }\n  x.run();\n}\n'},
+     [('f', 'calls', 'B.go'), ('f', 'calls', 'A.run')], [('f', 'calls', 'B.run')],
+     source='binder.go bindContainer (block-scoped containers) / bindBlockScopedDeclaration')
+case('typescript', 'case-clause-declaration-is-the-switchs', 'a `const` in a case clause is a name of the switch block: after the switch the parameter of its name is meant',
+     TSW, {'a.ts': 'export class A { run() {} }\nexport class B { go() {} run() {} }\nexport function g(x: A, k: number) {\n  switch (k) {\n    case 1:\n      const x = new B();\n      x.go();\n      break;\n  }\n  x.run();\n}\n'},
+     [('g', 'calls', 'B.go'), ('g', 'calls', 'A.run')], [('g', 'calls', 'B.run')],
+     source='binder.go bindVariableDeclarationOrBindingElement / bindContainer (CaseBlock)')
+case('typescript', 'destructured-parameter-shadows-outer', 'a name a destructured parameter binds hides a module variable of its name in the body',
+     TSW, {'a.ts': 'export class A { run() {} }\nexport class B { run() {} }\nexport const a = new B();\nexport function h({ a }: { a: A }) {\n  a.run();\n}\n'},
+     [('h', 'calls', 'A.run')], [('h', 'calls', 'B.run')],
+     source='binder.go bindParameter / bindVariableDeclarationOrBindingElement')
+case('typescript', 'destructuring-rename', "`const { a: b } = o` binds b to o's property a, not to o's property b",
+     TSW, {'a.ts': 'export class A { run() {} }\nexport class B { run() {} }\nexport function g(o: { a: A; b: B }) {\n  const { a: b } = o;\n  b.run();\n}\n'},
+     [('g', 'calls', 'A.run')], [('g', 'calls', 'B.run')],
+     source='handbook Variable Declarations § Destructuring (Property renaming)')
+case('typescript', 'tuple-destructuring-positions', '`const [x, y] = pair` of a `[A, B]` binds y to the B',
+     TSW, {'a.ts': 'export class A { run() {} }\nexport class B { run() {} }\nexport function f(pair: [A, B]) {\n  const [x, y] = pair;\n  y.run();\n}\n'},
+     [('f', 'calls', 'B.run')], [('f', 'calls', 'A.run')],
+     source='handbook Variable Declarations § Destructuring (Tuple destructuring)')
+case('typescript', 'enum-member-initializer', "inside an enum, a bare name is a member of the enum before a variable of the file; `Base.P` names another enum's member",
+     TSW, {'a.ts': 'const A = 1;\n\nexport enum Base {\n  P = 1,\n}\n\nexport enum Flags {\n  A = 4,\n  B = A * 2,\n  Q = Base.P,\n}\n'},
+     [('Flags.Q', 'references', 'Base')], [('Flags.B', 'reads', 'a.ts:A')],
+     source="nameresolver.go Resolve (KindEnumDeclaration: lookup in the enum symbol's Exports with SymbolFlagsEnumMember); handbook Enums 'Computed and constant members' (a reference to a previously defined constant enum member)")
+case('typescript', 'enum-namespace-merge', "a namespace merged with an enum does not see the enum's members as bare names: there the outer name is meant",
+     TSW, {'a.ts': 'const red = 0;\n\nexport enum Color {\n  red = 1,\n  green = 2,\n}\n\nexport namespace Color {\n  export function mix() {\n    return red + Color.green;\n  }\n}\n\nexport function run() {\n  return Color.mix();\n}\n'},
+     [('Color.mix', 'reads', 'a.ts:red'), ('run', 'calls', 'Color.mix')], [('Color.mix', 'reads', 'Color.red')],
+     source="nameresolver.go Resolve (KindModuleDeclaration: lookup in the merged symbol's exports); handbook Declaration Merging 'Merging Namespaces with Classes, Functions, and Enums' (`Color.red` and the members of Color)")
+case('typescript', 'export-specifier-not-in-scope', 'an export specifier puts its name among the exports, not in scope: `y()` in the file is the local `y`, `import { y }` elsewhere is `helper`',
+     TSW, {'a.ts': 'function helper(): number {\n  return 1;\n}\n\nfunction y(): number {\n  return 2;\n}\n\nexport { helper as y };\n\nexport function run(): number {\n  return y();\n}\n', 'b.ts': "import { y } from './a';\n\nexport function use(): number {\n  return y();\n}\n"},
+     [('run', 'calls', 'a.ts:y'), ('use', 'calls', 'helper')], [('run', 'calls', 'helper'), ('use', 'calls', 'a.ts:y')],
+     source="nameresolver.go Resolve (KindSourceFile/KindModuleDeclaration: moduleExport.Flags() == SymbolFlagsAlias with an ExportSpecifier is skipped); binder.go declareModuleMember (an ExportSpecifier is declared in the container's exports)")
+case('typescript', 'reexport-specifier-from-module', "`export { x as y } from './m'` is m's x even where the file has an x of its own",
+     TSW, {'m.ts': 'export function x(): number {\n  return 1;\n}\n', 'a.ts': "function x(): number {\n  return 2;\n}\n\nexport { x as y } from './m';\n\nexport function own(): number {\n  return x();\n}\n", 'b.ts': "import { y } from './a';\n\nexport function use(): number {\n  return y();\n}\n"},
+     [('use', 'calls', 'm.ts:x'), ('own', 'calls', 'a.ts:x')], [('use', 'calls', 'a.ts:x')],
+     source="nameresolver.go Resolve (KindExportSpecifier: lastLocation == PropertyName && ModuleSpecifier != nil skips the export declaration's scope)")
+case('typescript', 'interface-class-merge', 'an interface merged with a class of its name has the members of both',
+     TSW, {'a.ts': 'export interface Foo {\n  extra(): number;\n}\n\nexport class Foo {\n  base() {\n    return 1;\n  }\n}\n\nexport class Other {\n  extra() {\n    return 2;\n  }\n}\n\nexport function run(f: Foo) {\n  return f.extra() + f.base();\n}\n'},
+     [('run', 'calls', 'Foo.extra'), ('run', 'calls', 'Foo.base')], [('run', 'calls', 'Other.extra')],
+     source="checker mergeSymbol (a class does not exclude an interface: ClassExcludes); nameresolver.go lookup (one merged symbol per name); handbook Declaration Merging 'Basic Concepts'")
+case('typescript', 'interface-merge-across-files', 'an interface reopened in another script file adds its members to the one interface',
+     TSW, {'a.ts': 'interface Window {\n  title: string;\n}\ninterface Marker {\n  m(): void;\n}\n', 'b.ts': 'interface Window {\n  ts: Marker;\n  close2(): void;\n}\n', 'c.ts': 'declare const w: Window;\nclass Other {\n  close2() {}\n}\nfunction run() {\n  w.close2();\n}\n'},
+     [('run', 'calls', 'Window.close2')], [('run', 'calls', 'Other.close2')],
+     source="checker mergeSymbolTable (globals of every file that is no external module); handbook Everyday Types 'Differences Between Type Aliases and Interfaces' (adding new fields to an existing interface)")
+case('typescript', 'ns-merge-exported-visible', 'inside a second block of a namespace, an exported class of the first block is a bare name, ahead of a class of the file',
+     TSW, {'a.ts': 'export class Zebra {\n  legs() {\n    return 2;\n  }\n}\n\nexport namespace Animals {\n  export class Zebra {\n    legs() {\n      return 4;\n    }\n  }\n}\n\nexport namespace Animals {\n  export class Dog {\n    pal() {\n      return new Zebra().legs();\n    }\n  }\n}\n'},
+     [('Animals.Dog.pal', 'calls', 'a.ts:Animals.Zebra.legs')], [('Animals.Dog.pal', 'calls', 'a.ts:Zebra.legs')],
+     source="nameresolver.go Resolve (KindModuleDeclaration: moduleExports of the merged symbol); handbook Declaration Merging 'Merging Namespaces'")
+case('typescript', 'default-export-local-name', "`export default class Foo` is Foo in its own file and the importer's own name for it elsewhere",
+     TSW, {'a.ts': 'export default class Foo {\n  static make(): Foo {\n    return new Foo();\n  }\n  go() {\n    return 1;\n  }\n}\n', 'b.ts': "import Whatever from './a';\n\nexport function run() {\n  return Whatever.make().go();\n}\n"},
+     [('run', 'calls', 'Foo.make'), ('run', 'calls', 'Foo.go')], [],
+     source='binder.go declareSymbol (default export named "default"); nameresolver.go GetLocalSymbolForExportDefault')
+case('typescript', 'ns-merge-nonexported', "a non-exported member of one block of a namespace is invisible to another block: the name there is the file's",
+     TSW, {'a.ts': 'const have = 1;\n\nexport namespace Animal {\n  const own = 2;\n  export function a() {\n    return own;\n  }\n}\n\nexport namespace Animal {\n  export function b() {\n    return have;\n  }\n}\n'},
+     [('Animal.b', 'reads', 'a.ts:have')], [('Animal.b', 'reads', 'Animal.own')],
+     source="binder.go declareModuleMember (no export modifier: the container's locals); handbook Declaration Merging 'Merging Namespaces' (non-exported members are only visible in the original namespace)")
+case('typescript', 'namespace-private', "a namespace's own `const` is a name of the namespace's body, the file's of the same name stays the file's",
+     TSW, {'a.ts': 'const rx = 1;\n\nexport namespace V {\n  const rx = 2;\n  export function f() {\n    return rx;\n  }\n}\n\nexport function g() {\n  return rx;\n}\n'},
+     [('V.f', 'reads', 'V.rx'), ('g', 'reads', 'a.ts:rx')], [('V.f', 'reads', 'a.ts:rx'), ('g', 'reads', 'V.rx')],
+     source="binder.go declareModuleMember; handbook Namespaces 'Namespacing' (the unexported variables are implementation details, not visible outside the namespace)")
+case('typescript', 'ambient-external-module', "`declare module 'legacy' { … }` is the module an `import … from 'legacy'` names",
+     TSW, {'legacy.d.ts': "declare module 'legacy' {\n  export class Legacy {\n    go(): number;\n  }\n}\n", 'other.ts': 'export class Other {\n  go() {\n    return 1;\n  }\n}\n', 'a.ts': "import { Legacy } from 'legacy';\n\nexport function run(l: Legacy) {\n  return l.go();\n}\n"},
+     [('run', 'calls', 'Legacy.go')], [('run', 'calls', 'Other.go')],
+     source='binder.go bindModuleDeclaration (IsAmbientModule: declared under the quoted name); declareModuleMember')
+case('typescript', 'static-not-instance', 'a static method is looked up on the class, an instance method on a value: the two tables are apart',
+     TSW, {'a.ts': 'export class Base {\n  find(): number {\n    return 1;\n  }\n}\n\nexport class Repo extends Base {\n  static find(): number {\n    return 2;\n  }\n}\n\nexport function inst(r: Repo): number {\n  return r.find();\n}\n\nexport function stat(): number {\n  return Repo.find();\n}\n'},
+     [('inst', 'calls', 'Base.find'), ('stat', 'calls', 'Repo.find')], [('inst', 'calls', 'Repo.find'), ('stat', 'calls', 'Base.find')],
+     source='binder.go declareClassMember (static -> Exports, else Members)')
+case('typescript', 'module-augmentation', 'a module augmentation adds members to the interface of the module it names',
+     TSW, {'observable.ts': 'export class Observable<T> {\n  value: T;\n}\n\nexport class Other {\n  map(): number {\n    return 2;\n  }\n}\n', 'map.ts': "import { Observable } from './observable';\n\ndeclare module './observable' {\n  interface Observable<T> {\n    map<U>(f: (x: T) => U): Observable<U>;\n  }\n}\n\nObservable.prototype.map = function (f) {\n  return this as any;\n};\n", 'consumer.ts': "import { Observable } from './observable';\nimport './map';\n\nexport function run(o: Observable<number>) {\n  return o.map((x) => x + 1);\n}\n"},
+     [('run', 'calls', 'Observable.map')], [('run', 'calls', 'Other.map')],
+     source="binder.go bindModuleDeclaration (IsModuleAugmentationExternal); checker mergeSymbol; handbook Declaration Merging 'Module Augmentation'")
+case('typescript', 'class-expression-name', 'the name of a class expression is a name inside the class, hiding an import of the same name',
+     TSW, {'lib.ts': 'export class Inner {\n  who() {\n    return 1;\n  }\n}\n', 'a.ts': "import { Inner } from './lib';\nimport './lib';\n\nexport const K = class Inner {\n  who() {\n    return 2;\n  }\n  again() {\n    return new Inner().who();\n  }\n};\n"},
+     [('Inner.again', 'calls', 'a.ts:Inner.who')], [('Inner.again', 'calls', 'lib.ts:Inner.who')],
+     source="binder.go bindClassLikeDeclaration (KindClassExpression: bindAnonymousDeclaration with the expression's name)")
+case('typescript', 'global-augmentation', '`declare global { var shared: Store }` in a module declares a global every file of the program can name',
+     TSW, {'store.ts': 'export class Store {\n  get() {\n    return 1;\n  }\n}\n\nexport class Other {\n  get() {\n    return 2;\n  }\n}\n\ndeclare global {\n  var shared: Store;\n}\n', 'use.ts': "import './store';\n\nexport function run() {\n  return shared.get();\n}\n"},
+     [('run', 'calls', 'Store.get')], [('run', 'calls', 'Other.get')],
+     source="checker mergeSymbol / mergeSymbolTable (global augmentations merged into the globals); handbook Declaration Merging 'Module Augmentation' (Global augmentation)")
+case('typescript', 'script-files-share-globals', 'a function of a script file (no import or export) is a global name of every other script file',
+     TSW, {'a.ts': 'function helper() {\n  return 1;\n}\n', 'b.ts': 'function run() {\n  return helper();\n}\n'},
+     [('run', 'calls', 'helper')], [],
+     source="checker mergeSymbolTable (file locals of non-module files merged into globals); handbook Namespaces 'Multi-file namespaces'")
+case('typescript', 'local-export-beats-star', 'an export of the module itself wins over a name `export *` passes on',
+     TSW, {'m.ts': 'export function f(): number {\n  return 1;\n}\n', 'lib.ts': "export * from './m';\n\nexport function f(): number {\n  return 2;\n}\n", 'a.ts': "import { f } from './lib';\n\nexport function run(): number {\n  return f();\n}\n"},
+     [('run', 'calls', 'lib.ts:f')], [('run', 'calls', 'm.ts:f')],
+     source="checker getExportsOfSymbol / getExportsOfModule (extendExportStars skips names the module's own exports have)")
+case('typescript', 'enum-member-type', '`ShapeKind.Circle` in a type position is a use of the enum, not of the interface `Circle`',
+     TSW, {'a.ts': 'export enum ShapeKind {\n  Circle,\n  Square,\n}\n\nexport interface Circle {\n  kind: ShapeKind.Circle;\n  radius: number;\n}\n'},
+     [('Circle', 'references', 'ShapeKind')], [('Circle', 'references', 'a.ts:Circle')],
+     source="checker getDeclaredTypeOfEnum / getTypeOfEnumMember; handbook Enums 'Union enums and enum member types'")
+case('typescript', 'class-namespace-merge', "a namespace merged with a class holds the class's inner classes: `Album.AlbumLabel` is a type of the namespace",
+     TSW, {'a.ts': "export class Album {\n  label: Album.AlbumLabel;\n  tag() {\n    return this.label.name();\n  }\n}\n\nexport namespace Album {\n  export class AlbumLabel {\n    name() {\n      return 'x';\n    }\n  }\n}\n\nexport class Other {\n  name() {\n    return 'y';\n  }\n}\n"},
+     [('Album', 'references', 'Album.AlbumLabel'), ('Album.tag', 'calls', 'Album.AlbumLabel.name')], [('Album.tag', 'calls', 'Other.name')],
+     source="handbook Declaration Merging 'Merging Namespaces with Classes, Functions, and Enums'; checker mergeSymbol")
+case('typescript', 'multi-file-namespace', '`namespace Validation` in several script files is one namespace',
+     TSW, {'Validation.ts': 'namespace Validation {\n  export interface StringValidator {\n    isAcceptable(s: string): boolean;\n  }\n}\n', 'LettersOnly.ts': '/// <reference path="Validation.ts" />\nnamespace Validation {\n  const re = /^[A-Za-z]+$/;\n  export class LettersOnlyValidator implements StringValidator {\n    isAcceptable(s: string) {\n      return re.test(s);\n    }\n  }\n}\n', 'Other.ts': 'namespace Elsewhere {\n  export interface StringValidator {\n    ok(): void;\n  }\n}\n', 'Test.ts': '/// <reference path="Validation.ts" />\n/// <reference path="LettersOnly.ts" />\nlet validators: Validation.StringValidator = new Validation.LettersOnlyValidator();\nvalidators.isAcceptable(\'x\');\n'},
+     [('Validation.LettersOnlyValidator', 'implements', 'Validation.StringValidator')], [('Validation.LettersOnlyValidator', 'implements', 'Elsewhere.StringValidator')],
+     source="handbook Namespaces 'Multi-file namespaces'; checker mergeSymbolTable")
+case('typescript', 'ambient-namespace', 'a global declared with `declare var` has the members of its declared type, through what the type extends',
+     TSW, {'d3.d.ts': 'declare namespace D3 {\n  export interface Selectors {\n    select(selector: string): number;\n  }\n  export interface Base extends Selectors {\n    event: number;\n  }\n}\n\ndeclare var d3: D3.Base;\n', 'other.ts': 'export class Other {\n  select(s: string) {\n    return 1;\n  }\n}\n', 'a.ts': "export function run() {\n  return d3.select('x');\n}\n"},
+     [('run', 'calls', 'D3.Selectors.select')], [('run', 'calls', 'Other.select')],
+     source="handbook Namespaces 'Ambient Namespaces'; checker getTypeOfSymbol (declared type of an ambient variable)")
+case('typescript', 'enum-as-value', 'an enum named as a value (passed on, indexed) is a use of the enum',
+     TSW, {'a.ts': 'export enum E {\n  X,\n  Y,\n}\n\nfunction f(obj: { X: number }) {\n  return obj.X;\n}\n\nexport function run(i: number) {\n  f(E);\n  return E[i];\n}\n'},
+     [('run', 'references', 'E')], [],
+     source="handbook Enums 'Enums at compile time' and 'Enums at runtime'; nameresolver.go Resolve (meaning: value)")
+case('typescript', 'type-alias-names-type', 'a value typed by an alias has the members of the type the alias names',
+     TSW, {'a.ts': 'export class Repo {\n  find(): number {\n    return 1;\n  }\n}\n\nexport class Other {\n  find(): number {\n    return 2;\n  }\n}\n\nexport type R = Repo;\nexport type Box<T> = { held: T };\n\nexport function viaAlias(r: R): number {\n  return r.find();\n}\n\nexport function viaGeneric(b: Box<Repo>): number {\n  return b.held.find();\n}\n'},
+     [('viaAlias', 'calls', 'Repo.find'), ('viaGeneric', 'calls', 'Repo.find')], [('viaAlias', 'calls', 'Other.find'), ('viaGeneric', 'calls', 'Other.find')],
+     source="handbook Everyday Types 'Type Aliases'; checker getDeclaredTypeOfTypeAlias")
+case('typescript', 'intersection-alias', "a value of an alias that intersects an interface has the interface's members",
+     TSW, {'a.ts': 'export interface Animal {\n  speak(): string;\n}\n\nexport interface Other {\n  speak(): string;\n}\n\nexport type Bear = Animal & { honey: boolean };\n\nexport function run(b: Bear) {\n  return b.speak();\n}\n'},
+     [('run', 'calls', 'Animal.speak')], [('run', 'calls', 'Other.speak')],
+     source="handbook Advanced Types 'Interfaces vs. Type Aliases'; checker getPropertyOfType (intersection types)")
+case('typescript', 'ts-function-overloads-are-one-symbol', 'overload signatures and the implementation of a function are one symbol; a call to it is not a call of a same-named method elsewhere',
+     TSW, {'a.ts': 'export class Other { over() { return 0; } }\nexport function over(a: string): string;\nexport function over(a: number): number;\nexport function over(a: any): any { return a; }\nexport function caller() { return over(1); }\n'},
+     [('caller', 'calls', 'over')], [('caller', 'calls', 'Other.over')],
+     source='binder.go declareSymbol (SymbolFlagsFunction merges with function: SymbolFlagsFunctionExcludes)')
+case('typescript', 'js-extension-names-ts-file', "`import { f } from './m.js'` is the file m.ts, not another f",
+     TSW, {'m.ts': 'export function f(): number {\n  return 1\n}\n', 'other.ts': 'export function f(): number {\n  return 2\n}\n', 'a.ts': "import { f } from './m.js'\n\nexport function run(): number {\n  return f()\n}\n"},
+     [('run', 'calls', 'm.ts:f')], [('run', 'calls', 'other.ts:f')],
+     source='module resolver loadModuleFromFile (extension substitution)')
+case('typescript', 'file-before-directory-index', '`./m` is m.ts when both m.ts and m/index.ts exist',
+     TSW, {'m.ts': 'export function f(): number {\n  return 1\n}\n', 'm/index.ts': 'export function f(): number {\n  return 2\n}\n', 'a.ts': "import { f } from './m'\n\nexport function run(): number {\n  return f()\n}\n"},
+     [('run', 'calls', 'm.ts:f')], [('run', 'calls', 'm/index.ts:f')],
+     source='module resolver nodeLoadModuleByRelativeName')
+case('typescript', 'tsconfig-baseurl', "`import 'lib/util'` with `baseUrl: ./src` is src/lib/util.ts",
+     TSW, {'tsconfig.json': '{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"bundler","strict":false,"skipLibCheck":true,"noEmit":true,"baseUrl":"./src","ignoreDeprecations":"6.0"},"include":["**/*.ts"]}\n', 'src/lib/util.ts': 'export function f(): number {\n  return 1\n}\n', 'other/lib/util.ts': 'export function f(): number {\n  return 2\n}\n', 'src/a.ts': "import { f } from 'lib/util'\n\nexport function run(): number {\n  return f()\n}\n"},
+     [('run', 'calls', 'src/lib/util.ts:f')], [('run', 'calls', 'other/lib/util.ts:f')],
+     source='module resolver (baseUrl)')
+case('typescript', 'package-json-self-name', "`import 'app'` and `'app/extra'` inside package `app` follow its `exports` map",
+     TSW, {'package.json': '{\n  "name": "app",\n  "exports": { ".": "./src/main.ts", "./extra": "./src/extra.ts" }\n}\n', 'src/main.ts': 'export function f(): number {\n  return 1\n}\n', 'src/extra.ts': 'export function g(): number {\n  return 3\n}\n', 'other/main.ts': 'export function f(): number {\n  return 2\n}\n', 'src/a.ts': "import { f } from 'app'\nimport { g } from 'app/extra'\n\nexport function run(): number {\n  return f() + g()\n}\n"},
+     [('run', 'calls', 'src/main.ts:f'), ('run', 'calls', 'src/extra.ts:g')], [('run', 'calls', 'other/main.ts:f')],
+     source='module resolver loadModuleFromExports / loadModuleFromSelfNameReference')
+case('typescript', 'package-json-imports', "`import '#internal/util'` is the file package.json `imports` maps it to",
+     TSW, {'package.json': '{\n  "name": "app",\n  "imports": { "#internal/*": "./src/internal/*.ts" }\n}\n', 'src/internal/util.ts': 'export function f(): number {\n  return 1\n}\n', 'other/util.ts': 'export function f(): number {\n  return 2\n}\n', 'src/a.ts': "import { f } from '#internal/util'\n\nexport function run(): number {\n  return f()\n}\n"},
+     [('run', 'calls', 'src/internal/util.ts:f')], [('run', 'calls', 'other/util.ts:f')],
+     source='module resolver loadModuleFromImports')
+case('typescript', 'package-json-self-name-only', "`import 'app'` inside package app is its exports target",
+     TSW, {'package.json': '{\n  "name": "app",\n  "exports": "./src/main.ts"\n}\n', 'src/main.ts': 'export function f(): number {\n  return 1\n}\n', 'other/main.ts': 'export function f(): number {\n  return 2\n}\n', 'src/a.ts': "import { f } from 'app'\n\nexport function run(): number {\n  return f()\n}\n"},
+     [('run', 'calls', 'src/main.ts:f')], [('run', 'calls', 'other/main.ts:f')],
+     source='module resolver loadModuleFromSelfNameReference')
+case('typescript', 'tsconfig-rootdirs', '`./gen` from src/ is generated/gen.ts when rootDirs holds both',
+     TSW, {'tsconfig.json': '{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"bundler","strict":false,"skipLibCheck":true,"noEmit":true,"rootDirs":["./src","./generated"]},"include":["**/*.ts"]}\n', 'generated/gen.ts': 'export function f(): number {\n  return 1\n}\n', 'other/gen.ts': 'export function f(): number {\n  return 2\n}\n', 'src/a.ts': "import { f } from './gen'\n\nexport function run(): number {\n  return f()\n}\n"},
+     [('run', 'calls', 'generated/gen.ts:f')], [('run', 'calls', 'other/gen.ts:f')],
+     source='module resolver tryLoadModuleUsingRootDirs')
+case('typescript', 'ambient-module-declaration', "`import { f } from 'virtual'` is the f of `declare module 'virtual'`",
+     TSW, {'types.d.ts': "declare module 'virtual' {\n  export function f(): number\n}\n", 'other.ts': 'export function f(): number {\n  return 2\n}\n', 'a.ts': "import { f } from 'virtual'\n\nexport function run(): number {\n  return f()\n}\n"},
+     [('run', 'calls', "'virtual'.f")], [('run', 'calls', 'other.ts:f')],
+     source='checker resolveExternalModuleName')
+case('typescript', 'default-import-any-name', "`import whatever from './m'` is m's default function, not a function called whatever elsewhere",
+     TSW, {'m.ts': 'export default function make(): number {\n  return 1\n}\n', 'other.ts': 'export function whatever(): number {\n  return 2\n}\n', 'a.ts': "import whatever from './m'\n\nexport function run(): number {\n  return whatever()\n}\n"},
+     [('run', 'calls', 'make')], [('run', 'calls', 'other.ts:whatever')],
+     source='checker getTargetOfImportClause')
+case('typescript', 'export-assignment-default-import', "`import R from './e'` of `export = Repo` is Repo",
+     TSW, {'tsconfig.json': '{"compilerOptions":{"target":"ES2022","module":"commonjs","esModuleInterop":true,"strict":false,"skipLibCheck":true,"noEmit":true},"include":["**/*.ts"]}\n', 'e.ts': 'class Repo {\n  find(): number {\n    return 1\n  }\n}\n\nexport = Repo\n', 'other.ts': 'export class Other {\n  find(): number {\n    return 2\n  }\n}\n', 'a.ts': "import R from './e'\n\nexport function run(): number {\n  return new R().find()\n}\n"},
+     [('run', 'calls', 'Repo'), ('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='checker getTargetOfImportClause / resolveESModuleSymbol')
+case('typescript', 'export-specifier-renames-local', "`api()` imported from m is m's impl",
+     TSW, {'m.ts': 'function impl(): number {\n  return 1\n}\n\nexport { impl as api }\n', 'other.ts': 'export function api(): number {\n  return 2\n}\n', 'a.ts': "import { api } from './m'\n\nexport function run(): number {\n  return api()\n}\n"},
+     [('run', 'calls', 'impl')], [('run', 'calls', 'other.ts:api')],
+     source='checker getTargetOfExportSpecifier')
+case('typescript', 'default-export-identifier', "`import h from './m'` of `export default handler` is the Repo held by handler",
+     TSW, {'m.ts': 'export class Repo {\n  find(): number {\n    return 1\n  }\n}\n\nconst handler = new Repo()\nexport default handler\n', 'other.ts': 'export class Other {\n  find(): number {\n    return 2\n  }\n}\n', 'a.ts': "import h from './m'\n\nexport function run(): number {\n  return h.find()\n}\n"},
+     [('run', 'reads', 'handler'), ('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='checker getTargetOfExportAssignment')
+case('typescript', 'export-star-own-export-wins', "`f` imported from outer is outer's own f, not inner's re-exported by `export *`",
+     TSW, {'inner.ts': 'export function f(): number {\n  return 1\n}\n', 'outer.ts': "export * from './inner'\n\nexport function f(): number {\n  return 2\n}\n", 'a.ts': "import { f } from './outer'\n\nexport function run(): number {\n  return f()\n}\n"},
+     [('run', 'calls', 'outer.ts:f')], [('run', 'calls', 'inner.ts:f')],
+     source='checker getExportsOfModule (extendExportStars)')
+case('typescript', 'export-star-as-namespace', "`util.f()` after `import { util }` of `export * as util from './m'` is m's f",
+     TSW, {'m.ts': 'export function f(): number {\n  return 1\n}\n', 'b.ts': "export * as util from './m'\n", 'other.ts': 'export function f(): number {\n  return 2\n}\n', 'a.ts': "import { util } from './b'\n\nexport function run(): number {\n  return util.f()\n}\n"},
+     [('run', 'calls', 'm.ts:f')], [('run', 'calls', 'other.ts:f')],
+     source='checker getExportsOfModule / bindExportDeclaration')
+case('typescript', 'umd-global-namespace', '`Lib.f()` in a script is the f of the module declaring `export as namespace Lib`',
+     TSW, {'other.ts': 'export function f(): number {\n  return 2\n}\n', 'script.ts': 'function run(): number {\n  return Lib.f()\n}\n', 'lib.d.ts': 'export declare function f(): number;\n\nexport as namespace Lib;\n'},
+     [('run', 'calls', 'lib.d.ts:f')], [('run', 'calls', 'other.ts:f')],
+     source='binder.go bindNamespaceExportDeclaration')
+case('typescript', 'paths-longest-prefix', 'of several `paths` patterns that match an import, the one with the longest prefix is used',
+     TSW, {'tsconfig.json': '{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"bundler","skipLibCheck":true,"noEmit":true,"allowImportingTsExtensions":true,"paths":{"@lib/*":["./src/a/*"],"@lib/special/*":["./src/b/*"]}},"include":["**/*.ts"]}\n', 'src/a/special/util.ts': 'export function f(): number {\n  return 1\n}\n', 'src/b/util.ts': 'export function f(): number {\n  return 2\n}\n', 'src/run.ts': "import { f } from '@lib/special/util'\n\nexport function run(): number {\n  return f()\n}\n"},
+     [('run', 'calls', 'src/b/util.ts:f')], [('run', 'calls', 'src/a/special/util.ts:f')],
+     source='module resolver tryLoadModuleUsingPathsIfEligible (matchPatternOrExact: longest prefix)')
+case('typescript', 'paths-fallback-list', 'a `paths` substitution list is tried in order: a missing first file falls to the second',
+     TSW, {'tsconfig.json': '{"compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"bundler","skipLibCheck":true,"noEmit":true,"allowImportingTsExtensions":true,"paths":{"@lib/*":["./gen/*","./src/*"]}},"include":["**/*.ts"]}\n', 'src/util.ts': 'export function f(): number {\n  return 1\n}\n', 'gen/other.ts': 'export function f(): number {\n  return 2\n}\n', 'src/run.ts': "import { f } from '@lib/util'\n\nexport function run(): number {\n  return f()\n}\n"},
+     [('run', 'calls', 'src/util.ts:f')], [('run', 'calls', 'gen/other.ts:f')],
+     source='module resolver tryLoadModuleUsingPathsIfEligible')
+case('typescript', 'tsconfig-extends-paths', '`paths` written in a base tsconfig reached by `extends` map an import of the extending project',
+     TSW, {'tsconfig.base.json': '{"compilerOptions":{"paths":{"@lib/*":["./lib/*"]}}}\n', 'tsconfig.json': '{"extends":"./tsconfig.base.json","compilerOptions":{"target":"ES2022","module":"ESNext","moduleResolution":"bundler","skipLibCheck":true,"noEmit":true},"include":["**/*.ts"]}\n', 'lib/util.ts': 'export function f(): number {\n  return 1\n}\n', 'run.ts': "import { f } from '@lib/util'\n\nexport function run(): number {\n  return f()\n}\n"},
+     [('run', 'calls', 'f')], [],
+     source='module resolver tryLoadModuleUsingPathsIfEligible (paths inherited through extends)')
+case('typescript', 'mjs-names-mts', '`./m.mjs` is `m.mts`, not `m.ts`',
+     TSW, {'m.mts': 'export function f(): number {\n  return 1\n}\n', 'm.ts': 'export function f(): number {\n  return 2\n}\n', 'a.mts': "import { f } from './m.mjs'\n\nexport function run(): number {\n  return f()\n}\n"},
+     [('run', 'calls', 'm.mts:f')], [('run', 'calls', 'm.ts:f')],
+     source='module resolver loadModuleFromFile (tryAddingExtensions / extension substitution)')
+case('typescript', 'import-type-expression', "`import('./m').Repo` as a type is m's Repo",
+     TSW, {'m.ts': 'export class Repo {\n  find(): number {\n    return 1\n  }\n}\n', 'o.ts': 'export class Other {\n  find(): number {\n    return 2\n  }\n}\n', 'a.ts': "export function run(r: import('./m').Repo): number {\n  return r.find()\n}\n"},
+     [('run', 'references', 'Repo'), ('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='checker getTypeFromImportTypeNode / resolveExternalModuleName')
+case('typescript', 'import-then-export-list', "an imported name exported by `export { f }` is the import's target for the next importer",
+     TSW, {'lib/m.ts': 'export function f(): number {\n  return 1\n}\n', 'lib/n.ts': 'export function f(): number {\n  return 2\n}\n', 'lib/index.ts': "import { f } from './m'\n\nexport { f }\n", 'a.ts': "import { f } from './lib'\n\nexport function run(): number {\n  return f()\n}\n"},
+     [('run', 'calls', 'lib/m.ts:f')], [('run', 'calls', 'lib/n.ts:f')],
+     source='checker getTargetOfExportSpecifier')
+case('typescript', 'import-shadowed-by-parameter', "a parameter named like an import hides the import: `find.find()` is the parameter's method",
+     TSW, {'m.ts': 'export function find(): number {\n  return 1\n}\n', 'a.ts': "import { find } from './m'\n\nexport class Repo {\n  find(): number {\n    return 2\n  }\n}\n\nexport function run(find: Repo): number {\n  return find.find()\n}\n"},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'm.ts:find')],
+     source='nameresolver.go Resolve: locals')
+case('typescript', 'inline-type-specifier', 'an inline `type` specifier in a named import binds the type of the module, beside the value imported by the same statement',
+     TSW, {'m.ts': 'export interface Shape {\n  area(): number\n}\n\nexport function make(): number {\n  return 1\n}\n', 'o.ts': 'export interface Shape {\n  area(): number\n}\n', 'a.ts': "import { make, type Shape } from './m'\n\nexport function run(s: Shape): number {\n  return s.area() + make()\n}\n"},
+     [('run', 'references', 'm.ts:Shape'), ('run', 'calls', 'm.ts:Shape.area'), ('run', 'calls', 'make')], [('run', 'calls', 'o.ts:Shape.area')],
+     source="handbook Modules Reference, 'Type-only imports and exports'", since='4.5')
+case('typescript', 'export-type-reexport', '`export type { C }` of an imported name passes the original declaration on to the importers of the re-exporting file',
+     TSW, {'m.ts': 'export class C {\n  go(): number {\n    return 1\n  }\n}\n', 'o.ts': 'export class C {\n  go(): number {\n    return 2\n  }\n}\n', 're.ts': "import { C } from './m'\nexport type { C }\n", 'a.ts': "import type { C } from './re'\n\nexport function run(c: C): number {\n  return c.go()\n}\n"},
+     [('run', 'references', 'm.ts:C'), ('run', 'calls', 'm.ts:C.go')], [('run', 'calls', 'o.ts:C.go')],
+     source="handbook Modules Reference, 'Type-only imports and exports'")
+case('typescript', 'import-type-qualified', "an `import('./m').NS.Repo` type names the exported declaration of that module, and its members are the members of a value typed by it",
+     TSW, {'m.ts': 'export namespace NS {\n  export class Repo {\n    find(): number {\n      return 1\n    }\n  }\n}\n', 'o.ts': 'export class Repo {\n  find(): number {\n    return 2\n  }\n}\n', 'a.ts': "export function run(r: import('./m').NS.Repo): number {\n  return r.find()\n}\n"},
+     [('run', 'references', 'NS.Repo'), ('run', 'calls', 'NS.Repo.find')], [('run', 'calls', 'o.ts:Repo.find')],
+     source="handbook Modules Reference, 'import() types'")
+case('typescript', 'export-equals-default-import', 'a default import of a module that writes `export = f` is f',
+     TSW, {'tsconfig.json': '{\n  "compilerOptions": {\n    "target": "ES2022",\n    "module": "commonjs",\n    "moduleResolution": "node10",\n    "strict": false,\n    "skipLibCheck": true,\n    "noEmit": true,\n    "allowImportingTsExtensions": true,\n    "esModuleInterop": true,\n    "ignoreDeprecations": "6.0"\n  },\n  "include": [\n    "**/*.ts"\n  ]\n}\n', 'cjs.ts': 'function make(): number {\n  return 1\n}\nexport = make\n', 'other.ts': 'export default function make(): number {\n  return 2\n}\n', 'a.ts': "import make from './cjs'\n\nexport function run(): number {\n  return make()\n}\n"},
+     [('run', 'calls', 'cjs.ts:make')], [('run', 'calls', 'other.ts:make')],
+     source="handbook Modules Reference, 'export = and import = require()' and 'Interoperability rules'")
+case('typescript', 'ambient-module', "an import of a module name an ambient `declare module 'x'` declares is a use of that declaration's members",
+     TSW, {'decl.d.ts': "declare module 'virtual' {\n  export function f(): number\n}\n", 'a.ts': "import { f } from 'virtual'\n\nexport function run(): number {\n  return f()\n}\n", 'other.ts': 'export function f(): number {\n  return 2\n}\n'},
+     [('run', 'calls', "'virtual'.f")], [('run', 'calls', 'other.ts:f')],
+     source="handbook Modules Reference, 'Ambient modules'")
+case('typescript', 'extension-substitution', '`./mod.js` in an import is the TypeScript file mod.ts beside it',
+     TSW, {'mod.ts': 'export function f(): number {\n  return 1\n}\n', 'other/mod.ts': 'export function f(): number {\n  return 2\n}\n', 'a.ts': "import { f } from './mod.js'\n\nexport function run(): number {\n  return f()\n}\n"},
+     [('run', 'calls', 'mod.ts:f')], [('run', 'calls', 'other/mod.ts:f')],
+     source="handbook Modules Reference, 'File extension substitution'")
+case('typescript', 'mts-extension-substitution', 'an import of `./m.mjs` is the file m.mts, not m.ts',
+     TSW, {'m.mts': 'export function f(): number {\n  return 1\n}\n', 'm.ts': 'export function f(): number {\n  return 2\n}\n', 'a.ts': "import { f } from './m.mjs'\n\nexport function run(): number {\n  return f()\n}\n"},
+     [('run', 'calls', 'm.mts:f')], [('run', 'calls', 'm.ts:f')],
+     source="handbook Modules Reference, 'File extension substitution' (the .mjs row)")
+case('typescript', 'ts-before-dts', 'an import of `./m` is m.ts when m.d.ts is beside it',
+     TSW, {'m.ts': 'export function f(): number {\n  return 1\n}\n', 'm.d.ts': 'export declare function f(): number\n', 'a.ts': "import { f } from './m'\n\nexport function run(): number {\n  return f()\n}\n"},
+     [('run', 'calls', 'm.ts:f')], [('run', 'calls', 'm.d.ts:f')],
+     source="handbook Modules Reference, 'File extension substitution' (lookup order)")
+case('typescript', 'file-before-directory', '`./x` is the file x.ts when a directory x/ with an index.ts is beside it',
+     TSW, {'x.ts': 'export function f(): number {\n  return 1\n}\n', 'x/index.ts': 'export function f(): number {\n  return 2\n}\n', 'a.ts': "import { f } from './x'\n\nexport function run(): number {\n  return f()\n}\n"},
+     [('run', 'calls', 'x.ts:f')], [('run', 'calls', 'x/index.ts:f')],
+     source="handbook Modules Reference, 'Extensionless relative paths' and 'Directory modules'")
+case('typescript', 'directory-package-main', "an import of a directory whose package.json names a `main` is that file, not the directory's index.ts",
+     TSW, {'lib/package.json': '{\n  "name": "lib",\n  "main": "./src/entry.ts"\n}\n', 'lib/index.ts': 'export function f(): number {\n  return 2\n}\n', 'lib/src/entry.ts': 'export function f(): number {\n  return 1\n}\n', 'a.ts': "import { f } from './lib'\n\nexport function run(): number {\n  return f()\n}\n"},
+     [('run', 'calls', 'lib/src/entry.ts:f')], [('run', 'calls', 'lib/index.ts:f')],
+     source='handbook Modules Reference, \'Directory modules (index file resolution)\' and \'package.json "main" and "types"\'')
+case('typescript', 'paths-first-wins', 'of the targets a `paths` mapping lists, the first that exists is the module',
+     TSW, {'tsconfig.json': '{\n  "compilerOptions": {\n    "target": "ES2022",\n    "module": "ESNext",\n    "moduleResolution": "bundler",\n    "strict": false,\n    "skipLibCheck": true,\n    "noEmit": true,\n    "allowImportingTsExtensions": true,\n    "paths": {\n      "@app/*": [\n        "./vendor/*",\n        "./src/*"\n      ]\n    }\n  },\n  "include": [\n    "**/*.ts"\n  ]\n}\n', 'vendor/util.ts': 'export function f(): number {\n  return 1\n}\n', 'src/util.ts': 'export function f(): number {\n  return 2\n}\n', 'src/a.ts': "import { f } from '@app/util'\n\nexport function run(): number {\n  return f()\n}\n"},
+     [('run', 'calls', 'vendor/util.ts:f')], [('run', 'calls', 'src/util.ts:f')],
+     source="handbook Modules Reference, 'paths' (Fallbacks)")
+case('typescript', 'base-url', "a bare specifier resolves from `baseUrl`, not from the importing file's directory",
+     TSW, {'tsconfig.json': '{\n  "compilerOptions": {\n    "target": "ES2022",\n    "module": "ESNext",\n    "moduleResolution": "bundler",\n    "strict": false,\n    "skipLibCheck": true,\n    "noEmit": true,\n    "allowImportingTsExtensions": true,\n    "baseUrl": "./src",\n    "ignoreDeprecations": "6.0"\n  },\n  "include": [\n    "**/*.ts"\n  ]\n}\n', 'src/lib/util.ts': 'export function f(): number {\n  return 1\n}\n', 'src/app/lib/util.ts': 'export function f(): number {\n  return 2\n}\n', 'src/app/a.ts': "import { f } from 'lib/util'\n\nexport function run(): number {\n  return f()\n}\n"},
+     [('run', 'calls', 'src/lib/util.ts:f')], [('run', 'calls', 'src/app/lib/util.ts:f')],
+     source="handbook Modules Reference, 'baseUrl'")
+case('typescript', 'package-imports', "`import … from '#utils'` is the file the nearest package.json `imports` maps `#utils` to",
+     TSW, {'tsconfig.json': '{\n  "compilerOptions": {\n    "target": "ES2022",\n    "module": "ESNext",\n    "moduleResolution": "bundler",\n    "strict": false,\n    "skipLibCheck": true,\n    "noEmit": true,\n    "allowImportingTsExtensions": true\n  },\n  "include": [\n    "**/*.ts"\n  ]\n}\n', 'package.json': '{\n  "name": "pkg",\n  "imports": { "#utils": "./src/utils.ts" }\n}\n', 'src/utils.ts': 'export function f(): number {\n  return 1\n}\n', 'src/other.ts': 'export function f(): number {\n  return 2\n}\n', 'src/a.ts': "import { f } from '#utils'\n\nexport function run(): number {\n  return f()\n}\n"},
+     [('run', 'calls', 'src/utils.ts:f')], [('run', 'calls', 'src/other.ts:f')],
+     source='handbook Modules Reference, \'package.json "imports" and self-name imports\'; scip-typescript agrees')
+case('typescript', 'export-empty-makes-module', 'a function declared in a file with `export {}` is no global name; the global one of a script file is what a bare call means',
+     TSW, {'g.ts': 'function shared(): number {\n  return 1\n}\n', 'h.ts': 'export {}\n\nfunction shared(): number {\n  return 2\n}\n', 'a.ts': 'function run(): number {\n  return shared()\n}\n'},
+     [('run', 'calls', 'g.ts:shared')], [('run', 'calls', 'h.ts:shared')],
+     source="handbook Modules Theory, 'Scripts and modules in JavaScript'; handbook Modules, 'Non-modules'")
+case('typescript', 'namespace-import-value', "`new shapes.Triangle()` through `import * as shapes` is the exported class of that module and its members are that class's",
+     TSW, {'shapes.ts': 'export class Triangle {\n  area(): number {\n    return 1\n  }\n}\n', 'other.ts': 'export class Triangle {\n  area(): number {\n    return 2\n  }\n}\n', 'a.ts': "import * as shapes from './shapes'\n\nexport function run(): number {\n  const t = new shapes.Triangle()\n  return t.area()\n}\n"},
+     [('run', 'calls', 'shapes.ts:Triangle'), ('run', 'calls', 'shapes.ts:Triangle.area')], [('run', 'calls', 'other.ts:Triangle.area')],
+     source="handbook Modules, 'Modules in TypeScript' (ES Module Syntax) and Namespaces and Modules, 'Needless Namespacing'")
+case('typescript', 'export-star-as', "`export * as ns from './m'` is a namespace of the exports of m, named ns by the importers",
+     TSW, {'m.ts': 'export function f(): number {\n  return 1\n}\n', 'n.ts': 'export function f(): number {\n  return 2\n}\n', 're.ts': "export * as ns from './m'\n", 'a.ts': "import { ns } from './re'\n\nexport function run(): number {\n  return ns.f()\n}\n"},
+     [('run', 'calls', 'm.ts:f')], [('run', 'calls', 'n.ts:f')],
+     source="handbook Modules, 'Modules in TypeScript' (Additional Import Syntax); scip-typescript agrees")
+case('typescript', 'namespace-across-files', 'a name inside `namespace Util` is an export of the merged namespace, declared in another file, before a global of the name',
+     TSW, {'a.ts': 'namespace Util {\n  export function twice(n: number): number {\n    return n * 2\n  }\n}\n', 'b.ts': 'namespace Util {\n  export function thrice(n: number): number {\n    return twice(n) + n\n  }\n}\n\nfunction twice(n: number): number {\n  return 0\n}\n'},
+     [('Util.thrice', 'calls', 'Util.twice')], [('Util.thrice', 'calls', 'b.ts:twice')],
+     source="handbook Namespaces and Modules, 'Using Namespaces'; nameresolver.go Resolve: lookup / merging; scip-typescript agrees")
+case('typescript', 'needless-namespace', "`shapes.Shapes.Triangle` through a module that wraps its class in a namespace is the nested class, not another module's Triangle",
+     TSW, {'shapes.ts': 'export namespace Shapes {\n  export class Triangle {\n    area(): number {\n      return 1\n    }\n  }\n}\n', 'other.ts': 'export class Triangle {\n  area(): number {\n    return 2\n  }\n}\n', 'a.ts': "import * as shapes from './shapes'\n\nexport function run(): number {\n  const t = new shapes.Shapes.Triangle()\n  return t.area()\n}\n"},
+     [('run', 'calls', 'Shapes.Triangle'), ('run', 'calls', 'Shapes.Triangle.area')], [('run', 'calls', 'other.ts:Triangle.area')],
+     source="handbook Namespaces and Modules, 'Needless Namespacing'; scip-typescript agrees")
+case('typescript', 'static-inherited', "a static member is inherited by the derived class's constructor object: `Derived.getGreeting()` is Base's",
+     TSW, {'a.ts': "export function getGreeting(): string {\n  return 'outer'\n}\n\nexport class Base {\n  static getGreeting(): string {\n    return 'Hello'\n  }\n}\n\nexport class Derived extends Base {\n  myGreeting = Derived.getGreeting()\n}\n"},
+     [('Derived', 'calls', 'Base.getGreeting')], [('Derived', 'calls', 'a.ts:getGreeting')],
+     source="handbook Classes § Static Members; checker getPropertyOfType (the static side extends the base's constructor type)")
+case('typescript', 'override-hides-base', "a derived class's own member is the one found first: `this.greet()` and `d.greet()` are Derived's, not Base's",
+     TSW, {'a.ts': 'export class Base {\n  greet(): number {\n    return 1\n  }\n}\n\nexport class Derived extends Base {\n  greet(): number {\n    return 2\n  }\n\n  run(): number {\n    return this.greet()\n  }\n}\n\nexport function use(d: Derived): number {\n  return d.greet()\n}\n'},
+     [('Derived.run', 'calls', 'Derived.greet'), ('use', 'calls', 'Derived.greet')], [('Derived.run', 'calls', 'Base.greet'), ('use', 'calls', 'Base.greet')],
+     source="checker getPropertyOfType (own members of the resolved type before the base types'); handbook Classes § extends Clauses (Overriding Methods)")
+case('typescript', 'class-interface-merge-mixin', '`interface Sprite extends A, B {}` beside `class Sprite` gives a Sprite the members of A and B',
+     TSW, {'a.ts': 'export class Jumpable {\n  jump(): void {}\n}\n\nexport class Duckable {\n  duck(): void {}\n}\n\nexport class Stunt {\n  jump(): void {}\n}\n\nexport class Sprite {\n  x = 0\n}\n\nexport interface Sprite extends Jumpable, Duckable {}\n\nexport function run(p: Sprite): void {\n  p.jump()\n  p.duck()\n}\n'},
+     [('run', 'calls', 'Jumpable.jump'), ('run', 'calls', 'Duckable.duck')], [('run', 'calls', 'Stunt.jump')],
+     source="handbook Mixins § Alternative Pattern; checker getPropertyOfType over the merged symbol's declarations")
+case('typescript', 'extends-qualified', "`class A extends m.Base`: `this.f()` is Base's f, not a function of the file",
+     TSW, {'base.ts': 'export class Base {\n  f(): number {\n    return 1\n  }\n}\n', 'a.ts': "import * as m from './base'\n\nexport function f(): number {\n  return 0\n}\n\nexport class A extends m.Base {\n  run(): number {\n    return this.f()\n  }\n}\n"},
+     [('A.run', 'calls', 'Base.f')], [('A.run', 'calls', 'a.ts:f')],
+     source="checker resolveBaseTypesOfClass (getBaseConstructorTypeOfClass: the heritage expression's value)")
+case('typescript', 'generic-base-binds', '`class RepoPage extends Page<Repo>`: the inherited `head: T` is a Repo',
+     TSW, {'a.ts': 'export class Repo {\n  find(): number {\n    return 1\n  }\n}\n\nexport class Other {\n  find(): number {\n    return 2\n  }\n}\n\nexport class Page<T> {\n  head!: T\n}\n\nexport class RepoPage extends Page<Repo> {\n  run(): number {\n    return this.head.find()\n  }\n}\n'},
+     [('RepoPage.run', 'calls', 'Repo.find')], [('RepoPage.run', 'calls', 'Other.find')],
+     source='checker resolveBaseTypesOfClass / getTypeWithThisArgument (the base instantiated with the written type arguments)')
+case('typescript', 'interface-extends-several', 'an interface that extends several interfaces has the members of each',
+     TSW, {'a.ts': 'export interface Colorful {\n  color(): string\n}\n\nexport interface Circle {\n  radius(): number\n}\n\nexport interface Plain {\n  color(): string\n}\n\nexport interface ColorfulCircle extends Colorful, Circle {}\n\nexport function run(c: ColorfulCircle): number {\n  c.color()\n  return c.radius()\n}\n'},
+     [('run', 'calls', 'Colorful.color'), ('run', 'calls', 'Circle.radius')], [('run', 'calls', 'Plain.color')],
+     source='checker resolveBaseTypesOfInterface; handbook Object Types § Extending Types')
+case('typescript', 'interface-extends-class', "`interface Handle extends Repo`: a Handle's `find()` is Repo's",
+     TSW, {'a.ts': 'export class Repo {\n  find(): number {\n    return 1\n  }\n}\n\nexport class Other {\n  find(): number {\n    return 2\n  }\n}\n\nexport interface Handle extends Repo {}\n\nexport function run(h: Handle): number {\n  return h.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='checker resolveBaseTypesOfInterface')
+case('typescript', 'interface-extends-alias', "`interface Handle extends Shape` with `type Shape = { find(): number }`: a Handle's `find()` is the alias's member",
+     TSW, {'a.ts': 'export class Repo {\n  find(): number {\n    return 1\n  }\n}\n\nexport class Other {\n  find(): number {\n    return 2\n  }\n}\n\nexport type Shape = { find(): number }\n\nexport interface Handle extends Shape {}\n\nexport function run(h: Handle): number {\n  return h.find()\n}\n'},
+     [('run', 'calls', 'Shape.find')], [('run', 'calls', 'Other.find')],
+     source='checker resolveBaseTypesOfInterface')
+case('typescript', 'mapped-type-member', "a property of `{ [K in 'a' | 'b']: Repo }` is a Repo",
+     TSW, {'a.ts': "export class Repo {\n  find(): number {\n    return 1\n  }\n}\n\nexport class Other {\n  find(): number {\n    return 2\n  }\n}\n\nexport type Repos = { [K in 'a' | 'b']: Repo }\n\nexport function run(r: Repos): number {\n  return r.a.find()\n}\n"},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='checker resolveMappedTypeMembers (called from resolveStructuredTypeMembers)')
+case('typescript', 'intersection-members', "`p: Named & Aged`: `p.name()` is Named's, `p.age()` is Aged's",
+     TSW, {'a.ts': 'export interface Named {\n  name(): string\n}\n\nexport interface Aged {\n  age(): number\n}\n\nexport interface Other {\n  name(): string\n  age(): number\n}\n\nexport function run(p: Named & Aged): number {\n  p.name()\n  return p.age()\n}\n'},
+     [('run', 'calls', 'Named.name'), ('run', 'calls', 'Aged.age')], [('run', 'calls', 'Other.name')],
+     source='checker getUnionOrIntersectionProperty (createUnionOrIntersectionProperty over each constituent); handbook Object Types § Intersection Types')
+case('typescript', 'union-member', "`x: Repo | Other`: `x.find()` is both Repo's and Other's find",
+     TSW, {'a.ts': 'export class Repo {\n  find(): number {\n    return 1\n  }\n}\n\nexport class Other {\n  find(): number {\n    return 2\n  }\n}\n\nexport function run(x: Repo | Other): number {\n  return x.find()\n}\n'},
+     [('run', 'calls', 'Repo.find'), ('run', 'calls', 'Other.find')], [],
+     source="checker getUnionOrIntersectionProperty (a synthetic property whose declarations are all the constituents')")
+case('typescript', 'index-signature-element', "`d['x']` on a type with `[key: string]: Repo` is a Repo",
+     TSW, {'a.ts': "export class Repo {\n  find(): number {\n    return 1\n  }\n}\n\nexport class Other {\n  find(): number {\n    return 2\n  }\n}\n\nexport interface Dict {\n  [key: string]: Repo\n}\n\nexport function run(d: Dict): number {\n  return d['x'].find()\n}\n"},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='checker getIndexInfoOfType / getIndexedAccessType; handbook Advanced Types § Index types and index signatures')
+case('typescript', 'this-in-arrow', "an arrow function in a method sees the method's `this`",
+     TSW, {'a.ts': 'export class Repo {\n  find(): number {\n    return 1\n  }\n}\n\nexport class Other {\n  find(): number {\n    return 2\n  }\n}\n\nexport class Svc {\n  private repo = new Repo()\n  run(xs: number[]): number[] {\n    return xs.map(() => this.repo.find())\n  }\n}\n'},
+     [('Svc.run', 'calls', 'Repo.find')], [('Svc.run', 'calls', 'Other.find')],
+     source="checker getThisType / tryGetThisTypeAt (an arrow function takes the container's this)")
+case('typescript', 'this-parameter', "`function run(this: Repo)`: `this.find()` is Repo's",
+     TSW, {'a.ts': 'export class Repo {\n  find(): number {\n    return 1\n  }\n}\n\nexport class Other {\n  find(): number {\n    return 2\n  }\n}\n\nexport function run(this: Repo): number {\n  return this.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="checker tryGetThisTypeAt (the this parameter's declared type); handbook Classes § this at Runtime in Classes")
+case('typescript', 'this-in-object-literal', "`this.repo` in a method of an object literal is the literal's `repo` property",
+     TSW, {'a.ts': 'export class Repo {\n  find(): number {\n    return 1\n  }\n}\n\nexport class Other {\n  find(): number {\n    return 2\n  }\n}\n\nexport const o = {\n  repo: new Repo(),\n  run(): number {\n    return this.repo.find()\n  },\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='checker tryGetThisTypeAt (getThisTypeOfObjectLiteral / ThisType)')
+case('typescript', 'this-in-static-method', "`this.b()` in a static method is the class's static b, not a function of the module",
+     TSW, {'a.ts': 'export function b(): number {\n  return 0\n}\n\nexport class Cls {\n  static a(): number {\n    return this.b()\n  }\n  static b(): number {\n    return 1\n  }\n}\n'},
+     [('Cls.a', 'calls', 'Cls.b')], [('Cls.a', 'calls', 'a.ts:b')],
+     source='checker tryGetThisTypeAt; handbook Classes § Static Members')
+case('typescript', 'static-block-this', "`this.setup()` in a static block is the class's static setup",
+     TSW, {'a.ts': 'export function setup(): void {}\n\nexport class Cfg {\n  static setup(): void {}\n  static {\n    this.setup()\n  }\n}\n'},
+     [('Cfg', 'calls', 'Cfg.setup')], [('Cfg', 'calls', 'a.ts:setup')],
+     source='checker tryGetThisTypeAt (ClassStaticBlockDeclaration container); handbook Classes § static Blocks in Classes')
+case('typescript', 'super-method-call', "`super.greet()` is Base's greet, not the method it is written in",
+     TSW, {'a.ts': 'export class Base {\n  greet(): number {\n    return 1\n  }\n}\n\nexport class Derived extends Base {\n  greet(): number {\n    return super.greet() + 1\n  }\n}\n'},
+     [('Derived.greet', 'calls', 'Base.greet')], [('Derived.greet', 'calls', 'Derived.greet')],
+     source="checker checkSuperExpression (the base class's instance type); handbook Classes § extends Clauses")
+case('typescript', 'super-constructor-call', "`super(1)` calls the base class's constructor",
+     TSW, {'a.ts': 'export class Other {\n  constructor() {}\n}\n\nexport class Base {\n  constructor(n: number) {}\n}\n\nexport class Derived extends Base {\n  constructor() {\n    super(1)\n  }\n}\n'},
+     [('Derived.constructor', 'calls', 'Base.constructor')], [('Derived.constructor', 'calls', 'Other.constructor')],
+     source="checker checkSuperExpression / resolveSuperCall (the base constructor type's signatures)")
+case('typescript', 'super-static-method', "`super.make()` in a static method is Base's static make",
+     TSW, {'a.ts': 'export class Base {\n  static make(): number {\n    return 1\n  }\n}\n\nexport class Derived extends Base {\n  static make(): number {\n    return super.make() + 1\n  }\n}\n'},
+     [('Derived.make', 'calls', 'Base.make')], [('Derived.make', 'calls', 'Derived.make')],
+     source='checker checkSuperExpression (static container: getBaseConstructorTypeOfClass)')
+case('typescript', 'private-name-is-not-property', '`this.#x` is the private field `#x`, not the property `x`',
+     TSW, {'a.ts': 'export class Repo {\n  find(): number {\n    return 1\n  }\n}\n\nexport class Other {\n  find(): number {\n    return 2\n  }\n}\n\nexport class Svc {\n  x: Repo = new Repo()\n  #x: Other = new Other()\n  run(): number {\n    return this.#x.find()\n  }\n}\n'},
+     [('Svc.run', 'calls', 'Other.find')], [('Svc.run', 'calls', 'Repo.find')],
+     source='checker checkPropertyAccessExpressionOrQualifiedName (PrivateIdentifier: lookupSymbolForPrivateIdentifierDeclaration)')
+case('typescript', 'optional-property', "an optional property's declared type gives the members of what is read through `!`",
+     TSW, {'a.ts': 'export class Repo {\n  find(): number {\n    return 1\n  }\n}\n\nexport class Other {\n  find(): number {\n    return 2\n  }\n}\n\nexport interface Opts {\n  repo?: Repo\n}\n\nexport function run(o: Opts): number {\n  return o.repo!.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='checker checkPropertyAccessExpressionOrQualifiedName; handbook Object Types § Optional Properties')
+case('typescript', 'this-type-chain', '`b.set().clear()` where `set(): this` is inherited: the result is the derived class',
+     TSW, {'a.ts': 'export class Box {\n  set(): this {\n    return this\n  }\n}\n\nexport class ClearableBox extends Box {\n  clear(): void {}\n}\n\nexport class Unrelated {\n  clear(): void {}\n}\n\nexport function run(b: ClearableBox): void {\n  b.set().clear()\n}\n'},
+     [('run', 'calls', 'Box.set'), ('run', 'calls', 'ClearableBox.clear')], [('run', 'calls', 'Unrelated.clear')],
+     source="checker getTypeWithThisArgument (the base's `this` is instantiated with the derived type); handbook Advanced Types § Polymorphic this types")
+case('typescript', 'static-field-type', "`Svc.repo.find()` through a static field's declared type",
+     TSW, {'a.ts': 'export class Repo {\n  find(): number {\n    return 1\n  }\n}\n\nexport class Other {\n  find(): number {\n    return 2\n  }\n}\n\nexport class Svc {\n  static repo: Repo = new Repo()\n  static run(): number {\n    return Svc.repo.find()\n  }\n}\n'},
+     [('Svc.run', 'calls', 'Repo.find')], [('Svc.run', 'calls', 'Other.find')],
+     source='handbook Classes § Type Parameters in Static Members; checker getTypeOfSymbol of a static property')
+case('typescript', 'class-expression', '`new Maker().make()` of `const Maker = class {…}` has the declared result type of make',
+     TSW, {'a.ts': 'export class Repo {\n  find(): number {\n    return 1\n  }\n}\n\nexport class Other {\n  find(): number {\n    return 2\n  }\n}\n\nexport const Maker = class {\n  make(): Repo {\n    return new Repo()\n  }\n}\n\nexport function run(): number {\n  return new Maker().make().find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="handbook Classes § Class Expressions; checker getTypeOfSymbol of the const (the class expression's constructor type)")
+case('typescript', 'construct-signature', '`new c()` with `c: new () => Repo` is a Repo',
+     TSW, {'a.ts': 'export class Repo {\n  find(): number {\n    return 1\n  }\n}\n\nexport class Other {\n  find(): number {\n    return 2\n  }\n}\n\nexport type RepoCtor = new () => Repo\n\nexport function run(c: RepoCtor): number {\n  return new c().find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="handbook Classes § Constructor Signatures; checker resolveNewExpression (construct signatures of the callee's type)")
+case('typescript', 'generic-interface-member', '`b: Box<Repo>`: `b.contents` is a Repo',
+     TSW, {'a.ts': 'export class Repo {\n  find(): number {\n    return 1\n  }\n}\n\nexport class Other {\n  find(): number {\n    return 2\n  }\n}\n\nexport interface Box<T> {\n  contents: T\n}\n\nexport function run(b: Box<Repo>): number {\n  return b.contents.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='handbook Object Types § Generic Object Types; checker getTypeOfSymbol of an instantiated property')
+case('typescript', 'indexed-access-type', "`Holder['repo']` written as a type is the type of Holder's property repo",
+     TSW, {'a.ts': "export class Repo {\n  find(): number {\n    return 1\n  }\n}\n\nexport class Other {\n  find(): number {\n    return 2\n  }\n}\n\nexport interface Holder {\n  repo: Repo\n}\n\nexport function run(r: Holder['repo']): number {\n  return r.find()\n}\n"},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='handbook Advanced Types § Index types; checker getTypeFromIndexedAccessTypeNode')
+case('typescript', 'element-access-literal-key', 'r["find"]() is Repo.find, not Cache.find or a function find',
+     TSW, {'a.ts': 'export class Repo { find(): number { return 1; } save(): void {} }\nexport class Cache { find(): number { return 2; } }\nexport function run(r: Repo) {\n  r["find"]();\n  return r["save"]();\n}\nfunction find() {}\n'},
+     [('run', 'calls', 'Repo.find'), ('run', 'calls', 'Repo.save')], [('run', 'calls', 'Cache.find'), ('run', 'calls', 'a.ts:find')],
+     source='checker checkElementAccessExpression / getPropertyOfType')
+case('typescript', 'module-augmentation-member', 'a member added to an imported class by a module augmentation is found through its instances',
+     TSW, {'base.ts': 'export class Widget { draw(): void {} }\n', 'aug.ts': 'import { Widget } from "./base";\ndeclare module "./base" {\n  interface Widget { extra(): void }\n}\nWidget.prototype.extra = function () { helper(); };\nexport function helper() {}\n', 'use.ts': 'import { Widget } from "./base";\nimport "./aug";\nexport function run(w: Widget) { w.extra(); }\nexport class Other { extra(): void {} }\n'},
+     [('run', 'calls', 'Widget.extra')], [('run', 'calls', 'Other.extra')],
+     source='checker getPropertyOfType (merged symbol of augmented module) / binder.go declaration merging')
+case('typescript', 'type-guard-narrows-member', "inside `if (isDog(a))` the union member access a.bark() is the Dog member, not another class's bark",
+     TSW, {'a.ts': 'export interface Dog { bark(): void; kind: "dog" }\nexport interface Cat { meow(): void; kind: "cat" }\nexport function isDog(a: Dog | Cat): a is Dog { return a.kind === "dog"; }\nexport function run(a: Dog | Cat) {\n  if (isDog(a)) { a.bark(); } else { a.meow(); }\n}\nexport class Robot { bark(): void {} }\n'},
+     [('run', 'calls', 'Dog.bark'), ('run', 'calls', 'Cat.meow')], [('run', 'calls', 'Robot.bark')],
+     source='checker narrowing: narrowTypeByCallExpression / type predicates')
+case('typescript', 'typeof-object-literal-member', 'a value typed `typeof obj` has the methods of the object literal, not those of a class of the same name',
+     TSW, {'a.ts': 'export const handlers = { onTick() { return tick(); } };\nfunction tick() {}\nexport class Timer { onTick() {} }\nexport function run(t: typeof handlers) { return t.onTick(); }\n'},
+     [('run', 'calls', 'onTick')], [('run', 'calls', 'Timer.onTick')],
+     source="checker getTypeOfExpression of a type query, getPropertyOfObjectType of the literal's type")
+case('typescript', 'inferred-initializer', 'a `const` with no annotation has the type of its initializer',
+     TSW, {'a.ts': 'export class Repo {\n  find(): number { return 1 }\n}\nexport class Other {\n  find(): number { return 2 }\n}\nexport function run(): number {\n  const r = new Repo()\n  return r.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='checker getTypeForVariableLikeDeclaration')
+case('typescript', 'parameter-default-type', 'a parameter with no annotation and a default value has the type of the default',
+     TSW, {'a.ts': 'export class Repo {\n  find(): number { return 1 }\n}\nexport class Other {\n  find(): number { return 2 }\n}\nexport function run(r = new Repo()): number {\n  return r.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='checker getTypeOfParameter / getTypeForVariableLikeDeclaration')
+case('typescript', 'binding-element-property', '`const { repo } = s` is the type of the property `repo` of s',
+     TSW, {'a.ts': 'export class Repo {\n  find(): number { return 1 }\n}\nexport class Other {\n  find(): number { return 2 }\n}\nexport class Svc {\n  repo: Repo = new Repo()\n  other: Other = new Other()\n}\n\nexport function run(s: Svc): number {\n  const { repo } = s\n  return repo.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='checker getTypeForBindingElement')
+case('typescript', 'binding-element-tuple', "`const [a, b] = xs` over a tuple type: a is the first element's type",
+     TSW, {'a.ts': 'export class Repo {\n  find(): number { return 1 }\n}\nexport class Other {\n  find(): number { return 2 }\n}\nexport function run(xs: [Repo, Other]): number {\n  const [a, b] = xs\n  return a.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='checker getTypeForBindingElement')
+case('typescript', 'binding-parameter-pattern', "a parameter `{ repo }: Svc` binds `repo` with the type of Svc's property",
+     TSW, {'a.ts': 'export class Repo {\n  find(): number { return 1 }\n}\nexport class Other {\n  find(): number { return 2 }\n}\nexport class Svc {\n  repo: Repo = new Repo()\n  other: Other = new Other()\n}\n\nexport function run({ repo }: Svc): number {\n  return repo.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='checker getTypeOfParameter / getTypeForBindingElement')
+case('typescript', 'inferred-return-type', 'a call of a function with no declared result is the type its body returns',
+     TSW, {'a.ts': 'export class Repo {\n  find(): number { return 1 }\n}\nexport class Other {\n  find(): number { return 2 }\n}\nfunction make() {\n  return new Repo()\n}\n\nexport function run(): number {\n  return make().find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='checker getReturnTypeOfSignature')
+case('typescript', 'async-inferred-await', '`await load()` of an async function with no declared result is the type its body returns',
+     TSW, {'a.ts': 'export class Repo {\n  find(): number { return 1 }\n}\nexport class Other {\n  find(): number { return 2 }\n}\nasync function load() {\n  return new Repo()\n}\n\nexport async function run(): Promise<number> {\n  return (await load()).find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='checker getAwaitedType')
+case('typescript', 'for-of-generator', 'a `for … of` variable over a `Generator<T>` is a T',
+     TSW, {'a.ts': 'export class Repo {\n  find(): number { return 1 }\n}\nexport class Other {\n  find(): number { return 2 }\n}\nfunction* gen(): Generator<Repo> {\n  yield new Repo()\n}\n\nexport function run(): number {\n  let n = 0\n  for (const r of gen()) {\n    n += r.find()\n  }\n  return n\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='checker getIteratedTypeOrElementType')
+case('typescript', 'tuple-index', "`t[0]` of a tuple type is the first element's type",
+     TSW, {'a.ts': 'export class Repo {\n  find(): number { return 1 }\n}\nexport class Other {\n  find(): number { return 2 }\n}\nexport function run(t: [Repo, Other]): number {\n  return t[0].find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='checker getIndexedAccessType')
+case('typescript', 'alias-of-class-type', "a parameter typed by an alias `type R = Repo` has Repo's members",
+     TSW, {'a.ts': 'export class Repo {\n  find(): number { return 1 }\n}\nexport class Other {\n  find(): number { return 2 }\n}\ntype R = Repo\n\nexport function run(r: R): number {\n  return r.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='checker getTypeFromTypeReference / getDeclaredTypeOfTypeAlias')
+case('typescript', 'typeof-local-value', "a parameter typed `typeof base` has the members of base's type",
+     TSW, {'a.ts': 'export class Repo {\n  find(): number { return 1 }\n}\nexport class Other {\n  find(): number { return 2 }\n}\nconst base = new Repo()\n\nexport function run(r: typeof base): number {\n  return r.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='checker getTypeFromTypeQueryNode')
+case('typescript', 'generic-alias-argument', '`Box<Repo>` of `type Box<T> = { value: T }`: value is a Repo',
+     TSW, {'a.ts': 'export class Repo {\n  find(): number { return 1 }\n}\nexport class Other {\n  find(): number { return 2 }\n}\ntype Box<T> = { value: T }\n\nexport function run(b: Box<Repo>): number {\n  return b.value.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='checker getDeclaredTypeOfTypeAlias')
+case('typescript', 'generic-call-inference', '`identity(new Repo())` of `identity<T>(x: T): T` is a Repo',
+     TSW, {'a.ts': 'export class Repo {\n  find(): number { return 1 }\n}\nexport class Other {\n  find(): number { return 2 }\n}\nfunction identity<T>(x: T): T {\n  return x\n}\n\nexport function run(): number {\n  return identity(new Repo()).find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='checker instantiateType / inferTypeArguments')
+case('typescript', 'narrow-discriminant', "`if (s.kind === 'circle')` narrows `Circle | Square` to Circle: `s.radius` is Circle's",
+     TSW, {'a.ts': "export class Circle {\n  kind: 'circle' = 'circle'\n  radius = 1\n}\nexport class Square {\n  kind: 'square' = 'square'\n  side = 1\n}\nexport function run(s: Circle | Square): number {\n  if (s.kind === 'circle') {\n    return s.radius\n  }\n  return s.side\n}\n"},
+     [('run', 'reads', 'Circle.radius'), ('run', 'reads', 'Square.side')], [('run', 'reads', 'Square.radius')],
+     source='checker narrowing: narrowTypeByDiscriminantProperty')
+case('typescript', 'spread-object-members', '`{ ...s }` has the properties of s with their types',
+     TSW, {'a.ts': 'export class Repo {\n  find(): number { return 1 }\n}\nexport class Other {\n  find(): number { return 2 }\n}\nexport class Svc {\n  repo: Repo = new Repo()\n}\nexport function run(s: Svc): number {\n  const o = { ...s }\n  return o.repo.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='checker getSpreadType')
+case('typescript', 'spread-then-override', "`{ ...s, repo: new Repo() }`: repo is the later property's type, not the spread's",
+     TSW, {'a.ts': 'export class Repo {\n  find(): number { return 1 }\n}\nexport class Other {\n  find(): number { return 2 }\n}\nexport class Svc {\n  repo: Other = new Other()\n}\nexport function run(s: Svc): number {\n  const o = { ...s, repo: new Repo() }\n  return o.repo.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='checker getSpreadType')
+case('typescript', 'object-literal-property-type', '`o.repo` of an object literal is the type of the value written for repo',
+     TSW, {'a.ts': 'export class Repo {\n  find(): number { return 1 }\n}\nexport class Other {\n  find(): number { return 2 }\n}\nexport function run(): number {\n  const o = { repo: new Repo(), other: new Other() }\n  return o.repo.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='checker checkObjectLiteral')
+case('typescript', 'object-shorthand-property-type', '`{ repo }` has a property repo typed as the local repo',
+     TSW, {'a.ts': 'export class Repo {\n  find(): number { return 1 }\n}\nexport class Other {\n  find(): number { return 2 }\n}\nexport function run(): number {\n  const repo = new Repo()\n  const o = { repo }\n  return o.repo.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='checker checkObjectLiteral')
+case('typescript', 'for-of-map-entries', '`for (const [k, r] of m)` over a `Map<string, Repo>`: r is a Repo',
+     TSW, {'a.ts': 'export class Repo {\n  find(): number { return 1 }\n}\nexport class Other {\n  find(): number { return 2 }\n}\nexport function run(m: Map<string, Repo>): number {\n  let n = 0\n  for (const [k, r] of m) {\n    n += r.find()\n  }\n  return n\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='checker checkForOfStatement')
+case('typescript', 'narrow-typeof-leaves-class', "after `typeof x !== 'string'`, `x: Repo | string` is a Repo",
+     TSW, {'a.ts': "export class Repo {\n  find(): number { return 1 }\n}\nexport class Other {\n  find(): number { return 2 }\n}\nexport function run(x: Repo | string): number {\n  if (typeof x !== 'string') {\n    return x.find()\n  }\n  return 0\n}\n"},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='handbook Narrowing § typeof type guards')
+case('typescript', 'narrow-truthiness', 'inside `if (x)` a `Repo | null` is a Repo',
+     TSW, {'a.ts': 'export class Repo {\n  find(): number { return 1 }\n}\nexport class Other {\n  find(): number { return 2 }\n}\nexport function run(x: Repo | null): number {\n  if (x) {\n    return x.find()\n  }\n  return 0\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='handbook Narrowing § Truthiness narrowing')
+case('typescript', 'narrow-equality', 'inside `x === y`, `x: Repo | null` is a Repo as y is',
+     TSW, {'a.ts': 'export class Repo {\n  find(): number { return 1 }\n}\nexport class Other {\n  find(): number { return 2 }\n}\nexport function run(x: Repo | null, y: Repo): number {\n  if (x === y) {\n    return x.find()\n  }\n  return 0\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='handbook Narrowing § Equality narrowing')
+case('typescript', 'narrow-in-operator', "`'swim' in x` narrows `Repo | Other` to Repo: `x.swim()` is Repo's, `x.fly()` after it Other's",
+     TSW, {'a.ts': "export class Repo {\n  find(): number { return 1 }\n  swim(): number { return 1 }\n}\nexport class Other {\n  find(): number { return 2 }\n  fly(): number { return 2 }\n}\nexport function run(x: Repo | Other): number {\n  if ('swim' in x) {\n    return x.swim()\n  }\n  return x.fly()\n}\n"},
+     [('run', 'calls', 'Repo.swim'), ('run', 'calls', 'Other.fly')], [('run', 'calls', 'Other.swim')],
+     source='handbook Narrowing § The in operator narrowing')
+case('typescript', 'narrow-instanceof-member', 'inside `x instanceof Repo`, `x: Repo | Other` is a Repo: `x.find()` is Repo.find',
+     TSW, {'a.ts': 'export class Repo {\n  find(): number { return 1 }\n}\nexport class Other {\n  find(): number { return 2 }\n}\nexport function run(x: Repo | Other): number {\n  if (x instanceof Repo) {\n    return x.find()\n  }\n  return 0\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='handbook Narrowing § instanceof narrowing')
+case('typescript', 'narrow-by-assignment', '`let x: Repo | Other = new Other(); x = new Repo();` then `x.find()` is Repo.find',
+     TSW, {'a.ts': 'export class Repo {\n  repo = 1\n  find(): number { return 1 }\n}\nexport class Other {\n  other = 2\n  find(): number { return 2 }\n}\nexport function run(): number {\n  let x: Repo | Other = new Other();\n  x = new Repo();\n  return x.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='handbook Narrowing § Assignments')
+case('typescript', 'narrow-early-return', 'after `if (!(x instanceof Repo)) return`, `x` is a Repo',
+     TSW, {'a.ts': 'export class Repo {\n  find(): number { return 1 }\n}\nexport class Other {\n  find(): number { return 2 }\n}\nexport function run(x: Repo | Other): number {\n  if (!(x instanceof Repo)) {\n    return 0\n  }\n  return x.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='handbook Narrowing § Control flow analysis')
+case('typescript', 'narrow-type-predicate', '`if (isRepo(x))` with `isRepo(x): x is Repo` makes x a Repo',
+     TSW, {'a.ts': 'export class Repo {\n  repo = 1\n  find(): number { return 1 }\n}\nexport class Other {\n  other = 2\n  find(): number { return 2 }\n}\nfunction isRepo(x: Repo | Other): x is Repo {\n  return x instanceof Repo\n}\n\nexport function run(x: Repo | Other): number {\n  if (isRepo(x)) {\n    return x.find()\n  }\n  return 0\n}\n'},
+     [('run', 'calls', 'Repo.find'), ('run', 'calls', 'isRepo')], [('run', 'calls', 'Other.find')],
+     source='handbook Narrowing § Using type predicates')
+case('typescript', 'assertion-function-narrows', "after `assertFoo(x)` (asserts x is Foo) a member called on x is Foo's, not the other union member's",
+     TSW, {'a.ts': 'export class Foo { foo = 1; run() {} }\nexport class Bar { bar = 2; run() {} }\nexport function assertFoo(x: unknown): asserts x is Foo {\n  if (!(x instanceof Foo)) throw new Error();\n}\nexport function use(x: Foo | Bar) {\n  assertFoo(x);\n  x.run();\n}\n'},
+     [('assertFoo', 'references', 'Foo'), ('use', 'calls', 'Foo.run')], [('use', 'calls', 'Bar.run')],
+     source='checker narrowing: narrowTypeByCallExpression / assertion predicate; handbook Narrowing § Assertion functions')
+case('typescript', 'class-type-parameter-bound', 'in a generic class `Box<T extends Foo>` a field typed T has the members of Foo',
+     TSW, {'a.ts': 'export class Foo { run() {} }\nexport class Bar { run() {} }\nexport class Box<T extends Foo> {\n  constructor(public v: T) {}\n  go() { this.v.run(); }\n}\n'},
+     [('Box', 'references', 'Foo'), ('Box.go', 'calls', 'Foo.run'), ('Box.go', 'reads', 'Box.v')], [('Box.go', 'calls', 'Bar.run')],
+     source='nameresolver.go Resolve: locals (class type parameters); checker getApparentType of a type parameter')
+case('typescript', 'type-parameter-bound-chain', "`U extends T` with `T extends Foo`: a value typed U has Foo's members",
+     TSW, {'a.ts': 'export class Foo { run() {} }\nexport class Bar { run() {} }\nexport function f<T extends Foo, U extends T>(u: U) {\n  u.run();\n}\n'},
+     [('f', 'references', 'Foo'), ('f', 'calls', 'Foo.run')], [('f', 'calls', 'Bar.run')],
+     source='nameresolver.go Resolve: locals (type parameters of one list see each other); checker getResolvedBaseConstraintOfType')
+case('typescript', 'type-parameter-default-is-a-use', 'the default of a type parameter `T = Foo` names the class Foo',
+     TSW, {'a.ts': 'export class Foo { a = 1; }\nexport class Bar { b = 1; }\nexport interface Opts<T = Foo> {\n  v: T;\n}\n'},
+     [('Opts', 'references', 'Foo')], [('Opts', 'references', 'Bar')],
+     source="binder.go bindTypeParameter; nameresolver.go Resolve: locals of the declaration's type parameters")
+case('typescript', 'type-guard-narrows', "in `if (isFoo(x))` a member called on x is Foo's, not the other union member's",
+     TSW, {'a.ts': 'export class Foo { foo = 1; run() {} }\nexport class Bar { bar = 2; run() {} }\nexport function isFoo(x: Foo | Bar): x is Foo {\n  return x instanceof Foo;\n}\nexport function use(x: Foo | Bar) {\n  if (isFoo(x)) {\n    x.run();\n  }\n}\n'},
+     [('isFoo', 'references', 'Foo'), ('use', 'calls', 'isFoo'), ('use', 'calls', 'Foo.run')], [('use', 'calls', 'Bar.run')],
+     source='checker narrowing: narrowTypeByCallExpression / getTypePredicateOfSignature')
+case('typescript', 'conditional-type-uses', '`T extends Foo ? Bar : Baz` uses Foo, Bar and Baz',
+     TSW, {'a.ts': 'export class Foo { a = 1; }\nexport class Bar { b = 1; }\nexport class Baz { c = 1; }\nexport class Other { d = 1; }\nexport type Pick1<T> = T extends Foo ? Bar : Baz;\n'},
+     [('Pick1', 'references', 'Foo'), ('Pick1', 'references', 'Bar'), ('Pick1', 'references', 'Baz')], [('Pick1', 'references', 'Other')],
+     source='nameresolver.go Resolve: meaning Type; checker getTypeFromConditionalTypeNode')
+case('typescript', 'infer-declares-a-name', '`infer U` is a name of the true branch: the U there is not the class U declared in the file',
+     TSW, {'a.ts': 'export class U { u = 1; }\nexport type Unwrap<T> = T extends Array<infer U> ? U : never;\nexport type Other = U;\n'},
+     [('Other', 'references', 'U')], [('Unwrap', 'references', 'U')],
+     source="binder.go bindInferType (infer type parameters are locals of the conditional's true branch); nameresolver.go Resolve: locals, ConditionalType case")
+case('typescript', 'mapped-type-key-is-local', 'in `{ [K in keyof Src]: Val }` K is declared by the mapped type, not the class K of the file',
+     TSW, {'a.ts': 'export class K { k = 1; }\nexport class Src { s = 1; }\nexport class Val { v = 1; }\nexport type N = { [K in keyof Src]: Val };\nexport type Z = K;\n'},
+     [('N', 'references', 'Src'), ('N', 'references', 'Val'), ('Z', 'references', 'K')], [('N', 'references', 'K')],
+     source='binder.go bindMappedType / MappedType type parameter is a local of the node; nameresolver.go Resolve: locals')
+case('typescript', 'typeof-value-is-a-use', '`typeof config` in a type is a use of the variable config, not of a type',
+     TSW, {'a.ts': 'export class Foo { run() {} }\nexport class Other { run() {} }\nexport const config = { foo: new Foo() };\nexport type Cfg = typeof config;\nexport function f(c: typeof config) {\n  c.foo.run();\n}\n'},
+     [('Cfg', 'references', 'config'), ('f', 'references', 'config')], [('f', 'calls', 'Other.run')],
+     source='nameresolver.go Resolve: meaning Value for a TypeQuery; checker getTypeFromTypeQueryNode')
+case('typescript', 'indexed-access-type-uses', 'the object type of an indexed access type, and a `typeof` variable inside it, are uses',
+     TSW, {'a.ts': 'export class Foo { bar = 1; }\nexport class Elem { e = 1; }\nexport const list = [new Elem()];\nexport type B = Foo["bar"];\nexport type E = (typeof list)[number];\n'},
+     [('B', 'references', 'Foo'), ('E', 'references', 'list')], [],
+     source='nameresolver.go Resolve: meaning Type / Value (TypeQuery); checker getTypeFromIndexedAccessTypeNode')
+case('typescript', 'angle-bracket-assertion', '`(<Foo>x).run()` calls Foo.run and uses Foo',
+     TSW, {'a.ts': 'export class Foo { run() {} }\nexport class Bar { run() {} }\nexport function f(x: any) {\n  (<Foo>x).run();\n}\n'},
+     [('f', 'references', 'Foo'), ('f', 'calls', 'Foo.run')], [('f', 'calls', 'Bar.run')],
+     source='checker checkTypeAssertion; handbook Everyday Types § Type Assertions')
+case('typescript', 'overload-result-by-argument', "the overload a call's arguments select gives its result type: pick(1) is an Other, pick('a') a Repo",
+     TSW, {'a.ts': 'export class Repo {\n  find(): number {\n    return 1;\n  }\n}\n\nexport class Other {\n  find(): number {\n    return 2;\n  }\n}\n\nexport function pick(x: string): Repo;\nexport function pick(x: number): Other;\nexport function pick(x: any): any {\n  return x;\n}\n\nexport function byName(): number {\n  return pick("a").find();\n}\n\nexport function byNumber(): number {\n  return pick(1).find();\n}\n'},
+     [('byName', 'calls', 'Repo.find'), ('byNumber', 'calls', 'Other.find')], [('byNumber', 'calls', 'Repo.find'), ('byName', 'calls', 'Other.find')],
+     source="checker resolveCall / chooseOverload (candidates are the callee's call signatures; first applicable wins)")
+case('typescript', 'generic-call-result', "a generic call's result is its type parameter instantiated: by explicit type arguments or inferred from the arguments",
+     TSW, {'a.ts': 'export class Repo {\n  find(): number {\n    return 1;\n  }\n}\n\nexport class Other {\n  find(): number {\n    return 2;\n  }\n}\n\nexport function first<T>(xs: T[]): T {\n  return xs[0];\n}\n\nexport function make<T>(): T {\n  return {} as T;\n}\n\nexport function infer(repos: Repo[]): number {\n  return first(repos).find();\n}\n\nexport function explicit(): number {\n  return make<Repo>().find();\n}\n'},
+     [('infer', 'calls', 'Repo.find'), ('explicit', 'calls', 'Repo.find')], [('infer', 'calls', 'Other.find'), ('explicit', 'calls', 'Other.find')],
+     source="checker resolveCall (inferTypeArguments / getSignatureInstantiation); handbook More on Functions 'Generic Functions', 'Specifying Type Arguments'")
+case('typescript', 'overload-first-applicable', "of several overloads the first whose parameters accept the argument is the one chosen: a literal 'a' matches the string overload before the general one",
+     TSW, {'a.ts': 'export class Repo {\n  find(): number {\n    return 1;\n  }\n}\n\nexport class Other {\n  find(): number {\n    return 2;\n  }\n}\n\nexport function pick(x: string): Repo;\nexport function pick(x: string | number): Other;\nexport function pick(x: any): any {\n  return x;\n}\n\nexport function byString(): number {\n  return pick("a").find();\n}\n\nexport function byBoth(v: string | number): number {\n  return pick(v).find();\n}\n'},
+     [('byString', 'calls', 'Repo.find'), ('byBoth', 'calls', 'Other.find')], [('byString', 'calls', 'Other.find'), ('byBoth', 'calls', 'Repo.find')],
+     source='checker chooseOverload (candidates in order, first applicable returned)')
+case('typescript', 'tagged-template-calls-the-tag', "a tagged template calls its tag, the module's function and not a member of a class of its name",
+     TSW, {'a.ts': 'export function html(strings: TemplateStringsArray, ...values: number[]): string {\n  return strings.join("");\n}\n\nexport class Fmt {\n  html(strings: TemplateStringsArray, ...values: number[]): string {\n    return "";\n  }\n}\n\nexport function render(n: number): string {\n  return html`<b>${n}</b>`;\n}\n'},
+     [('render', 'calls', 'a.ts:html')], [('render', 'calls', 'Fmt.html')],
+     source='checker resolveTaggedTemplateExpression, getEffectiveCallArguments')
+case('typescript', 'new-calls-the-constructor', "`new C(...)` calls C's constructor and constructs C, not another class's constructor",
+     TSW, {'a.ts': 'export class Svc {\n  constructor(public n: number) {}\n}\n\nexport class Legacy {\n  constructor(public n: number) {}\n}\n\nexport function build(): Svc {\n  return new Svc(1);\n}\n'},
+     [('build', 'calls', 'Svc.constructor'), ('build', 'calls', 'Svc')], [('build', 'calls', 'Legacy.constructor'), ('build', 'calls', 'Legacy')],
+     source='checker resolveNewExpression (construct signatures of the class)')
+case('typescript', 'construct-signature-result', "`new c()` through a value typed by a construct signature is an instance of the signature's result type",
+     TSW, {'a.ts': 'export class Repo {\n  find(): number {\n    return 1;\n  }\n}\n\nexport class Other {\n  find(): number {\n    return 2;\n  }\n}\n\nexport interface Ctor {\n  new (name: string): Repo;\n}\n\nexport function make(c: Ctor): number {\n  const r = new c("x");\n  return r.find();\n}\n'},
+     [('make', 'calls', 'Repo.find')], [('make', 'calls', 'Other.find')],
+     source="checker resolveNewExpression; handbook More on Functions 'Construct Signatures'")
+case('typescript', 'decorator-factory-is-called', "`@color('red')` calls the module's factory `color`, not a method of the class of that name (a class's members are no names in its decorators)",
+     TSW, {'a.ts': 'export function color(value: string) {\n  return function (target: any, context?: any): any {\n    return target;\n  };\n}\n\nexport class Job {\n  color(value: string): number {\n    return 1;\n  }\n\n  @color("red")\n  run(): number {\n    return 1;\n  }\n}\n'},
+     [('Job.run', 'calls', 'a.ts:color')], [('Job.run', 'calls', 'Job.color'), ('Job.run', 'references', 'Job.color')],
+     source="checker resolveDecorator; handbook Decorators 'Decorator Factories'")
+case('typescript', 'call-signature-result', "calling a value typed by an interface with a call signature gives that signature's result type",
+     TSW, {'a.ts': 'export class Repo {\n  find(): number {\n    return 1;\n  }\n}\n\nexport class Other {\n  find(): number {\n    return 2;\n  }\n}\n\nexport interface Maker {\n  (n: number): Repo;\n}\n\nexport function run(m: Maker): number {\n  return m(1).find();\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="checker getSignaturesOfType; handbook More on Functions 'Call Signatures'")
+case('typescript', 'contextual-callback-parameter', "a callback's untyped parameter takes the type the called function declares for that callback's parameter",
+     TSW, {'a.ts': 'export class Repo {\n  find(): number {\n    return 1;\n  }\n}\n\nexport class Other {\n  find(): number {\n    return 2;\n  }\n}\n\nexport function each(cb: (r: Repo) => void): void {}\n\nexport function run(): void {\n  each((r) => {\n    r.find();\n  });\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="checker contextual typing (getContextuallyTypedParameterType); handbook More on Functions 'Function Type Expressions'")
+case('typescript', 'contextual-object-literal-method', "a method of an object literal assigned to a declared interface type has its untyped parameters typed by the interface's member",
+     TSW, {'a.ts': 'export class Repo {\n  find(): number {\n    return 1;\n  }\n}\n\nexport class Other {\n  find(): number {\n    return 2;\n  }\n}\n\nexport interface Handler {\n  handle(r: Repo): number;\n}\n\nexport const handler: Handler = {\n  handle(r) {\n    return r.find();\n  },\n};\n'},
+     [('a.ts:handle', 'calls', 'Repo.find')], [('a.ts:handle', 'calls', 'Other.find')],
+     source='checker getContextualType (initializer, object literal member), getContextuallyTypedParameterType')
+case('typescript', 'iife-parameter-is-its-argument', 'an untyped parameter of an immediately invoked function is typed by the argument passed',
+     TSW, {'a.ts': 'export class Repo {\n  find(): number {\n    return 1;\n  }\n}\n\nexport class Other {\n  find(): number {\n    return 2;\n  }\n}\n\nexport function run(): number {\n  return ((r) => r.find())(new Repo());\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='checker getContextuallyTypedParameterType (immediately invoked function expression)')
+case('typescript', 'rest-parameter-elements', 'a rest parameter is an array of its element type: rs[0] is an element',
+     TSW, {'a.ts': 'export class Repo {\n  find(): number {\n    return 1;\n  }\n}\n\nexport class Other {\n  find(): number {\n    return 2;\n  }\n}\n\nexport function run(...rs: Repo[]): number {\n  return rs[0].find();\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="handbook More on Functions 'Rest Parameters and Arguments'")
+case('typescript', 'destructured-parameter-by-declared-type', "a name bound by an object pattern parameter typed by an interface has that interface's property type",
+     TSW, {'a.ts': 'export class Repo {\n  find(): number {\n    return 1;\n  }\n}\n\nexport class Other {\n  find(): number {\n    return 2;\n  }\n}\n\nexport interface Options {\n  repo: Repo;\n}\n\nexport function run({ repo }: Options): number {\n  return repo.find();\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="handbook More on Functions 'Parameter Destructuring'; checker getTypeOfSymbol for a binding element")
+case('typescript', 'jsx-value-element-is-a-use', '`<Button />` uses the component Button; `<button />` is intrinsic and does not use a function named button',
+     TSW, {'a.tsx': 'declare namespace JSX {\n  interface IntrinsicElements {\n    [name: string]: any;\n  }\n}\n\nexport function Button(props: { label: string }): any {\n  return null;\n}\n\nexport function button(): number {\n  return 1;\n}\n\nexport function Page(): any {\n  return <div><Button label="a" /><button /></div>;\n}\n', 'tsconfig.json': '{\n  "compilerOptions": {\n    "jsx": "preserve",\n    "noEmit": true,\n    "strict": false,\n    "skipLibCheck": true,\n    "target": "ES2022",\n    "module": "ESNext",\n    "moduleResolution": "bundler"\n  }\n}\n'},
+     [('Page', 'calls', 'Button')], [('Page', 'calls', 'button'), ('Page', 'references', 'button')],
+     source="handbook JSX 'Intrinsic elements', 'Value-based elements'; checker resolveJsxOpeningLikeElement")
+case('typescript', 'ts-super-method-call-is-base-member', "super.m() resolves to the base class's m",
+     TSW, {'a.ts': 'export class Base {\n  constructor(public n: number) {}\n  hello(): string { return "b"; }\n}\nexport class Other {\n  hello(): string { return "o"; }\n}\nexport class Derived extends Base {\n  constructor() { super(1); }\n  hello(): string { return super.hello(); }\n}\nexport function hello(): string { return "f"; }\n'},
+     [('Derived.hello', 'calls', 'Base.hello')], [('Derived.hello', 'calls', 'Other.hello'), ('Derived.hello', 'calls', 'a.ts:hello'), ('Derived.hello', 'calls', 'Derived.hello')],
+     source='checker resolveCall (super call)')
+case('typescript', 'ts-generic-class-method-result-binds-type-argument', 'a method of a generic class returns the type argument the instance is written with',
+     TSW, {'b.ts': 'export class Repo { find(): number { return 1; } }\nexport class Decoy { find(): number { return 2; } }\nexport class Box<T> {\n  constructor(public v: T) {}\n  get(): T { return this.v; }\n}\nexport function run(b: Box<Repo>) {\n  b.get().find();\n  new Box<Repo>(new Repo()).get().find();\n}\n'},
+     [('run', 'calls', 'Box.get'), ('run', 'calls', 'Repo.find')], [('run', 'calls', 'Decoy.find')],
+     source='checker resolveCall / getReturnTypeOfSignature (instantiated signature)')
+case('typescript', 'ts-this-return-type-is-receiver', "a method returning `this` yields the receiver's type for the next call in the chain",
+     TSW, {'a.ts': 'export class Chain {\n  self(): this { return this; }\n  step(): void {}\n}\nexport class Decoy { step(): void {} }\nexport function run() {\n  new Chain().self().step();\n}\n'},
+     [('run', 'calls', 'Chain.self'), ('run', 'calls', 'Chain.step')], [('run', 'calls', 'Decoy.step')],
+     source='checker getTypeOfThisExpression / this-type instantiation')
+case('typescript', 'ts-optional-chain-call-resolves-member', 'a?.m() calls the member m of the type of a with undefined removed',
+     TSW, {'b.ts': 'export class Chain {\n  step(): void {}\n}\nexport class Decoy { step(): void {} }\nexport function run(m?: Chain) {\n  m?.step();\n}\n'},
+     [('run', 'calls', 'Chain.step')], [('run', 'calls', 'Decoy.step')],
+     source='checker resolveCallExpression (optional chain), getOptionalExpressionType')
+case('typescript', 'ts-namespace-qualified-call-is-member-not-global', "NS.f() is the namespace's f, not the top-level f of the same name",
+     TSW, {'c.ts': 'export namespace UI {\n  export function Panel(): void {}\n}\nexport function Panel(): void {}\nexport function useCall() {\n  UI.Panel();\n}\n'},
+     [('useCall', 'calls', 'UI.Panel')], [('useCall', 'calls', 'c.ts:Panel')],
+     source='checker resolveCall / getResolvedSymbol of a qualified name')
+case('typescript', 'import-specifier-alias', "`g()` after `import { f as g }` is the module's f, never the file's own f",
+     TSW, {'m.ts': 'export function f(): number {\n  return 1\n}\n', 'a.ts': "import { f as g } from './m'\n\nfunction f(): number {\n  return 2\n}\n\nexport function run(): number {\n  return g() + f()\n}\n"},
+     [('run', 'calls', 'm.ts:f'), ('run', 'calls', 'a.ts:f')], [],
+     source='checker getTargetOfImportSpecifier (scip-typescript names the alias a local: asked of the rule, not the indexer)')
+
+
 def _run_scip(cases: list[dict[str, Any]], jobs: int) -> dict[str, dict[str, Any]]:
     def index(c: dict[str, Any]) -> tuple[str, dict[str, Any] | str]:
         tmp = tempfile.mkdtemp(prefix="conformance-")
