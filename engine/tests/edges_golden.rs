@@ -8349,3 +8349,74 @@ fun bound(r: Repo): () -> Int = r::find
         assert!(!got.contains(&never), "unexpected {never:?}");
     }
 }
+
+/// Kotlin smart casts the conformance sweep found: two positive checks of one
+/// name joined by `&&`, a `require` / `check` contract, and a branch that ends
+/// in a call that cannot return (`error`, `TODO`, a function declared
+/// `: Nothing`).
+#[test]
+fn kotlin_smart_casts_by_conjunction_contract_and_nothing() {
+    let got = id_edges(
+        "kotlin_smart_casts",
+        &[(
+            "app/S.kt",
+            r##"package app
+
+interface A {
+    fun a(): Int
+}
+
+interface B {
+    fun b(): Int
+}
+
+class Repo {
+    fun find(): Int = 1
+}
+
+fun Any.find(): Int = 2
+
+fun fail(): Nothing = throw IllegalStateException()
+
+fun both(x: Any): Int {
+    if (x is A && x is B) {
+        return x.a() + x.b()
+    }
+    return 0
+}
+
+fun guarded(x: Any): Int {
+    if (x !is Repo) fail()
+    return x.find()
+}
+
+fun required(y: Any): Int {
+    require(y is Repo)
+    return y.find()
+}
+
+fun errored(z: Any): Int {
+    if (z !is Repo) error("no")
+    return z.find()
+}
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_s_both", "calls", "app_s_a_a"),
+        e("app_s_both", "calls", "app_s_b_b"),
+        e("app_s_guarded", "calls", "app_s_repo_find"),
+        e("app_s_required", "calls", "app_s_repo_find"),
+        e("app_s_errored", "calls", "app_s_repo_find"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_s_guarded", "calls", "app_s_find"),
+        e("app_s_required", "calls", "app_s_find"),
+        e("app_s_errored", "calls", "app_s_find"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}

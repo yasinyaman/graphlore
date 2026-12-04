@@ -1367,10 +1367,11 @@ scope to 251; imports before the package, aliases, companions by name and
 type aliases to 263; every bound of a type parameter and constructor
 delegation to 270; overloads by literal kind, type arguments, lambda arity,
 applicability, the `operator` / `infix` modifier and a reference's expected
-type to 286. The open 27 are a lambda parameter typed by an inferred type
-argument, the scope of a default value, object literals, smart casts of
-other kinds, and extensions
-chosen by literal kind, generics, lambda arity and callable references.
+type to 286; smart casts by `&&`, a `require` contract and a call that
+returns `Nothing` to 289. The open 24 are a lambda parameter typed by an
+inferred type argument, the scope of a default value, object literals,
+smart casts of other kinds (an implicit `this`, a stable property), and
+extensions chosen by receiver or reached through an implicit receiver.
 
 Rust, the third: the Reference file by file (one section per file, a rule
 id going to the file of its longest prefix) and rustc's resolver

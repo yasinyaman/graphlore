@@ -1,5 +1,5 @@
 {
- "passed": 2283,
+ "passed": 2286,
  "total": 2310,
  "cases": [
   {
@@ -13744,19 +13744,8 @@
   },
   {
    "id": "kotlin/smart-cast-two-types",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "A.a"
-    ],
-    [
-     "run",
-     "calls",
-     "B.b"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13953,14 +13942,8 @@
   },
   {
    "id": "kotlin/kotlin-smart-cast-require-contract",
-   "ok": false,
-   "missing": [
-    [
-     "use",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13977,21 +13960,9 @@
   },
   {
    "id": "kotlin/smart-cast-after-nothing-call",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/app/A.kt:find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/smart-cast-stable-val-property",

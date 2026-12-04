@@ -4045,6 +4045,7 @@ fn bound_by_pattern(n: Node, src: &[u8], anc: &[Node]) -> Vec<Bound> {
                 | "when_expression"
                 | "as_expression"
                 | "assignment"
+                | "call_expression"
         )
     {
         return kotlin_narrowing(n, src, anc);
@@ -9435,6 +9436,31 @@ fn kotlin_narrowing(n: Node, src: &[u8], anc: &[Node]) -> Vec<Bound> {
                         None => return false,
                     }
                 }
+                // `error("…")`, `TODO()`, or a function of the file declared
+                // to return `Nothing`
+                "call_expression" => {
+                    let Some(callee) = kids(b)
+                        .into_iter()
+                        .next()
+                        .filter(|c| c.kind_str() == "simple_identifier")
+                        .map(|c| text(c, src))
+                    else {
+                        return false;
+                    };
+                    return matches!(callee.as_str(), "error" | "TODO")
+                        || anc.first().is_some_and(|root| {
+                            kids(*root).into_iter().any(|d| {
+                                d.kind_str() == "function_declaration"
+                                    && kids(d).into_iter().any(|c| {
+                                        c.kind_str() == "simple_identifier"
+                                            && text(c, src) == callee
+                                    })
+                                    && kids(d).into_iter().any(|c| {
+                                        c.kind_str() == "user_type" && text(c, src) == "Nothing"
+                                    })
+                            })
+                        });
+                }
                 "jump_expression" => {
                     let mut cursor = b.walk();
                     let word = b
@@ -9451,10 +9477,39 @@ fn kotlin_narrowing(n: Node, src: &[u8], anc: &[Node]) -> Vec<Bound> {
             }
         }
     };
+    // `x is A && x is B`: every positive check of a conjunction, one type
+    // per name, the others after it as `[&B]`
+    let conjoined = |c: Node| -> Option<(String, Vec<String>, bool)> {
+        let mut c = c;
+        while c.kind_str() == "parenthesized_expression" {
+            c = kids(c).into_iter().find(|x| x.is_named())?;
+        }
+        if c.kind_str() != "conjunction_expression" {
+            return checked(c);
+        }
+        let mut found: Vec<(String, Vec<String>)> = Vec::new();
+        let mut stack = vec![c];
+        while let Some(x) = stack.pop() {
+            if x.kind_str() == "conjunction_expression" {
+                stack.extend(kids(x).into_iter().rev());
+            } else if let Some((name, mut ty, false)) = checked(x) {
+                ty.pop();
+                found.push((name, ty));
+            }
+        }
+        let (name, mut ty) = found.first().cloned()?;
+        for (other, more) in &found[1..] {
+            if *other == name {
+                ty.push(intersected(&more.join(".")));
+            }
+        }
+        ty.push(NARROWED.to_string());
+        Some((name, ty, false))
+    };
     match n.kind_str() {
         "if_expression" => {
             let parts = kids(n);
-            let Some((name, ty, negated)) = parts.first().and_then(|c| checked(*c)) else {
+            let Some((name, ty, negated)) = parts.first().and_then(|c| conjoined(*c)) else {
                 return out;
             };
             let bodies: Vec<Node> = parts
@@ -9475,6 +9530,27 @@ fn kotlin_narrowing(n: Node, src: &[u8], anc: &[Node]) -> Vec<Bound> {
                 if exits(*t) {
                     out.push((name, ty, true, Some(range)));
                 }
+            }
+        }
+        // `require(x is Repo)`, `check(…)`, `assert(…)` as a statement: x is
+        // a Repo for the rest of the block (their contracts)
+        "call_expression" => {
+            let parts = kids(n);
+            let callee = parts.first().filter(|c| c.kind_str() == "simple_identifier");
+            if !callee
+                .is_some_and(|c| matches!(text(*c, src).as_str(), "require" | "check" | "assert"))
+            {
+                return out;
+            }
+            let arg = parts
+                .get(1)
+                .filter(|c| c.kind_str() == "call_suffix")
+                .and_then(|c| kids(*c).into_iter().find(|x| x.kind_str() == "value_arguments"))
+                .map(kids)
+                .filter(|args| args.len() == 1)
+                .and_then(|args| kids(args[0]).into_iter().last());
+            if let (Some((name, ty, false)), Some(range)) = (arg.and_then(conjoined), rest(n)) {
+                out.push((name, ty, true, Some(range)));
             }
         }
         "conjunction_expression" => {

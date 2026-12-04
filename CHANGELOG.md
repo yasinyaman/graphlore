@@ -100,7 +100,11 @@ All notable changes to this project are documented here. The format is based on
   declared `operator` / `infix` gives way to such an extension, and a
   reference passed to a call (`bar(::foo)`) is the overload the parameter's
   function type takes. `o::find` as a file's last expression is a
-  reference. 160 of the open Kotlin cases hold.
+  reference. Smart casts also follow two positive checks of one name joined
+  by `&&` (`x is A && x is B`: both types' members), a `require` / `check` /
+  `assert` contract, and a branch that ends in a call that cannot return
+  (`error`, `TODO`, a function of the file declared `: Nothing`). 163 of
+  the open Kotlin cases hold.
 - **TypeScript's rules read section by section** (`benchmarks/conformance.py`,
   `rule_inventory.py`): a sweep of the compiler's Go port (its name
   resolver, binder, checker and module resolver) and the handbook added 174

@@ -6032,6 +6032,20 @@ impl<'a> Project<'a> {
         None
     }
 
+    /// `local_path` of the local of the name in force where the use is.
+    fn local_path_in_force(&self, f: usize, d: Option<usize>, name: &str) -> Option<Vec<String>> {
+        let defs = &self.files.decl(f).defs();
+        let mut cur = d;
+        while let Some(x) = cur {
+            if let Some(&li) = self.local_index(&(f, x, name.to_string())) {
+                let li = self.local_in_force(f, x, name, li);
+                return Some(self.local_at(f, li).path.clone());
+            }
+            cur = defs[x].parent;
+        }
+        None
+    }
+
     /// The first name of the type a local's declaration writes (C, C++:
     /// `std` of `std::promise<void> release;`).
     fn local_written_head(&self, f: usize, d: Option<usize>, name: &str) -> Option<&str> {
@@ -10135,6 +10149,24 @@ impl<'a> Project<'a> {
         // (`lock().unwrap()`): only unwrappers are skipped, it is no optional
         let mut unwrapping = false;
         let csharp = fam == Family::CSharp;
+        // Kotlin `if (x is A && x is B) x.b()`: a local narrowed to several
+        // types hands the walk the others (`[&B]`)
+        let widened: Vec<String>;
+        let rest: &[String] = match (fam, head_def, rest.is_empty()) {
+            (Family::Jvm, None, false) => match self.local_path_in_force(f, d, head) {
+                Some(lp) if lp.iter().any(|s| crate::refs::intersected_type(s).is_some()) => {
+                    widened = lp
+                        .iter()
+                        .filter(|s| crate::refs::intersected_type(s).is_some())
+                        .cloned()
+                        .chain(rest.iter().cloned())
+                        .collect();
+                    &widened
+                }
+                _ => rest,
+            },
+            _ => rest,
+        };
         for (i, seg) in rest.iter().enumerate() {
             // Python `Stack[int]`, `Base[T]`: a class subscripted by its name
             // is the class (a generic alias, `__class_getitem__`)

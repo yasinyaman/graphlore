@@ -25,8 +25,8 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-04 with graphlore-engine 0.5.82: **2283 of 2310 rules hold**
-(356 of the first 406 with 0.5.45); the 27 that do not are Kotlin's, the open
+Measured 2026-12-04 with graphlore-engine 0.5.82: **2286 of 2310 rules hold**
+(356 of the first 406 with 0.5.45); the 24 that do not are Kotlin's, the open
 cases of its sweep (the specification and the K2 resolver read section by
 section). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
@@ -1229,7 +1229,7 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | after `if (!(o instanceof T v)) return;` the name v is the pattern variable for the rest of the block | `java-pattern-variable-after-negated-if` | 16– | yes |
 | a later resource's initializer sees the earlier resource variable, hiding a field of its name | `java-resource-seen-by-later-resource` | – | yes |
 
-### kotlin (341 of 368)
+### kotlin (344 of 368)
 
 Kotlin Language Specification, 'Scopes and identifiers', 'Overload resolution' (receivers).
 
@@ -1565,7 +1565,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | after a simple assignment `a = T()`, a local `var a: Any` is a T (the assigned value, not the earlier one) | `smart-cast-assignment` | – | yes |
 | `x as? T ?: return` is a T: the local it initializes has T's members | `smart-cast-elvis-cast` | – | yes |
 | the smart cast type, not the declared one, is the type of x for overload resolution: `x.m("s")` after `x is Derived` is Derived's more specific overload | `smart-cast-overload` | – | yes |
-| a value known to be an A and a B has the members of both (an intersection type) | `smart-cast-two-types` | – | **no**: no run -calls-> A.a; run -calls-> B.b |
+| a value known to be an A and a B has the members of both (an intersection type) | `smart-cast-two-types` | – | yes |
 | a mutable property of a class is not a stable smart cast sink: after `h.item is Derived` the call is still resolved on the declared type | `unstable-sink-no-smart-cast` | – | yes |
 | a generic function's result is its type argument, inferred from the argument: `id(Repo())` is a Repo | `generic-result-from-argument` | – | **no**: no run -calls-> Repo.find |
 | a function with an expression body and no written result has the type of its expression: its callers use that type's members | `expression-body-result` | – | yes |
@@ -1591,10 +1591,10 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | inside `x.apply { find() }` the lambda's receiver is nearer than the class around: `find` is x's, not the class's own | `receiver-lambda-before-outer-class` | – | yes |
 | of nested `with` blocks the innermost receiver's member is found first | `nested-with-innermost-receiver` | – | yes |
 | a smart cast of `this` makes a bare name a member of the cast type (before a top-level function) | `kotlin-smart-cast-implicit-this` | – | **no**: no describe -calls-> Circle.radius has describe -calls-> src/app/A.kt:radius |
-| after `require(x is T)` x is a T and its member call is T's | `kotlin-smart-cast-require-contract` | – | **no**: no use -calls-> Repo.find |
+| after `require(x is T)` x is a T and its member call is T's | `kotlin-smart-cast-require-contract` | – | yes |
 | calling an object with `h(3)` calls its type's operator invoke | `kotlin-invoke-on-object` | – | yes |
 | in a subjectless `when` branch `x is T ->` x is a T | `smart-cast-when-without-subject` | – | yes |
-| a call of a function returning Nothing ends the branch, so x is a T afterwards | `smart-cast-after-nothing-call` | – | **no**: no run -calls-> Repo.find has run -calls-> src/app/A.kt:find |
+| a call of a function returning Nothing ends the branch, so x is a T afterwards | `smart-cast-after-nothing-call` | – | yes |
 | a `val` member property read through a stable receiver is smart cast like a local | `smart-cast-stable-val-property` | – | **no**: no run -calls-> Repo.find has run -calls-> src/app/A.kt:find |
 | a `when` subject variable declared with `val v = e` is a T in an `is T` branch | `smart-cast-when-subject-variable` | – | yes |
 | `this` inside a lambda with receiver is the receiver, nearer than the class around | `this-in-receiver-lambda` | – | yes |
@@ -2601,4 +2601,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-2283 of 2310 rules hold
+2286 of 2310 rules hold
