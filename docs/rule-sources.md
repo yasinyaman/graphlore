@@ -1380,6 +1380,23 @@ parameter by the function it is given to), object literals as classes (`object
 around), an anonymous extension function's receiver and a member extension
 reached through `with` to 313: every case holds.
 
+Swift, the eighth: The Swift Programming Language (`swiftlang/swift-book`:
+the Language Reference by its `##` and `###` headings, and the Language
+Guide page by page) and the compiler's lookup (`UnqualifiedLookup.cpp`,
+`ASTScopeLookup.cpp`, `NameLookup.cpp`, `TypeCheckNameLookup.cpp`,
+`CSRanking.cpp`, `TypeCheckType.cpp`), 210 sections in 5 groups (71 with no
+rule of name binding, settled by hand, and 10 more the readers found none
+in). The readers returned 338 rows: 205 new cases, 70 held, 47 not
+followed, 16 sections with no rule. Swift has no binding oracle here, so
+each case was type-checked by swiftc 6.1 (all 201 distinct ones were
+accepted; `verify_cases.py` now gives swiftc a language mode, `5` for a
+feature of 5.7) and its expectations read against the rule. The inventory
+has 337 rules (287 held by a case, 50 not followed: operator and macro
+declarations the graph has no node for, a macro's expansion, access control
+that only narrows what compiles, a function held in a variable, and the
+type checker's inference of a closure or a key path from its context). The
+engine held 92 of the 201 new cases when they were written.
+
 Rust, the third: the Reference file by file (one section per file, a rule
 id going to the file of its longest prefix) and rustc's resolver
 (`rustc_resolve`'s `ident.rs`, `late.rs`, `imports.rs`,

@@ -142,6 +142,10 @@ def check(lang: str, root: Path, version: str | None = None) -> tuple[int, str]:
         lv = ["-language-version", version] if version else []
         return sh(["kotlinc", "-nowarn", *lv, "-d", "out", *files(root, ".kt")], root)
     if lang == "swift":
+        # (swiftc takes a language mode, `4`, `4.2`, `5` or `6`: a feature of
+        # 5.7 is checked in mode 5, of the compiler that has it)
+        if version and version not in ("4", "4.2"):
+            version = version.split(".")[0]
         mode = ["-swift-version", version] if version else []
         return sh(["swiftc", "-typecheck", "-suppress-warnings", *mode, *files(root, ".swift")], root)
     if lang == "scala":

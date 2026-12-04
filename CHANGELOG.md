@@ -27,6 +27,17 @@ All notable changes to this project are documented here. The format is based on
   `storage.get_all<User>()`, `db->load<person>(id)` read the model's table
   and `storage.insert(u)`, `db->persist(p)` write it. A C++ call written with
   template arguments (`s.get_all<User>()`) is now a call of its name.
+- **Swift's rules read section by section** (`benchmarks/conformance.py`,
+  `rule_inventory.py`, `rule_sources.py`): The Swift Programming Language
+  (the Language Reference by its headings and the Language Guide by page,
+  fetched from `swiftlang/swift-book`) and the compiler's lookup, 210
+  sections, every one read; a sweep added 201 cases, each type-checked by
+  swiftc 6.1 (`verify_cases.py` gives swiftc a language mode it takes), and
+  the inventory has 337 rules. The engine holds 92 of the new cases; the
+  other 109 are open defects (block and pattern scopes, setter and observer
+  parameters, `callAsFunction`, subscripts, operator methods, property
+  wrappers, tuple labels, generic `where` bounds), listed in
+  `docs/resolution-rules.md`.
 - **Kotlin's sections for a sweep** (`rule_inventory.py`): the Kotlin
   specification by its headings and the K2 resolver's files, with the
   reasons of those that bind no name; C#'s inventory reads every one of its

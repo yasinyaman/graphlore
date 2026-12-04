@@ -9856,6 +9856,821 @@ case('kotlin', 'not-null-assertion-nullable-type', '`x!!` of a `T?` is a T',
      [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
      source="type-system.md 'Nullable types' (downcast with the not-null assertion operator)")
 
+# Swift, the sweep (docs/rule-sources.md, 'Phase 2b: the sweep'): The Swift
+# Programming Language (its Language Reference section by section, and the
+# Language Guide's pages) and the compiler's lookup (UnqualifiedLookup,
+# ASTScopeLookup, NameLookup, TypeCheckNameLookup, CSRanking) read by a smaller
+# model, each case then type-checked by swiftc 6.1 before it was written here
+# (Swift has no binding oracle here: the expectations were read against the
+# rule). A failing one is an open defect.
+found_by("sweep")
+SWW = "The Swift Programming Language (swiftlang/swift-book@16a2a4caa408) and the compiler's lookup (swiftlang/swift@6d67a6450f1b)"
+case('swift', 'main-top-level-variable-is-global', "a top-level `let` of main.swift is a global the other files of the module use, and gives its type's members",
+     SWW, {'main.swift': 'let shared = Repo()\n\nprint(run())\n', 'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> String {\n    return "two"\n  }\n}\n\nfunc run() -> Int {\n  return shared.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="TSPL Declarations, 'Top-Level Code'")
+case('swift', 'block-local-ends-with-the-block', 'a `let` declared in an `if` body hides a property of its name only inside the body',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> String {\n    return "two"\n  }\n}\n\nclass Svc {\n  var repo: Repo = Repo()\n\n  func run(flag: Bool) -> Int {\n    var n = 0\n    if flag {\n      let repo = Other()\n      n += repo.find().count\n    }\n    return n + repo.find()\n  }\n}\n'},
+     [('Svc.run', 'calls', 'Other.find'), ('Svc.run', 'calls', 'Repo.find')], [],
+     source="TSPL Declarations, 'Code Blocks'; ASTScopeLookup.cpp BraceStmtScope::lookupLocalsOrMembers")
+case('swift', 'tuple-pattern-by-constructors', '`let (a, b) = (Repo(), Other())` binds a to a Repo and b to an Other',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> String {\n    return "two"\n  }\n}\n\nfunc run() -> Int {\n  let (a, b) = (Repo(), Other())\n  return a.find() + b.find().count\n}\n'},
+     [('run', 'calls', 'Repo.find'), ('run', 'calls', 'Other.find')], [],
+     source="TSPL Declarations, 'Constant Declaration'")
+case('swift', 'local-declared-type-without-value', "`let r: Repo` assigned later gives r's members of Repo",
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> String {\n    return "two"\n  }\n}\n\nfunc run(flag: Bool) -> Int {\n  let r: Repo\n  r = Repo()\n  return r.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="TSPL Declarations, 'Constant Declaration'")
+case('swift', 'override-wins-over-base', "a call on a subclass value is the subclass's override, not the base's method",
+     SWW, {'a.swift': 'class Base {\n  func m() -> Int {\n    return 1\n  }\n}\n\nclass Child: Base {\n  override func m() -> Int {\n    return 2\n  }\n}\n\nfunc run(c: Child) -> Int {\n  return c.m()\n}\n'},
+     [('run', 'calls', 'Child.m')], [('run', 'calls', 'Base.m')],
+     source="TSPL Declarations, 'Variable Declaration' (override)")
+case('swift', 'setter-parameter-is-a-local', "`set(fresh)` makes fresh a local of the property's type inside the setter",
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> String {\n    return "two"\n  }\n}\n\nclass Svc {\n  var stored: Repo = Repo()\n\n  var repo: Repo {\n    get {\n      return stored\n    }\n    set(fresh) {\n      stored = fresh\n      _ = fresh.find()\n    }\n  }\n}\n'},
+     [('Svc.repo', 'calls', 'Repo.find')], [('Svc.repo', 'calls', 'Other.find')],
+     source="TSPL Declarations, 'Computed Variables'")
+case('swift', 'computed-setter-new-value', "`newValue` in a setter has the property's type",
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> String {\n    return "two"\n  }\n}\n\nclass Svc {\n  var stored: Repo = Repo()\n\n  var shown: Repo {\n    get {\n      return stored\n    }\n    set {\n      stored = newValue\n      _ = newValue.find()\n    }\n  }\n}\n'},
+     [('Svc.shown', 'calls', 'Repo.find')], [('Svc.shown', 'calls', 'Other.find')],
+     source="TSPL Declarations, 'Computed Variables'")
+case('swift', 'new-value-is-the-property-type', "`oldValue` and `newValue` in observers have the observed property's type",
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> String {\n    return "two"\n  }\n}\n\nclass Svc {\n  var stored: Int = 0\n\n  var repo: Repo = Repo() {\n    didSet {\n      stored = oldValue.find()\n    }\n    willSet {\n      stored = newValue.find()\n    }\n  }\n}\n'},
+     [('Svc.repo', 'calls', 'Repo.find')], [('Svc.repo', 'calls', 'Other.find')],
+     source="TSPL Declarations, 'Stored Variable Observers'")
+case('swift', 'generic-typealias', '`t: Table<Repo>` with `typealias Table<V> = Cache<String, V>` makes `t.value` a Repo',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> String {\n    return "two"\n  }\n}\n\nstruct Cache<K, V> {\n  var value: V\n}\n\ntypealias Table<V> = Cache<String, V>\n\nfunc run(t: Table<Repo>) -> Int {\n  return t.value.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="TSPL Declarations, 'Type Alias Declaration'")
+case('swift', 'typealias-in-type', "`typealias Store = Other` inside Svc is the Other of Svc's methods",
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> String {\n    return "two"\n  }\n}\n\nstruct Svc {\n  typealias Store = Other\n\n  func run(s: Store) -> Int {\n    return s.find().count\n  }\n}\n'},
+     [('Svc.run', 'calls', 'Other.find')], [('Svc.run', 'calls', 'Repo.find')],
+     source="TSPL Declarations, 'Type Alias Declaration'")
+case('swift', 'static-and-instance-of-one-name', '`Repo.make()` is the static method, `r.make()` the instance method of the same name',
+     SWW, {'a.swift': 'struct Repo {\n  static func make() -> Int {\n    return 1\n  }\n\n  func make() -> String {\n    return "x"\n  }\n}\n\nfunc viaType() -> Int {\n  return Repo.make()\n}\n\nfunc viaValue(r: Repo) -> String {\n  return r.make()\n}\n'},
+     [('viaType', 'calls', 'a.swift:Repo.make@2'), ('viaValue', 'calls', 'a.swift:Repo.make@6')], [('viaType', 'calls', 'a.swift:Repo.make@6'), ('viaValue', 'calls', 'a.swift:Repo.make@2')],
+     source="TSPL Declarations, 'Declaration Modifiers' (static, class)")
+case('swift', 'lazy-initializer-sees-self', "a lazy property's initializer calls the type's own method before a global of its name",
+     SWW, {'a.swift': 'func helper() -> String {\n  return "x"\n}\n\nclass Job {\n  func helper() -> Int {\n    return 2\n  }\n\n  lazy var size: Int = helper()\n}\n'},
+     [('Job.size', 'calls', 'Job.helper')], [('Job.size', 'calls', 'a.swift:helper@1')],
+     source="TSPL 'lazy'; ASTScopeLookup.cpp PatternEntryInitializerScope::lookupLocalsOrMembers ('self' is available within the pattern initializer of a 'lazy' variable)")
+case('swift', 'private-top-level-is-per-file', "each file's call of `helper()` is its own file's private function",
+     SWW, {'a.swift': 'private func helper() -> Int {\n  return 1\n}\n\nfunc fromA() -> Int {\n  return helper()\n}\n', 'b.swift': 'private func helper() -> String {\n  return "two"\n}\n\nfunc fromB() -> String {\n  return helper()\n}\n'},
+     [('fromA', 'calls', 'a.swift:helper@1'), ('fromB', 'calls', 'b.swift:helper@1')], [('fromA', 'calls', 'b.swift:helper@1'), ('fromB', 'calls', 'a.swift:helper@1')],
+     source="TSPL Declarations, 'Access Control Levels' (fileprivate, private)")
+case('swift', 'for-variable-ends-with-the-loop', 'a loop variable hides a property of its name in the body, not after the loop',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> String {\n    return "two"\n  }\n}\n\nclass Svc {\n  var repo: Repo = Repo()\n  var others: [Other] = []\n\n  func run() -> Int {\n    var n = 0\n    for repo in others {\n      n += repo.find().count\n    }\n    return n + repo.find()\n  }\n}\n'},
+     [('Svc.run', 'calls', 'Other.find'), ('Svc.run', 'calls', 'Repo.find')], [],
+     source="TSPL Statements, 'For-In Statement'; ASTScopeLookup.cpp ForEachPatternScope")
+case('swift', 'for-in-calls-next', "`for x in Countdown()` calls Countdown's next, not another type's",
+     SWW, {'a.swift': 'struct Countdown: Sequence, IteratorProtocol {\n  var n = 3\n\n  mutating func next() -> Int? {\n    return nil\n  }\n}\n\nstruct Other {\n  func next() -> Int? {\n    return nil\n  }\n}\n\nfunc run() -> Int {\n  var total = 0\n  for x in Countdown() {\n    total += x\n  }\n  return total\n}\n'},
+     [('run', 'calls', 'Countdown.next')], [('run', 'calls', 'Other.next')],
+     source="TSPL Statements, 'For-In Statement'")
+case('swift', 'if-let-binding-is-the-then-branch', '`if let repo = make()` hides a property in the body; after the if the property is meant',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> String {\n    return "two"\n  }\n}\n\nfunc make() -> Other? {\n  return Other()\n}\n\nclass Svc {\n  var repo: Repo? = Repo()\n\n  func run() -> Int {\n    if let repo = make() {\n      return repo.find().count\n    }\n    return repo?.find() ?? 0\n  }\n}\n'},
+     [('Svc.run', 'calls', 'Other.find'), ('Svc.run', 'calls', 'Repo.find')], [],
+     source="TSPL Statements, 'If Statement'; ASTScopeLookup.cpp ConditionalClausePatternUseScope")
+case('swift', 'shorthand-let-binding', '`if let repo {` binds repo as the unwrapped Repo',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> String {\n    return "two"\n  }\n}\n\nfunc run(repo: Repo?) -> Int {\n  if let repo {\n    return repo.find()\n  }\n  return 0\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="TSPL 'Optional Binding'; ASTScopeLookup.cpp ConditionalClauseInitializerScope::getLookupParent", since='5.7')
+case('swift', 'guard-else-sees-outer', 'in `guard let repo = make() else { … }` the else body sees the property, the code after sees the binding',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> String {\n    return "two"\n  }\n}\n\nfunc make() -> Other? {\n  return Other()\n}\n\nclass Svc {\n  var repo: Repo = Repo()\n\n  func run() -> Int {\n    guard let repo = make() else {\n      return repo.find()\n    }\n    return repo.find().count\n  }\n}\n'},
+     [('Svc.run', 'calls', 'Repo.find'), ('Svc.run', 'calls', 'Other.find')], [],
+     source="TSPL Statements, 'Guard Statement'; ASTScopeLookup.cpp ConditionalClauseInitializerScope::getLookupParent")
+case('swift', 'case-binding-is-its-own-case', "`case .first(let item)` and `case .second(let item)` bind item with each payload's type",
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> String {\n    return "two"\n  }\n}\n\nenum Box {\n  case first(Repo)\n  case second(Other)\n}\n\nfunc run(b: Box) -> Int {\n  switch b {\n  case .first(let item):\n    return item.find()\n  case .second(let item):\n    return item.find().count\n  }\n}\n'},
+     [('run', 'calls', 'Repo.find'), ('run', 'calls', 'Other.find')], [],
+     source="TSPL Statements, 'Switch Statement'; ASTScopeLookup.cpp CaseStmtBodyScope")
+case('swift', 'label-is-no-name', '`continue outer` with `outer:` a label is no use of the function `outer`',
+     SWW, {'a.swift': 'func outer() -> Int {\n  return 1\n}\n\nfunc run() -> Int {\n  var n = 0\n  outer: for i in 0..<3 {\n    for j in 0..<3 {\n      if j == 1 {\n        continue outer\n      }\n      n += i + j\n    }\n  }\n  return n\n}\n\nfunc other() -> Int {\n  return outer()\n}\n'},
+     [('other', 'calls', 'outer')], [('run', 'calls', 'outer'), ('run', 'references', 'outer')],
+     source="TSPL Statements, 'Labeled Statement'")
+case('swift', 'do-block-local-ends-with-the-block', 'a `let` in a do block hides a property of its name only inside the block',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> String {\n    return "two"\n  }\n}\n\nclass Svc {\n  var repo: Repo = Repo()\n\n  func run() -> Int {\n    var n = 0\n    do {\n      let repo = Other()\n      n += repo.find().count\n    }\n    return n + repo.find()\n  }\n}\n'},
+     [('Svc.run', 'calls', 'Other.find'), ('Svc.run', 'calls', 'Repo.find')], [],
+     source="TSPL Statements, 'Do Statement'")
+case('swift', 'catch-binds-error', "`error.describe()` in a bare catch is the Error extension's method, not the property `error`'s type's",
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> String {\n    return "two"\n  }\n}\n\nextension Error {\n  func describe() -> Int {\n    return 3\n  }\n}\n\nextension Other {\n  func describe() -> String {\n    return "four"\n  }\n}\n\nenum Failure: Error {\n  case bad\n}\n\nclass Job {\n  var error: Other = Other()\n\n  func run() -> Int {\n    do {\n      throw Failure.bad\n    } catch {\n      return error.describe()\n    }\n  }\n}\n'},
+     [('Job.run', 'calls', 'Error.describe')], [('Job.run', 'calls', 'Other.describe')],
+     source="TSPL Statements, 'Do Statement'")
+case('swift', 'conditional-compilation-active-branch', "with `#if false … #else … #endif`, a call is the else branch's definition",
+     SWW, {'a.swift': '#if false\nfunc pick() -> Int {\n  return 1\n}\n#else\nfunc pick() -> Int {\n  return 2\n}\n#endif\n\nfunc run() -> Int {\n  return pick()\n}\n'},
+     [('run', 'calls', 'a.swift:pick@6')], [('run', 'calls', 'a.swift:pick@2')],
+     source="TSPL Statements, 'Conditional Compilation Block'")
+case('swift', 'tuple-pattern-wildcard-keeps-position', 'in `let (_, b) = pair()` b is the second part',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> String {\n    return "two"\n  }\n}\n\nfunc pair() -> (Repo, Other) {\n  return (Repo(), Other())\n}\n\nfunc run() -> Int {\n  let (_, b) = pair()\n  return b.find().count\n}\n'},
+     [('run', 'calls', 'Other.find')], [('run', 'calls', 'Repo.find')],
+     source="TSPL Patterns, 'Wildcard Pattern'")
+case('swift', 'case-let-distributes-over-a-tuple', '`case let (a, b)` binds a and b to the parts of the switched tuple',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> String {\n    return "two"\n  }\n}\n\nfunc pair() -> (Repo, Other) {\n  return (Repo(), Other())\n}\n\nfunc run() -> Int {\n  switch pair() {\n  case let (a, b):\n    return a.find() + b.find().count\n  }\n}\n'},
+     [('run', 'calls', 'Repo.find'), ('run', 'calls', 'Other.find')], [],
+     source="TSPL Patterns, 'Value-Binding Pattern'")
+case('swift', 'tuple-pattern-binds-each-part', '`let (a, b) = pair()` binds a to the first, b to the second part of the result',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> String {\n    return "two"\n  }\n}\n\nfunc pair() -> (Repo, Other) {\n  return (Repo(), Other())\n}\n\nfunc run() -> Int {\n  let (a, b) = pair()\n  return a.find() + b.find().count\n}\n'},
+     [('run', 'calls', 'Repo.find'), ('run', 'calls', 'Other.find')], [],
+     source="TSPL Patterns, 'Tuple Pattern'")
+case('swift', 'enum-case-pattern-through-an-optional', "`case .header` over a `Section?` is Section's case",
+     SWW, {'a.swift': 'enum Section {\n  case body\n  case header\n}\n\nenum Other {\n  case header\n}\n\nstruct Holder {\n  var section: Section?\n}\n\nfunc run(h: Holder) -> Int {\n  switch h.section {\n  case .header:\n    return 1\n  default:\n    return 0\n  }\n}\n'},
+     [('run', 'references', 'Section')], [('run', 'references', 'Other')],
+     source="TSPL Patterns, 'Enumeration Case Pattern'")
+case('swift', 'if-case-binds-the-payload', '`if case .second(let item) = b` binds item as the payload type',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> String {\n    return "two"\n  }\n}\n\nenum Box {\n  case first(Repo)\n  case second(Other)\n}\n\nfunc run(b: Box) -> Int {\n  if case .second(let item) = b {\n    return item.find().count\n  }\n  if case let .first(item) = b {\n    return item.find()\n  }\n  return 0\n}\n'},
+     [('run', 'calls', 'Other.find'), ('run', 'calls', 'Repo.find')], [],
+     source="TSPL Patterns, 'Enumeration Case Pattern'")
+case('swift', 'optional-pattern-binds-the-wrapped-type', '`for case let item? in items` binds item as the wrapped Repo',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> String {\n    return "two"\n  }\n}\n\nfunc run(items: [Repo?]) -> Int {\n  var n = 0\n  for case let item? in items {\n    n += item.find()\n  }\n  return n\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="TSPL Patterns, 'Optional Pattern'")
+case('swift', 'case-let-as-binds-the-cast-type', '`case let r as Repo` binds r as a Repo',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> String {\n    return "two"\n  }\n}\n\nfunc run(x: Any) -> Int {\n  switch x {\n  case let r as Repo:\n    return r.find()\n  case let o as Other:\n    return o.find().count\n  default:\n    return 0\n  }\n}\n'},
+     [('run', 'calls', 'Repo.find'), ('run', 'calls', 'Other.find')], [],
+     source="TSPL Patterns, 'Type-Casting Patterns'")
+case('swift', 'is-pattern-in-switch', '`case is Repo:` names Repo',
+     SWW, {'a.swift': 'class Repo {\n}\n\nclass Other {\n}\n\nfunc run(x: Any) -> Int {\n  switch x {\n  case is Repo:\n    return 1\n  default:\n    return 0\n  }\n}\n'},
+     [('run', 'references', 'Repo')], [('run', 'references', 'Other')],
+     source="TSPL Patterns, 'Type-Casting Patterns'")
+case('swift', 'nested-type-before-global', '`i: Item` inside Outer is Outer.Item, not the top-level Item',
+     SWW, {'a.swift': 'struct Item {\n  func size() -> Int {\n    return 1\n  }\n}\n\nstruct Outer {\n  struct Item {\n    func size() -> Int {\n      return 2\n    }\n  }\n\n  func run(i: Item) -> Int {\n    return i.size()\n  }\n}\n'},
+     [('Outer.run', 'calls', 'a.swift:Outer.Item.size@9')], [('Outer.run', 'calls', 'a.swift:Item.size@2')],
+     source="TSPL 'Nested Types'; UnqualifiedLookup.cpp (type lookup walks the contexts around before the module)")
+case('swift', 'sibling-nested-type', 'inside Outer.B, `a: A` is Outer.A, not the top-level A',
+     SWW, {'a.swift': 'struct A {\n  func size() -> Int {\n    return 1\n  }\n}\n\nstruct Outer {\n  struct A {\n    func size() -> Int {\n      return 2\n    }\n  }\n\n  struct B {\n    func run(a: A) -> Int {\n      return a.size()\n    }\n  }\n}\n'},
+     [('Outer.B.run', 'calls', 'a.swift:Outer.A.size@9')], [('Outer.B.run', 'calls', 'a.swift:A.size@2')],
+     source="TSPL 'Nested Types'")
+case('swift', 'nested-type-constructed-by-its-short-name', "`Inner()` in a method of Outer is Outer.Inner's initializer, not the top-level Inner's",
+     SWW, {'a.swift': 'struct Inner {\n}\n\nstruct Outer {\n  struct Inner {\n    var n = 0\n  }\n\n  func make() -> Inner {\n    return Inner()\n  }\n}\n'},
+     [('Outer.make', 'calls', 'a.swift:Outer.Inner@5'), ('Outer.make', 'references', 'a.swift:Outer.Inner@5')], [('Outer.make', 'calls', 'a.swift:Inner@1'), ('Outer.make', 'references', 'a.swift:Inner@1')],
+     source="TSPL 'Nested Types'")
+case('swift', 'parameter-hides-property', 'a parameter `repo: Other` hides the property `repo: Repo`',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> String {\n    return "two"\n  }\n}\n\nclass Svc {\n  var repo: Repo = Repo()\n\n  func run(repo: Other) -> Int {\n    return repo.find().count\n  }\n}\n'},
+     [('Svc.run', 'calls', 'Other.find')], [('Svc.run', 'calls', 'Repo.find')],
+     source="ASTScopeLookup.cpp FunctionBodyScope::lookupLocalsOrMembers (parameters before the type's members)")
+case('swift', 'local-hides-member', "in run, `helper` is the local closure; other's `helper()` is the method",
+     SWW, {'a.swift': 'class Job {\n  func helper() -> Int {\n    return 1\n  }\n\n  func run() -> Int {\n    let helper = { 2 }\n    return helper()\n  }\n\n  func other() -> Int {\n    return helper()\n  }\n}\n'},
+     [('Job.other', 'calls', 'Job.helper')], [('Job.run', 'calls', 'Job.helper')],
+     source='UnqualifiedLookup.cpp ASTScopeDeclConsumerForUnqualifiedLookup::consume (first scope with a match ends the lookup)')
+case('swift', 'nested-type-sees-outer-static', "`make()` in Outer.Inner is Outer's static make, not the global make",
+     SWW, {'a.swift': 'func make() -> String {\n  return "x"\n}\n\nstruct Outer {\n  static func make() -> Int {\n    return 2\n  }\n\n  struct Inner {\n    func run() -> Int {\n      return make()\n    }\n  }\n}\n'},
+     [('Outer.Inner.run', 'calls', 'Outer.make')], [('Outer.Inner.run', 'calls', 'a.swift:make@1')],
+     source='UnqualifiedLookup.cpp ASTScopeDeclConsumerForUnqualifiedLookup::lookInMembers (each type context around is looked into in turn)')
+case('swift', 'extension-method-sees-the-types-members', '`find()` in an extension of Repo is Repo.find, not the global find',
+     SWW, {'a.swift': 'func find() -> String {\n  return "x"\n}\n\nstruct Repo {\n  func find() -> Int {\n    return 2\n  }\n}\n\nextension Repo {\n  func run() -> Int {\n    return find()\n  }\n}\n'},
+     [('Repo.run', 'calls', 'a.swift:Repo.find@6')], [('Repo.run', 'calls', 'a.swift:find@1')],
+     source='UnqualifiedLookup.cpp lookInMembers (getSelfNominalTypeDecl of an extension)')
+case('swift', 'constrained-protocol-extension-sees-the-bound', "`g()` in `extension P where Self: Q` is Q's requirement, not the global g",
+     SWW, {'a.swift': 'func g() -> String {\n  return "x"\n}\n\nprotocol Q {\n  func g() -> Int\n}\n\nprotocol P {\n}\n\nextension P where Self: Q {\n  func f() -> Int {\n    return g()\n  }\n}\n'},
+     [('P.f', 'calls', 'Q.g')], [('P.f', 'calls', 'a.swift:g@1')],
+     source='UnqualifiedLookup.cpp lookInMembers (getSelfBoundsFromWhereClause)')
+case('swift', 'own-function-shadows-a-library-name', "`max(1, 2)` is the project's max, not the standard library's",
+     SWW, {'a.swift': 'func max(_ a: Int, _ b: Int) -> String {\n  return "a"\n}\n\nfunc run() -> String {\n  return max(1, 2)\n}\n'},
+     [('run', 'calls', 'max')], [],
+     source="UnqualifiedLookup.cpp addImportedResults (the current module's declarations shadow imported ones)")
+case('swift', 'type-parameter-hides-a-type', 'in `run<Item: Sized>`, `x: Item` is the type parameter, not the struct Item',
+     SWW, {'a.swift': 'protocol Sized {\n  func size() -> Int\n}\n\nstruct Item {\n  func size() -> Int {\n    return 1\n  }\n}\n\nfunc run<Item: Sized>(x: Item) -> Int {\n  return x.size()\n}\n'},
+     [('run', 'calls', 'Sized.size')], [('run', 'calls', 'Item.size')],
+     source='ASTScopeLookup.cpp ASTScopeImpl::lookup (lookInMyGenericParameters before lookupLocalsOrMembers)')
+case('swift', 'local-var-after-declaration', '`size()` before `let size = 5` is the function',
+     SWW, {'a.swift': 'func size() -> Int {\n  return 1\n}\n\nfunc run() -> Int {\n  let a = size()\n  let size = 5\n  return a + size\n}\n'},
+     [('run', 'calls', 'size')], [],
+     source="ASTScopeLookup.cpp BraceStmtScope / PatternEntryDeclScope (a pattern binding's names are in scope after it)")
+case('swift', 'local-function-used-before-its-declaration', '`h()` before the local `func h` is the local function, not the method h',
+     SWW, {'a.swift': 'class Job {\n  func h() -> Int {\n    return 1\n  }\n\n  func run() -> String {\n    return h()\n\n    func h() -> String {\n      return "two"\n    }\n  }\n}\n'},
+     [('Job.run', 'calls', 'Job.run.h')], [('Job.run', 'calls', 'a.swift:Job.h@2')],
+     source='ASTScopeLookup.cpp BraceStmtScope::lookupLocalsOrMembers')
+case('swift', 'capture-list-entry-is-a-local', '`{ [repo = Other()] in repo.find() }` uses the capture, not the property repo',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> String {\n    return "two"\n  }\n}\n\nclass Svc {\n  var repo: Repo = Repo()\n\n  func run() -> Int {\n    let f = { [repo = Other()] () -> Int in\n      return repo.find().count\n    }\n    return f()\n  }\n}\n'},
+     [('Svc.run', 'calls', 'Other.find')], [('Svc.run', 'calls', 'Repo.find')],
+     source='ASTScopeLookup.cpp CaptureListScope::lookupLocalsOrMembers')
+case('swift', 'closure-shorthand-argument', '`xs.map { $0.find() }` over `[Repo]` calls Repo.find',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> String {\n    return "two"\n  }\n}\n\nfunc run(xs: [Repo]) -> [Int] {\n  return xs.map { $0.find() }\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='ASTScopeLookup.cpp ClosureParametersScope (anonymous parameters are parameters of the closure)')
+case('swift', 'swift-for-in-where-clause-sees-item', 'the item of a for-in is a name of its where clause',
+     SWW, {'a.swift': 'class Repo {\n    func ok() -> Bool { return true }\n}\n\nclass Other {\n    func ok() -> Bool { return false }\n}\n\nfunc run(xs: [Repo]) -> Int {\n    var n = 0\n    for x in xs where x.ok() {\n        n += 1\n    }\n    return n\n}\n'},
+     [('run', 'calls', 'Repo.ok')], [('run', 'calls', 'Other.ok')],
+     source='Statements.md For-In Statement')
+case('swift', 'swift-case-where-and-multi-pattern-binding', "a case's bound name is seen by its where clause, and by its body when several patterns bind it",
+     SWW, {'a.swift': 'class Repo {\n    func ok() -> Bool { return true }\n}\n\nclass Other {\n    func ok() -> Bool { return false }\n}\n\nenum Ev {\n    case a(Repo)\n    case b(Repo)\n}\n\nfunc run(e: Ev) -> Bool {\n    switch e {\n    case .a(let r) where r.ok():\n        return true\n    case .a(let r), .b(let r):\n        return r.ok()\n    }\n}\n'},
+     [('run', 'calls', 'Repo.ok')], [('run', 'calls', 'Other.ok')],
+     source='Statements.md Switch Statement')
+case('swift', 'swift-nested-enum-case-pattern-binds-payload', 'a binding inside a nested enumeration case pattern has the type of the inner payload',
+     SWW, {'a.swift': 'class Repo {\n    func find() -> Int { return 1 }\n}\n\nclass Other {\n    func find() -> Int { return 2 }\n}\n\nenum Inner {\n    case leaf(Repo)\n}\n\nenum Outer {\n    case inner(Inner)\n}\n\nfunc run(o: Outer) -> Int {\n    if case .inner(.leaf(let r)) = o {\n        return r.find()\n    }\n    return 0\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='Patterns.md Enumeration Case Pattern')
+case('swift', 'swift-multiple-declarators-each-typed', 'each variable of `var a = A(), b = B()` has the type of its own initializer',
+     SWW, {'a.swift': 'class Repo {\n    func find() -> Int { return 1 }\n}\n\nclass Other {\n    func find() -> Int { return 2 }\n}\n\nfunc run() -> Int {\n    var a = Repo(), b = Other()\n    return a.find() + b.find()\n}\n'},
+     [('run', 'calls', 'Repo.find'), ('run', 'calls', 'Other.find')], [],
+     source='Declarations.md Variable Declaration')
+case('swift', 'enum-case-as-function', "`Number.integer` named without a call (passed to `map`) is a use of that case, not of another enum's case of the same name",
+     SWW, {'a.swift': 'enum Number {\n  case integer(Int)\n  case real(Double)\n}\n\nenum Other {\n  case integer(Int)\n}\n\nfunc run() -> [Number] {\n  return [0, 2].map(Number.integer)\n}\n'},
+     [('run', 'reads', 'Number.integer')], [('run', 'reads', 'Other.integer')],
+     source="TSPL Declarations 'Enumerations with Cases of Any Type' (a case with associated values can be used as a function)")
+case('swift', 'override-before-inherited', "`t.makeNoise()` on a `Train` is Train's override, not Vehicle's method",
+     SWW, {'a.swift': 'class Vehicle {\n  func makeNoise() -> Int {\n    return 1\n  }\n}\n\nclass Train: Vehicle {\n  override func makeNoise() -> Int {\n    return 2\n  }\n}\n\nfunc run(t: Train) -> Int {\n  return t.makeNoise()\n}\n'},
+     [('run', 'calls', 'Train.makeNoise')], [('run', 'calls', 'Vehicle.makeNoise')],
+     source="TSPL Declarations 'Class Declaration'; NameLookup.cpp removeShadowedDecls (a subclass's declaration shadows the superclass's)")
+case('swift', 'protocol-inheritance-requirement', "a call through a protocol that inherits another is the inherited protocol's requirement",
+     SWW, {'a.swift': 'protocol Base {\n  func ping() -> Int\n}\n\nprotocol Child: Base {\n  func pong() -> Int\n}\n\nprotocol Other {\n  func ping() -> Int\n}\n\nfunc run(c: Child) -> Int {\n  return c.ping()\n}\n'},
+     [('run', 'calls', 'Base.ping')], [('run', 'calls', 'Other.ping')],
+     source="TSPL Declarations 'Protocol Declaration'; TSPL Protocols 'Protocol Inheritance'")
+case('swift', 'composition-member', 'a member asked of `A & B` is a member of A or of B',
+     SWW, {'a.swift': 'protocol A {\n  func fa() -> Int\n}\n\nprotocol B {\n  func fb() -> Int\n}\n\nprotocol X {\n  func fa() -> Int\n}\n\nfunc run(v: A & B) -> Int {\n  return v.fa() + v.fb()\n}\n'},
+     [('run', 'calls', 'A.fa'), ('run', 'calls', 'B.fb')], [('run', 'calls', 'X.fa')],
+     source="TSPL Protocols 'Protocol Composition'")
+case('swift', 'protocol-requirement-read', "`n.name` on a protocol-typed value reads the protocol's property requirement",
+     SWW, {'a.swift': 'protocol Named {\n  var name: String { get }\n}\n\nstruct User: Named {\n  var name: String { return "u" }\n}\n\nstruct Other {\n  var name: String { return "o" }\n}\n\nfunc run(n: Named) -> String {\n  return n.name\n}\n'},
+     [('run', 'reads', 'Named.var name')], [('run', 'reads', 'User.name'), ('run', 'reads', 'Other.name')],
+     source="TSPL Declarations 'Protocol Property Declaration'")
+case('swift', 'protocol-static-extension-default', "`S.x` is the protocol extension's default when S declares none, S's own `x` when it does",
+     SWW, {'a.swift': 'protocol P {\n  static var x: Int { get }\n}\n\nextension P {\n  static var x: Int { return 100 }\n}\n\nstruct S1: P {\n}\n\nstruct S2: P {\n  static var x = 10\n}\n\nfunc run() -> Int {\n  return S1.x\n}\n\nfunc run2() -> Int {\n  return S2.x\n}\n'},
+     [('run', 'reads', 'P.x'), ('run2', 'reads', 'S2.x')], [('run', 'reads', 'S2.x'), ('run2', 'reads', 'P.x')],
+     source="TSPL Declarations 'Protocol Property Declaration' (protocol-type-property-default-implementation)")
+case('swift', 'associated-type-bound', "`c.first()` gives the associated type `Item: Shape`, so `.area()` on it is Shape's",
+     SWW, {'a.swift': 'protocol Shape {\n  func area() -> Int\n}\n\nprotocol Other {\n  func area() -> Int\n}\n\nprotocol Container {\n  associatedtype Item: Shape\n  func first() -> Item\n}\n\nfunc run<C: Container>(c: C) -> Int {\n  return c.first().area()\n}\n'},
+     [('run', 'calls', 'Container.first'), ('run', 'calls', 'Shape.area')], [('run', 'calls', 'Other.area')],
+     source="TSPL Declarations 'Protocol Associated Type Declaration'; TSPL Generics 'Associated Types'")
+case('swift', 'extension-computed-property', "`m.km` is the computed property an extension adds to Meters, not Feet's",
+     SWW, {'a.swift': 'struct Meters {\n  var v: Double\n}\n\nextension Meters {\n  var km: Double {\n    return v * 1000\n  }\n}\n\nstruct Feet {\n  var v: Double\n  var km: Double {\n    return v\n  }\n}\n\nfunc run(m: Meters) -> Double {\n  return m.km\n}\n'},
+     [('run', 'reads', 'Meters.km')], [('run', 'reads', 'Feet.km')],
+     source="TSPL Extensions 'Computed Properties'")
+case('swift', 'extension-nested-type', "a nested type an extension adds is `Shape.Kind`, not another type's `Kind`",
+     SWW, {'a.swift': 'struct Shape {\n}\n\nextension Shape {\n  struct Kind {\n    func name() -> Int {\n      return 1\n    }\n  }\n}\n\nstruct Other {\n  struct Kind {\n    func name() -> Int {\n      return 2\n    }\n  }\n}\n\nfunc run(k: Shape.Kind) -> Int {\n  return k.name()\n}\n'},
+     [('run', 'references', 'Shape.Kind'), ('run', 'calls', 'Shape.Kind.name')], [('run', 'references', 'Other.Kind'), ('run', 'calls', 'Other.Kind.name')],
+     source="TSPL Extensions 'Nested Types'")
+case('swift', 'constrained-protocol-extension', "`p.total()` is the `where Self: Priced` extension's when the type is Priced, the plain one's when it is not",
+     SWW, {'a.swift': 'protocol Item {\n}\n\nprotocol Priced {\n  var cost: Int { get }\n}\n\nextension Item {\n  func total() -> Int {\n    return 1\n  }\n}\n\nextension Item where Self: Priced {\n  func total() -> Int {\n    return cost\n  }\n}\n\nstruct Free: Item {\n}\n\nstruct Paid: Item, Priced {\n  var cost: Int {\n    return 3\n  }\n}\n\nfunc run(p: Paid) -> Int {\n  return p.total()\n}\n\nfunc runFree(f: Free) -> Int {\n  return f.total()\n}\n'},
+     [('run', 'calls', 'a.swift:Item.total@16'), ('runFree', 'calls', 'a.swift:Item.total@6')], [('run', 'calls', 'a.swift:Item.total@6'), ('runFree', 'calls', 'a.swift:Item.total@16')],
+     source="TSPL Declarations 'Extension Declaration'; TSPL Protocols 'Adding Constraints to Protocol Extensions'; CSRanking (a more constrained extension is more specialized)")
+case('swift', 'refined-protocol-extension', "`p.log()` on a concrete type conforming to the refining protocol is the refining protocol's default",
+     SWW, {'a.swift': 'protocol Loggable {\n  func log() -> Int\n}\n\nextension Loggable {\n  func log() -> Int {\n    return 1\n  }\n}\n\nprotocol Titled: Loggable {\n  var title: String { get }\n}\n\nextension Titled {\n  func log() -> Int {\n    return 2\n  }\n}\n\nstruct Pair: Titled {\n  var title: String {\n    return "p"\n  }\n}\n\nfunc run(p: Pair) -> Int {\n  return p.log()\n}\n'},
+     [('run', 'calls', 'Titled.log')], [('run', 'calls', 'a.swift:Loggable.log@6'), ('run', 'calls', 'a.swift:Loggable.log@2')],
+     source="TSPL Declarations 'Conditional Conformance' (called on the instance directly, the specialized version); CSRanking isDeclAsSpecializedAs")
+case('swift', 'generic-context-uses-minimum-requirement', "`x.log()` with `T: Loggable` is Loggable's requirement, never Titled's extension",
+     SWW, {'a.swift': 'protocol Loggable {\n  func log() -> Int\n}\n\nextension Loggable {\n  func log() -> Int {\n    return 1\n  }\n}\n\nprotocol Titled: Loggable {\n  var title: String { get }\n}\n\nextension Titled {\n  func log() -> Int {\n    return 2\n  }\n}\n\nfunc run<T: Loggable>(x: T) -> Int {\n  return x.log()\n}\n'},
+     [('run', 'calls', 'a.swift:Loggable.log@2')], [('run', 'calls', 'Titled.log')],
+     source="TSPL Declarations 'Overridden Requirements Aren't Used in Some Generic Contexts'")
+case('swift', 'array-conditional-extension', '`xs.serialize()` on `[Int]` is the method of the `Array` extension, not the protocol requirement',
+     SWW, {'a.swift': 'protocol Serializable {\n  func serialize() -> Int\n}\n\nprotocol Other {\n  func serialize() -> Int\n}\n\nextension Array: Serializable where Element == Int {\n  func serialize() -> Int {\n    return 1\n  }\n}\n\nfunc run(xs: [Int]) -> Int {\n  return xs.serialize()\n}\n'},
+     [('run', 'calls', 'Array.serialize')], [('run', 'calls', 'Serializable.serialize'), ('run', 'calls', 'Other.serialize')],
+     source="TSPL Declarations 'Resolving Explicit Redundancy'")
+case('swift', 'self-static-requirement', "`Self.logTitle` in an extension of Titled is Titled's static requirement, not another protocol's",
+     SWW, {'a.swift': 'protocol Titled {\n  static var logTitle: String { get }\n}\n\nprotocol Other {\n  static var logTitle: String { get }\n}\n\nextension Titled {\n  func show() -> String {\n    return Self.logTitle\n  }\n}\n'},
+     [('Titled.show', 'reads', 'Titled.var logTitle')], [('Titled.show', 'reads', 'Other.var logTitle')],
+     source="TSPL Declarations 'Conditional Conformance' (`Self.logTitle`); NameLookup.cpp (`Self` is the type of the context around)")
+case('swift', 'super-property', "`super.description` in an overriding property reads the superclass's property",
+     SWW, {'a.swift': 'class Vehicle {\n  var description: String {\n    return "v"\n  }\n}\n\nclass Car: Vehicle {\n  override var description: String {\n    return super.description + "c"\n  }\n}\n\nclass Boat: Vehicle {\n  override var description: String {\n    return "b"\n  }\n}\n'},
+     [('Car.description', 'reads', 'Vehicle.description')], [('Car.description', 'reads', 'Car.description'), ('Car.description', 'reads', 'Boat.description')],
+     source="TSPL Inheritance 'Accessing Superclass Methods, Properties, and Subscripts'")
+case('swift', 'call-through-base-type', "`v.makeNoise()` on a `Vehicle`-typed value is Vehicle's method, not the subclass's override",
+     SWW, {'a.swift': 'class Vehicle {\n  func makeNoise() -> Int {\n    return 1\n  }\n}\n\nclass Train: Vehicle {\n  override func makeNoise() -> Int {\n    return 2\n  }\n}\n\nfunc run(v: Vehicle) -> Int {\n  return v.makeNoise()\n}\n'},
+     [('run', 'calls', 'Vehicle.makeNoise')], [('run', 'calls', 'Train.makeNoise')],
+     source="TSPL Inheritance 'Overriding'; the static type of the receiver picks the declaration")
+case('swift', 'inherited-extension-member', 'a method an extension adds to the superclass is found from a subclass before a module function of its name',
+     SWW, {'a.swift': 'class Base {\n}\n\nextension Base {\n  final func helper() -> Int {\n    return 1\n  }\n}\n\nclass Sub: Base {\n  func run() -> Int {\n    return helper()\n  }\n}\n\nfunc helper() -> Int {\n  return 2\n}\n'},
+     [('Sub.run', 'calls', 'Base.helper')], [('Sub.run', 'calls', 'a.swift:helper')],
+     source="TSPL Inheritance 'Preventing Overrides'; UnqualifiedLookup lookInMembers")
+case('swift', 'member-type-shadows-superclass', "inside a subclass, `Kind` is its own nested type, not the superclass's",
+     SWW, {'a.swift': 'class Base {\n  struct Kind {\n    func name() -> Int {\n      return 1\n    }\n  }\n}\n\nclass Sub: Base {\n  struct Kind {\n    func name() -> Int {\n      return 2\n    }\n  }\n\n  func run(k: Kind) -> Int {\n    return k.name()\n  }\n}\n'},
+     [('Sub.run', 'references', 'Sub.Kind'), ('Sub.run', 'calls', 'Sub.Kind.name')], [('Sub.run', 'references', 'Base.Kind'), ('Sub.run', 'calls', 'Base.Kind.name')],
+     source="NameLookup.cpp removeShadowedDecls (member types of a subclass shadow the superclass's)")
+case('swift', 'nested-sees-outer-static', "in a nested type, an unqualified `helper()` is the outer type's static method, not a module function",
+     SWW, {'a.swift': 'struct Outer {\n  static func helper() -> Int {\n    return 1\n  }\n\n  struct Inner {\n    func run() -> Int {\n      return helper()\n    }\n  }\n}\n\nfunc helper() -> Int {\n  return 2\n}\n'},
+     [('Outer.Inner.run', 'calls', 'Outer.helper')], [('Outer.Inner.run', 'calls', 'a.swift:helper')],
+     source='NameLookup.cpp (DeclVisibilityKind::MemberOfOutsideNominal; members of a type context shadow values outside); verified with -dump-ast')
+case('swift', 'self-type-static-member', "`Self.make()` in Repo is Repo's static method, not another type's",
+     SWW, {'a.swift': 'struct Repo {\n  static func make() -> Repo {\n    return Repo()\n  }\n\n  func again() -> Repo {\n    return Self.make()\n  }\n}\n\nstruct Other {\n  static func make() -> Other {\n    return Other()\n  }\n}\n'},
+     [('Repo.again', 'calls', 'Repo.make')], [('Repo.again', 'calls', 'Other.make')],
+     source='NameLookup.cpp (`Self` names the type of the context around)')
+case('swift', 'swift-class-base-and-protocol', 'in `class A: Base, Named` Base is the superclass (inherits) and Named a protocol (implements)',
+     SWW, {'a.swift': 'class Base {\n}\n\nprotocol Named {\n}\n\nclass A: Base, Named {\n}\n'},
+     [('A', 'inherits', 'Base'), ('A', 'implements', 'Named')], [('A', 'implements', 'Base'), ('A', 'inherits', 'Named')],
+     source="Declarations 'Class Declaration'; NameLookup.cpp (inheritance clause, superclass vs protocol)")
+case('swift', 'swift-extension-adopts-protocol', '`extension Repo: Named` is an implements edge from Repo to Named',
+     SWW, {'a.swift': 'protocol Named {\n}\n\nstruct Repo {\n}\n\nextension Repo: Named {\n}\n'},
+     [('Repo', 'implements', 'Named')], [('Repo', 'inherits', 'Named')],
+     source="Declarations 'Extension Declaration'")
+case('swift', 'swift-static-and-instance-of-one-name', '`Repo.make()` is the static make, a bare `make()` in an instance method the instance make',
+     SWW, {'a.swift': 'struct Repo {\n  static func make() -> Int {\n    return 1\n  }\n\n  func make() -> Int {\n    return 2\n  }\n\n  func run() -> Int {\n    return Repo.make()\n  }\n\n  func other() -> Int {\n    return make()\n  }\n}\n'},
+     [('Repo.run', 'calls', 'a.swift:Repo.make@2'), ('Repo.other', 'calls', 'a.swift:Repo.make@6')], [('Repo.run', 'calls', 'a.swift:Repo.make@6'), ('Repo.other', 'calls', 'a.swift:Repo.make@2')],
+     source='NameLookup.cpp (static vs instance members; lookup on a metatype finds static members, unqualified lookup in an instance method finds instance members)')
+case('swift', 'swift-parameter-hides-property', 'a parameter named like a property hides the property',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nclass Svc {\n  var repo: Repo = Repo()\n\n  func run(repo: Other) -> Int {\n    return repo.find()\n  }\n}\n'},
+     [('Svc.run', 'calls', 'Other.find')], [('Svc.run', 'calls', 'Repo.find')],
+     source='ASTScopeLookup.cpp (parameters before members)')
+case('swift', 'swift-generic-parameter-hides-type', 'a generic parameter named like a project type is not that type',
+     SWW, {'a.swift': 'protocol Finder {\n  func find() -> Int\n}\n\nclass Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nstruct Box<Repo: Finder> {\n  func run(r: Repo) -> Int {\n    return r.find()\n  }\n}\n'},
+     [('Box.run', 'calls', 'Finder.find')], [('Box.run', 'calls', 'Repo.find'), ('Box.run', 'references', 'Repo')],
+     source="ASTScopeLookup.cpp (generic parameter scope); TSPL 'Generic Parameters and Arguments'")
+case('swift', 'swift-nested-type-hides-module-type', 'inside Svc, `Repo` is Svc.Repo, not the top-level Repo',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nstruct Svc {\n  struct Repo {\n    func find() -> Int {\n      return 2\n    }\n  }\n\n  func run(r: Repo) -> Int {\n    return r.find()\n  }\n}\n'},
+     [('Svc.run', 'calls', 'Svc.Repo.find'), ('Svc.run', 'references', 'Svc.Repo')], [('Svc.run', 'calls', 'a.swift:Repo.find@2')],
+     source='UnqualifiedLookup.cpp (lookInMembers before module scope)')
+case('swift', 'swift-enum-payload-binding', '`case .found(let r)` binds r as the Repo the case carries',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nenum Lookup {\n  case found(Repo)\n  case none\n}\n\nfunc run(x: Lookup) -> Int {\n  switch x {\n  case .found(let r):\n    return r.find()\n  case .none:\n    return 0\n  }\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="Enumerations.md 'Associated Values'; TypeCheckPattern (enum element pattern)")
+case('swift', 'swift-initializer-delegation', "`super.init(x:)` is Base's init; a convenience `self.init(x:)` is the class's own designated init",
+     SWW, {'a.swift': 'class Base {\n  init(x: Int) {\n  }\n}\n\nclass A: Base {\n  var y: Int = 0\n\n  override init(x: Int) {\n    super.init(x: x)\n  }\n\n  convenience init() {\n    self.init(x: 1)\n  }\n}\n'},
+     [('a.swift:A.init@9', 'calls', 'Base.init'), ('a.swift:A.init@13', 'calls', 'a.swift:A.init@9')], [('a.swift:A.init@13', 'calls', 'Base.init'), ('a.swift:A.init@9', 'calls', 'a.swift:A.init@9')],
+     source="Initialization.md 'Initializer Delegation for Class Types'; NameLookup.cpp (super / self init lookup)")
+case('swift', 'swift-extension-of-qualified-nested-type', '`extension A.Item` adds size to A.Item, not B.Item',
+     SWW, {'a.swift': 'struct A {\n  struct Item {\n  }\n}\n\nstruct B {\n  struct Item {\n    func size() -> Int {\n      return 2\n    }\n  }\n}\n\nextension A.Item {\n  func size() -> Int {\n    return 1\n  }\n}\n\nfunc run(i: A.Item) -> Int {\n  return i.size()\n}\n'},
+     [('run', 'calls', 'A.Item.size')], [('run', 'calls', 'B.Item.size')],
+     source="Declarations 'Extension Declaration'; NameLookup.cpp (extended nominal of a qualified type)")
+case('swift', 'swift-self-result-of-protocol-extension', '`r.copy()` where copy returns Self is a Repo, so `.find()` is Repo.find',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nprotocol Copying {\n}\n\nextension Copying {\n  func copy() -> Self {\n    return self\n  }\n}\n\nextension Repo: Copying {\n}\n\nfunc run(r: Repo) -> Int {\n  return r.copy().find()\n}\n'},
+     [('run', 'calls', 'copy'), ('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="Protocols.md 'Adding Constraints to Protocol Extensions'; TypeCheckConstraints (Self substitution)")
+case('swift', 'swift-opaque-and-existential-parameter', "`s.find()` on `some Store` / `any Store` is Store's requirement, not another protocol's",
+     SWW, {'a.swift': 'protocol Store {\n  func find() -> Int\n}\n\nprotocol Other {\n  func find() -> Int\n}\n\nfunc run(s: some Store) -> Int {\n  return s.find()\n}\n\nfunc run2(s: any Store) -> Int {\n  return s.find()\n}\n'},
+     [('run', 'calls', 'Store.find'), ('run2', 'calls', 'Store.find')], [('run', 'calls', 'Other.find'), ('run2', 'calls', 'Other.find')],
+     source="Protocols.md 'Protocols as Types', 'Opaque and Boxed Protocol Types'")
+case('swift', 'argument-label-is-no-name', 'an argument label is no name in the body: only the parameter name is',
+     SWW, {'a.swift': 'func count() -> Int {\n  return 1\n}\n\nfunc run(count n: Int) -> Int {\n  return count() + n\n}\n'},
+     [('run', 'calls', 'count')], [],
+     source="Declarations.md 'Parameter Names' (the label is used when calling, the name within the body)")
+case('swift', 'parameter-hides-global-function', 'a parameter is a name of the function body: it hides a global function of its name',
+     SWW, {'a.swift': 'func helper() -> Int {\n  return 1\n}\n\nfunc run(helper: () -> Int) -> Int {\n  return helper()\n}\n\nfunc other() -> Int {\n  return helper()\n}\n'},
+     [('other', 'calls', 'helper')], [('run', 'calls', 'helper'), ('run', 'references', 'helper')],
+     source="Declarations.md 'Parameter Names' (a parameter name is used within the function body)")
+case('swift', 'variadic-parameter-is-array', 'a variadic parameter `T...` is a `[T]` in the body',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run(repos: Repo...) -> Int {\n  var n = 0\n  for r in repos {\n    n += r.find()\n  }\n  return n + repos[0].find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="Declarations.md 'Special Kinds of Parameters'")
+case('swift', 'override-before-base', "a call on the subclass is the override, not the superclass's method it replaces",
+     SWW, {'a.swift': 'class Base {\n  func m() -> Int {\n    return 1\n  }\n}\n\nclass Sub: Base {\n  override func m() -> Int {\n    return 2\n  }\n}\n\nfunc run(s: Sub) -> Int {\n  return s.m()\n}\n'},
+     [('run', 'calls', 'Sub.m')], [('run', 'calls', 'Base.m')],
+     source='TypeCheckNameLookup.cpp LookupResultBuilder::~LookupResultBuilder (removeOverriddenDecls)')
+case('swift', 'call-as-function', "`x(args)` on a value is a call of its type's `callAsFunction`",
+     SWW, {'a.swift': 'struct Scale {\n  func callAsFunction(_ n: Int) -> Int {\n    return n\n  }\n}\n\nstruct Shift {\n  func callAsFunction(_ n: Int) -> Int {\n    return n + 1\n  }\n}\n\nfunc run(s: Scale) -> Int {\n  return s(3)\n}\n'},
+     [('run', 'calls', 'Scale.callAsFunction')], [('run', 'calls', 'Shift.callAsFunction')],
+     source="Declarations.md 'Methods with Special Names'")
+case('swift', 'dynamic-member-lookup', 'a member the type does not declare is a call of its `subscript(dynamicMember:)`',
+     SWW, {'a.swift': '@dynamicMemberLookup\nstruct Bag {\n  subscript(dynamicMember member: String) -> Int {\n    return 1\n  }\n}\n\n@dynamicMemberLookup\nstruct Other {\n  subscript(dynamicMember member: String) -> Int {\n    return 2\n  }\n}\n\nfunc run(b: Bag) -> Int {\n  return b.anything\n}\n'},
+     [('run', 'calls', 'Bag.subscript')], [('run', 'calls', 'Other.subscript')],
+     source="Attributes.md 'dynamicMemberLookup' (if there isn't a corresponding declaration for the named member)")
+case('swift', 'initializer-by-label', 'the argument labels of an initializer choose among its overloads',
+     SWW, {'a.swift': 'struct Repo {\n  init(size: Int) {\n  }\n\n  init(name: String) {\n  }\n}\n\nfunc run() -> Repo {\n  return Repo(name: "x")\n}\n'},
+     [('run', 'calls', 'a.swift:Repo.init@5')], [('run', 'calls', 'a.swift:Repo.init@2')],
+     source="Initialization.md 'Parameter Names and Argument Labels'")
+case('swift', 'self-init-delegation', '`self.init(…)` calls the initializer of the same type the labels name',
+     SWW, {'a.swift': 'struct Repo {\n  init(size: Int) {\n  }\n\n  init(flag: Bool) {\n  }\n\n  init(name: String) {\n    self.init(size: 1)\n  }\n}\n'},
+     [('a.swift:Repo.init@8', 'calls', 'a.swift:Repo.init@2')], [('a.swift:Repo.init@8', 'calls', 'a.swift:Repo.init@5')],
+     source="Declarations.md 'Initializer Declaration'; Initialization.md 'Initializer Delegation for Value Types'")
+case('swift', 'super-init', "`super.init(…)` is the superclass's designated initializer",
+     SWW, {'a.swift': 'class Base {\n  init(size: Int) {\n  }\n}\n\nclass Other {\n  init(size: Int) {\n  }\n}\n\nclass Sub: Base {\n  init(name: String) {\n    super.init(size: 1)\n  }\n}\n'},
+     [('Sub.init', 'calls', 'Base.init')], [('Sub.init', 'calls', 'Other.init')],
+     source="Initialization.md 'Initializer Delegation for Class Types' (Rule 1)")
+case('swift', 'inherited-initializer', "a subclass with no designated initializer of its own is built by its superclass's",
+     SWW, {'a.swift': 'class Base {\n  init(size: Int) {\n  }\n}\n\nclass Other {\n  init(size: Int) {\n  }\n}\n\nclass Sub: Base {\n}\n\nfunc run() -> Sub {\n  return Sub(size: 1)\n}\n'},
+     [('run', 'calls', 'Base.init')], [('run', 'calls', 'Other.init')],
+     source="Initialization.md 'Automatic Initializer Inheritance' (Rule 1)")
+case('swift', 'memberwise-initializer', '`S(a: 1, b: 2)` of a struct with no initializer calls the memberwise initializer of S',
+     SWW, {'a.swift': 'struct Size {\n  var width: Int\n  var height: Int\n}\n\nstruct Other {\n  var width: Int\n  var height: Int\n}\n\nfunc run() -> Size {\n  return Size(width: 1, height: 2)\n}\n'},
+     [('run', 'calls', 'Size')], [('run', 'calls', 'Other')],
+     source="Initialization.md 'Memberwise Initializers for Structure Types'")
+case('swift', 'failable-initializer', "a value bound from a failable initializer's result is of the type",
+     SWW, {'a.swift': 'class Repo {\n  init?(input: String) {\n    if input.isEmpty { return nil }\n  }\n\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run() -> Int {\n  if let r = Repo(input: "x") {\n    return r.find()\n  }\n  return 0\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="Declarations.md 'Failable Initializers'")
+case('swift', 'enum-raw-value-initializer', '`E(rawValue:)` constructs the enum, whose methods the bound value has',
+     SWW, {'a.swift': 'enum Planet: Int {\n  case mercury = 1\n  func describe() -> Int {\n    return 1\n  }\n}\n\nenum Moon: Int {\n  case luna = 1\n  func describe() -> Int {\n    return 2\n  }\n}\n\nfunc run() -> Int {\n  if let p = Planet(rawValue: 1) {\n    return p.describe()\n  }\n  return 0\n}\n'},
+     [('run', 'calls', 'Planet.describe')], [('run', 'calls', 'Moon.describe')],
+     source="Initialization.md 'Failable Initializers for Enumerations with Raw Values'")
+case('swift', 'user-subscript', '`x[i]` on a type with a declared subscript is of the type that subscript returns',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nstruct Grid {\n  subscript(i: Int) -> Repo {\n    return Repo()\n  }\n}\n\nstruct Row {\n  subscript(i: Int) -> Other {\n    return Other()\n  }\n}\n\nfunc run(g: Grid) -> Int {\n  return g[0].find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="Declarations.md 'Subscript Declaration'")
+case('swift', 'subscript-overload-by-type', 'subscripts of one type are overloaded by their parameters',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nstruct Table {\n  subscript(name: String) -> Repo {\n    return Repo()\n  }\n\n  subscript(index: Int) -> Other {\n    return Other()\n  }\n}\n\nfunc run(t: Table) -> Int {\n  return t["a"].find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="Declarations.md 'Subscript Declaration' (overload a subscript as long as the parameters or the return type differ)")
+case('swift', 'type-subscript', '`T[i]` is a `static subscript` of T',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nstruct Reg {\n  static subscript(i: Int) -> Repo {\n    return Repo()\n  }\n}\n\nfunc run() -> Int {\n  return Reg[0].find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="Declarations.md 'Type Subscript Declarations'")
+case('swift', 'infix-operator-method', "`a op b` is the static method named `op` of the operand's type",
+     SWW, {'a.swift': 'infix operator +++\n\nstruct Vec {\n  static func +++ (l: Vec, r: Vec) -> Vec {\n    return l\n  }\n}\n\nstruct Mat {\n  static func +++ (l: Mat, r: Mat) -> Mat {\n    return l\n  }\n}\n\nfunc run(a: Vec, b: Vec) -> Vec {\n  return a +++ b\n}\n'},
+     [('run', 'calls', 'Vec.+++')], [('run', 'calls', 'Mat.+++')],
+     source="Declarations.md 'Operator Declaration' (implement it by declaring a static method that has the same name as the operator)")
+case('swift', 'prefix-operator-method', "`op x` is the `static prefix func` named `op` of the operand's type",
+     SWW, {'a.swift': 'prefix operator +++\n\nstruct Vec {\n  static prefix func +++ (v: Vec) -> Vec {\n    return v\n  }\n}\n\nstruct Mat {\n  static prefix func +++ (v: Mat) -> Mat {\n    return v\n  }\n}\n\nfunc run(a: Vec) -> Vec {\n  return +++a\n}\n'},
+     [('run', 'calls', 'Vec.+++')], [('run', 'calls', 'Mat.+++')],
+     source="Declarations.md 'Operator Declaration'; AdvancedOperators.md 'Prefix and Postfix Operators'")
+case('swift', 'dynamic-callable', '`x(args)` on a `@dynamicCallable` value is a call of its `dynamicallyCall`',
+     SWW, {'a.swift': '@dynamicCallable\nstruct Exchange {\n  func dynamicallyCall(withArguments n: [Int]) -> Int {\n    return 1\n  }\n}\n\n@dynamicCallable\nstruct Other {\n  func dynamicallyCall(withArguments n: [Int]) -> Int {\n    return 2\n  }\n}\n\nfunc run(e: Exchange) -> Int {\n  return e(4, 1, 1)\n}\n'},
+     [('run', 'calls', 'Exchange.dynamicallyCall')], [('run', 'calls', 'Other.dynamicallyCall')],
+     source="Attributes.md 'dynamicCallable'")
+case('swift', 'dynamic-member-declared-first', 'a declared member is found before the dynamic-member subscript',
+     SWW, {'a.swift': '@dynamicMemberLookup\nstruct Bag {\n  var size = 1\n  subscript(dynamicMember member: String) -> Int {\n    return 2\n  }\n}\n\nfunc run(b: Bag) -> Int {\n  return b.size\n}\n'},
+     [('run', 'reads', 'Bag.size')], [('run', 'calls', 'Bag.subscript')],
+     source="Attributes.md 'dynamicMemberLookup'")
+case('swift', 'property-wrapper-attribute', '`@W` on a property names the wrapper type W',
+     SWW, {'a.swift': '@propertyWrapper\nstruct Clamped {\n  var wrappedValue: Int\n}\n\n@propertyWrapper\nstruct Trimmed {\n  var wrappedValue: Int\n}\n\nstruct Form {\n  @Clamped var age: Int = 0\n}\n'},
+     [('Form.age', 'references', 'Clamped')], [('Form.age', 'references', 'Trimmed')],
+     source="Attributes.md 'propertyWrapper' (you create a custom attribute with the same name as the type)")
+case('swift', 'property-wrapper-storage', '`_x` is the synthesized storage: an instance of the wrapper type',
+     SWW, {'a.swift': '@propertyWrapper\nstruct Clamped {\n  var wrappedValue: Int\n  func limit() -> Int {\n    return 3\n  }\n}\n\n@propertyWrapper\nstruct Trimmed {\n  var wrappedValue: Int\n  func limit() -> Int {\n    return 4\n  }\n}\n\nstruct Form {\n  @Clamped var age: Int = 0\n\n  func run() -> Int {\n    return _age.limit()\n  }\n}\n'},
+     [('Form.run', 'calls', 'Clamped.limit')], [('Form.run', 'calls', 'Trimmed.limit')],
+     source="Attributes.md 'propertyWrapper' (the wrapper for someProperty is stored as _someProperty)")
+case('swift', 'property-wrapper-projected-value', "`$x` is the wrapper's `projectedValue`, whose type has the members",
+     SWW, {'a.swift': 'struct Proj {\n  func check() -> Int {\n    return 1\n  }\n}\n\nstruct Other {\n  func check() -> Int {\n    return 2\n  }\n}\n\n@propertyWrapper\nstruct Clamped {\n  var wrappedValue: Int\n  var projectedValue: Proj {\n    return Proj()\n  }\n}\n\nstruct Form {\n  @Clamped var age: Int = 0\n\n  func run() -> Int {\n    return $age.check()\n  }\n}\n'},
+     [('Form.run', 'calls', 'Proj.check')], [('Form.run', 'calls', 'Other.check')],
+     source="Attributes.md 'propertyWrapper'; Properties.md 'Projecting a Value From a Property Wrapper'")
+case('swift', 'property-wrapper-initializer', "the attribute's arguments and an assigned value choose the wrapper's initializer",
+     SWW, {'a.swift': '@propertyWrapper\nstruct Clamped {\n  var wrappedValue: Int\n\n  init(wrappedValue: Int) {\n    self.wrappedValue = wrappedValue\n  }\n\n  init(wrappedValue: Int, max: Int) {\n    self.wrappedValue = min(wrappedValue, max)\n  }\n}\n\nstruct Form {\n  @Clamped(max: 5) var age = 1\n}\n'},
+     [('Form.age', 'calls', 'a.swift:Clamped.init@9')], [('Form.age', 'calls', 'a.swift:Clamped.init@5')],
+     source="Attributes.md 'propertyWrapper' (SomeStruct calls each of the initializers SomeWrapper defines)")
+case('swift', 'result-builder-attribute', '`@B` on a function names the result builder type B',
+     SWW, {'a.swift': '@resultBuilder\nstruct ArrayBuilder {\n  static func buildBlock(_ c: Int...) -> [Int] {\n    return c\n  }\n}\n\n@resultBuilder\nstruct Other {\n  static func buildBlock(_ c: Int...) -> [Int] {\n    return c\n  }\n}\n\n@ArrayBuilder\nfunc numbers() -> [Int] {\n  1\n  2\n}\n'},
+     [('numbers', 'references', 'ArrayBuilder')], [('numbers', 'references', 'Other')],
+     source="Attributes.md 'resultBuilder' 'Custom Result-Builder Attributes'")
+case('swift', 'result-builder-methods', "a function built by a result builder calls the builder's static `buildBlock`",
+     SWW, {'a.swift': '@resultBuilder\nstruct ArrayBuilder {\n  static func buildBlock(_ c: Int...) -> [Int] {\n    return c\n  }\n}\n\n@resultBuilder\nstruct Other {\n  static func buildBlock(_ c: Int...) -> [Int] {\n    return c\n  }\n}\n\n@ArrayBuilder\nfunc numbers() -> [Int] {\n  1\n  2\n}\n'},
+     [('numbers', 'calls', 'ArrayBuilder.buildBlock')], [('numbers', 'calls', 'Other.buildBlock')],
+     source="Attributes.md 'resultBuilder' 'Result Transformations'")
+case('swift', 'self-qualifies-property', '`self.x` is the property even when a parameter has the name x',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nclass Svc {\n  var x: Other = Other()\n\n  func run(x: Repo) -> Int {\n    return self.x.find()\n  }\n}\n'},
+     [('Svc.run', 'calls', 'Other.find')], [('Svc.run', 'calls', 'Repo.find')],
+     source="Methods.md 'The self Property'")
+case('swift', 'static-method-body-sees-type-members', 'an unqualified name in a type method is a type-level member, not the instance one of its name',
+     SWW, {'a.swift': 'struct Tracker {\n  static func unlock() -> Int {\n    return 1\n  }\n\n  func unlock() -> Int {\n    return 2\n  }\n\n  static func go() -> Int {\n    return unlock()\n  }\n}\n'},
+     [('Tracker.go', 'calls', 'a.swift:Tracker.unlock@2')], [('Tracker.go', 'calls', 'a.swift:Tracker.unlock@6')],
+     source="Methods.md 'Type Methods' (any unqualified method and property names within a type method refer to other type-level methods and properties)")
+case('swift', 'self-type-static', '`Self.m()` is a static method of the type around',
+     SWW, {'a.swift': 'struct Repo {\n  static func make() -> Int {\n    return 1\n  }\n\n  func run() -> Int {\n    return Self.make()\n  }\n}\n\nstruct Other {\n  static func make() -> Int {\n    return 2\n  }\n}\n'},
+     [('Repo.run', 'calls', 'Repo.make')], [('Repo.run', 'calls', 'Other.make')],
+     source="Methods.md 'Type Methods'")
+case('swift', 'property-typed-by-value', 'a stored property with no written type has the type of its initial value',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nclass Svc {\n  var repo = Repo()\n\n  func run() -> Int {\n    return repo.find()\n  }\n}\n'},
+     [('Svc.run', 'calls', 'Repo.find')], [('Svc.run', 'calls', 'Other.find')],
+     source="Properties.md 'Stored Properties' (a type is inferred from the default value)")
+case('swift', 'observer-old-value', "`oldValue` in `didSet` is the property's type",
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nclass Svc {\n  var repo: Repo = Repo() {\n    didSet {\n      _ = oldValue.find()\n    }\n  }\n}\n'},
+     [('Svc.repo', 'calls', 'Repo.find')], [('Svc.repo', 'calls', 'Other.find')],
+     source="Properties.md 'Property Observers' (oldValue)")
+case('swift', 'setter-new-value', "`newValue` in a setter is the property's type",
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nclass Svc {\n  var cur: Int = 0\n  var repo: Repo {\n    get {\n      return Repo()\n    }\n    set {\n      cur = newValue.find()\n    }\n  }\n}\n'},
+     [('Svc.repo', 'calls', 'Repo.find')], [('Svc.repo', 'calls', 'Other.find')],
+     source="Properties.md 'Shorthand Setter Declaration' (newValue)")
+case('swift', 'type-before-protocol-extension-type', "a type name is looked up without the protocol extensions' members first: the module's type wins over a typealias an extension adds",
+     SWW, {'a.swift': 'class Item {\n  func size() -> Int {\n    return 1\n  }\n}\n\nclass Alt {\n  func size() -> String {\n    return "x"\n  }\n}\n\nprotocol P {\n}\n\nextension P {\n  typealias Item = Alt\n}\n\nstruct S: P {\n  func make(x: Item) -> Int {\n    return x.size()\n  }\n}\n'},
+     [('S.make', 'calls', 'Item.size')], [('S.make', 'calls', 'Alt.size')],
+     source='TypeCheckNameLookup.cpp lookupUnqualifiedType (try lookup without ProtocolMembers first)')
+case('swift', 'member-typealias-type', '`T.Item` is the typealias a type declares to satisfy an associated type',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nprotocol Shelf {\n  associatedtype Item\n}\n\nstruct Books: Shelf {\n  typealias Item = Repo\n}\n\nfunc run(x: Books.Item) -> Int {\n  return x.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='TypeCheckNameLookup.cpp lookupMemberType')
+case('swift', 'associated-type-witness', '`T.Item` of a conforming type with no typealias is the type its witness gives',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nprotocol Shelf {\n  associatedtype Item\n  func first() -> Item\n}\n\nstruct Books: Shelf {\n  func first() -> Repo {\n    return Repo()\n  }\n}\n\nfunc run(x: Books.Item) -> Int {\n  return x.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='TypeCheckNameLookup.cpp lookupMemberType (inferred associated types: use the type witness)')
+case('swift', 'subprotocol-restated-requirement', 'a requirement a protocol restates is found on the protocol, not on the one it inherits',
+     SWW, {'a.swift': 'protocol Store {\n  func find() -> Int\n}\n\nprotocol Cache: Store {\n  func find() -> Int\n}\n\nfunc run(c: Cache) -> Int {\n  return c.find()\n}\n'},
+     [('run', 'calls', 'Cache.find')], [('run', 'calls', 'Store.find')],
+     source='CSRanking.cpp compareSolutions (prefer members of subprotocols over those of the protocols they inherit)')
+case('swift', 'inout-argument-writes', '`&x` passes the variable itself: the call writes it',
+     SWW, {'a.swift': 'var total = 0\n\nfunc bump(_ n: inout Int) {\n  n += 1\n}\n\nclass Box {\n  var count = 0\n\n  func run() {\n    bump(&count)\n  }\n}\n'},
+     [('Box.run', 'writes', 'Box.count')], [],
+     source="Expressions.md 'In-Out Expression'")
+case('swift', 'infix-operator-declared', 'an infix operator is the operator function declared for the operand types',
+     SWW, {'a.swift': 'struct Money {\n  static func + (a: Money, b: Money) -> Money {\n    return a\n  }\n}\n\nstruct Other {\n  static func + (a: Other, b: Other) -> Other {\n    return a\n  }\n}\n\nfunc run(a: Money, b: Money) -> Money {\n  return a + b\n}\n'},
+     [('run', 'calls', 'Money.+')], [('run', 'calls', 'Other.+')],
+     source="Expressions.md 'Infix Expressions' (operator names bind before precedence)")
+case('swift', 'tuple-assignment-writes', 'assigning to a tuple of names sets each part: every name is written',
+     SWW, {'a.swift': 'class Box {\n  var x = 0\n  var y = 0\n\n  func run() {\n    (x, y) = (1, 2)\n  }\n}\n'},
+     [('Box.run', 'writes', 'Box.x'), ('Box.run', 'writes', 'Box.y')], [],
+     source="Expressions.md 'Assignment Operator'")
+case('swift', 'ternary-branch-type', "`c ? A() : B()` is a value of the branches' type",
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run(c: Bool) -> Int {\n  let r = c ? Repo() : Repo()\n  return r.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="Expressions.md 'Ternary Conditional Operator'")
+case('swift', 'as-optional-chain', "`(x as? T)?.m()` is T's m: `as?` gives an optional of the type",
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run(x: Any) -> Int? {\n  return (x as? Repo)?.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="Expressions.md 'Type-Casting Operators'")
+case('swift', 'as-picks-overload', '`f(x as Any)` selects the overload for the type written after `as`',
+     SWW, {'a.swift': 'struct Log {\n  func write(_ x: Any) -> Int {\n    return 1\n  }\n\n  func write(_ s: String) -> Int {\n    return 2\n  }\n}\n\nfunc run(l: Log) -> Int {\n  return l.write("x" as Any)\n}\n'},
+     [('run', 'calls', 'a.swift:Log.write@2')], [('run', 'calls', 'a.swift:Log.write@6')],
+     source="Expressions.md 'Type-Casting Operators'")
+case('swift', 'self-disambiguates-parameter', '`self.name` is the member where a parameter of that name hides it',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nclass Svc {\n  var repo: Repo = Repo()\n\n  func viaParameter(repo: Other) -> Int {\n    return repo.find()\n  }\n\n  func viaSelf(repo: Other) -> Int {\n    return self.repo.find()\n  }\n}\n'},
+     [('Svc.viaParameter', 'calls', 'Other.find'), ('Svc.viaSelf', 'calls', 'Repo.find')], [('Svc.viaParameter', 'calls', 'Repo.find'), ('Svc.viaSelf', 'calls', 'Other.find')],
+     source="Expressions.md 'Self Expression'")
+case('swift', 'delegating-initializer', '`self.init(…)` calls the initializer whose labels the arguments match',
+     SWW, {'a.swift': 'class Repo {\n  let size: Int\n\n  init(size: Int) {\n    self.size = size\n  }\n\n  init(name: String) {\n    self.size = name.count\n  }\n\n  convenience init() {\n    self.init(name: "x")\n  }\n}\n'},
+     [('a.swift:Repo.init@12', 'calls', 'a.swift:Repo.init@8')], [('a.swift:Repo.init@12', 'calls', 'a.swift:Repo.init@4')],
+     source="Expressions.md 'Self Expression'")
+case('swift', 'super-initializer', '`super.init(…)` calls the superclass initializer whose labels match',
+     SWW, {'a.swift': 'class Base {\n  init(size: Int) {\n  }\n\n  init(name: String) {\n  }\n}\n\nclass Derived: Base {\n  init() {\n    super.init(name: "x")\n  }\n}\n'},
+     [('Derived.init', 'calls', 'a.swift:Base.init@5')], [('Derived.init', 'calls', 'a.swift:Base.init@2')],
+     source="Expressions.md 'Superclass Expression'")
+case('swift', 'if-expression-value', "an `if` expression's value has the type of its branches",
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run(c: Bool) -> Int {\n  let r = if c { Repo() } else { Repo() }\n  return r.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="Expressions.md 'Conditional Expression'", since='5.9')
+case('swift', 'capture-list-binding', '`[r = e]` in a capture list makes a constant r of the type of e, hiding the outer r',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run(r: Repo, other: Other) -> Int {\n  let f = { [r = other] in\n    return r.find()\n  }\n  return f()\n}\n'},
+     [('run', 'calls', 'Other.find')], [('run', 'calls', 'Repo.find')],
+     source="Expressions.md 'Closure Expression' (Capture Lists)")
+case('swift', 'implicit-member-optional', 'where an optional is expected, `.name` is a member of the wrapped type',
+     SWW, {'a.swift': 'struct Header {\n  static func json() -> Header {\n    return Header()\n  }\n}\n\nstruct Other {\n  static func json() -> Other {\n    return Other()\n  }\n}\n\nfunc send(_ h: Header?) {\n}\n\nfunc run() {\n  send(.json())\n}\n'},
+     [('run', 'calls', 'Header.json')], [('run', 'calls', 'Other.json')],
+     source="Expressions.md 'Implicit Member Expression'")
+case('swift', 'implicit-member-chained', '`.shared.make()` chains from the static member of the type the context implies',
+     SWW, {'a.swift': 'class Repo {\n  static let shared = Repo()\n\n  func make() -> Repo {\n    return self\n  }\n}\n\nclass Other {\n  static let shared = Other()\n\n  func make() -> Other {\n    return self\n  }\n}\n\nfunc take(_ r: Repo) {\n}\n\nfunc run() {\n  take(.shared.make())\n}\n'},
+     [('run', 'calls', 'Repo.make'), ('run', 'reads', 'Repo.shared')], [('run', 'calls', 'Other.make'), ('run', 'reads', 'Other.shared')],
+     source="Expressions.md 'Implicit Member Expression'", since='5.4')
+case('swift', 'key-path-property', "`\\T.prop` refers to T's property",
+     SWW, {'a.swift': 'struct Repo {\n  var size = 1\n}\n\nstruct Other {\n  var size = 2\n}\n\nfunc run(r: Repo) -> Int {\n  let path = \\Repo.size\n  return r[keyPath: path]\n}\n'},
+     [('run', 'references', 'Repo.size')], [('run', 'references', 'Other.size')],
+     source="Expressions.md 'Key-Path Expression'")
+case('swift', 'trailing-closure-picks-overload', 'a trailing closure matches only a parameter that structurally resembles a function type',
+     SWW, {'a.swift': 'struct Job {\n  func make(_ n: Int) -> Int {\n    return n\n  }\n\n  func make(_ f: () -> Int) -> Int {\n    return f()\n  }\n}\n\nfunc run(j: Job) -> Int {\n  return j.make { 1 }\n}\n'},
+     [('run', 'calls', 'a.swift:Job.make@6')], [('run', 'calls', 'a.swift:Job.make@2')],
+     source="Expressions.md 'Function Call Expression'")
+case('swift', 'labeled-trailing-closure', 'a labeled trailing closure matches the parameter of its label',
+     SWW, {'a.swift': 'struct Job {\n  func start(ok: () -> Int) -> Int {\n    return ok()\n  }\n\n  func start(failed: () -> Int) -> Int {\n    return failed()\n  }\n}\n\nfunc run(j: Job) -> Int {\n  return j.start(failed: { 1 })\n}\n'},
+     [('run', 'calls', 'a.swift:Job.start@6')], [('run', 'calls', 'a.swift:Job.start@2')],
+     source="Expressions.md 'Function Call Expression'", since='5.3')
+case('swift', 'unapplied-method-reference', "`T.m` used as a value is T's method",
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run(xs: [Repo]) -> [() -> Int] {\n  return xs.map(Repo.find)\n}\n'},
+     [('run', 'indirect_call', 'Repo.find')], [('run', 'indirect_call', 'Other.find')],
+     source="Expressions.md 'Function Call Expression'")
+case('swift', 'initializer-as-value', '`T.init` used as a value is the initializer its type context selects',
+     SWW, {'a.swift': 'class Repo {\n  init(size: Int) {\n  }\n\n  init() {\n  }\n}\n\nclass Other {\n  init() {\n  }\n}\n\nfunc run() -> Repo {\n  let make: () -> Repo = Repo.init\n  return make()\n}\n'},
+     [('run', 'indirect_call', 'a.swift:Repo.init@5')], [('run', 'indirect_call', 'a.swift:Repo.init@2'), ('run', 'indirect_call', 'a.swift:Other.init@9')],
+     source="Expressions.md 'Initializer Expression'")
+case('swift', 'type-of-static', "`type(of: x).make()` calls the static make of x's type",
+     SWW, {'a.swift': 'class Repo {\n  static func make() -> Repo {\n    return Repo()\n  }\n}\n\nclass Other {\n  static func make() -> Other {\n    return Other()\n  }\n}\n\nfunc run(r: Repo) -> Repo {\n  return type(of: r).make()\n}\n'},
+     [('run', 'calls', 'Repo.make')], [('run', 'calls', 'Other.make')],
+     source="Expressions.md 'Initializer Expression'")
+case('swift', 'tuple-member', '`t.0` is the first element of a tuple',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run(t: (Repo, Other)) -> Int {\n  return t.0.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="Expressions.md 'Explicit Member Expression'")
+case('swift', 'member-with-argument-names', '`m.move(by:)` names the overload whose argument names are written',
+     SWW, {'a.swift': 'struct Mover {\n  func move(to x: Int) -> Int {\n    return x\n  }\n\n  func move(by dx: Int) -> Int {\n    return dx + 1\n  }\n}\n\nfunc run(m: Mover) -> (Int) -> Int {\n  return m.move(by:)\n}\n'},
+     [('run', 'indirect_call', 'a.swift:Mover.move@6')], [('run', 'indirect_call', 'a.swift:Mover.move@2')],
+     source="Expressions.md 'Explicit Member Expression'")
+case('swift', 'postfix-self-value', '`x.self` is x',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run(r: Repo) -> Int {\n  return r.self.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="Expressions.md 'Postfix Self Expression'")
+case('swift', 'type-self', '`T.self` is a use of the type T',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc use(_ t: Repo.Type) {\n}\n\nfunc run() {\n  use(Repo.self)\n}\n'},
+     [('run', 'references', 'Repo')], [('run', 'references', 'Other')],
+     source="Expressions.md 'Postfix Self Expression'")
+case('swift', 'subscript-of-a-type', '`g[0]` is the result of the subscript its type declares',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nstruct Grid {\n  subscript(i: Int) -> Repo {\n    return Repo()\n  }\n}\n\nfunc run(g: Grid) -> Int {\n  return g[0].find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="Expressions.md 'Subscript Expression'")
+case('swift', 'forced-value', "`opt!.m()` is the wrapped type's m",
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run(opt: Repo?) -> Int {\n  return opt!.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="Expressions.md 'Forced-Value Expression'")
+case('swift', 'escaping-capture-self', "`[self]` in a capture list lets the closure call the type's methods unqualified",
+     SWW, {'a.swift': 'class Repo {\n  var handlers: [() -> Void] = []\n\n  func find() -> Int {\n    return 1\n  }\n\n  func run() {\n    handlers.append { [self] in\n      _ = find()\n    }\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n'},
+     [('Repo.run', 'calls', 'Repo.find')], [('Repo.run', 'calls', 'Other.find')],
+     source="guide Closures.md 'Escaping Closures'", since='5.3')
+case('swift', 'optional-chain-levels', "a chain of optional properties `a.b?.c?.m()` types each link by the property's wrapped type",
+     SWW, {'a.swift': 'class Street {\n  func name() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func name() -> Int {\n    return 2\n  }\n}\n\nclass Address {\n  var street: Street?\n}\n\nclass Residence {\n  var address: Address?\n}\n\nclass Person {\n  var residence: Residence?\n}\n\nfunc run(p: Person) -> Int? {\n  return p.residence?.address?.street?.name()\n}\n'},
+     [('run', 'calls', 'Street.name')], [('run', 'calls', 'Other.name')],
+     source="guide OptionalChaining.md 'Linking Multiple Levels of Chaining'")
+case('swift', 'optional-method-chain', '`a?.make()?.m()` continues from what an optional-returning method returns',
+     SWW, {'a.swift': 'class Street {\n  func name() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func name() -> Int {\n    return 2\n  }\n}\n\nclass Address {\n  func street() -> Street? {\n    return Street()\n  }\n}\n\nfunc run(a: Address?) -> Int? {\n  return a?.street()?.name()\n}\n'},
+     [('run', 'calls', 'Address.street'), ('run', 'calls', 'Street.name')], [('run', 'calls', 'Other.name')],
+     source="guide OptionalChaining.md 'Chaining on Methods with Optional Return Values'")
+case('swift', 'dictionary-subscript-optional', 'a dictionary subscript is an optional of the value type: `d[k]?.m()`',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run(d: [String: Repo]) -> Int? {\n  return d["k"]?.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="guide OptionalChaining.md 'Accessing Subscripts of Optional Type'")
+case('swift', 'if-let-as', '`if let r = x as? T` binds r as a T',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run(x: Any) -> Int {\n  if let r = x as? Repo {\n    return r.find()\n  }\n  return 0\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="guide TypeCasting.md 'Downcasting'")
+case('swift', 'switch-case-let-as', '`case let r as T:` binds r as a T in the case body',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run(x: Any) -> Int {\n  switch x {\n  case let r as Repo:\n    return r.find()\n  default:\n    return 0\n  }\n}\n'},
+     [('run', 'calls', 'Repo.find'), ('run', 'references', 'Repo')], [('run', 'calls', 'Other.find')],
+     source="guide TypeCasting.md 'Type Casting for Any and AnyObject'")
+case('swift', 'catch-enum-pattern', '`catch E.case` names the enum E',
+     SWW, {'a.swift': 'enum Failure: Error {\n  case bad\n}\n\nenum Other: Error {\n  case bad\n}\n\nfunc work() throws {\n}\n\nfunc run() -> Int {\n  do {\n    try work()\n  } catch Failure.bad {\n    return 1\n  } catch {\n    return 2\n  }\n  return 0\n}\n'},
+     [('run', 'references', 'Failure')], [('run', 'references', 'Other')],
+     source="guide ErrorHandling.md 'Handling Errors Using Do-Catch'")
+case('swift', 'catch-error-typed', 'with `throws(E)`, the implicit `error` of a bare `catch` is an E',
+     SWW, {'a.swift': 'struct Failure: Error {\n  func describe() -> Int {\n    return 1\n  }\n}\n\nstruct Other: Error {\n  func describe() -> Int {\n    return 2\n  }\n}\n\nfunc work() throws(Failure) {\n}\n\nfunc run() -> Int {\n  do {\n    try work()\n  } catch {\n    return error.describe()\n  }\n  return 0\n}\n'},
+     [('run', 'calls', 'Failure.describe')], [('run', 'calls', 'Other.describe')],
+     source="guide ErrorHandling.md 'Handling Errors Using Do-Catch', 'Specifying the Error Type'", since='6.0')
+case('swift', 'typed-throw-implicit-member', "`throw .case` names a case of the function's error type",
+     SWW, {'a.swift': 'enum Failure: Error {\n  case bad\n}\n\nenum Other: Error {\n  case bad\n}\n\nfunc work() throws(Failure) {\n  throw .bad\n}\n'},
+     [('work', 'references', 'Failure')], [('work', 'references', 'Other')],
+     source="guide ErrorHandling.md 'Specifying the Error Type'", since='6.0')
+case('swift', 'actor-method', "`await a.m()` is the actor type's method",
+     SWW, {'a.swift': 'actor Counter {\n  var value = 0\n\n  func increment() -> Int {\n    value += 1\n    return value\n  }\n}\n\nactor Other {\n  func increment() -> Int {\n    return 0\n  }\n}\n\nfunc run(c: Counter) async -> Int {\n  return await c.increment()\n}\n'},
+     [('run', 'calls', 'Counter.increment')], [('run', 'calls', 'Other.increment')],
+     source="guide Concurrency.md 'Actors'", since='5.5')
+case('swift', 'async-let-binding', '`async let r = f()` binds r as the type f returns',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc make() async -> Repo {\n  return Repo()\n}\n\nfunc run() async -> Int {\n  async let r = make()\n  return await r.find()\n}\n'},
+     [('run', 'calls', 'make'), ('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="guide Concurrency.md 'Calling Asynchronous Functions in Parallel'", since='5.5')
+case('swift', 'super-subscript', "`super[i]` is the superclass's subscript",
+     SWW, {'a.swift': 'class Base {\n  subscript(i: Int) -> Int {\n    return i\n  }\n}\n\nclass Other {\n  subscript(i: Int) -> Int {\n    return i + 1\n  }\n}\n\nclass A: Base {\n  override subscript(i: Int) -> Int {\n    return super[i]\n  }\n}\n'},
+     [('A.subscript', 'calls', 'Base.subscript')], [('A.subscript', 'calls', 'Other.subscript')],
+     source="Expressions.md 'Superclass Expression'")
+case('swift', 'optional-chain-assignment', "an assignment through optional chaining writes the last property of the chain's wrapped type",
+     SWW, {'a.swift': 'class Address {\n  var street = ""\n}\n\nclass Other {\n  var street = ""\n}\n\nclass Residence {\n  var address: Address? = nil\n}\n\nfunc run(r: Residence?) {\n  r?.address?.street = "x"\n}\n'},
+     [('run', 'writes', 'Address.street')], [('run', 'writes', 'Other.street')],
+     source='guide OptionalChaining.md')
+case('swift', 'metatype-value-init', "`init` called on a metatype value is the held type's initializer, giving that type",
+     SWW, {'a.swift': 'class Repo {\n  required init() {\n  }\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  required init() {\n  }\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run() -> Int {\n  let t = Repo.self\n  let r = t.init()\n  return r.find()\n}\n'},
+     [('run', 'calls', 'Repo.init'), ('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.init'), ('run', 'calls', 'Other.find')],
+     source="Expressions.md 'Initializer Expression'")
+case('swift', 'tuple-label-member', '`t.label` is the tuple element of that label, typed by its declared type',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run(t: (repo: Repo, other: Other)) -> Int {\n  return t.repo.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="Expressions.md 'Explicit Member Expression'")
+case('swift', 'self-in-static-method', '`self.m()` in a static method is the static m of the type',
+     SWW, {'a.swift': 'class Repo {\n  static func make() -> Repo {\n    return Repo()\n  }\n  static func build() -> Repo {\n    return self.make()\n  }\n}\n\nclass Other {\n  static func make() -> Other {\n    return Other()\n  }\n}\n'},
+     [('Repo.build', 'calls', 'Repo.make')], [('Repo.build', 'calls', 'Other.make')],
+     source="Expressions.md 'Self Expression'")
+case('swift', 'swift-tuple-typealias', "a typealias of a tuple type: `p.0` is the tuple's first element type",
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\ntypealias Pair = (Repo, Int)\n\nfunc run(p: Pair) -> Int {\n  return p.0.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="TSPL Types 'Type Identifier'")
+case('swift', 'swift-array-typealias', 'a typealias of `[T]`: `rs[0]` is a T',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\ntypealias Repos = [Repo]\n\nfunc run(rs: Repos) -> Int {\n  return rs[0].find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="TSPL Types 'Type Identifier'")
+case('swift', 'swift-extension-nested-type', 'a type declared in an extension is a nested type: `Outer.Inner` is it',
+     SWW, {'a.swift': 'struct Outer {\n}\n\nextension Outer {\n  struct Inner {\n    func find() -> Int {\n      return 1\n    }\n  }\n}\n\nstruct Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run(i: Outer.Inner) -> Int {\n  return i.find()\n}\n'},
+     [('run', 'calls', 'Outer.Inner.find')], [('run', 'calls', 'Other.find')],
+     source="TSPL Types 'Type Identifier'; TypeCheckType.cpp resolveNestedIdentTypeComponent / lookupMemberType")
+case('swift', 'swift-tuple-index', '`t.0` on a parameter typed `(Repo, Int)` is a Repo',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run(t: (Repo, Int)) -> Int {\n  return t.0.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="TSPL Types 'Tuple Type'")
+case('swift', 'swift-tuple-label', '`t.top` on `(top: Repo, n: Int)` is a Repo',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run(t: (top: Repo, n: Int)) -> Int {\n  return t.top.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="TSPL Types 'Tuple Type'")
+case('swift', 'swift-tuple-result', '`make().r` on a function returning `(r: Repo, n: Int)` is a Repo',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc make() -> (r: Repo, n: Int) {\n  return (Repo(), 1)\n}\n\nfunc run() -> Int {\n  return make().r.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="TSPL Types 'Tuple Type'")
+case('swift', 'swift-function-type-result', 'calling a `() -> Repo` parameter gives a Repo',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run(make: () -> Repo) -> Int {\n  return make().find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="TSPL Types 'Function Type'")
+case('swift', 'swift-nested-array', '`a[0][1]` on `[[Repo]]` is a Repo',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run(a: [[Repo]]) -> Int {\n  return a[0][1].find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="TSPL Types 'Array Type'")
+case('swift', 'swift-array-written-long', '`Array<Repo>` is `[Repo]`: its `first` is an optional Repo',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run(a: Array<Repo>) -> Int {\n  return a.first!.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="TSPL Types 'Array Type'")
+case('swift', 'swift-dictionary-written-long', '`d["a"]!` on `Dictionary<String, Repo>` is a Repo',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run(d: Dictionary<String, Repo>) -> Int {\n  return d["a"]!.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="TSPL Types 'Dictionary Type'")
+case('swift', 'swift-dictionary-subscript-bound', '`if let v = d["x"]` on `[String: Repo]` binds a Repo',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run(d: [String: Repo]) -> Int {\n  if let v = d["x"] {\n    return v.find()\n  }\n  return 0\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="TSPL Types 'Dictionary Type'")
+case('swift', 'swift-dictionary-of-arrays', '`d["a"]![0]` on `[String: [Repo]]` is a Repo',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run(d: [String: [Repo]]) -> Int {\n  return d["a"]![0].find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="TSPL Types 'Dictionary Type'")
+case('swift', 'swift-optional-written-long', '`o!` on `Optional<Repo>` is a Repo',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run(o: Optional<Repo>) -> Int {\n  return o!.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="TSPL Types 'Optional Type'")
+case('swift', 'swift-implicitly-unwrapped', "a `Repo!` parameter's `.find()` is Repo's",
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run(o: Repo!) -> Int {\n  return o.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="TSPL Types 'Implicitly Unwrapped Optional Type'")
+case('swift', 'swift-protocol-composition', 'a call through `P & Q` is the requirement of whichever protocol declares it',
+     SWW, {'a.swift': 'protocol P {\n  func ping() -> Int\n}\n\nprotocol Q {\n  func pong() -> Int\n}\n\nstruct Both: P, Q {\n  func ping() -> Int {\n    return 1\n  }\n\n  func pong() -> Int {\n    return 2\n  }\n}\n\nstruct Dup {\n  func ping() -> Int {\n    return 3\n  }\n\n  func pong() -> Int {\n    return 4\n  }\n}\n\nfunc run(x: P & Q) -> Int {\n  return x.ping() + x.pong()\n}\n'},
+     [('run', 'calls', 'P.ping'), ('run', 'calls', 'Q.pong')], [('run', 'calls', 'Dup.ping'), ('run', 'calls', 'Dup.pong')],
+     source="TSPL Types 'Protocol Composition Type'")
+case('swift', 'swift-opaque-result', "`make().ping()` where `make() -> some P` is P's requirement",
+     SWW, {'a.swift': 'protocol P {\n  func ping() -> Int\n}\n\nprotocol Q {\n  func pong() -> Int\n}\n\nstruct Both: P, Q {\n  func ping() -> Int {\n    return 1\n  }\n\n  func pong() -> Int {\n    return 2\n  }\n}\n\nstruct Dup {\n  func ping() -> Int {\n    return 3\n  }\n\n  func pong() -> Int {\n    return 4\n  }\n}\n\nfunc make() -> some P {\n  return Both()\n}\n\nfunc run() -> Int {\n  return make().ping()\n}\n'},
+     [('run', 'calls', 'P.ping')], [('run', 'calls', 'Dup.ping'), ('run', 'calls', 'Both.ping')],
+     source="TSPL Types 'Opaque Type'", since='5.1')
+case('swift', 'swift-opaque-result-local', 'a `let` assigned a `some P` call is a P',
+     SWW, {'a.swift': 'protocol P {\n  func ping() -> Int\n}\n\nprotocol Q {\n  func pong() -> Int\n}\n\nstruct Both: P, Q {\n  func ping() -> Int {\n    return 1\n  }\n\n  func pong() -> Int {\n    return 2\n  }\n}\n\nstruct Dup {\n  func ping() -> Int {\n    return 3\n  }\n\n  func pong() -> Int {\n    return 4\n  }\n}\n\nfunc make() -> some P {\n  return Both()\n}\n\nfunc run() -> Int {\n  let x = make()\n  return x.ping()\n}\n'},
+     [('run', 'calls', 'P.ping')], [('run', 'calls', 'Dup.ping'), ('run', 'calls', 'Both.ping')],
+     source="TSPL Types 'Opaque Type'", since='5.1')
+case('swift', 'swift-opaque-parameter', "`x: some P`, `x.ping()` is P's requirement",
+     SWW, {'a.swift': 'protocol P {\n  func ping() -> Int\n}\n\nstruct Dup {\n  func ping() -> Int {\n    return 3\n  }\n}\n\nfunc run(x: some P) -> Int {\n  return x.ping()\n}\n'},
+     [('run', 'calls', 'P.ping')], [('run', 'calls', 'Dup.ping')],
+     source="TSPL Types 'Opaque Type'; guide OpaqueTypes 'Opaque Parameter Types'", since='5.7')
+case('swift', 'swift-boxed-protocol', "a call on `any P` (and on `[any P]`'s element) is P's requirement",
+     SWW, {'a.swift': 'protocol P {\n  func ping() -> Int\n}\n\nstruct Dup {\n  func ping() -> Int {\n    return 3\n  }\n}\n\nfunc run(x: any P, xs: [any P]) -> Int {\n  return x.ping() + xs[0].ping()\n}\n'},
+     [('run', 'calls', 'P.ping')], [('run', 'calls', 'Dup.ping')],
+     source="TSPL Types 'Boxed Protocol Type'", since='5.6')
+case('swift', 'swift-type-of-metatype', "`type(of: b).shared()` is the static method of b's type",
+     SWW, {'a.swift': 'class Base {\n  static func shared() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  static func shared() -> Int {\n    return 2\n  }\n}\n\nfunc run(b: Base) -> Int {\n  return type(of: b).shared()\n}\n'},
+     [('run', 'calls', 'Base.shared')], [('run', 'calls', 'Other.shared')],
+     source="TSPL Types 'Metatype Type'")
+case('swift', 'swift-metatype-initializer', "`t.init().find()` on `t: Repo.Type` is Repo's find",
+     SWW, {'a.swift': 'class Repo {\n  required init() {\n  }\n\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run(t: Repo.Type) -> Int {\n  return t.init().find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="TSPL Types 'Metatype Type'")
+case('swift', 'swift-self-result-subclass', 'a `-> Self` method called on a Sub gives a Sub',
+     SWW, {'a.swift': 'class Base {\n  func make() -> Self {\n    return self\n  }\n}\n\nclass Sub: Base {\n  func go() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func go() -> Int {\n    return 2\n  }\n}\n\nfunc run(s: Sub) -> Int {\n  return s.make().go()\n}\n'},
+     [('run', 'calls', 'Sub.go')], [('run', 'calls', 'Other.go')],
+     source="TSPL Types 'Self Type'")
+case('swift', 'swift-self-static-member', "`Self.shared()` in a subclass is the superclass's static method",
+     SWW, {'a.swift': 'class Base {\n  static func shared() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  static func shared() -> Int {\n    return 2\n  }\n}\n\nclass Sub: Base {\n  func run() -> Int {\n    return Self.shared()\n  }\n}\n'},
+     [('Sub.run', 'calls', 'Base.shared')], [('Sub.run', 'calls', 'Other.shared')],
+     source="TSPL Types 'Self Type'")
+case('swift', 'swift-protocol-extension-self', "`Self.make().ping()` in a protocol extension is the protocol's requirements",
+     SWW, {'a.swift': 'protocol Maker {\n  static func make() -> Self\n  func ping() -> Int\n}\n\nstruct Dup {\n  static func make() -> Dup {\n    return Dup()\n  }\n\n  func ping() -> Int {\n    return 2\n  }\n}\n\nextension Maker {\n  func run() -> Int {\n    return Self.make().ping()\n  }\n}\n'},
+     [('Maker.run', 'calls', 'Maker.make'), ('Maker.run', 'calls', 'Maker.ping')], [('Maker.run', 'calls', 'Dup.make'), ('Maker.run', 'calls', 'Dup.ping')],
+     source="TSPL Types 'Self Type'")
+case('swift', 'swift-protocol-inherited-requirement', "`x: R` where `R: P`, `x.ping()` is P's requirement",
+     SWW, {'a.swift': 'protocol P {\n  func ping() -> Int\n}\n\nprotocol R: P {\n  func extra() -> Int\n}\n\nstruct Dup {\n  func ping() -> Int {\n    return 4\n  }\n}\n\nfunc run(x: R) -> Int {\n  return x.ping()\n}\n'},
+     [('run', 'calls', 'P.ping')], [('run', 'calls', 'Dup.ping')],
+     source="TSPL Types 'Type Inheritance Clause'")
+case('swift', 'swift-type-parameter-hides-type', "inside `Box<Item: Sizable>` the name `Item` is the type parameter, not the project's struct `Item`",
+     SWW, {'a.swift': 'protocol Sizable {\n  func size() -> Int\n}\n\nstruct Item {\n  func size() -> Int {\n    return 1\n  }\n}\n\nstruct Box<Item: Sizable> {\n  var value: Item\n\n  func run() -> Int {\n    return value.size()\n  }\n}\n'},
+     [('Box.run', 'calls', 'Sizable.size')], [('Box.run', 'calls', 'Item.size')],
+     source="TSPL 'Generic Parameter Clause'; TypeCheckType.cpp resolveTypeInContext (GenericTypeParamDecl)")
+case('swift', 'swift-generic-result-by-argument', '`first(xs)` with `xs: [Repo]` and `first<T>(_ xs: [T]) -> T` is a Repo',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc first<T>(_ xs: [T]) -> T {\n  return xs[0]\n}\n\nfunc run(xs: [Repo]) -> Int {\n  return first(xs).find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="TSPL 'Generic Parameter Clause'")
+case('swift', 'swift-extension-where-bound', "in `extension Stack where Element: Sizable`, `items[0].size()` is Sizable's",
+     SWW, {'a.swift': 'protocol Sizable {\n  func size() -> Int\n}\n\nstruct Item {\n  func size() -> Int {\n    return 1\n  }\n}\n\nstruct Stack<Element> {\n  var items: [Element] = []\n}\n\nextension Stack where Element: Sizable {\n  func run() -> Int {\n    return items[0].size()\n  }\n}\n'},
+     [('Stack.run', 'calls', 'Sizable.size')], [('Stack.run', 'calls', 'Item.size')],
+     source="TSPL 'Generic Where Clauses'")
+case('swift', 'swift-method-where-bound', "`func run() -> Int where T: Sizable` makes `v.size()` Sizable's",
+     SWW, {'a.swift': 'protocol Sizable {\n  func size() -> Int\n}\n\nstruct Item {\n  func size() -> Int {\n    return 1\n  }\n}\n\nstruct Wrapper<T> {\n  var v: T\n\n  func run() -> Int where T: Sizable {\n    return v.size()\n  }\n}\n'},
+     [('Wrapper.run', 'calls', 'Sizable.size')], [('Wrapper.run', 'calls', 'Item.size')],
+     source="TSPL 'Generic Where Clauses'")
+case('swift', 'swift-same-type-requirement', "`where A == Tag`: `a.size()` is Tag's",
+     SWW, {'a.swift': 'struct Tag {\n  func size() -> Int {\n    return 9\n  }\n}\n\nstruct Item {\n  func size() -> Int {\n    return 1\n  }\n}\n\nfunc run<A>(a: A) -> Int where A == Tag {\n  return a.size()\n}\n'},
+     [('run', 'calls', 'Tag.size')], [('run', 'calls', 'Item.size')],
+     source="TSPL 'Generic Where Clauses'")
+case('swift', 'swift-associated-same-type', '`where C.Element == Thing`: `c.get()` gives a Thing',
+     SWW, {'a.swift': 'protocol Container {\n  associatedtype Element\n  func get() -> Element\n}\n\nstruct Thing {\n  func ping() -> Int {\n    return 1\n  }\n}\n\nstruct Other {\n  func ping() -> Int {\n    return 2\n  }\n}\n\nfunc run<C: Container>(c: C) -> Int where C.Element == Thing {\n  return c.get().ping()\n}\n'},
+     [('run', 'calls', 'Thing.ping')], [('run', 'calls', 'Other.ping')],
+     source="TSPL 'Generic Where Clauses'; guide Generics 'Generic Where Clauses'")
+case('swift', 'swift-generic-overload-by-constraint', '`use(a)` with `a: A` where `A: P` is `use<T: P>`, not `use<T: Q>`',
+     SWW, {'a.swift': 'protocol P {\n  func ping() -> Int\n}\n\nprotocol Q {\n  func pong() -> Int\n}\n\nstruct A: P {\n  func ping() -> Int {\n    return 1\n  }\n}\n\nstruct B: Q {\n  func pong() -> Int {\n    return 1\n  }\n}\n\nfunc use<T: P>(_ x: T) -> Int {\n  return x.ping()\n}\n\nfunc use<T: Q>(_ x: T) -> Int {\n  return x.pong()\n}\n\nfunc run(a: A) -> Int {\n  return use(a)\n}\n'},
+     [('run', 'calls', 'a.swift:use@21')], [('run', 'calls', 'a.swift:use@25')],
+     source="TSPL 'Generic Where Clauses'")
+case('swift', 'swift-extension-overload-by-where', "`s.name()` on `Stack<A>` with `A: P` is the `where Element: P` extension's",
+     SWW, {'a.swift': 'protocol P {\n}\n\nprotocol Q {\n}\n\nstruct A: P {\n}\n\nstruct B: Q {\n}\n\nstruct Stack<Element> {\n}\n\nextension Stack where Element: P {\n  func name() -> Int {\n    return 1\n  }\n}\n\nextension Stack where Element: Q {\n  func name() -> Int {\n    return 2\n  }\n}\n\nfunc run(s: Stack<A>) -> Int {\n  return s.name()\n}\n'},
+     [('run', 'calls', 'a.swift:Stack.name@17')], [('run', 'calls', 'a.swift:Stack.name@23')],
+     source="TSPL 'Generic Where Clauses'")
+case('swift', 'swift-generic-argument-in-array', '`b[0].v` on `[Box<Repo>]` is a Repo',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nstruct Box<T> {\n  var v: T\n}\n\nfunc run(b: [Box<Repo>]) -> Int {\n  return b[0].v.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="TSPL 'Generic Argument Clause'")
+case('swift', 'swift-generic-member-local', '`let x = b.v` on `Box<Repo>` is a Repo',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nstruct Box<T> {\n  var v: T\n}\n\nfunc run(b: Box<Repo>) -> Int {\n  let x = b.v\n  return x.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="TSPL 'Generic Argument Clause'")
+case('swift', 'swift-generic-extension-element', '`s.twice()` on `Stack<Repo>`, `twice() -> Element` from an extension, is a Repo',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nstruct Stack<Element> {\n  var items: [Element] = []\n\n  func top() -> Element {\n    return items[0]\n  }\n}\n\nextension Stack {\n  func twice() -> Element {\n    return top()\n  }\n}\n\nfunc run(s: Stack<Repo>) -> Int {\n  return s.twice().find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="guide Generics 'Extending a Generic Type'")
+case('swift', 'swift-dependent-member-type', '`C.Element` names `Container.Element`, never a struct `Element`',
+     SWW, {'a.swift': 'protocol Container {\n  associatedtype Element\n}\n\nstruct Element {\n}\n\nfunc run<C: Container>(c: C, e: C.Element) {\n}\n'},
+     [('run', 'references', 'Container.Element')], [('run', 'references', 'a.swift:Element@5')],
+     source="guide Generics 'Associated Types'; TypeCheckType.cpp resolveDependentMemberType")
+case('swift', 'swift-subscript-declared-result', '`s[0]` on a type with `subscript(i: Int) -> Thing` is a Thing',
+     SWW, {'a.swift': 'struct Thing {\n  func ping() -> Int {\n    return 1\n  }\n}\n\nstruct Other {\n  func ping() -> Int {\n    return 2\n  }\n}\n\nstruct Store {\n  subscript(i: Int) -> Thing {\n    return Thing()\n  }\n}\n\nfunc run(s: Store) -> Int {\n  return s[0].ping()\n}\n'},
+     [('run', 'calls', 'Thing.ping')], [('run', 'calls', 'Other.ping')],
+     source="guide Generics 'Generic Subscripts'")
+case('swift', 'swift-set-for-in', 'a `for` variable over `Set<Repo>` is a Repo',
+     SWW, {'a.swift': 'class Repo: Hashable {\n  static func == (a: Repo, b: Repo) -> Bool {\n    return true\n  }\n\n  func hash(into h: inout Hasher) {\n  }\n\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run(s: Set<Repo>) {\n  for r in s {\n    _ = r.find()\n  }\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="guide CollectionTypes 'Iterating Over a Set'")
+case('swift', 'swift-dictionary-for-pairs', '`for (_, v) in d` over `[String: Repo]` binds v as a Repo',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run(d: [String: Repo]) -> Int {\n  for (_, v) in d {\n    _ = v.find()\n  }\n  return 0\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="guide CollectionTypes 'Iterating Over a Dictionary'")
+case('swift', 'swift-empty-array-initializer', '`var xs = [Repo]()`: `xs[0]` is a Repo',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run() -> Int {\n  var xs = [Repo]()\n  return xs[0].find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="guide CollectionTypes 'Creating an Empty Array'")
+case('swift', 'swift-array-literal-element', '`let xs = [Repo()]`: `xs[0]` is a Repo',
+     SWW, {'a.swift': 'class Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nclass Other {\n  func find() -> Int {\n    return 2\n  }\n}\n\nfunc run() -> Int {\n  let xs = [Repo()]\n  return xs[0].find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="guide CollectionTypes 'Creating an Array with an Array Literal'")
+case('swift', 'swift-nested-type-hides-global', "a type nested in `Svc` hides the module's `Repo` inside `Svc`",
+     SWW, {'a.swift': 'struct Repo {\n  func find() -> Int {\n    return 1\n  }\n}\n\nstruct Svc {\n  struct Repo {\n    func find() -> Int {\n      return 2\n    }\n  }\n\n  func run(r: Repo) -> Int {\n    return r.find()\n  }\n}\n'},
+     [('Svc.run', 'calls', 'a.swift:Svc.Repo.find@9')], [('Svc.run', 'calls', 'a.swift:Repo.find@2')],
+     source='TypeCheckType.cpp resolveTopLevelIdentTypeComponent / lookupUnqualifiedType')
+case('swift', 'inherited-nested-type', 'a type written in a subclass can be a type nested in its superclass, ahead of a top-level type of the same name',
+     SWW, {'a.swift': 'class Base {\n    struct Item { func ping() -> Int { 1 } }\n}\nclass Sub: Base {\n    func run(x: Item) -> Int { x.ping() }\n}\nstruct Item { func ping() -> Int { 2 } }\n'},
+     [('Sub.run', 'calls', 'Base.Item.ping')], [('Sub.run', 'calls', 'a.swift:Item.ping@7')],
+     source="Types.md 'Type Identifier'; TypeCheckType.cpp resolveTypeInContext / member type lookup through superclass")
+
+
 def _run_scip(cases: list[dict[str, Any]], jobs: int) -> dict[str, dict[str, Any]]:
     def index(c: dict[str, Any]) -> tuple[str, dict[str, Any] | str]:
         tmp = tempfile.mkdtemp(prefix="conformance-")
