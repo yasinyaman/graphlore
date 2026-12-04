@@ -1,13 +1,14 @@
 # The native engine
 
 `engine/` is graphlore's own extractor: a Rust library, shipped as the Python
-package `graphlore-engine`, that walks a project and writes a
-graphify-compatible `graph.json`. It is graphlore's default extractor
-(`GRAPHLORE_ENGINE=auto`, the `engine` extra, see
-[configuration](configuration.md#the-native-engine)); the graphify CLI is the
-deprecated fallback when the engine is not installed, and goes in the next
-release. This page says what the engine does, how it compares with graphify on
-real code, and what is left before graphify can go.
+package `graphlore-engine`, that walks a project and writes `graph.json` (in
+the node-link shape graphify's had, so the keys read the same). It is
+graphlore's only extractor and a dependency of graphlore
+([configuration](configuration.md#the-native-engine)): the graphify CLI, which
+built the graph before 0.9.0, is no longer run, and a graph it wrote is no
+longer read. This page says what the engine does, how it compared with
+graphify on real code while it replaced it (each comparison carries its date
+and versions), and what is left after graphify.
 
 ## What it extracts
 
@@ -2645,15 +2646,18 @@ roadmap below, release B).
    - **B (done in 0.9.0):** graphify goes: `_run_cli`, the `graphify`
      extra, `graphlore_add`, `mode`, `no_viz` and `GRAPHLORE_BIN`;
      `graphlore-engine` is a dependency of graphlore. Builds write
-     `graphlore-out/` and `.graphlore_labels.json`; a `graphify-out/` graph
-     is still read, and the first build moves the folder to `graphlore-out/`
-     (cache, communities and names kept; left in place when git tracks it).
-   - **C (done):** what read graphify's graphs went: `resolve.py`'s added
-     edges, `ImportChecker`'s rejection of name-resolved imports, the
-     `graphify-out/`, `.graphify_labels.json` and `GRAPHIFY_*` fallbacks.
+     `graphlore-out/` and `.graphlore_labels.json`. In 0.9.0 itself a
+     `graphify-out/` graph was still read, and the first build moved the
+     folder to `graphlore-out/`.
+   - **C (done, in the release after 0.9.0):** what read graphify's graphs
+     went: `resolve.py`'s added edges, `ImportChecker`'s rejection of
+     name-resolved imports, the `graphify-out/`, `.graphify_labels.json` and
+     `GRAPHIFY_*` fallbacks. Only the engine's `graphlore-out/graph.json` is
+     read.
 
-   graphify stays a tool of the benchmarks only (`compare_engines.py`,
-   `verify_graphify.py`, `polyglot.py --engine graphify`), never a dependency.
+   graphify stays a tool of two benchmarks only (`compare_engines.py`,
+   `verify_graphify.py`, which read its graph.json themselves), never a
+   dependency; the audit (`polyglot.py`) reads native graphs only.
 
 ### After graphify
 

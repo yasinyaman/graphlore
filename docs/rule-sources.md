@@ -17,7 +17,7 @@ then implemented. Running on repositories stays, as the test that the rules
 were read right, not as the way to find them.
 
 - [`docs/resolution-rules.md`](resolution-rules.md) is the checklist as it
-  stands (510 cases); [`docs/native-engine.md`](native-engine.md) has the
+  stands (1506 cases, 510 when this plan was written); [`docs/native-engine.md`](native-engine.md) has the
   measurements.
 - `benchmarks/rule_sources.py` fetches what this document names.
 

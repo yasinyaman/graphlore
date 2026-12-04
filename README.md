@@ -13,9 +13,9 @@ imports form cycles, which route reaches which handler, which code shares
 state without calling each other.** Each answer is one reply under a token
 budget, with `file:line` on every row. It complements a language server and a
 client's built-in code search, which answer one symbol at a time. graphlore
-builds the graph with its own extractor (Rust and tree-sitter, 14 languages),
-still reads one built by [Graphify](https://github.com/Graphify-Labs/graphify), and joins every node to its real
-`start..end` source span (Python via `ast`, other languages via tree-sitter).
+builds the graph with its own extractor (Rust and tree-sitter, 14 languages)
+and joins every node to its real `start..end` source span (Python via `ast`,
+other languages via tree-sitter).
 
 - **Find code by what it does.** `graphlore_locate("where are failed requests retried?")`
   returns the enclosing symbol, its neighborhood and similar-but-unconnected
@@ -209,14 +209,14 @@ duplicated code).
 
 ### How is it different from Graphify's own MCP server?
 
-graphlore builds its own graph (its native engine, in Rust), so it does not
-need graphify installed, and it reads a graph Graphify built too. Graphify's embedded server has graph navigation,
-token-budgeted subgraphs, an HTTP transport and multi-project serving, which
-graphlore lacks. graphlore adds the span engine and
-what it makes possible: semantic `locate` joined to the enclosing symbol,
-source hydration (`fetch`, `skeleton`), route and package-API extraction,
-cosmetic-vs-structural freshness, and calls through a module object
-(`mod.func()`) that the graph leaves out. Prefer one server per project.
+graphlore builds its own graph (its native engine, in Rust): it does not need
+[Graphify](https://github.com/Graphify-Labs/graphify) installed, and it does
+not read a graph Graphify built. Graphify's embedded server has graph
+navigation, token-budgeted subgraphs, an HTTP transport and multi-project
+serving, which graphlore lacks. graphlore adds the span engine and what it
+makes possible: semantic `locate` joined to the enclosing symbol, source
+hydration (`fetch`, `skeleton`), route and package-API extraction, and
+cosmetic-vs-structural freshness. Prefer one server per project.
 → [How graphlore works](https://github.com/yasinyaman/graphlore/blob/master/docs/concepts.md)
 
 ### Does it replace grep?
