@@ -179,6 +179,17 @@ All notable changes to this project are documented here. The format is based on
   project for legacy route-only files.
 
 ### Fixed
+- **`graphlore_package_apis` without `package=` fits the 35,000-character
+  reply limit.** A row listed its `symbols` and `qualified_paths` whole,
+  whatever `limit` said: 47 KB for `limit=1` in zod's own repository, where
+  235 files import `zod` by name (44 KB of it the one row's qualified paths),
+  and nothing said a list was long. The reply is now measured as the
+  `package=` form is and each row's lists are cut until it fits, the paths
+  first, keeping the ones most files use: a cut row carries
+  `symbols_left_out` and `qualified_paths_left_out`, the reply `packages_cut`,
+  `truncated` and a `hint` (pass `package=` for one, or narrow with `scope=`).
+  A larger `limit` is a larger budget, and a reply that already fit is
+  unchanged. The polyglot audit raised it as `REPLY-TOO-LARGE`.
 - **Rust graphs no longer regress against the published engine 0.5.81**
   (native engine 0.5.82). On ripgrep, read against
   rust-analyzer's SCIP index, precision is back to 99.7% (it had fallen to

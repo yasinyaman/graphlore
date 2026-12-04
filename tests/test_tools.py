@@ -3800,6 +3800,57 @@ def test_package_apis_detail_fits_the_reply_budget(tmp_path, monkeypatch):
     assert len(more["symbol_files"]) > len(listed)
 
 
+def test_package_apis_list_fits_the_reply_budget(tmp_path, monkeypatch):
+    """With no `package=`, a row listed its `qualified_paths` whole: 47 KB for
+    `limit=1` on zod, whose own name 235 of its files import. Each row's lists
+    are cut to what most files use until the reply fits, and the row says what
+    it left out."""
+    nodes = []
+    for i in range(60):
+        uses = [f"bigpkg.some_rather_long_submodule_{i:02}.a_function_named_{k:02}()"
+                for k in range(40)]
+        body = "import bigpkg\nimport small\nbigpkg.core.everywhere()\nsmall.one()\n"
+        (tmp_path / f"m{i:02}.py").write_text(body + "\n".join(uses) + "\n", encoding="utf-8")
+        nodes.append({"id": f"n{i}", "label": f"n{i}", "file": f"m{i:02}.py", "line": 1})
+    _write_graph(tmp_path, {"nodes": nodes, "edges": []})
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    server._API_CACHE.clear()
+    server._GRAPH_CACHE.clear()
+
+    # asked for everything, everything is listed, with no mark of a cut
+    whole = json.loads(server.graphlore_package_apis(limit=10 ** 6, as_json=True))
+    big = next(p for p in whole["packages"] if p["package"] == "bigpkg")
+    assert len(big["qualified_paths"]) == 60 * 40 + 1 and whole["truncated"] is False
+    assert "packages_cut" not in whole and "qualified_paths_left_out" not in big
+    assert len(json.dumps(whole)) > 100_000
+
+    for kw in ({"limit": 1}, {}):
+        out = server.graphlore_package_apis(as_json=True, **kw)
+        text = server.graphlore_package_apis(**kw)
+        assert len(out) <= 35_000 and len(text) <= 35_000, (kw, len(out), len(text))
+        data = json.loads(out)
+        row = data["packages"][0]
+        assert row["package"] == "bigpkg" and row["file_count"] == 60
+        kept = row["qualified_paths"]
+        assert row["qualified_paths_left_out"] == 60 * 40 + 1 - len(kept) > 0
+        assert "bigpkg.core.everywhere" in kept            # what most files use is kept
+        assert kept == sorted(kept) and set(kept) <= set(big["qualified_paths"])
+        assert row["symbols"] == big["symbols"] and row["symbols_left_out"] == 0
+        assert data["truncated"] is True and data["packages_cut"] == 1
+        assert "package=" in data["hint"] and "qualified_paths_left_out" in data["hint"]
+        assert "cut to fit the reply" in text and "package=" in text
+    # a row that fits is as it was
+    both = json.loads(server.graphlore_package_apis(as_json=True))
+    assert both["packages"][1] == {"package": "small", "file_count": 60, "symbols": ["one"],
+                                   "qualified_paths": ["small.one"]}
+    assert "limit" not in both["hint"]                     # no package was left out
+    one = json.loads(server.graphlore_package_apis(limit=1, as_json=True))
+    assert "Raise limit" in one["hint"] and one["total"] == 2
+    # a larger limit is a larger budget, and lists more
+    more = json.loads(server.graphlore_package_apis(limit=200, as_json=True))
+    assert len(more["packages"][0]["qualified_paths"]) > len(both["packages"][0]["qualified_paths"])
+
+
 def test_package_apis_unknown_package_lists_known(tmp_path, monkeypatch):
     _api_project(tmp_path, monkeypatch)
     out = server.graphlore_package_apis(package="django")
