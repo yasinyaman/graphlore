@@ -64,7 +64,7 @@ breaks) is one call away.
 
 | Project | License | Built on | Notes from its page |
 |---|---|---|---|
-| graphlore | MIT | Rust engine (tree-sitter) + Python server | 14 languages; 34 tools (12 by default); `graphlore review` and a GitHub Action; no model, no network needed |
+| graphlore | MIT | Rust engine (tree-sitter) + Python server | 14 languages; 33 tools (12 by default); `graphlore review` and a GitHub Action; no model, no network needed |
 | [codebase-memory-mcp](https://github.com/DeusData/codebase-memory-mcp) | MIT | C, tree-sitter | 17 MCP tools; 164 languages by its badge; "follow a call across services"; indexing and queries "need no hosted service or API key"; a paper, [arXiv:2603.27277](https://arxiv.org/abs/2603.27277) |
 | [GitNexus](https://github.com/abhigyanpatwari/GitNexus) | PolyForm Noncommercial 1.0.0 | graph database | `analyze` "registers Claude Code hooks" and writes context files; a unified multi-repository graph is listed under its enterprise offer |
 | [Serena](https://github.com/oraios/serena) | GPL-3.0-or-later (its SolidLSP part MIT) | language servers (or a paid JetBrains backend) | symbol-level reading **and editing** (replace a symbol's body, insert, safe delete) and a memory system |
