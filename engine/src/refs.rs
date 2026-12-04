@@ -2578,6 +2578,36 @@ fn java_type_bounds(n: Node, src: &[u8], names: &[String]) -> Vec<Vec<Vec<String
     out
 }
 
+/// Kotlin `<T : A>` and `where T : A, T : B`: every bound of each type
+/// parameter, in the order written.
+fn kotlin_type_bounds(n: Node, src: &[u8], names: &[String]) -> Vec<Vec<Vec<String>>> {
+    let mut out = vec![Vec::new(); names.len()];
+    let mut add = |pair: Node| {
+        let ks = kids(pair);
+        let Some(name) = ks.first().filter(|c| c.kind_str() == "type_identifier") else {
+            return;
+        };
+        let Some(i) = names.iter().position(|x| *x == text(*name, src)) else { return };
+        for b in ks.iter().skip(1) {
+            if let Some(path) = first_type(*b, src).filter(|p| !p.is_empty()) {
+                out[i].push(path);
+            }
+        }
+    };
+    for c in kids(n) {
+        match c.kind_str() {
+            "type_parameters" => {
+                kids(c).into_iter().filter(|p| p.kind_str() == "type_parameter").for_each(&mut add)
+            }
+            "type_constraints" => {
+                kids(c).into_iter().filter(|p| p.kind_str() == "type_constraint").for_each(&mut add)
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 /// Rust defaults of a declaration's type parameters, in declaration order.
 fn rust_type_defaults(n: Node, src: &[u8]) -> Vec<Option<Vec<String>>> {
     n.by_field("type_parameters")
@@ -6305,6 +6335,9 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 } else if java {
                     facts.defs[di].type_bounds_all =
                         java_type_bounds(n, src, &facts.defs[di].type_params);
+                } else if facts.lang == Some(crate::lang::Lang::Kotlin) {
+                    facts.defs[di].type_bounds_all =
+                        kotlin_type_bounds(n, src, &facts.defs[di].type_params);
                 }
                 if rust {
                     facts.defs[di].type_defaults = rust_type_defaults(n, src);
@@ -6408,6 +6441,9 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 } else if java {
                     facts.defs[di].type_bounds_all =
                         java_type_bounds(n, src, &facts.defs[di].type_params);
+                } else if facts.lang == Some(crate::lang::Lang::Kotlin) {
+                    facts.defs[di].type_bounds_all =
+                        kotlin_type_bounds(n, src, &facts.defs[di].type_params);
                 }
                 // Go `func (b Box[U]) Go(u U)`: the receiver's type arguments
                 // are the method's names for the type's parameters (bounded
@@ -8495,6 +8531,30 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             push(&mut refs, n, RefKind::New, vec![head.to_string()], "constructor", None);
             if let Some(r) = refs.get_mut(at) {
                 r.args = passed.and_then(|n| u8::try_from(n).ok());
+            }
+        }
+        // Kotlin `constructor() : super("abc")` / `: this(1)`: the base's
+        // constructor, or another of the class itself; `UP('^')` in an enum
+        // class the enum's
+        if facts.lang == Some(crate::lang::Lang::Kotlin)
+            && matches!(n.kind_str(), "constructor_delegation_call" | "enum_entry")
+        {
+            let list = kids(n).into_iter().find(|c| c.kind_str() == "value_arguments");
+            if n.kind_str() == "constructor_delegation_call" || list.is_some() {
+                let head = if n.kind_str() == "constructor_delegation_call"
+                    && text(n, src).trim_start().starts_with("super")
+                {
+                    "super"
+                } else {
+                    "self"
+                };
+                let at = refs.len();
+                push(&mut refs, n, RefKind::New, vec![head.to_string()], "constructor", None);
+                if let Some(r) = refs.get_mut(at) {
+                    let hints = arg_facts_of(list, 0, src);
+                    r.args = u8::try_from(hints.len()).ok();
+                    r.hints = hints;
+                }
             }
         }
         // Java `LOW(1)` in an enum: the enum's constructor the arguments

@@ -2942,6 +2942,48 @@ impl<'a> Project<'a> {
                     }
                 }
             }
+            // Kotlin `fun <T : Number> write(x: T)`: a literal fits a type
+            // parameter only where every bound the library defines takes it
+            if self.files.decl(c.0).lang() == Some(Lang::Kotlin) && param.ty.len() == 1 {
+                if let Some(i) = def.type_params.iter().position(|p| *p == param.ty[0]) {
+                    use crate::facts::Arg;
+                    let takes: &[&str] = match a.kind {
+                        Arg::Str => &["CharSequence", "String", "Comparable", "Any"],
+                        Arg::Int => {
+                            &["Number", "Int", "Long", "Short", "Byte", "Comparable", "Any"]
+                        }
+                        Arg::Num => &["Number", "Double", "Float", "Comparable", "Any"],
+                        Arg::Bool => &["Boolean", "Comparable", "Any"],
+                        Arg::Char => &["Char", "Comparable", "Any"],
+                        _ => &[],
+                    };
+                    let known = [
+                        "CharSequence",
+                        "String",
+                        "Comparable",
+                        "Any",
+                        "Number",
+                        "Int",
+                        "Long",
+                        "Short",
+                        "Byte",
+                        "Double",
+                        "Float",
+                        "Boolean",
+                        "Char",
+                    ];
+                    let bounds = def.type_bounds_all.get(i).cloned().unwrap_or_default();
+                    let out = !takes.is_empty()
+                        && bounds.iter().any(|b| {
+                            b.len() == 1
+                                && known.contains(&b[0].as_str())
+                                && !takes.contains(&b[0].as_str())
+                        });
+                    if out {
+                        return None;
+                    }
+                }
+            }
             // (only for a literal: a C# type of the project can convert to a
             // predefined one through an `implicit operator`)
             let literal = !matches!(a.kind, crate::facts::Arg::Path(_));
@@ -9023,7 +9065,8 @@ impl<'a> Project<'a> {
         // members of every constraint, including constraints reached through
         // another type parameter.
         if (fam == Family::CSharp
-            || (fam == Family::Jvm && self.files.decl(f).lang() == Some(Lang::Java)))
+            || (fam == Family::Jvm
+                && matches!(self.files.decl(f).lang(), Some(Lang::Java | Lang::Kotlin))))
             && rest.len() == 1
             && !bases
         {
@@ -15654,6 +15697,16 @@ fn resolve_file(
                     });
                 }
             }
+        }
+        // Kotlin `constructor() : super("abc")`: a secondary constructor
+        // picked is what the delegation calls, not the class
+        if kotlin
+            && r.kind == RefKind::New
+            && r.context == "constructor"
+            && matches!(r.path.as_slice(), [h] if h == "super" || h == "self")
+            && picked.is_some()
+        {
+            continue;
         }
         out.edges.push(EdgeOut {
             source: src,

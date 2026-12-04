@@ -8844,7 +8844,7 @@ case('kotlin', 'supertype-sees-nested', "a nested class's supertype written by a
      source="declarations.md 'Class declaration' (supertype specifiers) and 'Classifier declaration scopes'")
 case('kotlin', 'secondary-constructor-super', "`constructor() : super(1)` calls the superclass's constructor, not a top-level function named like it",
      KTW, {'src/app/A.kt': 'package app\n\nopen class Base(val n: Int)\n\nclass Secondary : Base {\n    constructor() : super(1)\n}\n', 'src/app/F.kt': 'package app\n\nfun Base(n: Long): Int = 0\n'},
-     [('Secondary', 'calls', 'src/app/A.kt:Base')], [('Secondary', 'calls', 'src/app/F.kt:Base')],
+     [('Secondary.constructor', 'calls', 'src/app/A.kt:Base')], [('Secondary.constructor', 'calls', 'src/app/F.kt:Base')],
      source="declarations.md 'Constructor declaration'")
 case('kotlin', 'inner-sees-outer-member', "an unqualified call in an inner class is the outer class's member, before a top-level function",
      KTW, {'src/app/A.kt': 'package app\n\nfun helper(): Int = 1\n\nclass Outer {\n    fun helper(): Int = 2\n\n    inner class Inner {\n        fun run(): Int = helper()\n    }\n}\n'},

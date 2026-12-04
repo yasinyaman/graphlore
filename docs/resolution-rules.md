@@ -25,8 +25,8 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-04 with graphlore-engine 0.5.82: **2260 of 2310 rules hold**
-(356 of the first 406 with 0.5.45); the 50 that do not are Kotlin's, the open
+Measured 2026-12-04 with graphlore-engine 0.5.82: **2267 of 2310 rules hold**
+(356 of the first 406 with 0.5.45); the 43 that do not are Kotlin's, the open
 cases of its sweep (the specification and the K2 resolver read section by
 section). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
@@ -1229,7 +1229,7 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | after `if (!(o instanceof T v)) return;` the name v is the pattern variable for the rest of the block | `java-pattern-variable-after-negated-if` | 16– | yes |
 | a later resource's initializer sees the earlier resource variable, hiding a field of its name | `java-resource-seen-by-later-resource` | – | yes |
 
-### kotlin (318 of 368)
+### kotlin (325 of 368)
 
 Kotlin Language Specification, 'Scopes and identifiers', 'Overload resolution' (receivers).
 
@@ -1352,7 +1352,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | a companion's members are reached through the class, through `C.CO` and through `C.Companion` | `named-companion` | – | yes |
 | inside a class, a nested class's bare name means the nested class, not a top-level class of that name | `nested-class-shadows-top-level` | – | yes |
 | a nested class's supertype written by a bare name is the sibling nested class, not a top-level class of that name | `supertype-sees-nested` | – | yes |
-| `constructor() : super(1)` calls the superclass's constructor, not a top-level function named like it | `secondary-constructor-super` | – | **no**: no Secondary -calls-> src/app/A.kt:Base |
+| `constructor() : super(1)` calls the superclass's constructor, not a top-level function named like it | `secondary-constructor-super` | – | yes |
 | an unqualified call in an inner class is the outer class's member, before a top-level function | `inner-sees-outer-member` | – | yes |
 | a nested class's unqualified call finds the outer class's companion member before a top-level function | `nested-sees-outer-companion` | – | yes |
 | a class that inherits an interface `by` a value has the interface's members | `inheritance-delegation-member` | – | yes |
@@ -1362,7 +1362,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | `Motor.make()` through an alias is the aliased class's companion member, not a top-level function | `typealias-companion` | – | yes |
 | a parameterized alias passes its type argument on to the aliased generic type | `typealias-generic` | – | yes |
 | `fun <Item : Repo> f(i: Item)`: `Item` is the type parameter, so `i.find()` is Repo's | `type-parameter-shadows-class` | – | yes |
-| a value of a type parameter bounded by two types in a `where` clause has both types' members | `where-bounds` | – | **no**: no run -calls-> Named.label |
+| a value of a type parameter bounded by two types in a `where` clause has both types' members | `where-bounds` | – | yes |
 | `write(b = 1)` is the overload with a parameter `b` | `named-arguments-pick-overload` | – | yes |
 | `write("x")` is the overload with no parameter to default, not the one with a default | `non-default-before-default` | – | yes |
 | the elements of a vararg parameter have the declared element type | `vararg-is-an-array` | – | yes |
@@ -1381,7 +1381,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | a default value naming an earlier parameter does not read the top-level property of that name | `default-value-is-an-earlier-parameter` | – | yes |
 | a call in a method's default value is the class's member, before a top-level function | `default-value-call-is-a-member` | – | **no**: no Holder.run -calls-> Holder.tick |
 | a primary constructor's default value calls the top-level function, not a member of the class being built | `constructor-default-is-outside-the-instance` | – | yes |
-| an enum entry with arguments is a construction of the enum, not a call of a top-level function of its name | `enum-entry-calls-the-constructor` | – | **no**: no Dir.UP -calls-> Dir |
+| an enum entry with arguments is a construction of the enum, not a call of a top-level function of its name | `enum-entry-calls-the-constructor` | – | yes |
 | a bare call in an enum entry's body is a member of the enum class, before a top-level function | `enum-entry-body-sees-the-enum-member` | – | yes |
 | a member the companion object inherits is called through the class's name | `companion-inherited-member-through-class-name` | – | yes |
 | `Alias(args)` constructs the aliased class | `typealias-constructor-call` | – | yes |
@@ -1405,7 +1405,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | a member inherited from Holder<Item> has type Item | `kotlin-generic-supertype-argument` | – | yes |
 | outside class Box<T>, the name T is the top-level class T | `kotlin-type-parameter-only-in-its-declaration` | – | yes |
 | inside Box<Item : Other> the type Item is the parameter, bounded by Other | `kotlin-class-type-parameter-bound` | – | yes |
-| a value of type T with two bounds has both bounds' members | `kotlin-bounds-in-where-clause` | – | **no**: no run -calls-> Sized.size |
+| a value of type T with two bounds has both bounds' members | `kotlin-bounds-in-where-clause` | – | yes |
 | for <T : Item, U : T> a U value has Item's members | `kotlin-bound-is-another-type-parameter` | – | yes |
 | in fun <T : Item> run(t: T), t.size() is Item's, not the class T's | `kotlin-function-type-parameter-bound` | – | yes |
 | Helper() in a subclass is the nested Base.Helper, not the top-level Helper | `kotlin-inherited-nested-class` | – | yes |
@@ -1456,7 +1456,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | w(b = 1) skips the member w(a) for the top-level w(b) | `named-argument-filters-scope` | – | **no**: no Log.run -calls-> src/app/A.kt:w has Log.run -calls-> Log.w |
 | l.w(1) { 2 } is the overload with a function as last parameter | `trailing-lambda-picks-overload` | – | yes |
 | b.get<Int>("x") is the generic get, not the more specific non-generic one | `type-arguments-pick-generic` | – | **no**: no run -calls-> src/app/A.kt:Box.get@4 has run -calls-> src/app/A.kt:Box.get@6 |
-| constructor() : super("abc") calls Base's secondary constructor | `delegating-constructor` | – | **no**: no Child.constructor -calls-> Base.constructor |
+| constructor() : super("abc") calls Base's secondary constructor | `delegating-constructor` | – | yes |
 | Box(1) inside Outer is the nested class's constructor, not the top-level class's | `nested-class-before-top-level-constructor` | – | yes |
 | Box(1) after a local class Box is the local class's constructor | `local-class-constructor` | – | yes |
 | o.In(1) is the inner class of o's type, not a top-level class In | `inner-constructor-through-receiver` | – | yes |
@@ -1467,7 +1467,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | super.g() with two supertypes is the one that declares g | `kotlin-super-picks-the-one-supertype-with-the-member` | – | yes |
 | only the overload whose parameters the arguments fill is applicable | `overload-by-argument-count` | – | yes |
 | only the overload whose parameter type the argument fits is applicable | `overload-by-argument-type` | – | yes |
-| a candidate whose type parameter's bound the argument does not satisfy is not applicable | `type-parameter-bound-filters-candidates` | – | **no**: has run -calls-> src/app/A.kt:Log.write@4 |
+| a candidate whose type parameter's bound the argument does not satisfy is not applicable | `type-parameter-bound-filters-candidates` | – | yes |
 | a trailing lambda is the last parameter, so a candidate whose last parameter is not a function is not applicable | `trailing-lambda-is-the-last-parameter` | – | yes |
 | the candidate that could forward its arguments to the other, and not conversely, is the more specific | `most-specific-forwards-all-parameters` | – | yes |
 | an integer literal given to overloads on built-in integer types picks Int | `integer-literal-prefers-int` | – | **no**: has run -calls-> src/app/A.kt:Log.write@4 |
@@ -1577,7 +1577,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | in a lambda given as `Repo.() -> Unit`, an unqualified name is a member of the Repo receiver | `lambda-receiver-of-user-function` | – | yes |
 | `Type::member` and `value::member` name the member of that type | `member-reference` | – | **no**: no run -references-> Repo.find |
 | `x ?: default` of a `T?` and a T is a T | `elvis-value` | – | yes |
-| a type parameter with several bounds has the members of every bound | `multiple-bounds-members` | – | **no**: no run -calls-> B.b |
+| a type parameter with several bounds has the members of every bound | `multiple-bounds-members` | – | yes |
 | `E.entries` is a collection of E: a loop variable over it has the enum's members | `enum-entries-element` | – | yes |
 | `for (x in c)` takes the elements from the `iterator()` the type of c declares: x is its element type | `for-iterator-convention` | – | yes |
 | `for` calls the `hasNext` and `next` of the iterator type `iterator()` gives | `for-custom-iterator-members` | – | yes |
@@ -2601,4 +2601,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-2260 of 2310 rules hold
+2267 of 2310 rules hold

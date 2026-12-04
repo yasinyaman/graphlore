@@ -8183,3 +8183,82 @@ fun number(): Cfg = Cfg(1)
         assert!(!got.contains(&never), "unexpected {never:?}");
     }
 }
+
+/// Kotlin bounds and constructors: a value of a type parameter has the
+/// members of every bound (`where T : Finder, T : Named`), a literal picks
+/// the overload whose type parameter's bound takes it, a constructor's
+/// `: super(…)` / `: this(…)` calls the constructor its arguments fit, and
+/// an enum entry with arguments calls its enum's.
+#[test]
+fn kotlin_bounds_and_constructor_delegation() {
+    let got = id_edges(
+        "kotlin_bounds",
+        &[(
+            "app/B.kt",
+            r##"package app
+
+interface Finder {
+    fun find(): Int
+}
+
+interface Named {
+    fun label(): String
+}
+
+class Other {
+    fun find(): Int = 2
+    fun label(): String = "o"
+}
+
+fun <T> both(x: T): String where T : Finder, T : Named = x.label() + x.find()
+
+class Log {
+    fun <T : Number> write(x: T): Int = 1
+    fun <T : CharSequence> write(x: T): Int = 2
+}
+
+fun text(l: Log): Int = l.write("x")
+
+open class Base(val n: Int) {
+    constructor(s: String) : this(s.length)
+}
+
+class Child : Base {
+    constructor() : super("abc")
+}
+
+class Plain : Base {
+    constructor() : super(1)
+}
+
+enum class Dir(val symbol: Char) {
+    UP('^'),
+    DOWN('v');
+}
+
+fun UP(c: Char): Dir = Dir.DOWN
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_b_both", "calls", "app_b_named_label"),
+        e("app_b_both", "calls", "app_b_finder_find"),
+        e("app_b_text", "calls", "app_b_log_write_2"),
+        e("app_b_base_constructor", "calls", "app_b_base"),
+        e("app_b_child_constructor", "calls", "app_b_base_constructor"),
+        e("app_b_plain_constructor", "calls", "app_b_base"),
+        e("app_b_dir_up", "calls", "app_b_dir"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_b_both", "calls", "app_b_other_label"),
+        e("app_b_both", "calls", "app_b_other_find"),
+        e("app_b_text", "calls", "app_b_log_write"),
+        e("app_b_child_constructor", "calls", "app_b_base"),
+        e("app_b_dir_up", "calls", "app_b_up"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}

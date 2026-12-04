@@ -1364,9 +1364,10 @@ type, `vararg` and extension properties brought it to 241; private members
 of a base and of a file, the static scope of a nested class and a
 companion, local functions in declaration order and a `when` subject's
 scope to 251; imports before the package, aliases, companions by name and
-type aliases to 263. The open 50 are a lambda parameter typed by an inferred
-type argument, the scopes of a default value and an enum entry, object
-literals, smart casts of other kinds, and overloads
+type aliases to 263; every bound of a type parameter and constructor
+delegation to 270. The open 43 are a lambda parameter typed by an inferred
+type argument, the scope of a default value, object literals, smart casts of
+other kinds, and overloads
 chosen by literal kind, generics, lambda arity and callable references.
 
 Rust, the third: the Reference file by file (one section per file, a rule

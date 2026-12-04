@@ -87,7 +87,11 @@ All notable changes to this project are documented here. The format is based on
   a `typealias` called or written as a base is the class it names; a fully
   qualified nested class constructed (`lib.Outer.Inner().find()`) gives its
   members; and of a class and a function of one name the arguments pick.
-  137 of the open Kotlin cases hold.
+  A value of a type parameter has the members of every bound (`where T :
+  A, T : B`), a literal rules out an overload whose type parameter's bound
+  cannot take it, `constructor() : super(…)` / `: this(…)` calls the
+  constructor its arguments fit, and an enum entry with arguments calls its
+  enum's. 144 of the open Kotlin cases hold.
 - **TypeScript's rules read section by section** (`benchmarks/conformance.py`,
   `rule_inventory.py`): a sweep of the compiler's Go port (its name
   resolver, binder, checker and module resolver) and the handbook added 174

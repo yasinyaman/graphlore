@@ -1,5 +1,5 @@
 {
- "passed": 2260,
+ "passed": 2267,
  "total": 2310,
  "cases": [
   {
@@ -12346,14 +12346,8 @@
   },
   {
    "id": "kotlin/secondary-constructor-super",
-   "ok": false,
-   "missing": [
-    [
-     "Secondary",
-     "calls",
-     "src/app/A.kt:Base"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -12412,14 +12406,8 @@
   },
   {
    "id": "kotlin/where-bounds",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Named.label"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -12538,14 +12526,8 @@
   },
   {
    "id": "kotlin/enum-entry-calls-the-constructor",
-   "ok": false,
-   "missing": [
-    [
-     "Dir.UP",
-     "calls",
-     "Dir"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -12688,14 +12670,8 @@
   },
   {
    "id": "kotlin/kotlin-bounds-in-where-clause",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Sized.size"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13096,14 +13072,8 @@
   },
   {
    "id": "kotlin/delegating-constructor",
-   "ok": false,
-   "missing": [
-    [
-     "Child.constructor",
-     "calls",
-     "Base.constructor"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13174,15 +13144,9 @@
   },
   {
    "id": "kotlin/type-parameter-bound-filters-candidates",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/app/A.kt:Log.write@4"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/trailing-lambda-is-the-last-parameter",
@@ -14013,14 +13977,8 @@
   },
   {
    "id": "kotlin/multiple-bounds-members",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "B.b"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
