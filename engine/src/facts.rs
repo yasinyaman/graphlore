@@ -185,6 +185,11 @@ pub struct Def {
     /// has none): `C.Companion.make()` and `C.Factory.make()` are C's.
     #[serde(default)]
     pub companion: Option<String>,
+    /// A Kotlin function declared `operator` or `infix` (or `override`,
+    /// which keeps what it overrides): only such a member answers an
+    /// operator or infix call; otherwise the extension is meant.
+    #[serde(default)]
+    pub operator: bool,
     /// JS `const Article = mongoose.model('Article')`: the model it names.
     #[serde(default)]
     pub model_name: Option<String>,

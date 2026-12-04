@@ -8262,3 +8262,90 @@ fun UP(c: Char): Dir = Dir.DOWN
         assert!(!got.contains(&never), "unexpected {never:?}");
     }
 }
+
+/// Kotlin overloads: an integer literal is an `Int` before a `Long`, `1.5`
+/// a `Double`, a non-generic candidate beats a generic one, a lambda fits a
+/// function type of as many parameters, a member the arguments rule out
+/// gives way to a top-level function, a member not declared `operator`
+/// gives way to an operator extension, a reference passed to a call is the
+/// overload the parameter's function type takes, and `r::find` at the end
+/// of a file is a reference.
+#[test]
+fn kotlin_overloads_by_literal_arity_and_modifier() {
+    let got = id_edges(
+        "kotlin_overloads",
+        &[(
+            "app/O.kt",
+            r##"package app
+
+class Log {
+    fun write(n: Long): Int = 1
+    fun write(n: Int): Int = 2
+    fun put(n: Float): Int = 1
+    fun put(n: Double): Int = 2
+    fun <T> show(x: T): Int = 1
+    fun show(x: Any?): Int = 2
+}
+
+fun numbers(l: Log): Int = l.write(1) + l.put(1.5) + l.show("x")
+
+fun each(body: () -> Unit) {}
+fun each(body: (Int) -> Unit) {}
+
+fun loop() {
+    each { n: Int -> println(n) }
+}
+
+fun w(s: String): Int = 2
+
+class Job {
+    fun w(n: Int): Int = 1
+    fun run(): Int = w("x")
+}
+
+class Money(val cents: Int) {
+    fun plus(o: Money): Money = Money(cents + o.cents)
+}
+
+operator fun Money.plus(o: Money): Money = Money(cents + o.cents + 1000)
+
+fun total(a: Money, b: Money): Money = a + b
+
+fun foo(i: Int): Int = 2
+fun foo(d: Double): Double = 2.0
+fun bar(f: (Double) -> Double): Double = f(1.0)
+fun passed(): Double = bar(::foo)
+
+class Repo {
+    fun find(): Int = 1
+}
+
+fun bound(r: Repo): () -> Int = r::find
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_o_numbers", "calls", "app_o_log_write_2"),
+        e("app_o_numbers", "calls", "app_o_log_put_2"),
+        e("app_o_numbers", "calls", "app_o_log_show_2"),
+        e("app_o_loop", "calls", "app_o_each_2"),
+        e("app_o_job_run", "calls", "app_o_w"),
+        e("app_o_total", "calls", "app_o_plus"),
+        e("app_o_passed", "indirect_call", "app_o_foo_2"),
+        e("app_o_bound", "indirect_call", "app_o_repo_find"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_o_numbers", "calls", "app_o_log_write"),
+        e("app_o_numbers", "calls", "app_o_log_put"),
+        e("app_o_numbers", "calls", "app_o_log_show"),
+        e("app_o_loop", "calls", "app_o_each"),
+        e("app_o_job_run", "calls", "app_o_job_w"),
+        e("app_o_total", "calls", "app_o_money_plus"),
+        e("app_o_passed", "indirect_call", "app_o_foo"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}

@@ -63,5 +63,8 @@ fn main() {
             from,
             r.from_owner
         );
+        if std::env::var("FACTS_ARGS").is_ok() && r.args.is_some() {
+            println!("  args={:?} targs={:?} hints={:?}", r.args, r.targs, r.hints);
+        }
     }
 }

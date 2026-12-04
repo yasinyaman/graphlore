@@ -9352,11 +9352,11 @@ case('kotlin', 'callable-reference-expected-type', '`::f` names the overload tha
      source="overload-resolution.md 'Resolving callable references not used as arguments to a call' (val x: (Int) -> Int = ::foo)")
 case('kotlin', 'callable-reference-member-before-companion', "`T::f` is a member of T before a member of T's companion object",
      KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n\n    companion object {\n        fun find(): Int = 2\n    }\n}\n\nfun run(): (Repo) -> Int = Repo::find\n'},
-     [('run', 'references', 'src/app/A.kt:Repo.find@4')], [('run', 'references', 'src/app/A.kt:Repo.find@7')],
+     [('run', 'indirect_call', 'src/app/A.kt:Repo.find@4')], [('run', 'indirect_call', 'src/app/A.kt:Repo.find@7')],
      source="overload-resolution.md 'Resolving callable references not used as arguments to a call' (Important: order of T::f candidates)")
 case('kotlin', 'bound-callable-reference', "`r::f` is a use of the member f of r's type",
      KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun run(r: Repo): () -> Int = r::find\n'},
-     [('run', 'references', 'Repo.find')], [('run', 'references', 'Other.find')],
+     [('run', 'indirect_call', 'Repo.find')], [('run', 'indirect_call', 'Other.find')],
      source="overload-resolution.md 'Resolving callable references not used as arguments to a call'")
 case('kotlin', 'callable-reference-argument-type', "`::f` given as an argument names the overload that fits the parameter's function type",
      KTW, {'src/app/A.kt': 'package app\n\nfun foo(i: Int): Int = 2\n\nfun foo(d: Double): Double = 2.0\n\nfun bar(f: (Double) -> Double): Double = f(1.0)\n\nfun run(): Double = bar(::foo)\n'},
@@ -9384,11 +9384,11 @@ case('kotlin', 'property-member-before-extension', 'a member property wins over 
      source="overload-resolution.md 'Resolving property access'")
 case('kotlin', 'callable-reference-applicability-before-sets', '`::foo` with an expected function type names the function, not the same-named property that does not fit',
      KTW, {'src/app/A.kt': 'package app\n\nfun foo(i: Int): Int = i\n\nval foo: Int = 2\n\nfun run(): (Int) -> Int = ::foo\n'},
-     [('run', 'references', 'src/app/A.kt:foo@3')], [('run', 'reads', 'src/app/A.kt:foo@5'), ('run', 'references', 'src/app/A.kt:foo@5')],
+     [('run', 'indirect_call', 'src/app/A.kt:foo@3')], [('run', 'reads', 'src/app/A.kt:foo@5'), ('run', 'references', 'src/app/A.kt:foo@5')],
      source="overload-resolution.md 'Resolving callable references not used as arguments to a call'")
 case('kotlin', 'callable-reference-local-before-top-level', '`::helper` names the local function before the top-level one',
      KTW, {'src/app/A.kt': 'package app\n\nfun helper(): Int = 1\n\nfun run(): () -> Int {\n    fun helper(): Int = 2\n    return ::helper\n}\n'},
-     [('run', 'references', 'run.helper')], [('run', 'references', 'src/app/A.kt:helper')],
+     [('run', 'indirect_call', 'run.helper')], [('run', 'indirect_call', 'src/app/A.kt:helper')],
      source="overload-resolution.md 'Resolving callable references not used as arguments to a call'")
 case('kotlin', 'property-reference-member', '`Repo::count` is the member property of Repo, not the top-level `count`',
      KTW, {'src/app/A.kt': 'package app\n\nclass Repo(val count: Int)\n\nval count: Int = 0\n\nfun run(): (Repo) -> Int = Repo::count\n'},
@@ -9736,7 +9736,7 @@ case('kotlin', 'lambda-receiver-of-user-function', 'in a lambda given as `Repo.(
      source="type-system.md 'Function types' (function type with receiver) and overload-resolution.md (implicit receivers)")
 case('kotlin', 'member-reference', '`Type::member` and `value::member` name the member of that type',
      KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun run(): (Repo) -> Int = Repo::find\n\nfun run2(o: Other): () -> Int = o::find\n'},
-     [('run', 'references', 'Repo.find'), ('run2', 'references', 'Other.find')], [('run', 'references', 'Other.find'), ('run2', 'references', 'Repo.find')],
+     [('run', 'indirect_call', 'Repo.find'), ('run2', 'indirect_call', 'Other.find')], [('run', 'indirect_call', 'Other.find'), ('run2', 'indirect_call', 'Repo.find')],
      source="type-system.md 'Function types' (callable references of function type) and overload-resolution.md 'Resolving callable references'")
 case('kotlin', 'elvis-value', '`x ?: default` of a `T?` and a T is a T',
      KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun maybe(): Repo? = null\n\nfun run(): Int = (maybe() ?: Repo()).find()\n'},

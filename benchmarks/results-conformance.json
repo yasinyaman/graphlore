@@ -1,5 +1,5 @@
 {
- "passed": 2267,
+ "passed": 2283,
  "total": 2310,
  "cases": [
   {
@@ -12790,21 +12790,9 @@
   },
   {
    "id": "kotlin/inapplicable-member-falls-through",
-   "ok": false,
-   "missing": [
-    [
-     "Job.run",
-     "calls",
-     "src/app/A.kt:w"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Job.run",
-     "calls",
-     "Job.w"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/factory-function-named-as-class",
@@ -12928,39 +12916,15 @@
   },
   {
    "id": "kotlin/infix-filter-before-member",
-   "ok": false,
-   "missing": [
-    [
-     "span",
-     "calls",
-     "src/app/A.kt:upTo"
-    ]
-   ],
-   "unwanted": [
-    [
-     "span",
-     "calls",
-     "Range.upTo"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/operator-filter-before-member",
-   "ok": false,
-   "missing": [
-    [
-     "total",
-     "calls",
-     "src/app/A.kt:plus"
-    ]
-   ],
-   "unwanted": [
-    [
-     "total",
-     "calls",
-     "Money.plus"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/contains-operator",
@@ -13030,21 +12994,9 @@
   },
   {
    "id": "kotlin/named-argument-filters-scope",
-   "ok": false,
-   "missing": [
-    [
-     "Log.run",
-     "calls",
-     "src/app/A.kt:w"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Log.run",
-     "calls",
-     "Log.w"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/trailing-lambda-picks-overload",
@@ -13054,21 +13006,9 @@
   },
   {
    "id": "kotlin/type-arguments-pick-generic",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/app/A.kt:Box.get@4"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/app/A.kt:Box.get@6"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/delegating-constructor",
@@ -13162,27 +13102,15 @@
   },
   {
    "id": "kotlin/integer-literal-prefers-int",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/app/A.kt:Log.write@4"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/floating-literal-prefers-double",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/app/A.kt:Log.write@4"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/extension-receiver-specificity",
@@ -13198,15 +13126,9 @@
   },
   {
    "id": "kotlin/non-generic-before-generic",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/app/A.kt:Log.write@4"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/fewer-defaults-used-wins",
@@ -13264,21 +13186,9 @@
   },
   {
    "id": "kotlin/callable-reference-argument-type",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "indirect_call",
-     "src/app/A.kt:foo@5"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "indirect_call",
-     "src/app/A.kt:foo@3"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/overload-by-argument-name",
@@ -13300,15 +13210,9 @@
   },
   {
    "id": "kotlin/lambda-arity-selects-overload",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/app/A.kt:each@3"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/property-member-before-extension",
@@ -13318,26 +13222,14 @@
   },
   {
    "id": "kotlin/callable-reference-applicability-before-sets",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "references",
-     "src/app/A.kt:foo@3"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/callable-reference-local-before-top-level",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "references",
-     "run.helper"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13348,27 +13240,15 @@
   },
   {
    "id": "kotlin/integer-literal-prefers-short-over-byte",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/app/A.kt:pick@3"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/integer-literal-prefers-signed-over-unsigned",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/app/A.kt:pick@3"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/inherited-overload-competes",
@@ -13624,14 +13504,8 @@
   },
   {
    "id": "kotlin/type-function-reference",
-   "ok": false,
-   "missing": [
-    [
-     "run2",
-     "indirect_call",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13959,14 +13833,8 @@
   },
   {
    "id": "kotlin/member-reference",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "references",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {

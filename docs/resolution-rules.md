@@ -25,8 +25,8 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-04 with graphlore-engine 0.5.82: **2267 of 2310 rules hold**
-(356 of the first 406 with 0.5.45); the 43 that do not are Kotlin's, the open
+Measured 2026-12-04 with graphlore-engine 0.5.82: **2283 of 2310 rules hold**
+(356 of the first 406 with 0.5.45); the 27 that do not are Kotlin's, the open
 cases of its sweep (the specification and the K2 resolver read section by
 section). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
@@ -1229,7 +1229,7 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | after `if (!(o instanceof T v)) return;` the name v is the pattern variable for the rest of the block | `java-pattern-variable-after-negated-if` | 16– | yes |
 | a later resource's initializer sees the earlier resource variable, hiding a field of its name | `java-resource-seen-by-later-resource` | – | yes |
 
-### kotlin (325 of 368)
+### kotlin (341 of 368)
 
 Kotlin Language Specification, 'Scopes and identifiers', 'Overload resolution' (receivers).
 
@@ -1422,7 +1422,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | y.foo() inside with(x) is the member extension of x's class, not another class's | `member-extension-through-with` | – | **no**: no run -calls-> X.foo |
 | util.f() is package util's f, not the caller's package f | `qualified-package-call` | – | yes |
 | a member taking Any is called before a top-level function taking String | `scope-before-specificity` | – | yes |
-| a member that does not accept the arguments is passed over for the top-level function | `inapplicable-member-falls-through` | – | **no**: no Job.run -calls-> src/app/A.kt:w has Job.run -calls-> Job.w |
+| a member that does not accept the arguments is passed over for the top-level function | `inapplicable-member-falls-through` | – | yes |
 | Cfg("abc") is the factory function and Cfg(1) the constructor | `factory-function-named-as-class` | – | yes |
 | import box.Crate as Cr makes Cr(1) the constructor, ahead of a same-package function Cr | `import-alias-constructor` | – | yes |
 | Maker(1) of an object is Maker's operator invoke | `object-invoke` | – | yes |
@@ -1440,8 +1440,8 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | super.f() with an abstract f in an interface and a concrete f in the class is the concrete one | `abstract-not-super-candidate` | – | yes |
 | j.double() with a local val of extension function type is that val, not the package extension function | `local-extension-lambda-property` | – | **no**: has run -calls-> src/app/A.kt:double |
 | a.f() where the parameter a shadows an object a is the parameter's type's f | `local-value-before-object` | – | yes |
-| r upTo 10 is the infix extension when the member upTo is not infix | `infix-filter-before-member` | – | **no**: no span -calls-> src/app/A.kt:upTo has span -calls-> Range.upTo |
-| a + b is the operator extension when the member plus is not an operator | `operator-filter-before-member` | – | **no**: no total -calls-> src/app/A.kt:plus has total -calls-> Money.plus |
+| r upTo 10 is the infix extension when the member upTo is not infix | `infix-filter-before-member` | – | yes |
+| a + b is the operator extension when the member plus is not an operator | `operator-filter-before-member` | – | yes |
 | 1 in b calls contains of b's type | `contains-operator` | – | yes |
 | a < b calls compareTo of a's type | `compare-operator` | – | yes |
 | a += 1 calls plusAssign of a's type | `plus-assign-operator` | – | yes |
@@ -1453,9 +1453,9 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | f() with a local val f of function type is the local, not the method f | `local-lambda-before-member` | – | yes |
 | f() in a method with an extension Job.f is the extension, not the top-level f | `extension-on-implicit-receiver-before-top-level` | – | yes |
 | Crate() with an imported class Crate and a package function Crate is the constructor | `imported-class-before-package-function` | – | yes |
-| w(b = 1) skips the member w(a) for the top-level w(b) | `named-argument-filters-scope` | – | **no**: no Log.run -calls-> src/app/A.kt:w has Log.run -calls-> Log.w |
+| w(b = 1) skips the member w(a) for the top-level w(b) | `named-argument-filters-scope` | – | yes |
 | l.w(1) { 2 } is the overload with a function as last parameter | `trailing-lambda-picks-overload` | – | yes |
-| b.get<Int>("x") is the generic get, not the more specific non-generic one | `type-arguments-pick-generic` | – | **no**: no run -calls-> src/app/A.kt:Box.get@4 has run -calls-> src/app/A.kt:Box.get@6 |
+| b.get<Int>("x") is the generic get, not the more specific non-generic one | `type-arguments-pick-generic` | – | yes |
 | constructor() : super("abc") calls Base's secondary constructor | `delegating-constructor` | – | yes |
 | Box(1) inside Outer is the nested class's constructor, not the top-level class's | `nested-class-before-top-level-constructor` | – | yes |
 | Box(1) after a local class Box is the local class's constructor | `local-class-constructor` | – | yes |
@@ -1470,10 +1470,10 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | a candidate whose type parameter's bound the argument does not satisfy is not applicable | `type-parameter-bound-filters-candidates` | – | yes |
 | a trailing lambda is the last parameter, so a candidate whose last parameter is not a function is not applicable | `trailing-lambda-is-the-last-parameter` | – | yes |
 | the candidate that could forward its arguments to the other, and not conversely, is the more specific | `most-specific-forwards-all-parameters` | – | yes |
-| an integer literal given to overloads on built-in integer types picks Int | `integer-literal-prefers-int` | – | **no**: has run -calls-> src/app/A.kt:Log.write@4 |
-| a floating literal given to overloads on Float and Double picks Double | `floating-literal-prefers-double` | – | **no**: has run -calls-> src/app/A.kt:Log.write@4 |
+| an integer literal given to overloads on built-in integer types picks Int | `integer-literal-prefers-int` | – | yes |
+| a floating literal given to overloads on Float and Double picks Double | `floating-literal-prefers-double` | – | yes |
 | of two extensions the one whose receiver type is the more specific wins | `extension-receiver-specificity` | – | **no**: no run -calls-> src/app/A.kt:tag@5 |
-| of two equally applicable candidates, the one with no type parameters wins | `non-generic-before-generic` | – | **no**: has run -calls-> src/app/A.kt:Log.write@4 |
+| of two equally applicable candidates, the one with no type parameters wins | `non-generic-before-generic` | – | yes |
 | of equally specific candidates, the one that uses fewer default values wins | `fewer-defaults-used-wins` | – | yes |
 | a method and the method it overrides are one candidate: the overrider | `overrider-before-overridden` | – | yes |
 | a property named without a receiver is the extension property of an implicit receiver before a top-level property | `extension-property-of-implicit-receiver` | – | **no**: no run -reads-> src/app/A.kt:label@5 has run -reads-> src/app/A.kt:label@3 |
@@ -1481,17 +1481,17 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | `::f` names the overload that fits the type it is expected to have | `callable-reference-expected-type` | – | yes |
 | `T::f` is a member of T before a member of T's companion object | `callable-reference-member-before-companion` | – | yes |
 | `r::f` is a use of the member f of r's type | `bound-callable-reference` | – | yes |
-| `::f` given as an argument names the overload that fits the parameter's function type | `callable-reference-argument-type` | – | **no**: no run -indirect_call-> src/app/A.kt:foo@5 has run -indirect_call-> src/app/A.kt:foo@3 |
+| `::f` given as an argument names the overload that fits the parameter's function type | `callable-reference-argument-type` | – | yes |
 | an argument given by name is applicable only to a candidate with a parameter of that name | `overload-by-argument-name` | – | yes |
 | `a[i] = v` is a call of the `set` operator of a's type | `index-assignment-is-set` | – | yes |
 | an extension whose receiver type does not fit the call's receiver is no candidate | `extension-receiver-applicability` | – | yes |
-| a lambda with one declared parameter picks the overload taking a one-parameter function type | `lambda-arity-selects-overload` | – | **no**: has run -calls-> src/app/A.kt:each@3 |
+| a lambda with one declared parameter picks the overload taking a one-parameter function type | `lambda-arity-selects-overload` | – | yes |
 | a member property wins over an extension property of the same name | `property-member-before-extension` | – | yes |
-| `::foo` with an expected function type names the function, not the same-named property that does not fit | `callable-reference-applicability-before-sets` | – | **no**: no run -references-> src/app/A.kt:foo@3 |
-| `::helper` names the local function before the top-level one | `callable-reference-local-before-top-level` | – | **no**: no run -references-> run.helper |
+| `::foo` with an expected function type names the function, not the same-named property that does not fit | `callable-reference-applicability-before-sets` | – | yes |
+| `::helper` names the local function before the top-level one | `callable-reference-local-before-top-level` | – | yes |
 | `Repo::count` is the member property of Repo, not the top-level `count` | `property-reference-member` | – | yes |
-| an integer literal given to Byte and Short overloads picks Short | `integer-literal-prefers-short-over-byte` | – | **no**: has run -calls-> src/app/A.kt:pick@3 |
-| an integer literal given to Int and UInt overloads picks Int | `integer-literal-prefers-signed-over-unsigned` | – | **no**: has run -calls-> src/app/A.kt:pick@3 |
+| an integer literal given to Byte and Short overloads picks Short | `integer-literal-prefers-short-over-byte` | – | yes |
+| an integer literal given to Int and UInt overloads picks Int | `integer-literal-prefers-signed-over-unsigned` | – | yes |
 | `d.draw(Circle())` picks the base's `draw(Circle)` over the subclass's `draw(Shape)` | `inherited-overload-competes` | – | yes |
 | `Repo("abc")` calls the String constructor, not the Int one | `constructor-overload-by-argument-type` | – | yes |
 | `in h ->` in a `when (n)` calls h's `contains`, not n's | `when-in-contains` | – | yes |
@@ -1531,7 +1531,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | for (x in Bag(..)) calls the extension operator fun Bag.iterator(), not the unrelated top-level iterator() | `kotlin-for-extension-iterator` | – | yes |
 | after `is Circle ->` in a when over s, s.radius() in that branch means Circle.radius, not Square.radius | `kotlin-when-is-smart-cast-branch` | – | yes |
 | `r.name` reads the property, `r.name(x)` calls the function of the same name | `property-and-function-of-one-name` | – | **no**: no readName -reads-> Repo.name |
-| `Repo::find` is a use of Repo's find, not Other's or a top-level find | `type-function-reference` | – | **no**: no run2 -indirect_call-> Repo.find |
+| `Repo::find` is a use of Repo's find, not Other's or a top-level find | `type-function-reference` | – | yes |
 | `repo::find` is a use of the find of repo's type | `value-function-reference` | – | yes |
 | `Registry::add` of an object is a use of the object's add | `object-function-reference` | – | yes |
 | `Repo::class` is a use of Repo; `r::class` of a value is a use of its type | `class-literal` | – | yes |
@@ -1575,7 +1575,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | `x.let { … }` is the value of its lambda: the next call is on the lambda's result, not on x | `let-result-type` | – | yes |
 | `buildList { add(Repo()) }` is a list of Repo, inferred from the builder lambda's body | `builder-inference` | – | **no**: no run -calls-> Repo.find |
 | in a lambda given as `Repo.() -> Unit`, an unqualified name is a member of the Repo receiver | `lambda-receiver-of-user-function` | – | yes |
-| `Type::member` and `value::member` name the member of that type | `member-reference` | – | **no**: no run -references-> Repo.find |
+| `Type::member` and `value::member` name the member of that type | `member-reference` | – | yes |
 | `x ?: default` of a `T?` and a T is a T | `elvis-value` | – | yes |
 | a type parameter with several bounds has the members of every bound | `multiple-bounds-members` | – | yes |
 | `E.entries` is a collection of E: a loop variable over it has the enum's members | `enum-entries-element` | – | yes |
@@ -2601,4 +2601,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-2267 of 2310 rules hold
+2283 of 2310 rules hold

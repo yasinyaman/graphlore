@@ -91,7 +91,16 @@ All notable changes to this project are documented here. The format is based on
   A, T : B`), a literal rules out an overload whose type parameter's bound
   cannot take it, `constructor() : super(…)` / `: this(…)` calls the
   constructor its arguments fit, and an enum entry with arguments calls its
-  enum's. 144 of the open Kotlin cases hold.
+  enum's. Overloads: an integer literal is an `Int` before a `Short`,
+  `Byte` or `Long` and a signed type before an unsigned one, `1.5` a
+  `Double` (a literal has no implicit conversion), a non-generic candidate
+  beats a generic one, `b.get<Int>(…)` takes the generic one, a lambda fits
+  a function type of as many parameters, a member the arguments rule out
+  (`w("x")`, `w(b = 1)`) gives way to the scope further out, a member not
+  declared `operator` / `infix` gives way to such an extension, and a
+  reference passed to a call (`bar(::foo)`) is the overload the parameter's
+  function type takes. `o::find` as a file's last expression is a
+  reference. 160 of the open Kotlin cases hold.
 - **TypeScript's rules read section by section** (`benchmarks/conformance.py`,
   `rule_inventory.py`): a sweep of the compiler's Go port (its name
   resolver, binder, checker and module resolver) and the handbook added 174

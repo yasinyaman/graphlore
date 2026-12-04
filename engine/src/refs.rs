@@ -2957,6 +2957,33 @@ fn arg_kind(v: Node, src: &[u8]) -> crate::facts::Arg {
         } else {
             u8::try_from(closure_params(v, src).len()).map_or(Arg::Func, Arg::Lambda)
         }
+    } else if matches!(k, "annotated_lambda" | "lambda_literal")
+        && crate::parse::current() == Some(crate::lang::Lang::Kotlin)
+    {
+        // Kotlin `{ n: Int -> … }`: a function of as many parameters as it
+        // writes before `->`; `{ … }` with none takes none or `it`
+        let lam = if k == "lambda_literal" {
+            Some(v)
+        } else {
+            kids(v).into_iter().find(|c| c.kind_str() == "lambda_literal")
+        };
+        lam.filter(|l| kids(*l).iter().any(|c| c.kind_str() == "lambda_parameters"))
+            .and_then(|l| {
+                let t = text(l, src);
+                let head = t.trim_start_matches('{').split("->").next()?.to_string();
+                let mut depth = 0i32;
+                let mut count = 1u8;
+                for ch in head.chars() {
+                    match ch {
+                        '(' | '<' => depth += 1,
+                        ')' | '>' => depth -= 1,
+                        ',' if depth == 0 => count += 1,
+                        _ => {}
+                    }
+                }
+                (!head.trim().is_empty()).then_some(Arg::Lambda(count))
+            })
+            .unwrap_or(Arg::Func)
     } else if is_closure(k) || k == "annotated_lambda" || k == "block" {
         Arg::Func
     } else if matches!(k, "class_literal" | "typeof_expression")
@@ -3056,7 +3083,26 @@ fn arg_kind(v: Node, src: &[u8]) -> crate::facts::Arg {
 /// what it is.
 fn arg_facts(n: Node, src: &[u8]) -> Vec<crate::facts::ArgFact> {
     let Some((list, lambdas)) = argument_list(n) else { return Vec::new() };
-    arg_facts_of(list, lambdas, src)
+    let mut out = arg_facts_of(list, lambdas, src);
+    // Kotlin: a trailing lambda says how many parameters it writes
+    if lambdas > 0
+        && out.len() >= lambdas
+        && crate::parse::current() == Some(crate::lang::Lang::Kotlin)
+    {
+        let base = out.len() - lambdas;
+        let trailing: Vec<Node> = kids(n)
+            .into_iter()
+            .filter(|c| c.kind_str() == "call_suffix")
+            .flat_map(kids)
+            .filter(|c| c.kind_str().contains("lambda"))
+            .collect();
+        for (i, l) in trailing.into_iter().enumerate() {
+            if let Some(a) = out.get_mut(base + i) {
+                a.kind = arg_kind(l, src);
+            }
+        }
+    }
+    out
 }
 
 /// `arg_facts` of an argument list itself (and the trailing lambdas after it).
@@ -3881,7 +3927,14 @@ fn call_targs(n: Node) -> u8 {
     let list = called
         .filter(|x| x.kind_str() == "generic_name")
         .and_then(|x| kids(x).into_iter().find(|c| c.kind_str() == "type_argument_list"))
-        .or_else(|| n.by_field("type_arguments"));
+        .or_else(|| n.by_field("type_arguments"))
+        // Kotlin `b.get<Int>("x")`: the call suffix's type arguments
+        .or_else(|| {
+            kids(n)
+                .into_iter()
+                .find(|c| c.kind_str() == "call_suffix")
+                .and_then(|s| kids(s).into_iter().find(|c| c.kind_str() == "type_arguments"))
+        });
     list.map(|l| kids(l).len().min(255) as u8).unwrap_or(0)
 }
 
@@ -6493,6 +6546,10 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             if facts.lang == Some(crate::lang::Lang::Kotlin) {
                 facts.defs[di].scope_lines = kotlin_local_scope(n);
                 facts.defs[di].companion = kotlin_companion(n, src);
+                facts.defs[di].operator =
+                    kids(n).into_iter().filter(|c| c.kind_str() == "modifiers").flat_map(kids).any(
+                        |c| matches!(text(c, src).as_str(), "operator" | "infix" | "override"),
+                    );
             }
             // (TypeScript: a declaration in a block is a name of the block,
             // a function's too: NameResolver's block locals)
@@ -8466,6 +8523,25 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 }
             } else if let Some(p) = referenced(n, src) {
                 push(&mut refs, n, RefKind::Indirect, p, "argument", None);
+            }
+        }
+        // Kotlin `o::find` as a file's last expression: the grammar reads a
+        // navigation whose suffix is `::find`
+        if n.kind_str() == "navigation_expression" && facts.lang == Some(crate::lang::Lang::Kotlin)
+        {
+            let ks = kids(n);
+            if let [recv, sfx] = ks.as_slice() {
+                if sfx.kind_str() == "navigation_suffix"
+                    && text(*sfx, src).trim_start().starts_with("::")
+                {
+                    let name = kids(*sfx).last().map(|c| text(*c, src));
+                    if let (Some(mut p), Some(name)) = (path_of(*recv, src), name) {
+                        if name != "class" {
+                            p.push(name);
+                            push(&mut refs, n, RefKind::Indirect, p, "argument", None);
+                        }
+                    }
+                }
             }
         }
         // Swift `case option(ParsedArgument)`: the types a case carries
@@ -13777,6 +13853,7 @@ fn add_blocks(
             metaclass: None,
             match_args: Vec::new(),
             companion: None,
+            operator: false,
             model_name: None,
             params: None,
             plist: Vec::new(),
@@ -14039,6 +14116,7 @@ fn add_extras(
             metaclass: None,
             match_args: Vec::new(),
             companion: None,
+            operator: false,
             model_name: kind.is_state().then(|| model_named(*node, src)).flatten(),
             params: block.map(|_| 0),
             plist: Vec::new(),

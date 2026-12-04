@@ -1182,6 +1182,58 @@ enum Prim {
 
 /// The kind of value a parameter type named `name` takes, when the name is
 /// one every language's library has; `None` for a name the project may define.
+/// How well a Kotlin literal fits a library type the parameter is written
+/// with: `None` when the type is no library type this knows, `Some(None)`
+/// when the literal cannot be one (no implicit conversion), else its rank:
+/// an integer literal is an `Int`, then `Short`, `Byte`, `Long`, signed
+/// before unsigned; `1.5` a `Double`; `"x"` a `String`.
+fn kotlin_literal_rank(arg: &crate::facts::Arg, ty: &str) -> Option<Option<i32>> {
+    use crate::facts::Arg;
+    const KNOWN: &[&str] = &[
+        "Int",
+        "Long",
+        "Short",
+        "Byte",
+        "UInt",
+        "ULong",
+        "UShort",
+        "UByte",
+        "Double",
+        "Float",
+        "String",
+        "Char",
+        "Boolean",
+        "CharSequence",
+        "Number",
+        "Any",
+        "Comparable",
+    ];
+    if !KNOWN.contains(&ty) {
+        return None;
+    }
+    let ranks: &[(&str, i32)] = match arg {
+        Arg::Int => &[
+            ("Int", 8),
+            ("Short", 7),
+            ("Byte", 6),
+            ("Long", 5),
+            ("UInt", 4),
+            ("ULong", 3),
+            ("UShort", 2),
+            ("UByte", 2),
+            ("Number", 0),
+            ("Comparable", 0),
+            ("Any", 0),
+        ],
+        Arg::Num => &[("Double", 2), ("Float", 1), ("Number", 0), ("Comparable", 0), ("Any", 0)],
+        Arg::Str => &[("String", 2), ("CharSequence", 1), ("Comparable", 0), ("Any", 0)],
+        Arg::Bool => &[("Boolean", 2), ("Comparable", 0), ("Any", 0)],
+        Arg::Char => &[("Char", 2), ("Comparable", 0), ("Any", 0)],
+        _ => return None,
+    };
+    Some(ranks.iter().find(|(n, _)| *n == ty).map(|(_, r)| *r))
+}
+
 fn primitive(name: &str) -> Option<Prim> {
     Some(match name {
         "String" | "CharSequence" | "str" | "string" | "Substring" | "NSString"
@@ -2753,7 +2805,7 @@ impl<'a> Project<'a> {
     /// (C#, Java), so that a count of them says which callable is meant.
     fn writes_type_arguments(&self, c: DefRef) -> bool {
         use crate::lang::Lang;
-        matches!(self.files.decl(c.0).lang(), Some(Lang::CSharp | Lang::Java))
+        matches!(self.files.decl(c.0).lang(), Some(Lang::CSharp | Lang::Java | Lang::Kotlin))
     }
 
     /// Whether two callables take the same parameters as written: they
@@ -3039,6 +3091,24 @@ impl<'a> Project<'a> {
                         return None;
                     }
                     score += 1;
+                }
+            }
+            // Kotlin: a lambda fits a function type of as many parameters;
+            // a literal has no implicit conversion and ranks its types
+            if self.files.decl(c.0).lang() == Some(crate::lang::Lang::Kotlin) {
+                if let crate::facts::Arg::Lambda(k) = &a.kind {
+                    if let Some(ps) = crate::refs::kotlin_function_type_params(&param.written) {
+                        if ps.len() != usize::from(*k) {
+                            return None;
+                        }
+                        score += 1;
+                    }
+                }
+                if literal && ty.len() == 1 {
+                    if let Some(rank) = kotlin_literal_rank(&a.kind, &ty[0]) {
+                        score += rank?;
+                        continue;
+                    }
                 }
             }
             score += self.arg_fits(f, d, c, &a.kind, ty)?;
@@ -4202,14 +4272,17 @@ impl<'a> Project<'a> {
         if best.len() > 1
             && r.targs == 0
             && known_args
-            && matches!(self.family[m.0], Some(Family::C | Family::Swift))
+            && (matches!(self.family[m.0], Some(Family::C | Family::Swift))
+                || self.files.decl(m.0).lang() == Some(Lang::Kotlin))
         {
+            // (Kotlin: a non-parameterized callable is more specific, the
+            // spec's 'Choosing the most specific candidate')
             let opened = |c: DefRef| {
                 let d = self.def(c);
                 !d.type_params.is_empty()
                     && d.plist.iter().all(|p| {
                         let w = p.written.trim();
-                        d.type_params.iter().any(|t| t == w)
+                        d.type_params.iter().any(|t| t == w || (p.ty.len() == 1 && p.ty[0] == *t))
                     })
             };
             let plain: Vec<DefRef> =
@@ -7115,6 +7188,96 @@ impl<'a> Project<'a> {
     }
 
     /// The bases one declaration of a type writes.
+    /// Kotlin: the overload of a callable reference passed to a call that the
+    /// function types of the call's parameters take, when one alone does.
+    fn kotlin_reference_overload(
+        &self,
+        f: usize,
+        d: Option<usize>,
+        r: &RefFact,
+        all: &[DefRef],
+    ) -> Option<DefRef> {
+        let calls: Vec<RefFact> = self.files[f]
+            .refs
+            .iter()
+            .filter(|c| {
+                c.kind == RefKind::Call
+                    && c.from_def == r.from_def
+                    && c.line == r.line
+                    && c.byte < r.byte
+                    && c.args.is_some()
+            })
+            .cloned()
+            .collect();
+        let last = |p: &[String]| p.last().cloned().unwrap_or_default();
+        for c in calls {
+            let Some((Target::Def(g), _)) = self.resolve_path(f, d, &c.path, true) else {
+                continue;
+            };
+            if !self.def(g).kind.is_callable() {
+                continue;
+            }
+            for param in &self.def(g).plist {
+                let Some(ps) = crate::refs::kotlin_function_type_params(&param.written) else {
+                    continue;
+                };
+                let fits: Vec<DefRef> = all
+                    .iter()
+                    .copied()
+                    .filter(|o| {
+                        let pl = &self.def(*o).plist;
+                        pl.len() == ps.len()
+                            && pl.iter().zip(&ps).all(|(x, y)| last(&x.ty) == last(y))
+                    })
+                    .collect();
+                if let [one] = fits.as_slice() {
+                    return Some(*one);
+                }
+            }
+        }
+        None
+    }
+
+    /// Whether the use being resolved is a Kotlin operator or infix call of
+    /// `name` (`a + b` is `plus`): only an `operator` / `infix` member
+    /// answers it.
+    fn kotlin_operator_call(&self, name: &str) -> bool {
+        let Some((cf, ri)) = *self.cur.borrow() else { return false };
+        if self.files.decl(cf).lang() != Some(Lang::Kotlin) {
+            return false;
+        }
+        let r = &self.files[cf].refs[ri];
+        r.kind == RefKind::Call
+            && r.context == "operator"
+            && r.path.last().is_some_and(|l| l.split('|').any(|n| n == name))
+    }
+
+    /// Kotlin: a member every overload of which the call's arguments rule
+    /// out (`w("x")` beside `fun w(n: Int)`, `w(b = 1)` beside `fun w(a:
+    /// Int)`): the call is looked up in the scopes further out.
+    fn kotlin_inapplicable(&self, f: usize, d: Option<usize>, m: DefRef) -> bool {
+        if self.files.decl(m.0).lang() != Some(Lang::Kotlin) || !self.def(m).kind.is_callable() {
+            return false;
+        }
+        let Some((cf, ri)) = *self.cur.borrow() else { return false };
+        if cf != f {
+            return false;
+        }
+        let r = self.files[cf].refs[ri].clone();
+        if r.kind != RefKind::Call
+            || r.args.is_none()
+            || r.path.len() != 1
+            || r.path[0] != self.def(m).name
+        {
+            return false;
+        }
+        let mut all = self.overloads(m);
+        if !all.contains(&m) {
+            all.push(m);
+        }
+        all.iter().all(|c| self.fit(f, d, *c, &r).is_none())
+    }
+
     /// The class a Kotlin `typealias` names (`typealias Poly = Shape`),
     /// followed through aliases of aliases.
     fn kotlin_aliased(&self, t: DefRef) -> Option<DefRef> {
@@ -7225,9 +7388,16 @@ impl<'a> Project<'a> {
     }
 
     fn class_member(&self, c: DefRef, name: &str, depth: usize) -> Option<DefRef> {
+        let operator_call = self.kotlin_operator_call(name);
         let mut own: Vec<DefRef> = self
             .members(c, name)
             .into_iter()
+            .filter(|m| {
+                !operator_call
+                    || !self.def(*m).kind.is_callable()
+                    || self.files.decl(m.0).lang() != Some(Lang::Kotlin)
+                    || self.def(*m).operator
+            })
             .filter(|m| self.csharp_accessible(*m))
             .filter(|m| self.rust_method_accessible(*m))
             .filter(|m| {
@@ -8318,6 +8488,7 @@ impl<'a> Project<'a> {
                         && k.iter().any(|&i| !defs[i].is_static && !defs[i].kind.is_class_like());
                     let candidates = k.iter().copied().filter(|&i| {
                         !(kotlin_members && !kotlin_static_ok(no_instance, (f, i)))
+                            && !(kotlin_members && self.kotlin_inapplicable(f, d, (f, i)))
                             && !(instance_one && defs[i].is_static)
                             && !java_local_before(i)
                             && !python_unbound(i)
@@ -8350,7 +8521,10 @@ impl<'a> Project<'a> {
                 fam == Family::Ruby && name.chars().next().is_some_and(char::is_uppercase);
             if fam.implicit_this() && defs[x].kind.is_class_like() && !ruby_constant {
                 if let Some(m) = self.class_member((f, x), name, 4) {
-                    if self.acceptable(&Target::Def(m)) && kotlin_static_ok(no_instance, m) {
+                    if self.acceptable(&Target::Def(m))
+                        && kotlin_static_ok(no_instance, m)
+                        && !self.kotlin_inapplicable(f, d, m)
+                    {
                         return Some(Target::Def(m));
                     }
                 }
@@ -8363,7 +8537,10 @@ impl<'a> Project<'a> {
         if fam.implicit_this() {
             if let Some(c) = self.class_of(f, d) {
                 if let Some(m) = self.class_member(c, name, 4) {
-                    if self.acceptable(&Target::Def(m)) && kotlin_static_ok(no_instance, m) {
+                    if self.acceptable(&Target::Def(m))
+                        && kotlin_static_ok(no_instance, m)
+                        && !self.kotlin_inapplicable(f, d, m)
+                    {
                         return Some(Target::Def(m));
                     }
                 }
@@ -15135,6 +15312,26 @@ fn resolve_file(
                     })
                     .flatten();
                 Some((Target::Def(best.unwrap_or(t)), conf))
+            }
+            other => other,
+        };
+        // Kotlin `bar(::foo)`: of foo's overloads, the one the function type
+        // bar's parameter is written with takes (`(Double) -> Double`)
+        let found = match found {
+            Some((Target::Def(t), conf))
+                if facts.lang == Some(crate::lang::Lang::Kotlin)
+                    && r.kind == RefKind::Indirect
+                    && r.context == "argument"
+                    && p.def(t).kind.is_callable() =>
+            {
+                let mut all = p.overloads(t);
+                if !all.contains(&t) {
+                    all.push(t);
+                }
+                let picked = (all.len() > 1)
+                    .then(|| p.kotlin_reference_overload(f, scope_def, r, &all))
+                    .flatten();
+                Some((Target::Def(picked.unwrap_or(t)), conf))
             }
             other => other,
         };
