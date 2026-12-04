@@ -7934,7 +7934,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     elem: if declared {
                         written_elem(written, src)
                     } else {
-                        rust_array_value_elem(n, src)
+                        rust_array_value_elem(n, src).or_else(|| kotlin_collection_elem(n, src))
                     },
                     value_args,
                     sealed: declared && written_sealed(written, src),
@@ -8292,6 +8292,28 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         }
         if let Some(found) = receiver_lambda(n, src) {
             receivers.push(found);
+        }
+        // Kotlin `fun Item.(): Int { … }`: an anonymous function with a
+        // receiver, whose body sees an `Item` as `this`
+        if facts.lang == Some(crate::lang::Lang::Kotlin) && n.kind_str() == "anonymous_function" {
+            let ks = kids(n);
+            let params = ks.iter().position(|c| c.kind_str() == "function_value_parameters");
+            let recv = params.and_then(|i| {
+                ks[..i].iter().rev().find_map(|c| match c.kind_str() {
+                    "type_identifier" => Some(vec![text(*c, src)]),
+                    "user_type" | "nullable_type" => first_type(*c, src),
+                    _ => None,
+                })
+            });
+            let body = ks.iter().find(|c| c.kind_str() == "function_body");
+            if let (Some(mut recv), Some(body)) = (recv, body) {
+                recv.push("()".to_string());
+                receivers.push((
+                    body.start_byte(),
+                    body.end_byte(),
+                    crate::facts::ReceiverOf::Value(recv),
+                ));
+            }
         }
         if facts.lang == Some(crate::lang::Lang::Ruby) {
             if let Some((name, declares)) = shared_examples_call(n, src) {
@@ -12784,6 +12806,71 @@ fn rust_array_value_elem(node: Node, src: &[u8]) -> Option<Vec<String>> {
         return Some(vec!["i32".to_string()]);
     }
     path_of(first, src)
+}
+
+/// Kotlin `val xs = listOf(Repo())`, `mutableListOf<Repo>()`, `buildList {
+/// add(Repo()) }`: the element the factory's type argument or first element
+/// gives (Kotlin's inference of the type parameter from the arguments, and
+/// builder inference from the lambda's `add` calls).
+fn kotlin_collection_elem(node: Node, src: &[u8]) -> Option<Vec<String>> {
+    const FACTORIES: &[&str] = &[
+        "listOf",
+        "mutableListOf",
+        "arrayListOf",
+        "listOfNotNull",
+        "setOf",
+        "mutableSetOf",
+        "hashSetOf",
+        "linkedSetOf",
+        "sortedSetOf",
+        "arrayOf",
+        "sequenceOf",
+        "emptyList",
+        "emptySet",
+        "buildList",
+        "buildSet",
+    ];
+    if crate::parse::current() != Some(crate::lang::Lang::Kotlin)
+        || node.kind_str() != "property_declaration"
+    {
+        return None;
+    }
+    let value = value_node(node).filter(|v| v.kind_str() == "call_expression")?;
+    let callee = kids(value).into_iter().next().filter(|c| c.kind_str() == "simple_identifier")?;
+    let name = text(callee, src);
+    if !FACTORIES.contains(&name.as_str()) {
+        return None;
+    }
+    let suffix = kids(value).into_iter().find(|c| c.kind_str() == "call_suffix")?;
+    if let Some(t) = kids(suffix).into_iter().find(|c| c.kind_str() == "type_arguments") {
+        return kids(t).into_iter().next().and_then(|p| first_type(p, src));
+    }
+    if name.starts_with("build") {
+        // the first `add(x)` written directly in the builder's lambda
+        let lambda = kids(suffix)
+            .into_iter()
+            .find(|c| c.kind_str() == "annotated_lambda")
+            .and_then(|a| kids(a).into_iter().find(|c| c.kind_str() == "lambda_literal"))?;
+        let stmts = kids(lambda).into_iter().find(|c| c.kind_str() == "statements")?;
+        return kids(stmts).into_iter().find_map(|st| {
+            let parts = kids(st);
+            if st.kind_str() != "call_expression"
+                || parts.first().map(|c| text(*c, src)).as_deref() != Some("add")
+            {
+                return None;
+            }
+            kotlin_first_argument(parts.get(1)?, src)
+        });
+    }
+    kotlin_first_argument(&suffix, src)
+}
+
+/// The path of the first value argument of a Kotlin `call_suffix`.
+fn kotlin_first_argument(suffix: &Node, src: &[u8]) -> Option<Vec<String>> {
+    let args = kids(*suffix).into_iter().find(|c| c.kind_str() == "value_arguments")?;
+    let arg = kids(args).into_iter().find(|c| c.kind_str() == "value_argument")?;
+    let expr = kids(arg).into_iter().last()?;
+    path_of(expr, src)
 }
 
 /// The creation a Java `var` declaration of one variable is given (`var xs

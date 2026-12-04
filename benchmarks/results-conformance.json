@@ -1,5 +1,5 @@
 {
- "passed": 2303,
+ "passed": 2310,
  "total": 2310,
  "cases": [
   {
@@ -12748,14 +12748,8 @@
   },
   {
    "id": "kotlin/member-extension-through-with",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "X.foo"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13450,21 +13444,9 @@
   },
   {
    "id": "kotlin/anonymous-extension-function",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Item.go"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/app/A.kt:go"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/lambda-parameter-hides-member",
@@ -13486,21 +13468,9 @@
   },
   {
    "id": "kotlin/object-literal-sees-supertype-first",
-   "ok": false,
-   "missing": [
-    [
-     "Host.make",
-     "calls",
-     "Base.ping"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Host.make",
-     "calls",
-     "Host.ping"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/fun-interface-lambda",
@@ -13600,21 +13570,9 @@
   },
   {
    "id": "kotlin/kotlin-this-in-object-literal",
-   "ok": false,
-   "missing": [
-    [
-     "Box.make.twice",
-     "calls",
-     "Box.make.go"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Box.make.twice",
-     "calls",
-     "Box.go"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/smart-cast-if-is",
@@ -13678,14 +13636,8 @@
   },
   {
    "id": "kotlin/generic-result-from-argument",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13702,14 +13654,8 @@
   },
   {
    "id": "kotlin/lambda-named-parameter-of-user-function",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13726,14 +13672,8 @@
   },
   {
    "id": "kotlin/builder-inference",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {

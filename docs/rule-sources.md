@@ -1373,10 +1373,12 @@ names of two kinds, a default value's scope, written property types and
 indexed increments to 296; annotations' arguments and use-site targets, a
 delegated `var`'s `setValue`, `Any`'s members and an invoked property to
 301; extensions chosen by receiver (a companion, a local, a literal) to
-306. The open 7 are a lambda parameter typed by an inferred type argument
-(builder inference, a generic result from an argument, a named lambda
-parameter), object literals, an anonymous extension function's receiver and
-a member extension reached through `with`.
+306; and a type argument inferred from the arguments (a collection
+factory's elements and a builder's `add`, a generic result, a lambda's
+parameter by the function it is given to), object literals as classes (`object
+: Base() { … }` and `object { … }`, whose members come before the class
+around), an anonymous extension function's receiver and a member extension
+reached through `with` to 313: every case holds.
 
 Rust, the third: the Reference file by file (one section per file, a rule
 id going to the file of its longest prefix) and rustc's resolver

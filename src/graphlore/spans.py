@@ -434,7 +434,8 @@ def _ts_wrapped_function(call: Any) -> Any | None:
 def _ts_anonymous_class(node: Any) -> str | None:
     """The name a class with no name of its own goes by: Java
     ``new Callback<Void>() { … }`` and Kotlin ``object : Callback<T> { … }`` by
-    the type they implement, Ruby ``Request = Struct.new(:a) do … end`` by the
+    the type they implement (``object : Base() { … }`` too; ``object { … }`` by
+    ``Any``), Ruby ``Request = Struct.new(:a) do … end`` by the
     constant it is assigned to."""
     t = node.type
     if t == "object_creation_expression":
@@ -443,9 +444,21 @@ def _ts_anonymous_class(node: Any) -> str | None:
         typ = node.child_by_field_name("type")
         return typ.text.decode("utf-8", "replace") if typ is not None else None
     if t == "object_literal":
+        if not any(c.type == "class_body" for c in node.named_children):
+            return None
         spec = next((c for c in node.named_children if c.type == "delegation_specifier"), None)
-        user = None if spec is None else next(
-            (c for c in spec.named_children if c.type == "user_type"), None)
+        if spec is None:
+            # ``object { … }``: no supertype written, the one it has is ``Any``
+            return "Any"
+        user = None
+        for c in ([] if spec is None else spec.named_children):
+            if c.type == "user_type":
+                user = c
+            elif c.type == "constructor_invocation":
+                # ``object : Base() { … }``: the type is in the constructor call
+                user = next((u for u in c.named_children if u.type == "user_type"), None)
+            if user is not None:
+                break
         if user is None or not any(c.type == "class_body" for c in node.named_children):
             return None
         return user.text.decode("utf-8", "replace").split("<", 1)[0]

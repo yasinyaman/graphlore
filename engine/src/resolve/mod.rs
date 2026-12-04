@@ -4395,6 +4395,59 @@ impl<'a> Project<'a> {
         None
     }
 
+    /// Kotlin member extensions (specification, 'Receivers'): `fun Y.foo()`
+    /// declared in a class X is called as `y.foo()` where an X is an implicit
+    /// receiver, the receiver of a lambda around the use (`with(x) { … }`) or
+    /// a class around it. The one of the innermost such X written for the
+    /// type `on` is it.
+    fn kotlin_member_extension(
+        &self,
+        f: usize,
+        d: Option<usize>,
+        name: &str,
+        on: DefRef,
+    ) -> Option<DefRef> {
+        if self.files.decl(f).lang() != Some(crate::lang::Lang::Kotlin) {
+            return None;
+        }
+        let on_name = self.def(on).name.clone();
+        let written_for = |m: DefRef| {
+            let def = self.def(m);
+            def.kind.is_callable()
+                && def.receiver.as_deref().is_some_and(|w| {
+                    let plain = w.split('<').next().unwrap_or(w).trim_end_matches('?').trim();
+                    plain.rsplit('.').next() == Some(on_name.as_str())
+                })
+        };
+        let mut holders: Vec<DefRef> = Vec::new();
+        let recv = *self.recv.borrow();
+        if let Some((file, start)) = recv {
+            if file == f {
+                let mut at = Some(start);
+                for _ in 0..8 {
+                    let Some(i) = at else { break };
+                    if let Some((t, _)) = self.receiver_type(f, d, i) {
+                        holders.push(t);
+                    }
+                    at = self.files[f].receivers.get(usize::from(i)).and_then(|r| r.outer);
+                }
+            }
+        }
+        let mut at = d;
+        for _ in 0..16 {
+            let Some(x) = at else { break };
+            let def = self.def((f, x));
+            if def.kind.is_class_like() {
+                holders.push((f, x));
+            }
+            at = def.parent;
+        }
+        holders
+            .into_iter()
+            .filter(|t| self.def(*t).kind.is_class_like())
+            .find_map(|t| self.class_member(t, name, 4).filter(|m| written_for(*m)))
+    }
+
     /// Kotlin's implicit receivers past the lambdas: an extension function
     /// or property around the use (its receiver type's member, or an
     /// extension written for that type), then the class around, for an
@@ -4602,7 +4655,9 @@ impl<'a> Project<'a> {
         path: &[String],
     ) -> Option<(DefRef, bool)> {
         let ecma = self.family[c.0] == Some(Family::Ecma);
-        if !(ecma || self.family[c.0] == Some(Family::CSharp))
+        // (Kotlin `fun <T> id(x: T): T`: `id(Repo())` is a Repo)
+        let kotlin = self.files.decl(c.0).lang() == Some(Lang::Kotlin);
+        if !(ecma || kotlin || self.family[c.0] == Some(Family::CSharp))
             || path.last().is_none_or(|p| p != "()")
         {
             return None;
@@ -4630,8 +4685,10 @@ impl<'a> Project<'a> {
             // (a TS parameter's text is its annotation, `:` and all)
             let written =
                 if ecma { p.written.trim().trim_start_matches(':') } else { p.written.trim() };
-            let found = if written == param {
+            let found = if written == param || (kotlin && p.ty.as_slice() == [param.clone()]) {
                 self.value_type_of(f, d, given)
+            } else if kotlin {
+                None
             } else if ecma {
                 let elem = [
                     format!("{param}[]"),
@@ -10481,7 +10538,12 @@ impl<'a> Project<'a> {
             // the callee's parameter is declared as
             if let Some((arg, j)) = crate::refs::lambda_param_index(seg) {
                 let Target::Def(c) = t else { return None };
-                t = Target::Def(self.csharp_lambda_param(c, arg, j)?);
+                let callee: Vec<String> =
+                    std::iter::once(head.clone()).chain(rest[..i].iter().cloned()).collect();
+                t = Target::Def(
+                    self.csharp_lambda_param(c, arg, j)
+                        .or_else(|| self.kotlin_lambda_type_arg(f, d, c, arg, j, &callee))?,
+                );
                 binds = None;
                 continue;
             }
@@ -11376,6 +11438,13 @@ impl<'a> Project<'a> {
                                 matches!(x, Target::Def(e)
                                     if self.def(*e).receiver.as_deref() == Some(on.as_str()))
                             });
+                        }
+                    }
+                    // (Kotlin `with(x) { y.foo() }`: a member extension of a
+                    // receiver in scope, dispatched on it, written for y's type)
+                    if extendable && i + 1 == rest.len() && !bases {
+                        if let Some(m) = self.kotlin_member_extension(f, d, seg, c) {
+                            return Some((Target::Def(m), Confidence::Extracted));
                         }
                     }
                     if extendable && i + 1 == rest.len() && !bases {
@@ -13002,6 +13071,50 @@ impl<'a> Project<'a> {
             }
         }
         None
+    }
+
+    /// Kotlin `each(rs) { r -> … }` with `fun <T> each(xs: List<T>, f: (T)
+    /// -> Unit)`: the lambda's parameter is a type parameter of the callee,
+    /// which the argument given for another parameter written with it says
+    /// (`rs`, a list of Repo).
+    fn kotlin_lambda_type_arg(
+        &self,
+        f: usize,
+        d: Option<usize>,
+        c: DefRef,
+        arg: usize,
+        j: usize,
+        callee: &[String],
+    ) -> Option<DefRef> {
+        let def = self.def(c);
+        if self.files.decl(c.0).lang() != Some(Lang::Kotlin) || !def.kind.is_callable() {
+            return None;
+        }
+        let param = def.plist.get(arg)?;
+        let ps = crate::refs::kotlin_function_type_params(param.written.trim())?;
+        let tp = match ps.get(j)?.as_slice() {
+            [one] if def.type_params.contains(one) => one.clone(),
+            _ => return None,
+        };
+        let call_path: Vec<String> =
+            callee.iter().filter(|s| s.as_str() != "()").cloned().collect();
+        let call = self.files[f]
+            .refs
+            .iter()
+            .find(|r| r.kind == RefKind::Call && r.path == call_path && !r.hints.is_empty())?;
+        def.plist.iter().enumerate().find_map(|(k, p)| {
+            if k == arg {
+                return None;
+            }
+            let crate::facts::Arg::Path(given) = &call.hints.get(k)?.kind else { return None };
+            if p.ty.as_slice() == [tp.clone()] {
+                self.value_type_of(f, d, given)
+            } else if p.elem.as_deref() == Some(&[tp.clone()][..]) {
+                self.elem_of(f, d, given).map(|(t, _)| t)
+            } else {
+                None
+            }
+        })
     }
 
     fn csharp_lambda_param_of(&self, c: DefRef, arg: usize, j: usize) -> Option<DefRef> {

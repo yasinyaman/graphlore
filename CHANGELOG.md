@@ -125,7 +125,15 @@ All notable changes to this project are documented here. The format is based on
   of its name, a literal receiver is its type (`"x".tag()` is `String`'s
   before `Any`'s; `with(2.0) { label }` the `Double` extension property's),
   and an extension property is no redeclaration of a top-level property of
-  its name. 180 of the open Kotlin cases hold.
+  its name. Type arguments are inferred from the arguments: `listOf(Repo())`
+  and `buildList { add(Repo()) }` hold `Repo`s, `id(Repo())` is a `Repo`,
+  and a lambda passed to a project function takes its parameter's types. An
+  object literal is a class: `object : Base() { … }` is named `Base` as
+  `object : Listener { … }` was (the span rule, `spans.py` and the engine
+  alike), `object { … }` is named `Any`, and their members come before the
+  class around (`this.go()` is the object's). `fun Item.(): Int { … }` sees
+  an `Item` as `this`, and `with(x) { y.foo() }` calls the member extension
+  `Y.foo` X declares. All 368 Kotlin cases hold.
 - **TypeScript's rules read section by section** (`benchmarks/conformance.py`,
   `rule_inventory.py`): a sweep of the compiler's Go port (its name
   resolver, binder, checker and module resolver) and the handbook added 174

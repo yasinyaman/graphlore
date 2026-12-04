@@ -279,11 +279,21 @@ pub fn anonymous_class(node: Node, src: &[u8]) -> Option<String> {
         }
         "object_literal" => {
             let ks = kids(node);
-            let spec = ks.iter().find(|c| c.kind_str() == "delegation_specifier")?;
-            let user = kids(*spec).into_iter().find(|c| c.kind_str() == "user_type")?;
             if !ks.iter().any(|c| c.kind_str() == "class_body") {
                 return None;
             }
+            // `object { … }`: no supertype written, the one it has is `Any`
+            let Some(spec) = ks.iter().find(|c| c.kind_str() == "delegation_specifier") else {
+                return Some("Any".to_string());
+            };
+            // `object : Base() { … }`: the type is in the constructor call
+            let user = kids(*spec).into_iter().find_map(|c| match c.kind_str() {
+                "user_type" => Some(c),
+                "constructor_invocation" => {
+                    kids(c).into_iter().find(|u| u.kind_str() == "user_type")
+                }
+                _ => None,
+            })?;
             Some(text(user, src).split('<').next().unwrap_or_default().to_string())
         }
         "assignment" => {

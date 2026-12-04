@@ -25,10 +25,8 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-04 with graphlore-engine 0.5.82: **2303 of 2310 rules hold**
-(356 of the first 406 with 0.5.45); the 7 that do not are Kotlin's, the open
-cases of its sweep (the specification and the K2 resolver read section by
-section). Ten came from the Go type checker and
+Measured 2026-12-04 with graphlore-engine 0.5.82: **2310 of 2310 rules hold**
+(356 of the first 406 with 0.5.45). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
 compilers' own test suites ([native-engine.md](native-engine.md#the-compiler-as-the-judge)):
@@ -1229,7 +1227,7 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | after `if (!(o instanceof T v)) return;` the name v is the pattern variable for the rest of the block | `java-pattern-variable-after-negated-if` | 16– | yes |
 | a later resource's initializer sees the earlier resource variable, hiding a field of its name | `java-resource-seen-by-later-resource` | – | yes |
 
-### kotlin (361 of 368)
+### kotlin (368 of 368)
 
 Kotlin Language Specification, 'Scopes and identifiers', 'Overload resolution' (receivers).
 
@@ -1419,7 +1417,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | a member of the class is called before a companion member of the same name | `this-before-companion` | – | yes |
 | a companion member of the class is called before the superclass's companion member | `companion-before-superclass-companion` | – | yes |
 | this@Outer.f() is the outer class's f, not the inner class's | `labeled-this` | – | yes |
-| y.foo() inside with(x) is the member extension of x's class, not another class's | `member-extension-through-with` | – | **no**: no run -calls-> X.foo |
+| y.foo() inside with(x) is the member extension of x's class, not another class's | `member-extension-through-with` | – | yes |
 | util.f() is package util's f, not the caller's package f | `qualified-package-call` | – | yes |
 | a member taking Any is called before a top-level function taking String | `scope-before-specificity` | – | yes |
 | a member that does not accept the arguments is passed over for the top-level function | `inapplicable-member-falls-through` | – | yes |
@@ -1535,11 +1533,11 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | `repo::find` is a use of the find of repo's type | `value-function-reference` | – | yes |
 | `Registry::add` of an object is a use of the object's add | `object-function-reference` | – | yes |
 | `Repo::class` is a use of Repo; `r::class` of a value is a use of its type | `class-literal` | – | yes |
-| inside `fun Item.(): Int { return go() }` an unqualified `go()` is Item's member | `anonymous-extension-function` | – | **no**: no run -calls-> Item.go has run -calls-> src/app/A.kt:go |
+| inside `fun Item.(): Int { return go() }` an unqualified `go()` is Item's member | `anonymous-extension-function` | – | yes |
 | a lambda's explicit parameter `x` hides the class's property `x` inside the lambda | `lambda-parameter-hides-member` | – | yes |
 | in `{ (x, y) -> x.go() }` x is the result of component1 | `lambda-destructuring-parameter` | – | yes |
 | `it` in a lambda nested in another is the inner lambda's parameter | `nested-lambda-it-innermost` | – | yes |
-| in `object : Base() { val v = ping() }` ping is Base's member, not the enclosing class's | `object-literal-sees-supertype-first` | – | **no**: no Host.make -calls-> Base.ping has Host.make -calls-> Host.ping |
+| in `object : Base() { val v = ping() }` ping is Base's member, not the enclosing class's | `object-literal-sees-supertype-first` | – | yes |
 | `Handler { it + 1 }` names the fun interface Handler of the package, not another package's Handler | `fun-interface-lambda` | – | yes |
 | `this@Host.ping()` is Host's ping inside `Item().run { }`, while `this.ping()` is Item's | `this-labeled-class` | – | yes |
 | `this@a` is the Item receiver of `Item.a`, `this@run` the Cfg of `c.run { }` | `this-labeled-extension-function` | – | yes |
@@ -1556,7 +1554,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | a call qualified by a package name means that package's function, not the same-named function of the caller's package | `kotlin-package-qualified-call` | – | yes |
 | a nested class reached through its outer class name is that class, not a top-level class of the same name | `kotlin-qualified-nested-class` | – | yes |
 | a call with a trailing lambda means the overload whose last parameter has a function type | `kotlin-trailing-lambda-overload` | – | yes |
-| `this` in an object literal's member is the anonymous object, whose members come before the enclosing class's | `kotlin-this-in-object-literal` | – | **no**: no Box.make.twice -calls-> Box.make.go has Box.make.twice -calls-> Box.go |
+| `this` in an object literal's member is the anonymous object, whose members come before the enclosing class's | `kotlin-this-in-object-literal` | – | yes |
 | after `if (x is T)`, x is a T in the branch (a smart cast), so its members are T's | `smart-cast-if-is` | – | yes |
 | in a `when (x)` branch `is T ->`, x is a T | `smart-cast-when-subject` | – | yes |
 | in `x is T && …` the right operand sees x as a T | `smart-cast-conjunction` | – | yes |
@@ -1567,13 +1565,13 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | the smart cast type, not the declared one, is the type of x for overload resolution: `x.m("s")` after `x is Derived` is Derived's more specific overload | `smart-cast-overload` | – | yes |
 | a value known to be an A and a B has the members of both (an intersection type) | `smart-cast-two-types` | – | yes |
 | a mutable property of a class is not a stable smart cast sink: after `h.item is Derived` the call is still resolved on the declared type | `unstable-sink-no-smart-cast` | – | yes |
-| a generic function's result is its type argument, inferred from the argument: `id(Repo())` is a Repo | `generic-result-from-argument` | – | **no**: no run -calls-> Repo.find |
+| a generic function's result is its type argument, inferred from the argument: `id(Repo())` is a Repo | `generic-result-from-argument` | – | yes |
 | a function with an expression body and no written result has the type of its expression: its callers use that type's members | `expression-body-result` | – | yes |
 | a lambda's `it` has the parameter type of the function type the lambda is given as | `lambda-parameter-from-expected-type` | – | yes |
-| a named lambda parameter is the type the callee's function type gives it, with T inferred from another argument | `lambda-named-parameter-of-user-function` | – | **no**: no run -calls-> Repo.find |
+| a named lambda parameter is the type the callee's function type gives it, with T inferred from another argument | `lambda-named-parameter-of-user-function` | – | yes |
 | `it` of the inner lambda hides the `it` of the outer one | `nested-it-is-the-innermost` | – | yes |
 | `x.let { … }` is the value of its lambda: the next call is on the lambda's result, not on x | `let-result-type` | – | yes |
-| `buildList { add(Repo()) }` is a list of Repo, inferred from the builder lambda's body | `builder-inference` | – | **no**: no run -calls-> Repo.find |
+| `buildList { add(Repo()) }` is a list of Repo, inferred from the builder lambda's body | `builder-inference` | – | yes |
 | in a lambda given as `Repo.() -> Unit`, an unqualified name is a member of the Repo receiver | `lambda-receiver-of-user-function` | – | yes |
 | `Type::member` and `value::member` name the member of that type | `member-reference` | – | yes |
 | `x ?: default` of a `T?` and a T is a T | `elvis-value` | – | yes |
@@ -2601,4 +2599,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-2303 of 2310 rules hold
+2310 of 2310 rules hold

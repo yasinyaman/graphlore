@@ -8703,3 +8703,93 @@ fun labelled(): Boolean = with(2.0) { label }
         assert!(!got.contains(&never), "unexpected {never:?}");
     }
 }
+
+#[test]
+fn kotlin_inferred_elements_object_literals_and_member_extensions() {
+    let got = id_edges(
+        "kotlin_inferred_elements_object_literals_and_member_extensions",
+        &[(
+            "app/N.kt",
+            r##"package app
+
+class Repo {
+    fun find(): Int = 1
+}
+
+class Other {
+    fun find(): Int = 2
+}
+
+fun built(): Int {
+    val xs = buildList {
+        add(Repo())
+    }
+    val ys = listOf(Repo())
+    return xs[0].find() + ys[0].find()
+}
+
+fun <T> id(x: T): T = x
+
+fun same(): Int = id(Repo()).find()
+
+fun each(rs: List<Repo>, f: (Repo) -> Int): Int = f(rs[0])
+
+fun looped(rs: List<Repo>): Int = each(rs) { r -> r.find() }
+
+open class Base {
+    fun ping(): Int = 1
+}
+
+class Host {
+    fun ping(): Int = 2
+
+    fun make(): Base = object : Base() {
+        fun pong(): Int = ping()
+    }
+}
+
+class Item {
+    fun go(): Int = 1
+}
+
+fun go(): Int = 2
+
+fun anon(): Int {
+    val f: Item.() -> Int = fun Item.(): Int { return go() }
+    return Item().f()
+}
+
+interface Y
+
+class X {
+    fun Y.foo(): Int = 1
+}
+
+class Z {
+    fun Y.foo(): Int = 2
+}
+
+fun through(x: X, y: Y): Int = with(x) { y.foo() }
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_n_built", "calls", "app_n_repo_find"),
+        e("app_n_same", "calls", "app_n_repo_find"),
+        e("app_n_looped", "calls", "app_n_repo_find"),
+        e("app_n_host_make_base_pong", "calls", "app_n_base_ping"),
+        e("app_n_anon", "calls", "app_n_item_go"),
+        e("app_n_through", "calls", "app_n_x_foo"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_n_built", "calls", "app_n_other_find"),
+        e("app_n_host_make_base_pong", "calls", "app_n_host_ping"),
+        e("app_n_anon", "calls", "app_n_go"),
+        e("app_n_through", "calls", "app_n_z_foo"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}

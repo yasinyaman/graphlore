@@ -9592,7 +9592,8 @@ case('kotlin', 'nested-lambda-it-innermost', "`it` in a lambda nested in another
      source="expressions.md 'Lambda literals'")
 case('kotlin', 'object-literal-sees-supertype-first', "in `object : Base() { val v = ping() }` ping is Base's member, not the enclosing class's",
      KTW, {'src/app/A.kt': 'package app\n\nopen class Base {\n    fun ping(): Int = 1\n}\n\nclass Host {\n    fun ping(): Int = 2\n\n    fun make(): Base = object : Base() {\n        val v = ping()\n    }\n}\n'},
-     [('Host.make', 'calls', 'Base.ping')], [('Host.make', 'calls', 'Host.ping')],
+     [('Host.make.Base', 'calls', 'Base.ping')],
+     [('Host.make.Base', 'calls', 'Host.ping'), ('Host.make', 'calls', 'Host.ping')],
      source="expressions.md 'Object literals'")
 case('kotlin', 'fun-interface-lambda', "`Handler { it + 1 }` names the fun interface Handler of the package, not another package's Handler",
      KTW, {'src/app/A.kt': 'package app\n\nfun interface Handler {\n    fun handle(x: Int): Int\n}\n\nfun use(): Handler = Handler { it + 1 }\n', 'src/other/H.kt': 'package other\n\nclass Handler\n'},
@@ -9660,7 +9661,7 @@ case('kotlin', 'kotlin-trailing-lambda-overload', 'a call with a trailing lambda
      source="expressions.md 'Function calls and property access' (trailing lambda)")
 case('kotlin', 'kotlin-this-in-object-literal', "`this` in an object literal's member is the anonymous object, whose members come before the enclosing class's",
      KTW, {'src/app/D.kt': 'package app\n\nfun go(): Int = 2\n\nclass Box {\n    fun go(): Int = 3\n    fun make(): Any = object {\n        fun go(): Int = 1\n        fun twice(): Int = this.go()\n    }\n}\n'},
-     [('Box.make.twice', 'calls', 'Box.make.go')], [('Box.make.twice', 'calls', 'Box.go'), ('Box.make.twice', 'calls', 'src/app/D.kt:go')],
+     [('Box.make.Any.twice', 'calls', 'Box.make.Any.go')], [('Box.make.Any.twice', 'calls', 'Box.go'), ('Box.make.Any.twice', 'calls', 'src/app/D.kt:go')],
      source="expressions.md 'This-expressions' / 'Object literals'")
 case('kotlin', 'smart-cast-if-is', "after `if (x is T)`, x is a T in the branch (a smart cast), so its members are T's",
      KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun run(x: Any): Int {\n    if (x is Repo) {\n        return x.find()\n    }\n    return 0\n}\n'},
