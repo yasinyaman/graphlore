@@ -1481,8 +1481,6 @@ def audit_repo(a: Audit, repo: dict[str, Any], root: Path, opts: argparse.Namesp
                   after[1][:200])
     if not opts.skip_mutating and on("freshness", "diff", "prune", "build", "set_labels"):
         check_sandbox(a, sub, repo_dir, opts.keep_sandbox)
-    a.call("add", url="ftp://example.invalid/x", expect_error=True)
-    a.status("add", "skipped")
     row = a.matrix[a.repo]
     print(f"{repo['key']:18} nodes={len(nodes):5} "
           + " ".join(f"{t}={st}" for t, st in sorted(row.items()) if st not in ("ok",)))

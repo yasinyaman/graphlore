@@ -306,6 +306,20 @@ Twenty-six cases of the checklist are marked `grammar`. One mistake of the
 measure was found on the way: it compared `$`-prefixed TypeScript names
 without their `$`, and reported zod's `$ZodType` family as unread.
 
+Measured again with engine 0.5.82 (2026-12-04, the 45 repositories at their
+pinned commits, 400 files a language): 99.4% of 30,935 names read, every
+language at 98.3% or more. One language reads less than it did, on purpose:
+Rust, 4,660 of 4,715 (98.8%; engine 0.5.81 reads 4,712 on the same files).
+Since 0.5.82 a definition under `#[cfg(feature = "…")]` gives no node,
+import or reference when no feature is enabled, and the measure still counts
+the names written there (ureq's `#[cfg(feature = "charset")]` tests): every
+name read less is in a file with such a gate. The counts differ from the
+table above because the sample does: `benchmarks/results-positions.json` is
+that earlier run's, and `--baseline` against it also lists four places of
+Java, Kotlin and TypeScript that 0.5.81 reads no more of on today's sample.
+The file is left as it is until the Rust rows are decided (read the gated
+code, or leave it out of the measure).
+
 **The places a value is written.** `positions.py --values` does the same
 for every name of the repository's own functions, methods, constants,
 variables, properties and enum members written where a value is (a call's
@@ -367,6 +381,17 @@ member of a local typed by what a call returns, or by the one type that has
 every member the local is used with (`structural_type`); the second is a
 guess, and it is wrong where a library type the project does not define has
 the same members (got's `response.body` is read as `Options.body`).
+
+Measured again with engine 0.5.82 (2026-12-04, `--values --files 600`): 97.6%
+of 162,119 names, every language within half a point of the table above but
+three. C# reads more (6,528 of 6,565, 99.4%), the C / C++ headers have three
+more names and the same 47 read (of 51). Rust reads less (20,342 of
+21,093, 96.4%; 0.5.81 reads 20,592 of 21,108): the names are those of
+feature-gated code, as for the types above. Counted file by file over the
+four Rust repositories, the files with a `cfg(feature` gate lose 257 names
+from 0.5.81 to 0.5.82 and the others gain 5. `--baseline
+benchmarks/results-positions-values.json` lists 19 places read less, 15 of
+them Rust's; the file is left as it is for the same reason.
 
 
 ### Phase 2: C#

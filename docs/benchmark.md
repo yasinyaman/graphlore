@@ -1,108 +1,78 @@
 # graphlore benchmark
 
-How many tokens and calls it takes to orient an AI coding assistant in a
-codebase: `graphlore_locate` against grep + read, semble alone, Graphify alone
-and the two run separately.
+What `graphlore_locate` returns on real code, what a build of a large
+repository costs, and how good the search behind `locate` is.
 
 Back to the [README](../README.md) · [Tool reference](tools.md) ·
 [Concepts](concepts.md) · [Configuration](configuration.md)
 
-This page measures one tool, `graphlore_locate`, on six libraries, and then
-[the search behind it](#search-quality-built-in-index-and-semble) on 63. For every
-tool on 31 repositories in 14 languages — what works in each language and what
-does not — see the [polyglot audit](benchmark-polyglot.md).
+This page measures one tool, `graphlore_locate`, on six libraries, the build
+and the node tools on [one large repository](#scale-kubernetes), and
+[the search behind `locate`](#search-quality-built-in-index-and-semble) on 63.
+For every tool on 45 repositories in 14 languages — what works in each
+language and what does not — see the [polyglot audit](benchmark-polyglot.md);
+for the engine's edges against each language's own compiler, the
+[native engine](native-engine.md#the-compiler-as-the-judge) page.
 
-## Results on httpx
+## The span join, on six libraries
 
-Averaged over **6 queries** spanning httpx subsystems (send path, digest auth,
-redirects, content decoding, cookies, timeouts) on the 2,101-node graph. Each query
-orients an agent to a code area; *tokens* = what reaches the model's context
-(≈ chars/4).
+`graphlore_locate` answers a question in plain words with a map: the
+definition a search hit lies in (its graph node, `file:line` and qualified
+name), that node's neighbourhood, and the hits that are similar but not
+connected to it (hidden links). The join from a hit to a node is by the
+definition's real `start..end` span. Six HTTP-client libraries, one per
+language family, six questions each (send · redirects · timeout / retry ·
+headers / auth · body · configuration), on the graphs the native engine
+builds:
 
-> **How tokens are counted here vs. at runtime.** The benchmark divides by 4;
-> the server's own budgets and `approx_tokens` divide by 3.5 (deliberately
-> conservative), or count exactly with `GRAPHLORE_TOKENIZER=tiktoken`. A runtime
-> figure therefore reads about 14% higher than the same text would here. The
-> ratios between approaches are unaffected, since both sides use the same
-> divisor; but the grep side counts file *bytes* and the locate side reply
-> *characters*, which slightly flatters grep on non-ASCII source. The numbers
-> were not re-measured for this note.
+| Language | Repository | Nodes | Span-join precision | Qualname | Hidden / q | locate vs grep + read | Calls (locate vs naive) |
+|---|---|--:|---|---|--:|---|---|
+| Python (`ast`) | `encode/httpx` | 2,149 | 98% (53/54) | 5 of 6 | 1.5 | 244 vs 33,727 tokens (138×) | 1 vs 10 |
+| JS / TS | `sindresorhus/got` | 3,026 | 87% (47/54) | 6 of 6 | 2.5 | 296 vs 77,273 (261×) | 1 vs 8 |
+| Go | `go-resty/resty` | 2,158 | 100% (54/54) | 6 of 6 | 1.0 | 231 vs 154,153 (667×) | 1 vs 19 |
+| Java | `square/retrofit` | 8,112 | 100% (54/54) | 6 of 6 | 0.7 | 256 vs 32,360 (126×) | 1 vs 18 |
+| Rust | `algesten/ureq` | 1,808 | 81% (44/54) | 6 of 6 | 1.8 | 234 vs 109,444 (468×) | 1 vs 26 |
+| C++ | `libcpr/cpr` | 3,038 | 100% (54/54) | 6 of 6 | 1.2 | 235 vs 26,740 (114×) | 1 vs 18 |
 
-![Tokens to orient an agent across 6 httpx queries — lower is better](benchmark.svg)
+- **Span-join precision** is the share of search hits (the top 3 of a query and
+  6 related to the first: 54 per repository) whose resolved node's real span
+  contains the hit. A hit in any overload of the node's qualified name counts
+  (C++ and Java keep one graph node for overloads that each have a span). The
+  misses: in got seven hits, six of them windows of a test file's top-level
+  code (a `test('…', () => { … })` block is no graph node; the hit goes to the
+  nearest definition above it); in ureq six hits whose resolved node has no
+  span of its own (file-top chunks, and tests in `lib.rs`) and four that go to
+  the definition before them.
+- **Qualname** is how many of the six seeds come back with a qualified name
+  from the span (`Service.fetch`), **hidden / q** the similar-but-unconnected
+  hits a query returns.
+- **locate vs grep + read** is one query per repository: the tokens of
+  `locate`'s reply against the bytes of every file a `grep -rli` of one obvious
+  word matches in the library's sources (chars or bytes / 4 on both sides; the
+  server's own budgets divide by 3.5, so a runtime figure reads about 14%
+  higher). The reply is a map (`file:line` and neighbourhood), not the code:
+  the code is fetched only where needed. The baseline is a naive grep that
+  opens every match, so read the ratio as an order of magnitude.
+- **Calls**: `locate` is one tool call that reads no file, by construction; the
+  naive side is one grep and one read per matching file, measured.
 
-| Approach | Tokens (avg) | Calls | Structure | Semantic | Hidden links |
-|---|---|---|---|---|---|
-| Naive grep + read | 61,836 | ~14 | — | — | 0 |
-| semble alone | 1,613 | 1 | — | ✓ | 0 |
-| graphify alone | 1,107 | 1 | ✓ | — | 0 |
-| semble + graphify (separately) | 2,721 | 4 | ✓ | ✓ | 0 |
-| **`graphlore_locate`** | **235** | **1** | ✓ | ✓ | **7** |
+`graphlore_freshness`'s cosmetic-vs-structural check is right in all six (a
+trailing comment is cosmetic, a renamed definition structural).
 
-`graphlore_locate` averages **263× fewer tokens than grep+read** and **11.6× fewer
-than running semble and graphify separately** (one call instead of four) — and it's
-the only approach that surfaces hidden links (semantically similar but structurally
-disconnected code), 5–10 per query.
+Measured 2026-12-04 with graphlore 0.9.0, graphlore-engine 0.5.82 and
+tree-sitter-language-pack 1.25.2 on Python 3.13, with the search a default
+install has (the built-in index's BM25 tier, no `[embed]` extra, the engine's
+kernel): its chunks are the span engine's definitions, which is why most hits
+land in a span. The repositories are six of the audit's, at its pinned commits
+(`benchmarks/polyglot.py --setup`). Reproduce with
+[`benchmarks/multilang.py`](../benchmarks/multilang.py);
+[`benchmarks/results-multilang.json`](../benchmarks/results-multilang.json) is
+this run.
 
-Those ~235 tokens are a navigational *map* (seed `file:line` + structural
-neighborhood + hidden links), not raw code — you fetch the specific code only where
-needed. That's the trade graphlore optimizes: cheapest orientation plus the
-cross-check signal, then drill in precisely. The `graphify alone` row is its own token-budgeted subgraph output — the gap to 235 is the semantic seed (landing on the right node instead of a degree-sorted expansion), not a budgeting difference.
-
-**Case study — the hidden links are real.** Asked *"does httpx duplicate
-request-sending across sync and async?"*, `graphlore_locate` returned the seed
-`Client._send_single_request` and flagged hidden links. Checking the source
-confirmed every production flag is a genuine sync/async twin:
-`Client._send_single_request` (`_client.py:1001`) ↔ `AsyncClient._send_single_request`
-(`:1717`); `BaseTransport.handle_request` ↔ `handle_async_request` (in every
-transport); `__enter__` ↔ `__aenter__`. ~500 tokens (one `locate` + a targeted read)
-surfaced a real architectural pattern that naively reading `_client.py` (~16k tokens)
-would. The far-distance bucket also held test files (related, not refactor targets) —
-the `distance` field separates production parallels (3–4) from that noise.
-
-**Across languages — real HTTP-client repos.** The span join and freshness check aren't
-Python-only. I built AST-only graphs for an HTTP client in five more languages and ran the
-same kind of queries (send · redirects · timeout/retry · headers/auth · transport):
-
-![Span-join precision across languages — Python 96%, Go 93%, JS/TS 89%, Java 85%](benchmark-multilang.svg)
-
-| Language | Repo | Span-join precision | Qualname | Hidden / q | locate vs grep | Calls (locate vs naive) |
-|---|---|---|---|---|---|---|
-| **Python** (ast) | `encode/httpx` | **96%** (52/54) | 67% | 3.2 | 272× | 1 vs 15 (0 vs 14 reads) |
-| JavaScript / TS | `sindresorhus/got` | 89% (48/54) | 67% | 2.3 | 583× | 1 vs 9 (0 vs 8 reads) |
-| Go | `go-resty/resty` | 93% (50/54) | 100% | 1.8 | 911× | 1 vs 17 (0 vs 16 reads) |
-| Java | `square/retrofit` | 85% (46/54) | 50% | 2.3 | 217× | 1 vs 18 (0 vs 17 reads) |
-| Rust | `algesten/ureq` | 70% (38/54) | 83% | 3.7 | 577× | 1 vs 22 (0 vs 21 reads) |
-| C++ | `libcpr/cpr` | 72% (39/54) | 100% | 4.3 | 195× | 1 vs 16 (0 vs 15 reads) |
-
-Python uses the stdlib `ast`; JS/TS · Go · Java · Rust · C++ go through tree-sitter with
-automatic language detection — **one tool, zero per-language config**. *Span-join precision* =
-share of semantic hits landing inside the resolved symbol's real span (any overload of it —
-C++ collapses same-name overloads into one graph node while each keeps its own span; cpr's
-`Session::SetOption` has 46). It's **70–96%** across six 350–2,095-node graphs, hidden-links
-keep surfacing 2–4/query, and locate stays **195–911× cheaper** than grep+read. Orientation is
-also **one tool call with zero file reads** by construction, where the grep-driven baseline
-spends 9–22 calls opening 8–21 files per query — **89–95% fewer calls**, on the same grep
-baseline as the token numbers. Rust and C++
-trail at 70–72% — their misses are mostly file-top/whole-file chunks and namespace-level free
-functions where the resolution is still correct (they recover qualified names at 83–100%).
-`graphlore_freshness`'s cosmetic-vs-structural check is correct in every language too
-(comment/reformat → cosmetic; operator/rename → structural). Re-measured 2026-08 on the MCP v2
-SDK, Python 3.14, fresh repo HEADs. Reproduce with
-[`benchmarks/multilang.py`](../benchmarks/multilang.py) (`--json` persists a run;
-[`benchmarks/results-multilang.json`](../benchmarks/results-multilang.json) is the committed
-record of the call/token baseline — its span-join counts predate the overload-family
-re-count above).
-
-→ **[Full benchmark report](https://htmlpreview.github.io/?https://github.com/yasinyaman/graphlore/blob/master/docs/benchmark.html)** (interactive HTML, per-query breakdown + the cross-language tables) — or open [`docs/benchmark.html`](benchmark.html) locally. ([Türkçe](https://htmlpreview.github.io/?https://github.com/yasinyaman/graphlore/blob/master/docs/benchmark.tr.html))
-
-<sub>httpx headline measured 2026-06 with semble 0.3.4 (6 queries, per-query locate 189–286
-tokens); cross-language table re-measured 2026-08 with semble 0.5.5 + the tree-sitter span
-backend — 6 queries × 54 hits each on `httpx` / `got` / `resty` / `retrofit` / `ureq` / `cpr`,
-call counts from the same run. **Sample bias:** every repo benchmarked here is
-an HTTP-client library — a deliberately uniform family chosen for cross-language comparability.
-Token savings and span-join precision will differ on other architectures (data pipelines, GUI
-apps, sprawling monorepos), so treat these as indicative, not guarantees. Numbers vary by
-codebase and query.</sub>
+**Sample bias:** every repository here is an HTTP-client library, a uniform
+family chosen so the languages can be compared. Token savings and precision
+will differ on other architectures (data pipelines, GUI applications,
+monorepos): indicative, not a guarantee.
 
 ## Scale: kubernetes
 
@@ -214,25 +184,11 @@ these numbers.
 python benchmarks/scale.py /path/to/kubernetes --out /tmp/scale-out --touch pkg/kubelet/kubelet.go --json /tmp/scale.json
 ```
 
-## One call beats running semble and graphify separately
-
-semble finds **what's relevant**; graphify gives **how it connects**. They're complementary — but stitching them by hand means four calls, ~2.7k tokens, and manually aligning semble's line ranges to graph nodes. graphlore does that join *for* you, in one call:
-
-| _per query_ | semble alone | graphify alone | both, by hand | **`graphlore_locate`** |
-|---|:-:|:-:|:-:|:-:|
-| Semantic search | ✓ | — | ✓ | ✓ |
-| Graph structure | — | ✓ | ✓ | ✓ |
-| Chunk → symbol join | — | — | _you wire it_ | **✓ automatic** |
-| Hidden-links cross-check | — | — | — | **✓ only here** |
-| Calls | 1 | 1 | **4** | **1** |
-| Tokens to orient | 1,613 | 1,107 | 2,721 | **235** |
-
-→ **11.6× fewer tokens than running the two separately — in a single call**, and hidden links (semantically similar code that is *structurally disconnected*) is a signal *neither tool produces alone*. So the combined tool isn't just convenience: it's cheaper, and it surfaces something the parts can't.
-
 ## Search quality: built-in index and semble
 
-`graphlore_locate` runs on semble when it is installed, else on graphlore's own
-index ([how it works](concepts.md#the-built-in-index)). This section measures the
+`graphlore_locate` runs on graphlore's own index
+([how it works](concepts.md#the-built-in-index)), or on semble when
+`GRAPHLORE_SEMANTIC_BACKEND=semble` asks for it. This section measures the
 search alone — which chunks come back for a query — on the query set semble
 publishes for its own benchmark: 1,251 queries over 63 repositories in 19
 languages (703 semantic, 344 architecture, 204 symbol), with the files that
