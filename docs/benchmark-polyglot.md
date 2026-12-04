@@ -469,7 +469,9 @@ raised that is not the orphan-node note:
   in zod's own repository was 136 KB, every use of the package in 520 files,
   with no cut (fixed: 0.7.0 cut each symbol's file list, and the reply is now
   measured and cut until it fits 35,000 characters — 25 KB as JSON on engine
-  0.5.79, with gson's `java.util` at 30 KB). `TEST-PATH-MISSED` for swift-argument-parser
+  0.5.79, with gson's `java.util` at 30 KB; and `zod` is no external package
+  there any more: the `name` of a workspace's `package.json` is first-party, so
+  the tool leaves it out and lists `vitest` first). `TEST-PATH-MISSED` for swift-argument-parser
   (`Sources/ArgumentParserTestHelpers/`, a library of test helpers no path
   rule names) and for zod (`packages/bench/memory/`, where `.describe()` is
   zod's own method and the audit's marker for a test: the audit's mistake).
