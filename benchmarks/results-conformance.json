@@ -1,5 +1,5 @@
 {
- "passed": 2286,
+ "passed": 2293,
  "total": 2310,
  "cases": [
   {
@@ -12508,14 +12508,8 @@
   },
   {
    "id": "kotlin/default-value-call-is-a-member",
-   "ok": false,
-   "missing": [
-    [
-     "Holder.run",
-     "calls",
-     "Holder.tick"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -12712,14 +12706,8 @@
   },
   {
    "id": "kotlin/kotlin-property-and-function-of-one-name-dont-match",
-   "ok": false,
-   "missing": [
-    [
-     "Sub.use",
-     "calls",
-     "Base.size"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13390,14 +13378,8 @@
   },
   {
    "id": "kotlin/index-chain-increment",
-   "ok": false,
-   "missing": [
-    [
-     "go",
-     "calls",
-     "B.set"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13438,14 +13420,8 @@
   },
   {
    "id": "kotlin/safe-assignment",
-   "ok": false,
-   "missing": [
-    [
-     "putAt",
-     "calls",
-     "Grid.set"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13492,14 +13468,8 @@
   },
   {
    "id": "kotlin/property-and-function-of-one-name",
-   "ok": false,
-   "missing": [
-    [
-     "readName",
-     "reads",
-     "Repo.name"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13924,21 +13894,9 @@
   },
   {
    "id": "kotlin/kotlin-smart-cast-implicit-this",
-   "ok": false,
-   "missing": [
-    [
-     "describe",
-     "calls",
-     "Circle.radius"
-    ]
-   ],
-   "unwanted": [
-    [
-     "describe",
-     "calls",
-     "src/app/A.kt:radius"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/kotlin-smart-cast-require-contract",
@@ -13966,21 +13924,9 @@
   },
   {
    "id": "kotlin/smart-cast-stable-val-property",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/app/A.kt:find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/smart-cast-when-subject-variable",

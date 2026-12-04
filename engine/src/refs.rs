@@ -5530,7 +5530,16 @@ fn locals_of(n: Node, src: &[u8], in_params: bool) -> Vec<(String, Vec<String>, 
                     vec![d]
                 };
                 let d_type = if d.kind_str() == "variable_declaration" {
-                    d.by_field("type").and_then(|t| first_type(t, src)).or_else(|| declared.clone())
+                    d.by_field("type")
+                        .and_then(|t| first_type(t, src))
+                        // (Kotlin's grammar gives the type no field name)
+                        .or_else(|| {
+                            kids(d)
+                                .into_iter()
+                                .find(|c| matches!(c.kind_str(), "user_type" | "nullable_type"))
+                                .and_then(|t| first_type(t, src))
+                        })
+                        .or_else(|| declared.clone())
                 } else {
                     declared.clone()
                 };
@@ -6760,6 +6769,10 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                         for c in kids(ps) {
                             // an untyped parameter written as a bare name
                             // (Python, JS, Ruby): it shadows outer names
+                            let defaulted = c.prev_sibling().is_some_and(|p| p.kind_str() == "=");
+                            if defaulted {
+                                continue;
+                            }
                             if matches!(c.kind_str(), "identifier" | "simple_identifier") {
                                 let name = text(c, src);
                                 if name != "self" && name != "cls" {
@@ -6833,6 +6846,8 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                     });
                                 }
                             } else {
+                                // (a default Kotlin and Swift write beside its
+                                // parameter, `x: Int = tick()`, was passed over)
                                 pstack.push(c);
                             }
                         }
@@ -9413,13 +9428,30 @@ fn kotlin_narrowing(n: Node, src: &[u8], anc: &[Node]) -> Vec<Bound> {
         }
         let negated = tokens.iter().any(|t| t == "!" || t == "!is");
         let parts = kids(c);
-        let name = parts.first().filter(|x| x.kind_str() == "simple_identifier")?;
+        // (`this is Circle`: the receiver, written `self` in paths)
+        let name = parts.first().and_then(|x| match x.kind_str() {
+            "simple_identifier" => Some(text(*x, src)),
+            "this_expression" if text(*x, src) == "this" => Some("self".to_string()),
+            // (`h.item is Repo`: a stable property, named `h.item`; the walk
+            // reads it after `h`, `item`)
+            "navigation_expression" => {
+                let ks = kids(*x);
+                let head = ks.first().filter(|k| k.kind_str() == "simple_identifier")?;
+                let suffix = ks.get(1).filter(|k| k.kind_str() == "navigation_suffix")?;
+                let member = kids(*suffix)
+                    .into_iter()
+                    .find(|k| k.kind_str() == "simple_identifier")
+                    .filter(|_| text(*suffix, src).starts_with('.'))?;
+                (ks.len() == 2).then(|| format!("{}.{}", text(*head, src), text(member, src)))
+            }
+            _ => None,
+        })?;
         let mut ty = path_of(*parts.last()?, src)?;
         if ty.first().is_none_or(|h| h == UNKNOWN) {
             return None;
         }
         ty.push(NARROWED.to_string());
-        Some((text(*name, src), ty, negated))
+        Some((name, ty, negated))
     };
     // the statements a statement is one of, to the end of their block
     let rest = |stmt: Node| -> Option<(usize, usize)> {
@@ -10272,6 +10304,15 @@ fn kotlin_operator_calls<'t>(
         }
         p
     };
+    // `a[i]++`: `a.set(i, a.get(i).inc())` (the specification's
+    // "Increments and decrements" on an indexing expression)
+    let indexed_set = |x: Option<&Node>| -> Option<(Vec<String>, Option<usize>, Vec<Node<'t>>)> {
+        let x = x.filter(|x| x.kind_str() == "indexing_expression")?;
+        let parts = kids(*x);
+        let suffix = parts.get(1).filter(|s| s.kind_str() == "indexing_suffix")?;
+        let p = on(parts.first(), "set")?;
+        Some((p, Some(kids(*suffix).len() + 1), Vec::new()))
+    };
     let mut out: Vec<(Vec<String>, Option<usize>, Vec<Node<'t>>)> = Vec::new();
     // the argument of a binary operator: the operand on the other side
     let right: Vec<Node<'t>> = named.get(1).copied().into_iter().collect();
@@ -10332,6 +10373,7 @@ fn kotlin_operator_calls<'t>(
             };
             if !m.is_empty() {
                 out.extend(on(named.last(), m).map(|p| (p, Some(0), Vec::new())));
+                out.extend(indexed_set(named.last()));
             }
         }
         "postfix_expression" => {
@@ -10342,6 +10384,7 @@ fn kotlin_operator_calls<'t>(
             };
             if !m.is_empty() {
                 out.extend(on(named.first(), m).map(|p| (p, Some(0), Vec::new())));
+                out.extend(indexed_set(named.first()));
             }
         }
         "assignment" => {
@@ -13923,6 +13966,7 @@ fn add_blocks(
             returned_out: false,
             global: false,
             computed: false,
+            mutable: false,
             unspanned: false,
             inline_body: None,
             created_from: None,
@@ -14186,6 +14230,10 @@ fn add_extras(
             returned_out: false,
             global,
             computed: (!*state && computed_property(*node)) || accessor.is_some(),
+            mutable: kotlin_property
+                && kids(*node)
+                    .into_iter()
+                    .any(|c| c.kind_str() == "binding_pattern_kind" && text(c, src) == "var"),
             unspanned: false,
             inline_body: inline,
             created_from: kind.is_state().then(|| created_from(*node, src)).flatten(),

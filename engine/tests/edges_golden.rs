@@ -8420,3 +8420,137 @@ fun errored(z: Any): Int {
         assert!(!got.contains(&never), "unexpected {never:?}");
     }
 }
+
+/// Kotlin names of two kinds, defaults, receivers and indexed writes the
+/// conformance sweep found: a property read beside a function of its name
+/// and a call of a name whose property cannot be called, a call in a default
+/// value, a smart cast of `this` and of a stable `val` (never a `var`), a
+/// written property type, and `a[i]++` / `a.b[i] = v`.
+#[test]
+fn kotlin_names_defaults_receivers_and_indexed_writes() {
+    let got = id_edges(
+        "kotlin_names_defaults",
+        &[(
+            "app/N.kt",
+            r##"package app
+
+class Repo {
+    val name: String = "r"
+
+    fun name(prefix: String): String = prefix + name
+
+    fun find(): Int = 1
+}
+
+fun Any.find(): Int = 2
+
+fun readName(r: Repo): String = r.name
+
+fun callName(r: Repo): String = r.name("p")
+
+open class Base {
+    fun size(): Int = 1
+}
+
+class Sub : Base() {
+    val size: Int = 2
+
+    fun use(): Int = size() + size
+}
+
+class Holder {
+    fun tick(): Int = 1
+
+    fun run(x: Int = tick()) = x
+}
+
+fun tick(): Int = 2
+
+open class Shape
+
+class Circle : Shape() {
+    fun radius(): Int = 1
+}
+
+fun radius(): Int = 0
+
+fun Shape.describe(): Int {
+    if (this is Circle) {
+        return radius()
+    }
+    return 0
+}
+
+class Box(val item: Any) {
+    var other: Any = Repo()
+}
+
+fun stable(b: Box): Int {
+    if (b.item is Repo) return b.item.find()
+    return 0
+}
+
+fun unstable(b: Box): Int {
+    if (b.other is Repo) return b.other.find()
+    return 0
+}
+
+class A {
+    operator fun inc(): A = this
+}
+
+object Row {
+    operator fun get(i: Int): A = A()
+
+    operator fun set(i: Int, value: A) {}
+}
+
+object Table {
+    operator fun get(i: Int): Row = Row
+}
+
+class Grid {
+    operator fun set(i: Int, v: Int) {}
+}
+
+class Cell {
+    val items = Grid()
+
+    val typed: Grid = Grid()
+}
+
+fun bump() {
+    Table[0][0]++
+}
+
+fun write(c: Cell?) {
+    c?.items[0] = 1
+    c!!.typed[1] = 2
+}
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_n_readname", "reads", "app_n_repo_name_2"),
+        e("app_n_callname", "calls", "app_n_repo_name"),
+        e("app_n_sub_use", "calls", "app_n_base_size"),
+        e("app_n_sub_use", "reads", "app_n_sub_size"),
+        e("app_n_holder_run", "calls", "app_n_holder_tick"),
+        e("app_n_describe", "calls", "app_n_circle_radius"),
+        e("app_n_stable", "calls", "app_n_repo_find"),
+        e("app_n_bump", "calls", "app_n_row_set"),
+        e("app_n_bump", "calls", "app_n_a_inc"),
+        e("app_n_write", "calls", "app_n_grid_set"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_n_holder_run", "calls", "app_n_tick"),
+        e("app_n_describe", "calls", "app_n_radius"),
+        e("app_n_stable", "calls", "app_n_find"),
+        e("app_n_unstable", "calls", "app_n_repo_find"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}

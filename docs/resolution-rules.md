@@ -25,8 +25,8 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-04 with graphlore-engine 0.5.82: **2286 of 2310 rules hold**
-(356 of the first 406 with 0.5.45); the 24 that do not are Kotlin's, the open
+Measured 2026-12-04 with graphlore-engine 0.5.82: **2293 of 2310 rules hold**
+(356 of the first 406 with 0.5.45); the 17 that do not are Kotlin's, the open
 cases of its sweep (the specification and the K2 resolver read section by
 section). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
@@ -1229,7 +1229,7 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | after `if (!(o instanceof T v)) return;` the name v is the pattern variable for the rest of the block | `java-pattern-variable-after-negated-if` | 16– | yes |
 | a later resource's initializer sees the earlier resource variable, hiding a field of its name | `java-resource-seen-by-later-resource` | – | yes |
 
-### kotlin (344 of 368)
+### kotlin (351 of 368)
 
 Kotlin Language Specification, 'Scopes and identifiers', 'Overload resolution' (receivers).
 
@@ -1379,7 +1379,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | `r.label` is the member property when an extension property has the same name | `member-property-wins-over-extension` | – | yes |
 | `Repo.MAX` reads the companion's constant, not the top-level `MAX` | `companion-constant` | – | yes |
 | a default value naming an earlier parameter does not read the top-level property of that name | `default-value-is-an-earlier-parameter` | – | yes |
-| a call in a method's default value is the class's member, before a top-level function | `default-value-call-is-a-member` | – | **no**: no Holder.run -calls-> Holder.tick |
+| a call in a method's default value is the class's member, before a top-level function | `default-value-call-is-a-member` | – | yes |
 | a primary constructor's default value calls the top-level function, not a member of the class being built | `constructor-default-is-outside-the-instance` | – | yes |
 | an enum entry with arguments is a construction of the enum, not a call of a top-level function of its name | `enum-entry-calls-the-constructor` | – | yes |
 | a bare call in an enum entry's body is a member of the enum class, before a top-level function | `enum-entry-body-sees-the-enum-member` | – | yes |
@@ -1411,7 +1411,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | Helper() in a subclass is the nested Base.Helper, not the top-level Helper | `kotlin-inherited-nested-class` | – | yes |
 | A class's implicit superclass kotlin.Any gives it hashCode(); an unqualified hashCode() in the class is that member, not the project's top-level hashCode. | `kotlin-implicit-any-member-beats-top-level` | – | **no**: has Box.key -calls-> hashCode |
 | A primary-constructor `override val size` replaces Base.size for a value typed by the derived class. | `kotlin-override-constructor-property` | – | yes |
-| A property and a function of one name are different kinds: the call means the inherited function and the plain name the property, never the top-level function. | `kotlin-property-and-function-of-one-name-dont-match` | – | **no**: no Sub.use -calls-> Base.size |
+| A property and a function of one name are different kinds: the call means the inherited function and the plain name the property, never the top-level function. | `kotlin-property-and-function-of-one-name-dont-match` | – | yes |
 | a name called in an inner class is its own member before the outer class's | `inner-receiver-first` | – | yes |
 | an inner class calls the outer class's member before a top-level function of the name | `outer-receiver-before-top-level` | – | yes |
 | a bare call in an extension function is a member of its receiver type before a top-level function | `extension-receiver-is-this` | – | yes |
@@ -1515,14 +1515,14 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | `a + b` calls the member plus, not the top-level extension | `operator-member-before-extension` | – | yes |
 | inside Ctx, `a + b` calls Ctx's member extension plus, not the top-level extension plus | `operator-member-extension` | – | yes |
 | `a + b` (Money) and `a + 1` (Int) call different overloads of plus | `operator-overload-by-argument` | – | yes |
-| `C[0][0]++` calls C.get, B.get, B.set and A.inc | `index-chain-increment` | – | **no**: no go -calls-> B.set |
+| `C[0][0]++` calls C.get, B.get, B.set and A.inc | `index-chain-increment` | – | yes |
 | `val (a, _, c) = t` calls Trio.component1 and component3, never component2 | `destructuring-component-calls` | – | yes |
 | in `val (_, b) = p`, b is component2's result (Other) | `destructuring-variable-type` | – | yes |
 | `for ((x, _) in ps)` and `{ (_, y) -> }` call the componentK of their positions | `destructuring-for-and-lambda` | – | yes |
 | `l += "x"` on a val with plusAssign and plus calls plusAssign | `assign-operator-before-plus` | – | yes |
 | `total += m` on a var calls Money.plus and writes total, not an unrelated plusAssign | `assign-operator-falls-back-to-plus` | – | yes |
 | `a -= 1`, `*=`, `/=`, `%=` call Acc's minusAssign, timesAssign, divAssign, remAssign | `assign-operators-each` | – | yes |
-| `n?.value = 1` writes Node.value; `n?.items[0] = 1` calls Grid.set | `safe-assignment` | – | **no**: no putAt -calls-> Grid.set |
+| `n?.value = 1` writes Node.value; `n?.items[0] = 1` calls Grid.set | `safe-assignment` | – | yes |
 | `for (r in rs)` calls Rows.iterator, RowIter.hasNext and RowIter.next | `for-loop-iterator-operators` | – | yes |
 | in `for (r in rs)` over a user type, r.find() is the type next() returns | `for-loop-variable-is-next` | – | yes |
 | `g[0] += 1` calls Grid.get, Box.plus and Grid.set (the indexed operand's type), not another class's get/set | `kotlin-indexed-compound-assignment-get-plus-set` | – | yes |
@@ -1530,7 +1530,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | a(2) on a value of a class with operator fun invoke calls Adder.invoke, not a top-level invoke nor Other.invoke | `kotlin-invoke-convention-operator` | – | yes |
 | for (x in Bag(..)) calls the extension operator fun Bag.iterator(), not the unrelated top-level iterator() | `kotlin-for-extension-iterator` | – | yes |
 | after `is Circle ->` in a when over s, s.radius() in that branch means Circle.radius, not Square.radius | `kotlin-when-is-smart-cast-branch` | – | yes |
-| `r.name` reads the property, `r.name(x)` calls the function of the same name | `property-and-function-of-one-name` | – | **no**: no readName -reads-> Repo.name |
+| `r.name` reads the property, `r.name(x)` calls the function of the same name | `property-and-function-of-one-name` | – | yes |
 | `Repo::find` is a use of Repo's find, not Other's or a top-level find | `type-function-reference` | – | yes |
 | `repo::find` is a use of the find of repo's type | `value-function-reference` | – | yes |
 | `Registry::add` of an object is a use of the object's add | `object-function-reference` | – | yes |
@@ -1590,12 +1590,12 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | `x.takeIf { … }` is an x or null: a safe call on it is on x's type | `takeif-result` | – | yes |
 | inside `x.apply { find() }` the lambda's receiver is nearer than the class around: `find` is x's, not the class's own | `receiver-lambda-before-outer-class` | – | yes |
 | of nested `with` blocks the innermost receiver's member is found first | `nested-with-innermost-receiver` | – | yes |
-| a smart cast of `this` makes a bare name a member of the cast type (before a top-level function) | `kotlin-smart-cast-implicit-this` | – | **no**: no describe -calls-> Circle.radius has describe -calls-> src/app/A.kt:radius |
+| a smart cast of `this` makes a bare name a member of the cast type (before a top-level function) | `kotlin-smart-cast-implicit-this` | – | yes |
 | after `require(x is T)` x is a T and its member call is T's | `kotlin-smart-cast-require-contract` | – | yes |
 | calling an object with `h(3)` calls its type's operator invoke | `kotlin-invoke-on-object` | – | yes |
 | in a subjectless `when` branch `x is T ->` x is a T | `smart-cast-when-without-subject` | – | yes |
 | a call of a function returning Nothing ends the branch, so x is a T afterwards | `smart-cast-after-nothing-call` | – | yes |
-| a `val` member property read through a stable receiver is smart cast like a local | `smart-cast-stable-val-property` | – | **no**: no run -calls-> Repo.find has run -calls-> src/app/A.kt:find |
+| a `val` member property read through a stable receiver is smart cast like a local | `smart-cast-stable-val-property` | – | yes |
 | a `when` subject variable declared with `val v = e` is a T in an `is T` branch | `smart-cast-when-subject-variable` | – | yes |
 | `this` inside a lambda with receiver is the receiver, nearer than the class around | `this-in-receiver-lambda` | – | yes |
 | `this@Label` names the enclosing class's receiver even inside a lambda with receiver | `labeled-this-in-receiver-lambda` | – | yes |
@@ -2601,4 +2601,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-2286 of 2310 rules hold
+2293 of 2310 rules hold

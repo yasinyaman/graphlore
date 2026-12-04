@@ -103,8 +103,16 @@ All notable changes to this project are documented here. The format is based on
   reference. Smart casts also follow two positive checks of one name joined
   by `&&` (`x is A && x is B`: both types' members), a `require` / `check` /
   `assert` contract, and a branch that ends in a call that cannot return
-  (`error`, `TODO`, a function of the file declared `: Nothing`). 163 of
-  the open Kotlin cases hold.
+  (`error`, `TODO`, a function of the file declared `: Nothing`), and so
+  does `this is Circle` (a bare call is then Circle's) and a stable `val`
+  property (`h.item is Repo`: `h.item.find()` is Repo's; never a `var`).
+  A property read beside a function of its name (`r.name`) is the
+  property, a call of a name whose property cannot be called (`val size:
+  Int`) is the function, here or in a base; a call in a parameter's default
+  value is no parameter; a property's written type is its type, never its
+  value's (`val x: Any = Repo()`); `a[i]++` also calls `a.set`; and
+  `n?.items[0] = 1` reaches `set` through a property the initializer
+  constructs. 170 of the open Kotlin cases hold.
 - **TypeScript's rules read section by section** (`benchmarks/conformance.py`,
   `rule_inventory.py`): a sweep of the compiler's Go port (its name
   resolver, binder, checker and module resolver) and the handbook added 174

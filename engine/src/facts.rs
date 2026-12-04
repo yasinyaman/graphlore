@@ -164,6 +164,10 @@ pub struct Def {
     /// its body uses is the property's use, as a method's is the method's.
     #[serde(default)]
     pub computed: bool,
+    /// Kotlin: a property declared `var` (no smart cast holds across a read
+    /// of it).
+    #[serde(default)]
+    pub mutable: bool,
     /// C, C++: a field declared with an anonymous struct type (`struct {
     /// void *data; void (*addRead)(void *); } ev;`): the bytes of that body,
     /// whose members the grammar gives to the struct around.

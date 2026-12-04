@@ -3725,6 +3725,14 @@ impl<'a> Project<'a> {
             .as_ref()
             .and_then(|ty| self.type_of_path(p.0, def.parent, ty, true))
             .filter(|t| self.is_type_like(*t));
+        // (Kotlin: a type written is the property's type, never its value's:
+        // `val x: Any = Repo()` is an Any)
+        if declared.is_none()
+            && def.declared_type.is_some()
+            && self.files.decl(p.0).lang() == Some(Lang::Kotlin)
+        {
+            return None;
+        }
         declared.or_else(|| {
             self.class_of(p.0, def.parent)
                 .and_then(|owner| self.field_type(owner, &def.name, 3))
@@ -4392,6 +4400,26 @@ impl<'a> Project<'a> {
                 _ => None,
             }
         };
+        // (`if (this is Circle) radius()`: the receiver a smart cast narrows,
+        // `self` with `[is]` in paths)
+        if let Some(path) = self.local_path_in_force(f, d, "self") {
+            if path.last().is_some_and(|l| l == crate::refs::NARROWED) {
+                let head: Vec<String> =
+                    path.iter().take_while(|p| !p.starts_with('[')).cloned().collect();
+                let more = path
+                    .iter()
+                    .filter_map(|p| p.strip_prefix("[&").and_then(|p| p.strip_suffix(']')))
+                    .map(|p| p.split('.').map(str::to_string).collect::<Vec<_>>());
+                for ty in std::iter::once(head).chain(more) {
+                    let t = self
+                        .type_of_path(f, d, &ty, true)
+                        .filter(|t| self.def(*t).kind.is_class_like());
+                    if let Some(m) = t.and_then(|t| self.class_member(t, name, 4)) {
+                        return Some((m, Confidence::Extracted));
+                    }
+                }
+            }
+        }
         let mut at = d;
         for _ in 0..16 {
             let x = at?;
@@ -6716,7 +6744,14 @@ impl<'a> Project<'a> {
         if let Some((fi, li)) = self.field_of(c, name) {
             let l = &self.local_at(fi, li);
             let t = self.type_of_path(fi, l.from_def, &l.path, l.declared)?;
-            let conf = if l.declared { Confidence::Extracted } else { Confidence::Inferred };
+            // (Kotlin: a property's type is its initializer's, so one the
+            // value constructs, `val items = Grid()`, is that class: as
+            // `state_type` reads it)
+            let built = self.files.decl(fi).lang() == Some(Lang::Kotlin)
+                && l.path.len() == 1
+                && self.def(t).kind.is_class_like();
+            let conf =
+                if l.declared || built { Confidence::Extracted } else { Confidence::Inferred };
             return Some((t, conf));
         }
         if depth == 0 {
@@ -7255,6 +7290,35 @@ impl<'a> Project<'a> {
     /// Whether the use being resolved is a Kotlin operator or infix call of
     /// `name` (`a + b` is `plus`): only an `operator` / `infix` member
     /// answers it.
+    /// Kotlin: whether the use being resolved calls `name` (`size()`,
+    /// `x.size()`), not reads it.
+    fn kotlin_called(&self, name: &str) -> bool {
+        let Some((cf, ri)) = *self.cur.borrow() else { return false };
+        if self.files.decl(cf).lang() != Some(Lang::Kotlin) {
+            return false;
+        }
+        let r = &self.files[cf].refs[ri];
+        r.kind == RefKind::Call
+            && r.context == "call"
+            && r.args.is_some()
+            && r.path.last().is_some_and(|l| l == name)
+    }
+
+    /// Kotlin: a property whose declared type cannot be called (`val size:
+    /// Int`): a call of its name is a function's, here or further out (the
+    /// invoke convention needs a function type or an `operator fun invoke`).
+    fn kotlin_uninvocable(&self, m: DefRef) -> bool {
+        let def = self.def(m);
+        if !def.kind.is_state() || self.files.decl(m.0).lang() != Some(Lang::Kotlin) {
+            return false;
+        }
+        let Some(ty) = def.declared_type.clone() else { return false };
+        let kind = self.ref_kind.replace(None);
+        let held = self.type_of_path(m.0, def.parent, &ty, true);
+        self.ref_kind.replace(kind);
+        held.is_none_or(|t| self.class_member(t, "invoke", 4).is_none())
+    }
+
     fn kotlin_operator_call(&self, name: &str) -> bool {
         let Some((cf, ri)) = *self.cur.borrow() else { return false };
         if self.files.decl(cf).lang() != Some(Lang::Kotlin) {
@@ -7270,7 +7334,13 @@ impl<'a> Project<'a> {
     /// out (`w("x")` beside `fun w(n: Int)`, `w(b = 1)` beside `fun w(a:
     /// Int)`): the call is looked up in the scopes further out.
     fn kotlin_inapplicable(&self, f: usize, d: Option<usize>, m: DefRef) -> bool {
-        if self.files.decl(m.0).lang() != Some(Lang::Kotlin) || !self.def(m).kind.is_callable() {
+        if self.files.decl(m.0).lang() != Some(Lang::Kotlin) {
+            return false;
+        }
+        if self.def(m).kind.is_state() {
+            return self.kotlin_called(&self.def(m).name) && self.kotlin_uninvocable(m);
+        }
+        if !self.def(m).kind.is_callable() {
             return false;
         }
         let Some((cf, ri)) = *self.cur.borrow() else { return false };
@@ -7414,6 +7484,9 @@ impl<'a> Project<'a> {
             })
             .filter(|m| self.csharp_accessible(*m))
             .filter(|m| self.rust_method_accessible(*m))
+            // (Kotlin: a property that cannot be called is no candidate for a
+            // call of its name; the function is, here or in a base)
+            .filter(|m| !(self.kotlin_called(name) && self.kotlin_uninvocable(*m)))
             .filter(|m| {
                 let Some((f, _)) = *self.site.borrow() else { return true };
                 // (a member asked of the trait itself, `dyn Trait` or a
@@ -10163,11 +10236,57 @@ impl<'a> Project<'a> {
                         .collect();
                     &widened
                 }
-                _ => rest,
+                // (`if (h.item is Repo) h.item.find()`: a stable property a
+                // smart cast narrows, read after its name)
+                _ => match rest
+                    .first()
+                    .and_then(|m| self.local_path_in_force(f, d, &format!("{head}.{m}")))
+                {
+                    Some(lp)
+                        if lp.last().is_some_and(|l| l == crate::refs::NARROWED)
+                            && rest.len() >= 2 =>
+                    {
+                        let ty: Vec<String> =
+                            lp.iter().take_while(|p| !p.starts_with('[')).cloned().collect();
+                        widened = std::iter::once(rest[0].clone())
+                            .chain(std::iter::once(format!("[is:{}]", ty.join("."))))
+                            .chain(rest[1..].iter().cloned())
+                            .collect();
+                        &widened
+                    }
+                    _ => rest,
+                },
             },
             _ => rest,
         };
         for (i, seg) in rest.iter().enumerate() {
+            // Kotlin: a property a smart cast narrows (`[is:Repo]` after its
+            // name) is a value of that type, whatever it is declared as
+            if seg.starts_with("[is:") {
+                continue;
+            }
+            if let Some(ty) = rest
+                .get(i + 1)
+                .and_then(|s| s.strip_prefix("[is:"))
+                .and_then(|s| s.strip_suffix(']'))
+                .filter(|_| {
+                    // (only a stable property: a `val` with no getter of its
+                    // own, of the type the walk is on)
+                    let Target::Def(c) = t else { return false };
+                    let Some(p) = self.class_member(c, seg, 4) else { return false };
+                    let def = self.def(p);
+                    def.kind.is_state() && !def.mutable && !def.computed
+                })
+            {
+                let ty: Vec<String> = ty.split('.').map(str::to_string).collect();
+                if let Some(x) =
+                    self.type_of_path(f, d, &ty, true).filter(|x| self.def(*x).kind.is_class_like())
+                {
+                    t = Target::Def(x);
+                    binds = None;
+                    continue;
+                }
+            }
             // Python `Stack[int]`, `Base[T]`: a class subscripted by its name
             // is the class (a generic alias, `__class_getitem__`)
             if i == 0
@@ -14372,6 +14491,9 @@ impl<'a> Project<'a> {
     fn state_type(&self, p: DefRef) -> Option<(DefRef, Confidence)> {
         let d = self.def(p);
         let path = d.value_path.as_ref()?;
+        if d.declared_type.is_some() && self.files.decl(p.0).lang() == Some(Lang::Kotlin) {
+            return None;
+        }
         let t = self.type_of_path(p.0, d.parent, path, false)?;
         // Kotlin: a property's type is its initializer's, so one the value
         // constructs (`var total = Money(0)`) is that class
@@ -15518,12 +15640,15 @@ fn resolve_file(
         // Java: fields and methods are names of two kinds (JLS 6.5.2): a name
         // used as a value is the field beside a method of its name, a name
         // called the method beside a field of its name
+        // (Kotlin likewise: `r.name` read is the property beside `fun
+        // name(…)`, a call of the name the function)
         let java = facts.lang == Some(crate::lang::Lang::Java);
+        let kotlin_names = facts.lang == Some(crate::lang::Lang::Kotlin);
         let found = match found {
-            Some((Target::Def(t), conf)) if java => {
+            Some((Target::Def(t), conf)) if java || kotlin_names => {
                 // (a bare name passed as an argument is a value too; the
-                // state walk reads it)
-                let passed = r.kind == RefKind::Indirect && r.context == "argument";
+                // state walk reads it: a Kotlin one is a callable reference)
+                let passed = java && r.kind == RefKind::Indirect && r.context == "argument";
                 let value =
                     passed || matches!(r.kind, RefKind::Attr | RefKind::Read | RefKind::Write);
                 let swap = if value && p.def(t).kind.is_callable() {
