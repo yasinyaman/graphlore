@@ -65,8 +65,17 @@ All notable changes to this project are documented here. The format is based on
   iterated type's `iterator()` / `next()` gives (`E.entries` is a list of
   E), `val (a, b) = p` takes a data class's properties by position, and a
   local `val` names the local only after its declaration: a use before it,
-  or in its own initializer (`val base = base + 1`), is the outer name. 101
-  of the open Kotlin cases hold.
+  or in its own initializer (`val base = base + 1`), is the outer name. A
+  lambda's parameters, `it` included, are those of the function type it is
+  given as (a declaration's, or the parameter of the function it is passed
+  to), one taken apart (`{ (a, b) -> }`, `for ((a, b) in xs)`) calls its
+  type's `componentN`, and `it` in a nested lambda is the inner one's. A
+  setter's parameter and `field` are the property's type and hide the
+  names around (the accessors written after a class's property are its
+  own), a property with no type is its getter's result or its delegate's
+  `getValue`'s, a `vararg` parameter is an array of its type, an anonymous
+  function's parameters are its own, and `r.label` reads the extension
+  property written for r's type. 115 of the open Kotlin cases hold.
 - **TypeScript's rules read section by section** (`benchmarks/conformance.py`,
   `rule_inventory.py`): a sweep of the compiler's Go port (its name
   resolver, binder, checker and module resolver) and the handbook added 174

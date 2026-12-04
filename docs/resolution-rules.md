@@ -25,8 +25,8 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-04 with graphlore-engine 0.5.82: **2224 of 2310 rules hold**
-(356 of the first 406 with 0.5.45); the 86 that do not are Kotlin's, the open
+Measured 2026-12-04 with graphlore-engine 0.5.82: **2238 of 2310 rules hold**
+(356 of the first 406 with 0.5.45); the 72 that do not are Kotlin's, the open
 cases of its sweep (the specification and the K2 resolver read section by
 section). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
@@ -1229,7 +1229,7 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | after `if (!(o instanceof T v)) return;` the name v is the pattern variable for the rest of the block | `java-pattern-variable-after-negated-if` | 16– | yes |
 | a later resource's initializer sees the earlier resource variable, hiding a field of its name | `java-resource-seen-by-later-resource` | – | yes |
 
-### kotlin (282 of 368)
+### kotlin (296 of 368)
 
 Kotlin Language Specification, 'Scopes and identifiers', 'Overload resolution' (receivers).
 
@@ -1314,7 +1314,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | in a nested class `Item` is the top-level class despite the parent's type parameter Item; in an inner class it is the type parameter | `nested-type-parameter-not-in-scope` | – | **no**: no Parent.Nested.take -references-> Item |
 | a delegated property's reads call the getValue of the delegate expression's type | `kotlin-local-delegated-property-getvalue` | – | yes |
 | a default value sees the parameters of its function before a top-level property | `kotlin-default-value-sees-parameter` | – | yes |
-| the setter parameter hides a top-level property of its name | `kotlin-setter-parameter-hides-top-level` | – | **no**: no Box.item -calls-> Other.open |
+| the setter parameter hides a top-level property of its name | `kotlin-setter-parameter-hides-top-level` | – | yes |
 | this@f is the extension receiver, ahead of the innermost lambda receiver | `kotlin-this-at-extension-name` | – | yes |
 | this@label names the receiver of the lambda that carries the label | `kotlin-this-at-lambda-label` | – | yes |
 | super@Outer in an inner class is Outer's supertype | `kotlin-super-at-outer-label` | – | yes |
@@ -1365,17 +1365,17 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | a value of a type parameter bounded by two types in a `where` clause has both types' members | `where-bounds` | – | **no**: no run -calls-> Named.label |
 | `write(b = 1)` is the overload with a parameter `b` | `named-arguments-pick-overload` | – | yes |
 | `write("x")` is the overload with no parameter to default, not the one with a default | `non-default-before-default` | – | yes |
-| the elements of a vararg parameter have the declared element type | `vararg-is-an-array` | – | **no**: no run -calls-> Repo.find |
+| the elements of a vararg parameter have the declared element type | `vararg-is-an-array` | – | yes |
 | in `fun Repo.run()` declared in Svc, a bare `find()` is Repo's, not Svc's | `extension-receiver-before-dispatch` | – | yes |
 | a bare call in `fun Repo.twice()` is Repo's member, not a top-level function | `extension-implicit-receiver` | – | yes |
 | `a then b` calls the infix extension written for a's type | `infix-extension` | – | yes |
-| a property with no written type has the type its getter returns | `getter-gives-the-type` | – | **no**: no run -calls-> Repo.find |
+| a property with no written type has the type its getter returns | `getter-gives-the-type` | – | yes |
 | an assignment through a typed value writes that type's property, not another class's property of the name | `property-assignment` | – | yes |
-| in `set(repo)` the name `repo` is the setter's parameter, not the class's property `repo` | `setter-parameter-hides-member` | – | **no**: no Svc -calls-> Repo.find has Svc -calls-> Other.find; Svc -reads-> Svc.repo |
-| `field` in a getter or setter is the backing field, not a top-level property named `field` | `backing-field` | – | **no**: has Counter -reads-> field; Counter -writes-> field |
-| `val repo by Provider()` is typed by `Provider.getValue`'s result | `delegated-property-type` | – | **no**: no Svc.run -calls-> Repo.find |
+| in `set(repo)` the name `repo` is the setter's parameter, not the class's property `repo` | `setter-parameter-hides-member` | – | yes |
+| `field` in a getter or setter is the backing field, not a top-level property named `field` | `backing-field` | – | yes |
+| `val repo by Provider()` is typed by `Provider.getValue`'s result | `delegated-property-type` | – | yes |
 | `var count by Provider()` uses Provider's getValue and setValue | `delegated-property-accessors` | – | yes |
-| `r.label` reads the extension property written for r's type | `extension-property` | – | **no**: no run -reads-> src/app/R.kt:label |
+| `r.label` reads the extension property written for r's type | `extension-property` | – | yes |
 | `r.label` is the member property when an extension property has the same name | `member-property-wins-over-extension` | – | yes |
 | `Repo.MAX` reads the companion's constant, not the top-level `MAX` | `companion-constant` | – | yes |
 | a default value naming an earlier parameter does not read the top-level property of that name | `default-value-is-an-earlier-parameter` | – | yes |
@@ -1518,7 +1518,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | `C[0][0]++` calls C.get, B.get, B.set and A.inc | `index-chain-increment` | – | **no**: no go -calls-> B.set |
 | `val (a, _, c) = t` calls Trio.component1 and component3, never component2 | `destructuring-component-calls` | – | yes |
 | in `val (_, b) = p`, b is component2's result (Other) | `destructuring-variable-type` | – | yes |
-| `for ((x, _) in ps)` and `{ (_, y) -> }` call the componentK of their positions | `destructuring-for-and-lambda` | – | **no**: no scan -calls-> Pair2.component1; each -calls-> Pair2.component2 |
+| `for ((x, _) in ps)` and `{ (_, y) -> }` call the componentK of their positions | `destructuring-for-and-lambda` | – | yes |
 | `l += "x"` on a val with plusAssign and plus calls plusAssign | `assign-operator-before-plus` | – | yes |
 | `total += m` on a var calls Money.plus and writes total, not an unrelated plusAssign | `assign-operator-falls-back-to-plus` | – | yes |
 | `a -= 1`, `*=`, `/=`, `%=` call Acc's minusAssign, timesAssign, divAssign, remAssign | `assign-operators-each` | – | yes |
@@ -1536,9 +1536,9 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | `Registry::add` of an object is a use of the object's add | `object-function-reference` | – | yes |
 | `Repo::class` is a use of Repo; `r::class` of a value is a use of its type | `class-literal` | – | yes |
 | inside `fun Item.(): Int { return go() }` an unqualified `go()` is Item's member | `anonymous-extension-function` | – | **no**: no run -calls-> Item.go has run -calls-> src/app/A.kt:go |
-| a lambda's explicit parameter `x` hides the class's property `x` inside the lambda | `lambda-parameter-hides-member` | – | **no**: no Svc.run -calls-> Item.go |
-| in `{ (x, y) -> x.go() }` x is the result of component1 | `lambda-destructuring-parameter` | – | **no**: no run -calls-> Item.go |
-| `it` in a lambda nested in another is the inner lambda's parameter | `nested-lambda-it-innermost` | – | **no**: no run -calls-> Item.go |
+| a lambda's explicit parameter `x` hides the class's property `x` inside the lambda | `lambda-parameter-hides-member` | – | yes |
+| in `{ (x, y) -> x.go() }` x is the result of component1 | `lambda-destructuring-parameter` | – | yes |
+| `it` in a lambda nested in another is the inner lambda's parameter | `nested-lambda-it-innermost` | – | yes |
 | in `object : Base() { val v = ping() }` ping is Base's member, not the enclosing class's | `object-literal-sees-supertype-first` | – | **no**: no Host.make -calls-> Base.ping has Host.make -calls-> Host.ping |
 | `Handler { it + 1 }` names the fun interface Handler of the package, not another package's Handler | `fun-interface-lambda` | – | yes |
 | `this@Host.ping()` is Host's ping inside `Item().run { }`, while `this.ping()` is Item's | `this-labeled-class` | – | yes |
@@ -1549,8 +1549,8 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | `e.info()` in `catch (e: Boom)` is Boom's, not that of the property `e` | `catch-parameter-members` | – | yes |
 | `this@run` in nested `run` lambdas is the receiver of the nearest `run` | `kotlin-this-at-nearest-label` | – | yes |
 | the parameter names given at the call choose the overload that has them | `kotlin-named-argument-picks-overload` | – | yes |
-| `super.size` reads the base class's property, not the overriding one or a top-level one | `kotlin-super-property` | – | **no**: no A.size -reads-> Base.size |
-| a parameter of an anonymous function hides a property of the same name; its type decides the member | `kotlin-anonymous-function-parameter-hides-property` | – | **no**: no Tool.run -calls-> Repo.find has Tool.run -calls-> Other.find |
+| `super.size` reads the base class's property, not the overriding one or a top-level one | `kotlin-super-property` | – | yes |
+| a parameter of an anonymous function hides a property of the same name; its type decides the member | `kotlin-anonymous-function-parameter-hides-property` | – | yes |
 | `Cfg.size` is the property in Cfg's scope, not a top-level `size` | `kotlin-qualified-object-property` | – | yes |
 | `One().Cell()` is One's inner class Cell; its member is One.Cell's | `kotlin-inner-class-through-instance` | – | yes |
 | a call qualified by a package name means that package's function, not the same-named function of the caller's package | `kotlin-package-qualified-call` | – | yes |
@@ -1569,7 +1569,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | a mutable property of a class is not a stable smart cast sink: after `h.item is Derived` the call is still resolved on the declared type | `unstable-sink-no-smart-cast` | – | yes |
 | a generic function's result is its type argument, inferred from the argument: `id(Repo())` is a Repo | `generic-result-from-argument` | – | **no**: no run -calls-> Repo.find |
 | a function with an expression body and no written result has the type of its expression: its callers use that type's members | `expression-body-result` | – | yes |
-| a lambda's `it` has the parameter type of the function type the lambda is given as | `lambda-parameter-from-expected-type` | – | **no**: no run -calls-> Repo.find |
+| a lambda's `it` has the parameter type of the function type the lambda is given as | `lambda-parameter-from-expected-type` | – | yes |
 | a named lambda parameter is the type the callee's function type gives it, with T inferred from another argument | `lambda-named-parameter-of-user-function` | – | **no**: no run -calls-> Repo.find |
 | `it` of the inner lambda hides the `it` of the outer one | `nested-it-is-the-innermost` | – | yes |
 | `x.let { … }` is the value of its lambda: the next call is on the lambda's result, not on x | `let-result-type` | – | yes |
@@ -2601,4 +2601,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-2224 of 2310 rules hold
+2238 of 2310 rules hold

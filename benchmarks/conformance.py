@@ -8920,11 +8920,11 @@ case('kotlin', 'property-assignment', "an assignment through a typed value write
      source="declarations.md 'Mutable property declaration'")
 case('kotlin', 'setter-parameter-hides-member', "in `set(repo)` the name `repo` is the setter's parameter, not the class's property `repo`",
      KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nclass Svc {\n    val repo: Other = Other()\n\n    var current: Repo = Repo()\n        set(repo) {\n            repo.find()\n            field = repo\n        }\n}\n'},
-     [('Svc', 'calls', 'Repo.find')], [('Svc', 'calls', 'Other.find'), ('Svc', 'reads', 'Svc.repo')],
+     [('Svc.current', 'calls', 'Repo.find')], [('Svc.current', 'calls', 'Other.find'), ('Svc.current', 'reads', 'Svc.repo'), ('Svc', 'calls', 'Other.find')],
      source="declarations.md 'Getters and setters' and 'Property declaration scopes' (getter and setter parameter scopes)")
 case('kotlin', 'backing-field', '`field` in a getter or setter is the backing field, not a top-level property named `field`',
      KTW, {'src/app/A.kt': 'package app\n\nval field: Int = 5\n\nclass Counter {\n    var value: Int = 0\n        get() = field + 1\n        set(v) {\n            field = v\n        }\n}\n'},
-     [], [('Counter', 'reads', 'field'), ('Counter', 'writes', 'field')],
+     [], [('Counter', 'reads', 'field'), ('Counter', 'writes', 'field'), ('Counter.value', 'reads', 'field'), ('Counter.value', 'writes', 'field')],
      source="declarations.md 'Getters and setters'")
 case('kotlin', 'delegated-property-type', "`val repo by Provider()` is typed by `Provider.getValue`'s result",
      KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nclass Provider {\n    operator fun getValue(thisRef: Any?, p: kotlin.reflect.KProperty<*>): Repo = Repo()\n}\n\nclass Svc {\n    val repo by Provider()\n\n    fun run(): Int = repo.find()\n}\n'},

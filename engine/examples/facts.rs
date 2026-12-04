@@ -30,6 +30,14 @@ fn main() {
         );
     }
     for d in &f.defs {
+        if std::env::var_os("FACTS_PLIST").is_some() && !d.plist.is_empty() {
+            let ps: Vec<String> = d
+                .plist
+                .iter()
+                .map(|p| format!("{}:{}<{}>", p.name, p.ty.join("."), p.written))
+                .collect();
+            println!("P {} {}", d.qualname, ps.join(", "));
+        }
         if d.value_path.is_some() || d.declared_type.is_some() {
             println!(
                 "D {} {:?} value={:?} declared={:?}",

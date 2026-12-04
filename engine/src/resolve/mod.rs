@@ -10796,6 +10796,17 @@ impl<'a> Project<'a> {
                     if extendable && i + 1 == rest.len() && !bases {
                         return self.extension_for(f, seg, c);
                     }
+                    // (Kotlin `r.label`: the extension property written for
+                    // the receiver's type, where only state is asked for)
+                    if extendable
+                        && i + 1 == rest.len()
+                        && self.files.decl(f).lang() == Some(Lang::Kotlin)
+                    {
+                        return self.extension_for(f, seg, c).filter(|(x, cf)| {
+                            *cf == Confidence::Extracted
+                                && matches!(x, Target::Def(p) if self.def(*p).kind.is_state())
+                        });
+                    }
                     // … and one called in the middle of a chain, whose result
                     // the walk goes on from (`c.argument().optional()`)
                     if extendable && !bases && i + 2 < rest.len() && rest[i + 1] == "()" {
@@ -12401,12 +12412,20 @@ impl<'a> Project<'a> {
         if !def.kind.is_callable() {
             return None;
         }
-        let skip = usize::from(def.receiver.is_some());
+        let kotlin = self.files.decl(c.0).lang() == Some(Lang::Kotlin);
+        // (a Kotlin extension's receiver is no parameter of its list)
+        let skip = usize::from(def.receiver.is_some() && !kotlin);
         let param = def.plist.get(arg + skip)?;
         let written = param.written.trim();
         let typed = |path: &[String], file: usize, scope: Option<usize>| {
             self.type_of_path(file, scope, path, true).filter(|t| self.def(*t).kind.is_class_like())
         };
+        // Kotlin `f: (Repo) -> Int`: the function type's own parameter
+        if kotlin {
+            let ps = crate::refs::kotlin_function_type_params(written)?;
+            let p = ps.get(j).filter(|p| !p.is_empty())?;
+            return typed(p, c.0, Some(c.1));
+        }
         // TS `cb: (r: Repo) => void`: the function type's own parameter
         if self.family[c.0] == Some(Family::Ecma) {
             if let Some(ps) = crate::refs::ts_function_type_params(written) {

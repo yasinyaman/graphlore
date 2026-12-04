@@ -7895,3 +7895,105 @@ fun later(): Int {
         assert!(!got.contains(&never), "unexpected {never:?}");
     }
 }
+
+/// Kotlin's lambdas and accessors: a lambda's parameters (`it` included) are
+/// those of the function type it is given as, one taken apart calls its
+/// type's `componentN`, `it` in a nested lambda is the inner one's, a
+/// setter's parameter and `field` are the property's type and hide outer
+/// names, a property is typed by its getter or its delegate's `getValue`,
+/// a `vararg` is an array of its type and `r.label` reads the extension
+/// property written for r's type.
+#[test]
+fn kotlin_lambdas_accessors_and_extension_properties() {
+    let got = id_edges(
+        "kotlin_lambdas",
+        &[
+            (
+                "app/Lam.kt",
+                r##"package app
+
+val field: Int = 5
+
+class Repo {
+    fun find(): Int = 1
+    fun item(): Item = Item()
+}
+
+class Item {
+    fun go(): Int = 1
+}
+
+class Other {
+    fun find(): Int = 2
+    fun go(): Int = 2
+}
+
+class Both(val a: Repo, val b: Other) {
+    operator fun component1(): Repo = a
+    operator fun component2(): Other = b
+}
+
+class Provider {
+    operator fun getValue(thisRef: Any?, p: kotlin.reflect.KProperty<*>): Repo = Repo()
+}
+
+fun each(f: (Repo) -> Int): Int = f(Repo())
+
+fun pair(p: Both, f: (Both) -> Int): Int = f(p)
+
+fun typed(): Int {
+    val f: (Repo) -> Int = { it.find() }
+    return f(Repo())
+}
+
+fun passed(): Int = each { r -> r.find() }
+
+fun apart(p: Both): Int = pair(p) { (x, _) -> x.find() }
+
+fun nested(rs: List<Repo>): List<Int> = rs.map { it.item().let { it.go() } }
+
+fun spread(vararg rs: Repo): Int = rs[0].find()
+
+class Svc {
+    val got get() = Repo()
+    val lazy by Provider()
+
+    var current: Repo = Repo()
+        set(repo) {
+            repo.find()
+            field = repo
+        }
+
+    fun run(): Int = got.find() + lazy.find()
+}
+"##,
+            ),
+            ("app/Ext.kt", "package app\n\nval Repo.label: String get() = \"r\"\n\nval Other.label: String get() = \"o\"\n\nfun named(r: Repo): String = r.label\n"),
+        ],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_lam_typed", "calls", "app_lam_repo_find"),
+        e("app_lam_passed", "calls", "app_lam_repo_find"),
+        e("app_lam_apart", "calls", "app_lam_repo_find"),
+        e("app_lam_apart", "calls", "app_lam_both_component1"),
+        e("app_lam_nested", "calls", "app_lam_item_go"),
+        e("app_lam_spread", "calls", "app_lam_repo_find"),
+        e("app_lam_svc_current", "calls", "app_lam_repo_find"),
+        e("app_lam_svc_run", "calls", "app_lam_repo_find"),
+        e("app_ext_named", "reads", "app_ext_label"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_lam_typed", "calls", "app_lam_other_find"),
+        e("app_lam_passed", "calls", "app_lam_other_find"),
+        e("app_lam_apart", "calls", "app_lam_both_component2"),
+        e("app_lam_nested", "calls", "app_lam_other_go"),
+        e("app_lam_svc_current", "reads", "app_lam_field"),
+        e("app_lam_svc_current", "writes", "app_lam_field"),
+        e("app_ext_named", "reads", "app_ext_label_2"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}

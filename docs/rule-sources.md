@@ -1358,9 +1358,11 @@ delegate's `getValue` / `setValue`), smart casts, labeled `this` and
 and of a constructor's plain parameters, and the type of `if`, `when`,
 `try`, `?:`, `let` and `takeIf` used as a value, a loop variable's type
 (`iterator()` / `next()`, `E.entries`), a data class taken apart and a local
-named only after its declaration brought it to 227. The open 86 are the type
-of a lambda's parameters, the scopes of a default value and an enum entry,
-the companion
+named only after its declaration, a lambda's parameters from the function
+type it is given as, a getter's and a setter's names, a delegated property's
+type, `vararg` and extension properties brought it to 241. The open 72 are a
+lambda parameter typed by an inferred type argument, the scopes of a default
+value and an enum entry, the companion
 through an alias or an import, private members of a base, and overloads
 chosen by literal kind, generics, lambda arity and callable references.
 

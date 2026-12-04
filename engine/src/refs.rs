@@ -3217,6 +3217,23 @@ fn ecma_block_scope(n: Node) -> Option<(u32, u32)> {
     None
 }
 
+/// A Kotlin parameter's function type (`f: (Repo) -> Int`, or one that may
+/// be null), which its grammar gives no field.
+fn kotlin_function_type(c: Node) -> Option<Node> {
+    if c.kind_str() != "parameter" || crate::parse::current() != Some(crate::lang::Lang::Kotlin) {
+        return None;
+    }
+    kids(c).into_iter().find(|x| {
+        x.kind_str() == "function_type"
+            || (x.kind_str() == "nullable_type"
+                && kids(*x).iter().any(|y| {
+                    y.kind_str() == "function_type"
+                        || (y.kind_str() == "parenthesized_type"
+                            && kids(*y).iter().any(|z| z.kind_str() == "function_type"))
+                }))
+    })
+}
+
 /// The parameters a callable declares (`self` / `cls` apart).
 fn param_list(n: Node, src: &[u8]) -> Vec<crate::facts::ParamFact> {
     let list = params_field(n).or_else(|| declarator_params(n)).or_else(|| {
@@ -3376,6 +3393,8 @@ fn params_in(holder: Node, only_parameters: bool, src: &[u8]) -> Vec<crate::fact
             written: c
                 .by_field("type")
                 .or(spread)
+                // (Kotlin: a function type, which a lambda's parameters read)
+                .or_else(|| kotlin_function_type(c))
                 .map(|ty| {
                     let w: String = text(ty, src).split_whitespace().collect();
                     if spread.is_some() {
@@ -3509,7 +3528,10 @@ fn rename_closure_heads(
         let bare = head.trim_start_matches('$').to_string();
         let found = order.iter().copied().find(|&i| {
             let (start, end, params) = &closures[i];
-            *start <= l.byte && l.byte < *end && params.iter().any(|(n, _, _)| *n == bare)
+            // (a closure's own parameter is typed from outside it: `it` in
+            // `it.item().let { it.go() }` is the outer lambda's)
+            let own = l.byte == *start && l.name == format!("{bare}@{start}");
+            !own && *start <= l.byte && l.byte < *end && params.iter().any(|(n, _, _)| *n == bare)
         });
         if let Some(i) = found {
             let sigil = if head.starts_with('$') { "$" } else { "" };
@@ -3543,6 +3565,14 @@ fn closure_params(n: Node, src: &[u8]) -> Vec<Param> {
         | "lambda" => ["parameter", "parameters"]
             .iter()
             .filter_map(|f| n.by_field(f))
+            // (Kotlin's `fun(r: Repo) { … }` gives its list no field)
+            .chain(
+                (n.kind_str() == "anonymous_function")
+                    .then(|| {
+                        kids(n).into_iter().find(|c| c.kind_str() == "function_value_parameters")
+                    })
+                    .flatten(),
+            )
             .map(|p| (p, 0))
             .collect(),
         // Swift `{ p in … }`, `{ (p: Plane) -> Pilot in … }`
@@ -6644,10 +6674,20 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             }
                         }
                     }
-                    for (name, path, declared, field) in found {
+                    for (name, mut path, declared, field) in found {
                         // what its own declaration writes (`Optional<User> u`,
                         // `Map<K, V> m`, `Call<Contact> call`)
                         let own = declared.then(|| param_node(ps, &name, src)).flatten();
+                        // Kotlin `vararg rs: Repo`: an array of Repo (the
+                        // specification's "Variable length parameters")
+                        let vararg = facts.lang == Some(crate::lang::Lang::Kotlin)
+                            && !path.is_empty()
+                            && own.and_then(|c| c.prev_named_sibling()).is_some_and(|m| {
+                                m.kind_str() == "parameter_modifiers"
+                                    && text(m, src).contains("vararg")
+                            });
+                        let elem =
+                            vararg.then(|| std::mem::replace(&mut path, vec!["Array".to_string()]));
                         // (Java: a primitive or an array of one, which the
                         // path leaves empty: `int i`, `long[] vs`)
                         let java_head = (facts.lang == Some(crate::lang::Lang::Java))
@@ -6671,7 +6711,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             assigned: false,
                             call_result: None,
                             given: None,
-                            elem: None,
+                            elem,
                             value_args: Vec::new(),
                             targ_elems: own.map(|c| written_targ_elems(c, src)).unwrap_or_default(),
                             key: own.and_then(|c| written_key(c, src)),
@@ -7201,6 +7241,47 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 }
             }
         }
+        // Kotlin `get() = field + 1`, `set(v) { field = v }`: `field` is the
+        // property's backing field and `v` its new value, both of the
+        // property's type, names of the accessor only (the specification's
+        // "Getters and setters")
+        if facts.lang == Some(crate::lang::Lang::Kotlin)
+            && matches!(n.kind_str(), "getter" | "setter")
+        {
+            if let Some(prop) = kotlin_accessor_property(n) {
+                let ty = kids(prop)
+                    .into_iter()
+                    .find(|c| c.kind_str() == "variable_declaration")
+                    .and_then(|v| {
+                        kids(v)
+                            .into_iter()
+                            .find(|c| c.kind_str().contains("type"))
+                            .and_then(|t| first_type(t, src))
+                    })
+                    .or_else(|| state_value_path(prop, src))
+                    .unwrap_or_default();
+                let mut params: Vec<Param> = vec![("field".to_string(), ty.clone(), true)];
+                if let Some(p) =
+                    kids(n).into_iter().find(|c| c.kind_str() == "parameter_with_optional_type")
+                {
+                    let own = kids(p)
+                        .into_iter()
+                        .find(|c| c.kind_str().contains("type"))
+                        .and_then(|t| first_type(t, src));
+                    if let Some(name) = kids(p)
+                        .into_iter()
+                        .find(|c| c.kind_str() == "simple_identifier")
+                        .map(|c| text(c, src))
+                    {
+                        params.push((name, own.unwrap_or_else(|| ty.clone()), true));
+                    }
+                }
+                for (name, ..) in &params {
+                    state.block(n.start_byte(), n.end_byte(), name.clone());
+                }
+                closures.push((n.start_byte(), n.end_byte(), params));
+            }
+        }
         if !by_node.contains_key(&n.id()) {
             // the parameters of a closure, a block or a handler that is no
             // definition of its own: names of its body only
@@ -7332,6 +7413,75 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                         if let Some(t) = types.get(j).filter(|_| p.1.is_empty()) {
                             p.1 = t.clone();
                             p.2 = false;
+                        }
+                    }
+                }
+            }
+            // Kotlin `each { r -> r.find() }`, `val f: (Repo) -> Int = { it.find()
+            // }`, `{ (a, b) -> … }`: a lambda's parameters are those of the
+            // function type it is given as (the declaration's, or the callee's
+            // parameter's: `[λi.j]`); one taken apart is that type's
+            // `componentN` (the specification's "Lambda literals")
+            if facts.lang == Some(crate::lang::Lang::Kotlin) {
+                let (lam, up) = if n.kind_str() == "lambda_parameters" {
+                    (anc.last().copied(), &anc[..anc.len().saturating_sub(1)])
+                } else {
+                    // (a lambda that writes its parameters is read at them)
+                    let lam = Some(n).filter(|n| {
+                        n.kind_str() == "lambda_literal" && kotlin_lambda_shape(*n, src).is_empty()
+                    });
+                    (lam, &anc[..])
+                };
+                if let Some(lam) = lam.filter(|l| l.kind_str() == "lambda_literal") {
+                    let shape = kotlin_lambda_shape(lam, src);
+                    let mut whole: Vec<Option<Vec<String>>> = vec![None; shape.len().max(1)];
+                    if let Some((at, of, each)) = iterated_on(up, lam, src) {
+                        if let Some(w) = whole.get_mut(at) {
+                            let mut one = of;
+                            if each {
+                                one.push(ITERATED.into());
+                            }
+                            *w = Some(one);
+                        }
+                    }
+                    let mut declared = vec![false; whole.len()];
+                    if let Some((types, from_type)) = kotlin_lambda_types(up, src, whole.len()) {
+                        for (j, t) in types.into_iter().enumerate() {
+                            if whole[j].is_none() && !t.is_empty() {
+                                whole[j] = Some(t);
+                                declared[j] = from_type;
+                            }
+                        }
+                    }
+                    if shape.is_empty() && params.is_empty() && implicit_parameter(lam).is_some() {
+                        if let Some(Some(t)) = whole.first() {
+                            params = vec![("it".to_string(), t.clone(), declared[0])];
+                        }
+                    }
+                    for (j, (names, multi)) in shape.iter().enumerate() {
+                        let Some(w) = whole.get(j).cloned().flatten() else { continue };
+                        for (q, name) in names.iter().enumerate() {
+                            if *multi && name != "_" {
+                                let mut c = w.clone();
+                                c.push(format!("component{}", q + 1));
+                                let at = refs.len();
+                                push(&mut refs, lam, RefKind::Call, c, "operator", None);
+                                if let Some(r) = refs.get_mut(at) {
+                                    r.args = Some(0);
+                                }
+                            }
+                            let Some(p) =
+                                params.iter_mut().find(|p| p.0 == *name && p.1.is_empty())
+                            else {
+                                continue;
+                            };
+                            if *multi {
+                                p.1 = w.clone();
+                                p.1.push(format!("[#{q}]"));
+                            } else {
+                                p.1 = w.clone();
+                                p.2 = declared[j];
+                            }
                         }
                     }
                 }
@@ -9993,6 +10143,20 @@ fn kotlin_operator_calls<'t>(
                 out.push((has, Some(0), Vec::new()));
                 out.push((it, Some(0), Vec::new()));
             }
+            // `for ((a, b) in c)`: each element's `componentN`
+            let of = iterable.and_then(|x| path_of(x, src)).filter(|p| known(&Some(p.clone())));
+            let multi = named.iter().find(|c| c.kind_str() == "multi_variable_declaration");
+            if let (Some(of), Some(multi)) = (of, multi) {
+                for (i, v) in kids(*multi).iter().enumerate() {
+                    if v.kind_str() != "variable_declaration" || text(*v, src).trim() == "_" {
+                        continue;
+                    }
+                    let mut p = of.clone();
+                    p.push(ITERATED.into());
+                    p.push(format!("component{}", i + 1));
+                    out.push((p, Some(0), Vec::new()));
+                }
+            }
         }
         "property_declaration" => {
             if let Some(multi) = named.iter().find(|c| c.kind_str() == "multi_variable_declaration")
@@ -11172,6 +11336,169 @@ pub fn out_param(i: usize) -> String {
 /// Which argument an `out_param` segment names.
 pub fn out_param_index(seg: &str) -> Option<usize> {
     seg.strip_prefix("[out ")?.strip_suffix(']')?.parse().ok()
+}
+
+/// The parameters a Kotlin lambda writes, each with the names it binds and
+/// whether it takes its value apart (`{ (a, b), c -> … }`: `[a, b]` taken
+/// apart, then `[c]`); none for a lambda that writes no parameter list.
+fn kotlin_lambda_shape(lam: Node, src: &[u8]) -> Vec<(Vec<String>, bool)> {
+    let Some(list) = kids(lam).into_iter().find(|c| c.kind_str() == "lambda_parameters") else {
+        return Vec::new();
+    };
+    let name_of = |v: Node| {
+        kids(v)
+            .into_iter()
+            .find(|c| c.kind_str() == "simple_identifier")
+            .map(|c| text(c, src))
+            .unwrap_or_else(|| text(v, src).trim().to_string())
+    };
+    kids(list)
+        .into_iter()
+        .filter_map(|c| match c.kind_str() {
+            "variable_declaration" => Some((vec![name_of(c)], false)),
+            "multi_variable_declaration" => Some((
+                kids(c)
+                    .into_iter()
+                    .filter(|v| v.kind_str() == "variable_declaration")
+                    .map(name_of)
+                    .collect(),
+                true,
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The paths of a Kotlin lambda's parameters from where it is written: a
+/// declaration's function type (`val f: (Repo) -> Int = { … }`: the types,
+/// `true`), or the call it is an argument of, trailing or in the list (the
+/// callee's path and `[λi.j]`, `false`). A named argument is left out.
+fn kotlin_lambda_types(anc: &[Node], src: &[u8], count: usize) -> Option<(Vec<Vec<String>>, bool)> {
+    let mut up = anc.iter().rev().skip_while(|a| a.kind_str() == "parenthesized_expression");
+    let parent = up.next()?;
+    let (call, at) = match parent.kind_str() {
+        "property_declaration" => {
+            let var = kids(*parent).into_iter().find(|c| c.kind_str() == "variable_declaration")?;
+            let ft = kids(var).into_iter().find(|c| c.kind_str() == "function_type")?;
+            let written: String = text(ft, src).split_whitespace().collect();
+            return kotlin_function_type_params(&written).map(|t| (t, true));
+        }
+        "annotated_lambda" => {
+            let suffix = up.next().filter(|s| s.kind_str() == "call_suffix")?;
+            let before = kids(*suffix)
+                .into_iter()
+                .find(|c| c.kind_str() == "value_arguments")
+                .map_or(0, |a| {
+                    kids(a).into_iter().filter(|v| v.kind_str() == "value_argument").count()
+                });
+            (up.next()?, before)
+        }
+        "value_argument" => {
+            // (a named argument: `f = { … }`)
+            if kids(*parent).into_iter().any(|c| c.kind_str() == "simple_identifier") {
+                return None;
+            }
+            let list = up.next().filter(|l| l.kind_str() == "value_arguments")?;
+            let at = kids(*list)
+                .into_iter()
+                .filter(|v| v.kind_str() == "value_argument")
+                .position(|v| v.id() == parent.id())?;
+            up.next().filter(|s| s.kind_str() == "call_suffix")?;
+            (up.next()?, at)
+        }
+        _ => return None,
+    };
+    if call.kind_str() != "call_expression" {
+        return None;
+    }
+    let target = kids(*call).into_iter().next()?;
+    let callee = path_of(target, src).filter(|p| !p.iter().any(|s| s == UNKNOWN))?;
+    Some((
+        (0..count)
+            .map(|j| {
+                let mut p = callee.clone();
+                p.push(lambda_param(at, j));
+                p
+            })
+            .collect(),
+        false,
+    ))
+}
+
+/// The parameter types a Kotlin function type is written with, its spaces
+/// taken out (`(Repo,Int)->Unit`, `(r:Repo)->Unit`, `((Repo)->Unit)?`), by
+/// position; a type that is no plain name is empty. A function type with a
+/// receiver (`Repo.()->Unit`) has none.
+pub fn kotlin_function_type_params(written: &str) -> Option<Vec<Vec<String>>> {
+    let mut w = written.trim().trim_start_matches(':');
+    w = w.strip_prefix("suspend").unwrap_or(w);
+    // `((Repo) -> Unit)?`
+    if let Some(inner) = w.strip_suffix(")?").and_then(|x| x.strip_prefix('(')) {
+        if inner.starts_with('(') {
+            w = inner;
+        }
+    }
+    if !w.starts_with('(') {
+        return None;
+    }
+    let mut depth = 0i32;
+    let mut close = None;
+    for (i, ch) in w.char_indices() {
+        match ch {
+            '(' | '<' | '[' => depth += 1,
+            ')' | ']' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(i);
+                    break;
+                }
+            }
+            '>' if !w[..i].ends_with('-') => depth -= 1,
+            _ => {}
+        }
+    }
+    let close = close?;
+    if !w[close + 1..].starts_with("->") {
+        return None;
+    }
+    let inner = &w[1..close];
+    let mut parts = Vec::new();
+    let (mut depth, mut start) = (0i32, 0);
+    for (i, ch) in inner.char_indices() {
+        match ch {
+            '(' | '<' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            '>' if !inner[..i].ends_with('-') => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(&inner[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    if !inner[start..].trim().is_empty() {
+        parts.push(&inner[start..]);
+    }
+    Some(
+        parts
+            .into_iter()
+            .map(|p| {
+                // (a named parameter: `r: Repo`)
+                let ty = match p.split_once(':') {
+                    Some((name, t)) if !name.contains(['<', '(']) => t,
+                    _ => p,
+                };
+                let head = ty.split(['<', '?']).next().unwrap_or("").trim();
+                if head.is_empty()
+                    || !head.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.')
+                {
+                    Vec::new()
+                } else {
+                    head.split('.').map(str::to_string).collect()
+                }
+            })
+            .collect(),
+    )
 }
 
 /// The path segment for the `j`th parameter of the delegate the `i`th argument
@@ -13025,7 +13352,9 @@ fn this_attached(anc: &[Node], src: &[u8]) -> Option<Vec<String>> {
 }
 
 fn state_value_path(node: Node, src: &[u8]) -> Option<Vec<String>> {
-    let mut v = value_node(node)?;
+    let Some(mut v) = value_node(node) else {
+        return kotlin_property_value(node, src);
+    };
     // `var app = module.exports = express()`: what the last one assigns
     while v.kind_str() == "assignment_expression" {
         v = v.by_field("right")?;
@@ -13035,6 +13364,32 @@ fn state_value_path(node: Node, src: &[u8]) -> Option<Vec<String>> {
         return path_of(v, src);
     }
     value_type(v, src)
+}
+
+/// What a Kotlin property with no initializer holds: `val r by
+/// Provider()` the delegate's `getValue` result, `val r get() = Repo()` what
+/// its getter's expression body gives.
+fn kotlin_property_value(node: Node, src: &[u8]) -> Option<Vec<String>> {
+    if node.kind_str() != "property_declaration"
+        || crate::parse::current() != Some(crate::lang::Lang::Kotlin)
+    {
+        return None;
+    }
+    if let Some(del) = kids(node).into_iter().find(|c| c.kind_str() == "property_delegate") {
+        let mut p = kids(del).into_iter().next().and_then(|v| value_type(v, src))?;
+        if p.first().is_some_and(|h| h == UNKNOWN) {
+            return None;
+        }
+        p.extend(["getValue".to_string(), "()".to_string()]);
+        return Some(p);
+    }
+    let getter = kotlin_accessors(node).into_iter().find(|a| a.kind_str() == "getter")?;
+    let body = kids(getter).into_iter().find(|c| c.kind_str() == "function_body")?;
+    let expr = kids(body).into_iter().find(|c| c.is_named() && !is_comment(c))?;
+    if expr.kind_str() == "statements" {
+        return None;
+    }
+    value_type(expr, src)
 }
 
 /// C#: how many type arguments the type named `name` is written with in
@@ -13572,13 +13927,52 @@ fn add_extras(
     }
 }
 
+/// A Kotlin property's `get()` / `set(v)`: written in the declaration, or
+/// (`kotlin_top_accessor`) as the statements after it.
+fn kotlin_accessors(node: Node) -> Vec<Node> {
+    let mut out: Vec<Node> =
+        kids(node).into_iter().filter(|c| matches!(c.kind_str(), "getter" | "setter")).collect();
+    if let Some(last) = kotlin_top_accessor(node) {
+        let mut at = node.next_named_sibling();
+        while let Some(n) = at {
+            if matches!(n.kind_str(), "getter" | "setter") {
+                out.push(n);
+            }
+            if n.id() == last.id() {
+                break;
+            }
+            at = n.next_named_sibling();
+        }
+    }
+    out
+}
+
+/// The Kotlin property a `get()` / `set(v)` belongs to: the declaration
+/// around it, or the one the statements before it follow.
+fn kotlin_accessor_property(n: Node) -> Option<Node> {
+    if let Some(p) = n.parent().filter(|p| p.kind_str() == "property_declaration") {
+        return Some(p);
+    }
+    let mut at = n.prev_named_sibling();
+    while let Some(p) = at {
+        match p.kind_str() {
+            "getter" | "setter" => {}
+            "property_declaration" => return Some(p),
+            _ if is_comment(&p) => {}
+            _ => return None,
+        }
+        at = p.prev_named_sibling();
+    }
+    None
+}
+
 /// A Kotlin top-level property's `get()` / `set(v)`: the grammar writes
 /// them as the file's next statements, not inside the declaration. The
 /// last of them, when there is one.
 fn kotlin_top_accessor(node: Node) -> Option<Node> {
     if node.kind_str() != "property_declaration"
         || crate::parse::current() != Some(crate::lang::Lang::Kotlin)
-        || node.parent().is_none_or(|p| p.kind_str() != "source_file")
+        || node.parent().is_none_or(|p| !matches!(p.kind_str(), "source_file" | "class_body"))
     {
         return None;
     }

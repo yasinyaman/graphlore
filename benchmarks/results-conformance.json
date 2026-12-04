@@ -1,5 +1,5 @@
 {
- "passed": 2224,
+ "passed": 2238,
  "total": 2310,
  "cases": [
   {
@@ -12164,14 +12164,8 @@
   },
   {
    "id": "kotlin/kotlin-setter-parameter-hides-top-level",
-   "ok": false,
-   "missing": [
-    [
-     "Box.item",
-     "calls",
-     "Other.open"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -12558,14 +12552,8 @@
   },
   {
    "id": "kotlin/vararg-is-an-array",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -12588,14 +12576,8 @@
   },
   {
    "id": "kotlin/getter-gives-the-type",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -12606,54 +12588,20 @@
   },
   {
    "id": "kotlin/setter-parameter-hides-member",
-   "ok": false,
-   "missing": [
-    [
-     "Svc",
-     "calls",
-     "Repo.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Svc",
-     "calls",
-     "Other.find"
-    ],
-    [
-     "Svc",
-     "reads",
-     "Svc.repo"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/backing-field",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Counter",
-     "reads",
-     "field"
-    ],
-    [
-     "Counter",
-     "writes",
-     "field"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/delegated-property-type",
-   "ok": false,
-   "missing": [
-    [
-     "Svc.run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -12664,14 +12612,8 @@
   },
   {
    "id": "kotlin/extension-property",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "reads",
-     "src/app/R.kt:label"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13845,19 +13787,8 @@
   },
   {
    "id": "kotlin/destructuring-for-and-lambda",
-   "ok": false,
-   "missing": [
-    [
-     "scan",
-     "calls",
-     "Pair2.component1"
-    ],
-    [
-     "each",
-     "calls",
-     "Pair2.component2"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13994,38 +13925,20 @@
   },
   {
    "id": "kotlin/lambda-parameter-hides-member",
-   "ok": false,
-   "missing": [
-    [
-     "Svc.run",
-     "calls",
-     "Item.go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/lambda-destructuring-parameter",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Item.go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/nested-lambda-it-innermost",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Item.go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14102,33 +14015,15 @@
   },
   {
    "id": "kotlin/kotlin-super-property",
-   "ok": false,
-   "missing": [
-    [
-     "A.size",
-     "reads",
-     "Base.size"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/kotlin-anonymous-function-parameter-hides-property",
-   "ok": false,
-   "missing": [
-    [
-     "Tool.run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Tool.run",
-     "calls",
-     "Other.find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/kotlin-qualified-object-property",
@@ -14269,14 +14164,8 @@
   },
   {
    "id": "kotlin/lambda-parameter-from-expected-type",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
