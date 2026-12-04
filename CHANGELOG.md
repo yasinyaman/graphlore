@@ -75,7 +75,13 @@ All notable changes to this project are documented here. The format is based on
   own), a property with no type is its getter's result or its delegate's
   `getValue`'s, a `vararg` parameter is an array of its type, an anonymous
   function's parameters are its own, and `r.label` reads the extension
-  property written for r's type. 115 of the open Kotlin cases hold.
+  property written for r's type. A base's `private` member is not
+  inherited, a nested (not `inner`) class and a companion see no instance
+  member of the class around, a member comes before the companion's of its
+  name, a `private` top-level declaration is its file's, a local function is
+  no name before it is declared and the innermost one comes first, and
+  `when (val r = …)` declares r for the `when` only. 125 of the open Kotlin
+  cases hold.
 - **TypeScript's rules read section by section** (`benchmarks/conformance.py`,
   `rule_inventory.py`): a sweep of the compiler's Go port (its name
   resolver, binder, checker and module resolver) and the handbook added 174

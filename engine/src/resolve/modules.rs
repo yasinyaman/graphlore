@@ -1497,7 +1497,9 @@ pub fn scope_lookup(
                     .filter(|r| p.family[r.0] == Some(fam))
                     .filter(|r| {
                         !(namespaced_php && ns.is_empty() && p.def(*r).kind.is_class_like())
-                    });
+                    })
+                    // (Kotlin: a private top-level declaration is its file's)
+                    .filter(|r| r.0 == f || !(p.def(*r).private && p.def(*r).parent.is_none()));
                 if let Some(r) = p.best(found) {
                     return Some(Target::Def(r));
                 }

@@ -30,6 +30,13 @@ fn main() {
         );
     }
     for d in &f.defs {
+        if std::env::var_os("FACTS_DEFS").is_some() {
+            let parent = d.parent.map(|p| f.defs[p].qualname.clone()).unwrap_or_default();
+            println!(
+                "DEF {} {:?} parent={} static={} private={} bytes={}..{}",
+                d.qualname, d.kind, parent, d.is_static, d.private, d.start_byte, d.end_byte
+            );
+        }
         if std::env::var_os("FACTS_PLIST").is_some() && !d.plist.is_empty() {
             let ps: Vec<String> = d
                 .plist

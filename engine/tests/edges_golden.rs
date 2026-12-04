@@ -7997,3 +7997,81 @@ class Svc {
         assert!(!got.contains(&never), "unexpected {never:?}");
     }
 }
+
+/// Kotlin scopes: a base's private member is not inherited, a nested class
+/// does not see the outer class's instance members, a member comes before
+/// the companion's of its name, a local function is no name before it is
+/// declared, and `when (val r = …)` declares r for the `when` only.
+#[test]
+fn kotlin_scopes_private_nested_companion_and_local() {
+    let got = id_edges(
+        "kotlin_scopes",
+        &[(
+            "app/Sc.kt",
+            r##"package app
+
+fun hidden(): Int = 2
+fun f(): Int = 2
+fun g(): Int = 2
+
+open class Base {
+    private fun hidden(): Int = 1
+}
+
+class Sub : Base() {
+    fun run(): Int = hidden()
+}
+
+class Outer {
+    fun f(): Int = 1
+    class Nested {
+        fun run(): Int = f()
+    }
+}
+
+class C {
+    fun m(): Int = 1
+    companion object {
+        fun m(): Int = 2
+    }
+    fun run(): Int = m()
+}
+
+fun later(): Int {
+    val a = g()
+    fun g(): Int = 1
+    return a
+}
+
+class Repo { fun find(): Int = 1 }
+class Other { fun find(): Int = 2 }
+fun make(): Repo = Repo()
+val r: Other = Other()
+
+fun inside(): Int = when (val r = make()) { else -> r.find() }
+fun after(): Int { when (val r = make()) { else -> {} }; return r.find() }
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_sc_sub_run", "calls", "app_sc_hidden"),
+        e("app_sc_outer_nested_run", "calls", "app_sc_f"),
+        e("app_sc_c_run", "calls", "app_sc_c_m"),
+        e("app_sc_later", "calls", "app_sc_g"),
+        e("app_sc_inside", "calls", "app_sc_repo_find"),
+        e("app_sc_after", "calls", "app_sc_other_find"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_sc_sub_run", "calls", "app_sc_base_hidden"),
+        e("app_sc_outer_nested_run", "calls", "app_sc_outer_f"),
+        e("app_sc_c_run", "calls", "app_sc_c_m_2"),
+        e("app_sc_later", "calls", "app_sc_later_g"),
+        e("app_sc_inside", "calls", "app_sc_other_find"),
+        e("app_sc_after", "calls", "app_sc_repo_find"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}

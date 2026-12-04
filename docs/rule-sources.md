@@ -1360,10 +1360,12 @@ and of a constructor's plain parameters, and the type of `if`, `when`,
 (`iterator()` / `next()`, `E.entries`), a data class taken apart and a local
 named only after its declaration, a lambda's parameters from the function
 type it is given as, a getter's and a setter's names, a delegated property's
-type, `vararg` and extension properties brought it to 241. The open 72 are a
-lambda parameter typed by an inferred type argument, the scopes of a default
-value and an enum entry, the companion
-through an alias or an import, private members of a base, and overloads
+type, `vararg` and extension properties brought it to 241; private members
+of a base and of a file, the static scope of a nested class and a
+companion, local functions in declaration order and a `when` subject's
+scope to 251. The open 62 are a lambda parameter typed by an inferred type
+argument, the scopes of a default value and an enum entry, the companion
+through an alias or an import, object literals, and overloads
 chosen by literal kind, generics, lambda arity and callable references.
 
 Rust, the third: the Reference file by file (one section per file, a rule

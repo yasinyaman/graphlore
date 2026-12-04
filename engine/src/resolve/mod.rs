@@ -3793,9 +3793,12 @@ impl<'a> Project<'a> {
                     && x.owner == d.owner
                     && x.parent == d.parent
                     // (Kotlin: an extension and a function of the name are
-                    // called on different receivers, never one for the other)
+                    // called on different receivers, never one for the other;
+                    // a companion's member and the class's are of two scopes)
                     && (self.files.decl(m.0).lang() != Some(crate::lang::Lang::Kotlin)
-                        || x.receiver == d.receiver)
+                        || (x.receiver == d.receiver
+                            && x.is_static == d.is_static
+                            && x.scope_lines == d.scope_lines))
             })
             .collect();
         if self.family[m.0] == Some(Family::CSharp) && out.iter().any(|r| !self.def(*r).is_override)
@@ -6200,6 +6203,14 @@ impl<'a> Project<'a> {
                 return Some((x, bound));
             }
             last = Some(x);
+            // (Kotlin: a nested class that is not `inner` sees no type
+            // parameter of the class around it)
+            if defs[x].is_static
+                && defs[x].kind.is_class_like()
+                && self.files.decl(f).lang() == Some(Lang::Kotlin)
+            {
+                return None;
+            }
             cur = defs[x].parent;
         }
         // Rust: a method of `impl<S: Sink> Core<S>` has no parent; the
@@ -7291,6 +7302,12 @@ impl<'a> Project<'a> {
                 })
                 .or(Some(first));
         }
+        // (Kotlin: a base's private member is no member of the subclass)
+        if self.files.decl(c.0).lang() == Some(Lang::Kotlin) {
+            return self.bases(c).into_iter().find_map(|b| {
+                self.class_member(b, name, depth - 1).filter(|m| self.java_inherited(*m))
+            });
+        }
         self.bases(c).into_iter().find_map(|b| self.class_member(b, name, depth - 1))
     }
 
@@ -7298,7 +7315,12 @@ impl<'a> Project<'a> {
     /// of its base: never a `private` member (JLS 8.2), nor a `static` method
     /// of an interface (JLS 8.4.8, 9.4.1).
     fn java_inherited(&self, m: DefRef) -> bool {
-        if self.files.decl(m.0).lang() != Some(Lang::Java) {
+        let lang = self.files.decl(m.0).lang();
+        // (Kotlin: a private member is its class's only)
+        if lang == Some(Lang::Kotlin) {
+            return !self.def(m).private;
+        }
+        if lang != Some(Lang::Java) {
             return true;
         }
         let d = self.def(m);
@@ -8125,6 +8147,14 @@ impl<'a> Project<'a> {
                     .iter()
                     .any(|&(a, b, ia, ib)| a <= at && at < b && !(ia <= at && at < ib))
             });
+        // (Kotlin: past a nested class that is not `inner`, or a companion's
+        // member, there is no instance of the classes around: only their
+        // classifiers and companions' members are names there)
+        let kotlin = self.files.decl(f).lang() == Some(Lang::Kotlin);
+        let mut no_instance = false;
+        let kotlin_static_ok = |no_instance: bool, m: DefRef| {
+            !no_instance || self.def(m).is_static || self.def(m).kind.is_class_like()
+        };
         while let Some(x) = cur {
             // (Python: a scope that declares the name `global` binds it as
             // the module's, for itself and the functions inside it)
@@ -8149,6 +8179,38 @@ impl<'a> Project<'a> {
                     }
                 }
             }
+            // (Kotlin: the local functions of every function around come
+            // before the members of an implicit receiver: a local class's
+            // method calls the function's local `f` before its own `f`, the
+            // specification's "Call without an explicit receiver")
+            if kotlin && defs[x].kind.is_class_like() {
+                let mut up = defs[x].parent;
+                while let Some(y) = up {
+                    if defs[y].kind.is_callable() || defs[y].block {
+                        let local = self.children[f]
+                            .get(&y)
+                            .and_then(|m| m.get(name))
+                            .into_iter()
+                            .flatten()
+                            .copied()
+                            .filter(|&i| {
+                                defs[i].kind.is_callable()
+                                    && site.is_none_or(|at| defs[i].start_byte <= at)
+                                    && item_line.is_none_or(|line| {
+                                        defs[i]
+                                            .scope_lines
+                                            .is_none_or(|(a, b)| a <= line && line <= b)
+                                    })
+                            });
+                        if let Some(r) = self.best(local.map(|i| (f, i))) {
+                            if self.acceptable(&Target::Def(r)) {
+                                return Some(Target::Def(r));
+                            }
+                        }
+                    }
+                    up = defs[y].parent;
+                }
+            }
             if let Some(k) = self.children[f].get(&x).and_then(|m| m.get(name)) {
                 // (a closure no definition holds is a scope like a function)
                 let callable_scope = defs[x].kind.is_callable() || defs[x].block;
@@ -8162,18 +8224,31 @@ impl<'a> Project<'a> {
                 if callable_scope || member_scope || defs[x].kind == DefKind::Namespace {
                     // (Java: a local class is a name from its declaration on,
                     // JLS 6.3; before it the outer meaning holds)
+                    // (Kotlin: a local function or class likewise, the
+                    // specification's "Scopes and identifiers")
                     let java_local_before = |i: usize| {
                         callable_scope
-                            && defs[i].kind.is_class_like()
                             && site.is_some_and(|at| at < defs[i].start_byte)
-                            && self.files.decl(f).lang() == Some(Lang::Java)
+                            && ((defs[i].kind.is_class_like()
+                                && self.files.decl(f).lang() == Some(Lang::Java))
+                                || (kotlin
+                                    && (defs[i].kind.is_class_like()
+                                        || defs[i].kind.is_callable())))
                     };
                     // (Python: a class body runs in order: a name is the
                     // class's once its statement has run)
                     let python_unbound =
                         |i: usize| python_member && site.is_some_and(|at| at < defs[i].end_byte);
+                    let kotlin_members = kotlin && defs[x].kind.is_class_like();
+                    // (Kotlin: a member before a companion's of its name, from
+                    // where there is an instance)
+                    let instance_one = kotlin_members
+                        && !no_instance
+                        && k.iter().any(|&i| !defs[i].is_static && !defs[i].kind.is_class_like());
                     let candidates = k.iter().copied().filter(|&i| {
-                        !java_local_before(i)
+                        !(kotlin_members && !kotlin_static_ok(no_instance, (f, i)))
+                            && !(instance_one && defs[i].is_static)
+                            && !java_local_before(i)
                             && !python_unbound(i)
                             && !defs[i].explicit_interface
                             && self.csharp_invocable((f, i))
@@ -8182,7 +8257,15 @@ impl<'a> Project<'a> {
                                     defs[i].scope_lines.is_none_or(|(a, b)| a <= line && line <= b)
                                 }))
                     });
-                    if let Some(r) = self.best(candidates.map(|i| (f, i))) {
+                    let mut candidates: Vec<usize> = candidates.collect();
+                    // (Kotlin: of a function's local functions in sight, the
+                    // one of the innermost block)
+                    if kotlin && callable_scope && candidates.len() > 1 {
+                        let span = |i: usize| defs[i].scope_lines.map_or(u32::MAX, |(a, b)| b - a);
+                        let inner = candidates.iter().map(|&i| span(i)).min().unwrap_or(u32::MAX);
+                        candidates.retain(|&i| span(i) == inner);
+                    }
+                    if let Some(r) = self.best(candidates.into_iter().map(|i| (f, i))) {
                         if self.acceptable(&Target::Def(r)) {
                             return Some(Target::Def(r));
                         }
@@ -8196,17 +8279,20 @@ impl<'a> Project<'a> {
                 fam == Family::Ruby && name.chars().next().is_some_and(char::is_uppercase);
             if fam.implicit_this() && defs[x].kind.is_class_like() && !ruby_constant {
                 if let Some(m) = self.class_member((f, x), name, 4) {
-                    if self.acceptable(&Target::Def(m)) {
+                    if self.acceptable(&Target::Def(m)) && kotlin_static_ok(no_instance, m) {
                         return Some(Target::Def(m));
                     }
                 }
+            }
+            if kotlin && defs[x].is_static {
+                no_instance = true;
             }
             cur = defs[x].parent;
         }
         if fam.implicit_this() {
             if let Some(c) = self.class_of(f, d) {
                 if let Some(m) = self.class_member(c, name, 4) {
-                    if self.acceptable(&Target::Def(m)) {
+                    if self.acceptable(&Target::Def(m)) && kotlin_static_ok(no_instance, m) {
                         return Some(Target::Def(m));
                     }
                 }

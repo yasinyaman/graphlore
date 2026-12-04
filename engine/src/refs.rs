@@ -3122,6 +3122,24 @@ fn rust_item_scope(n: Node) -> Option<(u32, u32)> {
     None
 }
 
+/// The lines of the block a Kotlin local function is written in, when that
+/// is a block inside a function's body (`if (c) { fun f() … }`): a name of
+/// that block only. One written directly in a body has none.
+fn kotlin_local_scope(n: Node) -> Option<(u32, u32)> {
+    if n.kind_str() != "function_declaration" {
+        return None;
+    }
+    let stmts = n.parent().filter(|p| p.kind_str() == "statements")?;
+    let block = stmts.parent()?;
+    if matches!(block.kind_str(), "function_body" | "class_body" | "source_file") {
+        return None;
+    }
+    Some((
+        line(block),
+        line(block) + block.end_position().row as u32 - block.start_position().row as u32,
+    ))
+}
+
 /// The one named type a TypeScript alias stands for: a name, a dotted
 /// name, a generic type's name, or the one named part of an intersection
 /// whose other parts are object types.
@@ -4910,6 +4928,34 @@ fn held_by_pattern(
 fn locals_of(n: Node, src: &[u8], in_params: bool) -> Vec<(String, Vec<String>, bool, bool)> {
     let k = n.kind_str();
     let mut out = Vec::new();
+    // Kotlin `when (val r = make())`: a local of the `when`, typed as
+    // written or by its value
+    if k == "when_subject" && crate::parse::current() == Some(crate::lang::Lang::Kotlin) {
+        let named = kids(n);
+        if let Some(var) = named.iter().find(|c| c.kind_str() == "variable_declaration") {
+            let name = kids(*var)
+                .into_iter()
+                .find(|c| c.kind_str() == "simple_identifier")
+                .map(|c| text(c, src));
+            let written = kids(*var)
+                .into_iter()
+                .find(|c| c.kind_str().contains("type"))
+                .and_then(|t| first_type(t, src));
+            let value = named.iter().skip_while(|c| c.id() != var.id()).nth(1);
+            if let Some(name) = name {
+                match written {
+                    Some(t) => out.push((name, t, true, false)),
+                    None => out.push((
+                        name,
+                        value.and_then(|v| value_type(*v, src)).unwrap_or_default(),
+                        false,
+                        false,
+                    )),
+                }
+            }
+        }
+        return out;
+    }
     // C# `TryGet(k, out var r)`, `out Item r`: a local of the block around
     // the call, of the type the out parameter is declared with (the
     // standard's 12.17)
@@ -5994,15 +6040,21 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     // (Go `for x := …; …; … { … }`: the clause declares for
                     // the whole statement, body included)
                     let clause = go && matches!(a.kind_str(), "for_clause" | "range_clause");
+                    // (Kotlin `when (val r = …) { … }`: r is the `when`'s)
+                    let when = facts.lang == Some(crate::lang::Lang::Kotlin)
+                        && a.kind_str() == "when_expression";
                     !clause
                         && (is_scope(a.kind_str())
                             || by_node.contains_key(&a.id())
+                            || when
                             || (go && GO_STATEMENT_BLOCKS.contains(&a.kind_str())))
                 })
                 // (the block's start only where a statement's init declares:
                 // a function's parameters and its body are one block)
                 .map_or((0, 0), |a| {
-                    let statement = go && GO_STATEMENT_BLOCKS.contains(&a.kind_str());
+                    let statement = (go && GO_STATEMENT_BLOCKS.contains(&a.kind_str()))
+                        || (facts.lang == Some(crate::lang::Lang::Kotlin)
+                            && a.kind_str() == "when_expression");
                     (if statement { a.start_byte() } else { 0 }, a.end_byte())
                 });
         }
@@ -6388,6 +6440,9 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             if rust {
                 facts.defs[di].where_bounds = rust_where_bounds(n, src);
                 facts.defs[di].scope_lines = rust_item_scope(n);
+            }
+            if facts.lang == Some(crate::lang::Lang::Kotlin) {
+                facts.defs[di].scope_lines = kotlin_local_scope(n);
             }
             // (TypeScript: a declaration in a block is a name of the block,
             // a function's too: NameResolver's block locals)

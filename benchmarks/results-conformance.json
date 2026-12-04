@@ -1,5 +1,5 @@
 {
- "passed": 2238,
+ "passed": 2248,
  "total": 2310,
  "cases": [
   {
@@ -12010,31 +12010,9 @@
   },
   {
    "id": "kotlin/nested-class-skips-outer-instance",
-   "ok": false,
-   "missing": [
-    [
-     "Outer.Nested.run",
-     "calls",
-     "src/app/A.kt:helper"
-    ],
-    [
-     "Outer.make",
-     "calls",
-     "src/app/A.kt:helper"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Outer.Nested.run",
-     "calls",
-     "Outer.helper"
-    ],
-    [
-     "Outer.make",
-     "calls",
-     "Outer.helper"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/nested-class-sees-outer-companion",
@@ -12098,14 +12076,8 @@
   },
   {
    "id": "kotlin/local-function-declared-later",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/app/A.kt:helper"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -12116,21 +12088,9 @@
   },
   {
    "id": "kotlin/private-member-not-inherited",
-   "ok": false,
-   "missing": [
-    [
-     "Derived.run",
-     "calls",
-     "src/app/A.kt:helper"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Derived.run",
-     "calls",
-     "Base.helper"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/private-top-level-per-file",
@@ -12140,14 +12100,8 @@
   },
   {
    "id": "kotlin/nested-type-parameter-not-in-scope",
-   "ok": false,
-   "missing": [
-    [
-     "Parent.Nested.take",
-     "references",
-     "Item"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -12332,21 +12286,9 @@
   },
   {
    "id": "kotlin/kotlin-private-top-level",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/lib/L.kt:helper"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/app/P.kt:helper"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/kotlin-import-alias-excludes-package-name",
@@ -12761,21 +12703,9 @@
   },
   {
    "id": "kotlin/kotlin-private-member-not-inherited",
-   "ok": false,
-   "missing": [
-    [
-     "D.run",
-     "calls",
-     "src/app/A.kt:helper"
-    ]
-   ],
-   "unwanted": [
-    [
-     "D.run",
-     "calls",
-     "Base.helper"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/kotlin-inherited-member-not-overridden",
@@ -12917,15 +12847,9 @@
   },
   {
    "id": "kotlin/this-before-companion",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Job.run",
-     "calls",
-     "src/app/A.kt:Job.h@5"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/companion-before-superclass-companion",
@@ -13199,33 +13123,15 @@
   },
   {
    "id": "kotlin/inner-local-function-first",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/app/A.kt:run.f@4"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/local-function-before-local-class-member",
-   "ok": false,
-   "missing": [
-    [
-     "go.L.run",
-     "calls",
-     "go.f"
-    ]
-   ],
-   "unwanted": [
-    [
-     "go.L.run",
-     "calls",
-     "go.L.f"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/local-lambda-before-member",
@@ -13631,21 +13537,9 @@
   },
   {
    "id": "kotlin/when-subject-property-scope",
-   "ok": false,
-   "missing": [
-    [
-     "inside",
-     "calls",
-     "Repo.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "inside",
-     "calls",
-     "Other.find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/when-expression-type",

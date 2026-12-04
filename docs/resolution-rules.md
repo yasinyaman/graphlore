@@ -25,8 +25,8 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-04 with graphlore-engine 0.5.82: **2238 of 2310 rules hold**
-(356 of the first 406 with 0.5.45); the 72 that do not are Kotlin's, the open
+Measured 2026-12-04 with graphlore-engine 0.5.82: **2248 of 2310 rules hold**
+(356 of the first 406 with 0.5.45); the 62 that do not are Kotlin's, the open
 cases of its sweep (the specification and the K2 resolver read section by
 section). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
@@ -1229,7 +1229,7 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | after `if (!(o instanceof T v)) return;` the name v is the pattern variable for the rest of the block | `java-pattern-variable-after-negated-if` | 16– | yes |
 | a later resource's initializer sees the earlier resource variable, hiding a field of its name | `java-resource-seen-by-later-resource` | – | yes |
 
-### kotlin (296 of 368)
+### kotlin (306 of 368)
 
 Kotlin Language Specification, 'Scopes and identifiers', 'Overload resolution' (receivers).
 
@@ -1296,7 +1296,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | a local val declared after a use does not bind that use: the use is the top-level property | `local-declared-later-is-not-seen` | – | yes |
 | in `val base = base + 1` the initializer names the top-level base, not the local being declared | `local-initializer-sees-outer` | – | yes |
 | an inner class's bare call is the outer class's method, ahead of a top-level function of the name | `inner-class-sees-outer-instance` | – | yes |
-| a nested class's and a companion's bare call of a name the outer class has as an instance method is the top-level function | `nested-class-skips-outer-instance` | – | **no**: no Outer.Nested.run -calls-> src/app/A.kt:helper; Outer.make -calls-> src/app/A.kt:helper has Outer.Nested.run -calls-> Outer.helper; Outer.make -calls-> Outer.helper |
+| a nested class's and a companion's bare call of a name the outer class has as an instance method is the top-level function | `nested-class-skips-outer-instance` | – | yes |
 | a nested class's bare call is the outer class's companion function, ahead of a top-level function | `nested-class-sees-outer-companion` | – | yes |
 | a bare call in a subclass is the superclass's companion function, ahead of a top-level function | `superclass-companion-in-scope` | – | yes |
 | a plain constructor parameter is seen by property initializers, a method's same name is the top-level property | `constructor-parameter-in-initializer-only` | – | yes |
@@ -1307,11 +1307,11 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | `class Wrap : Greeter by g { val g = ... }` delegates to the top-level g, not the member | `delegation-expression-skips-members` | – | yes |
 | `Item()` after a local `class Item` is the local class, not the top-level one | `local-class-before-top-level` | – | yes |
 | a captured local's type decides the call inside the local class | `local-class-captures` | – | yes |
-| a call written before a local function of the same name is the top-level function; the local one binds only after | `local-function-declared-later` | – | **no**: no run -calls-> src/app/A.kt:helper |
+| a call written before a local function of the same name is the top-level function; the local one binds only after | `local-function-declared-later` | – | yes |
 | each name of a destructuring declaration is a call of the operator componentN of the value's type | `destructuring-component` | – | yes |
-| a subclass's bare call of a name the superclass only has private is the top-level function | `private-member-not-inherited` | – | **no**: no Derived.run -calls-> src/app/A.kt:helper has Derived.run -calls-> Base.helper |
+| a subclass's bare call of a name the superclass only has private is the top-level function | `private-member-not-inherited` | – | yes |
 | each file's call of its own private top-level function, not the other file's of the same name | `private-top-level-per-file` | – | yes |
-| in a nested class `Item` is the top-level class despite the parent's type parameter Item; in an inner class it is the type parameter | `nested-type-parameter-not-in-scope` | – | **no**: no Parent.Nested.take -references-> Item |
+| in a nested class `Item` is the top-level class despite the parent's type parameter Item; in an inner class it is the type parameter | `nested-type-parameter-not-in-scope` | – | yes |
 | a delegated property's reads call the getValue of the delegate expression's type | `kotlin-local-delegated-property-getvalue` | – | yes |
 | a default value sees the parameters of its function before a top-level property | `kotlin-default-value-sees-parameter` | – | yes |
 | the setter parameter hides a top-level property of its name | `kotlin-setter-parameter-hides-top-level` | – | yes |
@@ -1339,7 +1339,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | `import lib.Outer.Inner` binds the nested class before the package's own Inner | `kotlin-import-nested-class` | – | yes |
 | an imported top-level `val` is read before the package's own of that name | `kotlin-import-top-level-property` | – | yes |
 | each file has its own imports | `kotlin-imports-are-per-file` | – | yes |
-| a top-level private function of another file of the package is no candidate, but is one in its own file | `kotlin-private-top-level` | – | **no**: no run -calls-> src/lib/L.kt:helper has run -calls-> src/app/P.kt:helper |
+| a top-level private function of another file of the package is no candidate, but is one in its own file | `kotlin-private-top-level` | – | yes |
 | a package name renamed by an `as` import is excluded from the package scope, even when used for a type | `kotlin-import-alias-excludes-package-name` | – | **no**: no run -references-> src/lib/L.kt:Repo; run -calls-> src/lib/L.kt:Repo.find |
 | in `lib.helper()` an `object lib` in scope is the qualifier, not the package lib | `kotlin-qualifier-class-before-package` | – | yes |
 | `lib.helper()` is lib's helper with no import | `kotlin-qualified-call-no-import` | – | yes |
@@ -1395,7 +1395,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | a call of an abstract member from a subclass that implements it is the implementation | `kotlin-abstract-member-implemented` | – | yes |
 | a same-named member with another signature does not hide the base's: the call chooses by its arguments | `kotlin-different-signature-is-no-override` | – | yes |
 | overriding one overload leaves the base's other overload inherited | `kotlin-override-keeps-other-overload` | – | yes |
-| a private member of the superclass is not inherited: the name in the subclass means the top-level function | `kotlin-private-member-not-inherited` | – | **no**: no D.run -calls-> src/app/A.kt:helper has D.run -calls-> Base.helper |
+| a private member of the superclass is not inherited: the name in the subclass means the top-level function | `kotlin-private-member-not-inherited` | – | yes |
 | a base member the derived class does not override is still the base's, reached through the derived type | `kotlin-inherited-member-not-overridden` | – | yes |
 | the superclass's member, not the superinterface's abstract one, is what the subclass inherits | `kotlin-class-member-over-interface-abstract` | – | yes |
 | an unqualified call in a subclass that overrides m is the override | `kotlin-override-wins-over-base` | – | yes |
@@ -1416,7 +1416,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | an inner class calls the outer class's member before a top-level function of the name | `outer-receiver-before-top-level` | – | yes |
 | a bare call in an extension function is a member of its receiver type before a top-level function | `extension-receiver-is-this` | – | yes |
 | in nested with blocks a bare call is the innermost receiver's member | `nested-with-innermost` | – | yes |
-| a member of the class is called before a companion member of the same name | `this-before-companion` | – | **no**: has Job.run -calls-> src/app/A.kt:Job.h@5 |
+| a member of the class is called before a companion member of the same name | `this-before-companion` | – | yes |
 | a companion member of the class is called before the superclass's companion member | `companion-before-superclass-companion` | – | yes |
 | this@Outer.f() is the outer class's f, not the inner class's | `labeled-this` | – | yes |
 | y.foo() inside with(x) is the member extension of x's class, not another class's | `member-extension-through-with` | – | **no**: no run -calls-> X.foo |
@@ -1448,8 +1448,8 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | for (x in b) calls iterator of b's type | `for-loop-iterator` | – | yes |
 | val x by Slot() calls Slot.getValue | `delegated-property` | – | yes |
 | make()(1) calls make, then the invoke of what it returns | `invoke-on-call-result` | – | yes |
-| f() in a nested block is the inner block's local function | `inner-local-function-first` | – | **no**: has run -calls-> src/app/A.kt:run.f@4 |
-| f() in a local class's method is the enclosing function's local f before the class's own member f | `local-function-before-local-class-member` | – | **no**: no go.L.run -calls-> go.f has go.L.run -calls-> go.L.f |
+| f() in a nested block is the inner block's local function | `inner-local-function-first` | – | yes |
+| f() in a local class's method is the enclosing function's local f before the class's own member f | `local-function-before-local-class-member` | – | yes |
 | f() with a local val f of function type is the local, not the method f | `local-lambda-before-member` | – | yes |
 | f() in a method with an extension Job.f is the extension, not the top-level f | `extension-on-implicit-receiver-before-top-level` | – | yes |
 | Crate() with an imported class Crate and a package function Crate is the constructor | `imported-class-before-package-function` | – | **no**: no run -calls-> src/box/B.kt:Crate has run -calls-> src/app/A.kt:Crate |
@@ -1495,7 +1495,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | `d.draw(Circle())` picks the base's `draw(Circle)` over the subclass's `draw(Shape)` | `inherited-overload-competes` | – | yes |
 | `Repo("abc")` calls the String constructor, not the Int one | `constructor-overload-by-argument-type` | – | yes |
 | `in h ->` in a `when (n)` calls h's `contains`, not n's | `when-in-contains` | – | yes |
-| `when (val r = make())` declares r for the when only; after it r is the top-level r | `when-subject-property-scope` | – | **no**: no inside -calls-> Repo.find has inside -calls-> Other.find |
+| `when (val r = make())` declares r for the when only; after it r is the top-level r | `when-subject-property-scope` | – | yes |
 | a call on a `when` whose branches are Left() and Right() is the common supertype Shape's member | `when-expression-type` | – | yes |
 | in `if (x is Repo) x.find()` and after `if (x !is Other) return`, x is that type | `smart-cast-after-is` | – | yes |
 | `(r ?: make()).find()` and `val x = r ?: return 0; x.find()` are Repo's find | `elvis-type` | – | yes |
@@ -2601,4 +2601,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-2238 of 2310 rules hold
+2248 of 2310 rules hold

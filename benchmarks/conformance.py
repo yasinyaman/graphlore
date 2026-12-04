@@ -9227,7 +9227,7 @@ case('kotlin', 'invoke-on-call-result', 'make()(1) calls make, then the invoke o
      [('run', 'calls', 'Greeter.invoke'), ('run', 'calls', 'make')], [('run', 'calls', 'Other.invoke')],
      source="kotlin-spec overload-resolution.md 'Call without an explicit receiver' (a left-hand side that is no simple path is handled as (a + b).invoke(42))")
 case('kotlin', 'inner-local-function-first', "f() in a nested block is the inner block's local function",
-     KTW, {'src/app/A.kt': 'package app\n\nfun run(): Int {\n    fun f(): Int = 1\n    if (true) {\n        fun f(): Int = 2\n        return f()\n    }\n    return f()\n}\n'},
+     KTW, {'src/app/A.kt': 'package app\n\nfun run(): Int {\n    fun f(): Int = 1\n    if (true) {\n        fun f(): Int = 2\n        return f()\n    }\n    return 0\n}\n'},
      [('run', 'calls', 'src/app/A.kt:run.f@6')], [('run', 'calls', 'src/app/A.kt:run.f@4')],
      source="kotlin-spec overload-resolution.md 'Call without an explicit receiver' (1. local callables ordered by the size of the scope, smallest first); FIR tower/TowerGroup.kt (Local(depth))")
 case('kotlin', 'local-function-before-local-class-member', "f() in a local class's method is the enclosing function's local f before the class's own member f",
