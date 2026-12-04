@@ -24,8 +24,9 @@ pub const CACHE_DIR: &str = "cache";
 /// The layout of the cached facts (`Key::format`): 2 keeps a definition's
 /// byte range, which an update resolved without before; 3 keeps each file's
 /// shadowed names and the hash of its facts; 13 reads Java's arguments anew
-/// (lambdas, typed literals, written result and array types).
-pub const FORMAT: u32 = 19;
+/// (lambdas, typed literals, written result and array types); 20 keeps
+/// Kotlin's class headers.
+pub const FORMAT: u32 = 20;
 pub const CACHE_FILE: &str = "graphlore-native.bin";
 /// A file modified this close to the cache being written may have changed
 /// again within the same timestamp: its content hash decides.

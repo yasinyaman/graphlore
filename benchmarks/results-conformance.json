@@ -1,5 +1,5 @@
 {
- "passed": 2164,
+ "passed": 2204,
  "total": 2310,
  "cases": [
   {
@@ -11986,15 +11986,9 @@
   },
   {
    "id": "kotlin/member-declared-later-in-class",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Gauge.read",
-     "reads",
-     "level"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/local-declared-later-is-not-seen",
@@ -12068,15 +12062,9 @@
   },
   {
    "id": "kotlin/constructor-parameter-in-initializer-only",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Box",
-     "reads",
-     "seed"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/parameter-hides-property",
@@ -12092,51 +12080,21 @@
   },
   {
    "id": "kotlin/this-label-outer-receiver",
-   "ok": false,
-   "missing": [
-    [
-     "Outer.Inner.run",
-     "calls",
-     "Outer.name"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Outer.Inner.run",
-     "calls",
-     "Outer.Inner.name"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/delegation-expression-sees-constructor-parameter",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Wrap",
-     "reads",
-     "g"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/delegation-expression-skips-members",
-   "ok": false,
-   "missing": [
-    [
-     "Wrap",
-     "reads",
-     "src/app/A.kt:g"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Wrap",
-     "reads",
-     "Wrap.g"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/local-class-before-top-level",
@@ -12230,38 +12188,20 @@
   },
   {
    "id": "kotlin/kotlin-this-at-extension-name",
-   "ok": false,
-   "missing": [
-    [
-     "ext",
-     "calls",
-     "A.ping"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/kotlin-this-at-lambda-label",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "A.ping"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/kotlin-super-at-outer-label",
-   "ok": false,
-   "missing": [
-    [
-     "Outer.In.go",
-     "calls",
-     "Base.greet"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -12481,15 +12421,9 @@
   },
   {
    "id": "kotlin/member-before-explicit-import",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Repo.use",
-     "calls",
-     "find"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/import-enum-entry-before-package-property",
@@ -12570,21 +12504,9 @@
   },
   {
    "id": "kotlin/delegation-expression-scope",
-   "ok": false,
-   "missing": [
-    [
-     "Holder",
-     "calls",
-     "src/app/A.kt:pick"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Holder",
-     "calls",
-     "Holder.pick"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/init-block-sees-members",
@@ -12594,21 +12516,9 @@
   },
   {
    "id": "kotlin/plain-constructor-parameter-scope",
-   "ok": false,
-   "missing": [
-    [
-     "Svc",
-     "calls",
-     "Repo.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Svc",
-     "calls",
-     "Other.find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/typealias-companion",
@@ -12672,39 +12582,15 @@
   },
   {
    "id": "kotlin/extension-receiver-before-dispatch",
-   "ok": false,
-   "missing": [
-    [
-     "Svc.run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Svc.run",
-     "calls",
-     "Svc.find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/extension-implicit-receiver",
-   "ok": false,
-   "missing": [
-    [
-     "twice",
-     "calls",
-     "Repo.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "twice",
-     "calls",
-     "src/app/A.kt:find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/infix-extension",
@@ -12832,15 +12718,9 @@
   },
   {
    "id": "kotlin/constructor-default-is-outside-the-instance",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Box",
-     "calls",
-     "Box.helper"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/enum-entry-calls-the-constructor",
@@ -12856,27 +12736,15 @@
   },
   {
    "id": "kotlin/enum-entry-body-sees-the-enum-member",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Dir.UP.note",
-     "calls",
-     "describe"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/companion-inherited-member-through-class-name",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "main",
-     "calls",
-     "greet"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/typealias-constructor-call",
@@ -12909,45 +12777,21 @@
   },
   {
    "id": "kotlin/inner-member-before-outer-member",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Outer.In.show",
-     "calls",
-     "label"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/extension-property-getter-implicit-receiver",
-   "ok": false,
-   "missing": [
-    [
-     "first",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/supertype-argument-sees-no-member",
-   "ok": false,
-   "missing": [
-    [
-     "Child",
-     "calls",
-     "src/app/A.kt:make"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Child",
-     "calls",
-     "Child.make"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/delegation-overridden-member",
@@ -12988,7 +12832,13 @@
   {
    "id": "kotlin/kotlin-private-member-not-inherited",
    "ok": false,
-   "missing": [],
+   "missing": [
+    [
+     "D.run",
+     "calls",
+     "src/app/A.kt:helper"
+    ]
+   ],
    "unwanted": [
     [
      "D.run",
@@ -13125,21 +12975,9 @@
   },
   {
    "id": "kotlin/extension-receiver-is-this",
-   "ok": false,
-   "missing": [
-    [
-     "go",
-     "calls",
-     "Repo.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "go",
-     "calls",
-     "src/app/A.kt:find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/nested-with-innermost",
@@ -13167,21 +13005,9 @@
   },
   {
    "id": "kotlin/labeled-this",
-   "ok": false,
-   "missing": [
-    [
-     "Outer.In.run",
-     "calls",
-     "Outer.f"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Outer.In.run",
-     "calls",
-     "Outer.In.f"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/member-extension-through-with",
@@ -13263,56 +13089,26 @@
   },
   {
    "id": "kotlin/object-invoke",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Maker.invoke"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/companion-invoke",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Shape.invoke"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "Shape"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/invoke-on-value",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Greeter.invoke"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/this-invoke",
-   "ok": false,
-   "missing": [
-    [
-     "Box.run",
-     "calls",
-     "Box.invoke"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13359,15 +13155,9 @@
   },
   {
    "id": "kotlin/most-specific-extension-receiver",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/app/A.kt:name@7"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/companion-extension",
@@ -13473,14 +13263,8 @@
   },
   {
    "id": "kotlin/invoke-on-call-result",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Greeter.invoke"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13521,15 +13305,9 @@
   },
   {
    "id": "kotlin/extension-on-implicit-receiver-before-top-level",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Job.run",
-     "calls",
-     "src/app/A.kt:f@3"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/imported-class-before-package-function",
@@ -13623,15 +13401,9 @@
   },
   {
    "id": "kotlin/kotlin-qualified-nested-constructor",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "Box"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/kotlin-for-loop-has-next-and-next",
@@ -13833,15 +13605,9 @@
   },
   {
    "id": "kotlin/extension-receiver-applicability",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/app/A.kt:speak@7"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/lambda-arity-selects-overload",
@@ -14236,26 +14002,14 @@
   },
   {
    "id": "kotlin/kotlin-invoke-convention-operator",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Adder.invoke"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/kotlin-for-extension-iterator",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Bag.iterator"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14320,7 +14074,7 @@
     [
      "run",
      "calls",
-     "go"
+     "src/app/A.kt:go"
     ]
    ]
   },
@@ -14386,49 +14140,20 @@
   },
   {
    "id": "kotlin/this-labeled-class",
-   "ok": false,
-   "missing": [
-    [
-     "Host.inner",
-     "calls",
-     "Item.ping"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Host.inner",
-     "calls",
-     "Host.ping"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/this-labeled-extension-function",
-   "ok": false,
-   "missing": [
-    [
-     "a",
-     "calls",
-     "Item.ping"
-    ],
-    [
-     "b",
-     "calls",
-     "Cfg.ping"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/this-lambda-label",
-   "ok": false,
-   "missing": [
-    [
-     "show",
-     "calls",
-     "Cfg.ping"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14475,14 +14200,8 @@
   },
   {
    "id": "kotlin/kotlin-this-at-nearest-label",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "B.ping"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14523,15 +14242,9 @@
   },
   {
    "id": "kotlin/kotlin-qualified-object-property",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "reads",
-     "size"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/kotlin-inner-class-through-instance",
@@ -14547,15 +14260,9 @@
   },
   {
    "id": "kotlin/kotlin-qualified-nested-class",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "Nested.go"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/kotlin-trailing-lambda-overload",
@@ -14578,11 +14285,6 @@
      "Box.make.twice",
      "calls",
      "Box.go"
-    ],
-    [
-     "Box.make.twice",
-     "calls",
-     "go"
     ]
    ]
   },
@@ -14899,7 +14601,7 @@
     [
      "describe",
      "calls",
-     "radius"
+     "src/app/A.kt:radius"
     ]
    ]
   },
@@ -14917,14 +14619,8 @@
   },
   {
    "id": "kotlin/kotlin-invoke-on-object",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Handler.invoke"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14977,21 +14673,9 @@
   },
   {
    "id": "kotlin/this-in-receiver-lambda",
-   "ok": false,
-   "missing": [
-    [
-     "Outer.run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Outer.run",
-     "calls",
-     "Outer.find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/labeled-this-in-receiver-lambda",

@@ -1350,15 +1350,17 @@ accepted) and its expectations read against the rule; six case names that
 two groups both chose were renamed. The inventory has 497 rules (417 held by a
 case, 80 not followed: mostly the library's own members, a type checker's
 inference of a lambda's result or a function type, and compile errors) and
-219 of 219 sections read. The engine holds 126 of the 313; the open 187 are
-the operator conventions (`+`, `+=`, `in`, `<`, `++`, `a[i] = v`, `..`,
-`invoke`, `for`'s `iterator` / `hasNext` / `next`, `componentN`, a
-delegate's `getValue` / `setValue`), smart casts, the type of `if`, `when`,
-`try`, `?:` and `!!` used as a value, labeled `this` and `super`, the
-scopes of a constructor's parameters, a delegation expression, a default
-value and an enum entry, the companion through an alias or an import,
-private members of a base, and overloads chosen by literal kind,
-generics, lambda arity and callable references.
+219 of 219 sections read. The engine held 126 of the 313 when they were
+merged; the operator conventions (`+`, `+=`, `in`, `<`, `++`, `a[i] = v`,
+`..`, `invoke`, `for`'s `iterator` / `hasNext` / `next`, `componentN`, a
+delegate's `getValue` / `setValue`), smart casts, labeled `this` and
+`super`, an extension's receiver as `this` and the scopes of a class
+header and of a constructor's plain parameters brought it to 207. The open
+106 are the type of `if`, `when`, `try`, `?:` and `!!` used as a value and
+of a lambda's parameters, the scopes of a default value, an enum entry and
+a local declared later, the companion
+through an alias or an import, private members of a base, and overloads
+chosen by literal kind, generics, lambda arity and callable references.
 
 Rust, the third: the Reference file by file (one section per file, a rule
 id going to the file of its longest prefix) and rustc's resolver

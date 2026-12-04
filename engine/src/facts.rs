@@ -842,6 +842,12 @@ pub struct FileFacts {
     /// scope around the definition decorated (NameResolver's KindDecorator).
     #[serde(default)]
     pub decorator_spans: Vec<(usize, usize)>,
+    /// Kotlin class headers: the bytes from the primary constructor (or the
+    /// first supertype) to the body, whose values (a parameter's default, a
+    /// superclass constructor's arguments, a delegation expression) are read
+    /// outside the instance: the constructor's parameters, never a member.
+    #[serde(default)]
+    pub header_spans: Vec<(usize, usize)>,
     /// Python `global x` statements: the definition written with one and the
     /// name, which is the module's there and in the functions inside it.
     #[serde(default)]
@@ -926,6 +932,7 @@ impl FileFacts {
             forwards: Vec::new(),
             class_inner_scopes: Vec::new(),
             decorator_spans: Vec::new(),
+            header_spans: Vec::new(),
             py_globals: Vec::new(),
             refs: Vec::new(),
             locals: Vec::new(),

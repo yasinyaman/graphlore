@@ -174,17 +174,24 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
         return path_of(n.by_field("type")?, src);
     }
     if SELF_KINDS.contains(&k) {
+        if let Some(p) = kotlin_labeled(n, src, "self") {
+            return Some(p);
+        }
         return Some(vec![if k == "crate" { "crate".into() } else { "self".into() }]);
     }
     if SUPER_KINDS.contains(&k) {
         // Kotlin `super<A>`: the supertype named (overload-resolution.md,
-        // 'Call with an explicit super-form receiver')
+        // 'Call with an explicit super-form receiver'), whatever label
+        // follows it
         if k == "super_expression" {
             if let Some(t) = kids(n).into_iter().find(|c| c.kind_str() == "user_type") {
                 if let Some(p) = path_of(t, src) {
                     return Some(p);
                 }
             }
+        }
+        if let Some(p) = kotlin_labeled(n, src, "super") {
+            return Some(p);
         }
         return Some(vec!["super".into()]);
     }
@@ -1867,6 +1874,87 @@ fn declared_construction(
         }
         _ => None,
     }
+}
+
+/// Kotlin `this@L` / `super@L` (Kotlin specification, 'This-expressions'):
+/// the label names a class around (`[L, self]`, `[L, super]`, which the
+/// walk reads as Java's `Outer.this`), an extension function around (its
+/// receiver type) or a lambda around, by its own label or the name of the
+/// function it is passed to (the value a scope function hands it).
+fn kotlin_labeled(n: Node, src: &[u8], word: &str) -> Option<Vec<String>> {
+    if crate::parse::current() != Some(crate::lang::Lang::Kotlin) {
+        return None;
+    }
+    let Some(label) = kids(n).into_iter().find(|c| c.kind_str() == "type_identifier") else {
+        // a plain `this` in a scope function's lambda is the value it hands
+        // the lambda, up to the function or class around
+        if word != "self" || n.kind_str() != "this_expression" {
+            return None;
+        }
+        let mut at = n.parent();
+        while let Some(a) = at {
+            match a.kind_str() {
+                "annotated_lambda" => {
+                    let call = a.parent().and_then(|s| s.parent());
+                    match call.and_then(|c| receiver_lambda(c, src)) {
+                        Some((_, _, crate::facts::ReceiverOf::Value(p))) => return Some(p),
+                        Some(_) => return None,
+                        None => {}
+                    }
+                }
+                "function_declaration"
+                | "class_declaration"
+                | "object_declaration"
+                | "anonymous_function"
+                | "object_literal"
+                | "secondary_constructor"
+                | "anonymous_initializer"
+                | "getter"
+                | "setter" => return None,
+                _ => {}
+            }
+            at = a.parent();
+        }
+        return None;
+    };
+    let label = text(label, src);
+    let mut at = n.parent();
+    while let Some(a) = at {
+        match a.kind_str() {
+            "class_declaration" | "object_declaration" => {
+                let name = kids(a).into_iter().find(|c| c.kind_str() == "type_identifier");
+                if name.is_some_and(|c| text(c, src) == label) {
+                    return Some(vec![label, word.into()]);
+                }
+            }
+            "function_declaration" if word == "self" => {
+                let name = kids(a).into_iter().find(|c| c.kind_str() == "simple_identifier");
+                if name.is_some_and(|c| text(c, src) == label) {
+                    let recv = kids(a).into_iter().find(|c| c.kind_str() == "receiver_type")?;
+                    return first_type(recv, src);
+                }
+            }
+            "annotated_lambda" if word == "self" => {
+                let own = kids(a)
+                    .into_iter()
+                    .find(|c| c.kind_str() == "label")
+                    .map(|c| text(c, src).trim_end_matches('@').to_string());
+                let call = a.parent().and_then(|s| s.parent());
+                let called = call.and_then(|c| callee(c, src)).and_then(|(_, p)| p.last().cloned());
+                if own.as_deref() == Some(label.as_str())
+                    || (own.is_none() && called.as_deref() == Some(label.as_str()))
+                {
+                    return match call.and_then(|c| receiver_lambda(c, src)) {
+                        Some((_, _, crate::facts::ReceiverOf::Value(p))) => Some(p),
+                        _ => None,
+                    };
+                }
+            }
+            _ => {}
+        }
+        at = a.parent();
+    }
+    None
 }
 
 /// The receiver type of a callable's last function-typed parameter that has
@@ -5751,6 +5839,20 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         {
             facts.decorator_spans.push((n.start_byte(), n.end_byte()));
         }
+        if n.kind_str() == "class_declaration" && facts.lang == Some(crate::lang::Lang::Kotlin) {
+            let ks = kids(n);
+            let start = ks
+                .iter()
+                .find(|c| matches!(c.kind_str(), "primary_constructor" | "delegation_specifier"))
+                .map(|c| c.start_byte());
+            let end = ks
+                .iter()
+                .find(|c| matches!(c.kind_str(), "class_body" | "enum_class_body"))
+                .map_or(n.end_byte(), |c| c.start_byte());
+            if let Some(start) = start {
+                facts.header_spans.push((start, end));
+            }
+        }
         if python && n.kind_str() == "lambda" {
             let in_class = anc
                 .iter()
@@ -9620,6 +9722,10 @@ fn kotlin_operator_calls<'t>(
         "indexing_expression" => {
             out.extend(on(named.first(), "get").map(|p| (p, None, Vec::new())))
         }
+        // `make()(1)`: the `invoke` of what the call gives
+        "call_expression" if named.first().is_some_and(|c| c.kind_str() == "call_expression") => {
+            out.extend(on(named.first(), "invoke").map(|p| (p, None, Vec::new())))
+        }
         "infix_expression" => {
             if let Some(m) = named.get(1).filter(|x| x.kind_str() == "simple_identifier") {
                 out.extend(
@@ -13219,6 +13325,9 @@ fn add_extras(
             })
         };
         let global = in_declare_global(*node);
+        let accessor = kotlin_top_accessor(*node);
+        let kotlin_property = node.kind_str() == "property_declaration"
+            && crate::parse::current() == Some(crate::lang::Lang::Kotlin);
         defs.push(Def {
             owner_targs: Vec::new(),
             blanket: false,
@@ -13234,7 +13343,7 @@ fn add_extras(
             kind: *kind,
             region_start: m.region_start(*node, def_line),
             def_line,
-            end_line: m.end_line(*node),
+            end_line: accessor.map_or(m.end_line(*node), |a| m.end_line(a)),
             parent,
             owner,
             is_test: false,
@@ -13262,7 +13371,7 @@ fn add_extras(
             rets: Vec::new(),
             ret_names: Vec::new(),
             part_sealed: Vec::new(),
-            receiver: None,
+            receiver: kotlin_property.then(|| m.receiver_of(*node, src)).flatten(),
             rust_mut_self: false,
             trait_impl: false,
             anonymous: false,
@@ -13270,7 +13379,7 @@ fn add_extras(
             block: false,
             returned_out: false,
             global,
-            computed: !*state && computed_property(*node),
+            computed: (!*state && computed_property(*node)) || accessor.is_some(),
             unspanned: false,
             inline_body: inline,
             created_from: kind.is_state().then(|| created_from(*node, src)).flatten(),
@@ -13290,7 +13399,30 @@ fn add_extras(
             where_bounds: Vec::new(),
             node_id: node.id(),
             start_byte: node.start_byte(),
-            end_byte: node.end_byte(),
+            end_byte: accessor.map_or(node.end_byte(), |a| a.end_byte()),
         });
     }
+}
+
+/// A Kotlin top-level property's `get()` / `set(v)`: the grammar writes
+/// them as the file's next statements, not inside the declaration. The
+/// last of them, when there is one.
+fn kotlin_top_accessor(node: Node) -> Option<Node> {
+    if node.kind_str() != "property_declaration"
+        || crate::parse::current() != Some(crate::lang::Lang::Kotlin)
+        || node.parent().is_none_or(|p| p.kind_str() != "source_file")
+    {
+        return None;
+    }
+    let mut last = None;
+    let mut at = node.next_named_sibling();
+    while let Some(n) = at {
+        match n.kind_str() {
+            "getter" | "setter" => last = Some(n),
+            _ if is_comment(&n) => {}
+            _ => break,
+        }
+        at = n.next_named_sibling();
+    }
+    last
 }

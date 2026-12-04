@@ -76,7 +76,7 @@ impl LanguageModule for Kotlin {
 
     /// `fun KmProperty.toPropertySpec()`: the receiver's type.
     fn receiver_of(&self, node: Node, src: &[u8]) -> Option<String> {
-        if node.kind_str() != "function_declaration" {
+        if !matches!(node.kind_str(), "function_declaration" | "property_declaration") {
             return None;
         }
         let recv = kids(node).into_iter().find(|c| c.kind_str() == "receiver_type")?;

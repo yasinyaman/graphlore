@@ -3754,6 +3754,10 @@ impl<'a> Project<'a> {
                     && !x.explicit_interface
                     && x.owner == d.owner
                     && x.parent == d.parent
+                    // (Kotlin: an extension and a function of the name are
+                    // called on different receivers, never one for the other)
+                    && (self.files.decl(m.0).lang() != Some(crate::lang::Lang::Kotlin)
+                        || x.receiver == d.receiver)
             })
             .collect();
         if self.family[m.0] == Some(Family::CSharp) && out.iter().any(|r| !self.def(*r).is_override)
@@ -4207,6 +4211,57 @@ impl<'a> Project<'a> {
                 }
             }
             at = self.files[f].receivers.get(usize::from(at))?.outer?;
+        }
+        None
+    }
+
+    /// Kotlin's implicit receivers past the lambdas: an extension function
+    /// or property around the use (its receiver type's member, or an
+    /// extension written for that type), then the class around, for an
+    /// extension written for it when it has no member of the name
+    /// (Kotlin specification, 'Receivers').
+    fn kotlin_implicit_receiver(
+        &self,
+        f: usize,
+        d: Option<usize>,
+        name: &str,
+    ) -> Option<(DefRef, Confidence)> {
+        if self.files.decl(f).lang() != Some(crate::lang::Lang::Kotlin) {
+            return None;
+        }
+        let extension_for = |t: DefRef| {
+            let on = self.def(t).name.clone();
+            match self.extension_method(f, name, Some(&on)) {
+                Some((Target::Def(m), Confidence::Extracted)) => Some(m),
+                _ => None,
+            }
+        };
+        let mut at = d;
+        for _ in 0..16 {
+            let x = at?;
+            let def = self.def((f, x));
+            if def.kind.is_class_like() {
+                if self.class_member((f, x), name, 4).is_some() {
+                    return None;
+                }
+                return extension_for((f, x)).map(|m| (m, Confidence::Extracted));
+            }
+            if let Some(w) = &def.receiver {
+                let plain = w.split('<').next().unwrap_or(w).trim_end_matches('?').trim();
+                let path: Vec<String> = plain.split('.').map(str::to_string).collect();
+                let t = self
+                    .type_of_path(f, def.parent, &path, true)
+                    .filter(|t| self.def(*t).kind.is_class_like());
+                if let Some(t) = t {
+                    if let Some(m) = self.class_member(t, name, 4) {
+                        return Some((m, Confidence::Extracted));
+                    }
+                    if let Some(m) = extension_for(t) {
+                        return Some((m, Confidence::Extracted));
+                    }
+                }
+            }
+            at = def.parent;
         }
         None
     }
@@ -4899,8 +4954,17 @@ impl<'a> Project<'a> {
                 crate::refs::lambda_param_index(s).is_some()
                     || crate::refs::method_param_index(s).is_some()
             });
-        let conf =
-            if l.declared || contextual { Confidence::Extracted } else { Confidence::Inferred };
+        // (Kotlin: a local's type is its initializer's, so one the value
+        // constructs, `val a = Adder()`, is that class)
+        let built = self.files.decl(f).lang() == Some(Lang::Kotlin)
+            && l.path.len() == 1
+            && self.def(t).kind.is_class_like()
+            && self.def(t).name == l.path[0];
+        let conf = if l.declared || contextual || built {
+            Confidence::Extracted
+        } else {
+            Confidence::Inferred
+        };
         Some((t, conf))
     }
 
@@ -6514,7 +6578,99 @@ impl<'a> Project<'a> {
     /// The local of a name in definition `k.1` of file `k.0` (`locals`).
     #[track_caller]
     fn local_index(&self, k: &(usize, usize, String)) -> Option<&usize> {
-        self.locals.get_as(k, self.decl_scope(k.0, k.1))
+        let li = self.locals.get_as(k, self.decl_scope(k.0, k.1))?;
+        if self.kotlin_parameter_out_of_sight(k.0, k.1, &k.2) {
+            return None;
+        }
+        Some(li)
+    }
+
+    /// Kotlin: the plain constructor parameter `name` of the class `d` is in
+    /// (its header, a property's initializer, an `init` block), as the local
+    /// that holds it.
+    fn kotlin_constructor_param(
+        &self,
+        f: usize,
+        d: Option<usize>,
+        name: &str,
+    ) -> Option<(usize, usize)> {
+        let decl = self.files.decl(f);
+        if decl.lang() != Some(Lang::Kotlin) {
+            return None;
+        }
+        let defs = decl.defs();
+        let x = d?;
+        let c = if defs[x].kind.is_class_like() {
+            x
+        } else {
+            let p = defs[x].parent?;
+            (defs[x].kind.is_state() && !defs[x].computed && defs[p].kind.is_class_like())
+                .then_some(p)?
+        };
+        self.kotlin_plain_parameter(f, c, name)
+    }
+
+    /// The local of class `c`'s primary constructor parameter `name` when it
+    /// is written without `val` / `var` (no property of the class).
+    fn kotlin_plain_parameter(&self, f: usize, c: usize, name: &str) -> Option<(usize, usize)> {
+        // (a function of the name, a companion's, is no property)
+        let property = self.children[f]
+            .get(&c)
+            .and_then(|m| m.get(name))
+            .is_some_and(|xs| xs.iter().any(|&i| self.def((f, i)).kind.is_state()));
+        if property || self.kotlin_parameter_out_of_sight(f, c, name) {
+            return None;
+        }
+        let (fi, li) = self.field_of((f, c), name)?;
+        (fi == f && self.local_at(fi, li).from_def == Some(c)).then_some((fi, li))
+    }
+
+    /// Kotlin: a primary constructor's parameter written without `val` /
+    /// `var` is a name of the class header, the property initializers and
+    /// the `init` blocks only: in a method, or a class inside, the name is
+    /// the scope's around (Kotlin specification, 'Classifier declaration').
+    fn kotlin_parameter_out_of_sight(&self, f: usize, x: usize, name: &str) -> bool {
+        let decl = self.files.decl(f);
+        if decl.lang() != Some(Lang::Kotlin) || !decl.defs()[x].kind.is_class_like() {
+            return false;
+        }
+        let Some(at) = (*self.site.borrow()).filter(|(sf, _)| *sf == f).map(|(_, at)| at) else {
+            return false;
+        };
+        let defs = decl.defs();
+        // (a `val` / `var` parameter is a property of the class too)
+        let property = self.children[f]
+            .get(&x)
+            .and_then(|m| m.get(name))
+            .is_some_and(|xs| xs.iter().any(|&i| defs[i].kind.is_state()));
+        if property {
+            return false;
+        }
+        // (`class Spec private constructor(…)`: the primary constructor is
+        // a definition of the header, which sees its parameters)
+        let headers = &self.files[f].header_spans;
+        defs.iter().enumerate().any(|(i, d)| {
+            i != x
+                && !headers.iter().any(|&(a, b)| a <= d.start_byte && d.start_byte < b)
+                && d.start_byte <= at
+                && at < d.end_byte
+                && (d.kind.is_callable() || d.kind.is_class_like() || d.computed)
+                && {
+                    let mut up = d.parent;
+                    let mut inside = false;
+                    for _ in 0..32 {
+                        match up {
+                            Some(u) if u == x => {
+                                inside = true;
+                                break;
+                            }
+                            Some(u) => up = defs[u].parent,
+                            None => break,
+                        }
+                    }
+                    inside
+                }
+        })
     }
 
     /// The locals of one name in one definition, where there are several.
@@ -8575,6 +8731,18 @@ impl<'a> Project<'a> {
         };
         let opened_after = |i: usize| opened.get(i).copied().unwrap_or(false);
         let (head, rest) = path.split_first()?;
+        // Kotlin: a primary constructor's plain parameter, where it is in
+        // sight, is a local: its type's member, or nothing of the project
+        if let Some((fi, li)) = self.kotlin_constructor_param(f, d, head) {
+            if rest.is_empty() {
+                return None;
+            }
+            let l = self.local_at(fi, li);
+            let (from, lpath, declared) = (l.from_def, l.path.clone(), l.declared);
+            let t = self.type_of_path(fi, from, &lpath, declared)?;
+            let conf = if declared { Confidence::Extracted } else { Confidence::Inferred };
+            return self.walk(Target::Def(t), rest, conf);
+        }
         if fam == Family::Rust
             && rest.is_empty()
             && !self.top[f]
@@ -9316,6 +9484,17 @@ impl<'a> Project<'a> {
                 Some(Target::Def(m))
             })
             .or_else(|| {
+                // Kotlin: an extension's receiver is `this` inside it, before
+                // the class around; and the class around takes an extension
+                // written for it before a top-level function
+                if own_init || *self.types_only.borrow() {
+                    return None;
+                }
+                let (m, c) = self.kotlin_implicit_receiver(f, d, head)?;
+                conf = conf.max(c);
+                Some(Target::Def(m))
+            })
+            .or_else(|| {
                 let found = self.resolve_name(f, d, head)?;
                 // a function of the name with a member asked of it, not
                 // called: the field of that name is what is meant (Kotlin
@@ -9593,7 +9772,10 @@ impl<'a> Project<'a> {
             // called `self`, which is no word of Java's
             if seg == "self"
                 && i == 0
-                && self.files.decl(f).lang() == Some(crate::lang::Lang::Java)
+                && matches!(
+                    self.files.decl(f).lang(),
+                    Some(crate::lang::Lang::Java | crate::lang::Lang::Kotlin)
+                )
                 && matches!(t, Target::Def(c)
                     if self.def(c).kind.is_class_like() && self.def(c).name == *head)
             {
@@ -9603,7 +9785,10 @@ impl<'a> Project<'a> {
             // `I.super.m()` of an interface, that interface's (JLS 15.12.1)
             if seg == "super"
                 && i == 0
-                && self.files.decl(f).lang() == Some(crate::lang::Lang::Java)
+                && matches!(
+                    self.files.decl(f).lang(),
+                    Some(crate::lang::Lang::Java | crate::lang::Lang::Kotlin)
+                )
             {
                 if let Target::Def(c) = t {
                     if self.def(c).kind.is_class_like() && self.def(c).name == *head {
@@ -14243,6 +14428,26 @@ fn resolve_file(
         let ts_decorator = fam == Family::Ecma
             && r.from_def.is_some()
             && facts.decorator_spans.iter().any(|&(a, b)| a <= r.byte && r.byte < b);
+        // (Kotlin: a class header's values — a parameter's default, a
+        // superclass constructor's arguments, a delegation expression — are
+        // read outside the instance: the constructor's parameters, then the
+        // scope around the class, never a member)
+        *p.site.borrow_mut() = Some((f, r.byte));
+        let kotlin_header = facts.lang == Some(Lang::Kotlin)
+            && !heritage
+            && r.kind != RefKind::Type
+            && facts.header_spans.iter().any(|&(a, b)| a <= r.byte && r.byte < b)
+            && r.from_def.is_some_and(|d| {
+                let c =
+                    if facts.defs[d].kind.is_class_like() { Some(d) } else { facts.defs[d].parent };
+                c.is_some_and(|c| {
+                    facts.defs[c].kind.is_class_like()
+                        && !r
+                            .path
+                            .first()
+                            .is_some_and(|h| p.kotlin_plain_parameter(f, c, h).is_some())
+                })
+            });
         let scope_def = if ts_decorator {
             // (… nor are its members: `@color('red')` beside a method
             // `color` is the module's)
@@ -14253,6 +14458,10 @@ fn resolve_file(
             up
         } else if heritage || base_type_arg || python_header || ts_header {
             r.from_def.and_then(|d| facts.defs[d].parent)
+        } else if kotlin_header {
+            let d = r.from_def.unwrap_or_default();
+            let c = if facts.defs[d].kind.is_class_like() { Some(d) } else { facts.defs[d].parent };
+            c.and_then(|c| facts.defs[c].parent)
         } else {
             r.from_def
         };
@@ -14374,6 +14583,47 @@ fn resolve_file(
                     .flatten()
                     .map(|t| (Target::Def(t), Confidence::Extracted))
             });
+        // Kotlin's invoke convention: calling a value, an object, an
+        // interface (its companion), `this` or a call's result calls the
+        // `invoke` of its type (the specification's "Callables and
+        // `invoke` convention")
+        let found = if facts.lang == Some(crate::lang::Lang::Kotlin)
+            && r.kind == RefKind::Call
+            && r.context == "call"
+        {
+            let invoke = || {
+                let mut q = r.path.clone();
+                q.push("invoke".into());
+                match p.resolve_path(f, scope_def, &q, strict) {
+                    Some((Target::Def(m), Confidence::Extracted))
+                        if p.def(m).kind.is_callable() =>
+                    {
+                        Some((Target::Def(m), Confidence::Extracted))
+                    }
+                    _ => None,
+                }
+            };
+            match &found {
+                Some((Target::Def(t), _)) if p.def(*t).kind.is_callable() => found,
+                Some((Target::Def(t), _)) if p.def(*t).kind.is_class_like() => {
+                    // (no constructor takes the arguments: an `object`, or an
+                    // interface's companion)
+                    let constructed = p.def(*t).kind != DefKind::Interface
+                        && r.path != ["self"]
+                        && (r.args.unwrap_or(0) == 0
+                            || !p.def(*t).plist.is_empty()
+                            || !p.constructors(*t).is_empty());
+                    if constructed {
+                        found
+                    } else {
+                        invoke().or(found)
+                    }
+                }
+                _ => invoke().or(found),
+            }
+        } else {
+            found
+        };
         // (TypeScript `x: Repo | Other`: `x.find()` is each type's find)
         let mut union_rest: Vec<DefRef> = Vec::new();
         let found = if fam == Family::Ecma

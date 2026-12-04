@@ -7558,6 +7558,19 @@ fun narrow(x: Any): Int {
     if (x !is Other) return 0
     return x.find()
 }
+
+class Greeter {
+    operator fun invoke(n: Int): Int = n
+}
+
+object Maker {
+    operator fun invoke(n: Int): Int = n
+}
+
+fun inv(g: Greeter): Int {
+    val h = Greeter()
+    return g(1) + h(2) + Maker(3)
+}
 "##,
         )],
     );
@@ -7575,10 +7588,161 @@ fun narrow(x: Any): Int {
         e("app_ops_holder_x", "calls", "app_ops_slot_getvalue"),
         e("app_ops_narrow", "calls", "app_ops_box_find"),
         e("app_ops_narrow", "calls", "app_ops_other_find"),
+        e("app_ops_inv", "calls", "app_ops_greeter_invoke"),
+        e("app_ops_inv", "calls", "app_ops_maker_invoke"),
     ] {
         assert!(got.contains(&want), "missing {want:?} in {got:#?}");
     }
     // (`a += b` is `plusAssign` where the type declares it, not `plus`)
     let never = e("app_ops_ops", "calls", "app_ops_box_plus");
     assert!(!got.contains(&never), "unexpected {never:?}");
+}
+
+#[test]
+fn kotlin_labeled_this_and_super() {
+    let got = id_edges(
+        "kotlin_labeled_this",
+        &[(
+            "app/Lab.kt",
+            r##"package app
+
+open class Base {
+    open fun greet(): Int = 0
+}
+
+class Item {
+    fun ping(): Int = 1
+}
+
+class Cfg {
+    fun ping(): Int = 3
+}
+
+class Host : Base() {
+    fun ping(): Int = 2
+
+    fun outer(): Int = Item().run { this@Host.ping() }
+
+    fun plain(): Int = Item().run { this.ping() }
+
+    inner class In {
+        fun up(): Int = super@Host.greet()
+    }
+}
+
+fun Item.ext(c: Cfg): Int = c.run { this@ext.ping() + this@run.ping() }
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_lab_host_outer", "calls", "app_lab_host_ping"),
+        e("app_lab_host_plain", "calls", "app_lab_item_ping"),
+        e("app_lab_host_in_up", "calls", "app_lab_base_greet"),
+        e("app_lab_ext", "calls", "app_lab_item_ping"),
+        e("app_lab_ext", "calls", "app_lab_cfg_ping"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_lab_host_outer", "calls", "app_lab_item_ping"),
+        e("app_lab_host_plain", "calls", "app_lab_host_ping"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+#[test]
+fn kotlin_extension_receiver_is_this() {
+    let got = id_edges(
+        "kotlin_extension_receiver",
+        &[(
+            "app/Ext.kt",
+            r##"package app
+
+class Repo {
+    fun find(): Int = 1
+}
+
+fun find(): Int = 2
+
+fun f(): Int = 0
+
+val Repo.first: Int
+    get() = find()
+
+fun Repo.twice(): Int = find() + find()
+
+class Job {
+    fun run(): Int = f()
+}
+
+fun Job.f(): Int = 1
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_ext_first", "calls", "app_ext_repo_find"),
+        e("app_ext_twice", "calls", "app_ext_repo_find"),
+        e("app_ext_job_run", "calls", "app_ext_f_2"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_ext_twice", "calls", "app_ext_find"),
+        e("app_ext_first", "calls", "app_ext_find"),
+        e("app_ext_job_run", "calls", "app_ext_f"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+#[test]
+fn kotlin_class_header_and_constructor_parameters() {
+    let got = id_edges(
+        "kotlin_class_header",
+        &[(
+            "app/Hd.kt",
+            r##"package app
+
+open class Base(val n: Int)
+
+class Repo {
+    fun find(): Int = 1
+}
+
+class Other {
+    fun find(): Int = 2
+}
+
+val repo = Other()
+
+fun make(): Int = 1
+
+class Child(repo: Repo) : Base(make()) {
+    val n2: Int = repo.find()
+
+    fun make(): Int = 2
+
+    fun run(): Int = repo.find()
+}
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_hd_child", "calls", "app_hd_make"),
+        e("app_hd_child", "calls", "app_hd_repo_find"),
+        e("app_hd_child_run", "calls", "app_hd_other_find"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_hd_child", "calls", "app_hd_child_make"),
+        e("app_hd_child", "calls", "app_hd_other_find"),
+        e("app_hd_child_run", "calls", "app_hd_repo_find"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
 }
