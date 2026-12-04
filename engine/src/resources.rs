@@ -809,6 +809,40 @@ pub fn declared_table(n: Node, src: &[u8], lang: Option<Lang>, name: &str) -> Op
         }
         return None;
     }
+    if lang == Lang::Cpp {
+        // ODB `#pragma db object table("people")` before `class person`: the
+        // table it names, else the class's own name
+        static ODB: OnceLock<Regex> = OnceLock::new();
+        let odb = ODB.get_or_init(|| Regex::new(r#"\btable\s*\(\s*"([\w.]+)"\s*\)"#).unwrap());
+        let mut at = n;
+        // `class X {…};` may be a declaration's type, under a template
+        while at.prev_named_sibling().is_none() {
+            match at.parent() {
+                Some(p) if matches!(p.kind_str(), "declaration" | "template_declaration") => at = p,
+                _ => break,
+            }
+        }
+        let mut prev = at.prev_named_sibling();
+        while let Some(p) = prev.filter(|p| matches!(p.kind_str(), "preproc_call" | "comment")) {
+            let t = text(p, src);
+            let t = t.trim_start();
+            if let Some(rest) = t.strip_prefix("#pragma").map(str::trim_start) {
+                if let Some(rest) = rest.strip_prefix("db").map(str::trim_start) {
+                    if rest.starts_with("object") || rest.starts_with("view") {
+                        if !rest.starts_with("object") {
+                            return None;
+                        }
+                        return Some(odb.captures(rest).map_or_else(
+                            || name.to_ascii_lowercase(),
+                            |c| c[1].rsplit('.').next().unwrap_or(&c[1]).to_ascii_lowercase(),
+                        ));
+                    }
+                }
+            }
+            prev = p.prev_named_sibling();
+        }
+        return None;
+    }
     if lang == Lang::Scala {
         // Slick `class Users(tag: Tag) extends Table[User](tag, "users")`
         static TABLE: OnceLock<Regex> = OnceLock::new();
@@ -916,5 +950,9 @@ mod tests {
             Some("app_users")
         );
         assert_eq!(table(Some(Lang::Scala), "u.scala", scala, "Plain"), None);
+        let cpp = "#pragma db object table(\"people\")\nclass person {};\n\n#pragma db object\nclass account {};\n\nclass plain {};\n";
+        assert_eq!(table(Some(Lang::Cpp), "p.hxx", cpp, "person").as_deref(), Some("people"));
+        assert_eq!(table(Some(Lang::Cpp), "p.hxx", cpp, "account").as_deref(), Some("account"));
+        assert_eq!(table(Some(Lang::Cpp), "p.hxx", cpp, "plain"), None);
     }
 }

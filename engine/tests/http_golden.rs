@@ -727,3 +727,61 @@ fn cpp_httplib_crow_drogon_and_cpr() {
     assert!(links.iter().any(|(f, t)| f.contains("ping") && t == "GET /hi"), "{links:?}");
     assert!(links.iter().any(|(f, t)| f.contains("fetch") && t == "POST /users/:id"), "{links:?}");
 }
+
+/// C: CivetWeb, Ulfius (a prefix `#define`d as a string), Mongoose (the
+/// function testing the URI handles it) and libonion register routes;
+/// libcurl's `CURLOPT_URL` is a request, POST when the same function sets
+/// `CURLOPT_POSTFIELDS` on the handle. A header the file does not include
+/// reads nothing.
+#[test]
+fn c_civetweb_ulfius_mongoose_onion_and_curl() {
+    let (got, g) = routes(
+        "c",
+        &[
+            (
+                "src/civet.c",
+                "#include \"civetweb.h\"\n\nstatic int list_items(struct mg_connection *conn, void *data) { return 200; }\n\nvoid start(struct mg_context *ctx) {\n  mg_set_request_handler(ctx, \"/api/items\", list_items, 0);\n}\n",
+            ),
+            (
+                "src/ulf.c",
+                "#include <ulfius.h>\n\n#define PREFIX \"/api/v1\"\n\nint get_user(const struct _u_request *req, struct _u_response *res, void *data) { return 0; }\n\nint main(void) {\n  struct _u_instance instance;\n  ulfius_add_endpoint_by_val(&instance, \"GET\", PREFIX, \"/users/:id\", 0, &get_user, NULL);\n  return 0;\n}\n",
+            ),
+            (
+                "src/mg.c",
+                "#include \"mongoose.h\"\n\nstatic void ev_handler(struct mg_connection *c, int ev, void *ev_data) {\n  if (ev == MG_EV_HTTP_MSG) {\n    struct mg_http_message *hm = (struct mg_http_message *) ev_data;\n    if (mg_match(hm->uri, mg_str(\"/api/stats\"), NULL)) {\n      mg_http_reply(c, 200, \"\", \"{}\");\n    } else if (mg_http_match_uri(hm, \"/api/health\")) {\n      mg_http_reply(c, 200, \"\", \"ok\");\n    }\n  }\n}\n",
+            ),
+            (
+                "src/on.c",
+                "#include <onion/onion.h>\n#include <onion/url.h>\n\nonion_connection_status index_page(void *_, onion_request *req, onion_response *res) { return OCS_PROCESSED; }\n\nvoid wire(onion_url *urls) {\n  onion_url_add(urls, \"^about$\", index_page);\n  onion_url_add(urls, \"^static/(.*)\", index_page);\n}\n",
+            ),
+            (
+                "src/client.c",
+                "#include <curl/curl.h>\n\nvoid fetch_items(void) {\n  CURL *h = curl_easy_init();\n  curl_easy_setopt(h, CURLOPT_URL, \"http://localhost:8080/api/items\");\n  curl_easy_perform(h);\n}\n\nvoid send_user(void) {\n  CURL *h = curl_easy_init();\n  curl_easy_setopt(h, CURLOPT_URL, \"http://localhost:8080/api/v1/users/7\");\n  curl_easy_setopt(h, CURLOPT_CUSTOMREQUEST, \"GET\");\n  curl_easy_perform(h);\n}\n",
+            ),
+            (
+                "src/other.c",
+                "#include \"store.h\"\n\nint list(void *conn) { return 0; }\n\nvoid put(void *ctx) { mg_set_request_handler(ctx, \"/x\", list, 0); }\n",
+            ),
+        ],
+    );
+    has(
+        &got,
+        &[
+            ("ANY /api/items", "list_items()"),
+            ("GET /api/v1/users/:id", "get_user()"),
+            ("ANY /api/stats", "ev_handler()"),
+            ("ANY /api/health", "ev_handler()"),
+            ("ANY /about", "index_page()"),
+        ],
+    );
+    assert!(!got.iter().any(|(x, _)| x == "ANY /x" || x.starts_with("ANY /static")), "{got:#?}");
+    let links: Vec<(String, String)> = calls(&g).into_iter().map(|(a, b, _)| (a, b)).collect();
+    assert!(
+        links.iter().any(|(f, t)| f.contains("fetch_items") && t == "ANY /api/items"),
+        "{links:?}"
+    );
+    assert!(
+        links.iter().any(|(f, t)| f.contains("send_user") && t == "GET /api/v1/users/:id"),
+        "{links:?}"
+    );
+}

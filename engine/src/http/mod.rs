@@ -10,6 +10,7 @@
 //! `/api/v1/users/{user_id}` rather than the `/{user_id}` its decorator says,
 //! and links each route to its handler.
 
+pub mod c;
 pub mod cpp;
 pub mod csharp;
 pub mod ecma;
@@ -193,7 +194,7 @@ pub fn read(lang: Lang, root: Node, src: &[u8], facts: &mut FileFacts) {
         Lang::Swift => swift::read(root, src, facts),
         Lang::Scala => scala::read(root, src, facts),
         Lang::Cpp => cpp::read(root, src, facts),
-        _ => return,
+        Lang::C => c::read(root, src, facts),
     };
     facts.http = http;
 }

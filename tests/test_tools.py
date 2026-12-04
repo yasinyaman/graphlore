@@ -8258,10 +8258,9 @@ def test_extractors_say_which_source_files_they_did_not_read(tmp_path, monkeypat
     })
     server._GRAPH_CACHE.clear()
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
-    # Lua has no extractor of either kind; C has a package-API reader only
+    # Lua has no extractor of either kind; C has both (routes since CivetWeb, Ulfius, …)
     assert json.loads(server.graphlore_package_apis(as_json=True))["not_read"] == {".lua": 2}
-    assert json.loads(server.graphlore_routes(as_json=True))["not_read"] == {
-        ".lua": 2, ".c": 1}
+    assert json.loads(server.graphlore_routes(as_json=True))["not_read"] == {".lua": 2}
     assert "Not read — no extractor for these source files: 2 .lua." \
         in server.graphlore_package_apis()
 
@@ -8889,6 +8888,33 @@ def test_routes_cpp_httplib_crow_and_drogon():
     assert _routes_of("src/other.cpp", "#include \"store.h\"\nvoid f(Store s) "
                       "{ s.Get(\"/x\", [](int) {}); }\n") == []
 
+
+
+def test_routes_c_civetweb_ulfius_mongoose_and_onion():
+    _skip_without_treesitter()
+    assert _routes_of("src/server.c", (
+        "#include \"civetweb.h\"\n#include <ulfius.h>\n#define PREFIX \"/api/v1\"\n"
+        "void start(struct mg_context *ctx, struct _u_instance *i) {\n"
+        "  mg_set_request_handler(ctx, \"/api/items\", list_items, 0);\n"
+        "  ulfius_add_endpoint_by_val(i, \"GET\", PREFIX, \"/users/:id\", 0, &get_user, NULL);\n"
+        "}\n")) == [
+        ("civetweb", "ANY", "/api/items", "list_items"),
+        ("ulfius", "GET", "/api/v1/users/:id", "get_user")]
+    # Mongoose: the function testing the URI handles the route
+    assert _routes_of("src/mg.c", (
+        "#include \"mongoose.h\"\nstatic void ev(struct mg_connection *c, int e, void *d) {\n"
+        "  struct mg_http_message *hm = d;\n"
+        "  if (mg_match(hm->uri, mg_str(\"/api/stats\"), NULL)) {}\n"
+        "  else if (mg_http_match_uri(hm, \"/api/health\")) {}\n}\n")) == [
+        ("mongoose", "ANY", "/api/stats", "ev"), ("mongoose", "ANY", "/api/health", "ev")]
+    # libonion: an anchored literal is a path, a regular expression is not read
+    assert _routes_of("src/on.c", (
+        "#include <onion/onion.h>\nvoid wire(onion_url *u) {\n"
+        "  onion_url_add(u, \"^about$\", page);\n  onion_url_add(u, \"^static/(.*)\", page);\n}\n"
+    )) == [("onion", "ANY", "/about", "page")]
+    # no framework header included: a call of the same shape is no route
+    assert _routes_of("src/other.c", "#include \"store.h\"\nvoid f(void *c) "
+                      "{ mg_set_request_handler(c, \"/x\", h, 0); }\n") == []
 
 def test_routes_ruby_rails_and_sinatra():
     _skip_without_treesitter()

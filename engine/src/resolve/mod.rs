@@ -1709,6 +1709,9 @@ impl<'a> DeclView<'a> {
     pub fn inline_namespaces(&self) -> &'a [usize] {
         &self.0.inline_namespaces
     }
+    pub fn orm_tables(&self) -> &'a [(String, String)] {
+        &self.0.orm_tables
+    }
     /// The references of its declarations, in order (`decl::is_decl_ref`).
     pub fn decl_refs(&self) -> impl Iterator<Item = &'a RefFact> {
         self.0.refs.iter().filter(|r| decl::is_decl_ref(r))
@@ -1853,6 +1856,8 @@ pub struct Project<'a> {
     object_members: Named<(String, String), Vec<DefRef>>,
     created_from: Named<String, Vec<(usize, String)>>,
     model_files: Named<String, Vec<usize>>,
+    /// C++ sqlite_orm: the files whose `make_table` is made of a type of this name.
+    orm_table_files: Named<String, Vec<usize>>,
     request_props: NamedSet<String>,
     example_includes: Named<String, Vec<(usize, u32)>>,
     spec_includes: Named<String, Vec<Vec<String>>>,
@@ -2019,6 +2024,7 @@ impl<'a> Project<'a> {
             object_members: Named::new("object_members", tr()),
             created_from: Named::new("created_from", tr()),
             model_files: Named::new("model_files", tr()),
+            orm_table_files: Named::new("orm_table_files", tr()),
             request_props: NamedSet::new("request_props", tr()),
             example_includes: Named::new("example_includes", tr()),
             spec_includes: Named::new("spec_includes", tr()),
@@ -2317,6 +2323,7 @@ impl<'a> Project<'a> {
         self.object_members.prints(&mut out);
         self.created_from.prints(&mut out);
         self.model_files.prints(&mut out);
+        self.orm_table_files.prints(&mut out);
         self.request_props.prints(&mut out);
         self.example_includes.prints(&mut out);
         self.spec_includes.prints(&mut out);
@@ -2511,6 +2518,12 @@ impl<'a> Project<'a> {
             }
             for (m, _) in &facts.models {
                 let at = self.model_files.raw_mut().entry(m.clone()).or_default();
+                if at.last() != Some(&g) {
+                    at.push(g);
+                }
+            }
+            for (t, _) in &facts.orm_tables {
+                let at = self.orm_table_files.raw_mut().entry(t.clone()).or_default();
                 if at.last() != Some(&g) {
                     at.push(g);
                 }
@@ -13360,6 +13373,9 @@ impl<'a> Project<'a> {
         if self.family[f] == Some(Family::Rust) {
             return self.sea_orm_use(f, r);
         }
+        if self.files.decl(f).lang() == Some(crate::lang::Lang::Cpp) {
+            return self.cpp_orm_use(f, r);
+        }
         let method = r.path.last()?.as_str();
         let write = if ORM_WRITES.contains(&method) {
             true
@@ -13390,6 +13406,60 @@ impl<'a> Project<'a> {
         let (target, _) = self.resolve_path(f, r.from_def, &prefix, true)?;
         let Target::Def(t) = target else { return None };
         self.def(t).table.clone().map(|table| (table, write))
+    }
+
+    /// C++, in a file that includes sqlite_orm or ODB (or includes a file of
+    /// the project that does): `storage.get_all<User>()`, `storage.insert(u)`,
+    /// `db->load<person>(id)`, `db->persist(p)`: the model is the type argument,
+    /// else the type of the first argument, a class of the project. Its table
+    /// is the one ODB's `#pragma db object` gives it (`Def::table`), else the
+    /// one a sqlite_orm `make_table` is made of it (`FileFacts::orm_tables`).
+    fn cpp_orm_use(&self, f: usize, r: &RefFact) -> Option<(String, bool)> {
+        let method = r.path.last()?.as_str();
+        let write = if CPP_ORM_WRITES.contains(&method) {
+            true
+        } else if CPP_ORM_READS.contains(&method) {
+            false
+        } else {
+            return None;
+        };
+        let orm = |g: usize| {
+            self.files
+                .decl(g)
+                .imports()
+                .iter()
+                .any(|i| i.module.starts_with("sqlite_orm/") || i.module.starts_with("odb/"))
+        };
+        if !orm(f) && !self.scopes[f].imported.iter().any(|&g| g != f && orm(g)) {
+            return None;
+        }
+        let t = if !r.path_targs.is_empty() {
+            self.type_of_path(f, r.from_def, &r.path_targs, true)?
+        } else {
+            let arg = match r.hints.first().map(|a| &a.kind) {
+                Some(crate::facts::Arg::Path(p)) => p.clone(),
+                _ => return None,
+            };
+            self.value_type_of(f, r.from_def, &arg)?
+        };
+        let td = self.def(t);
+        if !td.kind.is_class_like() {
+            return None;
+        }
+        if let Some(table) = td.table.clone() {
+            return Some((table, write));
+        }
+        let name = td.name.clone();
+        for &g in self.orm_table_files.get(&name).into_iter().flatten() {
+            for (ty, table) in self.files.decl(g).orm_tables() {
+                if *ty == name
+                    && self.type_of_path(g, None, std::slice::from_ref(ty), true) == Some(t)
+                {
+                    return Some((table.clone(), write));
+                }
+            }
+        }
+        None
     }
 
     /// SeaORM: `cake::Entity::find()`, `Cake::find()` under `use
@@ -15773,6 +15843,35 @@ const ORM_READS: &[&str] = &[
     "fetchCount",
     "fetchCursor",
 ];
+/// sqlite_orm's and ODB's storage methods that write, and that read.
+const CPP_ORM_WRITES: &[&str] = &[
+    "insert",
+    "replace",
+    "update",
+    "remove",
+    "remove_all",
+    "insert_range",
+    "replace_range",
+    "persist",
+    "erase",
+    "erase_query",
+];
+const CPP_ORM_READS: &[&str] = &[
+    "get_all",
+    "get",
+    "get_pointer",
+    "get_optional",
+    "get_all_pointer",
+    "get_all_optional",
+    "count",
+    "iterate",
+    "load",
+    "find",
+    "query",
+    "query_one",
+    "query_value",
+];
+
 const ORM_WRITES: &[&str] = &[
     "create",
     "save",

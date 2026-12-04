@@ -872,6 +872,10 @@ pub struct FileFacts {
     /// registers, with the schema each is made of.
     #[serde(default)]
     pub models: Vec<(String, String)>,
+    /// C++ sqlite_orm `make_table("users", make_column("id", &User::id), …)`:
+    /// the type each table is made of (its last name, as written) and the table.
+    #[serde(default)]
+    pub orm_tables: Vec<(String, String)>,
     /// JS: a function passed to a call (`User.load(options, function (err,
     /// user) {…})`): the byte it starts at (what its parameters are renamed
     /// with, `user@483`), the call's path and its parameters in order.
@@ -931,6 +935,7 @@ impl FileFacts {
             example_includes: Vec::new(),
             slots: Vec::new(),
             models: Vec::new(),
+            orm_tables: Vec::new(),
             callbacks: Vec::new(),
             runtime_props: Vec::new(),
             request_props: Vec::new(),

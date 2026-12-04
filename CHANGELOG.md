@@ -7,6 +7,30 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **C routes and requests** (native engine and `routes.py`): in a file that
+  includes the framework's header, CivetWeb's `mg_set_request_handler(ctx,
+  "/x", handler, data)`, Ulfius's `ulfius_add_endpoint_by_val(&i, "GET",
+  prefix, "/x/:id", 0, &cb, data)`, Mongoose's `mg_http_match_uri(hm,
+  "/x")` / `mg_match(hm->uri, mg_str("/x"), NULL)` (the function testing the
+  URI is the handler) and `mg_register_http_endpoint`, and libonion's
+  `onion_url_add(urls, "x", handler)` are routes; a path or prefix written as
+  a macro `#define`d to a string is that string. On a native graph libcurl's
+  `curl_easy_setopt(h, CURLOPT_URL, "http://…")` is a request, its method
+  from the other options the function sets on the handle (`CURLOPT_POST`,
+  `CURLOPT_CUSTOMREQUEST`, …), linked to the routes. `graphlore_routes` no
+  longer counts `.c` / `.h` files in `not_read`.
+- **C++ data models** (native engine): ODB's `#pragma db object
+  table("people")` names the table of the class under it (`#pragma db
+  object` alone: the class's own name), and sqlite_orm's `make_table("users",
+  make_column("id", &User::id), …)` makes `User` the table `users`. In a file
+  that includes sqlite_orm or ODB (or a header of the project that does),
+  `storage.get_all<User>()`, `db->load<person>(id)` read the model's table
+  and `storage.insert(u)`, `db->persist(p)` write it. A C++ call written with
+  template arguments (`s.get_all<User>()`) is now a call of its name.
+- **Kotlin's sections for a sweep** (`rule_inventory.py`): the Kotlin
+  specification by its headings and the K2 resolver's files, with the
+  reasons of those that bind no name; C#'s inventory reads every one of its
+  190 sections.
 - **TypeScript's rules read section by section** (`benchmarks/conformance.py`,
   `rule_inventory.py`): a sweep of the compiler's Go port (its name
   resolver, binder, checker and module resolver) and the handbook added 174

@@ -449,3 +449,57 @@ fn quill_queries_name_their_tables() {
         ],
     );
 }
+
+/// C++: sqlite_orm's `make_table("users", make_column("id", &User::id))`
+/// makes `User` the table `users`, read by `storage.get_all<User>()` and
+/// written by `storage.insert(u)` in a file that includes sqlite_orm (or a
+/// header of the project that does); ODB's `#pragma db object table("people")`
+/// names the table of the class under it (`#pragma db object` alone: the
+/// class's own name), read by `db->load<person>(id)`, written by
+/// `db->persist(p)`. A file that includes neither calls no ORM.
+#[test]
+fn sqlite_orm_and_odb_models_name_their_tables() {
+    let (got, _) = uses(
+        "cpp-orm",
+        &[
+            (
+                "src/model.h",
+                "#pragma once\n#include <string>\n\nstruct User {\n  int id;\n  std::string name;\n};\n\nstruct Post {\n  int id;\n};\n",
+            ),
+            (
+                "src/db.h",
+                "#pragma once\n#include <sqlite_orm/sqlite_orm.h>\n#include \"model.h\"\n\nusing namespace sqlite_orm;\n\ninline auto init_storage() {\n  return make_storage(\"app.db\",\n    make_table(\"users\", make_column(\"id\", &User::id, primary_key()), make_column(\"name\", &User::name)),\n    make_table(\"posts\", make_column(\"id\", &Post::id)));\n}\n",
+            ),
+            (
+                "src/repo.cpp",
+                "#include \"db.h\"\n\ntemplate <class S> int count_users(S& storage) { return storage.template count<User>(); }\n\nvoid add_user(decltype(init_storage())& storage, const User& u) { storage.insert(u); }\n\nvoid list_users(decltype(init_storage())& storage) { auto all = storage.get_all<User>(); }\n\nvoid drop_post(decltype(init_storage())& storage, int id) { storage.remove<Post>(id); }\n\nint count_posts(decltype(init_storage())& storage) { return storage.count<Post>(); }\n",
+            ),
+            (
+                "src/person.hxx",
+                "#pragma once\n#include <odb/core.hxx>\n#include <string>\n\n#pragma db object table(\"people\")\nclass person {\npublic:\n  std::string first_;\n};\n\n#pragma db object\nclass account {\n  int id_;\n};\n",
+            ),
+            (
+                "src/people.cxx",
+                "#include <odb/database.hxx>\n#include \"person.hxx\"\n\nvoid save(odb::database& db, person& p) { db.persist(p); }\n\nvoid find_one(odb::database& db, long id) { auto p = db.load<person>(id); }\n\nvoid close_account(odb::database& db, account& a) { db.erase(a); }\n\nvoid open_account(odb::database& db) { auto a = db.find<account>(1); }\n",
+            ),
+            (
+                "src/cache.cpp",
+                "#include \"model.h\"\n#include <map>\n\nstruct Cache { void insert(const User& u) {} };\n\nvoid remember(Cache& c, const User& u) { c.insert(u); }\n",
+            ),
+        ],
+    );
+    has(
+        &got,
+        &[
+            ("add_user()", "writes", "table:users"),
+            ("list_users()", "reads", "table:users"),
+            ("drop_post()", "writes", "table:posts"),
+            ("count_posts()", "reads", "table:posts"),
+            ("save()", "writes", "table:people"),
+            ("find_one()", "reads", "table:people"),
+            ("close_account()", "writes", "table:account"),
+            ("open_account()", "reads", "table:account"),
+        ],
+    );
+    assert!(!got.iter().any(|(s, _, _)| s == "remember()"), "{got:?}");
+}

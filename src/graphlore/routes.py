@@ -1640,6 +1640,135 @@ def _routes_cpp(root: Any) -> list[RouteRow]:
     return rows
 
 
+_C_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS")
+
+
+def _routes_c(root: Any) -> list[RouteRow]:
+    """CivetWeb's ``mg_set_request_handler(ctx, "/x", h, data)``, Ulfius's
+    ``ulfius_add_endpoint_by_val(&i, "GET", prefix, "/x/:id", 0, &cb, data)``,
+    Mongoose's ``mg_http_match_uri(hm, "/x")`` / ``mg_match(hm->uri,
+    mg_str("/x"), NULL)`` / ``mg_vcmp(&hm->uri, "/x")`` (the function testing
+    the URI handles it) and ``mg_register_http_endpoint(nc, "/x", h)``, and
+    libonion's ``onion_url_add(urls, "x", h)``, each only in a file that
+    includes the framework's header; a macro ``#define``d as a string is that
+    string (the engine's ``http/c.rs``)."""
+    heads = [_strip_quotes(_text(p)).strip("<>")
+             for i in _all(root, "preproc_include")
+             if (p := i.child_by_field_name("path")) is not None]
+
+    def includes(name: str) -> bool:
+        return any(h.split("/")[0] == name or h.rsplit("/", 1)[-1].startswith(name) for h in heads)
+
+    civet, ulfius, mongoose, onion = (includes("civetweb"), includes("ulfius"),
+                                      includes("mongoose"), includes("onion"))
+    if not (civet or ulfius or mongoose or onion):
+        return []
+    macros: dict[str, str] = {}
+    for d in _all(root, "preproc_def"):
+        name, value = d.child_by_field_name("name"), d.child_by_field_name("value")
+        v = _text(value).strip() if value is not None else ""
+        if name is not None and len(v) >= 2 and v[0] == v[-1] == '"' and '"' not in v[1:-1]:
+            macros[_text(name)] = v[1:-1]
+
+    def string(n: Any) -> str | None:
+        if n is None:
+            return None
+        if n.type == "string_literal":
+            return _strip_quotes(_text(n))
+        if n.type == "concatenated_string":
+            return "".join(_strip_quotes(_text(c)) for c in n.named_children)
+        if n.type == "identifier":
+            return macros.get(_text(n))
+        return None
+
+    def path_of(n: Any) -> str | None:
+        s = string(n)
+        return None if s is None else _join_path("", s.split("?")[0])
+
+    def handler(h: Any) -> str | None:
+        if h is None:
+            return None
+        if h.type in ("pointer_expression", "parenthesized_expression"):
+            inner = h.child_by_field_name("argument") if h.type == "pointer_expression" \
+                else (h.named_children[0] if h.named_children else None)
+            return handler(inner)
+        return _text(h) if h.type == "identifier" else None
+
+    def enclosing(n: Any) -> str | None:
+        cur = n.parent
+        while cur is not None and cur.type != "function_definition":
+            cur = cur.parent
+        if cur is None:
+            return None
+        d = cur.child_by_field_name("declarator")
+        while d is not None and d.type != "identifier":
+            d = d.child_by_field_name("declarator")
+        return _text(d) if d is not None else None
+
+    def is_uri(n: Any) -> bool:
+        if n is not None and n.type == "pointer_expression":
+            n = n.child_by_field_name("argument")
+        field = n.child_by_field_name("field") if n is not None and \
+            n.type == "field_expression" else None
+        return field is not None and _text(field) == "uri"
+
+    def mg_str(n: Any) -> str | None:
+        if n is not None and n.type == "call_expression":
+            f = n.child_by_field_name("function")
+            a = n.child_by_field_name("arguments")
+            if f is None or _text(f) not in ("mg_str", "MG_STR", "mg_str_s") or a is None \
+                    or not a.named_children:
+                return None
+            return path_of(a.named_children[0])
+        return path_of(n)
+
+    rows: list[RouteRow] = []
+    for call in _all(root, "call_expression"):
+        fn = call.child_by_field_name("function")
+        if fn is None or fn.type != "identifier":
+            continue
+        name = _text(fn)
+        a = call.child_by_field_name("arguments")
+        args = list(a.named_children) if a is not None else []
+        line = call.start_point[0] + 1
+        if civet and name == "mg_set_request_handler" and len(args) >= 3:
+            path, h = path_of(args[1]), handler(args[2])
+            if path is not None and h is not None:
+                rows.append(_row("civetweb", "ANY", path, h, line))
+        elif ulfius and name == "ulfius_add_endpoint_by_val" and len(args) >= 6:
+            method = (string(args[1]) or "").upper()
+            method = "ANY" if method == "*" else method
+            if method != "ANY" and method not in _C_METHODS:
+                continue
+            prefix = "" if _text(args[2]) == "NULL" else string(args[2])
+            url = "" if _text(args[3]) == "NULL" else string(args[3])
+            h = handler(args[5])
+            if prefix is not None and url is not None and h is not None:
+                rows.append(_row("ulfius", method, _join_path(prefix, url), h, line))
+        elif mongoose and name == "mg_http_match_uri" and len(args) >= 2:
+            path, h = path_of(args[1]), enclosing(call)
+            if path is not None and h is not None:
+                rows.append(_row("mongoose", "ANY", path, h, line))
+        elif mongoose and name in ("mg_match", "mg_strcmp", "mg_vcmp") and len(args) >= 2 \
+                and is_uri(args[0]):
+            path, h = mg_str(args[1]), enclosing(call)
+            if path is not None and h is not None:
+                rows.append(_row("mongoose", "ANY", path, h, line))
+        elif mongoose and name == "mg_register_http_endpoint" and len(args) >= 3:
+            path, h = path_of(args[1]), handler(args[2])
+            if path is not None and h is not None:
+                rows.append(_row("mongoose", "ANY", path, h, line))
+        elif onion and name in ("onion_url_add", "onion_url_add_with_data") and len(args) >= 3:
+            raw = string(args[1])
+            if raw is None:
+                continue
+            raw = raw.lstrip("^").rstrip("$")
+            h = handler(args[2])
+            if h is not None and not any(c in "()[]|+*\\." for c in raw):
+                rows.append(_row("onion", "ANY", _join_path("", raw), h, line))
+    return rows
+
+
 _TS_ROUTE_EXTRACTORS = {
     "javascript": _routes_js,
     "typescript": _routes_js,
@@ -1655,6 +1784,7 @@ _TS_ROUTE_EXTRACTORS = {
     "swift": _routes_swift,
     "scala": _routes_scala,
     "cpp": _routes_cpp,
+    "c": _routes_c,
 }
 
 

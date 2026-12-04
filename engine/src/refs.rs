@@ -199,6 +199,11 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
     if k == "generic_function" {
         return path_of(n.by_field("function")?, src);
     }
+    // C++ `s.get_all<User>()`, `make<T>()`: the name, its template arguments
+    // aside (`cpp_path_targs` keeps the first)
+    if k == "template_method" {
+        return path_of(n.by_field("name")?, src);
+    }
     if k == "instance_variable" {
         // Ruby `@repo`: a field of the object
         return Some(vec!["self".into(), text(n, src).trim_start_matches('@').to_string()]);
@@ -3470,6 +3475,66 @@ fn ts_path_targs(n: Node, src: &[u8]) -> Vec<String> {
         .filter(|o| o.kind_str() == "call_expression")
         .map(|o| ts_path_targs(o, src))
         .unwrap_or_default()
+}
+
+/// C++ `storage.get_all<User>()`, `db->load<person>(id)`, `make<T>()`: the
+/// path of the first explicit type argument of the function called.
+fn cpp_path_targs(n: Node, src: &[u8]) -> Vec<String> {
+    let Some(mut f) = n.by_field("function") else { return Vec::new() };
+    if f.kind_str() == "field_expression" {
+        match f.by_field("field") {
+            Some(x) => f = x,
+            None => return Vec::new(),
+        }
+    }
+    if !matches!(f.kind_str(), "template_method" | "template_function") {
+        return Vec::new();
+    }
+    f.by_field("arguments")
+        .and_then(|a| kids(a).into_iter().find(|c| c.kind_str() == "type_descriptor"))
+        .and_then(|d| d.by_field("type"))
+        .and_then(|t| path_of(t, src))
+        .unwrap_or_default()
+}
+
+/// C++ sqlite_orm `make_table("users", make_column("id", &User::id), …)`:
+/// the type its columns are members of (the last name of `User`) and the
+/// table, lower-cased as every data model's is.
+fn sqlite_orm_table(n: Node, src: &[u8]) -> Option<(String, String)> {
+    let callee = n.by_field("function")?;
+    let name = match callee.kind_str() {
+        "identifier" => text(callee, src),
+        "qualified_identifier" => text(callee, src).rsplit("::").next()?.to_string(),
+        _ => return None,
+    };
+    if name != "make_table" && name != "make_without_rowid_table" {
+        return None;
+    }
+    let args: Vec<Node> =
+        n.by_field("arguments").map(kids)?.into_iter().filter(|c| !is_comment(c)).collect();
+    let first = args.first().filter(|a| a.kind_str() == "string_literal")?;
+    let table = string_value(*first, src).to_ascii_lowercase();
+    // the first `&T::member` among the columns' arguments
+    let mut stack: Vec<Node> = args[1..].iter().rev().copied().collect();
+    while let Some(a) = stack.pop() {
+        if a.kind_str() == "pointer_expression" {
+            if let Some(q) =
+                a.by_field("argument").filter(|q| q.kind_str() == "qualified_identifier")
+            {
+                let t = text(q, src);
+                let mut parts: Vec<&str> = t.split("::").map(str::trim).collect();
+                parts.pop();
+                if let Some(ty) = parts.last().filter(|p| !p.is_empty()) {
+                    let ty = ty.split('<').next().unwrap_or(ty).trim().to_string();
+                    return Some((ty, table));
+                }
+            }
+        }
+        let mut ks = kids(a);
+        ks.reverse();
+        stack.extend(ks);
+    }
+    None
 }
 
 /// Go `Zero[Item]()`: the path of its first explicit type argument. On
@@ -7747,6 +7812,10 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     )
                 {
                     r.path_targs = ts_path_targs(n, src);
+                } else if n.kind_str() == "call_expression"
+                    && crate::parse::current() == Some(crate::lang::Lang::Cpp)
+                {
+                    r.path_targs = cpp_path_targs(n, src);
                 }
             }
             // functions handed over as values: `MockTransport(app)`,
@@ -8107,6 +8176,12 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                         facts.models.push((name, text(*schema, src)));
                     }
                 }
+            }
+        }
+        // C++ sqlite_orm `make_table("users", make_column("id", &User::id), …)`
+        if n.kind_str() == "call_expression" && facts.lang == Some(crate::lang::Lang::Cpp) {
+            if let Some(t) = sqlite_orm_table(n, src) {
+                facts.orm_tables.push(t);
             }
         }
         // C, C++: a function put in a slot of a struct
