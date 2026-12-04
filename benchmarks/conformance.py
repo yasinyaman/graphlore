@@ -8594,6 +8594,1267 @@ case('typescript', 'import-specifier-alias', "`g()` after `import { f as g }` is
      source='checker getTargetOfImportSpecifier (scip-typescript names the alias a local: asked of the rule, not the indexer)')
 
 
+# Kotlin, the sweep (docs/rule-sources.md, 'Phase 2b: the sweep'): the
+# Kotlin specification and the K2 resolver (FIR: the tower, scopes, overload
+# conflict resolution) read section by section by a smaller model, each case
+# then compiled by kotlinc 2.2 before it was written here (Kotlin has no
+# binding oracle here: the expectations were read against the rule). A failing
+# one is an open defect.
+found_by("sweep")
+KTW = "Kotlin Language Specification (Kotlin/kotlin-spec@0f762a2314a9) and the K2 resolver (JetBrains/kotlin@0ab81479d0a2)"
+case('kotlin', 'member-declared-later-in-class', 'a class member declared after the use still hides a top-level property of the same name',
+     KTW, {'src/app/A.kt': 'package app\n\nval level = 0\n\nclass Gauge {\n    fun read(): Int = level\n\n    val level = 3\n}\n'},
+     [('Gauge.read', 'reads', 'Gauge.level')], [('Gauge.read', 'reads', 'level')],
+     source="scoping.md 'Scopes and identifiers' (declaration scopes)")
+case('kotlin', 'local-declared-later-is-not-seen', 'a local val declared after a use does not bind that use: the use is the top-level property',
+     KTW, {'src/app/A.kt': 'package app\n\nval count = 1\n\nfun run(): Int {\n    val before = count\n    val count = 2\n    return before + count\n}\n'},
+     [('run', 'reads', 'count')], [],
+     source="scoping.md 'Scopes and identifiers' (statement scopes)")
+case('kotlin', 'local-initializer-sees-outer', 'in `val base = base + 1` the initializer names the top-level base, not the local being declared',
+     KTW, {'src/app/A.kt': 'package app\n\nval base = 1\n\nfun run(): Int {\n    val base = base + 1\n    return base\n}\n'},
+     [('run', 'reads', 'base')], [],
+     source="scoping.md 'Scopes and identifiers' (statement scopes); declarations.md 'Property declaration scopes'")
+case('kotlin', 'inner-class-sees-outer-instance', "an inner class's bare call is the outer class's method, ahead of a top-level function of the name",
+     KTW, {'src/app/A.kt': 'package app\n\nfun helper(): Int = 0\n\nclass Outer {\n    fun helper(): Int = 1\n\n    inner class Inner {\n        fun run(): Int = helper()\n    }\n}\n'},
+     [('Outer.Inner.run', 'calls', 'Outer.helper')], [('Outer.Inner.run', 'calls', 'src/app/A.kt:helper')],
+     source="scoping.md 'Linked scopes'")
+case('kotlin', 'nested-class-skips-outer-instance', "a nested class's and a companion's bare call of a name the outer class has as an instance method is the top-level function",
+     KTW, {'src/app/A.kt': 'package app\n\nfun helper(): Int = 0\n\nclass Outer {\n    fun helper(): Int = 1\n\n    class Nested {\n        fun run(): Int = helper()\n    }\n\n    companion object {\n        fun make(): Int = helper()\n    }\n}\n'},
+     [('Outer.Nested.run', 'calls', 'src/app/A.kt:helper'), ('Outer.make', 'calls', 'src/app/A.kt:helper')], [('Outer.Nested.run', 'calls', 'Outer.helper'), ('Outer.make', 'calls', 'Outer.helper')],
+     source="scoping.md 'Linked scopes'; declarations.md 'Classifier declaration scopes'")
+case('kotlin', 'nested-class-sees-outer-companion', "a nested class's bare call is the outer class's companion function, ahead of a top-level function",
+     KTW, {'src/app/A.kt': 'package app\n\nfun make(): Int = 0\n\nclass Outer {\n    companion object {\n        fun make(): Int = 1\n    }\n\n    class Nested {\n        fun run(): Int = make()\n    }\n}\n'},
+     [('Outer.Nested.run', 'calls', 'Outer.make')], [('Outer.Nested.run', 'calls', 'src/app/A.kt:make')],
+     source="scoping.md 'Linked scopes'")
+case('kotlin', 'superclass-companion-in-scope', "a bare call in a subclass is the superclass's companion function, ahead of a top-level function",
+     KTW, {'src/app/A.kt': 'package app\n\nfun build(): Int = 0\n\nopen class Base {\n    companion object {\n        fun build(): Int = 1\n    }\n}\n\nclass Derived : Base() {\n    fun run(): Int = build()\n}\n'},
+     [('Derived.run', 'calls', 'Base.build')], [('Derived.run', 'calls', 'src/app/A.kt:build')],
+     source="scoping.md 'Linked scopes'")
+case('kotlin', 'constructor-parameter-in-initializer-only', "a plain constructor parameter is seen by property initializers, a method's same name is the top-level property",
+     KTW, {'src/app/A.kt': 'package app\n\nval seed = 1\n\nclass Box(seed: Int) {\n    val first = seed\n\n    fun again(): Int = seed\n}\n'},
+     [('Box.again', 'reads', 'seed')], [('Box', 'reads', 'seed'), ('Box.first', 'reads', 'seed')],
+     source="scoping.md 'Linked scopes'; declarations.md 'Classifier declaration scopes'")
+case('kotlin', 'parameter-hides-property', 'a parameter named like a member property is the parameter inside the function',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Counter {\n    val total = 0\n\n    fun add(total: Int): Int = total + 1\n\n    fun same(): Int = total\n}\n'},
+     [('Counter.same', 'reads', 'Counter.total')], [('Counter.add', 'reads', 'Counter.total')],
+     source="scoping.md 'Linked scopes'")
+case('kotlin', 'qualified-package-path', '`other.helper()` is the function of package other, not the same-package helper',
+     KTW, {'src/other/U.kt': 'package other\n\nfun helper(): Int = 1\n', 'src/app/U.kt': 'package app\n\nfun helper(): Int = 2\n', 'src/app/A.kt': 'package app\n\nfun run(): Int = other.helper()\n'},
+     [('run', 'calls', 'src/other/U.kt:helper')], [('run', 'calls', 'src/app/U.kt:helper')],
+     source="scoping.md 'Identifiers and paths'")
+case('kotlin', 'this-label-outer-receiver', "`this@Outer.name()` inside an inner class is Outer's name, not the inner class's own",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Outer {\n    fun name(): String = "o"\n\n    inner class Inner {\n        fun name(): String = "i"\n\n        fun run(): String = this@Outer.name()\n    }\n}\n'},
+     [('Outer.Inner.run', 'calls', 'Outer.name')], [('Outer.Inner.run', 'calls', 'Outer.Inner.name')],
+     source="scoping.md 'Identifiers and paths'; 'Labels'")
+case('kotlin', 'delegation-expression-sees-constructor-parameter', '`class Wrap(g: Greeter) : Greeter by g` delegates to the parameter, not to the top-level g',
+     KTW, {'src/app/A.kt': 'package app\n\ninterface Greeter {\n    fun hi(): String\n}\n\nval g: Greeter = object : Greeter {\n    override fun hi(): String = "top"\n}\n\nclass Wrap(g: Greeter) : Greeter by g\n'},
+     [('Wrap', 'implements', 'Greeter')], [('Wrap', 'reads', 'g')],
+     source="declarations.md 'Classifier declaration scopes'")
+case('kotlin', 'delegation-expression-skips-members', '`class Wrap : Greeter by g { val g = ... }` delegates to the top-level g, not the member',
+     KTW, {'src/app/A.kt': 'package app\n\ninterface Greeter {\n    fun hi(): String\n}\n\nval g: Greeter = object : Greeter {\n    override fun hi(): String = "top"\n}\n\nclass Wrap : Greeter by g {\n    val g: Greeter = object : Greeter {\n        override fun hi(): String = "own"\n    }\n}\n'},
+     [('Wrap', 'reads', 'src/app/A.kt:g')], [('Wrap', 'reads', 'Wrap.g')],
+     source="declarations.md 'Classifier declaration scopes'")
+case('kotlin', 'local-class-before-top-level', '`Item()` after a local `class Item` is the local class, not the top-level one',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Item {\n    fun size(): Int = 0\n}\n\nfun run(): Int {\n    class Item {\n        fun size(): Int = 1\n    }\n    return Item().size()\n}\n'},
+     [('run', 'calls', 'run.Item.size')], [('run', 'calls', 'src/app/A.kt:Item.size')],
+     source="declarations.md 'Local class declaration'")
+case('kotlin', 'local-class-captures', "a captured local's type decides the call inside the local class",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun run(): Int {\n    val r = Repo()\n    class Local {\n        fun go(): Int = r.find()\n    }\n    return Local().go()\n}\n'},
+     [('run.Local.go', 'calls', 'Repo.find')], [('run.Local.go', 'calls', 'Other.find')],
+     source="declarations.md 'Local class declaration'")
+case('kotlin', 'local-function-declared-later', 'a call written before a local function of the same name is the top-level function; the local one binds only after',
+     KTW, {'src/app/A.kt': 'package app\n\nfun helper(): Int = 0\n\nfun run(): Int {\n    val a = helper()\n    fun helper(): Int = 1\n    return a + helper()\n}\n'},
+     [('run', 'calls', 'src/app/A.kt:helper')], [],
+     source="declarations.md 'Local function declaration'; scoping.md 'Scopes and identifiers'")
+case('kotlin', 'destructuring-component', "each name of a destructuring declaration is a call of the operator componentN of the value's type",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Pair2 {\n    operator fun component1(): Int = 1\n\n    operator fun component2(): Int = 2\n}\n\nfun run(p: Pair2): Int {\n    val (a, b) = p\n    return a + b\n}\n'},
+     [('run', 'calls', 'Pair2.component1'), ('run', 'calls', 'Pair2.component2')], [],
+     source="declarations.md 'Local property declaration'")
+case('kotlin', 'private-member-not-inherited', "a subclass's bare call of a name the superclass only has private is the top-level function",
+     KTW, {'src/app/A.kt': 'package app\n\nfun helper(): Int = 0\n\nopen class Base {\n    private fun helper(): Int = 1\n}\n\nclass Derived : Base() {\n    fun run(): Int = helper()\n}\n'},
+     [('Derived.run', 'calls', 'src/app/A.kt:helper')], [('Derived.run', 'calls', 'Base.helper')],
+     source="declarations.md 'Declaration visibility'")
+case('kotlin', 'private-top-level-per-file', "each file's call of its own private top-level function, not the other file's of the same name",
+     KTW, {'src/app/A.kt': 'package app\n\nprivate fun helper(): Int = 1\n\nfun fromA(): Int = helper()\n', 'src/app/B.kt': 'package app\n\nprivate fun helper(): Int = 2\n\nfun fromB(): Int = helper()\n'},
+     [('fromA', 'calls', 'src/app/A.kt:helper'), ('fromB', 'calls', 'src/app/B.kt:helper')], [('fromA', 'calls', 'src/app/B.kt:helper'), ('fromB', 'calls', 'src/app/A.kt:helper')],
+     source="declarations.md 'Declaration visibility'")
+case('kotlin', 'nested-type-parameter-not-in-scope', "in a nested class `Item` is the top-level class despite the parent's type parameter Item; in an inner class it is the type parameter",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Item\n\nclass Parent<Item> {\n    class Nested {\n        fun take(x: Item): Int = 0\n    }\n\n    inner class Inner {\n        fun take(x: Item): Int = 0\n    }\n}\n'},
+     [('Parent.Nested.take', 'references', 'Item')], [('Parent.Inner.take', 'references', 'Item')],
+     source="type-system.md 'Inner and nested type contexts'")
+case('kotlin', 'kotlin-local-delegated-property-getvalue', "a delegated property's reads call the getValue of the delegate expression's type",
+     KTW, {'src/app/A.kt': 'package app\n\nimport kotlin.reflect.KProperty\n\nclass Slot {\n    operator fun getValue(owner: Any?, p: KProperty<*>): Int = 1\n}\n\nclass Other {\n    operator fun getValue(owner: Any?, p: KProperty<*>): Int = 2\n}\n\nfun run(): Int {\n    val count by Slot()\n    return count\n}\n'},
+     [('run', 'calls', 'Slot.getValue')], [('run', 'calls', 'Other.getValue')],
+     source="declarations.md 'Local property declaration' / 'Property declaration scopes' (delegate expression)")
+case('kotlin', 'kotlin-default-value-sees-parameter', 'a default value sees the parameters of its function before a top-level property',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo { fun open(): Int = 1 }\nclass Other { fun open(): Int = 2 }\n\nval seed: Repo = Repo()\n\nfun run(seed: Other, x: Int = seed.open()): Int = x\nfun main() { println(run(Other())) }\n'},
+     [('run', 'calls', 'Other.open')], [('run', 'calls', 'Repo.open'), ('run', 'reads', 'src/app/A.kt:seed')],
+     source="declarations.md 'Function declaration scopes'")
+case('kotlin', 'kotlin-setter-parameter-hides-top-level', 'the setter parameter hides a top-level property of its name',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo { fun open(): Int = 1 }\nclass Other { fun open(): Int = 2 }\n\nval value: Repo = Repo()\n\nclass Box {\n    var item: Other = Other()\n        set(value) {\n            field = value\n            value.open()\n        }\n}\nfun main() { Box().item = Other() }\n'},
+     [('Box.item', 'calls', 'Other.open')], [('Box.item', 'calls', 'Repo.open'), ('Box.item', 'reads', 'src/app/A.kt:value')],
+     source="declarations.md 'Property declaration scopes'")
+case('kotlin', 'kotlin-this-at-extension-name', 'this@f is the extension receiver, ahead of the innermost lambda receiver',
+     KTW, {'src/app/A.kt': 'package app\n\nclass A { fun ping(): Int = 1 }\nclass B { fun ping(): Int = 2 }\n\nfun A.ext(): Int = with(B()) { this@ext.ping() }\nfun main() { println(A().ext()) }\n'},
+     [('ext', 'calls', 'A.ping')], [('ext', 'calls', 'B.ping')],
+     source="scoping.md 'Identifiers and paths'")
+case('kotlin', 'kotlin-this-at-lambda-label', 'this@label names the receiver of the lambda that carries the label',
+     KTW, {'src/app/A.kt': 'package app\n\nclass A { fun ping(): Int = 1 }\nclass B { fun ping(): Int = 2 }\n\nfun run(): Int = A().run outer@{ with(B()) { this@outer.ping() } }\nfun main() { println(run()) }\n'},
+     [('run', 'calls', 'A.ping')], [('run', 'calls', 'B.ping')],
+     source="scoping.md 'Labels'")
+case('kotlin', 'kotlin-super-at-outer-label', "super@Outer in an inner class is Outer's supertype",
+     KTW, {'src/app/A.kt': 'package app\n\nopen class Base { open fun greet(): Int = 1 }\n\nclass Outer : Base() {\n    override fun greet(): Int = 2\n    inner class In {\n        fun go(): Int = super@Outer.greet()\n    }\n}\nfun main() { println(Outer().In().go()) }\n'},
+     [('Outer.In.go', 'calls', 'Base.greet')], [('Outer.In.go', 'calls', 'Outer.greet')],
+     source="scoping.md 'Identifiers and paths'")
+case('kotlin', 'kotlin-inner-member-before-outer-member', "an inner class's own member comes before the parent classifier's member",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Outer {\n    fun h(): Int = 1\n    inner class In {\n        fun h(): Int = 2\n        fun go(): Int = h()\n    }\n}\nfun main() { println(Outer().In().go()) }\n'},
+     [('Outer.In.go', 'calls', 'Outer.In.h')], [('Outer.In.go', 'calls', 'Outer.h')],
+     source="scoping.md 'Linked scopes'")
+case('kotlin', 'kotlin-type-parameter-hides-class', 'a type parameter named like a top-level class is the parameter, whose bound gives the members',
+     KTW, {'src/app/A.kt': 'package app\n\nclass T { fun ping(): Int = 1 }\nclass Real { fun ping(): Int = 2 }\n\nfun <T : Real> use(x: T): Int = x.ping()\nfun main() { println(use(Real())) }\n'},
+     [('use', 'calls', 'Real.ping')], [('use', 'calls', 'T.ping'), ('use', 'references', 'T')],
+     source="declarations.md 'Declarations with type parameters'")
+case('kotlin', 'kotlin-local-function-recursion', 'a local function sees its own name inside its body',
+     KTW, {'src/app/A.kt': 'package app\n\nfun walk(n: Int): Int = n\n\nfun run(): Int {\n    fun walk(n: Int): Int = if (n == 0) 0 else walk(n - 1)\n    return walk(3)\n}\nfun main() { println(run()) }\n'},
+     [('run.walk', 'calls', 'run.walk')], [('run.walk', 'calls', 'src/app/A.kt:walk')],
+     source="declarations.md 'Local function declaration'")
+case('kotlin', 'kotlin-package-by-header-not-directory', 'a file is in the package its header names, not the package of its folder',
+     KTW, {'src/zzz/Z.kt': 'package zzz\n\nfun helper(): Int = 1\n', 'src/zzz/Util.kt': 'package app\n\nfun helper(): Int = 2\n', 'src/app/A.kt': 'package app\n\nfun run(): Int = helper()\n'},
+     [('run', 'calls', 'src/zzz/Util.kt:helper')], [('run', 'calls', 'src/zzz/Z.kt:helper')],
+     source="packages.md 'Packages and imports' (package header)")
+case('kotlin', 'kotlin-root-package', 'files with no package header share the root package',
+     KTW, {'src/Util.kt': 'fun helper(): Int = 1\n', 'src/app/H.kt': 'package app\n\nfun helper(): Int = 2\n', 'src/A.kt': 'fun run(): Int = helper()\n'},
+     [('run', 'calls', 'src/Util.kt:helper')], [('run', 'calls', 'src/app/H.kt:helper')],
+     source="packages.md 'Packages and imports' (root package)")
+case('kotlin', 'kotlin-subpackage-does-not-see-parent', 'a subpackage does not see the names of the package above it',
+     KTW, {'src/app/H.kt': 'package app\n\nfun helper(): Int = 1\n', 'src/app/sub/S.kt': 'package app.sub\n\nfun helper(): Int = 2\n', 'src/app/sub/A.kt': 'package app.sub\n\nfun run(): Int = helper()\n'},
+     [('run', 'calls', 'src/app/sub/S.kt:helper')], [('run', 'calls', 'src/app/H.kt:helper')],
+     source="packages.md 'Packages and imports' (package hierarchy)")
+case('kotlin', 'kotlin-import-class', 'an import binds a class of another package, for a type written in the file',
+     KTW, {'src/lib/L.kt': 'package lib\n\nclass Repo {\n    fun find(): Int = 1\n}\n', 'src/other/O.kt': 'package other\n\nclass Repo {\n    fun find(): Int = 2\n}\n', 'src/app/A.kt': 'package app\n\nimport lib.Repo\n\nfun run(r: Repo): Int = r.find()\n'},
+     [('run', 'references', 'src/lib/L.kt:Repo'), ('run', 'calls', 'src/lib/L.kt:Repo.find')], [('run', 'references', 'src/other/O.kt:Repo'), ('run', 'calls', 'src/other/O.kt:Repo.find')],
+     source="packages.md 'Importing'; FIR scopes/ImportingScopes.kt (FirExplicitSimpleImportingScope)")
+case('kotlin', 'kotlin-explicit-import-class-before-package', 'a class imported by name comes before a class of the same package',
+     KTW, {'src/lib/L.kt': 'package lib\n\nclass Repo {\n    fun find(): Int = 1\n}\n', 'src/app/R.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 2\n}\n', 'src/app/A.kt': 'package app\n\nimport lib.Repo\n\nfun run(r: Repo): Int = r.find()\n'},
+     [('run', 'references', 'src/lib/L.kt:Repo'), ('run', 'calls', 'src/lib/L.kt:Repo.find')], [('run', 'references', 'src/app/R.kt:Repo'), ('run', 'calls', 'src/app/R.kt:Repo.find')],
+     source='FIR scopes/ImportingScopes.kt computeImportingScopes (order of the list)')
+case('kotlin', 'kotlin-package-class-before-star-import', 'a class of the same package comes before a star-imported one',
+     KTW, {'src/lib/L.kt': 'package lib\n\nclass Repo {\n    fun find(): Int = 1\n}\n', 'src/app/R.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 2\n}\n', 'src/app/A.kt': 'package app\n\nimport lib.*\n\nfun run(r: Repo): Int = r.find()\n'},
+     [('run', 'references', 'src/app/R.kt:Repo'), ('run', 'calls', 'src/app/R.kt:Repo.find')], [('run', 'references', 'src/lib/L.kt:Repo'), ('run', 'calls', 'src/lib/L.kt:Repo.find')],
+     source='FIR scopes/ImportingScopes.kt computeImportingScopes')
+case('kotlin', 'kotlin-explicit-import-before-star-import', 'a function imported by name comes before a star-imported one',
+     KTW, {'src/lib/L.kt': 'package lib\n\nfun helper(): Int = 1\n', 'src/other/O.kt': 'package other\n\nfun helper(): Int = 2\n', 'src/app/A.kt': 'package app\n\nimport other.*\nimport lib.helper\n\nfun run(): Int = helper()\n'},
+     [('run', 'calls', 'src/lib/L.kt:helper')], [('run', 'calls', 'src/other/O.kt:helper')],
+     source='FIR scopes/ImportingScopes.kt computeImportingScopes')
+case('kotlin', 'kotlin-star-import', '`import lib.*` binds the top-level functions of lib',
+     KTW, {'src/lib/L.kt': 'package lib\n\nfun helper(): Int = 1\n', 'src/other/O.kt': 'package other\n\nfun helper(): Int = 2\n', 'src/app/A.kt': 'package app\n\nimport lib.*\n\nfun run(): Int = helper()\n'},
+     [('run', 'calls', 'src/lib/L.kt:helper')], [('run', 'calls', 'src/other/O.kt:helper')],
+     source="packages.md 'Importing' (star-imports)")
+case('kotlin', 'kotlin-star-import-enum-entries', "`import lib.Color.*` binds the enum's entries, which carry its members",
+     KTW, {'src/lib/L.kt': 'package lib\n\nenum class Color {\n    RED;\n\n    fun label(): String = "r"\n}\n', 'src/other/O.kt': 'package other\n\nval RED: Int = 2\n', 'src/app/A.kt': 'package app\n\nimport lib.Color.*\n\nfun run(): String = RED.label()\n'},
+     [('run', 'calls', 'Color.label')], [('run', 'reads', 'src/other/O.kt:RED')],
+     source="packages.md 'Importing' (star-imports); FIR scopes/ImportingScopes.kt")
+case('kotlin', 'kotlin-star-import-nested-classes', "`import lib.Outer.*` binds Outer's nested class Inner",
+     KTW, {'src/lib/L.kt': 'package lib\n\nclass Outer {\n    class Inner {\n        fun find(): Int = 1\n    }\n}\n', 'src/other/O.kt': 'package other\n\nclass Inner {\n    fun find(): Int = 2\n}\n', 'src/app/A.kt': 'package app\n\nimport lib.Outer.*\n\nfun run(): Int = Inner().find()\n'},
+     [('run', 'calls', 'Outer.Inner.find'), ('run', 'calls', 'Outer.Inner')], [('run', 'calls', 'src/other/O.kt:Inner.find'), ('run', 'calls', 'src/other/O.kt:Inner')],
+     source="packages.md 'Importing' (star-imports)")
+case('kotlin', 'kotlin-import-alias-class', '`import lib.Repo as R`: `R()` constructs lib.Repo, not a class named R elsewhere',
+     KTW, {'src/lib/L.kt': 'package lib\n\nclass Repo {\n    fun find(): Int = 1\n}\n', 'src/other/O.kt': 'package other\n\nclass R {\n    fun find(): Int = 2\n}\n', 'src/app/A.kt': 'package app\n\nimport lib.Repo as R\n\nfun run(): Int = R().find()\n'},
+     [('run', 'calls', 'src/lib/L.kt:Repo'), ('run', 'calls', 'src/lib/L.kt:Repo.find')], [('run', 'calls', 'src/other/O.kt:R'), ('run', 'calls', 'src/other/O.kt:R.find')],
+     source="packages.md 'Importing' (renaming imports)")
+case('kotlin', 'kotlin-import-alias-hides-original', 'the original name of a renamed entity is gone: `helper()` is the star-imported one when app.helper is imported as h',
+     KTW, {'src/lib/L.kt': 'package lib\n\nfun helper(): Int = 1\n', 'src/app/H.kt': 'package app\n\nfun helper(): Int = 2\n', 'src/app/A.kt': 'package app\n\nimport lib.*\nimport app.helper as h\n\nfun run(): Int = helper()\n'},
+     [('run', 'calls', 'src/lib/L.kt:helper')], [('run', 'calls', 'src/app/H.kt:helper')],
+     source="packages.md 'Importing' (example: foo() unresolved); FIR scopes/ImportingScopes.kt excludedNamesInPackage / excludedImportNames")
+case('kotlin', 'kotlin-qualified-access-ignores-alias', "`app.helper()` names app's helper although it is imported as h and lib.* is imported",
+     KTW, {'src/lib/L.kt': 'package lib\n\nfun helper(): Int = 1\n', 'src/app/H.kt': 'package app\n\nfun helper(): Int = 2\n', 'src/app/A.kt': 'package app\n\nimport lib.*\nimport app.helper as h\n\nfun run(): Int = app.helper()\n'},
+     [('run', 'calls', 'src/app/H.kt:helper')], [('run', 'calls', 'src/lib/L.kt:helper')],
+     source="packages.md 'Importing' (example)")
+case('kotlin', 'kotlin-import-object-member', "an object's member imported by name is called bare",
+     KTW, {'src/lib/L.kt': 'package lib\n\nobject Registry {\n    fun add(x: Int): Int = x\n}\n', 'src/app/H.kt': 'package app\n\nfun add(x: Int): Int = x + 1\n', 'src/app/A.kt': 'package app\n\nimport lib.Registry.add\n\nfun run(): Int = add(1)\n'},
+     [('run', 'calls', 'Registry.add')], [('run', 'calls', 'src/app/H.kt:add')],
+     source="packages.md 'Importing' (imports from objects)")
+case('kotlin', 'kotlin-import-companion-member', "a companion object's member imported by name is called bare",
+     KTW, {'src/lib/L.kt': 'package lib\n\nclass Repo {\n    companion object {\n        fun make(): Int = 1\n    }\n}\n', 'src/app/H.kt': 'package app\n\nfun make(): Int = 2\n', 'src/app/A.kt': 'package app\n\nimport lib.Repo.Companion.make\n\nfun run(): Int = make()\n'},
+     [('run', 'calls', 'Repo.make')], [('run', 'calls', 'src/app/H.kt:make')],
+     source="packages.md 'Importing' (path through a type)")
+case('kotlin', 'kotlin-import-nested-class', "`import lib.Outer.Inner` binds the nested class before the package's own Inner",
+     KTW, {'src/lib/L.kt': 'package lib\n\nclass Outer {\n    class Inner {\n        fun find(): Int = 1\n    }\n}\n', 'src/app/I.kt': 'package app\n\nclass Inner {\n    fun find(): Int = 2\n}\n', 'src/app/A.kt': 'package app\n\nimport lib.Outer.Inner\n\nfun run(): Int = Inner().find()\n'},
+     [('run', 'calls', 'Outer.Inner'), ('run', 'calls', 'Outer.Inner.find')], [('run', 'calls', 'src/app/I.kt:Inner'), ('run', 'calls', 'src/app/I.kt:Inner.find')],
+     source="packages.md 'Importing'")
+case('kotlin', 'kotlin-import-top-level-property', "an imported top-level `val` is read before the package's own of that name",
+     KTW, {'src/lib/L.kt': 'package lib\n\nval limit: Int = 1\n', 'src/app/H.kt': 'package app\n\nval limit: Int = 2\n', 'src/app/A.kt': 'package app\n\nimport lib.limit\n\nfun run(): Int = limit\n'},
+     [('run', 'reads', 'src/lib/L.kt:limit')], [('run', 'reads', 'src/app/H.kt:limit')],
+     source="packages.md 'Importing'")
+case('kotlin', 'kotlin-imports-are-per-file', 'each file has its own imports',
+     KTW, {'src/lib/L.kt': 'package lib\n\nfun helper(): Int = 1\n', 'src/other/O.kt': 'package other\n\nfun helper(): Int = 2\n', 'src/app/A.kt': 'package app\n\nimport lib.helper\n\nfun first(): Int = helper()\n', 'src/app/B.kt': 'package app\n\nimport other.*\n\nfun second(): Int = helper()\n'},
+     [('first', 'calls', 'src/lib/L.kt:helper'), ('second', 'calls', 'src/other/O.kt:helper')], [('first', 'calls', 'src/other/O.kt:helper'), ('second', 'calls', 'src/lib/L.kt:helper')],
+     source="packages.md 'Importing' (imports are local to their files)")
+case('kotlin', 'kotlin-private-top-level', 'a top-level private function of another file of the package is no candidate, but is one in its own file',
+     KTW, {'src/app/P.kt': 'package app\n\nprivate fun helper(): Int = 1\n\nfun inside(): Int = helper()\n', 'src/lib/L.kt': 'package lib\n\nfun helper(): Int = 2\n', 'src/app/A.kt': 'package app\n\nimport lib.*\n\nfun run(): Int = helper()\n'},
+     [('run', 'calls', 'src/lib/L.kt:helper'), ('inside', 'calls', 'src/app/P.kt:helper')], [('run', 'calls', 'src/app/P.kt:helper'), ('inside', 'calls', 'src/lib/L.kt:helper')],
+     source="packages.md 'Importing' (visibility of imports)")
+case('kotlin', 'kotlin-import-alias-excludes-package-name', 'a package name renamed by an `as` import is excluded from the package scope, even when used for a type',
+     KTW, {'src/lib/L.kt': 'package lib\n\nclass Repo {\n    fun find(): Int = 1\n}\n', 'src/app/R.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 2\n}\n', 'src/app/A.kt': 'package app\n\nimport lib.*\nimport app.Repo as Mine\n\nfun run(r: Repo, m: Mine): Int = r.find() + m.find()\n'},
+     [('run', 'references', 'src/lib/L.kt:Repo'), ('run', 'references', 'src/app/R.kt:Repo'), ('run', 'calls', 'src/lib/L.kt:Repo.find'), ('run', 'calls', 'src/app/R.kt:Repo.find')], [],
+     source='FIR scopes/ImportingScopes.kt computeImportingScopes (excludedNamesInPackage)')
+case('kotlin', 'kotlin-qualifier-class-before-package', 'in `lib.helper()` an `object lib` in scope is the qualifier, not the package lib',
+     KTW, {'src/lib/L.kt': 'package lib\n\nfun helper(): Int = 1\n', 'src/app/O.kt': 'package app\n\nobject lib {\n    fun helper(): Int = 2\n}\n', 'src/app/A.kt': 'package app\n\nfun run(): Int = lib.helper()\n'},
+     [('run', 'calls', 'lib.helper')], [('run', 'calls', 'src/lib/L.kt:helper')],
+     source='FIR QualifiedNameResolution.kt resolveRootPartOfQualifier')
+case('kotlin', 'kotlin-qualified-call-no-import', "`lib.helper()` is lib's helper with no import",
+     KTW, {'src/lib/L.kt': 'package lib\n\nfun helper(): Int = 1\n', 'src/app/H.kt': 'package app\n\nfun helper(): Int = 2\n', 'src/app/A.kt': 'package app\n\nfun run(): Int = lib.helper()\n'},
+     [('run', 'calls', 'src/lib/L.kt:helper')], [('run', 'calls', 'src/app/H.kt:helper')],
+     source='FIR QualifiedNameResolution.kt continueQualifierInPackage')
+case('kotlin', 'kotlin-qualified-nested-through-package', "`lib.Outer.Inner()` is lib's nested class, not an Inner of the package",
+     KTW, {'src/lib/L.kt': 'package lib\n\nclass Outer {\n    class Inner {\n        fun find(): Int = 1\n    }\n}\n', 'src/app/I.kt': 'package app\n\nclass Inner {\n    fun find(): Int = 2\n}\n', 'src/app/A.kt': 'package app\n\nfun run(): Int = lib.Outer.Inner().find()\n'},
+     [('run', 'calls', 'Outer.Inner'), ('run', 'calls', 'Outer.Inner.find')], [('run', 'calls', 'src/app/I.kt:Inner'), ('run', 'calls', 'src/app/I.kt:Inner.find')],
+     source='FIR QualifiedNameResolution.kt continueQualifier')
+case('kotlin', 'kotlin-qualified-class-call', "`lib.Repo.make()` is lib's Repo companion member, not the package's own Repo",
+     KTW, {'src/lib/L.kt': 'package lib\n\nclass Repo {\n    companion object {\n        fun make(): Int = 1\n    }\n}\n', 'src/app/R.kt': 'package app\n\nclass Repo {\n    companion object {\n        fun make(): Int = 2\n    }\n}\n', 'src/app/A.kt': 'package app\n\nfun run(): Int = lib.Repo.make()\n'},
+     [('run', 'calls', 'src/lib/L.kt:Repo.make')], [('run', 'calls', 'src/app/R.kt:Repo.make')],
+     source='FIR QualifiedNameResolution.kt continueQualifierInPackage')
+case('kotlin', 'kotlin-qualified-type-name', "`r: lib.Repo` is lib's class, not the package's own Repo",
+     KTW, {'src/lib/L.kt': 'package lib\n\nclass Repo {\n    fun find(): Int = 1\n}\n', 'src/app/R.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 2\n}\n', 'src/app/A.kt': 'package app\n\nfun run(r: lib.Repo): Int = r.find()\n'},
+     [('run', 'references', 'src/lib/L.kt:Repo'), ('run', 'calls', 'src/lib/L.kt:Repo.find')], [('run', 'references', 'src/app/R.kt:Repo'), ('run', 'calls', 'src/app/R.kt:Repo.find')],
+     source='FIR FirTypeResolver.kt resolveType')
+case('kotlin', 'member-before-explicit-import', 'a member of the class around a call comes before a top-level function imported by name',
+     KTW, {'src/lib/L.kt': 'package lib\n\nfun find(): Int = 1\n', 'src/app/A.kt': 'package app\n\nimport lib.find\n\nclass Repo {\n    fun find(): Int = 2\n    fun use(): Int = find()\n}\n'},
+     [('Repo.use', 'calls', 'Repo.find')], [('Repo.use', 'calls', 'find')],
+     source="packages.md 'Importing'; ImportingScopes.kt (imports are file-level scopes, outside the class scopes)")
+case('kotlin', 'import-enum-entry-before-package-property', "an enum entry imported by name comes before a same-named property of the file's package",
+     KTW, {'src/lib/L.kt': 'package lib\n\nenum class Color { RED, GREEN }\n', 'src/app/B.kt': 'package app\n\nimport lib.Color.RED\n\nfun pick(): Any = RED\n', 'src/app/N.kt': 'package app\n\nval RED = 5\n'},
+     [('pick', 'reads', 'Color.RED')], [('pick', 'reads', 'RED')],
+     source="packages.md 'Importing'; ImportingScopes.kt explicit simple imports are the highest level")
+case('kotlin', 'kotlin-import-extension-by-name', "An import by name brings an extension function; the call on a receiver binds it, not another package's extension of the same name.",
+     KTW, {'src/lib/E.kt': 'package lib\n\nclass Box\n\nfun Box.show(): String = "lib"\n', 'src/lib/F.kt': 'package lib\n\nfun Int.show(): String = "int"\n', 'src/lib2/G.kt': 'package lib2\n\nimport lib.Box\n\nfun Box.show(): String = "lib2"\n', 'src/app/A.kt': 'package app\n\nimport lib.Box\nimport lib.show\n\nfun go(b: Box): String = b.show()\n'},
+     [('go', 'calls', 'src/lib/E.kt:show'), ('go', 'references', 'Box')], [('go', 'calls', 'src/lib2/G.kt:show'), ('go', 'calls', 'src/lib/F.kt:show')],
+     source="packages.md 'Importing'")
+case('kotlin', 'named-companion', "a companion's members are reached through the class, through `C.CO` and through `C.Companion`",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    companion object Factory {\n        fun make(): Repo = Repo()\n    }\n}\n\nclass Other {\n    companion object {\n        fun make(): Other = Other()\n    }\n}\n\nfun run(): Repo = Repo.Factory.make()\n\nfun runShort(): Repo = Repo.make()\n\nfun runDefault(): Other = Other.Companion.make()\n'},
+     [('run', 'calls', 'Repo.make'), ('runShort', 'calls', 'Repo.make'), ('runDefault', 'calls', 'Other.make')], [('run', 'calls', 'Other.make'), ('runShort', 'calls', 'Other.make'), ('runDefault', 'calls', 'Repo.make')],
+     source="declarations.md 'Class declaration' (companion object declaration)")
+case('kotlin', 'nested-class-shadows-top-level', "inside a class, a nested class's bare name means the nested class, not a top-level class of that name",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Node {\n    fun size(): Int = 1\n}\n\nclass Outer {\n    class Node {\n        fun size(): Int = 2\n    }\n\n    fun run(n: Node): Int = n.size()\n}\n'},
+     [('Outer.run', 'calls', 'Outer.Node.size')], [('Outer.run', 'calls', 'src/app/A.kt:Node.size')],
+     source="declarations.md 'Class declaration' and 'Nested and inner classifiers'; 'Classifier declaration scopes' (static classifier body scope)")
+case('kotlin', 'supertype-sees-nested', "a nested class's supertype written by a bare name is the sibling nested class, not a top-level class of that name",
+     KTW, {'src/app/A.kt': 'package app\n\nopen class Base\n\nclass Outer {\n    open class Base\n\n    class Derived : Base()\n}\n'},
+     [('Outer.Derived', 'inherits', 'Outer.Base')], [('Outer.Derived', 'inherits', 'src/app/A.kt:Base')],
+     source="declarations.md 'Class declaration' (supertype specifiers) and 'Classifier declaration scopes'")
+case('kotlin', 'secondary-constructor-super', "`constructor() : super(1)` calls the superclass's constructor, not a top-level function named like it",
+     KTW, {'src/app/A.kt': 'package app\n\nopen class Base(val n: Int)\n\nclass Secondary : Base {\n    constructor() : super(1)\n}\n', 'src/app/F.kt': 'package app\n\nfun Base(n: Long): Int = 0\n'},
+     [('Secondary', 'calls', 'src/app/A.kt:Base')], [('Secondary', 'calls', 'src/app/F.kt:Base')],
+     source="declarations.md 'Constructor declaration'")
+case('kotlin', 'inner-sees-outer-member', "an unqualified call in an inner class is the outer class's member, before a top-level function",
+     KTW, {'src/app/A.kt': 'package app\n\nfun helper(): Int = 1\n\nclass Outer {\n    fun helper(): Int = 2\n\n    inner class Inner {\n        fun run(): Int = helper()\n    }\n}\n'},
+     [('Outer.Inner.run', 'calls', 'Outer.helper')], [('Outer.Inner.run', 'calls', 'src/app/A.kt:helper')],
+     source="declarations.md 'Nested and inner classifiers'")
+case('kotlin', 'nested-sees-outer-companion', "a nested class's unqualified call finds the outer class's companion member before a top-level function",
+     KTW, {'src/app/A.kt': 'package app\n\nfun helper(): Int = 1\n\nclass Outer {\n    class Nested {\n        fun run(): Int = helper()\n    }\n\n    companion object {\n        fun helper(): Int = 2\n    }\n}\n'},
+     [('Outer.Nested.run', 'calls', 'Outer.helper')], [('Outer.Nested.run', 'calls', 'src/app/A.kt:helper')],
+     source="declarations.md 'Classifier declaration scopes'")
+case('kotlin', 'inheritance-delegation-member', "a class that inherits an interface `by` a value has the interface's members",
+     KTW, {'src/app/A.kt': 'package app\n\ninterface Named {\n    fun label(): String\n}\n\ninterface Other {\n    fun label(): String\n}\n\nclass Impl : Named {\n    override fun label(): String = "x"\n}\n\nclass Wrapper(delegatee: Named) : Named by delegatee\n\nfun run(w: Wrapper): String = w.label()\n'},
+     [('run', 'calls', 'Named.label'), ('Wrapper', 'implements', 'Named')], [('run', 'calls', 'Other.label')],
+     source="declarations.md 'Inheritance delegation'")
+case('kotlin', 'delegation-expression-scope', "`I by pick()` calls the top-level `pick`, not the class's own member `pick`",
+     KTW, {'src/app/A.kt': 'package app\n\ninterface Named {\n    fun label(): String\n}\n\nclass Fixed(val text: String) : Named {\n    override fun label(): String = text\n}\n\nclass Loud : Named {\n    override fun label(): String = "!"\n}\n\nfun pick(): Named = Fixed("top")\n\nclass Holder(seed: Int) : Named by pick() {\n    fun pick(): Named = Loud()\n}\n'},
+     [('Holder', 'calls', 'src/app/A.kt:pick')], [('Holder', 'calls', 'Holder.pick')],
+     source="declarations.md 'Classifier declaration scopes' (primary constructor parameter scope); verified by running: the delegate is Fixed")
+case('kotlin', 'init-block-sees-members', "a call in an `init` block is the class's member, before a top-level function",
+     KTW, {'src/app/A.kt': 'package app\n\nfun setup(): Int = 1\n\nclass Svc {\n    var state = 0\n\n    init {\n        state = setup()\n    }\n\n    fun setup(): Int = 2\n}\n'},
+     [('Svc', 'calls', 'Svc.setup')], [('Svc', 'calls', 'src/app/A.kt:setup')],
+     source="declarations.md 'Classifier declaration scopes'")
+case('kotlin', 'plain-constructor-parameter-scope', 'a constructor parameter without `val` is seen by property initializers, not by methods (where the top-level `repo` is meant)',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nval repo = Other()\n\nclass Svc(repo: Repo) {\n    val n: Int = repo.find()\n\n    fun run(): Int = repo.find()\n}\n'},
+     [('Svc', 'calls', 'Repo.find'), ('Svc.run', 'calls', 'Other.find')], [('Svc', 'calls', 'Other.find'), ('Svc.run', 'calls', 'Repo.find')],
+     source="declarations.md 'Constructor declaration scopes' and 'Classifier declaration scopes'; verified by running")
+case('kotlin', 'typealias-companion', "`Motor.make()` through an alias is the aliased class's companion member, not a top-level function",
+     KTW, {'src/app/A.kt': 'package app\n\nfun make(): Int = 1\n\nclass Engine {\n    companion object {\n        fun make(): Int = 2\n    }\n}\n\ntypealias Motor = Engine\n\nfun run(): Int = Motor.make()\n'},
+     [('run', 'calls', 'Engine.make')], [('run', 'calls', 'src/app/A.kt:make')],
+     source="declarations.md 'Type alias'")
+case('kotlin', 'typealias-generic', 'a parameterized alias passes its type argument on to the aliased generic type',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Item {\n    fun size(): Int = 1\n}\n\nclass Other {\n    fun size(): Int = 2\n}\n\nclass Page<T>(val head: T)\n\ntypealias Store<E> = Page<E>\n\nfun run(s: Store<Item>): Int = s.head.size()\n'},
+     [('run', 'calls', 'Item.size')], [('run', 'calls', 'Other.size')],
+     source="declarations.md 'Type alias'")
+case('kotlin', 'type-parameter-shadows-class', "`fun <Item : Repo> f(i: Item)`: `Item` is the type parameter, so `i.find()` is Repo's",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Item {\n    fun find(): Int = 2\n}\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nfun <Item : Repo> run(i: Item): Int = i.find()\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Item.find')],
+     source="declarations.md 'Declarations with type parameters'; verified by running")
+case('kotlin', 'where-bounds', "a value of a type parameter bounded by two types in a `where` clause has both types' members",
+     KTW, {'src/app/A.kt': 'package app\n\ninterface Finder {\n    fun find(): Int\n}\n\ninterface Named {\n    fun label(): String\n}\n\nclass Other {\n    fun find(): Int = 2\n\n    fun label(): String = "o"\n}\n\nfun <T> run(x: T): String where T : Finder, T : Named {\n    x.find()\n    return x.label()\n}\n'},
+     [('run', 'calls', 'Finder.find'), ('run', 'calls', 'Named.label')], [('run', 'calls', 'Other.find'), ('run', 'calls', 'Other.label')],
+     source="declarations.md 'Declarations with type parameters'")
+case('kotlin', 'named-arguments-pick-overload', '`write(b = 1)` is the overload with a parameter `b`',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Log {\n    fun write(a: Int): Int = 1\n\n    fun write(b: Int, c: Int = 0): Int = 2\n}\n\nfun run(l: Log): Int = l.write(b = 1)\n'},
+     [('run', 'calls', 'src/app/A.kt:Log.write@6')], [('run', 'calls', 'src/app/A.kt:Log.write@4')],
+     source="declarations.md 'Named, positional and default parameters'; verified by running")
+case('kotlin', 'non-default-before-default', '`write("x")` is the overload with no parameter to default, not the one with a default',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Log {\n    fun write(one: String, two: Int = 0): Int = 1\n\n    fun write(one: String): Int = 2\n}\n\nfun run(l: Log): Int = l.write("x")\n'},
+     [('run', 'calls', 'src/app/A.kt:Log.write@6')], [('run', 'calls', 'src/app/A.kt:Log.write@4')],
+     source="overload-resolution.md 'Algorithm of MSC selection' (no default expansion wins); verified by running")
+case('kotlin', 'vararg-is-an-array', 'the elements of a vararg parameter have the declared element type',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun run(vararg rs: Repo): Int {\n    var total = rs[0].find()\n    for (r in rs) {\n        total += r.find()\n    }\n    return total\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="declarations.md 'Variable length parameters'")
+case('kotlin', 'extension-receiver-before-dispatch', "in `fun Repo.run()` declared in Svc, a bare `find()` is Repo's, not Svc's",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Svc {\n    fun find(): Int = 2\n\n    fun Repo.run(): Int = find()\n\n    fun Repo.viaLabel(): Int = this@viaLabel.find() + this@Svc.find()\n}\n'},
+     [('Svc.run', 'calls', 'Repo.find')], [('Svc.run', 'calls', 'Svc.find')],
+     source="declarations.md 'Extension function declaration'; verified by running")
+case('kotlin', 'extension-implicit-receiver', "a bare call in `fun Repo.twice()` is Repo's member, not a top-level function",
+     KTW, {'src/app/A.kt': 'package app\n\nfun find(): Int = 2\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nfun Repo.twice(): Int = find() * 2\n'},
+     [('twice', 'calls', 'Repo.find')], [('twice', 'calls', 'src/app/A.kt:find')],
+     source="declarations.md 'Extension function declaration'")
+case('kotlin', 'infix-extension', "`a then b` calls the infix extension written for a's type",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo\n\nclass Other\n\ninfix fun Repo.then(o: Repo): Int = 1\n\ninfix fun Other.then(o: Other): Int = 2\n\nfun run(a: Repo, b: Repo): Int = a then b\n'},
+     [('run', 'calls', 'src/app/A.kt:then@7')], [('run', 'calls', 'src/app/A.kt:then@9')],
+     source="declarations.md 'Infix functions'")
+case('kotlin', 'getter-gives-the-type', 'a property with no written type has the type its getter returns',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nclass Svc {\n    val repo get() = Repo()\n}\n\nfun run(s: Svc): Int = s.repo.find()\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="declarations.md 'Read-only property declaration'")
+case('kotlin', 'property-assignment', "an assignment through a typed value writes that type's property, not another class's property of the name",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    var count: Int = 0\n}\n\nclass Other {\n    var count: Int = 0\n}\n\nfun run(r: Repo) {\n    r.count = 1\n    r.count += 1\n}\n'},
+     [('run', 'writes', 'Repo.count')], [('run', 'writes', 'Other.count')],
+     source="declarations.md 'Mutable property declaration'")
+case('kotlin', 'setter-parameter-hides-member', "in `set(repo)` the name `repo` is the setter's parameter, not the class's property `repo`",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nclass Svc {\n    val repo: Other = Other()\n\n    var current: Repo = Repo()\n        set(repo) {\n            repo.find()\n            field = repo\n        }\n}\n'},
+     [('Svc', 'calls', 'Repo.find')], [('Svc', 'calls', 'Other.find'), ('Svc', 'reads', 'Svc.repo')],
+     source="declarations.md 'Getters and setters' and 'Property declaration scopes' (getter and setter parameter scopes)")
+case('kotlin', 'backing-field', '`field` in a getter or setter is the backing field, not a top-level property named `field`',
+     KTW, {'src/app/A.kt': 'package app\n\nval field: Int = 5\n\nclass Counter {\n    var value: Int = 0\n        get() = field + 1\n        set(v) {\n            field = v\n        }\n}\n'},
+     [], [('Counter', 'reads', 'field'), ('Counter', 'writes', 'field')],
+     source="declarations.md 'Getters and setters'")
+case('kotlin', 'delegated-property-type', "`val repo by Provider()` is typed by `Provider.getValue`'s result",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nclass Provider {\n    operator fun getValue(thisRef: Any?, p: kotlin.reflect.KProperty<*>): Repo = Repo()\n}\n\nclass Svc {\n    val repo by Provider()\n\n    fun run(): Int = repo.find()\n}\n'},
+     [('Svc.run', 'calls', 'Repo.find')], [('Svc.run', 'calls', 'Other.find')],
+     source="declarations.md 'Delegated property declaration'")
+case('kotlin', 'delegated-property-accessors', "`var count by Provider()` uses Provider's getValue and setValue",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Provider {\n    operator fun getValue(thisRef: Any?, p: kotlin.reflect.KProperty<*>): Int = 1\n\n    operator fun setValue(thisRef: Any?, p: kotlin.reflect.KProperty<*>, v: Int) {}\n}\n\nclass Other {\n    operator fun getValue(thisRef: Any?, p: kotlin.reflect.KProperty<*>): Int = 2\n\n    operator fun setValue(thisRef: Any?, p: kotlin.reflect.KProperty<*>, v: Int) {}\n}\n\nclass Svc {\n    var count: Int by Provider()\n}\n'},
+     [('Svc.count', 'calls', 'Provider.getValue'), ('Svc.count', 'calls', 'Provider.setValue')], [('Svc.count', 'calls', 'Other.getValue'), ('Svc.count', 'calls', 'Other.setValue')],
+     source="declarations.md 'Delegated property declaration'")
+case('kotlin', 'extension-property', "`r.label` reads the extension property written for r's type",
+     KTW, {'src/app/R.kt': 'package app\n\nclass Repo\n\nval Repo.label: String get() = "r"\n', 'src/app/O.kt': 'package app\n\nclass Other\n\nval Other.label: String get() = "o"\n', 'src/app/A.kt': 'package app\n\nfun run(r: Repo): String = r.label\n'},
+     [('run', 'reads', 'src/app/R.kt:label')], [('run', 'reads', 'src/app/O.kt:label')],
+     source="declarations.md 'Extension property declaration'")
+case('kotlin', 'member-property-wins-over-extension', '`r.label` is the member property when an extension property has the same name',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    val label: String = "m"\n}\n\nval Repo.label: String get() = "e"\n\nfun run(r: Repo): String = r.label\n'},
+     [('run', 'reads', 'Repo.label')], [('run', 'reads', 'src/app/A.kt:label')],
+     source="overload-resolution.md 'Resolving property access' (members before extensions); declarations.md 'Extension property declaration'")
+case('kotlin', 'companion-constant', "`Repo.MAX` reads the companion's constant, not the top-level `MAX`",
+     KTW, {'src/app/A.kt': 'package app\n\nconst val MAX: Int = 10\n\nclass Repo {\n    companion object {\n        const val MAX: Int = 5\n    }\n}\n\nfun run(): Int = Repo.MAX\n'},
+     [('run', 'reads', 'Repo.MAX')], [('run', 'reads', 'src/app/A.kt:MAX')],
+     source="declarations.md 'Constant properties'")
+case('kotlin', 'default-value-is-an-earlier-parameter', 'a default value naming an earlier parameter does not read the top-level property of that name',
+     KTW, {'src/app/A.kt': 'package app\n\nval base = 10\n\nfun first(): Int = 1\n\nfun scaled(base: Int, extra: Int = base) = extra + first()\n\nfun main() { println(scaled(1)) }\n'},
+     [('scaled', 'calls', 'first')], [('scaled', 'reads', 'base')],
+     source="declarations.md 'Named, positional and default parameters'; 'Function declaration scopes' (parameter scope)")
+case('kotlin', 'default-value-call-is-a-member', "a call in a method's default value is the class's member, before a top-level function",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Holder {\n    fun tick(): Int = 1\n    fun run(x: Int = tick()) = x\n}\n\nfun tick(): Int = 2\n\nfun main() { println(Holder().run()) }\n'},
+     [('Holder.run', 'calls', 'Holder.tick')], [('Holder.run', 'calls', 'tick')],
+     source="declarations.md 'Constructor declaration scopes'; 'Function declaration scopes'")
+case('kotlin', 'constructor-default-is-outside-the-instance', "a primary constructor's default value calls the top-level function, not a member of the class being built",
+     KTW, {'src/app/B.kt': 'package app\n\nfun helper(): Int = 1\n\nclass Box(val n: Int = helper()) {\n    fun helper(): Int = 2\n}\n\nfun main() { println(Box().n) }\n'},
+     [('Box', 'calls', 'helper')], [('Box', 'calls', 'Box.helper')],
+     source="declarations.md 'Constructor declaration scopes'")
+case('kotlin', 'enum-entry-calls-the-constructor', 'an enum entry with arguments is a construction of the enum, not a call of a top-level function of its name',
+     KTW, {'src/app/G.kt': "package app\n\nenum class Dir(val symbol: Char) {\n    UP('^'),\n    DOWN('v');\n}\n\nfun UP(c: Char): Dir = Dir.DOWN\n\nfun main() { println(Dir.UP.symbol); println(UP('x')) }\n"},
+     [('Dir.UP', 'calls', 'Dir')], [('Dir.UP', 'calls', 'UP')],
+     source="declarations.md 'Enum class declaration'")
+case('kotlin', 'enum-entry-body-sees-the-enum-member', "a bare call in an enum entry's body is a member of the enum class, before a top-level function",
+     KTW, {'src/app/C.kt': 'package app\n\nenum class Dir {\n    UP {\n        override fun flip(): Dir = DOWN\n        fun note() = describe()\n    },\n    DOWN {\n        override fun flip(): Dir = UP\n    };\n    abstract fun flip(): Dir\n    fun describe(): String = "d"\n}\n\nfun describe(): String = "top"\n\nfun main() { println(Dir.UP.flip()) }\n'},
+     [('Dir.UP.note', 'calls', 'Dir.describe')], [('Dir.UP.note', 'calls', 'describe')],
+     source="declarations.md 'Enum class declaration'; 'Classifier declaration scopes'")
+case('kotlin', 'companion-inherited-member-through-class-name', "a member the companion object inherits is called through the class's name",
+     KTW, {'src/app/D.kt': 'package app\n\nopen class Base { fun greet(): String = "hi" }\nopen class Other { fun greet(): String = "other" }\n\nclass Reg {\n    companion object : Base() { fun make(): Reg = Reg() }\n}\n\nfun greet(): String = "top"\n\nfun main() { println(Reg.greet()); println(Reg.make()) }\n'},
+     [('main', 'calls', 'Base.greet')], [('main', 'calls', 'greet'), ('main', 'calls', 'Other.greet')],
+     source="declarations.md 'Class declaration' (companion object); overload-resolution.md 'Call with an explicit type receiver'")
+case('kotlin', 'typealias-constructor-call', '`Alias(args)` constructs the aliased class',
+     KTW, {'src/app/E.kt': 'package app\n\nopen class Shape(val sides: Int) { fun area(): Int = sides }\nclass Other(val sides: Int) { fun area(): Int = 0 }\n\ntypealias Poly = Shape\n\nfun main() { val p = Poly(4); println(p.area()) }\n'},
+     [('main', 'calls', 'Shape'), ('main', 'calls', 'Shape.area')], [('main', 'calls', 'Other.area')],
+     source="declarations.md 'Type alias'")
+case('kotlin', 'typealias-as-supertype', 'a class that extends a type alias inherits from the aliased class',
+     KTW, {'src/app/E.kt': 'package app\n\nopen class Shape(val sides: Int) { fun area(): Int = sides }\nclass Other(val sides: Int) { fun area(): Int = 0 }\n\ntypealias Poly = Shape\n\nclass Tri : Poly(3)\n\nfun main() { println(Tri().area()) }\n'},
+     [('Tri', 'inherits', 'Shape'), ('main', 'calls', 'Shape.area')], [('main', 'calls', 'Other.area')],
+     source="declarations.md 'Type alias'; 'Class declaration' (supertypes)")
+case('kotlin', 'inner-member-before-outer-member', "a bare call in an inner class is its own member before the outer class's and a top-level one",
+     KTW, {'src/app/F.kt': 'package app\n\nfun label(): String = "top"\n\nclass Outer {\n    fun label(): String = "outer"\n    inner class In {\n        fun label(): String = "inner"\n        fun show(): String = label()\n    }\n}\n\nfun main() { println(Outer().In().show()) }\n'},
+     [('Outer.In.show', 'calls', 'Outer.In.label')], [('Outer.In.show', 'calls', 'Outer.label'), ('Outer.In.show', 'calls', 'label')],
+     source="declarations.md 'Nested and inner classifiers'; overload-resolution.md 'Call without an explicit receiver' 2")
+case('kotlin', 'extension-property-getter-implicit-receiver', "inside an extension property's getter a bare call is the receiver's member, before a top-level function",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nfun find(): Int = 2\n\nval Repo.first: Int\n    get() = find()\n\nfun run(r: Repo): Int = r.first\n'},
+     [('first', 'calls', 'Repo.find')], [('first', 'calls', 'src/app/A.kt:find')],
+     source="declarations.md 'Extension property declaration'")
+case('kotlin', 'supertype-argument-sees-no-member', "a bare call in a supertype constructor's arguments is a top-level function, never the class's own member",
+     KTW, {'src/app/A.kt': 'package app\n\nopen class Base(val n: Int)\n\nfun make(): Int = 1\n\nclass Child : Base(make()) {\n    fun make(): Int = 2\n}\n'},
+     [('Child', 'calls', 'src/app/A.kt:make')], [('Child', 'calls', 'Child.make')],
+     source="declarations.md 'Classifier declaration scopes'")
+case('kotlin', 'delegation-overridden-member', "a member the class overrides is called as the class's own, not as the delegated interface's",
+     KTW, {'src/app/A.kt': 'package app\n\ninterface Greeter {\n    fun greet(): Int\n}\n\nclass Plain : Greeter {\n    override fun greet(): Int = 1\n}\n\nclass Loud(d: Greeter) : Greeter by d {\n    override fun greet(): Int = 2\n}\n\nfun run(l: Loud): Int = l.greet()\n'},
+     [('run', 'calls', 'Loud.greet')], [('run', 'calls', 'Plain.greet')],
+     source="declarations.md 'Inheritance delegation'")
+case('kotlin', 'kotlin-supertype-by-import', 'a supertype named in a class header is the imported one, not a namesake of another package',
+     KTW, {'src/lib/B.kt': 'package lib\n\nopen class Base\n\ninterface Named\n', 'src/other/B.kt': 'package other\n\nopen class Base\n\ninterface Named\n', 'src/app/A.kt': 'package app\n\nimport lib.Base\nimport lib.Named\n\nclass D : Base(), Named\n'},
+     [('D', 'inherits', 'src/lib/B.kt:Base'), ('D', 'implements', 'src/lib/B.kt:Named')], [('D', 'inherits', 'src/other/B.kt:Base'), ('D', 'implements', 'src/other/B.kt:Named')],
+     source="inheritance.md 'Classifier type inheritance'")
+case('kotlin', 'kotlin-inherited-through-interface-chain', 'a member of an interface is a member of the interfaces derived from it',
+     KTW, {'src/app/A.kt': 'package app\n\ninterface Top {\n    fun label(): String = "t"\n}\n\ninterface Mid : Top\n\nclass Other {\n    fun label(): String = "o"\n}\n\nfun run(m: Mid): String = m.label()\n'},
+     [('run', 'calls', 'Top.label')], [('run', 'calls', 'Other.label')],
+     source="inheritance.md 'Classifier type inheritance'")
+case('kotlin', 'kotlin-abstract-member-implemented', 'a call of an abstract member from a subclass that implements it is the implementation',
+     KTW, {'src/app/A.kt': 'package app\n\nabstract class Shape {\n    abstract fun area(): Int\n}\n\nclass Square : Shape() {\n    override fun area(): Int = 4\n\n    fun run(): Int = area()\n}\n'},
+     [('Square.run', 'calls', 'Square.area')], [('Square.run', 'calls', 'Shape.area')],
+     source="inheritance.md 'Abstract classes'")
+case('kotlin', 'kotlin-different-signature-is-no-override', "a same-named member with another signature does not hide the base's: the call chooses by its arguments",
+     KTW, {'src/app/A.kt': 'package app\n\nopen class Base {\n    open fun f(x: Int): Int = 1\n}\n\nclass D : Base() {\n    fun f(x: String): Int = 2\n}\n\nfun run(d: D): Int = d.f(1)\n'},
+     [('run', 'calls', 'Base.f')], [('run', 'calls', 'D.f')],
+     source="inheritance.md 'Matching and subsumption of declarations'; 'Overriding' (Note: does not subsume it, normal overloading rules)")
+case('kotlin', 'kotlin-override-keeps-other-overload', "overriding one overload leaves the base's other overload inherited",
+     KTW, {'src/app/A.kt': 'package app\n\nopen class Base {\n    open fun f(x: Int): Int = 1\n\n    open fun f(x: String): Int = 2\n}\n\nclass D : Base() {\n    override fun f(x: Int): Int = 3\n}\n\nfun run(d: D): Int = d.f("s")\n'},
+     [('run', 'calls', 'src/app/A.kt:Base.f@6')], [('run', 'calls', 'src/app/A.kt:D.f@10'), ('run', 'calls', 'src/app/A.kt:Base.f@4')],
+     source="inheritance.md 'Matching and subsumption of declarations', 'Inheriting'")
+case('kotlin', 'kotlin-private-member-not-inherited', 'a private member of the superclass is not inherited: the name in the subclass means the top-level function',
+     KTW, {'src/app/A.kt': 'package app\n\nfun helper(): Int = 1\n\nopen class Base {\n    private fun helper(): Int = 2\n}\n\nclass D : Base() {\n    fun run(): Int = helper()\n}\n'},
+     [('D.run', 'calls', 'helper')], [('D.run', 'calls', 'Base.helper')],
+     source="inheritance.md 'Inheriting'")
+case('kotlin', 'kotlin-inherited-member-not-overridden', "a base member the derived class does not override is still the base's, reached through the derived type",
+     KTW, {'src/app/A.kt': 'package app\n\nopen class Base {\n    open fun m(): Int = 1\n\n    fun n(): Int = 2\n}\n\nclass D : Base() {\n    override fun m(): Int = 3\n}\n\nfun run(d: D): Int = d.n()\n'},
+     [('run', 'calls', 'Base.n')], [('run', 'calls', 'D.m')],
+     source="inheritance.md 'Inheriting'")
+case('kotlin', 'kotlin-class-member-over-interface-abstract', "the superclass's member, not the superinterface's abstract one, is what the subclass inherits",
+     KTW, {'src/app/A.kt': 'package app\n\nopen class Base {\n    open fun m(): Int = 1\n}\n\ninterface Named {\n    fun m(): Int\n}\n\nclass D : Base(), Named {\n    fun run(): Int = m()\n}\n'},
+     [('D.run', 'calls', 'Base.m')], [('D.run', 'calls', 'Named.m')],
+     source="inheritance.md 'Inheriting'")
+case('kotlin', 'kotlin-override-wins-over-base', 'an unqualified call in a subclass that overrides m is the override',
+     KTW, {'src/app/A.kt': 'package app\n\nopen class Base {\n    open fun m(): Int = 1\n}\n\nclass D : Base() {\n    override fun m(): Int = 2\n\n    fun run(): Int = m()\n}\n'},
+     [('D.run', 'calls', 'D.m')], [('D.run', 'calls', 'Base.m')],
+     source="inheritance.md 'Overriding'")
+case('kotlin', 'kotlin-override-through-derived-type', "d.m() with d: D is D's override",
+     KTW, {'src/app/A.kt': 'package app\n\nopen class Base {\n    open fun m(): Int = 1\n}\n\nclass D : Base() {\n    override fun m(): Int = 2\n}\n\nfun run(d: D): Int = d.m()\n'},
+     [('run', 'calls', 'D.m')], [('run', 'calls', 'Base.m')],
+     source="inheritance.md 'Overriding'")
+case('kotlin', 'kotlin-overridden-property', 'd.size of an overriding property is D.size',
+     KTW, {'src/app/A.kt': 'package app\n\nopen class Base {\n    open val size: Int = 1\n}\n\nclass D : Base() {\n    override val size: Int = 2\n}\n\nfun run(d: D): Int = d.size\n'},
+     [('run', 'reads', 'D.size')], [('run', 'reads', 'Base.size')],
+     source="inheritance.md 'Overriding'")
+case('kotlin', 'kotlin-super-of-class-over-abstract-interface', 'unqualified super.f() among two supertypes is the one with a concrete f',
+     KTW, {'src/app/A.kt': 'package app\n\ninterface A {\n    fun f(): Int = 1\n}\n\ninterface B {\n    fun f(): Int\n}\n\nclass C : A, B {\n    override fun f(): Int = super.f()\n}\n'},
+     [('C.f', 'calls', 'A.f')], [('C.f', 'calls', 'B.f')],
+     source='FIR calls/SuperCalls.kt resolveSupertypesByMembers')
+case('kotlin', 'kotlin-generic-supertype-argument', 'a member inherited from Holder<Item> has type Item',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Item {\n    fun size(): Int = 1\n}\n\nclass Other {\n    fun size(): Int = 2\n}\n\nopen class Holder<T>(val value: T)\n\nclass ItemHolder(i: Item) : Holder<Item>(i)\n\nfun run(h: ItemHolder): Int = h.value.size()\n'},
+     [('run', 'calls', 'Item.size')], [('run', 'calls', 'Other.size')],
+     source="type-system.md 'Parameterized classifier types'")
+case('kotlin', 'kotlin-type-parameter-only-in-its-declaration', 'outside class Box<T>, the name T is the top-level class T',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Item {\n    fun size(): Int = 1\n}\n\nclass T {\n    fun size(): Int = 2\n}\n\nclass Box<T : Item>(val held: T)\n\nfun run(t: T): Int = t.size()\n'},
+     [('run', 'calls', 'T.size')], [('run', 'calls', 'Item.size')],
+     source="type-system.md 'Type parameters'")
+case('kotlin', 'kotlin-class-type-parameter-bound', 'inside Box<Item : Other> the type Item is the parameter, bounded by Other',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Item {\n    fun size(): Int = 1\n}\n\nclass Other {\n    fun size(): Int = 2\n}\n\nclass Box<Item : Other>(val held: Item) {\n    fun run(): Int = held.size()\n}\n'},
+     [('Box.run', 'calls', 'Other.size')], [('Box.run', 'calls', 'Item.size')],
+     source="type-system.md 'Type parameters'")
+case('kotlin', 'kotlin-bounds-in-where-clause', "a value of type T with two bounds has both bounds' members",
+     KTW, {'src/app/A.kt': 'package app\n\ninterface Named {\n    fun name(): String\n}\n\ninterface Sized {\n    fun size(): Int\n}\n\nclass Other {\n    fun size(): Int = 0\n\n    fun name(): String = "o"\n}\n\nfun <T> run(t: T): Int where T : Named, T : Sized = t.name().length + t.size()\n'},
+     [('run', 'calls', 'Named.name'), ('run', 'calls', 'Sized.size')], [('run', 'calls', 'Other.name'), ('run', 'calls', 'Other.size')],
+     source="type-system.md 'Type parameters'")
+case('kotlin', 'kotlin-bound-is-another-type-parameter', "for <T : Item, U : T> a U value has Item's members",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Item {\n    fun size(): Int = 1\n}\n\nclass Other {\n    fun size(): Int = 2\n}\n\nfun <T : Item, U : T> run(u: U): Int = u.size()\n'},
+     [('run', 'calls', 'Item.size')], [('run', 'calls', 'Other.size')],
+     source="type-system.md 'Type parameters'")
+case('kotlin', 'kotlin-function-type-parameter-bound', "in fun <T : Item> run(t: T), t.size() is Item's, not the class T's",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Item {\n    fun size(): Int = 1\n}\n\nclass T {\n    fun size(): Int = 2\n}\n\nfun <T : Item> run(t: T): Int = t.size()\n'},
+     [('run', 'calls', 'Item.size')], [('run', 'calls', 'T.size')],
+     source="type-system.md 'Function type parameters'")
+case('kotlin', 'kotlin-inherited-nested-class', 'Helper() in a subclass is the nested Base.Helper, not the top-level Helper',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Helper {\n    fun go(): Int = 1\n}\n\nopen class Base {\n    class Helper {\n        fun go(): Int = 2\n    }\n}\n\nclass D : Base() {\n    fun run(): Int = Helper().go()\n}\n'},
+     [('D.run', 'calls', 'Base.Helper.go')], [('D.run', 'calls', 'src/app/A.kt:Helper.go')],
+     source='FIR scopes (static scope of supertypes); scoping.md')
+case('kotlin', 'kotlin-implicit-any-member-beats-top-level', "A class's implicit superclass kotlin.Any gives it hashCode(); an unqualified hashCode() in the class is that member, not the project's top-level hashCode.",
+     KTW, {'src/app/A.kt': 'package app\n\nfun hashCode(): Int = 1\n\nclass Box {\n    fun key(): Int = hashCode()\n}\n'},
+     [], [('Box.key', 'calls', 'hashCode')],
+     source="inheritance.md 'Classifier type inheritance'; the implicit member scope of kotlin.Any")
+case('kotlin', 'kotlin-override-constructor-property', 'A primary-constructor `override val size` replaces Base.size for a value typed by the derived class.',
+     KTW, {'src/app/B.kt': 'package app\n\nopen class Base {\n    open val size: Int = 0\n}\n\nclass Impl(override val size: Int) : Base()\n\nfun total(i: Impl): Int = i.size\n'},
+     [('total', 'reads', 'Impl.size')], [('total', 'reads', 'Base.size')],
+     source="inheritance.md 'Overriding'")
+case('kotlin', 'kotlin-property-and-function-of-one-name-dont-match', 'A property and a function of one name are different kinds: the call means the inherited function and the plain name the property, never the top-level function.',
+     KTW, {'src/app/A.kt': 'package app\n\nopen class Base {\n    fun size(): Int = 1\n}\n\nclass Sub : Base() {\n    val size: Int = 2\n    fun use(): Int = size() + size\n}\n\nfun size(): Int = 3\n'},
+     [('Sub.use', 'calls', 'Base.size'), ('Sub.use', 'reads', 'Sub.size')], [('Sub.use', 'calls', 'size'), ('Sub.use', 'calls', 'Sub.size')],
+     source="inheritance.md 'Matching and subsumption of declarations' (same name, same kind)")
+case('kotlin', 'inner-receiver-first', "a name called in an inner class is its own member before the outer class's",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Outer {\n    fun f(): Int = 1\n\n    inner class In {\n        fun f(): Int = 2\n\n        fun run(): Int = f()\n    }\n}\n'},
+     [('Outer.In.run', 'calls', 'Outer.In.f')], [('Outer.In.run', 'calls', 'Outer.f')],
+     source="kotlin-spec overload-resolution.md 'Receivers' (receivers of the most inner scope have higher priority)")
+case('kotlin', 'outer-receiver-before-top-level', "an inner class calls the outer class's member before a top-level function of the name",
+     KTW, {'src/app/A.kt': 'package app\n\nfun f(): Int = 0\n\nclass Outer {\n    fun f(): Int = 1\n\n    inner class In {\n        fun run(): Int = f()\n    }\n}\n'},
+     [('Outer.In.run', 'calls', 'Outer.f')], [('Outer.In.run', 'calls', 'src/app/A.kt:f')],
+     source="kotlin-spec overload-resolution.md 'Receivers' (an outer class's this is an implicit receiver of its inner scopes); 'Call without an explicit receiver' (2 before 3)")
+case('kotlin', 'extension-receiver-is-this', 'a bare call in an extension function is a member of its receiver type before a top-level function',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun find(): Int = 3\n\nfun Repo.go(): Int = find()\n'},
+     [('go', 'calls', 'Repo.find')], [('go', 'calls', 'src/app/A.kt:find'), ('go', 'calls', 'Other.find')],
+     source="kotlin-spec overload-resolution.md 'Receivers' (if a function is an extension, the this of the extension is an implicit receiver inside it)")
+case('kotlin', 'nested-with-innermost', "in nested with blocks a bare call is the innermost receiver's member",
+     KTW, {'src/app/A.kt': 'package app\n\nclass A {\n    fun f(): Int = 1\n}\n\nclass B {\n    fun f(): Int = 2\n}\n\nfun run(a: A, b: B): Int = with(a) { with(b) { f() } }\n'},
+     [('run', 'calls', 'B.f')], [('run', 'calls', 'A.f')],
+     source="kotlin-spec overload-resolution.md 'Receivers' (innermost implicit receiver first, the default implicit receiver)")
+case('kotlin', 'this-before-companion', 'a member of the class is called before a companion member of the same name',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Job {\n    companion object {\n        fun h(): Int = 1\n    }\n\n    fun h(): Int = 2\n\n    fun run(): Int = h()\n}\n'},
+     [('Job.run', 'calls', 'src/app/A.kt:Job.h@8')], [('Job.run', 'calls', 'src/app/A.kt:Job.h@5')],
+     source="kotlin-spec overload-resolution.md 'Receivers' (the implicit this has higher priority than the current class companion object receiver)")
+case('kotlin', 'companion-before-superclass-companion', "a companion member of the class is called before the superclass's companion member",
+     KTW, {'src/app/A.kt': 'package app\n\nopen class Base {\n    companion object {\n        fun make(): Int = 1\n    }\n}\n\nclass Child : Base() {\n    companion object {\n        fun make(): Int = 2\n    }\n\n    fun run(): Int = make()\n}\n'},
+     [('Child.run', 'calls', 'Child.make')], [('Child.run', 'calls', 'Base.make')],
+     source="kotlin-spec overload-resolution.md 'Receivers' (the current class companion receiver before any superclass companion)")
+case('kotlin', 'labeled-this', "this@Outer.f() is the outer class's f, not the inner class's",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Outer {\n    fun f(): Int = 1\n\n    inner class In {\n        fun f(): Int = 2\n\n        fun run(): Int = this@Outer.f()\n    }\n}\n'},
+     [('Outer.In.run', 'calls', 'Outer.f')], [('Outer.In.run', 'calls', 'Outer.In.f')],
+     source="kotlin-spec overload-resolution.md 'Receivers' (other available receivers may be accessed using labeled this-expressions)")
+case('kotlin', 'member-extension-through-with', "y.foo() inside with(x) is the member extension of x's class, not another class's",
+     KTW, {'src/app/A.kt': 'package app\n\ninterface Y\n\nclass X {\n    fun Y.foo(): Int = 1\n}\n\nclass Z {\n    fun Y.foo(): Int = 2\n}\n\nfun run(x: X, y: Y): Int = with(x) { y.foo() }\n'},
+     [('run', 'calls', 'X.foo')], [('run', 'calls', 'Z.foo')],
+     source="kotlin-spec overload-resolution.md 'Receivers' (a member extension: dispatch receiver implicit, extension receiver explicit: with (x) { y.foo() })")
+case('kotlin', 'qualified-package-call', "util.f() is package util's f, not the caller's package f",
+     KTW, {'src/util/U.kt': 'package util\n\nfun f(): Int = 1\n', 'src/app/A.kt': 'package app\n\nfun f(): Int = 2\n\nfun run(): Int = util.f()\n'},
+     [('run', 'calls', 'src/util/U.kt:f')], [('run', 'calls', 'src/app/A.kt:f')],
+     source="kotlin-spec overload-resolution.md 'Fully-qualified call' (P.n() names the top-level callables of package P)")
+case('kotlin', 'scope-before-specificity', 'a member taking Any is called before a top-level function taking String',
+     KTW, {'src/app/A.kt': 'package app\n\nfun w(s: String): Int = 2\n\nclass Job {\n    fun w(o: Any): Int = 1\n\n    fun run(): Int = w("x")\n}\n'},
+     [('Job.run', 'calls', 'Job.w')], [('Job.run', 'calls', 'src/app/A.kt:w')],
+     source="kotlin-spec overload-resolution.md 'The forms of call-expression' (the overload candidates are picked before the most specific function is chosen)")
+case('kotlin', 'inapplicable-member-falls-through', 'a member that does not accept the arguments is passed over for the top-level function',
+     KTW, {'src/app/A.kt': 'package app\n\nfun w(s: String): Int = 2\n\nclass Job {\n    fun w(n: Int): Int = 1\n\n    fun run(): Int = w("x")\n}\n'},
+     [('Job.run', 'calls', 'src/app/A.kt:w')], [('Job.run', 'calls', 'Job.w')],
+     source="kotlin-spec overload-resolution.md 'Call without an explicit receiver' (the first set which contains any applicable callable is picked)")
+case('kotlin', 'factory-function-named-as-class', 'Cfg("abc") is the factory function and Cfg(1) the constructor',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Cfg(val n: Int)\n\nfun Cfg(s: String): Cfg = Cfg(s.length)\n\nfun run(): Cfg = Cfg("abc")\n\nfun run2(): Cfg = Cfg(1)\n'},
+     [('run', 'calls', 'src/app/A.kt:Cfg@5'), ('run2', 'calls', 'src/app/A.kt:Cfg@3')], [('run', 'calls', 'src/app/A.kt:Cfg@3'), ('run2', 'calls', 'src/app/A.kt:Cfg@5')],
+     source='FIR calls/ConstructorProcessing.kt (processFunctionsAndConstructorsByName: the constructors of the class and the functions of the name are one set, chosen by arguments)')
+case('kotlin', 'import-alias-constructor', 'import box.Crate as Cr makes Cr(1) the constructor, ahead of a same-package function Cr',
+     KTW, {'src/box/B.kt': 'package box\n\nclass Crate(val n: Int)\n', 'src/app/A.kt': 'package app\n\nimport box.Crate as Cr\n\nfun Cr(n: Int): Int = n\n\nfun run(): Any = Cr(1)\n'},
+     [('run', 'calls', 'src/box/B.kt:Crate')], [('run', 'calls', 'src/app/A.kt:Cr')],
+     source="kotlin-spec overload-resolution.md 'Callables and invoke convention' (a constructor imported as another name is a callable of that name)")
+case('kotlin', 'object-invoke', "Maker(1) of an object is Maker's operator invoke",
+     KTW, {'src/app/A.kt': 'package app\n\nobject Maker {\n    operator fun invoke(n: Int): Int = n\n}\n\nclass Other {\n    operator fun invoke(n: Int): Int = n + 1\n}\n\nfun run(): Int = Maker(1)\n'},
+     [('run', 'calls', 'Maker.invoke')], [('run', 'calls', 'Other.invoke')],
+     source="kotlin-spec overload-resolution.md 'Callables and invoke convention' (an object named X is a property-like callable: X(a) is X.invoke(a))")
+case('kotlin', 'companion-invoke', "Shape(3) of an interface is its companion's operator invoke, not a constructor",
+     KTW, {'src/app/A.kt': 'package app\n\ninterface Shape {\n    fun area(): Int\n\n    companion object {\n        operator fun invoke(n: Int): Shape = object : Shape {\n            override fun area(): Int = n\n        }\n    }\n}\n\nfun run(): Shape = Shape(3)\n'},
+     [('run', 'calls', 'Shape.invoke')], [('run', 'calls', 'Shape')],
+     source="kotlin-spec overload-resolution.md 'Callables and invoke convention' (the companion object of a classifier named X is a callable; an interface has no constructor)")
+case('kotlin', 'invoke-on-value', "g(1) on a typed value is its class's invoke",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Greeter {\n    operator fun invoke(n: Int): Int = n\n}\n\nclass Other {\n    operator fun invoke(n: Int): Int = n + 1\n}\n\nfun run(g: Greeter): Int = g(1)\n'},
+     [('run', 'calls', 'Greeter.invoke')], [('run', 'calls', 'Other.invoke')],
+     source="kotlin-spec overload-resolution.md 'Callables and invoke convention' (a call of a value is its operator invoke)")
+case('kotlin', 'this-invoke', 'this() in a class with operator invoke calls it',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Box {\n    operator fun invoke(): Int = 1\n\n    fun run(): Int = this()\n}\n\nclass Other {\n    operator fun invoke(): Int = 2\n}\n'},
+     [('Box.run', 'calls', 'Box.invoke')], [('Box.run', 'calls', 'Other.invoke')],
+     source="kotlin-spec overload-resolution.md 'Callables and invoke convention' (this(Y0, ...) is this.invoke(Y0, ...))")
+case('kotlin', 'member-property-invoke-before-extension', 'b.f() on a member property of function type is the property, not an extension function f',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Box(val f: () -> Int)\n\nfun Box.f(): Int = 2\n\nfun run(b: Box): Int = b.f()\n'},
+     [('run', 'reads', 'Box.f')], [('run', 'calls', 'src/app/A.kt:f')],
+     source="kotlin-spec overload-resolution.md 'Callables and invoke convention' (a member property-like callable with a member invoke is a member callable); 'Call with an explicit receiver' (1. member callables before extensions)")
+case('kotlin', 'member-function-before-property-invoke', 'h() with a member function h and a constructor property h of function type is the function',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Job(val h: () -> Int) {\n    fun h(): Int = 1\n\n    fun run(): Int = h()\n}\n'},
+     [('Job.run', 'calls', 'src/app/A.kt:Job.h@4')], [('Job.run', 'reads', 'src/app/A.kt:Job.h@3'), ('Job.run', 'calls', 'src/app/A.kt:Job.h@3')],
+     source="FIR tower/TowerGroup.kt (InvokeResolvePriority: a regular call at a tower group wins over an invoke on a variable of that group); kotlin-spec 'c-level partition'")
+case('kotlin', 'function-before-property-invoke', 'handler() with a top-level function and a top-level function-typed val of that name is the function',
+     KTW, {'src/app/A.kt': 'package app\n\nfun handler(): Int = 1\n\nval handler: () -> Int = { 2 }\n\nfun run(): Int = handler()\n'},
+     [('run', 'calls', 'src/app/A.kt:handler@3')], [('run', 'reads', 'src/app/A.kt:handler@5'), ('run', 'calls', 'src/app/A.kt:handler@5')],
+     source="kotlin-spec overload-resolution.md 'c-level partition' (functions before properties with invoke); FIR tower/TowerGroup.kt InvokeResolvePriority (NONE before COMMON_INVOKE)")
+case('kotlin', 'member-extension-before-package-extension', "y.foo() in a class that declares a member extension foo is that, not the package's extension foo",
+     KTW, {'src/app/A.kt': 'package app\n\ninterface Y\n\nclass X {\n    fun Y.foo(): Int = 1\n\n    fun bar(y: Y): Int = y.foo()\n}\n\nfun Y.foo(): Int = 2\n'},
+     [('X.bar', 'calls', 'X.foo')], [('X.bar', 'calls', 'src/app/A.kt:foo')],
+     source="kotlin-spec overload-resolution.md 'Call with an explicit receiver' (2. extensions in the current scope, with each implicit receiver as dispatch receiver, before 4. the package scope)")
+case('kotlin', 'package-extension-before-star-extension', "r.size() is the package's extension, not the star-imported one",
+     KTW, {'src/lib/L.kt': 'package lib\n\nclass Repo\n\nfun Repo.size(): Int = 1\n', 'src/app/A.kt': 'package app\n\nimport lib.*\n\nfun Repo.size(): Int = 2\n\nfun run(r: Repo): Int = r.size()\n'},
+     [('run', 'calls', 'src/app/A.kt:size')], [('run', 'calls', 'src/lib/L.kt:size')],
+     source="kotlin-spec overload-resolution.md 'Call with an explicit receiver' (4. extensions declared in the package scope, 5. star-imported ones)")
+case('kotlin', 'package-extension-before-default-import', "xs.sum() with a package extension of the name is the project's, not the library's",
+     KTW, {'src/app/A.kt': 'package app\n\nfun List<Int>.sum(): Int = 0\n\nfun run(xs: List<Int>): Int = xs.sum()\n'},
+     [('run', 'calls', 'sum')], [],
+     source="kotlin-spec overload-resolution.md 'Call with an explicit receiver' (4. extensions declared in the package scope before 6. implicitly imported ones)")
+case('kotlin', 'most-specific-extension-receiver', 'd.name() on a Dog is the extension of Dog, not of Animal',
+     KTW, {'src/app/A.kt': 'package app\n\nopen class Animal\n\nclass Dog : Animal()\n\nfun Animal.name(): Int = 1\n\nfun Dog.name(): Int = 2\n\nfun run(d: Dog): Int = d.name()\n'},
+     [('run', 'calls', 'src/app/A.kt:name@9')], [('run', 'calls', 'src/app/A.kt:name@7')],
+     source="kotlin-spec overload-resolution.md 'Call with an explicit receiver' (extensions of the type or any supertype), 'Choosing the most specific candidate'")
+case('kotlin', 'companion-extension', "Maker.build() on the type is the companion's extension, not an extension of Maker's instances",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Maker {\n    companion object\n}\n\nfun Maker.build(): Int = 1\n\nfun Maker.Companion.build(): Int = 2\n\nfun run(): Int = Maker.build()\n'},
+     [('run', 'calls', 'src/app/A.kt:build@9')], [('run', 'calls', 'src/app/A.kt:build@7')],
+     source="kotlin-spec overload-resolution.md 'Call with an explicit type receiver' (3. the sets of T.f() where T is the companion object); FIR calls/CompanionExtensionPolicy.kt")
+case('kotlin', 'abstract-not-super-candidate', 'super.f() with an abstract f in an interface and a concrete f in the class is the concrete one',
+     KTW, {'src/app/A.kt': 'package app\n\ninterface A {\n    fun f(): Int\n}\n\nopen class B {\n    open fun f(): Int = 1\n}\n\nclass C : B(), A {\n    override fun f(): Int = super.f()\n}\n'},
+     [('C.f', 'calls', 'B.f')], [('C.f', 'calls', 'A.f')],
+     source="kotlin-spec overload-resolution.md 'Call with an explicit super-form receiver' (abstract callables are not valid candidates)")
+case('kotlin', 'local-extension-lambda-property', 'j.double() with a local val of extension function type is that val, not the package extension function',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Job\n\nfun Job.double(): Int = 1\n\nfun run(j: Job): Int {\n    val double: Job.() -> Int = { 2 }\n    return j.double()\n}\n'},
+     [], [('run', 'calls', 'src/app/A.kt:double')],
+     source="FIR tower/FirInvokeResolveTowerExtension.kt (enqueueResolveForExplicitReceiver: a local variable of extension function type called with an explicit receiver); kotlin-spec 'Call with an explicit receiver' (2. local extension callables)")
+case('kotlin', 'local-value-before-object', "a.f() where the parameter a shadows an object a is the parameter's type's f",
+     KTW, {'src/app/A.kt': 'package app\n\nobject a {\n    fun f(): Int = 1\n}\n\nclass B {\n    fun f(): Int = 2\n}\n\nfun run(a: B): Int = a.f()\n'},
+     [('run', 'calls', 'B.f')], [('run', 'calls', 'a.f')],
+     source='FIR tower/TowerGroup.kt (QualifierOrClassifier and QualifierValue groups: the head of a.f() is the parameter, not the object of that name; checked on kotlinc 2.2)')
+case('kotlin', 'infix-filter-before-member', 'r upTo 10 is the infix extension when the member upTo is not infix',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Range {\n    fun upTo(hi: Int): Int = hi\n}\n\ninfix fun Range.upTo(hi: Int): Int = hi + 1\n\nfun span(r: Range): Int = r upTo 10\n'},
+     [('span', 'calls', 'src/app/A.kt:upTo')], [('span', 'calls', 'Range.upTo')],
+     source="kotlin-spec overload-resolution.md 'Infix function call' (only callables with the infix modifier are considered, before the candidate sets are built)")
+case('kotlin', 'operator-filter-before-member', 'a + b is the operator extension when the member plus is not an operator',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Money(val cents: Int) {\n    fun plus(o: Money): Money = Money(cents + o.cents)\n}\n\noperator fun Money.plus(o: Money): Money = Money(cents + o.cents + 1000)\n\nfun total(a: Money, b: Money): Money = a + b\n'},
+     [('total', 'calls', 'src/app/A.kt:plus')], [('total', 'calls', 'Money.plus')],
+     source="kotlin-spec overload-resolution.md 'Operator call' (only functions with the operator modifier are considered, before the candidate sets are built)")
+case('kotlin', 'contains-operator', "1 in b calls contains of b's type",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Bag {\n    operator fun contains(n: Int): Boolean = true\n}\n\nclass Other {\n    operator fun contains(n: Int): Boolean = false\n}\n\nfun has(b: Bag): Boolean = 1 in b\n'},
+     [('has', 'calls', 'Bag.contains')], [('has', 'calls', 'Other.contains')],
+     source="kotlin-spec overload-resolution.md 'Operator call'; operators.md (a in b is b.contains(a))")
+case('kotlin', 'compare-operator', "a < b calls compareTo of a's type",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Ver(val n: Int) {\n    operator fun compareTo(o: Ver): Int = n - o.n\n}\n\nclass Other {\n    operator fun compareTo(o: Other): Int = 0\n}\n\nfun older(a: Ver, b: Ver): Boolean = a < b\n'},
+     [('older', 'calls', 'Ver.compareTo')], [('older', 'calls', 'Other.compareTo')],
+     source="kotlin-spec overload-resolution.md 'Operator call'; operators.md (a < b is a.compareTo(b) < 0)")
+case('kotlin', 'plus-assign-operator', "a += 1 calls plusAssign of a's type",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Acc {\n    operator fun plusAssign(n: Int) {}\n}\n\nclass Other {\n    operator fun plusAssign(n: Int) {}\n}\n\nfun add(a: Acc) {\n    a += 1\n}\n'},
+     [('add', 'calls', 'Acc.plusAssign')], [('add', 'calls', 'Other.plusAssign')],
+     source="kotlin-spec overload-resolution.md 'Operator call' (operator-form assignments are operator calls)")
+case('kotlin', 'for-loop-iterator', "for (x in b) calls iterator of b's type",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Bag {\n    operator fun iterator(): Iterator<Int> = listOf(1).iterator()\n}\n\nclass Other {\n    operator fun iterator(): Iterator<Int> = listOf(2).iterator()\n}\n\nfun total(b: Bag): Int {\n    var s = 0\n    for (x in b) s += x\n    return s\n}\n'},
+     [('total', 'calls', 'Bag.iterator')], [('total', 'calls', 'Other.iterator')],
+     source="kotlin-spec overload-resolution.md 'Operator call' (for-loop iteration conventions are operator calls)")
+case('kotlin', 'delegated-property', 'val x by Slot() calls Slot.getValue',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Slot {\n    operator fun getValue(t: Any?, p: Any?): Int = 1\n}\n\nclass Other {\n    operator fun getValue(t: Any?, p: Any?): Int = 2\n}\n\nclass Holder {\n    val x: Int by Slot()\n}\n'},
+     [('Holder.x', 'calls', 'Slot.getValue')], [('Holder.x', 'calls', 'Other.getValue')],
+     source="kotlin-spec overload-resolution.md 'Operator call' (property delegation is an operator call: getValue)")
+case('kotlin', 'invoke-on-call-result', 'make()(1) calls make, then the invoke of what it returns',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Greeter {\n    operator fun invoke(n: Int): Int = n\n}\n\nclass Other {\n    operator fun invoke(n: Int): Int = n + 1\n}\n\nfun make(): Greeter = Greeter()\n\nfun run(): Int = make()(1)\n'},
+     [('run', 'calls', 'Greeter.invoke'), ('run', 'calls', 'make')], [('run', 'calls', 'Other.invoke')],
+     source="kotlin-spec overload-resolution.md 'Call without an explicit receiver' (a left-hand side that is no simple path is handled as (a + b).invoke(42))")
+case('kotlin', 'inner-local-function-first', "f() in a nested block is the inner block's local function",
+     KTW, {'src/app/A.kt': 'package app\n\nfun run(): Int {\n    fun f(): Int = 1\n    if (true) {\n        fun f(): Int = 2\n        return f()\n    }\n    return f()\n}\n'},
+     [('run', 'calls', 'src/app/A.kt:run.f@6')], [('run', 'calls', 'src/app/A.kt:run.f@4')],
+     source="kotlin-spec overload-resolution.md 'Call without an explicit receiver' (1. local callables ordered by the size of the scope, smallest first); FIR tower/TowerGroup.kt (Local(depth))")
+case('kotlin', 'local-function-before-local-class-member', "f() in a local class's method is the enclosing function's local f before the class's own member f",
+     KTW, {'src/app/A.kt': 'package app\n\nfun go(): Int {\n    fun f(): Int = 1\n    class L {\n        fun f(): Int = 2\n\n        fun run(): Int = f()\n    }\n    return L().run()\n}\n'},
+     [('go.L.run', 'calls', 'go.f')], [('go.L.run', 'calls', 'go.L.f')],
+     source="kotlin-spec overload-resolution.md 'Call without an explicit receiver' (1. local callables of the scope and its upwards-linked scopes, before the implicit receivers); FIR tower/TowerGroup.kt (Local before Implicit at any depth)")
+case('kotlin', 'local-lambda-before-member', 'f() with a local val f of function type is the local, not the method f',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Job {\n    fun f(): Int = 1\n\n    fun run(): Int {\n        val f = { 2 }\n        return f()\n    }\n}\n'},
+     [], [('Job.run', 'calls', 'src/app/A.kt:Job.f')],
+     source="kotlin-spec overload-resolution.md 'Call without an explicit receiver' (1. local callables, property-like ones included, before implicit receivers)")
+case('kotlin', 'extension-on-implicit-receiver-before-top-level', 'f() in a method with an extension Job.f is the extension, not the top-level f',
+     KTW, {'src/app/A.kt': 'package app\n\nfun f(): Int = 0\n\nclass Job {\n    fun run(): Int = f()\n}\n\nfun Job.f(): Int = 1\n'},
+     [('Job.run', 'calls', 'src/app/A.kt:f@9')], [('Job.run', 'calls', 'src/app/A.kt:f@3')],
+     source="kotlin-spec overload-resolution.md 'Call without an explicit receiver' (2. each implicit receiver as the explicit one, extensions included, before 3. top-level functions)")
+case('kotlin', 'imported-class-before-package-function', 'Crate() with an imported class Crate and a package function Crate is the constructor',
+     KTW, {'src/box/B.kt': 'package box\n\nclass Crate(val n: Int = 0)\n', 'src/app/A.kt': 'package app\n\nimport box.Crate\n\nfun Crate(): Int = 5\n\nfun run(): Any = Crate()\n'},
+     [('run', 'calls', 'src/box/B.kt:Crate')], [('run', 'calls', 'src/app/A.kt:Crate')],
+     source="kotlin-spec overload-resolution.md 'Call without an explicit receiver' (3a. explicitly imported callables, constructors included, before 3b. the same package); 'Callables and invoke convention' (a constructor is a callable named as its type)")
+case('kotlin', 'named-argument-filters-scope', 'w(b = 1) skips the member w(a) for the top-level w(b)',
+     KTW, {'src/app/A.kt': 'package app\n\nfun w(b: Int): Int = 2\n\nclass Log {\n    fun w(a: Int): Int = 1\n\n    fun run(): Int = w(b = 1)\n}\n'},
+     [('Log.run', 'calls', 'src/app/A.kt:w')], [('Log.run', 'calls', 'Log.w')],
+     source="kotlin-spec overload-resolution.md 'Call with named parameters' (sets are filtered to callables with the named parameters before the set is picked)")
+case('kotlin', 'trailing-lambda-picks-overload', 'l.w(1) { 2 } is the overload with a function as last parameter',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Log {\n    fun w(n: Int, body: () -> Int): Int = body()\n\n    fun w(n: Int, m: Int): Int = m\n}\n\nfun run(l: Log): Int = l.w(1) { 2 }\n'},
+     [('run', 'calls', 'src/app/A.kt:Log.w@4')], [('run', 'calls', 'src/app/A.kt:Log.w@6')],
+     source="kotlin-spec overload-resolution.md 'Call with trailing lambda expressions' (the lambda is the last argument, as f(1, 2, body = { g() }))")
+case('kotlin', 'type-arguments-pick-generic', 'b.get<Int>("x") is the generic get, not the more specific non-generic one',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Box {\n    fun <T> get(x: Any): Int = 1\n\n    fun get(x: String): Int = 2\n}\n\nfun run(b: Box): Int = b.get<Int>("x")\n'},
+     [('run', 'calls', 'src/app/A.kt:Box.get@4')], [('run', 'calls', 'src/app/A.kt:Box.get@6')],
+     source="kotlin-spec overload-resolution.md 'Call with specified type parameters' (sets are filtered to callables with exactly that number of type parameters)")
+case('kotlin', 'delegating-constructor', 'constructor() : super("abc") calls Base\'s secondary constructor',
+     KTW, {'src/app/A.kt': 'package app\n\nopen class Base(val n: Int) {\n    constructor(s: String) : this(s.length)\n}\n\nclass Other(val n: Int)\n\nclass Child : Base {\n    constructor() : super("abc")\n}\n'},
+     [('Child.constructor', 'calls', 'Base.constructor')], [('Child.constructor', 'calls', 'Base')],
+     source='FIR tower/FirTowerResolver.kt (runResolverForDelegatingConstructor: super(...) and this(...) resolve among the constructors of the constructed type)')
+case('kotlin', 'nested-class-before-top-level-constructor', "Box(1) inside Outer is the nested class's constructor, not the top-level class's",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Box(val n: Int)\n\nclass Outer {\n    class Box(val m: Int)\n\n    fun run(): Int = Box(1).m\n}\n'},
+     [('Outer.run', 'calls', 'Outer.Box')], [('Outer.run', 'calls', 'src/app/A.kt:Box')],
+     source="FIR calls/ConstructorProcessing.kt (getFirstClassifierOrNull: the nearest scope's classifier of the name)")
+case('kotlin', 'local-class-constructor', "Box(1) after a local class Box is the local class's constructor",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Box(val n: Int)\n\nfun run(): Int {\n    class Box(val m: Int)\n    return Box(1).m\n}\n'},
+     [('run', 'calls', 'run.Box')], [('run', 'calls', 'src/app/A.kt:Box')],
+     source='FIR calls/ConstructorProcessing.kt (getFirstClassifierOrNull: the constructors are those of the first class of the name met in the scope, a local one first)')
+case('kotlin', 'inner-constructor-through-receiver', "o.In(1) is the inner class of o's type, not a top-level class In",
+     KTW, {'src/app/A.kt': 'package app\n\nclass In(val n: Int)\n\nclass Outer {\n    inner class In(val m: Int)\n}\n\nfun run(o: Outer): Int = o.In(1).m\n'},
+     [('run', 'calls', 'Outer.In')], [('run', 'calls', 'src/app/A.kt:In')],
+     source="FIR calls/ConstructorProcessing.kt (ConstructorFilter.OnlyInner: with an explicit receiver only an inner class's constructor)")
+case('kotlin', 'kotlin-qualified-nested-constructor', 'a call Outer.Box(1) with a type as its explicit receiver is the constructor of the nested class Box, not a top-level function Box',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Outer {\n    class Box(val n: Int)\n}\n\nclass Other\nfun Box(n: Int): String = "fn"\n\nfun run() {\n    Outer.Box(1)\n}\n'},
+     [('run', 'calls', 'Outer.Box')], [('run', 'calls', 'Box')],
+     source="overload-resolution.md 'Call with an explicit receiver'; FIR calls/ConstructorProcessing.kt")
+case('kotlin', 'kotlin-for-loop-has-next-and-next', "a for loop calls hasNext() and next() of the iterator's type",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Walker {\n    operator fun hasNext(): Boolean = false\n    operator fun next(): Int = 0\n}\n\nclass Bag {\n    operator fun iterator(): Walker = Walker()\n}\n\nclass Other {\n    fun hasNext(): Boolean = false\n    fun next(): Int = 1\n}\n\nfun total(b: Bag): Int {\n    var s = 0\n    for (x in b) { s += x }\n    return s\n}\n'},
+     [('total', 'calls', 'Bag.iterator'), ('total', 'calls', 'Walker.hasNext'), ('total', 'calls', 'Walker.next')], [('total', 'calls', 'Other.hasNext'), ('total', 'calls', 'Other.next')],
+     source="overload-resolution.md 'Operator call' (for-loop conventions)")
+case('kotlin', 'kotlin-delegated-var-set-value', 'assigning a delegated var calls setValue of its delegate',
+     KTW, {'src/app/B.kt': 'package app\n\nimport kotlin.reflect.KProperty\n\nclass Cell {\n    var v = 0\n    operator fun getValue(t: Any?, p: KProperty<*>): Int = v\n    operator fun setValue(t: Any?, p: KProperty<*>, x: Int) { v = x }\n}\n\nclass Plain {\n    fun setValue(t: Any?, p: KProperty<*>, x: Int) {}\n}\n\nclass Holder {\n    var count: Int by Cell()\n}\n\nfun bump(h: Holder) { h.count = 5 }\n'},
+     [('bump', 'calls', 'Cell.setValue')], [('bump', 'calls', 'Plain.setValue')],
+     source="overload-resolution.md 'Operator call' (property delegation)")
+case('kotlin', 'kotlin-destructuring-component-n', "val (x, y) = p calls p's operator component1 and component2",
+     KTW, {'src/app/C.kt': 'package app\n\nclass Pair2(val a: Int, val b: Int) {\n    operator fun component1(): Int = a\n    operator fun component2(): Int = b\n}\n\nclass Pair3(val a: Int) {\n    fun component1(): Int = a\n}\n\nfun split(p: Pair2): Int {\n    val (x, y) = p\n    return x + y\n}\n'},
+     [('split', 'calls', 'Pair2.component1'), ('split', 'calls', 'Pair2.component2')], [('split', 'calls', 'Pair3.component1')],
+     source="overload-resolution.md 'Operator call' (operator-based conventions)")
+case('kotlin', 'kotlin-super-picks-the-one-supertype-with-the-member', 'super.g() with two supertypes is the one that declares g',
+     KTW, {'src/app/C.kt': 'package app\n\ninterface Left { fun f(): String = "l"; fun g(): String = "lg" }\ninterface Right { fun g(): String = "r" }\nclass Both : Right {\n    fun use(): String = super.g()\n}\nclass Mixed : Left, Right {\n    override fun g(): String = "m"\n    fun use(): String = super<Right>.g()\n}\n'},
+     [('Both.use', 'calls', 'Right.g'), ('Mixed.use', 'calls', 'Right.g')], [('Both.use', 'calls', 'Left.g'), ('Mixed.use', 'calls', 'Left.g')],
+     source="overload-resolution.md 'Call with an explicit super-form receiver'")
+case('kotlin', 'overload-by-argument-count', 'only the overload whose parameters the arguments fill is applicable',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Log {\n    fun write(a: String): Int = 1\n    fun write(a: String, b: String): Int = 2\n}\n\nfun run(l: Log): Int = l.write("x", "y")\n'},
+     [('run', 'calls', 'src/app/A.kt:Log.write@5')], [('run', 'calls', 'src/app/A.kt:Log.write@4')],
+     source="overload-resolution.md 'Determining function applicability for a specific call' / Description")
+case('kotlin', 'overload-by-argument-type', 'only the overload whose parameter type the argument fits is applicable',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Log {\n    fun write(a: String): Int = 1\n    fun write(n: Int): Int = 2\n}\n\nfun run(l: Log): Int = l.write(3)\n'},
+     [('run', 'calls', 'src/app/A.kt:Log.write@5')], [('run', 'calls', 'src/app/A.kt:Log.write@4')],
+     source="overload-resolution.md 'Description'")
+case('kotlin', 'type-parameter-bound-filters-candidates', "a candidate whose type parameter's bound the argument does not satisfy is not applicable",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Log {\n    fun <T : Number> write(x: T): Int = 1\n    fun <T : CharSequence> write(x: T): Int = 2\n}\n\nfun run(l: Log): Int = l.write("x")\n'},
+     [('run', 'calls', 'src/app/A.kt:Log.write@5')], [('run', 'calls', 'src/app/A.kt:Log.write@4')],
+     source="overload-resolution.md 'Description'")
+case('kotlin', 'trailing-lambda-is-the-last-parameter', 'a trailing lambda is the last parameter, so a candidate whose last parameter is not a function is not applicable',
+     KTW, {'src/app/A.kt': 'package app\n\nfun send(a: Int, g: () -> Int): Int = 1\n\nfun send(a: Int): Int = 2\n\nfun run(): Int = send(1) { 5 }\n'},
+     [('run', 'calls', 'src/app/A.kt:send@3')], [('run', 'calls', 'src/app/A.kt:send@5')],
+     source="overload-resolution.md 'Description'; FIR stages/FirArgumentsToParametersMapper.kt processExternalArgument")
+case('kotlin', 'most-specific-forwards-all-parameters', 'the candidate that could forward its arguments to the other, and not conversely, is the more specific',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Log {\n    fun write(a: Int, b: String): Int = 1\n    fun write(a: Any?, b: CharSequence): Int = 2\n}\n\nfun run(l: Log): Int = l.write(2, "Hello")\n'},
+     [('run', 'calls', 'src/app/A.kt:Log.write@4')], [('run', 'calls', 'src/app/A.kt:Log.write@5')],
+     source="overload-resolution.md 'Choosing the most specific candidate' (the f(Int,String) example)")
+case('kotlin', 'integer-literal-prefers-int', 'an integer literal given to overloads on built-in integer types picks Int',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Log {\n    fun write(n: Long): Int = 1\n    fun write(n: Int): Int = 2\n}\n\nfun run(l: Log): Int = l.write(1)\n'},
+     [('run', 'calls', 'src/app/A.kt:Log.write@5')], [('run', 'calls', 'src/app/A.kt:Log.write@4')],
+     source="overload-resolution.md 'Algorithm of MSC selection'; FIR overloads/ConeOverloadConflictResolver.kt customSubtypingForNumerics")
+case('kotlin', 'floating-literal-prefers-double', 'a floating literal given to overloads on Float and Double picks Double',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Log {\n    fun write(n: Float): Int = 1\n    fun write(n: Double): Int = 2\n}\n\nfun run(l: Log): Int = l.write(1.5)\n'},
+     [('run', 'calls', 'src/app/A.kt:Log.write@5')], [('run', 'calls', 'src/app/A.kt:Log.write@4')],
+     source='FIR overloads/ConeOverloadConflictResolver.kt isNonSubtypeEquallyOrMoreSpecific')
+case('kotlin', 'extension-receiver-specificity', 'of two extensions the one whose receiver type is the more specific wins',
+     KTW, {'src/app/A.kt': 'package app\n\nfun Any.tag(): Int = 1\n\nfun String.tag(): Int = 2\n\nfun run(): Int = "x".tag()\n'},
+     [('run', 'calls', 'src/app/A.kt:tag@5')], [('run', 'calls', 'src/app/A.kt:tag@3')],
+     source="overload-resolution.md 'Algorithm of MSC selection'")
+case('kotlin', 'non-generic-before-generic', 'of two equally applicable candidates, the one with no type parameters wins',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Log {\n    fun <T> write(x: T): Int = 1\n\n    @JvmName("writeAny")\n    fun write(x: Any?): Int = 2\n}\n\nfun run(l: Log): Int = l.write("x")\n'},
+     [('run', 'calls', 'src/app/A.kt:Log.write@7')], [('run', 'calls', 'src/app/A.kt:Log.write@4')],
+     source="overload-resolution.md 'Algorithm of MSC selection'; FIR compareCallsByUsedArguments (non-generic wins over generic)")
+case('kotlin', 'fewer-defaults-used-wins', 'of equally specific candidates, the one that uses fewer default values wins',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Log {\n    fun write(a: String, b: Int = 0, c: Int = 0): Int = 1\n    fun write(a: String): Int = 2\n}\n\nfun run(l: Log): Int = l.write("x")\n'},
+     [('run', 'calls', 'src/app/A.kt:Log.write@5')], [('run', 'calls', 'src/app/A.kt:Log.write@4')],
+     source="overload-resolution.md 'Algorithm of MSC selection'; FIR checkExpectAndEquallyOrMoreSpecificShape (numDefaults)")
+case('kotlin', 'overrider-before-overridden', 'a method and the method it overrides are one candidate: the overrider',
+     KTW, {'src/app/A.kt': 'package app\n\nopen class Base {\n    open fun m(): Int = 1\n}\n\nclass Child : Base() {\n    override fun m(): Int = 2\n}\n\nfun run(c: Child): Int = c.m()\n'},
+     [('run', 'calls', 'Child.m')], [('run', 'calls', 'Base.m')],
+     source='FIR overloads/ConeOverloadConflictResolver.kt filterOverrides / Candidate.overrides')
+case('kotlin', 'extension-property-of-implicit-receiver', 'a property named without a receiver is the extension property of an implicit receiver before a top-level property',
+     KTW, {'src/app/A.kt': 'package app\n\nval label: Int = 5\n\nval Double.label: Boolean\n    get() = this > 1.0\n\nfun run(): Boolean = with(2.0) { label }\n'},
+     [('run', 'reads', 'src/app/A.kt:label@5')], [('run', 'reads', 'src/app/A.kt:label@3')],
+     source="overload-resolution.md 'Resolving property access' (class A example)")
+case('kotlin', 'assignment-resolves-like-read', '`x = v` names the property a read of `x` names: the member before a top-level property',
+     KTW, {'src/app/A.kt': 'package app\n\nvar count: Int = 0\n\nclass Counter {\n    var count: Int = 0\n\n    fun bump() {\n        count = 1\n    }\n}\n'},
+     [('Counter.bump', 'writes', 'Counter.count')], [('Counter.bump', 'writes', 'src/app/A.kt:count')],
+     source="overload-resolution.md 'Resolving property access' (property assignment, class B example)")
+case('kotlin', 'callable-reference-expected-type', '`::f` names the overload that fits the type it is expected to have',
+     KTW, {'src/app/A.kt': 'package app\n\nfun foo(i: Int): Int = 2\n\nfun foo(d: Double): Double = 2.0\n\nval x: (Int) -> Int = ::foo\n'},
+     [('A.kt', 'indirect_call', 'src/app/A.kt:foo@3')], [('A.kt', 'indirect_call', 'src/app/A.kt:foo@5')],
+     source="overload-resolution.md 'Resolving callable references not used as arguments to a call' (val x: (Int) -> Int = ::foo)")
+case('kotlin', 'callable-reference-member-before-companion', "`T::f` is a member of T before a member of T's companion object",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n\n    companion object {\n        fun find(): Int = 2\n    }\n}\n\nfun run(): (Repo) -> Int = Repo::find\n'},
+     [('run', 'references', 'src/app/A.kt:Repo.find@4')], [('run', 'references', 'src/app/A.kt:Repo.find@7')],
+     source="overload-resolution.md 'Resolving callable references not used as arguments to a call' (Important: order of T::f candidates)")
+case('kotlin', 'bound-callable-reference', "`r::f` is a use of the member f of r's type",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun run(r: Repo): () -> Int = r::find\n'},
+     [('run', 'references', 'Repo.find')], [('run', 'references', 'Other.find')],
+     source="overload-resolution.md 'Resolving callable references not used as arguments to a call'")
+case('kotlin', 'callable-reference-argument-type', "`::f` given as an argument names the overload that fits the parameter's function type",
+     KTW, {'src/app/A.kt': 'package app\n\nfun foo(i: Int): Int = 2\n\nfun foo(d: Double): Double = 2.0\n\nfun bar(f: (Double) -> Double): Double = f(1.0)\n\nfun run(): Double = bar(::foo)\n'},
+     [('run', 'indirect_call', 'src/app/A.kt:foo@5')], [('run', 'indirect_call', 'src/app/A.kt:foo@3')],
+     source="overload-resolution.md 'Resolving callable references not used as arguments to a call' (bar(::foo)); 'Bidirectional resolution for callable calls'")
+case('kotlin', 'overload-by-argument-name', 'an argument given by name is applicable only to a candidate with a parameter of that name',
+     KTW, {'src/app/A.kt': 'package app\n\nfun make(a: Int): Int = 1\n\nfun make(b: Long): Int = 2\n\nfun run(): Int = make(b = 7)\n'},
+     [('run', 'calls', 'src/app/A.kt:make@5')], [('run', 'calls', 'src/app/A.kt:make@3')],
+     source='FIR stages/FirArgumentsToParametersMapper.kt findParameterByName')
+case('kotlin', 'index-assignment-is-set', "`a[i] = v` is a call of the `set` operator of a's type",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Grid {\n    operator fun get(i: Int): Int = i\n\n    operator fun set(i: Int, v: Int) {}\n}\n\nfun run(g: Grid) {\n    g[1] = 2\n}\n'},
+     [('run', 'calls', 'Grid.set')], [('run', 'calls', 'Grid.get')],
+     source='FIR stages/FirArgumentsToParametersMapper.kt isIndexedSetOperator; operators.md indexing')
+case('kotlin', 'extension-receiver-applicability', "an extension whose receiver type does not fit the call's receiver is no candidate",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Cat\nclass Dog\n\nfun Cat.speak(): String = "meow"\nfun Dog.speak(): String = "woof"\n\nfun run(c: Cat): String = c.speak()\n'},
+     [('run', 'calls', 'src/app/A.kt:speak@6')], [('run', 'calls', 'src/app/A.kt:speak@7')],
+     source="overload-resolution.md 'Description' (receiver parameters handled as other parameters)")
+case('kotlin', 'lambda-arity-selects-overload', 'a lambda with one declared parameter picks the overload taking a one-parameter function type',
+     KTW, {'src/app/A.kt': 'package app\n\nfun each(body: () -> Unit) {}\nfun each(body: (Int) -> Unit) {}\n\nfun run() {\n    each { n: Int -> println(n) }\n}\n'},
+     [('run', 'calls', 'src/app/A.kt:each@4')], [('run', 'calls', 'src/app/A.kt:each@3')],
+     source="overload-resolution.md 'Description' (lambda with known parameter count)")
+case('kotlin', 'property-member-before-extension', 'a member property wins over an extension property of the same name',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    val size: Int = 1\n}\n\nval Repo.size: Int get() = 2\n\nfun run(r: Repo): Int = r.size\n'},
+     [('run', 'reads', 'Repo.size')], [('run', 'reads', 'src/app/A.kt:size')],
+     source="overload-resolution.md 'Resolving property access'")
+case('kotlin', 'callable-reference-applicability-before-sets', '`::foo` with an expected function type names the function, not the same-named property that does not fit',
+     KTW, {'src/app/A.kt': 'package app\n\nfun foo(i: Int): Int = i\n\nval foo: Int = 2\n\nfun run(): (Int) -> Int = ::foo\n'},
+     [('run', 'references', 'src/app/A.kt:foo@3')], [('run', 'reads', 'src/app/A.kt:foo@5'), ('run', 'references', 'src/app/A.kt:foo@5')],
+     source="overload-resolution.md 'Resolving callable references not used as arguments to a call'")
+case('kotlin', 'callable-reference-local-before-top-level', '`::helper` names the local function before the top-level one',
+     KTW, {'src/app/A.kt': 'package app\n\nfun helper(): Int = 1\n\nfun run(): () -> Int {\n    fun helper(): Int = 2\n    return ::helper\n}\n'},
+     [('run', 'references', 'run.helper')], [('run', 'references', 'src/app/A.kt:helper')],
+     source="overload-resolution.md 'Resolving callable references not used as arguments to a call'")
+case('kotlin', 'property-reference-member', '`Repo::count` is the member property of Repo, not the top-level `count`',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo(val count: Int)\n\nval count: Int = 0\n\nfun run(): (Repo) -> Int = Repo::count\n'},
+     [('run', 'reads', 'Repo.count')], [('run', 'reads', 'src/app/A.kt:count')],
+     source="overload-resolution.md 'Resolving callable references not used as arguments to a call'")
+case('kotlin', 'integer-literal-prefers-short-over-byte', 'an integer literal given to Byte and Short overloads picks Short',
+     KTW, {'src/app/A.kt': 'package app\n\nfun pick(x: Byte): Int = 1\n\nfun pick(x: Short): Int = 2\n\nfun run(): Int = pick(1)\n'},
+     [('run', 'calls', 'src/app/A.kt:pick@5')], [('run', 'calls', 'src/app/A.kt:pick@3')],
+     source="overload-resolution.md 'Algorithm of MSC selection'; FIR overloads/ConeOverloadConflictResolver.kt isNonSubtypeEquallyOrMoreSpecific")
+case('kotlin', 'integer-literal-prefers-signed-over-unsigned', 'an integer literal given to Int and UInt overloads picks Int',
+     KTW, {'src/app/A.kt': 'package app\n\nfun pick(x: UInt): Int = 1\n\nfun pick(x: Int): Int = 2\n\nfun run(): Int = pick(1)\n'},
+     [('run', 'calls', 'src/app/A.kt:pick@5')], [('run', 'calls', 'src/app/A.kt:pick@3')],
+     source='FIR overloads/ConeOverloadConflictResolver.kt isNonSubtypeEquallyOrMoreSpecific')
+case('kotlin', 'inherited-overload-competes', "`d.draw(Circle())` picks the base's `draw(Circle)` over the subclass's `draw(Shape)`",
+     KTW, {'src/app/A.kt': 'package app\n\nopen class Shape\n\nclass Circle : Shape()\n\nopen class Base {\n    open fun draw(s: Circle): Int = 1\n}\n\nclass Derived : Base() {\n    fun draw(s: Shape): Int = 2\n}\n\nfun run(d: Derived): Int = d.draw(Circle())\n'},
+     [('run', 'calls', 'Base.draw')], [('run', 'calls', 'Derived.draw')],
+     source="overload-resolution.md 'Choosing the most specific candidate from the overload candidate set'")
+case('kotlin', 'constructor-overload-by-argument-type', '`Repo("abc")` calls the String constructor, not the Int one',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    constructor(n: Int)\n\n    constructor(s: String)\n}\n\nfun run(): Repo = Repo("abc")\n'},
+     [('run', 'calls', 'src/app/A.kt:Repo.constructor@6')], [('run', 'calls', 'src/app/A.kt:Repo.constructor@4')],
+     source="overload-resolution.md 'Description'")
+case('kotlin', 'when-in-contains', "`in h ->` in a `when (n)` calls h's `contains`, not n's",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Needle {\n    operator fun contains(h: Haystack): Boolean = true\n}\n\nclass Haystack {\n    operator fun contains(n: Needle): Boolean = true\n}\n\nfun pick(n: Needle, h: Haystack): Int = when (n) {\n    in h -> 1\n    else -> 0\n}\n'},
+     [('pick', 'calls', 'Haystack.contains')], [('pick', 'calls', 'Needle.contains')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/expressions.md 'When expressions' (contains test condition)")
+case('kotlin', 'when-subject-property-scope', '`when (val r = make())` declares r for the when only; after it r is the top-level r',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nval r: Other = Other()\n\nfun make(): Repo = Repo()\n\nfun inside(): Int = when (val r = make()) {\n    else -> r.find()\n}\n\nfun after(): Int {\n    when (val r = make()) {\n        else -> {}\n    }\n    return r.find()\n}\n'},
+     [('inside', 'calls', 'Repo.find'), ('after', 'calls', 'Other.find')], [('inside', 'calls', 'Other.find'), ('after', 'calls', 'Repo.find')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/expressions.md 'When expressions' (when with in-place property declaration)")
+case('kotlin', 'when-expression-type', "a call on a `when` whose branches are Left() and Right() is the common supertype Shape's member",
+     KTW, {'src/app/A.kt': 'package app\n\ninterface Shape {\n    fun area(): Int\n}\n\nclass Left : Shape {\n    override fun area(): Int = 1\n}\n\nclass Right : Shape {\n    override fun area(): Int = 2\n}\n\nfun run(c: Int): Int = when (c) {\n    0 -> Left()\n    else -> Right()\n}.area()\n'},
+     [('run', 'calls', 'Shape.area')], [('run', 'calls', 'Left.area'), ('run', 'calls', 'Right.area')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/expressions.md 'When expressions' (type is the least upper bound)")
+case('kotlin', 'smart-cast-after-is', 'in `if (x is Repo) x.find()` and after `if (x !is Other) return`, x is that type',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun run(x: Any): Int {\n    if (x is Repo) {\n        return x.find()\n    }\n    return 0\n}\n\nfun negated(x: Any): Int {\n    if (x !is Other) return 0\n    return x.find()\n}\n'},
+     [('run', 'calls', 'Repo.find'), ('negated', 'calls', 'Other.find')], [('run', 'calls', 'Other.find'), ('negated', 'calls', 'Repo.find')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/expressions.md 'Type-checking expressions'; type-inference.md 'Smart casts'")
+case('kotlin', 'elvis-type', "`(r ?: make()).find()` and `val x = r ?: return 0; x.find()` are Repo's find",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun make(): Repo = Repo()\n\nfun run(r: Repo?): Int = (r ?: make()).find()\n\nfun early(r: Repo?): Int {\n    val x = r ?: return 0\n    return x.find()\n}\n'},
+     [('run', 'calls', 'Repo.find'), ('early', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find'), ('early', 'calls', 'Other.find')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/expressions.md 'Elvis operator expressions'")
+case('kotlin', 'range-operators', "`p..a` calls Pos.rangeTo and `p..<a` Pos.rangeUntil, not the right operand's",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Span\n\nclass Pos {\n    operator fun rangeTo(a: Anchor): Span = Span()\n\n    operator fun rangeUntil(a: Anchor): Span = Span()\n}\n\nclass Anchor {\n    operator fun rangeTo(p: Pos): Span = Span()\n\n    operator fun rangeUntil(p: Pos): Span = Span()\n}\n\nfun closed(p: Pos, a: Anchor): Span = p..a\n\nfun open(p: Pos, a: Anchor): Span = p..<a\n'},
+     [('closed', 'calls', 'Pos.rangeTo'), ('open', 'calls', 'Pos.rangeUntil')], [('closed', 'calls', 'Anchor.rangeTo'), ('open', 'calls', 'Anchor.rangeUntil')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/expressions.md 'Range expressions'")
+case('kotlin', 'arithmetic-operators', "`v - s`, `v * s`, `v / s`, `v % s` call Vec's minus/times/div/rem, not Scale's",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Vec {\n    operator fun minus(s: Scale): Vec = this\n\n    operator fun times(s: Scale): Vec = this\n\n    operator fun div(s: Scale): Vec = this\n\n    operator fun rem(s: Scale): Vec = this\n}\n\nclass Scale {\n    operator fun minus(v: Vec): Scale = this\n\n    operator fun times(v: Vec): Scale = this\n\n    operator fun div(v: Vec): Scale = this\n\n    operator fun rem(v: Vec): Scale = this\n}\n\nfun diff(v: Vec, s: Scale): Vec = v - s\n\nfun mul(v: Vec, s: Scale): Vec = v * s\n\nfun quot(v: Vec, s: Scale): Vec = v / s\n\nfun rest(v: Vec, s: Scale): Vec = v % s\n'},
+     [('diff', 'calls', 'Vec.minus'), ('mul', 'calls', 'Vec.times'), ('quot', 'calls', 'Vec.div'), ('rest', 'calls', 'Vec.rem')], [('diff', 'calls', 'Scale.minus'), ('mul', 'calls', 'Scale.times'), ('quot', 'calls', 'Scale.div'), ('rest', 'calls', 'Scale.rem')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/expressions.md 'Multiplicative expressions', 'Additive expressions'")
+case('kotlin', 'checked-cast', "`(x as? Repo)?.find()` is Repo's find",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun run(x: Any): Int? = (x as? Repo)?.find()\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/expressions.md 'Cast expressions'")
+case('kotlin', 'comparison-operators', '`m < f`, `m > f`, `m >= f` all call Meters.compareTo',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Meters {\n    operator fun compareTo(f: Feet): Int = 0\n}\n\nclass Feet {\n    operator fun compareTo(m: Meters): Int = 0\n}\n\nfun less(m: Meters, f: Feet): Boolean = m < f\n\nfun more(m: Meters, f: Feet): Boolean = m > f\n\nfun atLeast(m: Meters, f: Feet): Boolean = m >= f\n'},
+     [('less', 'calls', 'Meters.compareTo'), ('more', 'calls', 'Meters.compareTo'), ('atLeast', 'calls', 'Meters.compareTo')], [('less', 'calls', 'Feet.compareTo'), ('more', 'calls', 'Feet.compareTo'), ('atLeast', 'calls', 'Feet.compareTo')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/expressions.md 'Comparison expressions'")
+case('kotlin', 'prefix-increment-operators', '`++level` calls Level.inc and writes level, `--level` calls Level.dec',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Level {\n    operator fun inc(): Level = this\n\n    operator fun dec(): Level = this\n}\n\nclass Tier {\n    operator fun inc(): Tier = this\n\n    operator fun dec(): Tier = this\n}\n\nvar level = Level()\n\nfun down() {\n    --level\n}\n\nfun up() {\n    ++level\n}\n'},
+     [('up', 'calls', 'Level.inc'), ('down', 'calls', 'Level.dec'), ('up', 'writes', 'level')], [('up', 'calls', 'Level.dec'), ('down', 'calls', 'Level.inc'), ('up', 'calls', 'Tier.inc'), ('down', 'calls', 'Tier.dec')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/expressions.md 'Prefix increment expressions'")
+case('kotlin', 'unary-minus-operator', "`-f` calls Flag.unaryMinus, not Flag.not or another type's",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Flag {\n    operator fun unaryMinus(): Flag = this\n\n    operator fun not(): Flag = this\n}\n\nclass Mask {\n    operator fun unaryMinus(): Mask = this\n\n    operator fun not(): Mask = this\n}\n\nfun neg(f: Flag): Flag = -f\n'},
+     [('neg', 'calls', 'Flag.unaryMinus')], [('neg', 'calls', 'Flag.not'), ('neg', 'calls', 'Mask.unaryMinus')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/expressions.md 'Unary minus expressions'")
+case('kotlin', 'logical-not-operator', "`!f` calls Flag.not, not Flag.unaryMinus or another type's",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Flag {\n    operator fun unaryMinus(): Flag = this\n\n    operator fun not(): Flag = this\n}\n\nclass Mask {\n    operator fun unaryMinus(): Mask = this\n\n    operator fun not(): Mask = this\n}\n\nfun inv(f: Flag): Flag = !f\n'},
+     [('inv', 'calls', 'Flag.not')], [('inv', 'calls', 'Flag.unaryMinus'), ('inv', 'calls', 'Mask.not')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/expressions.md 'Logical not expressions'")
+case('kotlin', 'postfix-increment-operators', '`level++` calls Level.inc and writes level, `level--` calls Level.dec',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Level {\n    operator fun inc(): Level = this\n\n    operator fun dec(): Level = this\n}\n\nclass Tier {\n    operator fun inc(): Tier = this\n\n    operator fun dec(): Tier = this\n}\n\nvar level = Level()\n\nfun up() {\n    level++\n}\n\nfun down() {\n    level--\n}\n'},
+     [('up', 'calls', 'Level.inc'), ('down', 'calls', 'Level.dec'), ('up', 'writes', 'level')], [('up', 'calls', 'Level.dec'), ('down', 'calls', 'Level.inc'), ('up', 'calls', 'Tier.inc'), ('down', 'calls', 'Tier.dec')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/expressions.md 'Postfix increment expressions'")
+case('kotlin', 'not-null-assertion', "`r!!.find()` is Repo's find",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun run(r: Repo?): Int = r!!.find()\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/expressions.md 'Not-null assertion expressions'")
+case('kotlin', 'try-expression-value', "`(try { Repo() } catch (e: Exception) { Repo() }).find()` is Repo's find",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun run(): Int = (try { Repo() } catch (e: Exception) { Repo() }).find()\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/expressions.md 'Try-expressions'")
+case('kotlin', 'catch-parameter-member', "`catch (e: Fault) { e.describe() }` is Fault's describe",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Fault : Exception() {\n    fun describe(): Int = 1\n}\n\nclass Other {\n    fun describe(): Int = 2\n}\n\nfun run(): Int {\n    try {\n        return 0\n    } catch (e: Fault) {\n        return e.describe()\n    }\n}\n'},
+     [('run', 'calls', 'Fault.describe')], [('run', 'calls', 'Other.describe')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/expressions.md 'Try-expressions'")
+case('kotlin', 'if-expression-type', "`(if (c) Left() else Right()).area()` is Shape's area",
+     KTW, {'src/app/A.kt': 'package app\n\ninterface Shape {\n    fun area(): Int\n}\n\nclass Left : Shape {\n    override fun area(): Int = 1\n}\n\nclass Right : Shape {\n    override fun area(): Int = 2\n}\n\nfun run(c: Boolean): Int = (if (c) Left() else Right()).area()\n'},
+     [('run', 'calls', 'Shape.area')], [('run', 'calls', 'Left.area'), ('run', 'calls', 'Right.area')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/expressions.md 'Conditional expressions'")
+case('kotlin', 'operator-extension', '`a + b` on a Money calls the extension plus written for Money, not the one for Coin',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Money(val cents: Int)\n\nclass Coin(val cents: Int)\n\noperator fun Money.plus(o: Money): Money = Money(cents + o.cents)\n\noperator fun Coin.plus(o: Coin): Coin = Coin(cents + o.cents)\n\nfun sum(a: Money, b: Money): Money = a + b\n'},
+     [('sum', 'calls', 'src/app/A.kt:plus@7')], [('sum', 'calls', 'src/app/A.kt:plus@9')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/operators.md 'Operator overloading'")
+case('kotlin', 'operator-member-before-extension', '`a + b` calls the member plus, not the top-level extension',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Money(val cents: Int) {\n    operator fun plus(o: Money): Money = Money(cents + o.cents)\n}\n\noperator fun Money.plus(o: Money): Money = Money(0)\n\nfun sum(a: Money, b: Money): Money = a + b\n'},
+     [('sum', 'calls', 'Money.plus')], [('sum', 'calls', 'src/app/A.kt:plus')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/operators.md 'Operator overloading'; overload-resolution.md (member before extension)")
+case('kotlin', 'operator-member-extension', "inside Ctx, `a + b` calls Ctx's member extension plus, not the top-level extension plus",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Money(val cents: Int)\n\noperator fun Money.plus(o: Money): Money = Money(0)\n\nobject Ctx {\n    operator fun Money.plus(o: Money): Money = Money(cents + o.cents)\n\n    fun add(a: Money, b: Money): Money = a + b\n}\n'},
+     [('Ctx.add', 'calls', 'Ctx.plus')], [('Ctx.add', 'calls', 'src/app/A.kt:plus')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/operators.md 'Operator overloading'")
+case('kotlin', 'operator-overload-by-argument', '`a + b` (Money) and `a + 1` (Int) call different overloads of plus',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Money(val cents: Int) {\n    operator fun plus(o: Money): Money = Money(cents + o.cents)\n\n    operator fun plus(n: Int): Money = Money(cents + n)\n}\n\nfun sum(a: Money, b: Money): Money = a + b\n\nfun bump(a: Money): Money = a + 1\n'},
+     [('sum', 'calls', 'src/app/A.kt:Money.plus@4'), ('bump', 'calls', 'src/app/A.kt:Money.plus@6')], [('sum', 'calls', 'src/app/A.kt:Money.plus@6'), ('bump', 'calls', 'src/app/A.kt:Money.plus@4')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/operators.md 'Operator overloading'")
+case('kotlin', 'index-chain-increment', '`C[0][0]++` calls C.get, B.get, B.set and A.inc',
+     KTW, {'src/app/A.kt': 'package app\n\nclass A {\n    operator fun inc(): A = this\n}\n\nobject B {\n    operator fun get(i: Int): A = A()\n\n    operator fun set(i: Int, value: A) {}\n}\n\nobject C {\n    operator fun get(i: Int): B = B\n}\n\nclass Cell {\n    operator fun set(i: Int, value: A) {}\n\n    operator fun get(i: Int): A = A()\n}\n\nfun go() {\n    C[0][0]++\n}\n'},
+     [('go', 'calls', 'C.get'), ('go', 'calls', 'B.get'), ('go', 'calls', 'B.set'), ('go', 'calls', 'A.inc')], [('go', 'calls', 'Cell.set'), ('go', 'calls', 'Cell.get')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/operators.md 'Operator overloading'")
+case('kotlin', 'destructuring-component-calls', '`val (a, _, c) = t` calls Trio.component1 and component3, never component2',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nclass Trio {\n    operator fun component1(): Repo = Repo()\n\n    operator fun component2(): Other = Other()\n\n    operator fun component3(): Repo = Repo()\n}\n\nfun run(t: Trio): Int {\n    val (a, _, c) = t\n    return a.find() + c.find()\n}\n'},
+     [('run', 'calls', 'Trio.component1'), ('run', 'calls', 'Trio.component3')], [('run', 'calls', 'Trio.component2')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/operators.md 'Destructuring declarations'")
+case('kotlin', 'destructuring-variable-type', "in `val (_, b) = p`, b is component2's result (Other)",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nclass Pair2 {\n    operator fun component1(): Repo = Repo()\n\n    operator fun component2(): Other = Other()\n}\n\nfun run(p: Pair2): Int {\n    val (_, b) = p\n    return b.find()\n}\n'},
+     [('run', 'calls', 'Other.find'), ('run', 'calls', 'Pair2.component2')], [('run', 'calls', 'Repo.find'), ('run', 'calls', 'Pair2.component1')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/operators.md 'Destructuring declarations'")
+case('kotlin', 'destructuring-for-and-lambda', '`for ((x, _) in ps)` and `{ (_, y) -> }` call the componentK of their positions',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Pair2 {\n    operator fun component1(): Int = 1\n\n    operator fun component2(): Int = 2\n}\n\nfun scan(ps: List<Pair2>) {\n    for ((x, _) in ps) {\n        println(x)\n    }\n}\n\nfun each(ps: List<Pair2>) {\n    ps.forEach { (_, y) -> println(y) }\n}\n'},
+     [('scan', 'calls', 'Pair2.component1'), ('each', 'calls', 'Pair2.component2')], [('scan', 'calls', 'Pair2.component2'), ('each', 'calls', 'Pair2.component1')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/operators.md 'Destructuring declarations'")
+case('kotlin', 'assign-operator-before-plus', '`l += "x"` on a val with plusAssign and plus calls plusAssign',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Log {\n    operator fun plusAssign(s: String) {}\n\n    operator fun plus(s: String): Log = this\n}\n\nfun add(l: Log) {\n    l += "x"\n}\n'},
+     [('add', 'calls', 'Log.plusAssign')], [('add', 'calls', 'Log.plus')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/statements.md 'Operator assignments'")
+case('kotlin', 'assign-operator-falls-back-to-plus', '`total += m` on a var calls Money.plus and writes total, not an unrelated plusAssign',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Money(val cents: Int) {\n    operator fun plus(m: Money): Money = Money(cents + m.cents)\n}\n\nclass Wallet {\n    operator fun plusAssign(m: Money) {}\n}\n\nvar total = Money(0)\n\nfun grow(m: Money) {\n    total += m\n}\n'},
+     [('grow', 'calls', 'Money.plus'), ('grow', 'writes', 'total')], [('grow', 'calls', 'Wallet.plusAssign')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/statements.md 'Operator assignments'")
+case('kotlin', 'assign-operators-each', "`a -= 1`, `*=`, `/=`, `%=` call Acc's minusAssign, timesAssign, divAssign, remAssign",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Acc {\n    operator fun minusAssign(n: Int) {}\n\n    operator fun timesAssign(n: Int) {}\n\n    operator fun divAssign(n: Int) {}\n\n    operator fun remAssign(n: Int) {}\n}\n\nclass Sink {\n    operator fun minusAssign(n: Int) {}\n\n    operator fun timesAssign(n: Int) {}\n\n    operator fun divAssign(n: Int) {}\n\n    operator fun remAssign(n: Int) {}\n}\n\nfun sub(a: Acc) {\n    a -= 1\n}\n\nfun mul(a: Acc) {\n    a *= 1\n}\n\nfun quot(a: Acc) {\n    a /= 1\n}\n\nfun rest(a: Acc) {\n    a %= 1\n}\n'},
+     [('sub', 'calls', 'Acc.minusAssign'), ('mul', 'calls', 'Acc.timesAssign'), ('quot', 'calls', 'Acc.divAssign'), ('rest', 'calls', 'Acc.remAssign')], [('sub', 'calls', 'Sink.minusAssign'), ('mul', 'calls', 'Sink.timesAssign'), ('quot', 'calls', 'Sink.divAssign'), ('rest', 'calls', 'Sink.remAssign')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/statements.md 'Operator assignments'")
+case('kotlin', 'safe-assignment', '`n?.value = 1` writes Node.value; `n?.items[0] = 1` calls Grid.set',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Grid {\n    operator fun set(i: Int, v: Int) {}\n}\n\nclass Node {\n    var value: Int = 0\n\n    val items = Grid()\n}\n\nclass Leaf {\n    var value: Int = 0\n\n    val items = Grid()\n}\n\nfun put(n: Node?) {\n    n?.value = 1\n}\n\nfun putAt(n: Node?) {\n    n?.items[0] = 1\n}\n'},
+     [('put', 'writes', 'Node.value'), ('putAt', 'calls', 'Grid.set')], [('put', 'writes', 'Leaf.value')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/statements.md 'Safe assignments'")
+case('kotlin', 'for-loop-iterator-operators', '`for (r in rs)` calls Rows.iterator, RowIter.hasNext and RowIter.next',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Row\n\nclass Rows {\n    operator fun iterator(): RowIter = RowIter()\n}\n\nclass RowIter {\n    operator fun hasNext(): Boolean = false\n\n    operator fun next(): Row = Row()\n}\n\nclass Cols {\n    operator fun iterator(): ColIter = ColIter()\n}\n\nclass ColIter {\n    operator fun hasNext(): Boolean = false\n\n    operator fun next(): Row = Row()\n}\n\nfun scan(rs: Rows) {\n    for (r in rs) {\n    }\n}\n'},
+     [('scan', 'calls', 'Rows.iterator'), ('scan', 'calls', 'RowIter.hasNext'), ('scan', 'calls', 'RowIter.next')], [('scan', 'calls', 'Cols.iterator'), ('scan', 'calls', 'ColIter.hasNext'), ('scan', 'calls', 'ColIter.next')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/statements.md 'For-loop statements'")
+case('kotlin', 'for-loop-variable-is-next', 'in `for (r in rs)` over a user type, r.find() is the type next() returns',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nclass Rows {\n    operator fun iterator(): RowIter = RowIter()\n}\n\nclass RowIter {\n    operator fun hasNext(): Boolean = false\n\n    operator fun next(): Repo = Repo()\n}\n\nfun run(rs: Rows) {\n    for (r in rs) {\n        r.find()\n    }\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/statements.md 'For-loop statements'")
+case('kotlin', 'kotlin-indexed-compound-assignment-get-plus-set', "`g[0] += 1` calls Grid.get, Box.plus and Grid.set (the indexed operand's type), not another class's get/set",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Box(var n: Int) {\n    operator fun plus(o: Int): Box = Box(n + o)\n}\n\nclass Grid {\n    operator fun get(i: Int): Box = Box(i)\n    operator fun set(i: Int, v: Box) {}\n}\n\nclass Other {\n    operator fun get(i: Int): Box = Box(i)\n    operator fun set(i: Int, v: Box) {}\n}\n\nfun run(g: Grid) {\n    g[0] += 1\n}\n'},
+     [('run', 'calls', 'Grid.get'), ('run', 'calls', 'Grid.set'), ('run', 'calls', 'Box.plus')], [('run', 'calls', 'Other.get'), ('run', 'calls', 'Other.set')],
+     source="statements.md 'Operator assignments'")
+case('kotlin', 'kotlin-for-loop-variable-scope-is-the-body', 'inside `for (item in xs)` the name item is the loop variable (Item.go); after the loop it is the top-level property (Outer.go)',
+     KTW, {'src/app/B.kt': 'package app\n\nclass Item { fun go() {} }\nclass Outer { fun go() {} }\n\nval item = Outer()\n\nfun inside(xs: List<Item>) {\n    for (item in xs) {\n        item.go()\n    }\n}\n\nfun after(xs: List<Item>) {\n    for (item in xs) {\n    }\n    item.go()\n}\n'},
+     [('inside', 'calls', 'Item.go'), ('after', 'calls', 'Outer.go'), ('after', 'reads', 'item')], [('inside', 'calls', 'Outer.go'), ('after', 'calls', 'Item.go')],
+     source="statements.md 'For-loop statements'")
+case('kotlin', 'kotlin-invoke-convention-operator', 'a(2) on a value of a class with operator fun invoke calls Adder.invoke, not a top-level invoke nor Other.invoke',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Adder { operator fun invoke(n: Int): Int = n + 1 }\nclass Other { fun invoke(n: Int): Int = n }\nfun invoke(n: Int): Int = n\n\nfun run(): Int {\n    val a = Adder()\n    return a(2)\n}\n'},
+     [('run', 'calls', 'Adder.invoke')], [('run', 'calls', 'invoke'), ('run', 'calls', 'Other.invoke')],
+     source="operators.md 'Operator overloading' (invoke convention)")
+case('kotlin', 'kotlin-for-extension-iterator', 'for (x in Bag(..)) calls the extension operator fun Bag.iterator(), not the unrelated top-level iterator()',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Bag(val xs: List<Int>)\nclass Cur(val n: Int) { operator fun hasNext(): Boolean = false; operator fun next(): Int = n }\noperator fun Bag.iterator(): Cur = Cur(1)\nfun iterator(): Cur = Cur(0)\n\nfun run() {\n    for (x in Bag(listOf(1))) { println(x) }\n}\n'},
+     [('run', 'calls', 'Bag.iterator'), ('run', 'calls', 'Cur.hasNext'), ('run', 'calls', 'Cur.next')], [('run', 'calls', 'iterator')],
+     source="statements.md 'For-loop statements'")
+case('kotlin', 'kotlin-when-is-smart-cast-branch', 'after `is Circle ->` in a when over s, s.radius() in that branch means Circle.radius, not Square.radius',
+     KTW, {'src/app/A.kt': 'package app\n\nopen class Shape\nclass Circle : Shape() { fun radius(): Int = 1 }\nclass Square : Shape() { fun radius(): Int = 2 }\n\nfun area(s: Shape): Int = when (s) {\n    is Circle -> s.radius()\n    else -> 0\n}\n'},
+     [('area', 'calls', 'Circle.radius')], [('area', 'calls', 'Square.radius')],
+     source="expressions.md 'When expressions' (smart cast by type test)")
+case('kotlin', 'property-and-function-of-one-name', '`r.name` reads the property, `r.name(x)` calls the function of the same name',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    val name: String = "r"\n\n    fun name(prefix: String): String = prefix + name\n}\n\nfun readName(r: Repo): String = r.name\n\nfun callName(r: Repo): String = r.name("p")\n'},
+     [('readName', 'reads', 'Repo.name'), ('callName', 'calls', 'Repo.name')], [('readName', 'calls', 'Repo.name'), ('callName', 'reads', 'Repo.name')],
+     source="expressions.md 'Navigation operators'")
+case('kotlin', 'type-function-reference', "`Repo::find` is a use of Repo's find, not Other's or a top-level find",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(x: Int): Int = x\n}\n\nclass Other {\n    fun find(x: Int): Int = x + 1\n}\n\nfun find(x: Int): Int = x + 2\n\nfun run2(): (Repo, Int) -> Int = Repo::find\n'},
+     [('run2', 'indirect_call', 'Repo.find')], [('run2', 'indirect_call', 'Other.find'), ('run2', 'indirect_call', 'src/app/A.kt:find')],
+     source="expressions.md 'Callable references'")
+case('kotlin', 'value-function-reference', "`repo::find` is a use of the find of repo's type",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(x: Int): Int = x\n}\n\nclass Other {\n    fun find(x: Int): Int = x + 1\n}\n\nfun find(x: Int): Int = x + 2\n\nfun run(repo: Repo): List<Int> = listOf(1).map(repo::find)\n'},
+     [('run', 'indirect_call', 'Repo.find')], [('run', 'indirect_call', 'Other.find'), ('run', 'indirect_call', 'src/app/A.kt:find')],
+     source="expressions.md 'Callable references'")
+case('kotlin', 'object-function-reference', "`Registry::add` of an object is a use of the object's add",
+     KTW, {'src/app/A.kt': 'package app\n\nobject Registry {\n    fun add(x: Int): Int = x\n}\n\nclass Other {\n    fun add(x: Int): Int = x + 1\n}\n\nfun add(x: Int): Int = x + 2\n\nfun run(): List<Int> = listOf(1).map(Registry::add)\n'},
+     [('run', 'indirect_call', 'Registry.add')], [('run', 'indirect_call', 'Other.add'), ('run', 'indirect_call', 'src/app/A.kt:add')],
+     source="expressions.md 'Callable references'")
+case('kotlin', 'class-literal', '`Repo::class` is a use of Repo; `r::class` of a value is a use of its type',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo\n\nclass Other\n\nfun run(): Any = Repo::class\n\nfun run2(r: Repo): Any = r::class\n'},
+     [('run', 'references', 'Repo')], [('run', 'references', 'Other'), ('run2', 'references', 'Other')],
+     source="expressions.md 'Class literals'")
+case('kotlin', 'anonymous-extension-function', "inside `fun Item.(): Int { return go() }` an unqualified `go()` is Item's member",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Item {\n    fun go(): Int = 1\n}\n\nfun go(): Int = 2\n\nfun run(): Int {\n    val f: Item.() -> Int = fun Item.(): Int { return go() }\n    return Item().f()\n}\n'},
+     [('run', 'calls', 'Item.go')], [('run', 'calls', 'go')],
+     source="expressions.md 'Anonymous function declarations'")
+case('kotlin', 'lambda-parameter-hides-member', "a lambda's explicit parameter `x` hides the class's property `x` inside the lambda",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Item {\n    fun go(): Int = 1\n}\n\nclass Other {\n    fun go(): Int = 2\n}\n\nclass Svc(val x: Other) {\n    fun each(f: (Item) -> Int): Int = f(Item())\n\n    fun run(): Int = each { x -> x.go() }\n}\n'},
+     [('Svc.run', 'calls', 'Item.go')], [('Svc.run', 'calls', 'Other.go')],
+     source="expressions.md 'Lambda literals'")
+case('kotlin', 'lambda-destructuring-parameter', 'in `{ (x, y) -> x.go() }` x is the result of component1',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Item {\n    fun go(): Int = 1\n}\n\nclass Other {\n    fun go(): Int = 2\n}\n\nclass Pair2(val a: Item, val b: Other) {\n    operator fun component1(): Item = a\n    operator fun component2(): Other = b\n}\n\nfun each(p: Pair2, f: (Pair2) -> Int): Int = f(p)\n\nfun run(p: Pair2): Int = each(p) { (x, y) -> x.go() }\n'},
+     [('run', 'calls', 'Item.go')], [('run', 'calls', 'Other.go')],
+     source="expressions.md 'Lambda literals'")
+case('kotlin', 'nested-lambda-it-innermost', "`it` in a lambda nested in another is the inner lambda's parameter",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Item {\n    fun go(): Int = 1\n}\n\nclass Other {\n    fun go(): Int = 2\n    fun item(): Item = Item()\n}\n\nfun run(xs: List<Other>): List<Int> = xs.map { it.item().let { it.go() } }\n'},
+     [('run', 'calls', 'Other.item'), ('run', 'calls', 'Item.go')], [('run', 'calls', 'Other.go')],
+     source="expressions.md 'Lambda literals'")
+case('kotlin', 'object-literal-sees-supertype-first', "in `object : Base() { val v = ping() }` ping is Base's member, not the enclosing class's",
+     KTW, {'src/app/A.kt': 'package app\n\nopen class Base {\n    fun ping(): Int = 1\n}\n\nclass Host {\n    fun ping(): Int = 2\n\n    fun make(): Base = object : Base() {\n        val v = ping()\n    }\n}\n'},
+     [('Host.make', 'calls', 'Base.ping')], [('Host.make', 'calls', 'Host.ping')],
+     source="expressions.md 'Object literals'")
+case('kotlin', 'fun-interface-lambda', "`Handler { it + 1 }` names the fun interface Handler of the package, not another package's Handler",
+     KTW, {'src/app/A.kt': 'package app\n\nfun interface Handler {\n    fun handle(x: Int): Int\n}\n\nfun use(): Handler = Handler { it + 1 }\n', 'src/other/H.kt': 'package other\n\nclass Handler\n'},
+     [('use', 'references', 'src/app/A.kt:Handler')], [('use', 'references', 'src/other/H.kt:Handler')],
+     source="expressions.md 'Functional interface lambda literals'")
+case('kotlin', 'this-labeled-class', "`this@Host.ping()` is Host's ping inside `Item().run { }`, while `this.ping()` is Item's",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Item {\n    fun ping(): Int = 1\n}\n\nclass Host {\n    fun ping(): Int = 2\n\n    fun outer(): Int = Item().run {\n        this@Host.ping()\n    }\n\n    fun inner(): Int = Item().run {\n        this.ping()\n    }\n}\n'},
+     [('Host.outer', 'calls', 'Host.ping'), ('Host.inner', 'calls', 'Item.ping')], [('Host.outer', 'calls', 'Item.ping'), ('Host.inner', 'calls', 'Host.ping')],
+     source="expressions.md 'This-expressions'")
+case('kotlin', 'this-labeled-extension-function', '`this@a` is the Item receiver of `Item.a`, `this@run` the Cfg of `c.run { }`',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Item {\n    fun ping(): Int = 1\n}\n\nclass Cfg {\n    fun ping(): Int = 2\n}\n\nfun Item.a(c: Cfg): Int = c.run {\n    this@a.ping()\n}\n\nfun Item.b(c: Cfg): Int = c.run {\n    this@run.ping()\n}\n'},
+     [('a', 'calls', 'Item.ping'), ('b', 'calls', 'Cfg.ping')], [('a', 'calls', 'Cfg.ping'), ('b', 'calls', 'Item.ping')],
+     source="expressions.md 'This-expressions'")
+case('kotlin', 'this-lambda-label', '`this@outer` of `c.run outer@{ }` is the Cfg, not the extension receiver Item',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Item {\n    fun ping(): Int = 1\n}\n\nclass Cfg {\n    fun ping(): Int = 2\n}\n\nfun Item.show(c: Cfg): Int = c.run outer@{\n    this@outer.ping()\n}\n'},
+     [('show', 'calls', 'Cfg.ping')], [('show', 'calls', 'Item.ping')],
+     source="expressions.md 'This-expressions'")
+case('kotlin', 'super-qualified-by-outer', "`super<B>@D.foo()` in D's inner class is B's foo, not C's, A's or D's",
+     KTW, {'src/app/A.kt': 'package app\n\ninterface A {\n    fun foo(): Int = 1\n}\n\ninterface B {\n    fun foo(): Int = 2\n}\n\nopen class C : A {\n    override fun foo(): Int = 3\n}\n\nclass D : C(), A, B {\n    override fun foo(): Int = 4\n\n    inner class Inner {\n        fun go(): Int = super<B>@D.foo()\n    }\n}\n'},
+     [('D.Inner.go', 'calls', 'B.foo')], [('D.Inner.go', 'calls', 'C.foo'), ('D.Inner.go', 'calls', 'A.foo'), ('D.Inner.go', 'calls', 'D.foo')],
+     source="expressions.md 'Super-forms'")
+case('kotlin', 'block-local-ends-with-its-block', 'a `val box` of an `if` block hides the property `box` only inside the block',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Item {\n    fun go(): Int = 1\n    fun stop(): Int = 1\n}\n\nclass Other {\n    fun go(): Int = 2\n    fun stop(): Int = 2\n}\n\nclass Svc(private val box: Other) {\n    fun run(flag: Boolean): Int {\n        if (flag) {\n            val box = Item()\n            box.go()\n        }\n        return box.stop()\n    }\n}\n'},
+     [('Svc.run', 'calls', 'Item.go'), ('Svc.run', 'calls', 'Other.stop')], [('Svc.run', 'calls', 'Other.go'), ('Svc.run', 'calls', 'Item.stop')],
+     source="statements.md 'Code blocks'")
+case('kotlin', 'catch-parameter-members', "`e.info()` in `catch (e: Boom)` is Boom's, not that of the property `e`",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Boom : Exception() {\n    fun info(): String = "boom"\n}\n\nclass Other {\n    fun info(): String = "other"\n}\n\nclass Svc(private val e: Other) {\n    fun run(): String {\n        try {\n            return "ok"\n        } catch (e: Boom) {\n            return e.info()\n        }\n    }\n}\n'},
+     [('Svc.run', 'calls', 'Boom.info')], [('Svc.run', 'calls', 'Other.info')],
+     source="exceptions.md 'Catching exceptions'")
+case('kotlin', 'kotlin-this-at-nearest-label', '`this@run` in nested `run` lambdas is the receiver of the nearest `run`',
+     KTW, {'src/app/A.kt': 'package app\n\nclass A {\n    fun ping(): Int = 1\n}\n\nclass B {\n    fun ping(): Int = 2\n}\n\nfun run(): Int = A().run { B().run { this@run.ping() } }\n'},
+     [('run', 'calls', 'B.ping')], [('run', 'calls', 'A.ping')],
+     source="expressions.md 'This-expressions'")
+case('kotlin', 'kotlin-named-argument-picks-overload', 'the parameter names given at the call choose the overload that has them',
+     KTW, {'src/app/A.kt': 'package app\n\nfun f(a: Int): Int = a\n\nfun f(b: Int, c: Int = 0): Int = b + c\n\nfun run(): Int = f(b = 1)\n'},
+     [('run', 'calls', 'src/app/A.kt:f@5')], [('run', 'calls', 'src/app/A.kt:f@3')],
+     source="expressions.md 'Function calls and property access'")
+case('kotlin', 'kotlin-super-property', "`super.size` reads the base class's property, not the overriding one or a top-level one",
+     KTW, {'src/app/A.kt': 'package app\n\nopen class Base {\n    open val size: Int = 1\n}\n\nval size: Int = 5\n\nclass A : Base() {\n    override val size: Int\n        get() = super.size + 1\n}\n'},
+     [('A.size', 'reads', 'Base.size')], [('A.size', 'reads', 'A.size'), ('A.size', 'reads', 'size')],
+     source="expressions.md 'Super-forms'")
+case('kotlin', 'kotlin-anonymous-function-parameter-hides-property', 'a parameter of an anonymous function hides a property of the same name; its type decides the member',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nclass Tool(val r: Other) {\n    fun run(): Int = (fun(r: Repo): Int { return r.find() })(Repo())\n}\n'},
+     [('Tool.run', 'calls', 'Repo.find')], [('Tool.run', 'calls', 'Other.find')],
+     source="expressions.md 'Anonymous function declarations'")
+case('kotlin', 'kotlin-qualified-object-property', "`Cfg.size` is the property in Cfg's scope, not a top-level `size`",
+     KTW, {'src/app/A.kt': 'package app\n\nobject Cfg {\n    val size: Int = 1\n}\n\nval size: Int = 5\n\nfun run(): Int = Cfg.size\n'},
+     [('run', 'reads', 'Cfg.size')], [('run', 'reads', 'size')],
+     source="expressions.md 'Navigation operators'")
+case('kotlin', 'kotlin-inner-class-through-instance', "`One().Cell()` is One's inner class Cell; its member is One.Cell's",
+     KTW, {'src/app/A.kt': 'package app\n\nclass One {\n    inner class Cell {\n        fun get(): Int = 1\n    }\n}\n\nclass Two {\n    inner class Cell {\n        fun get(): Int = 2\n    }\n}\n\nfun run(): Int = One().Cell().get()\n'},
+     [('run', 'calls', 'One.Cell.get')], [('run', 'calls', 'Two.Cell.get')],
+     source="expressions.md 'Navigation operators'")
+case('kotlin', 'kotlin-package-qualified-call', "a call qualified by a package name means that package's function, not the same-named function of the caller's package",
+     KTW, {'src/util/U.kt': 'package util\n\nfun helper(): Int = 1\n', 'src/app/Main.kt': 'package app\n\nfun helper(): Int = 2\n\nfun run(): Int = util.helper()\n'},
+     [('run', 'calls', 'src/util/U.kt:helper')], [('run', 'calls', 'src/app/Main.kt:helper')],
+     source="expressions.md 'Navigation operators' (fully-qualified name)")
+case('kotlin', 'kotlin-qualified-nested-class', 'a nested class reached through its outer class name is that class, not a top-level class of the same name',
+     KTW, {'src/app/B.kt': 'package app\n\nclass Nested {\n    fun go(): Int = 2\n}\n\nclass Outer {\n    class Nested {\n        fun go(): Int = 1\n    }\n}\n\nfun run(): Int = Outer.Nested().go()\n'},
+     [('run', 'calls', 'Outer.Nested.go')], [('run', 'calls', 'Nested.go')],
+     source="expressions.md 'Navigation operators' (fully-qualified name)")
+case('kotlin', 'kotlin-trailing-lambda-overload', 'a call with a trailing lambda means the overload whose last parameter has a function type',
+     KTW, {'src/app/C.kt': 'package app\n\nfun act(n: String): Int = 1\n\nfun act(f: () -> Unit): Int {\n    f()\n    return 2\n}\n\nfun run(): Int = act { }\n'},
+     [('run', 'calls', 'src/app/C.kt:act@5')], [('run', 'calls', 'src/app/C.kt:act@3')],
+     source="expressions.md 'Function calls and property access' (trailing lambda)")
+case('kotlin', 'kotlin-this-in-object-literal', "`this` in an object literal's member is the anonymous object, whose members come before the enclosing class's",
+     KTW, {'src/app/D.kt': 'package app\n\nfun go(): Int = 2\n\nclass Box {\n    fun go(): Int = 3\n    fun make(): Any = object {\n        fun go(): Int = 1\n        fun twice(): Int = this.go()\n    }\n}\n'},
+     [('Box.make.twice', 'calls', 'Box.make.go')], [('Box.make.twice', 'calls', 'Box.go'), ('Box.make.twice', 'calls', 'go')],
+     source="expressions.md 'This-expressions' / 'Object literals'")
+case('kotlin', 'smart-cast-if-is', "after `if (x is T)`, x is a T in the branch (a smart cast), so its members are T's",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun run(x: Any): Int {\n    if (x is Repo) {\n        return x.find()\n    }\n    return 0\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="type-inference.md 'Smart casts'")
+case('kotlin', 'smart-cast-when-subject', 'in a `when (x)` branch `is T ->`, x is a T',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun run(x: Any): Int = when (x) {\n    is Repo -> x.find()\n    else -> 0\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="type-inference.md 'Smart casts'")
+case('kotlin', 'smart-cast-conjunction', 'in `x is T && …` the right operand sees x as a T',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun run(x: Any): Boolean = x is Repo && x.find() > 0\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="type-inference.md 'Smart casts'")
+case('kotlin', 'smart-cast-negated-return', 'after `if (x !is T) return`, x is a T for the rest of the block',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun run(x: Any): Int {\n    if (x !is Repo) return 0\n    return x.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="type-inference.md 'Smart casts'")
+case('kotlin', 'smart-cast-after-as', 'after a statement `x as T`, x is a T',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun run(x: Any): Int {\n    x as Repo\n    return x.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="type-inference.md 'Smart casts'")
+case('kotlin', 'smart-cast-assignment', 'after a simple assignment `a = T()`, a local `var a: Any` is a T (the assigned value, not the earlier one)',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun run(): Int {\n    var a: Any = Other()\n    a = Repo()\n    return a.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="type-inference.md 'Smart casts' (simple assignments are smart cast sources)")
+case('kotlin', 'smart-cast-elvis-cast', "`x as? T ?: return` is a T: the local it initializes has T's members",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun run(x: Any): Int {\n    val r = x as? Repo ?: return 0\n    return r.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="type-inference.md 'Smart casts' (elvis operator) and 'Local type inference'")
+case('kotlin', 'smart-cast-overload', 'the smart cast type, not the declared one, is the type of x for overload resolution: `x.m("s")` after `x is Derived` is Derived\'s more specific overload',
+     KTW, {'src/app/A.kt': 'package app\n\nopen class Base {\n    open fun m(a: Any): Int = 1\n}\n\nclass Derived : Base() {\n    fun m(a: String): Int = 2\n}\n\nfun run(x: Base): Int {\n    if (x is Derived) {\n        return x.m("s")\n    }\n    return 0\n}\n'},
+     [('run', 'calls', 'Derived.m')], [('run', 'calls', 'Base.m')],
+     source="type-inference.md 'Smart cast types' (smartCastTypeOf(e) is the compile-time type of e for function overloading)")
+case('kotlin', 'smart-cast-two-types', 'a value known to be an A and a B has the members of both (an intersection type)',
+     KTW, {'src/app/A.kt': 'package app\n\ninterface A {\n    fun a(): Int\n}\n\ninterface B {\n    fun b(): Int\n}\n\nclass Other {\n    fun a(): Int = 1\n    fun b(): Int = 2\n}\n\nfun run(x: Any): Int {\n    if (x is A && x is B) {\n        return x.a() + x.b()\n    }\n    return 0\n}\n'},
+     [('run', 'calls', 'A.a'), ('run', 'calls', 'B.b')], [('run', 'calls', 'Other.a'), ('run', 'calls', 'Other.b')],
+     source="type-inference.md 'Smart cast types' (typeOf(e) & P) and type-system.md 'Intersection types'")
+case('kotlin', 'unstable-sink-no-smart-cast', 'a mutable property of a class is not a stable smart cast sink: after `h.item is Derived` the call is still resolved on the declared type',
+     KTW, {'src/app/A.kt': 'package app\n\nopen class Base {\n    open fun m(a: Any): Int = 1\n}\n\nclass Derived : Base() {\n    fun m(a: String): Int = 2\n}\n\nclass Holder {\n    var item: Base = Base()\n}\n\nfun run(h: Holder): Int {\n    if (h.item is Derived) {\n        return h.item.m("s")\n    }\n    return 0\n}\n'},
+     [('run', 'calls', 'Base.m')], [('run', 'calls', 'Derived.m')],
+     source="type-inference.md 'Smart cast sink stability' (stable sinks: immutable or effectively immutable)")
+case('kotlin', 'generic-result-from-argument', "a generic function's result is its type argument, inferred from the argument: `id(Repo())` is a Repo",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun <T> id(x: T): T = x\n\nfun run(): Int = id(Repo()).find()\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="type-inference.md 'Local type inference' (deduction and substitution of type parameters)")
+case('kotlin', 'expression-body-result', "a function with an expression body and no written result has the type of its expression: its callers use that type's members",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun make() = Repo()\n\nfun run(): Int = make().find()\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="type-inference.md 'Function signature type inference' ('Named and anonymous function declarations')")
+case('kotlin', 'lambda-parameter-from-expected-type', "a lambda's `it` has the parameter type of the function type the lambda is given as",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun run(): Int {\n    val f: (Repo) -> Int = { it.find() }\n    return f(Repo())\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="type-inference.md 'Statements with lambda literals' (the expected type of the declaration constrains the lambda parameters)")
+case('kotlin', 'lambda-named-parameter-of-user-function', "a named lambda parameter is the type the callee's function type gives it, with T inferred from another argument",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun <T> each(xs: List<T>, f: (T) -> Unit) {\n    for (x in xs) f(x)\n}\n\nfun run(rs: List<Repo>) {\n    each(rs) { r -> r.find() }\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="type-inference.md 'Statements with lambda literals' (the callee's constraints go to the lambda's parameters)")
+case('kotlin', 'nested-it-is-the-innermost', '`it` of the inner lambda hides the `it` of the outer one',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun run(a: Repo, b: Other): Int = a.let { b.let { it.find() } }\n'},
+     [('run', 'calls', 'Other.find')], [('run', 'calls', 'Repo.find')],
+     source="type-inference.md 'Statements with lambda literals' (the phantom parameter `it` is a named lambda parameter) and scoping.md")
+case('kotlin', 'let-result-type', "`x.let { … }` is the value of its lambda: the next call is on the lambda's result, not on x",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun run(o: Other): Int = o.let { Repo() }.find()\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="type-inference.md 'Statements with lambda literals' (the type of the lambda is its result type) and stdlib `let`")
+case('kotlin', 'builder-inference', "`buildList { add(Repo()) }` is a list of Repo, inferred from the builder lambda's body",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun run(): Int {\n    val xs = buildList {\n        add(Repo())\n    }\n    return xs[0].find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="type-inference.md 'Builder-style type inference'")
+case('kotlin', 'lambda-receiver-of-user-function', 'in a lambda given as `Repo.() -> Unit`, an unqualified name is a member of the Repo receiver',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun build(block: Repo.() -> Unit) {\n    Repo().block()\n}\n\nfun run() {\n    build { find() }\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="type-system.md 'Function types' (function type with receiver) and overload-resolution.md (implicit receivers)")
+case('kotlin', 'member-reference', '`Type::member` and `value::member` name the member of that type',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun run(): (Repo) -> Int = Repo::find\n\nfun run2(o: Other): () -> Int = o::find\n'},
+     [('run', 'references', 'Repo.find'), ('run2', 'references', 'Other.find')], [('run', 'references', 'Other.find'), ('run2', 'references', 'Repo.find')],
+     source="type-system.md 'Function types' (callable references of function type) and overload-resolution.md 'Resolving callable references'")
+case('kotlin', 'elvis-value', '`x ?: default` of a `T?` and a T is a T',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun maybe(): Repo? = null\n\nfun run(): Int = (maybe() ?: Repo()).find()\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="type-system.md 'Nullable types' (supply a default value with the elvis operator)")
+case('kotlin', 'multiple-bounds-members', 'a type parameter with several bounds has the members of every bound',
+     KTW, {'src/app/A.kt': 'package app\n\ninterface A {\n    fun a(): Int\n}\n\ninterface B {\n    fun b(): Int\n}\n\nclass Other {\n    fun a(): Int = 1\n    fun b(): Int = 2\n}\n\nfun <T> run(t: T): Int where T : A, T : B = t.a() + t.b()\n'},
+     [('run', 'calls', 'A.a'), ('run', 'calls', 'B.b')], [('run', 'calls', 'Other.a'), ('run', 'calls', 'Other.b')],
+     source="type-system.md 'Intersection types' (a type parameter's bounds are intersected)")
+case('kotlin', 'enum-entries-element', "`E.entries` is a collection of E: a loop variable over it has the enum's members",
+     KTW, {'src/app/A.kt': 'package app\n\nenum class Color {\n    RED;\n\n    fun label(): String = "r"\n}\n\nclass Other {\n    fun label(): String = "o"\n}\n\nfun run() {\n    for (c in Color.entries) {\n        c.label()\n    }\n}\n'},
+     [('run', 'calls', 'Color.label')], [('run', 'calls', 'Other.label')],
+     source="builtins.md 'kotlin.Enum' (every enum class E is a subtype of kotlin.Enum<E>)")
+case('kotlin', 'for-iterator-convention', '`for (x in c)` takes the elements from the `iterator()` the type of c declares: x is its element type',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nclass Bag {\n    operator fun iterator(): Iterator<Repo> = listOf(Repo()).iterator()\n}\n\nfun run(b: Bag) {\n    for (r in b) {\n        r.find()\n    }\n}\n'},
+     [('run', 'calls', 'Repo.find'), ('run', 'calls', 'Bag.iterator')], [('run', 'calls', 'Other.find')],
+     source="builtins.md 'Iterator types' and statements.md (for loop: iterator, hasNext, next)")
+case('kotlin', 'for-custom-iterator-members', '`for` calls the `hasNext` and `next` of the iterator type `iterator()` gives',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nclass Cursor {\n    operator fun hasNext(): Boolean = false\n    operator fun next(): Repo = Repo()\n}\n\nclass Bag {\n    operator fun iterator(): Cursor = Cursor()\n}\n\nclass Walker {\n    operator fun hasNext(): Boolean = false\n    operator fun next(): Other = Other()\n}\n\nfun run(b: Bag) {\n    for (r in b) {\n        r.find()\n    }\n}\n'},
+     [('run', 'calls', 'Cursor.next'), ('run', 'calls', 'Cursor.hasNext'), ('run', 'calls', 'Repo.find')], [('run', 'calls', 'Walker.next'), ('run', 'calls', 'Walker.hasNext'), ('run', 'calls', 'Other.find')],
+     source="builtins.md 'Iterator types' (next, hasNext)")
+case('kotlin', 'any-member-not-guessed', "a class that does not declare `toString` has kotlin.Any's: the call is no other class's `toString`",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    override fun toString(): String = "o"\n}\n\nfun run(r: Repo): Int {\n    r.toString()\n    return r.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.toString')],
+     source="builtins.md 'kotlin.Any' (every non-nullable type has equals, hashCode, toString)")
+case('kotlin', 'equality-calls-equals', "`a == b` calls `equals` of a's type",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    override fun equals(other: Any?): Boolean = true\n\n    override fun hashCode(): Int = 1\n}\n\nclass Other {\n    override fun equals(other: Any?): Boolean = false\n\n    override fun hashCode(): Int = 2\n}\n\nfun run(a: Repo, b: Repo): Boolean = a == b\n'},
+     [('run', 'calls', 'Repo.equals')], [('run', 'calls', 'Other.equals')],
+     source="builtins.md 'kotlin.Any' (equals is `operator`) and operators.md")
+case('kotlin', 'annotation-argument-scope', "an annotation's argument is an expression of the scope the annotated declaration is written in: an explicit import beats the same package",
+     KTW, {'src/lib/K.kt': 'package lib\n\nconst val NAME = "lib"\n', 'src/app/K.kt': 'package app\n\nconst val NAME = "app"\n', 'src/app/A.kt': 'package app\n\nimport lib.NAME\n\nannotation class Tag(val name: String)\n\n@Tag(NAME)\nfun run() {\n}\n'},
+     [('run', 'reads', 'src/lib/K.kt:NAME')], [('run', 'reads', 'src/app/K.kt:NAME')],
+     source="annotations.md 'Annotation values'")
+case('kotlin', 'annotation-argument-types', "an annotation's arguments name types: a class literal and a nested annotation are uses of them",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo\n\nclass Other\n\nannotation class Inner(val n: Int)\n\nannotation class Uses(val type: kotlin.reflect.KClass<*>, val inner: Inner)\n\n@Uses(Repo::class, Inner(1))\nclass Svc\n'},
+     [('Svc', 'references', 'Repo'), ('Svc', 'references', 'Inner'), ('Svc', 'references', 'Uses')], [('Svc', 'references', 'Other')],
+     source="annotations.md 'Annotation values' (annotation types, class references as KClass)")
+case('kotlin', 'annotation-use-site-target', "`@get:Tag` names the annotation class Tag as `@Tag` does, imported by name over the package's own",
+     KTW, {'src/lib/Tag.kt': 'package lib\n\nannotation class Tag\n', 'src/app/Tag.kt': 'package app\n\nannotation class Tag\n', 'src/app/A.kt': 'package app\n\nimport lib.Tag\n\n@get:Tag\nval item: Int = 1\n'},
+     [('item', 'references', 'src/lib/Tag.kt:Tag')], [('item', 'references', 'src/app/Tag.kt:Tag')],
+     source="annotations.md 'Annotation targets' (use-site targets: property getter, field, parameter)")
+case('kotlin', 'run-extension-receiver', "`x.run { find() }`: the lambda's receiver is x",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun run(r: Repo): Int = r.run { find() }\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='stdlib `run` (T.run(block: T.() -> R))')
+case('kotlin', 'takeif-result', "`x.takeIf { … }` is an x or null: a safe call on it is on x's type",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun run(r: Repo): Int? = r.takeIf { true }?.find()\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='stdlib `takeIf` (T.takeIf(predicate: (T) -> Boolean): T?)')
+case('kotlin', 'receiver-lambda-before-outer-class', "inside `x.apply { find() }` the lambda's receiver is nearer than the class around: `find` is x's, not the class's own",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Svc {\n    fun find(): Int = 2\n\n    fun run(r: Repo): Repo = r.apply {\n        find()\n    }\n}\n'},
+     [('Svc.run', 'calls', 'Repo.find')], [('Svc.run', 'calls', 'Svc.find')],
+     source="overload-resolution.md 'Call without an explicit receiver' (implicit receivers, innermost first) and stdlib `apply`")
+case('kotlin', 'nested-with-innermost-receiver', "of nested `with` blocks the innermost receiver's member is found first",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun run(a: Repo, b: Other): Int = with(a) { with(b) { find() } }\n'},
+     [('run', 'calls', 'Other.find')], [('run', 'calls', 'Repo.find')],
+     source="overload-resolution.md 'Call without an explicit receiver' (implicit receivers, innermost first) and stdlib `with`")
+case('kotlin', 'kotlin-smart-cast-implicit-this', 'a smart cast of `this` makes a bare name a member of the cast type (before a top-level function)',
+     KTW, {'src/app/A.kt': 'package app\n\nopen class Shape\nclass Circle : Shape() {\n    fun radius(): Int = 1\n}\nfun radius(): Int = 0\n\nfun Shape.describe(): Int {\n    if (this is Circle) {\n        return radius()\n    }\n    return 0\n}\n'},
+     [('describe', 'calls', 'Circle.radius')], [('describe', 'calls', 'radius')],
+     source="type-inference.md 'Smart casts'")
+case('kotlin', 'kotlin-smart-cast-require-contract', "after `require(x is T)` x is a T and its member call is T's",
+     KTW, {'src/app/B.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\nclass Other {\n    fun find(): Int = 2\n}\n\nfun use(x: Any): Int {\n    require(x is Repo)\n    return x.find()\n}\n'},
+     [('use', 'calls', 'Repo.find')], [('use', 'calls', 'Other.find')],
+     source="type-inference.md 'Smart casts' (kotlin.require contract)")
+case('kotlin', 'kotlin-invoke-on-object', "calling an object with `h(3)` calls its type's operator invoke",
+     KTW, {'src/app/C.kt': 'package app\n\nclass Handler {\n    operator fun invoke(n: Int): Int = n\n}\nclass Rival {\n    operator fun invoke(n: Int): Int = -n\n}\n\nfun run(): Int {\n    val h = Handler()\n    return h(3)\n}\n'},
+     [('run', 'calls', 'Handler.invoke')], [('run', 'calls', 'Rival.invoke')],
+     source="type-system.md 'Function types'")
+case('kotlin', 'smart-cast-when-without-subject', 'in a subjectless `when` branch `x is T ->` x is a T',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nfun Any.find(): Int = 2\n\nfun run(x: Any): Int = when {\n    x is Repo -> x.find()\n    else -> 0\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'src/app/A.kt:find')],
+     source="type-inference.md 'Smart casts'")
+case('kotlin', 'smart-cast-after-nothing-call', 'a call of a function returning Nothing ends the branch, so x is a T afterwards',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nfun Any.find(): Int = 2\n\nfun fail(): Nothing = throw IllegalStateException()\n\nfun run(x: Any): Int {\n    if (x !is Repo) fail()\n    return x.find()\n}\n'},
+     [('run', 'calls', 'Repo.find'), ('run', 'calls', 'fail')], [('run', 'calls', 'src/app/A.kt:find')],
+     source="type-inference.md 'Smart casts'")
+case('kotlin', 'smart-cast-stable-val-property', 'a `val` member property read through a stable receiver is smart cast like a local',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nfun Any.find(): Int = 2\n\nclass Holder(val item: Any)\n\nfun run(h: Holder): Int {\n    if (h.item is Repo) return h.item.find()\n    return 0\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'src/app/A.kt:find')],
+     source="type-inference.md 'Smart cast sink stability'")
+case('kotlin', 'smart-cast-when-subject-variable', 'a `when` subject variable declared with `val v = e` is a T in an `is T` branch',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nfun Any.find(): Int = 2\n\nfun make(): Any = Repo()\n\nfun run(): Int = when (val v = make()) {\n    is Repo -> v.find()\n    else -> 0\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'src/app/A.kt:find')],
+     source="type-inference.md 'Smart casts'")
+case('kotlin', 'this-in-receiver-lambda', '`this` inside a lambda with receiver is the receiver, nearer than the class around',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Outer {\n    fun find(): Int = 2\n\n    fun run(): Int = Repo().run { this.find() }\n}\n'},
+     [('Outer.run', 'calls', 'Repo.find')], [('Outer.run', 'calls', 'Outer.find')],
+     source="type-system.md 'Function types'")
+case('kotlin', 'labeled-this-in-receiver-lambda', "`this@Label` names the enclosing class's receiver even inside a lambda with receiver",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Outer {\n    fun find(): Int = 2\n\n    fun run(): Int = Repo().run { this@Outer.find() }\n}\n'},
+     [('Outer.run', 'calls', 'Outer.find')], [('Outer.run', 'calls', 'Repo.find')],
+     source="type-system.md 'Function types'")
+case('kotlin', 'data-class-component', 'a variable of a destructuring declaration over a data class has the type of the property at its position',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\ndata class Pair2(val first: Repo, val second: Other)\n\nfun run(p: Pair2): Int {\n    val (a, _) = p\n    return a.find()\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="declarations.md 'Data class declaration' (componentN) and 'Local property declaration' (destructuring)")
+case('kotlin', 'local-extension-lambda-property-invoke', 'j.double() with a local val of extension function type is that val, not the package extension function',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Job\n\nfun Job.double(): Int = 1\n\nfun run(j: Job): Int {\n    val double: Job.() -> Int = { 2 }\n    return j.double()\n}\n'},
+     [], [('run', 'calls', 'src/app/A.kt:double')],
+     source="FIR tower/FirInvokeResolveTowerExtension.kt (enqueueResolveForExplicitReceiver: a local variable of extension function type called with an explicit receiver); kotlin-spec 'Call with an explicit receiver' (2. local extension callables)")
+case('kotlin', 'in-and-not-in-call-contains', "`n in h` calls h's `contains`, not n's",
+     KTW, {'src/app/A.kt': 'package app\n\nclass Needle {\n    operator fun contains(h: Haystack): Boolean = true\n}\n\nclass Haystack {\n    operator fun contains(n: Needle): Boolean = true\n}\n\nfun has(n: Needle, h: Haystack): Boolean = n in h\n\nfun lacks(n: Needle, h: Haystack): Boolean = n !in h\n'},
+     [('has', 'calls', 'Haystack.contains'), ('lacks', 'calls', 'Haystack.contains')], [('has', 'calls', 'Needle.contains'), ('lacks', 'calls', 'Needle.contains')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/expressions.md 'Containment-checking expressions'")
+case('kotlin', 'assignment-writes-and-reads-property', '`c.count = 0` and `c.count += 1` write Counter.count (the second also reads it), not Tally.count',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nclass Counter {\n    var count: Int = 0\n}\n\nclass Tally {\n    var count: Int = 0\n}\n\nfun reset(c: Counter) {\n    c.count = 0\n}\n\nfun bump(c: Counter) {\n    c.count += 1\n}\n'},
+     [('reset', 'writes', 'Counter.count'), ('bump', 'writes', 'Counter.count'), ('bump', 'reads', 'Counter.count')], [('reset', 'writes', 'Tally.count'), ('bump', 'writes', 'Tally.count')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/statements.md 'Simple assignments', 'Operator assignments'")
+case('kotlin', 'index-assignment-get-and-set', '`g[0] = 1` calls Grid.set only; `g[0] += 1` calls get and set',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Grid {\n    operator fun get(i: Int): Int = i\n\n    operator fun set(i: Int, v: Int) {}\n}\n\nfun put(g: Grid) {\n    g[0] = 1\n}\n\nfun bump(g: Grid) {\n    g[0] += 1\n}\n'},
+     [('put', 'calls', 'Grid.set'), ('bump', 'calls', 'Grid.get'), ('bump', 'calls', 'Grid.set')], [('put', 'calls', 'Grid.get')],
+     source="Kotlin/kotlin-spec@0f762a2314a9:docs/src/md/kotlin.core/statements.md 'Simple assignments'; expressions.md 'Indexing expressions'")
+case('kotlin', 'not-null-assertion-nullable-type', '`x!!` of a `T?` is a T',
+     KTW, {'src/app/A.kt': 'package app\n\nclass Repo {\n    fun find(): Int = 1\n}\n\nclass Other {\n    fun find(): Int = 2\n}\n\nfun maybe(): Repo? = Repo()\n\nfun run(): Int = maybe()!!.find()\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="type-system.md 'Nullable types' (downcast with the not-null assertion operator)")
+
 def _run_scip(cases: list[dict[str, Any]], jobs: int) -> dict[str, dict[str, Any]]:
     def index(c: dict[str, Any]) -> tuple[str, dict[str, Any] | str]:
         tmp = tempfile.mkdtemp(prefix="conformance-")

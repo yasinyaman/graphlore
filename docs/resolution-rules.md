@@ -25,8 +25,10 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-04 with graphlore-engine 0.5.82: **1997 of 1997 rules hold**
-(356 of the first 406 with 0.5.45). Ten came from the Go type checker and
+Measured 2026-12-04 with graphlore-engine 0.5.82: **2123 of 2310 rules hold**
+(356 of the first 406 with 0.5.45); the 187 that do not are Kotlin's, the open
+cases of its sweep (the specification and the K2 resolver read section by
+section). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
 compilers' own test suites ([native-engine.md](native-engine.md#the-compiler-as-the-judge)):
@@ -1227,11 +1229,11 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | after `if (!(o instanceof T v)) return;` the name v is the pattern variable for the rest of the block | `java-pattern-variable-after-negated-if` | 16– | yes |
 | a later resource's initializer sees the earlier resource variable, hiding a field of its name | `java-resource-seen-by-later-resource` | – | yes |
 
-### kotlin (55 of 55)
+### kotlin (181 of 368)
 
 Kotlin Language Specification, 'Scopes and identifiers', 'Overload resolution' (receivers).
 
-Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the language's own tools 13. With the place it was read in the language's own tools: 15.
+Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the language's own tools 13, a sweep of them 313. With the place it was read in the language's own tools: 328.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -1290,6 +1292,319 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | a property of a function type called is the property, not a function of its name | `property-invoke` | – | yes |
 | an extension called in the middle of a chain gives its declared result, which the next call is made on: `c.argument().optional()` | `extension-result-in-a-chain` | – | yes |
 | an extension whose result is written as a type alias gives the aliased type to the next call | `extension-result-through-typealias` | – | yes |
+| a class member declared after the use still hides a top-level property of the same name | `member-declared-later-in-class` | – | **no**: has Gauge.read -reads-> level |
+| a local val declared after a use does not bind that use: the use is the top-level property | `local-declared-later-is-not-seen` | – | **no**: no run -reads-> count |
+| in `val base = base + 1` the initializer names the top-level base, not the local being declared | `local-initializer-sees-outer` | – | **no**: no run -reads-> base |
+| an inner class's bare call is the outer class's method, ahead of a top-level function of the name | `inner-class-sees-outer-instance` | – | yes |
+| a nested class's and a companion's bare call of a name the outer class has as an instance method is the top-level function | `nested-class-skips-outer-instance` | – | **no**: no Outer.Nested.run -calls-> src/app/A.kt:helper; Outer.make -calls-> src/app/A.kt:helper has Outer.Nested.run -calls-> Outer.helper; Outer.make -calls-> Outer.helper |
+| a nested class's bare call is the outer class's companion function, ahead of a top-level function | `nested-class-sees-outer-companion` | – | yes |
+| a bare call in a subclass is the superclass's companion function, ahead of a top-level function | `superclass-companion-in-scope` | – | yes |
+| a plain constructor parameter is seen by property initializers, a method's same name is the top-level property | `constructor-parameter-in-initializer-only` | – | **no**: has Box -reads-> seed |
+| a parameter named like a member property is the parameter inside the function | `parameter-hides-property` | – | yes |
+| `other.helper()` is the function of package other, not the same-package helper | `qualified-package-path` | – | yes |
+| `this@Outer.name()` inside an inner class is Outer's name, not the inner class's own | `this-label-outer-receiver` | – | **no**: no Outer.Inner.run -calls-> Outer.name has Outer.Inner.run -calls-> Outer.Inner.name |
+| `class Wrap(g: Greeter) : Greeter by g` delegates to the parameter, not to the top-level g | `delegation-expression-sees-constructor-parameter` | – | **no**: has Wrap -reads-> g |
+| `class Wrap : Greeter by g { val g = ... }` delegates to the top-level g, not the member | `delegation-expression-skips-members` | – | **no**: no Wrap -reads-> src/app/A.kt:g has Wrap -reads-> Wrap.g |
+| `Item()` after a local `class Item` is the local class, not the top-level one | `local-class-before-top-level` | – | yes |
+| a captured local's type decides the call inside the local class | `local-class-captures` | – | yes |
+| a call written before a local function of the same name is the top-level function; the local one binds only after | `local-function-declared-later` | – | **no**: no run -calls-> src/app/A.kt:helper |
+| each name of a destructuring declaration is a call of the operator componentN of the value's type | `destructuring-component` | – | **no**: no run -calls-> Pair2.component1; run -calls-> Pair2.component2 |
+| a subclass's bare call of a name the superclass only has private is the top-level function | `private-member-not-inherited` | – | **no**: no Derived.run -calls-> src/app/A.kt:helper has Derived.run -calls-> Base.helper |
+| each file's call of its own private top-level function, not the other file's of the same name | `private-top-level-per-file` | – | yes |
+| in a nested class `Item` is the top-level class despite the parent's type parameter Item; in an inner class it is the type parameter | `nested-type-parameter-not-in-scope` | – | **no**: no Parent.Nested.take -references-> Item |
+| a delegated property's reads call the getValue of the delegate expression's type | `kotlin-local-delegated-property-getvalue` | – | **no**: no run -calls-> Slot.getValue |
+| a default value sees the parameters of its function before a top-level property | `kotlin-default-value-sees-parameter` | – | yes |
+| the setter parameter hides a top-level property of its name | `kotlin-setter-parameter-hides-top-level` | – | **no**: no Box.item -calls-> Other.open |
+| this@f is the extension receiver, ahead of the innermost lambda receiver | `kotlin-this-at-extension-name` | – | **no**: no ext -calls-> A.ping |
+| this@label names the receiver of the lambda that carries the label | `kotlin-this-at-lambda-label` | – | **no**: no run -calls-> A.ping |
+| super@Outer in an inner class is Outer's supertype | `kotlin-super-at-outer-label` | – | **no**: no Outer.In.go -calls-> Base.greet |
+| an inner class's own member comes before the parent classifier's member | `kotlin-inner-member-before-outer-member` | – | yes |
+| a type parameter named like a top-level class is the parameter, whose bound gives the members | `kotlin-type-parameter-hides-class` | – | yes |
+| a local function sees its own name inside its body | `kotlin-local-function-recursion` | – | yes |
+| a file is in the package its header names, not the package of its folder | `kotlin-package-by-header-not-directory` | – | yes |
+| files with no package header share the root package | `kotlin-root-package` | – | yes |
+| a subpackage does not see the names of the package above it | `kotlin-subpackage-does-not-see-parent` | – | yes |
+| an import binds a class of another package, for a type written in the file | `kotlin-import-class` | – | yes |
+| a class imported by name comes before a class of the same package | `kotlin-explicit-import-class-before-package` | – | yes |
+| a class of the same package comes before a star-imported one | `kotlin-package-class-before-star-import` | – | yes |
+| a function imported by name comes before a star-imported one | `kotlin-explicit-import-before-star-import` | – | yes |
+| `import lib.*` binds the top-level functions of lib | `kotlin-star-import` | – | yes |
+| `import lib.Color.*` binds the enum's entries, which carry its members | `kotlin-star-import-enum-entries` | – | yes |
+| `import lib.Outer.*` binds Outer's nested class Inner | `kotlin-star-import-nested-classes` | – | yes |
+| `import lib.Repo as R`: `R()` constructs lib.Repo, not a class named R elsewhere | `kotlin-import-alias-class` | – | yes |
+| the original name of a renamed entity is gone: `helper()` is the star-imported one when app.helper is imported as h | `kotlin-import-alias-hides-original` | – | **no**: no run -calls-> src/lib/L.kt:helper has run -calls-> src/app/H.kt:helper |
+| `app.helper()` names app's helper although it is imported as h and lib.* is imported | `kotlin-qualified-access-ignores-alias` | – | yes |
+| an object's member imported by name is called bare | `kotlin-import-object-member` | – | yes |
+| a companion object's member imported by name is called bare | `kotlin-import-companion-member` | – | **no**: no run -calls-> Repo.make |
+| `import lib.Outer.Inner` binds the nested class before the package's own Inner | `kotlin-import-nested-class` | – | yes |
+| an imported top-level `val` is read before the package's own of that name | `kotlin-import-top-level-property` | – | yes |
+| each file has its own imports | `kotlin-imports-are-per-file` | – | yes |
+| a top-level private function of another file of the package is no candidate, but is one in its own file | `kotlin-private-top-level` | – | **no**: no run -calls-> src/lib/L.kt:helper has run -calls-> src/app/P.kt:helper |
+| a package name renamed by an `as` import is excluded from the package scope, even when used for a type | `kotlin-import-alias-excludes-package-name` | – | **no**: no run -references-> src/lib/L.kt:Repo; run -calls-> src/lib/L.kt:Repo.find |
+| in `lib.helper()` an `object lib` in scope is the qualifier, not the package lib | `kotlin-qualifier-class-before-package` | – | yes |
+| `lib.helper()` is lib's helper with no import | `kotlin-qualified-call-no-import` | – | yes |
+| `lib.Outer.Inner()` is lib's nested class, not an Inner of the package | `kotlin-qualified-nested-through-package` | – | **no**: no run -calls-> Outer.Inner.find |
+| `lib.Repo.make()` is lib's Repo companion member, not the package's own Repo | `kotlin-qualified-class-call` | – | yes |
+| `r: lib.Repo` is lib's class, not the package's own Repo | `kotlin-qualified-type-name` | – | yes |
+| a member of the class around a call comes before a top-level function imported by name | `member-before-explicit-import` | – | **no**: has Repo.use -calls-> find |
+| an enum entry imported by name comes before a same-named property of the file's package | `import-enum-entry-before-package-property` | – | **no**: no pick -reads-> Color.RED |
+| An import by name brings an extension function; the call on a receiver binds it, not another package's extension of the same name. | `kotlin-import-extension-by-name` | – | yes |
+| a companion's members are reached through the class, through `C.CO` and through `C.Companion` | `named-companion` | – | **no**: no run -calls-> Repo.make; runDefault -calls-> Other.make |
+| inside a class, a nested class's bare name means the nested class, not a top-level class of that name | `nested-class-shadows-top-level` | – | yes |
+| a nested class's supertype written by a bare name is the sibling nested class, not a top-level class of that name | `supertype-sees-nested` | – | yes |
+| `constructor() : super(1)` calls the superclass's constructor, not a top-level function named like it | `secondary-constructor-super` | – | **no**: no Secondary -calls-> src/app/A.kt:Base |
+| an unqualified call in an inner class is the outer class's member, before a top-level function | `inner-sees-outer-member` | – | yes |
+| a nested class's unqualified call finds the outer class's companion member before a top-level function | `nested-sees-outer-companion` | – | yes |
+| a class that inherits an interface `by` a value has the interface's members | `inheritance-delegation-member` | – | yes |
+| `I by pick()` calls the top-level `pick`, not the class's own member `pick` | `delegation-expression-scope` | – | **no**: no Holder -calls-> src/app/A.kt:pick has Holder -calls-> Holder.pick |
+| a call in an `init` block is the class's member, before a top-level function | `init-block-sees-members` | – | yes |
+| a constructor parameter without `val` is seen by property initializers, not by methods (where the top-level `repo` is meant) | `plain-constructor-parameter-scope` | – | **no**: no Svc -calls-> Repo.find has Svc -calls-> Other.find |
+| `Motor.make()` through an alias is the aliased class's companion member, not a top-level function | `typealias-companion` | – | **no**: no run -calls-> Engine.make |
+| a parameterized alias passes its type argument on to the aliased generic type | `typealias-generic` | – | yes |
+| `fun <Item : Repo> f(i: Item)`: `Item` is the type parameter, so `i.find()` is Repo's | `type-parameter-shadows-class` | – | yes |
+| a value of a type parameter bounded by two types in a `where` clause has both types' members | `where-bounds` | – | **no**: no run -calls-> Named.label |
+| `write(b = 1)` is the overload with a parameter `b` | `named-arguments-pick-overload` | – | yes |
+| `write("x")` is the overload with no parameter to default, not the one with a default | `non-default-before-default` | – | yes |
+| the elements of a vararg parameter have the declared element type | `vararg-is-an-array` | – | **no**: no run -calls-> Repo.find |
+| in `fun Repo.run()` declared in Svc, a bare `find()` is Repo's, not Svc's | `extension-receiver-before-dispatch` | – | **no**: no Svc.run -calls-> Repo.find has Svc.run -calls-> Svc.find |
+| a bare call in `fun Repo.twice()` is Repo's member, not a top-level function | `extension-implicit-receiver` | – | **no**: no twice -calls-> Repo.find has twice -calls-> src/app/A.kt:find |
+| `a then b` calls the infix extension written for a's type | `infix-extension` | – | **no**: no run -calls-> src/app/A.kt:then@7 |
+| a property with no written type has the type its getter returns | `getter-gives-the-type` | – | **no**: no run -calls-> Repo.find |
+| an assignment through a typed value writes that type's property, not another class's property of the name | `property-assignment` | – | yes |
+| in `set(repo)` the name `repo` is the setter's parameter, not the class's property `repo` | `setter-parameter-hides-member` | – | **no**: no Svc -calls-> Repo.find has Svc -calls-> Other.find; Svc -reads-> Svc.repo |
+| `field` in a getter or setter is the backing field, not a top-level property named `field` | `backing-field` | – | **no**: has Counter -reads-> field; Counter -writes-> field |
+| `val repo by Provider()` is typed by `Provider.getValue`'s result | `delegated-property-type` | – | **no**: no Svc.run -calls-> Repo.find |
+| `var count by Provider()` uses Provider's getValue and setValue | `delegated-property-accessors` | – | **no**: no Svc.count -calls-> Provider.getValue; Svc.count -calls-> Provider.setValue |
+| `r.label` reads the extension property written for r's type | `extension-property` | – | **no**: no run -reads-> src/app/R.kt:label |
+| `r.label` is the member property when an extension property has the same name | `member-property-wins-over-extension` | – | yes |
+| `Repo.MAX` reads the companion's constant, not the top-level `MAX` | `companion-constant` | – | yes |
+| a default value naming an earlier parameter does not read the top-level property of that name | `default-value-is-an-earlier-parameter` | – | yes |
+| a call in a method's default value is the class's member, before a top-level function | `default-value-call-is-a-member` | – | **no**: no Holder.run -calls-> Holder.tick |
+| a primary constructor's default value calls the top-level function, not a member of the class being built | `constructor-default-is-outside-the-instance` | – | **no**: has Box -calls-> Box.helper |
+| an enum entry with arguments is a construction of the enum, not a call of a top-level function of its name | `enum-entry-calls-the-constructor` | – | **no**: no Dir.UP -calls-> Dir |
+| a bare call in an enum entry's body is a member of the enum class, before a top-level function | `enum-entry-body-sees-the-enum-member` | – | **no**: has Dir.UP.note -calls-> describe |
+| a member the companion object inherits is called through the class's name | `companion-inherited-member-through-class-name` | – | **no**: has main -calls-> greet |
+| `Alias(args)` constructs the aliased class | `typealias-constructor-call` | – | **no**: no main -calls-> Shape |
+| a class that extends a type alias inherits from the aliased class | `typealias-as-supertype` | – | **no**: no Tri -inherits-> Shape; main -calls-> Shape.area |
+| a bare call in an inner class is its own member before the outer class's and a top-level one | `inner-member-before-outer-member` | – | **no**: has Outer.In.show -calls-> label |
+| inside an extension property's getter a bare call is the receiver's member, before a top-level function | `extension-property-getter-implicit-receiver` | – | **no**: no first -calls-> Repo.find |
+| a bare call in a supertype constructor's arguments is a top-level function, never the class's own member | `supertype-argument-sees-no-member` | – | **no**: no Child -calls-> src/app/A.kt:make has Child -calls-> Child.make |
+| a member the class overrides is called as the class's own, not as the delegated interface's | `delegation-overridden-member` | – | yes |
+| a supertype named in a class header is the imported one, not a namesake of another package | `kotlin-supertype-by-import` | – | yes |
+| a member of an interface is a member of the interfaces derived from it | `kotlin-inherited-through-interface-chain` | – | yes |
+| a call of an abstract member from a subclass that implements it is the implementation | `kotlin-abstract-member-implemented` | – | yes |
+| a same-named member with another signature does not hide the base's: the call chooses by its arguments | `kotlin-different-signature-is-no-override` | – | yes |
+| overriding one overload leaves the base's other overload inherited | `kotlin-override-keeps-other-overload` | – | yes |
+| a private member of the superclass is not inherited: the name in the subclass means the top-level function | `kotlin-private-member-not-inherited` | – | **no**: has D.run -calls-> Base.helper |
+| a base member the derived class does not override is still the base's, reached through the derived type | `kotlin-inherited-member-not-overridden` | – | yes |
+| the superclass's member, not the superinterface's abstract one, is what the subclass inherits | `kotlin-class-member-over-interface-abstract` | – | yes |
+| an unqualified call in a subclass that overrides m is the override | `kotlin-override-wins-over-base` | – | yes |
+| d.m() with d: D is D's override | `kotlin-override-through-derived-type` | – | yes |
+| d.size of an overriding property is D.size | `kotlin-overridden-property` | – | yes |
+| unqualified super.f() among two supertypes is the one with a concrete f | `kotlin-super-of-class-over-abstract-interface` | – | yes |
+| a member inherited from Holder<Item> has type Item | `kotlin-generic-supertype-argument` | – | yes |
+| outside class Box<T>, the name T is the top-level class T | `kotlin-type-parameter-only-in-its-declaration` | – | yes |
+| inside Box<Item : Other> the type Item is the parameter, bounded by Other | `kotlin-class-type-parameter-bound` | – | yes |
+| a value of type T with two bounds has both bounds' members | `kotlin-bounds-in-where-clause` | – | **no**: no run -calls-> Sized.size |
+| for <T : Item, U : T> a U value has Item's members | `kotlin-bound-is-another-type-parameter` | – | yes |
+| in fun <T : Item> run(t: T), t.size() is Item's, not the class T's | `kotlin-function-type-parameter-bound` | – | yes |
+| Helper() in a subclass is the nested Base.Helper, not the top-level Helper | `kotlin-inherited-nested-class` | – | yes |
+| A class's implicit superclass kotlin.Any gives it hashCode(); an unqualified hashCode() in the class is that member, not the project's top-level hashCode. | `kotlin-implicit-any-member-beats-top-level` | – | **no**: has Box.key -calls-> hashCode |
+| A primary-constructor `override val size` replaces Base.size for a value typed by the derived class. | `kotlin-override-constructor-property` | – | yes |
+| A property and a function of one name are different kinds: the call means the inherited function and the plain name the property, never the top-level function. | `kotlin-property-and-function-of-one-name-dont-match` | – | **no**: no Sub.use -calls-> Base.size |
+| a name called in an inner class is its own member before the outer class's | `inner-receiver-first` | – | yes |
+| an inner class calls the outer class's member before a top-level function of the name | `outer-receiver-before-top-level` | – | yes |
+| a bare call in an extension function is a member of its receiver type before a top-level function | `extension-receiver-is-this` | – | **no**: no go -calls-> Repo.find has go -calls-> src/app/A.kt:find |
+| in nested with blocks a bare call is the innermost receiver's member | `nested-with-innermost` | – | yes |
+| a member of the class is called before a companion member of the same name | `this-before-companion` | – | **no**: has Job.run -calls-> src/app/A.kt:Job.h@5 |
+| a companion member of the class is called before the superclass's companion member | `companion-before-superclass-companion` | – | yes |
+| this@Outer.f() is the outer class's f, not the inner class's | `labeled-this` | – | **no**: no Outer.In.run -calls-> Outer.f has Outer.In.run -calls-> Outer.In.f |
+| y.foo() inside with(x) is the member extension of x's class, not another class's | `member-extension-through-with` | – | **no**: no run -calls-> X.foo |
+| util.f() is package util's f, not the caller's package f | `qualified-package-call` | – | yes |
+| a member taking Any is called before a top-level function taking String | `scope-before-specificity` | – | yes |
+| a member that does not accept the arguments is passed over for the top-level function | `inapplicable-member-falls-through` | – | **no**: no Job.run -calls-> src/app/A.kt:w has Job.run -calls-> Job.w |
+| Cfg("abc") is the factory function and Cfg(1) the constructor | `factory-function-named-as-class` | – | **no**: no run -calls-> src/app/A.kt:Cfg@5 has run -calls-> src/app/A.kt:Cfg@3 |
+| import box.Crate as Cr makes Cr(1) the constructor, ahead of a same-package function Cr | `import-alias-constructor` | – | **no**: no run -calls-> src/box/B.kt:Crate has run -calls-> src/app/A.kt:Cr |
+| Maker(1) of an object is Maker's operator invoke | `object-invoke` | – | **no**: no run -calls-> Maker.invoke |
+| Shape(3) of an interface is its companion's operator invoke, not a constructor | `companion-invoke` | – | **no**: no run -calls-> Shape.invoke has run -calls-> Shape |
+| g(1) on a typed value is its class's invoke | `invoke-on-value` | – | **no**: no run -calls-> Greeter.invoke |
+| this() in a class with operator invoke calls it | `this-invoke` | – | **no**: no Box.run -calls-> Box.invoke |
+| b.f() on a member property of function type is the property, not an extension function f | `member-property-invoke-before-extension` | – | **no**: no run -reads-> Box.f |
+| h() with a member function h and a constructor property h of function type is the function | `member-function-before-property-invoke` | – | yes |
+| handler() with a top-level function and a top-level function-typed val of that name is the function | `function-before-property-invoke` | – | yes |
+| y.foo() in a class that declares a member extension foo is that, not the package's extension foo | `member-extension-before-package-extension` | – | yes |
+| r.size() is the package's extension, not the star-imported one | `package-extension-before-star-extension` | – | yes |
+| xs.sum() with a package extension of the name is the project's, not the library's | `package-extension-before-default-import` | – | yes |
+| d.name() on a Dog is the extension of Dog, not of Animal | `most-specific-extension-receiver` | – | **no**: has run -calls-> src/app/A.kt:name@7 |
+| Maker.build() on the type is the companion's extension, not an extension of Maker's instances | `companion-extension` | – | **no**: has run -calls-> src/app/A.kt:build@7 |
+| super.f() with an abstract f in an interface and a concrete f in the class is the concrete one | `abstract-not-super-candidate` | – | yes |
+| j.double() with a local val of extension function type is that val, not the package extension function | `local-extension-lambda-property` | – | **no**: has run -calls-> src/app/A.kt:double |
+| a.f() where the parameter a shadows an object a is the parameter's type's f | `local-value-before-object` | – | yes |
+| r upTo 10 is the infix extension when the member upTo is not infix | `infix-filter-before-member` | – | **no**: no span -calls-> src/app/A.kt:upTo has span -calls-> Range.upTo |
+| a + b is the operator extension when the member plus is not an operator | `operator-filter-before-member` | – | **no**: no total -calls-> src/app/A.kt:plus has total -calls-> Money.plus |
+| 1 in b calls contains of b's type | `contains-operator` | – | **no**: no has -calls-> Bag.contains |
+| a < b calls compareTo of a's type | `compare-operator` | – | **no**: no older -calls-> Ver.compareTo |
+| a += 1 calls plusAssign of a's type | `plus-assign-operator` | – | **no**: no add -calls-> Acc.plusAssign |
+| for (x in b) calls iterator of b's type | `for-loop-iterator` | – | **no**: no total -calls-> Bag.iterator |
+| val x by Slot() calls Slot.getValue | `delegated-property` | – | **no**: no Holder.x -calls-> Slot.getValue |
+| make()(1) calls make, then the invoke of what it returns | `invoke-on-call-result` | – | **no**: no run -calls-> Greeter.invoke |
+| f() in a nested block is the inner block's local function | `inner-local-function-first` | – | **no**: has run -calls-> src/app/A.kt:run.f@4 |
+| f() in a local class's method is the enclosing function's local f before the class's own member f | `local-function-before-local-class-member` | – | **no**: no go.L.run -calls-> go.f has go.L.run -calls-> go.L.f |
+| f() with a local val f of function type is the local, not the method f | `local-lambda-before-member` | – | yes |
+| f() in a method with an extension Job.f is the extension, not the top-level f | `extension-on-implicit-receiver-before-top-level` | – | **no**: has Job.run -calls-> src/app/A.kt:f@3 |
+| Crate() with an imported class Crate and a package function Crate is the constructor | `imported-class-before-package-function` | – | **no**: no run -calls-> src/box/B.kt:Crate has run -calls-> src/app/A.kt:Crate |
+| w(b = 1) skips the member w(a) for the top-level w(b) | `named-argument-filters-scope` | – | **no**: no Log.run -calls-> src/app/A.kt:w has Log.run -calls-> Log.w |
+| l.w(1) { 2 } is the overload with a function as last parameter | `trailing-lambda-picks-overload` | – | yes |
+| b.get<Int>("x") is the generic get, not the more specific non-generic one | `type-arguments-pick-generic` | – | **no**: no run -calls-> src/app/A.kt:Box.get@4 has run -calls-> src/app/A.kt:Box.get@6 |
+| constructor() : super("abc") calls Base's secondary constructor | `delegating-constructor` | – | **no**: no Child.constructor -calls-> Base.constructor |
+| Box(1) inside Outer is the nested class's constructor, not the top-level class's | `nested-class-before-top-level-constructor` | – | yes |
+| Box(1) after a local class Box is the local class's constructor | `local-class-constructor` | – | yes |
+| o.In(1) is the inner class of o's type, not a top-level class In | `inner-constructor-through-receiver` | – | yes |
+| a call Outer.Box(1) with a type as its explicit receiver is the constructor of the nested class Box, not a top-level function Box | `kotlin-qualified-nested-constructor` | – | **no**: has run -calls-> Box |
+| a for loop calls hasNext() and next() of the iterator's type | `kotlin-for-loop-has-next-and-next` | – | **no**: no total -calls-> Bag.iterator; total -calls-> Walker.hasNext; total -calls-> Walker.next |
+| assigning a delegated var calls setValue of its delegate | `kotlin-delegated-var-set-value` | – | **no**: no bump -calls-> Cell.setValue |
+| val (x, y) = p calls p's operator component1 and component2 | `kotlin-destructuring-component-n` | – | **no**: no split -calls-> Pair2.component1; split -calls-> Pair2.component2 |
+| super.g() with two supertypes is the one that declares g | `kotlin-super-picks-the-one-supertype-with-the-member` | – | yes |
+| only the overload whose parameters the arguments fill is applicable | `overload-by-argument-count` | – | yes |
+| only the overload whose parameter type the argument fits is applicable | `overload-by-argument-type` | – | yes |
+| a candidate whose type parameter's bound the argument does not satisfy is not applicable | `type-parameter-bound-filters-candidates` | – | **no**: has run -calls-> src/app/A.kt:Log.write@4 |
+| a trailing lambda is the last parameter, so a candidate whose last parameter is not a function is not applicable | `trailing-lambda-is-the-last-parameter` | – | yes |
+| the candidate that could forward its arguments to the other, and not conversely, is the more specific | `most-specific-forwards-all-parameters` | – | yes |
+| an integer literal given to overloads on built-in integer types picks Int | `integer-literal-prefers-int` | – | **no**: has run -calls-> src/app/A.kt:Log.write@4 |
+| a floating literal given to overloads on Float and Double picks Double | `floating-literal-prefers-double` | – | **no**: has run -calls-> src/app/A.kt:Log.write@4 |
+| of two extensions the one whose receiver type is the more specific wins | `extension-receiver-specificity` | – | **no**: no run -calls-> src/app/A.kt:tag@5 |
+| of two equally applicable candidates, the one with no type parameters wins | `non-generic-before-generic` | – | **no**: has run -calls-> src/app/A.kt:Log.write@4 |
+| of equally specific candidates, the one that uses fewer default values wins | `fewer-defaults-used-wins` | – | yes |
+| a method and the method it overrides are one candidate: the overrider | `overrider-before-overridden` | – | yes |
+| a property named without a receiver is the extension property of an implicit receiver before a top-level property | `extension-property-of-implicit-receiver` | – | **no**: no run -reads-> src/app/A.kt:label@5 has run -reads-> src/app/A.kt:label@3 |
+| `x = v` names the property a read of `x` names: the member before a top-level property | `assignment-resolves-like-read` | – | yes |
+| `::f` names the overload that fits the type it is expected to have | `callable-reference-expected-type` | – | yes |
+| `T::f` is a member of T before a member of T's companion object | `callable-reference-member-before-companion` | – | yes |
+| `r::f` is a use of the member f of r's type | `bound-callable-reference` | – | yes |
+| `::f` given as an argument names the overload that fits the parameter's function type | `callable-reference-argument-type` | – | **no**: no run -indirect_call-> src/app/A.kt:foo@5 has run -indirect_call-> src/app/A.kt:foo@3 |
+| an argument given by name is applicable only to a candidate with a parameter of that name | `overload-by-argument-name` | – | yes |
+| `a[i] = v` is a call of the `set` operator of a's type | `index-assignment-is-set` | – | **no**: no run -calls-> Grid.set |
+| an extension whose receiver type does not fit the call's receiver is no candidate | `extension-receiver-applicability` | – | **no**: has run -calls-> src/app/A.kt:speak@7 |
+| a lambda with one declared parameter picks the overload taking a one-parameter function type | `lambda-arity-selects-overload` | – | **no**: has run -calls-> src/app/A.kt:each@3 |
+| a member property wins over an extension property of the same name | `property-member-before-extension` | – | yes |
+| `::foo` with an expected function type names the function, not the same-named property that does not fit | `callable-reference-applicability-before-sets` | – | **no**: no run -references-> src/app/A.kt:foo@3 |
+| `::helper` names the local function before the top-level one | `callable-reference-local-before-top-level` | – | **no**: no run -references-> run.helper |
+| `Repo::count` is the member property of Repo, not the top-level `count` | `property-reference-member` | – | yes |
+| an integer literal given to Byte and Short overloads picks Short | `integer-literal-prefers-short-over-byte` | – | **no**: has run -calls-> src/app/A.kt:pick@3 |
+| an integer literal given to Int and UInt overloads picks Int | `integer-literal-prefers-signed-over-unsigned` | – | **no**: has run -calls-> src/app/A.kt:pick@3 |
+| `d.draw(Circle())` picks the base's `draw(Circle)` over the subclass's `draw(Shape)` | `inherited-overload-competes` | – | yes |
+| `Repo("abc")` calls the String constructor, not the Int one | `constructor-overload-by-argument-type` | – | yes |
+| `in h ->` in a `when (n)` calls h's `contains`, not n's | `when-in-contains` | – | **no**: no pick -calls-> Haystack.contains |
+| `when (val r = make())` declares r for the when only; after it r is the top-level r | `when-subject-property-scope` | – | **no**: no inside -calls-> Repo.find has inside -calls-> Other.find |
+| a call on a `when` whose branches are Left() and Right() is the common supertype Shape's member | `when-expression-type` | – | **no**: no run -calls-> Shape.area |
+| in `if (x is Repo) x.find()` and after `if (x !is Other) return`, x is that type | `smart-cast-after-is` | – | **no**: no run -calls-> Repo.find; negated -calls-> Other.find |
+| `(r ?: make()).find()` and `val x = r ?: return 0; x.find()` are Repo's find | `elvis-type` | – | **no**: no run -calls-> Repo.find; early -calls-> Repo.find |
+| `p..a` calls Pos.rangeTo and `p..<a` Pos.rangeUntil, not the right operand's | `range-operators` | – | **no**: no closed -calls-> Pos.rangeTo; open -calls-> Pos.rangeUntil |
+| `v - s`, `v * s`, `v / s`, `v % s` call Vec's minus/times/div/rem, not Scale's | `arithmetic-operators` | – | yes |
+| `(x as? Repo)?.find()` is Repo's find | `checked-cast` | – | yes |
+| `m < f`, `m > f`, `m >= f` all call Meters.compareTo | `comparison-operators` | – | **no**: no less -calls-> Meters.compareTo; more -calls-> Meters.compareTo; atLeast -calls-> Meters.compareTo |
+| `++level` calls Level.inc and writes level, `--level` calls Level.dec | `prefix-increment-operators` | – | **no**: no up -calls-> Level.inc; down -calls-> Level.dec |
+| `-f` calls Flag.unaryMinus, not Flag.not or another type's | `unary-minus-operator` | – | **no**: no neg -calls-> Flag.unaryMinus |
+| `!f` calls Flag.not, not Flag.unaryMinus or another type's | `logical-not-operator` | – | **no**: no inv -calls-> Flag.not |
+| `level++` calls Level.inc and writes level, `level--` calls Level.dec | `postfix-increment-operators` | – | **no**: no up -calls-> Level.inc; down -calls-> Level.dec |
+| `r!!.find()` is Repo's find | `not-null-assertion` | – | yes |
+| `(try { Repo() } catch (e: Exception) { Repo() }).find()` is Repo's find | `try-expression-value` | – | **no**: no run -calls-> Repo.find |
+| `catch (e: Fault) { e.describe() }` is Fault's describe | `catch-parameter-member` | – | **no**: no run -calls-> Fault.describe |
+| `(if (c) Left() else Right()).area()` is Shape's area | `if-expression-type` | – | **no**: no run -calls-> Shape.area |
+| `a + b` on a Money calls the extension plus written for Money, not the one for Coin | `operator-extension` | – | **no**: no sum -calls-> src/app/A.kt:plus@7 |
+| `a + b` calls the member plus, not the top-level extension | `operator-member-before-extension` | – | yes |
+| inside Ctx, `a + b` calls Ctx's member extension plus, not the top-level extension plus | `operator-member-extension` | – | yes |
+| `a + b` (Money) and `a + 1` (Int) call different overloads of plus | `operator-overload-by-argument` | – | **no**: no sum -calls-> src/app/A.kt:Money.plus@4; bump -calls-> src/app/A.kt:Money.plus@6 |
+| `C[0][0]++` calls C.get, B.get, B.set and A.inc | `index-chain-increment` | – | **no**: no go -calls-> B.get; go -calls-> B.set; go -calls-> A.inc |
+| `val (a, _, c) = t` calls Trio.component1 and component3, never component2 | `destructuring-component-calls` | – | **no**: no run -calls-> Trio.component1; run -calls-> Trio.component3 |
+| in `val (_, b) = p`, b is component2's result (Other) | `destructuring-variable-type` | – | **no**: no run -calls-> Other.find; run -calls-> Pair2.component2 |
+| `for ((x, _) in ps)` and `{ (_, y) -> }` call the componentK of their positions | `destructuring-for-and-lambda` | – | **no**: no scan -calls-> Pair2.component1; each -calls-> Pair2.component2 |
+| `l += "x"` on a val with plusAssign and plus calls plusAssign | `assign-operator-before-plus` | – | **no**: no add -calls-> Log.plusAssign |
+| `total += m` on a var calls Money.plus and writes total, not an unrelated plusAssign | `assign-operator-falls-back-to-plus` | – | **no**: no grow -calls-> Money.plus |
+| `a -= 1`, `*=`, `/=`, `%=` call Acc's minusAssign, timesAssign, divAssign, remAssign | `assign-operators-each` | – | **no**: no sub -calls-> Acc.minusAssign; mul -calls-> Acc.timesAssign; quot -calls-> Acc.divAssign; rest -calls-> Acc.remAssign |
+| `n?.value = 1` writes Node.value; `n?.items[0] = 1` calls Grid.set | `safe-assignment` | – | **no**: no putAt -calls-> Grid.set |
+| `for (r in rs)` calls Rows.iterator, RowIter.hasNext and RowIter.next | `for-loop-iterator-operators` | – | **no**: no scan -calls-> Rows.iterator; scan -calls-> RowIter.hasNext; scan -calls-> RowIter.next |
+| in `for (r in rs)` over a user type, r.find() is the type next() returns | `for-loop-variable-is-next` | – | **no**: no run -calls-> Repo.find |
+| `g[0] += 1` calls Grid.get, Box.plus and Grid.set (the indexed operand's type), not another class's get/set | `kotlin-indexed-compound-assignment-get-plus-set` | – | **no**: no run -calls-> Grid.get; run -calls-> Grid.set; run -calls-> Box.plus |
+| inside `for (item in xs)` the name item is the loop variable (Item.go); after the loop it is the top-level property (Outer.go) | `kotlin-for-loop-variable-scope-is-the-body` | – | **no**: no after -calls-> Outer.go; after -reads-> item has after -calls-> Item.go |
+| a(2) on a value of a class with operator fun invoke calls Adder.invoke, not a top-level invoke nor Other.invoke | `kotlin-invoke-convention-operator` | – | **no**: no run -calls-> Adder.invoke |
+| for (x in Bag(..)) calls the extension operator fun Bag.iterator(), not the unrelated top-level iterator() | `kotlin-for-extension-iterator` | – | **no**: no run -calls-> Bag.iterator; run -calls-> Cur.hasNext; run -calls-> Cur.next |
+| after `is Circle ->` in a when over s, s.radius() in that branch means Circle.radius, not Square.radius | `kotlin-when-is-smart-cast-branch` | – | **no**: no area -calls-> Circle.radius |
+| `r.name` reads the property, `r.name(x)` calls the function of the same name | `property-and-function-of-one-name` | – | **no**: no readName -reads-> Repo.name |
+| `Repo::find` is a use of Repo's find, not Other's or a top-level find | `type-function-reference` | – | **no**: no run2 -indirect_call-> Repo.find |
+| `repo::find` is a use of the find of repo's type | `value-function-reference` | – | yes |
+| `Registry::add` of an object is a use of the object's add | `object-function-reference` | – | yes |
+| `Repo::class` is a use of Repo; `r::class` of a value is a use of its type | `class-literal` | – | yes |
+| inside `fun Item.(): Int { return go() }` an unqualified `go()` is Item's member | `anonymous-extension-function` | – | **no**: no run -calls-> Item.go has run -calls-> go |
+| a lambda's explicit parameter `x` hides the class's property `x` inside the lambda | `lambda-parameter-hides-member` | – | **no**: no Svc.run -calls-> Item.go |
+| in `{ (x, y) -> x.go() }` x is the result of component1 | `lambda-destructuring-parameter` | – | **no**: no run -calls-> Item.go |
+| `it` in a lambda nested in another is the inner lambda's parameter | `nested-lambda-it-innermost` | – | **no**: no run -calls-> Item.go |
+| in `object : Base() { val v = ping() }` ping is Base's member, not the enclosing class's | `object-literal-sees-supertype-first` | – | **no**: no Host.make -calls-> Base.ping has Host.make -calls-> Host.ping |
+| `Handler { it + 1 }` names the fun interface Handler of the package, not another package's Handler | `fun-interface-lambda` | – | yes |
+| `this@Host.ping()` is Host's ping inside `Item().run { }`, while `this.ping()` is Item's | `this-labeled-class` | – | **no**: no Host.inner -calls-> Item.ping has Host.inner -calls-> Host.ping |
+| `this@a` is the Item receiver of `Item.a`, `this@run` the Cfg of `c.run { }` | `this-labeled-extension-function` | – | **no**: no a -calls-> Item.ping; b -calls-> Cfg.ping |
+| `this@outer` of `c.run outer@{ }` is the Cfg, not the extension receiver Item | `this-lambda-label` | – | **no**: no show -calls-> Cfg.ping |
+| `super<B>@D.foo()` in D's inner class is B's foo, not C's, A's or D's | `super-qualified-by-outer` | – | yes |
+| a `val box` of an `if` block hides the property `box` only inside the block | `block-local-ends-with-its-block` | – | **no**: no Svc.run -calls-> Other.stop has Svc.run -calls-> Item.stop |
+| `e.info()` in `catch (e: Boom)` is Boom's, not that of the property `e` | `catch-parameter-members` | – | **no**: no Svc.run -calls-> Boom.info has Svc.run -calls-> Other.info |
+| `this@run` in nested `run` lambdas is the receiver of the nearest `run` | `kotlin-this-at-nearest-label` | – | **no**: no run -calls-> B.ping |
+| the parameter names given at the call choose the overload that has them | `kotlin-named-argument-picks-overload` | – | yes |
+| `super.size` reads the base class's property, not the overriding one or a top-level one | `kotlin-super-property` | – | **no**: no A.size -reads-> Base.size |
+| a parameter of an anonymous function hides a property of the same name; its type decides the member | `kotlin-anonymous-function-parameter-hides-property` | – | **no**: no Tool.run -calls-> Repo.find has Tool.run -calls-> Other.find |
+| `Cfg.size` is the property in Cfg's scope, not a top-level `size` | `kotlin-qualified-object-property` | – | **no**: has run -reads-> size |
+| `One().Cell()` is One's inner class Cell; its member is One.Cell's | `kotlin-inner-class-through-instance` | – | yes |
+| a call qualified by a package name means that package's function, not the same-named function of the caller's package | `kotlin-package-qualified-call` | – | yes |
+| a nested class reached through its outer class name is that class, not a top-level class of the same name | `kotlin-qualified-nested-class` | – | **no**: has run -calls-> Nested.go |
+| a call with a trailing lambda means the overload whose last parameter has a function type | `kotlin-trailing-lambda-overload` | – | yes |
+| `this` in an object literal's member is the anonymous object, whose members come before the enclosing class's | `kotlin-this-in-object-literal` | – | **no**: no Box.make.twice -calls-> Box.make.go has Box.make.twice -calls-> Box.go; Box.make.twice -calls-> go |
+| after `if (x is T)`, x is a T in the branch (a smart cast), so its members are T's | `smart-cast-if-is` | – | **no**: no run -calls-> Repo.find |
+| in a `when (x)` branch `is T ->`, x is a T | `smart-cast-when-subject` | – | **no**: no run -calls-> Repo.find |
+| in `x is T && …` the right operand sees x as a T | `smart-cast-conjunction` | – | **no**: no run -calls-> Repo.find |
+| after `if (x !is T) return`, x is a T for the rest of the block | `smart-cast-negated-return` | – | **no**: no run -calls-> Repo.find |
+| after a statement `x as T`, x is a T | `smart-cast-after-as` | – | **no**: no run -calls-> Repo.find |
+| after a simple assignment `a = T()`, a local `var a: Any` is a T (the assigned value, not the earlier one) | `smart-cast-assignment` | – | **no**: no run -calls-> Repo.find |
+| `x as? T ?: return` is a T: the local it initializes has T's members | `smart-cast-elvis-cast` | – | **no**: no run -calls-> Repo.find |
+| the smart cast type, not the declared one, is the type of x for overload resolution: `x.m("s")` after `x is Derived` is Derived's more specific overload | `smart-cast-overload` | – | **no**: no run -calls-> Derived.m has run -calls-> Base.m |
+| a value known to be an A and a B has the members of both (an intersection type) | `smart-cast-two-types` | – | **no**: no run -calls-> A.a; run -calls-> B.b |
+| a mutable property of a class is not a stable smart cast sink: after `h.item is Derived` the call is still resolved on the declared type | `unstable-sink-no-smart-cast` | – | yes |
+| a generic function's result is its type argument, inferred from the argument: `id(Repo())` is a Repo | `generic-result-from-argument` | – | **no**: no run -calls-> Repo.find |
+| a function with an expression body and no written result has the type of its expression: its callers use that type's members | `expression-body-result` | – | yes |
+| a lambda's `it` has the parameter type of the function type the lambda is given as | `lambda-parameter-from-expected-type` | – | **no**: no run -calls-> Repo.find |
+| a named lambda parameter is the type the callee's function type gives it, with T inferred from another argument | `lambda-named-parameter-of-user-function` | – | **no**: no run -calls-> Repo.find |
+| `it` of the inner lambda hides the `it` of the outer one | `nested-it-is-the-innermost` | – | yes |
+| `x.let { … }` is the value of its lambda: the next call is on the lambda's result, not on x | `let-result-type` | – | **no**: no run -calls-> Repo.find |
+| `buildList { add(Repo()) }` is a list of Repo, inferred from the builder lambda's body | `builder-inference` | – | **no**: no run -calls-> Repo.find |
+| in a lambda given as `Repo.() -> Unit`, an unqualified name is a member of the Repo receiver | `lambda-receiver-of-user-function` | – | yes |
+| `Type::member` and `value::member` name the member of that type | `member-reference` | – | **no**: no run -references-> Repo.find |
+| `x ?: default` of a `T?` and a T is a T | `elvis-value` | – | **no**: no run -calls-> Repo.find |
+| a type parameter with several bounds has the members of every bound | `multiple-bounds-members` | – | **no**: no run -calls-> B.b |
+| `E.entries` is a collection of E: a loop variable over it has the enum's members | `enum-entries-element` | – | **no**: no run -calls-> Color.label |
+| `for (x in c)` takes the elements from the `iterator()` the type of c declares: x is its element type | `for-iterator-convention` | – | **no**: no run -calls-> Repo.find; run -calls-> Bag.iterator |
+| `for` calls the `hasNext` and `next` of the iterator type `iterator()` gives | `for-custom-iterator-members` | – | **no**: no run -calls-> Cursor.next; run -calls-> Cursor.hasNext; run -calls-> Repo.find |
+| a class that does not declare `toString` has kotlin.Any's: the call is no other class's `toString` | `any-member-not-guessed` | – | yes |
+| `a == b` calls `equals` of a's type | `equality-calls-equals` | – | **no**: no run -calls-> Repo.equals |
+| an annotation's argument is an expression of the scope the annotated declaration is written in: an explicit import beats the same package | `annotation-argument-scope` | – | yes |
+| an annotation's arguments name types: a class literal and a nested annotation are uses of them | `annotation-argument-types` | – | **no**: no Svc -references-> Inner |
+| `@get:Tag` names the annotation class Tag as `@Tag` does, imported by name over the package's own | `annotation-use-site-target` | – | **no**: no item -references-> src/lib/Tag.kt:Tag |
+| `x.run { find() }`: the lambda's receiver is x | `run-extension-receiver` | – | yes |
+| `x.takeIf { … }` is an x or null: a safe call on it is on x's type | `takeif-result` | – | **no**: no run -calls-> Repo.find |
+| inside `x.apply { find() }` the lambda's receiver is nearer than the class around: `find` is x's, not the class's own | `receiver-lambda-before-outer-class` | – | yes |
+| of nested `with` blocks the innermost receiver's member is found first | `nested-with-innermost-receiver` | – | yes |
+| a smart cast of `this` makes a bare name a member of the cast type (before a top-level function) | `kotlin-smart-cast-implicit-this` | – | **no**: no describe -calls-> Circle.radius has describe -calls-> radius |
+| after `require(x is T)` x is a T and its member call is T's | `kotlin-smart-cast-require-contract` | – | **no**: no use -calls-> Repo.find |
+| calling an object with `h(3)` calls its type's operator invoke | `kotlin-invoke-on-object` | – | **no**: no run -calls-> Handler.invoke |
+| in a subjectless `when` branch `x is T ->` x is a T | `smart-cast-when-without-subject` | – | **no**: no run -calls-> Repo.find has run -calls-> src/app/A.kt:find |
+| a call of a function returning Nothing ends the branch, so x is a T afterwards | `smart-cast-after-nothing-call` | – | **no**: no run -calls-> Repo.find has run -calls-> src/app/A.kt:find |
+| a `val` member property read through a stable receiver is smart cast like a local | `smart-cast-stable-val-property` | – | **no**: no run -calls-> Repo.find has run -calls-> src/app/A.kt:find |
+| a `when` subject variable declared with `val v = e` is a T in an `is T` branch | `smart-cast-when-subject-variable` | – | **no**: no run -calls-> Repo.find has run -calls-> src/app/A.kt:find |
+| `this` inside a lambda with receiver is the receiver, nearer than the class around | `this-in-receiver-lambda` | – | **no**: no Outer.run -calls-> Repo.find has Outer.run -calls-> Outer.find |
+| `this@Label` names the enclosing class's receiver even inside a lambda with receiver | `labeled-this-in-receiver-lambda` | – | yes |
+| a variable of a destructuring declaration over a data class has the type of the property at its position | `data-class-component` | – | **no**: no run -calls-> Repo.find |
+| j.double() with a local val of extension function type is that val, not the package extension function | `local-extension-lambda-property-invoke` | – | **no**: has run -calls-> src/app/A.kt:double |
+| `n in h` calls h's `contains`, not n's | `in-and-not-in-call-contains` | – | **no**: no has -calls-> Haystack.contains; lacks -calls-> Haystack.contains |
+| `c.count = 0` and `c.count += 1` write Counter.count (the second also reads it), not Tally.count | `assignment-writes-and-reads-property` | – | yes |
+| `g[0] = 1` calls Grid.set only; `g[0] += 1` calls get and set | `index-assignment-get-and-set` | – | **no**: no put -calls-> Grid.set; bump -calls-> Grid.get; bump -calls-> Grid.set |
+| `x!!` of a `T?` is a T | `not-null-assertion-nullable-type` | – | yes |
 
 ### scala (37 of 37)
 
@@ -2286,4 +2601,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-1997 of 1997 rules hold
+2123 of 2310 rules hold

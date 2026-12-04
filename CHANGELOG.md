@@ -31,6 +31,13 @@ All notable changes to this project are documented here. The format is based on
   specification by its headings and the K2 resolver's files, with the
   reasons of those that bind no name; C#'s inventory reads every one of its
   190 sections.
+- **Kotlin's rules read section by section** (`benchmarks/conformance.py`,
+  `rule_inventory.py`): a sweep of the specification and the K2 resolver
+  added 313 cases, each compiled by kotlinc 2.2; the inventory has 497 rules
+  and every one of the 219 sections is read. The engine holds 126 of the new
+  cases; the other 187 are open defects (operator conventions, smart casts,
+  labeled `this`, constructor and delegation scopes, overloads by literal
+  kind and lambda arity), listed in `docs/resolution-rules.md`.
 - **TypeScript's rules read section by section** (`benchmarks/conformance.py`,
   `rule_inventory.py`): a sweep of the compiler's Go port (its name
   resolver, binder, checker and module resolver) and the handbook added 174

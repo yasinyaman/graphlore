@@ -1339,6 +1339,27 @@ result inferred from its argument or written, the first overload the
 arguments do not rule out, contextual typing of callbacks and object
 literal methods, and a UMD module's global name): all 234 hold.
 
+Kotlin, the seventh: the specification by its headings and the K2 resolver
+(FIR: the tower and its groups, the scopes, qualified names, the type
+resolver, overload conflict resolution, arguments to parameters), 219
+sections in 9 groups (77 with no rule of name binding, settled by hand, and
+7 more the readers found none in). The readers returned 496 rows: 313 new
+cases, 84 held, 76 not followed, 23 sections with no rule. Kotlin has no
+binding oracle here, so each case was compiled by kotlinc 2.2 (all 313 were
+accepted) and its expectations read against the rule; six case names that
+two groups both chose were renamed. The inventory has 497 rules (417 held by a
+case, 80 not followed: mostly the library's own members, a type checker's
+inference of a lambda's result or a function type, and compile errors) and
+219 of 219 sections read. The engine holds 126 of the 313; the open 187 are
+the operator conventions (`+`, `+=`, `in`, `<`, `++`, `a[i] = v`, `..`,
+`invoke`, `for`'s `iterator` / `hasNext` / `next`, `componentN`, a
+delegate's `getValue` / `setValue`), smart casts, the type of `if`, `when`,
+`try`, `?:` and `!!` used as a value, labeled `this` and `super`, the
+scopes of a constructor's parameters, a delegation expression, a default
+value and an enum entry, the companion through an alias or an import,
+private members of a base, and overloads chosen by literal kind,
+generics, lambda arity and callable references.
+
 Rust, the third: the Reference file by file (one section per file, a rule
 id going to the file of its longest prefix) and rustc's resolver
 (`rustc_resolve`'s `ident.rs`, `late.rs`, `imports.rs`,

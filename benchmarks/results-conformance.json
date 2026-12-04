@@ -1,6 +1,6 @@
 {
- "passed": 1997,
- "total": 1997,
+ "passed": 2123,
+ "total": 2310,
  "cases": [
   {
    "id": "python/module-function",
@@ -11980,6 +11980,3478 @@
   },
   {
    "id": "typescript/import-specifier-alias",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/member-declared-later-in-class",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Gauge.read",
+     "reads",
+     "level"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/local-declared-later-is-not-seen",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "reads",
+     "count"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/local-initializer-sees-outer",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "reads",
+     "base"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/inner-class-sees-outer-instance",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/nested-class-skips-outer-instance",
+   "ok": false,
+   "missing": [
+    [
+     "Outer.Nested.run",
+     "calls",
+     "src/app/A.kt:helper"
+    ],
+    [
+     "Outer.make",
+     "calls",
+     "src/app/A.kt:helper"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Outer.Nested.run",
+     "calls",
+     "Outer.helper"
+    ],
+    [
+     "Outer.make",
+     "calls",
+     "Outer.helper"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/nested-class-sees-outer-companion",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/superclass-companion-in-scope",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/constructor-parameter-in-initializer-only",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Box",
+     "reads",
+     "seed"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/parameter-hides-property",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/qualified-package-path",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/this-label-outer-receiver",
+   "ok": false,
+   "missing": [
+    [
+     "Outer.Inner.run",
+     "calls",
+     "Outer.name"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Outer.Inner.run",
+     "calls",
+     "Outer.Inner.name"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/delegation-expression-sees-constructor-parameter",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Wrap",
+     "reads",
+     "g"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/delegation-expression-skips-members",
+   "ok": false,
+   "missing": [
+    [
+     "Wrap",
+     "reads",
+     "src/app/A.kt:g"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Wrap",
+     "reads",
+     "Wrap.g"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/local-class-before-top-level",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/local-class-captures",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/local-function-declared-later",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "src/app/A.kt:helper"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/destructuring-component",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Pair2.component1"
+    ],
+    [
+     "run",
+     "calls",
+     "Pair2.component2"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/private-member-not-inherited",
+   "ok": false,
+   "missing": [
+    [
+     "Derived.run",
+     "calls",
+     "src/app/A.kt:helper"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Derived.run",
+     "calls",
+     "Base.helper"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/private-top-level-per-file",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/nested-type-parameter-not-in-scope",
+   "ok": false,
+   "missing": [
+    [
+     "Parent.Nested.take",
+     "references",
+     "Item"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-local-delegated-property-getvalue",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Slot.getValue"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-default-value-sees-parameter",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-setter-parameter-hides-top-level",
+   "ok": false,
+   "missing": [
+    [
+     "Box.item",
+     "calls",
+     "Other.open"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-this-at-extension-name",
+   "ok": false,
+   "missing": [
+    [
+     "ext",
+     "calls",
+     "A.ping"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-this-at-lambda-label",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "A.ping"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-super-at-outer-label",
+   "ok": false,
+   "missing": [
+    [
+     "Outer.In.go",
+     "calls",
+     "Base.greet"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-inner-member-before-outer-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-type-parameter-hides-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-local-function-recursion",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-package-by-header-not-directory",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-root-package",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-subpackage-does-not-see-parent",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-import-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-explicit-import-class-before-package",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-package-class-before-star-import",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-explicit-import-before-star-import",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-star-import",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-star-import-enum-entries",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-star-import-nested-classes",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-import-alias-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-import-alias-hides-original",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "src/lib/L.kt:helper"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "src/app/H.kt:helper"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/kotlin-qualified-access-ignores-alias",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-import-object-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-import-companion-member",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.make"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-import-nested-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-import-top-level-property",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-imports-are-per-file",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-private-top-level",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "src/lib/L.kt:helper"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "src/app/P.kt:helper"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/kotlin-import-alias-excludes-package-name",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "references",
+     "src/lib/L.kt:Repo"
+    ],
+    [
+     "run",
+     "calls",
+     "src/lib/L.kt:Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-qualifier-class-before-package",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-qualified-call-no-import",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-qualified-nested-through-package",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Outer.Inner.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-qualified-class-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-qualified-type-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/member-before-explicit-import",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Repo.use",
+     "calls",
+     "find"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/import-enum-entry-before-package-property",
+   "ok": false,
+   "missing": [
+    [
+     "pick",
+     "reads",
+     "Color.RED"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-import-extension-by-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/named-companion",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.make"
+    ],
+    [
+     "runDefault",
+     "calls",
+     "Other.make"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/nested-class-shadows-top-level",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/supertype-sees-nested",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/secondary-constructor-super",
+   "ok": false,
+   "missing": [
+    [
+     "Secondary",
+     "calls",
+     "src/app/A.kt:Base"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/inner-sees-outer-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/nested-sees-outer-companion",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/inheritance-delegation-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/delegation-expression-scope",
+   "ok": false,
+   "missing": [
+    [
+     "Holder",
+     "calls",
+     "src/app/A.kt:pick"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Holder",
+     "calls",
+     "Holder.pick"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/init-block-sees-members",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/plain-constructor-parameter-scope",
+   "ok": false,
+   "missing": [
+    [
+     "Svc",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Svc",
+     "calls",
+     "Other.find"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/typealias-companion",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Engine.make"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/typealias-generic",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/type-parameter-shadows-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/where-bounds",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Named.label"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/named-arguments-pick-overload",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/non-default-before-default",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/vararg-is-an-array",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/extension-receiver-before-dispatch",
+   "ok": false,
+   "missing": [
+    [
+     "Svc.run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Svc.run",
+     "calls",
+     "Svc.find"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/extension-implicit-receiver",
+   "ok": false,
+   "missing": [
+    [
+     "twice",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "twice",
+     "calls",
+     "src/app/A.kt:find"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/infix-extension",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "src/app/A.kt:then@7"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/getter-gives-the-type",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/property-assignment",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/setter-parameter-hides-member",
+   "ok": false,
+   "missing": [
+    [
+     "Svc",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Svc",
+     "calls",
+     "Other.find"
+    ],
+    [
+     "Svc",
+     "reads",
+     "Svc.repo"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/backing-field",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Counter",
+     "reads",
+     "field"
+    ],
+    [
+     "Counter",
+     "writes",
+     "field"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/delegated-property-type",
+   "ok": false,
+   "missing": [
+    [
+     "Svc.run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/delegated-property-accessors",
+   "ok": false,
+   "missing": [
+    [
+     "Svc.count",
+     "calls",
+     "Provider.getValue"
+    ],
+    [
+     "Svc.count",
+     "calls",
+     "Provider.setValue"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/extension-property",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "reads",
+     "src/app/R.kt:label"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/member-property-wins-over-extension",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/companion-constant",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/default-value-is-an-earlier-parameter",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/default-value-call-is-a-member",
+   "ok": false,
+   "missing": [
+    [
+     "Holder.run",
+     "calls",
+     "Holder.tick"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/constructor-default-is-outside-the-instance",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Box",
+     "calls",
+     "Box.helper"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/enum-entry-calls-the-constructor",
+   "ok": false,
+   "missing": [
+    [
+     "Dir.UP",
+     "calls",
+     "Dir"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/enum-entry-body-sees-the-enum-member",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Dir.UP.note",
+     "calls",
+     "describe"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/companion-inherited-member-through-class-name",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "main",
+     "calls",
+     "greet"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/typealias-constructor-call",
+   "ok": false,
+   "missing": [
+    [
+     "main",
+     "calls",
+     "Shape"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/typealias-as-supertype",
+   "ok": false,
+   "missing": [
+    [
+     "Tri",
+     "inherits",
+     "Shape"
+    ],
+    [
+     "main",
+     "calls",
+     "Shape.area"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/inner-member-before-outer-member",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Outer.In.show",
+     "calls",
+     "label"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/extension-property-getter-implicit-receiver",
+   "ok": false,
+   "missing": [
+    [
+     "first",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/supertype-argument-sees-no-member",
+   "ok": false,
+   "missing": [
+    [
+     "Child",
+     "calls",
+     "src/app/A.kt:make"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Child",
+     "calls",
+     "Child.make"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/delegation-overridden-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-supertype-by-import",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-inherited-through-interface-chain",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-abstract-member-implemented",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-different-signature-is-no-override",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-override-keeps-other-overload",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-private-member-not-inherited",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "D.run",
+     "calls",
+     "Base.helper"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/kotlin-inherited-member-not-overridden",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-class-member-over-interface-abstract",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-override-wins-over-base",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-override-through-derived-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-overridden-property",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-super-of-class-over-abstract-interface",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-generic-supertype-argument",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-type-parameter-only-in-its-declaration",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-class-type-parameter-bound",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-bounds-in-where-clause",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Sized.size"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-bound-is-another-type-parameter",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-function-type-parameter-bound",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-inherited-nested-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-implicit-any-member-beats-top-level",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Box.key",
+     "calls",
+     "hashCode"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/kotlin-override-constructor-property",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-property-and-function-of-one-name-dont-match",
+   "ok": false,
+   "missing": [
+    [
+     "Sub.use",
+     "calls",
+     "Base.size"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/inner-receiver-first",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/outer-receiver-before-top-level",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/extension-receiver-is-this",
+   "ok": false,
+   "missing": [
+    [
+     "go",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "go",
+     "calls",
+     "src/app/A.kt:find"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/nested-with-innermost",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/this-before-companion",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Job.run",
+     "calls",
+     "src/app/A.kt:Job.h@5"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/companion-before-superclass-companion",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/labeled-this",
+   "ok": false,
+   "missing": [
+    [
+     "Outer.In.run",
+     "calls",
+     "Outer.f"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Outer.In.run",
+     "calls",
+     "Outer.In.f"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/member-extension-through-with",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "X.foo"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/qualified-package-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/scope-before-specificity",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/inapplicable-member-falls-through",
+   "ok": false,
+   "missing": [
+    [
+     "Job.run",
+     "calls",
+     "src/app/A.kt:w"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Job.run",
+     "calls",
+     "Job.w"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/factory-function-named-as-class",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "src/app/A.kt:Cfg@5"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "src/app/A.kt:Cfg@3"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/import-alias-constructor",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "src/box/B.kt:Crate"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "src/app/A.kt:Cr"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/object-invoke",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Maker.invoke"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/companion-invoke",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Shape.invoke"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "Shape"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/invoke-on-value",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Greeter.invoke"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/this-invoke",
+   "ok": false,
+   "missing": [
+    [
+     "Box.run",
+     "calls",
+     "Box.invoke"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/member-property-invoke-before-extension",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "reads",
+     "Box.f"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/member-function-before-property-invoke",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/function-before-property-invoke",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/member-extension-before-package-extension",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/package-extension-before-star-extension",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/package-extension-before-default-import",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/most-specific-extension-receiver",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "src/app/A.kt:name@7"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/companion-extension",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "src/app/A.kt:build@7"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/abstract-not-super-candidate",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/local-extension-lambda-property",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "src/app/A.kt:double"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/local-value-before-object",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/infix-filter-before-member",
+   "ok": false,
+   "missing": [
+    [
+     "span",
+     "calls",
+     "src/app/A.kt:upTo"
+    ]
+   ],
+   "unwanted": [
+    [
+     "span",
+     "calls",
+     "Range.upTo"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/operator-filter-before-member",
+   "ok": false,
+   "missing": [
+    [
+     "total",
+     "calls",
+     "src/app/A.kt:plus"
+    ]
+   ],
+   "unwanted": [
+    [
+     "total",
+     "calls",
+     "Money.plus"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/contains-operator",
+   "ok": false,
+   "missing": [
+    [
+     "has",
+     "calls",
+     "Bag.contains"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/compare-operator",
+   "ok": false,
+   "missing": [
+    [
+     "older",
+     "calls",
+     "Ver.compareTo"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/plus-assign-operator",
+   "ok": false,
+   "missing": [
+    [
+     "add",
+     "calls",
+     "Acc.plusAssign"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/for-loop-iterator",
+   "ok": false,
+   "missing": [
+    [
+     "total",
+     "calls",
+     "Bag.iterator"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/delegated-property",
+   "ok": false,
+   "missing": [
+    [
+     "Holder.x",
+     "calls",
+     "Slot.getValue"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/invoke-on-call-result",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Greeter.invoke"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/inner-local-function-first",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "src/app/A.kt:run.f@4"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/local-function-before-local-class-member",
+   "ok": false,
+   "missing": [
+    [
+     "go.L.run",
+     "calls",
+     "go.f"
+    ]
+   ],
+   "unwanted": [
+    [
+     "go.L.run",
+     "calls",
+     "go.L.f"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/local-lambda-before-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/extension-on-implicit-receiver-before-top-level",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Job.run",
+     "calls",
+     "src/app/A.kt:f@3"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/imported-class-before-package-function",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "src/box/B.kt:Crate"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "src/app/A.kt:Crate"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/named-argument-filters-scope",
+   "ok": false,
+   "missing": [
+    [
+     "Log.run",
+     "calls",
+     "src/app/A.kt:w"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Log.run",
+     "calls",
+     "Log.w"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/trailing-lambda-picks-overload",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/type-arguments-pick-generic",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "src/app/A.kt:Box.get@4"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "src/app/A.kt:Box.get@6"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/delegating-constructor",
+   "ok": false,
+   "missing": [
+    [
+     "Child.constructor",
+     "calls",
+     "Base.constructor"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/nested-class-before-top-level-constructor",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/local-class-constructor",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/inner-constructor-through-receiver",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-qualified-nested-constructor",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "Box"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/kotlin-for-loop-has-next-and-next",
+   "ok": false,
+   "missing": [
+    [
+     "total",
+     "calls",
+     "Bag.iterator"
+    ],
+    [
+     "total",
+     "calls",
+     "Walker.hasNext"
+    ],
+    [
+     "total",
+     "calls",
+     "Walker.next"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-delegated-var-set-value",
+   "ok": false,
+   "missing": [
+    [
+     "bump",
+     "calls",
+     "Cell.setValue"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-destructuring-component-n",
+   "ok": false,
+   "missing": [
+    [
+     "split",
+     "calls",
+     "Pair2.component1"
+    ],
+    [
+     "split",
+     "calls",
+     "Pair2.component2"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-super-picks-the-one-supertype-with-the-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/overload-by-argument-count",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/overload-by-argument-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/type-parameter-bound-filters-candidates",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "src/app/A.kt:Log.write@4"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/trailing-lambda-is-the-last-parameter",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/most-specific-forwards-all-parameters",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/integer-literal-prefers-int",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "src/app/A.kt:Log.write@4"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/floating-literal-prefers-double",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "src/app/A.kt:Log.write@4"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/extension-receiver-specificity",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "src/app/A.kt:tag@5"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/non-generic-before-generic",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "src/app/A.kt:Log.write@4"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/fewer-defaults-used-wins",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/overrider-before-overridden",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/extension-property-of-implicit-receiver",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "reads",
+     "src/app/A.kt:label@5"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "reads",
+     "src/app/A.kt:label@3"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/assignment-resolves-like-read",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/callable-reference-expected-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/callable-reference-member-before-companion",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/bound-callable-reference",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/callable-reference-argument-type",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "indirect_call",
+     "src/app/A.kt:foo@5"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "indirect_call",
+     "src/app/A.kt:foo@3"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/overload-by-argument-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/index-assignment-is-set",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Grid.set"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/extension-receiver-applicability",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "src/app/A.kt:speak@7"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/lambda-arity-selects-overload",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "src/app/A.kt:each@3"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/property-member-before-extension",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/callable-reference-applicability-before-sets",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "references",
+     "src/app/A.kt:foo@3"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/callable-reference-local-before-top-level",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "references",
+     "run.helper"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/property-reference-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/integer-literal-prefers-short-over-byte",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "src/app/A.kt:pick@3"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/integer-literal-prefers-signed-over-unsigned",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "src/app/A.kt:pick@3"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/inherited-overload-competes",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/constructor-overload-by-argument-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/when-in-contains",
+   "ok": false,
+   "missing": [
+    [
+     "pick",
+     "calls",
+     "Haystack.contains"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/when-subject-property-scope",
+   "ok": false,
+   "missing": [
+    [
+     "inside",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "inside",
+     "calls",
+     "Other.find"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/when-expression-type",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Shape.area"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/smart-cast-after-is",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ],
+    [
+     "negated",
+     "calls",
+     "Other.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/elvis-type",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ],
+    [
+     "early",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/range-operators",
+   "ok": false,
+   "missing": [
+    [
+     "closed",
+     "calls",
+     "Pos.rangeTo"
+    ],
+    [
+     "open",
+     "calls",
+     "Pos.rangeUntil"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/arithmetic-operators",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/checked-cast",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/comparison-operators",
+   "ok": false,
+   "missing": [
+    [
+     "less",
+     "calls",
+     "Meters.compareTo"
+    ],
+    [
+     "more",
+     "calls",
+     "Meters.compareTo"
+    ],
+    [
+     "atLeast",
+     "calls",
+     "Meters.compareTo"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/prefix-increment-operators",
+   "ok": false,
+   "missing": [
+    [
+     "up",
+     "calls",
+     "Level.inc"
+    ],
+    [
+     "down",
+     "calls",
+     "Level.dec"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/unary-minus-operator",
+   "ok": false,
+   "missing": [
+    [
+     "neg",
+     "calls",
+     "Flag.unaryMinus"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/logical-not-operator",
+   "ok": false,
+   "missing": [
+    [
+     "inv",
+     "calls",
+     "Flag.not"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/postfix-increment-operators",
+   "ok": false,
+   "missing": [
+    [
+     "up",
+     "calls",
+     "Level.inc"
+    ],
+    [
+     "down",
+     "calls",
+     "Level.dec"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/not-null-assertion",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/try-expression-value",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/catch-parameter-member",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Fault.describe"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/if-expression-type",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Shape.area"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/operator-extension",
+   "ok": false,
+   "missing": [
+    [
+     "sum",
+     "calls",
+     "src/app/A.kt:plus@7"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/operator-member-before-extension",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/operator-member-extension",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/operator-overload-by-argument",
+   "ok": false,
+   "missing": [
+    [
+     "sum",
+     "calls",
+     "src/app/A.kt:Money.plus@4"
+    ],
+    [
+     "bump",
+     "calls",
+     "src/app/A.kt:Money.plus@6"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/index-chain-increment",
+   "ok": false,
+   "missing": [
+    [
+     "go",
+     "calls",
+     "B.get"
+    ],
+    [
+     "go",
+     "calls",
+     "B.set"
+    ],
+    [
+     "go",
+     "calls",
+     "A.inc"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/destructuring-component-calls",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Trio.component1"
+    ],
+    [
+     "run",
+     "calls",
+     "Trio.component3"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/destructuring-variable-type",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Other.find"
+    ],
+    [
+     "run",
+     "calls",
+     "Pair2.component2"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/destructuring-for-and-lambda",
+   "ok": false,
+   "missing": [
+    [
+     "scan",
+     "calls",
+     "Pair2.component1"
+    ],
+    [
+     "each",
+     "calls",
+     "Pair2.component2"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/assign-operator-before-plus",
+   "ok": false,
+   "missing": [
+    [
+     "add",
+     "calls",
+     "Log.plusAssign"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/assign-operator-falls-back-to-plus",
+   "ok": false,
+   "missing": [
+    [
+     "grow",
+     "calls",
+     "Money.plus"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/assign-operators-each",
+   "ok": false,
+   "missing": [
+    [
+     "sub",
+     "calls",
+     "Acc.minusAssign"
+    ],
+    [
+     "mul",
+     "calls",
+     "Acc.timesAssign"
+    ],
+    [
+     "quot",
+     "calls",
+     "Acc.divAssign"
+    ],
+    [
+     "rest",
+     "calls",
+     "Acc.remAssign"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/safe-assignment",
+   "ok": false,
+   "missing": [
+    [
+     "putAt",
+     "calls",
+     "Grid.set"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/for-loop-iterator-operators",
+   "ok": false,
+   "missing": [
+    [
+     "scan",
+     "calls",
+     "Rows.iterator"
+    ],
+    [
+     "scan",
+     "calls",
+     "RowIter.hasNext"
+    ],
+    [
+     "scan",
+     "calls",
+     "RowIter.next"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/for-loop-variable-is-next",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-indexed-compound-assignment-get-plus-set",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Grid.get"
+    ],
+    [
+     "run",
+     "calls",
+     "Grid.set"
+    ],
+    [
+     "run",
+     "calls",
+     "Box.plus"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-for-loop-variable-scope-is-the-body",
+   "ok": false,
+   "missing": [
+    [
+     "after",
+     "calls",
+     "Outer.go"
+    ],
+    [
+     "after",
+     "reads",
+     "item"
+    ]
+   ],
+   "unwanted": [
+    [
+     "after",
+     "calls",
+     "Item.go"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/kotlin-invoke-convention-operator",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Adder.invoke"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-for-extension-iterator",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Bag.iterator"
+    ],
+    [
+     "run",
+     "calls",
+     "Cur.hasNext"
+    ],
+    [
+     "run",
+     "calls",
+     "Cur.next"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-when-is-smart-cast-branch",
+   "ok": false,
+   "missing": [
+    [
+     "area",
+     "calls",
+     "Circle.radius"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/property-and-function-of-one-name",
+   "ok": false,
+   "missing": [
+    [
+     "readName",
+     "reads",
+     "Repo.name"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/type-function-reference",
+   "ok": false,
+   "missing": [
+    [
+     "run2",
+     "indirect_call",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/value-function-reference",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/object-function-reference",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/class-literal",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/anonymous-extension-function",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Item.go"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "go"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/lambda-parameter-hides-member",
+   "ok": false,
+   "missing": [
+    [
+     "Svc.run",
+     "calls",
+     "Item.go"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/lambda-destructuring-parameter",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Item.go"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/nested-lambda-it-innermost",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Item.go"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/object-literal-sees-supertype-first",
+   "ok": false,
+   "missing": [
+    [
+     "Host.make",
+     "calls",
+     "Base.ping"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Host.make",
+     "calls",
+     "Host.ping"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/fun-interface-lambda",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/this-labeled-class",
+   "ok": false,
+   "missing": [
+    [
+     "Host.inner",
+     "calls",
+     "Item.ping"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Host.inner",
+     "calls",
+     "Host.ping"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/this-labeled-extension-function",
+   "ok": false,
+   "missing": [
+    [
+     "a",
+     "calls",
+     "Item.ping"
+    ],
+    [
+     "b",
+     "calls",
+     "Cfg.ping"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/this-lambda-label",
+   "ok": false,
+   "missing": [
+    [
+     "show",
+     "calls",
+     "Cfg.ping"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/super-qualified-by-outer",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/block-local-ends-with-its-block",
+   "ok": false,
+   "missing": [
+    [
+     "Svc.run",
+     "calls",
+     "Other.stop"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Svc.run",
+     "calls",
+     "Item.stop"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/catch-parameter-members",
+   "ok": false,
+   "missing": [
+    [
+     "Svc.run",
+     "calls",
+     "Boom.info"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Svc.run",
+     "calls",
+     "Other.info"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/kotlin-this-at-nearest-label",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "B.ping"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-named-argument-picks-overload",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-super-property",
+   "ok": false,
+   "missing": [
+    [
+     "A.size",
+     "reads",
+     "Base.size"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-anonymous-function-parameter-hides-property",
+   "ok": false,
+   "missing": [
+    [
+     "Tool.run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Tool.run",
+     "calls",
+     "Other.find"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/kotlin-qualified-object-property",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "reads",
+     "size"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/kotlin-inner-class-through-instance",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-package-qualified-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-qualified-nested-class",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "Nested.go"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/kotlin-trailing-lambda-overload",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-this-in-object-literal",
+   "ok": false,
+   "missing": [
+    [
+     "Box.make.twice",
+     "calls",
+     "Box.make.go"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Box.make.twice",
+     "calls",
+     "Box.go"
+    ],
+    [
+     "Box.make.twice",
+     "calls",
+     "go"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/smart-cast-if-is",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/smart-cast-when-subject",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/smart-cast-conjunction",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/smart-cast-negated-return",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/smart-cast-after-as",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/smart-cast-assignment",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/smart-cast-elvis-cast",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/smart-cast-overload",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Derived.m"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "Base.m"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/smart-cast-two-types",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "A.a"
+    ],
+    [
+     "run",
+     "calls",
+     "B.b"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/unstable-sink-no-smart-cast",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/generic-result-from-argument",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/expression-body-result",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/lambda-parameter-from-expected-type",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/lambda-named-parameter-of-user-function",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/nested-it-is-the-innermost",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/let-result-type",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/builder-inference",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/lambda-receiver-of-user-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/member-reference",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "references",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/elvis-value",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/multiple-bounds-members",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "B.b"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/enum-entries-element",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Color.label"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/for-iterator-convention",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ],
+    [
+     "run",
+     "calls",
+     "Bag.iterator"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/for-custom-iterator-members",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Cursor.next"
+    ],
+    [
+     "run",
+     "calls",
+     "Cursor.hasNext"
+    ],
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/any-member-not-guessed",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/equality-calls-equals",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.equals"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/annotation-argument-scope",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/annotation-argument-types",
+   "ok": false,
+   "missing": [
+    [
+     "Svc",
+     "references",
+     "Inner"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/annotation-use-site-target",
+   "ok": false,
+   "missing": [
+    [
+     "item",
+     "references",
+     "src/lib/Tag.kt:Tag"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/run-extension-receiver",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/takeif-result",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/receiver-lambda-before-outer-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/nested-with-innermost-receiver",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-smart-cast-implicit-this",
+   "ok": false,
+   "missing": [
+    [
+     "describe",
+     "calls",
+     "Circle.radius"
+    ]
+   ],
+   "unwanted": [
+    [
+     "describe",
+     "calls",
+     "radius"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/kotlin-smart-cast-require-contract",
+   "ok": false,
+   "missing": [
+    [
+     "use",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/kotlin-invoke-on-object",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Handler.invoke"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/smart-cast-when-without-subject",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "src/app/A.kt:find"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/smart-cast-after-nothing-call",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "src/app/A.kt:find"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/smart-cast-stable-val-property",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "src/app/A.kt:find"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/smart-cast-when-subject-variable",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "src/app/A.kt:find"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/this-in-receiver-lambda",
+   "ok": false,
+   "missing": [
+    [
+     "Outer.run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Outer.run",
+     "calls",
+     "Outer.find"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/labeled-this-in-receiver-lambda",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/data-class-component",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/local-extension-lambda-property-invoke",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "src/app/A.kt:double"
+    ]
+   ]
+  },
+  {
+   "id": "kotlin/in-and-not-in-call-contains",
+   "ok": false,
+   "missing": [
+    [
+     "has",
+     "calls",
+     "Haystack.contains"
+    ],
+    [
+     "lacks",
+     "calls",
+     "Haystack.contains"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/assignment-writes-and-reads-property",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/index-assignment-get-and-set",
+   "ok": false,
+   "missing": [
+    [
+     "put",
+     "calls",
+     "Grid.set"
+    ],
+    [
+     "bump",
+     "calls",
+     "Grid.get"
+    ],
+    [
+     "bump",
+     "calls",
+     "Grid.set"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/not-null-assertion-nullable-type",
    "ok": true,
    "missing": [],
    "unwanted": []
