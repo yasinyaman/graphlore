@@ -217,6 +217,15 @@ All notable changes to this project are documented here. The format is based on
   say so, and none still says a graph graphify wrote is read.
 
 ### Removed
+- **Python 3.10 is no longer supported.** graphlore needs Python 3.11 or
+  later (`requires-python = ">=3.11"`); 3.10 reached its end of life in
+  October 2026 and its dependencies no longer get fixes there: filelock, which
+  the `embed` and `semble` extras bring in through huggingface-hub, publishes
+  its security fixes (4.2.1 and later, 17 advisories) for Python 3.11 and up
+  only, so the lockfile kept the unpatched 4.1.0 for 3.10. `uv.lock` now holds
+  the patched 4.2.10 alone, CI runs on 3.11 and 3.12, and `graphlore setup codex`
+  always checks that the TOML it writes parses. The `graphlore-engine` wheel
+  is unchanged (abi3, Python 3.10+).
 - **Roadmap C: graphify compatibility is gone.** Only the native engine's
   `graphlore-out/graph.json` is read; `graphify-out/` and
   `.graphify_labels.json` are no longer discovered or migrated, and the
