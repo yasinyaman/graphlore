@@ -104,7 +104,9 @@ Each change was measured on the 45 audit repositories as well, by reading
 the edges it added and removed at their source lines; the page on the
 [native engine](native-engine.md#the-rules-themselves) has the numbers.
 Every case has been compiled by its own language
-(`benchmarks/verify_cases.py`: 666 of 666 accepted). The Versions column is
+(`benchmarks/verify_cases.py`; run again on 2026-12-04, 1,057 of 1,057
+accepted in the twelve languages whose compiler was at hand, and the 397 C#
+and 52 Swift cases not compiled again for want of `dotnet` and `swiftc`). The Versions column is
 the oldest version of the language whose compiler accepts the case, where the
 compiler can be asked (`verify_cases.py --min-version`: Java, Kotlin, Scala,
 C#, Swift, C, C++); `all` is the oldest version asked, `–` a language with no

@@ -1224,6 +1224,10 @@ block starts), a short variable's own value (tried: it cost 11 uses on chi)
 and a variable holding a function literal. Two engine changes tried for
 these were taken back after measuring (keeping every Go declaration of a
 name broke `v, ok := f()` redeclaring `v`; the own-value rule cost 11 uses).
+Closed since: engine 0.5.81 holds all 318 Go cases (conversions, generic
+instances, core types, iterators, anonymous structs), and with 0.5.82
+`go/types` finds 12,428 of 12,435 judged edges right on the same four
+repositories and 86.0% of the uses with an edge (2026-12-04).
 
 C#, the second: 190 clauses of the standard and Roslyn's binder files in 9
 groups (64 with no rule of name binding, settled by hand). 34 readers (three
@@ -1263,7 +1267,8 @@ where the graph names the project's extension. (Roslyn's check reads names,
 so operators are judged by the cases alone.) Open: the predefined types
 extensions are written for (`await 3`), aliases and `global::`, attribute
 targets, accessibility, nullable value types, and the finer points of
-overload resolution.
+overload resolution. Closed since: engine 0.5.82 holds all 397 C# cases
+(`conformance.py`, 2026-12-04; Roslyn was not asked again).
 
 Rust, the third: the Reference file by file (one section per file, a rule
 id going to the file of its longest prefix) and rustc's resolver
@@ -1288,7 +1293,16 @@ typed by what they take apart (`for (a, b)`, `while let`, struct, tuple
 struct, slice and `@` patterns, a parameter pattern), operators as calls of
 their traits' impls (`+`, `==`, `!`, `?`, `[]`, `*`), globs that skip private
 names, type aliases, `Deref` targets, `where` bounds and associated types,
-edition 2015 paths and `#[path]`.
+edition 2015 paths and `#[path]`. Closed since: engine 0.5.82 holds all 296
+Rust cases, and rust-analyzer finds 12,383 of 12,470 judged edges right on
+ureq, ripgrep, axum-realworld and actix-realworld (99.3%) and 84.1% of the
+uses with an edge (2026-12-04).
+
+The inventory after the three sweeps (`rule_inventory.py`, 2026-12-04):
+C# 587 rules (492 held by a case, 95 not followed; 188 of 190 sections
+read), Rust 509 (362 held, 147 not followed; 121 of 121), Go 425 (369 held,
+56 not followed; 156 of 156); with the nine languages read once, 1,692
+rules, 1,367 held by a case and 325 not followed, each with its reason.
 
 **Phase 3: inference, by the numbers.** (Measured: see 'Phase 3: inference, by the numbers' above; nothing built.) Per language, what one step of
 inference would add (a closure parameter typed by the collection it is

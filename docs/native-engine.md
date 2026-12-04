@@ -682,6 +682,10 @@ which of those whose resolution would have been reused came out otherwise:
 none on the 45 audit repositories (four seeded edits each) or on kubernetes.
 On the 45, the share of files whose resolution an update takes from the last
 build went from 84% to 90–93% (`incremental_check.py`, edits of every kind).
+With engine 0.5.82 (2026-12-04, `--edits 5`, 225 updates): every update
+writes the graph a full build writes on all 45, and an update reuses the
+resolution of 91% of the files on average (96% at the median; the least on
+sinatra-warden, 40%, requests-scala, 44%, and clikt, 47%).
 
 On kubernetes (13,989 files), after an edit of `pkg/kubelet/kubelet.go`, which
 876 other files read:
@@ -2208,6 +2212,23 @@ under `try` it does not see (`httpx.main`), two classes of one name local to
 two test functions taken for one symbol, `self.type` read as the builtin
 `type`.
 
+Engine 0.5.82, the same commands on the same eight repositories
+(2026-12-04, go 1.24 and rust-analyzer 1.97):
+
+| | Go | Rust |
+|---|---:|---:|
+| edges whose site the compiler has an answer for | 12,435 | 12,470 |
+| of them, to the declaration it names | 12,428 (99.9%) | 12,383 (99.3%) |
+| wrong | 7 | 87 |
+| uses it binds to a definition the graph has, with an edge | 20,055 of 23,318 (86.0%) | 26,189 of 31,124 (84.1%) |
+
+Go's seven are guesses but one (six `INFERRED`, among them `req.URL` and
+`req.Query()` of the standard library's request read as resty's). Rust has
+257 fewer judged edges than with 0.5.80; one reason is that code under
+`#[cfg(feature = "…")]` is no longer read when no feature is enabled, which
+[the positions measure](rule-sources.md#where-the-work-stands) shows as
+names read less in the files with such a gate.
+
 What this is not: Java, C, C++, Ruby, PHP. javac and clang could be asked the
 same way (and scip-java, scip-clang write SCIP indexes `oracle_scip.py`
 reads); neither is yet. And a compiler finds a rule read wrong and a position
@@ -2468,7 +2489,11 @@ Ruby 28, Kotlin 22, Go 14, Java 12, Python 9, TSX 4, Scala 4. No group of
 them is larger than 13 rows, and each is its own mechanism in one
 repository: what a library's generic holds (`http::Response<Body>`,
 `Protected<T>`'s closure parameter), a promise's methods added at run time
-(got's `promise.buffer()`), a parameter no source types.) The 2,114 by language: PHP 445, TypeScript 405, Ruby 304, C# 196, Rust 192,
+(got's `promise.buffer()`), a parameter no source types. Engine 0.5.82
+(2026-12-04), on all 45 repositories: 9,993 rows, 1,209 of them unmarked
+(1,258 with 0.5.46, 305 on the first set and 953 on the second) —
+TypeScript 321, Ruby 229, Rust 128, Swift 127, Kotlin 110, PHP 88, Java 60,
+Python 46, C# 37, Scala 32, Go 17, C++ 7, TSX 4, JavaScript 3.) The 2,114 by language: PHP 445, TypeScript 405, Ruby 304, C# 196, Rust 192,
 C++ 169, Swift 94, Kotlin 79, JavaScript 71, Java 49, Go 34, C 33, Python
 20, TSX 19, Scala 4. They are still an upper bound: the marks are
 conservative, and PHP's and TypeScript's rows are mostly PSR-7 and Node
@@ -2685,8 +2710,8 @@ each is a piece of work of its own:
   tables list them; the engine counts their files in `not_read`).
 - **What graphify does with an LLM:** semantic extraction of documents, papers
   and images (a native version would ask the host model by MCP sampling),
-  `mode="deep"`'s inferred edges, sources added by URL (`graphlore_add`),
-  rationale and concept nodes.
+  `mode="deep"`'s inferred edges, sources added by URL (what `graphlore_add`
+  did until 0.9.0), rationale and concept nodes.
 - **Where the engine has less than graphify** (the comparison above): imports
   in Swift, C#, Go and JavaScript; calls in JavaScript, Scala, C++, Kotlin and
   Ruby; the confirmed edges `verify_graphify.py` still lists; the Python `super`

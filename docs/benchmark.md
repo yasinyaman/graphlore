@@ -102,7 +102,8 @@ per language (tree-sitter's own lookups were half the time spent reading). An up
 resolves again only the files whose resolution read something that changed
 ([native-engine.md](native-engine.md#incremental-updates)); the graph is the
 one a full build of the same tree writes, byte for byte (checked on these
-edits and by `benchmarks/incremental_check.py` on the audit repositories).
+edits and by `benchmarks/incremental_check.py` on the audit repositories:
+with engine 0.5.82, 225 seeded updates of the 45, each the same graph).
 When detection's input is the one the previous communities came from (no
 node, edge or weight changed: nothing, a comment, a function body that calls
 what it called) they are kept as they are; otherwise detection runs, and
