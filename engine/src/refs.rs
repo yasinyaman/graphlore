@@ -1122,9 +1122,12 @@ fn decorators(def: Node, src: &[u8], out: &mut Vec<(Vec<String>, Option<u8>, Opt
         }
     }
     for d in found {
-        let target = d
-            .by_field("name")
-            .or_else(|| kids(d).into_iter().find(|c| c.kind_str() != "arguments"));
+        // (Kotlin `@get:Tag`: the use-site target is no name)
+        let target = d.by_field("name").or_else(|| {
+            kids(d)
+                .into_iter()
+                .find(|c| c.kind_str() != "arguments" && c.kind_str() != "use_site_target")
+        });
         let Some(mut t) = target else { continue };
         // Kotlin `@Deprecated("old")`: the annotation's type, before its arguments
         if t.kind_str() == "constructor_invocation" {
@@ -8335,6 +8338,12 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             } else if crate::state::python_default(n, &anc) {
                 // (Python: a call in a default value, run where the `def` is)
                 "default_call"
+            } else if facts.lang == Some(crate::lang::Lang::Kotlin)
+                && anc.iter().any(|a| a.kind_str() == "annotation")
+            {
+                // (Kotlin `@Uses(Inner(1))`: an annotation written as an
+                // argument is named, never constructed)
+                "annotation_arg"
             } else {
                 "call"
             };
@@ -9074,7 +9083,29 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             r.this_of = this_at.get(&r.byte).cloned();
         }
     }
+    let before_extras = facts.defs.len();
     add_extras(&mut facts.defs, &extras, m, src);
+    // A Kotlin property's annotations (`@Tag val item`, `@get:Tag`): read
+    // once the property has its index
+    if facts.lang == Some(crate::lang::Lang::Kotlin) {
+        for (node, _, _, _) in &extras {
+            if node.kind_str() != "property_declaration" {
+                continue;
+            }
+            let Some(di) =
+                (before_extras..facts.defs.len()).find(|&i| facts.defs[i].node_id == node.id())
+            else {
+                continue;
+            };
+            let mut decos = Vec::new();
+            decorators(*node, src, &mut decos);
+            for (p, _, arity) in decos {
+                let at = refs.len();
+                push(&mut refs, *node, RefKind::Decorator, p, "decorator", Some(di));
+                refs[at].arity = arity;
+            }
+        }
+    }
     // Extra definitions receive their indices only now. Attach a C#
     // property's attribute refs to that property rather than its outer type.
     if csharp {

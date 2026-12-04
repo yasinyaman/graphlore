@@ -8554,3 +8554,82 @@ fun write(c: Cell?) {
         assert!(!got.contains(&never), "unexpected {never:?}");
     }
 }
+
+/// Kotlin annotations, delegates and invoked values the conformance sweep
+/// found: an annotation written as an annotation's argument is named, a
+/// property's annotation (with a use-site target too) is the property's
+/// use, a write to a delegated `var` calls the delegate's `setValue`, a
+/// bare `hashCode()` in a class is `Any`'s, and calling a property of
+/// function type reads the property.
+#[test]
+fn kotlin_annotations_delegates_and_invoked_values() {
+    let got = id_edges(
+        "kotlin_annotations_delegates",
+        &[(
+            "app/D.kt",
+            r##"package app
+
+import kotlin.reflect.KProperty
+
+class Repo
+
+annotation class Inner(val n: Int)
+
+annotation class Uses(val type: kotlin.reflect.KClass<*>, val inner: Inner)
+
+annotation class Tag
+
+@Uses(Repo::class, Inner(1))
+class Svc
+
+@get:Tag
+val item: Int = 1
+
+class Cell {
+    var v = 0
+
+    operator fun getValue(t: Any?, p: KProperty<*>): Int = v
+
+    operator fun setValue(t: Any?, p: KProperty<*>, x: Int) {
+        v = x
+    }
+}
+
+class Holder {
+    var count: Int by Cell()
+}
+
+fun bump(h: Holder) {
+    h.count = 5
+}
+
+fun hashCode(): Int = 1
+
+class Box(val f: () -> Int) {
+    fun key(): Int = hashCode()
+}
+
+fun Box.f(): Int = 2
+
+fun run(b: Box): Int = b.f()
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_d_svc", "references", "app_d_inner"),
+        e("app_d_svc", "references", "app_d_uses"),
+        e("app_d_item", "references", "app_d_tag"),
+        e("app_d_bump", "calls", "app_d_cell_setvalue"),
+        e("app_d_run", "reads", "app_d_box_f"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_d_svc", "calls", "app_d_inner"),
+        e("app_d_box_key", "calls", "app_d_hashcode"),
+        e("app_d_run", "calls", "app_d_f"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}

@@ -112,7 +112,14 @@ All notable changes to this project are documented here. The format is based on
   value is no parameter; a property's written type is its type, never its
   value's (`val x: Any = Repo()`); `a[i]++` also calls `a.set`; and
   `n?.items[0] = 1` reaches `set` through a property the initializer
-  constructs. 170 of the open Kotlin cases hold.
+  constructs. An annotation written as an annotation's argument (`@Uses(
+  Inner(1))`) is named, not constructed; a property's annotations (`@Tag
+  val item`, `@get:Tag`) are read and are the property's use; a write to a
+  delegated `var` calls the delegate's `setValue` (a read its `getValue`);
+  a bare `hashCode()` / `toString()` / `equals(…)` in a class is `Any`'s,
+  never a top-level function of the name; and calling a property of
+  function type (`b.f()`) reads it, before an extension of the name. 175 of
+  the open Kotlin cases hold.
 - **TypeScript's rules read section by section** (`benchmarks/conformance.py`,
   `rule_inventory.py`): a sweep of the compiler's Go port (its name
   resolver, binder, checker and module resolver) and the handbook added 174

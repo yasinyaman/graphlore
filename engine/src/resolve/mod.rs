@@ -7319,6 +7319,28 @@ impl<'a> Project<'a> {
         held.is_none_or(|t| self.class_member(t, "invoke", 4).is_none())
     }
 
+    /// Kotlin: the `setValue` (`write`) or `getValue` of the delegate of
+    /// property `t` (`var count: Int by Cell()`), when it is the project's.
+    fn kotlin_delegate_accessor(&self, t: DefRef, write: bool) -> Option<DefRef> {
+        let def = self.def(t);
+        if self.files.decl(t.0).lang() != Some(Lang::Kotlin) || !def.kind.is_state() {
+            return None;
+        }
+        let vp = def.value_path.as_ref()?;
+        let [before @ .., get, call] = vp.as_slice() else { return None };
+        if get != "getValue" || call != "()" || before.is_empty() {
+            return None;
+        }
+        let mut q = before.to_vec();
+        q.push(if write { "setValue" } else { "getValue" }.to_string());
+        match self.resolve_path(t.0, def.parent, &q, true) {
+            Some((Target::Def(m), Confidence::Extracted)) if self.def(m).kind.is_callable() => {
+                Some(m)
+            }
+            _ => None,
+        }
+    }
+
     fn kotlin_operator_call(&self, name: &str) -> bool {
         let Some((cf, ri)) = *self.cur.borrow() else { return false };
         if self.files.decl(cf).lang() != Some(Lang::Kotlin) {
@@ -14546,6 +14568,10 @@ impl<'a> Project<'a> {
                 || (self.family[f] == Some(Family::CSharp)
                     && defs[x].kind == DefKind::Property
                     && (r.kind == RefKind::Decorator || r.context == "attribute_constructor"))
+                // (and a Kotlin property's annotation, `@get:Tag val item`)
+                || (r.kind == RefKind::Decorator
+                    && defs[x].kind.is_state()
+                    && self.files.decl(f).lang() == Some(Lang::Kotlin))
                 // (a Rust `const` / `static` item of a module: its type and
                 // what its value names are its own, there being no type
                 // around to have them)
@@ -15267,6 +15293,24 @@ fn resolve_file(
                     .flatten()
                     .map(|t| (Target::Def(t), Confidence::Extracted))
             });
+        // Kotlin: every class has `Any`'s `hashCode`, `toString` and
+        // `equals`; a bare call of one inside a class (from an instance) is
+        // the instance's, never a top-level function of the name
+        let found = match &found {
+            Some((Target::Def(t), _))
+                if facts.lang == Some(crate::lang::Lang::Kotlin)
+                    && is_call
+                    && r.path.len() == 1
+                    && matches!(r.path[0].as_str(), "hashCode" | "toString" | "equals")
+                    && p.def(*t).parent.is_none()
+                    && p.class_of(f, scope_def).is_some_and(|c| {
+                        !p.def(c).is_static && p.class_member(c, &r.path[0], 4).is_none()
+                    }) =>
+            {
+                None
+            }
+            _ => found,
+        };
         // Kotlin's invoke convention: calling a value, an object, an
         // interface (its companion), `this` or a call's result calls the
         // `invoke` of its type (the specification's "Callables and
@@ -15734,7 +15778,14 @@ fn resolve_file(
                             let delegate = fam == Family::CSharp
                                 && p.held_type(t)
                                     .is_some_and(|h| p.def(h).kind == DefKind::TypeAlias);
-                            if (fam == Family::Go || delegate) && called == p.def(t).name {
+                            // (Kotlin `b.f()` on `val f: () -> Int`: the
+                            // property is read and its value invoked)
+                            let kotlin_value = facts.lang == Some(crate::lang::Lang::Kotlin)
+                                && p.files.decl(t.0).lang() == Some(crate::lang::Lang::Kotlin)
+                                && !p.kotlin_uninvocable(t);
+                            if (fam == Family::Go || delegate || kotlin_value)
+                                && called == p.def(t).name
+                            {
                                 "reads"
                             } else if called != p.def(t).name {
                                 if called.starts_with("set") {
@@ -15752,6 +15803,8 @@ fn resolve_file(
                             // a type alias called: a conversion (Go
                             // `HandlerFunc(f)`)
                             continue;
+                        } else if r.context == "annotation_arg" && tk.is_class_like() {
+                            "references"
                         } else if (fam == Family::Go
                             && r.kind == RefKind::Call
                             && p.is_type_like(t))
@@ -15881,6 +15934,25 @@ fn resolve_file(
                             && p.constructs(f, r.from_def)
                         {
                             continue;
+                        }
+                        // (Kotlin `h.count = 5` on `var count by Cell()`:
+                        // the delegate's `setValue` is called, `getValue`
+                        // for a read)
+                        if let Some(m) = p.kotlin_delegate_accessor(t, r.kind == RefKind::Write) {
+                            if let Some(mid) = p.node_id(m) {
+                                if mid != src {
+                                    out.edges.push(EdgeOut {
+                                        source: src.clone(),
+                                        target: mid.to_string(),
+                                        relation: "calls",
+                                        confidence: Confidence::Extracted,
+                                        file: f,
+                                        line: r.line,
+                                        context: "delegate",
+                                        runs: None,
+                                    });
+                                }
+                            }
                         }
                         if r.kind == RefKind::Read {
                             "reads"

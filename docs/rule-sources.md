@@ -1370,10 +1370,11 @@ applicability, the `operator` / `infix` modifier and a reference's expected
 type to 286; smart casts by `&&`, a `require` contract and a call that
 returns `Nothing` to 289; smart casts of `this` and of a stable property,
 names of two kinds, a default value's scope, written property types and
-indexed increments to 296. The open 17 are a lambda parameter typed by an
-inferred type argument, object literals, annotations' arguments and use-site
-targets, a delegated `var`'s `setValue`, and extensions chosen by receiver
-or reached through an implicit receiver.
+indexed increments to 296; annotations' arguments and use-site targets, a
+delegated `var`'s `setValue`, `Any`'s members and an invoked property to
+301. The open 12 are a lambda parameter typed by an inferred type argument,
+object literals, and extensions chosen by receiver or reached through an
+implicit receiver.
 
 Rust, the third: the Reference file by file (one section per file, a rule
 id going to the file of its longest prefix) and rustc's resolver

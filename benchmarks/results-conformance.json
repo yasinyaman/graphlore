@@ -1,5 +1,5 @@
 {
- "passed": 2293,
+ "passed": 2298,
  "total": 2310,
  "cases": [
   {
@@ -12688,15 +12688,9 @@
   },
   {
    "id": "kotlin/kotlin-implicit-any-member-beats-top-level",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Box.key",
-     "calls",
-     "hashCode"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/kotlin-override-constructor-property",
@@ -12820,14 +12814,8 @@
   },
   {
    "id": "kotlin/member-property-invoke-before-extension",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "reads",
-     "Box.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13036,14 +13024,8 @@
   },
   {
    "id": "kotlin/kotlin-delegated-var-set-value",
-   "ok": false,
-   "missing": [
-    [
-     "bump",
-     "calls",
-     "Cell.setValue"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13846,26 +13828,14 @@
   },
   {
    "id": "kotlin/annotation-argument-types",
-   "ok": false,
-   "missing": [
-    [
-     "Svc",
-     "references",
-     "Inner"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/annotation-use-site-target",
-   "ok": false,
-   "missing": [
-    [
-     "item",
-     "references",
-     "src/lib/Tag.kt:Tag"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {

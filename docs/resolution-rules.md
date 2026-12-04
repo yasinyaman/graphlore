@@ -25,8 +25,8 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-04 with graphlore-engine 0.5.82: **2293 of 2310 rules hold**
-(356 of the first 406 with 0.5.45); the 17 that do not are Kotlin's, the open
+Measured 2026-12-04 with graphlore-engine 0.5.82: **2298 of 2310 rules hold**
+(356 of the first 406 with 0.5.45); the 12 that do not are Kotlin's, the open
 cases of its sweep (the specification and the K2 resolver read section by
 section). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
@@ -1229,7 +1229,7 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | after `if (!(o instanceof T v)) return;` the name v is the pattern variable for the rest of the block | `java-pattern-variable-after-negated-if` | 16– | yes |
 | a later resource's initializer sees the earlier resource variable, hiding a field of its name | `java-resource-seen-by-later-resource` | – | yes |
 
-### kotlin (351 of 368)
+### kotlin (356 of 368)
 
 Kotlin Language Specification, 'Scopes and identifiers', 'Overload resolution' (receivers).
 
@@ -1409,7 +1409,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | for <T : Item, U : T> a U value has Item's members | `kotlin-bound-is-another-type-parameter` | – | yes |
 | in fun <T : Item> run(t: T), t.size() is Item's, not the class T's | `kotlin-function-type-parameter-bound` | – | yes |
 | Helper() in a subclass is the nested Base.Helper, not the top-level Helper | `kotlin-inherited-nested-class` | – | yes |
-| A class's implicit superclass kotlin.Any gives it hashCode(); an unqualified hashCode() in the class is that member, not the project's top-level hashCode. | `kotlin-implicit-any-member-beats-top-level` | – | **no**: has Box.key -calls-> hashCode |
+| A class's implicit superclass kotlin.Any gives it hashCode(); an unqualified hashCode() in the class is that member, not the project's top-level hashCode. | `kotlin-implicit-any-member-beats-top-level` | – | yes |
 | A primary-constructor `override val size` replaces Base.size for a value typed by the derived class. | `kotlin-override-constructor-property` | – | yes |
 | A property and a function of one name are different kinds: the call means the inherited function and the plain name the property, never the top-level function. | `kotlin-property-and-function-of-one-name-dont-match` | – | yes |
 | a name called in an inner class is its own member before the outer class's | `inner-receiver-first` | – | yes |
@@ -1429,7 +1429,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | Shape(3) of an interface is its companion's operator invoke, not a constructor | `companion-invoke` | – | yes |
 | g(1) on a typed value is its class's invoke | `invoke-on-value` | – | yes |
 | this() in a class with operator invoke calls it | `this-invoke` | – | yes |
-| b.f() on a member property of function type is the property, not an extension function f | `member-property-invoke-before-extension` | – | **no**: no run -reads-> Box.f |
+| b.f() on a member property of function type is the property, not an extension function f | `member-property-invoke-before-extension` | – | yes |
 | h() with a member function h and a constructor property h of function type is the function | `member-function-before-property-invoke` | – | yes |
 | handler() with a top-level function and a top-level function-typed val of that name is the function | `function-before-property-invoke` | – | yes |
 | y.foo() in a class that declares a member extension foo is that, not the package's extension foo | `member-extension-before-package-extension` | – | yes |
@@ -1462,7 +1462,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | o.In(1) is the inner class of o's type, not a top-level class In | `inner-constructor-through-receiver` | – | yes |
 | a call Outer.Box(1) with a type as its explicit receiver is the constructor of the nested class Box, not a top-level function Box | `kotlin-qualified-nested-constructor` | – | yes |
 | a for loop calls hasNext() and next() of the iterator's type | `kotlin-for-loop-has-next-and-next` | – | yes |
-| assigning a delegated var calls setValue of its delegate | `kotlin-delegated-var-set-value` | – | **no**: no bump -calls-> Cell.setValue |
+| assigning a delegated var calls setValue of its delegate | `kotlin-delegated-var-set-value` | – | yes |
 | val (x, y) = p calls p's operator component1 and component2 | `kotlin-destructuring-component-n` | – | yes |
 | super.g() with two supertypes is the one that declares g | `kotlin-super-picks-the-one-supertype-with-the-member` | – | yes |
 | only the overload whose parameters the arguments fill is applicable | `overload-by-argument-count` | – | yes |
@@ -1584,8 +1584,8 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | a class that does not declare `toString` has kotlin.Any's: the call is no other class's `toString` | `any-member-not-guessed` | – | yes |
 | `a == b` calls `equals` of a's type | `equality-calls-equals` | – | yes |
 | an annotation's argument is an expression of the scope the annotated declaration is written in: an explicit import beats the same package | `annotation-argument-scope` | – | yes |
-| an annotation's arguments name types: a class literal and a nested annotation are uses of them | `annotation-argument-types` | – | **no**: no Svc -references-> Inner |
-| `@get:Tag` names the annotation class Tag as `@Tag` does, imported by name over the package's own | `annotation-use-site-target` | – | **no**: no item -references-> src/lib/Tag.kt:Tag |
+| an annotation's arguments name types: a class literal and a nested annotation are uses of them | `annotation-argument-types` | – | yes |
+| `@get:Tag` names the annotation class Tag as `@Tag` does, imported by name over the package's own | `annotation-use-site-target` | – | yes |
 | `x.run { find() }`: the lambda's receiver is x | `run-extension-receiver` | – | yes |
 | `x.takeIf { … }` is an x or null: a safe call on it is on x's type | `takeif-result` | – | yes |
 | inside `x.apply { find() }` the lambda's receiver is nearer than the class around: `find` is x's, not the class's own | `receiver-lambda-before-outer-class` | – | yes |
@@ -2601,4 +2601,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-2293 of 2310 rules hold
+2298 of 2310 rules hold
