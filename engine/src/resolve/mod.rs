@@ -2611,6 +2611,17 @@ impl<'a> Project<'a> {
         d: Option<usize>,
         path: &[String],
     ) -> Option<(DefRef, Confidence)> {
+        // Kotlin `if (c) Left() else Right()`: the branches' common supertype
+        if let Some((branches, rest)) = crate::refs::lub_parts(path) {
+            let t = self.lub_of(f, d, &branches)?;
+            if rest.is_empty() {
+                return Some((t, Confidence::Inferred));
+            }
+            return match self.walk(Target::Def(t), rest, Confidence::Inferred)? {
+                (Target::Def(x), c) if self.def(x).kind.is_class_like() => Some((x, c)),
+                _ => None,
+            };
+        }
         // an element of a collection: `xs[]`
         if let Some((last, of)) = path.split_last() {
             if is_element_marker(last) {
@@ -3631,6 +3642,33 @@ impl<'a> Project<'a> {
     }
 
     /// Whether type `t` has `base` among its bases.
+    /// The least upper bound of the types of a value's branches: the
+    /// nearest type of the first that every other is (a class's nearest
+    /// supertype first, breadth first).
+    fn lub_of(&self, f: usize, d: Option<usize>, branches: &[Vec<String>]) -> Option<DefRef> {
+        let types: Vec<DefRef> = branches
+            .iter()
+            .map(|b| {
+                self.type_of_path(f, d, b, false).filter(|t| self.def(*t).kind.is_class_like())
+            })
+            .collect::<Option<_>>()?;
+        let (first, others) = types.split_first()?;
+        let mut queue = std::collections::VecDeque::from([*first]);
+        let mut seen = vec![*first];
+        while let Some(c) = queue.pop_front() {
+            if others.iter().all(|o| *o == c || self.is_a(*o, c, 6)) {
+                return Some(c);
+            }
+            for b in self.bases(c) {
+                if !seen.contains(&b) && seen.len() < 32 {
+                    seen.push(b);
+                    queue.push_back(b);
+                }
+            }
+        }
+        None
+    }
+
     fn is_a(&self, t: DefRef, base: DefRef, depth: usize) -> bool {
         depth > 0 && self.bases(t).into_iter().any(|b| b == base || self.is_a(b, base, depth - 1))
     }
@@ -8731,6 +8769,12 @@ impl<'a> Project<'a> {
         };
         let opened_after = |i: usize| opened.get(i).copied().unwrap_or(false);
         let (head, rest) = path.split_first()?;
+        // Kotlin `(if (c) Left() else Right()).area()`: a member of the
+        // branches' common supertype
+        if let Some((branches, after)) = crate::refs::lub_parts(path) {
+            let t = self.lub_of(f, d, &branches)?;
+            return self.walk(Target::Def(t), after, Confidence::Inferred);
+        }
         // Kotlin: a primary constructor's plain parameter, where it is in
         // sight, is a local: its type's member, or nothing of the project
         if let Some((fi, li)) = self.kotlin_constructor_param(f, d, head) {

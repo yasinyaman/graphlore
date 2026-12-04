@@ -554,6 +554,22 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
         {
             kids(n).into_iter().find_map(|c| path_of(c, src))
         }
+        // Kotlin `a ?: b`: what a holds once it is not null (`?: return`
+        // ends the branch); `if`, `when` and `try` used as a value: the
+        // value every branch agrees on
+        "elvis_expression" if crate::parse::current() == Some(crate::lang::Lang::Kotlin) => {
+            let ks = kids(n);
+            let left = ks.first().and_then(|c| path_of(*c, src)).filter(|p| p[0] != UNKNOWN);
+            left.or_else(|| {
+                let right = *ks.last()?;
+                (right.kind_str() != "jump_expression").then(|| path_of(right, src)).flatten()
+            })
+        }
+        "if_expression" | "when_expression" | "try_expression"
+            if crate::parse::current() == Some(crate::lang::Lang::Kotlin) =>
+        {
+            kotlin_branch_values(n, src)
+        }
         // Java `(c ? a : b).m()`: the branches' type, read from the first
         // (`null` takes the other's; JLS 15.25)
         "ternary_expression" if crate::parse::current() == Some(crate::lang::Lang::Java) => {
@@ -1577,6 +1593,15 @@ fn value_type(v: Node, src: &[u8]) -> Option<Vec<String>> {
         // (a mapping of a collection, `xs.map { it.owner }`, is the
         // collection of what each gives)
         _ => {
+            // Kotlin `r ?: return 0`, `if` / `when` / `try` as a value
+            if crate::parse::current() == Some(crate::lang::Lang::Kotlin)
+                && matches!(
+                    v.kind_str(),
+                    "elvis_expression" | "if_expression" | "when_expression" | "try_expression"
+                )
+            {
+                return path_of(v, src).filter(|p| p.first().is_some_and(|s| s != UNKNOWN));
+            }
             if crate::parse::current() == Some(crate::lang::Lang::CSharp)
                 && (matches!(
                     v.kind_str(),
@@ -1873,6 +1898,108 @@ fn declared_construction(
             Some((path, count(value)))
         }
         _ => None,
+    }
+}
+
+/// The path every branch of a Kotlin `if`, `when` or `try` used as a value
+/// gives (its last expression; a branch that jumps gives none), when they
+/// agree.
+fn kotlin_branch_values(n: Node, src: &[u8]) -> Option<Vec<String>> {
+    let branches: Vec<Node> = match n.kind_str() {
+        "if_expression" => {
+            let bodies: Vec<Node> =
+                kids(n).into_iter().filter(|c| c.kind_str() == "control_structure_body").collect();
+            // (no `else`: no value)
+            if bodies.len() < 2 {
+                return None;
+            }
+            bodies
+        }
+        "when_expression" => kids(n)
+            .into_iter()
+            .filter(|c| c.kind_str() == "when_entry")
+            .filter_map(|e| kids(e).into_iter().find(|c| c.kind_str() == "control_structure_body"))
+            .collect(),
+        "try_expression" => kids(n)
+            .into_iter()
+            .filter(|c| matches!(c.kind_str(), "statements" | "catch_block"))
+            .collect(),
+        _ => return None,
+    };
+    let mut paths: Vec<Vec<String>> = Vec::new();
+    for b in branches {
+        let Some(v) = kotlin_branch_last(b) else { continue };
+        if v.kind_str() == "jump_expression" {
+            continue;
+        }
+        let p = path_of(v, src)?;
+        if p[0] == UNKNOWN {
+            return None;
+        }
+        if !paths.contains(&p) {
+            paths.push(p);
+        }
+    }
+    match paths.len() {
+        0 => None,
+        1 => paths.pop(),
+        // the branches' common supertype (`[lub]`, each branch, `[/lub]`)
+        _ if paths.len() <= 8 => {
+            let mut out = vec![LUB.to_string()];
+            for (i, p) in paths.into_iter().enumerate() {
+                if i > 0 {
+                    out.push(LUB_OR.into());
+                }
+                out.extend(p);
+            }
+            out.push(LUB_END.into());
+            Some(out)
+        }
+        _ => None,
+    }
+}
+
+/// A Kotlin value whose branches give different types: the path of their
+/// least upper bound is `[lub]`, each branch's path with `[|]` between
+/// them, and `[/lub]` (the resolver's `lub_of`).
+pub const LUB: &str = "[lub]";
+pub const LUB_OR: &str = "[|]";
+pub const LUB_END: &str = "[/lub]";
+
+/// The branches of a `[lub]` path and what follows it.
+pub fn lub_parts(path: &[String]) -> Option<(Vec<Vec<String>>, &[String])> {
+    if path.first().is_none_or(|h| h != LUB) {
+        return None;
+    }
+    let mut depth = 0usize;
+    let mut branches = vec![Vec::new()];
+    for (i, s) in path.iter().enumerate().skip(1) {
+        match s.as_str() {
+            LUB => depth += 1,
+            LUB_END if depth == 0 => return Some((branches, &path[i + 1..])),
+            LUB_END => depth -= 1,
+            LUB_OR if depth == 0 => {
+                branches.push(Vec::new());
+                continue;
+            }
+            _ => {}
+        }
+        branches.last_mut()?.push(s.clone());
+    }
+    None
+}
+
+/// The last expression of a Kotlin branch.
+fn kotlin_branch_last(b: Node) -> Option<Node> {
+    let mut v = b;
+    loop {
+        match v.kind_str() {
+            "catch_block" => v = kids(v).into_iter().find(|c| c.kind_str() == "statements")?,
+            "control_structure_body" | "statements" => {
+                v = kids(v).into_iter().rfind(|c| !is_comment(c))?;
+            }
+            _ => return Some(v),
+        }
     }
 }
 
@@ -3905,6 +4032,14 @@ fn bound_by_pattern(n: Node, src: &[u8], anc: &[Node]) -> Vec<Bound> {
                 b.3 = range;
             }
         }
+        // Kotlin `catch (e: Fault) { … }`: the catch block
+        "catch_block" if crate::parse::current() == Some(crate::lang::Lang::Kotlin) => {
+            let ty = kids(n).into_iter().find(|c| c.kind_str() == "user_type");
+            let name = kids(n).into_iter().find(|c| c.kind_str() == "simple_identifier");
+            if let (Some(ty), Some(name)) = (ty.and_then(|t| first_type(t, src)), name) {
+                out.push((text(name, src), ty, true, Some((n.start_byte(), n.end_byte()))));
+            }
+        }
         // Java `catch (Fail e) { … }`: the catch block (JLS 14.20)
         "catch_formal_parameter" if java => {
             let types: Vec<Node> = kids(n)
@@ -5242,10 +5377,17 @@ fn locals_of(n: Node, src: &[u8], in_params: bool) -> Vec<(String, Vec<String>, 
                     let beside = || {
                         (d.kind_str() == "variable_declaration" && k == "property_declaration")
                             .then(|| {
-                                kids(n)
-                                    .into_iter()
-                                    .filter(|c| c.id() != d.id())
-                                    .find(|c| callee(*c, src).is_some() || is_cast(*c))
+                                kids(n).into_iter().filter(|c| c.id() != d.id()).find(|c| {
+                                    callee(*c, src).is_some()
+                                        || is_cast(*c)
+                                        || matches!(
+                                            c.kind_str(),
+                                            "elvis_expression"
+                                                | "if_expression"
+                                                | "when_expression"
+                                                | "try_expression"
+                                        )
+                                })
                             })
                             .flatten()
                     };
@@ -10142,6 +10284,28 @@ fn single_expression(body: Node) -> Option<Node> {
 /// `xs.stream().map(x -> x.owner())`: the path of the collection it gives.
 fn mapped_call(n: Node, src: &[u8], path: &[String]) -> Option<Vec<String>> {
     let (method, of) = path.split_last()?;
+    // Kotlin's scope functions: `x.also { }`, `x.apply { }`, `x.takeIf { }`
+    // give x (or null); `x.let { it.owner }` what its lambda gives
+    if crate::parse::current() == Some(crate::lang::Lang::Kotlin)
+        && !of.is_empty()
+        && of[0] != UNKNOWN
+        && kids(n).iter().any(|c| c.kind_str() == "call_suffix")
+    {
+        match method.as_str() {
+            "also" | "apply" | "takeIf" | "takeUnless" => return Some(of.to_vec()),
+            "let" => {
+                let Ok(Some(mut p)) = mapped_path(n, src, of) else { return None };
+                if p.last().is_some_and(|x| x == MANY) {
+                    p.pop();
+                }
+                if p.len() > of.len() && p.starts_with(of) && p[of.len()] == ITERATED {
+                    p.remove(of.len());
+                }
+                return Some(p);
+            }
+            _ => {}
+        }
+    }
     if !of.is_empty() && matches!(method.as_str(), "fold" | "Aggregate" | "inject" | "reduce") {
         if let Some(init) = fold_value(n, src) {
             return Some(init);

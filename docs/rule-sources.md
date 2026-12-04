@@ -1354,10 +1354,11 @@ inference of a lambda's result or a function type, and compile errors) and
 merged; the operator conventions (`+`, `+=`, `in`, `<`, `++`, `a[i] = v`,
 `..`, `invoke`, `for`'s `iterator` / `hasNext` / `next`, `componentN`, a
 delegate's `getValue` / `setValue`), smart casts, labeled `this` and
-`super`, an extension's receiver as `this` and the scopes of a class
-header and of a constructor's plain parameters brought it to 207. The open
-106 are the type of `if`, `when`, `try`, `?:` and `!!` used as a value and
-of a lambda's parameters, the scopes of a default value, an enum entry and
+`super`, an extension's receiver as `this`, the scopes of a class header
+and of a constructor's plain parameters, and the type of `if`, `when`,
+`try`, `?:`, `let` and `takeIf` used as a value brought it to 217. The open
+96 are the type of a lambda's parameters and of a loop variable, the
+scopes of a default value, an enum entry and
 a local declared later, the companion
 through an alias or an import, private members of a base, and overloads
 chosen by literal kind, generics, lambda arity and callable references.

@@ -25,8 +25,8 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-04 with graphlore-engine 0.5.82: **2204 of 2310 rules hold**
-(356 of the first 406 with 0.5.45); the 106 that do not are Kotlin's, the open
+Measured 2026-12-04 with graphlore-engine 0.5.82: **2214 of 2310 rules hold**
+(356 of the first 406 with 0.5.45); the 96 that do not are Kotlin's, the open
 cases of its sweep (the specification and the K2 resolver read section by
 section). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
@@ -1229,7 +1229,7 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | after `if (!(o instanceof T v)) return;` the name v is the pattern variable for the rest of the block | `java-pattern-variable-after-negated-if` | 16– | yes |
 | a later resource's initializer sees the earlier resource variable, hiding a field of its name | `java-resource-seen-by-later-resource` | – | yes |
 
-### kotlin (262 of 368)
+### kotlin (272 of 368)
 
 Kotlin Language Specification, 'Scopes and identifiers', 'Overload resolution' (receivers).
 
@@ -1496,9 +1496,9 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | `Repo("abc")` calls the String constructor, not the Int one | `constructor-overload-by-argument-type` | – | yes |
 | `in h ->` in a `when (n)` calls h's `contains`, not n's | `when-in-contains` | – | yes |
 | `when (val r = make())` declares r for the when only; after it r is the top-level r | `when-subject-property-scope` | – | **no**: no inside -calls-> Repo.find has inside -calls-> Other.find |
-| a call on a `when` whose branches are Left() and Right() is the common supertype Shape's member | `when-expression-type` | – | **no**: no run -calls-> Shape.area |
+| a call on a `when` whose branches are Left() and Right() is the common supertype Shape's member | `when-expression-type` | – | yes |
 | in `if (x is Repo) x.find()` and after `if (x !is Other) return`, x is that type | `smart-cast-after-is` | – | yes |
-| `(r ?: make()).find()` and `val x = r ?: return 0; x.find()` are Repo's find | `elvis-type` | – | **no**: no run -calls-> Repo.find; early -calls-> Repo.find |
+| `(r ?: make()).find()` and `val x = r ?: return 0; x.find()` are Repo's find | `elvis-type` | – | yes |
 | `p..a` calls Pos.rangeTo and `p..<a` Pos.rangeUntil, not the right operand's | `range-operators` | – | yes |
 | `v - s`, `v * s`, `v / s`, `v % s` call Vec's minus/times/div/rem, not Scale's | `arithmetic-operators` | – | yes |
 | `(x as? Repo)?.find()` is Repo's find | `checked-cast` | – | yes |
@@ -1508,9 +1508,9 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | `!f` calls Flag.not, not Flag.unaryMinus or another type's | `logical-not-operator` | – | yes |
 | `level++` calls Level.inc and writes level, `level--` calls Level.dec | `postfix-increment-operators` | – | yes |
 | `r!!.find()` is Repo's find | `not-null-assertion` | – | yes |
-| `(try { Repo() } catch (e: Exception) { Repo() }).find()` is Repo's find | `try-expression-value` | – | **no**: no run -calls-> Repo.find |
-| `catch (e: Fault) { e.describe() }` is Fault's describe | `catch-parameter-member` | – | **no**: no run -calls-> Fault.describe |
-| `(if (c) Left() else Right()).area()` is Shape's area | `if-expression-type` | – | **no**: no run -calls-> Shape.area |
+| `(try { Repo() } catch (e: Exception) { Repo() }).find()` is Repo's find | `try-expression-value` | – | yes |
+| `catch (e: Fault) { e.describe() }` is Fault's describe | `catch-parameter-member` | – | yes |
+| `(if (c) Left() else Right()).area()` is Shape's area | `if-expression-type` | – | yes |
 | `a + b` on a Money calls the extension plus written for Money, not the one for Coin | `operator-extension` | – | yes |
 | `a + b` calls the member plus, not the top-level extension | `operator-member-before-extension` | – | yes |
 | inside Ctx, `a + b` calls Ctx's member extension plus, not the top-level extension plus | `operator-member-extension` | – | yes |
@@ -1546,7 +1546,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | `this@outer` of `c.run outer@{ }` is the Cfg, not the extension receiver Item | `this-lambda-label` | – | yes |
 | `super<B>@D.foo()` in D's inner class is B's foo, not C's, A's or D's | `super-qualified-by-outer` | – | yes |
 | a `val box` of an `if` block hides the property `box` only inside the block | `block-local-ends-with-its-block` | – | **no**: no Svc.run -calls-> Other.stop has Svc.run -calls-> Item.stop |
-| `e.info()` in `catch (e: Boom)` is Boom's, not that of the property `e` | `catch-parameter-members` | – | **no**: no Svc.run -calls-> Boom.info has Svc.run -calls-> Other.info |
+| `e.info()` in `catch (e: Boom)` is Boom's, not that of the property `e` | `catch-parameter-members` | – | yes |
 | `this@run` in nested `run` lambdas is the receiver of the nearest `run` | `kotlin-this-at-nearest-label` | – | yes |
 | the parameter names given at the call choose the overload that has them | `kotlin-named-argument-picks-overload` | – | yes |
 | `super.size` reads the base class's property, not the overriding one or a top-level one | `kotlin-super-property` | – | **no**: no A.size -reads-> Base.size |
@@ -1563,7 +1563,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | after `if (x !is T) return`, x is a T for the rest of the block | `smart-cast-negated-return` | – | yes |
 | after a statement `x as T`, x is a T | `smart-cast-after-as` | – | yes |
 | after a simple assignment `a = T()`, a local `var a: Any` is a T (the assigned value, not the earlier one) | `smart-cast-assignment` | – | yes |
-| `x as? T ?: return` is a T: the local it initializes has T's members | `smart-cast-elvis-cast` | – | **no**: no run -calls-> Repo.find |
+| `x as? T ?: return` is a T: the local it initializes has T's members | `smart-cast-elvis-cast` | – | yes |
 | the smart cast type, not the declared one, is the type of x for overload resolution: `x.m("s")` after `x is Derived` is Derived's more specific overload | `smart-cast-overload` | – | yes |
 | a value known to be an A and a B has the members of both (an intersection type) | `smart-cast-two-types` | – | **no**: no run -calls-> A.a; run -calls-> B.b |
 | a mutable property of a class is not a stable smart cast sink: after `h.item is Derived` the call is still resolved on the declared type | `unstable-sink-no-smart-cast` | – | yes |
@@ -1572,11 +1572,11 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | a lambda's `it` has the parameter type of the function type the lambda is given as | `lambda-parameter-from-expected-type` | – | **no**: no run -calls-> Repo.find |
 | a named lambda parameter is the type the callee's function type gives it, with T inferred from another argument | `lambda-named-parameter-of-user-function` | – | **no**: no run -calls-> Repo.find |
 | `it` of the inner lambda hides the `it` of the outer one | `nested-it-is-the-innermost` | – | yes |
-| `x.let { … }` is the value of its lambda: the next call is on the lambda's result, not on x | `let-result-type` | – | **no**: no run -calls-> Repo.find |
+| `x.let { … }` is the value of its lambda: the next call is on the lambda's result, not on x | `let-result-type` | – | yes |
 | `buildList { add(Repo()) }` is a list of Repo, inferred from the builder lambda's body | `builder-inference` | – | **no**: no run -calls-> Repo.find |
 | in a lambda given as `Repo.() -> Unit`, an unqualified name is a member of the Repo receiver | `lambda-receiver-of-user-function` | – | yes |
 | `Type::member` and `value::member` name the member of that type | `member-reference` | – | **no**: no run -references-> Repo.find |
-| `x ?: default` of a `T?` and a T is a T | `elvis-value` | – | **no**: no run -calls-> Repo.find |
+| `x ?: default` of a `T?` and a T is a T | `elvis-value` | – | yes |
 | a type parameter with several bounds has the members of every bound | `multiple-bounds-members` | – | **no**: no run -calls-> B.b |
 | `E.entries` is a collection of E: a loop variable over it has the enum's members | `enum-entries-element` | – | **no**: no run -calls-> Color.label |
 | `for (x in c)` takes the elements from the `iterator()` the type of c declares: x is its element type | `for-iterator-convention` | – | **no**: no run -calls-> Repo.find |
@@ -1587,7 +1587,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | an annotation's arguments name types: a class literal and a nested annotation are uses of them | `annotation-argument-types` | – | **no**: no Svc -references-> Inner |
 | `@get:Tag` names the annotation class Tag as `@Tag` does, imported by name over the package's own | `annotation-use-site-target` | – | **no**: no item -references-> src/lib/Tag.kt:Tag |
 | `x.run { find() }`: the lambda's receiver is x | `run-extension-receiver` | – | yes |
-| `x.takeIf { … }` is an x or null: a safe call on it is on x's type | `takeif-result` | – | **no**: no run -calls-> Repo.find |
+| `x.takeIf { … }` is an x or null: a safe call on it is on x's type | `takeif-result` | – | yes |
 | inside `x.apply { find() }` the lambda's receiver is nearer than the class around: `find` is x's, not the class's own | `receiver-lambda-before-outer-class` | – | yes |
 | of nested `with` blocks the innermost receiver's member is found first | `nested-with-innermost-receiver` | – | yes |
 | a smart cast of `this` makes a bare name a member of the cast type (before a top-level function) | `kotlin-smart-cast-implicit-this` | – | **no**: no describe -calls-> Circle.radius has describe -calls-> src/app/A.kt:radius |
@@ -2601,4 +2601,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-2204 of 2310 rules hold
+2214 of 2310 rules hold

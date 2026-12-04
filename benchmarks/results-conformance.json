@@ -1,5 +1,5 @@
 {
- "passed": 2204,
+ "passed": 2214,
  "total": 2310,
  "cases": [
   {
@@ -13719,14 +13719,8 @@
   },
   {
    "id": "kotlin/when-expression-type",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Shape.area"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13737,19 +13731,8 @@
   },
   {
    "id": "kotlin/elvis-type",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ],
-    [
-     "early",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13808,38 +13791,20 @@
   },
   {
    "id": "kotlin/try-expression-value",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/catch-parameter-member",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Fault.describe"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/if-expression-type",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Shape.area"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14182,21 +14147,9 @@
   },
   {
    "id": "kotlin/catch-parameter-members",
-   "ok": false,
-   "missing": [
-    [
-     "Svc.run",
-     "calls",
-     "Boom.info"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Svc.run",
-     "calls",
-     "Other.info"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/kotlin-this-at-nearest-label",
@@ -14326,14 +14279,8 @@
   },
   {
    "id": "kotlin/smart-cast-elvis-cast",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14415,14 +14362,8 @@
   },
   {
    "id": "kotlin/let-result-type",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14457,14 +14398,8 @@
   },
   {
    "id": "kotlin/elvis-value",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14565,14 +14500,8 @@
   },
   {
    "id": "kotlin/takeif-result",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {

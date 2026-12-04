@@ -58,7 +58,10 @@ All notable changes to this project are documented here. The format is based on
   arguments, a delegation expression) are read outside the instance, and a
   constructor parameter written without `val` / `var` is a name of the
   header, the property initializers and `init` only, not of the methods.
-  81 of the open Kotlin cases hold.
+  `if`, `when` and `try` used as a value are what their branches give (the
+  branches' common supertype when they differ), `a ?: b` what `a` holds,
+  `x.let { … }` what its lambda gives, `x.also` / `apply` / `takeIf` x, and
+  a `catch (e: T)` parameter a T. 91 of the open Kotlin cases hold.
 - **TypeScript's rules read section by section** (`benchmarks/conformance.py`,
   `rule_inventory.py`): a sweep of the compiler's Go port (its name
   resolver, binder, checker and module resolver) and the handbook added 174

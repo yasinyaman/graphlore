@@ -7746,3 +7746,69 @@ class Child(repo: Repo) : Base(make()) {
         assert!(!got.contains(&never), "unexpected {never:?}");
     }
 }
+
+#[test]
+fn kotlin_values_of_branches_and_scope_functions() {
+    let got = id_edges(
+        "kotlin_branch_values",
+        &[(
+            "app/Val.kt",
+            r##"package app
+
+interface Shape {
+    fun area(): Int
+}
+
+class Left : Shape {
+    override fun area(): Int = 1
+}
+
+class Right : Shape {
+    override fun area(): Int = 2
+}
+
+class Repo {
+    fun find(): Int = 1
+}
+
+class Fault : Exception() {
+    fun describe(): Int = 1
+}
+
+fun make(): Repo = Repo()
+
+fun pick(c: Boolean): Int = (if (c) Left() else Right()).area()
+
+fun early(r: Repo?): Int {
+    val x = r ?: return 0
+    return x.find() + (r ?: make()).find()
+}
+
+fun guard(r: Repo): Int = r.takeIf { true }?.find() ?: r.let { it }.find()
+
+fun fail(): Int {
+    try {
+        return 0
+    } catch (e: Fault) {
+        return e.describe()
+    }
+}
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_val_pick", "calls", "app_val_shape_area"),
+        e("app_val_early", "calls", "app_val_repo_find"),
+        e("app_val_guard", "calls", "app_val_repo_find"),
+        e("app_val_fail", "calls", "app_val_fault_describe"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_val_pick", "calls", "app_val_left_area"),
+        e("app_val_pick", "calls", "app_val_right_area"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
