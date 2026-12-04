@@ -50,7 +50,7 @@ graphlore/
 ├── .gemini-extension/      # GRAPHLORE.md, the Gemini CLI extension's context file
 ├── skills/                 # graphlore-explore skill, shipped by every plugin
 ├── .claude/skills/         # a link to skills/graphlore-explore, for this repository's sessions
-├── .github/workflows/      # CI: ruff + mypy + pytest on py 3.10–3.12, the engine job; PyPI publish on release
+├── .github/workflows/      # CI: ruff + mypy + pytest on py 3.11–3.12, the engine job; PyPI publish on release
 ├── server.json             # MCP Registry manifest (see "Releasing")
 ├── plugin.json             # Agent Plugins 1.0 manifest (Codex, Copilot CLI)
 ├── mcp.json                # the Agent Plugins plugin's MCP server

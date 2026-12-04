@@ -61,7 +61,7 @@ python benchmarks/scip_fields.py REPO...   # what each SCIP index fills beyond t
 python benchmarks/conformance.py --only go,csharp --scip --jobs 4 --baseline benchmarks/results-conformance.json   # the cases in precise mode (scip-go / scip-dotnet on each case's project): which open ones a compiler's index settles
 ```
 
-CI (`.github/workflows/ci.yml`) runs `ruff check .`, `mypy` and pytest with coverage on Python 3.10–3.12, so code must stay 3.10-compatible, with the engine built from `engine/` of the same commit (`maturin build`), never the one on PyPI; its `engine` job runs the cargo checks, builds the wheel and runs the suite with the engine installed. The default branch is `master`. Unlike the Python sources, `engine/` is `cargo fmt`-formatted (`engine/rustfmt.toml`) and CI checks it.
+CI (`.github/workflows/ci.yml`) runs `ruff check .`, `mypy` and pytest with coverage on Python 3.11–3.12, so code must stay 3.11-compatible, with the engine built from `engine/` of the same commit (`maturin build`), never the one on PyPI; its `engine` job runs the cargo checks, builds the wheel and runs the suite with the engine installed. The default branch is `master`. Unlike the Python sources, `engine/` is `cargo fmt`-formatted (`engine/rustfmt.toml`) and CI checks it.
 
 **Don't run `ruff format .` across the repo.** CI doesn't check formatting and 8 of the 11 Python files (including `server.py` and `tests/test_tools.py`) are not ruff-formatted, so it rewrites them wholesale. Match the surrounding style by hand unless a reformat is the task.
 
