@@ -14222,6 +14222,14 @@ fn resolve_file(
             found
         } else if r.from_owner.is_some() && heritage {
             p.resolve_path(f, None, &r.path, true)
+        } else if r.context == "case_label" && r.path.len() >= 2 {
+            // Java `case RED:`: the constant of the selector's enum, else
+            // the constant expression the bare name is
+            p.resolve_path(f, scope_def, &r.path, strict)
+                .filter(
+                    |(t, _)| matches!(t, Target::Def(d) if p.def(*d).kind == DefKind::EnumMember),
+                )
+                .or_else(|| p.resolve_path(f, scope_def, &r.path[r.path.len() - 1..], strict))
         } else if fam == Family::CSharp
             && (r.kind == RefKind::Decorator || r.context == "attribute_constructor")
         {
@@ -14519,6 +14527,43 @@ fn resolve_file(
             }
             other => other,
         };
+        // Java: fields and methods are names of two kinds (JLS 6.5.2): a name
+        // used as a value is the field beside a method of its name, a name
+        // called the method beside a field of its name
+        let java = facts.lang == Some(crate::lang::Lang::Java);
+        let found = match found {
+            Some((Target::Def(t), conf)) if java => {
+                // (a bare name passed as an argument is a value too; the
+                // state walk reads it)
+                let passed = r.kind == RefKind::Indirect && r.context == "argument";
+                let value =
+                    passed || matches!(r.kind, RefKind::Attr | RefKind::Read | RefKind::Write);
+                let swap = if value && p.def(t).kind.is_callable() {
+                    Some(true)
+                } else if is_call && r.kind == RefKind::Call && p.def(t).kind.is_state() {
+                    Some(false)
+                } else {
+                    None
+                };
+                let other = swap.and_then(|want_state| {
+                    let name = p.def(t).name.clone();
+                    let c = p.class_of(t.0, Some(t.1))?;
+                    p.members(c, &name).into_iter().find(|m| {
+                        let k = p.def(*m).kind;
+                        if want_state {
+                            k.is_state()
+                        } else {
+                            k.is_callable()
+                        }
+                    })
+                });
+                match other {
+                    Some(_) if passed => None,
+                    _ => Some((Target::Def(other.unwrap_or(t)), conf)),
+                }
+            }
+            other => other,
+        };
         // Go: a package variable of function type wins over a method of the
         // same name for a bare call (`handler()` is not `T.handler`).
         let found = if fam == Family::Go && is_call && r.path.len() == 1 {
@@ -14543,7 +14588,8 @@ fn resolve_file(
                 let made = (matches!(
                     r.kind,
                     RefKind::Call | RefKind::New | RefKind::Attr | RefKind::Read | RefKind::Type
-                ) && p.def(t).kind == DefKind::EnumMember)
+                ) && p.def(t).kind == DefKind::EnumMember
+                    && r.context != "case_label")
                     .then(|| p.def(t).parent.map(|e| (t.0, e)))
                     .flatten()
                     .filter(|e| p.def(*e).kind.is_class_like());
@@ -14699,6 +14745,10 @@ fn resolve_file(
                                     ))) =>
                     {
                         "references"
+                    }
+                    // Java `case RED:`: the enum's constant, read
+                    RefKind::Read if r.context == "case_label" && tk == DefKind::EnumMember => {
+                        "reads"
                     }
                     RefKind::Read | RefKind::Write => {
                         if !tk.is_state() {

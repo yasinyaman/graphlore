@@ -7406,3 +7406,95 @@ export as namespace Lib;
     assert!(got.contains(&want), "missing {want:?} in {got:#?}");
     assert!(!got.contains(&e("script_run", "calls", "other_f")));
 }
+
+#[test]
+fn java_names_of_two_kinds_case_labels_and_element_values() {
+    let got = id_edges(
+        "java-two-kinds",
+        &[
+            (
+                "app/Color.java",
+                r##"package app;
+
+public enum Color {
+    RED,
+    BLUE
+}
+"##,
+            ),
+            (
+                "app/Mode.java",
+                r##"package app;
+
+public enum Mode {
+    FAST,
+    SLOW
+}
+"##,
+            ),
+            (
+                "app/Ann.java",
+                r##"package app;
+
+public @interface Ann {
+    int value() default 0;
+    Mode mode() default Mode.FAST;
+}
+"##,
+            ),
+            (
+                "app/Host.java",
+                r##"package app;
+
+public class Host {
+    static final int RED = 1;
+    static final int MAX = 9;
+    int size;
+
+    int size() {
+        return 1;
+    }
+
+    int run() {
+        return size();
+    }
+
+    int get() {
+        return size;
+    }
+
+    int pick(Color c) {
+        switch (c) {
+            case RED:
+                return 1;
+            default:
+                return 0;
+        }
+    }
+
+    @Ann(MAX)
+    int g() {
+        return 0;
+    }
+}
+"##,
+            ),
+        ],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_host_host_run", "calls", "app_host_host_size"),
+        e("app_host_host_get", "reads", "app_host_host_size_2"),
+        e("app_host_host_pick", "reads", "app_color_color_red"),
+        e("app_host_host_g", "reads", "app_host_host_max"),
+        e("app_ann_ann_mode", "references", "app_mode_mode"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_host_host_get", "calls", "app_host_host_size"),
+        e("app_host_host_pick", "reads", "app_host_host_red"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}

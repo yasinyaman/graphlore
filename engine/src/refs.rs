@@ -6140,7 +6140,15 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             }
             // (a scope with parameters is one for them too: C# 14
             // `extension(RestRequest request) { … }`, whose members use `request`)
-            if is_callable(def.kind) || def.block || n.kind_str() == "delegate_declaration" {
+            // (a Java annotation element, `Mode mode() default …;`, writes its
+            // type as a method writes its result)
+            if is_callable(def.kind)
+                || def.block
+                || matches!(
+                    n.kind_str(),
+                    "delegate_declaration" | "annotation_type_element_declaration"
+                )
+            {
                 let mut types = Vec::new();
                 signature_types(n, src, &mut types);
                 for (p, ctx) in types {
@@ -12644,9 +12652,15 @@ fn add_extras(
         }
         // (properties and constants found before keep their own rule)
         if *state {
-            let taken = defs[..base]
-                .iter()
-                .any(|d| d.parent == parent && d.owner.is_none() && d.name == name);
+            // (Java keeps fields and methods apart, JLS 8.2: `int size;`
+            // beside `int size()` is a field of its own)
+            let java = crate::parse::current() == Some(crate::lang::Lang::Java);
+            let taken = defs[..base].iter().any(|d| {
+                d.parent == parent
+                    && d.owner.is_none()
+                    && d.name == name
+                    && !(java && d.kind.is_callable())
+            });
             if taken || !seen.insert((parent, name.clone())) {
                 continue;
             }

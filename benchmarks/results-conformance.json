@@ -1,5 +1,5 @@
 {
- "passed": 1993,
+ "passed": 1997,
  "total": 1997,
  "cases": [
   {
@@ -9304,14 +9304,8 @@
   },
   {
    "id": "java/enum-constant-in-a-case-label",
-   "ok": false,
-   "missing": [
-    [
-     "U.run",
-     "reads",
-     "Color.RED"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9538,14 +9532,8 @@
   },
   {
    "id": "java/annotation-element-type-and-default",
-   "ok": false,
-   "missing": [
-    [
-     "Ann.mode",
-     "references",
-     "Mode"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9556,14 +9544,8 @@
   },
   {
    "id": "java/annotation-element-value-names-a-constant",
-   "ok": false,
-   "missing": [
-    [
-     "A.g",
-     "reads",
-     "A.MAX"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -9988,19 +9970,8 @@
   },
   {
    "id": "java/a-name-written-as-a-call-is-a-method-whatever-field-it-shares",
-   "ok": false,
-   "missing": [
-    [
-     "Host.run",
-     "calls",
-     "app/Host.java:Host.size@6"
-    ],
-    [
-     "Host.get",
-     "reads",
-     "app/Host.java:Host.size@4"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {

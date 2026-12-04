@@ -1262,10 +1262,12 @@ bring it to 176; six
 cases had the edge's source or relation of another shape than the graph's
 (a lambda a local is given, and a method of an anonymous class, are
 definitions of their own; a method reference is an `indirect_call`) and
-were corrected, their targets unchanged. Of the 4 still open, a field and a
-method of one name need two nodes the graph gives one id, an annotation
-element is no definition of the span rule, and an enum constant in a `case`
-is a reference to its enum in the graph.
+were corrected, their targets unchanged. The last 4 followed: a field beside
+a method of its name is a definition of its own (its node takes the next
+id), a name used as a value is the field and a name called the method; an
+annotation element writes its type as a method writes its result, and its
+value's names are read; a bare name in a `case` of a switch on an enum is
+the constant of the selector's enum. All 180 hold.
 
 Python, the fifth: the Language Reference by its numbered sections, CPython's
 `Python/symtable.c` and importlib's `_bootstrap.py`, 148 sections in 5 groups

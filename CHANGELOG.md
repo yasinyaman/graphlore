@@ -122,6 +122,16 @@ All notable changes to this project are documented here. The format is based on
   In Ruby a bare call no longer guesses a module method of the same name.
 
 ### Changed
+- **Java: names of two kinds, `case` labels and annotation elements**
+  (native engine): a field beside a method of its name (`int size;` and
+  `int size()`) is a node of its own, and a name used as a value or passed
+  as an argument is the field, a name called the method; `case RED:` in a
+  switch on an enum reads the enum's constant, whatever field of that name
+  the class has (a constant expression's bare name is still read); an
+  annotation element's type is a use of it (`Mode mode() default …`) and
+  the names of an element value are read (`@Ann(MAX)`). The Java cases of
+  `benchmarks/conformance.py` hold 180 of 180, every case of every
+  language 1997 of 1997.
 - **TypeScript's inference, contextual typing and overloads** (native
   engine): an alias of an object type is a type of its own (`type Box<T> =
   { item: T }`: `b.item` of a `Box<Repo>` is a `Repo`), a mapped type or an

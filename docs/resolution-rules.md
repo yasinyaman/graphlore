@@ -25,7 +25,7 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-04 with graphlore-engine 0.5.82: **1993 of 1997 rules hold**
+Measured 2026-12-04 with graphlore-engine 0.5.82: **1997 of 1997 rules hold**
 (356 of the first 406 with 0.5.45). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
@@ -959,7 +959,7 @@ Found by: the specification 23, a compiler 13, comparison 2, the grammar 5, the 
 | a package type named any hides the universe's any: x.Run() on a parameter of type any is the package interface's method | `package-type-hides-the-predeclared-any` | 1.18– | yes |
 | a local's value names what is in scope where the local is declared: `in := in.B` in a later block is the receiver's field, not the earlier block's `in` | `local-value-is-read-where-it-is-declared` | – | yes |
 
-### java (255 of 259)
+### java (259 of 259)
 
 The Java Language Specification, 6.4 'Shadowing and Obscuring', 15.12 'Method Invocation Expressions'.
 
@@ -1078,7 +1078,7 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | the extends clause of a class does not see the class's own member types: `class Sub extends Item` is the package's Item even when Sub declares a member Item | `extends-does-not-see-the-class-s-own-members` | – | yes |
 | a private method of a base is no member of a subclass: an unqualified call finds the method of the class around instead | `private-method-is-not-inherited` | – | yes |
 | an inner class's simple name is a field of the class around when it has none of its own | `outer-field` | – | yes |
-| a simple name in a `case` label of a switch on an enum is the enum's constant, whatever a field of that name is | `enum-constant-in-a-case-label` | – | **no**: no U.run -reads-> Color.RED |
+| a simple name in a `case` label of a switch on an enum is the enum's constant, whatever a field of that name is | `enum-constant-in-a-case-label` | – | yes |
 | `@Name` is a use of the annotation interface Name | `annotation-is-a-use-of-its-type` | – | yes |
 | the bound of a type parameter (`<T extends Base>`) is a use of Base | `type-parameter-bound` | – | yes |
 | the element type of `new T[n]` and a wildcard bound `List<? extends T>` are uses of T | `array-creation-and-wildcard-bound` | – | yes |
@@ -1116,9 +1116,9 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | a field an interface declares hides the field of its name in a superinterface: a class implementing the subinterface sees the subinterface's | `interface-field-hides-superinterface-field` | – | yes |
 | `I.super.m()` calls the default method of the superinterface I, not another superinterface's | `interface-qualified-super-call` | – | yes |
 | of two inherited paths, a default method that overrides another is the one a subinterface inherits: `Bottom.name()` is Left's, not Top's | `overriding-default-method-wins-over-its-overridden` | – | yes |
-| the result type of an annotation element and the enum constant of its default value are uses of the enum | `annotation-element-type-and-default` | – | **no**: no Ann.mode -references-> Mode |
+| the result type of an annotation element and the enum constant of its default value are uses of the enum | `annotation-element-type-and-default` | – | yes |
 | `@Marker` names an annotation interface by the type-name rules: a single-type import before a type of the package | `annotation-names-a-type` | – | yes |
-| an element value is an expression: `Limits.MAX` is the constant of Limits, a bare `MAX` the field of the class around | `annotation-element-value-names-a-constant` | – | **no**: no A.g -reads-> A.MAX |
+| an element value is an expression: `Limits.MAX` is the constant of Limits, a bare `MAX` the field of the class around | `annotation-element-value-names-a-constant` | – | yes |
 | a lambda's untyped parameter has the type the function type of its target interface gives | `lambda-parameter-typed-by-function-type` | – | yes |
 | an array's members are `length` and `clone`: `rs.length` and `rs.clone()` on an array are no use of a field or method of a project class of that name | `array-members-are-no-project-members` | – | yes |
 | a member class a class inherits is named through the subclass: `Sub.Node` is the `Node` Base declares | `inherited-member-type-by-subclass-name` | – | yes |
@@ -1189,7 +1189,7 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | `t.m()` on a variable typed by a type parameter is a member of the parameter's bound | `type-variable-member-is-the-bound-s` | – | yes |
 | a static method called through an expression is the static method of the expression's declared type | `static-method-through-an-instance` | – | yes |
 | in `!(o instanceof Item i) ? 0 : i.size()` the binding i is in scope in the false branch and hides a field i | `pattern-binding-in-the-false-branch-of-a-conditional` | 16– | yes |
-| a name followed by `(` is looked up among methods and a name used as a value among variables: a field and a method of one name are each their own | `a-name-written-as-a-call-is-a-method-whatever-field-it-shares` | – | **no**: no Host.run -calls-> app/Host.java:Host.size@6; Host.get -reads-> app/Host.java:Host.size@4 |
+| a name followed by `(` is looked up among methods and a name used as a value among variables: a field and a method of one name are each their own | `a-name-written-as-a-call-is-a-method-whatever-field-it-shares` | – | yes |
 | Type.member where Type inherits a static member is the superclass's member | `static-member-through-subclass-name` | – | yes |
 | a.b.c = v writes c of the type of a.b and reads b of the type of a | `chained-field-assignment-writes-the-last` | – | yes |
 | this.ping() inside a lambda is U.ping | `this-in-a-lambda-is-the-enclosing-instance` | – | yes |
@@ -2286,4 +2286,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-1993 of 1997 rules hold
+1997 of 1997 rules hold

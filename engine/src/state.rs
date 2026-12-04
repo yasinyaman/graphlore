@@ -658,6 +658,36 @@ impl State {
         {
             return;
         }
+        // Java `case RED:` in a switch on an enum: the constant of the
+        // selector's enum (JLS 6.5.6.1), whatever a field of that name is;
+        // the resolver falls back to the bare name for a constant expression
+        if pk == "switch_label" && crate::parse::current() == Some(crate::lang::Lang::Java) {
+            let selector = anc
+                .iter()
+                .rev()
+                .find(|a| matches!(a.kind_str(), "switch_expression" | "switch_statement"))
+                .and_then(|sw| sw.by_field("condition"))
+                .map(|c| {
+                    if c.kind_str() == "parenthesized_expression" {
+                        kids(c).into_iter().next().unwrap_or(c)
+                    } else {
+                        c
+                    }
+                })
+                .and_then(|v| {
+                    if v.kind_str() == "identifier" {
+                        Some(vec![bare_name(v, src)])
+                    } else {
+                        member_path(v, src)
+                    }
+                })
+                .filter(|v| !v.iter().any(|s| s == UNKNOWN));
+            if let Some(mut path) = selector {
+                path.push(bare_name(n, src));
+                self.push(n, RefKind::Read, path, "case_label");
+                return;
+            }
+        }
         // (a base named where a type is declared is its base, no value read)
         if pk.contains("heritage")
             || pk.contains("extends")
@@ -685,7 +715,7 @@ impl State {
             || (pk.contains("type") && !typed_default && !array_length)
             || pk.contains("label")
             || pk.contains("decorator")
-            || pk.contains("annotation")
+            || (pk.contains("annotation") && !java_element_value(pk))
             || matches!(pk, "global_statement" | "nonlocal_statement" | "keyed_element")
         {
             return;
@@ -947,6 +977,16 @@ fn bare_name(n: Node, src: &[u8]) -> String {
 }
 
 /// `path_of`, and PHP `self::$total` (whose `$total` `path_of` cannot name).
+/// Java `@Ann(MAX)`, `@Ann(v = MAX)`, `@Ann({A, B})`: an element value is an
+/// expression (JLS 9.7.1), whose names are read.
+fn java_element_value(pk: &str) -> bool {
+    crate::parse::current() == Some(crate::lang::Lang::Java)
+        && matches!(
+            pk,
+            "annotation_argument_list" | "element_value_pair" | "element_value_array_initializer"
+        )
+}
+
 fn member_path(n: Node, src: &[u8]) -> Option<Vec<String>> {
     if n.kind_str() == "scoped_property_access_expression" {
         let mut p = path_of(n.by_field("scope")?, src)?;
