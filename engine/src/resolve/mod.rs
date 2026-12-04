@@ -1862,6 +1862,9 @@ pub struct Project<'a> {
     /// package).
     top_files: Named<String, Vec<usize>>,
     go_pkg: Named<(String, String), Vec<usize>>,
+    /// TypeScript module augmentation: (the augmented file's path, a name)
+    /// -> what `declare module './file' { … }` declares under that name
+    augments: Named<(String, String), Vec<DefRef>>,
 }
 
 impl trace::KeyText for Family {
@@ -2022,11 +2025,13 @@ impl<'a> Project<'a> {
             php_bases: Named::new("php_bases", tr()),
             top_files: Named::new("top_files", tr()),
             go_pkg: Named::new("go_pkg", tr()),
+            augments: Named::new("augments", tr()),
         };
         p.index();
         p.index_locals();
         p.index_scans();
         p.modsys = modules::ModuleSystems::build(&p);
+        p.index_augments();
         *p.scopes.raw_mut() = (0..files.len()).map(|f| p.scope_of(f)).collect();
         // the files a file's imported names live in (`use A\B\C`, `import a.b.C`)
         for f in 0..files.len() {
@@ -2318,6 +2323,7 @@ impl<'a> Project<'a> {
         self.php_bases.prints(&mut out);
         self.top_files.prints(&mut out);
         self.go_pkg.prints(&mut out);
+        self.augments.prints(&mut out);
         // a type's fields, each local by what names it in a print (its index
         // moves when a body before it gains a local)
         for (c, map) in self.fields.raw() {
@@ -2443,6 +2449,39 @@ impl<'a> Project<'a> {
 
     /// The tables `object_members` … `php_bases`, in file order (so that a
     /// lookup lists its candidates in the order a scan of the files did).
+    /// `declare module './x' { interface C { … } }`: what each such block
+    /// declares, under the file it augments (TypeScript merges it with that
+    /// module's declarations of the name).
+    fn index_augments(&mut self) {
+        let files = *self.files.raw();
+        let mut found: Vec<((String, String), DefRef)> = Vec::new();
+        for (g, facts) in files.iter().enumerate() {
+            if self.family[g] != Some(Family::Ecma) {
+                continue;
+            }
+            for (i, d) in facts.defs.iter().enumerate() {
+                // (the module's name is its qualname: its own name is cut at
+                // the last `.`)
+                let q = &d.qualname;
+                let quoted = q.len() > 2 && (q.starts_with("'.") || q.starts_with("\"."));
+                if d.kind != DefKind::Namespace || d.parent.is_some() || !quoted {
+                    continue;
+                }
+                let spec = &q[1..q.len() - 1];
+                let Some(h) = modules::js_relative(self, &facts.path, spec) else { continue };
+                let target = files[h].path.clone();
+                for (j, c) in facts.defs.iter().enumerate() {
+                    if c.parent == Some(i) {
+                        found.push(((target.clone(), c.name.clone()), (g, j)));
+                    }
+                }
+            }
+        }
+        for (k, r) in found {
+            self.augments.raw_mut().entry(k).or_default().push(r);
+        }
+    }
+
     fn index_scans(&mut self) {
         let files = *self.files.raw();
         for (g, top) in self.top.raw().iter().enumerate() {
@@ -2606,8 +2645,10 @@ impl<'a> Project<'a> {
                 // (and Go `type A = T`, the one alias form it has)
                 let c_alias = k == DefKind::TypeAlias
                     && (matches!(self.family[r.0], Some(Family::C | Family::Jvm | Family::Swift))
-                        || (matches!(self.family[r.0], Some(Family::Go | Family::Rust))
-                            && def.declared_type.is_some()));
+                        || (matches!(
+                            self.family[r.0],
+                            Some(Family::Go | Family::Rust | Family::Ecma)
+                        ) && def.declared_type.is_some()));
                 // `typedef struct reader { … } reader;`: the struct written
                 // inside the alias, which holds the members
                 let inside = c_alias
@@ -4952,9 +4993,37 @@ impl<'a> Project<'a> {
         None
     }
 
+    /// TS: the type a function's `this` parameter declares (`function
+    /// run(this: Repo)`), of the innermost callable around.
+    fn ecma_this_param(&self, f: usize, d: Option<usize>) -> Option<DefRef> {
+        let defs = self.files.decl(f).defs();
+        let mut cur = d;
+        while let Some(x) = cur {
+            if defs[x].kind.is_class_like() {
+                return None;
+            }
+            if defs[x].kind.is_callable() {
+                if let Some(p) = defs[x].plist.first().filter(|p| p.name == "this") {
+                    let written = p.written.trim().trim_start_matches(':').trim();
+                    let path: Vec<String> =
+                        written.split('.').map(|s| s.trim().to_string()).collect();
+                    return self.type_of_path(f, Some(x), &path, true);
+                }
+            }
+            cur = defs[x].parent;
+        }
+        None
+    }
+
     /// Whether callable `c` declares that it returns a type parameter its
     /// type binds to itself (`fun tag(x: Any): T` in `Builder<T : Builder<T>>`).
     fn returns_self_param(&self, c: DefRef) -> bool {
+        // (TS `set(): this`: the type it is called on)
+        if self.family[c.0] == Some(Family::Ecma)
+            && self.def(c).written_head.as_deref() == Some("this")
+        {
+            return true;
+        }
         let ret = self.files.decl(c.0).decl_refs().find(|x| {
             x.from_def == Some(c.1) && x.kind == RefKind::Type && x.context == "return_type"
         });
@@ -5127,12 +5196,20 @@ impl<'a> Project<'a> {
         let mut out: Vec<DefRef> = own.into_iter().flatten().map(|&k| (c.0, k)).collect();
         // (C# `namespace Shop.Text { … }` is opened by every file that puts a
         // type in it, as a C++ namespace is by every header)
-        let Some(fam @ (Family::C | Family::CSharp)) = self.family[c.0] else {
+        // (TS: the blocks of a `namespace N` merge, in its file, and across
+        // files that are no modules, whose top level is one global scope)
+        let Some(fam @ (Family::C | Family::CSharp | Family::Ecma)) = self.family[c.0] else {
             return out;
         };
         let key = qual_key(fam, &self.def(c).qualname);
         for &other in self.by_qual.get(&key).into_iter().flatten() {
             if other == c || self.def(other).kind != DefKind::Namespace {
+                continue;
+            }
+            if fam == Family::Ecma
+                && other.0 != c.0
+                && (self.ecma_module(c.0) || self.ecma_module(other.0))
+            {
                 continue;
             }
             let kids = self.children[other.0].get(&other.1).and_then(|m| m.get(name));
@@ -5983,9 +6060,13 @@ impl<'a> Project<'a> {
     fn partials(&self, c: DefRef) -> Vec<DefRef> {
         let def = self.def(c);
         // TypeScript: the interfaces of one name in one scope are one
-        // interface (declaration merging)
-        if self.family[c.0] == Some(Family::Ecma) && def.kind == DefKind::Interface {
-            return self
+        // interface, and a class merges with the interfaces of its name
+        // (declaration merging); a script's top level is the global scope,
+        // which every script and `declare global { … }` writes in; `declare
+        // module './x' { … }` adds to the module's declarations
+        let merges = |k: DefKind| matches!(k, DefKind::Interface | DefKind::Class);
+        if self.family[c.0] == Some(Family::Ecma) && merges(def.kind) {
+            let mut out: Vec<DefRef> = self
                 .files
                 .decl(c.0)
                 .defs()
@@ -5993,12 +6074,37 @@ impl<'a> Project<'a> {
                 .enumerate()
                 .filter(|(i, d)| {
                     *i != c.1
-                        && d.kind == DefKind::Interface
+                        && merges(d.kind)
+                        && (d.kind == DefKind::Interface || def.kind == DefKind::Interface)
                         && d.qualname == def.qualname
                         && d.parent == def.parent
                 })
                 .map(|(i, _)| (c.0, i))
                 .collect();
+            if def.parent.is_none() {
+                if !self.ecma_module(c.0) || def.global {
+                    for g in self.top_files_of(&def.name) {
+                        if g == c.0 || self.family[g] != Some(Family::Ecma) {
+                            continue;
+                        }
+                        for i in self.top_named(g, &def.name) {
+                            let other = self.def((g, i));
+                            if other.kind == DefKind::Interface
+                                && (!self.ecma_module(g) || other.global)
+                            {
+                                out.push((g, i));
+                            }
+                        }
+                    }
+                }
+                let key = (self.files.decl(c.0).path().clone(), def.name.clone());
+                for &r in self.augments.get(&key).into_iter().flatten() {
+                    if merges(self.def(r).kind) {
+                        out.push(r);
+                    }
+                }
+            }
+            return out;
         }
         if self.family[c.0] != Some(Family::CSharp) || !def.kind.is_class_like() {
             return Vec::new();
@@ -7268,6 +7374,25 @@ impl<'a> Project<'a> {
                     .map(Target::Def)
             }
             Target::Module(files) => {
+                // JS / TS `export { helper as y }`: the module's `y` is helper,
+                // whatever the file's own `y` is (an export specifier puts the
+                // name among the exports, not in the file's scope)
+                if depth > 0 {
+                    for &g in files {
+                        let renamed = self.family[g] == Some(Family::Ecma)
+                            && self
+                                .files
+                                .decl(g)
+                                .exports()
+                                .iter()
+                                .any(|(l, e)| e == name && l != name);
+                        if renamed {
+                            if let Some(t) = modules::reexport(self, g, name, depth - 1) {
+                                return Some(t);
+                            }
+                        }
+                    }
+                }
                 if files.iter().any(|&f| self.family[f] == Some(Family::Rust)) {
                     // An inline `mod` has its own scope. Its items are not
                     // top-level items of the file's module (`crate::f` cannot
@@ -7517,13 +7642,28 @@ impl<'a> Project<'a> {
             if defs[x].kind.is_callable() || defs[x].block || defs[x].kind.is_class_like() {
                 python_body = false;
             }
+            // (TS: the names another block of the namespace exports)
+            if fam == Family::Ecma
+                && defs[x].kind == DefKind::Namespace
+                && self.children[f].get(&x).and_then(|m| m.get(name)).is_none()
+            {
+                let merged = self.namespace_members((f, x), name);
+                if let Some(r) = self.best(merged) {
+                    if self.acceptable(&Target::Def(r)) {
+                        return Some(Target::Def(r));
+                    }
+                }
+            }
             if let Some(k) = self.children[f].get(&x).and_then(|m| m.get(name)) {
                 // (a closure no definition holds is a scope like a function)
                 let callable_scope = defs[x].kind.is_callable() || defs[x].block;
                 // (Python: a class body's names are seen by what is written
                 // directly in it, never by its methods' bodies)
-                let member_scope =
-                    (fam.implicit_this() && defs[x].kind.is_class_like()) || python_member;
+                // (TS: an enum's members are names inside the enum, before
+                // the file's: checker `resolveEntityName` in an initializer)
+                let member_scope = (fam.implicit_this() && defs[x].kind.is_class_like())
+                    || python_member
+                    || (fam == Family::Ecma && defs[x].kind == DefKind::Enum);
                 if callable_scope || member_scope || defs[x].kind == DefKind::Namespace {
                     // (Java: a local class is a name from its declaration on,
                     // JLS 6.3; before it the outer meaning holds)
@@ -7542,7 +7682,7 @@ impl<'a> Project<'a> {
                             && !python_unbound(i)
                             && !defs[i].explicit_interface
                             && self.csharp_invocable((f, i))
-                            && (fam != Family::Rust
+                            && ((fam != Family::Rust && defs[i].scope_lines.is_none())
                                 || item_line.is_some_and(|line| {
                                     defs[i].scope_lines.is_none_or(|(a, b)| a <= line && line <= b)
                                 }))
@@ -7772,6 +7912,54 @@ impl<'a> Project<'a> {
     /// A path (`["mod", "f"]`, `["self", "m"]`) as seen from `d` in `f`.
     /// `bases` is set when resolving a base list (no name-only fallback for
     /// members then).
+    /// JS / TS: a class's static members and its instances' are two tables.
+    /// A static member reached through a value (`r.find()` of `r: Repo`,
+    /// `this.find()`) is not the instance's: the instance member of the name
+    /// a base declares is, else nothing.
+    fn ecma_instance_member(
+        &self,
+        f: usize,
+        d: Option<usize>,
+        path: &[String],
+        found: Option<(Target, Confidence)>,
+    ) -> Option<(Target, Confidence)> {
+        let Some((Target::Def(m), conf)) = found else { return found };
+        if self.family[f] != Some(Family::Ecma) || !self.def(m).is_static || path.len() < 2 {
+            return found;
+        }
+        let head = path[0].as_str();
+        // (`this` / `super` in a static method or a static block is the
+        // class: only a method of the instances makes them a value)
+        let instance_side = || {
+            let defs = self.files.decl(f).defs();
+            let mut cur = d;
+            while let Some(x) = cur {
+                if defs[x].kind.is_class_like() {
+                    return false;
+                }
+                if defs[x].kind.is_callable()
+                    && defs[x].parent.is_some_and(|p| defs[p].kind.is_class_like())
+                {
+                    return !defs[x].is_static;
+                }
+                cur = defs[x].parent;
+            }
+            false
+        };
+        let through_value = (matches!(head, "self" | "this" | "super") && instance_side())
+            || self.is_local_name(f, d, head);
+        if !through_value {
+            return found;
+        }
+        let name = &self.def(m).name;
+        let class = self.class_of(m.0, self.def(m).parent)?;
+        self.bases(class)
+            .into_iter()
+            .filter_map(|b| self.class_member(b, name, 4))
+            .find(|x| !self.def(*x).is_static)
+            .map(|x| (Target::Def(x), conf))
+    }
+
     fn resolve_path(
         &self,
         f: usize,
@@ -7780,6 +7968,7 @@ impl<'a> Project<'a> {
         bases: bool,
     ) -> Option<(Target, Confidence)> {
         let found = self.resolve_path_inner(f, d, path, bases, false);
+        let found = self.ecma_instance_member(f, d, path, found);
         // `new Name(text)` inside a class with a method `Name`: `new` names a
         // type, never the method of that name
         let found = match found {
@@ -8369,6 +8558,15 @@ impl<'a> Project<'a> {
             let r = self.best(found)?;
             return self.walk(Target::Def(r), more, Confidence::Extracted);
         }
+        // TS `import('./m').Repo` written as a type: the module's Repo
+        if fam == Family::Ecma {
+            if let Some(spec) = head.strip_prefix(crate::refs::IMPORT_TYPE) {
+                return match modules::js_spec(self, f, spec) {
+                    ModRes::Target(t) => self.walk(t, rest, Confidence::Extracted),
+                    _ => None,
+                };
+            }
+        }
         // C++ `namespace u = util; u::twice()`: the namespace the alias names
         // (TS `import Internal = My.Internal;`, also named alone: `new C()`)
         if (fam == Family::Ecma || (fam == Family::C && !rest.is_empty()))
@@ -8496,6 +8694,13 @@ impl<'a> Project<'a> {
                     let skip = if rest.get(1).is_some_and(|s| s == "()") { 2 } else { 1 };
                     return self.walk(Target::Def(c), &rest[skip..], conf);
                 }
+                // TS `function run(this: Repo)`: `this` is what the
+                // parameter declares
+                if fam == Family::Ecma {
+                    if let Some(t) = self.ecma_this_param(f, d) {
+                        return self.walk(Target::Def(t), rest, conf);
+                    }
+                }
                 match self.class_of(f, d) {
                     Some(c) => Target::Def(c),
                     // JS `this` inside a function assigned to an object; a
@@ -8570,6 +8775,16 @@ impl<'a> Project<'a> {
                         .into_iter()
                         .find(|b| matches!(self.def(*b).kind, DefKind::Class | DefKind::Struct))?;
                     return Some((Target::Def(base), conf));
+                }
+                // JS / TS `super(…)` in a constructor: the constructor of the
+                // class it extends (or of the nearest base that declares one)
+                if rest.is_empty() && fam == Family::Ecma {
+                    let base = self
+                        .bases(c)
+                        .into_iter()
+                        .find(|b| matches!(self.def(*b).kind, DefKind::Class))?;
+                    let ctor = self.class_member(base, "constructor", 4)?;
+                    return Some((Target::Def(ctor), conf));
                 }
                 // Ruby `super` / `super(x)`: the method of the same name
                 // further up
@@ -9595,6 +9810,16 @@ impl<'a> Project<'a> {
                         }
                         None => c,
                     };
+                    // TS `set(): this`: the type the method was called on,
+                    // before what its body returns (the class it is written in)
+                    if self.family[c.0] == Some(Family::Ecma)
+                        && self.def(c).written_head.as_deref() == Some("this")
+                    {
+                        if let Some(on) = on {
+                            t = Target::Def(on);
+                            continue;
+                        }
+                    }
                     // a method that declares its result: `builder().a().b()`
                     if self.def(c).kind.is_callable() {
                         let called_path: Vec<String> =
@@ -11170,6 +11395,7 @@ impl<'a> Project<'a> {
                             || !pre.is_empty()
                             || r.0 == f
                             || !self.ecma_module(r.0)
+                            || self.def(*r).global
                             || self.imports_name(f, &path[0])
                     })
                     // Ruby: a method at another file's top level is there
@@ -11258,6 +11484,16 @@ impl<'a> Project<'a> {
     /// script's are global. (A file whose only exports are `export`
     /// declarations, with no import, reads as a script: the facts do not
     /// list such exports.)
+    /// The files that define `name` at their top level.
+    fn top_files_of(&self, name: &str) -> Vec<usize> {
+        self.top_files.get(name).cloned().unwrap_or_default()
+    }
+
+    /// The definitions `name` names at the top level of file `g`.
+    fn top_named(&self, g: usize, name: &str) -> Vec<usize> {
+        self.top[g].get(name).cloned().unwrap_or_default()
+    }
+
     fn ecma_module(&self, g: usize) -> bool {
         let d = self.files.decl(g);
         !d.imports().is_empty() || !d.exports().is_empty()
@@ -11312,7 +11548,10 @@ impl<'a> Project<'a> {
         // (JS / TS: a declaration of another module is no global; a script's
         // top level is)
         if self.family[f] == Some(Family::Ecma) {
-            return r.0 == f || !self.ecma_module(r.0) || self.imports_name(f, &self.def(r).name);
+            return r.0 == f
+                || !self.ecma_module(r.0)
+                || self.def(r).global
+                || self.imports_name(f, &self.def(r).name);
         }
         if !matches!(self.family[f], Some(Family::Jvm | Family::Php)) {
             return true;
@@ -13055,6 +13294,11 @@ impl<'a> Project<'a> {
         if builds {
             return false;
         }
+        // (JS / TS: a static method and an instance one are of two tables,
+        // the class's and its prototype's)
+        if self.family[m.0] == Some(Family::Ecma) && x.is_static != y.is_static {
+            return false;
+        }
         let counted = self.family[m.0].is_some_and(Family::overloads);
         !counted || x.params.is_none() || y.params.is_none() || x.params == y.params
     }
@@ -13547,7 +13791,22 @@ fn resolve_file(
                     && !(matches!(r.context, "parameter_type" | "return_type")
                         && r.path.first().is_some_and(|h| facts.defs[d].type_params.contains(h)))
             });
-        let scope_def = if heritage || base_type_arg || python_header {
+        // (TS: a parameter's and the result's types are read where the
+        // function is written: a type its body declares is no name there;
+        // its own type parameters are, NameResolver's function-like case)
+        let ts_header = fam == Family::Ecma
+            && matches!(r.context, "parameter_type" | "return_type")
+            && r.from_def.is_some_and(|d| {
+                facts.defs[d].kind.is_callable()
+                    && !r.path.first().is_some_and(|h| facts.defs[d].type_params.contains(h))
+            });
+        // (TS: what a decorator uses is read where the decorated definition
+        // is written, not in it: a class's type parameters are no names in
+        // its decorator)
+        let ts_decorator = fam == Family::Ecma
+            && r.from_def.is_some()
+            && facts.decorator_spans.iter().any(|&(a, b)| a <= r.byte && r.byte < b);
+        let scope_def = if heritage || base_type_arg || python_header || ts_header || ts_decorator {
             r.from_def.and_then(|d| facts.defs[d].parent)
         } else {
             r.from_def
@@ -13893,9 +14152,11 @@ fn resolve_file(
                 // `throw ParserError.noValue("x")`: a case built with
                 // what it carries is a use of its enum, and so is a
                 // case named as a value (`return Color.Red`)
+                // (TS `kind: ShapeKind.Circle`: an enum member's literal type,
+                // a use of the enum)
                 let made = (matches!(
                     r.kind,
-                    RefKind::Call | RefKind::New | RefKind::Attr | RefKind::Read
+                    RefKind::Call | RefKind::New | RefKind::Attr | RefKind::Read | RefKind::Type
                 ) && p.def(t).kind == DefKind::EnumMember)
                     .then(|| p.def(t).parent.map(|e| (t.0, e)))
                     .flatten()

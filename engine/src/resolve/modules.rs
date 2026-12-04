@@ -13,10 +13,94 @@ const PY_ROOT_DIRS: &[&str] = &["src", "lib", "python", "source", "sources"];
 const PY_ROOT_MARKERS: &[&str] = &["pyproject.toml", "setup.py", "setup.cfg"];
 const JS_EXTS: &[&str] = &[".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".d.ts"];
 
+/// A tsconfig's `paths`: each pattern with its targets in order.
+type TsPaths = Vec<(String, Vec<String>)>;
+
 struct TsConfig {
     dir: String,
+    /// `baseUrl`, resolved from the config that writes it
     base_url: Option<String>,
-    paths: Vec<(String, Vec<String>)>,
+    paths: TsPaths,
+    /// what `paths` are relative to: `baseUrl`, else the directory of the
+    /// config that writes them
+    paths_base: String,
+}
+
+/// A tsconfig's `compilerOptions` with what it `extends` under them (the
+/// config's own keys win; `paths` is replaced, never merged), up to eight
+/// configs deep. `extends` naming a package is not followed.
+fn ts_options(p: &Project, rel: &str) -> Option<TsConfig> {
+    let mut base_url: Option<String> = None;
+    let mut paths: Option<(TsPaths, String)> = None;
+    let mut at = rel.to_string();
+    let mut seen = HashSet::new();
+    for _ in 0..8 {
+        if !seen.insert(at.clone()) {
+            break;
+        }
+        let v = read_manifest(p, &at).and_then(|s| jsonc(&s))?;
+        let dir = dir_of(&at).to_string();
+        let opts = &v["compilerOptions"];
+        if base_url.is_none() {
+            base_url = opts["baseUrl"].as_str().and_then(|b| normalize(&join(&dir, b)));
+        }
+        if paths.is_none() {
+            if let Some(obj) = opts["paths"].as_object() {
+                let mut ps = Vec::new();
+                for (k, targets) in obj {
+                    let ts = targets
+                        .as_array()
+                        .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                        .unwrap_or_default();
+                    ps.push((k.clone(), ts));
+                }
+                paths = Some((ps, dir.clone()));
+            }
+        }
+        let next = match v["extends"].as_str() {
+            Some(e) if e.starts_with('.') => e,
+            _ => break,
+        };
+        let mut next = normalize(&join(&dir, next))?;
+        if !next.ends_with(".json") {
+            next.push_str(".json");
+        }
+        at = next;
+    }
+    let (paths, paths_dir) = paths.unwrap_or_default();
+    let paths_base = base_url.clone().unwrap_or(paths_dir);
+    Some(TsConfig { dir: dir_of(rel).to_string(), base_url, paths, paths_base })
+}
+
+/// The first string of a package.json target: a string, or the first
+/// condition of an object TypeScript reads (`types`, `import`, `node`,
+/// `require`, `default`), or the first of an array.
+fn js_target(v: &serde_json::Value) -> Option<String> {
+    match v {
+        serde_json::Value::String(s) => Some(s.clone()),
+        serde_json::Value::Array(a) => a.iter().find_map(js_target),
+        serde_json::Value::Object(o) => ["types", "import", "node", "require", "default"]
+            .iter()
+            .find_map(|k| o.get(*k).and_then(js_target)),
+        _ => None,
+    }
+}
+
+/// A key of `paths` or `imports` that `spec` matches, with what `*` stands
+/// for: an exact key first, then the wildcard key of the longest prefix
+/// (TypeScript's `matchPatternOrExact`).
+fn match_pattern<'a, T>(keys: &'a [(String, T)], spec: &str) -> Option<(&'a T, String)> {
+    if let Some((_, t)) = keys.iter().find(|(k, _)| !k.contains('*') && k == spec) {
+        return Some((t, String::new()));
+    }
+    keys.iter()
+        .filter_map(|(k, t)| {
+            let (pre, post) = k.split_once('*')?;
+            let rest = spec.strip_prefix(pre)?.strip_suffix(post)?;
+            (spec.len() >= pre.len() + post.len()).then(|| (pre.len(), t, rest.to_string()))
+        })
+        .max_by_key(|(n, _, _)| *n)
+        .map(|(_, t, rest)| (t, rest))
 }
 
 #[derive(Default)]
@@ -29,6 +113,12 @@ pub struct ModuleSystems {
     // JS / TS
     tsconfigs: Vec<TsConfig>,
     pub(super) js_packages: Vec<(String, String)>,
+    /// a package.json's directory -> its entry files (`types`, `typings`,
+    /// `module`, `main`), as written
+    js_entries: HashMap<String, Vec<String>>,
+    /// a package.json's directory -> its `imports` (`#x` -> target), the
+    /// deepest directory first
+    js_imports: Vec<(String, Vec<(String, String)>)>,
     // Go
     go_modules: Vec<(String, String)>,
     go_dirs: HashMap<String, Vec<usize>>,
@@ -179,24 +269,8 @@ impl ModuleSystems {
                     }
                 }
                 "tsconfig.json" | "jsconfig.json" => {
-                    if let Some(v) = read_manifest(p, rel).and_then(|s| jsonc(&s)) {
-                        let opts = &v["compilerOptions"];
-                        let base_url = opts["baseUrl"].as_str().map(String::from);
-                        let mut paths = Vec::new();
-                        if let Some(obj) = opts["paths"].as_object() {
-                            for (k, targets) in obj {
-                                let ts = targets
-                                    .as_array()
-                                    .map(|a| {
-                                        a.iter()
-                                            .filter_map(|x| x.as_str().map(String::from))
-                                            .collect()
-                                    })
-                                    .unwrap_or_default();
-                                paths.push((k.clone(), ts));
-                            }
-                        }
-                        m.tsconfigs.push(TsConfig { dir: dir.clone(), base_url, paths });
+                    if let Some(ts) = ts_options(p, rel) {
+                        m.tsconfigs.push(ts);
                     }
                 }
                 "package.json" => {
@@ -205,6 +279,23 @@ impl ModuleSystems {
                     {
                         if let Some(name) = v["name"].as_str() {
                             m.js_packages.push((name.to_string(), dir.clone()));
+                        }
+                        let entries: Vec<String> = ["types", "typings", "module", "main"]
+                            .iter()
+                            .filter_map(|k| v[*k].as_str().map(String::from))
+                            .collect();
+                        if !entries.is_empty() {
+                            m.js_entries.insert(dir.clone(), entries);
+                        }
+                        if let Some(obj) = v["imports"].as_object() {
+                            let imports: Vec<(String, String)> = obj
+                                .iter()
+                                .filter(|(k, _)| k.starts_with('#'))
+                                .filter_map(|(k, t)| Some((k.clone(), js_target(t)?)))
+                                .collect();
+                            if !imports.is_empty() {
+                                m.js_imports.push((dir.clone(), imports));
+                            }
                         }
                     }
                 }
@@ -274,6 +365,7 @@ impl ModuleSystems {
         }
         m.go_modules.sort_by_key(|(path, _)| std::cmp::Reverse(path.len()));
         m.tsconfigs.sort_by_key(|t| std::cmp::Reverse(t.dir.len()));
+        m.js_imports.sort_by_key(|(dir, _)| std::cmp::Reverse(dir.len()));
         let swift_pkgs: Vec<String> = p
             .manifests
             .iter()
@@ -644,6 +736,10 @@ pub fn dir_member(p: &Project, dir: &str, name: &str) -> Option<Target> {
 // ---- JS / TS --------------------------------------------------------------
 
 fn js_file(p: &Project, base: &str) -> Option<usize> {
+    js_file_in(p, base, 0)
+}
+
+fn js_file_in(p: &Project, base: &str, depth: usize) -> Option<usize> {
     let base = normalize(base)?;
     let is_js = |i: usize| p.family[i] == Some(Family::Ecma);
     if let Some(&i) = p.by_path.get(base.as_str()) {
@@ -651,7 +747,26 @@ fn js_file(p: &Project, base: &str) -> Option<usize> {
             return Some(i);
         }
     }
-    // `./x.js` written in TypeScript names `x.ts`
+    // `./x.mjs` written in TypeScript names `x.mts`, `./x.cjs` `x.cts`,
+    // `./x.js` `x.ts` (TypeScript's extension substitution, before any other)
+    let substituted: &[(&str, &[&str])] = &[
+        (".mjs", &[".mts", ".d.mts"]),
+        (".cjs", &[".cts", ".d.cts"]),
+        (".js", &[".ts", ".tsx", ".d.ts"]),
+        (".jsx", &[".tsx", ".d.ts"]),
+    ];
+    for (js, tss) in substituted {
+        if let Some(stem) = base.strip_suffix(js) {
+            for ext in *tss {
+                if let Some(&i) = p.by_path.get(format!("{stem}{ext}").as_str()) {
+                    if is_js(i) {
+                        return Some(i);
+                    }
+                }
+            }
+            break;
+        }
+    }
     let stripped = [".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"]
         .iter()
         .find_map(|e| base.strip_suffix(e))
@@ -661,6 +776,16 @@ fn js_file(p: &Project, base: &str) -> Option<usize> {
         for ext in JS_EXTS {
             if let Some(&i) = p.by_path.get(format!("{cand}{ext}").as_str()) {
                 if is_js(i) {
+                    return Some(i);
+                }
+            }
+        }
+    }
+    // a directory with a package.json: the entry it names, before `index`
+    if depth < 2 {
+        if let Some(entries) = p.modsys.js_entries.get(base.as_str()) {
+            for e in entries {
+                if let Some(i) = js_file_in(p, &join(&base, e), depth + 1) {
                     return Some(i);
                 }
             }
@@ -676,6 +801,16 @@ fn js_file(p: &Project, base: &str) -> Option<usize> {
         }
     }
     None
+}
+
+/// What a JS / TS module path written in file `f` names.
+pub(super) fn js_spec(p: &Project, f: usize, spec: &str) -> ModRes {
+    js_resolve(p, f, spec)
+}
+
+/// The file a relative JS / TS module path written in file `from` names.
+pub(super) fn js_relative(p: &Project, from: &str, spec: &str) -> Option<usize> {
+    js_file(p, &join(dir_of(from), spec))
 }
 
 fn js_package_root(spec: &str) -> String {
@@ -699,6 +834,24 @@ fn join(dir: &str, rel: &str) -> String {
     }
 }
 
+/// The ambient module a project file declares under `spec` (`declare
+/// module 'spec' { … }` at the top of a script, or of a `.d.ts`), which is
+/// no augmentation of a file: the first of several.
+fn js_ambient_module(p: &Project, spec: &str) -> Option<DefRef> {
+    for quoted in [format!("'{spec}'"), format!("\"{spec}\"")] {
+        let key = super::qual_key(Family::Ecma, &quoted);
+        let found = p.by_qual.get(&key).into_iter().flatten().copied().find(|r| {
+            p.family[r.0] == Some(Family::Ecma)
+                && p.def(*r).kind == DefKind::Namespace
+                && p.def(*r).parent.is_none()
+        });
+        if found.is_some() {
+            return found;
+        }
+    }
+    None
+}
+
 fn js_resolve(p: &Project, f: usize, spec: &str) -> ModRes {
     let importer = p.files.decl(f).path().as_str();
     if spec.starts_with('.') {
@@ -707,33 +860,45 @@ fn js_resolve(p: &Project, f: usize, spec: &str) -> ModRes {
             None => ModRes::Missing,
         };
     }
+    // `declare module 'x' { … }` written in a file of the project: the
+    // compiler asks the ambient modules before any file (checker
+    // `resolveExternalModule`)
+    if let Some(d) = js_ambient_module(p, spec) {
+        return ModRes::Target(Target::Def(d));
+    }
     // the nearest tsconfig / jsconfig above the importer
     for ts in &p.modsys.tsconfigs {
         if !(ts.dir.is_empty() || importer.starts_with(&format!("{}/", ts.dir))) {
             continue;
         }
-        let base = join(&ts.dir, ts.base_url.as_deref().unwrap_or("."));
-        for (pattern, targets) in &ts.paths {
-            let rest = match pattern.strip_suffix('*') {
-                Some(prefix) => match spec.strip_prefix(prefix) {
-                    Some(r) => r,
-                    None => continue,
-                },
-                None if pattern == spec => "",
-                None => continue,
-            };
+        // (the exact pattern, else the longest prefix; its targets in order)
+        if let Some((targets, rest)) = match_pattern(&ts.paths, spec) {
             for t in targets {
-                if let Some(i) = js_file(p, &join(&base, &t.replace('*', rest))) {
+                if let Some(i) = js_file(p, &join(&ts.paths_base, &t.replace('*', &rest))) {
                     return ModRes::Target(Target::Module(vec![i]));
                 }
             }
         }
-        if ts.base_url.is_some() {
-            if let Some(i) = js_file(p, &join(&base, spec)) {
+        if let Some(base) = &ts.base_url {
+            if let Some(i) = js_file(p, &join(base, spec)) {
                 return ModRes::Target(Target::Module(vec![i]));
             }
         }
         break;
+    }
+    // `#x`: the `imports` of the nearest package.json above the importer
+    if spec.starts_with('#') {
+        for (dir, imports) in &p.modsys.js_imports {
+            if !(dir.is_empty() || importer.starts_with(&format!("{dir}/"))) {
+                continue;
+            }
+            if let Some((target, rest)) = match_pattern(imports, spec) {
+                if let Some(i) = js_file(p, &join(dir, &target.replace('*', &rest))) {
+                    return ModRes::Target(Target::Module(vec![i]));
+                }
+            }
+            return ModRes::Missing;
+        }
     }
     // a workspace package of the repository
     let root = js_package_root(spec);
@@ -1264,6 +1429,20 @@ pub fn scope_lookup(
     name: &str,
 ) -> Option<Target> {
     match fam {
+        // JS / TS: the global scope, the top level of every script (a file
+        // that imports and exports nothing) and what `declare global { … }`
+        // declares in a module (checker `globals`)
+        Family::Ecma => {
+            let files: Vec<usize> = p.top_files_of(name).into_iter().filter(|&g| g != f).collect();
+            let found: Vec<DefRef> = files
+                .iter()
+                .flat_map(|&g| p.top_named(g, name).into_iter().map(move |d| (g, d)))
+                .filter(|r| p.family[r.0] == Some(Family::Ecma))
+                .filter(|r| !p.ecma_module(r.0) || p.def(*r).global)
+                .filter(|r| p.def(*r).scope_lines.is_none() && p.def(*r).kind != DefKind::Method)
+                .collect();
+            p.best(found).map(Target::Def)
+        }
         Family::Go => {
             let pkg = p.files.decl(f).package().clone().unwrap_or_default();
             let dir = dir_of(p.files.decl(f).path()).to_string();

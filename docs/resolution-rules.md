@@ -25,7 +25,7 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-04 with graphlore-engine 0.5.82: **1906 of 1997 rules hold**
+Measured 2026-12-04 with graphlore-engine 0.5.82: **1944 of 1997 rules hold**
 (356 of the first 406 with 0.5.45). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
@@ -161,6 +161,7 @@ Nine of the Java cases came from what scip-java contradicted on gson
 ([concepts](concepts.md#what-could-not-be-measured-here)).
 
 ## The rules
+
 
 ### python (177 of 177)
 
@@ -388,7 +389,7 @@ Found by: the specification 29, a compiler 0, comparison 0, the grammar 0, the l
 | a `var` declared in a block is a name of the whole function | `var-is-the-functions` | – | yes |
 | the name of a function expression is a name of its own body only | `named-function-expression` | – | yes |
 
-### typescript (147 of 234)
+### typescript (185 of 234)
 
 TypeScript Handbook, 'Modules', 'Classes', 'Generics' (types are the compiler's, tsc).
 
@@ -456,58 +457,58 @@ Found by: the specification 30, a compiler 21, comparison 0, the grammar 2, the 
 | where a type is written, a value of the name does not hide the type around it | `type-meaning-skips-values` | – | yes |
 | a declaration of a module that does not export it (`type Error = …` in errors.ts) is no name of another file: `new Error()` there is the global `Error` | `module-declaration-is-no-global` | – | yes |
 | a method of an object literal (`{ array() { return array(this); } }`) is no name of the module: `array(…)` and `z.array(…)` through a namespace import are the module's function `array` | `object-literal-method-is-no-module-name` | – | yes |
-| a function declared in a block is a name of that block: after the block the module's function of the name is meant | `function-in-block-is-block-scoped` | – | **no**: no after -calls-> a.ts:helper has after -calls-> after.helper |
-| a type alias declared in a function body is no name of its parameter list or return type: there the outer type of the name is meant | `local-type-is-no-name-of-the-parameter-list` | – | **no**: no g -references-> a.ts:L has g -references-> g.L |
-| a function a namespace exports in one block is a name in another block of the same namespace | `namespace-blocks-merge` | – | **no**: no N.g -calls-> N.f has N.g -calls-> a.ts:f |
+| a function declared in a block is a name of that block: after the block the module's function of the name is meant | `function-in-block-is-block-scoped` | – | yes |
+| a type alias declared in a function body is no name of its parameter list or return type: there the outer type of the name is meant | `local-type-is-no-name-of-the-parameter-list` | – | yes |
+| a function a namespace exports in one block is a name in another block of the same namespace | `namespace-blocks-merge` | – | yes |
 | a function a namespace exports is a name in the namespaces nested in it | `nested-namespace-sees-enclosing-exports` | – | yes |
 | the local name of an `export default function exec` is a name inside its file, not another file's `exec` | `export-default-local-name` | – | yes |
-| the name of a class expression is a name of its body only: inside it hides an import of the name, outside the import is meant | `class-expression-name-hides-import` | – | **no**: no use -calls-> a.ts:Inner has use -calls-> b.ts:Inner |
+| the name of a class expression is a name of its body only: inside it hides an import of the name, outside the import is meant | `class-expression-name-hides-import` | – | yes |
 | a method's type parameter hides the class's type parameter of its name: the method's constraint gives the members | `method-type-parameter-hides-the-classs` | – | yes |
 | the expression after `extends` is a value: a type parameter of the class with its name does not hide the class meant | `heritage-expression-skips-type-parameter` | – | yes |
 | a parameter's default value names the parameters before it, not an outer variable of the name | `parameter-default-sees-earlier-parameter` | – | yes |
-| a type written in a class decorator is the outer type, not a type parameter of the class | `class-decorator-skips-class-type-parameters` | – | **no**: no C -references-> T |
+| a type written in a class decorator is the outer type, not a type parameter of the class | `class-decorator-skips-class-type-parameters` | – | yes |
 | a default value in a parameter's destructuring pattern names what the pattern bound before it | `binding-element-default-sees-earlier-name` | – | yes |
-| `infer T` is a name of the true branch only: in the false branch the outer type T is meant | `infer-is-visible-in-the-true-branch` | – | **no**: no No -references-> T |
+| `infer T` is a name of the true branch only: in the false branch the outer type T is meant | `infer-is-visible-in-the-true-branch` | – | yes |
 | a call looks for a value: a type parameter of its name does not hide the function | `value-skips-type-parameter` | – | yes |
 | a function declared in a script file (no import or export) is a global name of every file; a module's non-exported function is not | `script-file-declarations-are-global` | – | yes |
-| a `for … of` variable hides a parameter of its name only inside the loop | `for-binding-is-the-loops` | – | **no**: no f -calls-> B.go |
+| a `for … of` variable hides a parameter of its name only inside the loop | `for-binding-is-the-loops` | – | yes |
 | a `const` in a case clause is a name of the switch block: after the switch the parameter of its name is meant | `case-clause-declaration-is-the-switchs` | – | yes |
 | a name a destructured parameter binds hides a module variable of its name in the body | `destructured-parameter-shadows-outer` | – | yes |
 | `const { a: b } = o` binds b to o's property a, not to o's property b | `destructuring-rename` | – | **no**: no g -calls-> A.run |
 | `const [x, y] = pair` of a `[A, B]` binds y to the B | `tuple-destructuring-positions` | – | yes |
-| inside an enum, a bare name is a member of the enum before a variable of the file; `Base.P` names another enum's member | `enum-member-initializer` | – | **no**: has Flags.B -reads-> a.ts:A |
+| inside an enum, a bare name is a member of the enum before a variable of the file; `Base.P` names another enum's member | `enum-member-initializer` | – | yes |
 | a namespace merged with an enum does not see the enum's members as bare names: there the outer name is meant | `enum-namespace-merge` | – | yes |
-| an export specifier puts its name among the exports, not in scope: `y()` in the file is the local `y`, `import { y }` elsewhere is `helper` | `export-specifier-not-in-scope` | – | **no**: no use -calls-> helper has use -calls-> a.ts:y |
+| an export specifier puts its name among the exports, not in scope: `y()` in the file is the local `y`, `import { y }` elsewhere is `helper` | `export-specifier-not-in-scope` | – | yes |
 | `export { x as y } from './m'` is m's x even where the file has an x of its own | `reexport-specifier-from-module` | – | yes |
-| an interface merged with a class of its name has the members of both | `interface-class-merge` | – | **no**: no run -calls-> Foo.base |
-| an interface reopened in another script file adds its members to the one interface | `interface-merge-across-files` | – | **no**: no run -calls-> Window.close2 |
-| inside a second block of a namespace, an exported class of the first block is a bare name, ahead of a class of the file | `ns-merge-exported-visible` | – | **no**: no Animals.Dog.pal -calls-> a.ts:Animals.Zebra.legs has Animals.Dog.pal -calls-> a.ts:Zebra.legs |
+| an interface merged with a class of its name has the members of both | `interface-class-merge` | – | yes |
+| an interface reopened in another script file adds its members to the one interface | `interface-merge-across-files` | – | yes |
+| inside a second block of a namespace, an exported class of the first block is a bare name, ahead of a class of the file | `ns-merge-exported-visible` | – | yes |
 | `export default class Foo` is Foo in its own file and the importer's own name for it elsewhere | `default-export-local-name` | – | yes |
 | a non-exported member of one block of a namespace is invisible to another block: the name there is the file's | `ns-merge-nonexported` | – | yes |
-| a namespace's own `const` is a name of the namespace's body, the file's of the same name stays the file's | `namespace-private` | – | **no**: no V.f -reads-> V.rx |
-| `declare module 'legacy' { … }` is the module an `import … from 'legacy'` names | `ambient-external-module` | – | **no**: no run -calls-> Legacy.go |
-| a static method is looked up on the class, an instance method on a value: the two tables are apart | `static-not-instance` | – | **no**: no inst -calls-> Base.find has inst -calls-> Repo.find |
-| a module augmentation adds members to the interface of the module it names | `module-augmentation` | – | **no**: no run -calls-> Observable.map |
+| a namespace's own `const` is a name of the namespace's body, the file's of the same name stays the file's | `namespace-private` | – | yes |
+| `declare module 'legacy' { … }` is the module an `import … from 'legacy'` names | `ambient-external-module` | – | yes |
+| a static method is looked up on the class, an instance method on a value: the two tables are apart | `static-not-instance` | – | yes |
+| a module augmentation adds members to the interface of the module it names | `module-augmentation` | – | yes |
 | the name of a class expression is a name inside the class, hiding an import of the same name | `class-expression-name` | – | yes |
-| `declare global { var shared: Store }` in a module declares a global every file of the program can name | `global-augmentation` | – | **no**: no run -calls-> Store.get |
+| `declare global { var shared: Store }` in a module declares a global every file of the program can name | `global-augmentation` | – | yes |
 | a function of a script file (no import or export) is a global name of every other script file | `script-files-share-globals` | – | yes |
 | an export of the module itself wins over a name `export *` passes on | `local-export-beats-star` | – | yes |
-| `ShapeKind.Circle` in a type position is a use of the enum, not of the interface `Circle` | `enum-member-type` | – | **no**: no Circle -references-> ShapeKind |
+| `ShapeKind.Circle` in a type position is a use of the enum, not of the interface `Circle` | `enum-member-type` | – | yes |
 | a namespace merged with a class holds the class's inner classes: `Album.AlbumLabel` is a type of the namespace | `class-namespace-merge` | – | yes |
 | `namespace Validation` in several script files is one namespace | `multi-file-namespace` | – | yes |
-| a global declared with `declare var` has the members of its declared type, through what the type extends | `ambient-namespace` | – | **no**: no run -calls-> D3.Selectors.select |
+| a global declared with `declare var` has the members of its declared type, through what the type extends | `ambient-namespace` | – | yes |
 | an enum named as a value (passed on, indexed) is a use of the enum | `enum-as-value` | – | yes |
-| a value typed by an alias has the members of the type the alias names | `type-alias-names-type` | – | **no**: no viaAlias -calls-> Repo.find; viaGeneric -calls-> Repo.find |
-| a value of an alias that intersects an interface has the interface's members | `intersection-alias` | – | **no**: no run -calls-> Animal.speak |
+| a value typed by an alias has the members of the type the alias names | `type-alias-names-type` | – | **no**: no viaGeneric -calls-> Repo.find |
+| a value of an alias that intersects an interface has the interface's members | `intersection-alias` | – | yes |
 | overload signatures and the implementation of a function are one symbol; a call to it is not a call of a same-named method elsewhere | `ts-function-overloads-are-one-symbol` | – | yes |
 | `import { f } from './m.js'` is the file m.ts, not another f | `js-extension-names-ts-file` | – | yes |
 | `./m` is m.ts when both m.ts and m/index.ts exist | `file-before-directory-index` | – | yes |
 | `import 'lib/util'` with `baseUrl: ./src` is src/lib/util.ts | `tsconfig-baseurl` | – | yes |
 | `import 'app'` and `'app/extra'` inside package `app` follow its `exports` map | `package-json-self-name` | – | yes |
-| `import '#internal/util'` is the file package.json `imports` maps it to | `package-json-imports` | – | **no**: no run -calls-> src/internal/util.ts:f has run -calls-> other/util.ts:f |
+| `import '#internal/util'` is the file package.json `imports` maps it to | `package-json-imports` | – | yes |
 | `import 'app'` inside package app is its exports target | `package-json-self-name-only` | – | yes |
 | `./gen` from src/ is generated/gen.ts when rootDirs holds both | `tsconfig-rootdirs` | – | yes |
-| `import { f } from 'virtual'` is the f of `declare module 'virtual'` | `ambient-module-declaration` | – | **no**: no run -calls-> 'virtual'.f |
+| `import { f } from 'virtual'` is the f of `declare module 'virtual'` | `ambient-module-declaration` | – | yes |
 | `import whatever from './m'` is m's default function, not a function called whatever elsewhere | `default-import-any-name` | – | yes |
 | `import R from './e'` of `export = Repo` is Repo | `export-assignment-default-import` | – | yes |
 | `api()` imported from m is m's impl | `export-specifier-renames-local` | – | yes |
@@ -515,30 +516,30 @@ Found by: the specification 30, a compiler 21, comparison 0, the grammar 2, the 
 | `f` imported from outer is outer's own f, not inner's re-exported by `export *` | `export-star-own-export-wins` | – | yes |
 | `util.f()` after `import { util }` of `export * as util from './m'` is m's f | `export-star-as-namespace` | – | yes |
 | `Lib.f()` in a script is the f of the module declaring `export as namespace Lib` | `umd-global-namespace` | – | **no**: no run -calls-> lib.d.ts:f |
-| of several `paths` patterns that match an import, the one with the longest prefix is used | `paths-longest-prefix` | – | **no**: no run -calls-> src/b/util.ts:f has run -calls-> src/a/special/util.ts:f |
+| of several `paths` patterns that match an import, the one with the longest prefix is used | `paths-longest-prefix` | – | yes |
 | a `paths` substitution list is tried in order: a missing first file falls to the second | `paths-fallback-list` | – | yes |
-| `paths` written in a base tsconfig reached by `extends` map an import of the extending project | `tsconfig-extends-paths` | – | **no**: no run -calls-> f |
-| `./m.mjs` is `m.mts`, not `m.ts` | `mjs-names-mts` | – | **no**: no run -calls-> m.mts:f has run -calls-> m.ts:f |
-| `import('./m').Repo` as a type is m's Repo | `import-type-expression` | – | **no**: no run -references-> Repo; run -calls-> Repo.find |
+| `paths` written in a base tsconfig reached by `extends` map an import of the extending project | `tsconfig-extends-paths` | – | yes |
+| `./m.mjs` is `m.mts`, not `m.ts` | `mjs-names-mts` | – | yes |
+| `import('./m').Repo` as a type is m's Repo | `import-type-expression` | – | yes |
 | an imported name exported by `export { f }` is the import's target for the next importer | `import-then-export-list` | – | yes |
 | a parameter named like an import hides the import: `find.find()` is the parameter's method | `import-shadowed-by-parameter` | – | yes |
 | an inline `type` specifier in a named import binds the type of the module, beside the value imported by the same statement | `inline-type-specifier` | 4.5– | yes |
 | `export type { C }` of an imported name passes the original declaration on to the importers of the re-exporting file | `export-type-reexport` | – | yes |
-| an `import('./m').NS.Repo` type names the exported declaration of that module, and its members are the members of a value typed by it | `import-type-qualified` | – | **no**: no run -references-> NS.Repo; run -calls-> NS.Repo.find |
+| an `import('./m').NS.Repo` type names the exported declaration of that module, and its members are the members of a value typed by it | `import-type-qualified` | – | yes |
 | a default import of a module that writes `export = f` is f | `export-equals-default-import` | – | yes |
-| an import of a module name an ambient `declare module 'x'` declares is a use of that declaration's members | `ambient-module` | – | **no**: no run -calls-> 'virtual'.f |
+| an import of a module name an ambient `declare module 'x'` declares is a use of that declaration's members | `ambient-module` | – | yes |
 | `./mod.js` in an import is the TypeScript file mod.ts beside it | `extension-substitution` | – | yes |
-| an import of `./m.mjs` is the file m.mts, not m.ts | `mts-extension-substitution` | – | **no**: no run -calls-> m.mts:f has run -calls-> m.ts:f |
+| an import of `./m.mjs` is the file m.mts, not m.ts | `mts-extension-substitution` | – | yes |
 | an import of `./m` is m.ts when m.d.ts is beside it | `ts-before-dts` | – | yes |
 | `./x` is the file x.ts when a directory x/ with an index.ts is beside it | `file-before-directory` | – | yes |
-| an import of a directory whose package.json names a `main` is that file, not the directory's index.ts | `directory-package-main` | – | **no**: no run -calls-> lib/src/entry.ts:f has run -calls-> lib/index.ts:f |
+| an import of a directory whose package.json names a `main` is that file, not the directory's index.ts | `directory-package-main` | – | yes |
 | of the targets a `paths` mapping lists, the first that exists is the module | `paths-first-wins` | – | yes |
 | a bare specifier resolves from `baseUrl`, not from the importing file's directory | `base-url` | – | yes |
-| `import … from '#utils'` is the file the nearest package.json `imports` maps `#utils` to | `package-imports` | – | **no**: no run -calls-> src/utils.ts:f has run -calls-> src/other.ts:f |
+| `import … from '#utils'` is the file the nearest package.json `imports` maps `#utils` to | `package-imports` | – | yes |
 | a function declared in a file with `export {}` is no global name; the global one of a script file is what a bare call means | `export-empty-makes-module` | – | yes |
 | `new shapes.Triangle()` through `import * as shapes` is the exported class of that module and its members are that class's | `namespace-import-value` | – | yes |
 | `export * as ns from './m'` is a namespace of the exports of m, named ns by the importers | `export-star-as` | – | yes |
-| a name inside `namespace Util` is an export of the merged namespace, declared in another file, before a global of the name | `namespace-across-files` | – | **no**: no Util.thrice -calls-> Util.twice has Util.thrice -calls-> b.ts:twice |
+| a name inside `namespace Util` is an export of the merged namespace, declared in another file, before a global of the name | `namespace-across-files` | – | yes |
 | `shapes.Shapes.Triangle` through a module that wraps its class in a namespace is the nested class, not another module's Triangle | `needless-namespace` | – | yes |
 | a static member is inherited by the derived class's constructor object: `Derived.getGreeting()` is Base's | `static-inherited` | – | yes |
 | a derived class's own member is the one found first: `this.greet()` and `d.greet()` are Derived's, not Base's | `override-hides-base` | – | yes |
@@ -553,23 +554,23 @@ Found by: the specification 30, a compiler 21, comparison 0, the grammar 2, the 
 | `x: Repo \| Other`: `x.find()` is both Repo's and Other's find | `union-member` | – | **no**: no run -calls-> Repo.find |
 | `d['x']` on a type with `[key: string]: Repo` is a Repo | `index-signature-element` | – | **no**: no run -calls-> Repo.find |
 | an arrow function in a method sees the method's `this` | `this-in-arrow` | – | yes |
-| `function run(this: Repo)`: `this.find()` is Repo's | `this-parameter` | – | **no**: no run -calls-> Repo.find |
+| `function run(this: Repo)`: `this.find()` is Repo's | `this-parameter` | – | yes |
 | `this.repo` in a method of an object literal is the literal's `repo` property | `this-in-object-literal` | – | **no**: no run -calls-> Repo.find |
 | `this.b()` in a static method is the class's static b, not a function of the module | `this-in-static-method` | – | yes |
 | `this.setup()` in a static block is the class's static setup | `static-block-this` | – | yes |
 | `super.greet()` is Base's greet, not the method it is written in | `super-method-call` | – | yes |
-| `super(1)` calls the base class's constructor | `super-constructor-call` | – | **no**: no Derived.constructor -calls-> Base.constructor |
+| `super(1)` calls the base class's constructor | `super-constructor-call` | – | yes |
 | `super.make()` in a static method is Base's static make | `super-static-method` | – | yes |
 | `this.#x` is the private field `#x`, not the property `x` | `private-name-is-not-property` | – | yes |
 | an optional property's declared type gives the members of what is read through `!` | `optional-property` | – | **no**: no run -calls-> Repo.find |
-| `b.set().clear()` where `set(): this` is inherited: the result is the derived class | `this-type-chain` | – | **no**: no run -calls-> ClearableBox.clear |
+| `b.set().clear()` where `set(): this` is inherited: the result is the derived class | `this-type-chain` | – | yes |
 | `Svc.repo.find()` through a static field's declared type | `static-field-type` | – | yes |
 | `new Maker().make()` of `const Maker = class {…}` has the declared result type of make | `class-expression` | – | **no**: no run -calls-> Repo.find |
-| `new c()` with `c: new () => Repo` is a Repo | `construct-signature` | – | **no**: no run -calls-> Repo.find |
+| `new c()` with `c: new () => Repo` is a Repo | `construct-signature` | – | yes |
 | `b: Box<Repo>`: `b.contents` is a Repo | `generic-interface-member` | – | **no**: no run -calls-> Repo.find |
 | `Holder['repo']` written as a type is the type of Holder's property repo | `indexed-access-type` | – | **no**: no run -calls-> Repo.find |
 | r["find"]() is Repo.find, not Cache.find or a function find | `element-access-literal-key` | – | **no**: no run -calls-> Repo.find; run -calls-> Repo.save |
-| a member added to an imported class by a module augmentation is found through its instances | `module-augmentation-member` | – | **no**: no run -calls-> Widget.extra |
+| a member added to an imported class by a module augmentation is found through its instances | `module-augmentation-member` | – | yes |
 | inside `if (isDog(a))` the union member access a.bark() is the Dog member, not another class's bark | `type-guard-narrows-member` | – | **no**: no run -calls-> Dog.bark |
 | a value typed `typeof obj` has the methods of the object literal, not those of a class of the same name | `typeof-object-literal-member` | – | **no**: no run -calls-> onTick |
 | a `const` with no annotation has the type of its initializer | `inferred-initializer` | – | yes |
@@ -581,7 +582,7 @@ Found by: the specification 30, a compiler 21, comparison 0, the grammar 2, the 
 | `await load()` of an async function with no declared result is the type its body returns | `async-inferred-await` | – | yes |
 | a `for … of` variable over a `Generator<T>` is a T | `for-of-generator` | – | **no**: no run -calls-> Repo.find |
 | `t[0]` of a tuple type is the first element's type | `tuple-index` | – | **no**: no run -calls-> Repo.find |
-| a parameter typed by an alias `type R = Repo` has Repo's members | `alias-of-class-type` | – | **no**: no run -calls-> Repo.find |
+| a parameter typed by an alias `type R = Repo` has Repo's members | `alias-of-class-type` | – | yes |
 | a parameter typed `typeof base` has the members of base's type | `typeof-local-value` | – | **no**: no run -calls-> Repo.find |
 | `Box<Repo>` of `type Box<T> = { value: T }`: value is a Repo | `generic-alias-argument` | – | **no**: no run -calls-> Repo.find |
 | `identity(new Repo())` of `identity<T>(x: T): T` is a Repo | `generic-call-inference` | – | **no**: no run -calls-> Repo.find |
@@ -2285,4 +2286,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-1906 of 1997 rules hold
+1944 of 1997 rules hold

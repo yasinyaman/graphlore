@@ -210,6 +210,18 @@ fn call_import(n: Node, src: &[u8]) -> Option<Vec<ImportFact>> {
 }
 
 impl LanguageModule for Ecma {
+    /// `static m() {}`, `static x = 1`: a member of the class itself, not of
+    /// its instances.
+    fn static_def(&self, node: Node, _src: &[u8]) -> bool {
+        matches!(
+            node.kind_str(),
+            "method_definition"
+                | "public_field_definition"
+                | "field_definition"
+                | "method_signature"
+        ) && all_kids(node).iter().any(|c| c.kind_str() == "static")
+    }
+
     fn needs_import(&self) -> bool {
         true
     }
@@ -567,5 +579,9 @@ impl LanguageModule for Ecma {
 fn module_level(p: Node) -> bool {
     p.kind_str() == "program"
         || (p.kind_str() == "statement_block"
-            && p.parent().is_some_and(|q| matches!(q.kind_str(), "internal_module" | "module")))
+            && p.parent().is_some_and(|q| {
+                matches!(q.kind_str(), "internal_module" | "module" | "ambient_declaration")
+            }))
+        // `declare var x: T;` at a file's level
+        || (p.kind_str() == "ambient_declaration" && p.parent().is_some_and(module_level))
 }

@@ -122,6 +122,31 @@ All notable changes to this project are documented here. The format is based on
   In Ruby a bare call no longer guesses a module method of the same name.
 
 ### Changed
+- **TypeScript's modules, merged declarations and scopes** (native engine):
+  a tsconfig's `paths` take the exact pattern, else the longest prefix, and
+  are read through what the tsconfig `extends` (`tsconfig.base.json` and
+  its kind are read as manifests); package.json `imports` (`#internal/*`)
+  of the nearest package above the importer; a directory with a
+  package.json is its `types` / `typings` / `module` / `main` before its
+  `index`; `./m.mjs` names `m.mts` (`.cjs` `m.cts`, `.js` `m.ts`) before any
+  other; `declare module 'x' { … }` written in the project answers an
+  import of `x` before any file; `import('./m').Repo` written as a type is
+  m's Repo. The global scope is every script's top level and what
+  `declare global { … }` declares (`declare var d3: D3.Base` included);
+  interfaces merge across script files, a class merges with the interfaces
+  of its name, and `declare module './observable' { interface Observable
+  … }` adds to that module's class. An instance has no static member
+  (`r.find()` of a `Repo` with a `static find` is the base's instance
+  method; `this` in a static method or block is the class) and a static
+  method overrides nothing; `export { helper as y }` makes the module's y
+  helper while the file's own y stays its own; a namespace's `const` is a
+  member, no block local; an enum's members are bare names in it; an
+  alias of one type (`type R = Repo`, `Animal & { … }`, `new () => Repo`)
+  has that type's members; `kind: ShapeKind.Circle` uses the enum;
+  `function f(this: Repo)` types `this`; `set(): this` is the type it is
+  called on; `super(…)` calls the base's constructor; a `for … of`
+  variable is in force in the loop's body. 38 of the open TypeScript cases
+  now hold (1944 of 1997 overall).
 - **Python bindings and the special methods the language calls** (native
   engine): a walrus (`(h := Maker())`, inside a comprehension too), a `del`
   target, an annotation with no value (`conf: Maker`) and a name a `case`

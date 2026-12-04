@@ -352,10 +352,21 @@ impl State {
                 .iter()
                 .any(|w| kind.contains(w))
             };
-            let scope = std::iter::once(&n)
-                .chain(anc.iter().rev())
-                .find(|a| crate::refs::is_scope(a.kind_str()) || of_type(a.kind_str()))
-                .filter(|a| scoped && !hoisted && !of_type(a.kind_str()));
+            // (TS: a namespace's body is the namespace's, whose `const` is a
+            // member: no block of the function around)
+            let chain: Vec<&Node> = std::iter::once(&n).chain(anc.iter().rev()).collect();
+            let ns_body = |i: usize| {
+                chain[i].kind_str() == "statement_block"
+                    && chain
+                        .get(i + 1)
+                        .is_some_and(|p| matches!(p.kind_str(), "internal_module" | "module"))
+            };
+            let scope = (0..chain.len())
+                .find(|&i| {
+                    crate::refs::is_scope(chain[i].kind_str()) || of_type(chain[i].kind_str())
+                })
+                .filter(|&i| scoped && !hoisted && !of_type(chain[i].kind_str()) && !ns_body(i))
+                .map(|i| chain[i]);
             if let Some(scope) = scope {
                 let (lo, hi) = (scope.start_byte(), scope.end_byte());
                 let names: Vec<String> =

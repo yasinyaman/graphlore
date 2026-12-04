@@ -724,6 +724,7 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
                     block: false,
                     unspanned: false,
                     returned_out: false,
+                    global: false,
                     computed: false,
                     inline_body: None,
                     created_from: None,

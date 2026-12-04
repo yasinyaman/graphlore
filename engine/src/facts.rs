@@ -156,6 +156,10 @@ pub struct Def {
     /// knows it by its name too.
     #[serde(default)]
     pub returned_out: bool,
+    /// TypeScript: declared in `declare global { … }`, a name of every file
+    /// whatever file writes it (a module's declarations are otherwise its own).
+    #[serde(default)]
+    pub global: bool,
     /// A C# property with a body (`get { … }`, `set => …`, `=> expr`): what
     /// its body uses is the property's use, as a method's is the method's.
     #[serde(default)]
@@ -834,6 +838,10 @@ pub struct FileFacts {
     /// comprehension's first iterable; none of a lambda's body).
     #[serde(default)]
     pub class_inner_scopes: Vec<(usize, usize, usize, usize)>,
+    /// TypeScript decorators: the bytes of each, whose uses are read in the
+    /// scope around the definition decorated (NameResolver's KindDecorator).
+    #[serde(default)]
+    pub decorator_spans: Vec<(usize, usize)>,
     /// Python `global x` statements: the definition written with one and the
     /// name, which is the module's there and in the functions inside it.
     #[serde(default)]
@@ -913,6 +921,7 @@ impl FileFacts {
             inline_namespaces: Vec::new(),
             forwards: Vec::new(),
             class_inner_scopes: Vec::new(),
+            decorator_spans: Vec::new(),
             py_globals: Vec::new(),
             refs: Vec::new(),
             locals: Vec::new(),

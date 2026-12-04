@@ -60,6 +60,34 @@ pub const MEMBER_FIELDS: &[(&str, &str)] = &[
     ("target", "suffix"),
     ("namespace", "name"),
 ];
+/// The head of a TypeScript type written `import('./m').X`: `import:` and the
+/// module path (the resolver resolves the module, then walks the rest).
+pub const IMPORT_TYPE: &str = "import:";
+
+/// `import('./m').NS.Repo` in a TypeScript type: `["import:./m", "NS", "Repo"]`.
+fn ts_import_type(n: Node, src: &[u8]) -> Option<Vec<String>> {
+    match n.kind_str() {
+        "member_expression" => {
+            // (in a type the grammar's `member_expression` hands its object's
+            // fields on: `by_field("property")` is the innermost one; the
+            // object is the first child and the property the last)
+            let parts = kids(n);
+            let mut p = ts_import_type(*parts.first()?, src)?;
+            p.push(text(*parts.last()?, src));
+            Some(p)
+        }
+        "call_expression" => {
+            n.by_field("function").filter(|f| f.kind_str() == "import")?;
+            let arg =
+                kids(n.by_field("arguments")?).into_iter().find(|a| a.kind_str() == "string")?;
+            let spec = text(arg, src);
+            let spec = spec.trim_matches(|c| c == '\'' || c == '"' || c == '`');
+            Some(vec![format!("{IMPORT_TYPE}{spec}")])
+        }
+        _ => None,
+    }
+}
+
 /// Type nodes whose name is the type referred to.
 const TYPE_KINDS: &[&str] = &[
     "type_identifier",
@@ -701,6 +729,55 @@ fn forward_reference_names(s: &str) -> Vec<Vec<String>> {
     out
 }
 
+/// The types a TypeScript type alias's value names. `infer A` in the
+/// `extends` of a conditional type declares `A` for that clause and the
+/// true branch only; in the false branch and outside, `A` is the outer one
+/// (NameResolver's KindInferType).
+fn alias_types(t: Node, src: &[u8], hidden: &[String], out: &mut Vec<(Vec<String>, &'static str)>) {
+    fn has_conditional(n: Node) -> bool {
+        kids(n).into_iter().any(|c| c.kind_str() == "conditional_type" || has_conditional(c))
+    }
+    let keep = |v: Vec<(Vec<String>, &'static str)>, hide: &[String], out: &mut Vec<_>| {
+        out.extend(v.into_iter().filter(|(p, _)| !(p.len() == 1 && hide.contains(&p[0]))));
+    };
+    if t.kind_str() == "conditional_type" {
+        let mut inferred: Vec<String> = hidden.to_vec();
+        if let Some(r) = t.by_field("right") {
+            let mut stack = vec![r];
+            while let Some(x) = stack.pop() {
+                if x.kind_str() == "infer_type" {
+                    inferred.extend(kids(x).into_iter().next().map(|c| text(c, src)));
+                }
+                stack.extend(kids(x));
+            }
+        }
+        for (field, hide) in [
+            ("left", hidden),
+            ("right", inferred.as_slice()),
+            ("consequence", inferred.as_slice()),
+            ("alternative", hidden),
+        ] {
+            if let Some(c) = t.by_field(field) {
+                if field == "right" || !has_conditional(c) {
+                    let mut v = Vec::new();
+                    types_in(c, src, "alias", &mut v);
+                    keep(v, hide, out);
+                } else {
+                    alias_types(c, src, hide, out);
+                }
+            }
+        }
+    } else if has_conditional(t) {
+        for c in kids(t) {
+            alias_types(c, src, hidden, out);
+        }
+    } else {
+        let mut v = Vec::new();
+        types_in(t, src, "alias", &mut v);
+        keep(v, hidden, out);
+    }
+}
+
 fn types_in(
     n: Node,
     src: &[u8],
@@ -710,6 +787,18 @@ fn types_in(
     let mut stack = vec![(n, context)];
     while let Some((node, ctx)) = stack.pop() {
         let k = node.kind_str();
+        // TypeScript `import('./m').Repo`: the module's Repo
+        if k == "member_expression"
+            && matches!(
+                crate::parse::current(),
+                Some(crate::lang::Lang::TypeScript | crate::lang::Lang::Tsx)
+            )
+        {
+            if let Some(p) = ts_import_type(node, src) {
+                out.push((p, ctx));
+                continue;
+            }
+        }
         // Python `x: "Later"`, `-> "list[Item]"`: a forward reference names
         // the types written in the string (PEP 484, 563)
         if k == "string" && crate::parse::current() == Some(crate::lang::Lang::Python) {
@@ -2693,6 +2782,87 @@ fn rust_item_scope(n: Node) -> Option<(u32, u32)> {
     None
 }
 
+/// The one named type a TypeScript alias stands for: a name, a dotted
+/// name, a generic type's name, or the one named part of an intersection
+/// whose other parts are object types.
+fn ts_aliased(v: Node, src: &[u8]) -> Option<Vec<String>> {
+    match v.kind_str() {
+        "type_identifier" => Some(vec![text(v, src)]),
+        "nested_type_identifier" => {
+            Some(text(v, src).split('.').map(|s| s.trim().to_string()).collect())
+        }
+        "generic_type" => v.by_field("name").and_then(|n| ts_aliased(n, src)),
+        "parenthesized_type" => kids(v).into_iter().find_map(|c| ts_aliased(c, src)),
+        // `type RepoCtor = new () => Repo`: what `new c()` makes
+        "constructor_type" => v.by_field("type").and_then(|t| ts_aliased(t, src)),
+        "intersection_type" => {
+            let mut named = Vec::new();
+            let mut stack = vec![v];
+            while let Some(x) = stack.pop() {
+                match x.kind_str() {
+                    "intersection_type" => stack.extend(kids(x)),
+                    "object_type" => {}
+                    _ => named.push(ts_aliased(x, src)?),
+                }
+            }
+            (named.len() == 1).then(|| named.remove(0))
+        }
+        _ => None,
+    }
+}
+
+/// Whether a TypeScript declaration is written in `declare global { … }`.
+fn in_declare_global(n: Node) -> bool {
+    let mut cur = n.parent();
+    while let Some(p) = cur {
+        if p.kind_str() == "ambient_declaration" {
+            return crate::generic::all_kids(p).iter().any(|c| c.kind_str() == "global");
+        }
+        if matches!(p.kind_str(), "program" | "class_body" | "internal_module" | "module") {
+            return false;
+        }
+        cur = p.parent();
+    }
+    false
+}
+
+/// The lines of the block a TypeScript declaration is written in, when that
+/// block is no function's body (there the declaration is the function's)
+/// and no file's or namespace's level.
+fn ecma_block_scope(n: Node) -> Option<(u32, u32)> {
+    let mut cur = n.parent();
+    while let Some(p) = cur {
+        match p.kind_str() {
+            "statement_block" => {
+                let owner = p.parent().map(|o| o.kind_str()).unwrap_or("");
+                if matches!(
+                    owner,
+                    "function_declaration"
+                        | "generator_function_declaration"
+                        | "function_expression"
+                        | "function"
+                        | "generator_function"
+                        | "arrow_function"
+                        | "method_definition"
+                        | "internal_module"
+                        | "module"
+                        | "class_static_block"
+                        | "ambient_declaration"
+                ) {
+                    return None;
+                }
+                return Some((
+                    line(p),
+                    line(p) + p.end_position().row as u32 - p.start_position().row as u32,
+                ));
+            }
+            "program" | "class_body" => return None,
+            _ => cur = p.parent(),
+        }
+    }
+    None
+}
+
 /// The parameters a callable declares (`self` / `cls` apart).
 fn param_list(n: Node, src: &[u8]) -> Vec<crate::facts::ParamFact> {
     let list = params_field(n).or_else(|| declarator_params(n)).or_else(|| {
@@ -2779,6 +2949,10 @@ fn params_in(holder: Node, only_parameters: bool, src: &[u8]) -> Vec<crate::fact
             .map(|e| text(e, src))
             .or_else(|| typed.as_ref().map(|(name, ..)| name.clone()))
             .or_else(|| bound_name(c, src))
+            // (TS `function run(this: Repo)`: the type `this` has in the body)
+            .or_else(|| {
+                c.by_field("pattern").filter(|p| p.kind_str() == "this").map(|_| "this".to_string())
+            })
             .unwrap_or_default();
         let k = c.kind_str();
         let mut tokens = c.walk();
@@ -5150,7 +5324,14 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             .find_map(|a| {
                 *value_nodes
                     .entry(a.id())
-                    .or_insert_with(|| value_node(*a).map(|v| (v.start_byte(), a.end_byte())))
+                    // (a `for … of` / `for … in` declaration ends with what it
+                    // iterates: its body is where the name is in force)
+                    .or_insert_with(|| {
+                        value_node(*a).map(|v| {
+                            let loop_head = a.kind_str() == "for_in_statement";
+                            (v.start_byte(), if loop_head { v.end_byte() } else { a.end_byte() })
+                        })
+                    })
             });
         // (JS `var` is the function's, whatever block it is written in)
         let hoisted = ecma
@@ -5176,6 +5357,11 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     let statement = go && GO_STATEMENT_BLOCKS.contains(&a.kind_str());
                     (if statement { a.start_byte() } else { 0 }, a.end_byte())
                 });
+        }
+        if n.kind_str() == "decorator"
+            && matches!(facts.lang, Some(crate::lang::Lang::TypeScript | crate::lang::Lang::Tsx))
+        {
+            facts.decorator_spans.push((n.start_byte(), n.end_byte()));
         }
         if python && n.kind_str() == "lambda" {
             let in_class = anc
@@ -5540,6 +5726,49 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             if rust {
                 facts.defs[di].where_bounds = rust_where_bounds(n, src);
                 facts.defs[di].scope_lines = rust_item_scope(n);
+            }
+            // (TypeScript: a declaration in a block is a name of the block,
+            // a function's too: NameResolver's block locals)
+            if matches!(facts.lang, Some(crate::lang::Lang::TypeScript | crate::lang::Lang::Tsx)) {
+                facts.defs[di].scope_lines = ecma_block_scope(n);
+                facts.defs[di].global = in_declare_global(n);
+                // `type R = Repo`, `type Bear = Animal & { honey: boolean }`:
+                // the one type the alias names is what a value of it has
+                // `set(): this`: the result is what the method is called on
+                let returns_this = n
+                    .by_field("return_type")
+                    .is_some_and(|r| kids(r).iter().any(|c| c.kind_str() == "this_type"));
+                if returns_this {
+                    facts.defs[di].written_head = Some("this".to_string());
+                }
+                if n.kind_str() == "type_alias_declaration" {
+                    facts.defs[di].declared_type =
+                        n.by_field("value").and_then(|v| ts_aliased(v, src));
+                }
+                // (`@dec(…) export class C`: the grammar puts the decorators
+                // on the export, yet what they use is the class's, as
+                // `@dec(…) class C` is)
+                if let Some(p) = n.parent().filter(|p| p.kind_str() == "export_statement") {
+                    if kids(p).iter().any(|c| c.kind_str() == "decorator") {
+                        facts.defs[di].start_byte = p.start_byte();
+                    }
+                }
+            }
+            // (a class expression's name is a name of its own body only, as a
+            // function expression's is: `const Made = class Inner { … }`)
+            if matches!(
+                facts.lang,
+                Some(
+                    crate::lang::Lang::JavaScript
+                        | crate::lang::Lang::TypeScript
+                        | crate::lang::Lang::Tsx
+                )
+            ) && n.kind_str() == "class"
+            {
+                facts.defs[di].scope_lines = Some((
+                    line(n),
+                    line(n) + n.end_position().row as u32 - n.start_position().row as u32,
+                ));
             }
             if facts.defs[di].kind.is_class_like() {
                 let name = facts.defs[di].name.clone();
@@ -5947,17 +6176,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             match n.kind_str() {
                 "type_alias_declaration" => {
                     if let Some(t) = n.by_field("value") {
-                        types_in(t, src, "alias", &mut types);
-                        // (`infer A` declares `A` for the type it is written in)
-                        let mut inferred = Vec::new();
-                        let mut stack = vec![t];
-                        while let Some(x) = stack.pop() {
-                            if x.kind_str() == "infer_type" {
-                                inferred.extend(kids(x).into_iter().next().map(|c| text(c, src)));
-                            }
-                            stack.extend(kids(x));
-                        }
-                        types.retain(|(p, _)| !(p.len() == 1 && inferred.contains(&p[0])));
+                        alias_types(t, src, &[], &mut types);
                     }
                 }
                 // (a parameter written without a type is a name, not a type)
@@ -11276,6 +11495,7 @@ fn add_blocks(
             misread: false,
             block: true,
             returned_out: false,
+            global: false,
             computed: false,
             unspanned: false,
             inline_body: None,
@@ -11476,6 +11696,7 @@ fn add_extras(
                     .then(|| (line(around), m.end_line(around)))
             })
         };
+        let global = in_declare_global(*node);
         defs.push(Def {
             owner_targs: Vec::new(),
             blanket: false,
@@ -11526,6 +11747,7 @@ fn add_extras(
             misread: false,
             block: false,
             returned_out: false,
+            global,
             computed: !*state && computed_property(*node),
             unspanned: false,
             inline_body: inline,

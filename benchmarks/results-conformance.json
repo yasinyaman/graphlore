@@ -1,5 +1,5 @@
 {
- "passed": 1906,
+ "passed": 1944,
  "total": 1997,
  "cases": [
   {
@@ -10971,57 +10971,21 @@
   },
   {
    "id": "typescript/function-in-block-is-block-scoped",
-   "ok": false,
-   "missing": [
-    [
-     "after",
-     "calls",
-     "a.ts:helper"
-    ]
-   ],
-   "unwanted": [
-    [
-     "after",
-     "calls",
-     "after.helper"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "typescript/local-type-is-no-name-of-the-parameter-list",
-   "ok": false,
-   "missing": [
-    [
-     "g",
-     "references",
-     "a.ts:L"
-    ]
-   ],
-   "unwanted": [
-    [
-     "g",
-     "references",
-     "g.L"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "typescript/namespace-blocks-merge",
-   "ok": false,
-   "missing": [
-    [
-     "N.g",
-     "calls",
-     "N.f"
-    ]
-   ],
-   "unwanted": [
-    [
-     "N.g",
-     "calls",
-     "a.ts:f"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "typescript/nested-namespace-sees-enclosing-exports",
@@ -11037,21 +11001,9 @@
   },
   {
    "id": "typescript/class-expression-name-hides-import",
-   "ok": false,
-   "missing": [
-    [
-     "use",
-     "calls",
-     "a.ts:Inner"
-    ]
-   ],
-   "unwanted": [
-    [
-     "use",
-     "calls",
-     "b.ts:Inner"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "typescript/method-type-parameter-hides-the-classs",
@@ -11073,14 +11025,8 @@
   },
   {
    "id": "typescript/class-decorator-skips-class-type-parameters",
-   "ok": false,
-   "missing": [
-    [
-     "C",
-     "references",
-     "T"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11091,14 +11037,8 @@
   },
   {
    "id": "typescript/infer-is-visible-in-the-true-branch",
-   "ok": false,
-   "missing": [
-    [
-     "No",
-     "references",
-     "T"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11115,14 +11055,8 @@
   },
   {
    "id": "typescript/for-binding-is-the-loops",
-   "ok": false,
-   "missing": [
-    [
-     "f",
-     "calls",
-     "B.go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11157,15 +11091,9 @@
   },
   {
    "id": "typescript/enum-member-initializer",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Flags.B",
-     "reads",
-     "a.ts:A"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "typescript/enum-namespace-merge",
@@ -11175,21 +11103,9 @@
   },
   {
    "id": "typescript/export-specifier-not-in-scope",
-   "ok": false,
-   "missing": [
-    [
-     "use",
-     "calls",
-     "helper"
-    ]
-   ],
-   "unwanted": [
-    [
-     "use",
-     "calls",
-     "a.ts:y"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "typescript/reexport-specifier-from-module",
@@ -11199,45 +11115,21 @@
   },
   {
    "id": "typescript/interface-class-merge",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Foo.base"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "typescript/interface-merge-across-files",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Window.close2"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "typescript/ns-merge-exported-visible",
-   "ok": false,
-   "missing": [
-    [
-     "Animals.Dog.pal",
-     "calls",
-     "a.ts:Animals.Zebra.legs"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Animals.Dog.pal",
-     "calls",
-     "a.ts:Zebra.legs"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "typescript/default-export-local-name",
@@ -11253,56 +11145,26 @@
   },
   {
    "id": "typescript/namespace-private",
-   "ok": false,
-   "missing": [
-    [
-     "V.f",
-     "reads",
-     "V.rx"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "typescript/ambient-external-module",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Legacy.go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "typescript/static-not-instance",
-   "ok": false,
-   "missing": [
-    [
-     "inst",
-     "calls",
-     "Base.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "inst",
-     "calls",
-     "Repo.find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "typescript/module-augmentation",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Observable.map"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11313,14 +11175,8 @@
   },
   {
    "id": "typescript/global-augmentation",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Store.get"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11337,14 +11193,8 @@
   },
   {
    "id": "typescript/enum-member-type",
-   "ok": false,
-   "missing": [
-    [
-     "Circle",
-     "references",
-     "ShapeKind"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11361,14 +11211,8 @@
   },
   {
    "id": "typescript/ambient-namespace",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "D3.Selectors.select"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11382,11 +11226,6 @@
    "ok": false,
    "missing": [
     [
-     "viaAlias",
-     "calls",
-     "Repo.find"
-    ],
-    [
      "viaGeneric",
      "calls",
      "Repo.find"
@@ -11396,14 +11235,8 @@
   },
   {
    "id": "typescript/intersection-alias",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Animal.speak"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11438,21 +11271,9 @@
   },
   {
    "id": "typescript/package-json-imports",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/internal/util.ts:f"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "other/util.ts:f"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "typescript/package-json-self-name-only",
@@ -11468,14 +11289,8 @@
   },
   {
    "id": "typescript/ambient-module-declaration",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "'virtual'.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11528,21 +11343,9 @@
   },
   {
    "id": "typescript/paths-longest-prefix",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/b/util.ts:f"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/a/special/util.ts:f"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "typescript/paths-fallback-list",
@@ -11552,49 +11355,20 @@
   },
   {
    "id": "typescript/tsconfig-extends-paths",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "typescript/mjs-names-mts",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "m.mts:f"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "m.ts:f"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "typescript/import-type-expression",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "references",
-     "Repo"
-    ],
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11623,19 +11397,8 @@
   },
   {
    "id": "typescript/import-type-qualified",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "references",
-     "NS.Repo"
-    ],
-    [
-     "run",
-     "calls",
-     "NS.Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11646,14 +11409,8 @@
   },
   {
    "id": "typescript/ambient-module",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "'virtual'.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11664,21 +11421,9 @@
   },
   {
    "id": "typescript/mts-extension-substitution",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "m.mts:f"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "m.ts:f"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "typescript/ts-before-dts",
@@ -11694,21 +11439,9 @@
   },
   {
    "id": "typescript/directory-package-main",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "lib/src/entry.ts:f"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "lib/index.ts:f"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "typescript/paths-first-wins",
@@ -11724,21 +11457,9 @@
   },
   {
    "id": "typescript/package-imports",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/utils.ts:f"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/other.ts:f"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "typescript/export-empty-makes-module",
@@ -11760,21 +11481,9 @@
   },
   {
    "id": "typescript/namespace-across-files",
-   "ok": false,
-   "missing": [
-    [
-     "Util.thrice",
-     "calls",
-     "Util.twice"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Util.thrice",
-     "calls",
-     "b.ts:twice"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "typescript/needless-namespace",
@@ -11886,14 +11595,8 @@
   },
   {
    "id": "typescript/this-parameter",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11928,14 +11631,8 @@
   },
   {
    "id": "typescript/super-constructor-call",
-   "ok": false,
-   "missing": [
-    [
-     "Derived.constructor",
-     "calls",
-     "Base.constructor"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11964,14 +11661,8 @@
   },
   {
    "id": "typescript/this-type-chain",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "ClearableBox.clear"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11994,14 +11685,8 @@
   },
   {
    "id": "typescript/construct-signature",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -12047,14 +11732,8 @@
   },
   {
    "id": "typescript/module-augmentation-member",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Widget.extra"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -12161,14 +11840,8 @@
   },
   {
    "id": "typescript/alias-of-class-type",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {

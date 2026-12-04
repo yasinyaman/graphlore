@@ -6723,3 +6723,318 @@ fn python_names_the_language_binds_by_its_own_rules() {
         assert!(!got.contains(&never), "unexpected {never:?}");
     }
 }
+
+#[test]
+fn typescript_module_paths_the_compiler_resolves() {
+    let got = id_edges(
+        "ts-module-paths",
+        &[
+            (
+                "lib/index.ts",
+                r##"export function h(): number {
+  return 2
+}
+"##,
+            ),
+            (
+                "lib/package.json",
+                r##"{"name":"lib","main":"./src/entry.ts"}
+"##,
+            ),
+            (
+                "lib/src/entry.ts",
+                r##"export function h(): number {
+  return 1
+}
+"##,
+            ),
+            (
+                "other/repo.ts",
+                r##"export class Repo {
+  find(): number {
+    return 2
+  }
+}
+"##,
+            ),
+            (
+                "other/util.ts",
+                r##"export function f(): number {
+  return 2
+}
+"##,
+            ),
+            (
+                "other/v.ts",
+                r##"export function v(): number {
+  return 2
+}
+"##,
+            ),
+            (
+                "package.json",
+                r##"{"name":"app","imports":{"#internal/*":"./src/internal/*.ts"}}
+"##,
+            ),
+            (
+                "src/a/special/util.ts",
+                r##"export function g(): number {
+  return 1
+}
+"##,
+            ),
+            (
+                "src/b/util.ts",
+                r##"export function g(): number {
+  return 2
+}
+"##,
+            ),
+            (
+                "src/internal/util.ts",
+                r##"export function f(): number {
+  return 1
+}
+"##,
+            ),
+            (
+                "src/m.mts",
+                r##"export function k(): number {
+  return 1
+}
+"##,
+            ),
+            (
+                "src/m.ts",
+                r##"export function k(): number {
+  return 2
+}
+"##,
+            ),
+            (
+                "src/repo.ts",
+                r##"export class Repo {
+  find(): number {
+    return 1
+  }
+}
+"##,
+            ),
+            (
+                "src/run.ts",
+                r##"import { f } from '#internal/util'
+import { g } from '@lib/special/util'
+import { h } from '../lib'
+import { k } from './m.mjs'
+import { v } from 'virtual'
+
+export function run(r: import('./repo').Repo): number {
+  return f() + g() + h() + k() + v() + r.find()
+}
+"##,
+            ),
+            (
+                "src/types.d.ts",
+                r##"declare module 'virtual' {
+  export function v(): number
+}
+"##,
+            ),
+            (
+                "tsconfig.base.json",
+                r##"{"compilerOptions":{"paths":{"@lib/*":["./src/a/*"],"@lib/special/*":["./src/b/*"]}}}
+"##,
+            ),
+            (
+                "tsconfig.json",
+                r##"{"extends":"./tsconfig.base.json","compilerOptions":{"module":"ESNext"}}
+"##,
+            ),
+        ],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        // (package.json `imports`, `#internal/*`)
+        e("src_run_run", "calls", "src_internal_util_f"),
+        // (the `paths` pattern of the longest prefix, in what tsconfig extends)
+        e("src_run_run", "calls", "src_b_util_g"),
+        // (a directory's package.json `main` before its index)
+        e("src_run_run", "calls", "lib_src_entry_h"),
+        // (`./m.mjs` is `m.mts`)
+        e("src_run_run", "calls", "src_m_mts_k"),
+        // (`declare module 'virtual'` before any file)
+        e("src_run_run", "calls", "src_types_d_v"),
+        // (`import('./repo').Repo` written as a type)
+        e("src_run_run", "calls", "src_repo_repo_find"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("src_run_run", "calls", "other_util_f"),
+        e("src_run_run", "calls", "src_a_special_util_g"),
+        e("src_run_run", "calls", "lib_index_h"),
+        e("src_run_run", "calls", "src_m_k"),
+        e("src_run_run", "calls", "other_v_v"),
+        e("src_run_run", "calls", "other_repo_repo_find"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+#[test]
+fn typescript_declarations_the_binder_merges_and_scopes() {
+    let got = id_edges(
+        "ts-declarations",
+        &[
+            (
+                "a.ts",
+                r##"const rx = 1;
+
+export class Base {
+  constructor(n: number) {}
+  find(): number {
+    return 1;
+  }
+  set(): this {
+    return this;
+  }
+}
+
+export class Repo extends Base {
+  constructor() {
+    super(1);
+  }
+  static find(): number {
+    return 2;
+  }
+  go(): void {}
+}
+
+export interface Repo {
+  extra(): number;
+}
+
+export enum Kind {
+  A = 4,
+  B = A * 2,
+}
+
+export interface Shape {
+  kind: Kind.A;
+}
+
+export namespace V {
+  const rx = 2;
+  export function f() {
+    return rx;
+  }
+}
+
+export type R = Repo;
+export type Both = Base & { more: boolean };
+export type Ctor = new () => Repo;
+
+function helper(): number {
+  return 1;
+}
+
+function y(): number {
+  return 2;
+}
+
+export { helper as y };
+
+export function run(x: R, ys: Repo[], b: Both, c: Ctor): number {
+  for (const x of ys) {
+    x.go();
+  }
+  x.extra();
+  b.find();
+  new c().go();
+  y();
+  return x.find() + Repo.find() + rx;
+}
+
+export function chain(r: Repo): void {
+  r.set().go();
+}
+
+export function bound(this: Repo): void {
+  this.go();
+}
+"##,
+            ),
+            (
+                "b.ts",
+                r##"import { y } from './a';
+
+export function use(): number {
+  return y() + shared.get() + d3.select();
+}
+"##,
+            ),
+            (
+                "d3.d.ts",
+                r##"declare namespace D3 {
+  export interface Base {
+    select(): number;
+  }
+}
+
+declare var d3: D3.Base;
+"##,
+            ),
+            (
+                "store.ts",
+                r##"export class Store {
+  get(): number {
+    return 1;
+  }
+}
+
+declare global {
+  var shared: Store;
+}
+"##,
+            ),
+        ],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        // (a `for … of` variable is the loop's: the body sees it)
+        e("a_run", "calls", "a_repo_go"),
+        // (an interface merges with the class of its name)
+        e("a_run", "calls", "a_repo_extra"),
+        // (an instance has no static member: the base's instance one)
+        e("a_run", "calls", "a_base_find"),
+        // (the class has its static one)
+        e("a_run", "calls", "a_repo_find"),
+        // (`export { helper as y }`: the file's own y stays its own)
+        e("a_run", "calls", "a_y"),
+        e("b_use", "calls", "a_helper"),
+        // (`super(…)` is the base's constructor)
+        e("a_repo_constructor", "calls", "a_base_constructor"),
+        // (`set(): this` is what it is called on)
+        e("a_chain", "calls", "a_repo_go"),
+        // (`this: Repo`)
+        e("a_bound", "calls", "a_repo_go"),
+        // (an enum member's type is a use of the enum)
+        e("a_shape", "references", "a_kind"),
+        // (a namespace's own const)
+        e("a_f", "reads", "a_rx_2"),
+        e("a_run", "reads", "a_rx"),
+        // (`declare global` and a script's `declare var`)
+        e("b_use", "calls", "store_store_get"),
+        e("b_use", "calls", "d3_d_base_select"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("a_f", "reads", "a_rx"),
+        e("a_kind_b", "reads", "a_rx"),
+        e("b_use", "calls", "a_y"),
+        e("a_base_find", "dispatches_to", "a_repo_find"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}

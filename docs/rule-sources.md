@@ -1320,7 +1320,12 @@ of the 234 cases; the open 87 are narrowing, structural types (mapped,
 intersection, indexed access, tuples, spread), contextual typing, generic
 inference, declaration merging across blocks and files, ambient and
 augmented modules, and module resolution by `package.json` `imports` /
-`main`, `paths`' longest prefix, `extends` and `.mts`.
+`main`, `paths`' longest prefix, `extends` and `.mts`. The first round of
+fixes took 38 of them (module resolution, ambient and augmented modules,
+the global scope, declaration merging, static against instance members,
+aliases of one type, `this` parameters and results, block scopes): the
+engine holds 185 of the 234, and the 49 still open are narrowing,
+structural and contextual typing, and generic inference.
 
 Rust, the third: the Reference file by file (one section per file, a rule
 id going to the file of its longest prefix) and rustc's resolver
