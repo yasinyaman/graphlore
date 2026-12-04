@@ -89,6 +89,8 @@ SOURCES: dict[str, list[tuple[str, list[str], dict[str, str]]]] = {
         ("swiftlang/swift", ["lib/Sema", "lib/AST", "include/swift/Basic"],
          {"binder": "lib/AST/UnqualifiedLookup.cpp", "members": "lib/Sema/TypeCheckNameLookup.cpp",
           "modules": "lib/AST/NameLookup.cpp", "versions": "include/swift/Basic/Features.def"}),
+        ("swiftlang/swift-book", ["TSPL.docc/ReferenceManual", "TSPL.docc/LanguageGuide"],
+         {"spec": "TSPL.docc/ReferenceManual/Declarations.md"}),
     ],
     "scala": [
         ("scala/scala3", ["compiler/src/dotty/tools/dotc/typer", "compiler/src/dotty/tools/dotc/config",

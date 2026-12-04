@@ -1376,6 +1376,115 @@ SECTIONS["kotlin"] = [
 ]
 
 
+
+# Swift: The Swift Programming Language (swiftlang/swift-book), the Language
+# Reference a section `<file>.md '<heading>'` read to the next heading of its
+# level or higher, a Language Guide page `guide <file>.md` whole, and the
+# compiler's lookup (swiftlang/swift), a file `Sema <path>`.
+def _sw(page: str, *heads: str) -> tuple[str, ...]:
+    return tuple(f"{page}.md '{h}'" for h in heads)
+
+
+_SW_SECTIONS = {
+    "scopes": (
+        *_sw("Declarations", "Top-Level Code", "Code Blocks", "Import Declaration", "Constant Declaration",
+             "Variable Declaration", "Stored Variables and Stored Variable Properties",
+             "Computed Variables and Computed Properties", "Stored Variable Observers and Property Observers",
+             "Type Variable Properties", "Type Alias Declaration", "Declaration Modifiers",
+             "Access Control Levels"),
+        *_sw("Statements", "For-In Statement", "If Statement", "Guard Statement", "Switch Statement",
+             "Labeled Statement", "Break Statement", "Continue Statement", "Defer Statement", "Do Statement",
+             "Conditional Compilation Block"),
+        *_sw("Patterns", "Wildcard Pattern", "Identifier Pattern", "Value-Binding Pattern", "Tuple Pattern",
+             "Enumeration Case Pattern", "Optional Pattern", "Type-Casting Patterns", "Expression Pattern"),
+        "guide AccessControl.md", "guide NestedTypes.md",
+        "Sema lib/AST/UnqualifiedLookup.cpp", "Sema lib/AST/ASTScopeLookup.cpp",
+    ),
+    "types": (
+        *_sw("Declarations", "Enumeration Declaration", "Enumerations with Cases of Any Type",
+             "Enumerations with Cases of a Raw-Value Type", "Accessing Enumeration Cases", "Structure Declaration",
+             "Class Declaration", "Actor Declaration", "Protocol Declaration", "Protocol Property Declaration",
+             "Protocol Method Declaration", "Protocol Initializer Declaration", "Protocol Subscript Declaration",
+             "Protocol Associated Type Declaration", "Extension Declaration", "Conditional Conformance",
+             "Protocol Conformance Must Not Be Redundant"),
+        "guide Extensions.md", "guide Protocols.md", "guide Inheritance.md", "guide Enumerations.md",
+        "Sema lib/AST/NameLookup.cpp",
+    ),
+    "members": (
+        *_sw("Declarations", "Function Declaration", "Parameter Names", "Parameter Modifiers",
+             "Special Kinds of Parameters", "Special Kinds of Methods", "Methods with Special Names",
+             "Initializer Declaration", "Failable Initializers", "Subscript Declaration",
+             "Type Subscript Declarations", "Macro Declaration", "Operator Declaration",
+             "Precedence Group Declaration"),
+        *_sw("Attributes", "dynamicCallable", "dynamicMemberLookup", "propertyWrapper", "resultBuilder",
+             "main", "warn_unqualified_access", "testable", "attached", "freestanding"),
+        "guide Functions.md", "guide Methods.md", "guide Properties.md", "guide Initialization.md",
+        "guide Subscripts.md", "guide AdvancedOperators.md", "guide Macros.md",
+        "Sema lib/Sema/TypeCheckNameLookup.cpp", "Sema lib/Sema/CSRanking.cpp",
+    ),
+    "expressions": (
+        *_sw("Expressions", "Prefix Expressions", "In-Out Expression", "Infix Expressions", "Assignment Operator",
+             "Ternary Conditional Operator", "Type-Casting Operators", "Self Expression",
+             "Superclass Expression", "Conditional Expression", "Closure Expression",
+             "Implicit Member Expression", "Tuple Expression", "Macro-Expansion Expression",
+             "Key-Path Expression", "Selector Expression", "Key-Path String Expression", "Postfix Expressions",
+             "Function Call Expression", "Initializer Expression", "Explicit Member Expression",
+             "Postfix Self Expression", "Subscript Expression", "Forced-Value Expression",
+             "Optional-Chaining Expression"),
+        "guide Closures.md", "guide OptionalChaining.md", "guide TypeCasting.md", "guide ErrorHandling.md",
+        "guide Concurrency.md",
+    ),
+    "generics": (
+        *_sw("Types", "Type Annotation", "Type Identifier", "Tuple Type", "Function Type", "Array Type",
+             "Dictionary Type", "Optional Type", "Implicitly Unwrapped Optional Type",
+             "Protocol Composition Type", "Opaque Type", "Boxed Protocol Type", "Metatype Type", "Any Type",
+             "Self Type", "Type Inheritance Clause", "Type Inference"),
+        *_sw("GenericParametersAndArguments", "Generic Parameter Clause", "Integer Generic Parameters",
+             "Generic Where Clauses", "Generic Argument Clause"),
+        "guide Generics.md", "guide OpaqueTypes.md", "guide CollectionTypes.md",
+        "Sema lib/Sema/TypeCheckType.cpp",
+    ),
+}
+_SW_NO_RULE = {
+    **dict.fromkeys(_sw("AboutTheLanguageReference", "How to Read the Grammar"), "the grammar's notation"),
+    **dict.fromkeys(_sw("LexicalStructure", "Whitespace and Comments", "Identifiers", "Keywords and Punctuation",
+                        "Literals", "Integer Literals", "Floating-Point Literals", "String Literals",
+                        "Regular Expression Literals", "Operators"),
+                    "tokens: what a name is spelled with; what it names is read under the declarations"),
+    **dict.fromkeys(_sw("Statements", "Loop Statements", "While Statement", "Repeat-While Statement",
+                        "Branch Statements", "Control Transfer Statements", "Fallthrough Statement",
+                        "Return Statement", "Throw Statement", "Compiler Control Statements",
+                        "Line Control Statement", "Compile-Time Diagnostic Statement", "Availability Condition"),
+                    "control flow: the names in it follow the scope rules of Code Blocks and the patterns"),
+    **dict.fromkeys(_sw("Declarations", "Throwing Functions and Methods", "Rethrowing Functions and Methods",
+                        "Asynchronous Functions and Methods", "Functions that Never Return",
+                        "Deinitializer Declaration"),
+                    "what a function may do when it runs; it is named and called as any function"),
+    **dict.fromkeys(_sw("Expressions", "Try Operator", "Await Operator", "Primary Expressions",
+                        "Literal Expression", "Parenthesized Expression", "Wildcard Expression"),
+                    "an expression that binds no name of its own"),
+    **dict.fromkeys(_sw("Attributes", "Declaration Attributes", "available", "backDeployed", "c",
+                        "discardableResult", "export", "frozen", "GKInspectable", "globalActor",
+                        "implementation", "inlinable", "nonobjc", "NSApplicationMain", "NSCopying", "NSManaged",
+                        "objc", "objcMembers", "preconcurrency", "requires_stored_property_inits",
+                        "UIApplicationMain", "unchecked", "usableFromInline",
+                        "Declaration Attributes Used by Interface Builder", "Type Attributes", "autoclosure",
+                        "convention", "escaping", "Sendable", "Switch Case Attributes", "unknown"),
+                    "an attribute of availability, linkage, Objective-C interop or diagnostics: no name is bound"),
+    "guide TheBasics.md": "a tour; each rule it shows is stated in the Language Reference",
+    "guide BasicOperators.md": "the standard library's operators on its own types",
+    "guide StringsAndCharacters.md": "a library type",
+    "guide ControlFlow.md": "a tour of the statements, read under Statements",
+    "guide ClassesAndStructures.md": "a tour of the declarations, read under Declarations",
+    "guide Deinitialization.md": "when a deinitializer runs",
+    "guide AutomaticReferenceCounting.md": "memory management",
+    "guide MemorySafety.md": "exclusive access at run time",
+}
+SECTIONS["swift"] = [
+    *((sec, group) for group, secs in _SW_SECTIONS.items() for sec in secs),
+    *((sec, "no rule") for sec in _SW_NO_RULE),
+]
+
 NO_RULE: dict[str, dict[str, str]] = {
     "go": {
         "spec Introduction": "prose",
@@ -7451,6 +7560,7 @@ INVENTORY["kotlin"] += [
 ]
 
 NO_RULE["kotlin"] = dict(_KT_NO_RULE)
+NO_RULE["swift"] = dict(_SW_NO_RULE)
 
 
 def section_status(lang: str) -> list[tuple[str, str, str, int]]:
