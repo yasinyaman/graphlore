@@ -411,25 +411,25 @@ INVENTORY: dict[str, list[tuple[str, str, dict]]] = {
          held("kotlin/local-extension-first", "kotlin/imported-extension-before-package", "kotlin/extension")),
         ("overload-resolution.md 'Call with an explicit receiver' (member extensions of implicit receivers)", "an extension declared as a member of a class in scope",
          not_followed("a member extension is read as a member of its class only")),
-        ("overload-resolution.md 'Call with an explicit type receiver'", "`T.f()`: static members, then the companion object's", held("kotlin/companion", "kotlin/object")),
-        ("overload-resolution.md 'Call with an explicit super-form receiver'", "`super.f()`, `super<A>.f()`", held("kotlin/super", "kotlin/super-of-a-named-supertype")),
+        ("overload-resolution.md 'Call with an explicit receiver' (type receiver)", "`T.f()`: static members, then the companion object's", held("kotlin/companion", "kotlin/object")),
+        ("overload-resolution.md 'Call with an explicit receiver' (super-form receiver)", "`super.f()`, `super<A>.f()`", held("kotlin/super", "kotlin/super-of-a-named-supertype")),
         ("overload-resolution.md 'Infix function call'", "`a foo b` is `a.foo(b)` of an `infix fun`", held("kotlin/infix-call")),
         ("overload-resolution.md 'Operator call'; operators.md", "`a + b`, `a[i]` are the operator functions of a's type", held("kotlin/operator-call", "kotlin/index-operator")),
         ("overload-resolution.md 'Operator call'", "`+=`, `in`, `..`, comparison and `invoke` conventions, delegated properties",
          not_followed("only the arithmetic and indexing conventions are read yet")),
-        ("overload-resolution.md 'Callables and invoke convention'", "a property of a function type called is the property", held("kotlin/property-invoke")),
+        ("overload-resolution.md 'Callables and `invoke` convention'", "a property of a function type called is the property", held("kotlin/property-invoke")),
         ("overload-resolution.md 'Call with named parameters'", "a named argument is a parameter of the callee", held("kotlin/named-argument-label")),
-        ("overload-resolution.md 'Choosing the most specific candidate'", "the candidate with the more specific parameter types", held("kotlin/most-specific-type")),
+        ("overload-resolution.md 'Choosing the most specific candidate from the overload candidate set'", "the candidate with the more specific parameter types", held("kotlin/most-specific-type")),
         ("overload-resolution.md 'Algorithm of MSC selection'", "a candidate without `vararg` expansion or defaults wins a tie", held("kotlin/non-vararg-before-vararg")),
         ("overload-resolution.md 'Using lambda return type to refine function applicability'", "overloads told apart by a lambda's result",
          not_followed("phase 3: the lambda's result type is not inferred")),
-        ("overload-resolution.md 'Resolving callable references'", "`::f` is a use of f", held("kotlin/function-reference")),
+        ("overload-resolution.md 'Resolving callable references not used as arguments to a call'", "`::f` is a use of f", held("kotlin/function-reference")),
         ("overload-resolution.md 'Resolving property access'", "a property through its receiver, a constructor `val`", held("kotlin/constructor-property", "kotlin/constructor-property-read", "kotlin/property-type")),
-        ("type-inference.md / cdfa.md", "smart casts after `is`, `as`, safe calls", held("kotlin/is-and-as", "kotlin/when-is", "kotlin/cast", "kotlin/safe-call")),
+        ("type-inference.md 'Smart casts'", "smart casts after `is`, `as`, safe calls", held("kotlin/is-and-as", "kotlin/when-is", "kotlin/cast", "kotlin/safe-call")),
         ("declarations.md 'Type alias'", "a typealias names its type", held("kotlin/typealias", "kotlin/typealias-body")),
         ("declarations.md 'Enum class declaration'", "an enum entry has the enum's members", held("kotlin/enum-entry")),
-        ("builtins / standard library", "scope functions: `let`, `apply`, `also`, `with`, `run`", held("kotlin/let", "kotlin/apply-also", "kotlin/it")),
-        ("declarations.md 'Visibility'", "`private`, `internal`, `protected`", not_followed("code that compiles reaches only what it may: the engine does not check")),
+        ("stdlib scope functions", "scope functions: `let`, `apply`, `also`, `with`, `run`", held("kotlin/let", "kotlin/apply-also", "kotlin/it")),
+        ("declarations.md 'Declaration visibility'", "`private`, `internal`, `protected`", not_followed("code that compiles reaches only what it may: the engine does not check")),
     ],
     "swift": [
         # swiftlang/swift lib/AST/UnqualifiedLookup.cpp, ASTScopeLookup.cpp; lib/Sema/CSRanking.cpp
@@ -1227,6 +1227,140 @@ SECTIONS["rust"] = [
         'reference whitespace.md',
     )),
 ]
+
+# Kotlin: the Kotlin Language Specification (Kotlin/kotlin-spec,
+# docs/src/md/kotlin.core), a section `<file>.md '<heading>'` read to the next
+# heading of its level or higher (a `####` heading under a `###` one is its
+# own section where it states a rule of its own), and the K2 compiler's
+# resolver (JetBrains/kotlin, compiler/fir/resolve), a file `FIR <file>`.
+def _kt(page: str, *heads: str) -> tuple[str, ...]:
+    return tuple(f"{page}.md '{h}'" for h in heads)
+
+
+_KT_SECTIONS = {
+    "scopes": (
+        *_kt("scoping", "Scopes and identifiers", "Linked scopes", "Identifiers and paths", "Labels"),
+        *_kt("declarations", "Classifier declaration scopes", "Function declaration scopes",
+             "Property declaration scopes", "Local class declaration", "Local function declaration",
+             "Local property declaration", "Declaration visibility"),
+        *_kt("type-system", "Inner and nested type contexts"),
+        "FIR tower/TowerLevels.kt", "FIR tower/FirTowerResolveTask.kt",
+    ),
+    "imports": (
+        *_kt("packages", "Packages and imports", "Importing", "Modules"),
+        "FIR scopes/ImportingScopes.kt", "FIR QualifiedNameResolution.kt", "FIR FirQualifierResolver.kt",
+        "FIR FirTypeResolver.kt",
+    ),
+    "declarations": (
+        *_kt("declarations", "Class declaration", "Data class declaration", "Enum class declaration",
+             "Value class declaration", "Interface declaration", "Object declaration",
+             "Classifier initialization", "Type alias", "Declarations with type parameters",
+             "Named, positional and default parameters", "Variable length parameters",
+             "Extension function declaration", "Infix functions", "Read-only property declaration",
+             "Mutable property declaration", "Getters and setters", "Delegated property declaration",
+             "Extension property declaration", "Constant properties", "Late-initialized properties"),
+    ),
+    "inheritance": (
+        *_kt("inheritance", "Classifier type inheritance", "Abstract classes", "Sealed classes and interfaces",
+             "Matching and subsumption of declarations", "Inheriting", "Overriding"),
+        *_kt("type-system", "Classifier types", "Type parameters"),
+        "FIR calls/SuperCalls.kt",
+    ),
+    "calls": (
+        *_kt("overload-resolution", "Receivers", "The forms of call-expression",
+             "Callables and `invoke` convention", "c-level partition", "Fully-qualified call",
+             "Call with an explicit receiver", "Infix function call", "Operator call",
+             "Call without an explicit receiver", "Call with named parameters",
+             "Call with trailing lambda expressions", "Call with specified type parameters"),
+        "FIR tower/TowerGroup.kt", "FIR tower/FirTowerResolver.kt", "FIR calls/ConstructorProcessing.kt",
+        "FIR tower/FirInvokeResolveTowerExtension.kt",
+    ),
+    "overloads": (
+        *_kt("overload-resolution", "Description", "Choosing the most specific candidate from the overload candidate set",
+             "Algorithm of MSC selection", "Using lambda return type to refine function applicability",
+             "Resolving property access", "Resolving callable references not used as arguments to a call",
+             "Bidirectional resolution for callable calls", "Type inference and overload resolution",
+             "Conflicting overloads"),
+        "FIR overloads/ConeOverloadConflictResolver.kt", "FIR stages/FirArgumentsToParametersMapper.kt",
+    ),
+    "operators": (
+        *_kt("expressions", "When expressions", "Type-checking expressions", "Containment-checking expressions",
+             "Elvis operator expressions", "Range expressions", "Additive expressions",
+             "Multiplicative expressions", "Cast expressions", "Comparison expressions",
+             "Value equality expressions", "Prefix increment expressions", "Unary minus expressions",
+             "Logical not expressions", "Postfix increment expressions", "Not-null assertion expressions",
+             "Indexing expressions", "Try-expressions", "Conditional expressions"),
+        *_kt("operators", "Operator overloading", "Destructuring declarations"),
+        *_kt("statements", "Simple assignments", "Operator assignments", "Safe assignments", "For-loop statements"),
+    ),
+    "navigation": (
+        *_kt("expressions", "Navigation operators", "Callable references", "Class literals",
+             "Function calls and property access", "Spread operator expressions",
+             "Anonymous function declarations", "Lambda literals", "Object literals",
+             "Functional interface lambda literals", "This-expressions", "Super-forms",
+             "Return expressions", "Break expressions"),
+        *_kt("statements", "Code blocks"),
+        *_kt("exceptions", "Catching exceptions"),
+    ),
+    "inference": (
+        *_kt("type-inference", "Smart casts", "Smart cast types", "Smart cast sink stability",
+             "Bound smart casts", "Local type inference", "Function signature type inference",
+             "Statements with lambda literals", "Builder-style type inference"),
+        *_kt("type-system", "Function types", "Nullable types", "Flexible types", "Intersection types"),
+        *_kt("builtins", "`kotlin.Enum`", "Iterator types", "`kotlin.Any`"),
+        *_kt("annotations", "Annotation values", "Annotation targets", "Annotation declarations"),
+        "stdlib scope functions",
+    ),
+}
+
+_KT_NO_RULE = {
+    **dict.fromkeys(_kt("introduction", "Introduction"), "the spec's overview: no name is bound"),
+    **dict.fromkeys(_kt("syntax", "Syntax and grammar"), "the grammar: what a name is written as, not which declaration it means"),
+    **dict.fromkeys(_kt("expressions", "Constant literals", "Integer literals", "The types for integer literals",
+                        "Real literals", "Character literals", "String literals", "Boolean literals",
+                        "Null literal", "Constant expressions"),
+                    "literals and their types: no name is bound (an argument's literal kind is used by overload resolution, read there)"),
+    **dict.fromkeys(_kt("expressions", "String interpolation expressions", "Logical disjunction expressions",
+                        "Logical conjunction expressions", "Reference equality expressions",
+                        "Throw expressions", "Continue expressions", "Exhaustive when expressions",
+                        "Annotated expressions", "Unary plus expressions", "Prefix decrement expressions",
+                        "Postfix decrement expressions"),
+                    "the names in it are ordinary expressions; no operator function or the same convention as its increment / minus twin, read there"),
+    **dict.fromkeys(_kt("declarations", "Annotation class declaration", "Inlining", "Tail recursion optimization",
+                        "Reified type parameters", "Underscore type arguments", "Type parameter variance",
+                        "Property initialization", "Function signature"),
+                    "how a declaration is compiled or checked; the names it binds are those of its kind, read there"),
+    **dict.fromkeys(_kt("type-system", "Built-in types", "Type capturing", "Type containment", "Integer literal types",
+                        "Union types", "Subtyping", "Subtyping rules", "Subtyping for flexible types",
+                        "Subtyping for intersection types", "Subtyping for integer literal types",
+                        "Subtyping for nullable types", "Least upper bound", "Greatest lower bound",
+                        "Type approximation", "Type decaying"),
+                    "the type system's relations: they decide whether code type-checks, not which declaration a name means"),
+    **dict.fromkeys(_kt("type-inference", "Data-flow framework", "Loop handling", "Bare type argument inference"),
+                    "the machinery of inference; what a smart cast or an inferred type binds is read under Smart casts and Local type inference"),
+    **dict.fromkeys(_kt("cdfa", "Control flow graph", "Performing analyses on the control-flow graph",
+                        "Variable initialization analysis", "Function contracts"),
+                    "control- and data-flow analysis: initialization and contracts, no name is bound"),
+    **dict.fromkeys(_kt("statements", "While-loop statements", "Do-while-loop statements", "Coercion to `kotlin.Unit`"),
+                    "a loop or block whose names follow the scope rules, read under Code blocks"),
+    **dict.fromkeys(_kt("builtins", "`kotlin.Nothing`", "`kotlin.Unit`", "`kotlin.Boolean`", "Built-in integer types",
+                        "Integer type widening", "Built-in floating point arithmetic types", "`kotlin.Char`",
+                        "`kotlin.String`", "Built-in array types", "`kotlin.Throwable`", "`kotlin.Comparable`",
+                        "`kotlin.Function`", "`kotlin.reflect.KClass`"),
+                    "a library type: its members are the library's, no declaration of the project"),
+    **dict.fromkeys(_kt("annotations", "Annotation retention", "Built-in annotations"),
+                    "how an annotation is kept or what a library annotation means; naming one is Annotation declarations"),
+    **dict.fromkeys(_kt("coroutines", "Suspending functions", "Coroutines", "Implementation details"),
+                    "a suspending function is named and called like any function; the rest is how it runs"),
+    **dict.fromkeys(_kt("exceptions", "Throwing exceptions"), "`throw e` names an expression: ordinary lookup"),
+    **dict.fromkeys(_kt("rtti", "Runtime-available types", "Reflection"), "what is known at run time: no name is bound"),
+    **dict.fromkeys(_kt("concurrency", "Concurrency"), "no rule of the language yet"),
+}
+SECTIONS["kotlin"] = [
+    *((sec, group) for group, secs in _KT_SECTIONS.items() for sec in secs),
+    *((sec, "no rule") for sec in _KT_NO_RULE),
+]
+
 
 NO_RULE: dict[str, dict[str, str]] = {
     "go": {
@@ -6347,6 +6481,9 @@ INVENTORY["python"] += [
     ('8.3 The for statement', 'a for target may be an attribute or subscript (`for self.x in xs`) and then writes that attribute instead of binding a local',
      not_followed('same as assignment targets, which the state walk already reads for ordinary assignments; no separate name-binding decision')),
 ]
+
+
+NO_RULE["kotlin"] = dict(_KT_NO_RULE)
 
 
 def section_status(lang: str) -> list[tuple[str, str, str, int]]:
