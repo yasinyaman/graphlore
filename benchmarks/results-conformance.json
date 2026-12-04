@@ -1,5 +1,5 @@
 {
- "passed": 1981,
+ "passed": 1993,
  "total": 1997,
  "cases": [
   {
@@ -11217,14 +11217,8 @@
   },
   {
    "id": "typescript/type-alias-names-type",
-   "ok": false,
-   "missing": [
-    [
-     "viaGeneric",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11325,14 +11319,8 @@
   },
   {
    "id": "typescript/umd-global-namespace",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "lib.d.ts:f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11535,14 +11523,8 @@
   },
   {
    "id": "typescript/mapped-type-member",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11637,14 +11619,8 @@
   },
   {
    "id": "typescript/class-expression",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11739,14 +11715,8 @@
   },
   {
    "id": "typescript/tuple-index",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11763,26 +11733,14 @@
   },
   {
    "id": "typescript/generic-alias-argument",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "typescript/generic-call-inference",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -11937,56 +11895,21 @@
   },
   {
    "id": "typescript/overload-result-by-argument",
-   "ok": false,
-   "missing": [
-    [
-     "byNumber",
-     "calls",
-     "Other.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "byNumber",
-     "calls",
-     "Repo.find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "typescript/generic-call-result",
-   "ok": false,
-   "missing": [
-    [
-     "infer",
-     "calls",
-     "Repo.find"
-    ],
-    [
-     "explicit",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "typescript/overload-first-applicable",
-   "ok": false,
-   "missing": [
-    [
-     "byBoth",
-     "calls",
-     "Other.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "byBoth",
-     "calls",
-     "Repo.find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "typescript/tagged-template-calls-the-tag",
@@ -12020,26 +11943,14 @@
   },
   {
    "id": "typescript/contextual-callback-parameter",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "typescript/contextual-object-literal-method",
-   "ok": false,
-   "missing": [
-    [
-     "a.ts:handle",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {

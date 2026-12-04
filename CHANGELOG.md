@@ -122,6 +122,21 @@ All notable changes to this project are documented here. The format is based on
   In Ruby a bare call no longer guesses a module method of the same name.
 
 ### Changed
+- **TypeScript's inference, contextual typing and overloads** (native
+  engine): an alias of an object type is a type of its own (`type Box<T> =
+  { item: T }`: `b.item` of a `Box<Repo>` is a `Repo`), a mapped type or an
+  index signature in an alias gives its element (`b["x"]`), a tuple
+  parameter's element is the one its index names (`p[1]` of `[Repo,
+  Other]`); a callback's untyped parameter takes the type the called
+  function declares for it, and an object literal method assigned to a
+  declared interface takes the interface member's parameter types; `const
+  Maker = class { … }` is the class `Maker` (`new Maker().make()`); a
+  generic call's result is the type argument written (`make<Repo>()`) or
+  the argument's type (`identity(new Repo())`, `first(repos)`); of
+  overload signatures the first the arguments do not rule out gives the
+  result (`pick("a")` the `string` overload's); and `export as namespace
+  Lib;` makes `Lib.f()` in a script the module's `f`. The TypeScript cases
+  of `benchmarks/conformance.py` hold 234 of 234 (from 222).
 - **TypeScript's narrowing, unions and structural types** (native engine):
   a member of a union parameter is each type's that has it (`x.find()` of
   `Repo | Other` names both), an intersection's member is the type's that

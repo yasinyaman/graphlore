@@ -243,7 +243,18 @@ pub fn bound_function<'t>(node: Node<'t>, src: &[u8]) -> Option<(String, Node<'t
         value = wrapped_function(value, src)?;
     }
     let vt = value.kind_str().to_ascii_lowercase();
-    if !["function", "arrow", "lambda", "closure", "func"].iter().any(|h| vt.contains(h)) {
+    // (JS / TS `const Maker = class { … }`: a class expression is bound the
+    // same way by a declaration, unless it writes the type its value has:
+    // `let c: I = class { … }` is a value of `I`; an object's property is no
+    // name of the module)
+    if vt == "class"
+        && (node.kind_str() != "variable_declarator" || node.by_field("type").is_some())
+    {
+        return None;
+    }
+    if vt != "class"
+        && !["function", "arrow", "lambda", "closure", "func"].iter().any(|h| vt.contains(h))
+    {
         return None;
     }
     if vt.ends_with("_type") {
@@ -519,13 +530,14 @@ pub fn classify<'t, M: LanguageModule + ?Sized>(m: &M, node: Node<'t>, src: &[u8
     }
     if m.bound_functions() {
         if let Some((name, f)) = bound_function(node, src) {
+            let kind = if f.kind_str() == "class" { DefKind::Class } else { DefKind::Function };
             return Step::Def {
                 name,
                 node: f,
                 descend: f,
                 region_start: Some(line(f)),
                 owner: None,
-                kind: Some(DefKind::Function),
+                kind: Some(kind),
             };
         }
     }

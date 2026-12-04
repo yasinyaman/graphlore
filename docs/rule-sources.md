@@ -1329,10 +1329,12 @@ engine holds 185 of the 234. The second took 37 more (narrowing by
 of unions and intersections; object literals and spreads, binding
 patterns, `typeof`, indexed access and index signatures, call and construct
 signatures, generators' elements, bounds that name another type parameter,
-decorator factories): 222 of the 234 hold, and the 12 still open are
-mapped types, tuples, a class expression, generic aliases, generic call
-inference, overloads chosen by their result, contextual typing of
-callbacks and object literal methods, and a UMD global.
+decorator factories): 222 of the 234 hold. The third took the last 12
+(aliases of an object type and their type arguments, mapped types, tuples
+by their index, a class expression bound to a name, a generic call's
+result inferred from its argument or written, the first overload the
+arguments do not rule out, contextual typing of callbacks and object
+literal methods, and a UMD module's global name): all 234 hold.
 
 Rust, the third: the Reference file by file (one section per file, a rule
 id going to the file of its longest prefix) and rustc's resolver

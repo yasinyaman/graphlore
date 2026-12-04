@@ -430,6 +430,8 @@ impl LanguageModule for Ecma {
         match n.kind_str() {
             // an enum's members: `enum Color { Red, Green = 2 }`
             "enum_assignment" => n.by_field("name").map(|name| (name, DefKind::EnumMember)),
+            // `export as namespace Lib;`: a global name of the module
+            "identifier" if crate::refs::is_umd_global(n) => Some((n, DefKind::Namespace)),
             "property_identifier" if n.parent().is_some_and(|p| p.kind_str() == "enum_body") => {
                 Some((n, DefKind::EnumMember))
             }

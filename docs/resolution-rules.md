@@ -25,7 +25,7 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-04 with graphlore-engine 0.5.82: **1981 of 1997 rules hold**
+Measured 2026-12-04 with graphlore-engine 0.5.82: **1993 of 1997 rules hold**
 (356 of the first 406 with 0.5.45). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
@@ -389,7 +389,7 @@ Found by: the specification 29, a compiler 0, comparison 0, the grammar 0, the l
 | a `var` declared in a block is a name of the whole function | `var-is-the-functions` | – | yes |
 | the name of a function expression is a name of its own body only | `named-function-expression` | – | yes |
 
-### typescript (222 of 234)
+### typescript (234 of 234)
 
 TypeScript Handbook, 'Modules', 'Classes', 'Generics' (types are the compiler's, tsc).
 
@@ -498,7 +498,7 @@ Found by: the specification 30, a compiler 21, comparison 0, the grammar 2, the 
 | `namespace Validation` in several script files is one namespace | `multi-file-namespace` | – | yes |
 | a global declared with `declare var` has the members of its declared type, through what the type extends | `ambient-namespace` | – | yes |
 | an enum named as a value (passed on, indexed) is a use of the enum | `enum-as-value` | – | yes |
-| a value typed by an alias has the members of the type the alias names | `type-alias-names-type` | – | **no**: no viaGeneric -calls-> Repo.find |
+| a value typed by an alias has the members of the type the alias names | `type-alias-names-type` | – | yes |
 | a value of an alias that intersects an interface has the interface's members | `intersection-alias` | – | yes |
 | overload signatures and the implementation of a function are one symbol; a call to it is not a call of a same-named method elsewhere | `ts-function-overloads-are-one-symbol` | – | yes |
 | `import { f } from './m.js'` is the file m.ts, not another f | `js-extension-names-ts-file` | – | yes |
@@ -515,7 +515,7 @@ Found by: the specification 30, a compiler 21, comparison 0, the grammar 2, the 
 | `import h from './m'` of `export default handler` is the Repo held by handler | `default-export-identifier` | – | yes |
 | `f` imported from outer is outer's own f, not inner's re-exported by `export *` | `export-star-own-export-wins` | – | yes |
 | `util.f()` after `import { util }` of `export * as util from './m'` is m's f | `export-star-as-namespace` | – | yes |
-| `Lib.f()` in a script is the f of the module declaring `export as namespace Lib` | `umd-global-namespace` | – | **no**: no run -calls-> lib.d.ts:f |
+| `Lib.f()` in a script is the f of the module declaring `export as namespace Lib` | `umd-global-namespace` | – | yes |
 | of several `paths` patterns that match an import, the one with the longest prefix is used | `paths-longest-prefix` | – | yes |
 | a `paths` substitution list is tried in order: a missing first file falls to the second | `paths-fallback-list` | – | yes |
 | `paths` written in a base tsconfig reached by `extends` map an import of the extending project | `tsconfig-extends-paths` | – | yes |
@@ -549,7 +549,7 @@ Found by: the specification 30, a compiler 21, comparison 0, the grammar 2, the 
 | an interface that extends several interfaces has the members of each | `interface-extends-several` | – | yes |
 | `interface Handle extends Repo`: a Handle's `find()` is Repo's | `interface-extends-class` | – | yes |
 | `interface Handle extends Shape` with `type Shape = { find(): number }`: a Handle's `find()` is the alias's member | `interface-extends-alias` | – | yes |
-| a property of `{ [K in 'a' \| 'b']: Repo }` is a Repo | `mapped-type-member` | – | **no**: no run -calls-> Repo.find |
+| a property of `{ [K in 'a' \| 'b']: Repo }` is a Repo | `mapped-type-member` | – | yes |
 | `p: Named & Aged`: `p.name()` is Named's, `p.age()` is Aged's | `intersection-members` | – | yes |
 | `x: Repo \| Other`: `x.find()` is both Repo's and Other's find | `union-member` | – | yes |
 | `d['x']` on a type with `[key: string]: Repo` is a Repo | `index-signature-element` | – | yes |
@@ -565,7 +565,7 @@ Found by: the specification 30, a compiler 21, comparison 0, the grammar 2, the 
 | an optional property's declared type gives the members of what is read through `!` | `optional-property` | – | yes |
 | `b.set().clear()` where `set(): this` is inherited: the result is the derived class | `this-type-chain` | – | yes |
 | `Svc.repo.find()` through a static field's declared type | `static-field-type` | – | yes |
-| `new Maker().make()` of `const Maker = class {…}` has the declared result type of make | `class-expression` | – | **no**: no run -calls-> Repo.find |
+| `new Maker().make()` of `const Maker = class {…}` has the declared result type of make | `class-expression` | – | yes |
 | `new c()` with `c: new () => Repo` is a Repo | `construct-signature` | – | yes |
 | `b: Box<Repo>`: `b.contents` is a Repo | `generic-interface-member` | – | yes |
 | `Holder['repo']` written as a type is the type of Holder's property repo | `indexed-access-type` | – | yes |
@@ -581,11 +581,11 @@ Found by: the specification 30, a compiler 21, comparison 0, the grammar 2, the 
 | a call of a function with no declared result is the type its body returns | `inferred-return-type` | – | yes |
 | `await load()` of an async function with no declared result is the type its body returns | `async-inferred-await` | – | yes |
 | a `for … of` variable over a `Generator<T>` is a T | `for-of-generator` | – | yes |
-| `t[0]` of a tuple type is the first element's type | `tuple-index` | – | **no**: no run -calls-> Repo.find |
+| `t[0]` of a tuple type is the first element's type | `tuple-index` | – | yes |
 | a parameter typed by an alias `type R = Repo` has Repo's members | `alias-of-class-type` | – | yes |
 | a parameter typed `typeof base` has the members of base's type | `typeof-local-value` | – | yes |
-| `Box<Repo>` of `type Box<T> = { value: T }`: value is a Repo | `generic-alias-argument` | – | **no**: no run -calls-> Repo.find |
-| `identity(new Repo())` of `identity<T>(x: T): T` is a Repo | `generic-call-inference` | – | **no**: no run -calls-> Repo.find |
+| `Box<Repo>` of `type Box<T> = { value: T }`: value is a Repo | `generic-alias-argument` | – | yes |
+| `identity(new Repo())` of `identity<T>(x: T): T` is a Repo | `generic-call-inference` | – | yes |
 | `if (s.kind === 'circle')` narrows `Circle \| Square` to Circle: `s.radius` is Circle's | `narrow-discriminant` | – | yes |
 | `{ ...s }` has the properties of s with their types | `spread-object-members` | – | yes |
 | `{ ...s, repo: new Repo() }`: repo is the later property's type, not the spread's | `spread-then-override` | – | yes |
@@ -611,16 +611,16 @@ Found by: the specification 30, a compiler 21, comparison 0, the grammar 2, the 
 | `typeof config` in a type is a use of the variable config, not of a type | `typeof-value-is-a-use` | – | yes |
 | the object type of an indexed access type, and a `typeof` variable inside it, are uses | `indexed-access-type-uses` | – | yes |
 | `(<Foo>x).run()` calls Foo.run and uses Foo | `angle-bracket-assertion` | – | yes |
-| the overload a call's arguments select gives its result type: pick(1) is an Other, pick('a') a Repo | `overload-result-by-argument` | – | **no**: no byNumber -calls-> Other.find has byNumber -calls-> Repo.find |
-| a generic call's result is its type parameter instantiated: by explicit type arguments or inferred from the arguments | `generic-call-result` | – | **no**: no infer -calls-> Repo.find; explicit -calls-> Repo.find |
-| of several overloads the first whose parameters accept the argument is the one chosen: a literal 'a' matches the string overload before the general one | `overload-first-applicable` | – | **no**: no byBoth -calls-> Other.find has byBoth -calls-> Repo.find |
+| the overload a call's arguments select gives its result type: pick(1) is an Other, pick('a') a Repo | `overload-result-by-argument` | – | yes |
+| a generic call's result is its type parameter instantiated: by explicit type arguments or inferred from the arguments | `generic-call-result` | – | yes |
+| of several overloads the first whose parameters accept the argument is the one chosen: a literal 'a' matches the string overload before the general one | `overload-first-applicable` | – | yes |
 | a tagged template calls its tag, the module's function and not a member of a class of its name | `tagged-template-calls-the-tag` | – | yes |
 | `new C(...)` calls C's constructor and constructs C, not another class's constructor | `new-calls-the-constructor` | – | yes |
 | `new c()` through a value typed by a construct signature is an instance of the signature's result type | `construct-signature-result` | – | yes |
 | `@color('red')` calls the module's factory `color`, not a method of the class of that name (a class's members are no names in its decorators) | `decorator-factory-is-called` | – | yes |
 | calling a value typed by an interface with a call signature gives that signature's result type | `call-signature-result` | – | yes |
-| a callback's untyped parameter takes the type the called function declares for that callback's parameter | `contextual-callback-parameter` | – | **no**: no run -calls-> Repo.find |
-| a method of an object literal assigned to a declared interface type has its untyped parameters typed by the interface's member | `contextual-object-literal-method` | – | **no**: no a.ts:handle -calls-> Repo.find |
+| a callback's untyped parameter takes the type the called function declares for that callback's parameter | `contextual-callback-parameter` | – | yes |
+| a method of an object literal assigned to a declared interface type has its untyped parameters typed by the interface's member | `contextual-object-literal-method` | – | yes |
 | an untyped parameter of an immediately invoked function is typed by the argument passed | `iife-parameter-is-its-argument` | – | yes |
 | a rest parameter is an array of its element type: rs[0] is an element | `rest-parameter-elements` | – | yes |
 | a name bound by an object pattern parameter typed by an interface has that interface's property type | `destructured-parameter-by-declared-type` | – | yes |
@@ -2286,4 +2286,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-1981 of 1997 rules hold
+1993 of 1997 rules hold

@@ -391,7 +391,13 @@ def _ts_bound_function(node: Any,
         if value is None:
             return None
     vt = value.type.lower()
-    if not any(h in vt for h in ("function", "arrow", "lambda", "closure", "func")):
+    # (JS / TS `const Maker = class { … }`: a class expression is bound the same way,
+    # by a declaration, unless it writes its type: `let c: I = class { … }` is a value of
+    # `I`; an object's property is no name of the module)
+    if vt == "class" and (node.type != "variable_declarator"
+                          or _ts_field(node, "type", fields) is not None):
+        return None
+    if vt != "class" and not any(h in vt for h in ("function", "arrow", "lambda", "closure", "func")):
         return None
     if vt.endswith("_type"):
         return None  # a type written out (Go `map[string]func() int`), not a function

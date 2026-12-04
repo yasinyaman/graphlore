@@ -7295,3 +7295,114 @@ export type Cfg = typeof handlers;
         assert!(!got.contains(&never), "unexpected {never:?}");
     }
 }
+
+#[test]
+fn typescript_aliases_contextual_types_and_inference() {
+    let got = id_edges(
+        "ts-inference",
+        &[(
+            "a.ts",
+            r##"export class Repo {
+  find(): number { return 1 }
+}
+export class Other {
+  find(): number { return 2 }
+}
+type R = Repo
+export function aliased(r: R): number { return r.find() }
+type Box<T> = { item: T }
+export function boxed(b: Box<Repo>): number { return b.item.find() }
+type Bag = { [k: string]: Repo }
+export function mapped(b: Bag): number { return b["x"].find() }
+export function each(cb: (r: Repo) => void): void {}
+export function callback(): void { each((r) => { r.find() }) }
+export interface Handler { handle(r: Repo): number }
+export const handler: Handler = { handle(r) { return r.find() } }
+export function tupled(p: [Repo, Other]): number { return p[1].find() }
+export const Maker = class { make(): Repo { return new Repo() } }
+export function made(): number { return new Maker().make().find() }
+function identity<T>(x: T): T { return x }
+export function inferred(): number { return identity(new Repo()).find() }
+function make<T>(): T { return {} as T }
+export function explicit(): number { return make<Repo>().find() }
+export function pick(x: string): Repo;
+export function pick(x: string | number): Other;
+export function pick(x: any): any { return x }
+export function byString(): number { return pick("a").find() }
+export function byBoth(v: string | number): number { return pick(v).find() }
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        // (an alias of one type, of an object type with a type argument, a mapped type)
+        e("a_aliased", "calls", "a_repo_find"),
+        e("a_boxed", "calls", "a_repo_find"),
+        e("a_mapped", "calls", "a_repo_find"),
+        // (a callback's and an object literal method's parameters take their contextual types)
+        e("a_callback", "calls", "a_repo_find"),
+        e("a_handle", "calls", "a_repo_find"),
+        // (a tuple's element by its index)
+        e("a_tupled", "calls", "a_other_find"),
+        // (a class expression bound to a name)
+        e("a_made", "calls", "a_maker"),
+        e("a_made", "calls", "a_maker_make"),
+        e("a_made", "calls", "a_repo_find"),
+        // (a generic call's result: inferred from the argument, or written)
+        e("a_inferred", "calls", "a_repo_find"),
+        e("a_explicit", "calls", "a_repo_find"),
+        // (the first overload the arguments do not rule out)
+        e("a_bystring", "calls", "a_repo_find"),
+        e("a_byboth", "calls", "a_other_find"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("a_aliased", "calls", "a_other_find"),
+        e("a_boxed", "calls", "a_other_find"),
+        e("a_callback", "calls", "a_other_find"),
+        e("a_handle", "calls", "a_other_find"),
+        e("a_tupled", "calls", "a_repo_find"),
+        e("a_made", "calls", "a_other_find"),
+        e("a_inferred", "calls", "a_other_find"),
+        e("a_explicit", "calls", "a_other_find"),
+        e("a_bystring", "calls", "a_other_find"),
+        e("a_byboth", "calls", "a_repo_find"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+#[test]
+fn typescript_umd_global_namespace() {
+    let got = id_edges(
+        "ts-umd",
+        &[
+            (
+                "lib.d.ts",
+                r##"export declare function f(): number;
+
+export as namespace Lib;
+"##,
+            ),
+            (
+                "other.ts",
+                r##"export function f(): number {
+  return 2
+}
+"##,
+            ),
+            (
+                "script.ts",
+                r##"function run(): number {
+  return Lib.f()
+}
+"##,
+            ),
+        ],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    let want = e("script_run", "calls", "lib_d_f");
+    assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    assert!(!got.contains(&e("script_run", "calls", "other_f")));
+}

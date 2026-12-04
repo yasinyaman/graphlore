@@ -2682,7 +2682,16 @@ impl<'a> Project<'a> {
                     Some((r, conf))
                 } else if let Some((t, declared)) = k
                     .is_callable()
-                    .then(|| self.go_explicit_result(f, d, r, path).or_else(|| self.return_type(r)))
+                    .then(|| {
+                        self.go_explicit_result(f, d, r, path)
+                            .or_else(|| self.ecma_overload_result(f, d, r, path))
+                            .or_else(|| {
+                                (self.family[r.0] == Some(Family::Ecma))
+                                    .then(|| self.csharp_inferred_result(f, d, r, path))
+                                    .flatten()
+                            })
+                            .or_else(|| self.return_type(r))
+                    })
                     .flatten()
                 {
                     // a call of a function whose result is a project type
@@ -4198,7 +4207,9 @@ impl<'a> Project<'a> {
         c: DefRef,
         path: &[String],
     ) -> Option<(DefRef, bool)> {
-        if self.family[c.0] != Some(Family::Go) || path.last().is_none_or(|p| p != "()") {
+        let ecma = self.family[c.0] == Some(Family::Ecma);
+        if !(ecma || self.family[c.0] == Some(Family::Go)) || path.last().is_none_or(|p| p != "()")
+        {
             return None;
         }
         let given = self.cur.borrow().and_then(|(cf, ri)| {
@@ -4210,7 +4221,106 @@ impl<'a> Project<'a> {
         if returned.len() != 1 || !self.def(c).type_params.contains(&returned[0]) {
             return None;
         }
+        // (TS `make<Repo>()`: the first type argument stands for the first
+        // type parameter only)
+        if ecma && self.def(c).type_params.first() != Some(&returned[0]) {
+            return None;
+        }
         self.type_of_path(f, d, &given, true).map(|t| (t, true))
+    }
+
+    /// TS overload signatures (`function pick(x: string): Repo;` before the
+    /// implementation): the first whose parameters the call's arguments do
+    /// not rule out gives the result (the checker's `chooseOverload`).
+    fn ecma_overload_result(
+        &self,
+        f: usize,
+        d: Option<usize>,
+        c: DefRef,
+        path: &[String],
+    ) -> Option<(DefRef, bool)> {
+        if self.family[c.0] != Some(Family::Ecma) || path.last().is_none_or(|p| p != "()") {
+            return None;
+        }
+        let decl = self.files.decl(c.0);
+        if !matches!(decl.lang(), Some(crate::lang::Lang::TypeScript | crate::lang::Lang::Tsx)) {
+            return None;
+        }
+        let defs = decl.defs();
+        let own = &defs[c.1];
+        // (the last of them is the implementation, which no caller sees)
+        let mut sigs: Vec<usize> = (0..defs.len())
+            .filter(|&x| {
+                defs[x].name == own.name
+                    && defs[x].parent == own.parent
+                    && defs[x].kind.is_callable()
+            })
+            .collect();
+        sigs.pop();
+        if sigs.len() < 2 {
+            return None;
+        }
+        let invoked = &path[..path.len() - 1];
+        let at =
+            self.cur.borrow().and_then(|(cf, ri)| (cf == f).then(|| self.files[f].refs[ri].byte));
+        let call = self.files[f]
+            .refs
+            .iter()
+            .find(|r| r.path == invoked && r.args.is_some() && Some(r.byte) == at)?
+            .clone();
+        // a parameter's written type, as the alternatives of its union
+        let alts = |w: &str| -> Vec<String> {
+            w.trim().trim_start_matches(':').split('|').map(|a| a.trim().to_string()).collect()
+        };
+        // what an argument's type is written as, where the source says
+        let arg_alts = |a: &crate::facts::Arg| -> Option<Vec<String>> {
+            use crate::facts::Arg;
+            match a {
+                Arg::Str => Some(vec!["string".into()]),
+                Arg::Num | Arg::Int => Some(vec!["number".into()]),
+                Arg::Bool => Some(vec!["boolean".into()]),
+                Arg::Path(p) if p.len() == 1 => {
+                    let ds = self.files.decl(f).defs();
+                    let mut cur = d;
+                    while let Some(x) = cur {
+                        if let Some(q) = ds[x].plist.iter().find(|q| q.name == p[0]) {
+                            return (!q.written.is_empty()).then(|| alts(&q.written));
+                        }
+                        cur = ds[x].parent;
+                    }
+                    None
+                }
+                _ => None,
+            }
+        };
+        const OPEN: &[&str] = &["any", "unknown"];
+        let fits = |sig: usize| -> bool {
+            let plist = &defs[sig].plist;
+            if call.args.is_some_and(|n| usize::from(n) > plist.len())
+                && !plist.iter().any(|q| q.variadic)
+            {
+                return false;
+            }
+            call.hints.iter().zip(plist).all(|(h, q)| {
+                let Some(given) = arg_alts(&h.kind) else { return true };
+                let wanted = alts(&q.written);
+                if q.written.is_empty() || wanted.iter().any(|w| OPEN.contains(&w.as_str())) {
+                    return true;
+                }
+                // (only primitives are compared: a literal type, a type
+                // parameter or a project type says nothing here)
+                const PRIMITIVE: &[&str] = &["string", "number", "boolean", "bigint", "symbol"];
+                if !given.iter().all(|g| PRIMITIVE.contains(&g.as_str())) {
+                    return true;
+                }
+                if !wanted.iter().all(|w| PRIMITIVE.contains(&w.as_str())) {
+                    return true;
+                }
+                given.iter().all(|g| wanted.contains(g))
+            })
+        };
+        let sig = sigs.into_iter().find(|&x| fits(x))?;
+        self.return_type((c.0, sig))
     }
 
     /// C# `Id(new Item())` / `First(list)`: infer a returned method type
@@ -4223,7 +4333,10 @@ impl<'a> Project<'a> {
         c: DefRef,
         path: &[String],
     ) -> Option<(DefRef, bool)> {
-        if self.family[c.0] != Some(Family::CSharp) || path.last().is_none_or(|p| p != "()") {
+        let ecma = self.family[c.0] == Some(Family::Ecma);
+        if !(ecma || self.family[c.0] == Some(Family::CSharp))
+            || path.last().is_none_or(|p| p != "()")
+        {
             return None;
         }
         let returned = self.return_path(c)?;
@@ -4232,16 +4345,39 @@ impl<'a> Project<'a> {
             return None;
         }
         // The outer chain reference carries no argument hints; the invocation
-        // reference for this segment does.
+        // reference for this segment does (in TS, the one written where the
+        // use being resolved starts)
         let invoked = &path[..path.len() - 1];
-        let call = self.files[f].refs.iter().find(|r| r.path == invoked && !r.hints.is_empty())?;
+        let at =
+            self.cur.borrow().and_then(|(cf, ri)| (cf == f).then(|| self.files[f].refs[ri].byte));
+        let refs = &self.files[f].refs;
+        let call = refs
+            .iter()
+            .find(|r| ecma && r.path == invoked && !r.hints.is_empty() && Some(r.byte) == at)
+            .or_else(|| refs.iter().find(|r| r.path == invoked && !r.hints.is_empty()))?;
         for (i, p) in self.def(c).plist.iter().enumerate() {
             let Some(crate::facts::Arg::Path(given)) = call.hints.get(i).map(|a| &a.kind) else {
                 continue;
             };
-            let found = if p.written.trim() == param {
+            // (a TS parameter's text is its annotation, `:` and all)
+            let written =
+                if ecma { p.written.trim().trim_start_matches(':') } else { p.written.trim() };
+            let found = if written == param {
                 self.value_type_of(f, d, given)
-            } else if p.written.contains(param) {
+            } else if ecma {
+                let elem = [
+                    format!("{param}[]"),
+                    format!("Array<{param}>"),
+                    format!("ReadonlyArray<{param}>"),
+                    format!("Iterable<{param}>"),
+                    format!("readonly{param}[]"),
+                ];
+                if elem.iter().any(|e| e == written) {
+                    self.elem_of(f, d, given).map(|(t, _)| t)
+                } else {
+                    None
+                }
+            } else if written.contains(param.as_str()) {
                 self.elem_of(f, d, given).map(|(t, _)| t)
             } else {
                 None
@@ -4326,7 +4462,19 @@ impl<'a> Project<'a> {
     /// []*node`), which has methods of its own.
     fn is_type_like(&self, t: DefRef) -> bool {
         let k = self.def(t).kind;
-        k.is_class_like() || (k == DefKind::TypeAlias && self.family[t.0] == Some(Family::Go))
+        k.is_class_like()
+            || (k == DefKind::TypeAlias && self.family[t.0] == Some(Family::Go))
+            || self.ecma_object_alias(t)
+    }
+
+    /// A TypeScript alias of an object type (`type Box<T> = { value: T }`,
+    /// `type Repos = { [K in 'a' | 'b']: Repo }`): a type whose members are
+    /// the properties written in it, as an interface's are.
+    fn ecma_object_alias(&self, t: DefRef) -> bool {
+        let d = self.def(t);
+        d.kind == DefKind::TypeAlias
+            && d.declared_type.is_none()
+            && self.family[t.0] == Some(Family::Ecma)
     }
 
     /// A C# parameter or local of a delegate declared by the project. A bare
@@ -4731,7 +4879,15 @@ impl<'a> Project<'a> {
         } else {
             t
         };
-        let conf = if l.declared { Confidence::Extracted } else { Confidence::Inferred };
+        // (TS contextual typing: the type the callee or the object's type
+        // writes for the parameter, as sure as a written one)
+        let contextual = self.family[f] == Some(Family::Ecma)
+            && l.path.last().is_some_and(|s| {
+                crate::refs::lambda_param_index(s).is_some()
+                    || crate::refs::method_param_index(s).is_some()
+            });
+        let conf =
+            if l.declared || contextual { Confidence::Extracted } else { Confidence::Inferred };
         Some((t, conf))
     }
 
@@ -7427,6 +7583,11 @@ impl<'a> Project<'a> {
                     if let Some(d) = self.best(all) {
                         return Some(Target::Def(d));
                     }
+                    // TS `export as namespace Lib;`: a global name of the
+                    // module that writes it, whose members are its exports
+                    if self.family[c.0] == Some(Family::Ecma) && d.global && depth > 0 {
+                        return self.member(&Target::Module(vec![c.0]), name, depth - 1);
+                    }
                     if self.family[c.0] == Some(Family::Rust) {
                         // (no scope yet while the scopes are being built: an
                         // import's own path is walked then, as for a file)
@@ -7604,7 +7765,7 @@ impl<'a> Project<'a> {
         let mut cur = d;
         while let Some(x) = cur {
             let def = &defs[x];
-            if def.kind.is_class_like() {
+            if def.kind.is_class_like() || self.ecma_object_alias((f, x)) {
                 return Some((f, x));
             }
             if def.kind == DefKind::Extension {
@@ -9489,6 +9650,19 @@ impl<'a> Project<'a> {
                 binds = None;
                 continue;
             }
+            // TS `const h: Handler = { handle(r) { … } }`: `r` is the
+            // parameter of the type's member `handle`
+            if let Some((name, j)) = crate::refs::method_param_index(seg) {
+                let Target::Def(c) = t else { return None };
+                let m = self.class_member(c, name, 4).filter(|m| self.def(*m).kind.is_callable());
+                let p = m.and_then(|m| {
+                    let p = self.def(m).plist.get(j).filter(|p| !p.ty.is_empty())?;
+                    self.type_of_path(m.0, Some(m.1), &p.ty, true)
+                });
+                t = Target::Def(p.filter(|x| self.is_type_like(*x))?);
+                binds = None;
+                continue;
+            }
             // Java `Handler h = r -> r.find()`: `r` is the parameter of the
             // one abstract method of the functional interface
             if let Some(j) = crate::refs::functional_param_index(seg) {
@@ -9983,7 +10157,8 @@ impl<'a> Project<'a> {
                         let called_path: Vec<String> =
                             std::iter::once(head).chain(rest[..=i].iter()).cloned().collect();
                         if let Some((r, declared)) = self
-                            .csharp_inferred_result(f, d, c, &called_path)
+                            .ecma_overload_result(f, d, c, &called_path)
+                            .or_else(|| self.csharp_inferred_result(f, d, c, &called_path))
                             .or_else(|| self.go_explicit_result(f, d, c, &called_path))
                             .or_else(|| self.return_type(c))
                         {
@@ -10349,7 +10524,8 @@ impl<'a> Project<'a> {
                             }
                         }
                     }
-                    if !self.def(c).kind.is_class_like() || i + 1 == rest.len() {
+                    let object_alias = self.ecma_object_alias(c);
+                    if !(self.def(c).kind.is_class_like() || object_alias) || i + 1 == rest.len() {
                         return None;
                     }
                     if let Some((ft, nested)) = self.bound_field(binds.as_ref(), c, seg) {
@@ -10358,7 +10534,17 @@ impl<'a> Project<'a> {
                         t = Target::Def(ft);
                         continue;
                     }
-                    let (ft, cf) = self.field_type(c, seg, 3)?;
+                    // TS `r.a` of `{ [K in 'a' | 'b']: Repo }` (or of an index
+                    // signature): a property no member names is what the
+                    // signature gives
+                    let signed = || {
+                        (self.family[c.0] == Some(Family::Ecma))
+                            .then_some(self.def(c).elem.as_ref())
+                            .flatten()
+                            .and_then(|e| self.type_of_path(c.0, self.def(c).parent, e, true))
+                            .map(|x| (x, Confidence::Extracted))
+                    };
+                    let (ft, cf) = self.field_type(c, seg, 3).or_else(signed)?;
                     conf = conf.max(cf);
                     sealed = self.member_sealed(c, seg, None) && !opened_after(i + 1);
                     binds = None;
@@ -10458,7 +10644,8 @@ impl<'a> Project<'a> {
     ) -> Option<Binds> {
         let def = self.def(owner);
         if !(def.kind.is_class_like()
-            || (def.kind == DefKind::TypeAlias && self.family[owner.0] == Some(Family::CSharp)))
+            || (def.kind == DefKind::TypeAlias && self.family[owner.0] == Some(Family::CSharp))
+            || self.ecma_object_alias(owner))
             || def.type_params.is_empty()
             || args.len() > def.type_params.len()
         {
@@ -11930,6 +12117,22 @@ impl<'a> Project<'a> {
         let typed = |path: &[String], file: usize, scope: Option<usize>| {
             self.type_of_path(file, scope, path, true).filter(|t| self.def(*t).kind.is_class_like())
         };
+        // TS `cb: (r: Repo) => void`: the function type's own parameter
+        if self.family[c.0] == Some(Family::Ecma) {
+            if let Some(ps) = crate::refs::ts_function_type_params(written) {
+                let p = ps.get(j).filter(|p| !p.is_empty())?;
+                return typed(p, c.0, Some(c.1));
+            }
+            // (an alias of a function type, an interface with a call
+            // signature: its parameter, as written there)
+            let d = self.type_of_path(c.0, Some(c.1), &param.ty, true)?;
+            let dd = self.def(d);
+            let p = match dd.kind {
+                DefKind::TypeAlias | DefKind::Interface => dd.plist.get(j)?,
+                _ => return None,
+            };
+            return typed(&p.ty, d.0, Some(d.1));
+        }
         let (bare, args) = crate::refs::split_generic(written);
         let java = self.files.decl(c.0).lang() == Some(Lang::Java);
         if !args.is_empty() {

@@ -2933,6 +2933,10 @@ fn ts_aliased(v: Node, src: &[u8]) -> Option<Vec<String>> {
 
 /// Whether a TypeScript declaration is written in `declare global { … }`.
 fn in_declare_global(n: Node) -> bool {
+    // `export as namespace Lib;` (a UMD module's global name)
+    if is_umd_global(n) {
+        return true;
+    }
     let mut cur = n.parent();
     while let Some(p) = cur {
         if p.kind_str() == "ambient_declaration" {
@@ -2944,6 +2948,16 @@ fn in_declare_global(n: Node) -> bool {
         cur = p.parent();
     }
     false
+}
+
+/// The name of TS `export as namespace Lib;`: the global name a UMD module
+/// is known by in scripts.
+pub fn is_umd_global(n: Node) -> bool {
+    n.kind_str() == "identifier"
+        && n.parent().is_some_and(|p| {
+            p.kind_str() == "export_statement"
+                && crate::generic::all_kids(p).iter().any(|c| c.kind_str() == "namespace")
+        })
 }
 
 /// The lines of the block a TypeScript declaration is written in, when that
@@ -3438,6 +3452,24 @@ fn rust_path_targs(n: Node, src: &[u8]) -> Vec<String> {
         Some(p) if p.kind_str() == "generic_type" => rust_targ_names(p, src),
         _ => Vec::new(),
     }
+}
+
+/// TS `make<Repo>()`: the path of its first explicit type argument. On
+/// `make<Repo>().find()`, the outer reference carries it too, as Go's does.
+fn ts_path_targs(n: Node, src: &[u8]) -> Vec<String> {
+    if let Some(list) = n.by_field("type_arguments") {
+        return kids(list)
+            .into_iter()
+            .find(|c| c.is_named())
+            .and_then(|t| path_of(t, src))
+            .unwrap_or_default();
+    }
+    n.by_field("function")
+        .filter(|f| f.kind_str() == "member_expression")
+        .and_then(|f| f.by_field("object"))
+        .filter(|o| o.kind_str() == "call_expression")
+        .map(|o| ts_path_targs(o, src))
+        .unwrap_or_default()
 }
 
 /// Go `Zero[Item]()`: the path of its first explicit type argument. On
@@ -4724,6 +4756,16 @@ fn locals_of(n: Node, src: &[u8], in_params: bool) -> Vec<(String, Vec<String>, 
             })
             .flatten();
         let ty = looked.or(ty);
+        // TypeScript `t: [Repo, Other]`: a tuple is none of its elements'
+        // types (`t[0]` is read through the tuple, `object_literals`)
+        let tuple = ts
+            && n.by_field("type").is_some_and(|t| {
+                kids(t)
+                    .into_iter()
+                    .find(|c| c.is_named())
+                    .is_some_and(|c| c.kind_str() == "tuple_type")
+            });
+        let ty = if tuple { Some(Vec::new()) } else { ty };
         // TypeScript `r = new Repo()`: what its default value is
         let written = ty.is_some() && !query;
         let ty = ty.or_else(|| {
@@ -4731,6 +4773,12 @@ fn locals_of(n: Node, src: &[u8], in_params: bool) -> Vec<(String, Vec<String>, 
                 .flatten()
                 .filter(|p| p.first().is_some_and(|h| h != UNKNOWN))
         });
+        // TypeScript `const h: Handler = { handle(r) { … } }`: an untyped
+        // parameter of a method of an object literal written for a type is
+        // that type's method's parameter (contextual typing)
+        let contextual = ty.is_none() && ts && n.by_field("value").is_none();
+        let ty = ty.or_else(|| contextual.then(|| ts_contextual_method_param(n, src)).flatten());
+        let contextual = contextual && ty.is_some();
         // an untyped parameter still shadows outer names (path left empty)
         let ty = ty.or_else(|| Some(Vec::new()));
         if let Some(ty) = ty {
@@ -4766,7 +4814,7 @@ fn locals_of(n: Node, src: &[u8], in_params: bool) -> Vec<(String, Vec<String>, 
                     "accessibility_modifier" | "visibility_modifier" | "readonly"
                 ) || (c.kind_str() == "binding_pattern_kind")
             }) || matches!(k, "property_promotion_parameter" | "class_parameter");
-            let declared = written || (ty.is_empty() && !query);
+            let declared = (written || (ty.is_empty() && !query)) && !contextual;
             for name in names {
                 if name != "self" && name != "this" {
                     out.push((name, ty.clone(), declared, field));
@@ -4925,7 +4973,12 @@ fn locals_of(n: Node, src: &[u8], in_params: bool) -> Vec<(String, Vec<String>, 
                     // (not one a module is bound to: `const m = await
                     // import('./m.js')`, `const x = require('m')`)
                     _ => {
+                        // (nor one a class expression is bound to: `const
+                        // Maker = class { … }` is the class `Maker`)
                         let bound = value.is_some_and(|v| {
+                            if v.kind_str() == "class" && v.by_field("name").is_none() {
+                                return true;
+                            }
                             let t = text(v, src);
                             t.contains("import(") || t.contains("require(")
                         });
@@ -4947,10 +5000,9 @@ fn locals_of(n: Node, src: &[u8], in_params: bool) -> Vec<(String, Vec<String>, 
             // (TypeScript `interface Opts { repo?: Repo }`: a field of the
             // interface; an object type written elsewhere has no owner)
             if k == "property_signature"
-                && !n
-                    .parent()
-                    .and_then(|b| b.parent())
-                    .is_some_and(|i| i.kind_str() == "interface_declaration")
+                && !n.parent().and_then(|b| b.parent()).is_some_and(|i| {
+                    matches!(i.kind_str(), "interface_declaration" | "type_alias_declaration")
+                })
             {
                 return out;
             }
@@ -6001,11 +6053,24 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     facts.defs[di].written_head = Some("this".to_string());
                 }
                 // `interface Dict { [key: string]: Repo }`: what an index gives
-                if matches!(n.kind_str(), "interface_declaration" | "class_declaration") {
-                    let sig = n.by_field("body").and_then(|b| {
+                // (`type Repos = { [K in 'a' | 'b']: Repo }`: a mapped type's
+                // members are all of its type, as an index signature's are)
+                if matches!(
+                    n.kind_str(),
+                    "interface_declaration" | "class_declaration" | "type_alias_declaration"
+                ) {
+                    let body = if n.kind_str() == "type_alias_declaration" {
+                        n.by_field("value").filter(|v| v.kind_str() == "object_type")
+                    } else {
+                        n.by_field("body")
+                    };
+                    let sig = body.and_then(|b| {
                         kids(b).into_iter().find(|c| {
                             c.kind_str() == "index_signature"
-                                && !kids(*c).iter().any(|x| x.kind_str() == "mapped_type_clause")
+                                && (n.kind_str() == "type_alias_declaration"
+                                    || !kids(*c)
+                                        .iter()
+                                        .any(|x| x.kind_str() == "mapped_type_clause"))
                         })
                     });
                     if let Some(t) = sig.and_then(|s| s.by_field("type")) {
@@ -6040,6 +6105,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                         | crate::lang::Lang::Tsx
                 )
             ) && n.kind_str() == "class"
+                && n.by_field("name").is_some()
             {
                 facts.defs[di].scope_lines = Some((
                     line(n),
@@ -6924,6 +6990,23 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     }
                 }
             }
+            // TS `each((r) => r.find())` of `each(cb: (r: Repo) => void)`:
+            // an untyped parameter of a function passed to a call is the
+            // parameter of the function type the callee declares there
+            // (contextual typing, the handbook's "Contextual Typing")
+            if matches!(facts.lang, Some(crate::lang::Lang::TypeScript | crate::lang::Lang::Tsx))
+                && matches!(n.kind_str(), "function_expression" | "arrow_function" | "function")
+                && params.iter().any(|(_, path, _)| path.is_empty())
+            {
+                if let Some(types) = ts_callback_types(&anc, n, src) {
+                    for (j, p) in params.iter_mut().enumerate() {
+                        if let Some(t) = types.get(j).filter(|_| p.1.is_empty()) {
+                            p.1 = t.clone();
+                            p.2 = false;
+                        }
+                    }
+                }
+            }
             // (C#: a single `_` is a parameter; two or more are discards)
             let sole_discard = facts.lang == Some(crate::lang::Lang::CSharp) && params.len() == 1;
             params.retain(|(name, ..)| name != "_" || sole_discard);
@@ -7649,6 +7732,13 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     && crate::parse::current() == Some(crate::lang::Lang::Go)
                 {
                     r.path_targs = go_path_targs(n, src);
+                } else if n.kind_str() == "call_expression"
+                    && matches!(
+                        crate::parse::current(),
+                        Some(crate::lang::Lang::TypeScript | crate::lang::Lang::Tsx)
+                    )
+                {
+                    r.path_targs = ts_path_targs(n, src);
                 }
             }
             // functions handed over as values: `MockTransport(app)`,
@@ -8483,8 +8573,31 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         if !literals.is_empty() {
             // (a property read with nothing after it is the literal's own:
             // only what is asked of it is the value's)
+            // `t[0]` of a tuple: the index is the key (`#0`)
+            let tuples = literals
+                .iter()
+                .any(|l| l.entries.first().is_some_and(|(k, _)| k.as_deref() == Some("#0")));
+            let indexed = |path: &[String], byte: usize| -> Option<Vec<String>> {
+                if !tuples || path.get(1).is_none_or(|s| s != ELEMENT) {
+                    return None;
+                }
+                let id = root.descendant_for_byte_range(byte, byte)?;
+                if id.kind_str() != "identifier" || text(id, src) != path[0] {
+                    return None;
+                }
+                let sub = id.parent().filter(|s| {
+                    s.kind_str() == "subscript_expression"
+                        && s.by_field("object").is_some_and(|o| o.id() == id.id())
+                })?;
+                let index = sub.by_field("index").filter(|i| i.kind_str() == "number")?;
+                let mut p = path.to_vec();
+                p[1] = format!("#{}", text(index, src));
+                Some(p)
+            };
             for r in refs.iter_mut().filter(|r| r.path.len() >= 2) {
-                if let Some(p) = through_literal(&literals, &r.path, r.byte, r.path.len() == 2) {
+                let keyed = indexed(&r.path, r.byte);
+                let path = keyed.as_deref().unwrap_or(&r.path);
+                if let Some(p) = through_literal(&literals, path, r.byte, r.path.len() == 2) {
                     r.path = p;
                 }
             }
@@ -8684,6 +8797,39 @@ fn object_literals(root: Node, src: &[u8]) -> Vec<ObjectLiteral> {
                 out.push(ObjectLiteral {
                     name: Some((text(pname, src), n.end_byte(), body.end_byte())),
                     entries: vec![(None, Some(vec![text(x, src)]))],
+                    methods: Vec::new(),
+                });
+                continue;
+            }
+        }
+        // `t: [Repo, Other]`: `t[0]` is an instance of the first element's
+        // type (the entries are keyed `#0`, `#1`, …)
+        if matches!(n.kind_str(), "required_parameter" | "optional_parameter") {
+            let pname = n.by_field("pattern").filter(|p| p.kind_str() == "identifier");
+            let ty = n
+                .by_field("type")
+                .and_then(|t| kids(t).into_iter().find(|c| c.is_named()))
+                .filter(|t| t.kind_str() == "tuple_type");
+            let body = n.parent().and_then(|ps| ps.parent());
+            if let (Some(pname), Some(ty), Some(body)) = (pname, ty, body) {
+                let entries = kids(ty)
+                    .into_iter()
+                    .filter(|c| c.is_named() && !is_comment(c))
+                    .enumerate()
+                    .map(|(i, c)| {
+                        let path = (!matches!(c.kind_str(), "rest_type" | "optional_type"))
+                            .then(|| first_type(c, src))
+                            .flatten()
+                            .map(|mut t| {
+                                t.push("()".to_string());
+                                t
+                            });
+                        (Some(format!("#{i}")), path)
+                    })
+                    .collect();
+                out.push(ObjectLiteral {
+                    name: Some((text(pname, src), n.end_byte(), body.end_byte())),
+                    entries,
                     methods: Vec::new(),
                 });
                 continue;
@@ -10267,6 +10413,148 @@ pub fn lambda_param(i: usize, j: usize) -> String {
 }
 
 /// Which argument and which of its parameters a `lambda_param` segment names.
+/// The paths of a TypeScript function's parameters where it is passed to a
+/// call (`each((r) => …)`): the callee's path and `[λi.j]`, the `j`th
+/// parameter of the function type the callee's `i`th parameter is written as.
+fn ts_callback_types(anc: &[Node], n: Node, src: &[u8]) -> Option<Vec<Vec<String>>> {
+    let mut up = anc.iter().rev().skip_while(|a| a.kind_str() == "parenthesized_expression");
+    let list = up.next().filter(|l| l.kind_str() == "arguments")?;
+    let call =
+        up.next().filter(|c| matches!(c.kind_str(), "call_expression" | "new_expression"))?;
+    let at = kids(*list)
+        .into_iter()
+        .filter(|c| !is_comment(c) && !matches!(c.kind_str(), "(" | ")" | ","))
+        .position(|c| c.start_byte() <= n.start_byte() && n.end_byte() <= c.end_byte())?;
+    let target = call.by_field("function").or_else(|| call.by_field("constructor"))?;
+    let callee = path_of(target, src).filter(|p| !p.iter().any(|s| s == UNKNOWN))?;
+    let count = closure_params(n, src).len();
+    Some(
+        (0..count)
+            .map(|j| {
+                let mut p = callee.clone();
+                p.push(lambda_param(at, j));
+                p
+            })
+            .collect(),
+    )
+}
+
+/// The parameter types a TypeScript function type is written with (`(r:
+/// Repo, n?: number) => void`: `Repo`, `number`), by position; an untyped
+/// one is empty.
+pub fn ts_function_type_params(written: &str) -> Option<Vec<Vec<String>>> {
+    // (a parameter's written type is its annotation, `:` and all)
+    let w = written.trim().trim_start_matches(':').trim_start();
+    let open = w.find('(')?;
+    if !w[..open].trim().is_empty() && !w[..open].trim().starts_with('<') {
+        return None;
+    }
+    let mut depth = 0i32;
+    let mut close = None;
+    for (i, ch) in w.char_indices().skip(open) {
+        match ch {
+            '(' | '<' | '[' | '{' => depth += 1,
+            ')' | '>' | ']' | '}' => {
+                if ch == '>' && w[..i].ends_with('=') {
+                    continue;
+                }
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(i);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let close = close?;
+    if !w[close + 1..].trim_start().starts_with("=>") {
+        return None;
+    }
+    let inner = &w[open + 1..close];
+    let mut parts = Vec::new();
+    let (mut depth, mut start) = (0i32, 0);
+    for (i, ch) in inner.char_indices() {
+        match ch {
+            '(' | '<' | '[' | '{' => depth += 1,
+            ')' | '>' | ']' | '}' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(&inner[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    if !inner[start..].trim().is_empty() {
+        parts.push(&inner[start..]);
+    }
+    Some(
+        parts
+            .into_iter()
+            .map(|p| {
+                let ty = p.split_once(':').map(|(_, t)| t.trim()).unwrap_or("");
+                let head = ty.split(['<', '[', '|', '&', ' ']).next().unwrap_or("").trim();
+                if head.is_empty()
+                    || !head
+                        .chars()
+                        .all(|c| c.is_alphanumeric() || c == '_' || c == '$' || c == '.')
+                {
+                    Vec::new()
+                } else {
+                    head.split('.').map(str::to_string).collect()
+                }
+            })
+            .collect(),
+    )
+}
+
+/// The path of an untyped parameter of a method written in a TypeScript
+/// object literal whose type is declared (`const h: Handler = { handle(r) {
+/// … } }`): the type and `[p.handle.j]`, the `j`th parameter of its member
+/// `handle`. Only the parameter's few ancestors are climbed.
+fn ts_contextual_method_param(n: Node, src: &[u8]) -> Option<Vec<String>> {
+    let list = n.parent().filter(|l| l.kind_str() == "formal_parameters")?;
+    let j = kids(list)
+        .into_iter()
+        .filter(|c| c.kind_str().ends_with("parameter"))
+        .position(|c| c.id() == n.id())?;
+    let method = list.parent()?;
+    let (name, object) = match method.kind_str() {
+        "method_definition" => (text(method.by_field("name")?, src), method.parent()?),
+        // `{ handle: (r) => … }`, `{ handle: function (r) { … } }`
+        "arrow_function" | "function_expression" | "function" => {
+            let pair = method.parent().filter(|p| p.kind_str() == "pair")?;
+            (text(pair.by_field("key")?, src), pair.parent()?)
+        }
+        _ => return None,
+    };
+    if object.kind_str() != "object" {
+        return None;
+    }
+    let mut holder = object.parent()?;
+    while matches!(holder.kind_str(), "parenthesized_expression" | "satisfies_expression") {
+        holder = holder.parent()?;
+    }
+    let written = match holder.kind_str() {
+        "variable_declarator" | "public_field_definition" => holder.by_field("type"),
+        _ => None,
+    }?;
+    let mut p = first_type(written, src)?;
+    p.push(method_param(&name, j));
+    Some(p)
+}
+
+/// The `j`th parameter of member `name` of the type before it (`[p.name.j]`).
+pub fn method_param(name: &str, j: usize) -> String {
+    format!("[p.{name}.{j}]")
+}
+
+/// The member and parameter a `method_param` segment names.
+pub fn method_param_index(seg: &str) -> Option<(&str, usize)> {
+    let (name, j) = seg.strip_prefix("[p.")?.strip_suffix(']')?.rsplit_once('.')?;
+    Some((name, j.parse().ok()?))
+}
+
 pub fn lambda_param_index(seg: &str) -> Option<(usize, usize)> {
     let (i, j) = seg.strip_prefix("[λ")?.strip_suffix(']')?.split_once('.')?;
     Some((i.parse().ok()?, j.parse().ok()?))
