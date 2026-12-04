@@ -2653,7 +2653,8 @@ roadmap below, release B).
      `graphify-out/`, `.graphify_labels.json` and `GRAPHIFY_*` fallbacks.
 
    graphify stays a tool of the benchmarks only (`compare_engines.py`,
-   `verify_graphify.py`, `polyglot.py --engine graphify`), never a dependency.
+   `verify_graphify.py`), never a dependency. `polyglot.py` audits the native
+   graphs alone: graphlore's tools no longer read the graphs graphify built.
 
 ### After graphify
 

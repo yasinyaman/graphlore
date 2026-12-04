@@ -12,7 +12,18 @@ Back to the [README](../README.md) · [Benchmark](benchmark.md) ·
 
 Measured 2026-11-15 with graphlore 0.6.0, graphify
 0.9.109, tree-sitter-language-pack 1.25.0, semble 0.7.3,
-Python 3.13.18. Results: [`benchmarks/results-polyglot.json`](../benchmarks/results-polyglot.json).
+Python 3.13.18, on the graphs graphify built.
+
+[`benchmarks/results-polyglot.json`](../benchmarks/results-polyglot.json), the
+file `--baseline` is given, is a later measurement and **of the native
+engine's graphs**: the first set of 31, 2026-12-04, graphlore 0.9.0,
+graphlore-engine 0.5.82 built from `engine/`, tree-sitter-language-pack
+1.25.0, Python 3.13.18, with `graphlore_locate` on the built-in index (no
+semble, no `[embed]`). It holds 22 findings: the `GRAPH-ORPHAN-NODES` note in
+20 repositories, guzzle's `UNREFERENCED-LISTS-A-TEST` and a `graphlore_build`
+of retrofit over the five-second mark. The last result on graphify's graphs
+(2026-11-23, graphlore 0.7.0, graphify 0.9.111, 55 findings) is that file
+before release C, in the repository's history.
 
 ## In short
 
@@ -68,11 +79,19 @@ python benchmarks/polyglot.py --setup --root /tmp/polyglot      # clone the pinn
 python benchmarks/polyglot.py --root /tmp/polyglot --json out.json --baseline benchmarks/results-polyglot.json
 ```
 
-Graphs are built with `graphify update .`: local AST extraction, clustering
-included, no API key. With `--engine native` (and `--rebuild`) the audit runs
-on the graphs graphlore's [native engine](native-engine.md) builds into
-`graphlore-native/` instead (`--setup --engine native` clones and builds
-those, without graphify); its results are in
+Graphs are built by graphlore's [native engine](native-engine.md) into
+`graphlore-native/` in each clone: no API key, nothing but the sources read.
+A graph is built when it is missing or another version of the engine built
+it, and `--rebuild` builds them all again. `--baseline` marks a finding new or
+gone only in a repository both runs hold, and names the repositories only one
+of them has.
+
+Until release C the audit ran on the graphs `graphify update .` built, with
+the native graphs as a second run (`--engine native`); graphlore no longer
+reads graphify's graphs, so the native engine's are the only ones audited and
+`--engine` has that one choice. **The tables and findings on this page are
+those earlier runs on graphify's graphs**, kept as the record of what the
+audit found and what was fixed; the first run on native graphs is in
 [the native engine page](native-engine.md#the-polyglot-audit-on-native-graphs).
 
 | Language | Repository | Commit | Nodes | Edges | Definitions |

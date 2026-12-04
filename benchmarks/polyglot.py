@@ -12,8 +12,10 @@ tools, or a comparison against a crude per-language oracle (a regex that knows
 what a route, an import or a test looks like in that language) that turns a
 silently empty answer into a finding.
 
-Setup (one venv with graphlore[treesitter,semble] and graphifyy; no API key —
-`graphify update` is a local AST build):
+Setup (one venv with graphlore[dev,treesitter] and the native engine built from
+engine/, `maturin build -m engine/Cargo.toml --release`; no API key, the engine
+reads the sources and nothing else). It clones the pinned commits and builds
+each graph into graphlore-native/:
 
   python benchmarks/polyglot.py --setup --root /tmp/polyglot
 
@@ -23,13 +25,19 @@ Run:
   python benchmarks/polyglot.py --root /tmp/polyglot --only go,rust --tools routes,fetch
   python benchmarks/polyglot.py --root /tmp/polyglot --baseline benchmarks/results-polyglot.json
   python benchmarks/polyglot.py --root /tmp/polyglot --set 2      # only the second 14 repositories
+  python benchmarks/polyglot.py --root /tmp/polyglot --rebuild    # build every graph again first
+
+A graph is built when it is missing or another version of the engine built it.
+Until release C the audit also ran on the graphs `graphify update .` built;
+graphlore no longer reads those, and `--engine` has the one choice `native`.
+`--baseline` compares the repositories both runs hold and names the others.
 
 The read-only battery runs against the clone itself and is checked to leave
 graph.json and the working tree untouched. Everything that writes (edits for
 freshness/diff, prune, build, set_labels, label_communities) runs on a throwaway
 copy. Findings are grouped by id; `kind` says whose they are: bug / convention
 (graphlore), gap (a language or framework graphlore does not cover), upstream
-(the graph the extractor built: graphify, or the native engine), perf.
+(the graph the native engine built), perf.
 """
 from __future__ import annotations
 
@@ -283,15 +291,15 @@ def _reset(project_dir: Path) -> None:
     s._TS_PARSERS.clear()
 
 
-def _graphify() -> str:
-    beside = Path(sys.executable).parent / "graphify"
-    return str(beside) if beside.exists() else (shutil.which("graphify") or "graphify")
+NATIVE_OUT = "graphlore-native"
+# Kept out of `git status` in each clone: the audit's own graphs, a graph
+# graphlore_build writes, and graphify's, which verify_graphify.py and
+# compare_engines.py read from REPO/graphify-out/ when one is put there.
+EXCLUDED = ("graphify-out/", "graphlore-out/", f"{NATIVE_OUT}/")
 
 
-def setup(root: Path, repos: list[dict[str, Any]], graphify: bool = True) -> None:
-    """Fetch each pinned commit and build its graph (local AST extraction).
-    With ``graphify=False`` (``--engine native``) only fetch: `build_native`
-    builds the graphs, and graphify need not be installed."""
+def setup(root: Path, repos: list[dict[str, Any]]) -> None:
+    """Fetch each pinned commit; `build_native` builds the graphs."""
     root.mkdir(parents=True, exist_ok=True)
     for repo in repos:
         d = root / repo["key"]
@@ -301,17 +309,13 @@ def setup(root: Path, repos: list[dict[str, Any]], graphify: bool = True) -> Non
             _git(d, "remote", "add", "origin", repo["url"])
             _git(d, "fetch", "-q", "--depth", "1", "origin", repo["sha"])
             _git(d, "checkout", "-q", "FETCH_HEAD")
-        with (d / ".git" / "info" / "exclude").open("a", encoding="utf-8") as fh:
-            fh.write("graphify-out/\ngraphlore-out/\n")
-        if not graphify:
-            print(f"fetched {repo['key']}")
-        elif not (d / "graphify-out" / "graph.json").exists():
-            res = subprocess.run([_graphify(), "update", "."], cwd=str(d),
-                                 capture_output=True, text=True)
-            tail = (res.stdout + res.stderr).strip().splitlines()[-3:]
-            print(f"built {repo['key']}: rc={res.returncode} {' | '.join(tail)[:200]}")
-        else:
-            print(f"ready {repo['key']}")
+        exclude = d / ".git" / "info" / "exclude"
+        have = exclude.read_text(encoding="utf-8").splitlines() if exclude.exists() else []
+        missing = [line for line in EXCLUDED if line not in have]
+        if missing:
+            with exclude.open("a", encoding="utf-8") as fh:
+                fh.write("".join(f"{line}\n" for line in missing))
+        print(f"fetched {repo['key']}")
 
 
 class Audit:
@@ -546,7 +550,7 @@ def check_orientation(a: Audit, sub: Subject) -> None:
             a.finding("GOD-NODES-UNSORTED", "medium", "bug", "god_nodes", "not sorted by degree")
         if any(g.get("type") == "" for g in gods.get("god_nodes", [])):
             a.finding("EMPTY-TYPE-FIELD", "low", "bug", "god_nodes",
-                      "every row carries `type: \"\"` (graphify >= 0.9 writes file_type)",
+                      "every row carries `type: \"\"`",
                       gods["god_nodes"][0])
         for hint in ov.get("suggested_next", []):
             for name in re.findall(r"graphlore_\w+", hint):
@@ -990,23 +994,13 @@ def check_languages(a: Audit, sub: Subject, repo: dict[str, Any]) -> None:
     kinds: dict[str, Counter[str]] = defaultdict(Counter)
     for sf, _tf, _e, _dst, kind in s._file_import_edges(sub.nodes, sub.edges, checker.kind):
         kinds[_ext(sf)][kind] += 1
-    for row in checker.rejected:
-        # graphify links `import x from "pkg"` to the package.json that declares
-        # pkg: rejecting that is the checker doing its job, so it is counted apart
-        manifest = str(row.get("to_file", "")).endswith("package.json")
-        kinds[_ext(str(row.get("from_file", "")))][
-            "rejected_manifest" if manifest else "rejected"] += 1
     m["imports"] = {ext: dict(c) for ext, c in kinds.items()}
     for ext, c in kinds.items():
-        total = sum(v for k, v in c.items() if not k.startswith("rejected"))
+        total = sum(c.values())
         if total >= 10 and c.get("unclassified", 0) == total:
             a.finding("IMPORTS-UNCLASSIFIED", "low", "gap", "cycles",
                       "every import edge of this language is unclassified",
                       {"edges": total}, ext)
-        if c.get("rejected", 0) > max(5, total * 0.05):
-            a.finding("IMPORTS-REJECTED", "medium", "bug", "cycles",
-                      "over 5% of this language's import edges are rejected as "
-                      "contradicted by the source", dict(c), ext)
 
     # package_apis: files that import something external, and what the extractor saw.
     apis: dict[str, dict[str, int]] = {}
@@ -1073,7 +1067,7 @@ def check_languages(a: Audit, sub: Subject, repo: dict[str, Any]) -> None:
             a.finding("ROUTES-FILTER", "medium", "bug", "routes", "framework filter leaks", fw)
     a.call("routes", method="GET", pattern="/", limit=1, expect_error=True)
 
-    # relations graphify emits that no graphlore vocabulary knows.
+    # relations in the graph that no graphlore vocabulary knows.
     # manifest, template and citation edges: real, and not code dependencies
     not_code = {"rationale_for", "declares", "depends_on", "includes", "cites"}
     known = (s._IMPORT_RELATIONS | s._CALL_RELATIONS | gl_graph._CONTAINMENT_RELATIONS
@@ -1085,7 +1079,7 @@ def check_languages(a: Audit, sub: Subject, repo: dict[str, Any]) -> None:
     for rel, count in rels.items():
         if rel not in known:
             a.finding("RELATION-UNKNOWN", "low", "gap", "impact",
-                      "graphify emits a relation no graphlore relation set names "
+                      "the graph holds a relation no graphlore relation set names "
                       "(relations=\"code\" skips it)", {"relation": rel, "edges": count})
     # extensions in the graph that the source-extension tables leave out.
     for ext, rels_ in by_ext.items():
@@ -1094,7 +1088,7 @@ def check_languages(a: Audit, sub: Subject, repo: dict[str, Any]) -> None:
             ("_LANG_FAMILY", gl_graph._LANG_FAMILY)) if ext not in table]
         if missing:
             a.finding("EXT-TABLE-GAP", "medium", "bug", "freshness",
-                      "an extension graphify indexes is missing from graphlore's tables",
+                      "an extension the engine indexes is missing from graphlore's tables",
                       {"missing_from": missing, "files": len(rels_)}, ext)
 
 
@@ -1287,11 +1281,11 @@ def check_sandbox(a: Audit, sub: Subject, repo_dir: Path, keep: bool) -> None:
                               "graphlore_communities nor graphlore_overview")
             a.call("set_labels", names={"999999": "x"}, expect_error=True)
         # build through graphlore's own argv, from nothing; code_only=True skips
-        # the docs, so the code nodes are what the two builds must agree on. With
-        # the engine installed `auto` builds natively, while `graphify update`
-        # also writes nodes for external names, and counts `.json`, `.yml` and
-        # `.csproj` files as code: count, in both graphs, only the nodes of the
-        # source files of the languages the audit reads (EXT_LANG)
+        # the docs, so the code nodes are what the two builds must agree on: the
+        # graph the audit read (`build_native`, the engine called directly) and
+        # the one graphlore_build writes. Count, in both, only the nodes of the
+        # source files of the languages the audit reads (EXT_LANG), without the
+        # nodes of external names
         def code_nodes(nodes: list[dict]) -> int:
             return sum(1 for n in nodes
                        if str(n.get("file_type") or "code") == "code"
@@ -1315,8 +1309,8 @@ def check_sandbox(a: Audit, sub: Subject, repo_dir: Path, keep: bool) -> None:
             elif code_nodes(s._nodes_edges(graph)[0]) < before * 0.5:
                 a.finding("BUILD-SMALL-GRAPH", "medium", "bug", "build",
                           "the graph graphlore_build wrote has under half the code "
-                          "nodes of the one `graphify update` built",
-                          {"update": before, "build": code_nodes(s._nodes_edges(graph)[0])})
+                          "nodes of the one the audit read",
+                          {"audited": before, "build": code_nodes(s._nodes_edges(graph)[0])})
         a.call("project", path=str(box / s.config.OUT_DIR_NAME))
         a.call("project", path=str(tmp / "does-not-exist"), expect_error=True)
     finally:
@@ -1416,9 +1410,6 @@ def check_extension_tables(a: Audit) -> dict[str, dict[str, bool]]:
     return matrix
 
 
-NATIVE_OUT = "graphlore-native"
-
-
 def build_native(root: Path, repos: list[dict[str, Any]], rebuild: bool) -> None:
     """Build each repo's graph with the native engine into graphlore-native/ and
     point the audit (and the build check inside it) at the native engine."""
@@ -1504,8 +1495,6 @@ def audit_repo(a: Audit, repo: dict[str, Any], root: Path, opts: argparse.Namesp
                   after[1][:200])
     if not opts.skip_mutating and on("freshness", "diff", "prune", "build", "set_labels"):
         check_sandbox(a, sub, repo_dir, opts.keep_sandbox)
-    a.call("add", url="ftp://example.invalid/x", expect_error=True)
-    a.status("add", "skipped")
     row = a.matrix[a.repo]
     print(f"{repo['key']:18} nodes={len(nodes):5} "
           + " ".join(f"{t}={st}" for t, st in sorted(row.items()) if st not in ("ok",)))
@@ -1523,7 +1512,15 @@ def render(a: Audit, baseline: dict[str, Any] | None) -> None:
     grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for f in a.findings.values():
         grouped[f["id"]].append(f)
-    old = {(f["id"], f["repo"], f["tool"], f["lang"]) for f in (baseline or {}).get("findings", [])}
+    # A finding is new or gone only in a repository both runs hold: a run of
+    # one repository says nothing about the others' rows in the baseline, and a
+    # repository the baseline never saw has no finding that is new to it.
+    ran = set(a.matrix)
+    held = {r["key"] for r in (baseline or {}).get("repos", [])} \
+        or set((baseline or {}).get("matrix", {}))
+    shared = (ran & held) | {"(static)"}
+    old = {(f["id"], f["repo"], f["tool"], f["lang"])
+           for f in (baseline or {}).get("findings", []) if f["repo"] in shared}
     print("\n=== findings ===")
     for fid, rows in sorted(grouped.items(),
                             key=lambda kv: (SEVERITY_RANK[kv[1][0]["severity"]], kv[0])):
@@ -1531,15 +1528,25 @@ def render(a: Audit, baseline: dict[str, Any] | None) -> None:
         total = sum(r["count"] for r in rows)
         print(f"\n[{first['severity']}/{first['kind']}] {fid}: {first['summary']}  (x{total})")
         for r in sorted(rows, key=lambda r: -r["count"])[:8]:
-            new = "" if baseline is None or (r["id"], r["repo"], r["tool"], r["lang"]) in old \
-                else "  NEW"
+            new = "  NEW" if baseline is not None and r["repo"] in shared \
+                and (r["id"], r["repo"], r["tool"], r["lang"]) not in old else ""
             where = "/".join(x for x in (r["repo"], r["tool"], r["lang"]) if x)
             shown = json.dumps(r["samples"][:2], default=str)[:230]
             print(f"   {where}: x{r['count']}{new}  {shown}")
     if baseline is not None:
-        now = set(a.findings)
+        now = {key for key in a.findings if key[1] in shared}
         fixed = sorted(old - now)
-        print(f"\n=== against the baseline: {len(now - old)} new, {len(fixed)} gone ===")
+        both = len(ran & held)
+        print(f"\n=== against the baseline ({both} repositor{'y' if both == 1 else 'ies'} "
+              f"in both): {len(now - old)} new, {len(fixed)} gone ===")
+        engine = baseline.get("engine", "native")
+        if engine != "native":
+            print(f"   the baseline was measured on {engine}'s graphs and this run on the "
+                  "native engine's: new and gone compare two different graphs")
+        for what, keys in (("not in the baseline", ran - held),
+                           ("in the baseline, not audited here", held - ran)):
+            if keys:
+                print(f"   {what} ({len(keys)}): {', '.join(sorted(keys))}")
         for key in fixed[:40]:
             print("   gone:", "/".join(x for x in key if x))
 
@@ -1559,14 +1566,15 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--keep-sandbox", action="store_true")
     parser.add_argument("--json", metavar="PATH", default=None)
     parser.add_argument("--baseline", metavar="PATH", default=None,
-                        help="an earlier --json result: mark findings new or gone")
-    parser.add_argument("--engine", choices=("graphify", "native"), default="graphify",
-                        help="audit the graphs graphify built (graphify-out/) or the ones "
-                             "graphlore's native engine builds (graphlore-native/, built "
-                             "when missing, built by another engine version, or "
-                             "with --rebuild)")
+                        help="an earlier --json result: mark findings new or gone, in the "
+                             "repositories both runs hold")
+    parser.add_argument("--engine", choices=("native",), default="native",
+                        help="the engine whose graphs are audited: graphlore's native one, "
+                             "the only one since graphify's graphs are no longer read "
+                             "(graphlore-native/, built when missing, built by another "
+                             "engine version, or with --rebuild)")
     parser.add_argument("--rebuild", action="store_true",
-                        help="with --engine native: rebuild every native graph first")
+                        help="build every graph again first")
     opts = parser.parse_args(argv)
 
     only = {x for x in opts.only.split(",") if x}
@@ -1575,17 +1583,14 @@ def main(argv: list[str] | None = None) -> None:
         repos = [r for r in repos if r.get("set", 1) == opts.repo_set]
     root = Path(opts.root)
     if opts.setup:
-        setup(root, repos, graphify=opts.engine != "native")
-        if opts.engine == "native":
-            build_native(root, repos, opts.rebuild)
+        setup(root, repos)
+        build_native(root, repos, opts.rebuild)
         return
-    # no tool may reach an LLM backend from here (the keys graphify's backends
-    # read; graphlore's server no longer lists them since it runs no graphify)
+    # no tool may reach an LLM backend from here
     for key in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY",
                 "DEEPSEEK_API_KEY", "KIMI_API_KEY", "MOONSHOT_API_KEY"):
         os.environ.pop(key, None)
-    if opts.engine == "native":
-        build_native(root, repos, opts.rebuild)
+    build_native(root, repos, opts.rebuild)
 
     audit = Audit()
     ext_matrix = check_extension_tables(audit)
@@ -1613,7 +1618,7 @@ def main(argv: list[str] | None = None) -> None:
         payload = {
             "measured": date.today().isoformat(),
             "engine": opts.engine,
-            "versions": {"graphlore": s.__version__, "graphify": ver("graphifyy"),
+            "versions": {"graphlore": s.__version__,
                          "graphlore_engine": ver("graphlore-engine"),
                          "tree_sitter_language_pack": ver("tree-sitter-language-pack"),
                          "semble": ver("semble"),
