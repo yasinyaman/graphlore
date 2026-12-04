@@ -1372,9 +1372,11 @@ returns `Nothing` to 289; smart casts of `this` and of a stable property,
 names of two kinds, a default value's scope, written property types and
 indexed increments to 296; annotations' arguments and use-site targets, a
 delegated `var`'s `setValue`, `Any`'s members and an invoked property to
-301. The open 12 are a lambda parameter typed by an inferred type argument,
-object literals, and extensions chosen by receiver or reached through an
-implicit receiver.
+301; extensions chosen by receiver (a companion, a local, a literal) to
+306. The open 7 are a lambda parameter typed by an inferred type argument
+(builder inference, a generic result from an argument, a named lambda
+parameter), object literals, an anonymous extension function's receiver and
+a member extension reached through `with`.
 
 Rust, the third: the Reference file by file (one section per file, a rule
 id going to the file of its longest prefix) and rustc's resolver

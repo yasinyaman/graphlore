@@ -1,5 +1,5 @@
 {
- "passed": 2298,
+ "passed": 2303,
  "total": 2310,
  "cases": [
   {
@@ -12856,15 +12856,9 @@
   },
   {
    "id": "kotlin/companion-extension",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/app/A.kt:build@7"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/abstract-not-super-candidate",
@@ -12874,15 +12868,9 @@
   },
   {
    "id": "kotlin/local-extension-lambda-property",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/app/A.kt:double"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/local-value-before-object",
@@ -13084,14 +13072,8 @@
   },
   {
    "id": "kotlin/extension-receiver-specificity",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/app/A.kt:tag@5"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13114,21 +13096,9 @@
   },
   {
    "id": "kotlin/extension-property-of-implicit-receiver",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "reads",
-     "src/app/A.kt:label@5"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "reads",
-     "src/app/A.kt:label@3"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/assignment-resolves-like-read",
@@ -13924,15 +13894,9 @@
   },
   {
    "id": "kotlin/local-extension-lambda-property-invoke",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/app/A.kt:double"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "kotlin/in-and-not-in-call-contains",

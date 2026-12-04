@@ -4362,6 +4362,22 @@ impl<'a> Project<'a> {
             return None;
         }
         for _ in 0..8 {
+            // (`with(2.0) { label }`: a literal's type, the library's: an
+            // extension written for it)
+            let literal = match &self.files[f].receivers.get(usize::from(at))?.of {
+                ReceiverOf::Value(p) if p.len() == 1 => p[0]
+                    .strip_prefix(crate::refs::LITERAL)
+                    .and_then(|t| t.strip_suffix(']'))
+                    .map(str::to_string),
+                _ => None,
+            };
+            if let Some(ty) = literal {
+                if let Some((Target::Def(m), Confidence::Extracted)) =
+                    self.extension_method(f, name, Some(&ty))
+                {
+                    return Some((m, Confidence::Extracted));
+                }
+            }
             if let Some((t, conf)) = self.receiver_type(f, d, at) {
                 if let Some(m) = self.class_member(t, name, 4) {
                     return Some((m, conf));
@@ -9247,6 +9263,19 @@ impl<'a> Project<'a> {
         };
         let opened_after = |i: usize| opened.get(i).copied().unwrap_or(false);
         let (head, rest) = path.split_first()?;
+        // Kotlin `"x".tag()`: a literal's type is the library's; only an
+        // extension written for it, else for `Any`, is the project's
+        if let Some(ty) = head.strip_prefix(crate::refs::LITERAL).and_then(|t| t.strip_suffix(']'))
+        {
+            let [name] = rest else { return None };
+            return self
+                .extension_method(f, name, Some(ty))
+                .filter(|(x, c)| {
+                    *c == Confidence::Extracted
+                        || matches!(x, Target::Def(e) if self.def(*e).receiver.as_deref() == Some("Any"))
+                })
+                .map(|(x, _)| (x, Confidence::Extracted));
+        }
         // Kotlin `(if (c) Left() else Right()).area()`: a member of the
         // branches' common supertype
         if let Some((branches, after)) = crate::refs::lub_parts(path) {
@@ -11329,6 +11358,26 @@ impl<'a> Project<'a> {
                     // written for it (`typeSpec.trimmedToString()`)
                     let extendable = self.def(c).kind.is_class_like()
                         || (csharp && self.def(c).kind == DefKind::TypeAlias);
+                    // (Kotlin `Maker.build()`: a class named, not an
+                    // instance, is its companion: the extension written for
+                    // `Maker.Companion`, never one for `Maker`)
+                    if extendable
+                        && i == 0
+                        && i + 1 == rest.len()
+                        && !bases
+                        && self.files.decl(f).lang() == Some(Lang::Kotlin)
+                        && !matches!(head.as_str(), "self" | "super")
+                        && !self.is_local_name(f, d, head)
+                        && self.def(c).name == *head
+                    {
+                        if let Some(cn) = self.def(c).companion.clone() {
+                            let on = format!("{}.{}", self.def(c).name, cn);
+                            return self.extension_method(f, seg, Some(&on)).filter(|(x, _)| {
+                                matches!(x, Target::Def(e)
+                                    if self.def(*e).receiver.as_deref() == Some(on.as_str()))
+                            });
+                        }
+                    }
                     if extendable && i + 1 == rest.len() && !bases {
                         return self.extension_for(f, seg, c);
                     }
@@ -13806,7 +13855,16 @@ impl<'a> Project<'a> {
                 .copied()
                 .filter(|r| {
                     let written = self.def(*r).receiver.clone().or_else(|| self.extended_type(*r));
-                    written.is_some_and(|t| t.eq_ignore_ascii_case(on))
+                    written.is_some_and(|t| {
+                        t.eq_ignore_ascii_case(on)
+                            // (Kotlin `fun Outer.Inner.x()`: written by its
+                            // path, asked by its name; a companion's never by
+                            // the class's)
+                            || (fam == Some(Family::Jvm)
+                                && !on.contains('.')
+                                && t.rsplit('.').next() == Some(on)
+                                && t.split('.').nth(1).is_some())
+                    })
                 })
                 .collect();
             // C#: of several, those of the closest namespace around the use
@@ -15306,6 +15364,21 @@ fn resolve_file(
                     && p.class_of(f, scope_def).is_some_and(|c| {
                         !p.def(c).is_static && p.class_member(c, &r.path[0], 4).is_none()
                     }) =>
+            {
+                None
+            }
+            _ => found,
+        };
+        // Kotlin `j.double()` beside `val double: Job.() -> Int`: the local
+        // of extension-function type is nearer than an extension of the name
+        // (an invoke of the local, which names nothing of the project)
+        let found = match &found {
+            Some((Target::Def(t), _))
+                if facts.lang == Some(crate::lang::Lang::Kotlin)
+                    && is_call
+                    && r.path.len() >= 2
+                    && p.def(*t).receiver.is_some()
+                    && r.path.last().is_some_and(|m| p.is_local_name(f, scope_def, m)) =>
             {
                 None
             }

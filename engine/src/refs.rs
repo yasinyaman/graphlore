@@ -153,6 +153,34 @@ fn receiver_word(t: &str) -> Option<&'static str> {
     means.then_some(word)
 }
 
+/// Kotlin: a literal as a receiver (`"x".tag()`, `2.0.half()`), as the
+/// marker `[lit:String]`: the type an extension is asked for.
+pub fn kotlin_literal(n: Node, src: &[u8]) -> Option<Vec<String>> {
+    if crate::parse::current() != Some(crate::lang::Lang::Kotlin) {
+        return None;
+    }
+    let ty = match n.kind_str() {
+        "string_literal" => "String",
+        "character_literal" => "Char",
+        "boolean_literal" => "Boolean",
+        "integer_literal" | "hex_literal" | "bin_literal" => "Int",
+        "long_literal" => "Long",
+        "real_literal" => {
+            let t = text(n, src);
+            if t.ends_with(['f', 'F']) {
+                "Float"
+            } else {
+                "Double"
+            }
+        }
+        _ => return None,
+    };
+    Some(vec![format!("{LITERAL}{ty}]")])
+}
+
+/// The head of a Kotlin literal receiver's path (`kotlin_literal`).
+pub const LITERAL: &str = "[lit:";
+
 pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
     let k = n.kind_str();
     // Python `-> typing.Self` / `t.Self`: the class the method is declared in
@@ -467,8 +495,10 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
         // Kotlin / Swift: `a.b` with no fields, or Swift `target`/`suffix`
         "navigation_expression" => {
             let ks = kids(n);
-            let mut p =
-                ks.first().and_then(|f| path_of(*f, src)).unwrap_or_else(|| vec![UNKNOWN.into()]);
+            let mut p = ks
+                .first()
+                .and_then(|f| path_of(*f, src).or_else(|| kotlin_literal(*f, src)))
+                .unwrap_or_else(|| vec![UNKNOWN.into()]);
             let suffix = ks.iter().find(|c| c.kind_str() == "navigation_suffix")?;
             let name = kids(*suffix).into_iter().last()?;
             p.extend(member_path(name, src)?);
@@ -2126,7 +2156,11 @@ fn receiver_lambda(n: Node, src: &[u8]) -> Option<(usize, usize, crate::facts::R
             let args = ks.iter().find(|c| c.kind_str() == "value_arguments")?;
             let arg = kids(*args).into_iter().next()?;
             let value = kids(arg).into_iter().last()?;
-            ReceiverOf::Value(path_of(value, src).filter(|p| p[0] != UNKNOWN)?)
+            ReceiverOf::Value(
+                path_of(value, src)
+                    .or_else(|| kotlin_literal(value, src))
+                    .filter(|p| p[0] != UNKNOWN)?,
+            )
         }
         // `it`, not a receiver
         "also" | "let" | "takeIf" | "takeUnless" => return None,
@@ -14142,7 +14176,13 @@ fn add_extras(
                     && d.name == name
                     && !(java && d.kind.is_callable())
             });
-            if taken || !seen.insert((parent, name.clone())) {
+            // (Kotlin `val Double.label` beside `val label`: an extension
+            // property is a name of its receiver type, no redeclaration)
+            let extension = crate::parse::current() == Some(crate::lang::Lang::Kotlin)
+                && kids(*node).iter().any(|c| c.kind_str() == "receiver_type");
+            let key =
+                if extension { format!("{name}@{}", node.start_byte()) } else { name.clone() };
+            if (taken && !extension) || !seen.insert((parent, key)) {
                 continue;
             }
         }

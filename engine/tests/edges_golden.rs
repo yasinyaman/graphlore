@@ -8633,3 +8633,73 @@ fun run(b: Box): Int = b.f()
         assert!(!got.contains(&never), "unexpected {never:?}");
     }
 }
+
+/// Kotlin extensions chosen by receiver, the conformance sweep's: a class
+/// named is its companion (`Maker.build()` is `Maker.Companion`'s), a local
+/// of extension-function type before an extension of its name, a literal's
+/// type (`"x".tag()` is `String`'s before `Any`'s), a literal as `with`'s
+/// receiver, and an extension property beside a top-level property of its
+/// name.
+#[test]
+fn kotlin_extensions_by_receiver() {
+    let got = id_edges(
+        "kotlin_extensions_by_receiver",
+        &[(
+            "app/X.kt",
+            r##"package app
+
+class Maker {
+    companion object
+}
+
+fun Maker.build(): Int = 1
+
+fun Maker.Companion.build(): Int = 2
+
+fun make(): Int = Maker.build()
+
+fun made(m: Maker): Int = m.build()
+
+class Job
+
+fun Job.double(): Int = 1
+
+fun twice(j: Job): Int {
+    val double: Job.() -> Int = { 2 }
+    return j.double()
+}
+
+fun Any.tag(): Int = 1
+
+fun String.tag(): Int = 2
+
+fun tagged(): Int = "x".tag()
+
+val label: Int = 5
+
+val Double.label: Boolean
+    get() = this > 1.0
+
+fun labelled(): Boolean = with(2.0) { label }
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_x_make", "calls", "app_x_build_2"),
+        e("app_x_made", "calls", "app_x_build"),
+        e("app_x_tagged", "calls", "app_x_tag_2"),
+        e("app_x_labelled", "reads", "app_x_label_2"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_x_make", "calls", "app_x_build"),
+        e("app_x_made", "calls", "app_x_build_2"),
+        e("app_x_twice", "calls", "app_x_double"),
+        e("app_x_tagged", "calls", "app_x_tag"),
+        e("app_x_labelled", "reads", "app_x_label"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}

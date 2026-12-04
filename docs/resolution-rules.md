@@ -25,8 +25,8 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-04 with graphlore-engine 0.5.82: **2298 of 2310 rules hold**
-(356 of the first 406 with 0.5.45); the 12 that do not are Kotlin's, the open
+Measured 2026-12-04 with graphlore-engine 0.5.82: **2303 of 2310 rules hold**
+(356 of the first 406 with 0.5.45); the 7 that do not are Kotlin's, the open
 cases of its sweep (the specification and the K2 resolver read section by
 section). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
@@ -1229,7 +1229,7 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | after `if (!(o instanceof T v)) return;` the name v is the pattern variable for the rest of the block | `java-pattern-variable-after-negated-if` | 16– | yes |
 | a later resource's initializer sees the earlier resource variable, hiding a field of its name | `java-resource-seen-by-later-resource` | – | yes |
 
-### kotlin (356 of 368)
+### kotlin (361 of 368)
 
 Kotlin Language Specification, 'Scopes and identifiers', 'Overload resolution' (receivers).
 
@@ -1436,9 +1436,9 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | r.size() is the package's extension, not the star-imported one | `package-extension-before-star-extension` | – | yes |
 | xs.sum() with a package extension of the name is the project's, not the library's | `package-extension-before-default-import` | – | yes |
 | d.name() on a Dog is the extension of Dog, not of Animal | `most-specific-extension-receiver` | – | yes |
-| Maker.build() on the type is the companion's extension, not an extension of Maker's instances | `companion-extension` | – | **no**: has run -calls-> src/app/A.kt:build@7 |
+| Maker.build() on the type is the companion's extension, not an extension of Maker's instances | `companion-extension` | – | yes |
 | super.f() with an abstract f in an interface and a concrete f in the class is the concrete one | `abstract-not-super-candidate` | – | yes |
-| j.double() with a local val of extension function type is that val, not the package extension function | `local-extension-lambda-property` | – | **no**: has run -calls-> src/app/A.kt:double |
+| j.double() with a local val of extension function type is that val, not the package extension function | `local-extension-lambda-property` | – | yes |
 | a.f() where the parameter a shadows an object a is the parameter's type's f | `local-value-before-object` | – | yes |
 | r upTo 10 is the infix extension when the member upTo is not infix | `infix-filter-before-member` | – | yes |
 | a + b is the operator extension when the member plus is not an operator | `operator-filter-before-member` | – | yes |
@@ -1472,11 +1472,11 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | the candidate that could forward its arguments to the other, and not conversely, is the more specific | `most-specific-forwards-all-parameters` | – | yes |
 | an integer literal given to overloads on built-in integer types picks Int | `integer-literal-prefers-int` | – | yes |
 | a floating literal given to overloads on Float and Double picks Double | `floating-literal-prefers-double` | – | yes |
-| of two extensions the one whose receiver type is the more specific wins | `extension-receiver-specificity` | – | **no**: no run -calls-> src/app/A.kt:tag@5 |
+| of two extensions the one whose receiver type is the more specific wins | `extension-receiver-specificity` | – | yes |
 | of two equally applicable candidates, the one with no type parameters wins | `non-generic-before-generic` | – | yes |
 | of equally specific candidates, the one that uses fewer default values wins | `fewer-defaults-used-wins` | – | yes |
 | a method and the method it overrides are one candidate: the overrider | `overrider-before-overridden` | – | yes |
-| a property named without a receiver is the extension property of an implicit receiver before a top-level property | `extension-property-of-implicit-receiver` | – | **no**: no run -reads-> src/app/A.kt:label@5 has run -reads-> src/app/A.kt:label@3 |
+| a property named without a receiver is the extension property of an implicit receiver before a top-level property | `extension-property-of-implicit-receiver` | – | yes |
 | `x = v` names the property a read of `x` names: the member before a top-level property | `assignment-resolves-like-read` | – | yes |
 | `::f` names the overload that fits the type it is expected to have | `callable-reference-expected-type` | – | yes |
 | `T::f` is a member of T before a member of T's companion object | `callable-reference-member-before-companion` | – | yes |
@@ -1600,7 +1600,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | `this` inside a lambda with receiver is the receiver, nearer than the class around | `this-in-receiver-lambda` | – | yes |
 | `this@Label` names the enclosing class's receiver even inside a lambda with receiver | `labeled-this-in-receiver-lambda` | – | yes |
 | a variable of a destructuring declaration over a data class has the type of the property at its position | `data-class-component` | – | yes |
-| j.double() with a local val of extension function type is that val, not the package extension function | `local-extension-lambda-property-invoke` | – | **no**: has run -calls-> src/app/A.kt:double |
+| j.double() with a local val of extension function type is that val, not the package extension function | `local-extension-lambda-property-invoke` | – | yes |
 | `n in h` calls h's `contains`, not n's | `in-and-not-in-call-contains` | – | yes |
 | `c.count = 0` and `c.count += 1` write Counter.count (the second also reads it), not Tally.count | `assignment-writes-and-reads-property` | – | yes |
 | `g[0] = 1` calls Grid.set only; `g[0] += 1` calls get and set | `index-assignment-get-and-set` | – | yes |
@@ -2601,4 +2601,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-2298 of 2310 rules hold
+2303 of 2310 rules hold

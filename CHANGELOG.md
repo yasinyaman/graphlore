@@ -118,8 +118,14 @@ All notable changes to this project are documented here. The format is based on
   delegated `var` calls the delegate's `setValue` (a read its `getValue`);
   a bare `hashCode()` / `toString()` / `equals(…)` in a class is `Any`'s,
   never a top-level function of the name; and calling a property of
-  function type (`b.f()`) reads it, before an extension of the name. 175 of
-  the open Kotlin cases hold.
+  function type (`b.f()`) reads it, before an extension of the name.
+  Extensions are chosen by receiver: a class named is its companion
+  (`Maker.build()` calls the extension written for `Maker.Companion`, never
+  `Maker`'s), a local of extension-function type comes before an extension
+  of its name, a literal receiver is its type (`"x".tag()` is `String`'s
+  before `Any`'s; `with(2.0) { label }` the `Double` extension property's),
+  and an extension property is no redeclaration of a top-level property of
+  its name. 180 of the open Kotlin cases hold.
 - **TypeScript's rules read section by section** (`benchmarks/conformance.py`,
   `rule_inventory.py`): a sweep of the compiler's Go port (its name
   resolver, binder, checker and module resolver) and the handbook added 174

@@ -112,6 +112,17 @@ impl LanguageModule for Kotlin {
             return None;
         }
         let recv = kids(node).into_iter().find(|c| c.kind_str() == "receiver_type")?;
+        // (`Maker.Companion`, `Outer.Inner`: a nested type, by its path)
+        if let Some(ut) = kids(recv).into_iter().find(|c| c.kind_str() == "user_type") {
+            let names: Vec<String> = kids(ut)
+                .into_iter()
+                .filter(|c| c.kind_str() == "type_identifier")
+                .map(|c| text(c, src))
+                .collect();
+            if names.len() > 1 {
+                return Some(names.join("."));
+            }
+        }
         let mut queue: std::collections::VecDeque<Node> = kids(recv).into();
         while let Some(n) = queue.pop_front() {
             if n.kind_str() == "type_identifier" {
