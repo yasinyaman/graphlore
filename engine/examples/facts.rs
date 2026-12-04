@@ -29,6 +29,14 @@ fn main() {
             from
         );
     }
+    for d in &f.defs {
+        if d.value_path.is_some() || d.declared_type.is_some() {
+            println!(
+                "D {} {:?} value={:?} declared={:?}",
+                d.qualname, d.kind, d.value_path, d.declared_type
+            );
+        }
+    }
     for r in &f.refs {
         let from = r.from_def.map(|d| f.defs[d].qualname.clone()).unwrap_or_default();
         println!(

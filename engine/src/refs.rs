@@ -3678,6 +3678,18 @@ fn bound_by_pattern(n: Node, src: &[u8], anc: &[Node]) -> Vec<Bound> {
     {
         return ts_narrowing(n, src, anc);
     }
+    if crate::parse::current() == Some(crate::lang::Lang::Kotlin)
+        && matches!(
+            n.kind_str(),
+            "if_expression"
+                | "conjunction_expression"
+                | "when_expression"
+                | "as_expression"
+                | "assignment"
+        )
+    {
+        return kotlin_narrowing(n, src, anc);
+    }
     // Go `switch v := x.(type) { case *Repo: … }`: in a clause of one type v
     // is that type, in one of several, `nil` or `default` what x is (the
     // spec's "Type switches"); each clause is a block of its own
@@ -7644,36 +7656,19 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             }
         }
         if facts.lang == Some(crate::lang::Lang::Kotlin) {
-            let named = kids(n);
-            let method = match n.kind_str() {
-                "additive_expression" | "multiplicative_expression" => {
-                    let mut cursor = n.walk();
-                    let op = n
-                        .children(&mut cursor)
-                        .find(|c| !c.is_named())
-                        .map(|c| c.kind_str().to_string())
-                        .unwrap_or_default();
-                    match op.as_str() {
-                        "+" => Some("plus".to_string()),
-                        "-" => Some("minus".to_string()),
-                        "*" => Some("times".to_string()),
-                        "/" => Some("div".to_string()),
-                        "%" => Some("rem".to_string()),
-                        _ => None,
-                    }
-                }
-                "indexing_expression" => Some("get".to_string()),
-                "infix_expression" => named
-                    .get(1)
-                    .filter(|x| x.kind_str() == "simple_identifier")
-                    .map(|x| text(*x, src)),
-                _ => None,
-            };
-            if let Some(m) = method {
-                let lhs = named.first().and_then(|l| path_of(*l, src));
-                if let Some(mut path) = lhs.filter(|p| !p.iter().any(|s| s == UNKNOWN)) {
-                    path.push(m);
-                    push(&mut refs, n, RefKind::Call, path, "operator", None);
+            for (path, args, given) in kotlin_operator_calls(n, src) {
+                let at = refs.len();
+                push(&mut refs, n, RefKind::Call, path, "operator", None);
+                if let (Some(r), Some(a)) = (refs.get_mut(at), args) {
+                    r.args = Some(a as u8);
+                    r.hints = given
+                        .iter()
+                        .map(|v| crate::facts::ArgFact {
+                            label: None,
+                            kind: arg_kind(*v, src),
+                            passing: None,
+                        })
+                        .collect();
                 }
             }
         }
@@ -8787,6 +8782,201 @@ fn ts_exits(n: Node) -> bool {
     }
 }
 
+/// Kotlin's smart casts (the specification's "Smart casts"): a name a
+/// condition checks with `is` is of that type where the check holds. `if (x
+/// is T) { … }` over the branch; `if (x !is T) return` over the `else` and,
+/// when the branch cannot end normally, the rest of the block; `x is T && …`
+/// over the right side; `when (x) { is T -> … }` (or `when (val v = …)`,
+/// or `when { x is T -> … }`) over the entry's body; a statement `x as T`
+/// over the rest of the block; and `x = T()` (an assignment statement) over
+/// the rest of the block, as TypeScript's narrowing is (`NARROWED`,
+/// `REASSIGNED`).
+fn kotlin_narrowing(n: Node, src: &[u8], anc: &[Node]) -> Vec<Bound> {
+    let mut out: Vec<Bound> = Vec::new();
+    // `x is T` (and whether it is `!is`) → (x, [T, "[is]"])
+    let checked = |c: Node| -> Option<(String, Vec<String>, bool)> {
+        let mut c = c;
+        while c.kind_str() == "parenthesized_expression" {
+            c = kids(c).into_iter().find(|x| x.is_named())?;
+        }
+        if c.kind_str() != "check_expression" {
+            return None;
+        }
+        let mut cursor = c.walk();
+        let tokens: Vec<String> = c
+            .children(&mut cursor)
+            .filter(|x| !x.is_named())
+            .map(|x| x.kind_str().to_string())
+            .collect();
+        if !tokens.iter().any(|t| t == "is") {
+            return None;
+        }
+        let negated = tokens.iter().any(|t| t == "!" || t == "!is");
+        let parts = kids(c);
+        let name = parts.first().filter(|x| x.kind_str() == "simple_identifier")?;
+        let mut ty = path_of(*parts.last()?, src)?;
+        if ty.first().is_none_or(|h| h == UNKNOWN) {
+            return None;
+        }
+        ty.push(NARROWED.to_string());
+        Some((text(*name, src), ty, negated))
+    };
+    // the statements a statement is one of, to the end of their block
+    let rest = |stmt: Node| -> Option<(usize, usize)> {
+        let block = anc.last().filter(|a| a.kind_str() == "statements")?;
+        Some((stmt.end_byte(), block.end_byte()))
+    };
+    let exits = |b: Node| -> bool {
+        let mut b = b;
+        loop {
+            match b.kind_str() {
+                "control_structure_body" | "statements" => {
+                    match kids(b).into_iter().rfind(|x| x.is_named()) {
+                        Some(x) => b = x,
+                        None => return false,
+                    }
+                }
+                "jump_expression" => {
+                    let mut cursor = b.walk();
+                    let word = b
+                        .children(&mut cursor)
+                        .find(|x| !x.is_named())
+                        .map(|x| x.kind_str().to_string());
+                    return matches!(
+                        word.as_deref(),
+                        Some("return" | "throw" | "break" | "continue")
+                    ) || text(b, src).starts_with("return")
+                        || text(b, src).starts_with("throw");
+                }
+                _ => return false,
+            }
+        }
+    };
+    match n.kind_str() {
+        "if_expression" => {
+            let parts = kids(n);
+            let Some((name, ty, negated)) = parts.first().and_then(|c| checked(*c)) else {
+                return out;
+            };
+            let bodies: Vec<Node> = parts
+                .iter()
+                .copied()
+                .filter(|x| x.kind_str() == "control_structure_body")
+                .collect();
+            if !negated {
+                if let Some(t) = bodies.first() {
+                    out.push((name, ty, true, Some((t.start_byte(), t.end_byte()))));
+                }
+                return out;
+            }
+            if let Some(e) = bodies.get(1) {
+                out.push((name.clone(), ty.clone(), true, Some((e.start_byte(), e.end_byte()))));
+            }
+            if let (Some(t), Some(range)) = (bodies.first(), rest(n)) {
+                if exits(*t) {
+                    out.push((name, ty, true, Some(range)));
+                }
+            }
+        }
+        "conjunction_expression" => {
+            let parts = kids(n);
+            if let (Some((name, ty, false)), Some(right)) =
+                (parts.first().and_then(|c| checked(*c)), parts.get(1))
+            {
+                out.push((name, ty, true, Some((right.start_byte(), right.end_byte()))));
+            }
+        }
+        "when_expression" => {
+            let parts = kids(n);
+            // the subject's name: `when (x)`, `when (val v = …)`
+            let subject = parts.iter().find(|x| x.kind_str() == "when_subject").and_then(|s| {
+                let ks = kids(*s);
+                ks.iter()
+                    .find(|x| x.kind_str() == "variable_declaration")
+                    .and_then(|v| {
+                        kids(*v).into_iter().find(|x| x.kind_str() == "simple_identifier")
+                    })
+                    .or_else(|| ks.first().copied().filter(|x| x.kind_str() == "simple_identifier"))
+                    .map(|x| text(x, src))
+            });
+            for entry in parts.iter().filter(|x| x.kind_str() == "when_entry") {
+                let ks = kids(*entry);
+                let Some(body) = ks.iter().find(|x| x.kind_str() == "control_structure_body")
+                else {
+                    continue;
+                };
+                let conds: Vec<Node> =
+                    ks.iter().copied().filter(|x| x.kind_str() == "when_condition").collect();
+                if conds.len() != 1 {
+                    continue;
+                }
+                let inner = kids(conds[0]).into_iter().next();
+                let found = match inner {
+                    Some(t) if t.kind_str() == "type_test" => {
+                        let mut cursor = t.walk();
+                        let negated = t
+                            .children(&mut cursor)
+                            .any(|x| !x.is_named() && matches!(x.kind_str(), "!" | "!is"));
+                        let ty = kids(t).into_iter().last().and_then(|x| path_of(x, src));
+                        match (subject.clone(), ty) {
+                            (Some(name), Some(mut ty))
+                                if !negated && ty.first().is_some_and(|h| h != UNKNOWN) =>
+                            {
+                                ty.push(NARROWED.to_string());
+                                Some((name, ty))
+                            }
+                            _ => None,
+                        }
+                    }
+                    Some(c) if subject.is_none() => match checked(c) {
+                        Some((name, ty, false)) => Some((name, ty)),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some((name, ty)) = found {
+                    out.push((name, ty, true, Some((body.start_byte(), body.end_byte()))));
+                }
+            }
+        }
+        "as_expression" => {
+            let parts = kids(n);
+            let mut cursor = n.walk();
+            let safe = n.children(&mut cursor).any(|x| x.kind_str() == "as?");
+            let name = parts.first().filter(|x| x.kind_str() == "simple_identifier");
+            let ty = parts.last().and_then(|t| path_of(*t, src));
+            if let (false, Some(name), Some(mut ty), Some(range)) = (safe, name, ty, rest(n)) {
+                if ty.first().is_some_and(|h| h != UNKNOWN) {
+                    ty.push(NARROWED.to_string());
+                    out.push((text(*name, src), ty, true, Some(range)));
+                }
+            }
+        }
+        "assignment" => {
+            let parts = kids(n);
+            let mut cursor = n.walk();
+            let plain = n.children(&mut cursor).any(|x| !x.is_named() && x.kind_str() == "=");
+            let target = parts
+                .first()
+                .filter(|t| t.kind_str() == "directly_assignable_expression")
+                .map(|t| kids(*t))
+                .filter(|ks| ks.len() == 1 && ks[0].kind_str() == "simple_identifier")
+                .map(|ks| text(ks[0], src));
+            let value = parts
+                .get(1)
+                .and_then(|v| value_type(*v, src))
+                .filter(|p| p.first().is_some_and(|h| h != UNKNOWN));
+            if let (true, Some(name), Some(mut path), Some(range)) = (plain, target, value, rest(n))
+            {
+                path.push(REASSIGNED.to_string());
+                out.push((name, path, false, Some(range)));
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
 /// TypeScript's narrowing of a name (the handbook's "Narrowing"): a local of
 /// the narrowed type over the code a condition guards. `if (x instanceof
 /// Repo) { … }` and `if (isRepo(x)) { … }` narrow x in the `then` branch;
@@ -9362,6 +9552,227 @@ fn state_value(node: Node, src: &[u8]) -> Option<String> {
     }
     let s = string_value(v, src);
     (s.len() <= 200 && !s.contains('\n')).then_some(s)
+}
+
+/// Kotlin's operator conventions (the specification's "Operator
+/// overloading"): each expression that calls a function by its operator
+/// name, as the path of the receiver and the name, with the number of
+/// arguments where it decides. `a + b` is `a.plus(b)`, `a < b`
+/// `a.compareTo(b)`, `a == b` `a.equals(b)`, `x in c` `c.contains(x)`,
+/// `a..b` `a.rangeTo(b)`, `++a` `a.inc()`, `-a` `a.unaryMinus()`, `a[i]`
+/// `a.get(i)`, `a[i] = v` `a.set(i, v)`, `a += b` `a.plusAssign(b)` else
+/// `a.plus(b)` (tried in turn: `plusAssign|plus`), `a[i] += v` `a.get(i)`,
+/// its `plus` and `a.set(…)`, `for (x in c)` `c.iterator()` with its
+/// `hasNext()` and `next()`, `val (a, b) = p` `p.component1()` …, and `val x
+/// by d` `d.getValue(…)` (and `setValue` for a `var`). Each is kept only
+/// where it resolves to a callable of the operand's type.
+fn kotlin_operator_calls<'t>(
+    n: Node<'t>,
+    src: &[u8],
+) -> Vec<(Vec<String>, Option<usize>, Vec<Node<'t>>)> {
+    let named = kids(n);
+    let token = || {
+        let mut cursor = n.walk();
+        let found: Vec<String> = n
+            .children(&mut cursor)
+            .filter(|c| !c.is_named())
+            .map(|c| c.kind_str().to_string())
+            .collect();
+        found
+    };
+    // (a call's result in the middle of the path is a value: `f() + 1`)
+    let known = |p: &Option<Vec<String>>| {
+        p.as_ref().is_some_and(|p| {
+            p.first().is_some_and(|h| h != UNKNOWN)
+                && p.last().is_some_and(|l| l != UNKNOWN || p.len() > 1)
+        })
+    };
+    let on = |x: Option<&Node>, m: &str| -> Option<Vec<String>> {
+        let mut p = x.and_then(|l| path_of(*l, src));
+        if !known(&p) {
+            return None;
+        }
+        if let Some(p) = p.as_mut() {
+            p.push(m.to_string());
+        }
+        p
+    };
+    let mut out: Vec<(Vec<String>, Option<usize>, Vec<Node<'t>>)> = Vec::new();
+    // the argument of a binary operator: the operand on the other side
+    let right: Vec<Node<'t>> = named.get(1).copied().into_iter().collect();
+    let left: Vec<Node<'t>> = named.first().copied().into_iter().collect();
+    let ops = token();
+    let op = ops.first().cloned().unwrap_or_default();
+    match n.kind_str() {
+        "additive_expression" | "multiplicative_expression" => {
+            let m = match op.as_str() {
+                "+" => "plus",
+                "-" => "minus",
+                "*" => "times",
+                "/" => "div",
+                "%" => "rem",
+                _ => "",
+            };
+            if !m.is_empty() {
+                out.extend(on(named.first(), m).map(|p| (p, Some(1), right.clone())));
+            }
+        }
+        "indexing_expression" => {
+            out.extend(on(named.first(), "get").map(|p| (p, None, Vec::new())))
+        }
+        "infix_expression" => {
+            if let Some(m) = named.get(1).filter(|x| x.kind_str() == "simple_identifier") {
+                out.extend(
+                    on(named.first(), &text(*m, src))
+                        .map(|p| (p, Some(1), named.get(2).copied().into_iter().collect())),
+                );
+            }
+        }
+        "comparison_expression" => {
+            out.extend(on(named.first(), "compareTo").map(|p| (p, Some(1), right.clone())))
+        }
+        "equality_expression" if matches!(op.as_str(), "==" | "!=") => {
+            out.extend(on(named.first(), "equals").map(|p| (p, Some(1), right.clone())))
+        }
+        "check_expression" if ops.iter().any(|o| o == "in") => {
+            out.extend(on(named.last(), "contains").map(|p| (p, Some(1), left.clone())))
+        }
+        "range_test" => out.extend(on(named.last(), "contains").map(|p| (p, Some(1), Vec::new()))),
+        "range_expression" => {
+            let m = if op == "..<" { "rangeUntil" } else { "rangeTo" };
+            out.extend(on(named.first(), m).map(|p| (p, Some(1), right.clone())));
+        }
+        "prefix_expression" => {
+            let m = match op.as_str() {
+                "++" => "inc",
+                "--" => "dec",
+                "-" => "unaryMinus",
+                "+" => "unaryPlus",
+                "!" => "not",
+                _ => "",
+            };
+            if !m.is_empty() {
+                out.extend(on(named.last(), m).map(|p| (p, Some(0), Vec::new())));
+            }
+        }
+        "postfix_expression" => {
+            let m = match op.as_str() {
+                "++" => "inc",
+                "--" => "dec",
+                _ => "",
+            };
+            if !m.is_empty() {
+                out.extend(on(named.first(), m).map(|p| (p, Some(0), Vec::new())));
+            }
+        }
+        "assignment" => {
+            let Some(target) =
+                named.first().filter(|t| t.kind_str() == "directly_assignable_expression")
+            else {
+                return out;
+            };
+            let parts = kids(*target);
+            let indexed = parts.last().filter(|x| x.kind_str() == "indexing_suffix");
+            // `a.b` / `a.b[i]` written as a target: its parts, before an index
+            let upto = parts.len() - usize::from(indexed.is_some());
+            let mut whole: Vec<String> = Vec::new();
+            for part in &parts[..upto] {
+                match path_of(*part, src) {
+                    Some(p) => whole.extend(p),
+                    None => return out,
+                }
+            }
+            let whole = Some(whole).filter(|w| !w.is_empty());
+            let compound = match op.as_str() {
+                "+=" => Some(("plusAssign", "plus")),
+                "-=" => Some(("minusAssign", "minus")),
+                "*=" => Some(("timesAssign", "times")),
+                "/=" => Some(("divAssign", "div")),
+                "%=" => Some(("remAssign", "rem")),
+                _ => None,
+            };
+            if let Some(ix) = indexed {
+                let n_index = kids(*ix).len();
+                let get = whole.clone().filter(|w| known(&Some(w.clone()))).map(|mut w| {
+                    w.push("get".into());
+                    w
+                });
+                if let Some(get) = get {
+                    if let Some((_, plain)) = compound {
+                        let mut value = get.clone();
+                        value.push("()".into());
+                        value.push(plain.to_string());
+                        out.push((get.clone(), Some(n_index), Vec::new()));
+                        out.push((value, Some(1), right.clone()));
+                    }
+                    let mut set = get.clone();
+                    if let Some(last) = set.last_mut() {
+                        *last = "set".into();
+                    }
+                    out.push((set, Some(n_index + 1), Vec::new()));
+                }
+            } else if let Some((assign, plain)) = compound {
+                let mut p = whole;
+                if known(&p) {
+                    if let Some(p) = p.as_mut() {
+                        p.push(format!("{assign}|{plain}"));
+                    }
+                    out.extend(p.map(|p| (p, Some(1), right.clone())));
+                }
+            }
+        }
+        "for_statement" => {
+            // `for (x in c)`: the expression after `in`
+            let mut cursor = n.walk();
+            let mut after_in = false;
+            let mut iterable = None;
+            for c in n.children(&mut cursor) {
+                if after_in && c.is_named() {
+                    iterable = Some(c);
+                    break;
+                }
+                if !c.is_named() && c.kind_str() == "in" {
+                    after_in = true;
+                }
+            }
+            if let Some(iter) = on(iterable.as_ref(), "iterator") {
+                let mut it = iter.clone();
+                it.push("()".into());
+                let mut has = it.clone();
+                has.push("hasNext".into());
+                it.push("next".into());
+                out.push((iter, Some(0), Vec::new()));
+                out.push((has, Some(0), Vec::new()));
+                out.push((it, Some(0), Vec::new()));
+            }
+        }
+        "property_declaration" => {
+            if let Some(multi) = named.iter().find(|c| c.kind_str() == "multi_variable_declaration")
+            {
+                let value = named.iter().skip_while(|c| c.id() != multi.id()).nth(1);
+                for (i, v) in kids(*multi).iter().enumerate() {
+                    if v.kind_str() != "variable_declaration" || text(*v, src).trim() == "_" {
+                        continue;
+                    }
+                    out.extend(
+                        on(value, &format!("component{}", i + 1)).map(|p| (p, Some(0), Vec::new())),
+                    );
+                }
+            }
+            if let Some(del) = named.iter().find(|c| c.kind_str() == "property_delegate") {
+                let value = kids(*del).into_iter().next();
+                out.extend(on(value.as_ref(), "getValue").map(|p| (p, Some(2), Vec::new())));
+                let var = named
+                    .iter()
+                    .any(|c| c.kind_str() == "binding_pattern_kind" && text(*c, src) == "var");
+                if var {
+                    out.extend(on(value.as_ref(), "setValue").map(|p| (p, Some(3), Vec::new())));
+                }
+            }
+        }
+        _ => {}
+    }
+    out
 }
 
 /// The marker that ends a path naming an element of what comes before it.
@@ -12496,9 +12907,17 @@ fn innermost_where(
 /// expression, or `=> expr` for the property itself. (`{ get; set; }` has
 /// none: what initializes it is the type's use.)
 fn computed_property(node: Node) -> bool {
-    if node.kind_str() != "property_declaration"
-        || crate::parse::current() != Some(crate::lang::Lang::CSharp)
-    {
+    if node.kind_str() != "property_declaration" {
+        return false;
+    }
+    // Kotlin: a property with a getter, a setter or a delegate (`val x by
+    // Slot()`: reading it calls the delegate's `getValue`)
+    if crate::parse::current() == Some(crate::lang::Lang::Kotlin) {
+        return kids(node)
+            .into_iter()
+            .any(|c| matches!(c.kind_str(), "getter" | "setter" | "property_delegate"));
+    }
+    if crate::parse::current() != Some(crate::lang::Lang::CSharp) {
         return false;
     }
     kids(node).into_iter().any(|c| match c.kind_str() {

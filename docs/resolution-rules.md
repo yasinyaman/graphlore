@@ -25,8 +25,8 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-04 with graphlore-engine 0.5.82: **2123 of 2310 rules hold**
-(356 of the first 406 with 0.5.45); the 187 that do not are Kotlin's, the open
+Measured 2026-12-04 with graphlore-engine 0.5.82: **2164 of 2310 rules hold**
+(356 of the first 406 with 0.5.45); the 146 that do not are Kotlin's, the open
 cases of its sweep (the specification and the K2 resolver read section by
 section). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
@@ -1229,7 +1229,7 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | after `if (!(o instanceof T v)) return;` the name v is the pattern variable for the rest of the block | `java-pattern-variable-after-negated-if` | 16– | yes |
 | a later resource's initializer sees the earlier resource variable, hiding a field of its name | `java-resource-seen-by-later-resource` | – | yes |
 
-### kotlin (181 of 368)
+### kotlin (222 of 368)
 
 Kotlin Language Specification, 'Scopes and identifiers', 'Overload resolution' (receivers).
 
@@ -1308,11 +1308,11 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | `Item()` after a local `class Item` is the local class, not the top-level one | `local-class-before-top-level` | – | yes |
 | a captured local's type decides the call inside the local class | `local-class-captures` | – | yes |
 | a call written before a local function of the same name is the top-level function; the local one binds only after | `local-function-declared-later` | – | **no**: no run -calls-> src/app/A.kt:helper |
-| each name of a destructuring declaration is a call of the operator componentN of the value's type | `destructuring-component` | – | **no**: no run -calls-> Pair2.component1; run -calls-> Pair2.component2 |
+| each name of a destructuring declaration is a call of the operator componentN of the value's type | `destructuring-component` | – | yes |
 | a subclass's bare call of a name the superclass only has private is the top-level function | `private-member-not-inherited` | – | **no**: no Derived.run -calls-> src/app/A.kt:helper has Derived.run -calls-> Base.helper |
 | each file's call of its own private top-level function, not the other file's of the same name | `private-top-level-per-file` | – | yes |
 | in a nested class `Item` is the top-level class despite the parent's type parameter Item; in an inner class it is the type parameter | `nested-type-parameter-not-in-scope` | – | **no**: no Parent.Nested.take -references-> Item |
-| a delegated property's reads call the getValue of the delegate expression's type | `kotlin-local-delegated-property-getvalue` | – | **no**: no run -calls-> Slot.getValue |
+| a delegated property's reads call the getValue of the delegate expression's type | `kotlin-local-delegated-property-getvalue` | – | yes |
 | a default value sees the parameters of its function before a top-level property | `kotlin-default-value-sees-parameter` | – | yes |
 | the setter parameter hides a top-level property of its name | `kotlin-setter-parameter-hides-top-level` | – | **no**: no Box.item -calls-> Other.open |
 | this@f is the extension receiver, ahead of the innermost lambda receiver | `kotlin-this-at-extension-name` | – | **no**: no ext -calls-> A.ping |
@@ -1368,13 +1368,13 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | the elements of a vararg parameter have the declared element type | `vararg-is-an-array` | – | **no**: no run -calls-> Repo.find |
 | in `fun Repo.run()` declared in Svc, a bare `find()` is Repo's, not Svc's | `extension-receiver-before-dispatch` | – | **no**: no Svc.run -calls-> Repo.find has Svc.run -calls-> Svc.find |
 | a bare call in `fun Repo.twice()` is Repo's member, not a top-level function | `extension-implicit-receiver` | – | **no**: no twice -calls-> Repo.find has twice -calls-> src/app/A.kt:find |
-| `a then b` calls the infix extension written for a's type | `infix-extension` | – | **no**: no run -calls-> src/app/A.kt:then@7 |
+| `a then b` calls the infix extension written for a's type | `infix-extension` | – | yes |
 | a property with no written type has the type its getter returns | `getter-gives-the-type` | – | **no**: no run -calls-> Repo.find |
 | an assignment through a typed value writes that type's property, not another class's property of the name | `property-assignment` | – | yes |
 | in `set(repo)` the name `repo` is the setter's parameter, not the class's property `repo` | `setter-parameter-hides-member` | – | **no**: no Svc -calls-> Repo.find has Svc -calls-> Other.find; Svc -reads-> Svc.repo |
 | `field` in a getter or setter is the backing field, not a top-level property named `field` | `backing-field` | – | **no**: has Counter -reads-> field; Counter -writes-> field |
 | `val repo by Provider()` is typed by `Provider.getValue`'s result | `delegated-property-type` | – | **no**: no Svc.run -calls-> Repo.find |
-| `var count by Provider()` uses Provider's getValue and setValue | `delegated-property-accessors` | – | **no**: no Svc.count -calls-> Provider.getValue; Svc.count -calls-> Provider.setValue |
+| `var count by Provider()` uses Provider's getValue and setValue | `delegated-property-accessors` | – | yes |
 | `r.label` reads the extension property written for r's type | `extension-property` | – | **no**: no run -reads-> src/app/R.kt:label |
 | `r.label` is the member property when an extension property has the same name | `member-property-wins-over-extension` | – | yes |
 | `Repo.MAX` reads the companion's constant, not the top-level `MAX` | `companion-constant` | – | yes |
@@ -1442,11 +1442,11 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | a.f() where the parameter a shadows an object a is the parameter's type's f | `local-value-before-object` | – | yes |
 | r upTo 10 is the infix extension when the member upTo is not infix | `infix-filter-before-member` | – | **no**: no span -calls-> src/app/A.kt:upTo has span -calls-> Range.upTo |
 | a + b is the operator extension when the member plus is not an operator | `operator-filter-before-member` | – | **no**: no total -calls-> src/app/A.kt:plus has total -calls-> Money.plus |
-| 1 in b calls contains of b's type | `contains-operator` | – | **no**: no has -calls-> Bag.contains |
-| a < b calls compareTo of a's type | `compare-operator` | – | **no**: no older -calls-> Ver.compareTo |
-| a += 1 calls plusAssign of a's type | `plus-assign-operator` | – | **no**: no add -calls-> Acc.plusAssign |
-| for (x in b) calls iterator of b's type | `for-loop-iterator` | – | **no**: no total -calls-> Bag.iterator |
-| val x by Slot() calls Slot.getValue | `delegated-property` | – | **no**: no Holder.x -calls-> Slot.getValue |
+| 1 in b calls contains of b's type | `contains-operator` | – | yes |
+| a < b calls compareTo of a's type | `compare-operator` | – | yes |
+| a += 1 calls plusAssign of a's type | `plus-assign-operator` | – | yes |
+| for (x in b) calls iterator of b's type | `for-loop-iterator` | – | yes |
+| val x by Slot() calls Slot.getValue | `delegated-property` | – | yes |
 | make()(1) calls make, then the invoke of what it returns | `invoke-on-call-result` | – | **no**: no run -calls-> Greeter.invoke |
 | f() in a nested block is the inner block's local function | `inner-local-function-first` | – | **no**: has run -calls-> src/app/A.kt:run.f@4 |
 | f() in a local class's method is the enclosing function's local f before the class's own member f | `local-function-before-local-class-member` | – | **no**: no go.L.run -calls-> go.f has go.L.run -calls-> go.L.f |
@@ -1461,9 +1461,9 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | Box(1) after a local class Box is the local class's constructor | `local-class-constructor` | – | yes |
 | o.In(1) is the inner class of o's type, not a top-level class In | `inner-constructor-through-receiver` | – | yes |
 | a call Outer.Box(1) with a type as its explicit receiver is the constructor of the nested class Box, not a top-level function Box | `kotlin-qualified-nested-constructor` | – | **no**: has run -calls-> Box |
-| a for loop calls hasNext() and next() of the iterator's type | `kotlin-for-loop-has-next-and-next` | – | **no**: no total -calls-> Bag.iterator; total -calls-> Walker.hasNext; total -calls-> Walker.next |
+| a for loop calls hasNext() and next() of the iterator's type | `kotlin-for-loop-has-next-and-next` | – | yes |
 | assigning a delegated var calls setValue of its delegate | `kotlin-delegated-var-set-value` | – | **no**: no bump -calls-> Cell.setValue |
-| val (x, y) = p calls p's operator component1 and component2 | `kotlin-destructuring-component-n` | – | **no**: no split -calls-> Pair2.component1; split -calls-> Pair2.component2 |
+| val (x, y) = p calls p's operator component1 and component2 | `kotlin-destructuring-component-n` | – | yes |
 | super.g() with two supertypes is the one that declares g | `kotlin-super-picks-the-one-supertype-with-the-member` | – | yes |
 | only the overload whose parameters the arguments fill is applicable | `overload-by-argument-count` | – | yes |
 | only the overload whose parameter type the argument fits is applicable | `overload-by-argument-type` | – | yes |
@@ -1483,7 +1483,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | `r::f` is a use of the member f of r's type | `bound-callable-reference` | – | yes |
 | `::f` given as an argument names the overload that fits the parameter's function type | `callable-reference-argument-type` | – | **no**: no run -indirect_call-> src/app/A.kt:foo@5 has run -indirect_call-> src/app/A.kt:foo@3 |
 | an argument given by name is applicable only to a candidate with a parameter of that name | `overload-by-argument-name` | – | yes |
-| `a[i] = v` is a call of the `set` operator of a's type | `index-assignment-is-set` | – | **no**: no run -calls-> Grid.set |
+| `a[i] = v` is a call of the `set` operator of a's type | `index-assignment-is-set` | – | yes |
 | an extension whose receiver type does not fit the call's receiver is no candidate | `extension-receiver-applicability` | – | **no**: has run -calls-> src/app/A.kt:speak@7 |
 | a lambda with one declared parameter picks the overload taking a one-parameter function type | `lambda-arity-selects-overload` | – | **no**: has run -calls-> src/app/A.kt:each@3 |
 | a member property wins over an extension property of the same name | `property-member-before-extension` | – | yes |
@@ -1494,42 +1494,42 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | an integer literal given to Int and UInt overloads picks Int | `integer-literal-prefers-signed-over-unsigned` | – | **no**: has run -calls-> src/app/A.kt:pick@3 |
 | `d.draw(Circle())` picks the base's `draw(Circle)` over the subclass's `draw(Shape)` | `inherited-overload-competes` | – | yes |
 | `Repo("abc")` calls the String constructor, not the Int one | `constructor-overload-by-argument-type` | – | yes |
-| `in h ->` in a `when (n)` calls h's `contains`, not n's | `when-in-contains` | – | **no**: no pick -calls-> Haystack.contains |
+| `in h ->` in a `when (n)` calls h's `contains`, not n's | `when-in-contains` | – | yes |
 | `when (val r = make())` declares r for the when only; after it r is the top-level r | `when-subject-property-scope` | – | **no**: no inside -calls-> Repo.find has inside -calls-> Other.find |
 | a call on a `when` whose branches are Left() and Right() is the common supertype Shape's member | `when-expression-type` | – | **no**: no run -calls-> Shape.area |
-| in `if (x is Repo) x.find()` and after `if (x !is Other) return`, x is that type | `smart-cast-after-is` | – | **no**: no run -calls-> Repo.find; negated -calls-> Other.find |
+| in `if (x is Repo) x.find()` and after `if (x !is Other) return`, x is that type | `smart-cast-after-is` | – | yes |
 | `(r ?: make()).find()` and `val x = r ?: return 0; x.find()` are Repo's find | `elvis-type` | – | **no**: no run -calls-> Repo.find; early -calls-> Repo.find |
-| `p..a` calls Pos.rangeTo and `p..<a` Pos.rangeUntil, not the right operand's | `range-operators` | – | **no**: no closed -calls-> Pos.rangeTo; open -calls-> Pos.rangeUntil |
+| `p..a` calls Pos.rangeTo and `p..<a` Pos.rangeUntil, not the right operand's | `range-operators` | – | yes |
 | `v - s`, `v * s`, `v / s`, `v % s` call Vec's minus/times/div/rem, not Scale's | `arithmetic-operators` | – | yes |
 | `(x as? Repo)?.find()` is Repo's find | `checked-cast` | – | yes |
-| `m < f`, `m > f`, `m >= f` all call Meters.compareTo | `comparison-operators` | – | **no**: no less -calls-> Meters.compareTo; more -calls-> Meters.compareTo; atLeast -calls-> Meters.compareTo |
-| `++level` calls Level.inc and writes level, `--level` calls Level.dec | `prefix-increment-operators` | – | **no**: no up -calls-> Level.inc; down -calls-> Level.dec |
-| `-f` calls Flag.unaryMinus, not Flag.not or another type's | `unary-minus-operator` | – | **no**: no neg -calls-> Flag.unaryMinus |
-| `!f` calls Flag.not, not Flag.unaryMinus or another type's | `logical-not-operator` | – | **no**: no inv -calls-> Flag.not |
-| `level++` calls Level.inc and writes level, `level--` calls Level.dec | `postfix-increment-operators` | – | **no**: no up -calls-> Level.inc; down -calls-> Level.dec |
+| `m < f`, `m > f`, `m >= f` all call Meters.compareTo | `comparison-operators` | – | yes |
+| `++level` calls Level.inc and writes level, `--level` calls Level.dec | `prefix-increment-operators` | – | yes |
+| `-f` calls Flag.unaryMinus, not Flag.not or another type's | `unary-minus-operator` | – | yes |
+| `!f` calls Flag.not, not Flag.unaryMinus or another type's | `logical-not-operator` | – | yes |
+| `level++` calls Level.inc and writes level, `level--` calls Level.dec | `postfix-increment-operators` | – | yes |
 | `r!!.find()` is Repo's find | `not-null-assertion` | – | yes |
 | `(try { Repo() } catch (e: Exception) { Repo() }).find()` is Repo's find | `try-expression-value` | – | **no**: no run -calls-> Repo.find |
 | `catch (e: Fault) { e.describe() }` is Fault's describe | `catch-parameter-member` | – | **no**: no run -calls-> Fault.describe |
 | `(if (c) Left() else Right()).area()` is Shape's area | `if-expression-type` | – | **no**: no run -calls-> Shape.area |
-| `a + b` on a Money calls the extension plus written for Money, not the one for Coin | `operator-extension` | – | **no**: no sum -calls-> src/app/A.kt:plus@7 |
+| `a + b` on a Money calls the extension plus written for Money, not the one for Coin | `operator-extension` | – | yes |
 | `a + b` calls the member plus, not the top-level extension | `operator-member-before-extension` | – | yes |
 | inside Ctx, `a + b` calls Ctx's member extension plus, not the top-level extension plus | `operator-member-extension` | – | yes |
-| `a + b` (Money) and `a + 1` (Int) call different overloads of plus | `operator-overload-by-argument` | – | **no**: no sum -calls-> src/app/A.kt:Money.plus@4; bump -calls-> src/app/A.kt:Money.plus@6 |
+| `a + b` (Money) and `a + 1` (Int) call different overloads of plus | `operator-overload-by-argument` | – | yes |
 | `C[0][0]++` calls C.get, B.get, B.set and A.inc | `index-chain-increment` | – | **no**: no go -calls-> B.get; go -calls-> B.set; go -calls-> A.inc |
-| `val (a, _, c) = t` calls Trio.component1 and component3, never component2 | `destructuring-component-calls` | – | **no**: no run -calls-> Trio.component1; run -calls-> Trio.component3 |
-| in `val (_, b) = p`, b is component2's result (Other) | `destructuring-variable-type` | – | **no**: no run -calls-> Other.find; run -calls-> Pair2.component2 |
+| `val (a, _, c) = t` calls Trio.component1 and component3, never component2 | `destructuring-component-calls` | – | yes |
+| in `val (_, b) = p`, b is component2's result (Other) | `destructuring-variable-type` | – | **no**: no run -calls-> Other.find |
 | `for ((x, _) in ps)` and `{ (_, y) -> }` call the componentK of their positions | `destructuring-for-and-lambda` | – | **no**: no scan -calls-> Pair2.component1; each -calls-> Pair2.component2 |
-| `l += "x"` on a val with plusAssign and plus calls plusAssign | `assign-operator-before-plus` | – | **no**: no add -calls-> Log.plusAssign |
-| `total += m` on a var calls Money.plus and writes total, not an unrelated plusAssign | `assign-operator-falls-back-to-plus` | – | **no**: no grow -calls-> Money.plus |
-| `a -= 1`, `*=`, `/=`, `%=` call Acc's minusAssign, timesAssign, divAssign, remAssign | `assign-operators-each` | – | **no**: no sub -calls-> Acc.minusAssign; mul -calls-> Acc.timesAssign; quot -calls-> Acc.divAssign; rest -calls-> Acc.remAssign |
+| `l += "x"` on a val with plusAssign and plus calls plusAssign | `assign-operator-before-plus` | – | yes |
+| `total += m` on a var calls Money.plus and writes total, not an unrelated plusAssign | `assign-operator-falls-back-to-plus` | – | yes |
+| `a -= 1`, `*=`, `/=`, `%=` call Acc's minusAssign, timesAssign, divAssign, remAssign | `assign-operators-each` | – | yes |
 | `n?.value = 1` writes Node.value; `n?.items[0] = 1` calls Grid.set | `safe-assignment` | – | **no**: no putAt -calls-> Grid.set |
-| `for (r in rs)` calls Rows.iterator, RowIter.hasNext and RowIter.next | `for-loop-iterator-operators` | – | **no**: no scan -calls-> Rows.iterator; scan -calls-> RowIter.hasNext; scan -calls-> RowIter.next |
+| `for (r in rs)` calls Rows.iterator, RowIter.hasNext and RowIter.next | `for-loop-iterator-operators` | – | yes |
 | in `for (r in rs)` over a user type, r.find() is the type next() returns | `for-loop-variable-is-next` | – | **no**: no run -calls-> Repo.find |
-| `g[0] += 1` calls Grid.get, Box.plus and Grid.set (the indexed operand's type), not another class's get/set | `kotlin-indexed-compound-assignment-get-plus-set` | – | **no**: no run -calls-> Grid.get; run -calls-> Grid.set; run -calls-> Box.plus |
+| `g[0] += 1` calls Grid.get, Box.plus and Grid.set (the indexed operand's type), not another class's get/set | `kotlin-indexed-compound-assignment-get-plus-set` | – | yes |
 | inside `for (item in xs)` the name item is the loop variable (Item.go); after the loop it is the top-level property (Outer.go) | `kotlin-for-loop-variable-scope-is-the-body` | – | **no**: no after -calls-> Outer.go; after -reads-> item has after -calls-> Item.go |
 | a(2) on a value of a class with operator fun invoke calls Adder.invoke, not a top-level invoke nor Other.invoke | `kotlin-invoke-convention-operator` | – | **no**: no run -calls-> Adder.invoke |
-| for (x in Bag(..)) calls the extension operator fun Bag.iterator(), not the unrelated top-level iterator() | `kotlin-for-extension-iterator` | – | **no**: no run -calls-> Bag.iterator; run -calls-> Cur.hasNext; run -calls-> Cur.next |
-| after `is Circle ->` in a when over s, s.radius() in that branch means Circle.radius, not Square.radius | `kotlin-when-is-smart-cast-branch` | – | **no**: no area -calls-> Circle.radius |
+| for (x in Bag(..)) calls the extension operator fun Bag.iterator(), not the unrelated top-level iterator() | `kotlin-for-extension-iterator` | – | **no**: no run -calls-> Bag.iterator |
+| after `is Circle ->` in a when over s, s.radius() in that branch means Circle.radius, not Square.radius | `kotlin-when-is-smart-cast-branch` | – | yes |
 | `r.name` reads the property, `r.name(x)` calls the function of the same name | `property-and-function-of-one-name` | – | **no**: no readName -reads-> Repo.name |
 | `Repo::find` is a use of Repo's find, not Other's or a top-level find | `type-function-reference` | – | **no**: no run2 -indirect_call-> Repo.find |
 | `repo::find` is a use of the find of repo's type | `value-function-reference` | – | yes |
@@ -1557,14 +1557,14 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | a nested class reached through its outer class name is that class, not a top-level class of the same name | `kotlin-qualified-nested-class` | – | **no**: has run -calls-> Nested.go |
 | a call with a trailing lambda means the overload whose last parameter has a function type | `kotlin-trailing-lambda-overload` | – | yes |
 | `this` in an object literal's member is the anonymous object, whose members come before the enclosing class's | `kotlin-this-in-object-literal` | – | **no**: no Box.make.twice -calls-> Box.make.go has Box.make.twice -calls-> Box.go; Box.make.twice -calls-> go |
-| after `if (x is T)`, x is a T in the branch (a smart cast), so its members are T's | `smart-cast-if-is` | – | **no**: no run -calls-> Repo.find |
-| in a `when (x)` branch `is T ->`, x is a T | `smart-cast-when-subject` | – | **no**: no run -calls-> Repo.find |
-| in `x is T && …` the right operand sees x as a T | `smart-cast-conjunction` | – | **no**: no run -calls-> Repo.find |
-| after `if (x !is T) return`, x is a T for the rest of the block | `smart-cast-negated-return` | – | **no**: no run -calls-> Repo.find |
-| after a statement `x as T`, x is a T | `smart-cast-after-as` | – | **no**: no run -calls-> Repo.find |
-| after a simple assignment `a = T()`, a local `var a: Any` is a T (the assigned value, not the earlier one) | `smart-cast-assignment` | – | **no**: no run -calls-> Repo.find |
+| after `if (x is T)`, x is a T in the branch (a smart cast), so its members are T's | `smart-cast-if-is` | – | yes |
+| in a `when (x)` branch `is T ->`, x is a T | `smart-cast-when-subject` | – | yes |
+| in `x is T && …` the right operand sees x as a T | `smart-cast-conjunction` | – | yes |
+| after `if (x !is T) return`, x is a T for the rest of the block | `smart-cast-negated-return` | – | yes |
+| after a statement `x as T`, x is a T | `smart-cast-after-as` | – | yes |
+| after a simple assignment `a = T()`, a local `var a: Any` is a T (the assigned value, not the earlier one) | `smart-cast-assignment` | – | yes |
 | `x as? T ?: return` is a T: the local it initializes has T's members | `smart-cast-elvis-cast` | – | **no**: no run -calls-> Repo.find |
-| the smart cast type, not the declared one, is the type of x for overload resolution: `x.m("s")` after `x is Derived` is Derived's more specific overload | `smart-cast-overload` | – | **no**: no run -calls-> Derived.m has run -calls-> Base.m |
+| the smart cast type, not the declared one, is the type of x for overload resolution: `x.m("s")` after `x is Derived` is Derived's more specific overload | `smart-cast-overload` | – | yes |
 | a value known to be an A and a B has the members of both (an intersection type) | `smart-cast-two-types` | – | **no**: no run -calls-> A.a; run -calls-> B.b |
 | a mutable property of a class is not a stable smart cast sink: after `h.item is Derived` the call is still resolved on the declared type | `unstable-sink-no-smart-cast` | – | yes |
 | a generic function's result is its type argument, inferred from the argument: `id(Repo())` is a Repo | `generic-result-from-argument` | – | **no**: no run -calls-> Repo.find |
@@ -1579,10 +1579,10 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | `x ?: default` of a `T?` and a T is a T | `elvis-value` | – | **no**: no run -calls-> Repo.find |
 | a type parameter with several bounds has the members of every bound | `multiple-bounds-members` | – | **no**: no run -calls-> B.b |
 | `E.entries` is a collection of E: a loop variable over it has the enum's members | `enum-entries-element` | – | **no**: no run -calls-> Color.label |
-| `for (x in c)` takes the elements from the `iterator()` the type of c declares: x is its element type | `for-iterator-convention` | – | **no**: no run -calls-> Repo.find; run -calls-> Bag.iterator |
-| `for` calls the `hasNext` and `next` of the iterator type `iterator()` gives | `for-custom-iterator-members` | – | **no**: no run -calls-> Cursor.next; run -calls-> Cursor.hasNext; run -calls-> Repo.find |
+| `for (x in c)` takes the elements from the `iterator()` the type of c declares: x is its element type | `for-iterator-convention` | – | **no**: no run -calls-> Repo.find |
+| `for` calls the `hasNext` and `next` of the iterator type `iterator()` gives | `for-custom-iterator-members` | – | **no**: no run -calls-> Repo.find |
 | a class that does not declare `toString` has kotlin.Any's: the call is no other class's `toString` | `any-member-not-guessed` | – | yes |
-| `a == b` calls `equals` of a's type | `equality-calls-equals` | – | **no**: no run -calls-> Repo.equals |
+| `a == b` calls `equals` of a's type | `equality-calls-equals` | – | yes |
 | an annotation's argument is an expression of the scope the annotated declaration is written in: an explicit import beats the same package | `annotation-argument-scope` | – | yes |
 | an annotation's arguments name types: a class literal and a nested annotation are uses of them | `annotation-argument-types` | – | **no**: no Svc -references-> Inner |
 | `@get:Tag` names the annotation class Tag as `@Tag` does, imported by name over the package's own | `annotation-use-site-target` | – | **no**: no item -references-> src/lib/Tag.kt:Tag |
@@ -1593,17 +1593,17 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | a smart cast of `this` makes a bare name a member of the cast type (before a top-level function) | `kotlin-smart-cast-implicit-this` | – | **no**: no describe -calls-> Circle.radius has describe -calls-> radius |
 | after `require(x is T)` x is a T and its member call is T's | `kotlin-smart-cast-require-contract` | – | **no**: no use -calls-> Repo.find |
 | calling an object with `h(3)` calls its type's operator invoke | `kotlin-invoke-on-object` | – | **no**: no run -calls-> Handler.invoke |
-| in a subjectless `when` branch `x is T ->` x is a T | `smart-cast-when-without-subject` | – | **no**: no run -calls-> Repo.find has run -calls-> src/app/A.kt:find |
+| in a subjectless `when` branch `x is T ->` x is a T | `smart-cast-when-without-subject` | – | yes |
 | a call of a function returning Nothing ends the branch, so x is a T afterwards | `smart-cast-after-nothing-call` | – | **no**: no run -calls-> Repo.find has run -calls-> src/app/A.kt:find |
 | a `val` member property read through a stable receiver is smart cast like a local | `smart-cast-stable-val-property` | – | **no**: no run -calls-> Repo.find has run -calls-> src/app/A.kt:find |
-| a `when` subject variable declared with `val v = e` is a T in an `is T` branch | `smart-cast-when-subject-variable` | – | **no**: no run -calls-> Repo.find has run -calls-> src/app/A.kt:find |
+| a `when` subject variable declared with `val v = e` is a T in an `is T` branch | `smart-cast-when-subject-variable` | – | yes |
 | `this` inside a lambda with receiver is the receiver, nearer than the class around | `this-in-receiver-lambda` | – | **no**: no Outer.run -calls-> Repo.find has Outer.run -calls-> Outer.find |
 | `this@Label` names the enclosing class's receiver even inside a lambda with receiver | `labeled-this-in-receiver-lambda` | – | yes |
 | a variable of a destructuring declaration over a data class has the type of the property at its position | `data-class-component` | – | **no**: no run -calls-> Repo.find |
 | j.double() with a local val of extension function type is that val, not the package extension function | `local-extension-lambda-property-invoke` | – | **no**: has run -calls-> src/app/A.kt:double |
-| `n in h` calls h's `contains`, not n's | `in-and-not-in-call-contains` | – | **no**: no has -calls-> Haystack.contains; lacks -calls-> Haystack.contains |
+| `n in h` calls h's `contains`, not n's | `in-and-not-in-call-contains` | – | yes |
 | `c.count = 0` and `c.count += 1` write Counter.count (the second also reads it), not Tally.count | `assignment-writes-and-reads-property` | – | yes |
-| `g[0] = 1` calls Grid.set only; `g[0] += 1` calls get and set | `index-assignment-get-and-set` | – | **no**: no put -calls-> Grid.set; bump -calls-> Grid.get; bump -calls-> Grid.set |
+| `g[0] = 1` calls Grid.set only; `g[0] += 1` calls get and set | `index-assignment-get-and-set` | – | yes |
 | `x!!` of a `T?` is a T | `not-null-assertion-nullable-type` | – | yes |
 
 ### scala (37 of 37)
@@ -2601,4 +2601,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-2123 of 2310 rules hold
+2164 of 2310 rules hold

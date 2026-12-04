@@ -1,5 +1,5 @@
 {
- "passed": 2123,
+ "passed": 2164,
  "total": 2310,
  "cases": [
   {
@@ -12164,19 +12164,8 @@
   },
   {
    "id": "kotlin/destructuring-component",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Pair2.component1"
-    ],
-    [
-     "run",
-     "calls",
-     "Pair2.component2"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -12217,14 +12206,8 @@
   },
   {
    "id": "kotlin/kotlin-local-delegated-property-getvalue",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Slot.getValue"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -12725,14 +12708,8 @@
   },
   {
    "id": "kotlin/infix-extension",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/app/A.kt:then@7"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -12807,19 +12784,8 @@
   },
   {
    "id": "kotlin/delegated-property-accessors",
-   "ok": false,
-   "missing": [
-    [
-     "Svc.count",
-     "calls",
-     "Provider.getValue"
-    ],
-    [
-     "Svc.count",
-     "calls",
-     "Provider.setValue"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13477,62 +13443,32 @@
   },
   {
    "id": "kotlin/contains-operator",
-   "ok": false,
-   "missing": [
-    [
-     "has",
-     "calls",
-     "Bag.contains"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/compare-operator",
-   "ok": false,
-   "missing": [
-    [
-     "older",
-     "calls",
-     "Ver.compareTo"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/plus-assign-operator",
-   "ok": false,
-   "missing": [
-    [
-     "add",
-     "calls",
-     "Acc.plusAssign"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/for-loop-iterator",
-   "ok": false,
-   "missing": [
-    [
-     "total",
-     "calls",
-     "Bag.iterator"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/delegated-property",
-   "ok": false,
-   "missing": [
-    [
-     "Holder.x",
-     "calls",
-     "Slot.getValue"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13699,24 +13635,8 @@
   },
   {
    "id": "kotlin/kotlin-for-loop-has-next-and-next",
-   "ok": false,
-   "missing": [
-    [
-     "total",
-     "calls",
-     "Bag.iterator"
-    ],
-    [
-     "total",
-     "calls",
-     "Walker.hasNext"
-    ],
-    [
-     "total",
-     "calls",
-     "Walker.next"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13733,19 +13653,8 @@
   },
   {
    "id": "kotlin/kotlin-destructuring-component-n",
-   "ok": false,
-   "missing": [
-    [
-     "split",
-     "calls",
-     "Pair2.component1"
-    ],
-    [
-     "split",
-     "calls",
-     "Pair2.component2"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13918,14 +13827,8 @@
   },
   {
    "id": "kotlin/index-assignment-is-set",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Grid.set"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14026,14 +13929,8 @@
   },
   {
    "id": "kotlin/when-in-contains",
-   "ok": false,
-   "missing": [
-    [
-     "pick",
-     "calls",
-     "Haystack.contains"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14068,19 +13965,8 @@
   },
   {
    "id": "kotlin/smart-cast-after-is",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ],
-    [
-     "negated",
-     "calls",
-     "Other.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14102,19 +13988,8 @@
   },
   {
    "id": "kotlin/range-operators",
-   "ok": false,
-   "missing": [
-    [
-     "closed",
-     "calls",
-     "Pos.rangeTo"
-    ],
-    [
-     "open",
-     "calls",
-     "Pos.rangeUntil"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14131,82 +14006,32 @@
   },
   {
    "id": "kotlin/comparison-operators",
-   "ok": false,
-   "missing": [
-    [
-     "less",
-     "calls",
-     "Meters.compareTo"
-    ],
-    [
-     "more",
-     "calls",
-     "Meters.compareTo"
-    ],
-    [
-     "atLeast",
-     "calls",
-     "Meters.compareTo"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/prefix-increment-operators",
-   "ok": false,
-   "missing": [
-    [
-     "up",
-     "calls",
-     "Level.inc"
-    ],
-    [
-     "down",
-     "calls",
-     "Level.dec"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/unary-minus-operator",
-   "ok": false,
-   "missing": [
-    [
-     "neg",
-     "calls",
-     "Flag.unaryMinus"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/logical-not-operator",
-   "ok": false,
-   "missing": [
-    [
-     "inv",
-     "calls",
-     "Flag.not"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/postfix-increment-operators",
-   "ok": false,
-   "missing": [
-    [
-     "up",
-     "calls",
-     "Level.inc"
-    ],
-    [
-     "down",
-     "calls",
-     "Level.dec"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14253,14 +14078,8 @@
   },
   {
    "id": "kotlin/operator-extension",
-   "ok": false,
-   "missing": [
-    [
-     "sum",
-     "calls",
-     "src/app/A.kt:plus@7"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14277,19 +14096,8 @@
   },
   {
    "id": "kotlin/operator-overload-by-argument",
-   "ok": false,
-   "missing": [
-    [
-     "sum",
-     "calls",
-     "src/app/A.kt:Money.plus@4"
-    ],
-    [
-     "bump",
-     "calls",
-     "src/app/A.kt:Money.plus@6"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14316,19 +14124,8 @@
   },
   {
    "id": "kotlin/destructuring-component-calls",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Trio.component1"
-    ],
-    [
-     "run",
-     "calls",
-     "Trio.component3"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14339,11 +14136,6 @@
      "run",
      "calls",
      "Other.find"
-    ],
-    [
-     "run",
-     "calls",
-     "Pair2.component2"
     ]
    ],
    "unwanted": []
@@ -14367,53 +14159,20 @@
   },
   {
    "id": "kotlin/assign-operator-before-plus",
-   "ok": false,
-   "missing": [
-    [
-     "add",
-     "calls",
-     "Log.plusAssign"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/assign-operator-falls-back-to-plus",
-   "ok": false,
-   "missing": [
-    [
-     "grow",
-     "calls",
-     "Money.plus"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/assign-operators-each",
-   "ok": false,
-   "missing": [
-    [
-     "sub",
-     "calls",
-     "Acc.minusAssign"
-    ],
-    [
-     "mul",
-     "calls",
-     "Acc.timesAssign"
-    ],
-    [
-     "quot",
-     "calls",
-     "Acc.divAssign"
-    ],
-    [
-     "rest",
-     "calls",
-     "Acc.remAssign"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14430,24 +14189,8 @@
   },
   {
    "id": "kotlin/for-loop-iterator-operators",
-   "ok": false,
-   "missing": [
-    [
-     "scan",
-     "calls",
-     "Rows.iterator"
-    ],
-    [
-     "scan",
-     "calls",
-     "RowIter.hasNext"
-    ],
-    [
-     "scan",
-     "calls",
-     "RowIter.next"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14464,24 +14207,8 @@
   },
   {
    "id": "kotlin/kotlin-indexed-compound-assignment-get-plus-set",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Grid.get"
-    ],
-    [
-     "run",
-     "calls",
-     "Grid.set"
-    ],
-    [
-     "run",
-     "calls",
-     "Box.plus"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14527,30 +14254,14 @@
      "run",
      "calls",
      "Bag.iterator"
-    ],
-    [
-     "run",
-     "calls",
-     "Cur.hasNext"
-    ],
-    [
-     "run",
-     "calls",
-     "Cur.next"
     ]
    ],
    "unwanted": []
   },
   {
    "id": "kotlin/kotlin-when-is-smart-cast-branch",
-   "ok": false,
-   "missing": [
-    [
-     "area",
-     "calls",
-     "Circle.radius"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14877,74 +14588,38 @@
   },
   {
    "id": "kotlin/smart-cast-if-is",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/smart-cast-when-subject",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/smart-cast-conjunction",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/smart-cast-negated-return",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/smart-cast-after-as",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/smart-cast-assignment",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14961,21 +14636,9 @@
   },
   {
    "id": "kotlin/smart-cast-overload",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Derived.m"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "Base.m"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/smart-cast-two-types",
@@ -15134,11 +14797,6 @@
      "run",
      "calls",
      "Repo.find"
-    ],
-    [
-     "run",
-     "calls",
-     "Bag.iterator"
     ]
    ],
    "unwanted": []
@@ -15147,16 +14805,6 @@
    "id": "kotlin/for-custom-iterator-members",
    "ok": false,
    "missing": [
-    [
-     "run",
-     "calls",
-     "Cursor.next"
-    ],
-    [
-     "run",
-     "calls",
-     "Cursor.hasNext"
-    ],
     [
      "run",
      "calls",
@@ -15173,14 +14821,8 @@
   },
   {
    "id": "kotlin/equality-calls-equals",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.equals"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -15287,21 +14929,9 @@
   },
   {
    "id": "kotlin/smart-cast-when-without-subject",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/app/A.kt:find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/smart-cast-after-nothing-call",
@@ -15341,21 +14971,9 @@
   },
   {
    "id": "kotlin/smart-cast-when-subject-variable",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/app/A.kt:find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/this-in-receiver-lambda",
@@ -15407,19 +15025,8 @@
   },
   {
    "id": "kotlin/in-and-not-in-call-contains",
-   "ok": false,
-   "missing": [
-    [
-     "has",
-     "calls",
-     "Haystack.contains"
-    ],
-    [
-     "lacks",
-     "calls",
-     "Haystack.contains"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -15430,24 +15037,8 @@
   },
   {
    "id": "kotlin/index-assignment-get-and-set",
-   "ok": false,
-   "missing": [
-    [
-     "put",
-     "calls",
-     "Grid.set"
-    ],
-    [
-     "bump",
-     "calls",
-     "Grid.get"
-    ],
-    [
-     "bump",
-     "calls",
-     "Grid.set"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {

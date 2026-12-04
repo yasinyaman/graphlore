@@ -13626,7 +13626,13 @@ impl<'a> Project<'a> {
         let d = self.def(p);
         let path = d.value_path.as_ref()?;
         let t = self.type_of_path(p.0, d.parent, path, false)?;
-        self.is_type_like(t).then_some((t, Confidence::Inferred))
+        // Kotlin: a property's type is its initializer's, so one the value
+        // constructs (`var total = Money(0)`) is that class
+        let built = self.files.decl(p.0).lang() == Some(Lang::Kotlin)
+            && path.len() == 1
+            && self.def(t).kind.is_class_like();
+        let conf = if built { Confidence::Extracted } else { Confidence::Inferred };
+        self.is_type_like(t).then_some((t, conf))
     }
 
     /// Whether a variable is assigned something of the project's that the
@@ -14325,6 +14331,13 @@ fn resolve_file(
             let q = [r.path[0].clone(), "__call__".to_string()];
             p.python_protocol(f, scope_def, &q, strict)
                 .or_else(|| p.resolve_path(f, scope_def, &r.path, strict))
+        } else if facts.lang == Some(crate::lang::Lang::Kotlin)
+            && r.context == "operator"
+            && r.path.last().is_some_and(|s| s.contains('|'))
+        {
+            // Kotlin `a += b`: `plusAssign`, else `plus` (each only a method
+            // or extension of a's type)
+            p.python_protocol(f, scope_def, &r.path, strict)
         } else if fam == Family::Python && r.context.starts_with("operator") {
             // the names Python tries in turn (`__iadd__|__add__`), each only
             // a method of the operand's type; a reflected one only where the

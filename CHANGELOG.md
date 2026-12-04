@@ -38,6 +38,15 @@ All notable changes to this project are documented here. The format is based on
   cases; the other 187 are open defects (operator conventions, smart casts,
   labeled `this`, constructor and delegation scopes, overloads by literal
   kind and lambda arity), listed in `docs/resolution-rules.md`.
+- **Kotlin's operator conventions and smart casts** (native engine): `a <
+  b`, `==`, `in`, `..`, `++`, `-a`, `!a`, `a[i] = v`, `a += b`
+  (`plusAssign`, else `plus`), `for (x in c)` (`iterator`, `hasNext`,
+  `next`), destructuring (`componentN`) and a delegated property (`getValue`,
+  `setValue`) are calls of the operator function of the operand's type; a
+  name `is` checks (`if`, `when`, `&&`, `!is` with an early return), a
+  statement `x as T` and an assignment `x = T()` give it that type where the
+  check holds. A top-level `var total = Money(0)` is a `Money`. 41 of the
+  open Kotlin cases hold.
 - **TypeScript's rules read section by section** (`benchmarks/conformance.py`,
   `rule_inventory.py`): a sweep of the compiler's Go port (its name
   resolver, binder, checker and module resolver) and the handbook added 174

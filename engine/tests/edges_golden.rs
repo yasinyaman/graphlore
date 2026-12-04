@@ -7498,3 +7498,87 @@ public class Host {
         assert!(!got.contains(&never), "unexpected {never:?}");
     }
 }
+
+/// Kotlin's operator conventions, delegates and smart casts (the sweep of
+/// the specification: `conformance.py`'s Kotlin cases under `found_by("sweep")`)
+#[test]
+fn kotlin_operator_conventions_delegates_and_smart_casts() {
+    let got = id_edges(
+        "kotlin_operator_conventions",
+        &[(
+            "app/Ops.kt",
+            r##"package app
+
+class Box {
+    operator fun plus(o: Box): Box = this
+    operator fun compareTo(o: Box): Int = 0
+    operator fun contains(o: Box): Boolean = true
+    operator fun inc(): Box = this
+    operator fun get(i: Int): Box = this
+    operator fun set(i: Int, v: Box) {}
+    operator fun iterator(): Walk = Walk()
+    operator fun component1(): Box = this
+    operator fun plusAssign(o: Box) {}
+    fun find(): Int = 1
+}
+
+class Walk {
+    operator fun hasNext(): Boolean = false
+    operator fun next(): Box = Box()
+}
+
+class Slot {
+    operator fun getValue(t: Any?, p: Any?): Box = Box()
+}
+
+class Other {
+    fun find(): Int = 2
+}
+
+var total = Box()
+
+class Holder {
+    val x: Box by Slot()
+}
+
+fun ops(a: Box, b: Box) {
+    a < b
+    a in b
+    a[0] = b
+    a += b
+    total++
+    for (w in a) {}
+    val (c) = a
+}
+
+fun narrow(x: Any): Int {
+    if (x is Box) {
+        return x.find()
+    }
+    if (x !is Other) return 0
+    return x.find()
+}
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_ops_ops", "calls", "app_ops_box_compareto"),
+        e("app_ops_ops", "calls", "app_ops_box_contains"),
+        e("app_ops_ops", "calls", "app_ops_box_set"),
+        e("app_ops_ops", "calls", "app_ops_box_plusassign"),
+        e("app_ops_ops", "calls", "app_ops_box_inc"),
+        e("app_ops_ops", "calls", "app_ops_box_iterator"),
+        e("app_ops_ops", "calls", "app_ops_walk_hasnext"),
+        e("app_ops_ops", "calls", "app_ops_walk_next"),
+        e("app_ops_ops", "calls", "app_ops_box_component1"),
+        e("app_ops_holder_x", "calls", "app_ops_slot_getvalue"),
+        e("app_ops_narrow", "calls", "app_ops_box_find"),
+        e("app_ops_narrow", "calls", "app_ops_other_find"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    // (`a += b` is `plusAssign` where the type declares it, not `plus`)
+    let never = e("app_ops_ops", "calls", "app_ops_box_plus");
+    assert!(!got.contains(&never), "unexpected {never:?}");
+}
