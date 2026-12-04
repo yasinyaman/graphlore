@@ -8075,3 +8075,111 @@ fun after(): Int { when (val r = make()) { else -> {} }; return r.find() }
         assert!(!got.contains(&never), "unexpected {never:?}");
     }
 }
+
+/// Kotlin imports and aliases: an import by name comes before the package's
+/// declarations and an `as` import hides the original name, a companion is
+/// reached by its name (in a path and in an import), a `typealias` called
+/// or written as a base is the class it names, a fully qualified nested
+/// class constructed gives its members, and of a class and a function of
+/// one name the arguments pick.
+#[test]
+fn kotlin_imports_aliases_and_companions() {
+    let got = id_edges(
+        "kotlin_imports",
+        &[
+            (
+                "lib/L.kt",
+                r##"package lib
+
+fun helper(): Int = 1
+
+class Repo {
+    companion object Factory {
+        fun make(): Int = 1
+    }
+}
+
+class Outer {
+    class Inner {
+        fun find(): Int = 1
+    }
+}
+"##,
+            ),
+            (
+                "app/H.kt",
+                r##"package app
+
+fun helper(): Int = 2
+
+fun make(): Int = 2
+
+class Inner {
+    fun find(): Int = 2
+}
+"##,
+            ),
+            (
+                "app/A.kt",
+                r##"package app
+
+import lib.*
+import app.helper as h
+import lib.Repo.Factory.make
+
+open class Shape(val sides: Int) {
+    fun area(): Int = sides
+}
+
+typealias Poly = Shape
+
+class Tri : Poly(3)
+
+class Cfg(val n: Int)
+
+fun Cfg(s: String): Cfg = Cfg(s.length)
+
+fun bare(): Int = helper()
+
+fun imported(): Int = make()
+
+fun named(): Int = Repo.Factory.make()
+
+fun built(): Int = Poly(4).area()
+
+fun nested(): Int = lib.Outer.Inner().find()
+
+fun text(): Cfg = Cfg("abc")
+
+fun number(): Cfg = Cfg(1)
+"##,
+            ),
+        ],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_a_bare", "calls", "lib_l_helper"),
+        e("app_a_imported", "calls", "lib_l_repo_make"),
+        e("app_a_named", "calls", "lib_l_repo_make"),
+        e("app_a_tri", "inherits", "app_a_shape"),
+        e("app_a_tri", "references", "app_a_poly"),
+        e("app_a_built", "calls", "app_a_shape"),
+        e("app_a_built", "calls", "app_a_shape_area"),
+        e("app_a_nested", "calls", "lib_l_outer_inner_find"),
+        e("app_a_text", "calls", "app_a_cfg_2"),
+        e("app_a_number", "calls", "app_a_cfg"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_a_bare", "calls", "app_h_helper"),
+        e("app_a_imported", "calls", "app_h_make"),
+        e("app_a_tri", "inherits", "app_a_poly"),
+        e("app_a_built", "calls", "app_a_poly"),
+        e("app_a_nested", "calls", "app_h_inner_find"),
+        e("app_a_text", "calls", "app_a_cfg"),
+        e("app_a_number", "calls", "app_a_cfg_2"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}

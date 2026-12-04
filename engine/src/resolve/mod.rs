@@ -7073,6 +7073,20 @@ impl<'a> Project<'a> {
     }
 
     /// The bases one declaration of a type writes.
+    /// The class a Kotlin `typealias` names (`typealias Poly = Shape`),
+    /// followed through aliases of aliases.
+    fn kotlin_aliased(&self, t: DefRef) -> Option<DefRef> {
+        let def = self.def(t);
+        if def.kind != DefKind::TypeAlias
+            || self.files.decl(t.0).lang() != Some(crate::lang::Lang::Kotlin)
+        {
+            return None;
+        }
+        let ty = def.declared_type.clone()?;
+        self.type_of_path(t.0, def.parent, &ty, true)
+            .filter(|c| *c != t && self.def(*c).kind.is_class_like())
+    }
+
     fn written_bases(&self, c: DefRef) -> Vec<DefRef> {
         let mut out: Vec<(DefRef, RefKind)> = Vec::new();
         let cname = &self.def(c).name;
@@ -7102,6 +7116,8 @@ impl<'a> Project<'a> {
             *self.site.borrow_mut() = Some((c.0, r.byte));
             *self.ref_kind.borrow_mut() = Some(r.kind);
             if let Some((Target::Def(b), _)) = self.resolve_path(c.0, outer, &r.path, true) {
+                // (`class Tri : Poly(3)` with `typealias Poly = Shape`)
+                let b = self.kotlin_aliased(b).unwrap_or(b);
                 if b != c {
                     out.push((b, r.kind));
                 } else if let Some(other) = self.namesake(c) {
@@ -7776,6 +7792,19 @@ impl<'a> Project<'a> {
 
     /// `name` looked up inside a target.
     fn member(&self, t: &Target, name: &str, depth: usize) -> Option<Target> {
+        // Kotlin `Motor.make()` through `typealias Motor = Engine`: the
+        // aliased class's member (its companion's included)
+        if let Target::Def(c) = t {
+            if let Some(a) = self.kotlin_aliased(*c) {
+                return self.member(&Target::Def(a), name, depth);
+            }
+            // `Repo.Companion.make()`, `Repo.Factory.make()`: the companion's
+            // members are the class's
+            if self.def(*c).companion.as_deref() == Some(name) && self.members(*c, name).is_empty()
+            {
+                return Some(Target::Def(*c));
+            }
+        }
         match t {
             Target::Def(c) => {
                 let d = self.def(*c);
@@ -8326,6 +8355,33 @@ impl<'a> Project<'a> {
         if let Some(found) = self.shared_example_let(f, d, name) {
             return Some(Target::Def(found));
         }
+        // Kotlin: an import by name (an alias too) comes before the
+        // package's declarations, the file's own included; a name renamed by
+        // an `as` import is no name of the file (spec 'Linked scopes')
+        let kotlin_hidden: Vec<Target> = if kotlin {
+            if let Some((b, imp)) = self.rust_binding(f, d, name) {
+                if let Some(t) = self.eval(&b, 3) {
+                    if self.acceptable(&t) {
+                        self.note_use(f, imp, &t);
+                        return Some(t);
+                    }
+                }
+            }
+            self.files
+                .decl(f)
+                .imports()
+                .iter()
+                .filter(|i| i.form == ImportForm::From)
+                .flat_map(|i| i.names.iter())
+                .filter(|(n, a)| n == name && a.as_deref().is_some_and(|a| a != name))
+                .filter_map(|(_, a)| {
+                    let (b, _) = self.scopes[f].bindings.get(a.as_deref()?)?;
+                    self.eval(b, 3)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let top = if fam == Family::Rust {
             // Scope filters apply before choosing among same-named items: an
             // inner block's item must not hide the module's item outside it.
@@ -8348,6 +8404,7 @@ impl<'a> Project<'a> {
         };
         if let Some(r) = top {
             if self.acceptable(&Target::Def(r))
+                && !kotlin_hidden.contains(&Target::Def(r))
                 && self.cs_namespace_in_sight(f, d, r)
                 && self.rust_module_in_sight(f, d, r)
             {
@@ -8414,7 +8471,7 @@ impl<'a> Project<'a> {
             }
         }
         if let Some(t) = modules::scope_lookup(self, fam, f, d, name) {
-            if self.acceptable(&t) {
+            if self.acceptable(&t) && !kotlin_hidden.contains(&t) {
                 return Some(t);
             }
         }
@@ -12010,6 +12067,18 @@ impl<'a> Project<'a> {
                         t = Target::Def(self.return_type(r)?.0);
                         continue;
                     }
+                    // Kotlin `lib.Outer.Inner().find()`: what a class makes is
+                    // one of it, what a function gives its result
+                    if self.files.decl(r.0).lang() == Some(Lang::Kotlin) {
+                        let k = self.def(r).kind;
+                        if k.is_class_like() {
+                            continue;
+                        }
+                        if k.is_callable() {
+                            t = Target::Def(self.return_type(r)?.0);
+                            continue;
+                        }
+                    }
                 }
             }
             t = self.member(&t, seg, 3)?;
@@ -14989,6 +15058,79 @@ fn resolve_file(
                 }
             }
         }
+        // Kotlin: a class and a function of one name in one file
+        // (`class Cfg(val n: Int)`, `fun Cfg(s: String)`): the call is the
+        // one whose parameters the arguments fit, the class on a tie
+        let found = match found {
+            Some((Target::Def(t), conf))
+                if facts.lang == Some(crate::lang::Lang::Kotlin)
+                    && r.kind == RefKind::Call
+                    && r.path.len() == 1
+                    && r.args.is_some()
+                    && p.def(t).parent.is_none() =>
+            {
+                let name = p.def(t).name.clone();
+                let cands: Vec<DefRef> = p.top[t.0]
+                    .get(&name)
+                    .into_iter()
+                    .flatten()
+                    .map(|&i| (t.0, i))
+                    .filter(|c| {
+                        let k = p.def(*c).kind;
+                        (k.is_class_like() && p.def(*c).params.is_some()) || k.is_callable()
+                    })
+                    .collect();
+                let mixed = cands.iter().any(|c| p.def(*c).kind.is_class_like())
+                    && cands.iter().any(|c| p.def(*c).kind.is_callable());
+                let best = mixed
+                    .then(|| {
+                        cands
+                            .iter()
+                            .filter_map(|c| p.fit(f, scope_def, *c, r).map(|s| (*c, s)))
+                            .max_by_key(|(c, s)| (*s, p.def(*c).kind.is_class_like()))
+                            .map(|(c, _)| c)
+                    })
+                    .flatten();
+                Some((Target::Def(best.unwrap_or(t)), conf))
+            }
+            other => other,
+        };
+        // Kotlin: a type alias called or written as a base is the class it
+        // names (`Poly(4)`, `class Tri : Poly(3)`); the alias is used
+        let found = match found {
+            Some((Target::Def(t), conf))
+                if facts.lang == Some(crate::lang::Lang::Kotlin)
+                    && matches!(
+                        r.kind,
+                        RefKind::Call
+                            | RefKind::New
+                            | RefKind::Inherits
+                            | RefKind::Implements
+                            | RefKind::Base
+                    )
+                    && r.path.len() == 1 =>
+            {
+                match p.kotlin_aliased(t) {
+                    Some(a) => {
+                        if let Some(id) = p.node_id(t).filter(|id| *id != src) {
+                            out.edges.push(EdgeOut {
+                                source: src.clone(),
+                                target: id.to_string(),
+                                relation: "references",
+                                confidence: conf,
+                                file: f,
+                                line: r.line,
+                                context: "alias",
+                                runs: None,
+                            });
+                        }
+                        Some((Target::Def(a), conf))
+                    }
+                    None => Some((Target::Def(t), conf)),
+                }
+            }
+            other => other,
+        };
         // a guess by name alone on another object never links a
         // definition to itself: `base.evaluate()` inside `evaluate()`
         // is a wrapper handing on to what it wraps

@@ -742,6 +742,7 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
                     created_from: None,
                     metaclass: None,
                     match_args: Vec::new(),
+                    companion: None,
                     model_name: None,
                     params: None,
                     plist: Vec::new(),

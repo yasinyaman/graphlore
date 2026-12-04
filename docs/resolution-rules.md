@@ -25,8 +25,8 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-04 with graphlore-engine 0.5.82: **2248 of 2310 rules hold**
-(356 of the first 406 with 0.5.45); the 62 that do not are Kotlin's, the open
+Measured 2026-12-04 with graphlore-engine 0.5.82: **2260 of 2310 rules hold**
+(356 of the first 406 with 0.5.45); the 50 that do not are Kotlin's, the open
 cases of its sweep (the specification and the K2 resolver read section by
 section). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
@@ -1229,7 +1229,7 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | after `if (!(o instanceof T v)) return;` the name v is the pattern variable for the rest of the block | `java-pattern-variable-after-negated-if` | 16– | yes |
 | a later resource's initializer sees the earlier resource variable, hiding a field of its name | `java-resource-seen-by-later-resource` | – | yes |
 
-### kotlin (306 of 368)
+### kotlin (318 of 368)
 
 Kotlin Language Specification, 'Scopes and identifiers', 'Overload resolution' (receivers).
 
@@ -1332,24 +1332,24 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | `import lib.Color.*` binds the enum's entries, which carry its members | `kotlin-star-import-enum-entries` | – | yes |
 | `import lib.Outer.*` binds Outer's nested class Inner | `kotlin-star-import-nested-classes` | – | yes |
 | `import lib.Repo as R`: `R()` constructs lib.Repo, not a class named R elsewhere | `kotlin-import-alias-class` | – | yes |
-| the original name of a renamed entity is gone: `helper()` is the star-imported one when app.helper is imported as h | `kotlin-import-alias-hides-original` | – | **no**: no run -calls-> src/lib/L.kt:helper has run -calls-> src/app/H.kt:helper |
+| the original name of a renamed entity is gone: `helper()` is the star-imported one when app.helper is imported as h | `kotlin-import-alias-hides-original` | – | yes |
 | `app.helper()` names app's helper although it is imported as h and lib.* is imported | `kotlin-qualified-access-ignores-alias` | – | yes |
 | an object's member imported by name is called bare | `kotlin-import-object-member` | – | yes |
-| a companion object's member imported by name is called bare | `kotlin-import-companion-member` | – | **no**: no run -calls-> Repo.make |
+| a companion object's member imported by name is called bare | `kotlin-import-companion-member` | – | yes |
 | `import lib.Outer.Inner` binds the nested class before the package's own Inner | `kotlin-import-nested-class` | – | yes |
 | an imported top-level `val` is read before the package's own of that name | `kotlin-import-top-level-property` | – | yes |
 | each file has its own imports | `kotlin-imports-are-per-file` | – | yes |
 | a top-level private function of another file of the package is no candidate, but is one in its own file | `kotlin-private-top-level` | – | yes |
-| a package name renamed by an `as` import is excluded from the package scope, even when used for a type | `kotlin-import-alias-excludes-package-name` | – | **no**: no run -references-> src/lib/L.kt:Repo; run -calls-> src/lib/L.kt:Repo.find |
+| a package name renamed by an `as` import is excluded from the package scope, even when used for a type | `kotlin-import-alias-excludes-package-name` | – | yes |
 | in `lib.helper()` an `object lib` in scope is the qualifier, not the package lib | `kotlin-qualifier-class-before-package` | – | yes |
 | `lib.helper()` is lib's helper with no import | `kotlin-qualified-call-no-import` | – | yes |
-| `lib.Outer.Inner()` is lib's nested class, not an Inner of the package | `kotlin-qualified-nested-through-package` | – | **no**: no run -calls-> Outer.Inner.find |
+| `lib.Outer.Inner()` is lib's nested class, not an Inner of the package | `kotlin-qualified-nested-through-package` | – | yes |
 | `lib.Repo.make()` is lib's Repo companion member, not the package's own Repo | `kotlin-qualified-class-call` | – | yes |
 | `r: lib.Repo` is lib's class, not the package's own Repo | `kotlin-qualified-type-name` | – | yes |
 | a member of the class around a call comes before a top-level function imported by name | `member-before-explicit-import` | – | yes |
-| an enum entry imported by name comes before a same-named property of the file's package | `import-enum-entry-before-package-property` | – | **no**: no pick -reads-> Color.RED |
+| an enum entry imported by name comes before a same-named property of the file's package | `import-enum-entry-before-package-property` | – | yes |
 | An import by name brings an extension function; the call on a receiver binds it, not another package's extension of the same name. | `kotlin-import-extension-by-name` | – | yes |
-| a companion's members are reached through the class, through `C.CO` and through `C.Companion` | `named-companion` | – | **no**: no run -calls-> Repo.make; runDefault -calls-> Other.make |
+| a companion's members are reached through the class, through `C.CO` and through `C.Companion` | `named-companion` | – | yes |
 | inside a class, a nested class's bare name means the nested class, not a top-level class of that name | `nested-class-shadows-top-level` | – | yes |
 | a nested class's supertype written by a bare name is the sibling nested class, not a top-level class of that name | `supertype-sees-nested` | – | yes |
 | `constructor() : super(1)` calls the superclass's constructor, not a top-level function named like it | `secondary-constructor-super` | – | **no**: no Secondary -calls-> src/app/A.kt:Base |
@@ -1359,7 +1359,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | `I by pick()` calls the top-level `pick`, not the class's own member `pick` | `delegation-expression-scope` | – | yes |
 | a call in an `init` block is the class's member, before a top-level function | `init-block-sees-members` | – | yes |
 | a constructor parameter without `val` is seen by property initializers, not by methods (where the top-level `repo` is meant) | `plain-constructor-parameter-scope` | – | yes |
-| `Motor.make()` through an alias is the aliased class's companion member, not a top-level function | `typealias-companion` | – | **no**: no run -calls-> Engine.make |
+| `Motor.make()` through an alias is the aliased class's companion member, not a top-level function | `typealias-companion` | – | yes |
 | a parameterized alias passes its type argument on to the aliased generic type | `typealias-generic` | – | yes |
 | `fun <Item : Repo> f(i: Item)`: `Item` is the type parameter, so `i.find()` is Repo's | `type-parameter-shadows-class` | – | yes |
 | a value of a type parameter bounded by two types in a `where` clause has both types' members | `where-bounds` | – | **no**: no run -calls-> Named.label |
@@ -1384,8 +1384,8 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | an enum entry with arguments is a construction of the enum, not a call of a top-level function of its name | `enum-entry-calls-the-constructor` | – | **no**: no Dir.UP -calls-> Dir |
 | a bare call in an enum entry's body is a member of the enum class, before a top-level function | `enum-entry-body-sees-the-enum-member` | – | yes |
 | a member the companion object inherits is called through the class's name | `companion-inherited-member-through-class-name` | – | yes |
-| `Alias(args)` constructs the aliased class | `typealias-constructor-call` | – | **no**: no main -calls-> Shape |
-| a class that extends a type alias inherits from the aliased class | `typealias-as-supertype` | – | **no**: no Tri -inherits-> Shape; main -calls-> Shape.area |
+| `Alias(args)` constructs the aliased class | `typealias-constructor-call` | – | yes |
+| a class that extends a type alias inherits from the aliased class | `typealias-as-supertype` | – | yes |
 | a bare call in an inner class is its own member before the outer class's and a top-level one | `inner-member-before-outer-member` | – | yes |
 | inside an extension property's getter a bare call is the receiver's member, before a top-level function | `extension-property-getter-implicit-receiver` | – | yes |
 | a bare call in a supertype constructor's arguments is a top-level function, never the class's own member | `supertype-argument-sees-no-member` | – | yes |
@@ -1423,8 +1423,8 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | util.f() is package util's f, not the caller's package f | `qualified-package-call` | – | yes |
 | a member taking Any is called before a top-level function taking String | `scope-before-specificity` | – | yes |
 | a member that does not accept the arguments is passed over for the top-level function | `inapplicable-member-falls-through` | – | **no**: no Job.run -calls-> src/app/A.kt:w has Job.run -calls-> Job.w |
-| Cfg("abc") is the factory function and Cfg(1) the constructor | `factory-function-named-as-class` | – | **no**: no run -calls-> src/app/A.kt:Cfg@5 has run -calls-> src/app/A.kt:Cfg@3 |
-| import box.Crate as Cr makes Cr(1) the constructor, ahead of a same-package function Cr | `import-alias-constructor` | – | **no**: no run -calls-> src/box/B.kt:Crate has run -calls-> src/app/A.kt:Cr |
+| Cfg("abc") is the factory function and Cfg(1) the constructor | `factory-function-named-as-class` | – | yes |
+| import box.Crate as Cr makes Cr(1) the constructor, ahead of a same-package function Cr | `import-alias-constructor` | – | yes |
 | Maker(1) of an object is Maker's operator invoke | `object-invoke` | – | yes |
 | Shape(3) of an interface is its companion's operator invoke, not a constructor | `companion-invoke` | – | yes |
 | g(1) on a typed value is its class's invoke | `invoke-on-value` | – | yes |
@@ -1452,7 +1452,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | f() in a local class's method is the enclosing function's local f before the class's own member f | `local-function-before-local-class-member` | – | yes |
 | f() with a local val f of function type is the local, not the method f | `local-lambda-before-member` | – | yes |
 | f() in a method with an extension Job.f is the extension, not the top-level f | `extension-on-implicit-receiver-before-top-level` | – | yes |
-| Crate() with an imported class Crate and a package function Crate is the constructor | `imported-class-before-package-function` | – | **no**: no run -calls-> src/box/B.kt:Crate has run -calls-> src/app/A.kt:Crate |
+| Crate() with an imported class Crate and a package function Crate is the constructor | `imported-class-before-package-function` | – | yes |
 | w(b = 1) skips the member w(a) for the top-level w(b) | `named-argument-filters-scope` | – | **no**: no Log.run -calls-> src/app/A.kt:w has Log.run -calls-> Log.w |
 | l.w(1) { 2 } is the overload with a function as last parameter | `trailing-lambda-picks-overload` | – | yes |
 | b.get<Int>("x") is the generic get, not the more specific non-generic one | `type-arguments-pick-generic` | – | **no**: no run -calls-> src/app/A.kt:Box.get@4 has run -calls-> src/app/A.kt:Box.get@6 |
@@ -2601,4 +2601,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-2248 of 2310 rules hold
+2260 of 2310 rules hold

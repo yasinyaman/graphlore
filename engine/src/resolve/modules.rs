@@ -1015,6 +1015,17 @@ fn ns_target(p: &Project, fam: Family, f: usize, name: &str) -> Option<Target> {
     if let Some(d) = found {
         return Some(Target::Def(d));
     }
+    // Kotlin `import lib.Repo.Companion.make`: the companion's members are
+    // the class's
+    if !is_package && fam == Family::Jvm {
+        if let Some((outer, last)) = dotted.rsplit_once('.') {
+            if let Some(Target::Def(c)) = ns_target(p, fam, f, outer) {
+                if p.def(c).companion.as_deref() == Some(last) {
+                    return Some(Target::Def(c));
+                }
+            }
+        }
+    }
     is_package.then_some(Target::Ns(dotted))
 }
 

@@ -80,8 +80,14 @@ All notable changes to this project are documented here. The format is based on
   member of the class around, a member comes before the companion's of its
   name, a `private` top-level declaration is its file's, a local function is
   no name before it is declared and the innermost one comes first, and
-  `when (val r = …)` declares r for the `when` only. 125 of the open Kotlin
-  cases hold.
+  `when (val r = …)` declares r for the `when` only. An import by name
+  (an alias too) comes before the package's declarations and an `as`
+  import hides the original name; a companion is reached by its name
+  (`Repo.Factory.make()`, `Repo.Companion`, `import lib.Repo.Companion.make`);
+  a `typealias` called or written as a base is the class it names; a fully
+  qualified nested class constructed (`lib.Outer.Inner().find()`) gives its
+  members; and of a class and a function of one name the arguments pick.
+  137 of the open Kotlin cases hold.
 - **TypeScript's rules read section by section** (`benchmarks/conformance.py`,
   `rule_inventory.py`): a sweep of the compiler's Go port (its name
   resolver, binder, checker and module resolver) and the handbook added 174

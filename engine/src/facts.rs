@@ -181,6 +181,10 @@ pub struct Def {
     /// pattern's positional captures take, in order (8.6.4.9).
     #[serde(default)]
     pub match_args: Vec<String>,
+    /// A Kotlin class's companion object, by its name (`Companion` when it
+    /// has none): `C.Companion.make()` and `C.Factory.make()` are C's.
+    #[serde(default)]
+    pub companion: Option<String>,
     /// JS `const Article = mongoose.model('Article')`: the model it names.
     #[serde(default)]
     pub model_name: Option<String>,

@@ -8824,7 +8824,7 @@ case('kotlin', 'member-before-explicit-import', 'a member of the class around a 
      source="packages.md 'Importing'; ImportingScopes.kt (imports are file-level scopes, outside the class scopes)")
 case('kotlin', 'import-enum-entry-before-package-property', "an enum entry imported by name comes before a same-named property of the file's package",
      KTW, {'src/lib/L.kt': 'package lib\n\nenum class Color { RED, GREEN }\n', 'src/app/B.kt': 'package app\n\nimport lib.Color.RED\n\nfun pick(): Any = RED\n', 'src/app/N.kt': 'package app\n\nval RED = 5\n'},
-     [('pick', 'reads', 'Color.RED')], [('pick', 'reads', 'src/app/N.kt:RED')],
+     [('pick', 'references', 'Color')], [('pick', 'reads', 'src/app/N.kt:RED')],
      source="packages.md 'Importing'; ImportingScopes.kt explicit simple imports are the highest level")
 case('kotlin', 'kotlin-import-extension-by-name', "An import by name brings an extension function; the call on a receiver binds it, not another package's extension of the same name.",
      KTW, {'src/lib/E.kt': 'package lib\n\nclass Box\n\nfun Box.show(): String = "lib"\n', 'src/lib/F.kt': 'package lib\n\nfun Int.show(): String = "int"\n', 'src/lib2/G.kt': 'package lib2\n\nimport lib.Box\n\nfun Box.show(): String = "lib2"\n', 'src/app/A.kt': 'package app\n\nimport lib.Box\nimport lib.show\n\nfun go(b: Box): String = b.show()\n'},

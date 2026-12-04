@@ -1,5 +1,5 @@
 {
- "passed": 2248,
+ "passed": 2260,
  "total": 2310,
  "cases": [
   {
@@ -12226,21 +12226,9 @@
   },
   {
    "id": "kotlin/kotlin-import-alias-hides-original",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/lib/L.kt:helper"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/app/H.kt:helper"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/kotlin-qualified-access-ignores-alias",
@@ -12256,14 +12244,8 @@
   },
   {
    "id": "kotlin/kotlin-import-companion-member",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.make"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -12292,19 +12274,8 @@
   },
   {
    "id": "kotlin/kotlin-import-alias-excludes-package-name",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "references",
-     "src/lib/L.kt:Repo"
-    ],
-    [
-     "run",
-     "calls",
-     "src/lib/L.kt:Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -12321,14 +12292,8 @@
   },
   {
    "id": "kotlin/kotlin-qualified-nested-through-package",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Outer.Inner.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -12351,14 +12316,8 @@
   },
   {
    "id": "kotlin/import-enum-entry-before-package-property",
-   "ok": false,
-   "missing": [
-    [
-     "pick",
-     "reads",
-     "Color.RED"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -12369,19 +12328,8 @@
   },
   {
    "id": "kotlin/named-companion",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.make"
-    ],
-    [
-     "runDefault",
-     "calls",
-     "Other.make"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -12446,14 +12394,8 @@
   },
   {
    "id": "kotlin/typealias-companion",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Engine.make"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -12620,31 +12562,14 @@
   },
   {
    "id": "kotlin/typealias-constructor-call",
-   "ok": false,
-   "missing": [
-    [
-     "main",
-     "calls",
-     "Shape"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "kotlin/typealias-as-supertype",
-   "ok": false,
-   "missing": [
-    [
-     "Tri",
-     "inherits",
-     "Shape"
-    ],
-    [
-     "main",
-     "calls",
-     "Shape.area"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -12907,39 +12832,15 @@
   },
   {
    "id": "kotlin/factory-function-named-as-class",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/app/A.kt:Cfg@5"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/app/A.kt:Cfg@3"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/import-alias-constructor",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/box/B.kt:Crate"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/app/A.kt:Cr"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/object-invoke",
@@ -13147,21 +13048,9 @@
   },
   {
    "id": "kotlin/imported-class-before-package-function",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/box/B.kt:Crate"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/app/A.kt:Crate"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "kotlin/named-argument-filters-scope",

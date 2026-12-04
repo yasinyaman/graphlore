@@ -3125,6 +3125,19 @@ fn rust_item_scope(n: Node) -> Option<(u32, u32)> {
 /// The lines of the block a Kotlin local function is written in, when that
 /// is a block inside a function's body (`if (c) { fun f() … }`): a name of
 /// that block only. One written directly in a body has none.
+/// The companion object a Kotlin class declares, by its name.
+fn kotlin_companion(n: Node, src: &[u8]) -> Option<String> {
+    let body = kids(n).into_iter().find(|c| c.kind_str() == "class_body")?;
+    let co = kids(body).into_iter().find(|c| c.kind_str() == "companion_object")?;
+    Some(
+        kids(co)
+            .into_iter()
+            .find(|c| c.kind_str() == "type_identifier")
+            .map(|c| text(c, src))
+            .unwrap_or_else(|| "Companion".to_string()),
+    )
+}
+
 fn kotlin_local_scope(n: Node) -> Option<(u32, u32)> {
     if n.kind_str() != "function_declaration" {
         return None;
@@ -6443,6 +6456,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             }
             if facts.lang == Some(crate::lang::Lang::Kotlin) {
                 facts.defs[di].scope_lines = kotlin_local_scope(n);
+                facts.defs[di].companion = kotlin_companion(n, src);
             }
             // (TypeScript: a declaration in a block is a name of the block,
             // a function's too: NameResolver's block locals)
@@ -13702,6 +13716,7 @@ fn add_blocks(
             created_from: None,
             metaclass: None,
             match_args: Vec::new(),
+            companion: None,
             model_name: None,
             params: None,
             plist: Vec::new(),
@@ -13963,6 +13978,7 @@ fn add_extras(
             created_from: kind.is_state().then(|| created_from(*node, src)).flatten(),
             metaclass: None,
             match_args: Vec::new(),
+            companion: None,
             model_name: kind.is_state().then(|| model_named(*node, src)).flatten(),
             params: block.map(|_| 0),
             plist: Vec::new(),
