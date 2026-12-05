@@ -9777,6 +9777,19 @@ impl<'a> Project<'a> {
         };
         let plain_word = !has_word
             && (self.is_local_name(f, d, head) || self.resolve_name(f, d, head).is_some());
+        // JS `const { make } = Repo; make()`, `const m = repo.find; m()`:
+        // the member the local was taken from
+        if fam == Family::Ecma
+            && rest.is_empty()
+            && !bases
+            && *self.calling.borrow()
+            && !*self.types_only.borrow()
+            && self.is_local_name(f, d, head)
+        {
+            if let Some(fun) = self.local_function(f, d, head) {
+                return Some((Target::Def(fun), Confidence::Inferred));
+            }
+        }
         let mut t = match head.as_str() {
             // Java `new Object() { void hi() {} }.hi()`: the anonymous class
             // made there (JLS 15.9.3)
@@ -12573,7 +12586,11 @@ impl<'a> Project<'a> {
         // (`const [text, copy] = useCopy()`, `const { show } = useToast()`)
         let part = l.path.last().is_some_and(|s| crate::refs::tuple_index(s).is_some());
         let member = l.path.len() >= 3 && l.path[l.path.len() - 2] == "()";
-        if l.declared || !(part || member) {
+        // (JS `const { make } = Repo`, `const f = obj.find`: the member)
+        let taken = self.family[f] == Some(Family::Ecma)
+            && l.path.len() >= 2
+            && l.path.iter().all(|s| !s.starts_with('[') && s != "()");
+        if l.declared || !(part || member || taken) {
             return None;
         }
         if !self.typing.borrow_mut().insert((f, li)) {

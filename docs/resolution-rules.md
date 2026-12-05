@@ -25,10 +25,10 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-05 with graphlore-engine 0.5.82: **2594 of 2676 rules hold**
-(356 of the first 406 with 0.5.45); the 82 that do not are the open cases of
-two sweeps (a language's specification and its compiler read section by
-section): 56 of Swift's and 26 of JavaScript's. Ten came from the Go type checker and
+Measured 2026-12-05 with graphlore-engine 0.5.82: **2669 of 2917 rules hold**
+(356 of the first 406 with 0.5.45); the 248 that do not are the open cases of
+three sweeps (a language's specification and its compiler read section by
+section): 169 of Scala's, 56 of Swift's and 23 of JavaScript's. Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
 compilers' own test suites ([native-engine.md](native-engine.md#the-compiler-as-the-judge)):
@@ -351,7 +351,7 @@ Found by: the specification 36, a compiler 7, comparison 0, the grammar 1, the l
 | the class named by a dotted class pattern is the class of the imported module, not a same-named class elsewhere | `python-class-pattern-dotted-class` | 3.10– | yes |
 | the call after `yield from` is bound by the ordinary name resolution: the imported function | `python-yield-from-call-binds-import` | – | yes |
 
-### javascript (170 of 196)
+### javascript (173 of 196)
 
 ECMAScript Language Specification, 'Executable Code and Execution Contexts' (scopes), 'Modules'.
 
@@ -476,8 +476,8 @@ Found by: the specification 29, a compiler 0, comparison 0, the grammar 0, the l
 | `const { helper } = make()` makes helper a local: `helper()` is not the module function | `destructured-name-hides-outer` | – | yes |
 | `const { other: helper } = make()` declares helper (not other) | `destructured-rename-hides-outer` | – | yes |
 | `const { cb = fallback } = opts` is a use of the function fallback | `pattern-default-is-a-use` | – | yes |
-| `const { make } = Repo; make()` calls Repo.make, not Other.make | `destructured-static-member` | – | **no**: no run -calls-> Repo.make |
-| `const { find } = new Repo(); find()` calls Repo.find, not Other.find | `destructured-instance-member` | – | **no**: no run -calls-> Repo.find |
+| `const { make } = Repo; make()` calls Repo.make, not Other.make | `destructured-static-member` | – | yes |
+| `const { find } = new Repo(); find()` calls Repo.find, not Other.find | `destructured-instance-member` | – | yes |
 | `count++` reads and writes the module variable; a local count in another function is its own | `update-reads-and-writes` | – | yes |
 | `typeof helper` is a use of the function helper in scope | `typeof-is-a-use` | – | yes |
 | `o.find()` for `o = Object.create(proto)` is proto's find, not another object's find | `object-create-prototype` | – | **no**: no run -calls-> proto.js:find |
@@ -497,7 +497,7 @@ Found by: the specification 29, a compiler 0, comparison 0, the grammar 0, the l
 | a name that two `export *` both bring from the same module resolves to that module's binding | `export-star-same-binding-twice` | – | yes |
 | `ns.f` of a namespace import is the f the module star-exports, not the module's own non-exported f | `namespace-sees-star-not-local` | – | **no**: no run -calls-> x.js:f has run -calls-> index.js:f |
 | `ns.f` where two `export *` give different f is no use of either f | `ambiguous-star-name-is-not-in-the-namespace` | – | **no**: has probe -references-> x.js:f |
-| `const { f } = ns` of `import * as ns from './m.js'` binds f to m's f | `destructure-namespace` | – | **no**: no run -calls-> m.js:f |
+| `const { f } = ns` of `import * as ns from './m.js'` binds f to m's f | `destructure-namespace` | – | yes |
 | `const { f } = await import('./m.js')` binds f to m's f | `destructure-dynamic-import` | – | yes |
 | `ns.default` of `import * as ns` is the module's default export | `namespace-default-property` | – | yes |
 | `export { inner as default }` makes a default import mean inner | `export-as-default` | – | yes |
@@ -1771,11 +1771,11 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | `g[0] = 1` calls Grid.set only; `g[0] += 1` calls get and set | `index-assignment-get-and-set` | – | yes |
 | `x!!` of a `T?` is a T | `not-null-assertion-nullable-type` | – | yes |
 
-### scala (37 of 37)
+### scala (109 of 278)
 
 Scala Language Specification, chapter 2 'Identifiers, Names and Scopes', 4.7 'Import Clauses'.
 
-Found by: the specification 20, a compiler 8, comparison 0, the grammar 4, the language's own tools 5. With the place it was read in the language's own tools: 5.
+Found by: the specification 20, a compiler 8, comparison 0, the grammar 4, the language's own tools 5, a sweep of them 241. With the place it was read in the language's own tools: 246.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -1816,6 +1816,247 @@ Found by: the specification 20, a compiler 8, comparison 0, the grammar 4, the l
 | a wildcard import beats a member of the package that another compilation unit defines | `wildcard-import-before-other-unit` | – | yes |
 | a member of the receiver's type comes before an extension method of the name | `member-before-extension` | – | yes |
 | `export inner.f` makes f a member of the object that writes it | `export-clause` | – | yes |
+| a named import in an inner scope shadows a named import of the same name in an outer scope | `inner-import-shadows-outer-import` | – | **no**: no Main.inner -calls-> src/b/Thing.scala:Thing.size has Main.inner -calls-> src/a/Thing.scala:Thing.size |
+| a wildcard import in an inner scope shadows a wildcard import of the same name in an outer scope | `inner-wildcard-shadows-outer-wildcard` | – | **no**: no Main.inner -calls-> src/b/Thing.scala:Thing.size has Main.inner -calls-> src/a/Thing.scala:Thing.size |
+| the qualifier of an import is a name resolved like any other, through an earlier import | `import-qualifier-through-import` | – | **no**: no Main.run -calls-> src/lib/Util.scala:Util.helper |
+| a member of an inner class shadows a member of the same name of the class around | `inner-member-shadows-outer-member` | – | yes |
+| a def local to a method shadows a member of the class around | `local-def-shadows-member` | – | yes |
+| a term and a type of one name are bound independently | `terms-and-types-are-separate-namespaces` | – | yes |
+| a member of the package defined in another unit beats the compiler's root imports | `package-member-before-root-import` | – | yes |
+| a top-level class of the same unit beats a wildcard import of the name | `same-unit-package-member-before-import` | – | yes |
+| a member inherited by the class around beats an import outside it | `inherited-member-before-import` | – | yes |
+| `val a, b = e` is `val a = e; val b = e`: each is typed by the value | `multiple-val-ids` | – | **no**: no Main.run -calls-> Repo.find; Main.run -reads-> Main.b |
+| `val (a, b) = e` defines a and b as members | `pattern-val-binds-names` | – | **no**: no Main.run -reads-> Cfg.repo |
+| `o.x = v` calls the setter method `x_=` the class defines | `setter-method-assignment` | – | **no**: no Main.run -calls-> Hours.hours_= |
+| `c.n = v` assigns the variable n of c's type | `var-assignment-writes-member` | – | yes |
+| a parameter hides a field of its name; `this.x` selects the field | `parameter-hides-field` | – | yes |
+| an import clause with several import expressions is a sequence of import clauses | `import-comma-list` | – | yes |
+| `import p.{a, b as c}` binds each selector's name | `import-selector-list` | – | yes |
+| `import r.*` of a stable value makes the members of r's type available | `import-from-value` | 3.0– | **no**: no Main.run -calls-> Repo.find has Main.run -calls-> find |
+| `import p.{X as _, *}` hides X: the name falls to a binding of lower precedence | `import-hides-with-underscore` | – | **no**: no Main.run -calls-> src/app/Thing.scala:Thing.size has Main.run -calls-> src/a/Thing.scala:Thing.size |
+| `import p.{X as Y}` binds Y only: the name X is not bound by it | `renamed-import-hides-original-name` | – | yes |
+| a name renamed in an import clause is left out of that clause's wildcard | `renamed-import-excluded-from-wildcard` | – | **no**: no Main.run -calls-> src/app/Thing.scala:Thing.size has Main.run -calls-> src/a/Thing.scala:Thing.size |
+| `import p.x as y` renames the type name and the term name of x alike | `import-renames-type-and-term` | – | **no**: no Main.run -calls-> src/lib/Repo.scala:Repo.make; Main.run -calls-> src/lib/Repo.scala:Repo.find has Main.run -calls-> src/app/R.scala:R.find |
+| the scope of an import starts immediately after the clause: a use before it does not see it | `import-scope-starts-after-clause` | – | **no**: no First.run -calls-> src/app/Thing.scala:Thing.size has First.run -calls-> src/b/Thing.scala:Thing.size |
+| the scope of an import ends with the enclosing block | `import-scope-ends-with-block` | – | **no**: no Main.outside -calls-> src/app/Thing.scala:Thing.size has Main.outside -calls-> src/b/Thing.scala:Thing.size |
+| a wildcard import brings only the importable (accessible) members | `wildcard-import-skips-private-member` | 3.0– | **no**: has Main.run -calls-> Util.helper |
+| a `given` selector brings the givens only, never a plain member of its name | `given-import-brings-no-names` | 3.0– | **no**: has Main.run -calls-> Util.helper |
+| after `package a` then `package b` the members of a are visible | `chained-package-clauses-see-enclosing` | – | yes |
+| `package a.b` makes the members of b visible, not those of a | `dotted-package-clause-hides-enclosing` | – | yes |
+| inside a braced packaging the members of the packages around it are visible | `braced-packaging-sees-enclosing` | – | yes |
+| top-level definitions outside any packaging are visible to each other without qualification | `empty-package` | – | yes |
+| a private top-level definition is visible from everywhere in its package | `private-top-level-visible-in-package` | 3.0– | yes |
+| `p.f()` is a top-level def f of package p | `top-level-def-qualified` | 3.0– | yes |
+| a member of a package object is a member of its package, visible in the package's other files | `package-object-member` | – | yes |
+| a package object extending a template adds the template's members to the package | `package-object-inherited-member` | – | **no**: no Main.run -calls-> src/app/Support.scala:Support.helper |
+| a member of a package object is imported as a member of the package | `package-object-import` | – | yes |
+| `_root_.b.B` is the top-level package b, though a package a.b shadows the name | `root-package-prefix` | – | **no**: no A.root -calls-> src/b/B.scala:B |
+| `import p as q` binds q to the package p | `import-package-as` | – | **no**: no Main.run -calls-> src/lib/Util.scala:Util.twice |
+| a top-level def is visible by its simple name in the package's other files | `top-level-def-same-package` | 3.0– | yes |
+| a top-level def is imported like a member of its package | `top-level-def-import` | 3.0– | yes |
+| a top-level val is a member of its package, read by its simple name | `top-level-val-read` | 3.0– | yes |
+| `export p.*` makes every member of p a member of the object | `export-wildcard` | 3.0– | **no**: no Main.run -calls-> Printer.print |
+| `export p.{x as _, *}` leaves x out: the exporting class's own x is the one | `export-omitted-member` | 3.0– | **no**: no Main.printed -calls-> Printer.print |
+| `export p.{x as y}` makes x a member named y | `export-renamed-member` | 3.0– | **no**: no Main.run -calls-> Printer.print |
+| two export clauses give the object the members each path selects | `export-from-two-paths` | 3.0– | yes |
+| an export aliases a type member too: the alias names the exported type | `export-type-member` | 3.0– | yes |
+| a top-level export makes the members of its path members of the package | `top-level-export` | 3.0– | **no**: no Main.run -calls-> Util.helper |
+| a `*` wildcard brings no given: the name is another binding's | `wildcard-import-excludes-given` | 3.0– | yes |
+| a type parameter of a method hides a class of the same name in its signature | `type-parameter-shadows-class` | – | yes |
+| a class defined inside a method is what its name means in that method | `local-class-shadows` | – | **no**: no Main.run -calls-> Main.run.Repo.find |
+| `o.Inner` in a type position is the Inner member of o's class | `path-dependent-type` | – | **no**: no Main.run -calls-> Outer.Inner.go |
+| `Reg.Inner` in a type position is the class nested in object Reg | `object-prefix-type` | – | yes |
+| `r.type` names the term r, not a class r | `singleton-type-term` | – | **no**: no Main.run -calls-> Repo.find |
+| a value of an abstract type member has the members of the member's upper bound | `abstract-type-bound` | – | **no**: no Holder.run -calls-> Base.id |
+| `Page[Item]` and `Page[? <: Spare]` use Page, Item and Spare | `parameterized-type-arguments` | – | yes |
+| `Id[Item]` for `type Id[A] = Page[A]` is a Page of Item | `parameterized-alias` | – | **no**: no Main.run -calls-> Item.size |
+| `Outer.this.m()` inside a nested class calls the outer class's m | `qualified-this` | – | **no**: no Outer.Inner.run -calls-> Outer.m |
+| `super[L].m()` calls the parent L's m | `super-qualified` | – | yes |
+| a `x: => Repo` parameter is a Repo | `by-name-type` | – | yes |
+| `Repo @Marker` is a Repo and uses Marker | `annotated-type` | – | **no**: no Main.run -calls-> Repo.find |
+| `Base { type Elem = Item; ... }` uses Item and has Base's members | `refined-type-members` | – | **no**: no Main.run -calls-> Base.id |
+| a value of `HasA & HasB` has the members of both | `intersection-type-members` | – | **no**: no Main.run -calls-> HasA.a |
+| a call on `A \| B` is the method both inherit from their common parent | `union-type-join` | – | yes |
+| a lowercase name inside a match type pattern is a capture, not a class | `match-type-capture` | – | **no**: no Elem -references-> Page; Elem -references-> Repo; Elem -references-> Item has Elem -references-> t |
+| the parameter of `[T] =>> Page[T]` is not the class T | `type-lambda-parameter` | – | **no**: no L -references-> Page |
+| `Lft Pair Rgt` uses Pair, Lft and Rgt | `infix-type-operator` | – | yes |
+| a package's own type `\|` shadows scala.\| | `infix-union-shadowed` | – | **no**: no Main.run -references-> src/app/A.scala:\| |
+| `(Repo, => Item) => Item` and `(r: Repo) => Item` use Repo and Item, not a class r | `function-type-parameters` | – | **no**: has Main.run -references-> r |
+| `(Repo, Item)` uses Repo and Item | `tuple-type` | – | yes |
+| a name in a refinement is the parent's member type before an outer class | `refinement-sees-parent-members` | – | **no**: no Main.run -references-> Base.Elem has Main.run -references-> src/app/A.scala:Elem |
+| `Util.c(1)("a")` is a call of the method c | `curried-method` | – | yes |
+| `xs.map(Util.twice)` refers to the method twice | `method-as-value` | – | yes |
+| `head` of a class extending `Page[Item]` is an Item | `base-type-inherited-member` | – | **no**: no Main.run -calls-> Item.size |
+| a member typed by a parameter two parents up is the argument written at the class | `base-type-chain` | – | **no**: no Main.run -calls-> Item.size |
+| `new o.Inner` for o: Outer[Item] has get: Item | `as-seen-from-outer-parameter` | – | **no**: no Main.run -calls-> Item.size |
+| a call on a value of `type R = Repo` is Repo's member | `type-alias-member` | – | **no**: no Main.run -calls-> Repo.find |
+| inside the object that defines it, an opaque type has the members of its definition | `opaque-type-inside` | – | **no**: no Meters.use -calls-> Repo.find |
+| `val x = if (c) new A else new B; x.id()` is the common parent's id | `lub-of-branches` | – | **no**: no Main.run -calls-> Base.id |
+| `put(1)` with put(Long) and put(Double) calls the Long one | `weak-conformance-overload` | – | **no**: has Main.run -calls-> src/app/A.scala:Log.put@8 |
+| a self type makes the members of its type visible through this | `scala-self-type-members` | – | **no**: no Service.run -calls-> Logger.log has Service.run -calls-> log |
+| a `this.type` result is the type of the receiver for the next call of a chain | `scala-this-type-result-chain` | – | yes |
+| `_1` of a tuple type is its first component type | `scala-tuple-component-selector` | – | **no**: no Use.f -calls-> Item.go |
+| a member the refinement adds is typed by the refinement's declaration | `scala-refinement-own-member-type` | – | **no**: no Use.f -calls-> Item.go |
+| a backticked lowercase type name in a match type pattern is the class, not a capture | `scala-match-type-backtick-not-capture` | – | **no**: no Pick -references-> widget; Pick -references-> Hit |
+| `new Alias()` constructs the aliased class (type namespace); `Alias()` is the same-named object's apply (term namespace) | `alias-constructor-and-term-namespaces` | – | **no**: no Main.made -calls-> Repo; Main.made -calls-> Repo.find; Main.called -calls-> Handle.apply; Main.called -calls-> Other.find |
+| a value of abstract type `T <: Base` has Base's members; in a class that defines `type T = Repo` it has Repo's | `abstract-type-member-bound` | – | **no**: no Holder.use -calls-> Base.id; RepoHolder.useRepo -calls-> Repo.find |
+| the `T` in `type T <: Base[T]` is the member being defined, not a top-level class T | `type-member-in-own-bound` | – | **no**: no Holder.T -references-> Base |
+| `i.find` on an opaque `Id = Repo` is Repo's member inside the object and the extension method outside it | `opaque-alias-dual-view` | – | **no**: no Ids.inside -calls-> Repo.find; Main.outside -calls-> Ids.find |
+| outside, `i.name()` on `opaque type Id <: Named = Repo` is Named's member, never Repo's override | `opaque-alias-upper-bound-members` | – | **no**: no Main.run -calls-> Named.name |
+| `A` in `type Two[A] = Box[A]` is the alias's parameter, not the class A beside it | `alias-type-parameter-hides-class` | – | **no**: no Use.Two -references-> Box |
+| `A` in the bound of `type F[A] <: Box[A]` is its own parameter, not the class A | `abstract-type-parameter-hides-class` | – | **no**: no Holder.F -references-> Box |
+| `B` in `[A <: Box[B], B]` is the later parameter, not the class B | `type-parameter-clause-scope` | – | yes |
+| `X` in `[M[X] <: Coll[X]]` is M's own parameter, not the class X | `higher-order-parameter-scope` | – | yes |
+| `Left & Right` with a project type `&[L, R]` is that type, so `x.only` is its member, not Left's | `ampersand-type-shadowed` | – | **no**: no Main.run -references-> &; Main.run -calls-> &.only |
+| `x.hello` on `x: A \| B` is C.hello (the join), not A.hello or B.hello | `union-type-members-of-join` | – | **no**: no Main.run -calls-> C.hello has Main.run -calls-> B.hello |
+| `e` in `case Box[e] => e` is the pattern's variable, not the class `e` | `match-type-pattern-variable` | – | **no**: no Of -references-> Box; Of -references-> Repo; Of -references-> Item has Of -references-> e |
+| `x.M` in `type DF = (x: C) => x.M` is C's member M through the parameter, not object x's M | `dependent-function-parameter` | – | **no**: no DF -references-> C |
+| `B` in `f: [B] => Box[B] => Box[B]` is the type's parameter, not the class B; a use of B outside is the class | `polymorphic-function-type-parameter` | – | **no**: has Use.each -references-> B |
+| `Outer#Inner` is Outer's nested class, not another class's Inner | `type-projection-concrete` | – | **no**: no Use.f -references-> Outer.Inner |
+| a class type parameter named like a project class hides it in the body: members come from its bound | `scala-class-type-parameter-hides-class` | – | yes |
+| a parameter typed `o.Inner` (o another parameter) resolves members through the Inner of o's class | `scala-path-dependent-type-member` | – | **no**: no Use.run -calls-> Outer.Inner.go |
+| `self: Logging =>` makes `log()` and `self.log()` the members of Logging | `scala-self-type` | – | **no**: no Service.run -calls-> Logging.log; Service.again -calls-> Logging.log |
+| `this: Logging =>` makes `log()` and `this.log()` the members of Logging | `scala-self-type-this` | – | **no**: no Service.run -calls-> Logging.log; Service.again -calls-> Logging.log |
+| `self.a()` inside an inner class is the outer object's `a`, not the inner class's | `scala-self-alias-inner` | – | **no**: no Outer.In.b -calls-> Outer.a has Outer.In.b -calls-> Outer.In.a |
+| an object extending a trait that extends a class has that class's members | `scala-object-inherits-through-trait` | – | yes |
+| `class Sub extends lib.Base("x")` inherits lib's Base, not the package's own | `scala-extends-qualified-constructor` | – | **no**: no Sub -inherits-> src/lib/Base.scala:Base |
+| `new Repo("a")` is the auxiliary constructor taking a String, `new Repo(1)` the primary one | `scala-constructor-overload` | – | **no**: no Main.run -calls-> src/app/A.scala:Repo.this@4 has Main.run -calls-> Repo |
+| of `Left` and `Right` both overriding `m`, `class Iter extends Left with Right` has Right's | `scala-linearization-last-mixin` | – | **no**: no Main.run -calls-> Right.m; Iter.own -calls-> Right.m has Main.run -calls-> Left.m; Iter.own -calls-> Left.m |
+| `f` is C's (it precedes B in the linearization) and `g` is B's (concrete beats C's abstract) | `scala-diamond-members` | – | **no**: no E.run -calls-> C.f; E.run -calls-> B.g |
+| `s.m()` on a `Sub` that overrides `m` is Sub's | `scala-override-typed` | – | yes |
+| in `Sub extends Base`, `f` is the enclosing object's `f`, never Base's private `f` | `scala-private-not-inherited` | – | **no**: no O.Sub.g -calls-> O.f |
+| `super.get` in a trait with an `abstract override` get is the parent's get, not a concrete class's | `scala-super-abstract-override` | – | yes |
+| `r.data` of a lazy val is a read of the receiver type's `data` | `scala-lazy-val` | – | yes |
+| `r find 1` calls Repo's infix `find` | `scala-infix-method` | – | **no**: no Main.run -calls-> Repo.find |
+| `count` in `class C(count: String)` is the parameter, not the outer object's `count` | `scala-class-param-shadows-outer` | – | **no**: has O.C.f -reads-> O.count |
+| `A` in `class Box[A]` is the type parameter, never the project's class A | `scala-class-type-parameter` | – | yes |
+| `c.y` of `class C(val y: Int)` reads C's y | `scala-val-parameter-member` | – | **no**: no Main.run -reads-> C.y |
+| `c.z = 1` of `class C(var z: Int)` writes C's z | `scala-var-parameter-write` | – | **no**: no Main.run -writes-> C.z |
+| `this(s)` with a String is the preceding auxiliary constructor, `this(s.length)` the primary one | `scala-self-constructor-invocation` | – | **no**: no src/app/A.scala:Repo.this@4 -calls-> Repo; src/app/A.scala:Repo.this@5 -calls-> src/app/A.scala:Repo.this@4 |
+| `p.x` of `case class Point(x: Int, y: Int)` reads Point's x | `scala-case-class-element` | – | **no**: no Main.run -reads-> Point.x |
+| `this < that` in a trait calls the trait's own abstract `<` | `scala-operator-through-this` | – | **no**: no Cmp.<= -calls-> Cmp.< |
+| `name` in a trait extending `Greeting(val name)` is Greeting's | `scala-trait-parameter-in-subtrait` | – | **no**: no Formal.msg -reads-> Greeting.name |
+| `r.find()` on a Repo is the class's find, `Repo.find()` the object's | `scala-class-and-object-namespaces` | – | **no**: no Main.run2 -calls-> src/app/A.scala:Repo.find@8 has Main.run2 -calls-> src/app/A.scala:Repo.find@4 |
+| `Color.Red` reads Color's case Red, not Other's | `scala-enum-case-value` | – | **no**: no Main.pick -reads-> Color.Red |
+| `case Earth extends Planet(5)` inherits Planet | `scala-enum-case-extends` | – | yes |
+| `Red` in the body of `enum Color` is the case Color.Red, not an object Red of another file of the package | `scala-enum-body-sees-cases` | – | **no**: no Color.mine -reads-> Color.Red |
+| `Red` inside `object Color` is Color's case, not Other's | `scala-enum-companion-sees-cases` | – | **no**: no Color.mk -reads-> Color.Red |
+| `A` in `def id[A](x: A): A` is the type parameter, not the project's class A | `scala-method-type-parameter-shadows` | – | yes |
+| `a` in `def f(a: String): String = a` is the parameter, not the object's `a` | `scala-value-parameter-shadows` | – | yes |
+| `-r` calls Repo's `unary_-` | `scala-unary-operator` | – | **no**: no Main.run -calls-> Repo.unary_- |
+| `a` in the default of `b` is the first clause's parameter, not the object's `a` | `scala-default-sees-earlier-clause` | – | yes |
+| the default `base()` of Svc.f is Svc's, whichever object calls `f()` | `scala-default-in-definition-scope` | – | yes |
+| `r.find()` on `r: => Repo` is Repo's find | `scala-by-name-parameter` | – | yes |
+| `rs.head.find()` on `rs: Repo*` is Repo's find | `scala-repeated-parameter` | – | **no**: no Main.run -calls-> Repo.find |
+| `c.make().find()` where C.make has no written result type is Repo's find, the type I.make declares | `scala-override-result-inferred` | – | **no**: no Main.run -calls-> Repo.find |
+| `Planet.Earth.gravity` calls the enum's gravity | `scala-enum-member-method` | – | yes |
+| `Shape.Circle(1)` constructs the enum case Shape.Circle, not the class Circle | `scala-enum-class-case-apply` | – | **no**: no Main.run -calls-> Shape.Circle |
+| `new Shape.Circle(1)` constructs the enum case, not the class Circle | `scala-enum-case-new` | – | **no**: no Main.run -calls-> Shape.Circle |
+| `Repo(1)` and `Box(2)` construct the classes of the package, not lib's Repo | `scala-constructor-proxy` | – | yes |
+| `Repo(1)` beside `class Repo` and `def Repo` is the method | `scala-proxy-gives-way-to-method` | – | **no**: no O.run -calls-> src/app/A.scala:O.Repo@6 has O.run -calls-> src/app/A.scala:O.Repo@4 |
+| `c.name` reads Greeting's name, whatever other class has a `name` | `scala-trait-parameter-member` | – | **no**: no Main.run -reads-> Greeting.name; Greeting.msg -reads-> Greeting.name |
+| `plus(1)` is the method plus, not the method append that plus is compiled as | `scala-target-name-is-not-a-name` | – | yes |
+| a class parameter hides an inherited member of its name in the class body | `scala-class-param-over-inherited-member` | – | yes |
+| a simple name bound in an enclosing class is that class's member (`C.this.x`), before another unit's top-level name | `enclosing-class-member` | – | **no**: no Outer.Inner.run -calls-> Outer.size |
+| `super.x` refers to the next class in the linearization: a trait mixed in after the class, not the class's own parent | `super-linearization` | – | **no**: no C.superC -calls-> B.x has C.superC -calls-> Root.x |
+| `C.super[T].x` is the member x of the parent trait named T | `static-super-trait` | – | yes |
+| `C.super.m` is the parent's m of the enclosing class C, from an inner class | `qualified-super` | – | **no**: no Outer.Inner.run -calls-> Base.m |
+| `v(args)` on a value that is no method is `v.apply(args)` | `application-apply` | – | **no**: no Main.run -calls-> Table.apply |
+| an argument given by name binds the parameter of that name whatever its position, selecting the overload that has it | `named-argument-reorder` | – | **no**: has Main.run -calls-> src/app/A.scala:Log.write@5 |
+| `f _` is the method f made a function: a use of f | `method-value-underscore` | – | yes |
+| `e[T](…)` on a value is `e.apply[T](…)` | `type-application-apply` | – | **no**: no Main.run -calls-> Maker.apply |
+| inside `new T { … }` a bare name is a member the anonymous class inherits from T | `anonymous-class-member` | – | **no**: no Main.make -calls-> Task.log |
+| a definition in a block hides a member of the enclosing class for the rest of the block | `block-local-def` | – | yes |
+| `-e` is `e.unary_-` | `prefix-operator` | – | **no**: no Main.run -calls-> Money.unary_- |
+| `e op` is `e.op` | `postfix-operator` | – | **no**: no Main.run -calls-> Repo.size |
+| `a op b` calls the method op of a | `infix-method-call` | – | **no**: no Main.run -calls-> Vec.add |
+| an operator ending in a colon is a method of its right operand | `right-associative-operator` | – | **no**: no Main.run -calls-> Stack.+: |
+| `l += r` calls the member `+=` of l when it has one | `assignment-operator-member` | – | **no**: no Main.run -calls-> Bag.+= |
+| `l += r` with no member `+=` is `l = l + r`: a call of `+` and a write of l | `assignment-operator-expansion` | – | **no**: no Main.run -calls-> Count.+ |
+| `(e: T).m` is a member of T, the ascribed type, not of e's own | `typed-expression-ascription` | – | yes |
+| `x.f = e` on a parameterless method f with a setter `f_=` is a call of `f_=` | `setter-assignment` | – | **no**: no Main.run -calls-> Cell.value_= |
+| `f(i) = e` is `f.update(i, e)` | `update-assignment` | – | **no**: no Main.run -calls-> Grid.update |
+| a `for` over a value calls its `map` / `flatMap` / `withFilter` / `foreach` | `for-comprehension-methods` | – | **no**: no Main.run -calls-> Box.map; Main.run -calls-> Box.withFilter; Main.each -calls-> Box.foreach |
+| a name bound by a generator hides a member of the same name in the body of the for | `for-generator-binding` | – | **no**: has Main.total -reads-> Main.item |
+| the parameter of an anonymous function hides a member of its name in the body | `lambda-parameter-scope` | – | yes |
+| `(_: T).m` is an anonymous function whose parameter is a T: m is T's member | `typed-placeholder` | – | **no**: no Main.run -calls-> Repo.size |
+| of several members of one name, overloading resolution picks the one applicable to the arguments' types | `overload-by-argument-type` | – | yes |
+| overloading resolution takes the alternative whose parameter count the application fits | `overload-by-arity` | – | yes |
+| in a function literal converted to a SAM type, the SAM's members are not in scope in the body | `sam-lambda-scope` | – | yes |
+| a member not found on a value is looked up on its implicit view | `view-application` | – | **no**: no Main.run -calls-> Feet.toMeters |
+| a selection on a `Dynamic` that does not type check is a call of `applyDynamic` / `selectDynamic` | `dynamic-selection` | – | **no**: no Main.call -calls-> Dyn.applyDynamic; Main.read -calls-> Dyn.selectDynamic |
+| a method passed where a function is expected is eta-expanded: a use of that method | `eta-expansion-reference` | – | yes |
+| a constructor pattern `case E(x)` on an object E that is no case class calls E's `unapply` | `extractor-unapply` | – | **no**: no Main.run -calls-> Email.unapply |
+| `C(args)` on a class with no companion `apply` constructs C | `scala-creator-application` | – | yes |
+| a default argument's expression sees the parameters of the earlier parameter lists, which hide a member of that name | `scala-default-argument-sees-earlier-parameters` | – | yes |
+| `val (x, _) = pair` binds a local x typed by the tuple's part, hiding a member x | `scala-pattern-definition-binds-locals` | – | **no**: no Use.run -calls-> Repo.go has Use.run -calls-> Other.go |
+| in `for (r <- repos) r.go()` r is an element of repos, not the member r | `scala-generator-variable-element-type` | – | **no**: no Use.run -calls-> Repo.go has Use.run -calls-> Other.go |
+| `new R()` with `type R = Repo` is a construction of Repo | `scala-new-through-type-alias` | – | **no**: no Use.make -calls-> Repo |
+| a lowercase variable pattern binds a new name hiding an outer val of that name, typed by the scrutinee | `pattern-variable-hides-outer` | – | **no**: no Main.run -calls-> Other.find has Main.run -calls-> Repo.find; Main.run -reads-> Main.count |
+| `r @ Repo(_)` binds r as a Repo, so r.find() is Repo's, not the scrutinee type Base's | `pattern-binder-implied-type` | – | **no**: no Main.run -calls-> Repo.find |
+| `case Limits.Max` reads Limits.Max, never Main.Max | `stable-identifier-pattern-qualified` | – | **no**: no Main.run -reads-> Limits.Max has Main.run -reads-> Main.Max |
+| `case `limit`` and `case c.limit` read the vals instead of binding variables | `stable-identifier-pattern-backquoted` | – | **no**: no Main.run -reads-> Cfg.limit |
+| `case Shapes.Circle(r)` references Shapes.Circle, not the top-level Circle | `constructor-pattern-qualified` | – | yes |
+| `case Box(r)` with Box(item: Repo) binds r as a Repo | `constructor-pattern-element-types` | – | **no**: no Main.run -calls-> Repo.find |
+| `case Box(r)` on a Box[Repo] binds r as a Repo | `constructor-pattern-generic-element` | – | **no**: no Main.run -calls-> Repo.find |
+| `case (r, o)` on a (Repo, Other) binds r as a Repo | `tuple-pattern-element-types` | – | **no**: no Main.run -calls-> Repo.find |
+| `case Even()` calls Even.unapply | `extractor-pattern-calls-unapply` | – | **no**: no Main.run -calls-> Even.unapply |
+| `case Parse(r)` with unapply returning Option[Repo] binds r as a Repo | `extractor-pattern-element-types` | – | **no**: no Main.run -calls-> Repo.find; Main.run -calls-> Parse.unapply |
+| `case Grab(r)` with unapply returning a Found whose get is a Repo binds r as a Repo | `extractor-name-based-get-types` | – | **no**: no Main.run -calls-> Repo.find; Main.run -calls-> Grab.unapply |
+| `case Grab(r, o)` with unapply returning a Product with _1: Repo binds r as a Repo | `extractor-product-match-types` | – | **no**: no Main.run -calls-> Repo.find; Main.run -calls-> Grab.unapply |
+| `case Words(first, rest*)` calls Words.unapplySeq and rest is a new variable, not Main.rest | `extractor-sequence-pattern` | – | **no**: no Main.run -calls-> Words.unapplySeq has Main.run -reads-> Main.rest |
+| `case Both(n)` calls Both.unapply, not Both.unapplySeq (checked at run time: unapply wins) | `extractor-unapply-before-unapplyseq` | – | **no**: no Main.run -calls-> Both.unapply |
+| `case a Sep b` calls Sep.unapply | `infix-pattern-is-extractor` | – | **no**: no Main.run -calls-> Sep.unapply |
+| `case h Cons t` references the top-level case class Cons, not Other.Cons | `infix-pattern-is-case-class` | – | yes |
+| `case _: Repo \| _: Other` references both types and no third | `pattern-alternatives-types` | – | yes |
+| `case r: Inner.Repo` binds r as Inner.Repo | `typed-pattern-qualified-type` | – | yes |
+| `case _: Defaults.Empty.type` references Defaults.Empty, not Main.Empty | `singleton-type-pattern` | – | **no**: no Main.run -references-> Defaults.Empty has Main.run -references-> Main.Empty |
+| `case xs: List[t]` binds t as a type variable: no reference to the project's class t | `type-variable-pattern` | – | **no**: has Main.run -references-> t |
+| `Log.f(3)("")` picks the overload by its second parameter list | `overload-later-argument-list` | – | **no**: has Main.run -calls-> src/app/A.scala:Log.f@5 |
+| `Log.f("a", _.toUpperCase)` is the String overload | `overload-function-value-missing-parameter-types` | – | yes |
+| `val (item, n) = p` binds item as an Other, hiding Main.item | `val-pattern-definition-binds` | – | **no**: no Main.run -calls-> Other.find |
+| `for case (item, n) <- xs` binds item as an Other, hiding Main.item | `for-case-generator-binds` | – | **no**: no Main.run -calls-> Other.find has Main.run -calls-> Repo.find |
+| `for (item <- xs)` binds item as an Other, hiding Main.item | `for-pattern-generator-binds` | – | **no**: no Main.run -calls-> Other.find has Main.run -calls-> Repo.find |
+| `xs.map(double)` uses the method double as a value (indirect call) | `eta-expansion-method-value` | – | yes |
+| `-v` calls Vec.unary_- | `unary-operator-call` | – | **no**: no Main.run -calls-> Vec.unary_- |
+| `xs.map { (x, y) => … }` over pairs binds x as an Other, hiding Main.x | `untupling-parameters-are-lambda-names` | – | **no**: no Main.run -calls-> Other.find |
+| `xs.map { case item => … }` binds item as an Other, hiding Main.item | `pattern-matching-closure-binds` | – | **no**: no Main.run -calls-> Other.find has Main.run -calls-> Repo.find; Main.run -reads-> Main.item |
+| an interpolated string pattern `kv"$k"` calls the extension `kv` of StringContext and the unapply of the object it returns | `scala-interpolated-pattern-extractor` | – | **no**: no Use.run -calls-> KvMatch.unapply; Use.run -calls-> Interp.kv |
+| a case class companion's own unapply is what `Pt(a)` calls | `scala-companion-unapply-over-constructor-pattern` | – | **no**: no Use.run -calls-> Pt.unapply |
+| an implicit parameter is filled by the implicit definition in scope whose type matches, not by another one | `implicit-argument-by-type` | – | **no**: no Main.run -calls-> Monoids.intMonoid |
+| the implicit argument of an implicit method is searched in turn: a call of render(List(1)) uses listShow and intShow | `implicit-argument-chain` | – | **no**: no Main.run -calls-> Instances.listShow; Main.run -calls-> Instances.intShow |
+| an implicit argument written out is the name written, not the implicit in scope | `explicit-implicit-argument` | – | **no**: no Main.run -reads-> Instances.desc |
+| the implicit scope of Show[Box] holds the companion of Box: its implicit is passed, not one of an object nobody imports | `implicit-in-companion-of-argument` | – | **no**: no Main.run -calls-> Box.boxShow |
+| the implicit scope of Show[Int] holds the companion of Show | `implicit-in-companion-of-type-constructor` | – | **no**: no Main.run -calls-> Show.intShow |
+| `r.pretty` where Raw has no `pretty` is `enrich(r).pretty`, the imported view's result | `view-in-selection` | – | **no**: no Main.run -calls-> Rich.pretty; Main.run -calls-> Conv.enrich |
+| an argument that does not conform to the parameter type is converted by the view whose result conforms, not another view | `view-by-expected-type` | – | **no**: no Main.run -calls-> Conv.enrich |
+| `r.put(1)` where Raw.put takes a String is the view result's `put(Int)` | `view-when-member-not-applicable` | – | **no**: no Main.run -calls-> Rich.put; Main.run -calls-> Conv.enrich has Main.run -calls-> Raw.put |
+| `a.show` with `A: Show` is the extension of Show, which the evidence brings into scope, not of an unrelated trait with the same extension | `context-bound-extension` | – | **no**: no Main.render -calls-> Show.show |
+| `summon[Ord[T]].compare` is Ord's compare (summon gives its type argument), not a same-named method of another trait | `context-bound-summon` | – | **no**: no Main.maximum -calls-> Ord.compare |
+| a context parameter is filled by the imported given of its type, not by the other given | `using-argument-by-type` | – | **no**: no Main.run -reads-> Instances.intOrd |
+| a `(using name)` argument is a use of that name, never of the given in scope | `explicit-using-argument` | – | **no**: no Main.run -reads-> Instances.desc |
+| `summon[Ord[Int]].compare` and `implicitly[Ord[Int]].compare` are Ord's compare | `summon-gives-its-type` | – | **no**: no Main.run -calls-> Ord.compare; Main.old -calls-> Ord.compare |
+| `b.n` of `class Box(using val n: Int)` is Box's member, not another class's `n` | `class-using-val` | – | **no**: no Main.run -reads-> Box.n |
+| `c.circumference` with the extension defined in the enclosing object is that one | `extension-defined-in-scope` | – | **no**: no Main.run -calls-> Main.circumference |
+| `r.name` in an object extending the trait that defines the extension is that extension | `extension-inherited` | – | **no**: no Main.run -calls-> RepoOps.name |
+| `r.describe` is the extension of the imported object, not of another object with the same extension | `extension-imported` | – | **no**: no Main.run -calls-> Ops.describe |
+| of two imports of an extension `tag`, the named one wins over the wildcard one | `extension-named-import-over-wildcard` | – | **no**: no Main.run -calls-> Named.tag |
+| `1.safeMod(2)` is the extension of the given instance in scope, not of an unrelated object | `extension-in-given-in-scope` | – | **no**: no Main.run -calls-> IntOps.safeMod |
+| `r.label` is the extension of the companion of Repo, never of an object not in reach | `extension-in-implicit-scope` | – | **no**: no Main.run -calls-> Repo.label |
+| `r.title` is the extension of the given in Repo's companion | `extension-in-given-in-implicit-scope` | – | **no**: no Main.run -calls-> Labels.title |
+| `area(c)` with c a Circle is the extension written for Circle, not the one for Square | `extension-called-as-method` | – | yes |
+| `a < b` on Versions is the imported extension `<`, not that of an unrelated type's object | `extension-operator` | – | **no**: no Main.run -calls-> Ops.< |
+| a bare `longest` inside a collective extension is the sibling extension method, not a package-level def of the name | `extension-sibling-call` | – | **no**: no Ops.longestUpper -calls-> Ops.longest |
+| `position(ch, n + 1)` inside the extension `position` is the extension itself | `extension-recursive-call` | – | **no**: has Ops.position -calls-> position |
+| `e +: b` with b a Box is the `+:` extension whose right parameter is a Box | `extension-right-associative` | – | **no**: no Main.run -calls-> Ops.+: |
+| `r.pretty` through an imported `given Conversion[Raw, Rich]` is Rich's pretty, not another class's | `conversion-given` | – | **no**: no Main.run -calls-> Rich.pretty |
+| `"a".combine("b")` is the extension of the given for String, not of the given for Int | `extension-in-given-chosen-by-receiver` | – | **no**: no Main.run -calls-> src/app/A.scala:Instances.combine@9 |
+| an implicit member of the inner class is passed, not the outer object's implicit of the same type | `implicit-inner-nesting-wins` | – | **no**: no Outer.Inner.run -calls-> Outer.Inner.mine |
+| a local named like an outer implicit does not hide it from the implicit search | `implicit-not-hidden-by-nested-name` | – | **no**: no Outer.run -calls-> Outer.tag |
+| of two implicits of one type, the one in `object Fmt` wins over the one in its base trait `LowPriority` | `implicit-subclass-priority` | – | **no**: no Main.run -calls-> Fmt.high |
+| of two imports of an implicit of one name, the named import's is passed, not the wildcard's | `implicit-named-import-before-wildcard` | – | **no**: no Main.run -calls-> Named.inst |
+| A selection of a member Repo lacks is the member of the imported implicit class, not of another implicit class that is not in scope | `scala-implicit-class-view-member` | – | **no**: no Main.run -calls-> Views.RichRepo.pretty |
+| `7.safeMod(3)` is the extension member of the given instance imported with `import Givens.given`, not the same-named extension of another class's given in an object not imported | `scala-extension-in-imported-given` | – | **no**: no Main.run -calls-> IntOps.safeMod |
 
 ### csharp (399 of 399)
 
@@ -2967,4 +3208,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-2594 of 2676 rules hold
+2669 of 2917 rules hold

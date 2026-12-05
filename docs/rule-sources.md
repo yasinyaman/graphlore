@@ -1431,6 +1431,24 @@ method of one name; a function assigned to `this.x`; shorthand properties
 and pattern defaults as uses) hold 170 of JS's 196. The inventory has 291
 rules (238 held by a case, 53 not followed).
 
+Scala, the tenth: the Scala 3 specification and reference
+(`scala/scala3`'s `docs/_spec` chapters and `docs/_docs/reference` pages by
+heading) and the typer (`Typer.scala`, `Namer.scala`, `Applications.scala`,
+`Implicits.scala`), 210 sections, 151 read in 7 groups (59 with no rule of
+name binding). The readers returned 402 rows: 245 new cases, 45 held, 84 not
+followed, 28 sections with no rule. scalac 3.3.6 compiles each of the 241
+cases and its SemanticDB answers `verify_cases.py --binding` for them; all
+241 agree with the compiler. The engine holds 72 of them as written (109 of
+Scala's 278). The 169 open ones are the shape of what Scala binds that the
+other languages do not: imports as nested scopes (an inner import shadowing
+an outer one, renaming, hiding with `_`, imports from a value), `export`
+clauses, implicits and givens (`using` arguments, implicit scope, views,
+extension methods in givens), extractors and patterns (`unapply`,
+`unapplySeq`, name-based extractors, `for` generators), operators and
+assignment desugaring (`x_=`, `update`, right-associative and prefix
+operators), path-dependent and refined types, self types and linearization.
+The inventory has 385 rules (297 held by a case, 88 not followed).
+
 Rust, the third: the Reference file by file (one section per file, a rule
 id going to the file of its longest prefix) and rustc's resolver
 (`rustc_resolve`'s `ident.rs`, `late.rs`, `imports.rs`,

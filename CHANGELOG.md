@@ -27,6 +27,15 @@ All notable changes to this project are documented here. The format is based on
   `storage.get_all<User>()`, `db->load<person>(id)` read the model's table
   and `storage.insert(u)`, `db->persist(p)` write it. A C++ call written with
   template arguments (`s.get_all<User>()`) is now a call of its name.
+- **Scala's rules read section by section** (`benchmarks/conformance.py`,
+  `rule_inventory.py`): the Scala 3 specification and reference and the
+  typer, every section read; a sweep added 241 cases, each one scalac 3.3.6
+  compiles and binds as the case says. The engine holds 72 of them; the
+  others (nested imports, `export`, givens and extensions, extractors,
+  assignment desugaring, path-dependent types) are open cases.
+- **A JavaScript local taken from a member is that member** (native
+  engine): `const { make } = Repo; make()` and `const m = Repo.make; m()`
+  call `Repo.make`.
 - **JavaScript's rules read section by section** (`benchmarks/conformance.py`,
   `rule_inventory.py`, `rule_sources.py`): the ECMAScript specification
   (`tc39/ecma262` by section id) and Node's module documentation and loader,

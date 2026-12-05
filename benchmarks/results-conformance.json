@@ -1,6 +1,6 @@
 {
- "passed": 2594,
- "total": 2676,
+ "passed": 2669,
+ "total": 2917,
  "cases": [
   {
    "id": "python/module-function",
@@ -16077,26 +16077,14 @@
   },
   {
    "id": "javascript/destructured-static-member",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.make"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "javascript/destructured-instance-member",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -16251,14 +16239,8 @@
   },
   {
    "id": "javascript/destructure-namespace",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "m.js:f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -16637,6 +16619,2805 @@
    "id": "javascript/js-main-missing-falls-back-to-index",
    "ok": true,
    "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/inner-import-shadows-outer-import",
+   "ok": false,
+   "missing": [
+    [
+     "Main.inner",
+     "calls",
+     "src/b/Thing.scala:Thing.size"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Main.inner",
+     "calls",
+     "src/a/Thing.scala:Thing.size"
+    ]
+   ]
+  },
+  {
+   "id": "scala/inner-wildcard-shadows-outer-wildcard",
+   "ok": false,
+   "missing": [
+    [
+     "Main.inner",
+     "calls",
+     "src/b/Thing.scala:Thing.size"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Main.inner",
+     "calls",
+     "src/a/Thing.scala:Thing.size"
+    ]
+   ]
+  },
+  {
+   "id": "scala/import-qualifier-through-import",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "src/lib/Util.scala:Util.helper"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/inner-member-shadows-outer-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/local-def-shadows-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/terms-and-types-are-separate-namespaces",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/package-member-before-root-import",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/same-unit-package-member-before-import",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/inherited-member-before-import",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/multiple-val-ids",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Repo.find"
+    ],
+    [
+     "Main.run",
+     "reads",
+     "Main.b"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/pattern-val-binds-names",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "reads",
+     "Cfg.repo"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/setter-method-assignment",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Hours.hours_="
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/var-assignment-writes-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/parameter-hides-field",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/import-comma-list",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/import-selector-list",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/import-from-value",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Main.run",
+     "calls",
+     "find"
+    ]
+   ]
+  },
+  {
+   "id": "scala/import-hides-with-underscore",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "src/app/Thing.scala:Thing.size"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Main.run",
+     "calls",
+     "src/a/Thing.scala:Thing.size"
+    ]
+   ]
+  },
+  {
+   "id": "scala/renamed-import-hides-original-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/renamed-import-excluded-from-wildcard",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "src/app/Thing.scala:Thing.size"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Main.run",
+     "calls",
+     "src/a/Thing.scala:Thing.size"
+    ]
+   ]
+  },
+  {
+   "id": "scala/import-renames-type-and-term",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "src/lib/Repo.scala:Repo.make"
+    ],
+    [
+     "Main.run",
+     "calls",
+     "src/lib/Repo.scala:Repo.find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Main.run",
+     "calls",
+     "src/app/R.scala:R.find"
+    ]
+   ]
+  },
+  {
+   "id": "scala/import-scope-starts-after-clause",
+   "ok": false,
+   "missing": [
+    [
+     "First.run",
+     "calls",
+     "src/app/Thing.scala:Thing.size"
+    ]
+   ],
+   "unwanted": [
+    [
+     "First.run",
+     "calls",
+     "src/b/Thing.scala:Thing.size"
+    ]
+   ]
+  },
+  {
+   "id": "scala/import-scope-ends-with-block",
+   "ok": false,
+   "missing": [
+    [
+     "Main.outside",
+     "calls",
+     "src/app/Thing.scala:Thing.size"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Main.outside",
+     "calls",
+     "src/b/Thing.scala:Thing.size"
+    ]
+   ]
+  },
+  {
+   "id": "scala/wildcard-import-skips-private-member",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Main.run",
+     "calls",
+     "Util.helper"
+    ]
+   ]
+  },
+  {
+   "id": "scala/given-import-brings-no-names",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Main.run",
+     "calls",
+     "Util.helper"
+    ]
+   ]
+  },
+  {
+   "id": "scala/chained-package-clauses-see-enclosing",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/dotted-package-clause-hides-enclosing",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/braced-packaging-sees-enclosing",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/empty-package",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/private-top-level-visible-in-package",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/top-level-def-qualified",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/package-object-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/package-object-inherited-member",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "src/app/Support.scala:Support.helper"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/package-object-import",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/root-package-prefix",
+   "ok": false,
+   "missing": [
+    [
+     "A.root",
+     "calls",
+     "src/b/B.scala:B"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/import-package-as",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "src/lib/Util.scala:Util.twice"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/top-level-def-same-package",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/top-level-def-import",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/top-level-val-read",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/export-wildcard",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Printer.print"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/export-omitted-member",
+   "ok": false,
+   "missing": [
+    [
+     "Main.printed",
+     "calls",
+     "Printer.print"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/export-renamed-member",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Printer.print"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/export-from-two-paths",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/export-type-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/top-level-export",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Util.helper"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/wildcard-import-excludes-given",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/type-parameter-shadows-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/local-class-shadows",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Main.run.Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/path-dependent-type",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Outer.Inner.go"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/object-prefix-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/singleton-type-term",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/abstract-type-bound",
+   "ok": false,
+   "missing": [
+    [
+     "Holder.run",
+     "calls",
+     "Base.id"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/parameterized-type-arguments",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/parameterized-alias",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Item.size"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/qualified-this",
+   "ok": false,
+   "missing": [
+    [
+     "Outer.Inner.run",
+     "calls",
+     "Outer.m"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/super-qualified",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/by-name-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/annotated-type",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/refined-type-members",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Base.id"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/intersection-type-members",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "HasA.a"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/union-type-join",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/match-type-capture",
+   "ok": false,
+   "missing": [
+    [
+     "Elem",
+     "references",
+     "Page"
+    ],
+    [
+     "Elem",
+     "references",
+     "Repo"
+    ],
+    [
+     "Elem",
+     "references",
+     "Item"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Elem",
+     "references",
+     "t"
+    ]
+   ]
+  },
+  {
+   "id": "scala/type-lambda-parameter",
+   "ok": false,
+   "missing": [
+    [
+     "L",
+     "references",
+     "Page"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/infix-type-operator",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/infix-union-shadowed",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "references",
+     "src/app/A.scala:|"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/function-type-parameters",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Main.run",
+     "references",
+     "r"
+    ]
+   ]
+  },
+  {
+   "id": "scala/tuple-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/refinement-sees-parent-members",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "references",
+     "Base.Elem"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Main.run",
+     "references",
+     "src/app/A.scala:Elem"
+    ]
+   ]
+  },
+  {
+   "id": "scala/curried-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/method-as-value",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/base-type-inherited-member",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Item.size"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/base-type-chain",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Item.size"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/as-seen-from-outer-parameter",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Item.size"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/type-alias-member",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/opaque-type-inside",
+   "ok": false,
+   "missing": [
+    [
+     "Meters.use",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/lub-of-branches",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Base.id"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/weak-conformance-overload",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Main.run",
+     "calls",
+     "src/app/A.scala:Log.put@8"
+    ]
+   ]
+  },
+  {
+   "id": "scala/scala-self-type-members",
+   "ok": false,
+   "missing": [
+    [
+     "Service.run",
+     "calls",
+     "Logger.log"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Service.run",
+     "calls",
+     "log"
+    ]
+   ]
+  },
+  {
+   "id": "scala/scala-this-type-result-chain",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-tuple-component-selector",
+   "ok": false,
+   "missing": [
+    [
+     "Use.f",
+     "calls",
+     "Item.go"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-refinement-own-member-type",
+   "ok": false,
+   "missing": [
+    [
+     "Use.f",
+     "calls",
+     "Item.go"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-match-type-backtick-not-capture",
+   "ok": false,
+   "missing": [
+    [
+     "Pick",
+     "references",
+     "widget"
+    ],
+    [
+     "Pick",
+     "references",
+     "Hit"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/alias-constructor-and-term-namespaces",
+   "ok": false,
+   "missing": [
+    [
+     "Main.made",
+     "calls",
+     "Repo"
+    ],
+    [
+     "Main.made",
+     "calls",
+     "Repo.find"
+    ],
+    [
+     "Main.called",
+     "calls",
+     "Handle.apply"
+    ],
+    [
+     "Main.called",
+     "calls",
+     "Other.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/abstract-type-member-bound",
+   "ok": false,
+   "missing": [
+    [
+     "Holder.use",
+     "calls",
+     "Base.id"
+    ],
+    [
+     "RepoHolder.useRepo",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/type-member-in-own-bound",
+   "ok": false,
+   "missing": [
+    [
+     "Holder.T",
+     "references",
+     "Base"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/opaque-alias-dual-view",
+   "ok": false,
+   "missing": [
+    [
+     "Ids.inside",
+     "calls",
+     "Repo.find"
+    ],
+    [
+     "Main.outside",
+     "calls",
+     "Ids.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/opaque-alias-upper-bound-members",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Named.name"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/alias-type-parameter-hides-class",
+   "ok": false,
+   "missing": [
+    [
+     "Use.Two",
+     "references",
+     "Box"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/abstract-type-parameter-hides-class",
+   "ok": false,
+   "missing": [
+    [
+     "Holder.F",
+     "references",
+     "Box"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/type-parameter-clause-scope",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/higher-order-parameter-scope",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/ampersand-type-shadowed",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "references",
+     "&"
+    ],
+    [
+     "Main.run",
+     "calls",
+     "&.only"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/union-type-members-of-join",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "C.hello"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Main.run",
+     "calls",
+     "B.hello"
+    ]
+   ]
+  },
+  {
+   "id": "scala/match-type-pattern-variable",
+   "ok": false,
+   "missing": [
+    [
+     "Of",
+     "references",
+     "Box"
+    ],
+    [
+     "Of",
+     "references",
+     "Repo"
+    ],
+    [
+     "Of",
+     "references",
+     "Item"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Of",
+     "references",
+     "e"
+    ]
+   ]
+  },
+  {
+   "id": "scala/dependent-function-parameter",
+   "ok": false,
+   "missing": [
+    [
+     "DF",
+     "references",
+     "C"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/polymorphic-function-type-parameter",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Use.each",
+     "references",
+     "B"
+    ]
+   ]
+  },
+  {
+   "id": "scala/type-projection-concrete",
+   "ok": false,
+   "missing": [
+    [
+     "Use.f",
+     "references",
+     "Outer.Inner"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-class-type-parameter-hides-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-path-dependent-type-member",
+   "ok": false,
+   "missing": [
+    [
+     "Use.run",
+     "calls",
+     "Outer.Inner.go"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-self-type",
+   "ok": false,
+   "missing": [
+    [
+     "Service.run",
+     "calls",
+     "Logging.log"
+    ],
+    [
+     "Service.again",
+     "calls",
+     "Logging.log"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-self-type-this",
+   "ok": false,
+   "missing": [
+    [
+     "Service.run",
+     "calls",
+     "Logging.log"
+    ],
+    [
+     "Service.again",
+     "calls",
+     "Logging.log"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-self-alias-inner",
+   "ok": false,
+   "missing": [
+    [
+     "Outer.In.b",
+     "calls",
+     "Outer.a"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Outer.In.b",
+     "calls",
+     "Outer.In.a"
+    ]
+   ]
+  },
+  {
+   "id": "scala/scala-object-inherits-through-trait",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-extends-qualified-constructor",
+   "ok": false,
+   "missing": [
+    [
+     "Sub",
+     "inherits",
+     "src/lib/Base.scala:Base"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-constructor-overload",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "src/app/A.scala:Repo.this@4"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Main.run",
+     "calls",
+     "Repo"
+    ]
+   ]
+  },
+  {
+   "id": "scala/scala-linearization-last-mixin",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Right.m"
+    ],
+    [
+     "Iter.own",
+     "calls",
+     "Right.m"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Main.run",
+     "calls",
+     "Left.m"
+    ],
+    [
+     "Iter.own",
+     "calls",
+     "Left.m"
+    ]
+   ]
+  },
+  {
+   "id": "scala/scala-diamond-members",
+   "ok": false,
+   "missing": [
+    [
+     "E.run",
+     "calls",
+     "C.f"
+    ],
+    [
+     "E.run",
+     "calls",
+     "B.g"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-override-typed",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-private-not-inherited",
+   "ok": false,
+   "missing": [
+    [
+     "O.Sub.g",
+     "calls",
+     "O.f"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-super-abstract-override",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-lazy-val",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-infix-method",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-class-param-shadows-outer",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "O.C.f",
+     "reads",
+     "O.count"
+    ]
+   ]
+  },
+  {
+   "id": "scala/scala-class-type-parameter",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-val-parameter-member",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "reads",
+     "C.y"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-var-parameter-write",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "writes",
+     "C.z"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-self-constructor-invocation",
+   "ok": false,
+   "missing": [
+    [
+     "src/app/A.scala:Repo.this@4",
+     "calls",
+     "Repo"
+    ],
+    [
+     "src/app/A.scala:Repo.this@5",
+     "calls",
+     "src/app/A.scala:Repo.this@4"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-case-class-element",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "reads",
+     "Point.x"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-operator-through-this",
+   "ok": false,
+   "missing": [
+    [
+     "Cmp.<=",
+     "calls",
+     "Cmp.<"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-trait-parameter-in-subtrait",
+   "ok": false,
+   "missing": [
+    [
+     "Formal.msg",
+     "reads",
+     "Greeting.name"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-class-and-object-namespaces",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run2",
+     "calls",
+     "src/app/A.scala:Repo.find@8"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Main.run2",
+     "calls",
+     "src/app/A.scala:Repo.find@4"
+    ]
+   ]
+  },
+  {
+   "id": "scala/scala-enum-case-value",
+   "ok": false,
+   "missing": [
+    [
+     "Main.pick",
+     "reads",
+     "Color.Red"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-enum-case-extends",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-enum-body-sees-cases",
+   "ok": false,
+   "missing": [
+    [
+     "Color.mine",
+     "reads",
+     "Color.Red"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-enum-companion-sees-cases",
+   "ok": false,
+   "missing": [
+    [
+     "Color.mk",
+     "reads",
+     "Color.Red"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-method-type-parameter-shadows",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-value-parameter-shadows",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-unary-operator",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Repo.unary_-"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-default-sees-earlier-clause",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-default-in-definition-scope",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-by-name-parameter",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-repeated-parameter",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-override-result-inferred",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-enum-member-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-enum-class-case-apply",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Shape.Circle"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-enum-case-new",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Shape.Circle"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-constructor-proxy",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-proxy-gives-way-to-method",
+   "ok": false,
+   "missing": [
+    [
+     "O.run",
+     "calls",
+     "src/app/A.scala:O.Repo@6"
+    ]
+   ],
+   "unwanted": [
+    [
+     "O.run",
+     "calls",
+     "src/app/A.scala:O.Repo@4"
+    ]
+   ]
+  },
+  {
+   "id": "scala/scala-trait-parameter-member",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "reads",
+     "Greeting.name"
+    ],
+    [
+     "Greeting.msg",
+     "reads",
+     "Greeting.name"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-target-name-is-not-a-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-class-param-over-inherited-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/enclosing-class-member",
+   "ok": false,
+   "missing": [
+    [
+     "Outer.Inner.run",
+     "calls",
+     "Outer.size"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/super-linearization",
+   "ok": false,
+   "missing": [
+    [
+     "C.superC",
+     "calls",
+     "B.x"
+    ]
+   ],
+   "unwanted": [
+    [
+     "C.superC",
+     "calls",
+     "Root.x"
+    ]
+   ]
+  },
+  {
+   "id": "scala/static-super-trait",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/qualified-super",
+   "ok": false,
+   "missing": [
+    [
+     "Outer.Inner.run",
+     "calls",
+     "Base.m"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/application-apply",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Table.apply"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/named-argument-reorder",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Main.run",
+     "calls",
+     "src/app/A.scala:Log.write@5"
+    ]
+   ]
+  },
+  {
+   "id": "scala/method-value-underscore",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/type-application-apply",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Maker.apply"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/anonymous-class-member",
+   "ok": false,
+   "missing": [
+    [
+     "Main.make",
+     "calls",
+     "Task.log"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/block-local-def",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/prefix-operator",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Money.unary_-"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/postfix-operator",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Repo.size"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/infix-method-call",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Vec.add"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/right-associative-operator",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Stack.+:"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/assignment-operator-member",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Bag.+="
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/assignment-operator-expansion",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Count.+"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/typed-expression-ascription",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/setter-assignment",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Cell.value_="
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/update-assignment",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Grid.update"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/for-comprehension-methods",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Box.map"
+    ],
+    [
+     "Main.run",
+     "calls",
+     "Box.withFilter"
+    ],
+    [
+     "Main.each",
+     "calls",
+     "Box.foreach"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/for-generator-binding",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Main.total",
+     "reads",
+     "Main.item"
+    ]
+   ]
+  },
+  {
+   "id": "scala/lambda-parameter-scope",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/typed-placeholder",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Repo.size"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/overload-by-argument-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/overload-by-arity",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/sam-lambda-scope",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/view-application",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Feet.toMeters"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/dynamic-selection",
+   "ok": false,
+   "missing": [
+    [
+     "Main.call",
+     "calls",
+     "Dyn.applyDynamic"
+    ],
+    [
+     "Main.read",
+     "calls",
+     "Dyn.selectDynamic"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/eta-expansion-reference",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/extractor-unapply",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Email.unapply"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-creator-application",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-default-argument-sees-earlier-parameters",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-pattern-definition-binds-locals",
+   "ok": false,
+   "missing": [
+    [
+     "Use.run",
+     "calls",
+     "Repo.go"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Use.run",
+     "calls",
+     "Other.go"
+    ]
+   ]
+  },
+  {
+   "id": "scala/scala-generator-variable-element-type",
+   "ok": false,
+   "missing": [
+    [
+     "Use.run",
+     "calls",
+     "Repo.go"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Use.run",
+     "calls",
+     "Other.go"
+    ]
+   ]
+  },
+  {
+   "id": "scala/scala-new-through-type-alias",
+   "ok": false,
+   "missing": [
+    [
+     "Use.make",
+     "calls",
+     "Repo"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/pattern-variable-hides-outer",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Other.find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Main.run",
+     "calls",
+     "Repo.find"
+    ],
+    [
+     "Main.run",
+     "reads",
+     "Main.count"
+    ]
+   ]
+  },
+  {
+   "id": "scala/pattern-binder-implied-type",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/stable-identifier-pattern-qualified",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "reads",
+     "Limits.Max"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Main.run",
+     "reads",
+     "Main.Max"
+    ]
+   ]
+  },
+  {
+   "id": "scala/stable-identifier-pattern-backquoted",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "reads",
+     "Cfg.limit"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/constructor-pattern-qualified",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/constructor-pattern-element-types",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/constructor-pattern-generic-element",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/tuple-pattern-element-types",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/extractor-pattern-calls-unapply",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Even.unapply"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/extractor-pattern-element-types",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Repo.find"
+    ],
+    [
+     "Main.run",
+     "calls",
+     "Parse.unapply"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/extractor-name-based-get-types",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Repo.find"
+    ],
+    [
+     "Main.run",
+     "calls",
+     "Grab.unapply"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/extractor-product-match-types",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Repo.find"
+    ],
+    [
+     "Main.run",
+     "calls",
+     "Grab.unapply"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/extractor-sequence-pattern",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Words.unapplySeq"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Main.run",
+     "reads",
+     "Main.rest"
+    ]
+   ]
+  },
+  {
+   "id": "scala/extractor-unapply-before-unapplyseq",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Both.unapply"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/infix-pattern-is-extractor",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Sep.unapply"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/infix-pattern-is-case-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/pattern-alternatives-types",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/typed-pattern-qualified-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/singleton-type-pattern",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "references",
+     "Defaults.Empty"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Main.run",
+     "references",
+     "Main.Empty"
+    ]
+   ]
+  },
+  {
+   "id": "scala/type-variable-pattern",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Main.run",
+     "references",
+     "t"
+    ]
+   ]
+  },
+  {
+   "id": "scala/overload-later-argument-list",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Main.run",
+     "calls",
+     "src/app/A.scala:Log.f@5"
+    ]
+   ]
+  },
+  {
+   "id": "scala/overload-function-value-missing-parameter-types",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/val-pattern-definition-binds",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Other.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/for-case-generator-binds",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Other.find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Main.run",
+     "calls",
+     "Repo.find"
+    ]
+   ]
+  },
+  {
+   "id": "scala/for-pattern-generator-binds",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Other.find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Main.run",
+     "calls",
+     "Repo.find"
+    ]
+   ]
+  },
+  {
+   "id": "scala/eta-expansion-method-value",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/unary-operator-call",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Vec.unary_-"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/untupling-parameters-are-lambda-names",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Other.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/pattern-matching-closure-binds",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Other.find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Main.run",
+     "calls",
+     "Repo.find"
+    ],
+    [
+     "Main.run",
+     "reads",
+     "Main.item"
+    ]
+   ]
+  },
+  {
+   "id": "scala/scala-interpolated-pattern-extractor",
+   "ok": false,
+   "missing": [
+    [
+     "Use.run",
+     "calls",
+     "KvMatch.unapply"
+    ],
+    [
+     "Use.run",
+     "calls",
+     "Interp.kv"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-companion-unapply-over-constructor-pattern",
+   "ok": false,
+   "missing": [
+    [
+     "Use.run",
+     "calls",
+     "Pt.unapply"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/implicit-argument-by-type",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Monoids.intMonoid"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/implicit-argument-chain",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Instances.listShow"
+    ],
+    [
+     "Main.run",
+     "calls",
+     "Instances.intShow"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/explicit-implicit-argument",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "reads",
+     "Instances.desc"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/implicit-in-companion-of-argument",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Box.boxShow"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/implicit-in-companion-of-type-constructor",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Show.intShow"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/view-in-selection",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Rich.pretty"
+    ],
+    [
+     "Main.run",
+     "calls",
+     "Conv.enrich"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/view-by-expected-type",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Conv.enrich"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/view-when-member-not-applicable",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Rich.put"
+    ],
+    [
+     "Main.run",
+     "calls",
+     "Conv.enrich"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Main.run",
+     "calls",
+     "Raw.put"
+    ]
+   ]
+  },
+  {
+   "id": "scala/context-bound-extension",
+   "ok": false,
+   "missing": [
+    [
+     "Main.render",
+     "calls",
+     "Show.show"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/context-bound-summon",
+   "ok": false,
+   "missing": [
+    [
+     "Main.maximum",
+     "calls",
+     "Ord.compare"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/using-argument-by-type",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "reads",
+     "Instances.intOrd"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/explicit-using-argument",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "reads",
+     "Instances.desc"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/summon-gives-its-type",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Ord.compare"
+    ],
+    [
+     "Main.old",
+     "calls",
+     "Ord.compare"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/class-using-val",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "reads",
+     "Box.n"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/extension-defined-in-scope",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Main.circumference"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/extension-inherited",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "RepoOps.name"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/extension-imported",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Ops.describe"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/extension-named-import-over-wildcard",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Named.tag"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/extension-in-given-in-scope",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "IntOps.safeMod"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/extension-in-implicit-scope",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Repo.label"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/extension-in-given-in-implicit-scope",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Labels.title"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/extension-called-as-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "scala/extension-operator",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Ops.<"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/extension-sibling-call",
+   "ok": false,
+   "missing": [
+    [
+     "Ops.longestUpper",
+     "calls",
+     "Ops.longest"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/extension-recursive-call",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Ops.position",
+     "calls",
+     "position"
+    ]
+   ]
+  },
+  {
+   "id": "scala/extension-right-associative",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Ops.+:"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/conversion-given",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Rich.pretty"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/extension-in-given-chosen-by-receiver",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "src/app/A.scala:Instances.combine@9"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/implicit-inner-nesting-wins",
+   "ok": false,
+   "missing": [
+    [
+     "Outer.Inner.run",
+     "calls",
+     "Outer.Inner.mine"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/implicit-not-hidden-by-nested-name",
+   "ok": false,
+   "missing": [
+    [
+     "Outer.run",
+     "calls",
+     "Outer.tag"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/implicit-subclass-priority",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Fmt.high"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/implicit-named-import-before-wildcard",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Named.inst"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-implicit-class-view-member",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Views.RichRepo.pretty"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "scala/scala-extension-in-imported-given",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "IntOps.safeMod"
+    ]
+   ],
    "unwanted": []
   }
  ]

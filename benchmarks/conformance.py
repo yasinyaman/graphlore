@@ -11336,6 +11336,974 @@ case('javascript', 'js-main-missing-falls-back-to-index', "a directory's missing
      source='node loader.js Module._findPath / tryPackage (falls back to index with a deprecation warning)')
 
 
+# --- Scala, from the sweep (benchmarks/rule_inventory.py SECTIONS["scala"]) ---
+found_by("sweep")
+SCW = "The Scala 3 specification and reference (scala/scala3@def595b76420) and the compiler's typer"
+case('scala', 'inner-import-shadows-outer-import', 'a named import in an inner scope shadows a named import of the same name in an outer scope',
+     SCW, {'src/a/Thing.scala': 'package a\n\nclass Thing {\n  def size: Int = 1\n}\n', 'src/b/Thing.scala': 'package b\n\nclass Thing {\n  def size: Int = 2\n}\n', 'src/app/A.scala': 'package app\n\nimport a.Thing\n\nobject Main {\n  def outer(t: Thing): Int = t.size\n\n  def inner(): Int = {\n    import b.Thing\n    val t = new Thing()\n    t.size\n  }\n}\n'},
+     [('Main.outer', 'calls', 'src/a/Thing.scala:Thing.size'), ('Main.inner', 'calls', 'src/b/Thing.scala:Thing.size')], [('Main.outer', 'calls', 'src/b/Thing.scala:Thing.size'), ('Main.inner', 'calls', 'src/a/Thing.scala:Thing.size')],
+     source="spec 02: 'A binding in some inner scope shadows bindings of lower precedence in the same scope as well as bindings of the same or lower precedence in outer scopes'")
+case('scala', 'inner-wildcard-shadows-outer-wildcard', 'a wildcard import in an inner scope shadows a wildcard import of the same name in an outer scope',
+     SCW, {'src/a/Thing.scala': 'package a\n\nclass Thing {\n  def size: Int = 1\n}\n', 'src/b/Thing.scala': 'package b\n\nclass Thing {\n  def size: Int = 2\n}\n', 'src/app/A.scala': 'package app\n\nimport a._\n\nobject Main {\n  def outer(t: Thing): Int = t.size\n\n  def inner(): Int = {\n    import b._\n    val t = new Thing()\n    t.size\n  }\n}\n'},
+     [('Main.outer', 'calls', 'src/a/Thing.scala:Thing.size'), ('Main.inner', 'calls', 'src/b/Thing.scala:Thing.size')], [('Main.outer', 'calls', 'src/b/Thing.scala:Thing.size'), ('Main.inner', 'calls', 'src/a/Thing.scala:Thing.size')],
+     source='spec 02 example (L7: an inner `import q.*` makes `X` mean `q.X`)')
+case('scala', 'import-qualifier-through-import', 'the qualifier of an import is a name resolved like any other, through an earlier import',
+     SCW, {'src/lib/Util.scala': 'package lib\n\nobject Util {\n  def helper(): Int = 1\n}\n', 'src/app/Util.scala': 'package app\n\nobject Util {\n  def helper(): Int = 2\n}\n', 'src/app/A.scala': 'package app\n\nimport lib._\n\nobject Main {\n  import Util._\n\n  def run(): Int = helper()\n}\n'},
+     [('Main.run', 'calls', 'src/lib/Util.scala:Util.helper')], [('Main.run', 'calls', 'src/app/Util.scala:Util.helper')],
+     source='spec 02 example (`import q.*; import X.*` binds `x` of `q.X`)')
+case('scala', 'inner-member-shadows-outer-member', 'a member of an inner class shadows a member of the same name of the class around',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Outer {\n  def f(): Int = 1\n\n  class Inner {\n    def f(): Int = 2\n    def g(): Int = f()\n  }\n}\n'},
+     [('Outer.Inner.g', 'calls', 'Outer.Inner.f')], [('Outer.Inner.g', 'calls', 'Outer.f')],
+     source="spec 02: 'A binding in some inner scope shadows bindings ... in outer scopes'")
+case('scala', 'local-def-shadows-member', 'a def local to a method shadows a member of the class around',
+     SCW, {'src/app/A.scala': 'package app\n\nclass A {\n  def helper(): Int = 1\n\n  def run(): Int = {\n    def helper(): Int = 2\n    helper()\n  }\n\n  def other(): Int = helper()\n}\n'},
+     [('A.other', 'calls', 'A.helper')], [('A.other', 'calls', 'A.run.helper')],
+     source='spec 02 example (L12: a local definition binds `x`)')
+case('scala', 'terms-and-types-are-separate-namespaces', 'a term and a type of one name are bound independently',
+     SCW, {'src/app/Repo.scala': 'package app\n\nclass Repo {\n  def find(): Int = 1\n}\n', 'src/app/Other.scala': 'package app\n\nclass Other {\n  def find(): Int = 2\n}\n', 'src/app/A.scala': 'package app\n\nobject Main {\n  val Repo: Other = new Other()\n\n  def typed(r: Repo): Int = r.find()\n  def termed(): Int = Repo.find()\n}\n'},
+     [('Main.typed', 'calls', 'Repo.find'), ('Main.termed', 'calls', 'Other.find')], [('Main.typed', 'calls', 'Other.find'), ('Main.termed', 'calls', 'Repo.find')],
+     source="spec 02: 'There are two different name spaces, one for types and one for terms'")
+case('scala', 'package-member-before-root-import', "a member of the package defined in another unit beats the compiler's root imports",
+     SCW, {'src/lib/List.scala': 'package lib\n\nclass List {\n  def size: Int = 1\n}\n', 'src/app/List.scala': 'package app\n\nclass List {\n  def size: Int = 2\n}\n', 'src/app/A.scala': 'package app\n\nobject Main {\n  def run(l: List): Int = l.size\n}\n'},
+     [('Main.run', 'calls', 'src/app/List.scala:List.size')], [('Main.run', 'calls', 'src/lib/List.scala:List.size')],
+     source='spec 02: imports supplied by the compiler have the lowest precedence; Typer.findRef (a root import never shadows a package member)')
+case('scala', 'same-unit-package-member-before-import', 'a top-level class of the same unit beats a wildcard import of the name',
+     SCW, {'src/a/Thing.scala': 'package a\n\nclass Thing {\n  def size: Int = 1\n}\n', 'src/app/A.scala': 'package app\n\nimport a._\n\nclass Thing {\n  def size: Int = 2\n}\n\nobject Main {\n  def run(t: Thing): Int = t.size\n}\n'},
+     [('Main.run', 'calls', 'src/app/A.scala:Thing.size')], [('Main.run', 'calls', 'src/a/Thing.scala:Thing.size')],
+     source="spec 02 'precedence 1: Definitions ... made available by a package clause and also defined in the same compilation unit'")
+case('scala', 'inherited-member-before-import', 'a member inherited by the class around beats an import outside it',
+     SCW, {'src/lib/Util.scala': 'package lib\n\nobject Util {\n  def helper(): Int = 1\n}\n', 'src/app/A.scala': 'package app\n\nimport lib.Util.helper\n\nclass Base {\n  def helper(): Int = 2\n}\n\nclass A extends Base {\n  def run(): Int = helper()\n}\n'},
+     [('A.run', 'calls', 'Base.helper')], [('A.run', 'calls', 'Util.helper')],
+     source="spec 02: 'Definitions that are local, inherited ... have the highest precedence'")
+case('scala', 'multiple-val-ids', '`val a, b = e` is `val a = e; val b = e`: each is typed by the value',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  def find(): Int = 1\n}\n\nclass Other {\n  def find(): Int = 2\n}\n\nobject Main {\n  val a, b = new Repo()\n\n  def run(): Int = b.find()\n}\n'},
+     [('Main.run', 'calls', 'Repo.find'), ('Main.run', 'reads', 'Main.b')], [('Main.run', 'calls', 'Other.find')],
+     source="spec 04 'Value Definitions': 'val p_1, ..., p_n = e is a shorthand for the sequence val p_1 = e; ...; val p_n = e'")
+case('scala', 'pattern-val-binds-names', '`val (a, b) = e` defines a and b as members',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo\nclass Other\n\nobject Cfg {\n  val (repo, other) = (new Repo(), new Other())\n}\n\nobject Main {\n  def run(): Repo = Cfg.repo\n}\n'},
+     [('Main.run', 'reads', 'Cfg.repo')], [('Main.run', 'reads', 'Cfg.other')],
+     source="spec 04 'Value Definitions': a pattern definition `val x :: xs = mylist` expands to val x and val xs")
+case('scala', 'setter-method-assignment', '`o.x = v` calls the setter method `x_=` the class defines',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Hours {\n  private var h: Int = 0\n  def hours: Int = h\n  def hours_=(v: Int): Unit = { h = v }\n}\n\nclass Other {\n  def hours_=(v: Int): Unit = ()\n}\n\nobject Main {\n  def run(d: Hours): Unit = { d.hours = 8 }\n}\n'},
+     [('Main.run', 'calls', 'Hours.hours_=')], [('Main.run', 'calls', 'Other.hours_='), ('Main.run', 'calls', 'Hours.hours')],
+     source="spec 04 'Variable Definitions': 'd.hours = 8' with a setter `hours_=` (TimeOfDayVar example)")
+case('scala', 'var-assignment-writes-member', "`c.n = v` assigns the variable n of c's type",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Counter {\n  var n: Int = 0\n}\n\nclass Other {\n  var n: Int = 0\n}\n\nobject Main {\n  def bump(c: Counter): Unit = {\n    c.n = c.n + 1\n  }\n}\n'},
+     [('Main.bump', 'writes', 'Counter.n'), ('Main.bump', 'reads', 'Counter.n')], [('Main.bump', 'writes', 'Other.n'), ('Main.bump', 'reads', 'Other.n')],
+     source="spec 04 'Variable Definitions': a member variable is read and assigned through its getter and setter")
+case('scala', 'parameter-hides-field', 'a parameter hides a field of its name; `this.x` selects the field',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Box {\n  private var h: Int = 0\n\n  def set(h: Int): Unit = this.h = h\n\n  def same(h: Int): Int = h\n  def field(): Int = h\n}\n'},
+     [('Box.set', 'writes', 'Box.h'), ('Box.field', 'reads', 'Box.h')], [('Box.same', 'reads', 'Box.h'), ('Box.set', 'reads', 'Box.h')],
+     source="spec 04 'Variable Definitions' example (`def hours_= (h: Int) = if (0 <= h && h < 24) this.h = h`)")
+case('scala', 'import-comma-list', 'an import clause with several import expressions is a sequence of import clauses',
+     SCW, {'src/lib/Util.scala': 'package lib\n\nobject Util {\n  def twice(x: Int): Int = 2 * x\n}\n', 'src/other/Tools.scala': 'package other\n\nobject Tools {\n  def thrice(x: Int): Int = 3 * x\n}\n', 'src/app/Util.scala': 'package app\n\nobject Util {\n  def twice(x: Int): Int = x\n}\n', 'src/app/A.scala': 'package app\n\nimport lib.Util, other.Tools\n\nobject Main {\n  def run(): Int = Util.twice(1) + Tools.thrice(1)\n}\n'},
+     [('Main.run', 'calls', 'src/lib/Util.scala:Util.twice'), ('Main.run', 'calls', 'Tools.thrice')], [('Main.run', 'calls', 'src/app/Util.scala:Util.twice')],
+     source="spec 04 'Import Clauses': 'import p_1.I_1, ..., p_n.I_n is interpreted as a sequence of import clauses'")
+case('scala', 'import-selector-list', "`import p.{a, b as c}` binds each selector's name",
+     SCW, {'src/lib/Util.scala': 'package lib\n\nobject Util {\n  def twice(x: Int): Int = 2 * x\n  def thrice(x: Int): Int = 3 * x\n}\n', 'src/app/Top.scala': 'package app\n\ndef twice(x: Int): Int = x\ndef thrice(x: Int): Int = x\ndef triple(x: Int): Int = x\n', 'src/app/A.scala': 'package app\n\nimport lib.Util.{twice, thrice as triple}\n\nobject Main {\n  def run(): Int = twice(1) + triple(1)\n}\n'},
+     [('Main.run', 'calls', 'Util.twice'), ('Main.run', 'calls', 'Util.thrice')], [('Main.run', 'calls', 'src/app/Top.scala:twice'), ('Main.run', 'calls', 'src/app/Top.scala:thrice')],
+     source="spec 04 'Import Clauses': the general form `{ x_1 as y_1, ..., x_n as y_n, * }`")
+case('scala', 'import-from-value', "`import r.*` of a stable value makes the members of r's type available",
+     SCW, {'src/app/Repo.scala': 'package app\n\nclass Repo {\n  def find(): Int = 1\n}\n', 'src/app/Top.scala': 'package app\n\ndef find(): Int = 2\n', 'src/app/A.scala': 'package app\n\nobject Main {\n  def run(r: Repo): Int = {\n    import r.*\n    find()\n  }\n}\n'},
+     [('Main.run', 'calls', 'Repo.find')], [('Main.run', 'calls', 'find')],
+     source="spec 04 'Import Clauses': 'import p.I where p is a prefix'; spec 02 example (`import X.*` binds `x`)", since='3.0')
+case('scala', 'import-hides-with-underscore', '`import p.{X as _, *}` hides X: the name falls to a binding of lower precedence',
+     SCW, {'src/a/Thing.scala': 'package a\n\nclass Thing {\n  def size: Int = 1\n}\n', 'src/app/Thing.scala': 'package app\n\nclass Thing {\n  def size: Int = 2\n}\n', 'src/a/Other.scala': 'package a\n\nclass Other\n', 'src/app/A.scala': 'package app\n\nimport a.{Thing as _, *}\n\nobject Main {\n  def run(t: Thing): Int = t.size\n}\n'},
+     [('Main.run', 'calls', 'src/app/Thing.scala:Thing.size')], [('Main.run', 'calls', 'src/a/Thing.scala:Thing.size')],
+     source="spec 04 'Non-given Imports': 'the import selector `x as _` ... prevents unqualified access to x'; ImportInfo.excluded")
+case('scala', 'renamed-import-hides-original-name', '`import p.{X as Y}` binds Y only: the name X is not bound by it',
+     SCW, {'src/a/Thing.scala': 'package a\n\nclass Thing {\n  def size: Int = 1\n}\n', 'src/app/Thing.scala': 'package app\n\nclass Thing {\n  def size: Int = 2\n}\n', 'src/app/A.scala': 'package app\n\nimport a.{Thing as Renamed}\n\nobject Main {\n  def run(t: Thing): Int = t.size\n  def renamed(t: Renamed): Int = t.size\n}\n'},
+     [('Main.run', 'calls', 'src/app/Thing.scala:Thing.size'), ('Main.renamed', 'calls', 'src/a/Thing.scala:Thing.size')], [('Main.run', 'calls', 'src/a/Thing.scala:Thing.size'), ('Main.renamed', 'calls', 'src/app/Thing.scala:Thing.size')],
+     source="spec 04 'Non-given Imports'; Typer.namedImportRef (a selector binds only `selector.rename`)")
+case('scala', 'renamed-import-excluded-from-wildcard', "a name renamed in an import clause is left out of that clause's wildcard",
+     SCW, {'src/a/Thing.scala': 'package a\n\nclass Thing {\n  def size: Int = 1\n}\n', 'src/app/Thing.scala': 'package app\n\nclass Thing {\n  def size: Int = 2\n}\n', 'src/app/A.scala': 'package app\n\nimport a.{Thing as Renamed, *}\n\nobject Main {\n  def run(t: Thing): Int = t.size\n}\n'},
+     [('Main.run', 'calls', 'src/app/Thing.scala:Thing.size')], [('Main.run', 'calls', 'src/a/Thing.scala:Thing.size')],
+     source="spec 04 'Non-given Imports': 'all non-given importable members z of p other than x_1..x_n, y_1..y_n are also made available'; ImportInfo.excluded")
+case('scala', 'import-renames-type-and-term', '`import p.x as y` renames the type name and the term name of x alike',
+     SCW, {'src/lib/Repo.scala': 'package lib\n\nclass Repo {\n  def find(): Int = 1\n}\n\nobject Repo {\n  def make(): Repo = new Repo()\n}\n', 'src/app/R.scala': 'package app\n\nclass R {\n  def find(): Int = 2\n}\n\nobject R {\n  def make(): R = new R()\n}\n', 'src/app/A.scala': 'package app\n\nimport lib.Repo as R\n\nobject Main {\n  def run(): Int = {\n    val r: R = R.make()\n    r.find()\n  }\n}\n'},
+     [('Main.run', 'calls', 'src/lib/Repo.scala:Repo.make'), ('Main.run', 'calls', 'src/lib/Repo.scala:Repo.find')], [('Main.run', 'calls', 'src/app/R.scala:R.make'), ('Main.run', 'calls', 'src/app/R.scala:R.find')],
+     source="spec 04 'Non-given Imports': 'import p.x as y renames the term name p.x to the term name y and the type name p.x to the type name y'")
+case('scala', 'import-scope-starts-after-clause', 'the scope of an import starts immediately after the clause: a use before it does not see it',
+     SCW, {'src/b/Thing.scala': 'package b\n\nclass Thing {\n  def size: Int = 2\n}\n', 'src/app/Thing.scala': 'package app\n\nclass Thing {\n  def size: Int = 1\n}\n', 'src/app/A.scala': 'package app\n\nobject First {\n  def run(t: Thing): Int = t.size\n}\n\nimport b.Thing\n\nobject Second {\n  def run(t: Thing): Int = t.size\n}\n'},
+     [('First.run', 'calls', 'src/app/Thing.scala:Thing.size'), ('Second.run', 'calls', 'src/b/Thing.scala:Thing.size')], [('First.run', 'calls', 'src/b/Thing.scala:Thing.size'), ('Second.run', 'calls', 'src/app/Thing.scala:Thing.size')],
+     source="spec 04 'Non-given Imports': 'The scope of a binding introduced by a non-given import clause starts immediately after the import clause'")
+case('scala', 'import-scope-ends-with-block', 'the scope of an import ends with the enclosing block',
+     SCW, {'src/b/Thing.scala': 'package b\n\nclass Thing {\n  def size: Int = 2\n}\n', 'src/app/Thing.scala': 'package app\n\nclass Thing {\n  def size: Int = 1\n}\n', 'src/app/A.scala': 'package app\n\nobject Main {\n  def inside(): Int = {\n    import b.Thing\n    val t = new Thing()\n    t.size\n  }\n\n  def outside(): Int = {\n    val t = new Thing()\n    t.size\n  }\n}\n'},
+     [('Main.inside', 'calls', 'src/b/Thing.scala:Thing.size'), ('Main.outside', 'calls', 'src/app/Thing.scala:Thing.size')], [('Main.outside', 'calls', 'src/b/Thing.scala:Thing.size'), ('Main.inside', 'calls', 'src/app/Thing.scala:Thing.size')],
+     source="spec 04 'Non-given Imports': '... extends to the end of the enclosing block, template, package clause, or compilation unit, whichever comes first'")
+case('scala', 'wildcard-import-skips-private-member', 'a wildcard import brings only the importable (accessible) members',
+     SCW, {'src/lib/Util.scala': 'package lib\n\nobject Util {\n  private def helper(): Int = 1\n  def other(): Int = 3\n}\n', 'src/app/Top.scala': 'package app\n\ndef helper(): Int = 2\n', 'src/app/A.scala': 'package app\n\nimport lib.Util._\n\nobject Main {\n  def run(): Int = helper() + other()\n}\n'},
+     [('Main.run', 'calls', 'helper')], [('Main.run', 'calls', 'Util.helper')],
+     source="spec 04 'Import Clauses': 'A member m of p is importable if it is accessible'; Typer.selection (accessibleFrom)", since='3.0')
+case('scala', 'given-import-brings-no-names', 'a `given` selector brings the givens only, never a plain member of its name',
+     SCW, {'src/lib/Util.scala': 'package lib\n\nobject Util {\n  def helper(): Int = 1\n  given Int = 3\n}\n', 'src/app/Top.scala': 'package app\n\ndef helper(): Int = 2\n', 'src/app/A.scala': 'package app\n\nimport lib.Util.given\n\nobject Main {\n  def run(): Int = helper()\n}\n'},
+     [('Main.run', 'calls', 'helper')], [('Main.run', 'calls', 'Util.helper')],
+     source="spec 04 'Given Imports': 'The names of the given members are irrelevant for the selection, and are not made available in the normal scope of unqualified names'", since='3.0')
+case('scala', 'chained-package-clauses-see-enclosing', 'after `package a` then `package b` the members of a are visible',
+     SCW, {'src/a/List.scala': 'package a\n\nclass List {\n  def size: Int = 1\n}\n', 'src/a/b/Use.scala': 'package a\npackage b\n\nobject Use {\n  def run(l: List): Int = l.size\n}\n'},
+     [('Use.run', 'calls', 'List.size')], [],
+     source="spec 09 'Compilation Units': a unit with several package clauses is the nested packagings")
+case('scala', 'dotted-package-clause-hides-enclosing', '`package a.b` makes the members of b visible, not those of a',
+     SCW, {'src/a/List.scala': 'package a\n\nclass List {\n  def size: Int = 1\n}\n', 'src/a/b/Use.scala': 'package a.b\n\nclass Use {\n  def run(l: List[Int]): Int = l.size\n}\n'},
+     [], [('Use.run', 'references', 'List')],
+     source="spec 09 'Packagings': 'members of packages org or org.net require explicit qualification or imports'")
+case('scala', 'braced-packaging-sees-enclosing', 'inside a braced packaging the members of the packages around it are visible',
+     SCW, {'src/app/A.scala': 'package a {\n  class Util {\n    def go(): Int = 1\n  }\n\n  package b {\n    class Use {\n      def run(u: Util): Int = u.go()\n    }\n  }\n}\n'},
+     [('Use.run', 'calls', 'Util.go')], [],
+     source="spec 09 'Compilation Units' / 'Packagings'")
+case('scala', 'empty-package', 'top-level definitions outside any packaging are visible to each other without qualification',
+     SCW, {'src/Repo.scala': 'class Repo {\n  def find(): Int = 1\n}\n', 'src/Main.scala': 'object Main {\n  def run(r: Repo): Int = r.find()\n}\n'},
+     [('Main.run', 'calls', 'Repo.find')], [],
+     source="spec 09 'Packagings': 'members of the empty package are visible to each other without qualification'")
+case('scala', 'private-top-level-visible-in-package', 'a private top-level definition is visible from everywhere in its package',
+     SCW, {'src/lib/Top.scala': 'package lib\n\nprivate def helper(): Int = 1\n', 'src/app/Top.scala': 'package app\n\nprivate def helper(): Int = 2\n', 'src/app/A.scala': 'package app\n\nobject Main {\n  def run(): Int = helper()\n}\n'},
+     [('Main.run', 'calls', 'src/app/Top.scala:helper')], [('Main.run', 'calls', 'src/lib/Top.scala:helper')],
+     source="reference toplevel-definitions.md note 3: 'A private top-level definition is always visible from everywhere in the enclosing package'; spec 09 'Packagings'", since='3.0')
+case('scala', 'top-level-def-qualified', '`p.f()` is a top-level def f of package p',
+     SCW, {'src/lib/Top.scala': 'package lib\n\ndef helper(): Int = 1\n', 'src/app/Top.scala': 'package app\n\ndef helper(): Int = 2\n', 'src/app/A.scala': 'package app\n\nobject Main {\n  def run(): Int = lib.helper()\n}\n'},
+     [('Main.run', 'calls', 'src/lib/Top.scala:helper')], [('Main.run', 'calls', 'src/app/Top.scala:helper')],
+     source="spec 09 'Packagings': 'Selections p.m from p ... work as for objects'", since='3.0')
+case('scala', 'package-object-member', "a member of a package object is a member of its package, visible in the package's other files",
+     SCW, {'src/lib/package.scala': 'package object lib {\n  def helper(): Int = 1\n}\n', 'src/app/package.scala': 'package object app {\n  def helper(): Int = 2\n}\n', 'src/app/A.scala': 'package app\n\nobject Main {\n  def run(): Int = helper()\n}\n'},
+     [('Main.run', 'calls', 'src/app/package.scala:app.helper')], [('Main.run', 'calls', 'src/lib/package.scala:lib.helper')],
+     source="spec 09 'Package Objects': 'package object p extends t adds the members of template t to the package p'")
+case('scala', 'package-object-inherited-member', "a package object extending a template adds the template's members to the package",
+     SCW, {'src/app/Support.scala': 'package app\n\ntrait Support {\n  def helper(): Int = 1\n}\n', 'src/app/package.scala': 'package object app extends Support\n', 'src/lib/Support.scala': 'package lib\n\ntrait Support {\n  def helper(): Int = 2\n}\n', 'src/app/A.scala': 'package app\n\nobject Main {\n  def run(): Int = helper()\n}\n'},
+     [('Main.run', 'calls', 'src/app/Support.scala:Support.helper')], [('Main.run', 'calls', 'src/lib/Support.scala:Support.helper')],
+     source="spec 09 'Package Objects': 'package object p extends t adds the members of template t to the package p'")
+case('scala', 'package-object-import', 'a member of a package object is imported as a member of the package',
+     SCW, {'src/lib/package.scala': 'package object lib {\n  def helper(): Int = 1\n}\n', 'src/app/package.scala': 'package object app {\n  def helper(): Int = 2\n}\n', 'src/app/A.scala': 'package app\n\nimport lib.helper\n\nobject Main {\n  def run(): Int = helper()\n}\n'},
+     [('Main.run', 'calls', 'src/lib/package.scala:lib.helper')], [('Main.run', 'calls', 'src/app/package.scala:app.helper')],
+     source="spec 09 'Package Objects'; ref dropped-features/package-objects.md")
+case('scala', 'root-package-prefix', '`_root_.b.B` is the top-level package b, though a package a.b shadows the name',
+     SCW, {'src/b/B.scala': 'package b\n\nclass B\n', 'src/a/b/B.scala': 'package a.b\n\nclass B\n', 'src/a/b/A.scala': 'package a\npackage b\n\nclass A {\n  def root: Any = new _root_.b.B()\n  def near: Any = new b.B()\n}\n'},
+     [('A.root', 'calls', 'src/b/B.scala:B'), ('A.near', 'calls', 'src/a/b/B.scala:B')], [('A.root', 'calls', 'src/a/b/B.scala:B'), ('A.near', 'calls', 'src/b/B.scala:B')],
+     source="spec 09 'Package References': '_root_ refers to the outermost root package'; a package reference is looked up in the closest enclosing scope")
+case('scala', 'import-package-as', '`import p as q` binds q to the package p',
+     SCW, {'src/lib/Util.scala': 'package lib\n\nobject Util {\n  def twice(x: Int): Int = 2 * x\n}\n', 'src/other/Util.scala': 'package other\n\nobject Util {\n  def twice(x: Int): Int = x\n}\n', 'src/app/A.scala': 'package app\n\nimport lib as l\n\nobject Main {\n  def run(): Int = l.Util.twice(2)\n}\n'},
+     [('Main.run', 'calls', 'src/lib/Util.scala:Util.twice')], [('Main.run', 'calls', 'src/other/Util.scala:Util.twice')],
+     source='reference changed-features/imports.md: `import scala.annotation as ann`, `import java as j`; spec 04 ImportExpr `SimpleRef as id`')
+case('scala', 'top-level-def-same-package', "a top-level def is visible by its simple name in the package's other files",
+     SCW, {'src/lib/Top.scala': 'package lib\n\ndef helper(): Int = 1\n', 'src/app/Top.scala': 'package app\n\ndef helper(): Int = 2\n', 'src/app/A.scala': 'package app\n\nobject Main {\n  def run(): Int = helper()\n}\n'},
+     [('Main.run', 'calls', 'src/app/Top.scala:helper')], [('Main.run', 'calls', 'src/lib/Top.scala:helper')],
+     source="reference other-new-features/toplevel-definitions.md: 'The definitions in src can still be accessed as members of the enclosing package'", since='3.0')
+case('scala', 'top-level-def-import', 'a top-level def is imported like a member of its package',
+     SCW, {'src/lib/Top.scala': 'package lib\n\ndef helper(): Int = 1\n', 'src/app/Top.scala': 'package app\n\ndef helper(): Int = 2\n', 'src/app/A.scala': 'package app\n\nimport lib.helper\n\nobject Main {\n  def run(): Int = helper()\n}\n'},
+     [('Main.run', 'calls', 'src/lib/Top.scala:helper')], [('Main.run', 'calls', 'src/app/Top.scala:helper')],
+     source="reference other-new-features/toplevel-definitions.md; spec 09 'Packagings': 'imports from p work as for objects'", since='3.0')
+case('scala', 'top-level-val-read', 'a top-level val is a member of its package, read by its simple name',
+     SCW, {'src/lib/Top.scala': 'package lib\n\nval limit: Int = 1\n', 'src/app/Top.scala': 'package app\n\nval limit: Int = 2\n', 'src/app/A.scala': 'package app\n\nobject Main {\n  def run(): Int = limit\n}\n'},
+     [('Main.run', 'reads', 'src/app/Top.scala:limit')], [('Main.run', 'reads', 'src/lib/Top.scala:limit')],
+     source='reference other-new-features/toplevel-definitions.md (all pattern, value, method and type definitions)', since='3.0')
+case('scala', 'export-wildcard', '`export p.*` makes every member of p a member of the object',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Printer {\n  def print(): Int = 1\n  def status: Int = 2\n  def scan(): Int = 3\n}\n\nclass Other {\n  def print(): Int = 4\n  def status: Int = 5\n  def show(): Int = 6\n}\n\nobject Facade {\n  private val p = new Printer\n  export p.*\n}\n\nobject Main {\n  def run(): Int = Facade.print()\n}\n'},
+     [('Main.run', 'calls', 'Printer.print')], [('Main.run', 'calls', 'Other.print')],
+     source="reference other-new-features/export.md: 'A wildcard selector * creates aliases for all eligible members of path'", since='3.0')
+case('scala', 'export-omitted-member', "`export p.{x as _, *}` leaves x out: the exporting class's own x is the one",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Printer {\n  def print(): Int = 1\n  def status: Int = 2\n  def scan(): Int = 3\n}\n\nclass Other {\n  def print(): Int = 4\n  def status: Int = 5\n  def show(): Int = 6\n}\n\nclass Facade {\n  private val p = new Printer\n  export p.{status as _, *}\n  def status: Int = 9\n  def own(): Int = status\n}\n\nobject Main {\n  def run(f: Facade): Int = f.status\n  def printed(f: Facade): Int = f.print()\n}\n'},
+     [('Main.run', 'calls', 'Facade.status'), ('Main.printed', 'calls', 'Printer.print')], [('Main.run', 'calls', 'Printer.status')],
+     source="reference export.md: 'An omitting selector x as _ prevents x from being aliased by a subsequent wildcard selector'", since='3.0')
+case('scala', 'export-renamed-member', '`export p.{x as y}` makes x a member named y',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Printer {\n  def print(): Int = 1\n  def status: Int = 2\n  def scan(): Int = 3\n}\n\nclass Other {\n  def print(): Int = 4\n  def status: Int = 5\n  def show(): Int = 6\n}\n\nobject Facade {\n  private val p = new Printer\n  private val o = new Other\n  export p.{print as emit}\n  export o.print\n}\n\nobject Main {\n  def run(): Int = Facade.emit()\n  def own(): Int = Facade.print()\n}\n'},
+     [('Main.run', 'calls', 'Printer.print'), ('Main.own', 'calls', 'Other.print')], [('Main.run', 'calls', 'Other.print'), ('Main.own', 'calls', 'Printer.print')],
+     source="reference export.md: 'A renaming selector x as y creates aliases for all eligible members of path that are named x, but the alias is named y'", since='3.0')
+case('scala', 'export-from-two-paths', 'two export clauses give the object the members each path selects',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Printer {\n  def print(): Int = 1\n  def status: Int = 2\n  def scan(): Int = 3\n}\n\nclass Other {\n  def print(): Int = 4\n  def status: Int = 5\n  def show(): Int = 6\n}\n\nobject Facade {\n  private val p = new Printer\n  private val o = new Other\n  export p.print\n  export o.show\n}\n\nobject Main {\n  def run(): Int = Facade.print() + Facade.show()\n}\n'},
+     [('Main.run', 'calls', 'Printer.print'), ('Main.run', 'calls', 'Other.show')], [('Main.run', 'calls', 'Other.print')],
+     source="reference export.md: 'export scanUnit.scan'; 'export printUnit.{status as _, *}'", since='3.0')
+case('scala', 'export-type-member', 'an export aliases a type member too: the alias names the exported type',
+     SCW, {'src/app/A.scala': 'package app\n\nobject O {\n  class C {\n    def x(): Int = 1\n  }\n}\n\nclass D {\n  def x(): Int = 2\n}\n\nobject Facade {\n  export O.C\n}\n\nobject Main {\n  def run(c: Facade.C): Int = c.x()\n}\n'},
+     [('Main.run', 'calls', 'O.C.x')], [('Main.run', 'calls', 'D.x')],
+     source="reference export.md: 'Type members are aliased by type definitions' (`export O.*` generates `type C = O.C`)", since='3.0')
+case('scala', 'top-level-export', 'a top-level export makes the members of its path members of the package',
+     SCW, {'src/lib/Util.scala': 'package lib\n\nobject Util {\n  def helper(): Int = 1\n}\n', 'src/app/Top.scala': 'package app\n\nimport lib.Util\n\nexport Util.helper\n', 'src/other/Top.scala': 'package other\n\ndef helper(): Int = 2\n', 'src/app/A.scala': 'package app\n\nobject Main {\n  def run(): Int = helper()\n}\n'},
+     [('Main.run', 'calls', 'Util.helper')], [('Main.run', 'calls', 'src/other/Top.scala:helper')],
+     source="reference export.md: 'Export clauses can appear in classes or they can appear at the top-level'", since='3.0')
+case('scala', 'wildcard-import-excludes-given', "a `*` wildcard brings no given: the name is another binding's",
+     SCW, {'src/lib/Util.scala': 'package lib\n\nobject Util {\n  given limit: Int = 3\n}\n', 'src/app/Top.scala': 'package app\n\nval limit: Int = 5\n', 'src/app/A.scala': 'package app\n\nimport lib.Util.*\n\nobject Main {\n  def run(): Int = limit\n}\n'},
+     [('Main.run', 'reads', 'limit')], [('Main.run', 'reads', 'Util.limit')],
+     source="reference contextual/given-imports.md: 'import A.* imports all members of A except the given instance'; Typer.selection (givenBound is Nothing)", since='3.0')
+case('scala', 'type-parameter-shadows-class', 'a type parameter of a method hides a class of the same name in its signature',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Item\n\nclass Other\n\nobject Main {\n  def pick[Item <: Other](x: Item): Item = x\n}\n'},
+     [('Main.pick', 'references', 'Other')], [('Main.pick', 'references', 'Item')],
+     source="spec 03-types.md 'Designator Types' (direct designators)")
+case('scala', 'local-class-shadows', 'a class defined inside a method is what its name means in that method',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  def find(): Int = 1\n}\n\nobject Main {\n  def run(): Int = {\n    class Repo {\n      def find(): Int = 2\n    }\n    new Repo().find()\n  }\n}\n'},
+     [('Main.run', 'calls', 'Main.run.Repo.find')], [('Main.run', 'calls', 'src/app/A.scala:Repo.find')],
+     source="spec 03-types.md 'Designator Types' (direct designators)")
+case('scala', 'path-dependent-type', "`o.Inner` in a type position is the Inner member of o's class",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Outer {\n  class Inner {\n    def go(): Int = 1\n  }\n}\n\nclass Other {\n  class Inner {\n    def go(): Int = 2\n  }\n}\n\nobject Main {\n  def run(o: Outer)(i: o.Inner): Int = i.go()\n}\n'},
+     [('Main.run', 'references', 'Outer.Inner'), ('Main.run', 'calls', 'Outer.Inner.go')], [('Main.run', 'calls', 'Other.Inner.go')],
+     source="spec 03-types.md 'Designator Types' (named designators)")
+case('scala', 'object-prefix-type', '`Reg.Inner` in a type position is the class nested in object Reg',
+     SCW, {'src/app/A.scala': 'package app\n\nobject Reg {\n  class Inner {\n    def go(): Int = 1\n  }\n}\n\nobject Reg2 {\n  class Inner {\n    def go(): Int = 2\n  }\n}\n\nobject Main {\n  def run(i: Reg.Inner): Int = i.go()\n}\n'},
+     [('Main.run', 'references', 'Reg.Inner'), ('Main.run', 'calls', 'Reg.Inner.go')], [('Main.run', 'calls', 'Reg2.Inner.go')],
+     source="spec 03-types.md 'Designator Types' (named designators)")
+case('scala', 'singleton-type-term', '`r.type` names the term r, not a class r',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  def find(): Int = 1\n}\n\nclass r {\n  def find(): Int = 2\n}\n\nobject Main {\n  def run(r: Repo)(x: r.type): Int = x.find()\n}\n'},
+     [('Main.run', 'calls', 'Repo.find')], [('Main.run', 'references', 'r'), ('Main.run', 'calls', 'r.find')],
+     source="spec 03-types.md 'Term Designators'")
+case('scala', 'abstract-type-bound', "a value of an abstract type member has the members of the member's upper bound",
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Base {\n  def id(): Int\n}\n\nclass Other {\n  def id(): Int = 2\n}\n\ntrait Holder {\n  type T <: Base\n\n  def get: T\n\n  def run(): Int = get.id()\n}\n'},
+     [('Holder.run', 'calls', 'Base.id')], [('Holder.run', 'calls', 'Other.id')],
+     source="spec 03-types.md 'Type Designators' / 'Base Type' (superType)")
+case('scala', 'parameterized-type-arguments', '`Page[Item]` and `Page[? <: Spare]` use Page, Item and Spare',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Item\n\nclass Spare\n\nclass Page[T]\n\nobject Main {\n  def run(p: Page[Item], q: Page[? <: Spare]): Int = 1\n}\n', 'src/other/O.scala': 'package other\n\nclass Item\n\nclass Page[T]\n'},
+     [('Main.run', 'references', 'src/app/A.scala:Page'), ('Main.run', 'references', 'src/app/A.scala:Item'), ('Main.run', 'references', 'Spare')], [('Main.run', 'references', 'src/other/O.scala:Item'), ('Main.run', 'references', 'src/other/O.scala:Page')],
+     source="spec 03-types.md 'Parameterized Types'")
+case('scala', 'parameterized-alias', '`Id[Item]` for `type Id[A] = Page[A]` is a Page of Item',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Item {\n  def size(): Int = 1\n}\n\nclass Other {\n  def size(): Int = 2\n}\n\nclass Page[T](val head: T)\n\nobject Main {\n  type Id[A] = Page[A]\n\n  def run(p: Id[Item]): Int = p.head.size()\n}\n'},
+     [('Main.run', 'calls', 'Item.size')], [('Main.run', 'calls', 'Other.size')],
+     source="spec 03-types.md 'Base Type' (superType, beta-reduction); 'Member Type'")
+case('scala', 'qualified-this', "`Outer.this.m()` inside a nested class calls the outer class's m",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Outer {\n  def m(): Int = 1\n\n  class Inner {\n    def m(): Int = 2\n\n    def run(): Int = Outer.this.m()\n  }\n}\n'},
+     [('Outer.Inner.run', 'calls', 'Outer.m')], [('Outer.Inner.run', 'calls', 'Outer.Inner.m')],
+     source="spec 03-types.md 'This Types'")
+case('scala', 'super-qualified', "`super[L].m()` calls the parent L's m",
+     SCW, {'src/app/A.scala': 'package app\n\ntrait L {\n  def m(): Int = 1\n}\n\ntrait R {\n  def m(): Int = 2\n}\n\nclass C extends L, R {\n  override def m(): Int = super[L].m()\n}\n'},
+     [('C.m', 'calls', 'L.m')], [('C.m', 'calls', 'R.m')],
+     source="spec 03-types.md 'Super Types'")
+case('scala', 'by-name-type', 'a `x: => Repo` parameter is a Repo',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  def find(): Int = 1\n}\n\nclass Other {\n  def find(): Int = 2\n}\n\nobject Main {\n  def run(x: => Repo): Int = x.find()\n}\n'},
+     [('Main.run', 'references', 'Repo'), ('Main.run', 'calls', 'Repo.find')], [('Main.run', 'calls', 'Other.find')],
+     source="spec 03-types.md 'By-Name Types'")
+case('scala', 'annotated-type', '`Repo @Marker` is a Repo and uses Marker',
+     SCW, {'src/app/A.scala': 'package app\n\nimport scala.annotation.StaticAnnotation\n\nclass Marker extends StaticAnnotation\n\nclass Repo {\n  def find(): Int = 1\n}\n\nclass Other {\n  def find(): Int = 2\n}\n\nobject Main {\n  def run(x: Repo @Marker): Int = x.find()\n}\n'},
+     [('Main.run', 'references', 'Repo'), ('Main.run', 'references', 'Marker'), ('Main.run', 'calls', 'Repo.find')], [('Main.run', 'calls', 'Other.find')],
+     source="spec 03-types.md 'Annotated Types'; 'Conformance' (annotations can be dropped)")
+case('scala', 'refined-type-members', "`Base { type Elem = Item; ... }` uses Item and has Base's members",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Item\n\ntrait Base {\n  type Elem\n  def id(): Int\n}\n\ntrait Other {\n  def id(): Int\n}\n\nobject Main {\n  def run(b: Base { type Elem = Item; def extra: Int }): Int = b.id()\n}\n'},
+     [('Main.run', 'references', 'Item'), ('Main.run', 'calls', 'Base.id')], [('Main.run', 'calls', 'Other.id')],
+     source="spec 03-types.md 'Refined Types'; 'Member Type'")
+case('scala', 'intersection-type-members', 'a value of `HasA & HasB` has the members of both',
+     SCW, {'src/app/A.scala': 'package app\n\ntrait HasA {\n  def a(): Int\n}\n\ntrait HasB {\n  def b(): Int\n}\n\nclass Other {\n  def a(): Int = 1\n  def b(): Int = 2\n}\n\nobject Main {\n  def run(x: HasA & HasB): Int = x.a() + x.b()\n}\n'},
+     [('Main.run', 'calls', 'HasA.a'), ('Main.run', 'calls', 'HasB.b')], [('Main.run', 'calls', 'Other.a'), ('Main.run', 'calls', 'Other.b')],
+     source="spec 03-types.md 'Union and Intersection Types'; 'Member Type' (intersection)")
+case('scala', 'union-type-join', 'a call on `A | B` is the method both inherit from their common parent',
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Base {\n  def id(): Int = 1\n}\n\nclass A extends Base\n\nclass B extends Base\n\nclass Other {\n  def id(): Int = 2\n}\n\nobject Main {\n  def run(x: A | B): Int = x.id()\n}\n'},
+     [('Main.run', 'references', 'A'), ('Main.run', 'references', 'B'), ('Main.run', 'calls', 'Base.id')], [('Main.run', 'calls', 'Other.id')],
+     source="spec 03-types.md 'Join of a union type'; 'Member Type' (union)")
+case('scala', 'match-type-capture', 'a lowercase name inside a match type pattern is a capture, not a class',
+     SCW, {'src/app/A.scala': 'package app\n\nclass t\n\nclass Page[X]\n\nclass Item\n\nclass Repo\n\ntype Elem[Y] = Y match {\n  case Page[t] => t\n  case Repo => Item\n}\n'},
+     [('Elem', 'references', 'Page'), ('Elem', 'references', 'Repo'), ('Elem', 'references', 'Item')], [('Elem', 'references', 't')],
+     source="spec 03-types.md 'Match Types' / 'Concrete Match Types' (type captures)")
+case('scala', 'type-lambda-parameter', 'the parameter of `[T] =>> Page[T]` is not the class T',
+     SCW, {'src/app/A.scala': 'package app\n\nclass T\n\nclass Page[A]\n\ntype L = [T] =>> Page[T]\n'},
+     [('L', 'references', 'Page')], [('L', 'references', 'T')],
+     source="spec 03-types.md 'Type Lambdas'")
+case('scala', 'infix-type-operator', '`Lft Pair Rgt` uses Pair, Lft and Rgt',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Lft\n\nclass Rgt\n\nclass Pair[A, B]\n\nobject Main {\n  def run(p: Lft Pair Rgt): Lft Pair Rgt = p\n}\n', 'src/other/O.scala': 'package other\n\nclass Pair[A, B]\n'},
+     [('Main.run', 'references', 'src/app/A.scala:Pair'), ('Main.run', 'references', 'Lft'), ('Main.run', 'references', 'Rgt')], [('Main.run', 'references', 'src/other/O.scala:Pair')],
+     source="spec 03-types.md 'Infix Types'")
+case('scala', 'infix-union-shadowed', "a package's own type `|` shadows scala.|",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Lft\n\nclass Rgt\n\ntype |[A, B] = Either[A, B]\n\nobject Main {\n  def run(x: Lft | Rgt): Int = 1\n}\n', 'src/other/O.scala': 'package other\n\ntype |[A, B] = Option[A]\n'},
+     [('Main.run', 'references', 'src/app/A.scala:|')], [('Main.run', 'references', 'src/other/O.scala:|')],
+     source="spec 03-types.md 'Infix Types'")
+case('scala', 'function-type-parameters', '`(Repo, => Item) => Item` and `(r: Repo) => Item` use Repo and Item, not a class r',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo\n\nclass Item\n\nclass r\n\nobject Main {\n  def run(f: (Repo, => Item) => Item, g: (r: Repo) => Item): Int = 1\n}\n', 'src/other/O.scala': 'package other\n\nclass Item\n'},
+     [('Main.run', 'references', 'Repo'), ('Main.run', 'references', 'src/app/A.scala:Item')], [('Main.run', 'references', 'r'), ('Main.run', 'references', 'src/other/O.scala:Item')],
+     source="spec 03-types.md 'Function Types'")
+case('scala', 'tuple-type', '`(Repo, Item)` uses Repo and Item',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo\n\nclass Item\n\nobject Main {\n  def run(p: (Repo, Item)): Int = 1\n}\n', 'src/other/O.scala': 'package other\n\nclass Item\n'},
+     [('Main.run', 'references', 'Repo'), ('Main.run', 'references', 'src/app/A.scala:Item')], [('Main.run', 'references', 'src/other/O.scala:Item')],
+     source="spec 03-types.md 'Tuple Types'")
+case('scala', 'refinement-sees-parent-members', "a name in a refinement is the parent's member type before an outer class",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Elem\n\ntrait Base {\n  type Elem\n  def get: Elem\n}\n\nobject Main {\n  def run(b: Base { def first: Elem }): Int = 1\n}\n'},
+     [('Main.run', 'references', 'Base.Elem')], [('Main.run', 'references', 'src/app/A.scala:Elem')],
+     source="spec 03-types.md 'Concrete Refined Types'; 'Recursive Types' (T { def foo: X } is T { def foo: this.X })")
+case('scala', 'curried-method', '`Util.c(1)("a")` is a call of the method c',
+     SCW, {'src/app/A.scala': 'package app\n\nobject Util {\n  def c(x: Int)(y: String): String = y\n\n  def d(x: Int)(y: String): String = y\n}\n\nobject Main {\n  def run(): String = Util.c(1)("a")\n}\n'},
+     [('Main.run', 'calls', 'Util.c')], [('Main.run', 'calls', 'Util.d')],
+     source="spec 03-types.md 'Method Types'")
+case('scala', 'method-as-value', '`xs.map(Util.twice)` refers to the method twice',
+     SCW, {'src/app/A.scala': 'package app\n\nobject Util {\n  def twice(x: Int): Int = 2 * x\n\n  def thrice(x: Int): Int = 3 * x\n}\n\nobject Main {\n  def run(xs: List[Int]): List[Int] = xs.map(Util.twice)\n}\n'},
+     [('Main.run', 'references', 'Util.twice')], [('Main.run', 'references', 'Util.thrice')],
+     source="spec 03-types.md 'Method Types' (eta-expansion)")
+case('scala', 'base-type-inherited-member', '`head` of a class extending `Page[Item]` is an Item',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Item {\n  def size(): Int = 1\n}\n\nclass Other {\n  def size(): Int = 2\n}\n\nclass Page[T](val head: T)\n\nclass ItemPage extends Page[Item](new Item)\n\nobject Main {\n  def run(p: ItemPage): Int = p.head.size()\n}\n'},
+     [('Main.run', 'calls', 'Item.size')], [('Main.run', 'calls', 'Other.size')],
+     source="spec 03-types.md 'Base Type'")
+case('scala', 'base-type-chain', 'a member typed by a parameter two parents up is the argument written at the class',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Item {\n  def size(): Int = 1\n}\n\nclass Other {\n  def size(): Int = 2\n}\n\ntrait Holder[+X] {\n  def get: X\n}\n\ntrait Named[+Y] extends Holder[Y]\n\nclass ItemNamed extends Named[Item] {\n  def get: Item = new Item\n}\n\nobject Main {\n  def run(n: ItemNamed): Int = n.get.size()\n}\n'},
+     [('Main.run', 'calls', 'Item.size')], [('Main.run', 'calls', 'Other.size')],
+     source="spec 03-types.md 'Base Type'")
+case('scala', 'as-seen-from-outer-parameter', '`new o.Inner` for o: Outer[Item] has get: Item',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Item {\n  def size(): Int = 1\n}\n\nclass Other {\n  def size(): Int = 2\n}\n\nclass Outer[T](val v: T) {\n  class Inner {\n    def get: T = v\n  }\n}\n\nobject Main {\n  def run(o: Outer[Item]): Int = {\n    val i = new o.Inner\n    i.get.size()\n  }\n}\n'},
+     [('Main.run', 'calls', 'Item.size')], [('Main.run', 'calls', 'Other.size')],
+     source="spec 03-types.md 'As Seen From'")
+case('scala', 'type-alias-member', "a call on a value of `type R = Repo` is Repo's member",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  def find(): Int = 1\n}\n\nclass Other {\n  def find(): Int = 2\n}\n\nobject Main {\n  type R = Repo\n\n  def run(r: R): Int = r.find()\n}\n'},
+     [('Main.run', 'calls', 'Repo.find')], [('Main.run', 'calls', 'Other.find')],
+     source="spec 03-types.md 'Member Type'")
+case('scala', 'opaque-type-inside', 'inside the object that defines it, an opaque type has the members of its definition',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  def find(): Int = 1\n}\n\nclass Other {\n  def find(): Int = 2\n}\n\nobject Meters {\n  opaque type Id = Repo\n\n  def mk(): Id = new Repo\n\n  def use(i: Id): Int = i.find()\n}\n'},
+     [('Meters.use', 'calls', 'Repo.find')], [('Meters.use', 'calls', 'Other.find')],
+     source="spec 03-types.md 'Member Type' (opaque type alias)")
+case('scala', 'lub-of-branches', "`val x = if (c) new A else new B; x.id()` is the common parent's id",
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Base {\n  def id(): Int = 1\n}\n\nclass A extends Base\n\nclass B extends Base\n\nclass Other {\n  def id(): Int = 2\n}\n\nobject Main {\n  def run(c: Boolean): Int = {\n    val x = if (c) new A else new B\n    x.id()\n  }\n}\n'},
+     [('Main.run', 'calls', 'Base.id')], [('Main.run', 'calls', 'Other.id')],
+     source="spec 03-types.md 'Least upper bounds and greatest lower bounds'; 'Join of a union type'")
+case('scala', 'weak-conformance-overload', '`put(1)` with put(Long) and put(Double) calls the Long one',
+     SCW, {'src/app/A.scala': 'package app\n\nobject Log {\n  def put(x: String): Int = 0\n\n  def put(x: Long): Int = 1\n\n  def put(x: Double): Int = 2\n}\n\nobject Main {\n  def run(): Int = Log.put(1)\n}\n'},
+     [('Main.run', 'calls', 'src/app/A.scala:Log.put@6')], [('Main.run', 'calls', 'src/app/A.scala:Log.put@8'), ('Main.run', 'calls', 'src/app/A.scala:Log.put@4')],
+     source="spec 03-types.md 'Weak Conformance' (verified with scalac: the result type tells the overload)")
+case('scala', 'scala-self-type-members', 'a self type makes the members of its type visible through this',
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Logger:\n  def log(msg: String): Unit = ()\n\ndef log(msg: String): Unit = ()\n\ntrait Service:\n  self: Logger =>\n  def run(): Unit = log("x")\n\nclass Impl extends Service with Logger\n'},
+     [('Service.run', 'calls', 'Logger.log')], [('Service.run', 'calls', 'log')],
+     source="spec 03-types.md 'This Types'")
+case('scala', 'scala-this-type-result-chain', 'a `this.type` result is the type of the receiver for the next call of a chain',
+     SCW, {'src/app/I.scala': 'package app\n\nclass Builder:\n  def first(): this.type = this\n  def second(): Int = 1\n\nclass Other:\n  def second(): Int = 2\n\nclass Use:\n  def f(b: Builder): Int = b.first().second()\n'},
+     [('Use.f', 'calls', 'Builder.first'), ('Use.f', 'calls', 'Builder.second')], [('Use.f', 'calls', 'Other.second')],
+     source="spec 03-types.md 'Term Designators' / 'This Types'")
+case('scala', 'scala-tuple-component-selector', '`_1` of a tuple type is its first component type',
+     SCW, {'src/app/D.scala': 'package app\n\nclass Item:\n  def go(): Int = 1\n\nclass Other:\n  def go(): Int = 2\n\nclass Use:\n  def f(p: (Item, Other)): Int = p._1.go()\n'},
+     [('Use.f', 'calls', 'Item.go')], [('Use.f', 'calls', 'Other.go')],
+     source="spec 03-types.md 'Tuple Types'")
+case('scala', 'scala-refinement-own-member-type', "a member the refinement adds is typed by the refinement's declaration",
+     SCW, {'src/app/E.scala': 'package app\nimport scala.reflect.Selectable.reflectiveSelectable\n\nclass Item:\n  def go(): Int = 1\n\nclass Other:\n  def go(): Int = 2\n\nclass Base\n\nclass Use:\n  def f(x: Base { def extra: Item }): Int = x.extra.go()\n'},
+     [('Use.f', 'calls', 'Item.go')], [('Use.f', 'calls', 'Other.go')],
+     source="spec 03-types.md 'Member Type' (refined type)")
+case('scala', 'scala-match-type-backtick-not-capture', 'a backticked lowercase type name in a match type pattern is the class, not a capture',
+     SCW, {'src/app/C.scala': 'package app\n\nclass widget\nclass Hit\nclass Miss\nclass Box[X]\n\ntype Pick[T] = T match\n  case Box[`widget`] => Hit\n  case _ => Miss\n'},
+     [('Pick', 'references', 'widget'), ('Pick', 'references', 'Hit')], [],
+     source="spec 03-types.md 'Concrete Match Types' (rule 2 of the pattern conversion)")
+case('scala', 'alias-constructor-and-term-namespaces', "`new Alias()` constructs the aliased class (type namespace); `Alias()` is the same-named object's apply (term namespace)",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  def find(): Int = 1\n}\n\nclass Other {\n  def find(): Int = 2\n}\n\ntype Handle = Repo\n\nobject Handle {\n  def apply(): Other = new Other\n}\n\nobject Main {\n  def made(): Int = new Handle().find()\n  def called(): Int = Handle().find()\n}\n'},
+     [('Main.made', 'calls', 'Repo'), ('Main.made', 'calls', 'Repo.find'), ('Main.called', 'calls', 'Handle.apply'), ('Main.called', 'calls', 'Other.find')], [('Main.made', 'calls', 'Handle.apply'), ('Main.made', 'calls', 'Other.find'), ('Main.called', 'calls', 'Repo.find')],
+     source='SLS 4.3 Type Member Definitions (alias used as a constructor)')
+case('scala', 'abstract-type-member-bound', "a value of abstract type `T <: Base` has Base's members; in a class that defines `type T = Repo` it has Repo's",
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Base {\n  def id(): Int = 0\n}\n\nclass Repo extends Base {\n  override def id(): Int = 1\n  def find(): Int = 2\n}\n\ntrait Holder {\n  type T <: Base\n  def get: T\n  def use(): Int = get.id()\n}\n\nclass RepoHolder extends Holder {\n  type T = Repo\n  def get: T = new Repo\n  def useRepo(): Int = get.find()\n}\n'},
+     [('Holder.use', 'calls', 'Base.id'), ('RepoHolder.useRepo', 'calls', 'Repo.find')], [('Holder.use', 'calls', 'Repo.id')],
+     source='SLS 4.3 Type Member Definitions (abstract type member with bounds)')
+case('scala', 'type-member-in-own-bound', 'the `T` in `type T <: Base[T]` is the member being defined, not a top-level class T',
+     SCW, {'src/app/A.scala': 'package app\n\nclass T\n\ntrait Base[A] {\n  def k: Int = 1\n}\n\ntrait Holder {\n  type T <: Base[T]\n}\n'},
+     [('Holder.T', 'references', 'Base')], [('Holder.T', 'references', 'T')],
+     source='SLS 4.3 Type Member Definitions (scope of a type name over its own bounds)')
+case('scala', 'opaque-alias-dual-view', "`i.find` on an opaque `Id = Repo` is Repo's member inside the object and the extension method outside it",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  def find: Int = 1\n}\n\nobject Ids {\n  opaque type Id = Repo\n  def make(): Id = new Repo\n  extension (i: Id) def find: Int = 2\n  def inside(i: Id): Int = i.find\n}\n\nobject Main {\n  def outside(i: Ids.Id): Int = i.find\n}\n'},
+     [('Ids.inside', 'calls', 'Repo.find'), ('Main.outside', 'calls', 'Ids.find')], [('Ids.inside', 'calls', 'Ids.find'), ('Main.outside', 'calls', 'Repo.find')],
+     source='SLS 4.3 Type Member Definitions / reference opaques-details.md (opaque alias transparent in its scope)')
+case('scala', 'opaque-alias-upper-bound-members', "outside, `i.name()` on `opaque type Id <: Named = Repo` is Named's member, never Repo's override",
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Named {\n  def name(): String = "n"\n}\n\nclass Repo extends Named {\n  override def name(): String = "r"\n}\n\nobject Ids {\n  opaque type Id <: Named = Repo\n  def make(): Id = new Repo\n}\n\nobject Main {\n  def run(i: Ids.Id): String = i.name()\n}\n'},
+     [('Main.run', 'calls', 'Named.name')], [('Main.run', 'calls', 'Repo.name')],
+     source='SLS 4.3 Opaque Type Alias (public bounds, private alias)')
+case('scala', 'alias-type-parameter-hides-class', "`A` in `type Two[A] = Box[A]` is the alias's parameter, not the class A beside it",
+     SCW, {'src/app/A.scala': 'package app\n\nclass A\n\nclass Box[X]\n\nobject Use {\n  type Two[A] = Box[A]\n  def plain(): A = new A\n}\n'},
+     [('Use.Two', 'references', 'Box'), ('Use.plain', 'references', 'A')], [('Use.Two', 'references', 'A')],
+     source='SLS 4.3 Desugaring of parameterized type definitions (scope of a type parameter)')
+case('scala', 'abstract-type-parameter-hides-class', '`A` in the bound of `type F[A] <: Box[A]` is its own parameter, not the class A',
+     SCW, {'src/app/A.scala': 'package app\n\nclass A\n\nclass Box[X]\n\ntrait Holder {\n  type F[A] <: Box[A]\n  def plain(): A = new A\n}\n'},
+     [('Holder.F', 'references', 'Box'), ('Holder.plain', 'references', 'A')], [('Holder.F', 'references', 'A')],
+     source='SLS 4.3 Abstract Type (desugaring to a type lambda bound)')
+case('scala', 'type-parameter-clause-scope', '`B` in `[A <: Box[B], B]` is the later parameter, not the class B',
+     SCW, {'src/app/A.scala': 'package app\n\nclass B\n\nclass Box[X]\n\nobject Use {\n  def pick[A <: Box[B], B](a: A): Int = 1\n}\n'},
+     [('Use.pick', 'references', 'Box')], [('Use.pick', 'references', 'B')],
+     source='SLS 4.4 Type Parameters (scope over the whole clause)')
+case('scala', 'higher-order-parameter-scope', "`X` in `[M[X] <: Coll[X]]` is M's own parameter, not the class X",
+     SCW, {'src/app/A.scala': 'package app\n\nclass X\n\nclass Coll[Y]\n\nobject Use {\n  def lift[M[X] <: Coll[X]](m: M[Int]): Int = 1\n}\n'},
+     [('Use.lift', 'references', 'Coll')], [('Use.lift', 'references', 'X')],
+     source='SLS 4.4 Type Parameters (higher-order parameters)')
+case('scala', 'ampersand-type-shadowed', "`Left & Right` with a project type `&[L, R]` is that type, so `x.only` is its member, not Left's",
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Left {\n  def only: Int = 2\n}\n\ntrait Right\n\ntrait &[L, R] {\n  def only: Int = 1\n}\n\nobject Main {\n  def run(x: Left & Right): Int = x.only\n}\n'},
+     [('Main.run', 'references', '&'), ('Main.run', 'calls', '&.only')], [('Main.run', 'calls', 'Left.only')],
+     source='reference Intersection Types - More Details (Syntax: `&` resolves like any identifier)')
+case('scala', 'union-type-members-of-join', '`x.hello` on `x: A | B` is C.hello (the join), not A.hello or B.hello',
+     SCW, {'src/app/A.scala': 'package app\n\ntrait C {\n  def hello: String = "c"\n}\n\ntrait D\n\ntrait E\n\nclass A extends C with D {\n  override def hello: String = "a"\n}\n\nclass B extends C with E {\n  override def hello: String = "b"\n}\n\nobject Main {\n  def run(x: A | B): String = x.hello\n}\n'},
+     [('Main.run', 'calls', 'C.hello')], [('Main.run', 'calls', 'A.hello'), ('Main.run', 'calls', 'B.hello')],
+     source='reference Union Types - More Details (Members, Join of a union type)')
+case('scala', 'match-type-pattern-variable', "`e` in `case Box[e] => e` is the pattern's variable, not the class `e`",
+     SCW, {'src/app/A.scala': 'package app\n\nclass e\n\nclass Box[E]\n\nclass Item\n\nclass Repo\n\ntype Of[X] = X match {\n  case Repo => Item\n  case Box[e] => e\n}\n'},
+     [('Of', 'references', 'Box'), ('Of', 'references', 'Repo'), ('Of', 'references', 'Item')], [('Of', 'references', 'e')],
+     source='reference Match Types (type patterns bind lowercase variables)')
+case('scala', 'dependent-function-parameter', "`x.M` in `type DF = (x: C) => x.M` is C's member M through the parameter, not object x's M",
+     SCW, {'src/app/A.scala': 'package app\n\ntrait C {\n  type M\n}\n\nobject x {\n  type M = Int\n}\n\ntype DF = (x: C) => x.M\n'},
+     [('DF', 'references', 'C')], [('DF', 'references', 'x.M')],
+     source='reference Dependent Function Types - More Details (a parameter name scopes over the result type)')
+case('scala', 'polymorphic-function-type-parameter', "`B` in `f: [B] => Box[B] => Box[B]` is the type's parameter, not the class B; a use of B outside is the class",
+     SCW, {'src/app/A.scala': 'package app\n\nclass B\n\nclass Box[X]\n\nobject Use {\n  def each(f: [B] => Box[B] => Box[B]): Int = 1\n  def plain(): B = new B\n}\n'},
+     [('Use.each', 'references', 'Box'), ('Use.plain', 'references', 'B')], [('Use.each', 'references', 'B')],
+     source='reference Polymorphic Function Types (type lambdas are applied in types, polymorphic functions in terms)')
+case('scala', 'type-projection-concrete', "`Outer#Inner` is Outer's nested class, not another class's Inner",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Outer {\n  class Inner\n}\n\nclass Other {\n  class Inner\n}\n\nobject Use {\n  def f(x: Outer#Inner): Int = 1\n}\n'},
+     [('Use.f', 'references', 'Outer.Inner')], [('Use.f', 'references', 'Other.Inner')],
+     source='reference Dropped: General Type Projection (projection allowed on a concrete type)')
+case('scala', 'scala-class-type-parameter-hides-class', 'a class type parameter named like a project class hides it in the body: members come from its bound',
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Base:\n  def ping(): Int = 1\n\nclass Item:\n  def ping(): Int = 2\n\nclass Box[Item <: Base]:\n  def run(i: Item): Int = i.ping()\n'},
+     [('Box.run', 'calls', 'Base.ping')], [('Box.run', 'calls', 'Item.ping')],
+     source="spec 04-basic-definitions.md 'Type Parameters'")
+case('scala', 'scala-path-dependent-type-member', "a parameter typed `o.Inner` (o another parameter) resolves members through the Inner of o's class",
+     SCW, {'src/app/B.scala': 'package app\n\nclass Outer:\n  class Inner:\n    def go(): Int = 1\n\nclass Other:\n  class Inner:\n    def go(): Int = 2\n\nobject Use:\n  def run(o: Outer)(i: o.Inner): Int = i.go()\n'},
+     [('Use.run', 'calls', 'Outer.Inner.go')], [('Use.run', 'calls', 'Other.Inner.go')],
+     source="spec 04-basic-definitions.md 'Type Member Definitions' / type projection page")
+case('scala', 'scala-self-type', '`self: Logging =>` makes `log()` and `self.log()` the members of Logging',
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Logging {\n  def log(): Int = 1\n}\n\ntrait Other {\n  def log(): Int = 2\n}\n\ntrait Service {\n  self: Logging =>\n\n  def run(): Int = log()\n  def again(): Int = self.log()\n}\n'},
+     [('Service.run', 'calls', 'Logging.log'), ('Service.again', 'calls', 'Logging.log')], [('Service.run', 'calls', 'Other.log'), ('Service.again', 'calls', 'Other.log')],
+     source="SLS 5.1 'Templates' (self type); Typer.scala typedIdent / selfType members of the enclosing class")
+case('scala', 'scala-self-type-this', '`this: Logging =>` makes `log()` and `this.log()` the members of Logging',
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Logging {\n  def log(): Int = 1\n}\n\ntrait Other {\n  def log(): Int = 2\n}\n\ntrait Service {\n  this: Logging =>\n\n  def run(): Int = log()\n  def again(): Int = this.log()\n}\n'},
+     [('Service.run', 'calls', 'Logging.log'), ('Service.again', 'calls', 'Logging.log')], [('Service.run', 'calls', 'Other.log')],
+     source="SLS 5.1 'Templates' (second form of self type)")
+case('scala', 'scala-self-alias-inner', "`self.a()` inside an inner class is the outer object's `a`, not the inner class's",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Outer {\n  self =>\n\n  def a(): Int = 1\n\n  class In {\n    def a(): String = "x"\n    def b(): Int = self.a()\n  }\n}\n'},
+     [('Outer.In.b', 'calls', 'Outer.a')], [('Outer.In.b', 'calls', 'Outer.In.a')],
+     source="SLS 5.1 'Templates' (self alias); Typer.scala typedIdent for a self-type alias")
+case('scala', 'scala-object-inherits-through-trait', "an object extending a trait that extends a class has that class's members",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Base {\n  def m(): Int = 1\n}\n\ntrait Mixin extends Base\n\nclass Other {\n  def m(): Int = 2\n}\n\nobject Util extends Mixin\n\nobject Main {\n  def run(): Int = Util.m()\n}\n'},
+     [('Main.run', 'calls', 'Base.m')], [('Main.run', 'calls', 'Other.m')],
+     source="SLS 5.1 'Templates' example")
+case('scala', 'scala-extends-qualified-constructor', '`class Sub extends lib.Base("x")` inherits lib\'s Base, not the package\'s own',
+     SCW, {'src/lib/Base.scala': 'package lib\n\nclass Base(s: String)\n', 'src/app/Base.scala': 'package app\n\nclass Base\n', 'src/app/A.scala': 'package app\n\nclass Sub extends lib.Base("x")\n'},
+     [('Sub', 'inherits', 'src/lib/Base.scala:Base')], [('Sub', 'inherits', 'src/app/Base.scala:Base')],
+     source="SLS 5.1.1 'Constructor Invocations'")
+case('scala', 'scala-constructor-overload', '`new Repo("a")` is the auxiliary constructor taking a String, `new Repo(1)` the primary one',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo(n: Int) {\n  def this(s: String) = this(s.length)\n  def this(s: String, t: String) = this(s)\n}\n\nobject Main {\n  def run(): Repo = new Repo("a")\n  def run2(): Repo = new Repo(1)\n}\n'},
+     [('Main.run', 'calls', 'src/app/A.scala:Repo.this@4'), ('Main.run2', 'calls', 'Repo')], [('Main.run', 'calls', 'Repo'), ('Main.run', 'calls', 'src/app/A.scala:Repo.this@5'), ('Main.run2', 'calls', 'src/app/A.scala:Repo.this@4')],
+     source="SLS 5.1.1 'Constructor Invocations'; Applications.scala resolveOverloaded")
+case('scala', 'scala-linearization-last-mixin', "of `Left` and `Right` both overriding `m`, `class Iter extends Left with Right` has Right's",
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Base {\n  def m(): Int = 0\n}\n\ntrait Left extends Base {\n  override def m(): Int = 1\n}\n\ntrait Right extends Base {\n  override def m(): Int = 2\n}\n\nclass Iter extends Left with Right {\n  def own(): Int = m()\n}\n\nobject Main {\n  def run(i: Iter): Int = i.m()\n}\n'},
+     [('Main.run', 'calls', 'Right.m'), ('Iter.own', 'calls', 'Right.m')], [('Main.run', 'calls', 'Left.m'), ('Iter.own', 'calls', 'Left.m'), ('Main.run', 'calls', 'Base.m')],
+     source="SLS 5.1.2 'Class Linearization'; checked by running it: the call prints 2")
+case('scala', 'scala-diamond-members', "`f` is C's (it precedes B in the linearization) and `g` is B's (concrete beats C's abstract)",
+     SCW, {'src/app/A.scala': 'package app\n\ntrait A {\n  def f: Int\n}\n\ntrait B extends A {\n  def f: Int = 1\n  def g: Int = 2\n  def h: Int = 3\n}\n\ntrait C extends A {\n  override def f: Int = 4\n  def g: Int\n}\n\ntrait D extends B with C {\n  def h: Int\n}\n\nclass E extends D {\n  override def h: Int = 5\n  def run: Int = f + g\n}\n'},
+     [('E.run', 'calls', 'C.f'), ('E.run', 'calls', 'B.g')], [('E.run', 'calls', 'B.f'), ('E.run', 'calls', 'A.f'), ('E.run', 'calls', 'C.g')],
+     source="SLS 5.1.3 'Class Members' example; checked by running it: (f, g) = (4, 2)")
+case('scala', 'scala-override-typed', "`s.m()` on a `Sub` that overrides `m` is Sub's",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Base {\n  def m(): Int = 1\n}\n\nclass Sub extends Base {\n  override def m(): Int = 2\n}\n\nobject Main {\n  def run(s: Sub): Int = s.m()\n}\n'},
+     [('Main.run', 'calls', 'Sub.m')], [('Main.run', 'calls', 'Base.m')],
+     source="SLS 5.1.4 'Overriding'")
+case('scala', 'scala-private-not-inherited', "in `Sub extends Base`, `f` is the enclosing object's `f`, never Base's private `f`",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Base {\n  private def f: Int = 1\n}\n\nobject O {\n  def f: String = "x"\n\n  class Sub extends Base {\n    def g: String = f\n  }\n}\n'},
+     [('O.Sub.g', 'calls', 'O.f')], [('O.Sub.g', 'calls', 'Base.f')],
+     source='SLS 5.2 `private`; Typer.scala findRef (an inaccessible private member is not found as a member of the class)')
+case('scala', 'scala-super-abstract-override', "`super.get` in a trait with an `abstract override` get is the parent's get, not a concrete class's",
+     SCW, {'src/app/A.scala': 'package app\n\nabstract class Table {\n  def get(k: Int): Int\n}\n\nclass ListTable extends Table {\n  def get(k: Int): Int = k\n}\n\ntrait Sync extends Table {\n  abstract override def get(k: Int): Int = super.get(k)\n}\n'},
+     [('Sync.get', 'calls', 'Table.get')], [('Sync.get', 'calls', 'ListTable.get')],
+     source='SLS 5.2 `abstract override` and 5.3.1 Traits example')
+case('scala', 'scala-lazy-val', "`r.data` of a lazy val is a read of the receiver type's `data`",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  lazy val data: Int = 1\n}\n\nclass Other {\n  lazy val data: Int = 2\n}\n\nobject Main {\n  def run(r: Repo): Int = r.data\n}\n'},
+     [('Main.run', 'reads', 'Repo.data')], [('Main.run', 'reads', 'Other.data')],
+     source='SLS 5.2 `lazy`')
+case('scala', 'scala-infix-method', "`r find 1` calls Repo's infix `find`",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  infix def find(x: Int): Int = x\n}\n\nclass Other {\n  infix def find(x: Int): Int = x + 1\n}\n\nobject Main {\n  def run(r: Repo): Int = r find 1\n}\n'},
+     [('Main.run', 'calls', 'Repo.find')], [('Main.run', 'calls', 'Other.find')],
+     source='SLS 5.2 `infix`; Typer.scala typedInfixOp')
+case('scala', 'scala-class-param-shadows-outer', "`count` in `class C(count: String)` is the parameter, not the outer object's `count`",
+     SCW, {'src/app/A.scala': 'package app\n\nobject O {\n  val count: Int = 1\n\n  class C(count: String) {\n    def f: String = count\n  }\n\n  def g: Int = count\n}\n'},
+     [('O.g', 'reads', 'O.count')], [('O.C.f', 'reads', 'O.count')],
+     source="SLS 5.3 'Class Definitions'")
+case('scala', 'scala-class-type-parameter', "`A` in `class Box[A]` is the type parameter, never the project's class A",
+     SCW, {'src/app/A.scala': 'package app\n\nclass A\n\nclass Item\n\nclass Box[A](a: A) {\n  def get: A = a\n  def mk: Item = new Item\n}\n'},
+     [('Box.mk', 'references', 'Item')], [('Box.get', 'references', 'A'), ('Box', 'references', 'A')],
+     source="SLS 5.3 'Class Definitions'")
+case('scala', 'scala-val-parameter-member', "`c.y` of `class C(val y: Int)` reads C's y",
+     SCW, {'src/app/A.scala': 'package app\n\nclass C(val y: Int)\n\nclass Other(val y: Int)\n\nobject Main {\n  def run(c: C): Int = c.y\n}\n'},
+     [('Main.run', 'reads', 'C.y')], [('Main.run', 'reads', 'Other.y')],
+     source="SLS 5.3 'Class Definitions' example `val` and `var` parameters (the graph has no node for a parameter member yet)")
+case('scala', 'scala-var-parameter-write', "`c.z = 1` of `class C(var z: Int)` writes C's z",
+     SCW, {'src/app/A.scala': 'package app\n\nclass C(var z: Int)\n\nclass Other(var z: Int)\n\nobject Main {\n  def run(c: C): Unit = {\n    c.z = 1\n  }\n}\n'},
+     [('Main.run', 'writes', 'C.z')], [('Main.run', 'writes', 'Other.z')],
+     source="SLS 5.3 'Class Definitions'")
+case('scala', 'scala-self-constructor-invocation', '`this(s)` with a String is the preceding auxiliary constructor, `this(s.length)` the primary one',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo(n: Int) {\n  def this(s: String) = this(s.length)\n  def this(s: String, t: String) = this(s)\n}\n'},
+     [('src/app/A.scala:Repo.this@4', 'calls', 'Repo'), ('src/app/A.scala:Repo.this@5', 'calls', 'src/app/A.scala:Repo.this@4')], [('src/app/A.scala:Repo.this@5', 'calls', 'Repo')],
+     source="SLS 5.3.1 'Constructor Definitions' (sources written path:qualname@line, as targets are)")
+case('scala', 'scala-case-class-element', "`p.x` of `case class Point(x: Int, y: Int)` reads Point's x",
+     SCW, {'src/app/A.scala': 'package app\n\ncase class Point(x: Int, y: Int)\n\nclass Other(val x: Int)\n\nobject Main {\n  def run(p: Point): Int = p.x\n}\n'},
+     [('Main.run', 'reads', 'Point.x')], [('Main.run', 'reads', 'Other.x')],
+     source="SLS 5.3.2 'Case Classes' (the graph has no node for a parameter member yet)")
+case('scala', 'scala-operator-through-this', "`this < that` in a trait calls the trait's own abstract `<`",
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Cmp {\n  def <(that: Cmp): Boolean\n  def <=(that: Cmp): Boolean = this < that\n}\n\ntrait Other {\n  def <(that: Other): Boolean\n}\n'},
+     [('Cmp.<=', 'calls', 'Cmp.<')], [('Cmp.<=', 'calls', 'Other.<')],
+     source="SLS 5.3.3 'Traits' example `Comparable`")
+case('scala', 'scala-trait-parameter-in-subtrait', "`name` in a trait extending `Greeting(val name)` is Greeting's",
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Greeting(val name: String)\n\ntrait Other(val name: String)\n\ntrait Formal extends Greeting {\n  def msg: String = name\n}\n'},
+     [('Formal.msg', 'reads', 'Greeting.name')], [('Formal.msg', 'reads', 'Other.name')],
+     source="SLS 5.3.3 'Extending parameterized traits' example 'Overriding' (the graph has no node for a parameter member yet)")
+case('scala', 'scala-class-and-object-namespaces', "`r.find()` on a Repo is the class's find, `Repo.find()` the object's",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  def find(): Int = 1\n}\n\nobject Repo {\n  def find(): Int = 2\n}\n\nobject Main {\n  def run(r: Repo): Int = r.find()\n  def run2(): Int = Repo.find()\n}\n'},
+     [('Main.run', 'calls', 'src/app/A.scala:Repo.find@4'), ('Main.run2', 'calls', 'src/app/A.scala:Repo.find@8')], [('Main.run', 'calls', 'src/app/A.scala:Repo.find@8'), ('Main.run2', 'calls', 'src/app/A.scala:Repo.find@4')],
+     source="SLS 5.4 'Object Definitions' (class and companion module)")
+case('scala', 'scala-enum-case-value', "`Color.Red` reads Color's case Red, not Other's",
+     SCW, {'src/app/A.scala': 'package app\n\nenum Color {\n  case Red, Green\n}\n\nenum Other {\n  case Red\n}\n\nobject Main {\n  def pick(): Color = Color.Red\n}\n'},
+     [('Main.pick', 'reads', 'Color.Red')], [('Main.pick', 'reads', 'Other.Red')],
+     source="SLS 5.5 'Enum Definitions'; reference enums/enums.md")
+case('scala', 'scala-enum-case-extends', '`case Earth extends Planet(5)` inherits Planet',
+     SCW, {'src/app/A.scala': 'package app\n\nenum Planet(mass: Int) {\n  case Earth extends Planet(5)\n  case Mars extends Planet(6)\n}\n'},
+     [('Planet.Earth', 'inherits', 'Planet'), ('Planet.Mars', 'inherits', 'Planet')], [],
+     source="SLS 5.5 'Superclass of an enum case'")
+case('scala', 'scala-enum-body-sees-cases', '`Red` in the body of `enum Color` is the case Color.Red, not an object Red of another file of the package',
+     SCW, {'src/app/R.scala': 'package app\n\nobject Red {\n  def x = 1\n}\n', 'src/app/A.scala': 'package app\n\nenum Color {\n  case Red, Green\n\n  def mine: Color = Red\n}\n'},
+     [('Color.mine', 'reads', 'Color.Red')], [('Color.mine', 'reads', 'Red'), ('Color.mine', 'references', 'Red')],
+     source='SLS 5.5.1 Lowering rule (1)')
+case('scala', 'scala-enum-companion-sees-cases', "`Red` inside `object Color` is Color's case, not Other's",
+     SCW, {'src/app/A.scala': 'package app\n\nenum Color {\n  case Red, Green\n}\n\nenum Other {\n  case Red\n}\n\nobject Color {\n  def mk: Color = Red\n}\n'},
+     [('Color.mk', 'reads', 'Color.Red')], [('Color.mk', 'reads', 'Other.Red')],
+     source='SLS 5.5.1 Lowering (summary, rule 8)')
+case('scala', 'scala-method-type-parameter-shadows', "`A` in `def id[A](x: A): A` is the type parameter, not the project's class A",
+     SCW, {'src/app/A.scala': 'package app\n\nclass A\n\nobject O {\n  def id[A](x: A): A = x\n  def other: A = new A\n}\n'},
+     [('O.other', 'references', 'A')], [('O.id', 'references', 'A')],
+     source="SLS 4.6 'Method Definitions'")
+case('scala', 'scala-value-parameter-shadows', "`a` in `def f(a: String): String = a` is the parameter, not the object's `a`",
+     SCW, {'src/app/A.scala': 'package app\n\nobject O {\n  val a: Int = 1\n  def f(a: String): String = a\n  def g: Int = a\n}\n'},
+     [('O.g', 'reads', 'O.a')], [('O.f', 'reads', 'O.a')],
+     source="SLS 4.6 'Method Definitions'")
+case('scala', 'scala-unary-operator', "`-r` calls Repo's `unary_-`",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  def unary_- : Repo = this\n}\n\nclass Other {\n  def unary_- : Other = this\n}\n\nobject Main {\n  def run(r: Repo): Repo = -r\n}\n'},
+     [('Main.run', 'calls', 'Repo.unary_-')], [('Main.run', 'calls', 'Other.unary_-')],
+     source="SLS 4.6 'Method Definitions'")
+case('scala', 'scala-default-sees-earlier-clause', "`a` in the default of `b` is the first clause's parameter, not the object's `a`",
+     SCW, {'src/app/A.scala': 'package app\n\nobject O {\n  val a: Boolean = true\n  def f(a: Int = 0)(b: Int = a + 1): Int = b\n  def g: Boolean = a\n}\n'},
+     [('O.g', 'reads', 'O.a')], [('O.f', 'reads', 'O.a')],
+     source="SLS 4.6.1 'Default Arguments'")
+case('scala', 'scala-default-in-definition-scope', "the default `base()` of Svc.f is Svc's, whichever object calls `f()`",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Svc {\n  def base(): Int = 1\n  def f(n: Int = base()): Int = n\n}\n\nobject Main {\n  def base(): Int = 2\n  def run(s: Svc): Int = s.f()\n}\n'},
+     [('Svc.f', 'calls', 'Svc.base'), ('Main.run', 'calls', 'Svc.f')], [('Main.run', 'calls', 'Main.base'), ('Svc.f', 'calls', 'Main.base')],
+     source="SLS 4.6.1 'Default Arguments'")
+case('scala', 'scala-by-name-parameter', "`r.find()` on `r: => Repo` is Repo's find",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  def find(): Int = 1\n}\n\nclass Other {\n  def find(): Int = 2\n}\n\nobject Main {\n  def run(r: => Repo): Int = r.find()\n}\n'},
+     [('Main.run', 'references', 'Repo'), ('Main.run', 'calls', 'Repo.find')], [('Main.run', 'calls', 'Other.find')],
+     source="SLS 4.6.2 'By-Name Parameters'")
+case('scala', 'scala-repeated-parameter', "`rs.head.find()` on `rs: Repo*` is Repo's find",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  def find(): Int = 1\n}\n\nclass Other {\n  def find(): Int = 2\n}\n\nobject Main {\n  def run(rs: Repo*): Int = rs.head.find()\n}\n'},
+     [('Main.run', 'references', 'Repo'), ('Main.run', 'calls', 'Repo.find')], [('Main.run', 'calls', 'Other.find')],
+     source="SLS 4.6.3 'Repeated Parameters'")
+case('scala', 'scala-override-result-inferred', "`c.make().find()` where C.make has no written result type is Repo's find, the type I.make declares",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  def find(): Int = 1\n}\n\nclass Other {\n  def find(): Int = 2\n}\n\ntrait I {\n  def make(): Repo\n}\n\nclass C extends I {\n  def make() = null\n}\n\nobject Main {\n  def run(c: C): Int = c.make().find()\n}\n'},
+     [('Main.run', 'calls', 'C.make'), ('Main.run', 'calls', 'Repo.find')], [('Main.run', 'calls', 'Other.find')],
+     source="SLS 4.6.4 'Method Return Type Inference' (scalac 3.3 compiles `c.make().find()`, so the type is Repo)")
+case('scala', 'scala-enum-member-method', "`Planet.Earth.gravity` calls the enum's gravity",
+     SCW, {'src/app/A.scala': 'package app\n\nenum Planet(mass: Int) {\n  case Earth extends Planet(5)\n\n  def gravity: Int = mass\n}\n\nclass Other {\n  def gravity: Int = 0\n}\n\nobject Main {\n  def run(): Int = Planet.Earth.gravity\n}\n'},
+     [('Main.run', 'calls', 'Planet.gravity')], [('Main.run', 'calls', 'Other.gravity')],
+     source="reference enums/enums.md 'User-defined members of enums'")
+case('scala', 'scala-enum-class-case-apply', '`Shape.Circle(1)` constructs the enum case Shape.Circle, not the class Circle',
+     SCW, {'src/app/A.scala': 'package app\n\nenum Shape {\n  case Circle(r: Int)\n  case Square(s: Int)\n}\n\nclass Circle(r: Int)\n\nobject Main {\n  def run(): Shape = Shape.Circle(1)\n}\n'},
+     [('Main.run', 'calls', 'Shape.Circle')], [('Main.run', 'calls', 'Circle')],
+     source='reference enums/adts.md')
+case('scala', 'scala-enum-case-new', '`new Shape.Circle(1)` constructs the enum case, not the class Circle',
+     SCW, {'src/app/A.scala': 'package app\n\nenum Shape {\n  case Circle(r: Int)\n}\n\nclass Circle(r: Int)\n\nobject Main {\n  def run(): Shape.Circle = new Shape.Circle(1)\n}\n'},
+     [('Main.run', 'calls', 'Shape.Circle')], [('Main.run', 'calls', 'Circle')],
+     source='reference enums/desugarEnums.md rule 9')
+case('scala', 'scala-constructor-proxy', "`Repo(1)` and `Box(2)` construct the classes of the package, not lib's Repo",
+     SCW, {'src/lib/Repo.scala': 'package lib\n\nclass Repo(n: Int)\n', 'src/app/Repo.scala': 'package app\n\nclass Repo(n: Int)\n\nclass Box(n: Int)\n\nobject Box {\n  def other: Int = 1\n}\n', 'src/app/A.scala': 'package app\n\nobject Main {\n  def run(): Repo = Repo(1)\n  def run2(): Box = Box(2)\n}\n'},
+     [('Main.run', 'calls', 'src/app/Repo.scala:Repo'), ('Main.run2', 'calls', 'Box')], [('Main.run', 'calls', 'src/lib/Repo.scala:Repo')],
+     source='reference creator-applications.md rules 1 and 2')
+case('scala', 'scala-proxy-gives-way-to-method', '`Repo(1)` beside `class Repo` and `def Repo` is the method',
+     SCW, {'src/app/A.scala': 'package app\n\nobject O {\n  class Repo(n: Int)\n\n  def Repo(n: Int): String = "x"\n\n  def run: String = Repo(1)\n}\n'},
+     [('O.run', 'calls', 'src/app/A.scala:O.Repo@6')], [('O.run', 'calls', 'src/app/A.scala:O.Repo@4')],
+     source='reference creator-applications.md rule 1 (scalac accepts `def run: String = Repo(1)`, so it is the method)')
+case('scala', 'scala-trait-parameter-member', "`c.name` reads Greeting's name, whatever other class has a `name`",
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Greeting(val name: String) {\n  def msg: String = name\n}\n\nclass C extends Greeting("Bob")\n\nclass Other(val name: String)\n\nobject Main {\n  def run(c: C): String = c.name\n}\n'},
+     [('Main.run', 'reads', 'Greeting.name'), ('Greeting.msg', 'reads', 'Greeting.name')], [('Main.run', 'reads', 'Other.name')],
+     source='reference trait-parameters.md (the graph has no node for a parameter member yet)')
+case('scala', 'scala-target-name-is-not-a-name', '`plus(1)` is the method plus, not the method append that plus is compiled as',
+     SCW, {'src/app/A.scala': 'package app\n\nimport scala.annotation.targetName\n\nobject Ops {\n  @targetName("append")\n  def plus(x: Int): Int = x\n\n  def append(x: String): String = x\n\n  def run(): Int = plus(1)\n}\n'},
+     [('Ops.run', 'calls', 'Ops.plus')], [('Ops.run', 'calls', 'Ops.append')],
+     source='reference targetName.md')
+case('scala', 'scala-class-param-over-inherited-member', 'a class parameter hides an inherited member of its name in the class body',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Greeter:\n  def hi(): Int = 1\n\nclass Other:\n  def hi(): Int = 2\n', 'src/app/B.scala': 'package app\n\nclass Base2:\n  def name: Other = new Other\n\nclass Sub2(name: Greeter) extends Base2:\n  def run(): Int = name.hi()\n'},
+     [('Sub2.run', 'calls', 'Greeter.hi')], [('Sub2.run', 'calls', 'Other.hi')],
+     source="05-classes-and-objects.md 'Class Definitions'; Typer findRef (class parameter before inherited members)")
+case('scala', 'enclosing-class-member', "a simple name bound in an enclosing class is that class's member (`C.this.x`), before another unit's top-level name",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Outer {\n  def size: Int = 1\n  class Inner {\n    def run(): Int = size\n  }\n}\n\nobject Other {\n  def size: Int = 2\n}\n'},
+     [('Outer.Inner.run', 'calls', 'Outer.size')], [('Outer.Inner.run', 'calls', 'Other.size')],
+     source="06-expressions.md 'Designators'")
+case('scala', 'super-linearization', "`super.x` refers to the next class in the linearization: a trait mixed in after the class, not the class's own parent",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Root { def x: String = "Root" }\ntrait B extends Root { override def x: String = "B" }\nclass C extends Root with B {\n  override def x: String = "C"\n  def superC: String = super.x\n}\n'},
+     [('C.superC', 'calls', 'B.x')], [('C.superC', 'calls', 'Root.x')],
+     source="06-expressions.md 'This and Super'")
+case('scala', 'static-super-trait', '`C.super[T].x` is the member x of the parent trait named T',
+     SCW, {'src/app/A.scala': 'package app\n\ntrait L { def hi: String = "l" }\ntrait R { def hi: String = "r" }\nclass C extends L with R {\n  override def hi: String = super[L].hi\n}\n'},
+     [('C.hi', 'calls', 'L.hi')], [('C.hi', 'calls', 'R.hi')],
+     source="06-expressions.md 'This and Super'")
+case('scala', 'qualified-super', "`C.super.m` is the parent's m of the enclosing class C, from an inner class",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Base { def m(): Int = 1 }\nclass Outer extends Base {\n  override def m(): Int = 2\n  class Inner {\n    def run(): Int = Outer.super.m()\n  }\n}\n'},
+     [('Outer.Inner.run', 'calls', 'Base.m')], [('Outer.Inner.run', 'calls', 'Outer.m')],
+     source="06-expressions.md 'This and Super'")
+case('scala', 'application-apply', '`v(args)` on a value that is no method is `v.apply(args)`',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Table {\n  def apply(i: Int): Int = i\n  def get(i: Int): Int = i\n}\n\nobject Main {\n  def run(t: Table): Int = t(1)\n}\n'},
+     [('Main.run', 'calls', 'Table.apply')], [('Main.run', 'calls', 'Table.get')],
+     source="06-expressions.md 'Method Applications'")
+case('scala', 'named-argument-reorder', 'an argument given by name binds the parameter of that name whatever its position, selecting the overload that has it',
+     SCW, {'src/app/A.scala': 'package app\n\nobject Log {\n  def write(msg: String, level: Int): Unit = ()\n  def write(msg: String, tag: String): Unit = ()\n}\n\nobject Main {\n  def run(): Unit = Log.write(level = 1, msg = "x")\n}\n'},
+     [('Main.run', 'calls', 'src/app/A.scala:Log.write@4')], [('Main.run', 'calls', 'src/app/A.scala:Log.write@5')],
+     source="06-expressions.md 'Named and Default Arguments'")
+case('scala', 'method-value-underscore', '`f _` is the method f made a function: a use of f',
+     SCW, {'src/app/A.scala': 'package app\n\nobject Util {\n  def twice(x: Int): Int = x * 2\n  def other(x: Int): Int = x\n}\n\nobject Main {\n  def run(): Int => Int = Util.twice _\n}\n'},
+     [('Main.run', 'references', 'Util.twice')], [('Main.run', 'references', 'Util.other')],
+     source="06-expressions.md 'Method Values'")
+case('scala', 'type-application-apply', '`e[T](…)` on a value is `e.apply[T](…)`',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Maker {\n  def apply[A](x: A): List[A] = List(x)\n  def make[A](x: A): List[A] = Nil\n}\n\nobject Main {\n  val maker = new Maker\n  def run(): List[Int] = maker[Int](1)\n}\n'},
+     [('Main.run', 'calls', 'Maker.apply')], [('Main.run', 'calls', 'Maker.make')],
+     source="06-expressions.md 'Type Applications'")
+case('scala', 'anonymous-class-member', 'inside `new T { … }` a bare name is a member the anonymous class inherits from T',
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Task {\n  def log(): Unit = ()\n  def run(): Unit\n}\n\nobject Main {\n  def make(): Task = new Task {\n    def run(): Unit = log()\n  }\n}\n'},
+     [('Main.make', 'calls', 'Task.log')], [],
+     source="06-expressions.md 'Instance Creation Expressions'")
+case('scala', 'block-local-def', 'a definition in a block hides a member of the enclosing class for the rest of the block',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Service {\n  def helper(): Int = 1\n  def run(): Int = {\n    def helper(): Int = 2\n    helper()\n  }\n}\n'},
+     [], [('Service.run', 'calls', 'Service.helper')],
+     source="06-expressions.md 'Blocks'")
+case('scala', 'prefix-operator', '`-e` is `e.unary_-`',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Money(val v: Int) {\n  def unary_- : Money = new Money(-v)\n  def unary_! : Money = this\n  def negate: Money = this\n}\n\nobject Main {\n  def run(m: Money): Money = -m\n}\n'},
+     [('Main.run', 'calls', 'Money.unary_-')], [('Main.run', 'calls', 'Money.unary_!')],
+     source="06-expressions.md 'Prefix Operations'")
+case('scala', 'postfix-operator', '`e op` is `e.op`',
+     SCW, {'src/app/A.scala': 'package app\n\nimport scala.language.postfixOps\n\nclass Repo {\n  def size: Int = 1\n  def count: Int = 2\n}\n\nobject Main {\n  def run(r: Repo): Int = r size\n}\n'},
+     [('Main.run', 'calls', 'Repo.size')], [('Main.run', 'calls', 'Repo.count')],
+     source="06-expressions.md 'Postfix Operations'")
+case('scala', 'infix-method-call', '`a op b` calls the method op of a',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Vec(val x: Int) {\n  def add(o: Vec): Vec = new Vec(x + o.x)\n  def sub(o: Vec): Vec = new Vec(x - o.x)\n}\n\nobject Main {\n  def run(a: Vec, b: Vec): Vec = a add b\n}\n'},
+     [('Main.run', 'calls', 'Vec.add')], [('Main.run', 'calls', 'Vec.sub')],
+     source="06-expressions.md 'Infix Operations'")
+case('scala', 'right-associative-operator', 'an operator ending in a colon is a method of its right operand',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Num(val v: Int) {\n  def +:(o: Stack): Stack = o\n}\nclass Stack {\n  def +:(n: Num): Stack = this\n}\n\nobject Main {\n  def run(n: Num, s: Stack): Stack = n +: s\n}\n'},
+     [('Main.run', 'calls', 'Stack.+:')], [('Main.run', 'calls', 'Num.+:')],
+     source="06-expressions.md 'Infix Operations'")
+case('scala', 'assignment-operator-member', '`l += r` calls the member `+=` of l when it has one',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Bag {\n  def +=(x: Int): Bag = this\n  def +(x: Int): Bag = this\n}\n\nobject Main {\n  def run(b: Bag): Bag = { b += 1; b }\n}\n'},
+     [('Main.run', 'calls', 'Bag.+=')], [('Main.run', 'calls', 'Bag.+')],
+     source="06-expressions.md 'Assignment Operators'")
+case('scala', 'assignment-operator-expansion', '`l += r` with no member `+=` is `l = l + r`: a call of `+` and a write of l',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Count(val n: Int) {\n  def +(o: Int): Count = new Count(n + o)\n}\n\nobject Main {\n  var total: Count = new Count(0)\n  def run(): Unit = { total += 1 }\n}\n'},
+     [('Main.run', 'calls', 'Count.+'), ('Main.run', 'writes', 'Main.total')], [],
+     source="06-expressions.md 'Assignment Operators'")
+case('scala', 'typed-expression-ascription', "`(e: T).m` is a member of T, the ascribed type, not of e's own",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Base { def show(): Int = 1 }\nclass Derived extends Base {\n  def extra(): Int = 2\n}\n\nobject Main {\n  def run(d: Derived): Int = (d: Base).show()\n}\n'},
+     [('Main.run', 'calls', 'Base.show')], [('Main.run', 'calls', 'Derived.extra')],
+     source="06-expressions.md 'Typed Expressions'")
+case('scala', 'setter-assignment', '`x.f = e` on a parameterless method f with a setter `f_=` is a call of `f_=`',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Cell {\n  private var v = 0\n  def value: Int = v\n  def value_=(n: Int): Unit = { v = n }\n}\n\nobject Main {\n  def run(c: Cell): Unit = { c.value = 1 }\n}\n'},
+     [('Main.run', 'calls', 'Cell.value_=')], [('Main.run', 'calls', 'Cell.value')],
+     source="06-expressions.md 'Assignments'")
+case('scala', 'update-assignment', '`f(i) = e` is `f.update(i, e)`',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Grid {\n  def apply(i: Int): Int = i\n  def update(i: Int, v: Int): Unit = ()\n}\n\nobject Main {\n  def run(g: Grid): Unit = { g(1) = 2 }\n}\n'},
+     [('Main.run', 'calls', 'Grid.update')], [('Main.run', 'calls', 'Grid.apply')],
+     source="06-expressions.md 'Assignments'")
+case('scala', 'for-comprehension-methods', 'a `for` over a value calls its `map` / `flatMap` / `withFilter` / `foreach`',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Box[A](a: A) {\n  def map[B](f: A => B): Box[B] = new Box(f(a))\n  def flatMap[B](f: A => Box[B]): Box[B] = f(a)\n  def withFilter(p: A => Boolean): Box[A] = this\n  def foreach(f: A => Unit): Unit = f(a)\n}\n\nobject Main {\n  def run(b: Box[Int]): Box[Int] = for (x <- b if x > 0) yield x + 1\n  def each(b: Box[Int]): Unit = for (x <- b) println(x)\n}\n'},
+     [('Main.run', 'calls', 'Box.map'), ('Main.run', 'calls', 'Box.withFilter'), ('Main.each', 'calls', 'Box.foreach')], [('Main.run', 'calls', 'Box.foreach'), ('Main.each', 'calls', 'Box.map')],
+     source="06-expressions.md 'For Comprehensions and For Loops'")
+case('scala', 'for-generator-binding', 'a name bound by a generator hides a member of the same name in the body of the for',
+     SCW, {'src/app/A.scala': 'package app\n\nobject Main {\n  val item: Int = 0\n  def total(xs: List[Int]): Int = {\n    var acc = 0\n    for (item <- xs) acc = acc + item\n    acc\n  }\n}\n'},
+     [], [('Main.total', 'reads', 'Main.item')],
+     source="06-expressions.md 'For Comprehensions and For Loops'")
+case('scala', 'lambda-parameter-scope', 'the parameter of an anonymous function hides a member of its name in the body',
+     SCW, {'src/app/A.scala': 'package app\n\nobject Main {\n  val count: Int = 5\n  def run(): Int => Int = (count: Int) => count + 1\n}\n'},
+     [], [('Main.run', 'reads', 'Main.count')],
+     source="06-expressions.md 'Anonymous Functions'")
+case('scala', 'typed-placeholder', "`(_: T).m` is an anonymous function whose parameter is a T: m is T's member",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  def size: Int = 1\n}\nclass Other {\n  def size: Int = 2\n}\n\nobject Main {\n  def run(): Repo => Int = (_: Repo).size\n}\n'},
+     [('Main.run', 'calls', 'Repo.size')], [('Main.run', 'calls', 'Other.size')],
+     source="06-expressions.md 'Placeholder Syntax for Anonymous Functions'")
+case('scala', 'overload-by-argument-type', "of several members of one name, overloading resolution picks the one applicable to the arguments' types",
+     SCW, {'src/app/A.scala': 'package app\n\nobject Log {\n  def write(s: String): Unit = ()\n  def write(n: Int): Unit = ()\n}\n\nobject Main {\n  def run(): Unit = Log.write("x")\n}\n'},
+     [('Main.run', 'calls', 'src/app/A.scala:Log.write@4')], [('Main.run', 'calls', 'src/app/A.scala:Log.write@5')],
+     source="06-expressions.md 'Static Overloading Resolution'")
+case('scala', 'overload-by-arity', 'overloading resolution takes the alternative whose parameter count the application fits',
+     SCW, {'src/app/A.scala': 'package app\n\nobject Log {\n  def write(s: String): Unit = ()\n  def write(s: String, level: Int): Unit = ()\n}\n\nobject Main {\n  def run(): Unit = Log.write("x", 1)\n}\n'},
+     [('Main.run', 'calls', 'src/app/A.scala:Log.write@5')], [('Main.run', 'calls', 'src/app/A.scala:Log.write@4')],
+     source="06-expressions.md 'Static Overloading Resolution'")
+case('scala', 'sam-lambda-scope', "in a function literal converted to a SAM type, the SAM's members are not in scope in the body",
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Handler {\n  def helper(x: Int): Int = x\n  def handle(x: Int): Int\n}\n\nobject Main {\n  def helper(x: Int): Int = x + 1\n  def make(): Handler = (x: Int) => helper(x)\n}\n'},
+     [('Main.make', 'calls', 'Main.helper')], [('Main.make', 'calls', 'Handler.helper')],
+     source="06-expressions.md 'SAM conversion'")
+case('scala', 'view-application', 'a member not found on a value is looked up on its implicit view',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Meters(val v: Int)\nclass Feet(val v: Int) {\n  def toMeters: Meters = new Meters(v)\n}\n\nobject Conv {\n  implicit def feet(m: Meters): Feet = new Feet(m.v)\n}\n\nobject Main {\n  import Conv._\n  def run(m: Meters): Meters = m.toMeters\n}\n'},
+     [('Main.run', 'calls', 'Feet.toMeters')], [],
+     source="06-expressions.md 'View Application'")
+case('scala', 'dynamic-selection', 'a selection on a `Dynamic` that does not type check is a call of `applyDynamic` / `selectDynamic`',
+     SCW, {'src/app/A.scala': 'package app\n\nimport scala.language.dynamics\n\nclass Dyn extends Dynamic {\n  def applyDynamic(name: String)(args: Any*): Int = 1\n  def selectDynamic(name: String): Int = 2\n}\n\nobject Main {\n  def call(d: Dyn): Int = d.foo(1)\n  def read(d: Dyn): Int = d.bar\n}\n'},
+     [('Main.call', 'calls', 'Dyn.applyDynamic'), ('Main.read', 'calls', 'Dyn.selectDynamic')], [('Main.call', 'calls', 'Dyn.selectDynamic'), ('Main.read', 'calls', 'Dyn.applyDynamic')],
+     source="06-expressions.md 'Selection on `Dynamic`'")
+case('scala', 'eta-expansion-reference', 'a method passed where a function is expected is eta-expanded: a use of that method',
+     SCW, {'src/app/A.scala': 'package app\n\nobject Util {\n  def twice(x: Int): Int = x * 2\n  def thrice(x: Int): Int = x * 3\n}\n\nobject Main {\n  def run(xs: List[Int]): List[Int] = xs.map(Util.twice)\n}\n'},
+     [('Main.run', 'references', 'Util.twice')], [('Main.run', 'references', 'Util.thrice')],
+     source="06-expressions.md 'Eta Expansion'")
+case('scala', 'extractor-unapply', "a constructor pattern `case E(x)` on an object E that is no case class calls E's `unapply`",
+     SCW, {'src/app/A.scala': 'package app\n\nobject Email {\n  def unapply(s: String): Option[String] = Some(s)\n  def apply(s: String): String = s\n}\n\nobject Main {\n  def run(s: String): String = s match {\n    case Email(u) => u\n    case _ => ""\n  }\n}\n'},
+     [('Main.run', 'calls', 'Email.unapply')], [('Main.run', 'calls', 'Email.apply')],
+     source='Applications.scala (typedUnApply)')
+case('scala', 'scala-creator-application', '`C(args)` on a class with no companion `apply` constructs C',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Widget(n: Int) {\n  def size: Int = n\n}\n\nobject Maker {\n  def Widget(n: Int): Int = n\n}\n\nobject Use {\n  def make = Widget(3)\n}\n'},
+     [('Use.make', 'calls', 'Widget')], [('Use.make', 'calls', 'Maker.Widget')],
+     source='typer Applications.scala (tryInsertApplyOrImplicit, creator applications)')
+case('scala', 'scala-default-argument-sees-earlier-parameters', "a default argument's expression sees the parameters of the earlier parameter lists, which hide a member of that name",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Widget {\n  def size: Int = 1\n}\n\nobject Cfg {\n  def width: Int = 1\n  def area(width: Widget)(h: Int = width.size): Int = h\n}\n'},
+     [('Cfg.area', 'calls', 'Widget.size')], [('Cfg.area', 'calls', 'Cfg.width')],
+     source="spec 06-expressions.md 'Named and Default Arguments'")
+case('scala', 'scala-pattern-definition-binds-locals', "`val (x, _) = pair` binds a local x typed by the tuple's part, hiding a member x",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo { def go(): Int = 1 }\nclass Other { def go(): Int = 2 }\n\nclass Use(val repo: Other) {\n  def run(p: (Repo, Other)): Int = {\n    val (repo, _) = p\n    repo.go()\n  }\n}\n'},
+     [('Use.run', 'calls', 'Repo.go')], [('Use.run', 'calls', 'Other.go')],
+     source="spec 06-expressions.md 'Blocks'; 04-basic-definitions pattern definitions")
+case('scala', 'scala-generator-variable-element-type', 'in `for (r <- repos) r.go()` r is an element of repos, not the member r',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo { def go(): Int = 1 }\nclass Other { def go(): Int = 2 }\n\nclass Use(val r: Other) {\n  def run(repos: List[Repo]): Unit = {\n    for (r <- repos) r.go()\n  }\n}\n'},
+     [('Use.run', 'calls', 'Repo.go')], [('Use.run', 'calls', 'Other.go')],
+     source="spec 06-expressions.md 'For Comprehensions and For Loops'")
+case('scala', 'scala-new-through-type-alias', '`new R()` with `type R = Repo` is a construction of Repo',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo { def go(): Int = 1 }\nclass Other { def go(): Int = 2 }\n\nobject Use {\n  type R = Repo\n  def make = new R()\n}\n'},
+     [('Use.make', 'calls', 'Repo')], [('Use.make', 'calls', 'Other')],
+     source="spec 06-expressions.md 'Instance Creation Expressions'")
+case('scala', 'pattern-variable-hides-outer', 'a lowercase variable pattern binds a new name hiding an outer val of that name, typed by the scrutinee',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  def find(): Int = 1\n}\n\nclass Other {\n  def find(): Int = 2\n}\n\nobject Main {\n  val count: Repo = new Repo()\n\n  def run(v: Other): Int = v match {\n    case count => count.find()\n  }\n}\n'},
+     [('Main.run', 'calls', 'Other.find')], [('Main.run', 'calls', 'Repo.find'), ('Main.run', 'reads', 'Main.count')],
+     source='SLS 8.1.1 Variable Patterns')
+case('scala', 'pattern-binder-implied-type', "`r @ Repo(_)` binds r as a Repo, so r.find() is Repo's, not the scrutinee type Base's",
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Base {\n  def find(): Int = 0\n}\n\ncase class Repo(n: Int) extends Base {\n  override def find(): Int = 1\n}\n\ncase class Other(n: Int) extends Base {\n  override def find(): Int = 2\n}\n\nobject Main {\n  def run(b: Base): Int = b match {\n    case r @ Repo(_) => r.find()\n    case _ => 0\n  }\n}\n'},
+     [('Main.run', 'calls', 'Repo.find'), ('Main.run', 'references', 'Repo')], [('Main.run', 'calls', 'Base.find'), ('Main.run', 'calls', 'Other.find')],
+     source='SLS 8.1.3 Pattern Binders')
+case('scala', 'stable-identifier-pattern-qualified', '`case Limits.Max` reads Limits.Max, never Main.Max',
+     SCW, {'src/app/A.scala': 'package app\n\nobject Limits {\n  val Max: Int = 10\n}\n\nobject Main {\n  val Max: Int = 3\n\n  def run(n: Int): Int = n match {\n    case Limits.Max => 1\n    case _ => 0\n  }\n}\n'},
+     [('Main.run', 'reads', 'Limits.Max')], [('Main.run', 'reads', 'Main.Max')],
+     source='SLS 8.1.5 Stable Identifier Patterns')
+case('scala', 'stable-identifier-pattern-backquoted', '`case `limit`` and `case c.limit` read the vals instead of binding variables',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Cfg {\n  val limit: Int = 10\n}\n\nobject Main {\n  val limit: Int = 3\n\n  def run(n: Int, c: Cfg): Int = n match {\n    case c.limit => 1\n    case `limit` => 2\n    case _ => 0\n  }\n}\n'},
+     [('Main.run', 'reads', 'Cfg.limit'), ('Main.run', 'reads', 'Main.limit')], [],
+     source='SLS 8.1.5 Stable Identifier Patterns (the class C example)')
+case('scala', 'constructor-pattern-qualified', '`case Shapes.Circle(r)` references Shapes.Circle, not the top-level Circle',
+     SCW, {'src/app/A.scala': 'package app\n\ncase class Circle(r: Int)\n\nobject Shapes {\n  case class Circle(r: Int)\n}\n\nobject Main {\n  def run(s: Any): Int = s match {\n    case Shapes.Circle(r) => r\n    case _ => 0\n  }\n}\n'},
+     [('Main.run', 'references', 'Shapes.Circle')], [('Main.run', 'references', 'src/app/A.scala:Circle@3')],
+     source='SLS 8.1.6 Constructor Patterns')
+case('scala', 'constructor-pattern-element-types', '`case Box(r)` with Box(item: Repo) binds r as a Repo',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  def find(): Int = 1\n}\n\nclass Other {\n  def find(): Int = 2\n}\n\ncase class Box(item: Repo)\n\nobject Main {\n  def run(b: Box): Int = b match {\n    case Box(r) => r.find()\n  }\n}\n'},
+     [('Main.run', 'calls', 'Repo.find')], [('Main.run', 'calls', 'Other.find')],
+     source='SLS 8.1.6 Constructor Patterns')
+case('scala', 'constructor-pattern-generic-element', '`case Box(r)` on a Box[Repo] binds r as a Repo',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  def find(): Int = 1\n}\n\nclass Other {\n  def find(): Int = 2\n}\n\ncase class Box[T](item: T)\n\nobject Main {\n  def run(b: Box[Repo]): Int = b match {\n    case Box(r) => r.find()\n  }\n}\n'},
+     [('Main.run', 'calls', 'Repo.find')], [('Main.run', 'calls', 'Other.find')],
+     source='SLS 8.1.6 Constructor Patterns')
+case('scala', 'tuple-pattern-element-types', '`case (r, o)` on a (Repo, Other) binds r as a Repo',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  def find(): Int = 1\n}\n\nclass Other {\n  def find(): Int = 2\n}\n\nobject Main {\n  def run(p: (Repo, Other)): Int = p match {\n    case (r, o) => r.find()\n  }\n}\n'},
+     [('Main.run', 'calls', 'Repo.find')], [('Main.run', 'calls', 'Other.find')],
+     source='SLS 8.1.7 Tuple Patterns')
+case('scala', 'extractor-pattern-calls-unapply', '`case Even()` calls Even.unapply',
+     SCW, {'src/app/A.scala': 'package app\n\nobject Even {\n  def unapply(n: Int): Boolean = n % 2 == 0\n}\n\nobject Odd {\n  def unapply(n: Int): Boolean = n % 2 == 1\n}\n\nobject Main {\n  def run(n: Int): Int = n match {\n    case Even() => 1\n    case _ => 0\n  }\n}\n'},
+     [('Main.run', 'calls', 'Even.unapply')], [('Main.run', 'calls', 'Odd.unapply')],
+     source='SLS 8.1.8 Extractor Patterns')
+case('scala', 'extractor-pattern-element-types', '`case Parse(r)` with unapply returning Option[Repo] binds r as a Repo',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  def find(): Int = 1\n}\n\nclass Other {\n  def find(): Int = 2\n}\n\nobject Parse {\n  def unapply(s: String): Option[Repo] = Some(new Repo())\n}\n\nobject Main {\n  def run(s: String): Int = s match {\n    case Parse(r) => r.find()\n    case _ => 0\n  }\n}\n'},
+     [('Main.run', 'calls', 'Repo.find'), ('Main.run', 'calls', 'Parse.unapply')], [('Main.run', 'calls', 'Other.find')],
+     source='SLS 8.1.8 Extractor Patterns')
+case('scala', 'extractor-name-based-get-types', '`case Grab(r)` with unapply returning a Found whose get is a Repo binds r as a Repo',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  def find(): Int = 1\n}\n\nclass Other {\n  def find(): Int = 2\n}\n\nclass Found(val item: Repo) {\n  def isEmpty: Boolean = false\n  def get: Repo = item\n}\n\nobject Grab {\n  def unapply(s: String): Found = new Found(new Repo())\n}\n\nobject Main {\n  def run(s: String): Int = s match {\n    case Grab(r) => r.find()\n    case _ => 0\n  }\n}\n'},
+     [('Main.run', 'calls', 'Repo.find'), ('Main.run', 'calls', 'Grab.unapply')], [('Main.run', 'calls', 'Other.find')],
+     source='SLS 8.1.8 Extractor Patterns, Example 2 (NameBased)')
+case('scala', 'extractor-product-match-types', '`case Grab(r, o)` with unapply returning a Product with _1: Repo binds r as a Repo',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  def find(): Int = 1\n}\n\nclass Other {\n  def find(): Int = 2\n}\n\nclass Pair2(s: String) extends Product {\n  def _1: Repo = new Repo()\n  def _2: Other = new Other()\n  def canEqual(that: Any): Boolean = true\n  def productArity: Int = 2\n  def productElement(n: Int): Any = n\n}\n\nobject Grab {\n  def unapply(s: String): Pair2 = new Pair2(s)\n}\n\nobject Main {\n  def run(s: String): Int = s match {\n    case Grab(r, o) => r.find()\n    case _ => 0\n  }\n}\n'},
+     [('Main.run', 'calls', 'Repo.find'), ('Main.run', 'calls', 'Grab.unapply')], [('Main.run', 'calls', 'Other.find')],
+     source="Scala 3 reference changed-features/pattern-matching.md 'Product Match'")
+case('scala', 'extractor-sequence-pattern', '`case Words(first, rest*)` calls Words.unapplySeq and rest is a new variable, not Main.rest',
+     SCW, {'src/app/A.scala': 'package app\n\nobject Words {\n  def unapplySeq(s: String): Option[Seq[String]] = Some(s.split(" ").toSeq)\n}\n\nobject Main {\n  val rest: Int = 1\n\n  def run(s: String): Int = s match {\n    case Words(first, rest*) => rest.size\n    case _ => 0\n  }\n}\n'},
+     [('Main.run', 'calls', 'Words.unapplySeq')], [('Main.run', 'reads', 'Main.rest')],
+     source='SLS 8.1.9 Pattern Sequences; reference vararg-splices.md (`xs*` binds xs)')
+case('scala', 'extractor-unapply-before-unapplyseq', '`case Both(n)` calls Both.unapply, not Both.unapplySeq (checked at run time: unapply wins)',
+     SCW, {'src/app/A.scala': 'package app\n\nobject Both {\n  def unapply(s: String): Option[Int] = Some(1)\n  def unapplySeq(s: String): Option[Seq[Int]] = Some(Seq(1))\n}\n\nobject Main {\n  def run(s: String): Int = s match {\n    case Both(n) => n\n    case _ => 0\n  }\n}\n'},
+     [('Main.run', 'calls', 'Both.unapply')], [('Main.run', 'calls', 'Both.unapplySeq')],
+     source="SLS 8.1.8/8.1.10 and reference changed-features/pattern-matching.md 'Variadic Extractors'")
+case('scala', 'infix-pattern-is-extractor', '`case a Sep b` calls Sep.unapply',
+     SCW, {'src/app/A.scala': 'package app\n\nobject Sep {\n  def unapply(s: String): Option[(String, String)] = Some((s, s))\n}\n\nobject Alt {\n  def unapply(s: String): Option[(String, String)] = None\n}\n\nobject Main {\n  def run(s: String): Int = s match {\n    case a Sep b => a.length\n    case _ => 0\n  }\n}\n'},
+     [('Main.run', 'calls', 'Sep.unapply')], [('Main.run', 'calls', 'Alt.unapply')],
+     source='SLS 8.1.11 Infix Operation Patterns')
+case('scala', 'infix-pattern-is-case-class', '`case h Cons t` references the top-level case class Cons, not Other.Cons',
+     SCW, {'src/app/A.scala': 'package app\n\ncase class Cons(head: Int, tail: Int)\n\nobject Other {\n  case class Cons(head: Int, tail: Int)\n}\n\nobject Main {\n  def run(x: Any): Int = x match {\n    case h Cons t => h\n    case _ => 0\n  }\n}\n'},
+     [('Main.run', 'references', 'src/app/A.scala:Cons@3')], [('Main.run', 'references', 'Other.Cons')],
+     source='SLS 8.1.11 Infix Operation Patterns')
+case('scala', 'pattern-alternatives-types', '`case _: Repo | _: Other` references both types and no third',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo\nclass Other\nclass Third\n\nobject Main {\n  def run(x: Any): Int = x match {\n    case _: Repo | _: Other => 1\n    case _ => 0\n  }\n}\n'},
+     [('Main.run', 'references', 'Repo'), ('Main.run', 'references', 'Other')], [('Main.run', 'references', 'Third')],
+     source='SLS 8.1.12 Pattern Alternatives')
+case('scala', 'typed-pattern-qualified-type', '`case r: Inner.Repo` binds r as Inner.Repo',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  def find(): Int = 1\n}\n\nobject Inner {\n  class Repo {\n    def find(): Int = 2\n  }\n}\n\nobject Main {\n  def run(x: Any): Int = x match {\n    case r: Inner.Repo => r.find()\n    case _ => 0\n  }\n}\n'},
+     [('Main.run', 'calls', 'Inner.Repo.find'), ('Main.run', 'references', 'Inner.Repo')], [('Main.run', 'calls', 'src/app/A.scala:Repo.find@4'), ('Main.run', 'references', 'src/app/A.scala:Repo@3')],
+     source='SLS 8.2 Type Patterns')
+case('scala', 'singleton-type-pattern', '`case _: Defaults.Empty.type` references Defaults.Empty, not Main.Empty',
+     SCW, {'src/app/A.scala': 'package app\n\nobject Defaults {\n  object Empty\n}\n\nobject Main {\n  object Empty\n\n  def run(x: Any): Int = x match {\n    case _: Defaults.Empty.type => 1\n    case _ => 0\n  }\n}\n'},
+     [('Main.run', 'references', 'Defaults.Empty')], [('Main.run', 'references', 'Main.Empty')],
+     source='SLS 8.2 Type Patterns (singleton type)')
+case('scala', 'type-variable-pattern', "`case xs: List[t]` binds t as a type variable: no reference to the project's class t",
+     SCW, {'src/app/A.scala': 'package app\n\nclass t\n\nclass Repo {\n  def find(): Int = 1\n}\n\nobject Main {\n  def run(x: Any): Int = x match {\n    case r: Repo => r.find()\n    case xs: List[t] => xs.size\n    case _ => 0\n  }\n}\n'},
+     [('Main.run', 'calls', 'Repo.find')], [('Main.run', 'references', 't')],
+     source='SLS 8.2 Type Patterns (type variable pattern)')
+case('scala', 'overload-later-argument-list', '`Log.f(3)("")` picks the overload by its second parameter list',
+     SCW, {'src/app/A.scala': 'package app\n\nobject Log {\n  def f(x: Int)(y: String): Int = 0\n  def f(x: Int)(y: Int): Int = 1\n}\n\nobject Main {\n  def run(): Int = Log.f(3)("")\n}\n'},
+     [('Main.run', 'calls', 'src/app/A.scala:Log.f@4')], [('Main.run', 'calls', 'src/app/A.scala:Log.f@5')],
+     source="Scala 3 reference changed-features/overload-resolution.md 'Looking Beyond the First Argument List'")
+case('scala', 'overload-function-value-missing-parameter-types', '`Log.f("a", _.toUpperCase)` is the String overload',
+     SCW, {'src/app/A.scala': 'package app\n\nobject Log {\n  def f(x: Int, f2: Int => Int): Int = f2(x)\n  def f(x: String, f2: String => String): String = f2(x)\n}\n\nobject Main {\n  def run(): String = Log.f("a", _.toUpperCase)\n}\n'},
+     [('Main.run', 'calls', 'src/app/A.scala:Log.f@5')], [('Main.run', 'calls', 'src/app/A.scala:Log.f@4')],
+     source="Scala 3 reference changed-features/overload-resolution.md 'Parameter Types of Function Values'")
+case('scala', 'val-pattern-definition-binds', '`val (item, n) = p` binds item as an Other, hiding Main.item',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  def find(): Int = 1\n}\n\nclass Other {\n  def find(): Int = 2\n}\n\nobject Main {\n  val item: Repo = new Repo()\n\n  def run(p: (Other, Int)): Int = {\n    val (item, n) = p\n    item.find() + n\n  }\n}\n'},
+     [('Main.run', 'calls', 'Other.find')], [('Main.run', 'calls', 'Repo.find')],
+     source="Scala 3 reference changed-features/pattern-bindings.md 'Bindings in Pattern Definitions'")
+case('scala', 'for-case-generator-binds', '`for case (item, n) <- xs` binds item as an Other, hiding Main.item',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  def find(): Int = 1\n}\n\nclass Other {\n  def find(): Int = 2\n}\n\nobject Main {\n  val item: Repo = new Repo()\n\n  def run(xs: List[(Other, Int)]): List[Int] = for case (item, n) <- xs yield item.find() + n\n}\n'},
+     [('Main.run', 'calls', 'Other.find')], [('Main.run', 'calls', 'Repo.find')],
+     source="Scala 3 reference changed-features/pattern-bindings.md 'Pattern Bindings in for Expressions'")
+case('scala', 'for-pattern-generator-binds', '`for (item <- xs)` binds item as an Other, hiding Main.item',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  def find(): Int = 1\n}\n\nclass Other {\n  def find(): Int = 2\n}\n\nobject Main {\n  val item: Repo = new Repo()\n\n  def run(xs: List[Other]): List[Int] = for (item <- xs) yield item.find()\n}\n'},
+     [('Main.run', 'calls', 'Other.find')], [('Main.run', 'calls', 'Repo.find')],
+     source='Scala 3 reference changed-features/pattern-bindings.md (generators are patterns)')
+case('scala', 'eta-expansion-method-value', '`xs.map(double)` uses the method double as a value (indirect call)',
+     SCW, {'src/app/A.scala': 'package app\n\nobject Main {\n  def double(x: Int): Int = 2 * x\n\n  def run(xs: List[Int]): List[Int] = xs.map(double)\n}\n'},
+     [('Main.run', 'indirect_call', 'Main.double')], [],
+     source='Scala 3 reference changed-features/eta-expansion.md')
+case('scala', 'unary-operator-call', '`-v` calls Vec.unary_-',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Vec {\n  def unary_- : Vec = this\n}\n\nclass Pt {\n  def unary_- : Pt = this\n}\n\nobject Main {\n  def run(v: Vec): Vec = -v\n}\n'},
+     [('Main.run', 'calls', 'Vec.unary_-')], [('Main.run', 'calls', 'Pt.unary_-')],
+     source="Scala 3 reference changed-features/operators.md 'Unary operators'")
+case('scala', 'untupling-parameters-are-lambda-names', '`xs.map { (x, y) => … }` over pairs binds x as an Other, hiding Main.x',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  def find(): Int = 1\n}\n\nclass Other {\n  def find(): Int = 2\n}\n\nobject Main {\n  val x: Repo = new Repo()\n\n  def run(xs: List[(Other, Int)]): List[Int] = xs.map {\n    (x, y) => x.find() + y\n  }\n}\n'},
+     [('Main.run', 'calls', 'Other.find')], [('Main.run', 'calls', 'Repo.find'), ('Main.run', 'reads', 'Main.x')],
+     source='Scala 3 reference other-new-features/parameter-untupling.md')
+case('scala', 'pattern-matching-closure-binds', '`xs.map { case item => … }` binds item as an Other, hiding Main.item',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo {\n  def find(): Int = 1\n}\n\nclass Other {\n  def find(): Int = 2\n}\n\nobject Main {\n  val item: Repo = new Repo()\n\n  def run(xs: List[Other]): List[Int] = xs.map {\n    case item => item.find()\n  }\n}\n'},
+     [('Main.run', 'calls', 'Other.find')], [('Main.run', 'calls', 'Repo.find'), ('Main.run', 'reads', 'Main.item')],
+     source='Scala 3 reference other-new-features/parameter-untupling.md; changed-features/overload-resolution.md (pattern matching closure)')
+case('scala', 'scala-interpolated-pattern-extractor', 'an interpolated string pattern `kv"$k"` calls the extension `kv` of StringContext and the unapply of the object it returns',
+     SCW, {'src/app/Main.scala': 'package app\n\nobject Interp {\n  extension (sc: StringContext)\n    def kv: KvMatch.type = KvMatch\n}\n\nobject KvMatch {\n  def unapply(s: String): Option[String] = Some(s)\n}\n\nobject Other {\n  def kv(s: String): Int = 0\n}\n\nobject Use {\n  import Interp.*\n  def run(s: String): String = s match {\n    case kv"$k" => k\n    case _ => ""\n  }\n}\n'},
+     [('Use.run', 'calls', 'KvMatch.unapply'), ('Use.run', 'calls', 'Interp.kv')], [('Use.run', 'calls', 'Other.kv')],
+     source='spec 08-pattern-matching.md Interpolated string patterns')
+case('scala', 'scala-companion-unapply-over-constructor-pattern', "a case class companion's own unapply is what `Pt(a)` calls",
+     SCW, {'src/app/Main.scala': 'package app\n\ncase class Pt(x: Int, y: Int)\n\nobject Pt {\n  def unapply(p: Pt): Option[Int] = Some(p.x)\n}\n\nobject Other {\n  def unapply(p: Pt): Option[(Int, Int)] = Some((p.x, p.y))\n}\n\nobject Use {\n  def run(p: Pt): Int = p match {\n    case Pt(a) => a\n  }\n}\n'},
+     [('Use.run', 'calls', 'Pt.unapply'), ('Use.run', 'references', 'Pt')], [('Use.run', 'calls', 'Other.unapply')],
+     source='spec 08-pattern-matching.md Extractor Patterns')
+case('scala', 'implicit-argument-by-type', 'an implicit parameter is filled by the implicit definition in scope whose type matches, not by another one',
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Monoid[A] {\n  def unit: A\n}\n\nobject Monoids {\n  implicit def stringMonoid: Monoid[String] = new Monoid[String] { def unit = "" }\n  implicit def intMonoid: Monoid[Int] = new Monoid[Int] { def unit = 0 }\n}\n\nobject Main {\n  import Monoids.*\n  def sum[A](xs: List[A])(implicit m: Monoid[A]): A = m.unit\n  def run: Int = sum(List(1, 2))\n}\n'},
+     [('Main.run', 'calls', 'Monoids.intMonoid')], [('Main.run', 'calls', 'Monoids.stringMonoid')],
+     source="SLS 7 'Implicit Parameters' (eligible identifiers, example Monoid)")
+case('scala', 'implicit-argument-chain', 'the implicit argument of an implicit method is searched in turn: a call of render(List(1)) uses listShow and intShow',
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Show[A] {\n  def show(a: A): String\n}\n\nobject Instances {\n  implicit def intShow: Show[Int] = new Show[Int] { def show(a: Int) = "i" }\n  implicit def strShow: Show[String] = new Show[String] { def show(a: String) = "s" }\n  implicit def listShow[A](implicit s: Show[A]): Show[List[A]] = new Show[List[A]] { def show(a: List[A]) = "l" }\n}\n\nobject Main {\n  import Instances.*\n  def render[A](a: A)(implicit s: Show[A]): String = s.show(a)\n  def run: String = render(List(1))\n}\n'},
+     [('Main.run', 'calls', 'Instances.listShow'), ('Main.run', 'calls', 'Instances.intShow')], [('Main.run', 'calls', 'Instances.strShow')],
+     source="SLS 7 'Implicit Parameters' (nested implicit arguments, `sort(yss)`)")
+case('scala', 'explicit-implicit-argument', 'an implicit argument written out is the name written, not the implicit in scope',
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Ord[T] {\n  def compare(x: T, y: T): Int\n}\n\nobject Instances {\n  implicit def asc: Ord[Int] = new Ord[Int] { def compare(x: Int, y: Int) = x - y }\n  val desc: Ord[Int] = new Ord[Int] { def compare(x: Int, y: Int) = y - x }\n}\n\nobject Main {\n  import Instances.*\n  def max[T](x: T, y: T)(implicit ord: Ord[T]): T = if (ord.compare(x, y) < 0) y else x\n  def run: Int = max(2, 3)(desc)\n}\n'},
+     [('Main.run', 'reads', 'Instances.desc')], [('Main.run', 'calls', 'Instances.asc')],
+     source="SLS 7 'Implicit Parameters'")
+case('scala', 'implicit-in-companion-of-argument', 'the implicit scope of Show[Box] holds the companion of Box: its implicit is passed, not one of an object nobody imports',
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Show[A] {\n  def show(a: A): String\n}\n\nclass Box\n\nobject Box {\n  implicit def boxShow: Show[Box] = new Show[Box] { def show(a: Box) = "box" }\n}\n\nobject Elsewhere {\n  implicit def otherShow: Show[Box] = new Show[Box] { def show(a: Box) = "other" }\n}\n\nobject Main {\n  def render[A](a: A)(implicit s: Show[A]): String = s.show(a)\n  def run(b: Box): String = render(b)\n}\n'},
+     [('Main.run', 'calls', 'Box.boxShow')], [('Main.run', 'calls', 'Elsewhere.otherShow')],
+     source="SLS 7 'Implicit Parameters' (implicit scope, parts of a parameterized type)")
+case('scala', 'implicit-in-companion-of-type-constructor', 'the implicit scope of Show[Int] holds the companion of Show',
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Show[A] {\n  def show(a: A): String\n}\n\nobject Show {\n  implicit def intShow: Show[Int] = new Show[Int] { def show(a: Int) = "int" }\n}\n\nobject Elsewhere {\n  implicit def otherShow: Show[Int] = new Show[Int] { def show(a: Int) = "other" }\n}\n\nobject Main {\n  def render[A](a: A)(implicit s: Show[A]): String = s.show(a)\n  def run: String = render(1)\n}\n'},
+     [('Main.run', 'calls', 'Show.intShow')], [('Main.run', 'calls', 'Elsewhere.otherShow')],
+     source="SLS 7 'Implicit Parameters' (parts of a type)")
+case('scala', 'view-in-selection', "`r.pretty` where Raw has no `pretty` is `enrich(r).pretty`, the imported view's result",
+     SCW, {'src/app/A.scala': 'package app\n\nimport scala.language.implicitConversions\n\nclass Raw\nclass Rich {\n  def pretty: String = ""\n}\nclass Other {\n  def pretty: String = ""\n}\n\nobject Conv {\n  implicit def enrich(r: Raw): Rich = new Rich\n  implicit def other(r: Raw): Other = new Other\n}\n\nobject Main {\n  import Conv.enrich\n  def run(r: Raw): String = r.pretty\n}\n'},
+     [('Main.run', 'calls', 'Rich.pretty'), ('Main.run', 'calls', 'Conv.enrich')], [('Main.run', 'calls', 'Other.pretty'), ('Main.run', 'calls', 'Conv.other')],
+     source="SLS 7 'Views' (second situation)")
+case('scala', 'view-by-expected-type', 'an argument that does not conform to the parameter type is converted by the view whose result conforms, not another view',
+     SCW, {'src/app/A.scala': 'package app\n\nimport scala.language.implicitConversions\n\nclass Raw\nclass Rich\nclass Other\n\nobject Conv {\n  implicit def enrich(r: Raw): Rich = new Rich\n  implicit def other(r: Raw): Other = new Other\n}\n\nobject Main {\n  import Conv.*\n  def take(r: Rich): Rich = r\n  def run(r: Raw): Rich = take(r)\n}\n'},
+     [('Main.run', 'calls', 'Conv.enrich')], [('Main.run', 'calls', 'Conv.other')],
+     source="SLS 7 'Views' (first situation)")
+case('scala', 'view-when-member-not-applicable', "`r.put(1)` where Raw.put takes a String is the view result's `put(Int)`",
+     SCW, {'src/app/A.scala': 'package app\n\nimport scala.language.implicitConversions\n\nclass Raw {\n  def put(s: String): Int = 0\n}\nclass Rich {\n  def put(i: Int): Int = 1\n}\n\nobject Conv {\n  implicit def enrich(r: Raw): Rich = new Rich\n}\n\nobject Main {\n  import Conv.*\n  def run(r: Raw): Int = r.put(1)\n}\n'},
+     [('Main.run', 'calls', 'Rich.put'), ('Main.run', 'calls', 'Conv.enrich')], [('Main.run', 'calls', 'Raw.put')],
+     source="SLS 7 'Views' (third situation)")
+case('scala', 'context-bound-extension', '`a.show` with `A: Show` is the extension of Show, which the evidence brings into scope, not of an unrelated trait with the same extension',
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Show[A] {\n  extension (a: A) def show: String\n}\n\ntrait Debug[A] {\n  extension (a: A) def show: String\n}\n\nobject Main {\n  def render[A: Show](a: A): String = a.show\n}\n'},
+     [('Main.render', 'calls', 'Show.show')], [('Main.render', 'calls', 'Debug.show')],
+     source="SLS 7 'Context Bounds' and Scala 3 reference 'Extension Methods' (a given in scope brings its extensions)")
+case('scala', 'context-bound-summon', "`summon[Ord[T]].compare` is Ord's compare (summon gives its type argument), not a same-named method of another trait",
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Ord[T] {\n  def compare(x: T, y: T): Int\n}\n\ntrait Cmp[T] {\n  def compare(x: T, y: T): Int\n}\n\nobject Main {\n  def maximum[T: Ord](x: T, y: T): Int = summon[Ord[T]].compare(x, y)\n}\n'},
+     [('Main.maximum', 'calls', 'Ord.compare')], [('Main.maximum', 'calls', 'Cmp.compare')],
+     source="SLS 7 'Context Bounds and View Bounds' (evidence parameters)")
+case('scala', 'using-argument-by-type', 'a context parameter is filled by the imported given of its type, not by the other given',
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Ord[T] {\n  def compare(x: T, y: T): Int\n}\n\nobject Instances {\n  given intOrd: Ord[Int] = new Ord[Int] { def compare(x: Int, y: Int) = x - y }\n  given strOrd: Ord[String] = new Ord[String] { def compare(x: String, y: String) = 0 }\n}\n\nobject Main {\n  import Instances.given\n  def max[T](x: T, y: T)(using ord: Ord[T]): T = if ord.compare(x, y) < 0 then y else x\n  def run: Int = max(2, 3)\n}\n'},
+     [('Main.run', 'reads', 'Instances.intOrd')], [('Main.run', 'reads', 'Instances.strOrd')],
+     source="Scala 3 reference 'Given Instances' / 'Using Clauses' (given alias, `max(2, 3)`)")
+case('scala', 'explicit-using-argument', 'a `(using name)` argument is a use of that name, never of the given in scope',
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Ord[T] {\n  def compare(x: T, y: T): Int\n}\n\nobject Instances {\n  given asc: Ord[Int] = new Ord[Int] { def compare(x: Int, y: Int) = x - y }\n  val desc: Ord[Int] = new Ord[Int] { def compare(x: Int, y: Int) = y - x }\n}\n\nobject Main {\n  import Instances.*\n  def max[T](x: T, y: T)(using ord: Ord[T]): T = if ord.compare(x, y) < 0 then y else x\n  def run: Int = max(2, 3)(using desc)\n}\n'},
+     [('Main.run', 'reads', 'Instances.desc'), ('Main.run', 'calls', 'Main.max')], [('Main.run', 'reads', 'Instances.asc')],
+     source="Scala 3 reference 'Using Clauses'")
+case('scala', 'summon-gives-its-type', "`summon[Ord[Int]].compare` and `implicitly[Ord[Int]].compare` are Ord's compare",
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Ord[T] {\n  def compare(x: T, y: T): Int\n}\n\ntrait Cmp[T] {\n  def compare(x: T, y: T): Int\n}\n\nobject Main {\n  given intOrd: Ord[Int] = new Ord[Int] { def compare(x: Int, y: Int) = 0 }\n  def run: Int = summon[Ord[Int]].compare(1, 2)\n  def old: Int = implicitly[Ord[Int]].compare(1, 2)\n}\n'},
+     [('Main.run', 'calls', 'Ord.compare'), ('Main.old', 'calls', 'Ord.compare')], [('Main.run', 'calls', 'Cmp.compare'), ('Main.old', 'calls', 'Cmp.compare')],
+     source="Scala 3 reference 'Using Clauses' (Summoning Instances)")
+case('scala', 'class-using-val', "`b.n` of `class Box(using val n: Int)` is Box's member, not another class's `n`",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Box(using val n: Int) {\n  def twice: Int = n * 2\n}\n\nclass Crate(val n: Int)\n\nobject Main {\n  def run: Int = {\n    val b = new Box(using 23)\n    b.n\n  }\n}\n'},
+     [('Main.run', 'reads', 'Box.n')], [('Main.run', 'reads', 'Crate.n')],
+     source="Scala 3 reference 'Using Clauses' (Class Context Parameters)")
+case('scala', 'extension-defined-in-scope', '`c.circumference` with the extension defined in the enclosing object is that one',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Circle\n\nobject Other {\n  extension (c: Circle) def circumference: Double = 0.0\n}\n\nobject Main {\n  extension (c: Circle) def circumference: Double = 6.28\n  def run(c: Circle): Double = c.circumference\n}\n'},
+     [('Main.run', 'calls', 'Main.circumference')], [('Main.run', 'calls', 'Other.circumference')],
+     source="Scala 3 reference 'Extension Methods' (applicable, rule 1)")
+case('scala', 'extension-inherited', '`r.name` in an object extending the trait that defines the extension is that extension',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo\n\ntrait RepoOps {\n  extension (r: Repo) def name: String = "repo"\n}\n\nobject Elsewhere {\n  extension (r: Repo) def name: String = "elsewhere"\n}\n\nobject Main extends RepoOps {\n  def run(r: Repo): String = r.name\n}\n'},
+     [('Main.run', 'calls', 'RepoOps.name')], [('Main.run', 'calls', 'Elsewhere.name')],
+     source="Scala 3 reference 'Extension Methods' (applicable, rule 1: inherited)")
+case('scala', 'extension-imported', '`r.describe` is the extension of the imported object, not of another object with the same extension',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo\n\nobject Ops {\n  extension (r: Repo) def describe: String = "ops"\n}\n\nobject Other {\n  extension (r: Repo) def describe: String = "other"\n}\n\nobject Main {\n  import Ops.*\n  def run(r: Repo): String = r.describe\n}\n'},
+     [('Main.run', 'calls', 'Ops.describe')], [('Main.run', 'calls', 'Other.describe')],
+     source="Scala 3 reference 'Extension Methods' (applicable, rule 1: imported)")
+case('scala', 'extension-named-import-over-wildcard', 'of two imports of an extension `tag`, the named one wins over the wildcard one',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo\n\nobject Wild {\n  extension (r: Repo) def tag: String = "wild"\n}\n\nobject Named {\n  extension (r: Repo) def tag: String = "named"\n}\n\nobject Main {\n  import Wild.*\n  import Named.tag\n  def run(r: Repo): String = r.tag\n}\n'},
+     [('Main.run', 'calls', 'Named.tag')], [('Main.run', 'calls', 'Wild.tag')],
+     source="Scala 3 reference 'Extension Methods' (precise rules, rewriting 1)")
+case('scala', 'extension-in-given-in-scope', '`1.safeMod(2)` is the extension of the given instance in scope, not of an unrelated object',
+     SCW, {'src/app/A.scala': 'package app\n\ntrait IntOps {\n  extension (i: Int) def safeMod(x: Int): Int = i % x\n}\n\nobject Unrelated {\n  extension (i: Int) def safeMod(x: Int): Int = 0\n}\n\nobject Main {\n  given ops: IntOps = new IntOps {}\n  def run: Int = 1.safeMod(2)\n}\n'},
+     [('Main.run', 'calls', 'IntOps.safeMod')], [('Main.run', 'calls', 'Unrelated.safeMod')],
+     source="Scala 3 reference 'Extension Methods' (applicable, rule 2)")
+case('scala', 'extension-in-implicit-scope', '`r.label` is the extension of the companion of Repo, never of an object not in reach',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo\n\nobject Repo {\n  extension (r: Repo) def label: String = "repo"\n}\n\nobject Elsewhere {\n  extension (r: Repo) def label: String = "elsewhere"\n}\n\nobject Main {\n  def run(r: Repo): String = r.label\n}\n'},
+     [('Main.run', 'calls', 'Repo.label')], [('Main.run', 'calls', 'Elsewhere.label')],
+     source="Scala 3 reference 'Extension Methods' (applicable, rule 3)")
+case('scala', 'extension-in-given-in-implicit-scope', "`r.title` is the extension of the given in Repo's companion",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo\n\ntrait Labels {\n  extension (r: Repo) def title: String = "repo"\n}\n\nobject Repo {\n  given labels: Labels = new Labels {}\n}\n\nobject Elsewhere {\n  extension (r: Repo) def title: String = "elsewhere"\n}\n\nobject Main {\n  def run(r: Repo): String = r.title\n}\n'},
+     [('Main.run', 'calls', 'Labels.title')], [('Main.run', 'calls', 'Elsewhere.title')],
+     source="Scala 3 reference 'Extension Methods' (applicable, rule 4)")
+case('scala', 'extension-called-as-method', '`area(c)` with c a Circle is the extension written for Circle, not the one for Square',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Circle\n\nclass Square\n\nobject Main {\n  extension (c: Circle) def area: Double = 3.14\n  extension (s: Square) def area: Double = 1.0\n  def run(c: Circle): Double = area(c)\n}\n'},
+     [('Main.run', 'calls', 'src/app/A.scala:Main.area@8')], [('Main.run', 'calls', 'src/app/A.scala:Main.area@9')],
+     source="Scala 3 reference 'Extension Methods' (Translation of Extension Methods)")
+case('scala', 'extension-operator', "`a < b` on Versions is the imported extension `<`, not that of an unrelated type's object",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Version\nclass Other\n\nobject Ops {\n  extension (a: Version) def < (b: Version): Boolean = true\n}\n\nobject Wrong {\n  extension (a: Other) def < (b: Other): Boolean = true\n}\n\nobject Main {\n  import Ops.*\n  def run(a: Version, b: Version): Boolean = a < b\n}\n'},
+     [('Main.run', 'calls', 'Ops.<')], [('Main.run', 'calls', 'Wrong.<')],
+     source="Scala 3 reference 'Extension Methods' (Operators)")
+case('scala', 'extension-sibling-call', 'a bare `longest` inside a collective extension is the sibling extension method, not a package-level def of the name',
+     SCW, {'src/app/A.scala': 'package app\n\ndef longest(s: Seq[String]): String = ""\n\nobject Ops {\n  extension (ss: Seq[String])\n    def longest: String = ss.head\n    def longestUpper: String = longest.toUpperCase\n}\n'},
+     [('Ops.longestUpper', 'calls', 'Ops.longest')], [('Ops.longestUpper', 'calls', 'longest')],
+     source="Scala 3 reference 'Extension Methods' (Collective Extensions)")
+case('scala', 'extension-recursive-call', '`position(ch, n + 1)` inside the extension `position` is the extension itself',
+     SCW, {'src/app/A.scala': 'package app\n\ndef position(ch: Char, n: Int): Int = n\n\nobject Ops {\n  extension (s: String)\n    def position(ch: Char, n: Int): Int =\n      if n < s.length && s(n) != ch then position(ch, n + 1) else n\n}\n'},
+     [('Ops.position', 'calls', 'Ops.position')], [('Ops.position', 'calls', 'position')],
+     source="Scala 3 reference 'Extension Methods' (simple identifier reference)")
+case('scala', 'extension-right-associative', '`e +: b` with b a Box is the `+:` extension whose right parameter is a Box',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Elem\nclass Box\nclass Bag\n\nobject Ops {\n  extension (x: Elem) def +: (xs: Box): Box = xs\n}\n\nobject Wrong {\n  extension (x: Elem) def +: (xs: Bag): Bag = xs\n}\n\nobject Main {\n  import Ops.*\n  def run(e: Elem, b: Box): Box = e +: b\n}\n'},
+     [('Main.run', 'calls', 'Ops.+:')], [('Main.run', 'calls', 'Wrong.+:')],
+     source="Scala 3 reference 'Right-Associative Extension Methods: Details'")
+case('scala', 'conversion-given', "`r.pretty` through an imported `given Conversion[Raw, Rich]` is Rich's pretty, not another class's",
+     SCW, {'src/app/A.scala': 'package app\n\nimport scala.language.implicitConversions\n\nclass Raw\nclass Rich {\n  def pretty: String = ""\n}\nclass Other {\n  def pretty: String = ""\n}\n\nobject Conv {\n  given Conversion[Raw, Rich] = _ => new Rich\n}\n\nobject Main {\n  import Conv.given\n  def run(r: Raw): String = r.pretty\n}\n'},
+     [('Main.run', 'calls', 'Rich.pretty')], [('Main.run', 'calls', 'Other.pretty')],
+     source="Scala 3 reference 'Implicit Conversions' (second situation)")
+case('scala', 'extension-in-given-chosen-by-receiver', '`"a".combine("b")` is the extension of the given for String, not of the given for Int',
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Monoid[T] {\n  extension (x: T) def combine(y: T): T\n}\n\nobject Instances {\n  given strMonoid: Monoid[String] with {\n    extension (x: String) def combine(y: String): String = x + y\n  }\n  given intMonoid: Monoid[Int] with {\n    extension (x: Int) def combine(y: Int): Int = x + y\n  }\n}\n\nobject Main {\n  import Instances.given\n  def run: String = "a".combine("b")\n}\n'},
+     [('Main.run', 'calls', 'src/app/A.scala:Instances.combine@9')], [('Main.run', 'calls', 'src/app/A.scala:Instances.combine@12')],
+     source="Scala 3 reference 'Implementing Type classes' (Semigroups and monoids)")
+case('scala', 'implicit-inner-nesting-wins', "an implicit member of the inner class is passed, not the outer object's implicit of the same type",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Tag\n\nobject Outer {\n  implicit def top: Tag = new Tag\n  def need(implicit t: Tag): Tag = t\n\n  class Inner {\n    implicit def mine: Tag = new Tag\n    def run: Tag = need\n  }\n}\n'},
+     [('Outer.Inner.run', 'calls', 'Outer.Inner.mine')], [('Outer.Inner.run', 'calls', 'Outer.top')],
+     source="Scala 3 reference 'Changes in Implicit Resolution' (2); Implicits.scala ContextualImplicits.level")
+case('scala', 'implicit-not-hidden-by-nested-name', 'a local named like an outer implicit does not hide it from the implicit search',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Tag\n\nobject Outer {\n  implicit def tag: Tag = new Tag\n  def need(implicit t: Tag): Tag = t\n  def run: Tag = {\n    val tag = 5\n    need\n  }\n}\n'},
+     [('Outer.run', 'calls', 'Outer.tag')], [],
+     source="Scala 3 reference 'Changes in Implicit Resolution' (2)")
+case('scala', 'implicit-subclass-priority', 'of two implicits of one type, the one in `object Fmt` wins over the one in its base trait `LowPriority`',
+     SCW, {'src/app/A.scala': 'package app\n\ntrait Fmt[A]\n\ntrait LowPriority {\n  implicit def low: Fmt[Int] = new Fmt[Int] {}\n}\n\nobject Fmt extends LowPriority {\n  implicit def high: Fmt[Int] = new Fmt[Int] {}\n}\n\nobject Main {\n  def need[A](implicit f: Fmt[A]): Fmt[A] = f\n  def run: Fmt[Int] = need[Int]\n}\n'},
+     [('Main.run', 'calls', 'Fmt.high')], [('Main.run', 'calls', 'LowPriority.low')],
+     source="Scala 3 reference 'Changes in Implicit Resolution' (8); Implicits.scala compareEligibles")
+case('scala', 'implicit-named-import-before-wildcard', "of two imports of an implicit of one name, the named import's is passed, not the wildcard's",
+     SCW, {'src/app/A.scala': 'package app\n\nclass Tag\n\nobject Wild {\n  implicit def inst: Tag = new Tag\n}\n\nobject Named {\n  implicit def inst: Tag = new Tag\n}\n\nobject Main {\n  import Wild.*\n  import Named.inst\n  def need(implicit t: Tag): Tag = t\n  def run: Tag = need\n}\n'},
+     [('Main.run', 'calls', 'Named.inst')], [('Main.run', 'calls', 'Wild.inst')],
+     source='Implicits.scala ContextualImplicits.combineEligibles (binding precedence of same-named implicits)')
+case('scala', 'scala-implicit-class-view-member', 'A selection of a member Repo lacks is the member of the imported implicit class, not of another implicit class that is not in scope',
+     SCW, {'src/app/A.scala': 'package app\n\nclass Repo\n\nobject Views:\n  implicit class RichRepo(r: Repo):\n    def pretty: String = "repo"\n\nobject Other:\n  implicit class RichOther(r: Repo):\n    def pretty: String = "other"\n\nobject Main:\n  import Views.*\n  def run(r: Repo): String = r.pretty\n'},
+     [('Main.run', 'calls', 'Views.RichRepo.pretty')], [('Main.run', 'calls', 'Other.RichOther.pretty')],
+     source="spec 07-implicits.md 'Views'")
+case('scala', 'scala-extension-in-imported-given', "`7.safeMod(3)` is the extension member of the given instance imported with `import Givens.given`, not the same-named extension of another class's given in an object not imported",
+     SCW, {'src/app/A.scala': 'package app\n\nclass IntOps:\n  extension (x: Int) def safeMod(y: Int): Int = x % y\n\nobject Givens:\n  given intOps: IntOps = IntOps()\n\nclass OtherOps:\n  extension (x: Int) def safeMod(y: Int): Int = x - y\n\nobject Other:\n  given otherOps: OtherOps = OtherOps()\n\nobject Main:\n  import Givens.given\n  def run: Int = 7.safeMod(3)\n'},
+     [('Main.run', 'calls', 'IntOps.safeMod')], [('Main.run', 'calls', 'OtherOps.safeMod')],
+     source='ref contextual/extension-methods.md (Translation of Calls to Extension Methods); ref contextual/given-imports.md')
+
 def _run_scip(cases: list[dict[str, Any]], jobs: int) -> dict[str, dict[str, Any]]:
     def index(c: dict[str, Any]) -> tuple[str, dict[str, Any] | str]:
         tmp = tempfile.mkdtemp(prefix="conformance-")

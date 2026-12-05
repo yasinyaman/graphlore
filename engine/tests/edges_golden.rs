@@ -8999,6 +8999,11 @@ export function loaded() {
   const r = new Repo()
   return util() + r.load() + quiet()
 }
+
+export function taken() {
+  const { make } = Repo
+  return make()
+}
 "##,
             ),
             (
@@ -9030,6 +9035,7 @@ function quiet() {
         e("app_a_repo_make_inner_read", "calls", "app_a_repo_secret"),
         e("app_a_loaded", "calls", "app_a_repo_constructor_load"),
         e("app_a_loaded", "calls", "app_c_util"),
+        e("app_a_taken", "calls", "app_a_repo_make"),
         e("app_a_pattern", "references", "app_a_fallback"),
         e("app_a_defaults", "references", "app_a_fallback"),
     ] {
