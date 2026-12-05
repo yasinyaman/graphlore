@@ -1771,6 +1771,38 @@ SECTIONS["cpp"] = [
     *((sec, "no rule") for sec in _CPP_NO_RULE),
 ]
 
+# ISO C has no text in a repository: its clauses by number (C23, N3220), read
+# through clang's Sema where it handles C and the C++ draft's Annex C
+# ([diff.iso]: every place C binds a name otherwise than C++)
+_C_SECTIONS = {
+    "scopes": (
+        "C 6.2.1 Scopes of identifiers", "C 6.2.2 Linkages of identifiers", "C 6.2.3 Name spaces of identifiers",
+        "C 6.7 Declarations", "C 6.7.2.3 Tags", "C 6.7.8 Type definitions", "C 6.8.2 Compound statement",
+        "C 6.8.4 Selection statements", "C 6.8.5 Iteration statements", "C 6.9 External definitions",
+        "C 6.9.1 Function definitions", "C 6.9.2 External object definitions", "[diff.basic]",
+        "clang SemaLookup.cpp (C)", "clang SemaDecl.cpp (C)", "clang IdentifierResolver.cpp",
+    ),
+    "members": (
+        "C 6.5.1 Primary expressions", "C 6.5.2.2 Function calls", "C 6.5.2.3 Structure and union members",
+        "C 6.7.2.1 Structure and union specifiers", "C 6.7.2.2 Enumeration specifiers",
+        "C 6.7.6.3 Function declarators", "C 6.7.10 Initialization", "C 6.10.1 Conditional inclusion",
+        "C 6.10.2 Source file inclusion", "C 6.10.5 Macro replacement", "[diff.expr]", "[diff.dcl]",
+        "[diff.class]", "[diff.cpp]", "clang SemaExpr.cpp (C)", "clang SemaExprMember.cpp (C)",
+    ),
+}
+_C_NO_RULE = {
+    **dict.fromkeys(("C 6.4 Lexical elements", "C 6.2.5 Types", "C 6.2.6 Representations of types",
+                     "C 6.2.7 Compatible type and composite type", "C 6.3 Conversions",
+                     "C 6.6 Constant expressions", "C 6.7.3 Type qualifiers", "C 6.7.4 Function specifiers",
+                     "C 6.7.5 Alignment specifier", "C 6.7.13 Attributes", "C 6.8.6 Jump statements",
+                     "C 6.10.9 Pragma directive"),
+                    "a type, a conversion, a specifier or a token: what a declaration means, not which one a name names"),
+}
+SECTIONS["c"] = [
+    *((sec, group) for group, secs in _C_SECTIONS.items() for sec in secs),
+    *((sec, "no rule") for sec in _C_NO_RULE),
+]
+
 def _rb(page: str, *heads: str) -> tuple[str, ...]:
     return tuple(f"syntax {page}.rdoc '{h}'" for h in heads)
 
@@ -11973,6 +12005,7 @@ NO_RULE["swift"] = dict(_SW_NO_RULE)
 NO_RULE["scala"] = dict(_SC_NO_RULE)
 NO_RULE["javascript"] = dict(_JS_NO_RULE)
 NO_RULE["cpp"] = dict(_CPP_NO_RULE)
+NO_RULE["c"] = dict(_C_NO_RULE)
 NO_RULE["ruby"] = dict(_RB_NO_RULE)
 NO_RULE["php"] = dict(_PHP_NO_RULE)
 

@@ -121,7 +121,8 @@ def check(lang: str, root: Path, version: str | None = None) -> tuple[int, str]:
         return sh(["cargo", "check", "--offline", "--quiet", "--all-targets"], root,
                   {"CARGO_TARGET_DIR": str(root / "target"), "RUSTFLAGS": "-A warnings"})
     if lang == "c":
-        std = [f"-std=c{version}"] if version else []
+        # gcc before 14 knows C23 only as c2x (which gcc 14 still takes)
+        std = [f"-std=c{ {'23': '2x'}.get(version, version)}"] if version else []
         return sh(["gcc", *std, "-fsyntax-only", "-w", *files(root, ".c")], root)
     if lang == "cpp":
         return sh(["g++", f"-std=c++{version or 20}", "-fsyntax-only", "-w",
