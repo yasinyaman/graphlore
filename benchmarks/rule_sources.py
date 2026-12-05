@@ -106,6 +106,7 @@ SOURCES: dict[str, list[tuple[str, list[str], dict[str, str]]]] = {
         ("llvm/llvm-project", ["clang/lib/Sema", "clang/include/clang/Basic"],
          {"binder": "clang/lib/Sema/SemaLookup.cpp", "members": "clang/lib/Sema/SemaOverload.cpp",
           "versions": "clang/include/clang/Basic/LangStandards.def"}),
+        ("cplusplus/draft", ["source"], {"spec": "source/basic.tex"}),
     ],
     "ruby": [
         ("ruby/ruby", ["doc"],

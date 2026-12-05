@@ -1678,6 +1678,99 @@ SECTIONS["javascript"] = [
     *((sec, "no rule") for sec in _JS_NO_RULE),
 ]
 
+def _cx(*labels: str) -> tuple[str, ...]:
+    return tuple(f"[{lab}]" for lab in labels)
+
+
+# cplusplus/draft source/*.tex (a clause by its stable label, `\rSec2[label]`)
+# and clang's Sema (llvm/llvm-project clang/lib/Sema)
+_CPP_SECTIONS = {
+    "scopes": (
+        *_cx("basic.scope.scope", "basic.scope.pdecl", "basic.scope.block", "basic.scope.param",
+             "basic.scope.lambda", "basic.scope.namespace", "basic.scope.class", "basic.scope.enum",
+             "basic.scope.temp", "basic.lookup.general", "class.member.lookup", "basic.lookup.unqual",
+             "basic.lookup.argdep", "basic.lookup.qual.general", "namespace.qual", "basic.lookup.elab",
+             "basic.lookup.udir", "basic.link", "stmt.block", "stmt.select.general", "stmt.if", "stmt.switch",
+             "stmt.iter.general", "stmt.for", "stmt.ranged", "stmt.dcl", "stmt.ambig"),
+        "clang SemaLookup.cpp", "clang SemaCXXScopeSpec.cpp",
+    ),
+    "declarations": (
+        *_cx("basic.namespace.general", "namespace.def.general", "namespace.unnamed", "namespace.alias",
+             "namespace.udir", "namespace.udecl", "dcl.typedef", "dcl.friend", "dcl.type.simple",
+             "dcl.type.elab", "dcl.type.decltype", "dcl.spec.auto.general", "dcl.type.auto.deduct",
+             "dcl.type.class.deduct", "dcl.ambig.res", "dcl.meaning.general", "dcl.fct", "dcl.fct.default",
+             "dcl.struct.bind", "dcl.enum", "enum.udecl", "dcl.link", "dcl.stc", "module.unit",
+             "module.interface", "module.import"),
+        "clang SemaDecl.cpp",
+    ),
+    "classes": (
+        *_cx("class.name", "class.mem.general", "class.mfct", "class.mfct.non.static", "class.ctor.general",
+             "class.conv.ctor", "class.conv.fct", "class.static.general", "class.static.mfct",
+             "class.static.data", "class.nest", "class.mem.ambig", "class.union.anon", "class.local",
+             "class.derived.general", "class.mi", "class.virtual", "class.friend", "class.access.nest",
+             "class.base.init", "class.inhctor.init", "class.compare.default", "class.eq", "class.spaceship",
+             "class.compare.secondary"),
+        "clang SemaDeclCXX.cpp", "clang SemaExprMember.cpp",
+    ),
+    "overloading": (
+        *_cx("over.match.general", "over.match.funcs.general", "over.call.func", "over.call.object",
+             "over.match.oper", "over.match.ctor", "over.match.conv", "over.match.list",
+             "over.match.class.deduct", "over.match.viable", "over.match.best.general", "over.ics.scs",
+             "over.ics.user", "over.ics.ref", "over.ics.list", "over.ics.rank", "over.over", "over.oper.general",
+             "over.unary", "over.binary.general", "over.assign", "over.call", "over.sub", "over.ref",
+             "over.inc.general", "over.literal"),
+        "clang SemaOverload.cpp",
+    ),
+    "templates": (
+        *_cx("temp.param", "temp.names", "temp.arg.general", "temp.arg.type", "temp.arg.template",
+             "temp.constr.decl", "temp.class.general", "temp.mem.func", "temp.deduct.guide", "temp.mem.class",
+             "temp.mem", "temp.variadic", "temp.friend", "temp.spec.partial.general", "temp.spec.partial.match",
+             "temp.spec.partial.member", "temp.fct.general", "temp.over.link", "temp.func.order", "temp.alias",
+             "temp.concept", "temp.res.general", "temp.local", "temp.dep.general", "temp.dep.type",
+             "temp.dep.expr", "temp.dep.res", "temp.dep.candidate", "temp.expl.spec", "temp.arg.explicit",
+             "temp.deduct.call", "temp.deduct.type", "temp.over"),
+        "clang SemaTemplate.cpp", "clang SemaTemplateDeduction.cpp",
+    ),
+    "expressions": (
+        *_cx("expr.prim.this", "expr.prim.id.general", "expr.prim.id.unqual", "expr.prim.id.qual",
+             "expr.prim.id.dtor", "expr.prim.lambda.general", "expr.prim.lambda.closure",
+             "expr.prim.lambda.capture", "expr.prim.req.general", "expr.sub", "expr.call", "expr.type.conv",
+             "expr.ref", "expr.post.incr", "expr.dynamic.cast", "expr.typeid", "expr.static.cast",
+             "expr.reinterpret.cast", "expr.const.cast", "expr.unary.op", "expr.pre.incr", "expr.await",
+             "expr.sizeof", "expr.new", "expr.delete", "expr.cast", "expr.mptr.oper", "expr.add", "expr.rel",
+             "expr.eq", "expr.cond", "expr.assign", "expr.throw", "stmt.return"),
+        "clang SemaExpr.cpp",
+    ),
+}
+_CPP_NO_RULE = {
+    **dict.fromkeys(_cx("basic.pre", "basic.def", "basic.def.odr", "basic.scope.contract", "class.prop",
+                        "class.bit", "class.free", "class.default.ctor", "class.copy.ctor", "class.copy.assign",
+                        "class.dtor", "class.abstract", "class.access.general", "class.access.spec",
+                        "class.access.base", "class.protected", "class.access.virt", "class.paths",
+                        "class.expl.init", "class.cdtor", "class.copy.elision"),
+                    "what a definition, an object or an access may do; it changes no binding of a name"),
+    **dict.fromkeys(_cx("dcl.fct.spec", "dcl.constexpr", "dcl.constinit", "dcl.inline", "dcl.type.cv",
+                        "dcl.ptr", "dcl.ref", "dcl.mptr", "dcl.array", "dcl.init.general", "dcl.init.aggr",
+                        "dcl.init.string", "dcl.init.ref", "dcl.init.list", "dcl.fct.def.general",
+                        "dcl.fct.def.default", "dcl.fct.def.delete", "dcl.fct.def.coroutine", "dcl.asm",
+                        "dcl.attr.grammar", "dcl.align", "module.global.frag", "module.private.frag",
+                        "module.context", "module.reach"),
+                    "a specifier, an initializer or a declarator's form: the name it declares is read under declarations"),
+    **dict.fromkeys(_cx("over.ics.ellipsis", "over.built", "temp.point", "temp.inst", "temp.explicit",
+                        "temp.deduct.funcaddr", "temp.deduct.conv", "temp.deduct.partial", "temp.deduct.decl",
+                        "temp.constr.normal", "temp.constr.order", "temp.type"),
+                    "instantiation and the built-in candidates: what the program means, not which declaration a name names"),
+    **dict.fromkeys(_cx("conv.general", "expr.arith.conv", "expr.prim.literal", "expr.prim.paren",
+                        "expr.prim.fold", "expr.alignof", "expr.unary.noexcept", "expr.shift", "expr.spaceship",
+                        "expr.log.and", "expr.log.or", "expr.comma", "expr.yield", "expr.const.general",
+                        "stmt.label", "stmt.expr", "stmt.while", "stmt.do", "stmt.jump.general", "stmt.goto"),
+                    "an expression or a statement that binds no name of its own"),
+}
+SECTIONS["cpp"] = [
+    *((sec, group) for group, secs in _CPP_SECTIONS.items() for sec in secs),
+    *((sec, "no rule") for sec in _CPP_NO_RULE),
+]
+
 NO_RULE: dict[str, dict[str, str]] = {
     "go": {
         "spec Introduction": "prose",
@@ -8415,6 +8508,7 @@ NO_RULE["kotlin"] = dict(_KT_NO_RULE)
 NO_RULE["swift"] = dict(_SW_NO_RULE)
 NO_RULE["scala"] = dict(_SC_NO_RULE)
 NO_RULE["javascript"] = dict(_JS_NO_RULE)
+NO_RULE["cpp"] = dict(_CPP_NO_RULE)
 
 
 def section_status(lang: str) -> list[tuple[str, str, str, int]]:
