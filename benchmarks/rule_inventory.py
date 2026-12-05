@@ -1771,6 +1771,138 @@ SECTIONS["cpp"] = [
     *((sec, "no rule") for sec in _CPP_NO_RULE),
 ]
 
+def _rb(page: str, *heads: str) -> tuple[str, ...]:
+    return tuple(f"syntax {page}.rdoc '{h}'" for h in heads)
+
+
+# ruby/ruby doc/syntax/*.rdoc (a heading each) and the VM's lookup in C
+_RB_SECTIONS = {
+    "scopes": (
+        *_rb("assignment", "Local Variable Names", "Local Variable Scope", "Local Variables and Methods",
+             "Instance Variables", "Class Variables", "Global Variables", "Assignment Methods",
+             "Abbreviated Assignment", "Implicit Array Assignment", "Multiple Assignment", "Array Decomposition"),
+        *_rb("methods", "Scope", "Array Decomposition", "Block Argument"),
+        *_rb("calling_methods", "Block Local Arguments"),
+        *_rb("control_expressions", "+for+ Loop", "+case+ Expression"),
+        *_rb("pattern_matching", "Patterns", "Variable binding", "Variable pinning",
+             "Matching non-primitive objects: +deconstruct+ and +deconstruct_keys+"),
+    ),
+    "modules": (
+        *_rb("modules_and_classes", "Module Definition", "Nesting", "Scope", "+self+", "Constants", "Methods",
+             "Visibility", "+alias+ and +undef+", "Defining a class", "Inheritance"),
+        *_rb("refinements", "Scope", "Method Lookup", "+super+", "Refinement inheritance by Module#include"),
+        *_rb("miscellaneous", "+alias+", "+undef+"),
+        "class.c Module#ancestors", "class.c rb_prepend_module", "vm_insnhelper.c vm_get_ev_const",
+        "load.c require", "vm_method.c method lookup",
+    ),
+    "calls": (
+        *_rb("calling_methods", "Receiver", "Chaining Method Calls", "Safe Navigation Operator", "Arguments",
+             "Positional Arguments", "Default Positional Arguments", "Keyword Arguments", "Block Argument",
+             "Unpacking Positional Arguments", "Unpacking Keyword Arguments", "Proc to Block Conversion",
+             "Method Lookup"),
+        *_rb("methods", "Method Names", "Return Values", "Overriding", "Arguments", "Default Values",
+             "Keyword Arguments", "Argument Forwarding"),
+        *_rb("operators", "Operator Behavior"),
+    ),
+}
+_RB_NO_RULE = {
+    **dict.fromkeys(("syntax comments.rdoc", "syntax keywords.rdoc", "syntax layout.rdoc", "syntax literals.rdoc",
+                     "syntax precedence.rdoc", "syntax exceptions.rdoc"),
+                    "tokens, layout and literals: what a name is spelled with"),
+    **dict.fromkeys(_rb("control_expressions", "+if+ Expression", "Ternary if", "+unless+ Expression",
+                        "Modifier +if+ and +unless+", "+while+ Loop", "+until+ Loop", "Modifier +while+ and +until+",
+                        "+break+ Statement", "+next+ Statement", "+redo+ Statement", "Modifier Statements",
+                        "Flip-Flop", "throw/catch"),
+                    "control flow: the names in it follow Local Variable Scope"),
+    **dict.fromkeys(_rb("miscellaneous", "Ending an Expression", "Indentation", "+defined?+", "+BEGIN+ and +END+"),
+                    "an expression that binds no name"),
+    **dict.fromkeys(_rb("operators", "Logical Operators"), "the built-in operators of the core types"),
+    **dict.fromkeys(_rb("pattern_matching", "Guard clauses", "Appendix A. Pattern syntax",
+                        "Appendix B. Some undefined behavior examples"), "syntax, or behavior the language leaves open"),
+    **dict.fromkeys(_rb("methods", "Exception Handling"), "what a method does when it runs"),
+    **dict.fromkeys(_rb("assignment", "Local Variables and eval"), "eval: no static answer"),
+    **dict.fromkeys(_rb("refinements", "Methods Introspection", "Further Reading"), "reflection, and pointers to elsewhere"),
+}
+SECTIONS["ruby"] = [
+    *((sec, group) for group, secs in _RB_SECTIONS.items() for sec in secs),
+    *((sec, "no rule") for sec in _RB_NO_RULE),
+]
+
+
+def _ph(page: str, *heads: str) -> tuple[str, ...]:
+    return tuple(f"{page} '{h}'" for h in heads)
+
+
+# php/php-langspec spec/*.md (a heading each), and php-src's compiler
+# (Zend/zend_compile.c, zend_inheritance.c) with its tests of what the
+# specification predates (Zend/tests/<feature>/)
+_PHP_SECTIONS = {
+    "scopes": (
+        *_ph("04-basic-concepts", "Scope", "Storage Duration"),
+        *_ph("07-variables", "Kinds of Variables", "Constants", "Local Variables", "Function Statics",
+             "Global Variables", "Instance Properties", "Static Properties", "Class and Interface Constants"),
+        *_ph("06-constants", "Context-Dependent Constants", "User-Defined Constants"),
+        *_ph("11-statements", "The `foreach` Statement", "The `try` Statement", "The `unset` Statement"),
+        *_ph("10-expressions", "Simple Variable", "Anonymous Function Creation", "list intrinsic",
+             "byRef Assignment", "Script Inclusion Operators", "The `include` Operator", "The `require` Operator",
+             "The `require_once` Operator"),
+        *_ph("13-functions", "Anonymous Functions", "Variable Functions"),
+        "zend tests arrow_functions", "zend tests closures", "zend tests static_variables",
+    ),
+    "namespaces": (
+        *_ph("18-namespaces", "Defining Namespaces", "Namespace Use Declarations", "Name Lookup"),
+        "zend_compile.c zend_resolve_class_name", "zend_compile.c zend_resolve_function_name",
+        "zend_compile.c zend_resolve_const_name", "zend tests namespaces", "zend tests group_use",
+        "zend tests use_function", "zend tests use_const", "zend tests class_name",
+    ),
+    "classes": (
+        *_ph("14-classes", "Class Declarations", "Class Members", "Dynamic Members", "Constants", "Properties",
+             "Methods", "Constructors", "Inheritance", "Method `__call`", "Method `__callStatic`",
+             "Method `__get`", "Method `__invoke`", "Method `__set`", "Method `__toString`"),
+        *_ph("15-interfaces", "Interface Declarations", "Interface Members"),
+        *_ph("16-traits", "Trait Declarations", "Trait Uses"),
+        "zend_inheritance.c", "zend tests traits", "zend tests enum", "zend tests ctor_promotion",
+        "zend tests readonly_props", "zend tests property_hooks", "zend tests lsb", "zend tests anon",
+        "zend tests interfaces", "zend tests inheritance",
+    ),
+    "expressions": (
+        *_ph("10-expressions", "Constant Access Expression", "The `new` Operator", "Subscript Operator",
+             "Function Call Operator", "Member Access Operator", "Member Call Operator",
+             "Scope-Resolution Operator", "The `clone` Operator", "`instanceof` Operator", "Coalesce Operator",
+             "Conditional Operator", "Simple Assignment", "Compound Assignment"),
+        *_ph("13-functions", "Function Calls", "Function Definitions"),
+        "zend tests nullsafe_operator", "zend tests first_class_callable", "zend tests named_params",
+        "zend tests match", "zend tests attributes", "zend tests dynamic_call", "zend tests return_types",
+        "zend tests type_declarations",
+    ),
+}
+_PHP_NO_RULE = {
+    **dict.fromkeys(("01-introduction", "02-conformance", "03-terms-and-definitions", "09-lexical-structure",
+                     "19-grammar", "20-bibliography", "05-types", "08-conversions", "12-arrays",
+                     "17-exception-handling"),
+                    "prose, tokens, grammar, values and conversions: no name of the project is bound"),
+    **dict.fromkeys(_ph("04-basic-concepts", "Program Structure", "Program Start-Up", "Program Termination",
+                        "__halt_compiler", "The Memory Model", "Argument Passing", "Value Returning",
+                        "Cloning objects"),
+                    "how a program runs and what values do"),
+    **dict.fromkeys(_ph("11-statements", "Compound Statements", "Labeled Statements", "Expression Statements",
+                        "The `if` Statement", "The `switch` Statement", "The `while` Statement", "The `do` Statement",
+                        "The `for` Statement", "The `goto` Statement", "The `continue` Statement",
+                        "The `break` Statement", "The `return` Statement", "The `throw` Statement",
+                        "The `declare` Statement", "The `echo` Statement"),
+                    "control flow: the names in it follow the function's scope"),
+    **dict.fromkeys(_ph("14-classes", "Destructors", "Method `__clone`", "Method `__debugInfo`", "Method `__isset`",
+                        "Method `__set_state`", "Method `__sleep`", "Method `__unset`", "Method `__wakeup`",
+                        "Serialization", "Predefined Classes", "Predefined Error Classes"),
+                    "run-time hooks and the library's own classes"),
+    **dict.fromkeys(_ph("15-interfaces", "Predefined Interfaces"), "the library's own interfaces"),
+    **dict.fromkeys(_ph("13-functions", "Return typing", "Type check modes"), "checks of values at run time"),
+}
+SECTIONS["php"] = [
+    *((sec, group) for group, secs in _PHP_SECTIONS.items() for sec in secs),
+    *((sec, "no rule") for sec in _PHP_NO_RULE),
+]
+
 NO_RULE: dict[str, dict[str, str]] = {
     "go": {
         "spec Introduction": "prose",
@@ -8509,6 +8641,8 @@ NO_RULE["swift"] = dict(_SW_NO_RULE)
 NO_RULE["scala"] = dict(_SC_NO_RULE)
 NO_RULE["javascript"] = dict(_JS_NO_RULE)
 NO_RULE["cpp"] = dict(_CPP_NO_RULE)
+NO_RULE["ruby"] = dict(_RB_NO_RULE)
+NO_RULE["php"] = dict(_PHP_NO_RULE)
 
 
 def section_status(lang: str) -> list[tuple[str, str, str, int]]:
