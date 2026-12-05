@@ -396,10 +396,9 @@ def _instructions(active: set[str] | frozenset[str] | None = None) -> str:
         "graphlore_tests_for")]
     if node_tools:
         lines.append(
-            f"Node-centric tools ({', '.join(node_tools)}) also read the calls graphlore "
-            "resolves from the source — `mod.func()` through an imported module — which "
-            "graph.json lacks; an empty answer from them means no edge was indexed, not "
-            "that the code has none."
+            f"Node-centric tools ({', '.join(node_tools)}) read the graph's edges, plus "
+            "the ones a SCIP index of the project confirms or adds when it has one; an "
+            "empty answer from them means no edge was indexed, not that the code has none."
         )
     if config.PROJECT_FROM_CLIENT and _has(active, "graphlore_project"):
         lines.append(
@@ -3852,9 +3851,8 @@ def graphlore_neighbors(
 ) -> str:
     """List the direct (1-hop) neighbors of a node, with relations.
 
-    Production code is listed before tests, most connected first. Includes the
-    calls and imports graphlore resolves from the source (a call through an
-    imported module, ``mod.func()``), which graph.json alone does not carry.
+    Production code is listed before tests, most connected first. Reads the
+    graph's edges, plus the ones a SCIP index of the project confirms or adds.
     A hub has more neighbors than fit a reply: past ``limit`` the result says
     how many there are (``total``) and how they split by relation (``counts``).
     Use for: one hop around one symbol. Not for: what a change reaches further
@@ -4444,9 +4442,9 @@ def graphlore_tests_for(
         production caller, or a helper / fixture in the test code (``via``).
       - ``weak``    — no call edge, only a hint: a test file that imports the
         symbol's module, or a test named after it.
-    Reads the graph's edges plus the calls graphlore resolves from the source
-    (``server.func()`` through an imported module — how most test files call the
-    code under test, and what graph.json alone does not carry).
+    Reads the graph's edges (a call through an imported module,
+    ``server.func()``, is one: how most test files call the code under test),
+    plus the ones a SCIP index of the project confirms or adds.
 
     An empty ``direct`` means no call edge was indexed, not that the symbol is
     untested: a call through an object, a fixture or a parametrized id is invisible.
@@ -6731,8 +6729,8 @@ def graphlore_cycles(
     if isinstance(graph, str):
         return _err(graph, as_json)
     all_nodes, graph_edges = _nodes_edges(graph)
-    # A cycle that closes through `mod.func()` or `from pkg import mod` is a
-    # cycle: include the calls and imports graphlore resolves from the source.
+    # The edges as a SCIP index of the project confirms or adds them, when it
+    # has one: a cycle that closes through such an edge is a cycle.
     all_edges = _resolved(all_nodes, graph_edges).edges
     view = _scope_view(all_nodes, all_edges, scope, as_json)
     if isinstance(view, str):
@@ -6940,8 +6938,8 @@ def graphlore_unreferenced(
     view = _scope_view(all_nodes, all_edges, scope, as_json)
     if isinstance(view, str):
         return view
-    # References include the calls graphlore resolves from the source: a function
-    # only its tests call, as `server.func()`, is referenced.
+    # References include the edges a SCIP index adds: a function only its tests
+    # call, as `server.func()`, is referenced.
     found = _unreferenced(
         view.nodes, all_nodes, _resolved(all_nodes, all_edges).edges, count_test_references
     )

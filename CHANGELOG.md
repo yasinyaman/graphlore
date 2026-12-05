@@ -46,6 +46,17 @@ All notable changes to this project are documented here. The format is based on
 - **The Action's description fits the GitHub Marketplace** (`action.yml`):
   115 characters instead of 219, under the Marketplace's 125. `docs/review.md`
   pins the Action to `v0.9.0`.
+- **The benchmarks run on the native engine's graphs only.**
+  `benchmarks/polyglot.py` builds and reads `graphlore-native/` in each clone
+  (`--engine` takes `native` alone; `--setup` only fetches the pinned
+  commits), no longer counts rejected imports or calls the removed
+  `graphlore_add`, and `benchmarks/results-polyglot.json` is the baseline of
+  both sets, 45 repositories, measured with engine 0.5.82.
+  `benchmarks/multilang.py` takes its six libraries from that same corpus
+  (`--root`, the audit's pinned commits) and measures `graphlore_locate` on
+  the built-in index; it needs neither graphify nor semble.
+  `docs/benchmark.md`, `docs/benchmark-polyglot.md` and the README's
+  benchmark section are written from these runs.
 - **C#'s binding and overload rules are covered end to end** (native engine
   0.5.82): all 397 C# conformance cases hold. Member lookup now respects static
   versus instance receivers, overrides and inaccessible candidates; overloads
@@ -220,8 +231,24 @@ All notable changes to this project are documented here. The format is based on
   was matched to a definition of the name a few lines away (`var Base`), and
   its uses became edges to that. A node off the symbol's line is the member
   only when the type holds it.
+- **The server's instructions and tool descriptions no longer promise
+  read-time call resolution.** They said the node-centric tools also read
+  `mod.func()` calls resolved from the source; since that went, they read the
+  graph's edges plus what a SCIP index confirms or adds. The instructions,
+  the descriptions of `graphlore_neighbors` and `graphlore_tests_for`, the
+  skill and the documents (README, concepts, configuration, tools, review)
+  say so, and none still says a graph graphify wrote is read.
 
 ### Removed
+- **Python 3.10 is no longer supported.** graphlore needs Python 3.11 or
+  later (`requires-python = ">=3.11"`); 3.10 reached its end of life in
+  October 2026 and its dependencies no longer get fixes there: filelock, which
+  the `embed` and `semble` extras bring in through huggingface-hub, publishes
+  its security fixes (4.2.1 and later, 17 advisories) for Python 3.11 and up
+  only, so the lockfile kept the unpatched 4.1.0 for 3.10. `uv.lock` now holds
+  the patched 4.2.10 alone, CI runs on 3.11 and 3.12, and `graphlore setup codex`
+  always checks that the TOML it writes parses. The `graphlore-engine` wheel
+  is unchanged (abi3, Python 3.10+).
 - **Roadmap C: graphify compatibility is gone.** Only the native engine's
   `graphlore-out/graph.json` is read; `graphify-out/` and
   `.graphify_labels.json` are no longer discovered or migrated, and the
@@ -234,6 +261,14 @@ All notable changes to this project are documented here. The format is based on
   an import runs, but an edge whose source it cannot match is kept as
   `unclassified`; review and layer replies no longer carry rejected-import
   lists. The unused `GRAPH_REPORT.md` resource fallback was removed too.
+- **The figures measured on graphify's graphs are gone from the documents**:
+  the README's httpx token table, `docs/benchmark.md`'s "Results on httpx"
+  and its comparison with running semble and graphify separately, the
+  before / after counts of `docs/benchmark-polyglot.md`, and the four
+  hand-made report files that carried only those numbers
+  (`docs/benchmark.html`, `docs/benchmark.tr.html`, `docs/benchmark.svg`,
+  `docs/benchmark-multilang.svg`). `docs/native-engine.md` keeps its dated
+  comparison of the two engines.
 
 ## [0.9.0] - 2026-11-29
 
