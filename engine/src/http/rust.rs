@@ -4,7 +4,9 @@
 //! get(h).post(h2)).nest("/api", r)`, gated on the crate being used. Beyond
 //! it: a router a function builds is the function's (`<self>`), so `.nest
 //! ("/api", users::router())`, `.merge(other())` and actix `.configure(routes)`
-//! mount the function they call, across files.
+//! mount the function they call, across files. Rocket: `#[get("/<id>")]` in
+//! a file using rocket is a route of the handler itself, and `.mount("/api",
+//! routes![f, m::g])` puts the prefix on the handlers it lists.
 //!
 //! The requests: `reqwest::get(url)`, a client's `get(url)` / `post(url)` in a
 //! file using reqwest, `ureq::get(url)`.
@@ -67,6 +69,25 @@ fn call_parts<'t>(
     }
     let t = text(f, src);
     (t.rsplit("::").next().unwrap_or("").to_string(), None, args, f)
+}
+
+/// The handlers a Rocket `routes![index, users::show]` lists, by path.
+fn routes_listed(n: Node, src: &[u8]) -> Vec<Vec<String>> {
+    if n.kind_str() != "macro_invocation"
+        || n.by_field("macro").map(|m| text(m, src)).as_deref() != Some("routes")
+    {
+        return Vec::new();
+    }
+    let Some(tree) = kids(n).into_iter().find(|c| c.kind_str() == "token_tree") else {
+        return Vec::new();
+    };
+    let body = text(tree, src);
+    body.trim_matches(|c| matches!(c, '[' | ']' | '(' | ')' | '{' | '}'))
+        .split(',')
+        .map(str::trim)
+        .filter(|h| !h.is_empty() && h.chars().all(|c| c.is_alphanumeric() || c == '_' || c == ':'))
+        .map(|h| h.split("::").map(str::to_string).collect())
+        .collect()
 }
 
 /// A function named by path (`users::router`, `routes`): what a mount calls.
@@ -146,14 +167,18 @@ impl Reader<'_> {
                             };
                             let methods =
                                 if methods.is_empty() { vec!["ANY".to_string()] } else { methods };
+                            // (Rocket: the handler is a router of its own,
+                            // which `.mount("/p", routes![f])` puts a prefix on)
+                            let rocket = self.label == "rocket";
+                            let framework = if rocket { "rocket" } else { "actix-web" };
                             for meth in methods {
                                 self.route(
                                     name,
-                                    "actix-web",
+                                    framework,
                                     &meth,
                                     join_path(&[path]),
                                     handler.clone(),
-                                    false,
+                                    rocket,
                                 );
                             }
                         }
@@ -267,6 +292,20 @@ impl Reader<'_> {
                     self.walk(recv.unwrap(), prefix);
                     return;
                 }
+                // Rocket: rocket::build().mount("/api", routes![a, m::b])
+                "mount"
+                    if label == "rocket"
+                        && recv.is_some()
+                        && args.len() == 2
+                        && lit(args[0], src).is_some() =>
+                {
+                    let inner = join_path(&[prefix, &lit(args[0], src).unwrap_or_default()]);
+                    for handler in routes_listed(args[1], src) {
+                        self.mount(n, handler, inner.clone());
+                    }
+                    self.walk(recv.unwrap(), prefix);
+                    return;
+                }
                 "service" if recv.is_some() && !args.is_empty() => {
                     for a in &args {
                         self.walk(*a, &scope);
@@ -330,6 +369,8 @@ pub fn read(root: Node, src: &[u8], facts: &FileFacts) -> HttpFacts {
         Some("axum")
     } else if uses("actix_web") {
         Some("actix-web")
+    } else if facts.imports.iter().any(|i| i.module.split("::").next() == Some("rocket")) {
+        Some("rocket")
     } else {
         None
     };

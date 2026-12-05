@@ -505,9 +505,10 @@ _LANG_FAMILY = {
 _TEST_DIR_PARTS = frozenset({"test", "tests", "spec", "specs", "__tests__", "testing", "e2e"})
 # A camelCase or dotted name that ends in Test(s): Gradle source sets
 # (`jvmTest`, `androidTest`), .NET projects (`Foo.Tests`, `Foo.Tests.Xml`) and the
-# file convention of the JVM, .NET, PHP and Swift (`OwnerControllerTests`).
+# file convention of the JVM, .NET, PHP and Swift (`OwnerControllerTests`), and
+# a module of what tests share (`ArgumentParserTestHelpers`, `FooTestSupport`).
 # `Spec` is left out: it is a production suffix too (`TypeSpec`, `FunSpec`).
-_TEST_NAME = re.compile(r"[a-z0-9.](?:Tests?|TestCase)(?:$|\.)")
+_TEST_NAME = re.compile(r"[a-z0-9.](?:Tests?|TestCase|TestHelpers?|TestSupport|TestUtils?)(?:$|\.)")
 
 
 def _lang_family(path: str) -> str | None:
