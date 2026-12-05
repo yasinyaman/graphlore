@@ -256,6 +256,7 @@ pub fn print(facts: &FileFacts, content: u64) -> (u64, Ranks) {
             .collect::<Vec<_>>(),
         facts.example_includes.iter().map(|(n, a)| (n, r.line(*a))).collect::<Vec<_>>(),
         &facts.models,
+        &facts.orm_tables,
         &facts.runtime_props,
         &facts.request_props,
         &facts.request_aliases,

@@ -26,7 +26,25 @@ pub fn dotted_import(n: Node, path: &str, wildcard: bool, alias: Option<String>)
     f
 }
 
+/// Whether a Java declaration writes `modifier` among its modifiers.
+fn has_modifier(node: Node, modifier: &str) -> bool {
+    kids(node)
+        .into_iter()
+        .filter(|c| c.kind_str() == "modifiers")
+        .any(|m| all_kids(m).iter().any(|c| c.kind_str() == modifier))
+}
+
 impl LanguageModule for Java {
+    /// `private`: a member of its class only, which no subclass inherits
+    /// (JLS 8.2).
+    fn private_def(&self, node: Node, _src: &[u8]) -> bool {
+        has_modifier(node, "private")
+    }
+
+    fn static_def(&self, node: Node, _src: &[u8]) -> bool {
+        has_modifier(node, "static")
+    }
+
     /// `static` fields: one value the whole program shares (`final` ones are
     /// constants).
     fn state_defs<'t>(&self, n: Node<'t>, src: &[u8]) -> Vec<(Node<'t>, Node<'t>, DefKind)> {

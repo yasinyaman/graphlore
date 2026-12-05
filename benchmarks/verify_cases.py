@@ -28,7 +28,7 @@ A language with no toolchain on this machine is listed as not checked.
 That a case compiles does not say which definition a name in it reaches.
 `--binding` asks that too, where a type checker answers (Go: go/types, through
 `oracle_go.py`'s program; C#: Roslyn; Rust: rust-analyzer, `oracle_rust.py
---dump`): for each edge a case expects, the compiler must bind
+--dump`; Java: javac's tree API, `oracle_java/JavaBinder.java`): for each edge a case expects, the compiler must bind
 a use inside the source definition to the target definition; for each edge it
 says is absent, it must not. A case whose expectation the compiler contradicts
 is wrong, whatever the engine does with it. Edges that are no binding of a name
@@ -121,7 +121,8 @@ def check(lang: str, root: Path, version: str | None = None) -> tuple[int, str]:
         return sh(["cargo", "check", "--offline", "--quiet", "--all-targets"], root,
                   {"CARGO_TARGET_DIR": str(root / "target"), "RUSTFLAGS": "-A warnings"})
     if lang == "c":
-        std = [f"-std=c{version}"] if version else []
+        # gcc before 14 knows C23 only as c2x (which gcc 14 still takes)
+        std = [f"-std=c{ {'23': '2x'}.get(version, version)}"] if version else []
         return sh(["gcc", *std, "-fsyntax-only", "-w", *files(root, ".c")], root)
     if lang == "cpp":
         return sh(["g++", f"-std=c++{version or 20}", "-fsyntax-only", "-w",
@@ -142,6 +143,10 @@ def check(lang: str, root: Path, version: str | None = None) -> tuple[int, str]:
         lv = ["-language-version", version] if version else []
         return sh(["kotlinc", "-nowarn", *lv, "-d", "out", *files(root, ".kt")], root)
     if lang == "swift":
+        # (swiftc takes a language mode, `4`, `4.2`, `5` or `6`: a feature of
+        # 5.7 is checked in mode 5, of the compiler that has it)
+        if version and version not in ("4", "4.2"):
+            version = version.split(".")[0]
         mode = ["-swift-version", version] if version else []
         return sh(["swiftc", "-typecheck", "-suppress-warnings", *mode, *files(root, ".swift")], root)
     if lang == "scala":
@@ -177,13 +182,14 @@ def verify(c: dict[str, Any]) -> dict[str, Any]:
 # relations that bind no name the compiler could be asked about
 NOT_BINDINGS = {"imports", "imports_from", "re_exports", "contains", "method", "defines",
                 "case_of", "dispatches_to", "couples_with", "documents", "handles", "http_calls"}
-BINDERS = {"go", "csharp", "rust"}
+BINDERS = {"go", "csharp", "rust", "java", "python", "typescript"}
 
 
 def binder(lang: str, tmp: Path) -> list[str] | None:
     """The command that prints a project's bindings in `oracle_go.py`'s
     shape (`file`, `line`, `expr`, `to_file`, `to_line`), built once under
-    `tmp`: go/types for Go, Roslyn for C#, rust-analyzer for Rust. None when
+    `tmp`: go/types for Go, Roslyn for C#, rust-analyzer for Rust, scip-python for Python,
+    scip-typescript for TypeScript. None when
     it cannot be built."""
     if lang == "go":
         import oracle_go
@@ -200,6 +206,16 @@ def binder(lang: str, tmp: Path) -> list[str] | None:
                                env={**os.environ, "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1"})
         dll = tool / "out" / "oracle.dll"
         return ["dotnet", str(dll)] if built.returncode == 0 and dll.exists() else None
+    if lang == "java":
+        import shutil
+        if shutil.which("java") is None:
+            return None
+        return ["java", str(Path(__file__).resolve().parent / "oracle_java" / "JavaBinder.java")]
+    if lang in ("python", "typescript"):
+        import shutil
+        if shutil.which("scip-python" if lang == "python" else "scip-typescript") is None:
+            return None
+        return [sys.executable, str(Path(__file__).resolve().parent / "oracle_scip.py"), "--dump"]
     if lang == "rust":
         import shutil
         if shutil.which("rust-analyzer") is None:
@@ -298,7 +314,10 @@ def binding(c: dict[str, Any], tool: Path | list[str]) -> dict[str, Any]:
         srcs = {id(n) for n in nodes if conformance._matches(n, src) and n.get("type") != "external"}
         wanted = [n for n in nodes if conformance._matches(n, dst) and n.get("type") != "external"]
         dsts = [_span(n) for n in wanted]
-        impls = [_span(m) for n in wanted for m in dispatched.get(id(n), [])]
+        # (only rust-analyzer names the implementation for the trait's
+        # method; Roslyn and go/types name the member the call is bound to, so
+        # an override does not stand for the base member it overrides)
+        impls = [_span(m) for n in wanted for m in dispatched.get(id(n), [])] if c["lang"] == "rust" else []
         if not srcs or not dsts or not all(d[1] for d in dsts):
             return None
         names = {d[4] for d in dsts}

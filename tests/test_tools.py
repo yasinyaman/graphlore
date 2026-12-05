@@ -8669,11 +8669,15 @@ def test_test_paths_of_gradle_dotnet_and_ruby():
     assert is_test("src/owner/OwnerControllerTests.java")
     assert is_test("examples/client_spec.rb")
     assert is_test("test/structures_tests.cpp")
+    assert is_test("Sources/ArgumentParserTestHelpers/TestHelpers.swift")  # test support
+    assert is_test("Sources/NetworkTestSupport/Stub.swift")
+    assert is_test("src/fooTestUtils.ts")
     # production names that only look close
     assert not is_test("kotlinpoet/src/jvmMain/kotlin/com/squareup/TypeSpec.kt")
     assert not is_test("src/main/java/app/Latest.java")
     assert not is_test("src/main/java/app/Contest.java")
     assert not is_test("src/attestation/verify.go")
+    assert not is_test("Sources/App/TestHelpersView.swift")
 
 
 def test_test_definitions_of_go_benchmarks_and_xunit_classes():
@@ -8950,22 +8954,21 @@ def test_extractors_say_which_source_files_they_did_not_read(tmp_path, monkeypat
     _skip_without_treesitter()
     (tmp_path / "app.py").write_text("import os\n", encoding="utf-8")
     (tmp_path / "main.lua").write_text("local x = require('x')\n", encoding="utf-8")
-    (tmp_path / "App.swift").write_text("import Foundation\n", encoding="utf-8")
+    (tmp_path / "app.c").write_text("#include <stdio.h>\n", encoding="utf-8")
 
     def hub(name):
         return {"id": name, "label": name, "source_file": name, "source_location": "L1"}
 
     _write_graph(tmp_path, {
-        "nodes": [hub("app.py"), hub("main.lua"), hub("util.lua"), hub("App.swift"),
+        "nodes": [hub("app.py"), hub("main.lua"), hub("util.lua"), hub("app.c"),
                   {"id": "doc", "label": "README.md", "source_file": "README.md"}],
         "edges": [],
     })
     server._GRAPH_CACHE.clear()
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
-    # Lua has no extractor of either kind; Swift has a package-API reader only
+    # Lua has no extractor of either kind; C has both (routes since CivetWeb, Ulfius, …)
     assert json.loads(server.graphlore_package_apis(as_json=True))["not_read"] == {".lua": 2}
-    assert json.loads(server.graphlore_routes(as_json=True))["not_read"] == {
-        ".lua": 2, ".swift": 1}
+    assert json.loads(server.graphlore_routes(as_json=True))["not_read"] == {".lua": 2}
     assert "Not read — no extractor for these source files: 2 .lua." \
         in server.graphlore_package_apis()
 
@@ -9530,7 +9533,96 @@ def test_routes_rust_axum_and_actix():
         ("actix-web", "GET", "/hello/{name}", "greet"),
         ("actix-web", "POST", "/api/users", "register")]
     assert _routes_of("c.rs", "fn f() { router.route(\"/x\", get(h)); }\n") == []   # no crate
+    # Rocket: a verb attribute in a file that uses rocket (and not in one of
+    # another crate whose name starts the same)
+    assert _routes_of("d.rs", (
+        "use rocket::{get, post};\n#[get(\"/users/<id>\")]\npub fn show(id: u32) {}\n"
+        "#[post(\"/users\", data = \"<body>\")]\npub fn create(body: String) {}\n")) == [
+        ("rocket", "GET", "/users/<id>", "show"), ("rocket", "POST", "/users", "create")]
+    assert _routes_of("e.rs", "use rocket_lib::get;\n#[get(\"/x\")]\nfn f() {}\n") == []
 
+
+def test_routes_swift_vapor():
+    _skip_without_treesitter()
+    assert _routes_of("Sources/App/routes.swift", (
+        "import Vapor\n\nfunc routes(_ app: Application) throws {\n"
+        "    app.get(\"hello\", \":name\") { req in \"hi\" }\n"
+        "    let api = app.grouped(\"api\")\n    api.post(\"login\", use: login)\n"
+        "    api.group(\"admin\") { admin in\n"
+        "        admin.delete(\"cache\", use: clearCache)\n    }\n"
+        "    app.on(.PATCH, \"x\", \":id\", use: patchIt)\n}\n")) == [
+        ("vapor", "GET", "/hello/:name", "<inline>"), ("vapor", "POST", "/api/login", "login"),
+        ("vapor", "DELETE", "/api/admin/cache", "clearCache"),
+        ("vapor", "PATCH", "/x/:id", "patchIt")]
+    # no Vapor imported: no route
+    assert _routes_of("a.swift", "import Foundation\nfunc f() { app.get(\"x\") { } }\n") == []
+
+
+def test_routes_scala_cask_and_http4s():
+    _skip_without_treesitter()
+    assert _routes_of("App.scala", (
+        "object App extends cask.MainRoutes {\n  @cask.get(\"/hello/:name\")\n"
+        "  def hello(name: String) = s\"hi $name\"\n"
+        "  @cask.route(\"/items\", methods = Seq(\"get\", \"post\"))\n"
+        "  def items(request: cask.Request) = \"x\"\n}\n")) == [
+        ("cask", "GET", "/hello/:name", "hello"), ("cask", "GET", "/items", "items"),
+        ("cask", "POST", "/items", "items")]
+    assert _routes_of("Users.scala", (
+        "import org.http4s._\nobject Users {\n  val routes = HttpRoutes.of[IO] {\n"
+        "    case GET -> Root / \"users\" / IntVar(id) => Ok(\"x\")\n"
+        "    case req @ POST -> Root / \"users\" => create(req)\n  }\n}\n")) == [
+        ("http4s", "GET", "/users/{id}", "<inline>"), ("http4s", "POST", "/users", "create")]
+    # no http4s imported: a pattern of the same shape is no route
+    assert _routes_of("B.scala", "object B { x match { case GET -> Root => 1 } }\n") == []
+
+
+def test_routes_cpp_httplib_crow_and_drogon():
+    _skip_without_treesitter()
+    assert _routes_of("src/server.cpp", (
+        "#include \"httplib.h\"\nint main() {\n  httplib::Server svr;\n"
+        "  svr.Get(\"/hi\", [](const httplib::Request&, httplib::Response& res) {});\n"
+        "  svr.Post(\"/users/:id\", handle_user);\n"
+        "  httplib::Client cli(\"http://localhost:8080\");\n  cli.Post(\"/hi\", body);\n}\n")) == [
+        ("httplib", "GET", "/hi", "<inline>"), ("httplib", "POST", "/users/:id", "handle_user")]
+    assert _routes_of("src/app.cpp", (
+        "#include \"crow.h\"\n#include <drogon/drogon.h>\nvoid setup(crow::SimpleApp& app) {\n"
+        "  CROW_ROUTE(app, \"/add/<int>\")([](int a) { return a; });\n"
+        "  CROW_ROUTE(app, \"/json\").methods(\"POST\"_method)(create_json);\n"
+        "  drogon::app().registerHandler(\"/t?u={name}\", [](auto req) {}, {Get, Post});\n"
+        "}\n")) == [
+        ("crow", "GET", "/add/<int>", "<inline>"), ("crow", "POST", "/json", "create_json"),
+        ("drogon", "GET", "/t", "<inline>"), ("drogon", "POST", "/t", "<inline>")]
+    # no framework header included: a call of the same shape is no route
+    assert _routes_of("src/other.cpp", "#include \"store.h\"\nvoid f(Store s) "
+                      "{ s.Get(\"/x\", [](int) {}); }\n") == []
+
+
+
+def test_routes_c_civetweb_ulfius_mongoose_and_onion():
+    _skip_without_treesitter()
+    assert _routes_of("src/server.c", (
+        "#include \"civetweb.h\"\n#include <ulfius.h>\n#define PREFIX \"/api/v1\"\n"
+        "void start(struct mg_context *ctx, struct _u_instance *i) {\n"
+        "  mg_set_request_handler(ctx, \"/api/items\", list_items, 0);\n"
+        "  ulfius_add_endpoint_by_val(i, \"GET\", PREFIX, \"/users/:id\", 0, &get_user, NULL);\n"
+        "}\n")) == [
+        ("civetweb", "ANY", "/api/items", "list_items"),
+        ("ulfius", "GET", "/api/v1/users/:id", "get_user")]
+    # Mongoose: the function testing the URI handles the route
+    assert _routes_of("src/mg.c", (
+        "#include \"mongoose.h\"\nstatic void ev(struct mg_connection *c, int e, void *d) {\n"
+        "  struct mg_http_message *hm = d;\n"
+        "  if (mg_match(hm->uri, mg_str(\"/api/stats\"), NULL)) {}\n"
+        "  else if (mg_http_match_uri(hm, \"/api/health\")) {}\n}\n")) == [
+        ("mongoose", "ANY", "/api/stats", "ev"), ("mongoose", "ANY", "/api/health", "ev")]
+    # libonion: an anchored literal is a path, a regular expression is not read
+    assert _routes_of("src/on.c", (
+        "#include <onion/onion.h>\nvoid wire(onion_url *u) {\n"
+        "  onion_url_add(u, \"^about$\", page);\n  onion_url_add(u, \"^static/(.*)\", page);\n}\n"
+    )) == [("onion", "ANY", "/about", "page")]
+    # no framework header included: a call of the same shape is no route
+    assert _routes_of("src/other.c", "#include \"store.h\"\nvoid f(void *c) "
+                      "{ mg_set_request_handler(c, \"/x\", h, 0); }\n") == []
 
 def test_routes_ruby_rails_and_sinatra():
     _skip_without_treesitter()

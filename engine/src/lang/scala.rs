@@ -16,6 +16,15 @@ use crate::refs::{import, path_of};
 pub struct Scala;
 
 impl LanguageModule for Scala {
+    /// `private` (not `private[p]`, which its package sees).
+    fn private_def(&self, node: Node, src: &[u8]) -> bool {
+        kids(node).into_iter().filter(|c| c.kind_str() == "modifiers").any(|m| {
+            kids(m)
+                .into_iter()
+                .any(|a| a.kind_str() == "access_modifier" && text(a, src).trim() == "private")
+        })
+    }
+
     /// `var` / `val` at the top level or in an `object` (one shared instance).
     fn state_defs<'t>(&self, n: Node<'t>, _src: &[u8]) -> Vec<(Node<'t>, Node<'t>, DefKind)> {
         let kind = match n.kind_str() {
@@ -59,6 +68,12 @@ impl LanguageModule for Scala {
                 paths.push(String::new());
             }
         }
+        // (`_root_.p` is the top-level package p: imports name nothing else)
+        for p in &mut paths {
+            if let Some(rest) = p.strip_prefix("_root_.") {
+                *p = rest.to_string();
+            }
+        }
         let base = paths.pop().unwrap_or_default();
         let mut out: Vec<ImportFact> = paths
             .into_iter()
@@ -68,9 +83,29 @@ impl LanguageModule for Scala {
         let mut selectors = false;
         for c in kids(n) {
             match c.kind_str() {
+                // (`import p.given` brings the givens, whose names are no
+                // names of the scope: spec 4 'Given Imports')
+                "namespace_wildcard" if text(c, src).starts_with("given") => selectors = true,
                 "namespace_wildcard" => {
                     out.push(import(n, ImportForm::Wildcard, base.clone()));
                     selectors = true;
+                }
+                // `import p.X as Y`, `import p as q` (a package by another name)
+                "as_renamed_identifier" => {
+                    selectors = true;
+                    let name = c.by_field("name").map(|x| text(x, src));
+                    let alias = c.by_field("alias").map(|x| text(x, src));
+                    if let Some(name) = name {
+                        if base.is_empty() {
+                            let mut f = import(n, ImportForm::Module, name);
+                            f.alias = alias;
+                            out.push(f);
+                        } else {
+                            let mut f = import(n, ImportForm::From, base.clone());
+                            f.names.push((name, alias));
+                            out.push(f);
+                        }
+                    }
                 }
                 "namespace_selectors" => {
                     selectors = true;
@@ -85,6 +120,7 @@ impl LanguageModule for Scala {
                                     f.names.push((name, alias));
                                 }
                             }
+                            "namespace_wildcard" if text(s, src).starts_with("given") => {}
                             "namespace_wildcard" => {
                                 out.push(import(n, ImportForm::Wildcard, base.clone()))
                             }
@@ -98,6 +134,11 @@ impl LanguageModule for Scala {
         }
         if !selectors && !base.is_empty() {
             out.push(dotted_import(n, &base, false, None));
+        }
+        if let Some(scope) = import_scope(n) {
+            for f in &mut out {
+                f.scope = Some(scope);
+            }
         }
         Some(out)
     }
@@ -123,5 +164,34 @@ impl LanguageModule for Scala {
             }
         }
         out
+    }
+}
+
+/// Where an import is in force when that is not the whole file: from the end
+/// of the clause to the end of the block or template body it is written in,
+/// or, at the top of a unit, to the end of the unit when a definition comes
+/// before it (spec 4 'Non-given Imports': the scope of an import starts
+/// immediately after the clause and extends to the end of the enclosing
+/// block, template, package clause or compilation unit).
+fn import_scope(n: Node) -> Option<(usize, usize)> {
+    let p = n.parent()?;
+    match p.kind_str() {
+        "block" | "template_body" | "indented_block" | "indented_cases" | "case_block" => {
+            Some((n.end_byte(), p.end_byte()))
+        }
+        "compilation_unit" | "package_clause" => {
+            let mut c = n.prev_named_sibling();
+            while let Some(x) = c {
+                if !matches!(
+                    x.kind_str(),
+                    "import_declaration" | "package_clause" | "comment" | "block_comment"
+                ) {
+                    return Some((n.end_byte(), p.end_byte()));
+                }
+                c = x.prev_named_sibling();
+            }
+            None
+        }
+        _ => None,
     }
 }
