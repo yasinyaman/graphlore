@@ -7868,6 +7868,7 @@ class _PackageUses(NamedTuple):
     pkg_paths: dict[str, set[str]]            # package -> the qualified paths written
     sym_files: dict[str, dict[str, set[str]]]  # package -> name -> the files that use it
     skipped: set[str]                         # packages that are the project's own
+    path_uses: dict[str, Counter[str]]        # package -> files that use each qualified path
 
     def ranked(self) -> list[str]:
         """The packages, the one most files use first."""
@@ -7880,7 +7881,7 @@ def _package_uses(view: ScopeView, nodes: list[dict]) -> _PackageUses:
     graphlore_package_apis reports and graph.html lists."""
     files = sorted({_norm_relpath(_node_file(n)) for n in view.nodes} - {""})
     first_party = _FirstParty(sorted({_norm_relpath(_node_file(n)) for n in nodes} - {""}))
-    uses = _PackageUses(files, {}, {}, {}, {}, set())
+    uses = _PackageUses(files, {}, {}, {}, {}, set(), {})
     for f in files:
         packages, symbols, paths = _api_uses_for_file(f)
         for pkg in packages:
@@ -7892,6 +7893,7 @@ def _package_uses(view: ScopeView, nodes: list[dict]) -> _PackageUses:
                 uses.pkg_syms.setdefault(pkg, set()).add(s)
                 uses.sym_files.setdefault(pkg, {}).setdefault(s, set()).add(f)
             uses.pkg_paths.setdefault(pkg, set()).update(paths.get(pkg, ()))
+            uses.path_uses.setdefault(pkg, Counter()).update(set(paths.get(pkg, ())))
     return uses
 
 
@@ -7914,8 +7916,9 @@ def graphlore_package_apis(
 
     Args:
         package: One package in detail (files per symbol). Empty -> all packages.
-        limit: Cap on packages listed, or with ``package`` on files per symbol
-            and the reply's size (the default keeps it under 35,000 characters).
+        limit: Cap on packages listed, or with ``package`` on files per symbol,
+            and on the reply's size: the default keeps it under 35,000
+            characters, cutting long symbol and path lists (most used kept).
         scope: Files to read: path prefixes / globs, "!pattern", "-tests",
             "+vendored".
     """
@@ -7928,8 +7931,8 @@ def graphlore_package_apis(
         return view
     uses = _package_uses(view, nodes)
     files, skipped = uses.files, uses.skipped
-    pkg_files, pkg_syms, pkg_paths, sym_files = (
-        uses.pkg_files, uses.pkg_syms, uses.pkg_paths, uses.sym_files)
+    pkg_files, pkg_syms, pkg_paths, sym_files, path_uses = (
+        uses.pkg_files, uses.pkg_syms, uses.pkg_paths, uses.sym_files, uses.path_uses)
 
     precise, precise_text = _precise_apis(nodes, set(files), package, limit)
 
@@ -8047,28 +8050,72 @@ def graphlore_package_apis(
 
     ranked = uses.ranked()
     shown = ranked[:max(0, limit)]
-    payload = {
-        "files_scanned": len(files),
-        "packages": [
-            {
+    not_read = _not_read(files, _API_EXTS)
+    # A package used all over a repository (zod's own name in its workspace:
+    # 44 KB of qualified paths in one row) made the list a book whatever
+    # `limit` said: each row's names and paths are cut to what most files use,
+    # the reply measured until it fits, and the row says what it left out.
+    most_used: dict[str, tuple[list[str], list[str]]] = {}
+    for p in shown:
+        used_in = sym_files.get(p, {})
+        counts = path_uses.get(p, Counter())
+        most_used[p] = (
+            sorted(pkg_syms.get(p, ()), key=lambda s: (-len(used_in.get(s, ())), s)),
+            sorted(counts, key=lambda q: (-counts[q], q)),
+        )
+
+    def listing(paths: int, names: int) -> dict[str, Any]:
+        rows: list[dict[str, Any]] = []
+        cut = 0
+        for p in shown:
+            syms, qual = most_used[p]
+            row: dict[str, Any] = {
                 "package": p,
                 "file_count": len(pkg_files[p]),
-                "symbols": sorted(pkg_syms.get(p, ())),
-                "qualified_paths": sorted(pkg_paths.get(p, ())),
+                "symbols": sorted(syms[:names]),
+                "qualified_paths": sorted(qual[:paths]),
             }
-            for p in shown
-        ],
-        "first_party_skipped": sorted(skipped),
-        "total": len(ranked),
-        "truncated": len(ranked) > len(shown),
-        "note": _API_SURFACE_NOTE,
-        "scope": view.payload(),
-    }
-    not_read = _not_read(files, _API_EXTS)
-    if not_read:
-        payload["not_read"] = not_read
-    _cut_hint(payload, "Raise limit for the rest of the `total` packages, or pass package= "
-                       "for one.")
+            if len(syms) > names or len(qual) > paths:
+                cut += 1
+                row["symbols_left_out"] = max(0, len(syms) - names)
+                row["qualified_paths_left_out"] = max(0, len(qual) - paths)
+            rows.append(row)
+        listed: dict[str, Any] = {
+            "files_scanned": len(files),
+            "packages": rows,
+            "first_party_skipped": sorted(skipped),
+            "total": len(ranked),
+            "truncated": len(ranked) > len(shown) or bool(cut),
+            "note": _API_SURFACE_NOTE,
+            "scope": view.payload(),
+        }
+        if not_read:
+            listed["not_read"] = not_read
+        hints = []
+        if len(ranked) > len(shown):
+            hints.append("Raise limit for the rest of the `total` packages, or pass package= "
+                         "for one.")
+        if cut:
+            listed["packages_cut"] = cut
+            hints.append(
+                f"{cut} package(s) list only their most used symbols and qualified paths "
+                "(symbols_left_out and qualified_paths_left_out count the rest): pass "
+                "package= for one, or narrow with scope= (a directory).")
+        _cut_hint(listed, " ".join(hints))
+        return listed
+
+    budget = _APIS_REPLY_CHARS * max(limit, 20) // 20
+    knobs = {"paths": max((len(q) for _s, q in most_used.values()), default=0),
+             "names": max((len(s) for s, _q in most_used.values()), default=0)}
+    floors = {"paths": 10, "names": 8}
+    while True:
+        payload = listing(**knobs)
+        if len(json.dumps(payload, ensure_ascii=False)) <= budget:
+            break
+        knob = next((k for k in knobs if knobs[k] > floors[k]), None)
+        if knob is None:
+            break
+        knobs[knob] = max(floors[knob], knobs[knob] // 2)
     if not ranked:
         return with_precise(
             payload,
@@ -8090,8 +8137,12 @@ def graphlore_package_apis(
                 f"  {p} — imported in {len(pkg_files[p])} file(s), no symbols visible "
                 "(surface unknown)"
             )
-    if payload["truncated"]:
+    if len(ranked) > len(shown):
         lines.append(f"  … +{len(ranked) - len(shown)} more package(s); raise `limit`.")
+    if payload.get("packages_cut"):
+        lines.append(f"  … the symbol and path lists of {payload['packages_cut']} package(s) "
+                     "are cut to fit the reply: pass package= for one, or narrow with "
+                     "scope= (a directory).")
     if skipped:
         lines.append("first-party (skipped): " + ", ".join(sorted(skipped)))
     if not_read:

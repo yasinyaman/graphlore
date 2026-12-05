@@ -270,9 +270,15 @@ times the check fired.
 time.
 
 - **`REPLY-TOO-LARGE`**: `graphlore_package_apis(limit=1)` in zod's own
-  repository is 47 KB. The one package it lists is `zod` itself, which 235 of
+  repository was 47 KB. The one package it lists is `zod` itself, which 235 of
   the repository's files import by name, and the package's
-  `qualified_paths` are listed whole (44 KB of the reply). Open.
+  `qualified_paths` were listed whole (44 KB of the reply). Fixed since the
+  run: without `package=` the reply is measured as the `package=` form is,
+  and a row's lists are cut to what most files use until it fits, the row
+  saying how many it left out (`qualified_paths_left_out`,
+  `symbols_left_out`; `packages_cut`, `truncated` and a `hint` on the reply).
+  It is 24 KB as JSON for `limit=1`, 872 of the 1,744 paths listed, and 20 KB
+  at the default `limit`. That `zod` is listed at all is item 2 below.
 - **`TEST-PATH-MISSED`**: swift-argument-parser's
   `Sources/ArgumentParserTestHelpers/`, a library of test helpers no path rule
   names; and zod's `packages/bench/memory/`, where `.describe()` is zod's own
@@ -348,8 +354,12 @@ its macros — is in
 
 1. **Routes in Scala and Swift** (Play, http4s, Akka HTTP; Vapor) and in the
    Kotlin `router { }` DSL: no reader, and the reply says so in `not_read`.
-2. **A package's `qualified_paths` are not cut to the reply limit** (the
-   `REPLY-TOO-LARGE` finding above).
+2. **A JavaScript / TypeScript workspace's own packages are not first-party.**
+   `graphlore_package_apis` leaves the project's own packages out per
+   language, and has no rule for a `package.json` name: in zod's repository
+   `zod` (`packages/zod/package.json`, taken by its neighbours as
+   `workspace:*`) is listed as an external package, 176 of the 235 files that
+   import it being its own.
 3. **Rust test helpers.** Everything inside a `#[cfg(test)]` module is test code,
    so a helper there is listed among a function's direct tests, as in the other
    languages without a naming rule.

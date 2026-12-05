@@ -739,6 +739,32 @@ All notable changes to this project are documented here. The format is based on
   project for legacy route-only files.
 
 ### Fixed
+- **`graphlore_package_apis` without `package=` fits the 35,000-character
+  reply limit.** A row listed its `symbols` and `qualified_paths` whole,
+  whatever `limit` said: 47 KB for `limit=1` in zod's own repository, where
+  235 files import `zod` by name (44 KB of it the one row's qualified paths),
+  and nothing said a list was long. The reply is now measured as the
+  `package=` form is and each row's lists are cut until it fits, the paths
+  first, keeping the ones most files use: a cut row carries
+  `symbols_left_out` and `qualified_paths_left_out`, the reply `packages_cut`,
+  `truncated` and a `hint` (pass `package=` for one, or narrow with `scope=`).
+  A larger `limit` is a larger budget, and a reply that already fit is
+  unchanged. The polyglot audit raised it as `REPLY-TOO-LARGE`.
+- **`graphlore review --fail-on cycle` no longer passes a loop closed inside a
+  group that was already cyclic.** A cycle group is a strongly connected
+  component, and the review asked only whether an import of the one loop it
+  names was on a changed line: when the change made the group larger or added
+  a second loop to it, that loop was usually the old one, the report said
+  "already there" and the gate did not fire. A group is now `introduced` when
+  the change wrote an import that lies on one of its loops: an import between
+  two of its files, of a kind its tier counts (module-level for `runtime`),
+  with every such import from the one file to the other on a changed line.
+  The loop shown goes through that import, and the report says where it is
+  written (`sites` in the JSON). An import inside a function or under
+  `if TYPE_CHECKING:` on a changed line no longer marks a runtime group
+  (it did, when it sat on the named loop), nor does a second import of a file
+  the importer already imports on an unchanged line; an import that closes a
+  runtime loop marks the runtime group, not the deferred group around it.
 - **A call the project's method cannot take, in a class with a library
   base, is the library's** (native engine; Java, Kotlin, C#): where the one
   method of the name has another number of parameters than the call writes

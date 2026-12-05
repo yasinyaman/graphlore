@@ -16,8 +16,8 @@ inputs:
     default: ""
   fail-on:
     description: >-
-      Comma-separated gates that fail the step: cycle (a runtime import cycle
-      introduced), layer (a .graphlore-layers.json rule broken on a changed
+      Comma-separated gates that fail the step: cycle (a runtime import loop
+      closed on a changed line), layer (a .graphlore-layers.json rule broken on a changed
       line), untested (a changed definition no test reaches). Empty: report only.
     required: false
     default: ""

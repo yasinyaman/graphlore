@@ -22,6 +22,12 @@ from typing import Any
 
 from . import config, engine
 from . import server as srv
+from .graph import (
+    _IMPORT_CYCLE_TIERS,
+    _is_file_hub_node,
+    _is_package_entry_of,
+    _shortest_path,
+)
 from .spans import _nodes_by_file, _spans_python, _spans_treesitter
 
 MARKER = "<!-- graphlore-review -->"
@@ -316,25 +322,64 @@ def _site_line(e: dict) -> int | None:
 
 def _import_cycles(nodes: list[dict], edges: list[dict], touched: dict[str, set[int]]
                    ) -> list[dict]:
-    """Import cycles between files that pass through a changed file. A cycle is
-    ``introduced`` when one of its imports is written on a changed line."""
+    """Import cycles between files that pass through a changed file.
+
+    A group is a strongly connected component, so an import between two of its
+    members always lies on a loop of it. It is ``introduced`` when the change
+    wrote such an import: every import of the group's tier from the one file to
+    the other is on a changed line (one on an unchanged line means the group
+    had the step before), and the two files were not already in one group of
+    the tier before (that group says so, when the import is of its kind). A
+    deferred or type-checking import on a changed line therefore never makes a
+    runtime group ``introduced``. ``path`` is then a loop through that import
+    (the shortest way back from the imported file), ``sites`` where the
+    imports that close a loop of the group are written."""
     checker = srv.ImportChecker()
     forward, _implicit = srv._module_import_adjacency(nodes, edges, checker.kind)
-    sites: dict[tuple[str, str], list[int | None]] = {}
-    for sf, tf, e, _dst, _kind in srv._file_import_edges(nodes, edges, checker.kind):
-        sites.setdefault((sf, tf), []).append(_site_line(e))
+    # (importing file, imported file) -> each import's (line, when it runs)
+    sites: dict[tuple[str, str], list[tuple[int | None, str]]] = {}
+    for sf, tf, e, dst, kind in srv._file_import_edges(nodes, edges, checker.kind):
+        if _is_file_hub_node(dst) and _is_package_entry_of(tf, sf):
+            continue                       # `forward` leaves these out too
+        sites.setdefault((sf, tf), []).append((_site_line(e), kind))
+    tiers = [tier for tier, _allowed in _IMPORT_CYCLE_TIERS]
+    allowed_in = dict(_IMPORT_CYCLE_TIERS)
+    subs = {tier: {s: [(t, k) for t, k in lst if k in allowed] for s, lst in forward.items()}
+            for tier, allowed in _IMPORT_CYCLE_TIERS}
+
+    def written_at(a: str, b: str, tier: str) -> int | None:
+        """The line of the import a -> b when the change wrote the step for
+        this tier (every import of the tier's kinds is on a changed line)."""
+        lines = [ln for ln, kind in sites.get((a, b), []) if kind in allowed_in[tier]]
+        changed = touched.get(a, set())
+        if not lines or any(ln is None or ln not in changed for ln in lines):
+            return None
+        return min(ln for ln in lines if ln is not None)
+
     out = []
     for g in srv._tiered_import_cycles(forward):
         members = set(g["nodes"])
         if not members & set(touched):
             continue
-        path = list(g["path"])
-        pairs = list(zip(path, path[1:] + path[:1], strict=True)) if path else []
-        introduced = any(
-            ln is not None and ln in touched.get(a, set())
-            for a, b in pairs for ln in sites.get((a, b), []))
-        out.append({"files": sorted(members), "path": path, "runs": g["tier"],
-                    "introduced": introduced})
+        tier = g["tier"]
+        sub = subs[tier]
+        below = subs[tiers[tiers.index(tier) - 1]] if tier != tiers[0] else None
+        closed: list[tuple[list[str], str]] = []    # (the loop, where its import is)
+        for a in sorted(members & set(touched)):
+            for b in sorted({t for t, _kind in sub.get(a, []) if t in members}):
+                line = written_at(a, b, tier)
+                if line is None:
+                    continue
+                if below is not None and any(t == b for t, _kind in below.get(a, [])) \
+                        and _shortest_path(below, members, b, a):
+                    continue               # a loop of the tier before
+                back = _shortest_path(sub, members, b, a)
+                if back:
+                    closed.append(([a, *back], f"{a}:{line}"))
+        closed.sort(key=lambda c: (len(c[0]), c[0]))
+        out.append({"files": sorted(members), "path": closed[0][0] if closed else list(g["path"]),
+                    "runs": tier, "introduced": bool(closed),
+                    **({"sites": [site for _loop, site in closed]} if closed else {})})
     out.sort(key=lambda c: (not c["introduced"], c["runs"] != "runtime", c["path"]))
     return out
 
@@ -575,7 +620,10 @@ def render_markdown(r: dict[str, Any]) -> str:
         out.append("#### Import cycles through changed files")
         for c in r["cycles"]:
             flag = "**introduced**" if c["introduced"] else "already there"
-            out.append(f"- {flag}, {c['runs']}: " + " → ".join(_code(p) for p in c["path"]))
+            where = c.get("sites") or []
+            rest = f" and {len(where) - 1} more" if len(where) > 1 else ""
+            by = f" (the import at {_code(where[0])}{rest})" if where else ""
+            out.append(f"- {flag}, {c['runs']}: " + " → ".join(_code(p) for p in c["path"]) + by)
         out.append("")
     layers = r["layers"]
     if layers and layers.get("error"):
