@@ -143,6 +143,34 @@ pub fn is_symbol(kind: &str) -> bool {
     t.split('_').any(|w| WORD_HINTS.contains(&w))
 }
 
+/// `_ts_def_line`: the line a definition is written on, past the annotations,
+/// attributes and decorators its grammar puts inside its node (Java, Kotlin,
+/// Scala, C#, PHP, Swift: `@Entity` / `[Serializable]` / `#[Attr]` above
+/// `class X`), as a compiler and Python's `def` line give it. A `modifiers`
+/// group of annotations only is passed over too; one with a word in it
+/// (`public`) is where the definition starts. The region still starts at the
+/// first annotation (`region_start`).
+pub fn def_line(node: Node) -> u32 {
+    let annotation = |k: &str| {
+        let k = k.to_ascii_lowercase();
+        ["comment", "decorator", "annotation", "attribute"].iter().any(|h| k.contains(h))
+    };
+    for c in all_kids(node) {
+        let k = c.kind_str();
+        if annotation(k) {
+            continue;
+        }
+        if k.to_ascii_lowercase().contains("modifier") && c.child_count() > 0 {
+            match all_kids(c).into_iter().find(|g| !annotation(g.kind_str())) {
+                Some(g) => return line(g),
+                None => continue,
+            }
+        }
+        return line(c);
+    }
+    line(node)
+}
+
 /// `_ts_region_start`: extend upward over adjacent doc comments, decorators,
 /// annotations and attributes; a blank line detaches them.
 pub fn region_start(node: Node, def_line: u32) -> u32 {
@@ -215,7 +243,18 @@ pub fn bound_function<'t>(node: Node<'t>, src: &[u8]) -> Option<(String, Node<'t
         value = wrapped_function(value, src)?;
     }
     let vt = value.kind_str().to_ascii_lowercase();
-    if !["function", "arrow", "lambda", "closure", "func"].iter().any(|h| vt.contains(h)) {
+    // (JS / TS `const Maker = class { … }`: a class expression is bound the
+    // same way by a declaration, unless it writes the type its value has:
+    // `let c: I = class { … }` is a value of `I`; an object's property is no
+    // name of the module)
+    if vt == "class"
+        && (node.kind_str() != "variable_declarator" || node.by_field("type").is_some())
+    {
+        return None;
+    }
+    if vt != "class"
+        && !["function", "arrow", "lambda", "closure", "func"].iter().any(|h| vt.contains(h))
+    {
         return None;
     }
     if vt.ends_with("_type") {
@@ -240,11 +279,21 @@ pub fn anonymous_class(node: Node, src: &[u8]) -> Option<String> {
         }
         "object_literal" => {
             let ks = kids(node);
-            let spec = ks.iter().find(|c| c.kind_str() == "delegation_specifier")?;
-            let user = kids(*spec).into_iter().find(|c| c.kind_str() == "user_type")?;
             if !ks.iter().any(|c| c.kind_str() == "class_body") {
                 return None;
             }
+            // `object { … }`: no supertype written, the one it has is `Any`
+            let Some(spec) = ks.iter().find(|c| c.kind_str() == "delegation_specifier") else {
+                return Some("Any".to_string());
+            };
+            // `object : Base() { … }`: the type is in the constructor call
+            let user = kids(*spec).into_iter().find_map(|c| match c.kind_str() {
+                "user_type" => Some(c),
+                "constructor_invocation" => {
+                    kids(c).into_iter().find(|u| u.kind_str() == "user_type")
+                }
+                _ => None,
+            })?;
             Some(text(user, src).split('<').next().unwrap_or_default().to_string())
         }
         "assignment" => {
@@ -491,13 +540,14 @@ pub fn classify<'t, M: LanguageModule + ?Sized>(m: &M, node: Node<'t>, src: &[u8
     }
     if m.bound_functions() {
         if let Some((name, f)) = bound_function(node, src) {
+            let kind = if f.kind_str() == "class" { DefKind::Class } else { DefKind::Function };
             return Step::Def {
                 name,
                 node: f,
                 descend: f,
                 region_start: Some(line(f)),
                 owner: None,
-                kind: Some(DefKind::Function),
+                kind: Some(kind),
             };
         }
     }
@@ -627,7 +677,7 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
                 let qualname = format!("{}{}", item.prefix, qual_base);
                 let (name_owner, bare) = split_qualified(&name);
                 let owner = owner.or(name_owner).or_else(|| item.owner.clone());
-                let def_line = line(node);
+                let def_line = def_line(node);
                 // a scope and no definition: its definitions are named as if
                 // it were not there (C# 14 `extension(T x) { … }`)
                 let scope_only = item.parent.is_some_and(|p| defs[p].kind.is_class_like())
@@ -658,7 +708,7 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
                     qualname: qualname.clone(),
                     kind,
                     region_start: region_start
-                        .unwrap_or_else(|| m.region_start_in(node, def_line, src)),
+                        .unwrap_or_else(|| m.region_start_in(node, line(node), src)),
                     def_line,
                     end_line: m.end_line(node),
                     parent: item.parent,
@@ -696,9 +746,15 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
                     block: false,
                     unspanned: false,
                     returned_out: false,
+                    global: false,
                     computed: false,
+                    mutable: false,
                     inline_body: None,
                     created_from: None,
+                    metaclass: None,
+                    match_args: Vec::new(),
+                    companion: None,
+                    operator: false,
                     model_name: None,
                     params: None,
                     plist: Vec::new(),

@@ -171,6 +171,7 @@ fn call_import(n: Node, src: &[u8]) -> Option<Vec<ImportFact>> {
         })
         .and_then(|h| h.by_field("name").or_else(|| h.by_field("left")));
     let mut fact = import(n, ImportForm::Module, module);
+    fact.require = true;
     // `module.exports = require('./lib/app')`: the module is that module
     if member.is_none()
         && target.is_some_and(|t| {
@@ -210,6 +211,18 @@ fn call_import(n: Node, src: &[u8]) -> Option<Vec<ImportFact>> {
 }
 
 impl LanguageModule for Ecma {
+    /// `static m() {}`, `static x = 1`: a member of the class itself, not of
+    /// its instances.
+    fn static_def(&self, node: Node, _src: &[u8]) -> bool {
+        matches!(
+            node.kind_str(),
+            "method_definition"
+                | "public_field_definition"
+                | "field_definition"
+                | "method_signature"
+        ) && all_kids(node).iter().any(|c| c.kind_str() == "static")
+    }
+
     fn needs_import(&self) -> bool {
         true
     }
@@ -309,6 +322,7 @@ impl LanguageModule for Ecma {
                     kids(n).into_iter().find(|c| c.kind_str() == "import_require_clause")
                 {
                     let mut f = import(n, ImportForm::Module, source(cl, src)?);
+                    f.require = true;
                     f.alias = kids(cl)
                         .into_iter()
                         .find(|c| c.kind_str() == "identifier")
@@ -418,6 +432,8 @@ impl LanguageModule for Ecma {
         match n.kind_str() {
             // an enum's members: `enum Color { Red, Green = 2 }`
             "enum_assignment" => n.by_field("name").map(|name| (name, DefKind::EnumMember)),
+            // `export as namespace Lib;`: a global name of the module
+            "identifier" if crate::refs::is_umd_global(n) => Some((n, DefKind::Namespace)),
             "property_identifier" if n.parent().is_some_and(|p| p.kind_str() == "enum_body") => {
                 Some((n, DefKind::EnumMember))
             }
@@ -451,6 +467,8 @@ impl LanguageModule for Ecma {
             "export_statement" if n.by_field("source").is_none() => {
                 // (`export = E;` is the module itself, as a default is)
                 let default = all_kids(n).iter().any(|c| matches!(c.kind_str(), "default" | "="));
+                // (an export in a namespace's body is the namespace's)
+                let top = n.parent().is_some_and(|p| p.kind_str() == "program");
                 for c in kids(n) {
                     match c.kind_str() {
                         "export_clause" => {
@@ -459,6 +477,34 @@ impl LanguageModule for Ecma {
                             }
                         }
                         "identifier" if default => out.push((text(c, src), "default".into())),
+                        // `export function f`, `export const a = 1, b = 2`: the
+                        // names it declares, under their own names (and what
+                        // makes the file a module, not a script)
+                        "function_declaration"
+                        | "generator_function_declaration"
+                        | "class_declaration"
+                        | "abstract_class_declaration"
+                        | "enum_declaration"
+                        | "interface_declaration"
+                        | "type_alias_declaration"
+                        | "internal_module"
+                            if !default && top =>
+                        {
+                            if let Some(name) = c.by_field("name") {
+                                let t = text(name, src);
+                                out.push((t.clone(), t));
+                            }
+                        }
+                        "lexical_declaration" | "variable_declaration" if !default && top => {
+                            for d in kids(c) {
+                                if let Some(name) =
+                                    d.by_field("name").filter(|x| x.kind_str() == "identifier")
+                                {
+                                    let t = text(name, src);
+                                    out.push((t.clone(), t));
+                                }
+                            }
+                        }
                         _ if default => {
                             if let Some(name) = c.by_field("name") {
                                 out.push((text(name, src), "default".into()));
@@ -567,5 +613,9 @@ impl LanguageModule for Ecma {
 fn module_level(p: Node) -> bool {
     p.kind_str() == "program"
         || (p.kind_str() == "statement_block"
-            && p.parent().is_some_and(|q| matches!(q.kind_str(), "internal_module" | "module")))
+            && p.parent().is_some_and(|q| {
+                matches!(q.kind_str(), "internal_module" | "module" | "ambient_declaration")
+            }))
+        // `declare var x: T;` at a file's level
+        || (p.kind_str() == "ambient_declaration" && p.parent().is_some_and(module_level))
 }

@@ -204,7 +204,7 @@ const IMPACT_NEVER = ["rationale_for"];
 const IMPACT_FROM_STATE = ["reads", "writes", "couples_with"];
 const MAX_COMMUNITIES = 300;
 const TEST_DIR_PARTS = new Set(["test", "tests", "spec", "specs", "__tests__", "testing", "e2e"]);
-const TEST_NAME = /[a-z0-9.](?:Tests?|TestCase)(?:$|\.)/;
+const TEST_NAME = /[a-z0-9.](?:Tests?|TestCase|TestHelpers?|TestSupport|TestUtils?)(?:$|\.)/;
 
 function compact(graph, names) {
   names = names || {};

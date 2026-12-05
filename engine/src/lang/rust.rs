@@ -26,10 +26,104 @@ static CFG_NOT_TEST: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\bnot\s*\(\s*test\s*\)").expect("valid regex"));
 static TEST_ATTR: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^#\s*\[\s*(?:[\w:]+::)?test\s*(?:\(|\])").expect("valid regex"));
-static CFG_DISABLED_FEATURE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"^#\s*\[\s*cfg\s*\(\s*feature\s*=\s*\"(?:\\.|[^\"\\])*\"\s*\)\s*\]$"#)
+static CFG_FEATURE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"^#\s*\[\s*cfg\s*\(\s*feature\s*=\s*\"((?:\\.|[^\"\\])*)\"\s*\)\s*\]$"#)
         .expect("valid regex")
 });
+static CFG_NOT_FEATURE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"^#\s*\[\s*cfg\s*\(\s*not\s*\(\s*feature\s*=\s*\"((?:\\.|[^\"\\])*)\"\s*\)\s*\)\s*\]$"#,
+    )
+    .expect("valid regex")
+});
+static QUOTED: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#""((?:\\.|[^"\\])*)""#).expect("valid regex"));
+
+/// How a Cargo feature the file's crate turns on is passed to the reader:
+/// one of the names a file is read with (`parse::with_shadowed`), beside the
+/// wrapper names, so the facts cache reads a file again when they change.
+pub const FEATURE_PREFIX: &str = "feature:";
+
+/// Whether the crate of the file being read turns `name` on.
+fn feature_on(name: &str) -> bool {
+    crate::parse::shadowed(&format!("{FEATURE_PREFIX}{name}"))
+}
+
+/// The features a build of the crate turns on when it is given no flags:
+/// `default` and, from it, every feature a turned-on feature lists in the
+/// `[features]` table of its `Cargo.toml` (`dep:x` and `x/feat` turn on
+/// nothing of the crate's own). Read crudely, line by line, as the module
+/// paths are; a list may run over several lines.
+pub fn default_features(cargo_toml: &str) -> Vec<String> {
+    use std::collections::{BTreeSet, HashMap};
+    let mut table: HashMap<String, Vec<String>> = HashMap::new();
+    let mut section = String::new();
+    let mut open: Option<(String, String)> = None;
+    for line in cargo_toml.lines() {
+        let t = without_comment(line).trim().to_string();
+        if let Some((key, mut list)) = open.take() {
+            list.push_str(&t);
+            if t.contains(']') {
+                table.insert(key, quoted(&list));
+            } else {
+                open = Some((key, list));
+            }
+            continue;
+        }
+        if t.starts_with('[') {
+            section = t.trim_matches(|c| c == '[' || c == ']').trim().to_string();
+            continue;
+        }
+        if section != "features" {
+            continue;
+        }
+        let Some((k, v)) = t.split_once('=') else { continue };
+        let key = k.trim().trim_matches('"').to_string();
+        let v = v.trim();
+        if !v.starts_with('[') {
+            continue;
+        }
+        if v.contains(']') {
+            table.insert(key, quoted(v));
+        } else {
+            open = Some((key, v.to_string()));
+        }
+    }
+    let mut on: BTreeSet<String> = BTreeSet::new();
+    if !table.contains_key("default") {
+        return Vec::new();
+    }
+    let mut todo = vec!["default".to_string()];
+    while let Some(f) = todo.pop() {
+        if !on.insert(f.clone()) {
+            continue;
+        }
+        for x in table.get(&f).into_iter().flatten() {
+            if !x.starts_with("dep:") && !x.contains('/') {
+                todo.push(x.clone());
+            }
+        }
+    }
+    on.into_iter().collect()
+}
+
+/// A TOML line up to a `#` that is not inside a string.
+fn without_comment(line: &str) -> &str {
+    let mut in_string = false;
+    for (i, c) in line.char_indices() {
+        match c {
+            '"' => in_string = !in_string,
+            '#' if !in_string => return &line[..i],
+            _ => {}
+        }
+    }
+    line
+}
+
+/// The strings of a TOML array.
+fn quoted(list: &str) -> Vec<String> {
+    QUOTED.captures_iter(list).map(|c| c[1].to_string()).collect()
+}
 static MOD_PATH: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"^#\s*\[\s*path\s*=\s*(\"(?:\\.|[^\"\\])*\")\s*\]$"#).expect("valid regex")
 });
@@ -194,9 +288,19 @@ fn out_of_inline(
 
 impl LanguageModule for Rust {
     fn enabled(&self, node: Node, src: &[u8]) -> bool {
-        // No Cargo feature is enabled by the source-only build. Other cfg
-        // predicates stay present: `cfg(test)` also feeds test-region analysis.
-        !attributes(node, src).iter().any(|a| CFG_DISABLED_FEATURE.is_match(a))
+        // The features on are those a build with no flags turns on
+        // (`default_features` of the file's crate, `lib::rust_features`).
+        // Other cfg predicates stay present: `cfg(test)` also feeds
+        // test-region analysis.
+        attributes(node, src).iter().all(|a| {
+            if let Some(c) = CFG_FEATURE.captures(a) {
+                return feature_on(&c[1]);
+            }
+            if let Some(c) = CFG_NOT_FEATURE.captures(a) {
+                return !feature_on(&c[1]);
+            }
+            true
+        })
     }
 
     fn needs_import(&self) -> bool {

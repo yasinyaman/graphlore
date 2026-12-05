@@ -10,6 +10,8 @@
 //! `/api/v1/users/{user_id}` rather than the `/{user_id}` its decorator says,
 //! and links each route to its handler.
 
+pub mod c;
+pub mod cpp;
 pub mod csharp;
 pub mod ecma;
 pub mod go;
@@ -18,6 +20,8 @@ pub mod php;
 pub mod python;
 pub mod ruby;
 pub mod rust;
+pub mod scala;
+pub mod swift;
 
 use crate::parse::Fields;
 use crate::parse::Kinds;
@@ -187,7 +191,10 @@ pub fn read(lang: Lang, root: Node, src: &[u8], facts: &mut FileFacts) {
         Lang::Rust => rust::read(root, src, facts),
         Lang::Ruby => ruby::read(root, src, facts),
         Lang::Php => php::read(root, src, facts),
-        _ => return,
+        Lang::Swift => swift::read(root, src, facts),
+        Lang::Scala => scala::read(root, src, facts),
+        Lang::Cpp => cpp::read(root, src, facts),
+        Lang::C => c::read(root, src, facts),
     };
     facts.http = http;
 }

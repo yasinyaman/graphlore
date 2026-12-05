@@ -16,6 +16,38 @@ use crate::refs::path_of;
 pub struct Kotlin;
 
 impl LanguageModule for Kotlin {
+    /// `private`: a member of its class, or a top-level declaration of its
+    /// file, only (the specification's "Declaration visibility"); no
+    /// subclass inherits it.
+    /// With no instance of the class around: a class nested in a class
+    /// that is not `inner`, an `object` nested so, and a companion object's
+    /// members (the specification's "Nested and inner classifiers").
+    fn static_def(&self, node: Node, src: &[u8]) -> bool {
+        let Some(body) = node.parent().filter(|p| p.kind_str() == "class_body") else {
+            return false;
+        };
+        match node.kind_str() {
+            "class_declaration" | "object_declaration" => {
+                let inner =
+                    kids(node).into_iter().filter(|c| c.kind_str() == "modifiers").any(|m| {
+                        all_kids(m)
+                            .iter()
+                            .any(|c| c.kind_str() == "class_modifier" && text(*c, src) == "inner")
+                    });
+                !inner
+            }
+            _ => body.parent().is_some_and(|o| o.kind_str() == "companion_object"),
+        }
+    }
+
+    fn private_def(&self, node: Node, src: &[u8]) -> bool {
+        crate::generic::kids(node).into_iter().filter(|c| c.kind_str() == "modifiers").any(|m| {
+            crate::generic::kids(m).into_iter().any(|c| {
+                c.kind_str() == "visibility_modifier" && crate::generic::text(c, src) == "private"
+            })
+        })
+    }
+
     /// The grammar drops some comments from the tree (a KDoc block before a
     /// declaration with modifiers, a `//` line after one): the comment lines
     /// directly above the region the tree gives are read from the source.
@@ -76,10 +108,21 @@ impl LanguageModule for Kotlin {
 
     /// `fun KmProperty.toPropertySpec()`: the receiver's type.
     fn receiver_of(&self, node: Node, src: &[u8]) -> Option<String> {
-        if node.kind_str() != "function_declaration" {
+        if !matches!(node.kind_str(), "function_declaration" | "property_declaration") {
             return None;
         }
         let recv = kids(node).into_iter().find(|c| c.kind_str() == "receiver_type")?;
+        // (`Maker.Companion`, `Outer.Inner`: a nested type, by its path)
+        if let Some(ut) = kids(recv).into_iter().find(|c| c.kind_str() == "user_type") {
+            let names: Vec<String> = kids(ut)
+                .into_iter()
+                .filter(|c| c.kind_str() == "type_identifier")
+                .map(|c| text(c, src))
+                .collect();
+            if names.len() > 1 {
+                return Some(names.join("."));
+            }
+        }
         let mut queue: std::collections::VecDeque<Node> = kids(recv).into();
         while let Some(n) = queue.pop_front() {
             if n.kind_str() == "type_identifier" {
