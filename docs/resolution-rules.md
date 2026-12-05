@@ -55,9 +55,9 @@ properties, enum members, the types of aliases and signatures) and Scala's
 - **The places named** (a specification's section, by its title) were
   written from memory of those documents, not checked against a copy.
 
-No case fails with engine 0.5.46. A case that fails is the engine's open
-defect of this kind; with 0.5.45, 50 did, and they were few rules written in
-many languages. What 0.5.46 closed, by rule:
+A case that fails is the engine's open defect of this kind. None does now;
+with 0.5.45, 50 of the first 406 did, and they were few rules written in many
+languages. What 0.5.46 closed, by rule:
 
 - **A type written in an expression.** A cast used at once: Java and C#
   `((Repo) o).find()`, C# / TypeScript / Kotlin `x as Repo`, Swift
@@ -107,7 +107,9 @@ Each change was measured on the 45 audit repositories as well, by reading
 the edges it added and removed at their source lines; the page on the
 [native engine](native-engine.md#the-rules-themselves) has the numbers.
 Every case has been compiled by its own language
-(`benchmarks/verify_cases.py`: 666 of 666 accepted). The Versions column is
+(`benchmarks/verify_cases.py`; run again on 2026-12-04, 1,057 of 1,057
+accepted in the twelve languages whose compiler was at hand, and the 397 C#
+and 52 Swift cases not compiled again for want of `dotnet` and `swiftc`). The Versions column is
 the oldest version of the language whose compiler accepts the case, where the
 compiler can be asked (`verify_cases.py --min-version`: Java, Kotlin, Scala,
 C#, Swift, C, C++); `all` is the oldest version asked, `–` a language with no
@@ -138,8 +140,10 @@ rust-analyzer, scip-java through javac and scip-ruby):
 python benchmarks/conformance.py --only go,csharp --scip --jobs 4 --baseline benchmarks/results-conformance.json
 ```
 
-Measured 2026-11-27 (engine 0.5.80, scip-go 0.2.10, scip-dotnet 0.2.16, the same with the .NET 8 and the .NET 10 SDK): the engine alone holds 600 of the 715 Go and C# cases, precise mode
-675 — Go 314 of 318, C# 361 of 397. Two the engine holds break, both the
+Measured 2026-11-27 (engine 0.5.80, scip-go 0.2.10, scip-dotnet 0.2.16, the
+same with the .NET 8 and the .NET 10 SDK), and not measured again since: the
+engine alone held 600 of the 715 Go and C# cases then (all 715 with 0.5.82,
+the tables below), precise mode 675 — Go 314 of 318, C# 361 of 397. Two the engine holds break, both the
 indexer's errors (a type parameter's constraint naming one declared after
 it, in scip-go; the more specific of two generic overloads, in scip-dotnet).
 What stays open is mostly what an index does not say: a relation it marks
@@ -150,14 +154,16 @@ pattern or attribute argument writes.
 
 The other five languages with an indexer here lose nothing: TypeScript 60 of
 60, JavaScript 31 of 31, Java 71 of 71, Ruby 37 of 37 in precise mode. Rust
-was 75 of 75 before its sweep; of the 285 cases after it, precise mode holds
-264 and the engine alone 197 (rust-analyzer settles the ones that need a
-type: patterns, operators, `Deref`, aliases). Python holds 52 of 52 with
+was 75 of 75 before its sweep; of the 285 cases after it, precise mode held
+264 and the engine alone 197 (rust-analyzer settled the ones that need a
+type: patterns, operators, `Deref`, aliases; with 0.5.82 the engine alone
+holds all 296 Rust cases). Python holds 52 of 52 with
 scip-python, C 17 of 17 and C++ 46 of 46 with scip-clang, PHP 37 of 37 with
 scip-php, Scala 37 of 37 and Kotlin 55 of 55 through SemanticDB and
-scip-java — 1382 of the 1443 cases of the thirteen languages. Ruby's
-`module-method-is-no-bare-call` holds only there: the engine still guesses a
-module's method by name, because the facts hold no top-level `include`.
+scip-java — 1382 of the 1443 cases the thirteen languages had then (1454
+now). Ruby's `module-method-is-no-bare-call` held only there at the time;
+since engine 0.5.81 a bare Ruby call never guesses a module's method, and the
+engine holds it alone.
 Nine of the Java cases came from what scip-java contradicted on gson
 (overloads told apart by a library type), and the engine follows them.
 `results-conformance-scip.json` holds the state. Swift has no indexer

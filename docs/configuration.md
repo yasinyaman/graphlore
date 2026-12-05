@@ -209,8 +209,8 @@ boot banner on stderr prints `egress=offline` or `egress=on-demand`.
 shipped as a separate package, `graphlore-engine`, whose wheels carry the
 tree-sitter grammars for Python, JavaScript, TypeScript/TSX, Go, Java, Kotlin,
 Scala, C#, Rust, Swift, C, C++, Ruby and PHP. It builds the graph: graphify,
-the CLI that built it before, was removed as an extractor in 0.9.0 (a graph it
-wrote is still read). A native graph
+the CLI that built it before, was removed as an extractor in 0.9.0, and a
+graph it wrote is no longer read. A native graph
 has a node per file, per definition (with its `start..end` span, `kind` and
 `qualname`), property, module-level constant and Markdown / reStructuredText
 heading (Sphinx `.txt` sources included), with a `documents` edge from a heading
@@ -288,4 +288,4 @@ has the results on 31 repositories and the roadmap.
 > The pre-rename `GRAPHIFY_*` spellings, and a `graphify-out/` /
 > `.graphify_labels.json` a pre-0.9.0 graphify wrote, are no longer read: the
 > settings are `GRAPHLORE_*`, the output is `graphlore-out/` and
-> `.graphlore_labels.json`. Rename an old folder to keep reading its graph.
+> `.graphlore_labels.json`. Build the graph again with `graphlore_build`.

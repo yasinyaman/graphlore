@@ -438,9 +438,10 @@ dependencies were not fetched here.
 
 ## Import edges, checked against the source
 
-`graphlore_cycles`, `graphlore_layers` and `graphlore_surprises` read each import
-back from the importing file before they trust it — which file it can mean, and
-when it runs:
+`graphlore_cycles`, `graphlore_layers` and `graphlore_surprises` ask of each
+import edge when its import runs. The native engine resolves each import by
+path when it reads the statement and records the answer on the edge (`runs`),
+which is taken as given; for an edge without it the importing file is read:
 
 | Language | How | What is told apart |
 |---|---|---|
@@ -448,24 +449,16 @@ when it runs:
 | JS / TS | `[treesitter]` | top-level `import` / `export … from` / `require` · `import()` or `require` inside a function (deferred) · `import type` |
 | Go, Java, Kotlin, Scala, C#, Rust, Swift, C, C++, Objective-C | — | imports are resolved at compile time (a `#include` by the preprocessor): always module-level |
 | PHP | — | a `use` only aliases a name (the file loads on first use, by autoload): always module-level |
-| Ruby | — | graphify records no file-level import edge for `require`: nothing to read |
+| Ruby | — | the engine records no file-level import edge for `require`: nothing to read |
 | anything else | — | kept as it is and counted as module-level; the result says so |
 
-An edge the source contradicts is dropped and listed: Python's `import yaml`
-linked to a first-party `yaml.py`, or a bare JS specifier (`'yaml'`) linked to
-`lib/yaml.js`. A tsconfig path alias cannot be told from a scoped package
-without the config, so those edges are kept.
+No edge is rejected: what the check cannot judge is kept as `unclassified`,
+counted as module-level, and the result says how many there were.
 
-A graph the native engine built (the default) needs none of this:
-it resolves each import by path when it reads the statement, and records when it
-runs on the edge (`runs`), so the check takes that and rejects nothing. The calls
-and imports through a module object that graphlore adds to graphify's graphs
-(above) are in such a graph already, and nothing is added to it.
-
-An import through a re-exporting entry file is kept too. graphify links
-`import { CreateDto } from './dto'` to the file that defines `CreateDto`, not to
-`dto/index.ts`; the statement still loads that file, so the edge holds. Only
-re-exports are followed (`export … from`, `module.exports = require(…)`),
+An import through a re-exporting entry file is followed when the statement is
+read: `import { CreateDto } from './dto'` linked to the file that defines
+`CreateDto`, not to `dto/index.ts`, still loads that file, so the edge holds.
+Only re-exports are followed (`export … from`, `module.exports = require(…)`),
 through at most three files: a file the entry merely imports is not what the
 importer asked for.
 
@@ -479,8 +472,8 @@ not the project's own code, and each result says how many nodes that was:
 - **vendored and minified files** — under `vendor/`, `node_modules/`,
   `third_party/`; named `*.min.js` or with a build hash (`decorate-BgofJUJ5.js`);
   or JS/CSS whose lines are far too long to be hand-written;
-- **external nodes** — imported packages (`typing`, `pytest`) and names graphify
-  could not resolve to a file.
+- **external nodes** — imported packages (`typing`, `pytest`) and names the
+  engine could not resolve to a file.
 
 | Token | Effect |
 |---|---|
@@ -500,7 +493,7 @@ holding most of them (`vendored_dirs`), plus a one-line note in the text.
 named, and `scope="-tests"` or `scope="src"` is how to narrow the walk.
 
 Tokens are separated by commas or spaces: `scope="src/pkg -tests"`. To keep
-vendored files out of the graph itself, list them in `.graphifyignore` —
+vendored files out of the graph itself, list them in `.graphloreignore` —
 `graphlore_build` names them when it finds any.
 
 ## Keeping the graph fresh
@@ -527,10 +520,9 @@ hook** — the recommended first-class auto-update flow:
 python -m graphlore_engine build . --incremental --commit "$(git rev-parse HEAD)" >/dev/null 2>&1 &
 ```
 
-The native update drops the nodes of deleted files itself. On a graph graphify
-built (`graphify . --update --no-viz`), an incremental update only re-extracts
-changed files — it can't *drop* nodes for deleted/renamed code on its own.
-`graphlore_prune` closes that gap: it surgically
+The native update drops the nodes of deleted files itself. For a graph that
+was not updated since files went (a deleted or renamed file whose nodes are
+still there), `graphlore_prune` closes the gap: it surgically
 removes the phantom nodes (and their edges) for source files that are gone from the
 working tree, so after a delete/rename you can `graphlore_prune` (preview with
 `dry_run=True`) + `graphlore_build(update=True)` instead of a full rebuild.
@@ -714,8 +706,8 @@ followed to the file's current name, and no commit of more than 30 files (a
 reformat or a mass rename says nothing about which files belong together).
 The measure is code-maat's: a pair's `degree` is the commits it shares over the
 mean of the two files' commits, and a pair counts from 3 shared commits and a
-degree of 0.3. The result is cached on `HEAD`; it works on graphify and native
-graphs alike, and nothing is written to `graph.json`.
+degree of 0.3. The result is cached on `HEAD`, and nothing is written to
+`graph.json`.
 
 - `graphlore_surprises` lists in `co_change` the source files that change
   together with no edge of the graph between them (tests left out: a test
@@ -747,8 +739,7 @@ itself. [What is read, per language](native-engine.md#http-routes-and-requests).
 
 The tools use it in three places:
 - `graphlore_routes` lists the route nodes, with each route's handler and the
-  code that requests it (`called_by`, `callers`); on a graphify graph it reads
-  the source instead, file by file.
+  code that requests it (`called_by`, `callers`).
 - `graphlore_impact` walks both relations like calls, so a handler's
   dependents reach the client code that requests it, across languages;
   `relations="http"` keeps only them.
@@ -761,15 +752,15 @@ The tools use it in three places:
 A community is a group of nodes that belong together: `graphlore_communities`
 lists them, `graphlore_skeleton(community=…)` shows one's code, and
 `graphlore_surprises` counts an edge between two of them as a reason to look.
-graphify finds them with Leiden on the graph as it is. The native engine runs
-Leiden too, but on edges weighted by what they say (a containment or a call binds
-tighter than a type named in passing, a base class tighter still), by how sure
-they are (a guess by name counts half) and by where their ends live (the same
-directory binds tighter, other top-level directories and test-to-production
-edges looser), plus a weak tie between the files of a directory. Its
-communities sit more in one directory and keep tests apart from the code they
-test; [native-engine.md](native-engine.md#communities) has the rules and the
-measurements. A native rebuild starts from the previous graph's communities:
+The native engine finds them with Leiden, on edges weighted by what they say
+(a containment or a call binds tighter than a type named in passing, a base
+class tighter still), by how sure they are (a guess by name counts half) and
+by where their ends live (the same directory binds tighter, other top-level
+directories and test-to-production edges looser), plus a weak tie between the
+files of a directory. So its communities sit mostly in one directory and keep
+tests apart from the code they test;
+[native-engine.md](native-engine.md#communities) has the rules and the
+measurements. A rebuild starts from the previous graph's communities:
 a one-file change leaves almost every node where it was, the ids stay, and so
 do the names saved for them, which are dropped only when their community
 changed beyond recognition (the build says how many).
@@ -782,9 +773,9 @@ The Leiden clustering is keyless, and so is naming what it found.
 1. **Derived** (`auto`, the default, or `derived`) — no model anywhere. A
    native graph carries the engine's own name on every node
    (`community_name`): the member with the most edges, after the directory
-   most members share (`httpx/_transports: HTTPTransport`). On a graphify
-   graph graphlore applies the same rule itself; `tests/test_engine.py` holds
-   the two to the same names. Free, the same on every call, and it needs no
+   most members share (`httpx/_transports: HTTPTransport`). For a graph
+   whose nodes carry no such name graphlore applies the same rule itself;
+   `tests/test_engine.py` holds the two to the same names. Free, the same on every call, and it needs no
    session, so it works over stateless HTTP too.
 2. **Host-LLM sampling** (`sampling`) — the server asks the *connected client*
    to run the completion via MCP `sampling/createMessage`; **the server holds
