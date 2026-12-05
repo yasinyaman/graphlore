@@ -227,16 +227,13 @@ def write(client: Client, path: Path, cfg: dict[str, Any], user: bool = False) -
     old = path.read_text(encoding="utf-8") if path.is_file() else ""
     if client.fmt == "toml":
         new = _merge_toml(old, _toml_block(entry))
+        import tomllib  # check the result parses
+
         try:
-            import tomllib  # Python 3.11+: check the result parses
-        except ImportError:  # pragma: no cover - 3.10
-            tomllib = None  # type: ignore[assignment]
-        if tomllib is not None:
-            try:
-                tomllib.loads(old)
-                tomllib.loads(new)
-            except tomllib.TOMLDecodeError as e:
-                raise SetupError(f"{path} is not TOML graphlore can merge into: {e}") from e
+            tomllib.loads(old)
+            tomllib.loads(new)
+        except tomllib.TOMLDecodeError as e:
+            raise SetupError(f"{path} is not TOML graphlore can merge into: {e}") from e
     else:
         try:
             data = json.loads(old) if old.strip() else {}

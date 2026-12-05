@@ -6,12 +6,12 @@ graphlore is a Python MCP server (MCP Python SDK v2: `mcp.server.mcpserver.MCPSe
 
 ## Checks
 
-- `ruff check .`, `mypy`, `pytest -q` (CI runs these on Python 3.10–3.12 with the engine built from `engine/`, not PyPI; keep code 3.10-compatible).
+- `ruff check .`, `mypy`, `pytest -q` (CI runs these on Python 3.11–3.12 with the engine built from `engine/`, not PyPI; keep code 3.11-compatible).
 - Do not run `ruff format .` across the repo: most files are not ruff-formatted and CI does not check formatting. Match the surrounding style.
 
 ## Layout
 
-`src/graphlore/` is layered `config.py` → `engine.py` → `graph.py` → `algorithms.py` → `spans.py` → `scope.py` → `apis.py` / `routes.py` → `imports.py` → `resolve.py` → `review.py` → `server.py` → `change_review.py` (`graphlore review`). `server.py` holds the whole MCP surface (33 tools, resources, prompts, `main()`). Apart from the layers: `cli.py` is the `graphlore` command (no arguments runs the server, never require one; `setup`, `clients`, `agents-md`, `review`), `clients.py` the client config table behind `graphlore setup` (formats as `docs/clients.md` cites them), `agents_md.py` the usage guide for AGENTS.md and the like. Tests are in `tests/test_tools.py` (plus `tests/test_engine.py`, which needs the engine installed) and call tool functions directly.
+`src/graphlore/` is layered `config.py` → `engine.py` → `graph.py` → `algorithms.py` → `history.py` → `spans.py` → `scope.py` → `apis.py` / `routes.py` → `imports.py` → `scip.py` → `resolve.py` → `review.py` → `viz.py` → `embed.py` → `search.py` → `server.py` → `change_review.py` (`graphlore review`). `resolve.py` checks the graph's edges against the project's SCIP index (`scip.py`: confirmed, added, contradicted, and a symbol's `is_implementation` relationships as `dispatches_to` / `implements` / `inherits`), at read time and never written back; `benchmarks/scip_fields.py` counts what an index fills before a field is read. `server.py` holds the whole MCP surface (33 tools, resources, prompts, `main()`). Apart from the layers: `cli.py` is the `graphlore` command (no arguments runs the server, never require one; `setup`, `clients`, `agents-md`, `review`, `hook`), `clients.py` the client config table behind `graphlore setup` (formats as `docs/clients.md` cites them), `agents_md.py` the usage guide for AGENTS.md and the like. `hooks.py` is `graphlore hook pre|post` (Claude Code's and Codex's command hooks: it runs on every tool call, imports only `config` and the standard library, exits 0 always), `oauth.py` OAuth for the HTTP transport. Tests are in `tests/test_tools.py` (plus `tests/test_engine.py`, which needs the engine installed) and call tool functions directly.
 
 ## Rules
 
@@ -42,7 +42,7 @@ graphlore is a Python MCP server (MCP Python SDK v2: `mcp.server.mcpserver.MCPSe
 - Every tool taking a node name resolves it with `_pick_node`, reports `_matched(key, picked)` and answers a miss with `_not_found` (adds `did_you_mean`); never `_resolve_node` directly.
 - A budget or limit that drops rows says so: `truncated` plus a count or the names left out, and a `hint` (`_cut_hint`). `graphlore_package_apis` / `graphlore_routes` count source files with no extractor in `not_read`.
 - Relation names are compared against the sets in `graph.py`, not literals; node type is read with `_node_type`. A node's own span is `_span_of_definition(file, line, name)`; whether a node is test code is `_is_test_node(n)` (covers Rust inline tests), not `_is_test_path`.
-- After changing the span rules, the import checker or the test-path rules, run `benchmarks/polyglot.py` (every tool on 31 real repositories in 14 languages; `docs/benchmark-polyglot.md`).
+- After changing the span rules, the import checker or the test-path rules, run `benchmarks/polyglot.py` (every tool on 45 real repositories in 14 languages, on native graphs; `docs/benchmark-polyglot.md`).
 - Node-centric tools (impact, subgraph, neighbors, tests_for) use `_pick_node` + `_matched` for the node, `_nav_view` for edges and scope (SCIP-confirmed edges included), order production code before tests, and attach `_EMPTY_NOTE` to an empty result.
 - `config.PROJECT_DIR` can change at runtime (`graphlore_project`); never cache a value derived from it without keying on it. Under `GRAPHLORE_PROJECT_FROM_CLIENT` the tools answer `code: project_unknown` until the client's roots or `graphlore_project` name it. The root is also a plugin for Codex, Copilot CLI and Gemini CLI (`plugin.json`, `mcp.json`, `gemini-extension.json`, `skills/`): `test_plugin_manifests_stay_in_sync` keeps them in step.
 

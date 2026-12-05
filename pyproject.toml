@@ -7,7 +7,7 @@ name = "graphlore"
 version = "0.9.0"
 description = "MCP server that lets AI coding assistants navigate a codebase through a knowledge graph it builds itself (Rust and tree-sitter, 14 languages): semantic code search, impact analysis, token-budgeted subgraphs and exact source spans."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "yasinyaman" }]
 keywords = [
@@ -21,7 +21,6 @@ classifiers = [
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Topic :: Software Development :: Libraries",
@@ -56,8 +55,8 @@ semble = ["semble>=0.3"]
 embed = ["model2vec>=0.10", "numpy>=1.24"]
 # Multi-language span/structure backend for graphify_locate and graphify_freshness
 # (Python works without it via stdlib ast; without it the native engine gives the spans).
-# Bounds: the floors are the oldest pair the suite passes with (Python 3.10,
-# mcp 2.1). Language-pack 1.9 and 1.10 hand back a Language that
+# Bounds: the floors are the oldest pair the suite passed with (on Python 3.10,
+# with mcp 2.1). Language-pack 1.9 and 1.10 hand back a Language that
 # `tree_sitter.Parser` rejects, and 1.11 needs tree-sitter >= 0.23. Both stay below
 # the next major: the pack bundles grammars that churn, and the golden span tests
 # should not regress silently on a grammar update. 1.27 reads a Rust item's
@@ -105,7 +104,7 @@ exclude = ["/engine"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
@@ -119,11 +118,11 @@ pythonpath = ["src"]
 # without demanding exhaustive annotations. ignore_missing_imports covers the
 # third-party deps that ship no stubs (mcp, semble, tree-sitter). The MCP tool
 # signatures are fully typed — FastMCP derives each tool's JSON schema from them.
-python_version = "3.10"
+python_version = "3.11"
 files = ["src/graphlore"]
 ignore_missing_imports = true
 
-# numpy's stubs use syntax newer than python_version 3.10; the dense tier only
+# numpy's stubs use syntax newer than python_version 3.11; the dense tier only
 # calls it inside functions, so treat it (and model2vec) as untyped.
 [[tool.mypy.overrides]]
 module = ["numpy", "numpy.*", "model2vec", "model2vec.*"]
