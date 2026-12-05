@@ -27,6 +27,24 @@ All notable changes to this project are documented here. The format is based on
   `storage.get_all<User>()`, `db->load<person>(id)` read the model's table
   and `storage.insert(u)`, `db->persist(p)` write it. A C++ call written with
   template arguments (`s.get_all<User>()`) is now a call of its name.
+- **C's rules read section by section** (`benchmarks/conformance.py`,
+  `rule_inventory.py`): C's clauses on scopes, linkage, name spaces, tags,
+  members and initialization, read through clang's Sema for C and the C++
+  draft's Annex C (58 cases, each one gcc compiles; 120 rules over 44
+  sections, every one read). The engine holds 69 of the 75 C cases.
+- **C enumerators, linkage, tags and initializer slots** (native engine): an
+  enumerator is a constant of the file scope (an `enum_member` node, read
+  where it is named, also in a `case` label and the enum of a struct
+  member), and a struct, union or enum declared inside another is a tag of
+  the file. A `static` function or variable is a name of its file only: an
+  outside prototype or `extern` declaration is never its definition, and
+  `int f(int);` written in a function declares the file's `f`. A tag is no
+  value (`table[0]` beside a block's `struct table` reads the array).
+  `.ops.read = f`, an array of structs `{ { f }, { g } }` and a compound
+  literal `(struct ops){ .read = f }` fill their slots; `items[i].v` and
+  `((struct item *)p)->v` read the member of the element or cast type;
+  `(*f)(x)` calls `f`, and `&f`, `fp = f` take it as a value
+  (`indirect_call`).
 - **C++, Ruby and PHP rules read section by section**
   (`benchmarks/conformance.py`, `rule_inventory.py`): the C++ working draft
   and clang's Sema (283 cases, each one g++ compiles), Ruby's syntax

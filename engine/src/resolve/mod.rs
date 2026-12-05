@@ -1957,6 +1957,19 @@ fn is_top(defs: &[Def], d: usize) -> bool {
     true
 }
 
+/// Whether every definition around `d` is a type (a struct, union or enum):
+/// none is a function, whose names are a block's.
+fn in_types_only(defs: &[Def], d: usize) -> bool {
+    let mut p = defs[d].parent;
+    while let Some(x) = p {
+        if !defs[x].kind.is_class_like() {
+            return false;
+        }
+        p = defs[x].parent;
+    }
+    true
+}
+
 pub fn dir_of(rel: &str) -> &str {
     rel.rfind('/').map(|i| &rel[..i]).unwrap_or("")
 }
@@ -2281,7 +2294,13 @@ impl<'a> Project<'a> {
                 // (nor a Go struct's field, whatever holds the struct: a field
                 // of the anonymous struct a test table is made of)
                 let go_field = fam == Some(Family::Go) && d.kind == DefKind::Property;
-                if is_top(&f.defs, di) && !of_owner && !go_field {
+                // C: an enumerator, and a struct, union or enum declared in
+                // another, is a name of the file scope (C 6.2.1, 6.7.2.2,
+                // 6.7.2.3), unless a function holds it
+                let c_file_scope = f.lang == Some(Lang::C)
+                    && (d.kind == DefKind::EnumMember || d.kind.is_class_like())
+                    && in_types_only(&f.defs, di);
+                if (is_top(&f.defs, di) || c_file_scope) && !of_owner && !go_field {
                     top.entry(d.name.clone()).or_default().push(di);
                     if let Some(b) = bare {
                         top.entry(b.to_string()).or_default().push(di);
@@ -7091,13 +7110,31 @@ impl<'a> Project<'a> {
     fn definition_of(&self, r: DefRef) -> Option<DefRef> {
         let d = self.def(r);
         let fam = self.family[r.0];
+        // (C `int twice(int);` in a function: a declaration of the function
+        // of the file scope, C 6.2.2p5)
+        // (`int (*helper)(void) = make;`, which the grammar also reads as a
+        // function declarator, is a local of the function: no such thing)
+        let qual = if fam == Some(Family::C)
+            && d.parent.is_some_and(|x| {
+                self.def((r.0, x)).kind.is_callable()
+                    && self.local_index(&(r.0, x, d.name.clone())).is_none()
+                    && self.local_index(&(r.0, r.1, d.name.clone())).is_none()
+            })
+        {
+            &d.name
+        } else {
+            &d.qualname
+        };
         let cands: Vec<DefRef> = self
             .by_qual
-            .get(&fam.map_or_else(|| d.qualname.clone(), |x| qual_key(x, &d.qualname)))
+            .get(&fam.map_or_else(|| qual.clone(), |x| qual_key(x, qual)))
             .into_iter()
             .flatten()
             .copied()
             .filter(|c| !self.def(*c).decl_only && self.family[c.0] == fam)
+            // (C: a `static` definition of another file has internal
+            // linkage, never the one an outside declaration names)
+            .filter(|c| !(fam == Some(Family::C) && c.0 != r.0 && self.def(*c).private))
             .collect();
         (cands.len() == 1).then(|| cands[0])
     }
@@ -16109,6 +16146,25 @@ fn resolve_file(
         } else {
             found
         };
+        // C: a tag is a name space of its own (C 6.2.3): a value named
+        // `table` is the object, never `struct table`
+        let found = match found {
+            Some((Target::Def(t), _))
+                if r.kind == RefKind::Read
+                    && r.path.len() == 1
+                    && p.def(t).kind.is_class_like()
+                    && p.files.decl(f).lang() == Some(Lang::C) =>
+            {
+                p.files
+                    .decl(f)
+                    .defs()
+                    .iter()
+                    .enumerate()
+                    .find(|(_, d)| d.kind.is_state() && d.parent.is_none() && d.name == r.path[0])
+                    .map(|(i, _)| (Target::Def((f, i)), Confidence::Extracted))
+            }
+            other => other,
+        };
         let (target, relation, conf) = match found {
             Some((Target::Def(t), conf)) => {
                 // `throw ParserError.noValue("x")`: a case built with
@@ -16120,7 +16176,11 @@ fn resolve_file(
                     r.kind,
                     RefKind::Call | RefKind::New | RefKind::Attr | RefKind::Read | RefKind::Type
                 ) && p.def(t).kind == DefKind::EnumMember
-                    && r.context != "case_label")
+                    && r.context != "case_label"
+                    // (C `RED`: a constant of the file, read below)
+                    && !(r.kind == RefKind::Read
+                        && r.path.len() == 1
+                        && p.files.decl(f).lang() == Some(Lang::C)))
                     .then(|| p.def(t).parent.map(|e| (t.0, e)))
                     .flatten()
                     .filter(|e| p.def(*e).kind.is_class_like());
@@ -16320,6 +16380,26 @@ fn resolve_file(
                     }
                     // Java `case RED:`: the enum's constant, read
                     RefKind::Read if r.context == "case_label" && tk == DefKind::EnumMember => {
+                        "reads"
+                    }
+                    // C `&helper`, `fp = helper`, `return helper;`: a
+                    // function designator taken as a value
+                    RefKind::Read
+                        if tk.is_callable()
+                            && conf == Confidence::Extracted
+                            && r.path.len() == 1
+                            && r.context != "object"
+                            && p.files.decl(f).lang() == Some(Lang::C) =>
+                    {
+                        "indirect_call"
+                    }
+                    // C `RED`: an enumerator is a constant of the file scope
+                    RefKind::Read
+                        if tk == DefKind::EnumMember
+                            && conf == Confidence::Extracted
+                            && r.path.len() == 1
+                            && p.files.decl(f).lang() == Some(Lang::C) =>
+                    {
                         "reads"
                     }
                     RefKind::Read | RefKind::Write => {

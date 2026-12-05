@@ -14608,7 +14608,7 @@ case('c', 'local-static', 'a `static` local is a name of its function only: it h
      source='ISO C 6.2.2p6; clang SemaDecl.cpp getLVForClosure / LinkageComputer (a block-scope static has no linkage)')
 case('c', 'member-name-space', 'a member name is in the name space of its struct: `r->pos` is the field, never the variable or function of that name',
      CCW, {'a.c': 'int pos;\n\nint size(void) {\n    return 0;\n}\n\nstruct reader {\n    int pos;\n    int size;\n};\n\nint run(struct reader *r) {\n    return r->pos + r->size;\n}\n'},
-     [('run', 'reads', 'reader.pos'), ('run', 'reads', 'reader.size')], [('run', 'reads', 'pos'), ('run', 'calls', 'size')],
+     [('run', 'reads', 'reader.pos'), ('run', 'reads', 'reader.size')], [('run', 'reads', 'a.c:pos'), ('run', 'calls', 'a.c:size')],
      source='ISO C 6.2.3p1; clang SemaLookup.cpp getIDNS LookupMemberName -> IDNS_Member, SemaExprMember.cpp')
 case('c', 'members-of-two-structs', "each struct has its own members: `a->pos` is the field of a's struct, though another struct has one of that name",
      CCW, {'a.c': 'struct reader {\n    int pos;\n};\n\nstruct writer {\n    int pos;\n};\n\nint run(struct writer *w) {\n    return w->pos;\n}\n'},
@@ -14620,7 +14620,7 @@ case('c', 'tag-and-typedef', 'a tag and a typedef name of one spelling are diffe
      source='ISO C 6.2.3p1; clang SemaLookup.cpp getIDNS (tags only IDNS_Tag in C; ordinary names IDNS_Ordinary)')
 case('c', 'enumerator', "an enumerator is an ordinary identifier of the file: a use is the enumerator of the file's enum, not another file's of that name",
      CCW, {'b.c': 'enum { RED = 5 };\n', 'a.c': 'enum color { RED, GREEN };\n\nint run(void) {\n    return RED;\n}\n'},
-     [('run', 'reads', 'color.RED')], [('run', 'reads', 'RED')],
+     [('run', 'reads', 'color.RED')], [('run', 'reads', 'b.c:RED')],
      source='ISO C 6.2.3p1, 6.7.2.2p3; clang SemaDecl.cpp ActOnEnumConstant')
 case('c', 'typedef-hidden-by-local', 'a local variable hides a typedef name of its spelling in its block; the typedef is used outside',
      CCW, {'a.c': 'typedef struct item {\n    int v;\n} item;\n\nint run(void) {\n    item a;\n    a.v = 1;\n    {\n        int item = 2;\n        a.v = item;\n    }\n    return a.v;\n}\n'},
@@ -14628,7 +14628,7 @@ case('c', 'typedef-hidden-by-local', 'a local variable hides a typedef name of i
      source='ISO C 6.2.1p4, 6.7.8; clang IdentifierResolver.cpp (ordinary name chain: typedefs and variables are one name space)')
 case('c', 'designated-initializer', 'a designator names a member of the type initialized, not a variable of that name',
      CCW, {'a.c': 'int pos;\n\nstruct reader {\n    int pos;\n};\n\nint run(void) {\n    struct reader r = { .pos = 1 };\n    return r.pos;\n}\n'},
-     [('run', 'reads', 'reader.pos')], [('run', 'reads', 'pos'), ('run', 'writes', 'pos')],
+     [('run', 'reads', 'reader.pos')], [('run', 'reads', 'a.c:pos'), ('run', 'writes', 'a.c:pos')],
      source='ISO C 6.7.9p7 (designator names a member of the current object); clang SemaInit.cpp (member designator lookup in the record)')
 case('c', 'anonymous-union-member', 'the members of an anonymous union are members of the struct around it',
      CCW, {'a.c': 'struct outer {\n    int kind;\n    union {\n        int i;\n        float f;\n    };\n};\n\nstruct other {\n    int i;\n};\n\nint run(struct outer *o) {\n    return o->i;\n}\n'},
@@ -14652,7 +14652,7 @@ case('c', 'typedef-chain', "a typedef of a typedef is the struct it names: `p->p
      source='ISO C 6.7.8p3; clang SemaDecl.cpp ActOnTypedefDeclarator / Context.getTypedefType')
 case('c', 'enumerator-in-case', 'a `case` label names an enumerator of the enum',
      CCW, {'b.c': 'enum { RED = 5 };\n', 'a.c': 'enum color { RED, GREEN };\n\nint run(enum color c) {\n    switch (c) {\n    case RED:\n        return 1;\n    default:\n        return 0;\n    }\n}\n'},
-     [('run', 'reads', 'color.RED')], [('run', 'reads', 'RED')],
+     [('run', 'reads', 'color.RED')], [('run', 'reads', 'b.c:RED')],
      source='ISO C 6.8.4.2p3, 6.2.3p1; clang SemaStmt.cpp ActOnCaseExpr')
 case('c', 'for-declaration-scope', 'a variable declared in a `for` head is a name of the loop only',
      CCW, {'a.c': 'int i;\n\nint run(void) {\n    for (int i = 0; i < 3; i++) {\n    }\n    return i;\n}\n'},
@@ -14672,7 +14672,7 @@ case('c', 'tentative-definition', 'a tentative definition and the definition aft
      source='ISO C 6.9.2p2; C++ draft [diff.basic] (basic.def: tentative definitions, `int i; int i;`); clang SemaDecl.cpp MergeVarDecl / ActOnUninitializedDecl (tentative definitions)')
 case('c', 'c-call-through-member-not-function', 'o->read(1) calls through the member of struct ops, not the file-level static function read',
      CCW, {'m.c': 'struct ops { int (*read)(int); };\nstatic int read(int x) { return x; }\nstatic int mine(int x) { return x + 1; }\nint use(struct ops *o) { return o->read(1); }\nint main(void) { struct ops t = { mine }; return use(&t); }\n'},
-     [('use', 'calls', 'ops.read')], [('use', 'calls', 'read')],
+     [('use', 'calls', 'ops.read')], [('use', 'calls', 'm.c:read')],
      source='C 6.2.3 member name space; clang LookupMemberName (IDNS_Member)')
 case('c', 'c-static-local-hides-file-variable', 'a static local named like a file-level variable is its own object; only the function without it touches the file-level one',
      CCW, {'m.c': 'int count;\nint a(void) { static int count; count++; return count; }\nint b(void) { return count; }\nint main(void) { return a() + b(); }\n'},
@@ -14740,7 +14740,7 @@ case('c', 'local-hides-enumerator', 'a local variable hides an enumerator of its
      source='ISO C 6.2.3 (enumeration constants are ordinary identifiers) and 6.2.1 paragraph 4; clang IdentifierResolver.cpp')
 case('c', 'enumerator-in-later-initializer', 'an enumerator used in the initializer of a later one is that enumerator',
      CCW, {'a.c': 'enum { BASE = 1, NEXT = BASE + 1 };\n', 'b.c': 'enum { BASE = 10 };\n'},
-     [('NEXT', 'references', 'a.c:BASE')], [('NEXT', 'references', 'b.c:BASE')],
+     [('NEXT', 'reads', 'a.c:BASE')], [('NEXT', 'reads', 'b.c:BASE')],
      source='ISO C 6.2.1 paragraph 7, 6.7.2.2')
 case('c', 'parameter-hides-file-variable', 'a parameter hides a file-level variable of its name',
      CCW, {'a.c': 'int counter;\n\nint proto(int counter);\n\nint peek(void) {\n    return counter;\n}\n\nint total(int counter, int items[counter]) {\n    return items[0];\n}\n'},

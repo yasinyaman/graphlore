@@ -27,6 +27,36 @@ static CPP_HEADER_MARK: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 impl LanguageModule for CFamily {
+    /// A function or variable declared `static` at file scope: internal
+    /// linkage, a name of its translation unit only (C 6.2.2p3; C++
+    /// [basic.link]). A class's `static` member is no such thing.
+    fn private_def(&self, node: Node, src: &[u8]) -> bool {
+        let mut n = Some(node);
+        for _ in 0..8 {
+            let Some(x) = n else { return false };
+            if matches!(x.kind_str(), "declaration" | "function_definition") {
+                let is_static = kids(x).into_iter().any(|c| {
+                    c.kind_str() == "storage_class_specifier" && generic::text(c, src) == "static"
+                });
+                let mut up = x.parent();
+                while let Some(p) = up {
+                    if p.kind_str().starts_with("preproc_") || p.kind_str() == "linkage_specification"
+                    {
+                        up = p.parent();
+                    } else {
+                        break;
+                    }
+                }
+                return is_static && up.is_some_and(|p| p.kind_str() == "translation_unit");
+            }
+            if matches!(x.kind_str(), "compound_statement" | "field_declaration_list") {
+                return false;
+            }
+            n = x.parent();
+        }
+        false
+    }
+
     /// Variables at file or namespace scope, and `static` data members of a
     /// class. An `extern` one names a variable defined elsewhere: it is kept
     /// as a declaration of it (`Def::decl_only`, no node), so a header that
@@ -125,6 +155,11 @@ impl LanguageModule for CFamily {
         match node.kind_str() {
             "class_specifier" => DefKind::Class,
             "union_specifier" => DefKind::Struct,
+            // (C: an enumerator is a constant of the file scope, read where
+            // it is named; C++ keeps it an enum, named through its type)
+            "enumerator" if crate::parse::current() == Some(crate::lang::Lang::C) => {
+                DefKind::EnumMember
+            }
             k => generic::kind_of(k),
         }
     }

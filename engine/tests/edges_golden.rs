@@ -9146,3 +9146,91 @@ object Main {
         assert!(!got.contains(&never), "unexpected {never:?}");
     }
 }
+
+/// C, from the sweep of its clauses: an enumerator is a constant of the file
+/// scope, read where it is named; a `static` function of another file is no
+/// definition an outside prototype names; a tag is no value; a struct
+/// declared in a struct is a tag of the file; `.ops.read = f`, a table of
+/// structs and a compound literal fill slots; `items[i].v` and a cast name
+/// the member of the type; `(*f)(x)` calls f and `&f` takes it as a value.
+#[test]
+fn c_enumerators_linkage_tags_and_slots() {
+    let got = id_edges(
+        "c_enumerators_linkage_tags_and_slots",
+        &[
+            ("src/util.h", "int helper(void);\n"),
+            ("src/util.c", "int helper(void) {\n    return 1;\n}\n"),
+            ("src/other.c", "static int helper(void) {\n    return 0;\n}\n\nenum mode { RED };\n"),
+            (
+                "src/a.c",
+                r##"#include "util.h"
+
+enum color { RED, GREEN };
+
+int table[9];
+
+struct outer {
+    struct inner {
+        int v;
+    } in;
+};
+
+struct ops {
+    int (*read)(void);
+};
+
+struct dev {
+    struct ops ops;
+};
+
+struct item {
+    int v;
+};
+
+static struct item items[4];
+
+static int net_read(void) {
+    return 1;
+}
+
+static int disk_read(void) {
+    return 2;
+}
+
+static struct dev d = { .ops.read = net_read };
+static struct ops all[] = { { disk_read } };
+
+int run(int i, struct inner *p, void *q) {
+    struct table {
+        int a;
+    };
+    int (*fp)(void) = &net_read;
+    return helper() + RED + table[0] + p->v + items[i].v
+        + ((struct item *)q)->v + (*disk_read)() + fp();
+}
+"##,
+            ),
+        ],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("src_a_run", "calls", "src_util_helper"),
+        e("src_a_run", "reads", "src_a_color_red"),
+        e("src_a_run", "reads", "src_a_table"),
+        e("src_a_run", "reads", "src_a_outer_inner_v"),
+        e("src_a_run", "reads", "src_a_item_v"),
+        e("src_a_run", "calls", "src_a_disk_read"),
+        e("src_a_run", "indirect_call", "src_a_net_read"),
+        e("src_a_ops_read", "dispatches_to", "src_a_net_read"),
+        e("src_a_ops_read", "dispatches_to", "src_a_disk_read"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("src_a_run", "calls", "src_other_helper"),
+        e("src_a_run", "reads", "src_other_mode_red"),
+        e("src_a_run", "references", "src_a_run_table"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}

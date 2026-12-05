@@ -201,6 +201,28 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
     if k == "cast_expression" && crate::parse::current() == Some(crate::lang::Lang::CSharp) {
         return path_of(n.by_field("type")?, src);
     }
+    // C `(*f)(x)`, `&f`, `(*p).v`: a function designator, or the object a
+    // pointer points at, named through `*` / `&` and parentheses; C
+    // `((struct node *)p)->value`: the type the cast gives
+    if crate::parse::current() == Some(crate::lang::Lang::C) {
+        match k {
+            "pointer_expression" => return path_of(n.by_field("argument")?, src),
+            "parenthesized_expression" => {
+                return path_of(kids(n).into_iter().find(|c| c.is_named())?, src)
+            }
+            "cast_expression" => {
+                let t = n.by_field("type")?;
+                let t = if t.kind_str() == "type_descriptor" { t.by_field("type")? } else { t };
+                let name = match t.kind_str() {
+                    "struct_specifier" | "union_specifier" => t.by_field("name")?,
+                    "type_identifier" => t,
+                    _ => return None,
+                };
+                return Some(vec![text(name, src)]);
+            }
+            _ => {}
+        }
+    }
     if SELF_KINDS.contains(&k) {
         if let Some(p) = kotlin_labeled(n, src, "self") {
             return Some(p);
@@ -308,6 +330,11 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
         // Go `NewStack[int]()`, `Box[Item].Get`: an instantiation, the
         // generic thing itself
         if k == "index_expression" && go_instantiation(n, object, src) {
+            return path_of(object, src);
+        }
+        // C `items[i]`, `p[i]`: an element of an array of T, or what a
+        // pointer to T points at, is a T (no operator to overload)
+        if k == "subscript_expression" && crate::parse::current() == Some(crate::lang::Lang::C) {
             return path_of(object, src);
         }
         // Python `xs[1:]`: a slice is a collection of the same kind
@@ -1874,31 +1901,72 @@ fn slot_facts(n: Node, src: &[u8]) -> Vec<crate::facts::SlotFact> {
             byte: v.start_byte(),
         });
     };
+    // what an initializer list puts in the slots of `holder`: by position, by
+    // a designator (`.ops.read = f` is the slot `read` of the member `ops`),
+    // and an inner list for an array's element (`{ { f }, { g } }`)
+    fn list(
+        l: Node,
+        holder: &[String],
+        src: &[u8],
+        depth: usize,
+        fact: &mut dyn FnMut(Vec<String>, Option<String>, Option<u32>, Node),
+    ) {
+        for (i, item) in kids(l).into_iter().filter(|c| !is_comment(c)).enumerate() {
+            match item.kind_str() {
+                "identifier" => fact(holder.to_vec(), None, u32::try_from(i).ok(), item),
+                "initializer_pair" => {
+                    let designators: Vec<Node> = kids(item)
+                        .into_iter()
+                        .filter(|c| c.kind_str() == "field_designator")
+                        .collect();
+                    let value = item.by_field("value").filter(|v| v.kind_str() == "identifier");
+                    let names: Vec<String> = designators
+                        .iter()
+                        .filter_map(|d| kids(*d).into_iter().next().map(|f| text(f, src)))
+                        .collect();
+                    let whole = names.len() == designators.len()
+                        && kids(item).into_iter().all(|c| {
+                            !matches!(c.kind_str(), "subscript_designator" | "subscript_range_designator")
+                        });
+                    if let (Some((field, through)), Some(v), true) = (names.split_last(), value, whole)
+                    {
+                        let mut h = holder.to_vec();
+                        h.extend(through.iter().cloned());
+                        fact(h, Some(field.clone()), None, v);
+                    }
+                }
+                // (an element of an array of structs: its slots are the
+                // element type's, which the array is declared with)
+                "initializer_list" if depth == 0 => list(item, holder, src, depth + 1, fact),
+                _ => {}
+            }
+        }
+    }
     match n.kind_str() {
         "init_declarator" => {
-            let Some(list) = n.by_field("value").filter(|v| v.kind_str() == "initializer_list")
+            let Some(l) = n.by_field("value").filter(|v| v.kind_str() == "initializer_list")
             else {
                 return out;
             };
             let Some(name) = n.by_field("declarator").and_then(|d| bound_name(d, src)) else {
                 return out;
             };
-            for (i, item) in kids(list).into_iter().filter(|c| !is_comment(c)).enumerate() {
-                match item.kind_str() {
-                    "identifier" => fact(vec![name.clone()], None, u32::try_from(i).ok(), item),
-                    "initializer_pair" => {
-                        let designators: Vec<Node> = kids(item)
-                            .into_iter()
-                            .filter(|c| c.kind_str() == "field_designator")
-                            .collect();
-                        let value = item.by_field("value").filter(|v| v.kind_str() == "identifier");
-                        if let ([one], Some(v)) = (designators.as_slice(), value) {
-                            let field = kids(*one).into_iter().next().map(|f| text(f, src));
-                            fact(vec![name.clone()], field, None, v);
-                        }
-                    }
-                    _ => {}
+            list(l, &[name], src, 0, &mut fact);
+        }
+        // `(struct ops){ .read = f }`: the slots of the type written
+        "compound_literal_expression" => {
+            let ty = n.by_field("type").and_then(|t| {
+                let t = if t.kind_str() == "type_descriptor" { t.by_field("type")? } else { t };
+                match t.kind_str() {
+                    "struct_specifier" | "union_specifier" => t.by_field("name"),
+                    "type_identifier" => Some(t),
+                    _ => None,
                 }
+            });
+            if let (Some(ty), Some(l)) =
+                (ty, n.by_field("value").filter(|v| v.kind_str() == "initializer_list"))
+            {
+                list(l, &[text(ty, src)], src, 1, &mut fact);
             }
         }
         "assignment_expression" => {

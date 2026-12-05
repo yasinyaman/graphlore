@@ -1494,6 +1494,23 @@ inherited constructors, and the type an expression keeps (`clone`, `??`,
 `?:`, `match`, an assignment). The inventory has 316 rules (251 held by a case,
 65 not followed).
 
+C, the fourteenth and last: its clauses by number (the standard's text could
+not be fetched here; each clause was read as the readers know it and checked
+against clang, which implements it), clang's Sema read for its C paths
+(`SemaLookup.cpp`, `SemaDecl.cpp`, `IdentifierResolver.cpp`, `SemaExpr.cpp`,
+`SemaExprMember.cpp`) and the C++ draft's Annex C, where C binds a name
+otherwise than C++: 44 sections, 32 read in 2 groups. The readers returned
+123 rows: 71 new cases (58 distinct), 24 held, 22 not followed, 6 with no
+rule. Each case passes `gcc -fsyntax-only` (a C23 one `-std=c2x`). The
+engine holds 69 of the 75 C cases, after the fixes they asked for: an
+enumerator is a constant of the file scope, a struct declared in a struct a
+tag of the file, a `static` definition no other file's, a tag no value, and
+designators, tables of structs and compound literals fill slots. The open
+ones are a block's `extern` declaration, a tag beside a typedef of its name
+(the reader does not keep `struct` on a type it reads), `_Generic`, the
+member of a call's result, and a function pointer's initializer. The
+inventory has 120 rules (100 held by a case, 20 not followed).
+
 Rust, the third: the Reference file by file (one section per file, a rule
 id going to the file of its longest prefix) and rustc's resolver
 (`rustc_resolve`'s `ident.rs`, `late.rs`, `imports.rs`,

@@ -801,6 +801,22 @@ impl State {
         if is_write_target(n, anc) || crate::refs::swift_misparsed_callee(n, anc) {
             return;
         }
+        // C `(*f)(x)`: the function called through `*` and parentheses
+        if crate::parse::current() == Some(crate::lang::Lang::C) {
+            let mut cur = n;
+            let mut i = 0;
+            while let Some(p) = up(anc, i) {
+                if matches!(p.kind_str(), "parenthesized_expression" | "pointer_expression") {
+                    cur = p;
+                    i += 1;
+                    continue;
+                }
+                if i > 0 && is_callee(p, cur) {
+                    return;
+                }
+                break;
+            }
+        }
         let path = vec![bare_name(n, src)];
         if calls_mutator(n, src, anc) {
             self.push(n, RefKind::Write, path.clone(), "mutate");
