@@ -2599,7 +2599,8 @@ through `graphlore_build` (8.7 s and 5.1 s, `SLOW`), scopt's four test
 objects in `graphlore_unreferenced`, a library of test helpers no rule names
 as test code (swift-argument-parser) and one reply over the limit that the
 0.5.79 run did not have: `graphlore_package_apis(limit=1)` in zod's own
-repository, 47 KB. Each is described on
+repository, 47 KB (the list form cuts a row's `qualified_paths` and `symbols`
+to the limit since: 24 KB). Each is described on
 [the audit's page](benchmark-polyglot.md#findings).
 
 ### Before graphify goes: the comparison again
