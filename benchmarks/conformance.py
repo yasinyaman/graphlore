@@ -14559,6 +14559,242 @@ case('php', 'php-braced-namespace-blocks', 'braced namespace blocks in one file 
      source="18-namespaces 'Defining a Namespace'")
 
 
+# --- C, from the sweep (benchmarks/rule_inventory.py SECTIONS["c"]) ---
+found_by("sweep")
+CCW = "ISO C (clauses by number, C17 / C23) read through clang's Sema for C (llvm/llvm-project@30b97651169c: SemaLookup.cpp, SemaDecl.cpp, IdentifierResolver.cpp, SemaExpr.cpp, SemaExprMember.cpp) and the C++ draft's Annex C (cplusplus/draft@b43bf1d20967)"
+case('c', 'local-hides-variable', 'a local variable hides a file-level variable of its name, for its block only',
+     CCW, {'a.c': 'int limit;\n\nint run(void) {\n    int limit = 1;\n    limit = 2;\n    return limit;\n}\n'},
+     [], [('run', 'reads', 'limit'), ('run', 'writes', 'limit')],
+     source='ISO C 6.2.1p4; clang IdentifierResolver.cpp IdentifierResolver::begin / isDeclInScope (the innermost declaration of the name comes first)')
+case('c', 'block-scope-ends', 'a name declared in an inner block is out of sight after the block: the file-level one is meant again',
+     CCW, {'a.c': 'int limit;\n\nint run(void) {\n    {\n        int limit = 1;\n        limit = 2;\n    }\n    return limit;\n}\n'},
+     [('run', 'reads', 'limit')], [('run', 'writes', 'limit')],
+     source="ISO C 6.2.1p4; clang IdentifierResolver.cpp RemoveDecl (a scope's declarations leave the chain when it is popped)")
+case('c', 'own-initializer', 'the scope of a name begins just after its declarator: the name in its own initializer is the new one',
+     CCW, {'a.c': 'int total;\n\nint run(void) {\n    int total = total + 1;\n    return total;\n}\n'},
+     [], [('run', 'reads', 'total')],
+     source='ISO C 6.2.1p7; clang SemaDecl.cpp ActOnDeclarator / PushOnScopeChains (the decl is pushed before its initializer is parsed)')
+case('c', 'recursive-call', "a function's name is in scope in its own body (the declarator is complete)",
+     CCW, {'other.c': 'static int fact(int n) {\n    return n;\n}\n', 'a.c': 'int fact(int n) {\n    return n ? n * fact(n - 1) : 1;\n}\n'},
+     [('a.c:fact', 'calls', 'a.c:fact')], [('a.c:fact', 'calls', 'other.c:fact')],
+     source='ISO C 6.2.1p7; clang SemaDecl.cpp ActOnFunctionDeclarator (the function is in scope in its body)')
+case('c', 'label-name-space', 'a label is in a name space of its own: `goto done` names no variable `done`',
+     CCW, {'a.c': 'int done;\n\nint run(int n) {\n    if (n) {\n        goto done;\n    }\n    n = 1;\ndone:\n    return n;\n}\n'},
+     [], [('run', 'reads', 'done'), ('run', 'writes', 'done')],
+     source='ISO C 6.2.1p3, 6.2.3p1 (label names); clang SemaLookup.cpp getIDNS LookupLabel -> IDNS_Label')
+case('c', 'internal-linkage-invisible', 'a `static` function of another file is no candidate: a declared external function is the one meant',
+     CCW, {'other.c': 'static int helper(void) {\n    return 0;\n}\n', 'util.c': 'int helper(void) {\n    return 1;\n}\n', 'util.h': 'int helper(void);\n', 'a.c': '#include "util.h"\n\nint run(void) {\n    return helper();\n}\n'},
+     [('run', 'calls', 'util.c:helper')], [('run', 'calls', 'other.c:helper')],
+     source='ISO C 6.2.2p2 (external linkage), p3 (static: internal linkage); clang SemaDecl.cpp getLVForNamespaceScopeDecl')
+case('c', 'static-then-plain-redeclaration', "a later declaration without `static` keeps the internal linkage of the earlier `static` one: the file's own function",
+     CCW, {'other.c': 'int helper(void) {\n    return 0;\n}\n', 'a.c': 'static int helper(void);\n\nint helper(void) {\n    return 1;\n}\n\nint run(void) {\n    return helper();\n}\n'},
+     [('run', 'calls', 'a.c:helper')], [('run', 'calls', 'other.c:helper')],
+     source='ISO C 6.2.2p4; clang SemaDecl.cpp getLVForNamespaceScopeDecl / mergeLinkage (a redeclaration takes the linkage of the previous one)')
+case('c', 'block-scope-extern', '`extern T x;` in a block names the object of external linkage another file defines',
+     CCW, {'state.c': 'int counter;\n', 'a.c': 'int run(void) {\n    extern int counter;\n    return counter;\n}\n'},
+     [('run', 'reads', 'state.c:counter')], [],
+     source='ISO C 6.2.2p4; clang SemaLookup.cpp getIDNS (Redeclaration: IDNS_LocalExtern), SemaDecl.cpp CheckVariableDeclaration')
+case('c', 'block-scope-function-declaration', 'a function declared in a block is the external function another file defines',
+     CCW, {'util.c': 'int twice(int x) {\n    return 2 * x;\n}\n', 'other.c': 'static int twice(int x) {\n    return x;\n}\n', 'a.c': 'int run(void) {\n    int twice(int);\n    return twice(2);\n}\n'},
+     [('run', 'calls', 'util.c:twice')], [('run', 'calls', 'other.c:twice')],
+     source='ISO C 6.2.2p5; clang SemaDecl.cpp ActOnFunctionDeclarator (a block-scope function declaration)')
+case('c', 'const-has-external-linkage', "a file-level `const` object has external linkage in C (not internal as in C++): another file's `extern const` is it",
+     CCW, {'a.c': 'const int limit = 3;\n', 'b.c': 'static const int limit = 9;\n', 'c.c': 'extern const int limit;\n\nint run(void) {\n    return limit;\n}\n'},
+     [('run', 'reads', 'a.c:limit')], [('run', 'reads', 'b.c:limit')],
+     source='ISO C 6.2.2p5; C++ draft [diff.basic] (basic.link); clang SemaDecl.cpp getLVForNamespaceScopeDecl (const gets internal linkage only if CPlusPlus)')
+case('c', 'local-static', 'a `static` local is a name of its function only: it hides the file-level variable of its name',
+     CCW, {'a.c': 'int calls;\n\nint run(void) {\n    static int calls;\n    calls++;\n    return calls;\n}\n'},
+     [], [('run', 'reads', 'calls'), ('run', 'writes', 'calls')],
+     source='ISO C 6.2.2p6; clang SemaDecl.cpp getLVForClosure / LinkageComputer (a block-scope static has no linkage)')
+case('c', 'member-name-space', 'a member name is in the name space of its struct: `r->pos` is the field, never the variable or function of that name',
+     CCW, {'a.c': 'int pos;\n\nint size(void) {\n    return 0;\n}\n\nstruct reader {\n    int pos;\n    int size;\n};\n\nint run(struct reader *r) {\n    return r->pos + r->size;\n}\n'},
+     [('run', 'reads', 'reader.pos'), ('run', 'reads', 'reader.size')], [('run', 'reads', 'pos'), ('run', 'calls', 'size')],
+     source='ISO C 6.2.3p1; clang SemaLookup.cpp getIDNS LookupMemberName -> IDNS_Member, SemaExprMember.cpp')
+case('c', 'members-of-two-structs', "each struct has its own members: `a->pos` is the field of a's struct, though another struct has one of that name",
+     CCW, {'a.c': 'struct reader {\n    int pos;\n};\n\nstruct writer {\n    int pos;\n};\n\nint run(struct writer *w) {\n    return w->pos;\n}\n'},
+     [('run', 'reads', 'writer.pos')], [('run', 'reads', 'reader.pos')],
+     source='ISO C 6.2.3p1; clang SemaExprMember.cpp BuildMemberReferenceExpr (LookupQualifiedName in the record)')
+case('c', 'tag-and-typedef', 'a tag and a typedef name of one spelling are different names: `struct item` is the tag, `item` the typedef',
+     CCW, {'a.c': 'struct item {\n    int a;\n};\n\ntypedef struct other {\n    int b;\n} item;\n\nint run(struct item *p, item *q) {\n    return p->a + q->b;\n}\n'},
+     [('run', 'reads', 'item.a'), ('run', 'reads', 'other.b')], [('run', 'reads', 'other.a'), ('run', 'reads', 'item.b')],
+     source='ISO C 6.2.3p1; clang SemaLookup.cpp getIDNS (tags only IDNS_Tag in C; ordinary names IDNS_Ordinary)')
+case('c', 'enumerator', "an enumerator is an ordinary identifier of the file: a use is the enumerator of the file's enum, not another file's of that name",
+     CCW, {'b.c': 'enum { RED = 5 };\n', 'a.c': 'enum color { RED, GREEN };\n\nint run(void) {\n    return RED;\n}\n'},
+     [('run', 'reads', 'color.RED')], [('run', 'reads', 'RED')],
+     source='ISO C 6.2.3p1, 6.7.2.2p3; clang SemaDecl.cpp ActOnEnumConstant')
+case('c', 'typedef-hidden-by-local', 'a local variable hides a typedef name of its spelling in its block; the typedef is used outside',
+     CCW, {'a.c': 'typedef struct item {\n    int v;\n} item;\n\nint run(void) {\n    item a;\n    a.v = 1;\n    {\n        int item = 2;\n        a.v = item;\n    }\n    return a.v;\n}\n'},
+     [('run', 'references', 'item')], [],
+     source='ISO C 6.2.1p4, 6.7.8; clang IdentifierResolver.cpp (ordinary name chain: typedefs and variables are one name space)')
+case('c', 'designated-initializer', 'a designator names a member of the type initialized, not a variable of that name',
+     CCW, {'a.c': 'int pos;\n\nstruct reader {\n    int pos;\n};\n\nint run(void) {\n    struct reader r = { .pos = 1 };\n    return r.pos;\n}\n'},
+     [('run', 'reads', 'reader.pos')], [('run', 'reads', 'pos'), ('run', 'writes', 'pos')],
+     source='ISO C 6.7.9p7 (designator names a member of the current object); clang SemaInit.cpp (member designator lookup in the record)')
+case('c', 'anonymous-union-member', 'the members of an anonymous union are members of the struct around it',
+     CCW, {'a.c': 'struct outer {\n    int kind;\n    union {\n        int i;\n        float f;\n    };\n};\n\nstruct other {\n    int i;\n};\n\nint run(struct outer *o) {\n    return o->i;\n}\n'},
+     [('run', 'reads', 'outer.i')], [('run', 'reads', 'other.i')],
+     source='ISO C11 6.7.2.1p13; clang SemaExprMember.cpp LookupMemberExpr (indirect fields of anonymous members)', since='11')
+case('c', 'forward-declared-tag', 'a struct declared incomplete and defined later is one type: its members are read through the earlier name',
+     CCW, {'a.c': 'struct node;\n\nstruct node *first(void);\n\nstruct node {\n    int v;\n};\n\nstruct other {\n    int v;\n};\n\nint run(struct node *n) {\n    return n->v;\n}\n'},
+     [('run', 'reads', 'node.v')], [('run', 'reads', 'other.v')],
+     source="ISO C 6.7.2.3p7-p8; clang SemaDecl.cpp Sema::ActOnTag (the tag's previous declaration is found by LookupTagName)")
+case('c', 'local-tag-hides', 'a struct defined in a block hides the file-level tag of its name there',
+     CCW, {'a.c': 'struct node {\n    int a;\n};\n\nint run(void) {\n    struct node {\n        int b;\n    } n;\n    n.b = 1;\n    return n.b;\n}\n'},
+     [], [('run', 'reads', 'node.a'), ('run', 'writes', 'node.a')],
+     source='ISO C 6.7.2.3p6-p7; clang SemaDecl.cpp ActOnTag (a definition in an inner scope is a new tag: `isDeclInScope`)')
+case('c', 'nested-struct-file-scope', 'a struct defined inside another struct is a type of the enclosing scope, not of the outer struct (unlike C++)',
+     CCW, {'a.c': 'struct outer {\n    struct inner {\n        int v;\n    } in;\n};\n\nint run(void) {\n    struct inner i;\n    i.v = 1;\n    return i.v;\n}\n'},
+     [('run', 'references', 'outer.inner'), ('run', 'reads', 'outer.inner.v')], [],
+     source="C++ draft [diff.basic] (basic.scope); ISO C 6.2.1p7 (a tag's scope is the block or file it is written in)")
+case('c', 'typedef-chain', "a typedef of a typedef is the struct it names: `p->pos` is the struct's field",
+     CCW, {'a.c': 'typedef struct reader {\n    int pos;\n} reader;\n\ntypedef reader rd;\n\nstruct other {\n    int pos;\n};\n\nint run(rd *p) {\n    return p->pos;\n}\n'},
+     [('run', 'reads', 'reader.pos')], [('run', 'reads', 'other.pos')],
+     source='ISO C 6.7.8p3; clang SemaDecl.cpp ActOnTypedefDeclarator / Context.getTypedefType')
+case('c', 'enumerator-in-case', 'a `case` label names an enumerator of the enum',
+     CCW, {'b.c': 'enum { RED = 5 };\n', 'a.c': 'enum color { RED, GREEN };\n\nint run(enum color c) {\n    switch (c) {\n    case RED:\n        return 1;\n    default:\n        return 0;\n    }\n}\n'},
+     [('run', 'reads', 'color.RED')], [('run', 'reads', 'RED')],
+     source='ISO C 6.8.4.2p3, 6.2.3p1; clang SemaStmt.cpp ActOnCaseExpr')
+case('c', 'for-declaration-scope', 'a variable declared in a `for` head is a name of the loop only',
+     CCW, {'a.c': 'int i;\n\nint run(void) {\n    for (int i = 0; i < 3; i++) {\n    }\n    return i;\n}\n'},
+     [('run', 'reads', 'i')], [('run', 'writes', 'i')],
+     source='ISO C 6.8.5p5, 6.8.5.3; clang SemaStmt.cpp ActOnForStmt (the for scope holds the init declaration)')
+case('c', 'parameter-hides-global', "a parameter hides a file-level variable of its name in the function's body",
+     CCW, {'a.c': 'int size;\n\nint run(int size) {\n    return size + 1;\n}\n'},
+     [], [('run', 'reads', 'size')],
+     source='ISO C 6.9.1p9, 6.2.1p4; clang SemaDecl.cpp ActOnParamDeclarator')
+case('c', 'old-style-parameter', 'a parameter of an old-style (K&R) definition hides a file-level variable of its name',
+     CCW, {'a.c': 'int n;\n\nint run(n)\n    int n;\n{\n    return n;\n}\n'},
+     [], [('run', 'reads', 'n')],
+     source='ISO C 6.9.1p6 (removed in C23); clang SemaDecl.cpp ActOnFinishKNRParamDeclarations')
+case('c', 'tentative-definition', 'a tentative definition and the definition after it are one object',
+     CCW, {'a.c': 'static int total;\nstatic int total = 5;\n\nint run(void) {\n    total = total + 1;\n    return total;\n}\n'},
+     [('run', 'reads', 'total'), ('run', 'writes', 'total')], [],
+     source='ISO C 6.9.2p2; C++ draft [diff.basic] (basic.def: tentative definitions, `int i; int i;`); clang SemaDecl.cpp MergeVarDecl / ActOnUninitializedDecl (tentative definitions)')
+case('c', 'c-call-through-member-not-function', 'o->read(1) calls through the member of struct ops, not the file-level static function read',
+     CCW, {'m.c': 'struct ops { int (*read)(int); };\nstatic int read(int x) { return x; }\nstatic int mine(int x) { return x + 1; }\nint use(struct ops *o) { return o->read(1); }\nint main(void) { struct ops t = { mine }; return use(&t); }\n'},
+     [('use', 'calls', 'ops.read')], [('use', 'calls', 'read')],
+     source='C 6.2.3 member name space; clang LookupMemberName (IDNS_Member)')
+case('c', 'c-static-local-hides-file-variable', 'a static local named like a file-level variable is its own object; only the function without it touches the file-level one',
+     CCW, {'m.c': 'int count;\nint a(void) { static int count; count++; return count; }\nint b(void) { return count; }\nint main(void) { return a() + b(); }\n'},
+     [('b', 'reads', 'count')], [('a', 'writes', 'count'), ('a', 'reads', 'count')],
+     source='C 6.2.1 block scope; clang IdentifierResolver shadowing')
+case('c', 'c-local-hides-enumerator', 'a parameter named like an enumerator hides it in the function; another function reads the enumerator',
+     CCW, {'m.c': 'enum color { RED, GREEN };\nint pick(int GREEN) { return GREEN; }\nint top(void) { return GREEN; }\n'},
+     [('top', 'reads', 'color.GREEN')], [('pick', 'reads', 'color.GREEN')],
+     source='C 6.2.1 / 6.2.3 enumeration constants are ordinary identifiers')
+case('c', 'local-hides-file-variable', 'a local variable hides a file-level variable of its name',
+     CCW, {'a.c': 'int counter;\n\nint run(void) {\n    int counter = 0;\n    counter++;\n    return counter;\n}\n'},
+     [], [('run', 'reads', 'counter'), ('run', 'writes', 'counter')],
+     source='ISO C 6.5.1 (identifier) with 6.2.1 (inner scope hides outer); clang SemaExpr.cpp ActOnIdExpression / LookupName')
+case('c', 'parenthesized-callee', '`(f)(x)` is a call of f',
+     CCW, {'a.c': 'int helper(int x) {\n    return x;\n}\n\nint run(void) {\n    return (helper)(1);\n}\n', 'other.c': 'static int helper(int x) {\n    return x + 1;\n}\n\nint other_run(void) {\n    return helper(2);\n}\n'},
+     [('run', 'calls', 'a.c:helper')], [('run', 'calls', 'other.c:helper')],
+     source='ISO C 6.5.1 paragraph 5; clang SemaExpr.cpp BuildCallExpr (the callee is Fn->IgnoreParens())')
+case('c', 'enumerator-use', 'an enumerator named in an expression is a use of that enumerator',
+     CCW, {'a.c': 'enum color { RED, GREEN };\n\nint run(void) {\n    return RED;\n}\n', 'b.c': 'enum mode { RED };\n'},
+     [('run', 'reads', 'color.RED')], [('run', 'reads', 'mode.RED')],
+     source='ISO C 6.5.1 (6.5.2.1 in C23), 6.2.3 (enumeration constants are ordinary identifiers); clang SemaExpr.cpp BuildDeclarationNameExpr (EnumConstantDecl)')
+case('c', 'generic-selection-names-are-uses', 'a function named in a `_Generic` association is a use of it',
+     CCW, {'a.c': 'static int f_int(int x) {\n    return x;\n}\n\nstatic int f_other(int x) {\n    return x + 1;\n}\n\nstatic int f_unused(int x) {\n    return x + 2;\n}\n\nint run(void) {\n    int (*fp)(int) = _Generic(0, int: f_int, default: f_other);\n    return fp(1);\n}\n'},
+     [('run', 'indirect_call', 'f_int'), ('run', 'indirect_call', 'f_other')], [('run', 'indirect_call', 'f_unused')],
+     source='ISO C11 6.5.1.1 Generic selection; clang SemaExpr.cpp ActOnGenericSelectionExpr', since='11')
+case('c', 'call-through-slot', '`o->read()` calls the member read, not a function named read',
+     CCW, {'a.c': 'struct ops {\n    int (*read)(void);\n};\n\nint read(void) {\n    return 0;\n}\n\nint run(struct ops *o) {\n    return o->read();\n}\n'},
+     [('run', 'calls', 'ops.read')], [('run', 'calls', 'a.c:read')],
+     source='ISO C 6.5.2.2 and 6.5.2.3 (member name space); clang SemaExprMember.cpp BuildMemberReferenceExpr then SemaExpr.cpp BuildCallExpr')
+case('c', 'function-designator-dereferenced', '`(*f)(x)` calls f and `&f` is a use of f',
+     CCW, {'a.c': 'static int helper(int x) {\n    return x;\n}\n\nint run(void) {\n    return (*helper)(1);\n}\n\nint (*grab(void))(int) {\n    return &helper;\n}\n', 'other.c': 'static int helper(int x) {\n    return x + 1;\n}\n'},
+     [('run', 'calls', 'a.c:helper'), ('grab', 'indirect_call', 'a.c:helper')], [('run', 'calls', 'other.c:helper')],
+     source='ISO C 6.3.2.1 paragraph 4, 6.5.3.2; clang SemaExpr.cpp BuildCallExpr (UsualUnaryConversions makes the callee a function pointer)')
+case('c', 'member-of-call-result', "a member selected from a call's result or a cast is the member of that type",
+     CCW, {'a.c': 'struct node {\n    int value;\n};\n\nstruct other {\n    int value;\n};\n\nstruct node *make_ptr(void);\nstruct node make_val(void);\n\nint via_ptr(void) {\n    return make_ptr()->value;\n}\n\nint via_val(void) {\n    return make_val().value;\n}\n\nint via_cast(void *p) {\n    return ((struct node *)p)->value;\n}\n'},
+     [('via_ptr', 'reads', 'node.value'), ('via_val', 'reads', 'node.value'), ('via_cast', 'reads', 'node.value')], [('via_ptr', 'reads', 'other.value'), ('via_val', 'reads', 'other.value'), ('via_cast', 'reads', 'other.value')],
+     source="ISO C 6.5.2.3; clang SemaExprMember.cpp BuildMemberReferenceExpr (the base expression's type decides)")
+case('c', 'member-of-array-element', '`items[i].v` reads the member of the element type',
+     CCW, {'a.c': 'struct item {\n    int v;\n};\n\nstruct other {\n    int v;\n};\n\nstatic struct item items[4];\n\nint run(int i) {\n    return items[i].v;\n}\n'},
+     [('run', 'reads', 'item.v')], [('run', 'reads', 'other.v')],
+     source='ISO C 6.5.2.1 and 6.5.2.3; clang SemaExprMember.cpp BuildMemberReferenceExpr')
+case('c', 'typedef-pointer-member', "`n->next->v` through a typedef'd pointer reads the struct's members",
+     CCW, {'a.c': 'struct node {\n    int v;\n    struct node *next;\n};\n\nstruct other {\n    int v;\n};\n\ntypedef struct node *node_ptr;\n\nint run(node_ptr n) {\n    return n->next->v;\n}\n'},
+     [('run', 'reads', 'node.v'), ('run', 'reads', 'node.next')], [('run', 'reads', 'other.v')],
+     source='ISO C 6.5.2.3, 6.7.8 (a typedef name denotes the type); clang SemaExprMember.cpp LookupMemberExpr')
+case('c', 'nested-struct-tag-file-scope', 'a struct tag declared inside a struct is a tag of the enclosing scope',
+     CCW, {'a.c': 'struct outer {\n    struct inner {\n        int v;\n    } in;\n};\n\nint run(struct inner *p) {\n    return p->v;\n}\n', 'b.c': 'struct inner {\n    int v;\n};\n\nint other_run(struct inner *p) {\n    return p->v;\n}\n'},
+     [('run', 'reads', 'outer.inner.v')], [('run', 'reads', 'b.c:inner.v')],
+     source="ISO C 6.2.1 paragraph 4 and 6.7.2.3 (a tag's scope starts after its declaration, in the scope where it is written; a struct member list is no scope); compatibility.tex [diff.class] class.nest")
+case('c', 'member-named-like-typedef', "a member whose name is a typedef's does not hide the typedef",
+     CCW, {'a.c': 'typedef struct {\n    int v;\n} item_t;\n\nstruct holder {\n    item_t it;\n    int item_t;\n};\n\nint run(struct holder *h) {\n    item_t local;\n    return h->item_t + local.v;\n}\n'},
+     [('run', 'references', 'a.c:item_t'), ('run', 'reads', 'holder.item_t'), ('run', 'reads', 'item_t.v')], [('run', 'references', 'holder.item_t')],
+     source='ISO C 6.2.3 (members are a name space of their own); compatibility.tex [diff.class] class.member.lookup')
+case('c', 'typedef-before-definition', 'a typedef of an incomplete struct is the struct defined later',
+     CCW, {'a.c': 'typedef struct node node_t;\n\nstruct other {\n    int v;\n};\n\nstruct node {\n    int v;\n    node_t *next;\n};\n\nint run(node_t *n) {\n    return n->next->v;\n}\n'},
+     [('run', 'reads', 'node.v'), ('run', 'reads', 'node.next')], [('run', 'reads', 'other.v')],
+     source='ISO C 6.7.2.3 paragraph 7-8 (incomplete types completed in the same scope); clang SemaDecl.cpp (tag redeclaration completes the earlier declaration)')
+case('c', 'enumerator-of-struct-member-enum', 'an enumerator of an enum written in a struct is a name of the file scope',
+     CCW, {'a.c': 'struct shape {\n    enum { CIRCLE, SQUARE } kind;\n};\n\nint is_circle(struct shape *s) {\n    return s->kind == CIRCLE;\n}\n', 'b.c': 'enum mode { CIRCLE };\n'},
+     [('is_circle', 'reads', 'shape.CIRCLE')], [('is_circle', 'reads', 'mode.CIRCLE')],
+     source="ISO C 6.2.1 paragraph 4, 6.7.2.2 paragraph 3 (the identifiers are ordinary identifiers declared in the scope of the enum specifier, which a struct's member list is not)")
+case('c', 'local-hides-enumerator', 'a local variable hides an enumerator of its name',
+     CCW, {'a.c': 'enum color { RED, GREEN };\n\nint shadow(void) {\n    int RED = 5;\n    return RED;\n}\n'},
+     [], [('shadow', 'references', 'RED')],
+     source='ISO C 6.2.3 (enumeration constants are ordinary identifiers) and 6.2.1 paragraph 4; clang IdentifierResolver.cpp')
+case('c', 'enumerator-in-later-initializer', 'an enumerator used in the initializer of a later one is that enumerator',
+     CCW, {'a.c': 'enum { BASE = 1, NEXT = BASE + 1 };\n', 'b.c': 'enum { BASE = 10 };\n'},
+     [('NEXT', 'references', 'a.c:BASE')], [('NEXT', 'references', 'b.c:BASE')],
+     source='ISO C 6.2.1 paragraph 7, 6.7.2.2')
+case('c', 'parameter-hides-file-variable', 'a parameter hides a file-level variable of its name',
+     CCW, {'a.c': 'int counter;\n\nint proto(int counter);\n\nint peek(void) {\n    return counter;\n}\n\nint total(int counter, int items[counter]) {\n    return items[0];\n}\n'},
+     [('peek', 'reads', 'counter')], [('total', 'reads', 'counter'), ('proto', 'reads', 'counter')],
+     source='ISO C 6.2.1 paragraphs 4 and 5, 6.7.6.3; clang IdentifierResolver.cpp / SemaDecl.cpp ActOnParamDeclarator')
+case('c', 'old-style-parameter-hides-file-variable', 'a parameter declared in a K&R declaration list hides a file-level variable',
+     CCW, {'a.c': 'int counter;\n\nint old(counter)\n    int counter;\n{\n    return counter;\n}\n'},
+     [], [('old', 'reads', 'counter')],
+     source='ISO C 6.9.1 paragraphs 6-7 (declaration list), until C23; compatibility.tex [diff.dcl] dcl.fct.def')
+case('c', 'positional-initializer', 'a function in a positional initializer goes to the member at its position',
+     CCW, {'a.c': 'struct ops {\n    int (*read)(void);\n    int (*write)(void);\n};\n\nstatic int net_read(void) {\n    return 1;\n}\n\nstatic int net_write(void) {\n    return 2;\n}\n\nstatic struct ops net = { net_read, net_write };\n'},
+     [('ops.read', 'dispatches_to', 'net_read'), ('ops.write', 'dispatches_to', 'net_write')], [('ops.read', 'dispatches_to', 'net_write'), ('ops.write', 'dispatches_to', 'net_read')],
+     source='ISO C 6.7.10 paragraphs 17-20')
+case('c', 'designator-by-name-not-position', '`.write = f, .read = g` puts f in write and g in read, out of declaration order',
+     CCW, {'a.c': 'struct ops {\n    int (*read)(void);\n    int (*write)(void);\n};\n\nstatic int net_read(void) {\n    return 1;\n}\n\nstatic int net_write(void) {\n    return 2;\n}\n\nstatic struct ops net = { .write = net_write, .read = net_read };\n'},
+     [('ops.read', 'dispatches_to', 'net_read'), ('ops.write', 'dispatches_to', 'net_write')], [('ops.read', 'dispatches_to', 'net_write'), ('ops.write', 'dispatches_to', 'net_read')],
+     source='ISO C 6.7.10 paragraph 8 and 17; compatibility.tex [diff.dcl] dcl.init.aggr (C allows out-of-order, nested and array designators)')
+case('c', 'nested-designator', '`.ops.read = f` puts f in the read slot of the struct type of the member ops',
+     CCW, {'a.c': 'struct ops {\n    int (*read)(void);\n};\n\nstruct dev {\n    struct ops ops;\n    int (*close)(void);\n};\n\nstatic int net_read(void) {\n    return 1;\n}\n\nstatic int net_close(void) {\n    return 2;\n}\n\nstatic struct dev d = { .ops.read = net_read, .close = net_close };\n'},
+     [('ops.read', 'dispatches_to', 'net_read'), ('dev.close', 'dispatches_to', 'net_close')], [('dev.close', 'dispatches_to', 'net_read'), ('ops.read', 'dispatches_to', 'net_close')],
+     source='ISO C 6.7.10 paragraph 6 (designator list) and 8; compatibility.tex [diff.dcl] dcl.init.aggr')
+case('c', 'initializer-table', '`{ {f}, {g} }` puts both f and g in the slot of the element type',
+     CCW, {'a.c': 'struct ops {\n    int (*read)(void);\n};\n\nstatic int net_read(void) {\n    return 1;\n}\n\nstatic int disk_read(void) {\n    return 2;\n}\n\nstatic struct ops table[] = { { net_read }, { disk_read } };\n'},
+     [('ops.read', 'dispatches_to', 'net_read'), ('ops.read', 'dispatches_to', 'disk_read')], [],
+     source='ISO C 6.7.10 paragraphs 13-20')
+case('c', 'compound-literal-slot', "a compound literal's designated initializer puts a function in the slot",
+     CCW, {'a.c': 'struct ops {\n    int (*read)(void);\n};\n\nstatic int net_read(void) {\n    return 1;\n}\n\nstruct ops make(void) {\n    return (struct ops){ .read = net_read };\n}\n'},
+     [('ops.read', 'dispatches_to', 'net_read')], [],
+     source='ISO C 6.5.2.5 and 6.7.10')
+case('c', 'initializer-names-function', '`static int (*fp)(void) = helper;` is a use of helper',
+     CCW, {'a.c': 'static int helper(void) {\n    return 1;\n}\n\nstatic int (*fp)(void) = helper;\n'},
+     [('fp', 'indirect_call', 'helper')], [],
+     source='ISO C 6.7.10 paragraph 4 and 6.6 (address constants)')
+case('c', 'local-initializer-sees-its-own-name', "a local's initializer names the local itself",
+     CCW, {'a.c': 'int counter;\n\nint run(void) {\n    int counter = counter + 1;\n    return counter;\n}\n'},
+     [], [('run', 'reads', 'counter')],
+     source='ISO C 6.2.1 paragraph 7 (scope begins after the declarator); clang SemaDecl.cpp (the VarDecl is added to scope before its initializer is parsed)')
+case('c', 'transitive-include', 'a function declared in a header included through another header is the one the other file defines',
+     CCW, {'base.h': 'int base_fn(void);\n', 'mid.h': '#include "base.h"\n', 'base.c': '#include "base.h"\n\nint base_fn(void) {\n    return 1;\n}\n', 'other.c': 'static int base_fn(void) {\n    return 2;\n}\n\nint other_run(void) {\n    return base_fn();\n}\n', 'a.c': '#include "mid.h"\n\nint run(void) {\n    return base_fn();\n}\n'},
+     [('run', 'calls', 'base.c:base_fn')], [('run', 'calls', 'other.c:base_fn')],
+     source="ISO C 6.10.2 paragraph 3 and 6.2.2 (internal linkage of the other file's static)")
+case('c', 'macro-invocation-names-the-macro', "a written macro call is a use of the macro's definition",
+     CCW, {'util.h': '#define twice(x) ((x) * 2)\n', 'a.c': '#include "util.h"\n\nint run(void) {\n    return twice(3);\n}\n', 'b.c': 'static int twice(int x) {\n    return 2 * x;\n}\n'},
+     [('run', 'calls', 'util.h:twice')], [('run', 'calls', 'b.c:twice')],
+     source='ISO C 6.10.5 paragraphs 1-4 (macro names are in a name space of their own, active from the #define to the end of the translation unit or #undef)')
+case('c', 'typedef-and-tag-of-one-name', 'a typedef and a struct tag of one name name different types',
+     CCW, {'a.c': 'struct item {\n    int n;\n};\n\ntypedef struct other {\n    int n;\n} item;\n\nint via_typedef(item *p) {\n    return p->n;\n}\n\nint via_tag(struct item *q) {\n    return q->n;\n}\n'},
+     [('via_typedef', 'reads', 'other.n'), ('via_tag', 'reads', 'item.n')], [('via_typedef', 'reads', 'item.n'), ('via_tag', 'reads', 'other.n')],
+     source='ISO C 6.2.3 (tags and ordinary identifiers are separate name spaces); compatibility.tex [diff.dcl] dcl.typedef; clang SemaLookup.cpp LookupName (LookupTagName vs LookupOrdinaryName)')
+case('c', 'block-tag-beside-object', 'a struct tag declared in a block does not hide a file-level object of its name',
+     CCW, {'a.c': 'int table[99];\n\nint run(void) {\n    struct table {\n        int a;\n    };\n    return table[0];\n}\n'},
+     [('run', 'reads', 'a.c:table')], [],
+     source='ISO C 6.2.3 (separate name spaces) and 6.2.1; compatibility.tex [diff.class] class.name; clang SemaLookup.cpp LookupName')
+
 def _run_scip(cases: list[dict[str, Any]], jobs: int) -> dict[str, dict[str, Any]]:
     def index(c: dict[str, Any]) -> tuple[str, dict[str, Any] | str]:
         tmp = tempfile.mkdtemp(prefix="conformance-")

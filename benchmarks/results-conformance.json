@@ -1,6 +1,6 @@
 {
- "passed": 2942,
- "total": 3477,
+ "passed": 2974,
+ "total": 3535,
  "cases": [
   {
    "id": "python/module-function",
@@ -24896,6 +24896,547 @@
      "run",
      "calls",
      "a.php:Repo.find@7"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "c/local-hides-variable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/block-scope-ends",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/own-initializer",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/recursive-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/label-name-space",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/internal-linkage-invisible",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "util.c:helper"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "c/static-then-plain-redeclaration",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/block-scope-extern",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "reads",
+     "state.c:counter"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "c/block-scope-function-declaration",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "util.c:twice"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "c/const-has-external-linkage",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "reads",
+     "a.c:limit"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "c/local-static",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/member-name-space",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "reads",
+     "pos"
+    ]
+   ]
+  },
+  {
+   "id": "c/members-of-two-structs",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/tag-and-typedef",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "reads",
+     "other.b"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "c/enumerator",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "reads",
+     "color.RED"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "c/typedef-hidden-by-local",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/designated-initializer",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "reads",
+     "pos"
+    ]
+   ]
+  },
+  {
+   "id": "c/anonymous-union-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/forward-declared-tag",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/local-tag-hides",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/nested-struct-file-scope",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "reads",
+     "outer.inner.v"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "c/typedef-chain",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/enumerator-in-case",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "reads",
+     "color.RED"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "c/for-declaration-scope",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/parameter-hides-global",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/old-style-parameter",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/tentative-definition",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/c-call-through-member-not-function",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "use",
+     "calls",
+     "read"
+    ]
+   ]
+  },
+  {
+   "id": "c/c-static-local-hides-file-variable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/c-local-hides-enumerator",
+   "ok": false,
+   "missing": [
+    [
+     "top",
+     "reads",
+     "color.GREEN"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "c/local-hides-file-variable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/parenthesized-callee",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/enumerator-use",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "reads",
+     "color.RED"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "c/generic-selection-names-are-uses",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "indirect_call",
+     "f_int"
+    ],
+    [
+     "run",
+     "indirect_call",
+     "f_other"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "c/call-through-slot",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/function-designator-dereferenced",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "a.c:helper"
+    ],
+    [
+     "grab",
+     "indirect_call",
+     "a.c:helper"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "c/member-of-call-result",
+   "ok": false,
+   "missing": [
+    [
+     "via_ptr",
+     "reads",
+     "node.value"
+    ],
+    [
+     "via_val",
+     "reads",
+     "node.value"
+    ],
+    [
+     "via_cast",
+     "reads",
+     "node.value"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "c/member-of-array-element",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "reads",
+     "item.v"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "c/typedef-pointer-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/nested-struct-tag-file-scope",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "reads",
+     "outer.inner.v"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "reads",
+     "b.c:inner.v"
+    ]
+   ]
+  },
+  {
+   "id": "c/member-named-like-typedef",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/typedef-before-definition",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/enumerator-of-struct-member-enum",
+   "ok": false,
+   "missing": [
+    [
+     "is_circle",
+     "reads",
+     "shape.CIRCLE"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "c/local-hides-enumerator",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/enumerator-in-later-initializer",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/parameter-hides-file-variable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/old-style-parameter-hides-file-variable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/positional-initializer",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/designator-by-name-not-position",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/nested-designator",
+   "ok": false,
+   "missing": [
+    [
+     "ops.read",
+     "dispatches_to",
+     "net_read"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "c/initializer-table",
+   "ok": false,
+   "missing": [
+    [
+     "ops.read",
+     "dispatches_to",
+     "net_read"
+    ],
+    [
+     "ops.read",
+     "dispatches_to",
+     "disk_read"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "c/compound-literal-slot",
+   "ok": false,
+   "missing": [
+    [
+     "ops.read",
+     "dispatches_to",
+     "net_read"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "c/initializer-names-function",
+   "ok": false,
+   "missing": [
+    [
+     "fp",
+     "indirect_call",
+     "helper"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "c/local-initializer-sees-its-own-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/transitive-include",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "base.c:base_fn"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "c/macro-invocation-names-the-macro",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/typedef-and-tag-of-one-name",
+   "ok": false,
+   "missing": [
+    [
+     "via_typedef",
+     "reads",
+     "other.n"
+    ]
+   ],
+   "unwanted": [
+    [
+     "via_typedef",
+     "reads",
+     "item.n"
+    ]
+   ]
+  },
+  {
+   "id": "c/block-tag-beside-object",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "reads",
+     "a.c:table"
     ]
    ],
    "unwanted": []
