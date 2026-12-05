@@ -1,32 +1,31 @@
 #!/usr/bin/env python3
 """Multi-language validation benchmark for graphlore.
 
-Proves the tree-sitter span join (graphlore_locate) and the cosmetic-vs-structural
-freshness check on REAL HTTP-client repos in JS/TS, Go and Java — the same kind of
-queries the Python/httpx benchmark uses.
+Measures the span join behind graphlore_locate and the cosmetic-vs-structural
+freshness check on six real HTTP-client libraries, one per language family:
+Python, JS/TS, Go, Java, Rust and C++.
 
-Setup (one venv with graphify + semble + tree-sitter-language-pack, then clone +
-build an AST-only graph per repo — no LLM/API key needed):
+The repositories are six of the audit's (benchmarks/polyglot.py: the same pinned
+commits, the same clones and the same native graphs in `graphlore-native/`), so
+one setup serves both, and it needs nothing but graphlore[treesitter] and the
+native engine:
 
-  mkdir -p /tmp/ml-bench && cd /tmp/ml-bench
-  git clone --depth 1 https://github.com/sindresorhus/got.git
-  git clone --depth 1 https://github.com/go-resty/resty.git
-  git clone --depth 1 https://github.com/square/retrofit.git
-  graphify update got/source --no-cluster
-  graphify update resty --no-cluster
-  graphify update retrofit/retrofit/src/main/java --no-cluster
-  # (the Python row reuses an existing /tmp/httpx-demo graph; drop that entry to skip)
+  python benchmarks/polyglot.py --setup --root /tmp/polyglot
 
 Run:
-  /path/to/venv/bin/python benchmarks/multilang.py [--json results.json]
 
-Span, token, hidden-link and freshness numbers are measured live. The one
-exception is the locate side of the call-count row: locate is 1 tool call / 0
-agent file reads BY CONSTRUCTION (it is a single call whose reply embeds the
-map), so those two constants are the tool's contract, not a measurement — the
-naive side of the same row IS measured from the live grep. It reports, per repo:
-  * span-join precision  — % of semble hits whose resolved node's real tree-sitter
-    span actually CONTAINS the chunk (true containment), replicating the httpx metric
+  python benchmarks/multilang.py --root /tmp/polyglot [--json benchmarks/results-multilang.json]
+
+The search is whatever backend graphlore_locate uses (the built-in index unless
+GRAPHLORE_SEMANTIC_BACKEND names another); the result records which, and whether
+its dense tier was on. Span, token, hidden-link and freshness numbers are
+measured live. The one exception is the locate side of the call-count row:
+locate is 1 tool call / 0 agent file reads BY CONSTRUCTION (it is a single call
+whose reply embeds the map), so those two constants are the tool's contract, not
+a measurement — the naive side of the same row IS measured from the live grep.
+It reports, per repo:
+  * span-join precision  — % of search hits whose resolved node's real span
+    actually CONTAINS the chunk (true containment)
   * qualname recovery    — % of locate seeds that recover a span FQN (e.g. Service.fetch)
   * hidden links / query — the structural-cross-check signal
   * token spot-check     — locate map tokens vs a naive grep+read, for one query
@@ -52,14 +51,17 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # between approaches do not change. The grep side divides file *bytes*.
 _BENCH_CHARS_PER_TOKEN = 4
 sys.path.insert(0, str(REPO_ROOT / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import polyglot  # noqa: E402  (the pinned repositories, their clones and native graphs)
 
 from graphlore import server as s  # noqa: E402
 
-BENCH = Path("/tmp/ml-bench")
-
+# `key` is the repository's key in polyglot.REPOS; `sub` the directory the grep
+# baseline and the freshness check read (the library's own sources).
 REPOS = [
-    {   # Python baseline, measured the same way as the others (graph already built)
-        "lang": "Python", "name": "encode/httpx", "dir": Path("/tmp/httpx-demo"),
+    {
+        "lang": "Python", "name": "encode/httpx", "key": "httpx", "sub": "httpx",
         "ext": ".py",
         "queries": [
             "asynchronous HTTP client send request",
@@ -72,7 +74,7 @@ REPOS = [
         "spotcheck": "asynchronous HTTP client send request", "grep": "timeout",
     },
     {
-        "lang": "JS/TS", "name": "sindresorhus/got", "dir": BENCH / "got/source",
+        "lang": "JS/TS", "name": "sindresorhus/got", "key": "got", "sub": "source",
         "ext": ".ts",
         "queries": [
             "send http request and receive response",
@@ -85,7 +87,7 @@ REPOS = [
         "spotcheck": "request timeout handling", "grep": "timeout",
     },
     {
-        "lang": "Go", "name": "go-resty/resty", "dir": BENCH / "resty",
+        "lang": "Go", "name": "go-resty/resty", "key": "resty", "sub": ".",
         "ext": ".go",
         "queries": [
             "execute GET and POST request",
@@ -98,8 +100,8 @@ REPOS = [
         "spotcheck": "retry request on failure with backoff", "grep": "Retry",
     },
     {
-        "lang": "Java", "name": "square/retrofit",
-        "dir": BENCH / "retrofit/retrofit/src/main/java", "ext": ".java",
+        "lang": "Java", "name": "square/retrofit", "key": "retrofit",
+        "sub": "retrofit/src/main/java", "ext": ".java",
         "queries": [
             "create a service from an interface",
             "execute synchronous and asynchronous call",
@@ -111,7 +113,7 @@ REPOS = [
         "spotcheck": "convert the response body", "grep": "Converter",
     },
     {
-        "lang": "Rust", "name": "algesten/ureq", "dir": BENCH / "ureq/src",
+        "lang": "Rust", "name": "algesten/ureq", "key": "ureq", "sub": "src",
         "ext": ".rs",
         "queries": [
             "send an http request and read the response",
@@ -124,7 +126,7 @@ REPOS = [
         "spotcheck": "set request timeout", "grep": "timeout",
     },
     {
-        "lang": "C++", "name": "libcpr/cpr", "dir": BENCH / "cpr/cpr",
+        "lang": "C++", "name": "libcpr/cpr", "key": "cpr", "sub": "cpr",
         "ext": ".cpp",
         "queries": [
             "perform a GET and POST request",
@@ -139,11 +141,7 @@ REPOS = [
 ]
 
 
-def _reset(project_dir: Path):
-    s.config.PROJECT_DIR = project_dir
-    s._GRAPH_CACHE.clear()
-    s._SPAN_CACHE.clear()
-    s._TS_PARSERS.clear()
+_reset = polyglot._reset
 
 
 def _node_span_contains(node, fp, line):
@@ -168,6 +166,15 @@ def _node_span_contains(node, fp, line):
     return any(sp[0] <= line <= sp[1] for sp in family)
 
 
+def _rel(root: Path, path) -> str:
+    """A chunk's path as the graph writes it: relative to the project."""
+    p = Path(str(path))
+    try:
+        return p.resolve().relative_to(root).as_posix() if p.is_absolute() else p.as_posix()
+    except ValueError:
+        return p.as_posix()
+
+
 def measure_repo(repo) -> dict | None:
     _reset(repo["dir"])
     graph = s._load_graph()
@@ -177,10 +184,12 @@ def measure_repo(repo) -> dict | None:
         # the documented setup only builds a subset of REPOS.
         print(f"SKIP {repo['name']}: {graph}", file=sys.stderr)
         return None
-    nodes, _ = s._nodes_edges(graph)
-    index = s._semble_index()
+    nodes, edges = s._nodes_edges(graph)
+    backend = s._semantic_backend(nodes, edges)
+    index = backend.index
     if index is None:
-        raise SystemExit("semble not installed in this interpreter")
+        raise SystemExit("no search backend is available (GRAPHLORE_SEMANTIC_BACKEND="
+                         f"{s.config.env('SEMANTIC_BACKEND', '') or 'auto'})")
 
     contained = total = no_span = 0
     hidden_total = 0
@@ -192,7 +201,7 @@ def measure_repo(repo) -> dict | None:
             pool += list(index.find_related(hits[0], top_k=6))
         for h in pool:
             c = h.chunk
-            fp, sl, el = str(c.file_path), int(c.start_line), int(c.end_line)
+            fp, sl, el = _rel(repo["dir"], c.file_path), int(c.start_line), int(c.end_line)
             n = s._node_for_location(nodes, fp, sl, el)
             total += 1
             r = _node_span_contains(n, fp, sl)
@@ -213,12 +222,12 @@ def measure_repo(repo) -> dict | None:
     locate_tokens = max(1, len(locate_txt) // _BENCH_CHARS_PER_TOKEN)
     grep_files = subprocess.run(
         ["grep", "-rli", "--include", f"*{repo['ext']}", repo["grep"], "."],
-        cwd=str(repo["dir"]), capture_output=True, text=True,
+        cwd=str(repo["src"]), capture_output=True, text=True,
     ).stdout.split()
     grep_bytes = 0
     for rel in grep_files:
         try:
-            grep_bytes += (repo["dir"] / rel).stat().st_size
+            grep_bytes += (repo["src"] / rel).stat().st_size
         except OSError:
             pass
     grep_tokens = max(1, grep_bytes // _BENCH_CHARS_PER_TOKEN)  # bytes, not chars
@@ -227,7 +236,8 @@ def measure_repo(repo) -> dict | None:
     # call reading zero files; the naive agent runs 1 grep then opens each match.
     naive_calls = 1 + len(grep_files)
     return {
-        "lang": repo["lang"], "name": repo["name"], "nodes": len(nodes),
+        "lang": repo["lang"], "name": repo["name"], "sha": repo["sha"],
+        "nodes": len(nodes), "search": s._backend_payload(backend),
         "hits": total, "contained": contained, "no_span": no_span,
         "precision": contained / total if total else 0.0,
         "seeds": seeds, "quals": quals,
@@ -246,11 +256,11 @@ def freshness_check(repo) -> dict:
     """Cosmetic (comment/reindent) -> True; structural (value/rename) -> False."""
     _reset(repo["dir"])
     src_file = next(
-        (p for p in sorted(repo["dir"].rglob(f"*{repo['ext']}"))
+        (p for p in sorted(repo["src"].rglob(f"*{repo['ext']}"))
          if "test" not in p.name.lower() and p.stat().st_size > 400), None)
     if src_file is None:
         return {"lang": repo["lang"], "cosmetic": None, "structural": None}
-    rel = str(src_file.relative_to(repo["dir"]))
+    rel = src_file.relative_to(repo["dir"]).as_posix()
     original = src_file.read_bytes()
     comment = b"# bench note" if repo["lang"] == "Python" else b"// bench note"
     lines = original.split(b"\n")
@@ -284,21 +294,34 @@ def freshness_check(repo) -> dict:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--root", default="/tmp/polyglot",
+                        help="where benchmarks/polyglot.py --setup put the repositories")
     parser.add_argument(
         "--json", metavar="PATH", default=None,
         help="also write the full results as JSON to PATH (for docs provenance)")
     args = parser.parse_args(argv)
 
+    root = Path(args.root)
+    pinned = {r["key"]: r for r in polyglot.REPOS}
+    for repo in REPOS:
+        repo["dir"] = (root / repo["key"]).resolve()
+        repo["src"] = (repo["dir"] / repo["sub"]).resolve()
+        repo["sha"] = pinned[repo["key"]]["sha"]
+    polyglot.build_native(root, [pinned[r["key"]] for r in REPOS], rebuild=False)
+
     results = []
     fresh = []
     for repo in REPOS:
+        if not repo["dir"].exists():
+            print(f"SKIP {repo['name']}: {repo['dir']} is not there", file=sys.stderr)
+            continue
         res = measure_repo(repo)
         if res is None:
             continue
         results.append(res)
         fresh.append(freshness_check(repo))
     if not results:
-        raise SystemExit("no repo graphs found — run the setup in the module docstring first")
+        raise SystemExit("no repositories found — run benchmarks/polyglot.py --setup first")
 
     print("\n=== Span-join + locate (measured on real repos) ===")
     c = ("Lang", "repo", "nodes", "hits", "precision", "qualname", "hid/q")
@@ -331,10 +354,22 @@ def main(argv=None):
         print(f"  {f['lang']:6} {f.get('file','?'):40} cosmetic={f['cosmetic']} (expect True)  "
               f"structural={f['structural']} ({note})")
 
+    from importlib.metadata import PackageNotFoundError, version
+
+    def ver(pkg: str) -> str | None:
+        try:
+            return version(pkg)
+        except PackageNotFoundError:
+            return None
+
     payload = {
         "results": results,
         "freshness": fresh,
         "measured": date.today().isoformat(),
+        "versions": {"graphlore": s.__version__,
+                     "graphlore_engine": ver("graphlore-engine"),
+                     "tree_sitter_language_pack": ver("tree-sitter-language-pack"),
+                     "python": ".".join(map(str, sys.version_info[:3]))},
     }
     print("\nJSON:", json.dumps({"results": results, "freshness": fresh}, default=str))
     if args.json:
