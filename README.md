@@ -37,6 +37,14 @@ other languages via tree-sitter).
 
 It works with any MCP client. Setup for Claude Code and Claude Desktop is below.
 
+**See it on a sample application.** [`examples/storefront`](https://github.com/yasinyaman/graphlore/blob/master/examples/storefront/README.md)
+is a small shop in Python, TypeScript and Go whose three programs meet only in
+an HTTP API, a database table and an environment variable.
+[Its tour](https://github.com/yasinyaman/graphlore/blob/master/examples/storefront/TOUR.md) is graphlore's answers about it,
+each a real tool reply: a change in Python followed through an HTTP route into
+TypeScript, a table one program writes and another reads, and a pull request
+that `graphlore review` refuses.
+
 ## Quick start
 
 **Claude Code plugin** (needs [`uv`](https://docs.astral.sh/uv/)): installs the
@@ -327,6 +335,7 @@ own. The old `GRAPHIFY_*` environment variables are no longer read.
 
 ## Documentation
 
+- [Sample application](https://github.com/yasinyaman/graphlore/blob/master/examples/storefront/README.md): a shop in three languages and a [tour](https://github.com/yasinyaman/graphlore/blob/master/examples/storefront/TOUR.md) of what graphlore answers about it
 - [Tool reference](https://github.com/yasinyaman/graphlore/blob/master/docs/tools.md): all 33 tools, resources, prompts, what a result carries
 - [MCP clients](https://github.com/yasinyaman/graphlore/blob/master/docs/clients.md): setting up Codex, Gemini CLI, Cursor, Copilot, Kimi, Zed, Windsurf, Cline and Claude, and what each one shows the model
 - [How graphlore works](https://github.com/yasinyaman/graphlore/blob/master/docs/concepts.md): resolved edges, import checks, analysis scope, freshness, the search bridge, naming communities

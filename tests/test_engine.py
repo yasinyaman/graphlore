@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -693,6 +694,29 @@ def test_a_scip_index_of_the_project_checks_the_native_graph(tmp_path, monkeypat
     imp = json.loads(server.graphlore_impact("save", direction="dependents", as_json=True))
     p = imp["resolved_edges"]["precision"]
     assert p["tools"] == ["scip-python"] and p["confirmed"] >= 3 and p["contradicted"] == 0
+
+
+def test_the_storefront_tour_finds_what_it_says(tmp_path):
+    """examples/storefront/tour.py builds the sample application and checks each
+    step's reply for what the step claims: it exits 1 when one no longer holds."""
+    root = Path(__file__).parent.parent
+    tour = root / "examples" / "storefront" / "tour.py"
+    env = {**os.environ, "PYTHONPATH": str(root / "src")}
+    for name in ("GRAPHLORE_PROJECT_DIR", "GRAPHLORE_TOOLSET", "GRAPHLORE_ENGINE"):
+        env.pop(name, None)
+    done = subprocess.run(
+        [sys.executable, str(tour), "--workdir", str(tmp_path / "storefront"),
+         "--markdown", str(tmp_path / "TOUR.md")],
+        capture_output=True, text=True, env=env)
+    assert done.returncode == 0, done.stderr
+    written = (tmp_path / "TOUR.md").read_text(encoding="utf-8")
+    assert "Exit code **1**" in written          # the pull request fails its gates
+    assert str(tmp_path) not in written          # nothing of the machine in the report
+    assert server.viz.is_ours(tmp_path / "storefront" / "graphlore-out" / "graph.html")
+    # the page a reader sees was written by this script
+    committed = (tour.parent / "TOUR.md").read_text(encoding="utf-8")
+    assert [line for line in committed.splitlines() if line.startswith("## ")] == [
+        line for line in written.splitlines() if line.startswith("## ")]
 
 
 def test_package_apis_read_a_rust_file_with_its_crates_default_features(tmp_path, monkeypatch):
