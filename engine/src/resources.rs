@@ -692,6 +692,21 @@ fn env_access<'t>(
     }
 }
 
+/// A string literal without what opens it: the prefix letters (`f"…"`, `rb'…'`,
+/// C# `$@"…"`, Rust `r#"…"#`) and the quotes. Letters are a prefix only before
+/// a quote: `"UPDATE t SET …"` keeps its `U`, and a literal that starts with no
+/// quote (a grammar's content node, a heredoc's body) loses nothing.
+fn unquoted(t: &str) -> &str {
+    let quote = |c: char| matches!(c, '"' | '\'' | '`');
+    let rest = t.trim_start_matches(|c: char| "@$rRfFbBuU".contains(c));
+    let opened = rest.trim_start_matches('#');
+    if opened.starts_with(quote) {
+        opened.trim_start_matches(quote)
+    } else {
+        t
+    }
+}
+
 /// Tables a SQL string reads and writes.
 fn sql(n: Node, src: &[u8], out: &mut Vec<ResourceUse>) {
     static VERB: OnceLock<Regex> = OnceLock::new();
@@ -701,7 +716,7 @@ fn sql(n: Node, src: &[u8], out: &mut Vec<ResourceUse>) {
         Regex::new(r"(?is)^\W*(select|insert|update|delete|with|merge|replace)\s+\S").unwrap()
     });
     let t = text(n, src);
-    let body = t.trim_start_matches(|c: char| "\"'`@$rRfFbBuU".contains(c));
+    let body = unquoted(&t);
     let Some(m) = verb.captures(body) else { return };
     if body.len() < 12 {
         return;
@@ -912,6 +927,25 @@ mod tests {
         assert!(ends_with(&p("fs.promises.readFile"), "readFile"));
         assert!(!ends_with(&p("myos.getenv"), "os.getenv"));
         assert!(ends_with(&["std".into(), "env".into(), "var".into()], "env::var"));
+    }
+
+    #[test]
+    fn a_literal_loses_its_prefix_and_quotes_only() {
+        // the statement's own first letter is no prefix
+        assert_eq!(unquoted("\"UPDATE t SET a = 1\""), "UPDATE t SET a = 1\"");
+        assert_eq!(unquoted("'REPLACE INTO t (a) VALUES (1)'"), "REPLACE INTO t (a) VALUES (1)'");
+        assert_eq!(unquoted("`update t set a = 1`"), "update t set a = 1`");
+        assert_eq!(unquoted("\"\"\"UPDATE t SET a = 1\"\"\""), "UPDATE t SET a = 1\"\"\"");
+        // a prefix is the letters before the quote
+        assert_eq!(unquoted("f\"UPDATE {t} SET a = 1\""), "UPDATE {t} SET a = 1\"");
+        assert_eq!(unquoted("rb'UPDATE t SET a = 1'"), "UPDATE t SET a = 1'");
+        assert_eq!(unquoted("$@\"UPDATE t SET a = 1\""), "UPDATE t SET a = 1\"");
+        assert_eq!(unquoted("r#\"UPDATE t SET a = 1\"#"), "UPDATE t SET a = 1\"#");
+        // no quote at the start: nothing to take
+        assert_eq!(unquoted("UPDATE t SET a = 1"), "UPDATE t SET a = 1");
+        assert_eq!(unquoted("REPLACE INTO t (a) VALUES (1)"), "REPLACE INTO t (a) VALUES (1)");
+        assert_eq!(unquoted("  UPDATE t SET a = 1\n"), "  UPDATE t SET a = 1\n");
+        assert_eq!(unquoted("buffer \"x\""), "buffer \"x\"");
     }
 
     #[test]
