@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/yasinyaman/graphlore/actions/workflows/ci.yml/badge.svg)](https://github.com/yasinyaman/graphlore/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
 
 **graphlore is a Model Context Protocol (MCP) server that gives AI coding
 assistants the knowledge graph of a codebase, for the questions that need the
@@ -13,14 +13,14 @@ imports form cycles, which route reaches which handler, which code shares
 state without calling each other.** Each answer is one reply under a token
 budget, with `file:line` on every row. It complements a language server and a
 client's built-in code search, which answer one symbol at a time. graphlore
-builds the graph with its own extractor (Rust and tree-sitter, 14 languages),
-still reads one built by [Graphify](https://github.com/Graphify-Labs/graphify), and joins every node to its real
-`start..end` source span (Python via `ast`, other languages via tree-sitter).
+builds the graph with its own extractor (Rust and tree-sitter, 14 languages)
+and joins every node to its real `start..end` source span (Python via `ast`,
+other languages via tree-sitter).
 
 - **Find code by what it does.** `graphlore_locate("where are failed requests retried?")`
   returns the enclosing symbol, its neighborhood and similar-but-unconnected
-  code in one call: about 235 tokens, against about 61,800 for grep + read on
-  httpx ([benchmark](#benchmark)).
+  code in one call: 244 tokens for one question on httpx, against about
+  33,700 for a grep that reads every file it matches ([benchmark](#benchmark)).
 - **See the blast radius of a change.** `graphlore_impact("Response")` lists
   what depends on a symbol, production code before tests, each row with
   `file:line`.
@@ -176,25 +176,26 @@ plugin runs on `full`.
 
 ## Benchmark
 
-Tokens that reach the model to orient it in a code area, averaged over 6
-queries on `encode/httpx` (2,101-node graph):
+What is measured, on real code and with graphlore's own engine:
 
-| Approach | Tokens | Calls | Graph structure | Semantic search | Hidden links |
-|---|---|---|---|---|---|
-| grep + read | 61,836 | ~14 | — | — | 0 |
-| semble alone | 1,613 | 1 | — | ✓ | 0 |
-| Graphify alone | 1,107 | 1 | ✓ | — | 0 |
-| semble + Graphify, separately | 2,721 | 4 | ✓ | ✓ | 0 |
-| **`graphlore_locate`** | **235** | **1** | ✓ | ✓ | **7** |
-
-That is 263× fewer tokens than grep + read and 11.6× fewer than running the two
-tools separately. Those 235 tokens are a map (`file:line` plus neighborhood),
-not the code; the code is fetched only where needed. Across Python, JS/TS, Go,
-Java, Rust and C++ repositories, 70–96% of semantic hits land inside the
-resolved symbol's real span.
-
-Every repository measured is an HTTP-client library and the baseline is a naive
-grep, so treat the numbers as indicative.
+- **`graphlore_locate` on six HTTP-client libraries**, one per language family
+  (Python, JS/TS, Go, Java, Rust, C++), six questions each: 81–100% of the
+  search hits land inside the real span of the definition they are joined to,
+  and one reply is 231–296 tokens, a map (`file:line` plus neighbourhood), not
+  the code. A naive grep that opens every file it matches reads 114× to 667×
+  as much; treat that as an order of magnitude, since the baseline is naive
+  and every repository is an HTTP client.
+- **Every tool on 45 repositories in 14 languages**
+  ([the audit](https://github.com/yasinyaman/graphlore/blob/master/docs/benchmark-polyglot.md)):
+  what works in each language, what does not, and what is still open.
+- **The engine's name resolution against each language's own rules**: 1,506
+  small projects, one per rule of scoping, imports, member lookup and
+  overloads, all of which hold
+  ([the checklist](https://github.com/yasinyaman/graphlore/blob/master/docs/resolution-rules.md)),
+  and its edges against what the compilers themselves bind
+  ([the engine page](https://github.com/yasinyaman/graphlore/blob/master/docs/native-engine.md)).
+- **One large repository**: kubernetes (13,989 files, 4.2 million lines of Go)
+  builds in about a minute, and the node tools answer in well under a second.
 
 The search behind `locate` was measured on its own on semble's published query
 set (1,251 queries, 63 repositories, 19 languages, semble's scoring): the
@@ -213,14 +214,14 @@ duplicated code).
 
 ### How is it different from Graphify's own MCP server?
 
-graphlore builds its own graph (its native engine, in Rust), so it does not
-need graphify installed, and it reads a graph Graphify built too. Graphify's embedded server has graph navigation,
-token-budgeted subgraphs, an HTTP transport and multi-project serving, which
-graphlore lacks. graphlore adds the span engine and
-what it makes possible: semantic `locate` joined to the enclosing symbol,
-source hydration (`fetch`, `skeleton`), route and package-API extraction,
-cosmetic-vs-structural freshness, and calls through a module object
-(`mod.func()`) that the graph leaves out. Prefer one server per project.
+graphlore builds its own graph (its native engine, in Rust): it does not need
+[Graphify](https://github.com/Graphify-Labs/graphify) installed, and it does
+not read a graph Graphify built. Graphify's embedded server has graph
+navigation, token-budgeted subgraphs, an HTTP transport and multi-project
+serving, which graphlore lacks. graphlore adds the span engine and what it
+makes possible: semantic `locate` joined to the enclosing symbol, source
+hydration (`fetch`, `skeleton`), route and package-API extraction, and
+cosmetic-vs-structural freshness. Prefer one server per project.
 → [How graphlore works](https://github.com/yasinyaman/graphlore/blob/master/docs/concepts.md)
 
 ### Does it replace grep?

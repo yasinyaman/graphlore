@@ -10378,15 +10378,11 @@ def _rendered_body(client, text):
 
 
 def test_setup_renders_a_valid_block_for_every_client(tmp_path):
-    import sys
-
     from graphlore import clients
     cfg = clients.server_config(tmp_path, "full", "uvx")
     assert clients.server_config(tmp_path, "lean")["command"] == "graphlore"
     for client in clients.CLIENTS.values():
         text = clients.render(client, cfg, tmp_path)
-        if client.fmt == "toml" and sys.version_info < (3, 11):
-            continue
         data = _rendered_body(client, text)
         entry = data[client.key]["graphlore"]
         assert entry["args"][-1] == "graphlore" and entry["env"]["GRAPHLORE_TOOLSET"] == "full"
@@ -10422,8 +10418,6 @@ def test_setup_write_merges_keeps_other_servers_and_refuses_what_it_cannot_parse
 
 
 def test_setup_write_merges_codex_toml(tmp_path):
-    import sys
-
     from graphlore import clients
     codex = clients.CLIENTS["codex"]
     path = tmp_path / "config.toml"
@@ -10435,12 +10429,11 @@ def test_setup_write_merges_codex_toml(tmp_path):
     text = path.read_text(encoding="utf-8")
     assert text.count("[mcp_servers.graphlore]") == 1 and '"old"' not in text
     assert "[mcp_servers.other]" in text and "[profiles.p]" in text
-    if sys.version_info >= (3, 11):
-        import tomllib
-        data = tomllib.loads(text)
-        assert data["mcp_servers"]["graphlore"]["command"] == "graphlore"
-        assert data["mcp_servers"]["graphlore"]["env"] == {"GRAPHLORE_PROJECT_DIR": str(tmp_path)}
-        assert data["profiles"]["p"]["model"] == "m" and data["model"] == "o4"
+    import tomllib
+    data = tomllib.loads(text)
+    assert data["mcp_servers"]["graphlore"]["command"] == "graphlore"
+    assert data["mcp_servers"]["graphlore"]["env"] == {"GRAPHLORE_PROJECT_DIR": str(tmp_path)}
+    assert data["profiles"]["p"]["model"] == "m" and data["model"] == "o4"
 
 
 def test_agents_md_names_only_the_toolset_s_tools_and_merges_between_markers():

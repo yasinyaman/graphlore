@@ -17,7 +17,7 @@ then implemented. Running on repositories stays, as the test that the rules
 were read right, not as the way to find them.
 
 - [`docs/resolution-rules.md`](resolution-rules.md) is the checklist as it
-  stands (510 cases); [`docs/native-engine.md`](native-engine.md) has the
+  stands (1506 cases, 510 when this plan was written); [`docs/native-engine.md`](native-engine.md) has the
   measurements.
 - `benchmarks/rule_sources.py` fetches what this document names.
 
@@ -306,6 +306,20 @@ Twenty-six cases of the checklist are marked `grammar`. One mistake of the
 measure was found on the way: it compared `$`-prefixed TypeScript names
 without their `$`, and reported zod's `$ZodType` family as unread.
 
+Measured again with engine 0.5.82 (2026-12-04, the 45 repositories at their
+pinned commits, 400 files a language): 99.4% of 30,935 names read, every
+language at 98.3% or more. One language reads less than it did, on purpose:
+Rust, 4,660 of 4,715 (98.8%; engine 0.5.81 reads 4,712 on the same files).
+Since 0.5.82 a definition under `#[cfg(feature = "…")]` gives no node,
+import or reference when no feature is enabled, and the measure still counts
+the names written there (ureq's `#[cfg(feature = "charset")]` tests): every
+name read less is in a file with such a gate. The counts differ from the
+table above because the sample does: `benchmarks/results-positions.json` is
+that earlier run's, and `--baseline` against it also lists four places of
+Java, Kotlin and TypeScript that 0.5.81 reads no more of on today's sample.
+The file is left as it is until the Rust rows are decided (read the gated
+code, or leave it out of the measure).
+
 **The places a value is written.** `positions.py --values` does the same
 for every name of the repository's own functions, methods, constants,
 variables, properties and enum members written where a value is (a call's
@@ -367,6 +381,17 @@ member of a local typed by what a call returns, or by the one type that has
 every member the local is used with (`structural_type`); the second is a
 guess, and it is wrong where a library type the project does not define has
 the same members (got's `response.body` is read as `Options.body`).
+
+Measured again with engine 0.5.82 (2026-12-04, `--values --files 600`): 97.6%
+of 162,119 names, every language within half a point of the table above but
+three. C# reads more (6,528 of 6,565, 99.4%), the C / C++ headers have three
+more names and the same 47 read (of 51). Rust reads less (20,342 of
+21,093, 96.4%; 0.5.81 reads 20,592 of 21,108): the names are those of
+feature-gated code, as for the types above. Counted file by file over the
+four Rust repositories, the files with a `cfg(feature` gate lose 257 names
+from 0.5.81 to 0.5.82 and the others gain 5. `--baseline
+benchmarks/results-positions-values.json` lists 19 places read less, 15 of
+them Rust's; the file is left as it is for the same reason.
 
 
 ### Phase 2: C#
@@ -1199,6 +1224,10 @@ block starts), a short variable's own value (tried: it cost 11 uses on chi)
 and a variable holding a function literal. Two engine changes tried for
 these were taken back after measuring (keeping every Go declaration of a
 name broke `v, ok := f()` redeclaring `v`; the own-value rule cost 11 uses).
+Closed since: engine 0.5.81 holds all 318 Go cases (conversions, generic
+instances, core types, iterators, anonymous structs), and with 0.5.82
+`go/types` finds 12,428 of 12,435 judged edges right on the same four
+repositories and 86.0% of the uses with an edge (2026-12-04).
 
 C#, the second: 190 clauses of the standard and Roslyn's binder files in 9
 groups (64 with no rule of name binding, settled by hand). 34 readers (three
@@ -1238,7 +1267,8 @@ where the graph names the project's extension. (Roslyn's check reads names,
 so operators are judged by the cases alone.) Open: the predefined types
 extensions are written for (`await 3`), aliases and `global::`, attribute
 targets, accessibility, nullable value types, and the finer points of
-overload resolution.
+overload resolution. Closed since: engine 0.5.82 holds all 397 C# cases
+(`conformance.py`, 2026-12-04; Roslyn was not asked again).
 
 Rust, the third: the Reference file by file (one section per file, a rule
 id going to the file of its longest prefix) and rustc's resolver
@@ -1263,7 +1293,16 @@ typed by what they take apart (`for (a, b)`, `while let`, struct, tuple
 struct, slice and `@` patterns, a parameter pattern), operators as calls of
 their traits' impls (`+`, `==`, `!`, `?`, `[]`, `*`), globs that skip private
 names, type aliases, `Deref` targets, `where` bounds and associated types,
-edition 2015 paths and `#[path]`.
+edition 2015 paths and `#[path]`. Closed since: engine 0.5.82 holds all 296
+Rust cases, and rust-analyzer finds 12,383 of 12,470 judged edges right on
+ureq, ripgrep, axum-realworld and actix-realworld (99.3%) and 84.1% of the
+uses with an edge (2026-12-04).
+
+The inventory after the three sweeps (`rule_inventory.py`, 2026-12-04):
+C# 587 rules (492 held by a case, 95 not followed; 188 of 190 sections
+read), Rust 509 (362 held, 147 not followed; 121 of 121), Go 425 (369 held,
+56 not followed; 156 of 156); with the nine languages read once, 1,692
+rules, 1,367 held by a case and 325 not followed, each with its reason.
 
 **Phase 3: inference, by the numbers.** (Measured: see 'Phase 3: inference, by the numbers' above; nothing built.) Per language, what one step of
 inference would add (a closure parameter typed by the collection it is
