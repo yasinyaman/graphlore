@@ -1,6 +1,6 @@
 {
- "passed": 2669,
- "total": 2917,
+ "passed": 2942,
+ "total": 3477,
  "cases": [
   {
    "id": "python/module-function",
@@ -16623,50 +16623,20 @@
   },
   {
    "id": "scala/inner-import-shadows-outer-import",
-   "ok": false,
-   "missing": [
-    [
-     "Main.inner",
-     "calls",
-     "src/b/Thing.scala:Thing.size"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Main.inner",
-     "calls",
-     "src/a/Thing.scala:Thing.size"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "scala/inner-wildcard-shadows-outer-wildcard",
-   "ok": false,
-   "missing": [
-    [
-     "Main.inner",
-     "calls",
-     "src/b/Thing.scala:Thing.size"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Main.inner",
-     "calls",
-     "src/a/Thing.scala:Thing.size"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "scala/import-qualifier-through-import",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "src/lib/Util.scala:Util.helper"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -16773,13 +16743,7 @@
   {
    "id": "scala/import-from-value",
    "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "missing": [],
    "unwanted": [
     [
      "Main.run",
@@ -16790,21 +16754,9 @@
   },
   {
    "id": "scala/import-hides-with-underscore",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "src/app/Thing.scala:Thing.size"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Main.run",
-     "calls",
-     "src/a/Thing.scala:Thing.size"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "scala/renamed-import-hides-original-name",
@@ -16814,104 +16766,39 @@
   },
   {
    "id": "scala/renamed-import-excluded-from-wildcard",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "src/app/Thing.scala:Thing.size"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Main.run",
-     "calls",
-     "src/a/Thing.scala:Thing.size"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "scala/import-renames-type-and-term",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "src/lib/Repo.scala:Repo.make"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "src/lib/Repo.scala:Repo.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Main.run",
-     "calls",
-     "src/app/R.scala:R.find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "scala/import-scope-starts-after-clause",
-   "ok": false,
-   "missing": [
-    [
-     "First.run",
-     "calls",
-     "src/app/Thing.scala:Thing.size"
-    ]
-   ],
-   "unwanted": [
-    [
-     "First.run",
-     "calls",
-     "src/b/Thing.scala:Thing.size"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "scala/import-scope-ends-with-block",
-   "ok": false,
-   "missing": [
-    [
-     "Main.outside",
-     "calls",
-     "src/app/Thing.scala:Thing.size"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Main.outside",
-     "calls",
-     "src/b/Thing.scala:Thing.size"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "scala/wildcard-import-skips-private-member",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Main.run",
-     "calls",
-     "Util.helper"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "scala/given-import-brings-no-names",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Main.run",
-     "calls",
-     "Util.helper"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "scala/chained-package-clauses-see-enclosing",
@@ -16975,26 +16862,14 @@
   },
   {
    "id": "scala/root-package-prefix",
-   "ok": false,
-   "missing": [
-    [
-     "A.root",
-     "calls",
-     "src/b/B.scala:B"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "scala/import-package-as",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "src/lib/Util.scala:Util.twice"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -17842,14 +17717,15 @@
      "E.run",
      "calls",
      "C.f"
-    ],
+    ]
+   ],
+   "unwanted": [
     [
      "E.run",
      "calls",
-     "B.g"
+     "B.f"
     ]
-   ],
-   "unwanted": []
+   ]
   },
   {
    "id": "scala/scala-override-typed",
@@ -17859,14 +17735,8 @@
   },
   {
    "id": "scala/scala-private-not-inherited",
-   "ok": false,
-   "missing": [
-    [
-     "O.Sub.g",
-     "calls",
-     "O.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -18199,14 +18069,8 @@
   },
   {
    "id": "scala/enclosing-class-member",
-   "ok": false,
-   "missing": [
-    [
-     "Outer.Inner.run",
-     "calls",
-     "Outer.size"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -18971,11 +18835,6 @@
      "Use.run",
      "calls",
      "KvMatch.unapply"
-    ],
-    [
-     "Use.run",
-     "calls",
-     "Interp.kv"
     ]
    ],
    "unwanted": []
@@ -19023,14 +18882,8 @@
   },
   {
    "id": "scala/explicit-implicit-argument",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "reads",
-     "Instances.desc"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -19147,14 +19000,8 @@
   },
   {
    "id": "scala/explicit-using-argument",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "reads",
-     "Instances.desc"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -19248,14 +19095,8 @@
   },
   {
    "id": "scala/extension-in-implicit-scope",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Repo.label"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -19416,6 +19257,5645 @@
      "Main.run",
      "calls",
      "IntOps.safeMod"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/unscoped-enumerator-bare-name",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "references",
+     "Color.Red"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/anonymous-union-member-is-the-parent-scopes",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/overload-by-the-constness-of-the-object",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "a.cc:Repo.Get@3"
+    ],
+    [
+     "plain",
+     "calls",
+     "a.cc:Repo.Get@6"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/adl-friend-function-defined-in-the-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/block-scope-extern-names-the-external-function",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "a.cc:helper"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/function-hides-class-of-its-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/local-initializer-sees-the-new-variable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/array-bound-sees-the-outer-name",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "reads",
+     "N"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/enumerator-initializer-names-the-outer-variable",
+   "ok": false,
+   "missing": [
+    [
+     "S.E.kStep",
+     "references",
+     "kStep"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/member-found-in-an-incomplete-class",
+   "ok": false,
+   "missing": [
+    [
+     "X.b",
+     "references",
+     "X.E.z"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/range-for-initializer-sees-the-outer-name",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.Find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/for-init-variable-ends-with-the-loop",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Other.Find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "Repo.Find"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/inner-block-hides-and-ends",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/handler-parameter-scope",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.Find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "Other.Find"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/parameter-hides-global",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/parameter-hides-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/lambda-parameter-hides-enclosing-local",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.Find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "Other.Find"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/out-of-line-namespace-member-sees-namespace",
+   "ok": false,
+   "missing": [
+    [
+     "V.f",
+     "calls",
+     "V.helper"
+    ]
+   ],
+   "unwanted": [
+    [
+     "V.f",
+     "calls",
+     "a.cc:helper"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/out-of-class-member-sees-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/out-of-class-parameter-type-is-the-classs",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/body-sees-later-nested-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/enumerator-initializer-sees-earlier-enumerator",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Level.kHigh",
+     "references",
+     "kLow"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/scoped-enumerator-is-not-bound-outside",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/template-parameter-hides-outer-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/variable-hides-class-in-expressions",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Other.Find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "Repo.Find"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/declaration-after-the-use-is-not-visible",
+   "ok": false,
+   "missing": [
+    [
+     "app.run",
+     "calls",
+     "a.cc:helper"
+    ]
+   ],
+   "unwanted": [
+    [
+     "app.run",
+     "calls",
+     "app.helper"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/elaborated-specifier-skips-the-hiding-variable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/virtual-base-member-is-dominated",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/intermediate-base-hides-grandbase",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/dependent-base-is-not-searched",
+   "ok": false,
+   "missing": [
+    [
+     "Derived.run",
+     "calls",
+     "a.cc:helper"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Derived.run",
+     "calls",
+     "Base.helper"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/static-member-through-two-bases",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/using-directive-names-rank-as-the-outer-namespace",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/adl-skipped-when-a-class-member-is-found",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/adl-through-a-base-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/adl-through-a-template-argument",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/adl-inline-namespace-set",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/name-before-scope-operator-ignores-variables",
+   "ok": false,
+   "missing": [
+    [
+     "member",
+     "calls",
+     "Other.Get"
+    ]
+   ],
+   "unwanted": [
+    [
+     "member",
+     "calls",
+     "Cfg.Get"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/qualified-member-call-through-an-alias",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Base.f"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/injected-base-name-through-derived",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/qualified-lookup-through-using-directives",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "A.f"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/qualified-lookup-stops-at-the-declaring-namespace",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/qualified-lookup-through-mutual-using-directives",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "B.b"
+    ],
+    [
+     "run",
+     "calls",
+     "A.a"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/namespace-alias-looks-for-namespaces-only",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "run.util.twice"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/static-function-is-the-files-own",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "a.cc:helper"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/const-variable-has-internal-linkage",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/selection-substatement-is-a-block-scope",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/if-init-variable-in-else-not-after",
+   "ok": false,
+   "missing": [
+    [
+     "after",
+     "calls",
+     "Other.Find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "after",
+     "calls",
+     "Repo.Find"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/switch-init-variable-scope",
+   "ok": false,
+   "missing": [
+    [
+     "after",
+     "calls",
+     "Other.Find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "after",
+     "calls",
+     "Repo.Find"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/loop-body-is-a-block-scope",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/for-condition-sees-the-init-variable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/range-for-begin-by-argument-dependent-lookup",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "lib.begin"
+    ],
+    [
+     "run",
+     "calls",
+     "lib.end"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/range-for-members-begin-and-end",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Bag.begin"
+    ],
+    [
+     "run",
+     "calls",
+     "Bag.end"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/use-before-local-declaration-is-outer",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Other.Find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/declaration-ambiguity-is-a-declaration",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.Find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "Other.Find"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/qualified-member-call-names-the-base",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Base.f"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/adl-ignores-using-directives",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "other.show"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/default-argument-sees-class",
+   "ok": false,
+   "missing": [
+    [
+     "R.total",
+     "calls",
+     "R.limit"
+    ]
+   ],
+   "unwanted": [
+    [
+     "R.f",
+     "calls",
+     "limit"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/mem-initializer-member-and-parameter",
+   "ok": false,
+   "missing": [
+    [
+     "R.R",
+     "writes",
+     "R.count"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/while-condition-variable-scope",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "B.stop"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "A.stop"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/nested-class-sees-enclosing-static",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Outer.Inner.run",
+     "calls",
+     "helper"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/namespace-reopened-in-another-file",
+   "ok": false,
+   "missing": [
+    [
+     "app.run",
+     "calls",
+     "app.helper"
+    ]
+   ],
+   "unwanted": [
+    [
+     "app.run",
+     "calls",
+     "a.cc:helper"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/nested-namespace-definition",
+   "ok": false,
+   "missing": [
+    [
+     "outer.inner.run",
+     "calls",
+     "outer.base"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/nested-inline-namespace-definition",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "lib.v1.Get"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/inline-namespace-member-seen-unqualified-from-the-namespace-around",
+   "ok": false,
+   "missing": [
+    [
+     "lib.Use",
+     "calls",
+     "lib.v2.Get"
+    ]
+   ],
+   "unwanted": [
+    [
+     "lib.Use",
+     "calls",
+     "a.cc:Get"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/inline-namespace-members-are-transitive",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "lib.v2.impl.Get"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/inline-namespace-reopened-without-inline",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "lib.v2.More"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/unnamed-namespace-member-is-a-member-of-the-namespace-around",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/namespace-alias-of-alias-and-nested",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "a.b.f"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/namespace-name-lookup-ignores-other-names",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "util.twice"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/using-directive-names-appear-in-the-nearest-common-namespace",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/using-directive-is-transitive",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/using-directive-in-a-block",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/using-directive-sees-later-additions",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/using-declaration-ignores-later-overloads",
+   "ok": false,
+   "missing": [
+    [
+     "bar",
+     "calls",
+     "a.cc:A.f@10"
+    ]
+   ],
+   "unwanted": [
+    [
+     "bar",
+     "calls",
+     "a.cc:A.f@2"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/derived-declaration-hides-the-using-declared-base-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/using-declaration-of-an-enumerator-in-a-class",
+   "ok": false,
+   "missing": [
+    [
+     "S.Run",
+     "reads",
+     "Button.Up"
+    ]
+   ],
+   "unwanted": [
+    [
+     "S.Run",
+     "reads",
+     "a.cc:Up"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/using-declaration-in-a-namespace-is-found-by-qualified-name",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "impl.f"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/block-using-declaration-hides-the-outer-function",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "util.twice"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "a.cc:twice"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/inherited-constructor-is-selected-by-the-using-declaration",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Base.Base"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/alias-declaration-in-a-block-hides-the-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/member-type-alias",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/typedef-of-an-unnamed-struct",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/qualified-type-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/elaborated-specifier-sees-the-class-behind-a-variable",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.Find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/decltype-of-a-variable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/decltype-of-a-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/deduced-return-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/auto-with-several-declarators",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.Find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/auto-copies-a-variables-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/vexing-parse-with-a-type-declares-a-function",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "references",
+     "Seed"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "Seed"
+    ],
+    [
+     "run",
+     "calls",
+     "Random"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/out-of-class-body-sees-the-class-before-the-namespace",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/out-of-class-parameter-type-is-the-classs",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/namespace-member-defined-in-an-enclosing-namespace",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/block-scope-declaration-names-the-namespace-member",
+   "ok": false,
+   "missing": [
+    [
+     "app.run",
+     "calls",
+     "app.helper"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/friend-defined-in-a-class-is-found-through-its-argument",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "a.cc:peek@7"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "a.cc:peek@1"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/out-of-line-member-definition-introduces-no-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/overload-by-pointee-constness",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "a.cc:f@1"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/array-parameter-is-the-pointer-parameter",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "a.cc:f@3"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/default-arguments-make-fewer-arguments-viable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/default-argument-added-by-a-later-declaration",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/default-argument-names-are-the-declarations",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/default-argument-sees-members-declared-later",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/parameter-hides-the-field",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/structured-binding-of-a-struct",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.Find"
+    ],
+    [
+     "run",
+     "calls",
+     "Other.Find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/unscoped-enumerator-is-in-the-enclosing-scope",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "reads",
+     "Color.Red"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/scoped-enumerator-by-qualified-name",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "reads",
+     "Light.Red"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/enumerator-of-a-class-member-enum",
+   "ok": false,
+   "missing": [
+    [
+     "A.Run",
+     "reads",
+     "A.State.On"
+    ],
+    [
+     "use",
+     "reads",
+     "A.State.Off"
+    ]
+   ],
+   "unwanted": [
+    [
+     "A.Run",
+     "reads",
+     "a.cc:On"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/using-enum-declaration",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "reads",
+     "Fruit.Orange"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "reads",
+     "a.cc:Orange"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/linkage-specification-establishes-no-scope",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/c-linkage-functions-of-different-namespaces-are-one",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "A.f"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/extern-variable-names-the-external-definition",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "reads",
+     "b.cc:counter"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/local-class-hides-the-global-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/anonymous-union-member-is-the-classs",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/cpp-trailing-return-type-sees-class-scope",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "A.get",
+     "references",
+     "Inner"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/cpp-using-declaration-base-data-member",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "D.get",
+     "reads",
+     "x"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/cpp-elaborated-type-ignores-function-of-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/elaborated-type-specifier-names-the-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/class-enumerator-is-a-member",
+   "ok": false,
+   "missing": [
+    [
+     "X.f",
+     "reads",
+     "X.Color.Red"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/default-member-initializer-sees-later-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/nested-class-body-sees-later-enclosing-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/out-of-class-default-argument-is-in-class-scope",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/out-of-class-parameter-type-is-the-member-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/conversion-function-named-explicitly",
+   "ok": false,
+   "missing": [
+    [
+     "Run",
+     "calls",
+     "X.operator int"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/static-member-called-through-an-expression",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/static-data-initializer-is-in-class-scope",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "a.cc",
+     "reads",
+     "a.cc:running"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/nested-class-out-of-class-body-sees-enclosing-static",
+   "ok": false,
+   "missing": [
+    [
+     "Outer.Inner.f",
+     "writes",
+     "Outer.s"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Outer.Inner.f",
+     "writes",
+     "a.cc:s"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/nested-class-defined-outside-its-class",
+   "ok": false,
+   "missing": [
+    [
+     "E.run",
+     "calls",
+     "E.I2.m"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/anonymous-union-member-is-the-classs",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/local-class-body-sees-namespace-names-through-its-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/local-class-hides-global-class",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "f",
+     "calls",
+     "R.g"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/base-name-lookup-is-type-only",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/qualified-call-bypasses-override",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/qualified-member-picks-the-subobject",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/static-through-two-bases",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/override-matches-the-signature-not-the-visible-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/hidden-friend-found-by-adl",
+   "ok": false,
+   "missing": [
+    [
+     "Run",
+     "calls",
+     "X.peek"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Run",
+     "calls",
+     "a.cc:peek"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/mem-initializer-names-the-member",
+   "ok": false,
+   "missing": [
+    [
+     "Box.Box",
+     "writes",
+     "Box.count"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/mem-initializer-base-by-typedef",
+   "ok": false,
+   "missing": [
+    [
+     "C.C",
+     "calls",
+     "A"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/base-initializer-calls-base-constructor",
+   "ok": false,
+   "missing": [
+    [
+     "Derived.Derived",
+     "calls",
+     "Base"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/mem-initializer-argument-is-in-class-scope",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/inherited-constructor",
+   "ok": false,
+   "missing": [
+    [
+     "Run",
+     "calls",
+     "a.cc:B.B@5"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/rewritten-inequality-is-equality",
+   "ok": false,
+   "missing": [
+    [
+     "Run",
+     "calls",
+     "P.operator=="
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/rewritten-relational-is-spaceship",
+   "ok": false,
+   "missing": [
+    [
+     "Run",
+     "calls",
+     "P.operator<=>"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/injected-class-name-hides-outer-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/mem-initializer-expression-sees-parameter",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/out-of-class-trailing-result-in-class-scope",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/dependent-base-not-searched",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/const-object-const-overload",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Read",
+     "calls",
+     "a.cc:Table.Get@6"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/static-member-through-object",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/ref-qualified-member",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Run",
+     "calls",
+     "a.cc:Buf.Take@3"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/function-call-operator",
+   "ok": false,
+   "missing": [
+    [
+     "Run",
+     "calls",
+     "a.cc:Adder.operator()@6"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/free-operator-function",
+   "ok": false,
+   "missing": [
+    [
+     "Total",
+     "calls",
+     "operator+"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/operator-found-by-adl",
+   "ok": false,
+   "missing": [
+    [
+     "Total",
+     "calls",
+     "shop.operator+"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/expression-operator-ignores-member-functions",
+   "ok": false,
+   "missing": [
+    [
+     "B.f",
+     "calls",
+     "operator+"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/not-equal-rewritten-to-equal",
+   "ok": false,
+   "missing": [
+    [
+     "Differ",
+     "calls",
+     "Id.operator=="
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/reversed-equality-candidate",
+   "ok": false,
+   "missing": [
+    [
+     "Same",
+     "calls",
+     "Id.operator=="
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/relational-rewritten-to-spaceship",
+   "ok": false,
+   "missing": [
+    [
+     "Older",
+     "calls",
+     "Ver.operator<=>"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/relational-before-rewritten",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/enumeration-operator",
+   "ok": false,
+   "missing": [
+    [
+     "Both",
+     "calls",
+     "operator|"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/direct-initialization-picks-by-argument",
+   "ok": false,
+   "missing": [
+    [
+     "Make",
+     "calls",
+     "a.cc:Box.Box@5"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/copy-initialization-skips-explicit-constructors",
+   "ok": false,
+   "missing": [
+    [
+     "Make",
+     "calls",
+     "a.cc:Box.Box@5"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/initializer-list-constructor-first",
+   "ok": false,
+   "missing": [
+    [
+     "Make",
+     "calls",
+     "a.cc:Seq.Seq@7"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Make",
+     "calls",
+     "a.cc:Seq.Seq@5"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/default-argument-viable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/ellipsis-viable",
+   "ok": false,
+   "missing": [
+    [
+     "Run",
+     "calls",
+     "a.cc:Log@5"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Run",
+     "calls",
+     "a.cc:Log@1"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/function-template-more-specialized",
+   "ok": false,
+   "missing": [
+    [
+     "Run",
+     "calls",
+     "a.cc:Show@6"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Run",
+     "calls",
+     "a.cc:Show@2"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/promotion-before-conversion",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Run",
+     "calls",
+     "a.cc:Put@1"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/standard-before-user-conversion",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/derived-to-base-reference",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/const-reference-takes-rvalue",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Run",
+     "calls",
+     "a.cc:Use@1"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/derived-pointer-to-nearest-base",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Run",
+     "calls",
+     "a.cc:F@5"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/pointer-to-base-before-void-pointer",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/pointer-to-bool-is-worse",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Run",
+     "calls",
+     "a.cc:Show@1"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/qualification-conversion-better",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Run",
+     "calls",
+     "a.cc:F@1"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/address-of-overload-by-target",
+   "ok": false,
+   "missing": [
+    [
+     "Run",
+     "references",
+     "a.cc:Twice@5"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/inherited-operator",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/explicit-operator-call",
+   "ok": false,
+   "missing": [
+    [
+     "Total",
+     "calls",
+     "Money.operator+"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/unary-and-binary-operator-of-one-name",
+   "ok": false,
+   "missing": [
+    [
+     "Neg",
+     "calls",
+     "a.cc:V.operator-@3"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/assignment-by-operand-type",
+   "ok": false,
+   "missing": [
+    [
+     "Run",
+     "calls",
+     "a.cc:Box.operator=@5"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/call-operator-on-member-object",
+   "ok": false,
+   "missing": [
+    [
+     "Worker.Run",
+     "calls",
+     "Adder.operator()"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/subscript-operator-chain",
+   "ok": false,
+   "missing": [
+    [
+     "Cell",
+     "calls",
+     "Grid.operator[]"
+    ],
+    [
+     "Cell",
+     "calls",
+     "Row.operator[]"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/arrow-operator",
+   "ok": false,
+   "missing": [
+    [
+     "Use",
+     "calls",
+     "Handle.operator->"
+    ],
+    [
+     "Use",
+     "calls",
+     "Target.Run"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/prefix-and-postfix-increment",
+   "ok": false,
+   "missing": [
+    [
+     "Tick",
+     "calls",
+     "a.cc:Counter.operator++@6"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/user-defined-literal",
+   "ok": false,
+   "missing": [
+    [
+     "Dist",
+     "calls",
+     "operator\"\"_km"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/cpp-over-hidden-friend-operator-by-adl",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "geo.operator+"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/cpp-over-inherited-constructor-picked-by-argument",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "a.cc:Base.Base@2"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/cpp-over-delegating-constructor-by-arity",
+   "ok": false,
+   "missing": [
+    [
+     "a.cc:Repo.Repo@4",
+     "calls",
+     "a.cc:Repo.Repo@3"
+    ],
+    [
+     "a.cc:Repo.Repo@3",
+     "calls",
+     "a.cc:Repo.Repo@2"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/cpp-over-less-cv-qualified-reference-wins",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "a.cc:Load@3"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/cpp-over-ellipsis-is-worst-conversion",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/cpp-over-enum-promotes-to-int",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "a.cc:Pick@3"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/cpp-over-address-of-overload-in-cast",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "references",
+     "a.cc:Twice@2"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/template-parameter-hides-global",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "pick",
+     "reads",
+     "i"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/default-template-argument-in-template-scope",
+   "ok": false,
+   "missing": [
+    [
+     "n.Box",
+     "references",
+     "a.cc:n.Item@5"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/concept-in-type-constraint",
+   "ok": false,
+   "missing": [
+    [
+     "shrink",
+     "references",
+     "Small"
+    ],
+    [
+     "grow",
+     "references",
+     "Large"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/template-keyword-member-template-call",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/template-argument-expression-is-looked-up",
+   "ok": false,
+   "missing": [
+    [
+     "Buf.run",
+     "reads",
+     "Buf.N"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/template-argument-kind-selects-overload",
+   "ok": false,
+   "missing": [
+    [
+     "type_arg",
+     "calls",
+     "a.cc:make@2"
+    ],
+    [
+     "value_arg",
+     "calls",
+     "a.cc:make@7"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/template-id-ignores-non-template-functions",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "a.cc:pick@6"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/template-template-argument",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/out-of-line-member-of-class-template",
+   "ok": false,
+   "missing": [
+    [
+     "Box.size",
+     "calls",
+     "Box.twice"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/deduction-guide-is-no-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/out-of-line-member-class-of-class-template",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "A.B.get"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "a.cc:B.get@2"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/out-of-line-static-member-of-class-template",
+   "ok": false,
+   "missing": [
+    [
+     "X.read",
+     "reads",
+     "X.s"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/out-of-line-member-template",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/non-template-member-before-member-template",
+   "ok": false,
+   "missing": [
+    [
+     "generic",
+     "calls",
+     "a.cc:A.f@6"
+    ]
+   ],
+   "unwanted": [
+    [
+     "generic",
+     "calls",
+     "a.cc:A.f@3"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/member-template-calls-by-empty-argument-list",
+   "ok": false,
+   "missing": [
+    [
+     "a.cc:D.f@12",
+     "calls",
+     "a.cc:D.f@10"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/function-parameter-pack-hides-global",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/variadic-template-arguments",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/init-capture-pack-hides-global",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/friend-function-template-defined-in-class",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "peek"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/partial-specialization-chosen-by-arguments",
+   "ok": false,
+   "missing": [
+    [
+     "pointer",
+     "calls",
+     "a.cc:Box.get@10"
+    ]
+   ],
+   "unwanted": [
+    [
+     "pointer",
+     "calls",
+     "a.cc:Box.get@3"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/partial-specialization-members-are-its-own",
+   "ok": false,
+   "missing": [
+    [
+     "special",
+     "calls",
+     "A.g"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/function-template-of-the-included-header",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/cpp-default-template-argument-names-earlier-parameter",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/cpp-adl-finds-template-id-name",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "ns.f"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/cpp-template-argument-picks-overload-by-parameter-type",
+   "ok": false,
+   "missing": [
+    [
+     "start",
+     "references",
+     "a.cc:cb@1"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/cpp-friend-template-innermost-namespace",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "b.Safe",
+     "references",
+     "Peer"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/partial-ordering-function-templates",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "a.cc:f@1"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/alias-template-specialization",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/non-dependent-name-bound-at-definition",
+   "ok": false,
+   "missing": [
+    [
+     "g",
+     "calls",
+     "a.cc:f@1"
+    ]
+   ],
+   "unwanted": [
+    [
+     "g",
+     "calls",
+     "a.cc:f@5"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/dependent-base-not-searched-unqualified",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "D.f",
+     "calls",
+     "Base.g"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/this-arrow-searches-dependent-base",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "D.f",
+     "calls",
+     "g"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/injected-class-name-is-the-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/template-parameter-hides-outer-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/base-class-before-template-parameter",
+   "ok": false,
+   "missing": [
+    [
+     "a.cc:A.f@6",
+     "calls",
+     "B.ping"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/current-instantiation-qualified-member",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "A.run",
+     "calls",
+     "g"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/non-dependent-base-found-beside-dependent-base",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "C.g",
+     "reads",
+     "m"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/dependent-receiver-member-binds-nothing",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/explicit-class-specialization-members",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Stream<char>.put"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "Stream.put"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/empty-template-argument-list",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "a.cc:f@1"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/template-parameter-hides-namespace-name-out-of-class",
+   "ok": false,
+   "missing": [
+    [
+     "N.A.f",
+     "calls",
+     "N.A.touch"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/current-instantiation-base-of-nested-class",
+   "ok": false,
+   "missing": [
+    [
+     "A.B.C.use",
+     "calls",
+     "A.M.go"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/this-pointer-call",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Repo.run",
+     "calls",
+     "Find"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/lambda-in-member-sees-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/default-member-initializer-sees-members",
+   "ok": false,
+   "missing": [
+    [
+     "A.n",
+     "calls",
+     "A.Helper"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/anonymous-union-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/explicit-destructor-call",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.~Repo"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/alias-qualified-static",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.Make"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/decltype-qualifier",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.Make"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/lambda-variable-hides-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/init-capture-hides-outer",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Other.Find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "Repo.Find"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/lambda-parameter-hides-local",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Other.Find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "Repo.Find"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/subscript-operator",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Table.operator[]"
+    ],
+    [
+     "run",
+     "calls",
+     "Repo.Find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/builtin-subscript-element",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.Find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/call-operator-of-object",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Adder.operator()"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/qualified-member-call",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Base.Get"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/functional-cast-result",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/member-access-ignores-free-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/member-access-finds-base-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/postfix-increment-operator",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "a.cc:Counter.operator++@6"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/dynamic-cast-result",
+   "ok": false,
+   "missing": [
+    [
+     "go",
+     "calls",
+     "Derived.Run"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/typeid-type-operand",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/static-cast-result",
+   "ok": false,
+   "missing": [
+    [
+     "go",
+     "calls",
+     "Derived.Run"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/reinterpret-cast-result",
+   "ok": false,
+   "missing": [
+    [
+     "go",
+     "calls",
+     "Derived.Run"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/cpp-qualified-base-member-call-in-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/cpp-adl-finds-argument-namespace-function",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "touch"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/const-cast-type",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "shop.Mut",
+     "references",
+     "Item"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/unary-operator-call",
+   "ok": false,
+   "missing": [
+    [
+     "Negate",
+     "calls",
+     "Money.operator-"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/indirection-operator-call",
+   "ok": false,
+   "missing": [
+    [
+     "Run",
+     "calls",
+     "Handle.operator*"
+    ],
+    [
+     "Run",
+     "calls",
+     "Item.Id"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/address-of-operator-call",
+   "ok": false,
+   "missing": [
+    [
+     "Ptr",
+     "calls",
+     "Guard.operator&"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/pointer-to-member-names-base-member",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Run",
+     "references",
+     "Get"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/address-of-overload-by-target-type",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "references",
+     "a.cc:twice@5"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/prefix-increment-operator",
+   "ok": false,
+   "missing": [
+    [
+     "Tick",
+     "calls",
+     "Counter.operator++"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/co-await-calls-awaiter-members",
+   "ok": false,
+   "missing": [
+    [
+     "Run",
+     "calls",
+     "Ready.await_resume"
+    ],
+    [
+     "Run",
+     "calls",
+     "Ready.await_ready"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/sizeof-type-id",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "shop.Width",
+     "references",
+     "Item"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/class-operator-new",
+   "ok": false,
+   "missing": [
+    [
+     "Make",
+     "calls",
+     "Node.operator new"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/scope-operator-new",
+   "ok": false,
+   "missing": [
+    [
+     "Make",
+     "calls",
+     "operator new"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/class-operator-delete",
+   "ok": false,
+   "missing": [
+    [
+     "Drop",
+     "calls",
+     "Node.operator delete"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/delete-calls-destructor",
+   "ok": false,
+   "missing": [
+    [
+     "Drop",
+     "calls",
+     "Repo.~Repo"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/c-style-cast-type",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "shop.Peek",
+     "references",
+     "Item"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/conversion-function-call",
+   "ok": false,
+   "missing": [
+    [
+     "Total",
+     "calls",
+     "Money.operator int"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/relational-operator-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/inequality-rewritten-to-equality",
+   "ok": false,
+   "missing": [
+    [
+     "Differ",
+     "calls",
+     "Id.operator=="
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/assignment-operator-call",
+   "ok": false,
+   "missing": [
+    [
+     "Copy",
+     "calls",
+     "Buf.operator="
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/compound-assignment-operator-call",
+   "ok": false,
+   "missing": [
+    [
+     "Add",
+     "calls",
+     "Money.operator+="
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/return-converting-constructor",
+   "ok": false,
+   "missing": [
+    [
+     "Make",
+     "calls",
+     "Wrapper"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/adl-not-for-qualified-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/adl-not-when-a-member-is-found",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/nested-class-sees-outer-static",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Outer.Inner.Run",
+     "calls",
+     "Helper"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/lambda-implicit-this-member",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Repo.Run",
+     "calls",
+     "Find"
+    ]
+   ]
+  },
+  {
+   "id": "cpp/cpp-eq-reversed-candidate",
+   "ok": false,
+   "missing": [
+    [
+     "check",
+     "calls",
+     "Feet.operator=="
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/cpp-cast-to-class-calls-constructor",
+   "ok": false,
+   "missing": [
+    [
+     "make",
+     "calls",
+     "Wrapper"
+    ],
+    [
+     "make2",
+     "calls",
+     "Wrapper"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/cpp-return-braced-list-calls-constructor",
+   "ok": false,
+   "missing": [
+    [
+     "make",
+     "calls",
+     "Pair"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/cpp-operator-plus-found-by-adl",
+   "ok": false,
+   "missing": [
+    [
+     "add",
+     "calls",
+     "geo.operator+"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/block-assignment-does-not-leak",
+   "ok": false,
+   "missing": [
+    [
+     "C.run",
+     "calls",
+     "C.helper"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/outer-local-visible-in-block",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/block-local-parameter",
+   "ok": false,
+   "missing": [
+    [
+     "C.run",
+     "calls",
+     "C.helper"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/for-variable-is-a-local",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "C.run",
+     "calls",
+     "C.helper"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/local-made-by-the-parser",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/parens-or-self-call-a-method-beside-a-local",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/instance-variable-shared-with-subclass",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/instance-variable-class-level-is-separate",
+   "ok": false,
+   "missing": [
+    [
+     "Svc.run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Svc.run",
+     "calls",
+     "Other.find"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/class-variable-shared-with-subclass",
+   "ok": false,
+   "missing": [
+    [
+     "Sub.run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/global-variable-everywhere",
+   "ok": false,
+   "missing": [
+    [
+     "Svc.run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/assignment-method-needs-a-receiver",
+   "ok": false,
+   "missing": [
+    [
+     "C.writer",
+     "calls",
+     "C.value="
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/abbreviated-assignment-calls-reader-and-writer",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "C.total="
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/or-assign-makes-a-local",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "C.run",
+     "calls",
+     "C.helper"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/multiple-assignment-declares-locals",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "C.run",
+     "calls",
+     "C.helper"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/multiple-assignment-attribute-target",
+   "ok": false,
+   "missing": [
+    [
+     "C.run",
+     "calls",
+     "C.value="
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/def-is-a-scope-gate",
+   "ok": false,
+   "missing": [
+    [
+     "C.run",
+     "calls",
+     "C.helper"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/method-argument-decomposition-is-local",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/block-argument-is-a-local",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/case-when-constant-lexical",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Shop.Svc.run",
+     "references",
+     "Repo"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/pattern-constant-lexical",
+   "ok": false,
+   "missing": [
+    [
+     "Shop.Svc.run",
+     "references",
+     "Shop.Repo"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/find-pattern-rest-binds",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "C.run",
+     "calls",
+     "C.helper"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/pattern-binds-locals",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "C.run",
+     "calls",
+     "C.helper"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/hash-pattern-key-binds-a-local",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "C.run",
+     "calls",
+     "C.helper"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/pin-uses-local-or-expression",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/ruby-default-argument-sees-earlier-parameter",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/ruby-keyword-parameter-is-local",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/module-reopened-in-one-file",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/redefined-method-last-wins",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "a.rb:A.hello@6"
+    ]
+   ],
+   "unwanted": [
+    [
+     "A.run",
+     "calls",
+     "a.rb:A.hello@2"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/compact-module-definition",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Outer.Inner.Leaf.make"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/compact-nesting-has-no-outer-constants",
+   "ok": false,
+   "missing": [
+    [
+     "A.B.run",
+     "calls",
+     "Limit.max"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/nested-module-sees-outer-constants",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "A.B.run",
+     "calls",
+     "Limit.max"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/self-in-a-class-method-is-the-class",
+   "ok": false,
+   "missing": [
+    [
+     "A.build",
+     "calls",
+     "a.rb:A.make@6"
+    ]
+   ],
+   "unwanted": [
+    [
+     "A.build",
+     "calls",
+     "a.rb:A.make@2"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/top-level-constant-prefix",
+   "ok": false,
+   "missing": [
+    [
+     "A.B.run",
+     "calls",
+     "Limit.max"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/scoped-constant-is-not-the-top-level-one",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/toplevel-include-makes-bare-names",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Util.twice"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/module-method-constant-is-lexical",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/constant-of-an-included-module",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Box.run",
+     "calls",
+     "Limit.max"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/module-function-declaration",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/extend-self",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/self-receiver-is-the-same-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/alias-names-the-original",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "A.current"
+    ]
+   ],
+   "unwanted": [
+    [
+     "A.run",
+     "calls",
+     "Base.legacy"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/undef-stops-the-lookup",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "A.run",
+     "calls",
+     "Base.hello"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/reopened-class-omits-superclass",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "Base.helper"
+    ]
+   ],
+   "unwanted": [
+    [
+     "A.run",
+     "calls",
+     "b.rb:helper"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/basic-object-has-no-top-level-methods",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Blank.run",
+     "calls",
+     "helper"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/subclass-method-overrides",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/constant-of-the-superclass",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Child.run",
+     "calls",
+     "Limit.max"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/class-method-is-inherited",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "A.build"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "a.rb:B.build@8"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/refinement-active-after-using",
+   "ok": false,
+   "missing": [
+    [
+     "after",
+     "calls",
+     "M.foo"
+    ]
+   ],
+   "unwanted": [
+    [
+     "after",
+     "calls",
+     "C.foo"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/refined-method-called-from-outside-the-scope",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/using-ends-with-the-class-body",
+   "ok": false,
+   "missing": [
+    [
+     "Foo.during",
+     "calls",
+     "M.foo"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/refinement-before-the-class-own-method",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "M.foo"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "Child.foo"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/earlier-ancestor-beats-a-later-refinement",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/refinement-of-a-superclass-method",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "M.foo"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/later-using-is-looked-at-first",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "M2.foo"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/last-prepend-first",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/super-in-a-refinement-is-the-refined-class",
+   "ok": false,
+   "missing": [
+    [
+     "M.foo",
+     "calls",
+     "C.foo"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/super-from-a-prepended-module",
+   "ok": false,
+   "missing": [
+    [
+     "Traced.run",
+     "calls",
+     "A.run"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/using-a-module-that-includes-refinements",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "A.foo"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "K.foo"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/alias-with-symbols",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "A.current"
+    ]
+   ],
+   "unwanted": [
+    [
+     "A.run",
+     "calls",
+     "Base.other"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/included-module-before-superclass",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/module-included-in-a-module",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "A.run",
+     "calls",
+     "hello"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/extended-module-before-superclass-class-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/class-method-before-extended-module",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/prepend-before-the-class-own-method",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "Traced.label"
+    ]
+   ],
+   "unwanted": [
+    [
+     "A.run",
+     "calls",
+     "A.label"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/include-of-a-module-the-superclass-has-is-ignored",
+   "ok": false,
+   "missing": [
+    [
+     "Sub.run",
+     "calls",
+     "B.hello"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Sub.run",
+     "calls",
+     "A.hello"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/outer-class-ancestors-are-not-searched",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/scoped-constant-through-ancestors",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "Order.total"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/require-relative-is-relative-to-the-file",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/a-file-sees-only-what-it-requires",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/alias-keeps-the-method-it-copied",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "Base.current"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/ruby-refinement-active-where-method-written",
+   "ok": false,
+   "missing": [
+    [
+     "MUser.call_foo",
+     "calls",
+     "m.rb:M.foo"
+    ]
+   ],
+   "unwanted": [
+    [
+     "MUser.call_foo",
+     "calls",
+     "c.rb:C.foo"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/ruby-refinements-of-one-module-all-active",
+   "ok": false,
+   "missing": [
+    [
+     "use_arr",
+     "calls",
+     "a.rb:ToS.to_s2@18"
+    ]
+   ],
+   "unwanted": [
+    [
+     "use_arr",
+     "calls",
+     "a.rb:Arr.to_s2"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/ruby-refinement-descendant-before-included",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "a.rb:D.foo"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "a.rb:X.foo"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/ruby-super-in-refinement-next-refinement",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "a.rb:B.foo"
+    ],
+    [
+     "B.foo",
+     "calls",
+     "a.rb:A.foo"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/ruby-singleton-class-opened-outside",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "a.rb:Repo.find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "a.rb:Base.find"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/explicit-receiver-is-not-self",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/double-colon-receiver",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/chain-through-last-expression",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/safe-navigation-chain",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/keyword-shorthand-reads-the-name",
+   "ok": false,
+   "missing": [
+    [
+     "C.from_method",
+     "calls",
+     "C.helper"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/keyword-argument-name-is-no-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/block-local-variable-hides-a-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/splat-unpacks-through-to_a",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Name.to_a"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/double-splat-unpacks-through-to_hash",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Name.to_hash"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/block-conversion-operand-is-a-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/last-prepended-first",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/prepended-before-the-class-own-method",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "Traced.hello"
+    ]
+   ],
+   "unwanted": [
+    [
+     "A.run",
+     "calls",
+     "A.hello"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/module-included-in-module",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/assignment-method-call",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "C.attr="
+    ]
+   ],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "C.attr"
+    ]
+   ]
+  },
+  {
+   "id": "ruby/bare-assignment-is-a-local-not-an-assignment-method",
+   "ok": false,
+   "missing": [
+    [
+     "C.other",
+     "calls",
+     "C.attr="
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/method-name-with-bang-and-predicate-distinct",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/operator-is-the-left-operands-method",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Money.+"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/unary-operator-method",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "C.-@"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/element-reference-and-assignment-methods",
+   "ok": false,
+   "missing": [
+    [
+     "read",
+     "calls",
+     "C.[]"
+    ],
+    [
+     "write",
+     "calls",
+     "C.[]="
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/chain-through-explicit-return",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/later-definition-overrides",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/reopened-core-class-method",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "String.shout"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/parameter-hides-a-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/rest-and-block-parameters-hide-a-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/default-value-sees-earlier-parameter",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/default-value-before-its-parameter-is-a-call",
+   "ok": false,
+   "missing": [
+    [
+     "C.run",
+     "calls",
+     "C.b"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/optional-parameter-hides-a-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/keyword-parameter-hides-a-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/argument-forwarding-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/anonymous-argument-forwarding-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/left-operand-decides-the-method",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Log.<<"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/ruby-decomposed-parameter-is-local",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/ruby-op-assign-calls-reader-and-writer",
+   "ok": false,
+   "missing": [
+    [
+     "Runner.go",
+     "calls",
+     "Counter.total="
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/ruby-assignment-expression-value-is-argument",
+   "ok": false,
+   "missing": [
+    [
+     "Box.run",
+     "calls",
+     "Seed.grow"
+    ],
+    [
+     "Box.run",
+     "calls",
+     "Box.value="
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/ruby-omitted-keyword-value-parsed-as-next-expression",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/ruby-not-and-not-equal-are-methods",
+   "ok": false,
+   "missing": [
+    [
+     "Check.run",
+     "calls",
+     "Flag.!"
+    ],
+    [
+     "Check.differ",
+     "calls",
+     "Flag.!="
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "ruby/ruby-splat-without-to-a-calls-nothing",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/closure-no-implicit-capture",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ]
+  },
+  {
+   "id": "php/function-scope-not-global",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/global-imports-file-variable",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/self-in-parent-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/closure-this",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/private-method-not-overridden",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/constant-read-in-function",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "reads",
+     "LIMIT"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/function-static-typed-by-initializer",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/global-declaration-imports",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/property-and-method-of-one-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/static-property-redeclared",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/static-property-inherited",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/class-constant-inherited",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/interface-constant-via-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/constant-namespaced",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "reads",
+     "b.php:LIMIT"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/constant-global-fallback",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "reads",
+     "LIMIT"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/catch-variable-typed",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "AppError.code2"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/catch-union-types",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/static-closure-class-scope",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/byref-assignment-alias",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/arrow-function-captures-outer",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/arrow-function-parameter-shadows-outer",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/php-local-reassigned-takes-new-type",
+   "ok": false,
+   "missing": [
+    [
+     "f",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "f",
+     "calls",
+     "Other.find"
+    ]
+   ]
+  },
+  {
+   "id": "php/php-closure-use-variable-reassigned",
+   "ok": false,
+   "missing": [
+    [
+     "f",
+     "calls",
+     "Other.find"
+    ]
+   ],
+   "unwanted": [
+    [
+     "f",
+     "calls",
+     "Repo.find"
+    ]
+   ]
+  },
+  {
+   "id": "php/php-local-copied-from-local",
+   "ok": false,
+   "missing": [
+    [
+     "f",
+     "calls",
+     "Repo.make"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/several-namespace-blocks-in-one-file",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/global-namespace-block",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "a.php:twice@10"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/namespace-names-are-case-insensitive",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "lib/Repo.php:Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/use-does-not-reach-the-next-namespace-block",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/sub-namespace-is-not-searched",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/namespace-use-implied-alias-is-last-segment",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/use-of-a-global-class-in-a-namespace",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "g.php:Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/import-in-global-code-beats-global-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/use-function-and-use-class-are-separate-spaces",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "other/thing.php:Thing@4"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/use-const-shadows-the-global-constant",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "reads",
+     "lib/c.php:MAX"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/group-use-mixed-kinds",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/group-use-prefix-and-sub-namespace",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/qualified-function-has-no-global-fallback",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/namespace-keyword-is-the-current-namespace",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "app/util.php:twice"
+    ],
+    [
+     "A.run",
+     "calls",
+     "app/util.php:Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/import-beats-current-namespace",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/use-applies-to-extends-implements-and-traits",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/use-function-shadows-the-global-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/use-function-has-no-global-fallback",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/namespace-alias-prefix-of-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/function-and-class-of-one-name",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "a.php:Bar@11"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/php-fq-function-absolute",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/php-union-type-members-use-import",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/extends-by-import",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/extends-same-namespace",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/extends-fully-qualified",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/implements-by-import-alias",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/class-name-case-insensitive",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo"
+    ],
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/abstract-class-implements-interface-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/static-method-on-subclass-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/visible-property-before-get",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/visible-method-before-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/class-constant-redeclared",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/parent-constant",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/class-constant-via-object",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/enum-case-access",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "reads",
+     "Suit.Hearts"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/enum-constant",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/property-inherited",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/property-write",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/property-redeclared",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/parent-static-property",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/inherited-typed-property",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/property-and-method-same-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/promoted-property-read",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "reads",
+     "A.size"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/method-name-case-insensitive",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "A.getName"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/override-by-static-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/override-not-redeclared-is-parents",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/static-via-this",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/static-return-type-fluent",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Child.only"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/constructor-inherited",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Base.__construct"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/constructor-nearest-ancestor",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/constructor-own-not-parents",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/destructor-parent",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/parent-property-hidden-by-redeclaration",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/visible-static-before-callstatic",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/invoke-on-new-object",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Adder.__invoke"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/explicit-tostring",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/interface-extends",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/interface-extends-several",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/interface-constant-via-implementer",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/interface-constant-through-extends",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/trait-uses-trait",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/trait-property",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/class-before-trait",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/trait-static-method-via-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/trait-static-property-via-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/trait-abstract-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/trait-constant",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/trait-use-is-resolved-by-import",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/trait-alias",
+   "ok": false,
+   "missing": [
+    [
+     "C.run",
+     "calls",
+     "T.hello"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/trait-alias-visibility-only",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/trait-alias-with-visibility",
+   "ok": false,
+   "missing": [
+    [
+     "C.run",
+     "calls",
+     "T3.sort"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/trait-direct-static-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/enum-implements-interface",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/enum-uses-trait",
+   "ok": false,
+   "missing": [
+    [
+     "Suit.run",
+     "calls",
+     "Describes.describe"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/enum-static-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/promoted-property-inherited",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/anonymous-class-extends",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Base.helper"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/anonymous-class-implements",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/php-self-and-nullable-parameter-types",
+   "ok": false,
+   "missing": [
+    [
+     "Svc.run",
+     "calls",
+     "Svc.go"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/php-return-self-chain",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/php-trait-parent-call-is-the-users-parent",
+   "ok": false,
+   "missing": [
+    [
+     "Greets.hello",
+     "calls",
+     "Base.hello"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/php-self-constant-in-constant-expression",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/php-private-property-not-inherited",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/php-nullsafe-and-new-expression-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/constant-access-namespace-first",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "reads",
+     "app/c.php:LIMIT"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/constant-access-global-fallback",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "reads",
+     "LIMIT"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/use-const",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "reads",
+     "lib/c.php:LIMIT"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/new-inherited-constructor",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Base.__construct"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/new-imported-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/new-parent",
+   "ok": false,
+   "missing": [
+    [
+     "Child.copy",
+     "calls",
+     "Base"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/anonymous-class-base",
+   "ok": false,
+   "missing": [
+    [
+     "run.go",
+     "calls",
+     "Base.helper"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/array-access-offset",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Bag.offsetGet"
+    ],
+    [
+     "run",
+     "calls",
+     "Bag.offsetSet"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/qualified-function-relative",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/namespace-keyword-function",
+   "ok": false,
+   "missing": [
+    [
+     "A.run",
+     "calls",
+     "app/f.php:twice"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/invoke-object-call",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.__invoke"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/property-read-by-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/class-constant-read",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/static-property-read",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/static-through-subclass",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/relative-scope-constant",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/object-as-scope-qualifier",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/enum-case-read",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "reads",
+     "Suit.Hearts"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/clone-calls-__clone",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.__clone"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/clone-keeps-type",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/instanceof-imported-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/coalesce-keeps-type",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/conditional-keeps-type",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/assignment-copies-type",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/assignment-chain",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/assignment-writes-property",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/compound-assignment-reads-and-writes",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/function-name-case-insensitive",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "twice"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/nested-function-definition",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/callable-string-function",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "indirect_call",
+     "twice"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/variadic-parameter-type",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/default-value-constant",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/default-value-new",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/self-type-parameter",
+   "ok": false,
+   "missing": [
+    [
+     "Repo.same",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/parent-type-parameter",
+   "ok": false,
+   "missing": [
+    [
+     "Child.run",
+     "calls",
+     "Base.base"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/nullsafe-chain",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/nullsafe-property-read",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "reads",
+     "Repo.count"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/first-class-callable-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/first-class-callable-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/first-class-callable-static",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/match-keeps-type",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Repo.find"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/attribute-imported-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/attribute-fully-qualified-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/attribute-argument-self",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/self-return-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/trait-self-type",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "A.own"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "php/override-narrows-return-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/nullable-fully-qualified-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/union-with-null-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/php-function-and-class-of-one-name",
+   "ok": false,
+   "missing": [
+    [
+     "direct",
+     "calls",
+     "a.php:Repo@4"
+    ]
+   ],
+   "unwanted": [
+    [
+     "direct",
+     "calls",
+     "a.php:Repo@3"
+    ]
+   ]
+  },
+  {
+   "id": "php/php-method-beside-property-of-one-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/php-this-in-closure",
+   "ok": false,
+   "missing": [],
+   "unwanted": [
+    [
+     "Svc.go",
+     "calls",
+     "work"
+    ]
+   ]
+  },
+  {
+   "id": "php/php-arrow-function-captures-typed-variable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/php-interface-constant-through-subclass",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/php-static-constant-in-declaring-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "php/php-braced-namespace-blocks",
+   "ok": false,
+   "missing": [
+    [
+     "a.php:make@8",
+     "calls",
+     "a.php:Repo@7"
+    ],
+    [
+     "run",
+     "calls",
+     "a.php:make@8"
+    ],
+    [
+     "run",
+     "calls",
+     "a.php:Repo.find@7"
     ]
    ],
    "unwanted": []

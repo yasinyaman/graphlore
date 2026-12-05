@@ -1447,7 +1447,52 @@ extension methods in givens), extractors and patterns (`unapply`,
 `unapplySeq`, name-based extractors, `for` generators), operators and
 assignment desugaring (`x_=`, `update`, right-associative and prefix
 operators), path-dependent and refined types, self types and linearization.
-The inventory has 385 rules (297 held by a case, 88 not followed).
+The inventory has 385 rules (297 held by a case, 88 not followed). The
+fixes that followed (imports in force from their clause to the end of the
+block or template around them, a wildcard's qualifier resolved as a name of
+the scope or a value, selectors that rename or hide, `given` imports,
+`import p as q`, `_root_`, private members, a companion's members through a
+class's name, a parameterless method named alone) hold 126 of Scala's 278.
+
+C++, the eleventh: the working draft (`cplusplus/draft`, by its `\rSec`
+labels) and clang's Sema (`SemaLookup.cpp`, `SemaCXXScopeSpec.cpp`,
+`SemaDecl.cpp`, `SemaDeclCXX.cpp`, `SemaExprMember.cpp`,
+`SemaOverload.cpp`, `SemaTemplate*.cpp`, `SemaExpr.cpp`), 258 sections, 180
+read in 8 groups (78 with no rule of name binding). The readers returned 534
+rows: 289 new cases, 87 held, 128 not followed, 30 sections with no rule.
+g++ (`-std=c++20`, or the standard a case names) compiles each of the 283
+cases. The engine holds 103 of them (149 of C++'s 329); the open ones are
+argument-dependent lookup, using-declarations and using-directives in their
+scopes, overloads by conversion rank and by the object's `const`, operators
+found as members and as non-members, templates (dependent bases, partial
+specializations, deduction), lambdas' captures, and the point of
+declaration. The inventory has 525 rules (393 held by a case, 132 not
+followed).
+
+Ruby, the twelfth: the syntax documentation (`doc/syntax/*.rdoc` by heading)
+and the interpreter (`class.c`'s ancestors, `vm_insnhelper.c`'s constant
+lookup, `vm_method.c`'s method lookup, `load.c`), 93 sections, 62 read in 3
+groups. The readers returned 168 rows: 117 new cases, 27 held, 18 not
+followed, 6 sections with no rule. Each of the 112 cases passes `ruby -c`
+(3.3) and is loaded. The engine holds 47 of them (84 of Ruby's 149); the
+open ones are locals made by the parser (a block's own locals, `for`,
+`||=`), multiple assignment and pattern bindings, operators and `x.y = v` as
+method calls, `prepend`, refinements, `alias` and `undef`, singleton classes
+and `::Name`. The inventory has 172
+rules (153 held by a case, 19 not followed).
+
+PHP, the thirteenth: the language specification (`php/php-langspec` by
+heading), php-src's name resolution (`zend_compile.c`) and inheritance
+(`zend_inheritance.c`), and its tests (`Zend/tests`) for what the
+specification predates, 137 sections, 90 read in 4 groups. The readers
+returned 319 rows: 171 new cases, 70 held, 63 not followed, 15 sections with
+no rule. Each of the 165 cases passes `php -l` (8.3). The engine holds 106
+of them (143 of PHP's 202); the open ones are closures and `global`
+(variable scopes), namespaced constants and their global fallback,
+case-insensitive names, trait aliases, enum cases, promoted properties,
+inherited constructors, and the type an expression keeps (`clone`, `??`,
+`?:`, `match`, an assignment). The inventory has 316 rules (251 held by a case,
+65 not followed).
 
 Rust, the third: the Reference file by file (one section per file, a rule
 id going to the file of its longest prefix) and rustc's resolver

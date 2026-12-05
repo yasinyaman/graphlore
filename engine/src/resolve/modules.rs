@@ -1096,7 +1096,7 @@ fn go_resolve(p: &Project, f: usize, path: &str) -> ModRes {
 
 // ---- namespaces (JVM, C#, PHP) ---------------------------------------------
 
-fn ns_target(p: &Project, fam: Family, f: usize, name: &str) -> Option<Target> {
+pub(crate) fn ns_target(p: &Project, fam: Family, f: usize, name: &str) -> Option<Target> {
     // C# `using IntBox = Lib.Box<int>;`: the alias target is the generic
     // type of the written arity; its arguments are not part of its FQN.
     let (name, arity) = if fam == Family::CSharp {
@@ -1465,7 +1465,8 @@ pub fn bindings(
                     out.push((name, Bind::T(t.clone())));
                 }
             }
-            Family::Rust | Family::CSharp | Family::Ecma => {
+            // (Scala `import lib as l`: the package by another name)
+            Family::Rust | Family::CSharp | Family::Ecma | Family::Jvm => {
                 if let Some(a) = &imp.alias {
                     out.push((a.clone(), Bind::T(t.clone())));
                 } else if fam == Family::Rust {
@@ -1629,8 +1630,13 @@ pub fn scope_lookup(
                     .filter(|r| {
                         !(namespaced_php && ns.is_empty() && p.def(*r).kind.is_class_like())
                     })
-                    // (Kotlin: a private top-level declaration is its file's)
-                    .filter(|r| r.0 == f || !(p.def(*r).private && p.def(*r).parent.is_none()));
+                    // (Kotlin: a private top-level declaration is its file's;
+                    // Scala: its package's, reference toplevel-definitions.md)
+                    .filter(|r| {
+                        r.0 == f
+                            || !(p.def(*r).private && p.def(*r).parent.is_none())
+                            || p.files.decl(r.0).lang() == Some(crate::lang::Lang::Scala)
+                    });
                 if let Some(r) = p.best(found) {
                     return Some(Target::Def(r));
                 }

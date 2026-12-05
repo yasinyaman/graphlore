@@ -25,10 +25,11 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-05 with graphlore-engine 0.5.82: **2669 of 2917 rules hold**
-(356 of the first 406 with 0.5.45); the 248 that do not are the open cases of
-three sweeps (a language's specification and its compiler read section by
-section): 169 of Scala's, 56 of Swift's and 23 of JavaScript's. Ten came from the Go type checker and
+Measured 2026-12-05 with graphlore-engine 0.5.82: **2940 of 3475 rules hold**
+(356 of the first 406 with 0.5.45); the 535 that do not are the open cases of
+six sweeps (a language's specification and its compiler read section by
+section): 180 of C++'s, 152 of Scala's, 65 of Ruby's, 59 of PHP's, 56 of
+Swift's and 23 of JavaScript's. Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
 compilers' own test suites ([native-engine.md](native-engine.md#the-compiler-as-the-judge)):
@@ -1771,7 +1772,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | `g[0] = 1` calls Grid.set only; `g[0] += 1` calls get and set | `index-assignment-get-and-set` | – | yes |
 | `x!!` of a `T?` is a T | `not-null-assertion-nullable-type` | – | yes |
 
-### scala (109 of 278)
+### scala (126 of 278)
 
 Scala Language Specification, chapter 2 'Identifiers, Names and Scopes', 4.7 'Import Clauses'.
 
@@ -1816,9 +1817,9 @@ Found by: the specification 20, a compiler 8, comparison 0, the grammar 4, the l
 | a wildcard import beats a member of the package that another compilation unit defines | `wildcard-import-before-other-unit` | – | yes |
 | a member of the receiver's type comes before an extension method of the name | `member-before-extension` | – | yes |
 | `export inner.f` makes f a member of the object that writes it | `export-clause` | – | yes |
-| a named import in an inner scope shadows a named import of the same name in an outer scope | `inner-import-shadows-outer-import` | – | **no**: no Main.inner -calls-> src/b/Thing.scala:Thing.size has Main.inner -calls-> src/a/Thing.scala:Thing.size |
-| a wildcard import in an inner scope shadows a wildcard import of the same name in an outer scope | `inner-wildcard-shadows-outer-wildcard` | – | **no**: no Main.inner -calls-> src/b/Thing.scala:Thing.size has Main.inner -calls-> src/a/Thing.scala:Thing.size |
-| the qualifier of an import is a name resolved like any other, through an earlier import | `import-qualifier-through-import` | – | **no**: no Main.run -calls-> src/lib/Util.scala:Util.helper |
+| a named import in an inner scope shadows a named import of the same name in an outer scope | `inner-import-shadows-outer-import` | – | yes |
+| a wildcard import in an inner scope shadows a wildcard import of the same name in an outer scope | `inner-wildcard-shadows-outer-wildcard` | – | yes |
+| the qualifier of an import is a name resolved like any other, through an earlier import | `import-qualifier-through-import` | – | yes |
 | a member of an inner class shadows a member of the same name of the class around | `inner-member-shadows-outer-member` | – | yes |
 | a def local to a method shadows a member of the class around | `local-def-shadows-member` | – | yes |
 | a term and a type of one name are bound independently | `terms-and-types-are-separate-namespaces` | – | yes |
@@ -1832,15 +1833,15 @@ Found by: the specification 20, a compiler 8, comparison 0, the grammar 4, the l
 | a parameter hides a field of its name; `this.x` selects the field | `parameter-hides-field` | – | yes |
 | an import clause with several import expressions is a sequence of import clauses | `import-comma-list` | – | yes |
 | `import p.{a, b as c}` binds each selector's name | `import-selector-list` | – | yes |
-| `import r.*` of a stable value makes the members of r's type available | `import-from-value` | 3.0– | **no**: no Main.run -calls-> Repo.find has Main.run -calls-> find |
-| `import p.{X as _, *}` hides X: the name falls to a binding of lower precedence | `import-hides-with-underscore` | – | **no**: no Main.run -calls-> src/app/Thing.scala:Thing.size has Main.run -calls-> src/a/Thing.scala:Thing.size |
+| `import r.*` of a stable value makes the members of r's type available | `import-from-value` | 3.0– | **no**: has Main.run -calls-> find |
+| `import p.{X as _, *}` hides X: the name falls to a binding of lower precedence | `import-hides-with-underscore` | – | yes |
 | `import p.{X as Y}` binds Y only: the name X is not bound by it | `renamed-import-hides-original-name` | – | yes |
-| a name renamed in an import clause is left out of that clause's wildcard | `renamed-import-excluded-from-wildcard` | – | **no**: no Main.run -calls-> src/app/Thing.scala:Thing.size has Main.run -calls-> src/a/Thing.scala:Thing.size |
-| `import p.x as y` renames the type name and the term name of x alike | `import-renames-type-and-term` | – | **no**: no Main.run -calls-> src/lib/Repo.scala:Repo.make; Main.run -calls-> src/lib/Repo.scala:Repo.find has Main.run -calls-> src/app/R.scala:R.find |
-| the scope of an import starts immediately after the clause: a use before it does not see it | `import-scope-starts-after-clause` | – | **no**: no First.run -calls-> src/app/Thing.scala:Thing.size has First.run -calls-> src/b/Thing.scala:Thing.size |
-| the scope of an import ends with the enclosing block | `import-scope-ends-with-block` | – | **no**: no Main.outside -calls-> src/app/Thing.scala:Thing.size has Main.outside -calls-> src/b/Thing.scala:Thing.size |
-| a wildcard import brings only the importable (accessible) members | `wildcard-import-skips-private-member` | 3.0– | **no**: has Main.run -calls-> Util.helper |
-| a `given` selector brings the givens only, never a plain member of its name | `given-import-brings-no-names` | 3.0– | **no**: has Main.run -calls-> Util.helper |
+| a name renamed in an import clause is left out of that clause's wildcard | `renamed-import-excluded-from-wildcard` | – | yes |
+| `import p.x as y` renames the type name and the term name of x alike | `import-renames-type-and-term` | – | yes |
+| the scope of an import starts immediately after the clause: a use before it does not see it | `import-scope-starts-after-clause` | – | yes |
+| the scope of an import ends with the enclosing block | `import-scope-ends-with-block` | – | yes |
+| a wildcard import brings only the importable (accessible) members | `wildcard-import-skips-private-member` | 3.0– | yes |
+| a `given` selector brings the givens only, never a plain member of its name | `given-import-brings-no-names` | 3.0– | yes |
 | after `package a` then `package b` the members of a are visible | `chained-package-clauses-see-enclosing` | – | yes |
 | `package a.b` makes the members of b visible, not those of a | `dotted-package-clause-hides-enclosing` | – | yes |
 | inside a braced packaging the members of the packages around it are visible | `braced-packaging-sees-enclosing` | – | yes |
@@ -1850,8 +1851,8 @@ Found by: the specification 20, a compiler 8, comparison 0, the grammar 4, the l
 | a member of a package object is a member of its package, visible in the package's other files | `package-object-member` | – | yes |
 | a package object extending a template adds the template's members to the package | `package-object-inherited-member` | – | **no**: no Main.run -calls-> src/app/Support.scala:Support.helper |
 | a member of a package object is imported as a member of the package | `package-object-import` | – | yes |
-| `_root_.b.B` is the top-level package b, though a package a.b shadows the name | `root-package-prefix` | – | **no**: no A.root -calls-> src/b/B.scala:B |
-| `import p as q` binds q to the package p | `import-package-as` | – | **no**: no Main.run -calls-> src/lib/Util.scala:Util.twice |
+| `_root_.b.B` is the top-level package b, though a package a.b shadows the name | `root-package-prefix` | – | yes |
+| `import p as q` binds q to the package p | `import-package-as` | – | yes |
 | a top-level def is visible by its simple name in the package's other files | `top-level-def-same-package` | 3.0– | yes |
 | a top-level def is imported like a member of its package | `top-level-def-import` | 3.0– | yes |
 | a top-level val is a member of its package, read by its simple name | `top-level-val-read` | 3.0– | yes |
@@ -1922,9 +1923,9 @@ Found by: the specification 20, a compiler 8, comparison 0, the grammar 4, the l
 | `class Sub extends lib.Base("x")` inherits lib's Base, not the package's own | `scala-extends-qualified-constructor` | – | **no**: no Sub -inherits-> src/lib/Base.scala:Base |
 | `new Repo("a")` is the auxiliary constructor taking a String, `new Repo(1)` the primary one | `scala-constructor-overload` | – | **no**: no Main.run -calls-> src/app/A.scala:Repo.this@4 has Main.run -calls-> Repo |
 | of `Left` and `Right` both overriding `m`, `class Iter extends Left with Right` has Right's | `scala-linearization-last-mixin` | – | **no**: no Main.run -calls-> Right.m; Iter.own -calls-> Right.m has Main.run -calls-> Left.m; Iter.own -calls-> Left.m |
-| `f` is C's (it precedes B in the linearization) and `g` is B's (concrete beats C's abstract) | `scala-diamond-members` | – | **no**: no E.run -calls-> C.f; E.run -calls-> B.g |
+| `f` is C's (it precedes B in the linearization) and `g` is B's (concrete beats C's abstract) | `scala-diamond-members` | – | **no**: no E.run -calls-> C.f has E.run -calls-> B.f |
 | `s.m()` on a `Sub` that overrides `m` is Sub's | `scala-override-typed` | – | yes |
-| in `Sub extends Base`, `f` is the enclosing object's `f`, never Base's private `f` | `scala-private-not-inherited` | – | **no**: no O.Sub.g -calls-> O.f |
+| in `Sub extends Base`, `f` is the enclosing object's `f`, never Base's private `f` | `scala-private-not-inherited` | – | yes |
 | `super.get` in a trait with an `abstract override` get is the parent's get, not a concrete class's | `scala-super-abstract-override` | – | yes |
 | `r.data` of a lazy val is a read of the receiver type's `data` | `scala-lazy-val` | – | yes |
 | `r find 1` calls Repo's infix `find` | `scala-infix-method` | – | **no**: no Main.run -calls-> Repo.find |
@@ -1957,7 +1958,7 @@ Found by: the specification 20, a compiler 8, comparison 0, the grammar 4, the l
 | `c.name` reads Greeting's name, whatever other class has a `name` | `scala-trait-parameter-member` | – | **no**: no Main.run -reads-> Greeting.name; Greeting.msg -reads-> Greeting.name |
 | `plus(1)` is the method plus, not the method append that plus is compiled as | `scala-target-name-is-not-a-name` | – | yes |
 | a class parameter hides an inherited member of its name in the class body | `scala-class-param-over-inherited-member` | – | yes |
-| a simple name bound in an enclosing class is that class's member (`C.this.x`), before another unit's top-level name | `enclosing-class-member` | – | **no**: no Outer.Inner.run -calls-> Outer.size |
+| a simple name bound in an enclosing class is that class's member (`C.this.x`), before another unit's top-level name | `enclosing-class-member` | – | yes |
 | `super.x` refers to the next class in the linearization: a trait mixed in after the class, not the class's own parent | `super-linearization` | – | **no**: no C.superC -calls-> B.x has C.superC -calls-> Root.x |
 | `C.super[T].x` is the member x of the parent trait named T | `static-super-trait` | – | yes |
 | `C.super.m` is the parent's m of the enclosing class C, from an inner class | `qualified-super` | – | **no**: no Outer.Inner.run -calls-> Base.m |
@@ -2021,11 +2022,11 @@ Found by: the specification 20, a compiler 8, comparison 0, the grammar 4, the l
 | `-v` calls Vec.unary_- | `unary-operator-call` | – | **no**: no Main.run -calls-> Vec.unary_- |
 | `xs.map { (x, y) => … }` over pairs binds x as an Other, hiding Main.x | `untupling-parameters-are-lambda-names` | – | **no**: no Main.run -calls-> Other.find |
 | `xs.map { case item => … }` binds item as an Other, hiding Main.item | `pattern-matching-closure-binds` | – | **no**: no Main.run -calls-> Other.find has Main.run -calls-> Repo.find; Main.run -reads-> Main.item |
-| an interpolated string pattern `kv"$k"` calls the extension `kv` of StringContext and the unapply of the object it returns | `scala-interpolated-pattern-extractor` | – | **no**: no Use.run -calls-> KvMatch.unapply; Use.run -calls-> Interp.kv |
+| an interpolated string pattern `kv"$k"` calls the extension `kv` of StringContext and the unapply of the object it returns | `scala-interpolated-pattern-extractor` | – | **no**: no Use.run -calls-> KvMatch.unapply |
 | a case class companion's own unapply is what `Pt(a)` calls | `scala-companion-unapply-over-constructor-pattern` | – | **no**: no Use.run -calls-> Pt.unapply |
 | an implicit parameter is filled by the implicit definition in scope whose type matches, not by another one | `implicit-argument-by-type` | – | **no**: no Main.run -calls-> Monoids.intMonoid |
 | the implicit argument of an implicit method is searched in turn: a call of render(List(1)) uses listShow and intShow | `implicit-argument-chain` | – | **no**: no Main.run -calls-> Instances.listShow; Main.run -calls-> Instances.intShow |
-| an implicit argument written out is the name written, not the implicit in scope | `explicit-implicit-argument` | – | **no**: no Main.run -reads-> Instances.desc |
+| an implicit argument written out is the name written, not the implicit in scope | `explicit-implicit-argument` | – | yes |
 | the implicit scope of Show[Box] holds the companion of Box: its implicit is passed, not one of an object nobody imports | `implicit-in-companion-of-argument` | – | **no**: no Main.run -calls-> Box.boxShow |
 | the implicit scope of Show[Int] holds the companion of Show | `implicit-in-companion-of-type-constructor` | – | **no**: no Main.run -calls-> Show.intShow |
 | `r.pretty` where Raw has no `pretty` is `enrich(r).pretty`, the imported view's result | `view-in-selection` | – | **no**: no Main.run -calls-> Rich.pretty; Main.run -calls-> Conv.enrich |
@@ -2034,7 +2035,7 @@ Found by: the specification 20, a compiler 8, comparison 0, the grammar 4, the l
 | `a.show` with `A: Show` is the extension of Show, which the evidence brings into scope, not of an unrelated trait with the same extension | `context-bound-extension` | – | **no**: no Main.render -calls-> Show.show |
 | `summon[Ord[T]].compare` is Ord's compare (summon gives its type argument), not a same-named method of another trait | `context-bound-summon` | – | **no**: no Main.maximum -calls-> Ord.compare |
 | a context parameter is filled by the imported given of its type, not by the other given | `using-argument-by-type` | – | **no**: no Main.run -reads-> Instances.intOrd |
-| a `(using name)` argument is a use of that name, never of the given in scope | `explicit-using-argument` | – | **no**: no Main.run -reads-> Instances.desc |
+| a `(using name)` argument is a use of that name, never of the given in scope | `explicit-using-argument` | – | yes |
 | `summon[Ord[Int]].compare` and `implicitly[Ord[Int]].compare` are Ord's compare | `summon-gives-its-type` | – | **no**: no Main.run -calls-> Ord.compare; Main.old -calls-> Ord.compare |
 | `b.n` of `class Box(using val n: Int)` is Box's member, not another class's `n` | `class-using-val` | – | **no**: no Main.run -reads-> Box.n |
 | `c.circumference` with the extension defined in the enclosing object is that one | `extension-defined-in-scope` | – | **no**: no Main.run -calls-> Main.circumference |
@@ -2042,7 +2043,7 @@ Found by: the specification 20, a compiler 8, comparison 0, the grammar 4, the l
 | `r.describe` is the extension of the imported object, not of another object with the same extension | `extension-imported` | – | **no**: no Main.run -calls-> Ops.describe |
 | of two imports of an extension `tag`, the named one wins over the wildcard one | `extension-named-import-over-wildcard` | – | **no**: no Main.run -calls-> Named.tag |
 | `1.safeMod(2)` is the extension of the given instance in scope, not of an unrelated object | `extension-in-given-in-scope` | – | **no**: no Main.run -calls-> IntOps.safeMod |
-| `r.label` is the extension of the companion of Repo, never of an object not in reach | `extension-in-implicit-scope` | – | **no**: no Main.run -calls-> Repo.label |
+| `r.label` is the extension of the companion of Repo, never of an object not in reach | `extension-in-implicit-scope` | – | yes |
 | `r.title` is the extension of the given in Repo's companion | `extension-in-given-in-implicit-scope` | – | **no**: no Main.run -calls-> Labels.title |
 | `area(c)` with c a Circle is the extension written for Circle, not the one for Square | `extension-called-as-method` | – | yes |
 | `a < b` on Versions is the imported extension `<`, not that of an unrelated type's object | `extension-operator` | – | **no**: no Main.run -calls-> Ops.< |
@@ -3061,11 +3062,11 @@ Found by: the specification 14, a compiler 0, comparison 0, the grammar 2, the l
 | a `typedef` of a named type is a use of that type | `typedef-names-its-type` | – | yes |
 | a struct tag and a function of one name are in different name spaces | `tag-name-space` | – | yes |
 
-### cpp (46 of 46)
+### cpp (149 of 329)
 
 ISO C++, [basic.lookup] (unqualified, qualified and argument-dependent lookup), [class.member.lookup], [dcl.ambig.res].
 
-Found by: the specification 32, a compiler 0, comparison 0, the grammar 4, the language's own tools 10. With the place it was read in the language's own tools: 10.
+Found by: the specification 32, a compiler 0, comparison 0, the grammar 4, the language's own tools 10, a sweep of them 283. With the place it was read in the language's own tools: 293.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -3115,12 +3116,295 @@ Found by: the specification 32, a compiler 0, comparison 0, the grammar 4, the l
 | `a + b` calls the `operator+` of a's class | `operator-call` | – | yes |
 | a member of an inline namespace is a member of the namespace around | `inline-namespace` | – | yes |
 | `T::f()` in a member of T: the name before `::` is the class, not the constructor of its name | `class-before-its-constructor` | – | yes |
+| a bare name in a function is the unscoped enumerator of an enum of the namespace | `unscoped-enumerator-bare-name` | – | **no**: no run -references-> Color.Red |
+| the members of an anonymous union are bound in the union's parent scope: a bare name in a member function is the class's | `anonymous-union-member-is-the-parent-scopes` | – | yes |
+| of two member functions that differ in the const of the object, a const object calls the const one | `overload-by-the-constness-of-the-object` | – | **no**: has run -calls-> a.cc:Repo.Get@3; plain -calls-> a.cc:Repo.Get@6 |
+| a friend function defined in a class is found by argument-dependent lookup only, through an argument of that class | `adl-friend-function-defined-in-the-class` | – | yes |
+| a function declared extern in a block is the namespace's external one, not another file's static function | `block-scope-extern-names-the-external-function` | – | **no**: no run -calls-> a.cc:helper |
+| a function of the scope's name hides a class of the same name: the bare name is the function | `function-hides-class-of-its-name` | – | yes |
+| the locus of a variable is after its declarator, before its initializer: in `Repo x(x.Find());` x is the new variable, not the outer one | `local-initializer-sees-the-new-variable` | – | yes |
+| a name in the declarator before the locus is still the outer one: in `int N[N];` the bound is the outer N | `array-bound-sees-the-outer-name` | – | **no**: no run -reads-> N |
+| the locus of an enumerator is after its definition: `kStep = kStep` in an enum initializes with the outer kStep | `enumerator-initializer-names-the-outer-variable` | – | **no**: no S.E.kStep -references-> kStep |
+| after a member's declaration its name is found in the class scope though the class is incomplete: `int b[X::z];` in X | `member-found-in-an-incomplete-class` | – | **no**: no X.b -references-> X.E.z |
+| the range-declaration's locus is after the initializer: in `for (Repo r : r.Items())` the initializer's r is the outer one | `range-for-initializer-sees-the-outer-name` | – | **no**: no run -calls-> Repo.Find |
+| a variable declared in a `for` init-statement is out of scope after the loop: the name is the outer one again | `for-init-variable-ends-with-the-loop` | – | **no**: no run -calls-> Other.Find has run -calls-> Repo.Find |
+| a variable declared in an inner block hides the outer one up to the block's end, after which the outer name resumes | `inner-block-hides-and-ends` | – | yes |
+| the exception-declaration of a handler is in scope in its block only | `handler-parameter-scope` | – | **no**: no run -calls-> Repo.Find has run -calls-> Other.Find |
+| a function parameter hides a variable of the namespace around | `parameter-hides-global` | – | yes |
+| a parameter of a member function hides a data member of the class | `parameter-hides-member` | – | yes |
+| a lambda's parameter hides a local of the function around, in the lambda's body | `lambda-parameter-hides-enclosing-local` | – | **no**: no run -calls-> Repo.Find has run -calls-> Other.Find |
+| the body of a function defined out of its namespace is in the namespace's scope: its names come before the global ones | `out-of-line-namespace-member-sees-namespace` | – | **no**: no V.f -calls-> V.helper has V.f -calls-> a.cc:helper |
+| the body of a member function defined out of its class sees the class's members before the namespace's | `out-of-class-member-sees-class` | – | yes |
+| a type named in the parameter list of a member function defined out of its class is looked up in the class first | `out-of-class-parameter-type-is-the-classs` | – | yes |
+| a member function body sees a nested class declared after it in the class, before a global class of the name | `body-sees-later-nested-type` | – | yes |
+| an enumerator's initializer sees the enumerators before it in its enum, before a variable of the name outside | `enumerator-initializer-sees-earlier-enumerator` | – | **no**: has Level.kHigh -references-> kLow |
+| the name of a scoped enumerator is bound in its enumeration scope only: a bare name outside is the namespace's variable | `scoped-enumerator-is-not-bound-outside` | – | yes |
+| a template parameter hides a class of the namespace of its name in the template | `template-parameter-hides-outer-class` | – | yes |
+| a variable and a class of one name in a scope: the bare name is the variable, so `x.f()` is a member of the variable's type | `variable-hides-class-in-expressions` | – | **no**: no run -calls-> Other.Find has run -calls-> Repo.Find |
+| a function of the inner namespace declared after the use is not found: the outer one is | `declaration-after-the-use-is-not-visible` | – | **no**: no app.run -calls-> a.cc:helper has app.run -calls-> app.helper |
+| `struct T x;` looks T up type-only: a variable or function of the name hiding the class is skipped | `elaborated-specifier-skips-the-hiding-variable` | – | yes |
+| a member of a class hides the one of a virtual base reached along another path (dominance: not an ambiguity) | `virtual-base-member-is-dominated` | – | yes |
+| a member found in a nearer base ends the search: the farther base's member of the name is hidden | `intermediate-base-hides-grandbase` | – | yes |
+| an unqualified name in a class template with a dependent base is not looked up in that base: it is the namespace's | `dependent-base-is-not-searched` | – | **no**: no Derived.run -calls-> a.cc:helper has Derived.run -calls-> Base.helper |
+| a static member of a base found through two base subobjects is one entity: the call is not ambiguous | `static-member-through-two-bases` | – | yes |
+| a name a using-directive nominates is found only after the namespaces around it: an inner namespace's own function wins | `using-directive-names-rank-as-the-outer-namespace` | – | yes |
+| argument-dependent lookup is not done when unqualified lookup finds a class member: the member is called | `adl-skipped-when-a-class-member-is-found` | – | yes |
+| the namespaces of an argument's base classes are associated: a function there is found | `adl-through-a-base-class` | – | yes |
+| the namespaces of a class template specialization's type arguments are associated | `adl-through-a-template-argument` | – | yes |
+| the associated namespace of a class in an inline namespace is the enclosing non-inline namespace: a function declared there is found | `adl-inline-namespace-set` | – | yes |
+| a name before `::` is looked up among namespaces, types and templates only: a variable of the same name does not hide the class | `name-before-scope-operator-ignores-variables` | – | **no**: no member -calls-> Other.Get has member -calls-> Cfg.Get |
+| `d.B::f()` where B is an alias of a base class names that base's member | `qualified-member-call-through-an-alias` | – | **no**: no run -calls-> Base.f |
+| `Derived::Base x;` names the base class Base through the injected-class-name found in the derived class | `injected-base-name-through-derived` | – | yes |
+| `B::f` finds a name that namespace B only nominates by a using-directive, transitively | `qualified-lookup-through-using-directives` | – | **no**: no run -calls-> A.f |
+| a using-directive of a namespace is ignored when the namespace directly declares the name | `qualified-lookup-stops-at-the-declaring-namespace` | – | yes |
+| each namespace is searched at most once, so two namespaces that nominate each other still give the names of both | `qualified-lookup-through-mutual-using-directives` | – | **no**: no run -calls-> B.b; run -calls-> A.a |
+| the name in a namespace-alias-definition is looked up among namespace names only: a local class of the name is skipped | `namespace-alias-looks-for-namespaces-only` | – | **no**: has run -calls-> run.util.twice |
+| a function declared static is internal to its file: another file's call of the name is the external one | `static-function-is-the-files-own` | – | **no**: no run -calls-> a.cc:helper |
+| a const variable of namespace scope has internal linkage: each file's own is the one it reads | `const-variable-has-internal-linkage` | – | yes |
+| a substatement of an `if` is a block scope even without braces: a variable declared in it is out of scope after the statement | `selection-substatement-is-a-block-scope` | – | yes |
+| a variable declared in an `if` condition is in scope in both substatements and not after the statement | `if-init-variable-in-else-not-after` | 17– | **no**: no after -calls-> Other.Find has after -calls-> Repo.Find |
+| a variable declared in a `switch` init-statement is in scope in its body and not after the statement | `switch-init-variable-scope` | 17– | **no**: no after -calls-> Other.Find has after -calls-> Repo.Find |
+| the substatement of a loop is a block scope: a variable declared in it is out of scope after the loop | `loop-body-is-a-block-scope` | – | yes |
+| the condition and the step of a `for` are in the scope of its init-statement variable | `for-condition-sees-the-init-variable` | – | yes |
+| a range-for over a class with no begin/end member calls the free begin/end found by argument-dependent lookup | `range-for-begin-by-argument-dependent-lookup` | – | **no**: no run -calls-> lib.begin; run -calls-> lib.end |
+| a range-for over a class that has member begin and end calls them | `range-for-members-begin-and-end` | – | **no**: no run -calls-> Bag.begin; run -calls-> Bag.end |
+| a name from an outer scope stays visible up to the locus of the declaration that hides it | `use-before-local-declaration-is-outer` | – | **no**: no run -calls-> Other.Find |
+| `T(x);` is a declaration of x (a parenthesized declarator), hiding a variable x of the namespace | `declaration-ambiguity-is-a-declaration` | – | **no**: no run -calls-> Repo.Find has run -calls-> Other.Find |
+| `d.Base::f()` is the member of Base, not the derived class's one of the name | `qualified-member-call-names-the-base` | – | **no**: no run -calls-> Base.f |
+| ADL ignores using-directives of the associated namespace | `adl-ignores-using-directives` | – | **no**: has run -calls-> other.show |
+| default argument names are looked up in the class first | `default-argument-sees-class` | – | **no**: no R.total -calls-> R.limit has R.f -calls-> limit |
+| mem-initializer-id names the member, the argument the parameter, not the global of the name | `mem-initializer-member-and-parameter` | – | **no**: no R.R -writes-> R.count |
+| while condition declaration is visible in the body only | `while-condition-variable-scope` | – | **no**: no run -calls-> B.stop has run -calls-> A.stop |
+| nested class member body looks in the enclosing class before the namespace | `nested-class-sees-enclosing-static` | – | **no**: has Outer.Inner.run -calls-> helper |
+| a namespace definition extends the namespace of its name: a second block sees what the first declared, before the global name | `namespace-reopened-in-another-file` | – | **no**: no app.run -calls-> app.helper has app.run -calls-> a.cc:helper |
+| `namespace A::B { }` is `namespace A { namespace B { } }`: the body sees the names of A | `nested-namespace-definition` | – | **no**: no outer.inner.run -calls-> outer.base |
+| `namespace A::inline B { }` makes B an inline namespace of A | `nested-inline-namespace-definition` | – | **no**: no run -calls-> lib.v1.Get |
+| a member of an inline namespace is found by unqualified lookup in the namespace around it | `inline-namespace-member-seen-unqualified-from-the-namespace-around` | – | **no**: no lib.Use -calls-> lib.v2.Get has lib.Use -calls-> a.cc:Get |
+| the members of an inline namespace of an inline namespace are members of the outer namespace | `inline-namespace-members-are-transitive` | – | **no**: no run -calls-> lib.v2.impl.Get |
+| a namespace definition without `inline` that extends an inline namespace adds to the same inline namespace | `inline-namespace-reopened-without-inline` | – | **no**: no run -calls-> lib.v2.More |
+| a name of an unnamed namespace inside A is found as A's own (`A::helper`) | `unnamed-namespace-member-is-a-member-of-the-namespace-around` | – | yes |
+| a namespace alias names the namespace it is bound to, also when that was named through another alias or a nested path | `namespace-alias-of-alias-and-nested` | – | **no**: no run -calls-> a.b.f |
+| a namespace-name in a namespace alias or using-directive is looked up among namespace names only: a variable of that name does not hide it | `namespace-name-lookup-ignores-other-names` | – | **no**: no run -calls-> util.twice |
+| a using-directive's names appear in the nearest namespace holding both it and the nominated one: a name of an inner namespace hides them | `using-directive-names-appear-in-the-nearest-common-namespace` | – | yes |
+| a using-directive also makes the names of the namespaces the nominated one nominates | `using-directive-is-transitive` | – | yes |
+| a using-directive in a function body makes the names of the namespace usable there | `using-directive-in-a-block` | – | yes |
+| names added to a namespace after a using-directive for it can be found through the directive | `using-directive-sees-later-additions` | – | yes |
+| a using-declaration names the overloads found where it is written: one added to the namespace afterwards is not called through it, one added before a block's own using-declaration is | `using-declaration-ignores-later-overloads` | – | **no**: no bar -calls-> a.cc:A.f@10 has bar -calls-> a.cc:A.f@2 |
+| a derived function of the signature of a using-declared base member hides it; one of another signature does not | `derived-declaration-hides-the-using-declared-base-member` | – | yes |
+| a using-declaration in a class can name an enumerator: the bare name is then the enumerator | `using-declaration-of-an-enumerator-in-a-class` | – | **no**: no S.Run -reads-> Button.Up has S.Run -reads-> a.cc:Up |
+| `ns::f` finds a function the namespace brings in with a using-declaration | `using-declaration-in-a-namespace-is-found-by-qualified-name` | – | **no**: no run -calls-> impl.f |
+| a using-declaration in a block declares the name there, so the function of the name outside is not considered | `block-using-declaration-hides-the-outer-function` | – | **no**: no run -calls-> util.twice has run -calls-> a.cc:twice |
+| `using Base::Base;` makes Base's constructors the derived class's: `Derived d(1)` runs Base's constructor taking an int, not the other base's | `inherited-constructor-is-selected-by-the-using-declaration` | – | **no**: no run -calls-> Base.Base |
+| the name an alias-declaration introduces hides the outer class of that name in its block | `alias-declaration-in-a-block-hides-the-class` | – | yes |
+| a typedef or alias declared in a class names its type for the members and, qualified, outside | `member-type-alias` | – | yes |
+| `typedef struct { ... } Name;` makes Name the type: its fields have the types written | `typedef-of-an-unnamed-struct` | – | yes |
+| `ns::T x;` is the class T of that namespace, not the one of another namespace or the global one | `qualified-type-name` | – | yes |
+| `class T x;` names the class T even where a variable of the name T hides it | `elaborated-specifier-sees-the-class-behind-a-variable` | – | **no**: no run -calls-> Repo.Find |
+| `decltype(x) y;` declares y with x's type | `decltype-of-a-variable` | – | yes |
+| `decltype(f())` is the declared result type of f | `decltype-of-a-call` | – | yes |
+| a function declared `auto` has the type of what it returns | `deduced-return-type` | – | yes |
+| every declarator of an `auto` declaration has the type its own initializer gives | `auto-with-several-declarators` | – | **no**: no run -calls-> Repo.Find |
+| `auto s = r;` gives s the type of r | `auto-copies-a-variables-type` | – | yes |
+| `T x(U());` where U is a class declares a function x, so U is not constructed there | `vexing-parse-with-a-type-declares-a-function` | – | **no**: no run -references-> Seed has run -calls-> Seed; run -calls-> Random |
+| in the body of `T::f` the class T is searched before the namespace the definition is in | `out-of-class-body-sees-the-class-before-the-namespace` | – | yes |
+| after the `A::` of a declarator-id, names in the parameters are looked up in A first | `out-of-class-parameter-type-is-the-classs` | – | yes |
+| `void V::f()` written in the namespace around V defines V::f: calls of V::f reach that definition, not the f of an unrelated global V | `namespace-member-defined-in-an-enclosing-namespace` | – | yes |
+| a function declared in a block is a member of the innermost enclosing namespace: the call reaches it, not the global function of the name | `block-scope-declaration-names-the-namespace-member` | – | **no**: no app.run -calls-> app.helper |
+| a friend function defined in a class binds no name in the namespace: it is found by argument-dependent lookup, beside a function of the same name taking another type | `friend-defined-in-a-class-is-found-through-its-argument` | – | **no**: no run -calls-> a.cc:peek@7 has run -calls-> a.cc:peek@1 |
+| a definition `int A::f()` outside its class does not introduce f into the namespace: a bare f there is still the namespace's own | `out-of-line-member-definition-introduces-no-name` | – | yes |
+| `f(const char*)` and `f(char*)` are two functions: an argument of type const char* picks the first | `overload-by-pointee-constness` | – | **no**: has run -calls-> a.cc:f@1 |
+| `f(char p[])` declares the function `f(char*)`: a later definition written with the array form defines the declared function, beside an overload on const char* | `array-parameter-is-the-pointer-parameter` | – | **no**: has run -calls-> a.cc:f@3 |
+| a function with defaults takes the calls that leave them out | `default-arguments-make-fewer-arguments-viable` | – | yes |
+| defaults added by a later declaration of the function count for calls after it | `default-argument-added-by-a-later-declaration` | – | yes |
+| the names in a default argument are looked up where it is written, not at the call | `default-argument-names-are-the-declarations` | – | yes |
+| a default argument is a complete-class context: it sees every member of the class | `default-argument-sees-members-declared-later` | – | yes |
+| a parameter or local of the name of a field hides the field in the body | `parameter-hides-the-field` | – | yes |
+| the names of a structured binding are the members of the struct in order, with their types | `structured-binding-of-a-struct` | – | **no**: no run -calls-> Repo.Find; run -calls-> Other.Find |
+| an unscoped enumerator's name is bound in the scope around the enum; a scoped one's is not | `unscoped-enumerator-is-in-the-enclosing-scope` | – | **no**: no run -reads-> Color.Red |
+| `E::x` is the enumerator x of E, not that of another enum | `scoped-enumerator-by-qualified-name` | – | **no**: no run -reads-> Light.Red |
+| an enumerator of an enum written in a class is a member: a member function and `A::x` find it before a global of the name | `enumerator-of-a-class-member-enum` | – | **no**: no A.Run -reads-> A.State.On; use -reads-> A.State.Off has A.Run -reads-> a.cc:On |
+| `using enum E;` makes E's enumerators usable unqualified in its scope, before a global of the name | `using-enum-declaration` | 20– | **no**: no run -reads-> Fruit.Orange has run -reads-> a.cc:Orange |
+| the declarations of an `extern "C" { }` block belong to the namespace around it | `linkage-specification-establishes-no-scope` | – | yes |
+| two declarations of a C-linkage function of one name declare the same function whatever their namespaces | `c-linkage-functions-of-different-namespaces-are-one` | – | **no**: no run -calls-> A.f |
+| `extern int x;` declares the variable defined with external linkage elsewhere, not another file's static variable of the name | `extern-variable-names-the-external-definition` | – | **no**: no run -reads-> b.cc:counter |
+| a class declared in a function hides a class of its name outside it, for the rest of the block | `local-class-hides-the-global-class` | – | yes |
+| the members of an anonymous union are members of the class around it | `anonymous-union-member-is-the-classs` | – | yes |
+| a trailing return type after `A::f` is looked up in A first | `cpp-trailing-return-type-sees-class-scope` | – | **no**: has A.get -references-> Inner |
+| `using Base::x;` in a derived class: x in its member is Base's field, not the global x | `cpp-using-declaration-base-data-member` | – | **no**: has D.get -reads-> x |
+| an elaborated-type-specifier looks up only types: a function of the same name does not hide the class, and a plain call stat() is the function | `cpp-elaborated-type-ignores-function-of-name` | – | yes |
+| `struct Item*` names the class where a function Item hides it; `Item(p)` calls the function | `elaborated-type-specifier-names-the-class` | – | yes |
+| an enumerator of an enum declared in a class is found as the class's member before a global enumerator of the name | `class-enumerator-is-a-member` | – | **no**: no X.f -reads-> X.Color.Red |
+| a default member initializer names a member function declared later in the class, not the namespace's function of that name | `default-member-initializer-sees-later-member` | – | yes |
+| a nested class's function body finds a static member of the enclosing class declared after the nested class, before a namespace function | `nested-class-body-sees-later-enclosing-member` | – | yes |
+| in `int X::f(int t = count)` the default argument is X::count, not the global count | `out-of-class-default-argument-is-in-class-scope` | – | yes |
+| in `int X::f(T t)` the type T is X::T | `out-of-class-parameter-type-is-the-member-type` | – | yes |
+| `a.operator int()` calls the conversion function of a's class, not another class's | `conversion-function-named-explicitly` | – | **no**: no Run -calls-> X.operator int |
+| `g().reschedule()` calls g and the static member of g's result type, not a function reschedule of the namespace | `static-member-called-through-an-expression` | – | yes |
+| the initializer of `process::run_chain` reads process::running, not the global running | `static-data-initializer-is-in-class-scope` | – | **no**: has a.cc -reads-> a.cc:running |
+| in `void Outer::Inner::f` defined outside, `s` is Outer::s, not the global s | `nested-class-out-of-class-body-sees-enclosing-static` | – | **no**: no Outer.Inner.f -writes-> Outer.s has Outer.Inner.f -writes-> a.cc:s |
+| a nested class defined as `class E::I2` has the qualified name E.I2 and its member is found through `E::I2 i; i.m()` | `nested-class-defined-outside-its-class` | – | **no**: no E.run -calls-> E.I2.m |
+| `i` in a member of a class with an anonymous union holding `int i` is the class's i, not the global i | `anonymous-union-member-is-the-classs` | – | yes |
+| a member of a local class calls the namespace's function and its `s` is the function's static local, not the global s | `local-class-body-sees-namespace-names-through-its-function` | – | yes |
+| `R r; r.g()` in a function that declares its own struct R is the local class's g | `local-class-hides-global-class` | – | **no**: has f -calls-> R.g |
+| `struct D : Base` in a namespace that has a function Base inherits the global class Base | `base-name-lookup-is-type-only` | – | yes |
+| `B::f()` in `D::f` calls B's f, not D's own | `qualified-call-bypasses-override` | – | yes |
+| `A::val = B::val` writes A's val and reads B's val | `qualified-member-picks-the-subobject` | – | yes |
+| `n = 1` in a class derived twice from L is L::n, not the global n | `static-through-two-bases` | – | yes |
+| D2::f() overrides B::f(); D::f(int), which hides it, does not | `override-matches-the-signature-not-the-visible-name` | – | yes |
+| `peek(x)` with a class X that defines `friend int peek(X)` calls the friend, not the global `peek(long)` | `hidden-friend-found-by-adl` | – | **no**: no Run -calls-> X.peek has Run -calls-> a.cc:peek |
+| `Box() : count(1)` initializes Box::count, not the global count | `mem-initializer-names-the-member` | – | **no**: no Box.Box -writes-> Box.count |
+| `C() : GlobalA()` calls the constructor of A, the class the typedef names, not of C's other base | `mem-initializer-base-by-typedef` | – | **no**: no C.C -calls-> A |
+| `Derived() : Base(1)` constructs the base class Base | `base-initializer-calls-base-constructor` | – | **no**: no Derived.Derived -calls-> Base |
+| `X() : v_(Make())` calls X::Make, not the namespace's Make | `mem-initializer-argument-is-in-class-scope` | – | yes |
+| `D d("x")` with `using B::B;` calls B(const char*), not B(int) | `inherited-constructor` | – | **no**: no Run -calls-> a.cc:B.B@5 |
+| `a != b` on a class with only operator== calls that class's operator== | `rewritten-inequality-is-equality` | 20– | **no**: no Run -calls-> P.operator== |
+| `a < b` on a class with a (defaulted) operator<=> calls it, not another class's operator< | `rewritten-relational-is-spaceship` | 20– | **no**: no Run -calls-> P.operator<=> |
+| the injected-class-name found first in a member of the class hides a function of the same name in an outer scope: `Node(1)` inside ns::Node constructs the class, not the global function Node | `injected-class-name-hides-outer-function` | – | yes |
+| the expression of a mem-initializer is looked up in the scope of the constructor, so a constructor parameter hides a data member of the same name there: `v(m.read())` uses the parameter m | `mem-initializer-expression-sees-parameter` | – | yes |
+| the trailing return type of a member function defined outside its class is in the scope of the class: `auto Box::get() -> Id` is Box::Id, not the global Id | `out-of-class-trailing-result-in-class-scope` | – | yes |
+| in a class template with a dependent base, an unqualified `helper()` binds to the namespace function where the template is defined, not to the member of the instantiated base | `dependent-base-not-searched` | – | yes |
+| on a const object `t.Get()` is the const overload, not the non-const one | `const-object-const-overload` | – | **no**: has Read -calls-> a.cc:Table.Get@6 |
+| `u.Make(1)` on an object picks the static `Make(int)` by its arguments, not the non-static overload | `static-member-through-object` | – | yes |
+| `Buf().Take()` on a temporary is the `&&` overload, not the `&` one | `ref-qualified-member` | – | **no**: has Run -calls-> a.cc:Buf.Take@3 |
+| `f(1, 2)` on an object is the `operator()` of its class taking two arguments | `function-call-operator` | – | **no**: no Run -calls-> a.cc:Adder.operator()@6 |
+| `a + b` on class objects calls a free `operator+(const Money&, const Money&)` | `free-operator-function` | – | **no**: no Total -calls-> operator+ |
+| `a + b` on `shop::Money` calls `shop::operator+` by argument-dependent lookup, not the same-looking `other::operator+` | `operator-found-by-adl` | – | **no**: no Total -calls-> shop.operator+ |
+| inside `B::f`, `a + a` on two `A` objects is the global `operator+`, not B's member `operator+` | `expression-operator-ignores-member-functions` | – | **no**: no B.f -calls-> operator+ |
+| `a != b` calls the class's `operator==` (C++20 rewritten candidate) | `not-equal-rewritten-to-equal` | 20– | **no**: no Differ -calls-> Id.operator== |
+| `5 == a` calls the member `Id::operator==(int)` as its reversed form | `reversed-equality-candidate` | 20– | **no**: no Same -calls-> Id.operator== |
+| `a < b` calls the class's `operator<=>` (C++20 rewritten candidate) | `relational-rewritten-to-spaceship` | 20– | **no**: no Older -calls-> Ver.operator<=> |
+| with both `operator<=>` and `operator<` declared, `a < b` is `operator<` | `relational-before-rewritten` | 20– | yes |
+| `a \| b` on enum values calls the free `operator\|` declared for the enum | `enumeration-operator` | – | **no**: no Both -calls-> operator\| |
+| `Box b("x")` calls the constructor taking a `const char*`, not the one taking an `int` | `direct-initialization-picks-by-argument` | – | **no**: no Make -calls-> a.cc:Box.Box@5 |
+| `Box b = 1;` calls the non-explicit `Box(double)`, never `explicit Box(int)` | `copy-initialization-skips-explicit-constructors` | – | **no**: no Make -calls-> a.cc:Box.Box@5 |
+| `Seq s{1, 2}` calls the `std::initializer_list<int>` constructor, not `Seq(int, int)` | `initializer-list-constructor-first` | – | **no**: no Make -calls-> a.cc:Seq.Seq@7 has Make -calls-> a.cc:Seq.Seq@5 |
+| `Pad(1)` calls `Pad(int, int = 4)`, not the overload with three parameters and no defaults | `default-argument-viable` | – | yes |
+| `Log(1, 2, 3)` calls `Log(int, ...)`; `Log(int)` has too few parameters | `ellipsis-viable` | – | **no**: no Run -calls-> a.cc:Log@5 has Run -calls-> a.cc:Log@1 |
+| `Show(p)` with an `int*` calls `Show(T*)`, not `Show(T)` | `function-template-more-specialized` | – | **no**: no Run -calls-> a.cc:Show@6 has Run -calls-> a.cc:Show@2 |
+| `Put(s)` with a `short` calls `Put(int)` (promotion), not `Put(long)` (conversion) | `promotion-before-conversion` | – | **no**: has Run -calls-> a.cc:Put@1 |
+| `Show(3)` calls `Show(double)` (standard conversion), not `Show(Name)` through `Name(int)` | `standard-before-user-conversion` | – | yes |
+| `F(b)` with `B b` calls `F(B&)`, not `F(A&)` of its base | `derived-to-base-reference` | – | yes |
+| `Use(7)` calls `Use(const int&)`; `Use(int&)` cannot bind the literal | `const-reference-takes-rvalue` | – | **no**: has Run -calls-> a.cc:Use@1 |
+| `F(pc)` with a `C*` calls `F(B*)`, the nearest base, not `F(A*)` | `derived-pointer-to-nearest-base` | – | **no**: has Run -calls-> a.cc:F@5 |
+| `F(pb)` with a `B*` calls `F(A*)`, not `F(void*)` | `pointer-to-base-before-void-pointer` | – | yes |
+| `Show(p)` with an `int*` calls `Show(const void*)`, not `Show(bool)` | `pointer-to-bool-is-worse` | – | **no**: has Run -calls-> a.cc:Show@1 |
+| `F(p)` with an `int*` calls `F(int*)`, not `F(const int*)` | `qualification-conversion-better` | – | **no**: has Run -calls-> a.cc:F@1 |
+| `int (*p)(int) = &Twice;` names `Twice(int)`, not `Twice(double)` | `address-of-overload-by-target` | – | **no**: no Run -references-> a.cc:Twice@5 |
+| `d + 1` on a `Derived` calls `Base::operator+` | `inherited-operator` | – | yes |
+| `a.operator+(b)` calls the class's `operator+` | `explicit-operator-call` | – | **no**: no Total -calls-> Money.operator+ |
+| `-a` calls `operator-()`, not `operator-(const V&)` | `unary-and-binary-operator-of-one-name` | – | **no**: no Neg -calls-> a.cc:V.operator-@3 |
+| `b = 5` calls `Box::operator=(int)`, not `operator=(const Box&)` through the converting constructor | `assignment-by-operand-type` | – | **no**: no Run -calls-> a.cc:Box.operator=@5 |
+| `add_(1)` on a data member of class type calls that class's `operator()` | `call-operator-on-member-object` | – | **no**: no Worker.Run -calls-> Adder.operator() |
+| `g[1][2]` calls `Grid::operator[]` and then `Row::operator[]` | `subscript-operator-chain` | – | **no**: no Cell -calls-> Grid.operator[]; Cell -calls-> Row.operator[] |
+| `h->Run()` calls `Handle::operator->` and then `Target::Run` | `arrow-operator` | – | **no**: no Use -calls-> Handle.operator->; Use -calls-> Target.Run |
+| `c++` calls `operator++(int)`, not the prefix `operator++()` | `prefix-and-postfix-increment` | – | **no**: no Tick -calls-> a.cc:Counter.operator++@6 |
+| `2.5_km` calls `operator""_km` | `user-defined-literal` | – | **no**: no Dist -calls-> operator""_km |
+| A hidden friend operator is a candidate of an operator expression through ADL on its class's namespace. | `cpp-over-hidden-friend-operator-by-adl` | – | **no**: no run -calls-> geo.operator+ |
+| Derived d(3) with using Base::Base calls the Base constructor that takes int. | `cpp-over-inherited-constructor-picked-by-argument` | – | **no**: no run -calls-> a.cc:Base.Base@2 |
+| A mem-initializer naming the class itself calls the sibling constructor whose parameters fit the arguments. | `cpp-over-delegating-constructor-by-arity` | – | **no**: no a.cc:Repo.Repo@4 -calls-> a.cc:Repo.Repo@3; a.cc:Repo.Repo@3 -calls-> a.cc:Repo.Repo@2 |
+| Load(c) on a non-const lvalue picks Load(Cfg&) over Load(const Cfg&). | `cpp-over-less-cv-qualified-reference-wins` | – | **no**: has run -calls-> a.cc:Load@3 |
+| Log('a') calls Log(int) (promotion), not Log(...). | `cpp-over-ellipsis-is-worst-conversion` | – | yes |
+| Pick(Red) calls Pick(int), not Pick(long). | `cpp-over-enum-promotes-to-int` | – | **no**: has run -calls-> a.cc:Pick@3 |
+| static_cast<double(*)(double)>(&Twice) names Twice(double). | `cpp-over-address-of-overload-in-cast` | – | **no**: no run -references-> a.cc:Twice@2 |
+| inside a template, a type or constant template parameter hides the global class or variable of its name | `template-parameter-hides-global` | – | **no**: has pick -reads-> i |
+| the type named by a default template argument is the one visible in the template's own scope, not the user's | `default-template-argument-in-template-scope` | – | **no**: no n.Box -references-> a.cc:n.Item@5 |
+| a type-constraint or requires-clause names a concept: a use of that concept | `concept-in-type-constraint` | 20– | **no**: no shrink -references-> Small; grow -references-> Large |
+| `r.template find<Item>(1)` calls the member template find of r's class, and Item is a use | `template-keyword-member-template-call` | – | **no**: no run -calls-> Repo.find |
+| a constant written as a template argument is the one lookup finds from the use (the class's own member before a global) | `template-argument-expression-is-looked-up` | – | **no**: no Buf.run -reads-> Buf.N |
+| of two function templates of one name, a type argument calls the one with a type parameter and a constant argument the one with a constant parameter | `template-argument-kind-selects-overload` | – | **no**: no type_arg -calls-> a.cc:make@2; value_arg -calls-> a.cc:make@7 |
+| `pick<int>(1)` calls the function template, never the non-template of the same name | `template-id-ignores-non-template-functions` | – | **no**: no run -calls-> a.cc:pick@6 |
+| a class template written as the argument of a template template parameter is a use of that template (the qualified one, not a namesake) | `template-template-argument` | – | yes |
+| `template<class T> int Box<T>::size()` is Box's member: its body calls Box's own twice, and a call on a Box<int> reaches it | `out-of-line-member-of-class-template` | – | **no**: no Box.size -calls-> Box.twice |
+| a deduction guide `S(U) -> S<...>;` declares no callable named S; `S x{A()}` constructs the class S | `deduction-guide-is-no-function` | 17– | yes |
+| `A<int>::B b; b.get()` calls the get of A's member class B defined outside A, not the global B's | `out-of-line-member-class-of-class-template` | – | **no**: no run -calls-> A.B.get has run -calls-> a.cc:B.get@2 |
+| `X<int>::s` and a bare `s` in a member of X read X's static member, not a global s | `out-of-line-static-member-of-class-template` | – | **no**: no X.read -reads-> X.s |
+| a call of a member template defined out of line reaches the class's member, not a namesake function | `out-of-line-member-template` | – | yes |
+| `ac.f(1)` is the non-template member, `ac.f<>(1)` the member template | `non-template-member-before-member-template` | – | **no**: no generic -calls-> a.cc:A.f@6 has generic -calls-> a.cc:A.f@3 |
+| `f<>(i)` inside D::f(int) calls D's member template, not the base's virtual f nor D::f(int) itself | `member-template-calls-by-empty-argument-list` | – | **no**: no a.cc:D.f@12 -calls-> a.cc:D.f@10 |
+| a function parameter pack hides a global of its name in the body of the function | `function-parameter-pack-hides-global` | – | yes |
+| every argument of a template parameter pack's argument list names its type | `variadic-template-arguments` | – | yes |
+| the names an init-capture pack introduces are the lambda's captures, not a global of the name | `init-capture-pack-hides-global` | 20– | yes |
+| a friend function template defined in a class is called as a namespace function, never as a member of the class or of another class's function of the name | `friend-function-template-defined-in-class` | – | **no**: no run -calls-> peek |
+| `Box<int*> b; b.get()` is the partial specialization's get, `Box<int> b; b.get()` the primary template's | `partial-specialization-chosen-by-arguments` | – | **no**: no pointer -calls-> a.cc:Box.get@10 has pointer -calls-> a.cc:Box.get@3 |
+| `A<char, 2>::g` is the member the partial specialization declares and defines out of line; `A<char, 0>::f` is the primary's | `partial-specialization-members-are-its-own` | – | **no**: no special -calls-> A.g |
+| `conv(p)` is the function template declared in the header the calling file includes, not the same-named template of another file's header | `function-template-of-the-included-header` | – | yes |
+| in `template<class Item, class U = Item>` the default names the template parameter Item, not the global class Item | `cpp-default-template-argument-names-earlier-parameter` | – | yes |
+| `f<int>(s)` with no visible f: ADL on s's type finds ns::f, never other::f | `cpp-adl-finds-template-id-name` | 20– | **no**: no run -calls-> ns.f |
+| `Runner<&cb>` names the cb whose type is `void(int)`, not the other overload | `cpp-template-argument-picks-overload-by-parameter-type` | – | **no**: no start -references-> a.cc:cb@1 |
+| `template<class U> friend class Peer;` in namespace b is b::Peer, not the global Peer | `cpp-friend-template-innermost-namespace` | – | **no**: has b.Safe -references-> Peer |
+| of two function templates both deducible, the more specialized (f(T*)) is the one a pointer call means | `partial-ordering-function-templates` | – | **no**: has run -calls-> a.cc:f@1 |
+| `Leaf<Item>` with `template<class T> using Leaf = Page<T>;` is `Page<Item>`: its members are Page's, typed by Item | `alias-template-specialization` | – | yes |
+| a non-dependent call in a template binds at the definition: a better overload declared after the template is not considered | `non-dependent-name-bound-at-definition` | – | **no**: no g -calls-> a.cc:f@1 has g -calls-> a.cc:f@5 |
+| an unqualified call in a class template whose base is `Base<T>` is not a member of that base: it is the function of the namespace around | `dependent-base-not-searched-unqualified` | – | **no**: has D.f -calls-> Base.g |
+| `this->g()` in a class template with base `Base<T>` is Base's member, not the function of the namespace around | `this-arrow-searches-dependent-base` | – | **no**: has D.f -calls-> g |
+| `Box* next;` in `template<class T> struct Box` is a Box<T>: `next->get()` is Box's member | `injected-class-name-is-the-class` | – | yes |
+| in `template<class T> struct X`, a member `T t;` is of the parameter T, not of a global `struct T`: `t.go()` binds no `T.go` | `template-parameter-hides-outer-type` | – | yes |
+| in an out-of-class member of `template<class T> struct A : B`, a name `B` is the base class B before the template parameter named B | `base-class-before-template-parameter` | – | **no**: no a.cc:A.f@6 -calls-> B.ping |
+| `A<T>::g()` inside `template<class T> struct A` is A's own member g, not the function g of the namespace around | `current-instantiation-qualified-member` | – | **no**: has A.run -calls-> g |
+| in `template<class T> struct C : A, T`, an unqualified `m` is A's member (the non-dependent base), not the global m | `non-dependent-base-found-beside-dependent-base` | – | **no**: has C.g -reads-> m |
+| `x.size()` on a parameter of type T names no project member in the template, even when one class has a `size` | `dependent-receiver-member-binds-nothing` | – | yes |
+| a call on `Stream<char>` is a member of `template<> struct Stream<char>`, not of the primary template | `explicit-class-specialization-members` | – | **no**: no run -calls-> Stream<char>.put has run -calls-> Stream.put |
+| `f<>(1)` is the function template f, not the non-template `int f(int)` | `empty-template-argument-list` | – | **no**: no run -calls-> a.cc:f@1 |
+| In `template<class V> void N::A<V>::f()` defined out of class, `V` is the template parameter and not the `N::V` of the class's namespace | `template-parameter-hides-namespace-name-out-of-class` | – | **no**: no N.A.f -calls-> N.A.touch |
+| A nested class of a class template that derives from the enclosing template's own A<T> finds the base's member `M` before the enclosing class B's `M` | `current-instantiation-base-of-nested-class` | – | **no**: no A.B.C.use -calls-> A.M.go |
+| `this->Find()` is the member of the current class, not the free function of the same name | `this-pointer-call` | – | **no**: has Repo.run -calls-> Find |
+| a lambda in a member function sees the members of the class around it, before the namespace's functions | `lambda-in-member-sees-class` | – | yes |
+| a call in a default member initializer is the class's member, not the namespace's function of the name | `default-member-initializer-sees-members` | – | **no**: no A.n -calls-> A.Helper |
+| a member of an anonymous union is a member of the enclosing class | `anonymous-union-member` | – | yes |
+| `r->~Repo()` calls the destructor of Repo | `explicit-destructor-call` | – | **no**: no run -calls-> Repo.~Repo |
+| `R::Make()` where R aliases Repo is Repo's member | `alias-qualified-static` | – | **no**: no run -calls-> Repo.Make |
+| `decltype(r)::Make()` is the static member of r's class | `decltype-qualifier` | – | **no**: no run -calls-> Repo.Make |
+| a local closure variable named like a free function is what a call of that name means | `lambda-variable-hides-function` | – | yes |
+| `[r = Other()]` makes r in the body an Other, not the outer Repo r | `init-capture-hides-outer` | – | **no**: no run -calls-> Other.Find has run -calls-> Repo.Find |
+| a lambda's parameter `Other r` hides the enclosing `Repo r` | `lambda-parameter-hides-local` | – | **no**: no run -calls-> Other.Find has run -calls-> Repo.Find |
+| `t[0].Find()` goes through Table::operator[] to Repo::Find | `subscript-operator` | – | **no**: no run -calls-> Table.operator[]; run -calls-> Repo.Find |
+| an element of a C array or a pointer is of the element type | `builtin-subscript-element` | – | **no**: no run -calls-> Repo.Find |
+| `add(1)` on a local object `add` calls Adder::operator(), not the free function `add` | `call-operator-of-object` | – | **no**: no run -calls-> Adder.operator() |
+| `d.Base::Get()` is Base's Get though Derived declares one | `qualified-member-call` | – | **no**: no run -calls-> Base.Get |
+| `Repo(1).Find()` is a call of Repo's constructor and of Repo::Find | `functional-cast-result` | – | yes |
+| `r.Find()` and `r.Make()` (static, through an object) are Repo's, not the free functions of those names | `member-access-ignores-free-function` | – | yes |
+| `d.Helper()` and `p->Helper()` on a Derived are Base::Helper, not the free Helper | `member-access-finds-base-member` | – | yes |
+| `c++` calls the postfix operator++ (with the int dummy parameter), not the prefix one | `postfix-increment-operator` | – | **no**: no run -calls-> a.cc:Counter.operator++@6 |
+| `dynamic_cast<Derived*>(b)->Run()` is Derived::Run and references Derived | `dynamic-cast-result` | – | **no**: no go -calls-> Derived.Run |
+| `typeid(Repo)` is a use of the class Repo | `typeid-type-operand` | – | yes |
+| `static_cast<Derived*>(b)->Run()` is Derived::Run and references Derived | `static-cast-result` | – | **no**: no go -calls-> Derived.Run |
+| `reinterpret_cast<Derived*>(b)->Run()` is Derived::Run and references Derived | `reinterpret-cast-result` | – | **no**: no go -calls-> Derived.Run |
+| Base::Get() in a member function calls Base's Get, not the derived override | `cpp-qualified-base-member-call-in-member` | – | yes |
+| unqualified call finds the function of the argument type's namespace by ADL | `cpp-adl-finds-argument-namespace-function` | – | **no**: has run -calls-> touch |
+| the type written in const_cast<T> is looked up in the scopes around the cast | `const-cast-type` | – | **no**: has shop.Mut -references-> Item |
+| `-m` calls the unary operator- of m's class | `unary-operator-call` | – | **no**: no Negate -calls-> Money.operator- |
+| `*h` calls operator* of h's class | `indirection-operator-call` | – | **no**: no Run -calls-> Handle.operator*; Run -calls-> Item.Id |
+| `&g` calls operator& of g's class when it declares one | `address-of-operator-call` | – | **no**: no Ptr -calls-> Guard.operator& |
+| `&Derived::Get` names the Base::Get that qualified lookup in Derived finds | `pointer-to-member-names-base-member` | – | **no**: has Run -references-> Get |
+| `double (*f)(double) = &twice;` is the double overload | `address-of-overload-by-target-type` | – | **no**: no run -references-> a.cc:twice@5 |
+| `++c` calls operator++ of c's class | `prefix-increment-operator` | – | **no**: no Tick -calls-> Counter.operator++ |
+| `co_await r;` calls Ready's await_resume | `co-await-calls-awaiter-members` | – | **no**: no Run -calls-> Ready.await_resume; Run -calls-> Ready.await_ready |
+| `sizeof(Item)` names the Item of the namespace around | `sizeof-type-id` | – | **no**: has shop.Width -references-> Item |
+| `new Node` calls Node's own operator new, hiding the global one | `class-operator-new` | – | **no**: no Make -calls-> Node.operator new |
+| `::new (3) Node` calls the global operator new, not Node's | `scope-operator-new` | – | **no**: no Make -calls-> operator new |
+| `delete n` calls Node's own operator delete | `class-operator-delete` | – | **no**: no Drop -calls-> Node.operator delete |
+| `delete r` calls Repo's destructor | `delete-calls-destructor` | – | **no**: no Drop -calls-> Repo.~Repo |
+| `(Item*)p` names the Item of the namespace around | `c-style-cast-type` | – | **no**: has shop.Peek -references-> Item |
+| `(int)m` calls Money's operator int | `conversion-function-call` | – | **no**: no Total -calls-> Money.operator int |
+| `a < b` calls the operator< of a's class | `relational-operator-call` | – | yes |
+| `a != b` calls the operator== of a's class | `inequality-rewritten-to-equality` | – | **no**: no Differ -calls-> Id.operator== |
+| `a = b` calls the operator= of a's class | `assignment-operator-call` | – | **no**: no Copy -calls-> Buf.operator= |
+| `a += b` calls operator+= of a's class and not its operator+ | `compound-assignment-operator-call` | – | **no**: no Add -calls-> Money.operator+= |
+| `return 5;` in a function returning Wrapper calls Wrapper's converting constructor | `return-converting-constructor` | – | **no**: no Make -calls-> Wrapper |
+| `util::total(o)` is util's total, never the function of the argument's namespace | `adl-not-for-qualified-name` | – | yes |
+| a class member found by ordinary lookup turns argument-dependent lookup off: the member wins even when a namespace function fits better | `adl-not-when-a-member-is-found` | – | yes |
+| a bare call in Outer::Inner is Outer's static member, not the global function of its name | `nested-class-sees-outer-static` | – | **no**: has Outer.Inner.Run -calls-> Helper |
+| `Find()` in a lambda in Repo::Run is Repo::Find | `lambda-implicit-this-member` | – | **no**: has Repo.Run -calls-> Find |
+| a == b with only B::operator==(A) is the reversed candidate b == a: a call of B's operator== | `cpp-eq-reversed-candidate` | 20– | **no**: no check -calls-> Feet.operator== |
+| a cast to a class type calls the class's constructor, not another class's | `cpp-cast-to-class-calls-constructor` | – | **no**: no make -calls-> Wrapper; make2 -calls-> Wrapper |
+| return {a, b} is a call of the return type's constructor | `cpp-return-braced-list-calls-constructor` | – | **no**: no make -calls-> Pair |
+| a non-member operator+ in the operand class's namespace is the one called | `cpp-operator-plus-found-by-adl` | – | **no**: no add -calls-> geo.operator+ |
 
-### ruby (37 of 37)
+### ruby (84 of 149)
 
 Ruby documentation, 'Calling Methods' and Module#ancestors (method lookup), 'Modules and Classes' (constant lookup).
 
-Found by: the specification 29, a compiler 2, comparison 1, the grammar 0, the language's own tools 5. With the place it was read in the language's own tools: 8.
+Found by: the specification 29, a compiler 2, comparison 1, the grammar 0, the language's own tools 5, a sweep of them 112. With the place it was read in the language's own tools: 120.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -3161,12 +3445,124 @@ Found by: the specification 29, a compiler 2, comparison 1, the grammar 0, the l
 | a bare name that is no local is a method call as a hash's value too (`{ status: status }`); the key names nothing | `bare-name-as-a-hash-value` | – | yes |
 | a constant nested in a module (`Faraday::Response::Logger`) is no bare name outside it: in a block at the top level `Logger` is the top level's (the standard library's) | `nested-constant-is-no-bare-name` | – | yes |
 | a bare call is a method of `self`: `URI(url)` in a spec is `Kernel#URI`, not `Faraday::Utils.URI`, a method of a module the spec neither is in nor includes (a top-level `include M` would make it M's) | `module-method-is-no-bare-call` | – | yes |
+| a local assigned inside a block is no local after it: the bare name is a method call | `block-assignment-does-not-leak` | – | **no**: no C.run -calls-> C.helper |
+| a local of the enclosing scope is the name inside a block: no method call | `outer-local-visible-in-block` | – | yes |
+| a name after `;` in a block's parameters is a local of the block: inside it hides a method, after the block it is a method call again | `block-local-parameter` | – | **no**: no C.run -calls-> C.helper |
+| a `for` variable is a local of the method (no new scope), inside the loop and after it | `for-variable-is-a-local` | – | **no**: has C.run -calls-> C.helper |
+| an assignment that never runs (`x = 2 if false`) still makes the name a local for the rest of the scope | `local-made-by-the-parser` | – | yes |
+| `helper()` and `self.helper` call the method although a local `helper` exists | `parens-or-self-call-a-method-beside-a-local` | – | yes |
+| an instance variable assigned `C.new` in a superclass's initialize has C's methods in a subclass's method | `instance-variable-shared-with-subclass` | – | yes |
+| `@repo` assigned in the class body belongs to the class object, not to the instances whose methods read `@repo` | `instance-variable-class-level-is-separate` | – | **no**: no Svc.run -calls-> Repo.find has Svc.run -calls-> Other.find |
+| `@@repo` assigned `C.new` in a superclass body has C's methods in a subclass's method | `class-variable-shared-with-subclass` | – | **no**: no Sub.run -calls-> Repo.find |
+| `$repo` assigned `C.new` at the top level has C's methods in a method of another class | `global-variable-everywhere` | – | **no**: no Svc.run -calls-> Repo.find |
+| `self.value = 1` calls `value=`; `value = 1` is a local assignment | `assignment-method-needs-a-receiver` | – | **no**: no C.writer -calls-> C.value= |
+| `c.total += 1` calls both `total` and `total=` of c's class | `abbreviated-assignment-calls-reader-and-writer` | – | **no**: no run -calls-> C.total= |
+| `helper \|\|= 1` makes `helper` a local: the bare name after it is no call | `or-assign-makes-a-local` | – | **no**: has C.run -calls-> C.helper |
+| names on the left of a multiple assignment (nested, splat) are locals: a later bare use is no call | `multiple-assignment-declares-locals` | – | **no**: has C.run -calls-> C.helper |
+| `self.value, other = 1, 2` calls `value=` | `multiple-assignment-attribute-target` | – | **no**: no C.run -calls-> C.value= |
+| a local of the class body is no local inside a `def`: the bare name there is a call of the method | `def-is-a-scope-gate` | – | **no**: no C.run -calls-> C.helper |
+| a name in a decomposed parameter `def run((helper, x))` is a local of that method, not a call | `method-argument-decomposition-is-local` | – | yes |
+| `def run(&helper)` makes `helper` a local that hides a method of its name | `block-argument-is-a-local` | – | yes |
+| `when Repo` inside a module names the module's Repo, not the top-level one | `case-when-constant-lexical` | – | **no**: has Shop.Svc.run -references-> Repo |
+| `in Repo` inside a module names the module's Repo, not the top-level one | `pattern-constant-lexical` | – | **no**: no Shop.Svc.run -references-> Shop.Repo |
+| `in [*, Integer, *helper]` binds `helper` as a local: the bare name in the body is no call | `find-pattern-rest-binds` | – | **no**: has C.run -calls-> C.helper |
+| `in [first, Integer => helper, *rest]` binds `helper` as a local: the bare name in the body is no call | `pattern-binds-locals` | – | **no**: has C.run -calls-> C.helper |
+| `in {helper:} if helper` binds `helper` as a local: no call in the guard or the body | `hash-pattern-key-binds-a-local` | – | **no**: has C.run -calls-> C.helper |
+| `^helper` reads the local; `^(helper)` with no local calls the method | `pin-uses-local-or-expression` | – | yes |
+| A bare name in a default value is an earlier parameter, not a call of the method of that name. | `ruby-default-argument-sees-earlier-parameter` | – | yes |
+| A keyword parameter is a local of the method: the bare name is no method call. | `ruby-keyword-parameter-is-local` | – | yes |
+| a module opened again in the same file is one module: its methods see each other | `module-reopened-in-one-file` | – | yes |
+| a method defined twice in a class is the later definition: the first is replaced | `redefined-method-last-wins` | – | **no**: no A.run -calls-> a.rb:A.hello@6 has A.run -calls-> a.rb:A.hello@2 |
+| `module Outer::Inner::Leaf` defines Leaf inside Outer::Inner: `Outer::Inner::Leaf.make` is its method | `compact-module-definition` | – | **no**: no run -calls-> Outer.Inner.Leaf.make |
+| a module defined as `module A::B` has A out of its nesting: a constant of A is not seen bare there, the top level's is | `compact-nesting-has-no-outer-constants` | – | **no**: no A.B.run -calls-> Limit.max |
+| a module written inside another has the outer one in its nesting: the outer's constant comes before the top level's | `nested-module-sees-outer-constants` | – | **no**: has A.B.run -calls-> Limit.max |
+| `self.m` in a class method is the class's own method `def self.m`, never the instance method of that name | `self-in-a-class-method-is-the-class` | – | **no**: no A.build -calls-> a.rb:A.make@6 has A.build -calls-> a.rb:A.make@2 |
+| `::Name` is the top level's constant even where a module around has one of that name | `top-level-constant-prefix` | – | **no**: no A.B.run -calls-> Limit.max |
+| `A::Name` is looked up in A and its ancestors only: a top-level constant of that name is not what it means | `scoped-constant-is-not-the-top-level-one` | – | yes |
+| `include M` at the top level makes M's instance methods bare names of the file's code | `toplevel-include-makes-bare-names` | – | **no**: no run -calls-> Util.twice |
+| a constant in a method of a module is looked up where the method is written, not in the class that includes the module | `module-method-constant-is-lexical` | – | yes |
+| a constant of an included module is found through the ancestors, before the top level's | `constant-of-an-included-module` | – | **no**: has Box.run -calls-> Limit.max |
+| a method made a module function (`module_function` after `def`) is called through the module | `module-function-declaration` | – | yes |
+| a module that extends itself is called through the module: `Util.twice` is its instance method | `extend-self` | – | yes |
+| `self.m` finds the same method as the bare `m`: the class's own before a superclass's | `self-receiver-is-the-same-method` | – | yes |
+| a call of an `alias`ed name is a call of the method it was aliased to, not of a superclass's method of the alias's name | `alias-names-the-original` | – | **no**: no A.run -calls-> A.current has A.run -calls-> Base.legacy |
+| a method `undef`ed in a class is not found: the lookup does not go on to the superclass's | `undef-stops-the-lookup` | – | **no**: has A.run -calls-> Base.hello |
+| a class opened again without its superclass still has the one it was first written with | `reopened-class-omits-superclass` | – | **no**: no A.run -calls-> Base.helper has A.run -calls-> b.rb:helper |
+| a class inheriting from BasicObject has no Object in its ancestors: a bare name does not mean a top-level method | `basic-object-has-no-top-level-methods` | – | **no**: has Blank.run -calls-> helper |
+| a method the subclass redefines is the one a bare call in the subclass means, not the superclass's | `subclass-method-overrides` | – | yes |
+| a constant not in the nesting is looked up in the ancestors of the class around: a superclass's comes before the top level's | `constant-of-the-superclass` | – | **no**: has Child.run -calls-> Limit.max |
+| a class method of a superclass is called through the subclass; the subclass's instance method of that name is not it | `class-method-is-inherited` | – | **no**: no run -calls-> A.build has run -calls-> a.rb:B.build@8 |
+| after `using M`, a call on C is the refined method of M, before it the method of C | `refinement-active-after-using` | – | **no**: no after -calls-> M.foo has after -calls-> C.foo |
+| a method written outside the scope of `using` calls the original, even when called from within it | `refined-method-called-from-outside-the-scope` | – | yes |
+| `using M` inside a class is active in the rest of that class body only, not in a reopening of the class | `using-ends-with-the-class-body` | – | **no**: no Foo.during -calls-> M.foo |
+| a refinement of the receiver's class is looked at before the class's own method of that name | `refinement-before-the-class-own-method` | – | **no**: no run -calls-> M.foo has run -calls-> Child.foo |
+| a method of the class earlier in the ancestor chain wins over a refinement of a later ancestor | `earlier-ancestor-beats-a-later-refinement` | – | yes |
+| when no earlier ancestor has the method, a refinement of a later ancestor gives it | `refinement-of-a-superclass-method` | – | **no**: no run -calls-> M.foo |
+| of two refinements of one class that both define the method, the one activated later wins | `later-using-is-looked-at-first` | – | **no**: no run -calls-> M2.foo |
+| of two prepended modules with a method of one name, the one prepended last is found first | `last-prepend-first` | – | yes |
+| `super` in a refined method is the method of the refined class | `super-in-a-refinement-is-the-refined-class` | – | **no**: no M.foo -calls-> C.foo |
+| `super` in a prepended module's method is the method of the class it is prepended to | `super-from-a-prepended-module` | – | **no**: no Traced.run -calls-> A.run |
+| `using C` where module C includes modules that refine a class activates their refinements | `using-a-module-that-includes-refinements` | – | **no**: no run -calls-> A.foo has run -calls-> K.foo |
+| `alias :new :old` and `alias_method :new, :old` alias in the same way | `alias-with-symbols` | – | **no**: no A.run -calls-> A.current has A.run -calls-> Base.other |
+| a method of an included module comes before the superclass's | `included-module-before-superclass` | – | yes |
+| a module included in a module is an ancestor of every class that includes the outer one | `module-included-in-a-module` | – | **no**: has A.run -calls-> hello |
+| a class method of an extended module comes before the one the superclass has | `extended-module-before-superclass-class-method` | – | yes |
+| a `def self.m` of the class comes before an extended module's m | `class-method-before-extended-module` | – | yes |
+| a prepended module's method comes before a method of the class itself | `prepend-before-the-class-own-method` | – | **no**: no A.run -calls-> Traced.label has A.run -calls-> A.label |
+| including a module that is already an ancestor through the superclass changes nothing: a module included between wins | `include-of-a-module-the-superclass-has-is-ignored` | – | **no**: no Sub.run -calls-> B.hello has Sub.run -calls-> A.hello |
+| the lexical scopes are asked for their own constants only: a superclass of an outer class does not give its constants to a class written inside | `outer-class-ancestors-are-not-searched` | – | yes |
+| `Child::Name` finds Name in a superclass of Child | `scoped-constant-through-ancestors` | – | **no**: has run -calls-> Order.total |
+| `require_relative 'util'` is the util.rb beside the requiring file, not another util.rb of the project | `require-relative-is-relative-to-the-file` | – | yes |
+| a top-level method of a file the caller requires is in scope, one of a file nothing requires from it is not | `a-file-sees-only-what-it-requires` | – | yes |
+| an alias is the method found when it was written: a later redefinition of the original does not change it | `alias-keeps-the-method-it-copied` | – | **no**: no A.run -calls-> Base.current |
+| a method written after `using M` calls the refined method wherever it is called from | `ruby-refinement-active-where-method-written` | – | **no**: no MUser.call_foo -calls-> m.rb:M.foo has MUser.call_foo -calls-> c.rb:C.foo |
+| using a module activates every one of its refine blocks, so a call on the second refined class means that block's method, not the class's own | `ruby-refinements-of-one-module-all-active` | – | **no**: no use_arr -calls-> a.rb:ToS.to_s2@18 has use_arr -calls-> a.rb:Arr.to_s2 |
+| of the refinements of one class in D and in a module D includes, the one written in D is looked at first | `ruby-refinement-descendant-before-included` | – | **no**: no run -calls-> a.rb:D.foo has run -calls-> a.rb:X.foo |
+| super in a refinement's method with another refinement of the class active at the super is that refinement's method, not the class's | `ruby-super-in-refinement-next-refinement` | – | **no**: no run -calls-> a.rb:B.foo; B.foo -calls-> a.rb:A.foo |
+| a method defined under `class << Repo` at the top level is Repo's class method, overriding the superclass's | `ruby-singleton-class-opened-outside` | – | **no**: no run -calls-> a.rb:Repo.find has run -calls-> a.rb:Base.find |
+| A call with an explicit receiver `x.m` is a method of the receiver's class, not of the self around it, even when self has a method of that name | `explicit-receiver-is-not-self` | – | yes |
+| `R::m` with a lowercase name designates a receiver: it is a call of R's method m | `double-colon-receiver` | – | yes |
+| In `a.f.g` g is looked up in the class of what f returns: the class its last expression constructs | `chain-through-last-expression` | – | yes |
+| `&.` skips one call only: each link of `a&.b&.c` is a call, resolved on the type of the one before | `safe-navigation-chain` | – | yes |
+| A keyword argument written without a value (`m(helper:)`) reads the name from the context: the local of that name, else a call of the method of self | `keyword-shorthand-reads-the-name` | 3.1– | **no**: no C.from_method -calls-> C.helper |
+| The label of a keyword argument (`m(helper: 1)`) names a parameter, never a call of a method of that name | `keyword-argument-name-is-no-call` | – | yes |
+| A block-local parameter (`\|x; name\|`) is a local of the block: it hides a method of its name there, and a plain name in another block is still the method | `block-local-variable-hides-a-method` | – | yes |
+| `m(*x)` calls `to_a` of x's class | `splat-unpacks-through-to_a` | – | **no**: no run -calls-> Name.to_a |
+| `m(**x)` calls `to_hash` of x's class | `double-splat-unpacks-through-to_hash` | – | **no**: no run -calls-> Name.to_hash |
+| The operand of `&` is an expression: a bare name that is no local is a call of a method of self | `block-conversion-operand-is-a-call` | – | yes |
+| Of several prepended modules the last prepended is searched first | `last-prepended-first` | – | yes |
+| Prepended modules come before the class's own method | `prepended-before-the-class-own-method` | – | **no**: no A.run -calls-> Traced.hello has A.run -calls-> A.hello |
+| The modules a module includes are among its ancestors: a class that includes M finds N's methods | `module-included-in-module` | – | yes |
+| `obj.attr = v` calls the method `attr=` (not `attr`) | `assignment-method-call` | – | **no**: no run -calls-> C.attr= has run -calls-> C.attr |
+| A bare `attr = v` is a local assignment, never a call of `attr=`; `self.attr = v` is | `bare-assignment-is-a-local-not-an-assignment-method` | – | **no**: no C.other -calls-> C.attr= |
+| A method name ends with `!` or `?` as part of the name: `save!` and `save` are two methods | `method-name-with-bang-and-predicate-distinct` | – | yes |
+| An operator expression `a + b` is a call of `+` on the left operand's class | `operator-is-the-left-operands-method` | – | **no**: no run -calls-> Money.+ |
+| `-obj` is a call of `-@` | `unary-operator-method` | – | **no**: no run -calls-> C.-@ |
+| `obj[a, b]` calls `[]` and `obj[a, b] = c` calls `[]=` | `element-reference-and-assignment-methods` | – | **no**: no read -calls-> C.[]; write -calls-> C.[]= |
+| The class of a call's result is the class its method's `return` or last expression constructs | `chain-through-explicit-return` | – | yes |
+| A `def` of an existing method replaces it: of two definitions of one method in a class, a call means the later | `later-definition-overrides` | – | yes |
+| A class of the core library reopened by the project has the methods the project adds: a literal's method is looked up in it | `reopened-core-class-method` | – | **no**: no run -calls-> String.shout |
+| A positional parameter is a local of the method: it hides a method of its name in the body | `parameter-hides-a-method` | – | yes |
+| A rest (`*x`), keyword-rest (`**x`) or block (`&x`) parameter is a local of the method too | `rest-and-block-parameters-hide-a-method` | – | yes |
+| A default value sees the parameters before it as locals: `b = a` reads the parameter, and a parameter named like a method hides it | `default-value-sees-earlier-parameter` | – | yes |
+| A default value naming a parameter that comes later is no local yet: the name is a call of the method | `default-value-before-its-parameter-is-a-call` | – | **no**: no C.run -calls-> C.b |
+| An optional parameter is a local of the method: it hides a method of its name | `optional-parameter-hides-a-method` | – | yes |
+| A keyword parameter is a local of the method: it hides a method of its name | `keyword-parameter-hides-a-method` | – | yes |
+| `f(...)` forwarding is a call of f whose arguments name nothing; with leading arguments too | `argument-forwarding-call` | 2.7– | yes |
+| Anonymous `*`, `**` and `&` forwarded in a call are no names: the call is still a call of its method | `anonymous-argument-forwarding-call` | 3.2– | yes |
+| Of `a << b` the method is the one of a's class, not b's | `left-operand-decides-the-method` | – | **no**: no run -calls-> Log.<< |
+| Names inside a parenthesised parameter are locals of the method and hide a method of the same name | `ruby-decomposed-parameter-is-local` | – | yes |
+| An operator assignment on an attribute calls the receiver class's reader and writer, not another class's | `ruby-op-assign-calls-reader-and-writer` | – | **no**: no Runner.go -calls-> Counter.total= |
+| The result of `x.a = v` is v, so a call chained on it is a method of v's class, whatever a= returns | `ruby-assignment-expression-value-is-argument` | – | **no**: no Box.run -calls-> Seed.grow; Box.run -calls-> Box.value= |
+| `m 1, key:` followed by an expression: the label is a parameter name and the next expression is its value | `ruby-omitted-keyword-value-parsed-as-next-expression` | – | yes |
+| The unary `!` and the binary `!=` are methods looked up in the operand's class | `ruby-not-and-not-equal-are-methods` | – | **no**: no Check.run -calls-> Flag.!; Check.differ -calls-> Flag.!= |
+| A splat of an object whose class defines no to_a is no call of a to_a of another class | `ruby-splat-without-to-a-calls-nothing` | – | yes |
 
-### php (37 of 37)
+### php (143 of 202)
 
 PHP Manual, 'Namespaces: Name resolution rules', 'Classes and Objects' (inheritance, traits, static).
 
-Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the language's own tools 3. With the place it was read in the language's own tools: 3.
+Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the language's own tools 3, a sweep of them 165. With the place it was read in the language's own tools: 168.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -3207,5 +3603,170 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | an unqualified class name is of the current namespace only: unlike a function, it does not fall back to the global one | `class-name-has-no-global-fallback` | – | yes |
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
+| an anonymous function does not see the variables of the function around it: `$r` is untyped inside it | `closure-no-implicit-capture` | – | **no**: has run -calls-> Repo.find |
+| a function does not see a variable assigned at file level | `function-scope-not-global` | – | yes |
+| `global $r;` in a function makes `$r` the file-level variable, typed by its `new Repo()` | `global-imports-file-variable` | – | **no**: no run -calls-> Repo.find |
+| `self::make()` written in a base class's method is the base's make, not the one a derived class redeclares | `self-in-parent-method` | – | yes |
+| `$this->helper()` inside a closure written in a method is the class's helper | `closure-this` | – | yes |
+| a base's `$this->m()` on a private m is the base's m, not a derived class's m | `private-method-not-overridden` | – | yes |
+| a file-level `const LIMIT` read by name inside a function is a read of that constant | `constant-read-in-function` | – | **no**: no run -reads-> LIMIT |
+| a function static initialised with `new Repo()` has Repo's methods | `function-static-typed-by-initializer` | 8.3– | **no**: no run -calls-> Repo.find |
+| after `global $r;` the function's `$r` is the file-level variable (same case as the scope rule) | `global-declaration-imports` | – | **no**: no run -calls-> Repo.find |
+| `$this->items()` is the method items, not a read of the property items | `property-and-method-of-one-name` | – | yes |
+| `self::$count` is the property of the class it is written in, not the base's of the same name | `static-property-redeclared` | – | yes |
+| `self::$count` with no own declaration is the parent's property, never another class's | `static-property-inherited` | – | yes |
+| `self::MAX` with no own MAX is the parent's constant, not another class's | `class-constant-inherited` | – | yes |
+| `Impl::MAX` names the constant its interface declares | `interface-constant-via-class` | – | yes |
+| an unqualified constant in a namespace is the namespace's, before the global one of the same name | `constant-namespaced` | – | **no**: no run -reads-> b.php:LIMIT |
+| an unqualified constant in a namespace with no constant of that name is the global one | `constant-global-fallback` | – | **no**: no run -reads-> LIMIT |
+| the variable of a catch clause is typed by its class | `catch-variable-typed` | – | **no**: no run -calls-> AppError.code2 |
+| both classes of `catch (A \| B $e)` are referenced | `catch-union-types` | – | yes |
+| `self::helper()` inside a static closure written in a method is the class's helper | `static-closure-class-scope` | – | yes |
+| `$b = &$a` where `$a = new Repo()`: `$b->find()` is Repo's find | `byref-assignment-alias` | – | **no**: no run -calls-> Repo.find |
+| `fn() => $r->find()` uses the enclosing function's typed `$r` | `arrow-function-captures-outer` | 7.4– | yes |
+| `fn(Other $r) => $r->find()` uses its own parameter, not the outer `$r` | `arrow-function-parameter-shadows-outer` | 7.4– | yes |
+| A local reassigned with another class is that class's for later member calls | `php-local-reassigned-takes-new-type` | – | **no**: no f -calls-> Repo.find has f -calls-> Other.find |
+| Inside a closure a use variable reassigned with another class is that class's | `php-closure-use-variable-reassigned` | – | **no**: no f -calls-> Other.find has f -calls-> Repo.find |
+| A local copied from a typed local keeps its type | `php-local-copied-from-local` | – | **no**: no f -calls-> Repo.make |
+| a file with several `namespace X { }` blocks gives each block's names their own namespace: the unqualified `Repo` in block `B` is `B\Repo`, not `A\Repo` declared earlier in the file | `several-namespace-blocks-in-one-file` | – | yes |
+| code in `namespace { }` is the global namespace: its unqualified function is the global one, not the function of a named block's namespace | `global-namespace-block` | – | **no**: no run -calls-> a.php:twice@10 |
+| class, namespace and alias names are case-insensitive: `use LIB\repo as store;` and a parameter typed `STORE` are `Lib\Repo` | `namespace-names-are-case-insensitive` | – | **no**: no A.run -calls-> lib/Repo.php:Repo.find |
+| the imports of a namespace block end with it: a `use` in one `namespace X { }` of a file does not apply in the next block, whose unqualified name is its own namespace's | `use-does-not-reach-the-next-namespace-block` | – | yes |
+| a namespace and its sub-namespaces have no special relationship: an unqualified `Check` in `App` is not `App\Handler\Check` | `sub-namespace-is-not-searched` | – | yes |
+| `use Lib\Sub;` imports the namespace under its last segment, so `Sub\Check` is `Lib\Sub\Check`, not a sub-namespace of the current one | `namespace-use-implied-alias-is-last-segment` | – | yes |
+| `use \Repo as Store;` in a namespace imports the global class `Repo`: `Store` is the global one and not `App\Repo` | `use-of-a-global-class-in-a-namespace` | – | **no**: no A.run -calls-> g.php:Repo.find |
+| a `use` in code outside any namespace binds the name too: `use Lib\Repo;` makes `Repo` Lib's, not the global `Repo` of the same name | `import-in-global-code-beats-global-class` | – | yes |
+| a class import and a function import of the same name live apart: `new Thing` is the class, `Thing()` the function | `use-function-and-use-class-are-separate-spaces` | – | **no**: no A.run -calls-> other/thing.php:Thing@4 |
+| an imported constant wins over a global one of the same name: `use const Lib\MAX;` then `MAX` is Lib's, never the global `MAX` | `use-const-shadows-the-global-constant` | – | **no**: no run -reads-> lib/c.php:MAX |
+| a group `use Lib\{Repo, function twice, const MAX};` imports each member by its own kind: the class, the function | `group-use-mixed-kinds` | – | yes |
+| a group member may itself be qualified, and the prefix may start with a backslash: `use \Lib\{Sub\Check};` binds `Check` to `Lib\Sub\Check` | `group-use-prefix-and-sub-namespace` | – | yes |
+| a qualified function name is relative to the current namespace only: `Util\twice()` in `App` is `App\Util\twice`, never the global `twice` (only an unqualified name falls back) | `qualified-function-has-no-global-fallback` | – | yes |
+| `namespace\f()` and `new namespace\C` name the current namespace's function and class, never the global one of the same name | `namespace-keyword-is-the-current-namespace` | – | **no**: no A.run -calls-> app/util.php:twice; A.run -calls-> app/util.php:Repo.find |
+| an imported class name wins over a class of the current namespace of that name: with `use Lib\Repo;`, `Repo` is Lib's even where `App\Repo` exists in another file | `import-beats-current-namespace` | – | yes |
+| an imported name is resolved wherever a class is named: `extends`, `implements` and a trait `use T;` inside the class take the import, not the current namespace's class of that name | `use-applies-to-extends-implements-and-traits` | – | yes |
+| an imported function wins over a global one of the same name: `use function Lib\twice;` then `twice()` is Lib's | `use-function-shadows-the-global-function` | – | yes |
+| a function imported by `use function` that is not defined is not looked up in the global table: `twice()` stays unresolved | `use-function-has-no-global-fallback` | – | yes |
+| the first segment of a qualified function name is replaced by the namespace alias a `use` gives, and a qualified function name never falls back to the global one | `namespace-alias-prefix-of-function` | – | yes |
+| a call `Bar()` is a function lookup and `new Bar` a class lookup: a function and a class of one name in a namespace do not interfere | `function-and-class-of-one-name` | – | **no**: no run -calls-> a.php:Bar@11 |
+| a fully qualified function call is the global function, not the namespace's function of the same name | `php-fq-function-absolute` | – | yes |
+| the class names inside a nullable or union parameter or return type are resolved by the use imports, not as the current namespace's class | `php-union-type-members-use-import` | – | yes |
+| `extends Base` with `use Lib\Base;` is Lib's Base, and its methods are the class's | `extends-by-import` | – | yes |
+| `extends Base` names the current namespace's Base | `extends-same-namespace` | – | yes |
+| `extends \Lib\Base` is Lib's Base though the namespace has its own Base | `extends-fully-qualified` | – | yes |
+| `implements Repository` with `use Lib\Store as Repository;` is Lib's Store | `implements-by-import-alias` | – | yes |
+| `new REPO()` constructs the class Repo, and `$r->find()` is its method | `class-name-case-insensitive` | – | **no**: no run -calls-> Repo; run -calls-> Repo.find |
+| `$this->find()` in an abstract class that does not declare find is the interface's find | `abstract-class-implements-interface-method` | – | yes |
+| `Child::make()` is the static method Base declares, inherited | `static-method-on-subclass-name` | – | yes |
+| `$p->x` reads the declared property x, and calls no `__get` | `visible-property-before-get` | – | yes |
+| `$w->iMethod(1)` calls the declared iMethod, not `__call` | `visible-method-before-call` | – | yes |
+| `Child::MAX` is Child's own MAX, not Base's | `class-constant-redeclared` | – | yes |
+| `parent::MAX` reads Base.MAX, not Child.MAX | `parent-constant` | – | yes |
+| `$r::MAX` of a Repo is Repo's MAX | `class-constant-via-object` | – | yes |
+| `Suit::Hearts` reads the case Hearts of Suit, not Other's | `enum-case-access` | – | **no**: no run -reads-> Suit.Hearts |
+| `self::Default` in an enum method is the enum's constant | `enum-constant` | – | yes |
+| `$this->size` in a subclass is the parent's property | `property-inherited` | – | yes |
+| `$this->size = 4` writes Base.size | `property-write` | – | yes |
+| `$this->size` of a class that redeclares size is its own | `property-redeclared` | – | yes |
+| `parent::$count` reads Base.count, not Child.count | `parent-static-property` | – | yes |
+| `$this->repo->find()` with repo declared in the parent is Repo's find | `inherited-typed-property` | – | yes |
+| `$this->items()` calls the method, no read of the property | `property-and-method-same-name` | – | yes |
+| `$this->size` reads the property a promoted parameter declares | `promoted-property-read` | – | **no**: no A.run -reads-> A.size |
+| `$this->GETNAME()` calls getName | `method-name-case-insensitive` | – | **no**: no A.run -calls-> A.getName |
+| `$c->m()` of a Child that overrides m is Child.m | `override-by-static-type` | – | yes |
+| `$c->n()` of a Child that does not declare n is Base.n | `override-not-redeclared-is-parents` | – | yes |
+| `$this->helper()` is the class's own static helper | `static-via-this` | – | yes |
+| `$c->fluent()->only()` of a Child is Child's only | `static-return-type-fluent` | – | **no**: no run -calls-> Child.only |
+| `new Child(1)` calls Base.__construct when Child declares none | `constructor-inherited` | – | **no**: no run -calls-> Base.__construct |
+| `parent::__construct()` of Child, whose parent Mid has none, is Grand's constructor | `constructor-nearest-ancestor` | – | yes |
+| `new Child()` calls Child.__construct, not Base's | `constructor-own-not-parents` | – | yes |
+| `parent::__destruct()` is the parent's destructor | `destructor-parent` | – | yes |
+| `$this->m()` where Child overrides m is Child.m | `parent-property-hidden-by-redeclaration` | – | yes |
+| `Widget::sMethod(1)` calls the declared static method, not `__callStatic` | `visible-static-before-callstatic` | – | yes |
+| `$c(123)` where `$c = new Adder()` calls Adder.__invoke | `invoke-on-new-object` | – | **no**: no run -calls-> Adder.__invoke |
+| an explicit `$p->__toString()` is Point's | `explicit-tostring` | – | yes |
+| `$s->read()` on a Stream that extends Readable is Readable.read, and Stream inherits Readable | `interface-extends` | – | yes |
+| `Stream extends Readable, Writable` gives both read and write | `interface-extends-several` | – | yes |
+| `self::MAX` and `Impl::MAX` of a class implementing HasMax read HasMax.MAX | `interface-constant-via-implementer` | – | yes |
+| `B::X` where B extends A is A.X | `interface-constant-through-extends` | – | yes |
+| `$this->sort()` in a class using Tools, which uses Sorting, is Sorting.sort | `trait-uses-trait` | – | yes |
+| `$this->count` in a class using Counts reads Counts.count | `trait-property` | – | yes |
+| `$this->hello()` of a class that declares hello and uses a trait that also has it is the class's | `class-before-trait` | – | yes |
+| `A::make()` of A using Maker is Maker.make | `trait-static-method-via-class` | – | yes |
+| `A::$total` of A using Counts reads Counts.total | `trait-static-property-via-class` | – | yes |
+| `$this->hook()` in a trait method is the trait's abstract hook | `trait-abstract-method` | – | yes |
+| `self::MAX` in a class using Limits is Limits.MAX | `trait-constant` | 8.2– | yes |
+| `use T;` with `use Lib\T;` is Lib's T | `trait-use-is-resolved-by-import` | – | yes |
+| `$this->greet()` is the trait's hello | `trait-alias` | – | **no**: no C.run -calls-> T.hello |
+| `$this->hello()` after `hello as protected` is still the trait's hello | `trait-alias-visibility-only` | – | yes |
+| `$this->sorter()` is T3.sort | `trait-alias-with-visibility` | – | **no**: no C.run -calls-> T3.sort |
+| `T::foo()` is the trait's foo | `trait-direct-static-call` | – | yes |
+| `Suit implements HasLabel` and `$l->label()` is HasLabel.label | `enum-implements-interface` | – | yes |
+| `$this->describe()` in an enum using a trait is the trait's | `enum-uses-trait` | – | **no**: no Suit.run -calls-> Describes.describe |
+| `self::fromChar()` in an enum is its own static method | `enum-static-method` | – | yes |
+| `$this->repo->find()` in a subclass of a class with a promoted `protected Repo $repo` is Repo.find | `promoted-property-inherited` | – | yes |
+| `$o->helper()` of an anonymous class extending Base is Base.helper | `anonymous-class-extends` | – | **no**: no run -calls-> Base.helper |
+| `make()->find()` through the interface type is Store.find | `anonymous-class-implements` | – | yes |
+| a parameter typed `self` or `?Repo` gives the members of that class | `php-self-and-nullable-parameter-types` | – | **no**: no Svc.run -calls-> Svc.go |
+| `$s->me()->go()` with `me(): self` is Svc.go | `php-return-self-chain` | – | yes |
+| parent:: in a trait method means the using class's parent | `php-trait-parent-call-is-the-users-parent` | – | **no**: no Greets.hello -calls-> Base.hello |
+| self::A in a const or property initializer is this class's A | `php-self-constant-in-constant-expression` | – | yes |
+| each class's `$this->secret` is its own private property | `php-private-property-not-inherited` | – | yes |
+| `?->` and `(new Repo)->` resolve like `->` | `php-nullsafe-and-new-expression-call` | – | yes |
+| an unqualified constant is first a constant of the current namespace | `constant-access-namespace-first` | – | **no**: no A.run -reads-> app/c.php:LIMIT |
+| an unqualified constant the namespace does not define is the global one | `constant-access-global-fallback` | – | **no**: no A.run -reads-> LIMIT |
+| `use const N\C;` binds the constant C | `use-const` | – | **no**: no A.run -reads-> lib/c.php:LIMIT |
+| `new C` with no constructor of its own calls the one C inherits | `new-inherited-constructor` | – | **no**: no run -calls-> Base.__construct |
+| `new C()` names the class a `use` imported, not another namespace's | `new-imported-class` | – | yes |
+| `new parent()` constructs the parent class | `new-parent` | – | **no**: no Child.copy -calls-> Base |
+| a method of `new class extends Base` finds Base's methods through `$this` | `anonymous-class-base` | – | **no**: no run.go -calls-> Base.helper |
+| `$obj[k]` calls offsetGet and `$obj[k] = v` offsetSet of the object's ArrayAccess class | `array-access-offset` | – | **no**: no run -calls-> Bag.offsetGet; run -calls-> Bag.offsetSet |
+| a qualified function name `Util\f()` is relative to the current namespace and never falls back | `qualified-function-relative` | – | yes |
+| `namespace\f()` is the current namespace's function, not the global one | `namespace-keyword-function` | – | **no**: no A.run -calls-> app/f.php:twice |
+| calling an object typed by a class that has `__invoke` calls that class's __invoke | `invoke-object-call` | – | **no**: no run -calls-> Repo.__invoke |
+| `$r->p` is the property of the class $r is typed by | `property-read-by-type` | – | yes |
+| `C::X` reads the constant X of C | `class-constant-read` | – | yes |
+| `C::$p` reads the static property p of C | `static-property-read` | – | yes |
+| `Child::m()` and `Child::X` find the static method and the constant Child inherits | `static-through-subclass` | – | yes |
+| `parent::X` is the parent's constant and `self::X` the class's own, when both declare X | `relative-scope-constant` | – | yes |
+| `$obj::m()` and `$obj::X` take the class of the object $obj is typed by | `object-as-scope-qualifier` | – | yes |
+| `Suit::Hearts` reads the case Hearts of the enum Suit | `enum-case-read` | – | **no**: no run -reads-> Suit.Hearts |
+| `clone $r` calls the `__clone` of $r's class | `clone-calls-__clone` | – | **no**: no run -calls-> Repo.__clone |
+| a variable assigned `clone $r` has the class of $r | `clone-keeps-type` | – | **no**: no run -calls-> Repo.find |
+| `$x instanceof C` names the class a `use` imported | `instanceof-imported-class` | – | yes |
+| `$r ?? new Repo()` has the class of its operands | `coalesce-keeps-type` | – | **no**: no run -calls-> Repo.find |
+| `$c ? new Repo() : new Repo()` has the class of its branches | `conditional-keeps-type` | – | **no**: no run -calls-> Repo.find |
+| after `$a = $r;` the variable $a has the type of $r | `assignment-copies-type` | – | **no**: no run -calls-> Repo.find |
+| `$a = $b = $r` gives both variables the type of $r | `assignment-chain` | – | **no**: no run -calls-> Repo.find |
+| `$r->p = v` writes the property p of the class $r is typed by | `assignment-writes-property` | – | yes |
+| `$this->n += 1` both reads and writes n | `compound-assignment-reads-and-writes` | – | yes |
+| function names are not case-sensitive: `TWICE()` calls `twice` | `function-name-case-insensitive` | – | **no**: no run -calls-> twice |
+| a function defined inside another function's body is a global function once defined | `nested-function-definition` | – | yes |
+| a function named by a string argument is a use of that function | `callable-string-function` | – | **no**: no run -indirect_call-> twice |
+| a typed variadic parameter's elements have that type | `variadic-parameter-type` | – | **no**: no run -calls-> Repo.find |
+| a parameter's default value `C::X` reads the constant of C | `default-value-constant` | – | yes |
+| a parameter's default `new C()` (8.1) constructs C | `default-value-new` | 8.1– | yes |
+| a parameter typed `self` has the class the method is in | `self-type-parameter` | – | **no**: no Repo.same -calls-> Repo.find |
+| a parameter typed `parent` has the class the current class extends | `parent-type-parameter` | – | **no**: no Child.run -calls-> Base.base |
+| `$a?->m()?->n()` types each link by the declared result of the one before | `nullsafe-chain` | – | yes |
+| `$r?->p` reads the property of $r's class | `nullsafe-property-read` | – | **no**: no run -reads-> Repo.count |
+| `f(...)` is a use of the function f | `first-class-callable-function` | 8.1– | yes |
+| `$r->m(...)` is a use of the method m of the class $r is typed by | `first-class-callable-method` | 8.1– | yes |
+| `C::m(...)` is a use of the static method m of C | `first-class-callable-static` | 8.1– | yes |
+| a `match` whose arms are all `new C()` has the class C | `match-keeps-type` | 8.0– | **no**: no run -calls-> Repo.find |
+| an attribute name is resolved like a class name: through `use` | `attribute-imported-class` | 8.0– | yes |
+| `#[\N\C]` is the class C of N, not a global class of that name | `attribute-fully-qualified-class` | 8.0– | yes |
+| `self::X` in an attribute's argument is the constant of the class the attribute is written in | `attribute-argument-self` | 8.0– | yes |
+| a method declared `: self` gives the members of its own class | `self-return-type` | – | yes |
+| `self` in a trait method is the class that uses the trait | `trait-self-type` | – | **no**: no run -calls-> A.own |
+| a method that overrides with a narrower result type gives the members of that type | `override-narrows-return-type` | – | yes |
+| `?\N\C` is a nullable C of namespace N whatever the current namespace | `nullable-fully-qualified-type` | – | yes |
+| `C\|null` is a nullable C | `union-with-null-type` | 8.0– | yes |
+| classes, functions and constants have separate name spaces: a call `Repo()` is the function, never the class | `php-function-and-class-of-one-name` | – | **no**: no direct -calls-> a.php:Repo@4 has direct -calls-> a.php:Repo@3 |
+| a member call names the method, never a property of the same name | `php-method-beside-property-of-one-name` | – | yes |
+| a closure written in a method is bound to the method's $this, so `$this->work()` finds the class's member before any other class's or a global function | `php-this-in-closure` | – | **no**: has Svc.go -calls-> work |
+| an arrow function uses the outer typed parameter without `use` | `php-arrow-function-captures-typed-variable` | 7.4– | yes |
+| a class constant of an interface is inherited by the implementing class and its subclasses | `php-interface-constant-through-subclass` | – | yes |
+| `static::X` inside A reads A's constant X; a subclass that redefines X is not the static reading | `php-static-constant-in-declaring-class` | – | yes |
+| braced namespace blocks in one file are separate namespaces for class and function lookup | `php-braced-namespace-blocks` | – | **no**: no a.php:make@8 -calls-> a.php:Repo@7; run -calls-> a.php:make@8; run -calls-> a.php:Repo.find@7 |
 
-2669 of 2917 rules hold
+2940 of 3475 rules hold

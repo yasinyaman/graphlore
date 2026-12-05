@@ -7038,7 +7038,12 @@ impl<'a> Project<'a> {
                     }
                     s.bindings.entry(name).or_insert((bind, i));
                 }
-                if imp.form == ImportForm::Wildcard || modules::is_star(fam, imp) {
+                // (a Scala wildcard in a block or after a definition is
+                // asked where it is in force, never as the file's)
+                if (imp.form == ImportForm::Wildcard || modules::is_star(fam, imp))
+                    && !(imp.scope.is_some()
+                        && self.files.decl(f).lang() == Some(crate::lang::Lang::Scala))
+                {
                     s.stars.push((t, i));
                 }
             }
@@ -7729,8 +7734,8 @@ impl<'a> Project<'a> {
                 })
                 .or(Some(first));
         }
-        // (Kotlin: a base's private member is no member of the subclass)
-        if self.files.decl(c.0).lang() == Some(Lang::Kotlin) {
+        // (Kotlin, Scala: a base's private member is no member of the subclass)
+        if matches!(self.files.decl(c.0).lang(), Some(Lang::Kotlin | Lang::Scala)) {
             return self.bases(c).into_iter().find_map(|b| {
                 self.class_member(b, name, depth - 1).filter(|m| self.java_inherited(*m))
             });
@@ -7743,8 +7748,9 @@ impl<'a> Project<'a> {
     /// of an interface (JLS 8.4.8, 9.4.1).
     fn java_inherited(&self, m: DefRef) -> bool {
         let lang = self.files.decl(m.0).lang();
-        // (Kotlin: a private member is its class's only)
-        if lang == Some(Lang::Kotlin) {
+        // (Kotlin, Scala: a private member is its class's only; Scala spec
+        // 5.2 'private members are not inherited by subclasses')
+        if matches!(lang, Some(Lang::Kotlin | Lang::Scala)) {
             return !self.def(m).private;
         }
         if lang != Some(Lang::Java) {
@@ -8214,6 +8220,19 @@ impl<'a> Project<'a> {
             if self.def(*c).companion.as_deref() == Some(name) && self.members(*c, name).is_empty()
             {
                 return Some(Target::Def(*c));
+            }
+            // Scala: a name bound to a class and its companion object (an
+            // import renames both, spec 4 'Non-given Imports') has the
+            // object's members where the class has none of the name
+            if self.files.decl(c.0).lang() == Some(Lang::Scala)
+                && self.def(*c).kind.is_class_like()
+                && self.members(*c, name).is_empty()
+            {
+                if let Some(o) = self.namesake(*c) {
+                    if !self.members(o, name).is_empty() {
+                        return self.member(&Target::Def(o), name, depth);
+                    }
+                }
             }
         }
         match t {
@@ -8831,7 +8850,8 @@ impl<'a> Project<'a> {
         }
         // A glob in a block is a closer import than a named import of the
         // module. Wildcards have no named binding, so find their block here.
-        if fam == Family::Rust && (site.is_some() || home.is_some()) {
+        let scala = self.files.decl(f).lang() == Some(crate::lang::Lang::Scala);
+        if (fam == Family::Rust || scala) && (site.is_some() || home.is_some()) {
             let inner = self
                 .files
                 .decl(f)
@@ -8851,10 +8871,19 @@ impl<'a> Project<'a> {
                     hi - lo
                 });
             if let Some((imp, _)) = inner {
-                if let ModRes::Target(star) = &self.scopes[f].modules[imp] {
+                // (Scala: the qualifier is a name of the scope, a value too)
+                let qualifier = if scala { self.scala_import_qualifier(f, d, imp) } else { None };
+                let star = qualifier.or_else(|| match &self.scopes[f].modules[imp] {
+                    ModRes::Target(t) => Some(t.clone()),
+                    _ => None,
+                });
+                if let Some(star) = &star {
                     if !matches!(star, Target::Ext(..)) {
                         if let Some(t) = self.member(star, name, 2) {
-                            if self.acceptable(&t) && self.rust_glob_visible(f, d, star, name, &t) {
+                            if self.acceptable(&t)
+                                && self.rust_glob_visible(f, d, star, name, &t)
+                                && self.scala_star_ok(f, imp, name, &t)
+                            {
                                 self.note_use(f, imp, &t);
                                 return Some(t);
                             }
@@ -8881,7 +8910,7 @@ impl<'a> Project<'a> {
                     continue;
                 }
                 if let Some(t) = self.member(star, name, 2) {
-                    if self.acceptable(&t) {
+                    if self.acceptable(&t) && self.scala_star_ok(f, *imp, name, &t) {
                         self.note_use(f, *imp, &t);
                         return Some(t);
                     }
@@ -8913,7 +8942,10 @@ impl<'a> Project<'a> {
                 self.member(star, name, 2)
             };
             if let Some(t) = found {
-                if self.acceptable(&t) && self.rust_glob_visible(f, d, star, name, &t) {
+                if self.acceptable(&t)
+                    && self.rust_glob_visible(f, d, star, name, &t)
+                    && self.scala_star_ok(f, *imp, name, &t)
+                {
                     self.note_use(f, *imp, &t);
                     return Some(t);
                 }
@@ -8928,6 +8960,67 @@ impl<'a> Project<'a> {
             }
         }
         None
+    }
+
+    /// Scala: what the qualifier of import `imp` names as a name of the
+    /// scope where it is written (spec 4 'Import Clauses': `import p.*` where
+    /// p is a stable identifier, resolved like any other name: through an
+    /// earlier import, or a value whose type's members it brings).
+    fn scala_import_qualifier(&self, f: usize, d: Option<usize>, imp: usize) -> Option<Target> {
+        thread_local! {
+            static BUSY: std::cell::RefCell<Vec<(usize, usize)>> =
+                const { std::cell::RefCell::new(Vec::new()) };
+        }
+        if BUSY.with(|b| b.borrow().contains(&(f, imp))) {
+            return None;
+        }
+        let module = self.files.decl(f).imports().get(imp)?.module.clone();
+        let path: Vec<String> = module.split('.').map(str::to_string).collect();
+        if path.is_empty() || path[0].is_empty() {
+            return None;
+        }
+        BUSY.with(|b| b.borrow_mut().push((f, imp)));
+        let calling = self.calling.replace(false);
+        let found = (|| {
+            if let [one] = path.as_slice() {
+                if self.is_local_name(f, d, one) {
+                    return self.local_type(f, d, one).map(|(t, _)| Target::Def(t));
+                }
+            }
+            match self.resolve_path(f, d, &path, false) {
+                Some((Target::Def(x), _)) if self.def(x).kind.is_class_like() => {
+                    Some(Target::Def(x))
+                }
+                Some((Target::Def(x), _)) if self.def(x).kind == DefKind::Namespace => {
+                    Some(Target::Def(x))
+                }
+                Some((Target::Module(m), _)) => Some(Target::Module(m)),
+                Some((Target::Def(_), _)) => self.type_of_path(f, d, &path, false).map(Target::Def),
+                _ => None,
+            }
+        })();
+        *self.calling.borrow_mut() = calling;
+        BUSY.with(|b| b.borrow_mut().retain(|x| *x != (f, imp)));
+        found
+    }
+
+    /// Scala: whether a wildcard import brings `found` as `name`: not when
+    /// a selector of the same clause names it (`import p.{X as Y, *}`,
+    /// `import p.{X as _, *}`), nor a private member (spec 4 'Import
+    /// Clauses': only the importable members).
+    fn scala_star_ok(&self, f: usize, imp: usize, name: &str, found: &Target) -> bool {
+        let decl = self.files.decl(f);
+        if decl.lang() != Some(crate::lang::Lang::Scala) {
+            return true;
+        }
+        let imports = decl.imports();
+        let Some(byte) = imports.get(imp).map(|i| i.byte) else { return true };
+        if imports.iter().any(|i| {
+            i.byte == byte && i.form == ImportForm::From && i.names.iter().any(|(n, _)| n == name)
+        }) {
+            return false;
+        }
+        !matches!(found, Target::Def(m) if self.def(*m).private)
     }
 
     /// A method named `name` of a module some file's `RSpec.configure`
@@ -9685,6 +9778,16 @@ impl<'a> Project<'a> {
                 .collect();
             let r = self.best(found)?;
             return self.walk(Target::Def(r), more, Confidence::Extracted);
+        }
+        // Scala `_root_.b.B`: the top-level package b, whatever a package
+        // around names b (spec 9 'Package References')
+        if head == "_root_" && self.files.decl(f).lang() == Some(Lang::Scala) {
+            for k in (1..rest.len()).rev() {
+                if let Some(pkg) = modules::ns_target(self, fam, f, &rest[..k].join(".")) {
+                    return self.walk(pkg, &rest[k..], Confidence::Extracted);
+                }
+            }
+            return None;
         }
         // TS `import('./m').Repo` written as a type: the module's Repo
         if fam == Family::Ecma {
@@ -16181,6 +16284,18 @@ fn resolve_file(
                         } else {
                             "references"
                         }
+                    }
+                    // Scala `f` alone: a method that takes nothing is called
+                    // by naming it, as `r.size` is
+                    RefKind::Read
+                        if conf == Confidence::Extracted
+                            && r.path.len() == 1
+                            && r.context != "object"
+                            && tk.is_callable()
+                            && p.def(t).params.is_none_or(|n| n == 0)
+                            && p.files.decl(f).lang() == Some(crate::lang::Lang::Scala) =>
+                    {
+                        "calls"
                     }
                     // a function named as a value (`const k = helper`,
                     // `cb = helper`, `exports.f = helper`), where a bare

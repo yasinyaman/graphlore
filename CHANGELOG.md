@@ -27,6 +27,26 @@ All notable changes to this project are documented here. The format is based on
   `storage.get_all<User>()`, `db->load<person>(id)` read the model's table
   and `storage.insert(u)`, `db->persist(p)` write it. A C++ call written with
   template arguments (`s.get_all<User>()`) is now a call of its name.
+- **C++, Ruby and PHP rules read section by section**
+  (`benchmarks/conformance.py`, `rule_inventory.py`): the C++ working draft
+  and clang's Sema (283 cases, each one g++ compiles), Ruby's syntax
+  documentation and interpreter (112 cases, each one `ruby -c` accepts and
+  Ruby loads) and the PHP specification with php-src's compiler and tests
+  (165 cases, each one `php -l` accepts); every section of the three read.
+  The engine holds 103, 47 and 106 of them; the rest are open cases.
+- **Scala imports by scope, selector and value** (native engine): an import
+  in a block or a template body is in force from its clause to the end of
+  what holds it, and one at the top of a file after a definition from its
+  clause on, so an inner import shadows an outer one and a use before an
+  import does not see it. `import p.{X as Y, *}` and `import p.{X as _, *}`
+  leave X out of the wildcard, a wildcard brings no private member,
+  `import p.given` binds no name, `import p.X as Y` renames the class and
+  its companion object, `import p as q` names the package, `import r.*`
+  of a value brings the members of its type, the qualifier of an import
+  resolves through earlier imports, and `_root_.p` is the top-level
+  package. A private top-level definition is its package's; a base's
+  private member is not inherited; a method that takes nothing, named
+  alone, is a call of it.
 - **Scala's rules read section by section** (`benchmarks/conformance.py`,
   `rule_inventory.py`): the Scala 3 specification and reference and the
   typer, every section read; a sweep added 241 cases, each one scalac 3.3.6

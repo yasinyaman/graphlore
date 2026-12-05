@@ -9050,3 +9050,99 @@ function quiet() {
         assert!(!got.contains(&never), "unexpected {never:?}");
     }
 }
+
+#[test]
+fn scala_imports_by_scope_selector_and_value() {
+    let got = id_edges(
+        "scala_imports_by_scope_selector_and_value",
+        &[
+            (
+                "src/a/Thing.scala",
+                r##"package a
+
+class Thing {
+  def size: Int = 1
+}
+"##,
+            ),
+            (
+                "src/b/Thing.scala",
+                r##"package b
+
+class Thing {
+  def size: Int = 2
+}
+"##,
+            ),
+            (
+                "src/lib/Repo.scala",
+                r##"package lib
+
+class Repo {
+  def find(): Int = 1
+}
+
+object Repo {
+  def make(): Repo = new Repo()
+  private def hidden(): Int = 3
+}
+"##,
+            ),
+            (
+                "src/app/Top.scala",
+                r##"package app
+
+def hidden(): Int = 4
+"##,
+            ),
+            (
+                "src/app/A.scala",
+                r##"package app
+
+import a.Thing
+import lib.Repo as R
+
+object Main {
+  def outer(t: Thing): Int = t.size
+
+  def inner(): Int = {
+    import b.Thing
+    val t = new Thing()
+    t.size
+  }
+
+  def renamed(): Int = R.make().find()
+
+  def fromValue(t: Thing): Int = {
+    import t.*
+    size
+  }
+
+  def privateOnes(): Int = {
+    import lib.Repo.*
+    hidden()
+  }
+}
+"##,
+            ),
+        ],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("src_app_a_main_outer", "calls", "src_a_thing_thing_size"),
+        e("src_app_a_main_inner", "calls", "src_b_thing_thing_size"),
+        e("src_app_a_main_renamed", "calls", "src_lib_repo_repo_make"),
+        e("src_app_a_main_renamed", "calls", "src_lib_repo_repo_find"),
+        e("src_app_a_main_fromvalue", "calls", "src_a_thing_thing_size"),
+        e("src_app_a_main_privateones", "calls", "src_app_top_hidden"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("src_app_a_main_outer", "calls", "src_b_thing_thing_size"),
+        e("src_app_a_main_inner", "calls", "src_a_thing_thing_size"),
+        e("src_app_a_main_privateones", "calls", "src_lib_repo_repo_hidden"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}

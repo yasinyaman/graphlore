@@ -12304,6 +12304,2261 @@ case('scala', 'scala-extension-in-imported-given', "`7.safeMod(3)` is the extens
      [('Main.run', 'calls', 'IntOps.safeMod')], [('Main.run', 'calls', 'OtherOps.safeMod')],
      source='ref contextual/extension-methods.md (Translation of Calls to Extension Methods); ref contextual/given-imports.md')
 
+# --- C++, from the sweep (benchmarks/rule_inventory.py SECTIONS["cpp"]) ---
+found_by("sweep")
+CXW = "The C++ working draft (cplusplus/draft@b43bf1d20967) and clang's Sema (llvm/llvm-project@30b97651169c)"
+case('cpp', 'unscoped-enumerator-bare-name', 'a bare name in a function is the unscoped enumerator of an enum of the namespace',
+     CXW, {'a.cc': 'enum Color { Red, Green };\n\nstruct Paint {\n  int Red;\n};\n\nint run() {\n  return Red;\n}\n'},
+     [('run', 'references', 'Color.Red')], [('run', 'references', 'Paint.Red')],
+     source='ISO C++ [basic.scope.scope] (the names of unscoped enumerators are bound in the two innermost enclosing scopes), [basic.scope.enum]')
+case('cpp', 'anonymous-union-member-is-the-parent-scopes', "the members of an anonymous union are bound in the union's parent scope: a bare name in a member function is the class's",
+     CXW, {'a.cc': 'int a = 0;\n\nclass S {\n public:\n  union {\n    int a;\n    float f;\n  };\n  int Run() {\n    return a;\n  }\n};\n'},
+     [('S.Run', 'reads', 'S.a')], [('S.Run', 'reads', 'a.cc:a')],
+     source="ISO C++ [basic.scope.scope] (the names of the members of an anonymous union are bound in the union's parent scope), [class.union.anon]")
+case('cpp', 'overload-by-the-constness-of-the-object', 'of two member functions that differ in the const of the object, a const object calls the const one',
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Get() {\n    return 1;\n  }\n  int Get() const {\n    return 2;\n  }\n};\n\nint run(const Repo& r) {\n  return r.Get();\n}\n\nint plain(Repo& r) {\n  return r.Get();\n}\n'},
+     [('run', 'calls', 'a.cc:Repo.Get@6'), ('plain', 'calls', 'a.cc:Repo.Get@3')], [('run', 'calls', 'a.cc:Repo.Get@3'), ('plain', 'calls', 'a.cc:Repo.Get@6')],
+     source='ISO C++ [basic.scope.scope] (two non-static member functions do not correspond when their object parameters differ: they are overloads), [over.match.funcs]')
+case('cpp', 'adl-friend-function-defined-in-the-class', 'a friend function defined in a class is found by argument-dependent lookup only, through an argument of that class',
+     CXW, {'a.cc': 'class Order {\n public:\n  friend int total(const Order& o) {\n    return 1;\n  }\n};\n\nint run(const Order& o) {\n  return total(o);\n}\n'},
+     [('run', 'calls', 'Order.total')], [],
+     source='ISO C++ [basic.lookup.argdep] (declarations found include those declared as a friend of a class in the associated entities), [basic.scope.pdecl] (friend declarations do not bind names)')
+case('cpp', 'block-scope-extern-names-the-external-function', "a function declared extern in a block is the namespace's external one, not another file's static function",
+     CXW, {'a.cc': 'int helper() {\n  return 1;\n}\n', 'b.cc': 'static int helper() {\n  return 2;\n}\n', 'c.cc': 'int run() {\n  extern int helper();\n  return helper();\n}\n'},
+     [('run', 'calls', 'a.cc:helper')], [('run', 'calls', 'b.cc:helper')],
+     source='ISO C++ [basic.link] (a block-scope function declaration declares an entity with external linkage unless it redeclares an internal one), [basic.scope.scope]')
+case('cpp', 'function-hides-class-of-its-name', "a function of the scope's name hides a class of the same name: the bare name is the function",
+     CXW, {'a.cc': 'struct Info {\n  int Find() {\n    return 1;\n  }\n};\n\nint Info(int x) {\n  return x;\n}\n\nint run() {\n  return Info(3);\n}\n'},
+     [('run', 'calls', 'a.cc:Info@7')], [('run', 'calls', 'a.cc:Info@1')],
+     source='ISO C++ [basic.lookup.general] (any declarations of classes or enumerations are discarded if any other declarations are found); llvm/llvm-project@87764a902a9b:clang/lib/Sema/SemaLookup.cpp LookupResult::resolveKind (canHideTag)')
+case('cpp', 'local-initializer-sees-the-new-variable', 'the locus of a variable is after its declarator, before its initializer: in `Repo x(x.Find());` x is the new variable, not the outer one',
+     CXW, {'a.cc': 'class Repo {\n public:\n  explicit Repo(int v) {}\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nOther x;\n\nint run() {\n  Repo x(x.Find());\n  return 0;\n}\n'},
+     [('run', 'calls', 'Repo.Find')], [('run', 'calls', 'Other.Find')],
+     source='ISO C++ [basic.scope.pdecl] (the locus of a declaration that is a declarator is immediately after the complete declarator: `unsigned char x = 12; { unsigned char x = x; }`)')
+case('cpp', 'array-bound-sees-the-outer-name', 'a name in the declarator before the locus is still the outer one: in `int N[N];` the bound is the outer N',
+     CXW, {'a.cc': 'const int N = 2;\n\nint run() {\n  int N[N];\n  return 0;\n}\n'},
+     [('run', 'reads', 'N')], [],
+     source='ISO C++ [basic.scope.pdecl] (a name from an outer scope remains visible up to the locus of the declaration that hides it: `const int i = 2; { int i[i]; }`)')
+case('cpp', 'enumerator-initializer-names-the-outer-variable', 'the locus of an enumerator is after its definition: `kStep = kStep` in an enum initializes with the outer kStep',
+     CXW, {'a.cc': 'const int kStep = 3;\n\nstruct S {\n  enum class E { kStep = kStep };\n};\n'},
+     [('S.E.kStep', 'references', 'kStep')], [('S.E.kStep', 'references', 'S.E.kStep')],
+     source='ISO C++ [basic.scope.pdecl] (the locus of an enumerator-definition is immediately after it: `const int x = 12; { enum { x = x }; }`)')
+case('cpp', 'member-found-in-an-incomplete-class', "after a member's declaration its name is found in the class scope though the class is incomplete: `int b[X::z];` in X",
+     CXW, {'a.cc': 'int z = 1;\n\nstruct X {\n  enum E { z = 16 };\n  int b[X::z];\n};\n'},
+     [('X.b', 'references', 'X.E.z')], [('X.b', 'reads', 'z')],
+     source='ISO C++ [basic.scope.pdecl] (after the declaration of a class member, the member name can be found in the scope of its class even if the class is incomplete)')
+case('cpp', 'range-for-initializer-sees-the-outer-name', "the range-declaration's locus is after the initializer: in `for (Repo r : r.Items())` the initializer's r is the outer one",
+     CXW, {'a.cc': '#include <vector>\n\nclass Repo {\n public:\n  int Find() {\n    return 1;\n  }\n  std::vector<Repo> Items() {\n    return {};\n  }\n};\n\nclass Group {\n public:\n  std::vector<Repo> Items() {\n    return {};\n  }\n};\n\nint run(Group& r) {\n  int n = 0;\n  for (Repo r : r.Items()) {\n    n += r.Find();\n  }\n  return n;\n}\n'},
+     [('run', 'calls', 'Group.Items'), ('run', 'calls', 'Repo.Find')], [('run', 'calls', 'Repo.Items')],
+     source='ISO C++ [basic.scope.pdecl] (the locus of a for-range-declaration is immediately after the for-range-initializer), [stmt.ranged]')
+case('cpp', 'for-init-variable-ends-with-the-loop', 'a variable declared in a `for` init-statement is out of scope after the loop: the name is the outer one again',
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nOther x;\n\nint run() {\n  for (Repo x; ;) {\n    break;\n  }\n  return x.Find();\n}\n'},
+     [('run', 'calls', 'Other.Find')], [('run', 'calls', 'Repo.Find')],
+     source='ISO C++ [basic.scope.block] (a for statement introduces a block scope), [stmt.for] (the init-statement is in the same scope as the condition)')
+case('cpp', 'inner-block-hides-and-ends', "a variable declared in an inner block hides the outer one up to the block's end, after which the outer name resumes",
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nint run() {\n  Repo x;\n  {\n    Other x;\n    x.Find();\n  }\n  return x.Find();\n}\n'},
+     [('run', 'calls', 'Other.Find'), ('run', 'calls', 'Repo.Find')], [],
+     source='ISO C++ [stmt.dcl] (the outer declaration is hidden for the remainder of the block, after which it resumes its force), [stmt.block]')
+case('cpp', 'handler-parameter-scope', 'the exception-declaration of a handler is in scope in its block only',
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nint run(Other& x) {\n  try {\n    return 0;\n  } catch (Repo& x) {\n    return x.Find();\n  }\n}\n\nint after(Other& x) {\n  try {\n    return 0;\n  } catch (Repo& e) {\n  }\n  return x.Find();\n}\n'},
+     [('run', 'calls', 'Repo.Find'), ('after', 'calls', 'Other.Find')], [('run', 'calls', 'Other.Find'), ('after', 'calls', 'Repo.Find')],
+     source='ISO C++ [basic.scope.block] (each handler introduces a block scope)')
+case('cpp', 'parameter-hides-global', 'a function parameter hides a variable of the namespace around',
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nOther r;\n\nint run(Repo& r) {\n  return r.Find();\n}\n'},
+     [('run', 'calls', 'Repo.Find')], [('run', 'calls', 'Other.Find')],
+     source='ISO C++ [basic.scope.param], [basic.lookup.unqual] (block scope before namespace scope)')
+case('cpp', 'parameter-hides-member', 'a parameter of a member function hides a data member of the class',
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nclass Svc {\n public:\n  int Run(Repo& repo_) {\n    return repo_.Find();\n  }\n\n private:\n  Other repo_;\n};\n'},
+     [('Svc.Run', 'calls', 'Repo.Find')], [('Svc.Run', 'calls', 'Other.Find')],
+     source="ISO C++ [basic.scope.param] (a member function's parameter scope is nested within its class's scope), [basic.lookup.unqual]")
+case('cpp', 'lambda-parameter-hides-enclosing-local', "a lambda's parameter hides a local of the function around, in the lambda's body",
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nint run() {\n  Other x;\n  auto f = [](Repo& x) { return x.Find(); };\n  return f(*new Repo());\n}\n'},
+     [('run', 'calls', 'Repo.Find')], [('run', 'calls', 'Other.Find')],
+     source="ISO C++ [basic.scope.param] (a lambda-declarator's parameters extend to the end of its compound-statement), [basic.scope.lambda]")
+case('cpp', 'out-of-line-namespace-member-sees-namespace', "the body of a function defined out of its namespace is in the namespace's scope: its names come before the global ones",
+     CXW, {'a.cc': 'int helper() {\n  return 1;\n}\n\nnamespace V {\nint helper() {\n  return 2;\n}\nint f();\n}  // namespace V\n\nint V::f() {\n  return helper();\n}\n'},
+     [('V.f', 'calls', 'V.helper')], [('V.f', 'calls', 'a.cc:helper')],
+     source="ISO C++ [basic.scope.namespace] (the portion after the declarator-id of a redeclaration is also in the namespace's scope); llvm/llvm-project@87764a902a9b:clang/lib/Sema/SemaLookup.cpp CppLookupName")
+case('cpp', 'out-of-class-member-sees-class', "the body of a member function defined out of its class sees the class's members before the namespace's",
+     CXW, {'a.cc': 'int Helper() {\n  return 1;\n}\n\nclass A {\n public:\n  int Helper() {\n    return 2;\n  }\n  int Run();\n};\n\nint A::Run() {\n  return Helper();\n}\n'},
+     [('A.Run', 'calls', 'A.Helper')], [('A.Run', 'calls', 'a.cc:Helper')],
+     source='ISO C++ [basic.scope.class] (the portion after the declarator-id of an out-of-class definition is in the class scope)')
+case('cpp', 'out-of-class-parameter-type-is-the-classs', 'a type named in the parameter list of a member function defined out of its class is looked up in the class first',
+     CXW, {'a.cc': 'struct Id {\n  int a;\n};\n\nclass Repo {\n public:\n  struct Id {\n    int b;\n  };\n  int Set(Id i);\n};\n\nint Repo::Set(Id i) {\n  return i.b;\n}\n'},
+     [('Repo.Set', 'references', 'Repo.Id')], [('Repo.Set', 'references', 'a.cc:Id')],
+     source='ISO C++ [basic.scope.class] (the portion of a redeclaration after the declarator-id is in the class scope)')
+case('cpp', 'body-sees-later-nested-type', 'a member function body sees a nested class declared after it in the class, before a global class of the name',
+     CXW, {'a.cc': 'class Entry {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Repo {\n public:\n  int Run() {\n    Entry e;\n    return e.Find();\n  }\n  class Entry {\n   public:\n    int Find() {\n      return 2;\n    }\n  };\n};\n'},
+     [('Repo.Run', 'calls', 'Repo.Entry.Find')], [('Repo.Run', 'calls', 'a.cc:Entry.Find')],
+     source='ISO C++ [class.mem] (a function body is a complete-class context), [basic.lookup.unqual]')
+case('cpp', 'enumerator-initializer-sees-earlier-enumerator', "an enumerator's initializer sees the enumerators before it in its enum, before a variable of the name outside",
+     CXW, {'a.cc': 'const int kLow = 5;\n\nenum class Level { kLow = 1, kHigh = kLow + 1 };\n'},
+     [('Level.kHigh', 'references', 'Level.kLow')], [('Level.kHigh', 'references', 'kLow')],
+     source='ISO C++ [basic.scope.enum] (an enumeration scope includes the enumerator-list), [basic.scope.pdecl] (the locus of an enumerator-definition is immediately after it)')
+case('cpp', 'scoped-enumerator-is-not-bound-outside', "the name of a scoped enumerator is bound in its enumeration scope only: a bare name outside is the namespace's variable",
+     CXW, {'a.cc': 'int Red = 1;\n\nenum class Color { Red, Green };\n\nint scoped() {\n  return Red;\n}\n'},
+     [('scoped', 'reads', 'Red')], [('scoped', 'reads', 'Color.Red')],
+     source='ISO C++ [basic.scope.scope] (the names of unscoped enumerators are bound in the two innermost enclosing scopes), [basic.scope.enum]')
+case('cpp', 'template-parameter-hides-outer-class', 'a template parameter hides a class of the namespace of its name in the template',
+     CXW, {'a.cc': 'struct Item {\n  static int Max() {\n    return 1;\n  }\n};\n\ntemplate <class Item>\nint run() {\n  return Item::Max();\n}\n'},
+     [], [('run', 'calls', 'Item.Max')],
+     source="ISO C++ [basic.scope.temp] (a template parameter scope), [basic.scope.scope] (the template parameter scope's names are bound in it)")
+case('cpp', 'variable-hides-class-in-expressions', "a variable and a class of one name in a scope: the bare name is the variable, so `x.f()` is a member of the variable's type",
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nOther Repo;\n\nint run() {\n  return Repo.Find();\n}\n'},
+     [('run', 'calls', 'Other.Find')], [('run', 'calls', 'Repo.Find')],
+     source='ISO C++ [basic.scope.scope] (a type and a variable of one name do not correspond: the variable hides the class); llvm/llvm-project@87764a902a9b:clang/lib/Sema/SemaLookup.cpp canHideTag, LookupResult::resolveKind')
+case('cpp', 'declaration-after-the-use-is-not-visible', 'a function of the inner namespace declared after the use is not found: the outer one is',
+     CXW, {'a.cc': 'int helper() {\n  return 1;\n}\n\nnamespace app {\nint run() {\n  return helper();\n}\n\nint helper() {\n  return 2;\n}\n}  // namespace app\n'},
+     [('app.run', 'calls', 'a.cc:helper')], [('app.run', 'calls', 'app.helper')],
+     source='ISO C++ [basic.lookup.general] (a single search finds the declarations that precede P), [basic.scope.pdecl] (the locus)')
+case('cpp', 'elaborated-specifier-skips-the-hiding-variable', '`struct T x;` looks T up type-only: a variable or function of the name hiding the class is skipped',
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nOther Repo;\n\nint run() {\n  struct Repo x;\n  return x.Find();\n}\n'},
+     [('run', 'calls', 'Repo.Find')], [('run', 'calls', 'Other.Find')],
+     source='ISO C++ [basic.lookup.elab] (lookup for the identifier of an elaborated-type-specifier is type-only); llvm/llvm-project@87764a902a9b:clang/lib/Sema/SemaLookup.cpp LookupResult::resolveKind (LookupTagName)')
+case('cpp', 'virtual-base-member-is-dominated', 'a member of a class hides the one of a virtual base reached along another path (dominance: not an ambiguity)',
+     CXW, {'a.cc': 'struct V {\n  int f() {\n    return 1;\n  }\n};\n\nstruct B : virtual V {\n  int f() {\n    return 2;\n  }\n};\n\nstruct C : virtual V {};\n\nstruct D : B, C {\n  int g() {\n    return f();\n  }\n};\n'},
+     [('D.g', 'calls', 'B.f')], [('D.g', 'calls', 'V.f')],
+     source='ISO C++ [class.member.lookup] (when virtual base classes are used, a hidden declaration can be reached along a path that does not pass through the hiding declaration: this is not an ambiguity)')
+case('cpp', 'intermediate-base-hides-grandbase', "a member found in a nearer base ends the search: the farther base's member of the name is hidden",
+     CXW, {'a.cc': 'struct A {\n  int f() {\n    return 1;\n  }\n};\n\nstruct B : A {\n  int f() {\n    return 2;\n  }\n};\n\nstruct C : B {};\n\nint run(C& c) {\n  return c.f();\n}\n'},
+     [('run', 'calls', 'B.f')], [('run', 'calls', 'A.f')],
+     source="ISO C++ [class.member.lookup] (if the declaration set of C is empty, merge the lookup sets of the direct bases; each base's own lookup stops at its own declaration)")
+case('cpp', 'dependent-base-is-not-searched', "an unqualified name in a class template with a dependent base is not looked up in that base: it is the namespace's",
+     CXW, {'a.cc': 'template <class T>\nclass Base {\n public:\n  int helper() {\n    return 1;\n  }\n};\n\nint helper() {\n  return 2;\n}\n\ntemplate <class T>\nclass Derived : public Base<T> {\n public:\n  int run() {\n    return helper();\n  }\n};\n'},
+     [('Derived.run', 'calls', 'a.cc:helper')], [('Derived.run', 'calls', 'Base.helper')],
+     source='ISO C++ [class.member.lookup] (the lookup set is calculated in each direct non-dependent base class); llvm/llvm-project@87764a902a9b:clang/lib/Sema/SemaLookup.cpp LookupQualifiedName')
+case('cpp', 'static-member-through-two-bases', 'a static member of a base found through two base subobjects is one entity: the call is not ambiguous',
+     CXW, {'a.cc': 'struct A {\n  static int s() {\n    return 1;\n  }\n};\n\nstruct B : A {};\n\nstruct C : A {};\n\nstruct D : B, C {\n  int run() {\n    return s();\n  }\n};\n'},
+     [('D.run', 'calls', 'A.s')], [],
+     source='ISO C++ [class.member.lookup] (a static member defined in a base class T can unambiguously be found even if an object has more than one base class subobject of type T)')
+case('cpp', 'using-directive-names-rank-as-the-outer-namespace', "a name a using-directive nominates is found only after the namespaces around it: an inner namespace's own function wins",
+     CXW, {'a.cc': 'namespace util {\nint helper() {\n  return 1;\n}\n}  // namespace util\n\nnamespace app {\nint helper() {\n  return 2;\n}\n\nint run() {\n  using namespace util;\n  return helper();\n}\n}  // namespace app\n'},
+     [('app.run', 'calls', 'app.helper')], [('app.run', 'calls', 'util.helper')],
+     source='ISO C++ [basic.lookup.unqual] (an unqualified search in S includes the namespaces nominated by active using-directives, but only those contained by S); llvm/llvm-project@87764a902a9b:clang/lib/Sema/SemaLookup.cpp UnqualUsingDirectiveContext (the names appear as if declared in the nearest enclosing namespace containing both)')
+case('cpp', 'adl-skipped-when-a-class-member-is-found', 'argument-dependent lookup is not done when unqualified lookup finds a class member: the member is called',
+     CXW, {'a.cc': 'namespace shop {\nclass Order {};\n\nint total(const Order& o) {\n  return 1;\n}\n}  // namespace shop\n\nclass Svc {\n public:\n  int total(const shop::Order& o) {\n    return 2;\n  }\n  int Run(const shop::Order& o) {\n    return total(o);\n  }\n};\n'},
+     [('Svc.Run', 'calls', 'Svc.total')], [('Svc.Run', 'calls', 'shop.total')],
+     source='ISO C++ [basic.lookup.argdep] (ADL is done only when unqualified lookup finds no declaration of a class member); llvm/llvm-project@87764a902a9b:clang/lib/Sema/SemaLookup.cpp ArgumentDependentLookup')
+case('cpp', 'adl-through-a-base-class', "the namespaces of an argument's base classes are associated: a function there is found",
+     CXW, {'a.cc': 'namespace base {\nclass Shape {};\n\nint area(const Shape& s) {\n  return 1;\n}\n}  // namespace base\n\nnamespace app {\nclass Square : public base::Shape {};\n}  // namespace app\n\nint run(const app::Square& s) {\n  return area(s);\n}\n'},
+     [('run', 'calls', 'base.area')], [],
+     source='ISO C++ [basic.lookup.argdep] (the associated entities of a class type include its direct and indirect base classes); llvm/llvm-project@87764a902a9b:clang/lib/Sema/SemaLookup.cpp addAssociatedClassesAndNamespaces')
+case('cpp', 'adl-through-a-template-argument', "the namespaces of a class template specialization's type arguments are associated",
+     CXW, {'a.cc': 'namespace lib {\ntemplate <class T>\nclass Box {};\n}  // namespace lib\n\nnamespace shop {\nclass Order {};\n\ntemplate <class T>\nint total(const T& t) {\n  return 1;\n}\n}  // namespace shop\n\nint run(const lib::Box<shop::Order>& b) {\n  return total(b);\n}\n'},
+     [('run', 'calls', 'shop.total')], [],
+     source="ISO C++ [basic.lookup.argdep] (a class template specialization's associated entities include those of its template type arguments); llvm/llvm-project@87764a902a9b:clang/lib/Sema/SemaLookup.cpp addAssociatedClassesAndNamespaces (template arguments)")
+case('cpp', 'adl-inline-namespace-set', 'the associated namespace of a class in an inline namespace is the enclosing non-inline namespace: a function declared there is found',
+     CXW, {'a.cc': 'namespace lib {\ninline namespace v1 {\nclass Knob {};\n}  // namespace v1\n\nint tune(const v1::Knob& k) {\n  return 1;\n}\n}  // namespace lib\n\nnamespace other {\nint tune(int x) {\n  return 2;\n}\n}  // namespace other\n\nint run(const lib::Knob& k) {\n  return tune(k);\n}\n'},
+     [('run', 'calls', 'lib.tune')], [('run', 'calls', 'other.tune')],
+     source='ISO C++ [basic.lookup.argdep] (the associated namespaces are the innermost enclosing non-inline namespaces of the associated entities and the elements of their inline namespace sets)')
+case('cpp', 'name-before-scope-operator-ignores-variables', 'a name before `::` is looked up among namespaces, types and templates only: a variable of the same name does not hide the class',
+     CXW, {'a.cc': 'class Cfg {\n public:\n  static int Get() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Get() {\n    return 2;\n  }\n};\n\nOther Cfg;\n\nint scope() {\n  return Cfg::Get();\n}\n\nint member() {\n  return Cfg.Get();\n}\n'},
+     [('scope', 'calls', 'Cfg.Get'), ('member', 'calls', 'Other.Get')], [('scope', 'calls', 'Other.Get'), ('member', 'calls', 'Cfg.Get')],
+     source='ISO C++ [basic.lookup.qual.general] (lookup of an identifier followed by :: considers only namespaces, types, and templates whose specializations are types), [basic.lookup.general] (a type is hidden by any other entity in its scope)')
+case('cpp', 'qualified-member-call-through-an-alias', "`d.B::f()` where B is an alias of a base class names that base's member",
+     CXW, {'a.cc': 'struct Base {\n  int f() {\n    return 1;\n  }\n};\n\nusing B = Base;\n\nstruct Derived : Base {\n  int f() {\n    return 2;\n  }\n};\n\nint run(Derived& d) {\n  return d.B::f();\n}\n'},
+     [('run', 'calls', 'Base.f')], [('run', 'calls', 'Derived.f')],
+     source='ISO C++ [basic.lookup.qual.general] (the lookup context of a member-qualified name is the type of its object expression; a nested-name-specifier names a class through its alias); basic.lookup.classref in SemaCXXScopeSpec.cpp')
+case('cpp', 'injected-base-name-through-derived', '`Derived::Base x;` names the base class Base through the injected-class-name found in the derived class',
+     CXW, {'a.cc': 'struct A {\n  int f() {\n    return 1;\n  }\n};\n\nstruct Other {\n  int f() {\n    return 2;\n  }\n};\n\nstruct B : A {};\n\nint run() {\n  B::A a;\n  return a.f();\n}\n'},
+     [('run', 'calls', 'A.f')], [('run', 'calls', 'Other.f')],
+     source='ISO C++ [class.qual] (an injected-class-name found by qualified lookup in a derived class names the base: `B::A ba;` is an object of type A)')
+case('cpp', 'qualified-lookup-through-using-directives', '`B::f` finds a name that namespace B only nominates by a using-directive, transitively',
+     CXW, {'a.cc': 'namespace A {\nint f(int x) {\n  return x;\n}\n}  // namespace A\n\nnamespace B {\nusing namespace A;\n}  // namespace B\n\nnamespace C {\nusing namespace B;\n}  // namespace C\n\nint run() {\n  return C::f(1);\n}\n'},
+     [('run', 'calls', 'A.f')], [],
+     source='ISO C++ [namespace.qual] (if nothing is found, the results are those of qualified lookup in each namespace nominated by a using-directive); llvm/llvm-project@87764a902a9b:clang/lib/Sema/SemaLookup.cpp LookupQualifiedNameInUsingDirectives')
+case('cpp', 'qualified-lookup-stops-at-the-declaring-namespace', 'a using-directive of a namespace is ignored when the namespace directly declares the name',
+     CXW, {'a.cc': 'namespace Y {\nint f(float x) {\n  return 1;\n}\n}  // namespace Y\n\nnamespace A {\nusing namespace Y;\nint f(int x) {\n  return 2;\n}\n}  // namespace A\n\nint run() {\n  return A::f(1.0f);\n}\n'},
+     [('run', 'calls', 'A.f')], [('run', 'calls', 'Y.f')],
+     source='ISO C++ [namespace.qual] (S is the declarations of the namespace itself; the nominated namespaces are searched only if nothing is found); llvm/llvm-project@87764a902a9b:clang/lib/Sema/SemaLookup.cpp LookupQualifiedNameInUsingDirectives (using-directives are ignored in any namespace directly containing one or more declarations of m)')
+case('cpp', 'qualified-lookup-through-mutual-using-directives', 'each namespace is searched at most once, so two namespaces that nominate each other still give the names of both',
+     CXW, {'a.cc': 'namespace B {\nint b() {\n  return 1;\n}\n}  // namespace B\n\nnamespace A {\nusing namespace B;\nint a() {\n  return 2;\n}\n}  // namespace A\n\nnamespace B {\nusing namespace A;\n}  // namespace B\n\nint run() {\n  return A::b() + B::a();\n}\n'},
+     [('run', 'calls', 'B.b'), ('run', 'calls', 'A.a')], [],
+     source='ISO C++ [namespace.qual] (because each referenced namespace is searched at most once, A::b and B::a are well-defined); llvm/llvm-project@87764a902a9b:clang/lib/Sema/SemaLookup.cpp LookupQualifiedNameInUsingDirectives (Visited)')
+case('cpp', 'namespace-alias-looks-for-namespaces-only', 'the name in a namespace-alias-definition is looked up among namespace names only: a local class of the name is skipped',
+     CXW, {'a.cc': 'namespace util {\nint twice(int x) {\n  return 2 * x;\n}\n}  // namespace util\n\nint run() {\n  struct util {\n    static int twice(int x) {\n      return x;\n    }\n  };\n  namespace u = util;\n  return u::twice(1);\n}\n'},
+     [('run', 'calls', 'util.twice')], [('run', 'calls', 'run.util.twice')],
+     source='ISO C++ [basic.lookup.udir] (in a using-directive or namespace-alias-definition only namespace names are considered)')
+case('cpp', 'static-function-is-the-files-own', "a function declared static is internal to its file: another file's call of the name is the external one",
+     CXW, {'api.h': 'int helper();\n', 'a.cc': '#include "api.h"\n\nint helper() {\n  return 1;\n}\n', 'b.cc': 'static int helper() {\n  return 2;\n}\n\nint own() {\n  return helper();\n}\n', 'c.cc': '#include "api.h"\n\nint run() {\n  return helper();\n}\n'},
+     [('run', 'calls', 'a.cc:helper'), ('own', 'calls', 'b.cc:helper')], [('run', 'calls', 'b.cc:helper')],
+     source='ISO C++ [basic.link] (a function explicitly declared static has internal linkage; other functions of namespace scope have external linkage)')
+case('cpp', 'const-variable-has-internal-linkage', "a const variable of namespace scope has internal linkage: each file's own is the one it reads",
+     CXW, {'a.cc': 'const int kLimit = 1;\n\nint a() {\n  return kLimit;\n}\n', 'b.cc': 'const int kLimit = 2;\n\nint b() {\n  return kLimit;\n}\n'},
+     [('a', 'reads', 'a.cc:kLimit'), ('b', 'reads', 'b.cc:kLimit')], [('a', 'reads', 'b.cc:kLimit'), ('b', 'reads', 'a.cc:kLimit')],
+     source='ISO C++ [basic.link] (a non-template variable of non-volatile const-qualified type has internal linkage unless extern, inline or previously declared with external linkage)')
+case('cpp', 'selection-substatement-is-a-block-scope', 'a substatement of an `if` is a block scope even without braces: a variable declared in it is out of scope after the statement',
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nOther x;\n\nint run(bool b) {\n  if (b)\n    Repo x;\n  return x.Find();\n}\n'},
+     [('run', 'calls', 'Other.Find')], [('run', 'calls', 'Repo.Find')],
+     source='ISO C++ [stmt.select.general] (each selection-statement and each substatement of it has a block scope), [basic.scope.block]')
+case('cpp', 'if-init-variable-in-else-not-after', 'a variable declared in an `if` condition is in scope in both substatements and not after the statement',
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nOther x;\n\nint inside() {\n  if (Repo x; true) {\n    return 0;\n  } else {\n    return x.Find();\n  }\n}\n\nint after() {\n  if (Repo x; true) {\n    return 0;\n  }\n  return x.Find();\n}\n'},
+     [('inside', 'calls', 'Repo.Find'), ('after', 'calls', 'Other.Find')], [('inside', 'calls', 'Other.Find'), ('after', 'calls', 'Repo.Find')],
+     source='ISO C++ [stmt.if] (the init-statement is in the same scope as the condition), [basic.scope.block]', since='17')
+case('cpp', 'switch-init-variable-scope', 'a variable declared in a `switch` init-statement is in scope in its body and not after the statement',
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nOther x;\n\nint inside(int n) {\n  switch (Repo x; n) {\n    case 1:\n      return x.Find();\n  }\n  return 0;\n}\n\nint after(int n) {\n  switch (Repo x; n) {\n    case 1:\n      break;\n  }\n  return x.Find();\n}\n'},
+     [('inside', 'calls', 'Repo.Find'), ('after', 'calls', 'Other.Find')], [('inside', 'calls', 'Other.Find'), ('after', 'calls', 'Repo.Find')],
+     source='ISO C++ [stmt.switch] (the init-statement is in the same scope as the condition), [basic.scope.block]', since='17')
+case('cpp', 'loop-body-is-a-block-scope', 'the substatement of a loop is a block scope: a variable declared in it is out of scope after the loop',
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nOther x;\n\nint run(int n) {\n  while (n-- > 0)\n    Repo x;\n  return x.Find();\n}\n'},
+     [('run', 'calls', 'Other.Find')], [('run', 'calls', 'Repo.Find')],
+     source='ISO C++ [stmt.iter.general] (the substatement implicitly defines a block scope; after the while statement i is no longer in scope)')
+case('cpp', 'for-condition-sees-the-init-variable', 'the condition and the step of a `for` are in the scope of its init-statement variable',
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nOther x;\n\nint run() {\n  int n = 0;\n  for (Repo x; x.Find() > n; n++) {\n  }\n  return n;\n}\n'},
+     [('run', 'calls', 'Repo.Find')], [('run', 'calls', 'Other.Find')],
+     source='ISO C++ [stmt.for] (the init-statement is in the same scope as the condition)')
+case('cpp', 'range-for-begin-by-argument-dependent-lookup', 'a range-for over a class with no begin/end member calls the free begin/end found by argument-dependent lookup',
+     CXW, {'a.cc': 'namespace lib {\nclass Bag {\n public:\n  int items[3];\n};\n\nint* begin(Bag& b) {\n  return b.items;\n}\n\nint* end(Bag& b) {\n  return b.items + 3;\n}\n}  // namespace lib\n\nint run(lib::Bag& b) {\n  int n = 0;\n  for (int x : b) {\n    n += x;\n  }\n  return n;\n}\n'},
+     [('run', 'calls', 'lib.begin'), ('run', 'calls', 'lib.end')], [],
+     source='ISO C++ [stmt.ranged] (without member begin and end, begin(range) and end(range) undergo argument-dependent lookup)')
+case('cpp', 'range-for-members-begin-and-end', 'a range-for over a class that has member begin and end calls them',
+     CXW, {'a.cc': 'int begin(int x) {\n  return x;\n}\n\nclass Bag {\n public:\n  int* begin() {\n    return items;\n  }\n  int* end() {\n    return items + 3;\n  }\n  int items[3];\n};\n\nint run(Bag& b) {\n  int n = 0;\n  for (int x : b) {\n    n += x;\n  }\n  return n;\n}\n'},
+     [('run', 'calls', 'Bag.begin'), ('run', 'calls', 'Bag.end')], [('run', 'calls', 'a.cc:begin')],
+     source='ISO C++ [stmt.ranged] (if searches in the class scope for begin and end each find a declaration, range.begin() and range.end() are called)')
+case('cpp', 'use-before-local-declaration-is-outer', 'a name from an outer scope stays visible up to the locus of the declaration that hides it',
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nOther x;\n\nint run() {\n  x.Find();\n  Repo x;\n  return x.Find();\n}\n'},
+     [('run', 'calls', 'Other.Find'), ('run', 'calls', 'Repo.Find')], [],
+     source='ISO C++ [basic.scope.pdecl] (a name from an outer scope remains visible up to the locus of the declaration that hides it)')
+case('cpp', 'declaration-ambiguity-is-a-declaration', '`T(x);` is a declaration of x (a parenthesized declarator), hiding a variable x of the namespace',
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nOther x;\n\nint run() {\n  Repo(x);\n  return x.Find();\n}\n'},
+     [('run', 'calls', 'Repo.Find')], [('run', 'calls', 'Other.Find')],
+     source='ISO C++ [stmt.ambig] (a statement that can be a declaration with a function-style conversion as its leftmost subexpression is a declaration)')
+case('cpp', 'qualified-member-call-names-the-base', "`d.Base::f()` is the member of Base, not the derived class's one of the name",
+     CXW, {'a.cc': 'struct Base {\n  int f() {\n    return 1;\n  }\n};\n\nstruct Derived : Base {\n  int f() {\n    return 2;\n  }\n};\n\nint run(Derived& d) {\n  return d.Base::f();\n}\n'},
+     [('run', 'calls', 'Base.f')], [('run', 'calls', 'Derived.f')],
+     source='ISO C++ [basic.lookup.qual.general] (the lookup context of a qualified name is the class nominated by the nested-name-specifier); llvm/llvm-project@87764a902a9b:clang/lib/Sema/SemaCXXScopeSpec.cpp BuildCXXNestedNameSpecifier (basic.lookup.classref)')
+case('cpp', 'adl-ignores-using-directives', 'ADL ignores using-directives of the associated namespace',
+     CXW, {'a.cc': 'namespace lib { struct S {}; }\nnamespace other { void show(lib::S) {} }\nnamespace lib { using namespace other; }\nvoid show(lib::S) {}\nvoid run() { lib::S s; show(s); }\n'},
+     [('run', 'calls', 'show')], [('run', 'calls', 'other.show')],
+     source='basic.lookup.argdep')
+case('cpp', 'default-argument-sees-class', 'default argument names are looked up in the class first',
+     CXW, {'a.cc': 'int limit() { return 1; }\nstruct R {\n  static int limit() { return 2; }\n  int f(int n = limit());\n  static int total;\n};\nint R::f(int n) { return n; }\nint R::total = limit();\n'},
+     [('R.f', 'calls', 'R.limit'), ('R.total', 'calls', 'R.limit')], [('R.f', 'calls', 'limit'), ('R.total', 'calls', 'limit')],
+     source='basic.scope.class, basic.lookup.unqual (default arguments; initializer of a static member defined out of its class)')
+case('cpp', 'mem-initializer-member-and-parameter', 'mem-initializer-id names the member, the argument the parameter, not the global of the name',
+     CXW, {'a.cc': 'int count = 0;\nstruct R {\n  int count;\n  R(int count) : count(count) {}\n};\n'},
+     [('R.R', 'writes', 'R.count')], [('R.R', 'writes', 'count'), ('R.R', 'reads', 'count')],
+     source='basic.lookup.unqual')
+case('cpp', 'while-condition-variable-scope', 'while condition declaration is visible in the body only',
+     CXW, {'a.cc': 'struct A { int go() { return 1; } int stop() { return 0; } };\nstruct B { int go() { return 2; } int stop() { return 0; } };\nA* next() { return nullptr; }\nB* r = nullptr;\nint run() { int t = 0; while (A* r = next()) { t += r->go(); } return t + r->stop(); }\n'},
+     [('run', 'calls', 'A.go'), ('run', 'calls', 'B.stop')], [('run', 'calls', 'A.stop'), ('run', 'calls', 'B.go')],
+     source='stmt.iter.general, stmt.while')
+case('cpp', 'nested-class-sees-enclosing-static', 'nested class member body looks in the enclosing class before the namespace',
+     CXW, {'a.cc': 'int helper() { return 1; }\nstruct Outer {\n  static int helper() { return 2; }\n  struct Inner { int run() { return helper(); } };\n};\n'},
+     [('Outer.Inner.run', 'calls', 'Outer.helper')], [('Outer.Inner.run', 'calls', 'helper')],
+     source='basic.scope.class, basic.lookup.unqual')
+case('cpp', 'namespace-reopened-in-another-file', 'a namespace definition extends the namespace of its name: a second block sees what the first declared, before the global name',
+     CXW, {'lib.h': 'namespace app {\nint helper() {\n  return 1;\n}\n}  // namespace app\n', 'a.cc': '#include "lib.h"\n\nint helper() {\n  return 0;\n}\n\nnamespace app {\nint run() {\n  return helper();\n}\n}  // namespace app\n'},
+     [('app.run', 'calls', 'app.helper')], [('app.run', 'calls', 'a.cc:helper')],
+     source='ISO C++ [basic.namespace.general]; [namespace.def.general] (D extends N)')
+case('cpp', 'nested-namespace-definition', '`namespace A::B { }` is `namespace A { namespace B { } }`: the body sees the names of A',
+     CXW, {'a.cc': 'int base() {\n  return 0;\n}\n\nnamespace outer {\nint base() {\n  return 1;\n}\n}  // namespace outer\n\nnamespace outer::inner {\nint run() {\n  return base();\n}\n}  // namespace outer::inner\n'},
+     [('outer.inner.run', 'calls', 'outer.base')], [('outer.inner.run', 'calls', 'a.cc:base')],
+     source='ISO C++ [namespace.def.general]')
+case('cpp', 'nested-inline-namespace-definition', '`namespace A::inline B { }` makes B an inline namespace of A',
+     CXW, {'a.cc': 'namespace lib::inline v1 {\nint Get() {\n  return 1;\n}\n}  // namespace lib::inline v1\n\nnamespace other {\nint Get() {\n  return 2;\n}\n}  // namespace other\n\nint run() {\n  return lib::Get();\n}\n'},
+     [('run', 'calls', 'lib.v1.Get')], [('run', 'calls', 'other.Get')],
+     source='ISO C++ [namespace.def.general]')
+case('cpp', 'inline-namespace-member-seen-unqualified-from-the-namespace-around', 'a member of an inline namespace is found by unqualified lookup in the namespace around it',
+     CXW, {'a.cc': 'int Get() {\n  return 0;\n}\n\nnamespace lib {\ninline namespace v2 {\nint Get() {\n  return 2;\n}\n}  // namespace v2\n\nint Use() {\n  return Get();\n}\n}  // namespace lib\n'},
+     [('lib.Use', 'calls', 'lib.v2.Get')], [('lib.Use', 'calls', 'a.cc:Get')],
+     source='ISO C++ [namespace.def.general] (inline namespace set)')
+case('cpp', 'inline-namespace-members-are-transitive', 'the members of an inline namespace of an inline namespace are members of the outer namespace',
+     CXW, {'a.cc': 'namespace lib {\ninline namespace v2 {\ninline namespace impl {\nint Get() {\n  return 2;\n}\n}  // namespace impl\n}  // namespace v2\n}  // namespace lib\n\nint run() {\n  return lib::Get();\n}\n'},
+     [('run', 'calls', 'lib.v2.impl.Get')], [],
+     source='ISO C++ [namespace.def.general]')
+case('cpp', 'inline-namespace-reopened-without-inline', 'a namespace definition without `inline` that extends an inline namespace adds to the same inline namespace',
+     CXW, {'a.cc': 'namespace lib {\ninline namespace v2 {\nint Get() {\n  return 2;\n}\n}  // namespace v2\n}  // namespace lib\n\nnamespace lib {\nnamespace v2 {\nint More() {\n  return Get();\n}\n}  // namespace v2\n}  // namespace lib\n\nint run() {\n  return lib::More();\n}\n'},
+     [('lib.v2.More', 'calls', 'lib.v2.Get'), ('run', 'calls', 'lib.v2.More')], [],
+     source='ISO C++ [namespace.def.general]')
+case('cpp', 'unnamed-namespace-member-is-a-member-of-the-namespace-around', "a name of an unnamed namespace inside A is found as A's own (`A::helper`)",
+     CXW, {'a.cc': 'namespace A {\nnamespace {\nint helper() {\n  return 1;\n}\n}  // namespace\n}  // namespace A\n\nnamespace B {\nint helper() {\n  return 2;\n}\n}  // namespace B\n\nint run() {\n  return A::helper();\n}\n'},
+     [('run', 'calls', 'A.helper')], [('run', 'calls', 'B.helper')],
+     source='ISO C++ [namespace.unnamed] (using-directive unique; A::i)')
+case('cpp', 'namespace-alias-of-alias-and-nested', 'a namespace alias names the namespace it is bound to, also when that was named through another alias or a nested path',
+     CXW, {'a.cc': 'namespace a {\nnamespace b {\nint f() {\n  return 1;\n}\n}  // namespace b\n}  // namespace a\n\nnamespace c {\nint f() {\n  return 2;\n}\n}  // namespace c\n\nnamespace x = a::b;\nnamespace y = x;\n\nint run() {\n  return y::f();\n}\n'},
+     [('run', 'calls', 'a.b.f')], [('run', 'calls', 'c.f')],
+     source='ISO C++ [namespace.alias]')
+case('cpp', 'namespace-name-lookup-ignores-other-names', 'a namespace-name in a namespace alias or using-directive is looked up among namespace names only: a variable of that name does not hide it',
+     CXW, {'a.cc': 'namespace util {\nint twice(int x) {\n  return 2 * x;\n}\n}  // namespace util\n\nnamespace other {\nint twice(int x) {\n  return 3 * x;\n}\n}  // namespace other\n\nint run() {\n  int util = 1;\n  namespace u = util;\n  return u::twice(util);\n}\n'},
+     [('run', 'calls', 'util.twice')], [('run', 'calls', 'other.twice')],
+     source='ISO C++ [namespace.alias], [basic.lookup.udir]')
+case('cpp', 'using-directive-names-appear-in-the-nearest-common-namespace', "a using-directive's names appear in the nearest namespace holding both it and the nominated one: a name of an inner namespace hides them",
+     CXW, {'a.cc': 'namespace A {\nint helper() {\n  return 1;\n}\n}  // namespace A\n\nnamespace B {\nint helper() {\n  return 2;\n}\n\nnamespace C {\nusing namespace A;\n\nint run() {\n  return helper();\n}\n}  // namespace C\n}  // namespace B\n'},
+     [('B.C.run', 'calls', 'B.helper')], [('B.C.run', 'calls', 'A.helper')],
+     source='ISO C++ [namespace.udir] (B::i hides A::i)')
+case('cpp', 'using-directive-is-transitive', 'a using-directive also makes the names of the namespaces the nominated one nominates',
+     CXW, {'a.cc': 'namespace M {\nint helper() {\n  return 1;\n}\n}  // namespace M\n\nnamespace N {\nusing namespace M;\n}  // namespace N\n\nusing namespace N;\n\nint run() {\n  return helper();\n}\n'},
+     [('run', 'calls', 'M.helper')], [],
+     source='ISO C++ [namespace.udir]')
+case('cpp', 'using-directive-in-a-block', 'a using-directive in a function body makes the names of the namespace usable there',
+     CXW, {'a.cc': 'namespace util {\nint twice(int x) {\n  return 2 * x;\n}\n}  // namespace util\n\nnamespace other {\nint twice(int x) {\n  return 3 * x;\n}\n}  // namespace other\n\nint run() {\n  using namespace util;\n  return twice(2);\n}\n'},
+     [('run', 'calls', 'util.twice')], [('run', 'calls', 'other.twice')],
+     source='ISO C++ [namespace.udir]')
+case('cpp', 'using-directive-sees-later-additions', 'names added to a namespace after a using-directive for it can be found through the directive',
+     CXW, {'a.cc': 'namespace util {\nint first() {\n  return 1;\n}\n}  // namespace util\n\nusing namespace util;\n\nnamespace util {\nint later() {\n  return 2;\n}\n}  // namespace util\n\nint run() {\n  return later();\n}\n'},
+     [('run', 'calls', 'util.later')], [],
+     source='ISO C++ [namespace.udir]')
+case('cpp', 'using-declaration-ignores-later-overloads', "a using-declaration names the overloads found where it is written: one added to the namespace afterwards is not called through it, one added before a block's own using-declaration is",
+     CXW, {'a.cc': "namespace A {\nint f(int x) {\n  return x;\n}\n}  // namespace A\n\nusing A::f;\n\nnamespace A {\nint f(char c) {\n  return 1;\n}\n}  // namespace A\n\nint foo() {\n  return f('a');\n}\n\nint bar() {\n  using A::f;\n  return f('a');\n}\n"},
+     [('foo', 'calls', 'a.cc:A.f@2'), ('bar', 'calls', 'a.cc:A.f@10')], [('foo', 'calls', 'a.cc:A.f@10'), ('bar', 'calls', 'a.cc:A.f@2')],
+     source='ISO C++ [namespace.udecl] (example A::f)')
+case('cpp', 'derived-declaration-hides-the-using-declared-base-member', 'a derived function of the signature of a using-declared base member hides it; one of another signature does not',
+     CXW, {'a.cc': 'class B {\n public:\n  int h(int x) {\n    return x;\n  }\n  int g(int x) {\n    return x;\n  }\n};\n\nclass D : public B {\n public:\n  using B::h;\n  int h(int x) {\n    return 2;\n  }\n  using B::g;\n  int g(char c) {\n    return 3;\n  }\n};\n\nint Use(D* p) {\n  return p->h(1) + p->g(1);\n}\n'},
+     [('Use', 'calls', 'D.h'), ('Use', 'calls', 'B.g')], [('Use', 'calls', 'B.h'), ('Use', 'calls', 'D.g')],
+     source='ISO C++ [namespace.udecl] (the set does not include base functions that correspond to a function of C)')
+case('cpp', 'using-declaration-of-an-enumerator-in-a-class', 'a using-declaration in a class can name an enumerator: the bare name is then the enumerator',
+     CXW, {'a.cc': 'enum class Button { Up, Down };\n\nint Up = 7;\n\nstruct S {\n  using Button::Up;\n  int Run() {\n    return Up == Up;\n  }\n};\n'},
+     [('S.Run', 'reads', 'Button.Up')], [('S.Run', 'reads', 'a.cc:Up')],
+     source='ISO C++ [namespace.udecl]')
+case('cpp', 'using-declaration-in-a-namespace-is-found-by-qualified-name', '`ns::f` finds a function the namespace brings in with a using-declaration',
+     CXW, {'a.cc': 'namespace impl {\nint f() {\n  return 1;\n}\n}  // namespace impl\n\nnamespace other {\nint f() {\n  return 2;\n}\n}  // namespace other\n\nnamespace api {\nusing impl::f;\n}  // namespace api\n\nint run() {\n  return api::f();\n}\n'},
+     [('run', 'calls', 'impl.f')], [('run', 'calls', 'other.f')],
+     source='ISO C++ [namespace.udecl]')
+case('cpp', 'block-using-declaration-hides-the-outer-function', 'a using-declaration in a block declares the name there, so the function of the name outside is not considered',
+     CXW, {'a.cc': 'int twice(int x) {\n  return 3 * x;\n}\n\nnamespace util {\nint twice(int x) {\n  return 2 * x;\n}\n}  // namespace util\n\nint run() {\n  using util::twice;\n  return twice(2);\n}\n'},
+     [('run', 'calls', 'util.twice')], [('run', 'calls', 'a.cc:twice')],
+     source='ISO C++ [namespace.udecl]; clang SemaDeclCXX.cpp ActOnUsingDeclaration')
+case('cpp', 'inherited-constructor-is-selected-by-the-using-declaration', "`using Base::Base;` makes Base's constructors the derived class's: `Derived d(1)` runs Base's constructor taking an int, not the other base's",
+     CXW, {'a.cc': 'class Base {\n public:\n  explicit Base(int x) {}\n};\n\nclass Other {\n public:\n  Other() {}\n  explicit Other(int x) {}\n};\n\nclass Derived : public Base, public Other {\n public:\n  using Base::Base;\n};\n\nint run() {\n  Derived d(1);\n  return 0;\n}\n'},
+     [('run', 'calls', 'Base.Base')], [('run', 'calls', 'a.cc:Other.Other@9')],
+     source='ISO C++ [namespace.udecl]')
+case('cpp', 'alias-declaration-in-a-block-hides-the-class', 'the name an alias-declaration introduces hides the outer class of that name in its block',
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nint run() {\n  using Repo = Other;\n  Repo r;\n  return r.Find();\n}\n'},
+     [('run', 'calls', 'Other.Find')], [('run', 'calls', 'Repo.Find')],
+     source='ISO C++ [dcl.typedef]')
+case('cpp', 'member-type-alias', 'a typedef or alias declared in a class names its type for the members and, qualified, outside',
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nclass Box {\n public:\n  typedef Other value_type;\n  using other_type = Repo;\n  int Get() {\n    value_type v;\n    return v.Find();\n  }\n};\n\nint run() {\n  Box::other_type r;\n  return r.Find();\n}\n'},
+     [('Box.Get', 'calls', 'Other.Find'), ('run', 'calls', 'Repo.Find')], [('Box.Get', 'calls', 'Repo.Find'), ('run', 'calls', 'Other.Find')],
+     source='ISO C++ [dcl.typedef]; [class.mem]')
+case('cpp', 'typedef-of-an-unnamed-struct', '`typedef struct { ... } Name;` makes Name the type: its fields have the types written',
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\ntypedef struct {\n  Repo repo;\n  Other other;\n} Holder;\n\nint run(Holder& h) {\n  return h.repo.Find();\n}\n'},
+     [('run', 'calls', 'Repo.Find')], [('run', 'calls', 'Other.Find')],
+     source='ISO C++ [dcl.typedef]')
+case('cpp', 'qualified-type-name', '`ns::T x;` is the class T of that namespace, not the one of another namespace or the global one',
+     CXW, {'a.cc': 'namespace a {\nclass Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n}  // namespace a\n\nnamespace b {\nclass Repo {\n public:\n  int Find() {\n    return 2;\n  }\n};\n}  // namespace b\n\nint run() {\n  b::Repo r;\n  return r.Find();\n}\n'},
+     [('run', 'calls', 'b.Repo.Find')], [('run', 'calls', 'a.Repo.Find')],
+     source='ISO C++ [dcl.type.simple]')
+case('cpp', 'elaborated-specifier-sees-the-class-behind-a-variable', '`class T x;` names the class T even where a variable of the name T hides it',
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nint run() {\n  int Repo = 1;\n  class Repo r;\n  return r.Find() + Repo;\n}\n'},
+     [('run', 'calls', 'Repo.Find')], [('run', 'calls', 'Other.Find')],
+     source='ISO C++ [dcl.type.elab], [basic.lookup.elab]; clang SemaDecl.cpp ActOnTag')
+case('cpp', 'decltype-of-a-variable', "`decltype(x) y;` declares y with x's type",
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nint run() {\n  Repo r;\n  decltype(r) s;\n  return s.Find();\n}\n'},
+     [('run', 'calls', 'Repo.Find')], [('run', 'calls', 'Other.Find')],
+     source='ISO C++ [dcl.type.decltype]')
+case('cpp', 'decltype-of-a-call', '`decltype(f())` is the declared result type of f',
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nRepo make() {\n  return Repo();\n}\n\nint run() {\n  decltype(make()) s;\n  return s.Find();\n}\n'},
+     [('run', 'calls', 'Repo.Find')], [('run', 'calls', 'Other.Find')],
+     source='ISO C++ [dcl.type.decltype]')
+case('cpp', 'deduced-return-type', 'a function declared `auto` has the type of what it returns',
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nauto make() {\n  return Repo();\n}\n\nint run() {\n  auto r = make();\n  return r.Find();\n}\n'},
+     [('run', 'calls', 'Repo.Find')], [('run', 'calls', 'Other.Find')],
+     source='ISO C++ [dcl.spec.auto.general]')
+case('cpp', 'auto-with-several-declarators', 'every declarator of an `auto` declaration has the type its own initializer gives',
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nint run() {\n  auto a = Repo(), *b = &a;\n  return b->Find();\n}\n'},
+     [('run', 'calls', 'Repo.Find')], [('run', 'calls', 'Other.Find')],
+     source='ISO C++ [dcl.spec.auto.general]')
+case('cpp', 'auto-copies-a-variables-type', '`auto s = r;` gives s the type of r',
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nint run() {\n  Repo r;\n  auto s = r;\n  auto* p = &r;\n  return s.Find() + p->Find();\n}\n'},
+     [('run', 'calls', 'Repo.Find')], [('run', 'calls', 'Other.Find')],
+     source='ISO C++ [dcl.type.auto.deduct]')
+case('cpp', 'vexing-parse-with-a-type-declares-a-function', '`T x(U());` where U is a class declares a function x, so U is not constructed there',
+     CXW, {'a.cc': 'class Seed {\n public:\n  Seed() {}\n};\n\nclass Random {\n public:\n  explicit Random(Seed (*s)()) {}\n  int Next() {\n    return 1;\n  }\n};\n\nint run() {\n  Random rnd(Seed());\n  return 0;\n}\n'},
+     [('run', 'references', 'Seed')], [('run', 'calls', 'Seed'), ('run', 'calls', 'Random')],
+     source='ISO C++ [dcl.ambig.res]')
+case('cpp', 'out-of-class-body-sees-the-class-before-the-namespace', 'in the body of `T::f` the class T is searched before the namespace the definition is in',
+     CXW, {'a.cc': 'int Helper() {\n  return 1;\n}\n\nclass A {\n public:\n  int Helper();\n  int Run();\n};\n\nint A::Helper() {\n  return 2;\n}\n\nint A::Run() {\n  return Helper();\n}\n'},
+     [('A.Run', 'calls', 'A.Helper')], [('A.Run', 'calls', 'a.cc:Helper')],
+     source='ISO C++ [dcl.meaning.general], [basic.lookup.unqual] (after the declarator-id)')
+case('cpp', 'out-of-class-parameter-type-is-the-classs', 'after the `A::` of a declarator-id, names in the parameters are looked up in A first',
+     CXW, {'a.cc': 'class Item {\n public:\n  int Size() {\n    return 1;\n  }\n};\n\nclass A {\n public:\n  class Item {\n   public:\n    int Size() {\n      return 2;\n    }\n  };\n  int Take(Item i);\n};\n\nint A::Take(Item i) {\n  return i.Size();\n}\n'},
+     [('A.Take', 'calls', 'A.Item.Size')], [('A.Take', 'calls', 'a.cc:Item.Size')],
+     source='ISO C++ [dcl.meaning.general]; [basic.lookup.unqual]')
+case('cpp', 'namespace-member-defined-in-an-enclosing-namespace', '`void V::f()` written in the namespace around V defines V::f: calls of V::f reach that definition, not the f of an unrelated global V',
+     CXW, {'other.cc': 'namespace V {\nint f() {\n  return 2;\n}\n}  // namespace V\n', 'a.cc': 'namespace Q {\nnamespace V {\nint f();\n}  // namespace V\n\nint V::f() {\n  return 1;\n}\n\nint run() {\n  return V::f();\n}\n}  // namespace Q\n'},
+     [('Q.run', 'calls', 'a.cc:Q.V.f')], [('Q.run', 'calls', 'other.cc:V.f')],
+     source='ISO C++ [dcl.meaning.general] (example Q, V)')
+case('cpp', 'block-scope-declaration-names-the-namespace-member', 'a function declared in a block is a member of the innermost enclosing namespace: the call reaches it, not the global function of the name',
+     CXW, {'a.cc': 'int helper() {\n  return 0;\n}\n\nnamespace app {\nint run() {\n  int helper();\n  return helper();\n}\n\nint helper() {\n  return 1;\n}\n}  // namespace app\n'},
+     [('app.run', 'calls', 'app.helper')], [('app.run', 'calls', 'a.cc:helper')],
+     source='ISO C++ [dcl.meaning.general] (example X::q)')
+case('cpp', 'friend-defined-in-a-class-is-found-through-its-argument', 'a friend function defined in a class binds no name in the namespace: it is found by argument-dependent lookup, beside a function of the same name taking another type',
+     CXW, {'a.cc': 'int peek(int x) {\n  return x;\n}\n\nclass Box {\n public:\n  friend int peek(const Box& b) {\n    return 1;\n  }\n};\n\nint run(const Box& b) {\n  return peek(b);\n}\n'},
+     [('run', 'calls', 'a.cc:peek@7')], [('run', 'calls', 'a.cc:peek@1')],
+     source='ISO C++ [dcl.meaning.general], [class.friend], [basic.lookup.argdep]')
+case('cpp', 'out-of-line-member-definition-introduces-no-name', "a definition `int A::f()` outside its class does not introduce f into the namespace: a bare f there is still the namespace's own",
+     CXW, {'a.cc': 'int f() {\n  return 0;\n}\n\nclass A {\n public:\n  int f();\n};\n\nint A::f() {\n  return 1;\n}\n\nint run() {\n  return f();\n}\n'},
+     [('run', 'calls', 'a.cc:f')], [('run', 'calls', 'A.f')],
+     source='clang SemaDecl.cpp PushOnScopeChains')
+case('cpp', 'overload-by-pointee-constness', '`f(const char*)` and `f(char*)` are two functions: an argument of type const char* picks the first',
+     CXW, {'a.cc': 'int f(char* p) {\n  return 1;\n}\n\nint f(const char* p) {\n  return 2;\n}\n\nint run(const char* s) {\n  return f(s);\n}\n'},
+     [('run', 'calls', 'a.cc:f@5')], [('run', 'calls', 'a.cc:f@1')],
+     source='ISO C++ [dcl.fct]')
+case('cpp', 'array-parameter-is-the-pointer-parameter', '`f(char p[])` declares the function `f(char*)`: a later definition written with the array form defines the declared function, beside an overload on const char*',
+     CXW, {'a.h': 'int f(char* p);\n', 'a.cc': '#include "a.h"\n\nint f(const char* p) {\n  return 2;\n}\n\nint f(char p[]) {\n  return 1;\n}\n\nint run(char* s) {\n  return f(s);\n}\n'},
+     [('run', 'calls', 'a.cc:f@7')], [('run', 'calls', 'a.cc:f@3')],
+     source='ISO C++ [dcl.fct]')
+case('cpp', 'default-arguments-make-fewer-arguments-viable', 'a function with defaults takes the calls that leave them out',
+     CXW, {'a.cc': 'int send(int a, int b = 2) {\n  return a + b;\n}\n\nint send(int a, int b, int c) {\n  return a + b + c;\n}\n\nint run() {\n  return send(1);\n}\n'},
+     [('run', 'calls', 'a.cc:send@1')], [('run', 'calls', 'a.cc:send@5')],
+     source='ISO C++ [dcl.fct.default]')
+case('cpp', 'default-argument-added-by-a-later-declaration', 'defaults added by a later declaration of the function count for calls after it',
+     CXW, {'a.cc': 'int send(int a, int b);\n\nint send(int a, int b = 2) {\n  return a + b;\n}\n\nint send(int a, int b, int c) {\n  return a + b + c;\n}\n\nint run() {\n  return send(1);\n}\n'},
+     [('run', 'calls', 'a.cc:send@3')], [('run', 'calls', 'a.cc:send@7')],
+     source='ISO C++ [dcl.fct.default]')
+case('cpp', 'default-argument-names-are-the-declarations', 'the names in a default argument are looked up where it is written, not at the call',
+     CXW, {'a.cc': 'int helper() {\n  return 1;\n}\n\nint make(int x = helper()) {\n  return x;\n}\n\nnamespace app {\nint helper() {\n  return 2;\n}\n\nint run() {\n  return make();\n}\n}  // namespace app\n'},
+     [('make', 'calls', 'a.cc:helper')], [('make', 'calls', 'app.helper'), ('app.run', 'calls', 'app.helper')],
+     source='ISO C++ [dcl.fct.default] (default argument f(::a))')
+case('cpp', 'default-argument-sees-members-declared-later', 'a default argument is a complete-class context: it sees every member of the class',
+     CXW, {'a.cc': 'int Later() {\n  return 0;\n}\n\nclass A {\n public:\n  int Take(int x = Later()) {\n    return x;\n  }\n  static int Later() {\n    return 2;\n  }\n};\n'},
+     [('A.Take', 'calls', 'A.Later')], [('A.Take', 'calls', 'a.cc:Later')],
+     source='ISO C++ [dcl.fct.default]')
+case('cpp', 'parameter-hides-the-field', 'a parameter or local of the name of a field hides the field in the body',
+     CXW, {'a.cc': 'class A {\n public:\n  int count = 0;\n  int Set(int count) {\n    return count + 1;\n  }\n  int Get() {\n    return count;\n  }\n};\n'},
+     [('A.Get', 'reads', 'A.count')], [('A.Set', 'reads', 'A.count')],
+     source='ISO C++ [dcl.fct.default]; clang SemaDecl.cpp CheckShadow')
+case('cpp', 'structured-binding-of-a-struct', 'the names of a structured binding are the members of the struct in order, with their types',
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nstruct Pair {\n  Repo first;\n  Other second;\n};\n\nPair make() {\n  return Pair();\n}\n\nint run() {\n  auto [r, o] = make();\n  return r.Find() + o.Find();\n}\n'},
+     [('run', 'calls', 'Repo.Find'), ('run', 'calls', 'Other.Find')], [],
+     source='ISO C++ [dcl.struct.bind]')
+case('cpp', 'unscoped-enumerator-is-in-the-enclosing-scope', "an unscoped enumerator's name is bound in the scope around the enum; a scoped one's is not",
+     CXW, {'a.cc': 'enum class Light { Red, Blue };\n\nenum Color { Red, Green };\n\nint run() {\n  return Red;\n}\n'},
+     [('run', 'reads', 'Color.Red')], [('run', 'reads', 'Light.Red')],
+     source='ISO C++ [dcl.enum] (a = high; // error: high not in scope)')
+case('cpp', 'scoped-enumerator-by-qualified-name', '`E::x` is the enumerator x of E, not that of another enum',
+     CXW, {'a.cc': 'enum Color { Red, Green };\n\nenum class Light { Red, Blue };\n\nint run() {\n  return static_cast<int>(Light::Red);\n}\n'},
+     [('run', 'reads', 'Light.Red')], [('run', 'reads', 'Color.Red')],
+     source='ISO C++ [dcl.enum]')
+case('cpp', 'enumerator-of-a-class-member-enum', 'an enumerator of an enum written in a class is a member: a member function and `A::x` find it before a global of the name',
+     CXW, {'a.cc': 'int On = 0;\n\nclass A {\n public:\n  enum State { On, Off };\n  int Run() {\n    return On;\n  }\n};\n\nint use() {\n  return A::Off;\n}\n'},
+     [('A.Run', 'reads', 'A.State.On'), ('use', 'reads', 'A.State.Off')], [('A.Run', 'reads', 'a.cc:On')],
+     source='ISO C++ [dcl.enum]; clang SemaDecl.cpp ActOnEnumConstant (getNonFieldDeclScope)')
+case('cpp', 'using-enum-declaration', "`using enum E;` makes E's enumerators usable unqualified in its scope, before a global of the name",
+     CXW, {'a.cc': 'enum class Fruit { Orange, Apple };\n\nint Orange = 5;\n\nint run() {\n  using enum Fruit;\n  return static_cast<int>(Orange);\n}\n'},
+     [('run', 'reads', 'Fruit.Orange')], [('run', 'reads', 'a.cc:Orange')],
+     source='ISO C++ [enum.udecl]', since='20')
+case('cpp', 'linkage-specification-establishes-no-scope', 'the declarations of an `extern "C" { }` block belong to the namespace around it',
+     CXW, {'a.cc': 'namespace app {\nextern "C" {\nint cfn() {\n  return 1;\n}\n}\n}  // namespace app\n\nnamespace other {\nint cfn() {\n  return 2;\n}\n}  // namespace other\n\nint run() {\n  return app::cfn();\n}\n'},
+     [('run', 'calls', 'app.cfn')], [('run', 'calls', 'other.cfn')],
+     source='ISO C++ [dcl.link]')
+case('cpp', 'c-linkage-functions-of-different-namespaces-are-one', 'two declarations of a C-linkage function of one name declare the same function whatever their namespaces',
+     CXW, {'a.cc': 'namespace A {\nextern "C" int f();\n}  // namespace A\n\nnamespace B {\nextern "C" int f();\n}  // namespace B\n\nint A::f() {\n  return 98;\n}\n\nint run() {\n  return B::f();\n}\n'},
+     [('run', 'calls', 'A.f')], [],
+     source='ISO C++ [dcl.link] (A::f and B::f)')
+case('cpp', 'extern-variable-names-the-external-definition', "`extern int x;` declares the variable defined with external linkage elsewhere, not another file's static variable of the name",
+     CXW, {'counter.h': 'extern int counter;\n', 'b.cc': '#include "counter.h"\n\nint counter = 0;\n', 'c.cc': 'static int counter = 5;\n\nint other() {\n  return counter;\n}\n', 'a.cc': '#include "counter.h"\n\nint run() {\n  return counter;\n}\n'},
+     [('run', 'reads', 'b.cc:counter')], [('run', 'reads', 'c.cc:counter')],
+     source='ISO C++ [dcl.stc], [basic.link]')
+case('cpp', 'local-class-hides-the-global-class', 'a class declared in a function hides a class of its name outside it, for the rest of the block',
+     CXW, {'item.h': 'class Item {\n public:\n  int Find() {\n    return 1;\n  }\n};\n', 'a.cc': '#include "item.h"\n\nint run() {\n  struct Item {\n    int Find() {\n      return 2;\n    }\n  };\n  Item i;\n  return i.Find();\n}\n'},
+     [('run', 'calls', 'a.cc:run.Item.Find')], [('run', 'calls', 'item.h:Item.Find')],
+     source='clang SemaDecl.cpp ActOnTag / PushOnScopeChains')
+case('cpp', 'anonymous-union-member-is-the-classs', 'the members of an anonymous union are members of the class around it',
+     CXW, {'a.cc': 'int whole = 0;\n\nstruct Cell {\n  union {\n    int whole;\n    float part;\n  };\n  int Run() {\n    return whole;\n  }\n};\n'},
+     [('Cell.Run', 'reads', 'Cell.whole')], [('Cell.Run', 'reads', 'a.cc:whole')],
+     source='clang SemaDecl.cpp BuildAnonymousStructOrUnion; ISO C++ [class.union.anon]')
+case('cpp', 'cpp-trailing-return-type-sees-class-scope', 'a trailing return type after `A::f` is looked up in A first',
+     CXW, {'a.cc': 'struct Inner { int n; };\nstruct A {\n  struct Inner { int k; };\n  auto get() -> Inner;\n};\nauto A::get() -> Inner { Inner r; r.k = 1; return r; }\nint main() { A a; a.get(); }\n'},
+     [('A.get', 'references', 'A.Inner')], [('A.get', 'references', 'Inner')],
+     source='[dcl.meaning.general] / [basic.lookup.unqual]')
+case('cpp', 'cpp-using-declaration-base-data-member', "`using Base::x;` in a derived class: x in its member is Base's field, not the global x",
+     CXW, {'a.cc': 'struct Base { int x; };\nint x;\nstruct D : Base {\n  using Base::x;\n  int get() { return x; }\n};\nint main() { D d; return d.get(); }\n'},
+     [('D.get', 'reads', 'Base.x')], [('D.get', 'reads', 'x')],
+     source='[namespace.udecl]')
+case('cpp', 'cpp-elaborated-type-ignores-function-of-name', 'an elaborated-type-specifier looks up only types: a function of the same name does not hide the class, and a plain call stat() is the function',
+     CXW, {'a.cc': 'int stat() { return 0; }\nstruct stat { int sz; };\nint use() { struct stat s; s.sz = 1; return stat() + s.sz; }\nint main() { return use(); }\n'},
+     [('use', 'references', 'stat'), ('use', 'calls', 'a.cc:stat@1')], [],
+     source='[dcl.type.elab]')
+case('cpp', 'elaborated-type-specifier-names-the-class', '`struct Item*` names the class where a function Item hides it; `Item(p)` calls the function',
+     CXW, {'a.cc': 'struct Item {\n  int a;\n};\n\nint Item(struct Item* p) {\n  return p->a;\n}\n\nint Run(struct Item* p) {\n  return Item(p);\n}\n'},
+     [('Run', 'calls', 'a.cc:Item@5'), ('Run', 'references', 'a.cc:Item@1')], [('Run', 'calls', 'a.cc:Item@1')],
+     source='ISO C++ [class.name] (elaborated-type-specifier, [basic.lookup.elab]); clang SemaLookup LookupTagName')
+case('cpp', 'class-enumerator-is-a-member', "an enumerator of an enum declared in a class is found as the class's member before a global enumerator of the name",
+     CXW, {'a.cc': 'enum Other { Red = 9 };\n\nstruct X {\n  enum Color { Red, Green };\n  int f() {\n    return Red;\n  }\n};\n'},
+     [('X.f', 'reads', 'X.Color.Red')], [('X.f', 'reads', 'Other.Red')],
+     source='ISO C++ [class.mem.general] (enumerators of an unscoped enumeration are members); clang SemaLookup LookupName')
+case('cpp', 'default-member-initializer-sees-later-member', "a default member initializer names a member function declared later in the class, not the namespace's function of that name",
+     CXW, {'a.cc': 'int Later() {\n  return 0;\n}\n\nstruct S {\n  int a = Later();\n  int Later() {\n    return 1;\n  }\n};\n'},
+     [('S', 'calls', 'S.Later')], [('S', 'calls', 'a.cc:Later')],
+     source='ISO C++ [class.mem.general] (complete-class context)')
+case('cpp', 'nested-class-body-sees-later-enclosing-member', "a nested class's function body finds a static member of the enclosing class declared after the nested class, before a namespace function",
+     CXW, {'a.cc': 'int Make() {\n  return 0;\n}\n\nstruct Outer {\n  struct Inner {\n    int f() {\n      return Make();\n    }\n  };\n  static int Make() {\n    return 1;\n  }\n};\n'},
+     [('Outer.Inner.f', 'calls', 'Outer.Make')], [('Outer.Inner.f', 'calls', 'a.cc:Make')],
+     source='ISO C++ [class.mem.general] (complete-class context of a nested class)')
+case('cpp', 'out-of-class-default-argument-is-in-class-scope', 'in `int X::f(int t = count)` the default argument is X::count, not the global count',
+     CXW, {'a.cc': 'int count = 0;\n\nstruct X {\n  static int count;\n  int f(int t);\n};\n\nint X::count = 0;\n\nint X::f(int t = count) {\n  return t;\n}\n'},
+     [('X.f', 'reads', 'X.count')], [('X.f', 'reads', 'a.cc:count')],
+     source='ISO C++ [class.mfct] (the definition of X::f inhabits the global scope but is in the scope of X)')
+case('cpp', 'out-of-class-parameter-type-is-the-member-type', 'in `int X::f(T t)` the type T is X::T',
+     CXW, {'a.cc': 'struct T {\n  int a;\n};\n\nstruct X {\n  typedef int T;\n  int f(T t);\n};\n\nint X::f(T t) {\n  return t;\n}\n'},
+     [('X.f', 'references', 'X.T')], [('X.f', 'references', 'a.cc:T')],
+     source='ISO C++ [class.mfct]; clang SemaDeclCXX ActOnCXXEnterDeclaratorScope')
+case('cpp', 'conversion-function-named-explicitly', "`a.operator int()` calls the conversion function of a's class, not another class's",
+     CXW, {'a.cc': 'struct X {\n  operator int() {\n    return 1;\n  }\n};\n\nstruct Y {\n  operator int() {\n    return 2;\n  }\n};\n\nint Run(X& a) {\n  return a.operator int();\n}\n'},
+     [('Run', 'calls', 'X.operator int')], [('Run', 'calls', 'Y.operator int')],
+     source='ISO C++ [class.conv.fct]; clang SemaExprMember LookupMemberExprInRecord')
+case('cpp', 'static-member-called-through-an-expression', "`g().reschedule()` calls g and the static member of g's result type, not a function reschedule of the namespace",
+     CXW, {'a.cc': 'int reschedule() {\n  return 0;\n}\n\nstruct process {\n  static int reschedule() {\n    return 1;\n  }\n};\n\nprocess& g();\n\nint Run() {\n  return g().reschedule();\n}\n'},
+     [('Run', 'calls', 'process.reschedule'), ('Run', 'calls', 'g')], [('Run', 'calls', 'a.cc:reschedule')],
+     source='ISO C++ [class.static.general]')
+case('cpp', 'static-data-initializer-is-in-class-scope', 'the initializer of `process::run_chain` reads process::running, not the global running',
+     CXW, {'a.cc': 'int running = 0;\n\nstruct process {\n  static int running;\n  static int run_chain;\n};\n\nint process::running = 1;\nint process::run_chain = running;\n'},
+     [('a.cc', 'reads', 'process.running')], [('a.cc', 'reads', 'a.cc:running')],
+     source='ISO C++ [class.static.data] (the initializer is in the scope of its class)')
+case('cpp', 'nested-class-out-of-class-body-sees-enclosing-static', 'in `void Outer::Inner::f` defined outside, `s` is Outer::s, not the global s',
+     CXW, {'a.cc': 'int s = 0;\n\nstruct Outer {\n  static int s;\n  struct Inner {\n    void f(int i);\n  };\n};\n\nint Outer::s = 0;\n\nvoid Outer::Inner::f(int i) {\n  s = i;\n}\n'},
+     [('Outer.Inner.f', 'writes', 'Outer.s')], [('Outer.Inner.f', 'writes', 'a.cc:s')],
+     source='ISO C++ [class.nest], [basic.lookup.unqual] (a name after the declarator-id of a member is looked up in the scope of its class and the classes around it)')
+case('cpp', 'nested-class-defined-outside-its-class', 'a nested class defined as `class E::I2` has the qualified name E.I2 and its member is found through `E::I2 i; i.m()`',
+     CXW, {'a.cc': 'class E {\n  class I1;\n  class I2;\n  class I1 {};\n\n public:\n  static int run();\n};\n\nclass E::I2 {\n public:\n  int m() {\n    return 1;\n  }\n};\n\nint E::run() {\n  E::I2 i;\n  return i.m();\n}\n'},
+     [('E.run', 'calls', 'E.I2.m')], [],
+     source='ISO C++ [class.nest]')
+case('cpp', 'anonymous-union-member-is-the-classs', "`i` in a member of a class with an anonymous union holding `int i` is the class's i, not the global i",
+     CXW, {'a.cc': 'int i = 0;\n\nstruct Value {\n  union {\n    int i;\n    float f;\n  };\n  int get() {\n    return i;\n  }\n};\n'},
+     [('Value.get', 'reads', 'Value.i')], [('Value.get', 'reads', 'a.cc:i')],
+     source='ISO C++ [class.union.anon]; clang SemaExprMember BuildAnonymousStructUnionMemberReference')
+case('cpp', 'local-class-body-sees-namespace-names-through-its-function', "a member of a local class calls the namespace's function and its `s` is the function's static local, not the global s",
+     CXW, {'a.cc': 'int s = 0;\n\nint helper() {\n  return 1;\n}\n\nint f() {\n  static int s;\n  struct Local {\n    int h() {\n      return s + helper();\n    }\n  };\n  return Local().h();\n}\n'},
+     [('f.Local.h', 'calls', 'helper')], [('f.Local.h', 'reads', 'a.cc:s')],
+     source='ISO C++ [class.local], [basic.lookup.unqual]')
+case('cpp', 'local-class-hides-global-class', "`R r; r.g()` in a function that declares its own struct R is the local class's g",
+     CXW, {'a.cc': 'struct R {\n  int g();\n};\n\nint f() {\n  struct R {\n    int g() {\n      return 1;\n    }\n  };\n  R r;\n  return r.g();\n}\n'},
+     [('f', 'calls', 'f.R.g')], [('f', 'calls', 'R.g')],
+     source='ISO C++ [class.local], [class.name]')
+case('cpp', 'base-name-lookup-is-type-only', '`struct D : Base` in a namespace that has a function Base inherits the global class Base',
+     CXW, {'a.cc': 'struct Base {\n  int v;\n};\n\nnamespace n {\nint Base() {\n  return 1;\n}\n\nstruct D : Base {\n  int get() {\n    return v;\n  }\n};\n}  // namespace n\n'},
+     [('n.D', 'inherits', 'Base'), ('n.D.get', 'reads', 'Base.v')], [('n.D', 'inherits', 'n.Base')],
+     source='ISO C++ [class.derived.general]; clang SemaDeclSpec/SemaDeclCXX ActOnBaseSpecifier (lookup of tag/type names only)')
+case('cpp', 'qualified-call-bypasses-override', "`B::f()` in `D::f` calls B's f, not D's own",
+     CXW, {'a.cc': 'class B {\n public:\n  virtual int f() {\n    return 1;\n  }\n};\n\nclass D : public B {\n public:\n  int f() {\n    return B::f() + 1;\n  }\n};\n'},
+     [('D.f', 'calls', 'B.f')], [('D.f', 'calls', 'D.f')],
+     source='ISO C++ [class.derived.general], [class.virtual] (explicit qualification suppresses the virtual call mechanism)')
+case('cpp', 'qualified-member-picks-the-subobject', "`A::val = B::val` writes A's val and reads B's val",
+     CXW, {'a.cc': 'class A {\n public:\n  int val;\n};\n\nclass B {\n public:\n  int val;\n};\n\nclass C : public A, public B {\n public:\n  void f() {\n    A::val = B::val;\n  }\n};\n'},
+     [('C.f', 'writes', 'A.val'), ('C.f', 'reads', 'B.val')], [('C.f', 'writes', 'B.val'), ('C.f', 'reads', 'A.val')],
+     source='ISO C++ [class.mi]')
+case('cpp', 'static-through-two-bases', '`n = 1` in a class derived twice from L is L::n, not the global n',
+     CXW, {'a.cc': 'int n = 0;\n\nclass L {\n public:\n  static int n;\n};\n\nint L::n = 0;\n\nclass A : public L {};\nclass B : public L {};\n\nclass C : public A, public B {\n public:\n  void f() {\n    n = 1;\n  }\n};\n'},
+     [('C.f', 'writes', 'L.n')], [('C.f', 'writes', 'a.cc:n')],
+     source='ISO C++ [class.mi]; clang SemaLookup CXXRecordDecl::lookupInBases / LookupResult::resolveKind')
+case('cpp', 'override-matches-the-signature-not-the-visible-name', 'D2::f() overrides B::f(); D::f(int), which hides it, does not',
+     CXW, {'a.cc': 'struct B {\n  virtual int f() {\n    return 1;\n  }\n};\n\nstruct D : B {\n  int f(int n) {\n    return n;\n  }\n};\n\nstruct D2 : D {\n  int f() {\n    return 2;\n  }\n};\n'},
+     [('B.f', 'dispatches_to', 'D2.f')], [('B.f', 'dispatches_to', 'D.f')],
+     source='ISO C++ [class.virtual]')
+case('cpp', 'hidden-friend-found-by-adl', '`peek(x)` with a class X that defines `friend int peek(X)` calls the friend, not the global `peek(long)`',
+     CXW, {'a.cc': 'struct X {\n  friend int peek(X x) {\n    return 1;\n  }\n};\n\nint peek(long n) {\n  return 2;\n}\n\nint Run(X x) {\n  return peek(x);\n}\n'},
+     [('Run', 'calls', 'X.peek')], [('Run', 'calls', 'a.cc:peek')],
+     source='ISO C++ [class.friend], [basic.lookup.argdep]')
+case('cpp', 'mem-initializer-names-the-member', '`Box() : count(1)` initializes Box::count, not the global count',
+     CXW, {'a.cc': 'int count = 0;\n\nclass Box {\n public:\n  Box() : count(1) {\n  }\n  int Get() {\n    return count;\n  }\n\n private:\n  int count;\n};\n'},
+     [('Box.Box', 'writes', 'Box.count')], [('Box.Box', 'writes', 'a.cc:count')],
+     source='ISO C++ [class.base.init]; clang SemaDeclCXX BuildMemInitializer / tryLookupCtorInitMemberDecl')
+case('cpp', 'mem-initializer-base-by-typedef', "`C() : GlobalA()` calls the constructor of A, the class the typedef names, not of C's other base",
+     CXW, {'a.cc': 'class A {\n public:\n  A() {\n  }\n};\n\ntypedef A GlobalA;\n\nclass B {\n public:\n  B() {\n  }\n};\n\nclass C : public A, public B {\n public:\n  C() : GlobalA() {\n  }\n};\n'},
+     [('C.C', 'calls', 'A')], [('C.C', 'calls', 'B')],
+     source='ISO C++ [class.base.init]; clang SemaDeclCXX BuildMemInitializer (a typedef name resolves to the base type)')
+case('cpp', 'base-initializer-calls-base-constructor', '`Derived() : Base(1)` constructs the base class Base',
+     CXW, {'a.cc': 'class Base {\n public:\n  Base(int n) : n_(n) {\n  }\n\n private:\n  int n_;\n};\n\nclass Other {\n public:\n  Other(int n) {\n  }\n};\n\nclass Derived : public Base {\n public:\n  Derived() : Base(1) {\n  }\n};\n'},
+     [('Derived.Derived', 'calls', 'Base')], [('Derived.Derived', 'calls', 'Other')],
+     source='ISO C++ [class.base.init]; clang SemaDeclCXX BuildBaseInitializer')
+case('cpp', 'mem-initializer-argument-is-in-class-scope', "`X() : v_(Make())` calls X::Make, not the namespace's Make",
+     CXW, {'a.cc': 'int Make() {\n  return 0;\n}\n\nclass X {\n public:\n  X() : v_(Make()) {\n  }\n  int Make() {\n    return 1;\n  }\n\n private:\n  int v_;\n};\n'},
+     [('X.X', 'calls', 'X.Make')], [('X.X', 'calls', 'a.cc:Make')],
+     source='ISO C++ [class.base.init], [basic.lookup.unqual]')
+case('cpp', 'inherited-constructor', '`D d("x")` with `using B::B;` calls B(const char*), not B(int)',
+     CXW, {'a.cc': 'class B {\n public:\n  B(int n = 0) {\n  }\n  B(const char* s) {\n  }\n};\n\nclass D : public B {\n public:\n  using B::B;\n};\n\nint Run() {\n  D d("x");\n  return 0;\n}\n'},
+     [('Run', 'calls', 'a.cc:B.B@5')], [('Run', 'calls', 'a.cc:B.B@3')],
+     source='ISO C++ [class.inhctor.init], [namespace.udecl]; clang SemaDeclCXX ConstructorUsingShadowDecl')
+case('cpp', 'rewritten-inequality-is-equality', "`a != b` on a class with only operator== calls that class's operator==",
+     CXW, {'a.cc': 'struct P {\n  int v;\n  bool operator==(const P& o) const {\n    return v == o.v;\n  }\n};\n\nstruct Q {\n  int v;\n  bool operator==(const Q& o) const {\n    return v == o.v;\n  }\n};\n\nbool Run(const P& a, const P& b) {\n  return a != b;\n}\n'},
+     [('Run', 'calls', 'P.operator==')], [('Run', 'calls', 'Q.operator==')],
+     source='ISO C++ [class.compare.secondary], [over.match.oper] (rewritten candidates); clang SemaOverload BuildRewrittenCandidate', since='20')
+case('cpp', 'rewritten-relational-is-spaceship', "`a < b` on a class with a (defaulted) operator<=> calls it, not another class's operator<",
+     CXW, {'a.cc': '#include <compare>\n\nstruct P {\n  int v;\n  auto operator<=>(const P& o) const = default;\n};\n\nstruct Q {\n  int v;\n  bool operator<(const Q& o) const {\n    return v < o.v;\n  }\n};\n\nbool Run(const P& a, const P& b) {\n  return a < b;\n}\n'},
+     [('Run', 'calls', 'P.operator<=>')], [('Run', 'calls', 'Q.operator<')],
+     source='ISO C++ [class.compare.secondary], [over.match.oper]; clang SemaOverload BuildRewrittenCandidate', since='20')
+case('cpp', 'injected-class-name-hides-outer-function', 'the injected-class-name found first in a member of the class hides a function of the same name in an outer scope: `Node(1)` inside ns::Node constructs the class, not the global function Node',
+     CXW, {'a.cc': 'struct Plain { int v; };\nPlain Node(int n) { return Plain{n}; }\nnamespace ns {\nstruct Node {\n  int v;\n  Node(int n) : v(n) {}\n  static Node Make() {\n    return Node(1);\n  }\n};\n}  // namespace ns\nint main() { return ns::Node::Make().v; }\n'},
+     [('ns.Node.Make', 'references', 'ns.Node')], [('ns.Node.Make', 'calls', 'a.cc:Node')],
+     source='[class.pre] injected-class-name')
+case('cpp', 'mem-initializer-expression-sees-parameter', 'the expression of a mem-initializer is looked up in the scope of the constructor, so a constructor parameter hides a data member of the same name there: `v(m.read())` uses the parameter m',
+     CXW, {'a.cc': 'struct Meter { int read() { return 1; } };\nstruct Gauge { int read() { return 2; } };\nstruct Panel {\n  Meter m;\n  int v;\n  Panel(Gauge m) : v(m.read()) {}\n};\nint run() { Gauge g; Panel p(g); return p.v; }\n'},
+     [('Panel.Panel', 'calls', 'Gauge.read')], [('Panel.Panel', 'calls', 'Meter.read')],
+     source='[class.base.init]')
+case('cpp', 'out-of-class-trailing-result-in-class-scope', 'the trailing return type of a member function defined outside its class is in the scope of the class: `auto Box::get() -> Id` is Box::Id, not the global Id',
+     CXW, {'a.cc': 'struct Id { int plain; };\nstruct Box {\n  struct Id { int inner; };\n  Id get();\n  Id make();\n};\nauto Box::get() -> Id {\n  return Id{1};\n}\nBox::Id Box::make() {\n  return Id{2};\n}\n'},
+     [('Box.get', 'references', 'Box.Id'), ('Box.make', 'references', 'Box.Id')], [('Box.get', 'references', 'a.cc:Id'), ('Box.make', 'references', 'a.cc:Id')],
+     source='[class.mfct] / [basic.lookup.unqual]')
+case('cpp', 'dependent-base-not-searched', 'in a class template with a dependent base, an unqualified `helper()` binds to the namespace function where the template is defined, not to the member of the instantiated base',
+     CXW, {'a.cc': 'struct Base { int helper() { return 1; } };\nint helper() { return 2; }\ntemplate <class T>\nstruct Derived : T {\n  int run() {\n    return helper();\n  }\n};\nint main() { Derived<Base> d; return d.run(); }\n'},
+     [('Derived.run', 'calls', 'helper')], [('Derived.run', 'calls', 'Base.helper')],
+     source='[temp.dep] with [class.derived.general]')
+case('cpp', 'const-object-const-overload', 'on a const object `t.Get()` is the const overload, not the non-const one',
+     CXW, {'a.cc': 'class Table {\n public:\n  int Get() const {\n    return 1;\n  }\n  int Get() {\n    return 2;\n  }\n};\n\nint Read(const Table& t) {\n  return t.Get();\n}\n'},
+     [('Read', 'calls', 'a.cc:Table.Get@3')], [('Read', 'calls', 'a.cc:Table.Get@6')],
+     source='ISO C++ [over.match.funcs.general] (the implicit object parameter of a const member function is `const X&`); [over.ics.rank] example `a.f()` calls `X::f() const`')
+case('cpp', 'static-member-through-object', '`u.Make(1)` on an object picks the static `Make(int)` by its arguments, not the non-static overload',
+     CXW, {'a.cc': 'class Util {\n public:\n  static int Make(int n) {\n    return n;\n  }\n  int Make(const char* s) {\n    return 0;\n  }\n};\n\nint Run(Util& u) {\n  return u.Make(1);\n}\n'},
+     [('Run', 'calls', 'a.cc:Util.Make@3')], [('Run', 'calls', 'a.cc:Util.Make@6')],
+     source='ISO C++ [over.match.funcs.general] (static member functions: the implicit object parameter matches any object); SemaOverload isBetterOverloadCandidate (static ICS1 is neither better nor worse)')
+case('cpp', 'ref-qualified-member', '`Buf().Take()` on a temporary is the `&&` overload, not the `&` one',
+     CXW, {'a.cc': 'class Buf {\n public:\n  int Take() & {\n    return 1;\n  }\n  int Take() && {\n    return 2;\n  }\n};\n\nint Run() {\n  return Buf().Take();\n}\n'},
+     [('Run', 'calls', 'a.cc:Buf.Take@6')], [('Run', 'calls', 'a.cc:Buf.Take@3')],
+     source="ISO C++ [over.match.funcs.general] (ref-qualifier gives the implicit object parameter's reference kind); [over.ics.rank] (`A().p()` calls `p() &&`)")
+case('cpp', 'function-call-operator', '`f(1, 2)` on an object is the `operator()` of its class taking two arguments',
+     CXW, {'a.cc': 'class Adder {\n public:\n  int operator()(int a) const {\n    return a;\n  }\n  int operator()(int a, int b) const {\n    return a + b;\n  }\n};\n\nint Run(const Adder& f) {\n  return f(1, 2);\n}\n'},
+     [('Run', 'calls', 'a.cc:Adder.operator()@6')], [('Run', 'calls', 'a.cc:Adder.operator()@3')],
+     source='ISO C++ [over.call.object] (the function call operators of T are the results of a search for operator() in the scope of T)')
+case('cpp', 'free-operator-function', '`a + b` on class objects calls a free `operator+(const Money&, const Money&)`',
+     CXW, {'a.cc': 'struct Money {\n  int cents;\n};\n\nMoney operator+(const Money& a, const Money& b) {\n  return Money{a.cents + b.cents};\n}\n\nMoney Total(const Money& a, const Money& b) {\n  return a + b;\n}\n'},
+     [('Total', 'calls', 'operator+')], [],
+     source='ISO C++ [over.match.oper] (non-member candidates: unqualified lookup of operator@); [over.binary.general] (a@b is operator@(a, b))')
+case('cpp', 'operator-found-by-adl', '`a + b` on `shop::Money` calls `shop::operator+` by argument-dependent lookup, not the same-looking `other::operator+`',
+     CXW, {'a.cc': 'namespace shop {\nstruct Money {\n  int cents;\n};\n\nMoney operator+(const Money& a, const Money& b) {\n  return Money{a.cents + b.cents};\n}\n}  // namespace shop\n\nnamespace other {\nshop::Money operator+(const shop::Money& a, const shop::Money& b) {\n  return a;\n}\n}  // namespace other\n\nshop::Money Total(const shop::Money& a, const shop::Money& b) {\n  return a + b;\n}\n'},
+     [('Total', 'calls', 'shop.operator+')], [('Total', 'calls', 'other.operator+')],
+     source='ISO C++ [over.match.oper] + [basic.lookup.argdep] (operator expressions are looked up with ADL)')
+case('cpp', 'expression-operator-ignores-member-functions', "inside `B::f`, `a + a` on two `A` objects is the global `operator+`, not B's member `operator+`",
+     CXW, {'a.cc': 'struct A {};\n\nvoid operator+(A, A) {\n}\n\nstruct B {\n  void operator+(B) {\n  }\n  void f();\n};\n\nvoid B::f() {\n  A a;\n  a + a;\n}\n'},
+     [('B.f', 'calls', 'operator+')], [('B.f', 'calls', 'B.operator+')],
+     source='ISO C++ [over.match.oper] note (the lookup rules for operators in expressions differ from those for operator function names in a call)')
+case('cpp', 'not-equal-rewritten-to-equal', "`a != b` calls the class's `operator==` (C++20 rewritten candidate)",
+     CXW, {'a.cc': 'class Id {\n public:\n  bool operator==(const Id& o) const {\n    return true;\n  }\n};\n\nbool Differ(const Id& a, const Id& b) {\n  return a != b;\n}\n'},
+     [('Differ', 'calls', 'Id.operator==')], [],
+     source='ISO C++20 [over.match.oper] (rewritten candidates for !=)', since='20')
+case('cpp', 'reversed-equality-candidate', '`5 == a` calls the member `Id::operator==(int)` as its reversed form',
+     CXW, {'a.cc': 'class Id {\n public:\n  bool operator==(int n) const {\n    return true;\n  }\n};\n\nbool Same(const Id& a) {\n  return 5 == a;\n}\n'},
+     [('Same', 'calls', 'Id.operator==')], [],
+     source='ISO C++20 [over.match.oper] (reversed synthesized candidate for ==)', since='20')
+case('cpp', 'relational-rewritten-to-spaceship', "`a < b` calls the class's `operator<=>` (C++20 rewritten candidate)",
+     CXW, {'a.cc': '#include <compare>\n\nclass Ver {\n public:\n  std::strong_ordering operator<=>(const Ver& o) const {\n    return std::strong_ordering::equal;\n  }\n};\n\nbool Older(const Ver& a, const Ver& b) {\n  return a < b;\n}\n'},
+     [('Older', 'calls', 'Ver.operator<=>')], [],
+     source='ISO C++20 [over.match.oper] (rewritten candidates for relational operators)', since='20')
+case('cpp', 'relational-before-rewritten', 'with both `operator<=>` and `operator<` declared, `a < b` is `operator<`',
+     CXW, {'a.cc': '#include <compare>\n\nstruct S {\n  friend std::strong_ordering operator<=>(const S&, const S&) {\n    return std::strong_ordering::equal;\n  }\n  friend bool operator<(const S&, const S&) {\n    return true;\n  }\n};\n\nbool Less(const S& a, const S& b) {\n  return a < b;\n}\n'},
+     [('Less', 'calls', 'S.operator<')], [('Less', 'calls', 'S.operator<=>')],
+     source='ISO C++20 [over.match.best.general] (F2 is a rewritten candidate and F1 is not); ', since='20')
+case('cpp', 'enumeration-operator', '`a | b` on enum values calls the free `operator|` declared for the enum',
+     CXW, {'a.cc': 'enum class Flags { A = 1, B = 2 };\n\nFlags operator|(Flags a, Flags b) {\n  return Flags::A;\n}\n\nFlags Both() {\n  return Flags::A | Flags::B;\n}\n'},
+     [('Both', 'calls', 'operator|')], [],
+     source='ISO C++ [over.match.oper] (an operand of enumeration type makes the operator overloadable)')
+case('cpp', 'direct-initialization-picks-by-argument', '`Box b("x")` calls the constructor taking a `const char*`, not the one taking an `int`',
+     CXW, {'a.cc': 'class Box {\n public:\n  Box(int n) {\n  }\n  Box(const char* s) {\n  }\n};\n\nBox Make() {\n  Box b("x");\n  return b;\n}\n'},
+     [('Make', 'calls', 'a.cc:Box.Box@5')], [('Make', 'calls', 'a.cc:Box.Box@3')],
+     source='ISO C++ [over.match.ctor] (candidates are all the constructors of the class)')
+case('cpp', 'copy-initialization-skips-explicit-constructors', '`Box b = 1;` calls the non-explicit `Box(double)`, never `explicit Box(int)`',
+     CXW, {'a.cc': 'class Box {\n public:\n  explicit Box(int n) {\n  }\n  Box(double d) {\n  }\n};\n\nBox Make() {\n  Box b = 1;\n  return b;\n}\n'},
+     [('Make', 'calls', 'a.cc:Box.Box@5')], [('Make', 'calls', 'a.cc:Box.Box@3')],
+     source='ISO C++ [over.match.ctor] (copy-initialization: non-explicit constructors only); [over.match.copy]')
+case('cpp', 'initializer-list-constructor-first', '`Seq s{1, 2}` calls the `std::initializer_list<int>` constructor, not `Seq(int, int)`',
+     CXW, {'a.cc': '#include <initializer_list>\n\nclass Seq {\n public:\n  Seq(int a, int b) {\n  }\n  Seq(std::initializer_list<int> xs) {\n  }\n};\n\nSeq Make() {\n  Seq s{1, 2};\n  return s;\n}\n'},
+     [('Make', 'calls', 'a.cc:Seq.Seq@7')], [('Make', 'calls', 'a.cc:Seq.Seq@5')],
+     source='ISO C++ [over.match.list] (two phases)')
+case('cpp', 'default-argument-viable', '`Pad(1)` calls `Pad(int, int = 4)`, not the overload with three parameters and no defaults',
+     CXW, {'a.cc': 'int Pad(int n, int width = 4) {\n  return n + width;\n}\n\nint Pad(int n, int width, int fill) {\n  return n + width + fill;\n}\n\nint Run() {\n  return Pad(1);\n}\n'},
+     [('Run', 'calls', 'a.cc:Pad@1')], [('Run', 'calls', 'a.cc:Pad@5')],
+     source='ISO C++ [over.match.viable] (default arguments make a longer parameter list viable)')
+case('cpp', 'ellipsis-viable', '`Log(1, 2, 3)` calls `Log(int, ...)`; `Log(int)` has too few parameters',
+     CXW, {'a.cc': 'int Log(int level) {\n  return level;\n}\n\nint Log(int level, ...) {\n  return level + 1;\n}\n\nint Run() {\n  return Log(1, 2, 3);\n}\n'},
+     [('Run', 'calls', 'a.cc:Log@5')], [('Run', 'calls', 'a.cc:Log@1')],
+     source='ISO C++ [over.match.viable] (an ellipsis matches the extra arguments)')
+case('cpp', 'function-template-more-specialized', '`Show(p)` with an `int*` calls `Show(T*)`, not `Show(T)`',
+     CXW, {'a.cc': 'template <typename T>\nint Show(T x) {\n  return 1;\n}\n\ntemplate <typename T>\nint Show(T* x) {\n  return 2;\n}\n\nint Run(int* p) {\n  return Show(p);\n}\n'},
+     [('Run', 'calls', 'a.cc:Show@6')], [('Run', 'calls', 'a.cc:Show@2')],
+     source='ISO C++ [over.match.best.general] + [temp.func.order] (more specialized template); SemaOverload isBetterOverloadCandidate (isMoreSpecializedTemplate)')
+case('cpp', 'promotion-before-conversion', '`Put(s)` with a `short` calls `Put(int)` (promotion), not `Put(long)` (conversion)',
+     CXW, {'a.cc': 'int Put(long v) {\n  return 1;\n}\n\nint Put(int v) {\n  return 2;\n}\n\nint Run() {\n  short s = 3;\n  return Put(s);\n}\n'},
+     [('Run', 'calls', 'a.cc:Put@5')], [('Run', 'calls', 'a.cc:Put@1')],
+     source='ISO C++ [over.ics.scs] (rank of promotion and conversion); [over.ics.rank] (Exact Match better than Promotion better than Conversion)')
+case('cpp', 'standard-before-user-conversion', '`Show(3)` calls `Show(double)` (standard conversion), not `Show(Name)` through `Name(int)`',
+     CXW, {'a.cc': 'class Name {\n public:\n  Name(int n) {\n  }\n};\n\nint Show(Name n) {\n  return 1;\n}\n\nint Show(double d) {\n  return 2;\n}\n\nint Run() {\n  return Show(3);\n}\n'},
+     [('Run', 'calls', 'a.cc:Show@11')], [('Run', 'calls', 'a.cc:Show@7')],
+     source='ISO C++ [over.ics.rank] (standard before user-defined); [over.ics.user]')
+case('cpp', 'derived-to-base-reference', '`F(b)` with `B b` calls `F(B&)`, not `F(A&)` of its base',
+     CXW, {'a.cc': 'struct A {};\nstruct B : A {};\n\nint F(A& a) {\n  return 1;\n}\n\nint F(B& b) {\n  return 2;\n}\n\nint Run(B& b) {\n  return F(b);\n}\n'},
+     [('Run', 'calls', 'a.cc:F@8')], [('Run', 'calls', 'a.cc:F@4')],
+     source='ISO C++ [over.ics.ref] (derived-to-base conversion vs identity)')
+case('cpp', 'const-reference-takes-rvalue', '`Use(7)` calls `Use(const int&)`; `Use(int&)` cannot bind the literal',
+     CXW, {'a.cc': 'int Use(int& v) {\n  return 1;\n}\n\nint Use(const int& v) {\n  return 2;\n}\n\nint Run() {\n  return Use(7);\n}\n'},
+     [('Run', 'calls', 'a.cc:Use@5')], [('Run', 'calls', 'a.cc:Use@1')],
+     source='ISO C++ [over.ics.ref] (non-const lvalue reference and rvalue); [over.match.viable]')
+case('cpp', 'derived-pointer-to-nearest-base', '`F(pc)` with a `C*` calls `F(B*)`, the nearest base, not `F(A*)`',
+     CXW, {'a.cc': 'struct A {};\nstruct B : A {};\nstruct C : B {};\n\nint F(A* p) {\n  return 1;\n}\n\nint F(B* p) {\n  return 2;\n}\n\nint Run(C* pc) {\n  return F(pc);\n}\n'},
+     [('Run', 'calls', 'a.cc:F@9')], [('Run', 'calls', 'a.cc:F@5')],
+     source='ISO C++ [over.ics.rank] (derived-to-base pointer conversions are ordered by distance)')
+case('cpp', 'pointer-to-base-before-void-pointer', '`F(pb)` with a `B*` calls `F(A*)`, not `F(void*)`',
+     CXW, {'a.cc': 'struct A {};\nstruct B : A {};\n\nint F(void* p) {\n  return 1;\n}\n\nint F(A* p) {\n  return 2;\n}\n\nint Run(B* pb) {\n  return F(pb);\n}\n'},
+     [('Run', 'calls', 'a.cc:F@8')], [('Run', 'calls', 'a.cc:F@4')],
+     source='ISO C++ [over.ics.rank] (B* to A* better than B* to void*)')
+case('cpp', 'pointer-to-bool-is-worse', '`Show(p)` with an `int*` calls `Show(const void*)`, not `Show(bool)`',
+     CXW, {'a.cc': 'int Show(bool b) {\n  return 1;\n}\n\nint Show(const void* p) {\n  return 2;\n}\n\nint Run(int* p) {\n  return Show(p);\n}\n'},
+     [('Run', 'calls', 'a.cc:Show@5')], [('Run', 'calls', 'a.cc:Show@1')],
+     source='ISO C++ [over.ics.rank] (a pointer-to-bool conversion is worse)')
+case('cpp', 'qualification-conversion-better', '`F(p)` with an `int*` calls `F(int*)`, not `F(const int*)`',
+     CXW, {'a.cc': 'int F(const int* p) {\n  return 1;\n}\n\nint F(int* p) {\n  return 2;\n}\n\nint Run(int* p) {\n  return F(p);\n}\n'},
+     [('Run', 'calls', 'a.cc:F@5')], [('Run', 'calls', 'a.cc:F@1')],
+     source='ISO C++ [over.ics.rank] (identity is a subsequence of the qualification conversion)')
+case('cpp', 'address-of-overload-by-target', '`int (*p)(int) = &Twice;` names `Twice(int)`, not `Twice(double)`',
+     CXW, {'a.cc': 'int Twice(double d) {\n  return 1;\n}\n\nint Twice(int n) {\n  return 2;\n}\n\nint Run() {\n  int (*p)(int) = &Twice;\n  return p(1);\n}\n'},
+     [('Run', 'references', 'a.cc:Twice@5')], [('Run', 'references', 'a.cc:Twice@1')],
+     source='ISO C++ [over.over] (the target type selects one function of the overload set)')
+case('cpp', 'inherited-operator', '`d + 1` on a `Derived` calls `Base::operator+`',
+     CXW, {'a.cc': 'class Base {\n public:\n  int operator+(int n) const {\n    return n;\n  }\n};\n\nclass Derived : public Base {\n};\n\nint Run(const Derived& d) {\n  return d + 1;\n}\n'},
+     [('Run', 'calls', 'Base.operator+')], [],
+     source='ISO C++ [over.oper.general] (operator functions are inherited)')
+case('cpp', 'explicit-operator-call', "`a.operator+(b)` calls the class's `operator+`",
+     CXW, {'a.cc': 'class Money {\n public:\n  int cents;\n  Money operator+(const Money& o) const {\n    return o;\n  }\n};\n\nMoney Total(const Money& a, const Money& b) {\n  return a.operator+(b);\n}\n'},
+     [('Total', 'calls', 'Money.operator+')], [],
+     source='ISO C++ [over.oper.general] (explicit operator calls)')
+case('cpp', 'unary-and-binary-operator-of-one-name', '`-a` calls `operator-()`, not `operator-(const V&)`',
+     CXW, {'a.cc': 'class V {\n public:\n  V operator-() const {\n    return *this;\n  }\n  V operator-(const V& o) const {\n    return *this;\n  }\n};\n\nV Neg(const V& a) {\n  return -a;\n}\n'},
+     [('Neg', 'calls', 'a.cc:V.operator-@3')], [('Neg', 'calls', 'a.cc:V.operator-@6')],
+     source='ISO C++ [over.unary] (prefix unary operator function: one operand); [over.binary.general]')
+case('cpp', 'assignment-by-operand-type', '`b = 5` calls `Box::operator=(int)`, not `operator=(const Box&)` through the converting constructor',
+     CXW, {'a.cc': 'class Box {\n public:\n  Box(int n) {\n  }\n  Box& operator=(int n) {\n    return *this;\n  }\n  Box& operator=(const Box& o) {\n    return *this;\n  }\n};\n\nvoid Run(Box& b) {\n  b = 5;\n}\n'},
+     [('Run', 'calls', 'a.cc:Box.operator=@5')], [('Run', 'calls', 'a.cc:Box.operator=@8')],
+     source='ISO C++ [over.assign] (simple assignment is a member operator=); [over.ics.rank] (standard before user-defined)')
+case('cpp', 'call-operator-on-member-object', "`add_(1)` on a data member of class type calls that class's `operator()`",
+     CXW, {'a.cc': 'class Adder {\n public:\n  int operator()(int a) const {\n    return a;\n  }\n};\n\nclass Worker {\n public:\n  int Run() {\n    return add_(1);\n  }\n\n private:\n  Adder add_;\n};\n'},
+     [('Worker.Run', 'calls', 'Adder.operator()')], [],
+     source='ISO C++ [over.call] (a function call on a class object is operator())')
+case('cpp', 'subscript-operator-chain', '`g[1][2]` calls `Grid::operator[]` and then `Row::operator[]`',
+     CXW, {'a.cc': 'class Row {\n public:\n  int operator[](int j) const {\n    return j;\n  }\n};\n\nclass Grid {\n public:\n  Row operator[](int i) const {\n    return Row();\n  }\n};\n\nint Cell(const Grid& g) {\n  return g[1][2];\n}\n'},
+     [('Cell', 'calls', 'Grid.operator[]'), ('Cell', 'calls', 'Row.operator[]')], [],
+     source='ISO C++ [over.sub] (subscripting is a member operator[])')
+case('cpp', 'arrow-operator', '`h->Run()` calls `Handle::operator->` and then `Target::Run`',
+     CXW, {'a.cc': 'class Target {\n public:\n  int Run() {\n    return 1;\n  }\n};\n\nclass Handle {\n public:\n  Target* operator->() {\n    return nullptr;\n  }\n};\n\nint Use(Handle& h) {\n  return h->Run();\n}\n'},
+     [('Use', 'calls', 'Handle.operator->'), ('Use', 'calls', 'Target.Run')], [],
+     source='ISO C++ [over.ref] (class member access operator)')
+case('cpp', 'prefix-and-postfix-increment', '`c++` calls `operator++(int)`, not the prefix `operator++()`',
+     CXW, {'a.cc': 'class Counter {\n public:\n  Counter& operator++() {\n    return *this;\n  }\n  Counter operator++(int) {\n    return *this;\n  }\n};\n\nvoid Tick(Counter& c) {\n  c++;\n}\n'},
+     [('Tick', 'calls', 'a.cc:Counter.operator++@6')], [('Tick', 'calls', 'a.cc:Counter.operator++@3')],
+     source='ISO C++ [over.inc.general] (prefix and postfix operator++)')
+case('cpp', 'user-defined-literal', '`2.5_km` calls `operator""_km`',
+     CXW, {'a.cc': 'long double operator""_km(long double v) {\n  return v * 1000;\n}\n\nlong double Dist() {\n  return 2.5_km;\n}\n'},
+     [('Dist', 'calls', 'operator""_km')], [],
+     source='ISO C++ [over.literal] note (literal operators are looked up like ordinary functions); [lex.ext]')
+case('cpp', 'cpp-over-hidden-friend-operator-by-adl', "A hidden friend operator is a candidate of an operator expression through ADL on its class's namespace.",
+     CXW, {'a.cc': 'namespace geo {\nstruct P {\n    int v;\n    friend int operator+(P a, P b) { return a.v + b.v; }\n};\n}\nnamespace other {\nstruct Q { int v; };\nint operator+(Q a, Q b) { return a.v + b.v; }\n}\nint run() {\n    geo::P a{1}, b{2};\n    return a + b;\n}\n'},
+     [('run', 'calls', 'geo.operator+')], [('run', 'calls', 'other.operator+')],
+     source='over.match.oper, basic.lookup.argdep')
+case('cpp', 'cpp-over-inherited-constructor-picked-by-argument', 'Derived d(3) with using Base::Base calls the Base constructor that takes int.',
+     CXW, {'a.cc': 'struct Base {\n    Base(int x) : v(x) {}\n    Base(const char *s) : v(0) {}\n    int v;\n};\nstruct Derived : Base {\n    using Base::Base;\n};\nint run() {\n    Derived d(3);\n    return d.v;\n}\n'},
+     [('run', 'calls', 'a.cc:Base.Base@2')], [('run', 'calls', 'a.cc:Base.Base@3')],
+     source='over.match.ctor, namespace.udecl')
+case('cpp', 'cpp-over-delegating-constructor-by-arity', 'A mem-initializer naming the class itself calls the sibling constructor whose parameters fit the arguments.',
+     CXW, {'a.cc': 'struct Repo {\n    Repo(int a, int b) : n(a + b) {}\n    Repo(int a) : Repo(a, 4) {}\n    Repo() : Repo(7) {}\n    int n;\n};\n'},
+     [('a.cc:Repo.Repo@4', 'calls', 'a.cc:Repo.Repo@3'), ('a.cc:Repo.Repo@3', 'calls', 'a.cc:Repo.Repo@2')], [('a.cc:Repo.Repo@4', 'calls', 'a.cc:Repo.Repo@2')],
+     source='over.match.ctor, class.base.init')
+case('cpp', 'cpp-over-less-cv-qualified-reference-wins', 'Load(c) on a non-const lvalue picks Load(Cfg&) over Load(const Cfg&).',
+     CXW, {'a.cc': 'struct Cfg { int v; };\nint Load(Cfg &c) { return c.v; }\nint Load(const Cfg &c) { return c.v + 1; }\nint run() {\n    Cfg c{1};\n    return Load(c);\n}\n'},
+     [('run', 'calls', 'a.cc:Load@2')], [('run', 'calls', 'a.cc:Load@3')],
+     source='over.ics.rank')
+case('cpp', 'cpp-over-ellipsis-is-worst-conversion', "Log('a') calls Log(int) (promotion), not Log(...).",
+     CXW, {'a.cc': "int Log(int x) { return x; }\nint Log(...) { return 0; }\nint run() { return Log('a'); }\n"},
+     [('run', 'calls', 'a.cc:Log@1')], [('run', 'calls', 'a.cc:Log@2')],
+     source='over.ics.rank')
+case('cpp', 'cpp-over-enum-promotes-to-int', 'Pick(Red) calls Pick(int), not Pick(long).',
+     CXW, {'a.cc': 'enum Color { Red, Green };\nint Pick(int x) { return x; }\nint Pick(long x) { return (int)x; }\nint run() { return Pick(Red); }\n'},
+     [('run', 'calls', 'a.cc:Pick@2')], [('run', 'calls', 'a.cc:Pick@3')],
+     source='over.ics.rank, conv.prom')
+case('cpp', 'cpp-over-address-of-overload-in-cast', 'static_cast<double(*)(double)>(&Twice) names Twice(double).',
+     CXW, {'a.cc': 'int Twice(int x) { return x * 2; }\ndouble Twice(double x) { return x * 2; }\nint run() {\n    auto p = static_cast<double (*)(double)>(&Twice);\n    return (int)p(1.0);\n}\n'},
+     [('run', 'references', 'a.cc:Twice@2')], [('run', 'references', 'a.cc:Twice@1')],
+     source='over.over')
+case('cpp', 'template-parameter-hides-global', 'inside a template, a type or constant template parameter hides the global class or variable of its name',
+     CXW, {'a.cc': 'class T {\n public:\n  static const int kMax = 1;\n};\n\nint i = 5;\nint j = 6;\n\nint note() {\n  return 0;\n}\n\ntemplate <class T>\nint sized() {\n  note();\n  return T::kMax;\n}\n\ntemplate <int i>\nint pick() {\n  return i + ::j;\n}\n\nint run() {\n  return sized<T>() + pick<3>();\n}\n'},
+     [('sized', 'calls', 'note'), ('pick', 'reads', 'j')], [('sized', 'reads', 'T.kMax'), ('sized', 'references', 'T'), ('pick', 'reads', 'i')],
+     source='[temp.param] p6 (the T / i example)')
+case('cpp', 'default-template-argument-in-template-scope', "the type named by a default template argument is the one visible in the template's own scope, not the user's",
+     CXW, {'a.cc': 'struct Item {\n};\n\nnamespace n {\nstruct Item {\n  int size;\n};\n\ntemplate <class T, class U = Item>\nstruct Box {\n  U held;\n};\n}  // namespace n\n\nint run() {\n  n::Box<int> b;\n  return b.held.size;\n}\n'},
+     [('n.Box', 'references', 'a.cc:n.Item@5')], [('n.Box', 'references', 'a.cc:Item@1')],
+     source='[temp.param] default template arguments; [temp.arg.general] default argument instantiated')
+case('cpp', 'concept-in-type-constraint', 'a type-constraint or requires-clause names a concept: a use of that concept',
+     CXW, {'a.cc': 'template <class T>\nconcept Small = sizeof(T) <= 4;\n\ntemplate <class T>\nconcept Large = sizeof(T) > 4;\n\ntemplate <Small T>\nint shrink(T v) {\n  return 1;\n}\n\ntemplate <class T>\n  requires Large<T>\nint grow(T v) {\n  return 2;\n}\n\nint run() {\n  return shrink(1) + grow(1.0);\n}\n'},
+     [('shrink', 'references', 'Small'), ('grow', 'references', 'Large')], [('shrink', 'references', 'Large'), ('grow', 'references', 'Small')],
+     source='[temp.param] type-constraint; [temp.constr.decl] requires-clause', since='20')
+case('cpp', 'template-keyword-member-template-call', "`r.template find<Item>(1)` calls the member template find of r's class, and Item is a use",
+     CXW, {'a.cc': 'struct Item {\n};\n\nint find(int k) {\n  return k;\n}\n\nstruct Repo {\n  template <class T>\n  int find(int k) {\n    return k;\n  }\n};\n\nint run(Repo& r) {\n  return r.template find<Item>(1);\n}\n'},
+     [('run', 'calls', 'Repo.find'), ('run', 'references', 'Item')], [('run', 'calls', 'a.cc:find@4')],
+     source='[temp.names] p3-4 (alloc<200> example), p7 (a.template f<>(t))')
+case('cpp', 'template-argument-expression-is-looked-up', "a constant written as a template argument is the one lookup finds from the use (the class's own member before a global)",
+     CXW, {'a.cc': 'const int N = 2;\n\ntemplate <int K>\nstruct Fixed {\n  int size() {\n    return K;\n  }\n};\n\nclass Buf {\n public:\n  static const int N = 4;\n  int run() {\n    Fixed<N> f;\n    return f.size();\n  }\n};\n'},
+     [('Buf.run', 'reads', 'Buf.N'), ('Buf.run', 'references', 'Fixed')], [('Buf.run', 'reads', 'a.cc:N@1')],
+     source='[temp.arg.general] template-argument-name lookup list')
+case('cpp', 'template-argument-kind-selects-overload', 'of two function templates of one name, a type argument calls the one with a type parameter and a constant argument the one with a constant parameter',
+     CXW, {'a.cc': 'template <class T>\nint make() {\n  return 1;\n}\n\ntemplate <int I>\nint make() {\n  return I;\n}\n\nint type_arg() {\n  return make<int>();\n}\n\nint value_arg() {\n  return make<3>();\n}\n'},
+     [('type_arg', 'calls', 'a.cc:make@2'), ('value_arg', 'calls', 'a.cc:make@7')], [('type_arg', 'calls', 'a.cc:make@7'), ('value_arg', 'calls', 'a.cc:make@2')],
+     source='[temp.arg.general] f<int()>(); [temp.over.link] note on template<class T> void f(); template<int I> void f();')
+case('cpp', 'template-id-ignores-non-template-functions', '`pick<int>(1)` calls the function template, never the non-template of the same name',
+     CXW, {'a.cc': 'int pick(int v) {\n  return v;\n}\n\ntemplate <class T>\nint pick(T v) {\n  return 2;\n}\n\nint run() {\n  return pick<int>(1);\n}\n'},
+     [('run', 'calls', 'a.cc:pick@6')], [('run', 'calls', 'a.cc:pick@1')],
+     source='[temp.arg.general] p?? overload set of a template-id')
+case('cpp', 'template-template-argument', 'a class template written as the argument of a template template parameter is a use of that template (the qualified one, not a namesake)',
+     CXW, {'a.cc': 'template <class T>\nstruct Vec {\n  T first;\n};\n\nnamespace ns {\ntemplate <class T>\nstruct Vec {\n  T last;\n};\n}  // namespace ns\n\ntemplate <template <class> class C>\nstruct Holder {\n  C<int> items;\n};\n\nint run() {\n  Holder<ns::Vec> h;\n  return h.items.last;\n}\n'},
+     [('run', 'references', 'a.cc:ns.Vec@8'), ('run', 'references', 'Holder')], [('run', 'references', 'a.cc:Vec@2')],
+     source='[temp.arg.general]; [temp.arg.template] a template-argument for a template template parameter shall be the name of a template')
+case('cpp', 'out-of-line-member-of-class-template', "`template<class T> int Box<T>::size()` is Box's member: its body calls Box's own twice, and a call on a Box<int> reaches it",
+     CXW, {'a.cc': 'int twice() {\n  return 0;\n}\n\ntemplate <class T>\nclass Box {\n public:\n  int size();\n  int twice();\n  T held;\n};\n\ntemplate <class T>\nint Box<T>::size() {\n  return twice();\n}\n\ntemplate <class T>\nint Box<T>::twice() {\n  return 2;\n}\n\nint run(Box<int>& b) {\n  return b.size();\n}\n'},
+     [('Box.size', 'calls', 'Box.twice'), ('run', 'calls', 'Box.size')], [('Box.size', 'calls', 'a.cc:twice@1')],
+     source='[temp.class.general] note; [temp.mem.func] Array<T>::operator[]')
+case('cpp', 'deduction-guide-is-no-function', 'a deduction guide `S(U) -> S<...>;` declares no callable named S; `S x{A()}` constructs the class S',
+     CXW, {'a.cc': 'template <class T, class D = int>\nstruct S {\n  T data;\n};\n\ntemplate <class U>\nS(U) -> S<typename U::type>;\n\nstruct A {\n  using type = short;\n  operator type();\n};\n\nint run() {\n  S x{A()};\n  return 0;\n}\n'},
+     [('run', 'calls', 'S'), ('run', 'calls', 'A')], [],
+     source='[temp.deduct.guide] p1', since='17')
+case('cpp', 'out-of-line-member-class-of-class-template', "`A<int>::B b; b.get()` calls the get of A's member class B defined outside A, not the global B's",
+     CXW, {'a.cc': 'struct B {\n  int get() {\n    return 0;\n  }\n};\n\ntemplate <class T>\nstruct A {\n  struct B;\n};\n\ntemplate <class T>\nstruct A<T>::B {\n  int get() {\n    return 1;\n  }\n};\n\nint run() {\n  A<int>::B b;\n  return b.get();\n}\n'},
+     [('run', 'calls', 'A.B.get')], [('run', 'calls', 'a.cc:B.get@2')],
+     source='[temp.mem.class] note; [temp.static] X<T>::s')
+case('cpp', 'out-of-line-static-member-of-class-template', "`X<int>::s` and a bare `s` in a member of X read X's static member, not a global s",
+     CXW, {'a.cc': 'int s = 1;\n\ntemplate <class T>\nclass X {\n public:\n  static T s;\n  T read();\n};\n\ntemplate <class T>\nT X<T>::s = 0;\n\ntemplate <class T>\nT X<T>::read() {\n  return s;\n}\n\nint run() {\n  return X<int>::s;\n}\n'},
+     [('run', 'reads', 'X.s'), ('X.read', 'reads', 'X.s')], [('run', 'reads', 'a.cc:s@1'), ('X.read', 'reads', 'a.cc:s@1')],
+     source='[temp.static] p1 (same class template, adjacent to [temp.mem.class])')
+case('cpp', 'out-of-line-member-template', "a call of a member template defined out of line reaches the class's member, not a namesake function",
+     CXW, {'a.cc': 'int compare(const int& a) {\n  return 0;\n}\n\ntemplate <class T>\nstruct str {\n  template <class T2>\n  int compare(const T2& s);\n};\n\ntemplate <class T>\ntemplate <class T2>\nint str<T>::compare(const T2& s) {\n  return 1;\n}\n\nint run(str<char>& s) {\n  return s.compare(3);\n}\n'},
+     [('run', 'calls', 'str.compare')], [('run', 'calls', 'a.cc:compare@1')],
+     source='[temp.mem] p1 (string<T>::compare example)')
+case('cpp', 'non-template-member-before-member-template', '`ac.f(1)` is the non-template member, `ac.f<>(1)` the member template',
+     CXW, {'a.cc': 'template <class T>\nstruct A {\n  void f(int) {\n  }\n  template <class T2>\n  void f(T2) {\n  }\n};\n\nvoid plain() {\n  A<char> ac;\n  ac.f(1);\n}\n\nvoid generic() {\n  A<char> ac;\n  ac.f<>(1);\n}\n'},
+     [('plain', 'calls', 'a.cc:A.f@3'), ('generic', 'calls', 'a.cc:A.f@6')], [('plain', 'calls', 'a.cc:A.f@6'), ('generic', 'calls', 'a.cc:A.f@3')],
+     source="[temp.mem] p? A<char> ac; ac.f(1); ac.f('c'); ac.f<>(1);")
+case('cpp', 'member-template-calls-by-empty-argument-list', "`f<>(i)` inside D::f(int) calls D's member template, not the base's virtual f nor D::f(int) itself",
+     CXW, {'a.cc': 'class B {\n public:\n  virtual void f(int) {\n  }\n};\n\nclass D : public B {\n public:\n  template <class T>\n  void f(T) {\n  }\n  void f(int i) override {\n    f<>(i);\n  }\n};\n'},
+     [('a.cc:D.f@12', 'calls', 'a.cc:D.f@10')], [('a.cc:D.f@12', 'calls', 'a.cc:B.f@3'), ('a.cc:D.f@12', 'calls', 'a.cc:D.f@12')],
+     source='[temp.mem] class B / class D example')
+case('cpp', 'function-parameter-pack-hides-global', 'a function parameter pack hides a global of its name in the body of the function',
+     CXW, {'a.cc': 'int args = 1;\n\nint use(int a, int b) {\n  return a + b;\n}\n\ntemplate <class... T>\nint forward(T... args) {\n  return use(args...);\n}\n\nint run() {\n  return forward(1, 2);\n}\n'},
+     [('forward', 'calls', 'use'), ('run', 'calls', 'forward')], [('forward', 'reads', 'args')],
+     source='[temp.variadic] function parameter pack and pack expansion')
+case('cpp', 'variadic-template-arguments', "every argument of a template parameter pack's argument list names its type",
+     CXW, {'a.cc': 'struct Item {\n};\n\nstruct Spare {\n};\n\nstruct Other {\n};\n\ntemplate <class... Types>\nstruct Tuple {\n};\n\nTuple<Item, Spare> pair;\n'},
+     [('a.cc', 'references', 'Item'), ('a.cc', 'references', 'Spare'), ('a.cc', 'references', 'Tuple')], [('a.cc', 'references', 'Other')],
+     source='[temp.variadic] Tuple<> t0; Tuple<int, float> t2;')
+case('cpp', 'init-capture-pack-hides-global', "the names an init-capture pack introduces are the lambda's captures, not a global of the name",
+     CXW, {'a.cc': 'int xs = 1;\n\nint use(int v) {\n  return v;\n}\n\ntemplate <class... Args>\nauto wrap(Args... args) {\n  return [... xs = args]() {\n    return use(xs...);\n  };\n}\n'},
+     [('wrap', 'calls', 'use')], [('wrap', 'reads', 'xs')],
+     source='[temp.variadic] p3 init-capture pack', since='20')
+case('cpp', 'friend-function-template-defined-in-class', "a friend function template defined in a class is called as a namespace function, never as a member of the class or of another class's function of the name",
+     CXW, {'a.cc': 'template <class T>\nclass Cell {\n public:\n  template <class U>\n  friend int peek(Cell<U>& c) {\n    return 1;\n  }\n};\n\nclass Peeker {\n public:\n  int peek(int c) {\n    return c;\n  }\n};\n\nint run() {\n  Cell<int> c;\n  return peek(c);\n}\n'},
+     [('run', 'calls', 'peek')], [('run', 'calls', 'Peeker.peek')],
+     source='[temp.friend] p2-3 (friend function template defined in class)')
+case('cpp', 'partial-specialization-chosen-by-arguments', "`Box<int*> b; b.get()` is the partial specialization's get, `Box<int> b; b.get()` the primary template's",
+     CXW, {'a.cc': 'template <class T>\nstruct Box {\n  int get() {\n    return 1;\n  }\n};\n\ntemplate <class T>\nstruct Box<T*> {\n  int get() {\n    return 2;\n  }\n};\n\nint plain() {\n  Box<int> b;\n  return b.get();\n}\n\nint pointer() {\n  Box<int*> b;\n  return b.get();\n}\n'},
+     [('plain', 'calls', 'a.cc:Box.get@3'), ('pointer', 'calls', 'a.cc:Box.get@10')], [('plain', 'calls', 'a.cc:Box.get@10'), ('pointer', 'calls', 'a.cc:Box.get@3')],
+     source='[temp.spec.partial.general] p1 (A<T, T*, I> example); [temp.spec.partial.match]')
+case('cpp', 'partial-specialization-members-are-its-own', "`A<char, 2>::g` is the member the partial specialization declares and defines out of line; `A<char, 0>::f` is the primary's",
+     CXW, {'a.cc': 'template <class T, int I>\nstruct A {\n  void f();\n};\n\ntemplate <class T, int I>\nvoid A<T, I>::f() {\n}\n\ntemplate <class T>\nstruct A<T, 2> {\n  void f();\n  void g();\n};\n\ntemplate <class T>\nvoid A<T, 2>::g() {\n}\n\nvoid primary() {\n  A<char, 0> a0;\n  a0.f();\n}\n\nvoid special() {\n  A<char, 2> a2;\n  a2.g();\n}\n'},
+     [('primary', 'calls', 'a.cc:A.f@3'), ('special', 'calls', 'A.g')], [('primary', 'calls', 'a.cc:A.f@12')],
+     source='[temp.spec.partial.member] p1 example (a0.f(); a2.g();)')
+case('cpp', 'function-template-of-the-included-header', "`conv(p)` is the function template declared in the header the calling file includes, not the same-named template of another file's header",
+     CXW, {'t1.h': 'template <class T>\nint conv(T* p);\n', 't2.h': 'template <class T>\nint conv(T v);\n', 'a.cc': '#include "t1.h"\n\nint g(int* p) {\n  return conv(p);\n}\n', 'b.cc': '#include "t2.h"\n\nint h(int* p) {\n  return conv(p);\n}\n'},
+     [('g', 'calls', 't1.h:conv'), ('h', 'calls', 't2.h:conv')], [('g', 'calls', 't2.h:conv'), ('h', 'calls', 't1.h:conv')],
+     source='[temp.over.link] p1 (two translation units example)')
+case('cpp', 'cpp-default-template-argument-names-earlier-parameter', 'in `template<class Item, class U = Item>` the default names the template parameter Item, not the global class Item',
+     CXW, {'a.cc': 'struct Item { int v; };\nstruct Real { int v; };\ntemplate<class Item, class U = Item> struct Box {\n    U u;\n    int go() { return helper(u); }\n    static int helper(U x) { return x.v; }\n};\nint use() { Box<Real> b; return b.go(); }\nint main() { return use(); }\n'},
+     [('Box.go', 'calls', 'Box.helper'), ('use', 'references', 'Real')], [('Box', 'references', 'Item')],
+     source='[temp.param] (scope of a template-parameter); clang SemaTemplate.cpp ActOnTypeParameter / CheckTemplateParameterList')
+case('cpp', 'cpp-adl-finds-template-id-name', "`f<int>(s)` with no visible f: ADL on s's type finds ns::f, never other::f",
+     CXW, {'a.cc': 'namespace ns { struct S {}; template<class T> int f(S) { return 1; } }\nnamespace other { template<class T> int f(ns::S) { return 2; } }\nint run() { ns::S s; return f<int>(s); }\nint main() { return run(); }\n'},
+     [('run', 'calls', 'ns.f')], [('run', 'calls', 'other.f')],
+     source='[temp.names] p? (P0846 ADL and function templates that are not visible); clang SemaLookup / SemaTemplate.cpp isTemplateName with ADL', since='20')
+case('cpp', 'cpp-template-argument-picks-overload-by-parameter-type', '`Runner<&cb>` names the cb whose type is `void(int)`, not the other overload',
+     CXW, {'a.cc': 'void cb(int) {}\nvoid cb(double) {}\nvoid other(int) {}\ntemplate<void (*P)(int)> struct Runner { void go() { P(1); } };\nvoid start() { Runner<&cb> r; r.go(); }\nint main() { start(); }\n'},
+     [('start', 'references', 'a.cc:cb@1')], [('start', 'references', 'a.cc:cb@2')],
+     source='[temp.arg.general], [over.over]; clang SemaTemplate.cpp CheckTemplateArgument (non-type, function address)')
+case('cpp', 'cpp-friend-template-innermost-namespace', '`template<class U> friend class Peer;` in namespace b is b::Peer, not the global Peer',
+     CXW, {'a.cc': 'template<class T> class Peer { };\nnamespace b {\ntemplate<class T> class Safe { template<class U> friend class Peer; };\ntemplate<class T> class Peer { };\n}\nint main() { b::Safe<int> s; }\n'},
+     [('b.Safe', 'references', 'b.Peer')], [('b.Safe', 'references', 'Peer')],
+     source='[temp.friend], [namespace.memdef] p3; clang SemaDecl.cpp ActOnTag friend lookup (innermost enclosing namespace)')
+case('cpp', 'partial-ordering-function-templates', 'of two function templates both deducible, the more specialized (f(T*)) is the one a pointer call means',
+     CXW, {'a.cc': 'template <class T> int f(T) { return 1; }\ntemplate <class T> int f(T*) { return 2; }\nint run(int* p) { return f(p); }\nint main() { int x; return run(&x); }\n'},
+     [('run', 'calls', 'a.cc:f@2')], [('run', 'calls', 'a.cc:f@1')],
+     source='ISO C++ [temp.func.order]; clang SemaTemplateDeduction.cpp getMoreSpecializedTemplate')
+case('cpp', 'alias-template-specialization', "`Leaf<Item>` with `template<class T> using Leaf = Page<T>;` is `Page<Item>`: its members are Page's, typed by Item",
+     CXW, {'a.cc': 'struct Item { int size() { return 1; } };\nstruct Spare { int size() { return 2; } };\ntemplate <class T> struct Page {\n  T lead() { return held; }\n  T held;\n};\ntemplate <class T> using Leaf = Page<T>;\nint run(Leaf<Item>& p) { return p.lead().size(); }\nint main() { Leaf<Item> l; return run(l); }\n'},
+     [('run', 'calls', 'Page.lead'), ('run', 'calls', 'Item.size')], [('run', 'calls', 'Spare.size')],
+     source='ISO C++ [temp.alias]')
+case('cpp', 'non-dependent-name-bound-at-definition', 'a non-dependent call in a template binds at the definition: a better overload declared after the template is not considered',
+     CXW, {'a.cc': 'void f(char) {}\ntemplate <class T> void g(T t) {\n  f(1);\n}\nvoid f(int) {}\nint main() { g(1); }\n'},
+     [('g', 'calls', 'a.cc:f@1')], [('g', 'calls', 'a.cc:f@5')],
+     source='ISO C++ [temp.res.general] (f(1) // f(char)); clang SemaTemplate.cpp (non-dependent lookup at definition)')
+case('cpp', 'dependent-base-not-searched-unqualified', 'an unqualified call in a class template whose base is `Base<T>` is not a member of that base: it is the function of the namespace around',
+     CXW, {'a.cc': 'template <class T> struct Base { int g() { return 1; } };\nint g() { return 2; }\ntemplate <class T> struct D : Base<T> {\n  int f() { return g(); }\n};\nint main() { D<int> d; return d.f(); }\n'},
+     [('D.f', 'calls', 'g')], [('D.f', 'calls', 'Base.g')],
+     source='ISO C++ [temp.res.general] example struct Y : T; [temp.dep.type] dependent base class; clang SemaTemplate.cpp (dependent base classes are not searched)')
+case('cpp', 'this-arrow-searches-dependent-base', "`this->g()` in a class template with base `Base<T>` is Base's member, not the function of the namespace around",
+     CXW, {'a.cc': 'template <class T> struct Base { int g() { return 1; } };\nint g() { return 2; }\ntemplate <class T> struct D : Base<T> {\n  int f() { return this->g(); }\n};\nint main() { D<int> d; return d.f(); }\n'},
+     [('D.f', 'calls', 'Base.g')], [('D.f', 'calls', 'g')],
+     source='ISO C++ [temp.res.general], [temp.dep.expr]; clang SemaTemplate.cpp')
+case('cpp', 'injected-class-name-is-the-class', "`Box* next;` in `template<class T> struct Box` is a Box<T>: `next->get()` is Box's member",
+     CXW, {'a.cc': 'struct Other { int get() { return 2; } };\ntemplate <class T> struct Box {\n  Box* next;\n  int get() { return 1; }\n  int run() { return next->get(); }\n};\nint main() { Box<int> b; return b.run(); }\n'},
+     [('Box.run', 'calls', 'Box.get'), ('Box.run', 'reads', 'Box.next')], [('Box.run', 'calls', 'Other.get')],
+     source='ISO C++ [temp.local]; clang SemaTemplate.cpp (injected-class-name)')
+case('cpp', 'template-parameter-hides-outer-type', 'in `template<class T> struct X`, a member `T t;` is of the parameter T, not of a global `struct T`: `t.go()` binds no `T.go`',
+     CXW, {'a.cc': 'struct T { int go() { return 1; } };\ntemplate <class T> struct X {\n  T t;\n  int f() { return t.go(); }\n};\nstruct Q { int go() { return 2; } };\nint main() { X<Q> x; return x.f(); }\n'},
+     [('X.f', 'reads', 'X.t')], [('X.f', 'calls', 'T.go')],
+     source='ISO C++ [temp.local] (template parameter scope); clang SemaTemplate.cpp')
+case('cpp', 'base-class-before-template-parameter', 'in an out-of-class member of `template<class T> struct A : B`, a name `B` is the base class B before the template parameter named B',
+     CXW, {'a.cc': 'struct B { int ping() { return 1; } };\nstruct Other { int ping() { return 2; } };\ntemplate <class T> struct A : B {\n  int f();\n};\ntemplate <class B> int A<B>::f() {\n  B b;\n  return b.ping();\n}\nint main() { A<Other> a; return a.f(); }\n'},
+     [('a.cc:A.f@6', 'calls', 'B.ping')], [('a.cc:A.f@6', 'calls', 'Other.ping')],
+     source='ISO C++ [temp.local] example `template<class B> template<class C> void N::A<B>::g(C)`; clang SemaTemplate.cpp')
+case('cpp', 'current-instantiation-qualified-member', "`A<T>::g()` inside `template<class T> struct A` is A's own member g, not the function g of the namespace around",
+     CXW, {'a.cc': 'int g() { return 2; }\ntemplate <class T> struct A {\n  static int g() { return 1; }\n  int run() { return A<T>::g(); }\n};\nint main() { A<int> a; return a.run(); }\n'},
+     [('A.run', 'calls', 'A.g')], [('A.run', 'calls', 'g')],
+     source='ISO C++ [temp.dep.type] member of the current instantiation; clang SemaTemplate.cpp')
+case('cpp', 'non-dependent-base-found-beside-dependent-base', "in `template<class T> struct C : A, T`, an unqualified `m` is A's member (the non-dependent base), not the global m",
+     CXW, {'a.cc': 'int m = 0;\nstruct A { int m; };\nstruct P { int m; };\ntemplate <class T> struct C : A, T {\n  int g() { return m; }\n};\nint main() { C<P> c; c.A::m = 1; return 0; }\n'},
+     [('C.g', 'reads', 'A.m')], [('C.g', 'reads', 'm')],
+     source='ISO C++ [temp.dep.type] (C : A, T example); clang SemaTemplate.cpp')
+case('cpp', 'dependent-receiver-member-binds-nothing', '`x.size()` on a parameter of type T names no project member in the template, even when one class has a `size`',
+     CXW, {'a.cc': 'struct Item { int size() { return 1; } };\ntemplate <class T> int run(T x) { return x.size(); }\nint main() { Item i; return run(i); }\n'},
+     [('main', 'calls', 'run')], [('run', 'calls', 'Item.size')],
+     source='ISO C++ [temp.dep.type], [temp.dep.expr] (class member access on a dependent type); clang SemaTemplate.cpp')
+case('cpp', 'explicit-class-specialization-members', 'a call on `Stream<char>` is a member of `template<> struct Stream<char>`, not of the primary template',
+     CXW, {'a.cc': 'template <class T> struct Stream {\n  int put() { return 1; }\n};\ntemplate <> struct Stream<char> {\n  int put() { return 2; }\n  int flush() { return 3; }\n};\nint run(Stream<char>& s) { return s.put() + s.flush(); }\nint main() { Stream<char> s; return run(s); }\n'},
+     [('run', 'calls', 'Stream<char>.put'), ('run', 'calls', 'Stream<char>.flush')], [('run', 'calls', 'Stream.put')],
+     source='ISO C++ [temp.expl.spec] (members of an explicitly specialized class); clang SemaTemplate.cpp')
+case('cpp', 'empty-template-argument-list', '`f<>(1)` is the function template f, not the non-template `int f(int)`',
+     CXW, {'a.cc': 'template <class T> int f(T) { return 1; }\nint f(int) { return 2; }\nint run() { return f<>(1); }\nint main() { return run(); }\n'},
+     [('run', 'calls', 'a.cc:f@1')], [('run', 'calls', 'a.cc:f@2')],
+     source='ISO C++ [temp.arg.explicit]; clang SemaOverload.cpp (template-id excludes non-templates)')
+case('cpp', 'template-parameter-hides-namespace-name-out-of-class', "In `template<class V> void N::A<V>::f()` defined out of class, `V` is the template parameter and not the `N::V` of the class's namespace",
+     CXW, {'a.h': '#pragma once\nnamespace N {\nstruct V { void run() {} };\ntemplate <class T> struct A {\n  void f();\n  void touch() {}\n};\n}\n', 'a.cc': '#include "a.h"\nstruct Local { void run() {} };\ntemplate <class V> void N::A<V>::f() {\n  touch();\n  V v;\n  v.run();\n}\nint main() { N::A<Local> a; a.f(); }\n'},
+     [('N.A.f', 'calls', 'N.A.touch')], [('N.A.f', 'calls', 'N.V.run'), ('N.A.f', 'references', 'N.V')],
+     source='[temp.local] example (N::A<V>::f)')
+case('cpp', 'current-instantiation-base-of-nested-class', "A nested class of a class template that derives from the enclosing template's own A<T> finds the base's member `M` before the enclosing class B's `M`",
+     CXW, {'a.cc': 'template <class T> struct A {\n  struct M { void go() {} };\n  struct B {\n    struct M { void go() {} };\n    struct C;\n  };\n};\ntemplate <class T> struct A<T>::B::C : A<T> {\n  void use() { M m; m.go(); }\n};\nint main() { A<int>::B::C c; c.use(); }\n'},
+     [('A.B.C.use', 'calls', 'A.M.go')], [('A.B.C.use', 'calls', 'A.B.M.go')],
+     source='[temp.dep.type] note, dependent base class')
+case('cpp', 'this-pointer-call', '`this->Find()` is the member of the current class, not the free function of the same name',
+     CXW, {'a.cc': 'int Find() {\n  return 0;\n}\n\nclass Repo {\n public:\n  int Find() {\n    return 1;\n  }\n  int run() {\n    return this->Find() + (*this).Find();\n  }\n};\n'},
+     [('Repo.run', 'calls', 'Repo.Find')], [('Repo.run', 'calls', 'Find')],
+     source='ISO C++ [expr.prim.this]')
+case('cpp', 'lambda-in-member-sees-class', "a lambda in a member function sees the members of the class around it, before the namespace's functions",
+     CXW, {'a.cc': 'int Helper() {\n  return 0;\n}\n\nclass A {\n public:\n  int Helper() {\n    return 1;\n  }\n  int Run() {\n    auto f = [this]() { return Helper(); };\n    return f();\n  }\n};\n'},
+     [('A.Run', 'calls', 'A.Helper')], [('A.Run', 'calls', 'a.cc:Helper')],
+     source='ISO C++ [expr.prim.this] note, [expr.prim.lambda.closure] (the compound-statement is not within the scope of the closure type)')
+case('cpp', 'default-member-initializer-sees-members', "a call in a default member initializer is the class's member, not the namespace's function of the name",
+     CXW, {'a.cc': 'int Helper() {\n  return 0;\n}\n\nclass A {\n public:\n  int Helper() {\n    return 1;\n  }\n  int n = Helper();\n};\n'},
+     [('A.n', 'calls', 'A.Helper')], [('A.n', 'calls', 'a.cc:Helper')],
+     source='ISO C++ [expr.prim.this], [basic.lookup.unqual]')
+case('cpp', 'anonymous-union-member', 'a member of an anonymous union is a member of the enclosing class',
+     CXW, {'a.cc': 'class Rec {\n public:\n  union {\n    int i;\n    float f;\n  };\n  int read() {\n    return i;\n  }\n};\n\nint i = 0;\n\nint run(Rec& r) {\n  return r.i;\n}\n'},
+     [('Rec.read', 'reads', 'Rec.i'), ('run', 'reads', 'Rec.i')], [('run', 'reads', 'a.cc:i'), ('Rec.read', 'reads', 'a.cc:i')],
+     source='ISO C++ [expr.prim.id.general] (anonymous union members)')
+case('cpp', 'explicit-destructor-call', '`r->~Repo()` calls the destructor of Repo',
+     CXW, {'a.cc': 'class Repo {\n public:\n  ~Repo() {}\n};\n\nclass Other {\n public:\n  ~Other() {}\n};\n\nvoid run(Repo* r) {\n  r->~Repo();\n}\n'},
+     [('run', 'calls', 'Repo.~Repo')], [('run', 'calls', 'Other.~Other')],
+     source='ISO C++ [expr.prim.id.unqual], [expr.prim.id.dtor]')
+case('cpp', 'alias-qualified-static', "`R::Make()` where R aliases Repo is Repo's member",
+     CXW, {'a.cc': 'class Repo {\n public:\n  static int Make() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  static int Make() {\n    return 2;\n  }\n};\n\nusing R = Repo;\n\nint run() {\n  return R::Make();\n}\n'},
+     [('run', 'calls', 'Repo.Make')], [('run', 'calls', 'Other.Make')],
+     source='ISO C++ [expr.prim.id.qual]')
+case('cpp', 'decltype-qualifier', "`decltype(r)::Make()` is the static member of r's class",
+     CXW, {'a.cc': 'class Repo {\n public:\n  static int Make() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  static int Make() {\n    return 2;\n  }\n};\n\nint run() {\n  Repo r;\n  return decltype(r)::Make();\n}\n'},
+     [('run', 'calls', 'Repo.Make')], [('run', 'calls', 'Other.Make')],
+     source='ISO C++ [expr.prim.id.qual]')
+case('cpp', 'lambda-variable-hides-function', 'a local closure variable named like a free function is what a call of that name means',
+     CXW, {'a.cc': 'int helper() {\n  return 0;\n}\n\nint leaf() {\n  return 2;\n}\n\nint run() {\n  auto helper = []() { return leaf(); };\n  return helper();\n}\n'},
+     [('run', 'calls', 'leaf')], [('run', 'calls', 'helper')],
+     source='ISO C++ [expr.prim.lambda.general], [basic.scope.block]')
+case('cpp', 'init-capture-hides-outer', '`[r = Other()]` makes r in the body an Other, not the outer Repo r',
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nint run() {\n  Repo r;\n  auto f = [r = Other()]() mutable { return r.Find(); };\n  return f();\n}\n'},
+     [('run', 'calls', 'Other.Find')], [('run', 'calls', 'Repo.Find')],
+     source='ISO C++ [expr.prim.lambda.capture]')
+case('cpp', 'lambda-parameter-hides-local', "a lambda's parameter `Other r` hides the enclosing `Repo r`",
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nint run() {\n  Repo r;\n  auto f = [](Other r) { return r.Find(); };\n  return f(Other());\n}\n'},
+     [('run', 'calls', 'Other.Find')], [('run', 'calls', 'Repo.Find')],
+     source='ISO C++ [basic.scope.lambda] read with [expr.prim.lambda.capture]')
+case('cpp', 'subscript-operator', '`t[0].Find()` goes through Table::operator[] to Repo::Find',
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nclass Table {\n public:\n  Repo& operator[](int i) {\n    return r_;\n  }\n  Repo r_;\n};\n\nint run(Table& t) {\n  return t[0].Find();\n}\n'},
+     [('run', 'calls', 'Table.operator[]'), ('run', 'calls', 'Repo.Find')], [('run', 'calls', 'Other.Find')],
+     source='ISO C++ [expr.sub], [over.sub]')
+case('cpp', 'builtin-subscript-element', 'an element of a C array or a pointer is of the element type',
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nint run() {\n  Repo repos[3];\n  Repo* p = repos;\n  return repos[1].Find() + p[2].Find();\n}\n'},
+     [('run', 'calls', 'Repo.Find')], [('run', 'calls', 'Other.Find')],
+     source='ISO C++ [expr.sub]')
+case('cpp', 'call-operator-of-object', '`add(1)` on a local object `add` calls Adder::operator(), not the free function `add`',
+     CXW, {'a.cc': 'class Adder {\n public:\n  int operator()(int a) {\n    return a + 1;\n  }\n};\n\nint add(int a) {\n  return a;\n}\n\nint run() {\n  Adder add;\n  return add(1);\n}\n'},
+     [('run', 'calls', 'Adder.operator()')], [('run', 'calls', 'add')],
+     source='ISO C++ [expr.call], [over.call.object]')
+case('cpp', 'qualified-member-call', "`d.Base::Get()` is Base's Get though Derived declares one",
+     CXW, {'a.cc': 'class Base {\n public:\n  int Get() {\n    return 1;\n  }\n};\n\nclass Derived : public Base {\n public:\n  int Get() {\n    return 2;\n  }\n};\n\nint run(Derived& d) {\n  return d.Base::Get();\n}\n'},
+     [('run', 'calls', 'Base.Get')], [('run', 'calls', 'Derived.Get')],
+     source='ISO C++ [expr.call], [expr.ref]')
+case('cpp', 'functional-cast-result', "`Repo(1).Find()` is a call of Repo's constructor and of Repo::Find",
+     CXW, {'a.cc': 'class Repo {\n public:\n  explicit Repo(int n) : n_(n) {}\n  int Find() {\n    return n_;\n  }\n  int n_;\n};\n\nclass Other {\n public:\n  int Find() {\n    return 2;\n  }\n};\n\nint run() {\n  return Repo(1).Find();\n}\n'},
+     [('run', 'calls', 'Repo'), ('run', 'calls', 'Repo.Find')], [('run', 'calls', 'Other.Find')],
+     source='ISO C++ [expr.type.conv]')
+case('cpp', 'member-access-ignores-free-function', "`r.Find()` and `r.Make()` (static, through an object) are Repo's, not the free functions of those names",
+     CXW, {'a.cc': 'class Repo {\n public:\n  int Find() {\n    return 1;\n  }\n  static int Make() {\n    return 2;\n  }\n};\n\nint Find() {\n  return 0;\n}\n\nint Make() {\n  return 0;\n}\n\nint run(Repo& r) {\n  return r.Find() + r.Make();\n}\n'},
+     [('run', 'calls', 'Repo.Find'), ('run', 'calls', 'Repo.Make')], [('run', 'calls', 'a.cc:Find'), ('run', 'calls', 'a.cc:Make')],
+     source='ISO C++ [expr.ref], [basic.lookup.classref]')
+case('cpp', 'member-access-finds-base-member', '`d.Helper()` and `p->Helper()` on a Derived are Base::Helper, not the free Helper',
+     CXW, {'a.cc': 'class Base {\n public:\n  int Helper() {\n    return 1;\n  }\n};\n\nclass Derived : public Base {\n};\n\nint Helper() {\n  return 0;\n}\n\nint run(Derived& d, Derived* p) {\n  return d.Helper() + p->Helper();\n}\n'},
+     [('run', 'calls', 'Base.Helper')], [('run', 'calls', 'a.cc:Helper')],
+     source='ISO C++ [expr.ref], [class.member.lookup]')
+case('cpp', 'postfix-increment-operator', '`c++` calls the postfix operator++ (with the int dummy parameter), not the prefix one',
+     CXW, {'a.cc': 'class Counter {\n public:\n  Counter& operator++() {\n    return *this;\n  }\n  Counter operator++(int) {\n    return *this;\n  }\n};\n\nvoid run(Counter& c) {\n  c++;\n}\n'},
+     [('run', 'calls', 'a.cc:Counter.operator++@6')], [('run', 'calls', 'a.cc:Counter.operator++@3')],
+     source='ISO C++ [expr.post.incr], [over.match.oper], [over.inc]')
+case('cpp', 'dynamic-cast-result', '`dynamic_cast<Derived*>(b)->Run()` is Derived::Run and references Derived',
+     CXW, {'a.cc': 'class Base {\n public:\n  virtual ~Base() {}\n};\n\nclass Derived : public Base {\n public:\n  int Run() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Run() {\n    return 2;\n  }\n};\n\nint go(Base* b) {\n  return dynamic_cast<Derived*>(b)->Run();\n}\n'},
+     [('go', 'references', 'Derived'), ('go', 'calls', 'Derived.Run')], [('go', 'calls', 'Other.Run')],
+     source='ISO C++ [expr.dynamic.cast]')
+case('cpp', 'typeid-type-operand', '`typeid(Repo)` is a use of the class Repo',
+     CXW, {'a.cc': '#include <typeinfo>\n\nclass Repo {\n public:\n  virtual ~Repo() {}\n};\n\nclass Other {};\n\nconst std::type_info& run() {\n  return typeid(Repo);\n}\n'},
+     [('run', 'references', 'Repo')], [('run', 'references', 'Other')],
+     source='ISO C++ [expr.typeid]')
+case('cpp', 'static-cast-result', '`static_cast<Derived*>(b)->Run()` is Derived::Run and references Derived',
+     CXW, {'a.cc': 'class Base {\n public:\n  virtual ~Base() {}\n};\n\nclass Derived : public Base {\n public:\n  int Run() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Run() {\n    return 2;\n  }\n};\n\nint go(Base* b) {\n  return static_cast<Derived*>(b)->Run();\n}\n'},
+     [('go', 'references', 'Derived'), ('go', 'calls', 'Derived.Run')], [('go', 'calls', 'Other.Run')],
+     source='ISO C++ [expr.static.cast]')
+case('cpp', 'reinterpret-cast-result', '`reinterpret_cast<Derived*>(b)->Run()` is Derived::Run and references Derived',
+     CXW, {'a.cc': 'class Base {\n public:\n  virtual ~Base() {}\n};\n\nclass Derived : public Base {\n public:\n  int Run() {\n    return 1;\n  }\n};\n\nclass Other {\n public:\n  int Run() {\n    return 2;\n  }\n};\n\nint go(Base* b) {\n  return reinterpret_cast<Derived*>(b)->Run();\n}\n'},
+     [('go', 'references', 'Derived'), ('go', 'calls', 'Derived.Run')], [('go', 'calls', 'Other.Run')],
+     source='ISO C++ [expr.reinterpret.cast]')
+case('cpp', 'cpp-qualified-base-member-call-in-member', "Base::Get() in a member function calls Base's Get, not the derived override",
+     CXW, {'a.cc': 'struct Base { int Get() { return 1; } };\nstruct Derived : Base {\n  int Get() { return 2; }\n  int Both() { return Base::Get(); }\n};\nint main() { Derived d; return d.Both() > 0 ? 0 : 1; }\n'},
+     [('Derived.Both', 'calls', 'Base.Get')], [('Derived.Both', 'calls', 'Derived.Get')],
+     source='[expr.prim.id.qual], [class.mfct.non.static]')
+case('cpp', 'cpp-adl-finds-argument-namespace-function', "unqualified call finds the function of the argument type's namespace by ADL",
+     CXW, {'a.cc': 'namespace ui { struct Widget {}; void touch(Widget) {} }\nvoid touch(int) {}\nvoid run() { ui::Widget w; touch(w); }\nint main() { run(); }\n'},
+     [('run', 'calls', 'ui.touch')], [('run', 'calls', 'touch')],
+     source='[expr.call], [basic.lookup.argdep]')
+case('cpp', 'const-cast-type', 'the type written in const_cast<T> is looked up in the scopes around the cast',
+     CXW, {'a.cc': 'class Item {\n public:\n  int v = 0;\n};\n\nnamespace shop {\nclass Item {\n public:\n  int w = 0;\n};\n\nItem* Mut(const Item* p) {\n  return const_cast<Item*>(p);\n}\n}  // namespace shop\n'},
+     [('shop.Mut', 'references', 'shop.Item')], [('shop.Mut', 'references', 'Item')],
+     source='ISO C++ [expr.const.cast]; [basic.lookup.unqual] (the type-id is looked up where it is written)')
+case('cpp', 'unary-operator-call', "`-m` calls the unary operator- of m's class",
+     CXW, {'a.cc': 'class Money {\n public:\n  int cents;\n  Money operator-() const {\n    return Money{-cents};\n  }\n};\n\nclass Other {\n public:\n  int v;\n  Other operator-() const {\n    return Other{-v};\n  }\n};\n\nMoney Negate(const Money& m) {\n  return -m;\n}\n'},
+     [('Negate', 'calls', 'Money.operator-')], [('Negate', 'calls', 'Other.operator-')],
+     source='ISO C++ [expr.unary.op], [over.match.oper] (a unary operator on a class type is the member operator@())')
+case('cpp', 'indirection-operator-call', "`*h` calls operator* of h's class",
+     CXW, {'a.cc': 'class Item {\n public:\n  int Id() {\n    return 1;\n  }\n};\n\nclass Handle {\n public:\n  Item item;\n  Item& operator*() {\n    return item;\n  }\n};\n\nclass Other {\n public:\n  int v;\n  int& operator*() {\n    return v;\n  }\n};\n\nint Run(Handle& h) {\n  return (*h).Id();\n}\n'},
+     [('Run', 'calls', 'Handle.operator*'), ('Run', 'calls', 'Item.Id')], [('Run', 'calls', 'Other.operator*')],
+     source='ISO C++ [expr.unary.op], [over.match.oper]')
+case('cpp', 'address-of-operator-call', "`&g` calls operator& of g's class when it declares one",
+     CXW, {'a.cc': 'class Guard {\n public:\n  int v = 0;\n  Guard* operator&() {\n    return this;\n  }\n};\n\nclass Other {\n public:\n  int v = 0;\n  Other* operator&() {\n    return this;\n  }\n};\n\nGuard* Ptr(Guard& g) {\n  return &g;\n}\n'},
+     [('Ptr', 'calls', 'Guard.operator&')], [('Ptr', 'calls', 'Other.operator&')],
+     source='ISO C++ [expr.unary.op], [over.match.oper]')
+case('cpp', 'pointer-to-member-names-base-member', '`&Derived::Get` names the Base::Get that qualified lookup in Derived finds',
+     CXW, {'a.cc': 'class Base {\n public:\n  int Get() {\n    return 1;\n  }\n};\n\nclass Derived : public Base {\n};\n\nint Get() {\n  return 2;\n}\n\nint Run(Derived& d) {\n  int (Derived::*f)() = &Derived::Get;\n  return (d.*f)();\n}\n'},
+     [('Run', 'references', 'Base.Get')], [('Run', 'references', 'Get')],
+     source='ISO C++ [expr.unary.op] (qualified-id designating a member: the result designates C::m, C the class that has it)')
+case('cpp', 'address-of-overload-by-target-type', '`double (*f)(double) = &twice;` is the double overload',
+     CXW, {'a.cc': 'int twice(int x) {\n  return 2 * x;\n}\n\ndouble twice(double x) {\n  return 2.0 * x;\n}\n\ndouble run() {\n  double (*f)(double) = &twice;\n  return f(1.5);\n}\n'},
+     [('run', 'references', 'a.cc:twice@5')], [('run', 'references', 'a.cc:twice@1')],
+     source='ISO C++ [expr.unary.op] note, [over.over] (the target type selects the function)')
+case('cpp', 'prefix-increment-operator', "`++c` calls operator++ of c's class",
+     CXW, {'a.cc': 'class Counter {\n public:\n  int n = 0;\n  Counter& operator++() {\n    ++n;\n    return *this;\n  }\n};\n\nclass Other {\n public:\n  int n = 0;\n  Other& operator++() {\n    n += 2;\n    return *this;\n  }\n};\n\nvoid Tick(Counter& c) {\n  ++c;\n}\n'},
+     [('Tick', 'calls', 'Counter.operator++')], [('Tick', 'calls', 'Other.operator++')],
+     source='ISO C++ [expr.pre.incr], [over.match.oper]')
+case('cpp', 'co-await-calls-awaiter-members', "`co_await r;` calls Ready's await_resume",
+     CXW, {'a.cc': '#include <coroutine>\nstruct Ready {\n  bool await_ready() const noexcept {\n    return true;\n  }\n  void await_suspend(std::coroutine_handle<>) const noexcept {\n  }\n  int await_resume() const noexcept {\n    return 1;\n  }\n};\n\nstruct Other {\n  bool await_ready() const noexcept {\n    return true;\n  }\n  void await_suspend(std::coroutine_handle<>) const noexcept {\n  }\n  int await_resume() const noexcept {\n    return 2;\n  }\n};\n\nstruct Task {\n  struct promise_type {\n    Task get_return_object() {\n      return {};\n    }\n    std::suspend_never initial_suspend() noexcept {\n      return {};\n    }\n    std::suspend_never final_suspend() noexcept {\n      return {};\n    }\n    void return_void() {\n    }\n    void unhandled_exception() {\n    }\n  };\n};\n\nTask Run() {\n  Ready r;\n  co_await r;\n}\n'},
+     [('Run', 'calls', 'Ready.await_resume'), ('Run', 'calls', 'Ready.await_ready')], [('Run', 'calls', 'Other.await_resume')],
+     source='ISO C++ [expr.await] (await-ready, await-suspend, await-resume are members of the awaiter e)')
+case('cpp', 'sizeof-type-id', '`sizeof(Item)` names the Item of the namespace around',
+     CXW, {'a.cc': 'class Item {\n public:\n  int v = 0;\n};\n\nnamespace shop {\nclass Item {\n public:\n  int w = 0;\n};\n\nint Width() {\n  return sizeof(Item);\n}\n}  // namespace shop\n'},
+     [('shop.Width', 'references', 'shop.Item')], [('shop.Width', 'references', 'Item')],
+     source='ISO C++ [expr.sizeof], [basic.lookup.unqual]')
+case('cpp', 'class-operator-new', "`new Node` calls Node's own operator new, hiding the global one",
+     CXW, {'a.cc': '#include <cstddef>\n#include <cstdlib>\nclass Node {\n public:\n  int v = 0;\n  static void* operator new(std::size_t n) {\n    return std::malloc(n);\n  }\n};\n\nvoid* operator new(std::size_t n, int tag) {\n  return std::malloc(n);\n}\n\nclass Plain {\n public:\n  int v = 0;\n};\n\nNode* Make() {\n  return new Node;\n}\n'},
+     [('Make', 'calls', 'Node.operator new')], [('Make', 'calls', 'operator new')],
+     source='ISO C++ [expr.new] (allocation function looked up in the scope of T, then the global scope)')
+case('cpp', 'scope-operator-new', "`::new (3) Node` calls the global operator new, not Node's",
+     CXW, {'a.cc': '#include <cstddef>\n#include <cstdlib>\nclass Node {\n public:\n  int v = 0;\n  static void* operator new(std::size_t n) {\n    return std::malloc(n);\n  }\n};\n\nvoid* operator new(std::size_t n, int tag) {\n  return std::malloc(n);\n}\n\nNode* Make() {\n  return ::new (3) Node;\n}\n'},
+     [('Make', 'calls', 'operator new')], [('Make', 'calls', 'Node.operator new')],
+     source='ISO C++ [expr.new]')
+case('cpp', 'class-operator-delete', "`delete n` calls Node's own operator delete",
+     CXW, {'a.cc': '#include <cstdlib>\nclass Node {\n public:\n  int v = 0;\n  static void operator delete(void* p) {\n    std::free(p);\n  }\n};\n\nclass Other {\n public:\n  int v = 0;\n  static void operator delete(void* p) {\n    std::free(p);\n  }\n};\n\nvoid Drop(Node* n) {\n  delete n;\n}\n'},
+     [('Drop', 'calls', 'Node.operator delete')], [('Drop', 'calls', 'Other.operator delete')],
+     source='ISO C++ [expr.delete], [class.free]')
+case('cpp', 'delete-calls-destructor', "`delete r` calls Repo's destructor",
+     CXW, {'a.cc': 'class Repo {\n public:\n  ~Repo() {\n  }\n};\n\nclass Other {\n public:\n  ~Other() {\n  }\n};\n\nvoid Drop(Repo* r) {\n  delete r;\n}\n'},
+     [('Drop', 'calls', 'Repo.~Repo')], [('Drop', 'calls', 'Other.~Other')],
+     source='ISO C++ [expr.delete], [class.dtor]')
+case('cpp', 'c-style-cast-type', '`(Item*)p` names the Item of the namespace around',
+     CXW, {'a.cc': 'class Item {\n public:\n  int v = 0;\n};\n\nnamespace shop {\nclass Item {\n public:\n  int w = 0;\n};\n\nint Peek(void* p) {\n  return ((Item*)p)->w;\n}\n}  // namespace shop\n'},
+     [('shop.Peek', 'references', 'shop.Item')], [('shop.Peek', 'references', 'Item')],
+     source='ISO C++ [expr.cast], [basic.lookup.unqual]')
+case('cpp', 'conversion-function-call', "`(int)m` calls Money's operator int",
+     CXW, {'a.cc': 'class Money {\n public:\n  int cents = 0;\n  operator int() const {\n    return cents;\n  }\n};\n\nclass Other {\n public:\n  int v = 0;\n  operator int() const {\n    return v;\n  }\n};\n\nint Total(const Money& m) {\n  return (int)m;\n}\n'},
+     [('Total', 'calls', 'Money.operator int')], [('Total', 'calls', 'Other.operator int')],
+     source='ISO C++ [expr.cast], [class.conv.fct]')
+case('cpp', 'relational-operator-call', "`a < b` calls the operator< of a's class",
+     CXW, {'a.cc': 'class Money {\n public:\n  int cents = 0;\n  bool operator<(const Money& o) const {\n    return cents < o.cents;\n  }\n};\n\nclass Other {\n public:\n  int v = 0;\n  bool operator<(const Other& o) const {\n    return v < o.v;\n  }\n};\n\nbool Less(const Money& a, const Money& b) {\n  return a < b;\n}\n'},
+     [('Less', 'calls', 'Money.operator<')], [('Less', 'calls', 'Other.operator<')],
+     source='ISO C++ [expr.rel], [over.match.oper]')
+case('cpp', 'inequality-rewritten-to-equality', "`a != b` calls the operator== of a's class",
+     CXW, {'a.cc': 'class Id {\n public:\n  int v = 0;\n  bool operator==(const Id& o) const {\n    return v == o.v;\n  }\n};\n\nclass Other {\n public:\n  int v = 0;\n  bool operator==(const Other& o) const {\n    return v == o.v;\n  }\n};\n\nbool Differ(const Id& a, const Id& b) {\n  return a != b;\n}\n'},
+     [('Differ', 'calls', 'Id.operator==')], [('Differ', 'calls', 'Other.operator==')],
+     source='ISO C++ [expr.eq], [over.match.oper] (rewritten candidates)')
+case('cpp', 'assignment-operator-call', "`a = b` calls the operator= of a's class",
+     CXW, {'a.cc': 'class Buf {\n public:\n  int n = 0;\n  Buf& operator=(const Buf& o) {\n    n = o.n;\n    return *this;\n  }\n};\n\nclass Other {\n public:\n  int n = 0;\n  Other& operator=(const Other& o) {\n    n = o.n + 1;\n    return *this;\n  }\n};\n\nvoid Copy(Buf& a, const Buf& b) {\n  a = b;\n}\n'},
+     [('Copy', 'calls', 'Buf.operator=')], [('Copy', 'calls', 'Other.operator=')],
+     source='ISO C++ [expr.assign], [over.match.oper]')
+case('cpp', 'compound-assignment-operator-call', "`a += b` calls operator+= of a's class and not its operator+",
+     CXW, {'a.cc': 'class Money {\n public:\n  int cents = 0;\n  Money operator+(const Money& o) const {\n    return Money{cents + o.cents};\n  }\n  Money& operator+=(const Money& o) {\n    cents += o.cents;\n    return *this;\n  }\n};\n\nvoid Add(Money& a, const Money& b) {\n  a += b;\n}\n'},
+     [('Add', 'calls', 'Money.operator+=')], [('Add', 'calls', 'Money.operator+')],
+     source='ISO C++ [expr.assign], [over.match.oper] (the equivalence is for built-in operators)')
+case('cpp', 'return-converting-constructor', "`return 5;` in a function returning Wrapper calls Wrapper's converting constructor",
+     CXW, {'a.cc': 'class Wrapper {\n public:\n  Wrapper(int v) {\n  }\n};\n\nclass Other {\n public:\n  Other(int v) {\n  }\n};\n\nWrapper Make() {\n  return 5;\n}\n'},
+     [('Make', 'calls', 'Wrapper')], [('Make', 'calls', 'Other')],
+     source='ISO C++ [stmt.return], [dcl.init] (copy-initialization of the result, [class.conv.ctor])')
+case('cpp', 'adl-not-for-qualified-name', "`util::total(o)` is util's total, never the function of the argument's namespace",
+     CXW, {'a.cc': 'namespace shop {\nclass Order {};\n\nint total(const Order& o) {\n  return 1;\n}\n}  // namespace shop\n\nnamespace util {\nint total(const shop::Order& o) {\n  return 2;\n}\n}  // namespace util\n\nint run(const shop::Order& o) {\n  return util::total(o);\n}\n'},
+     [('run', 'calls', 'util.total')], [('run', 'calls', 'shop.total')],
+     source='clang SemaExpr.cpp UseArgumentDependentLookup; ISO C++ [basic.lookup.argdep]')
+case('cpp', 'adl-not-when-a-member-is-found', 'a class member found by ordinary lookup turns argument-dependent lookup off: the member wins even when a namespace function fits better',
+     CXW, {'a.cc': 'namespace shop {\nclass Base {};\nclass Order : public Base {};\n\nint total(const Order& o) {\n  return 1;\n}\n}  // namespace shop\n\nclass Ledger {\n public:\n  int total(const shop::Base& b) {\n    return 2;\n  }\n  int run(const shop::Order& o) {\n    return total(o);\n  }\n};\n'},
+     [('Ledger.run', 'calls', 'Ledger.total')], [('Ledger.run', 'calls', 'shop.total')],
+     source='clang SemaExpr.cpp UseArgumentDependentLookup; ISO C++ [basic.lookup.argdep]/3')
+case('cpp', 'nested-class-sees-outer-static', "a bare call in Outer::Inner is Outer's static member, not the global function of its name",
+     CXW, {'a.cc': 'int Helper() {\n  return 0;\n}\n\nclass Outer {\n public:\n  static int Helper() {\n    return 1;\n  }\n  class Inner {\n   public:\n    int Run() {\n      return Helper();\n    }\n  };\n};\n'},
+     [('Outer.Inner.Run', 'calls', 'Outer.Helper')], [('Outer.Inner.Run', 'calls', 'Helper')],
+     source='clang SemaExpr.cpp ActOnIdExpression/BuildPossibleImplicitMemberExpr; ISO C++ [basic.lookup.unqual]')
+case('cpp', 'lambda-implicit-this-member', '`Find()` in a lambda in Repo::Run is Repo::Find',
+     CXW, {'a.cc': 'int Find() {\n  return 0;\n}\n\nclass Repo {\n public:\n  int Find() {\n    return 1;\n  }\n  int Run() {\n    auto f = [this]() { return Find(); };\n    return f();\n  }\n};\n'},
+     [('Repo.Run', 'calls', 'Repo.Find')], [('Repo.Run', 'calls', 'Find')],
+     source='clang SemaExpr.cpp ActOnIdExpression; ISO C++ [expr.prim.lambda.capture], [class.mfct.non-static]')
+case('cpp', 'cpp-eq-reversed-candidate', "a == b with only B::operator==(A) is the reversed candidate b == a: a call of B's operator==",
+     CXW, {'a.cc': 'struct Meters { int v; };\nstruct Feet { int v; bool operator==(const Meters& m) const { return v == m.v; } };\nstruct Plain { int v; bool operator==(const Meters& m) const { return false; } };\nbool check(Meters m, Feet f) { return m == f; }\n'},
+     [('check', 'calls', 'Feet.operator==')], [('check', 'calls', 'Plain.operator==')],
+     source='[expr.eq], [over.match.oper] reversed candidates', since='20')
+case('cpp', 'cpp-cast-to-class-calls-constructor', "a cast to a class type calls the class's constructor, not another class's",
+     CXW, {'a.cc': 'struct Wrapper { Wrapper(int v) : v(v) {} int v; };\nWrapper make(int n) { return (Wrapper)n; }\nWrapper make2(int n) { return static_cast<Wrapper>(n); }\nstruct Other { Other(long v) {} };\n'},
+     [('make', 'calls', 'Wrapper'), ('make2', 'calls', 'Wrapper')], [('make', 'calls', 'Other'), ('make2', 'calls', 'Other')],
+     source='[expr.cast], [expr.static.cast]')
+case('cpp', 'cpp-return-braced-list-calls-constructor', "return {a, b} is a call of the return type's constructor",
+     CXW, {'a.cc': 'struct Pair { Pair(int a, int b) {} Pair(const char*) {} };\nPair make() { return {1, 2}; }\nstruct Legacy { Legacy(int a, int b) {} };\n'},
+     [('make', 'calls', 'Pair')], [('make', 'calls', 'Legacy')],
+     source='[stmt.return]')
+case('cpp', 'cpp-operator-plus-found-by-adl', "a non-member operator+ in the operand class's namespace is the one called",
+     CXW, {'a.cc': 'namespace geo { struct Pt { int x; }; Pt operator+(Pt a, Pt b) { return a; } }\nstruct Pt2 { int x; };\nPt2 operator+(Pt2 a, Pt2 b) { return a; }\ngeo::Pt add(geo::Pt a, geo::Pt b) { return a + b; }\n'},
+     [('add', 'calls', 'geo.operator+')], [('add', 'calls', 'operator+')],
+     source='[expr.add], [over.match.oper], [basic.lookup.argdep]')
+
+
+# --- Ruby, from the sweep (benchmarks/rule_inventory.py SECTIONS["ruby"]) ---
+found_by("sweep")
+RBW = "Ruby's syntax documentation and interpreter (ruby/ruby@289abce2ad81: doc/syntax, class.c, vm_insnhelper.c, vm_method.c, load.c)"
+case('ruby', 'block-assignment-does-not-leak', 'a local assigned inside a block is no local after it: the bare name is a method call',
+     RBW, {'a.rb': 'class C\n  def helper\n    1\n  end\n\n  def run(xs)\n    xs.each { helper = 1 }\n    helper\n  end\nend\n'},
+     [('C.run', 'calls', 'C.helper')], [],
+     source="doc/syntax/assignment.rdoc 'Local Variable Scope'")
+case('ruby', 'outer-local-visible-in-block', 'a local of the enclosing scope is the name inside a block: no method call',
+     RBW, {'a.rb': 'class C\n  def helper\n    1\n  end\n\n  def run(xs, make)\n    helper = make\n    xs.each { helper }\n  end\nend\n'},
+     [], [('C.run', 'calls', 'C.helper')],
+     source="doc/syntax/assignment.rdoc 'Local Variable Scope'")
+case('ruby', 'block-local-parameter', "a name after `;` in a block's parameters is a local of the block: inside it hides a method, after the block it is a method call again",
+     RBW, {'a.rb': 'class C\n  def helper\n    1\n  end\n\n  def run(xs)\n    xs.each { |x; helper| helper = x }\n    helper\n  end\n\n  def inside(xs)\n    xs.each { |x; helper| helper }\n  end\nend\n'},
+     [('C.run', 'calls', 'C.helper')], [('C.inside', 'calls', 'C.helper')],
+     source="doc/syntax/calling_methods.rdoc 'Block Local Arguments'")
+case('ruby', 'for-variable-is-a-local', 'a `for` variable is a local of the method (no new scope), inside the loop and after it',
+     RBW, {'a.rb': 'class C\n  def helper\n    1\n  end\n\n  def run(xs)\n    for helper in xs do\n      helper\n    end\n    helper\n  end\nend\n'},
+     [], [('C.run', 'calls', 'C.helper')],
+     source="doc/syntax/control_expressions.rdoc '+for+ Loop'")
+case('ruby', 'local-made-by-the-parser', 'an assignment that never runs (`x = 2 if false`) still makes the name a local for the rest of the scope',
+     RBW, {'a.rb': 'class C\n  def helper\n    1\n  end\n\n  def run\n    helper = 2 if false\n    helper\n  end\nend\n'},
+     [], [('C.run', 'calls', 'C.helper')],
+     source="doc/syntax/assignment.rdoc 'Local Variables and Methods'")
+case('ruby', 'parens-or-self-call-a-method-beside-a-local', '`helper()` and `self.helper` call the method although a local `helper` exists',
+     RBW, {'a.rb': 'class Other\n  def helper\n    2\n  end\nend\n\nclass C\n  def helper\n    1\n  end\n\n  def run\n    helper = helper()\n    helper\n  end\n\n  def other\n    helper = 3\n    self.helper\n  end\nend\n'},
+     [('C.run', 'calls', 'C.helper'), ('C.other', 'calls', 'C.helper')], [('C.run', 'calls', 'Other.helper')],
+     source="doc/syntax/assignment.rdoc 'Local Variables and Methods'")
+case('ruby', 'instance-variable-shared-with-subclass', "an instance variable assigned `C.new` in a superclass's initialize has C's methods in a subclass's method",
+     RBW, {'a.rb': 'class Repo\n  def find\n    1\n  end\nend\n\nclass Other\n  def find\n    2\n  end\nend\n\nclass Base\n  def initialize\n    @repo = Repo.new\n  end\nend\n\nclass Sub < Base\n  def run\n    @repo.find\n  end\nend\n'},
+     [('Sub.run', 'calls', 'Repo.find')], [('Sub.run', 'calls', 'Other.find')],
+     source="doc/syntax/assignment.rdoc 'Instance Variables'")
+case('ruby', 'instance-variable-class-level-is-separate', '`@repo` assigned in the class body belongs to the class object, not to the instances whose methods read `@repo`',
+     RBW, {'a.rb': 'class Repo\n  def find\n    1\n  end\nend\n\nclass Other\n  def find\n    2\n  end\nend\n\nclass Svc\n  @repo = Other.new\n\n  def initialize\n    @repo = Repo.new\n  end\n\n  def run\n    @repo.find\n  end\nend\n'},
+     [('Svc.run', 'calls', 'Repo.find')], [('Svc.run', 'calls', 'Other.find')],
+     source="doc/syntax/assignment.rdoc 'Class Variables'")
+case('ruby', 'class-variable-shared-with-subclass', "`@@repo` assigned `C.new` in a superclass body has C's methods in a subclass's method",
+     RBW, {'a.rb': 'class Repo\n  def find\n    1\n  end\nend\n\nclass Other\n  def find\n    2\n  end\nend\n\nclass Base\n  @@repo = Repo.new\nend\n\nclass Sub < Base\n  def run\n    @@repo.find\n  end\nend\n'},
+     [('Sub.run', 'calls', 'Repo.find')], [('Sub.run', 'calls', 'Other.find')],
+     source="doc/syntax/assignment.rdoc 'Class Variables'")
+case('ruby', 'global-variable-everywhere', "`$repo` assigned `C.new` at the top level has C's methods in a method of another class",
+     RBW, {'a.rb': 'class Repo\n  def find\n    1\n  end\nend\n\nclass Other\n  def find\n    2\n  end\nend\n\n$repo = Repo.new\n\nclass Svc\n  def run\n    $repo.find\n  end\nend\n'},
+     [('Svc.run', 'calls', 'Repo.find')], [('Svc.run', 'calls', 'Other.find')],
+     source="doc/syntax/assignment.rdoc 'Global Variables'")
+case('ruby', 'assignment-method-needs-a-receiver', '`self.value = 1` calls `value=`; `value = 1` is a local assignment',
+     RBW, {'a.rb': 'class C\n  def value=(v)\n    @value = v\n  end\n\n  def local\n    value = 42\n    value\n  end\n\n  def writer\n    self.value = 42\n  end\nend\n'},
+     [('C.writer', 'calls', 'C.value=')], [('C.local', 'calls', 'C.value=')],
+     source="doc/syntax/assignment.rdoc 'Assignment Methods'")
+case('ruby', 'abbreviated-assignment-calls-reader-and-writer', "`c.total += 1` calls both `total` and `total=` of c's class",
+     RBW, {'a.rb': 'class Other\n  def total\n    0\n  end\n\n  def total=(v)\n    v\n  end\nend\n\nclass C\n  def total\n    0\n  end\n\n  def total=(v)\n    v\n  end\nend\n\ndef run\n  c = C.new\n  c.total += 1\nend\n'},
+     [('run', 'calls', 'C.total'), ('run', 'calls', 'C.total=')], [('run', 'calls', 'Other.total')],
+     source="doc/syntax/assignment.rdoc 'Abbreviated Assignment'")
+case('ruby', 'or-assign-makes-a-local', '`helper ||= 1` makes `helper` a local: the bare name after it is no call',
+     RBW, {'a.rb': 'class C\n  def helper\n    1\n  end\n\n  def run\n    helper ||= 1\n    helper\n  end\nend\n'},
+     [], [('C.run', 'calls', 'C.helper')],
+     source="doc/syntax/assignment.rdoc 'Abbreviated Assignment'")
+case('ruby', 'multiple-assignment-declares-locals', 'names on the left of a multiple assignment (nested, splat) are locals: a later bare use is no call',
+     RBW, {'a.rb': 'class C\n  def helper\n    1\n  end\n\n  def run(pair)\n    a, (b, helper), *rest = pair\n    helper\n  end\nend\n'},
+     [], [('C.run', 'calls', 'C.helper')],
+     source="doc/syntax/assignment.rdoc 'Multiple Assignment' / 'Array Decomposition'")
+case('ruby', 'multiple-assignment-attribute-target', '`self.value, other = 1, 2` calls `value=`',
+     RBW, {'a.rb': 'class C\n  def value=(v)\n    @value = v\n  end\n\n  def run\n    self.value, other = 1, 2\n    other\n  end\nend\n'},
+     [('C.run', 'calls', 'C.value=')], [],
+     source="doc/syntax/assignment.rdoc 'Multiple Assignment'")
+case('ruby', 'def-is-a-scope-gate', 'a local of the class body is no local inside a `def`: the bare name there is a call of the method',
+     RBW, {'a.rb': 'class C\n  def helper\n    1\n  end\n\n  helper = 5\n\n  def run\n    helper\n  end\nend\n'},
+     [('C.run', 'calls', 'C.helper')], [],
+     source="doc/syntax/methods.rdoc 'Scope' (def is a scope gate)")
+case('ruby', 'method-argument-decomposition-is-local', 'a name in a decomposed parameter `def run((helper, x))` is a local of that method, not a call',
+     RBW, {'a.rb': 'class C\n  def helper\n    1\n  end\n\n  def run((helper, x))\n    helper\n  end\n\n  def other\n    helper\n  end\nend\n'},
+     [('C.other', 'calls', 'C.helper')], [('C.run', 'calls', 'C.helper')],
+     source="doc/syntax/methods.rdoc 'Array Decomposition'")
+case('ruby', 'block-argument-is-a-local', '`def run(&helper)` makes `helper` a local that hides a method of its name',
+     RBW, {'a.rb': 'class C\n  def helper\n    1\n  end\n\n  def run(&helper)\n    helper.call\n  end\nend\n'},
+     [], [('C.run', 'calls', 'C.helper')],
+     source="doc/syntax/methods.rdoc 'Block Argument'")
+case('ruby', 'case-when-constant-lexical', "`when Repo` inside a module names the module's Repo, not the top-level one",
+     RBW, {'a.rb': 'class Repo\nend\n\nmodule Shop\n  class Repo\n  end\n\n  class Svc\n    def run(x)\n      case x\n      when Repo then 1\n      end\n    end\n  end\nend\n'},
+     [('Shop.Svc.run', 'references', 'Shop.Repo')], [('Shop.Svc.run', 'references', 'Repo')],
+     source="doc/syntax/control_expressions.rdoc '+case+ Expression'; vm_insnhelper.c vm_get_ev_const")
+case('ruby', 'pattern-constant-lexical', "`in Repo` inside a module names the module's Repo, not the top-level one",
+     RBW, {'a.rb': 'class Repo\nend\n\nmodule Shop\n  class Repo\n  end\n\n  class Svc\n    def run(x)\n      case x\n      in Repo then 1\n      end\n    end\n  end\nend\n'},
+     [('Shop.Svc.run', 'references', 'Shop.Repo')], [('Shop.Svc.run', 'references', 'Repo')],
+     source="doc/syntax/pattern_matching.rdoc 'Patterns'")
+case('ruby', 'find-pattern-rest-binds', '`in [*, Integer, *helper]` binds `helper` as a local: the bare name in the body is no call',
+     RBW, {'a.rb': 'class C\n  def helper\n    1\n  end\n\n  def run(x)\n    case x\n    in [*, Integer, *helper]\n      helper\n    end\n  end\nend\n'},
+     [], [('C.run', 'calls', 'C.helper')],
+     source="doc/syntax/pattern_matching.rdoc 'Patterns'")
+case('ruby', 'pattern-binds-locals', '`in [first, Integer => helper, *rest]` binds `helper` as a local: the bare name in the body is no call',
+     RBW, {'a.rb': 'class C\n  def helper\n    1\n  end\n\n  def run(x)\n    case x\n    in [first, Integer => helper, *rest]\n      helper\n    end\n  end\nend\n'},
+     [], [('C.run', 'calls', 'C.helper')],
+     source="doc/syntax/pattern_matching.rdoc 'Variable binding'")
+case('ruby', 'hash-pattern-key-binds-a-local', '`in {helper:} if helper` binds `helper` as a local: no call in the guard or the body',
+     RBW, {'a.rb': 'class C\n  def helper\n    1\n  end\n\n  def run(x)\n    case x\n    in {helper:} if helper\n      helper\n    end\n  end\nend\n'},
+     [], [('C.run', 'calls', 'C.helper')],
+     source="doc/syntax/pattern_matching.rdoc 'Variable binding' / 'Guard clauses'")
+case('ruby', 'pin-uses-local-or-expression', '`^helper` reads the local; `^(helper)` with no local calls the method',
+     RBW, {'a.rb': 'class C\n  def helper\n    1\n  end\n\n  def run(x)\n    helper = 1\n    case x\n    in ^helper then 1\n    end\n  end\n\n  def other(x)\n    case x\n    in ^(helper) then 1\n    end\n  end\nend\n'},
+     [('C.other', 'calls', 'C.helper')], [('C.run', 'calls', 'C.helper')],
+     source="doc/syntax/pattern_matching.rdoc 'Variable pinning'")
+case('ruby', 'ruby-default-argument-sees-earlier-parameter', 'A bare name in a default value is an earlier parameter, not a call of the method of that name.',
+     RBW, {'a.rb': 'def helper\n  1\nend\n\ndef other(x)\n  x\nend\n\ndef run(helper, copy = helper)\n  other(copy)\nend\n\nrun(2)\n'},
+     [('run', 'calls', 'other')], [('run', 'calls', 'helper')],
+     source="syntax methods.rdoc 'Array Decomposition'")
+case('ruby', 'ruby-keyword-parameter-is-local', 'A keyword parameter is a local of the method: the bare name is no method call.',
+     RBW, {'b.rb': 'def name\n  1\nend\n\ndef other(x)\n  x\nend\n\ndef run(name:)\n  other(name)\nend\n\nrun(name: 2)\n'},
+     [('run', 'calls', 'other')], [('run', 'calls', 'name')],
+     source='syntax methods.rdoc')
+case('ruby', 'module-reopened-in-one-file', 'a module opened again in the same file is one module: its methods see each other',
+     RBW, {'a.rb': 'module Util\n  def helper\n    1\n  end\nend\n\nmodule Util\n  def run\n    helper\n  end\nend\n'},
+     [('Util.run', 'calls', 'Util.helper')], [],
+     source="doc/syntax/modules_and_classes.rdoc 'Module Definition'")
+case('ruby', 'redefined-method-last-wins', 'a method defined twice in a class is the later definition: the first is replaced',
+     RBW, {'a.rb': 'class A\n  def hello\n    1\n  end\n\n  def hello\n    2\n  end\n\n  def run\n    hello\n  end\nend\n'},
+     [('A.run', 'calls', 'a.rb:A.hello@6')], [('A.run', 'calls', 'a.rb:A.hello@2')],
+     source="doc/syntax/modules_and_classes.rdoc 'Module Definition'")
+case('ruby', 'compact-module-definition', '`module Outer::Inner::Leaf` defines Leaf inside Outer::Inner: `Outer::Inner::Leaf.make` is its method',
+     RBW, {'a.rb': 'module Outer\n  module Inner\n  end\nend\n\nmodule Outer::Inner::Leaf\n  def self.make\n    1\n  end\nend\n\nclass Other\n  def self.make\n    2\n  end\nend\n\ndef run\n  Outer::Inner::Leaf.make\nend\n'},
+     [('run', 'calls', 'Outer.Inner.Leaf.make')], [('run', 'calls', 'Other.make')],
+     source="doc/syntax/modules_and_classes.rdoc 'Nesting'")
+case('ruby', 'compact-nesting-has-no-outer-constants', "a module defined as `module A::B` has A out of its nesting: a constant of A is not seen bare there, the top level's is",
+     RBW, {'a.rb': 'class Limit\n  def max\n    1\n  end\nend\n\nmodule A\n  class Limit\n    def max\n      2\n    end\n  end\nend\n\nmodule A::B\n  def self.run\n    Limit.new.max\n  end\nend\n'},
+     [('A.B.run', 'calls', 'Limit.max')], [('A.B.run', 'calls', 'A.Limit.max')],
+     source="doc/syntax/modules_and_classes.rdoc 'Scope' / 'Constants' (module A::B: Module.nesting is [A::B], Z raises NameError)")
+case('ruby', 'nested-module-sees-outer-constants', "a module written inside another has the outer one in its nesting: the outer's constant comes before the top level's",
+     RBW, {'a.rb': 'class Limit\n  def max\n    1\n  end\nend\n\nmodule A\n  class Limit\n    def max\n      2\n    end\n  end\n\n  module B\n    def self.run\n      Limit.new.max\n    end\n  end\nend\n'},
+     [('A.B.run', 'calls', 'A.Limit.max')], [('A.B.run', 'calls', 'Limit.max')],
+     source="doc/syntax/modules_and_classes.rdoc 'Scope' / 'Constants'")
+case('ruby', 'self-in-a-class-method-is-the-class', "`self.m` in a class method is the class's own method `def self.m`, never the instance method of that name",
+     RBW, {'a.rb': 'class A\n  def make\n    2\n  end\n\n  def self.make\n    1\n  end\n\n  def self.build\n    self.make\n  end\nend\n'},
+     [('A.build', 'calls', 'a.rb:A.make@6')], [('A.build', 'calls', 'a.rb:A.make@2')],
+     source="doc/syntax/modules_and_classes.rdoc '+self+'")
+case('ruby', 'top-level-constant-prefix', "`::Name` is the top level's constant even where a module around has one of that name",
+     RBW, {'a.rb': 'class Limit\n  def max\n    1\n  end\nend\n\nmodule A\n  class Limit\n    def max\n      2\n    end\n  end\n\n  module B\n    def self.run\n      ::Limit.new.max\n    end\n  end\nend\n'},
+     [('A.B.run', 'calls', 'Limit.max')], [('A.B.run', 'calls', 'A.Limit.max')],
+     source="doc/syntax/modules_and_classes.rdoc 'Constants' (p ::Z #=> 0)")
+case('ruby', 'scoped-constant-is-not-the-top-level-one', '`A::Name` is looked up in A and its ancestors only: a top-level constant of that name is not what it means',
+     RBW, {'a.rb': 'class Order\n  def total\n    1\n  end\nend\n\nmodule Shop\nend\n\ndef run\n  Shop::Order.new.total\nend\n'},
+     [], [('run', 'calls', 'Order.total')],
+     source='vm_insnhelper.c vm_get_ev_const (orig_klass given: rb_public_const_get_from)')
+case('ruby', 'toplevel-include-makes-bare-names', "`include M` at the top level makes M's instance methods bare names of the file's code",
+     RBW, {'a.rb': 'module Util\n  def twice(x)\n    2 * x\n  end\nend\n\nmodule Other\n  def twice(x)\n    3 * x\n  end\nend\n\ninclude Util\n\ndef run\n  twice(2)\nend\n'},
+     [('run', 'calls', 'Util.twice')], [('run', 'calls', 'Other.twice')],
+     source="doc/syntax/modules_and_classes.rdoc 'Methods'")
+case('ruby', 'module-method-constant-is-lexical', 'a constant in a method of a module is looked up where the method is written, not in the class that includes the module',
+     RBW, {'a.rb': 'class Limit\n  def max\n    1\n  end\nend\n\nmodule Sized\n  def size\n    Limit.new.max\n  end\nend\n\nclass Box\n  include Sized\n\n  class Limit\n    def max\n      2\n    end\n  end\nend\n'},
+     [('Sized.size', 'calls', 'Limit.max')], [('Sized.size', 'calls', 'Box.Limit.max')],
+     source="doc/syntax/modules_and_classes.rdoc 'Methods'")
+case('ruby', 'constant-of-an-included-module', "a constant of an included module is found through the ancestors, before the top level's",
+     RBW, {'a.rb': 'class Limit\n  def max\n    1\n  end\nend\n\nmodule Sized\n  class Limit\n    def max\n      2\n    end\n  end\nend\n\nclass Box\n  include Sized\n\n  def run\n    Limit.new.max\n  end\nend\n'},
+     [('Box.run', 'calls', 'Sized.Limit.max')], [('Box.run', 'calls', 'Limit.max')],
+     source="doc/syntax/modules_and_classes.rdoc 'Methods'")
+case('ruby', 'module-function-declaration', 'a method made a module function (`module_function` after `def`) is called through the module',
+     RBW, {'a.rb': 'module Util\n  def twice(x)\n    2 * x\n  end\n  module_function :twice\nend\n\nmodule Other\n  def self.twice(x)\n    3 * x\n  end\nend\n\ndef run\n  Util.twice(2)\nend\n'},
+     [('run', 'calls', 'Util.twice')], [('run', 'calls', 'Other.twice')],
+     source="doc/syntax/modules_and_classes.rdoc 'Methods'")
+case('ruby', 'extend-self', 'a module that extends itself is called through the module: `Util.twice` is its instance method',
+     RBW, {'a.rb': 'module Util\n  extend self\n\n  def twice(x)\n    2 * x\n  end\nend\n\nmodule Other\n  def self.twice(x)\n    3 * x\n  end\nend\n\ndef run\n  Util.twice(2)\nend\n'},
+     [('run', 'calls', 'Util.twice')], [('run', 'calls', 'Other.twice')],
+     source="doc/syntax/modules_and_classes.rdoc 'Methods'")
+case('ruby', 'self-receiver-is-the-same-method', "`self.m` finds the same method as the bare `m`: the class's own before a superclass's",
+     RBW, {'a.rb': 'class Base\n  def helper\n    1\n  end\nend\n\nclass A < Base\n  def run\n    self.helper\n  end\n\n  private\n\n  def helper\n    2\n  end\nend\n'},
+     [('A.run', 'calls', 'A.helper')], [('A.run', 'calls', 'Base.helper')],
+     source="doc/syntax/modules_and_classes.rdoc 'Visibility'")
+case('ruby', 'alias-names-the-original', "a call of an `alias`ed name is a call of the method it was aliased to, not of a superclass's method of the alias's name",
+     RBW, {'a.rb': 'class Base\n  def legacy\n    1\n  end\nend\n\nclass A < Base\n  def current\n    2\n  end\n\n  alias legacy current\n\n  def run\n    legacy\n  end\nend\n'},
+     [('A.run', 'calls', 'A.current')], [('A.run', 'calls', 'Base.legacy')],
+     source="doc/syntax/miscellaneous.rdoc '+alias+'; vm_method.c rb_alias")
+case('ruby', 'undef-stops-the-lookup', "a method `undef`ed in a class is not found: the lookup does not go on to the superclass's",
+     RBW, {'a.rb': 'class Base\n  def hello\n    1\n  end\nend\n\nclass A < Base\n  undef hello\n\n  def run\n    hello\n  end\nend\n'},
+     [], [('A.run', 'calls', 'Base.hello')],
+     source="doc/syntax/miscellaneous.rdoc '+undef+'; vm_method.c search_method_protect")
+case('ruby', 'reopened-class-omits-superclass', 'a class opened again without its superclass still has the one it was first written with',
+     RBW, {'a.rb': 'class Base\n  def helper\n    1\n  end\nend\n\nclass A < Base\nend\n', 'b.rb': "require_relative 'a'\n\ndef helper\n  2\nend\n\nclass A\n  def run\n    helper\n  end\nend\n"},
+     [('A.run', 'calls', 'Base.helper')], [('A.run', 'calls', 'b.rb:helper')],
+     source="doc/syntax/modules_and_classes.rdoc 'Defining a class'")
+case('ruby', 'basic-object-has-no-top-level-methods', 'a class inheriting from BasicObject has no Object in its ancestors: a bare name does not mean a top-level method',
+     RBW, {'a.rb': 'def helper\n  1\nend\n\nclass Blank < BasicObject\n  def run\n    helper\n  end\nend\n'},
+     [], [('Blank.run', 'calls', 'helper')],
+     source="doc/syntax/modules_and_classes.rdoc 'Defining a class'")
+case('ruby', 'subclass-method-overrides', "a method the subclass redefines is the one a bare call in the subclass means, not the superclass's",
+     RBW, {'a.rb': 'class Base\n  def helper\n    1\n  end\nend\n\nclass A < Base\n  def helper\n    2\n  end\n\n  def run\n    helper\n  end\nend\n'},
+     [('A.run', 'calls', 'A.helper')], [('A.run', 'calls', 'Base.helper')],
+     source="doc/syntax/modules_and_classes.rdoc 'Inheritance'")
+case('ruby', 'constant-of-the-superclass', "a constant not in the nesting is looked up in the ancestors of the class around: a superclass's comes before the top level's",
+     RBW, {'a.rb': 'class Limit\n  def max\n    1\n  end\nend\n\nclass Base\n  class Limit\n    def max\n      2\n    end\n  end\nend\n\nclass Child < Base\n  def run\n    Limit.new.max\n  end\nend\n'},
+     [('Child.run', 'calls', 'Base.Limit.max')], [('Child.run', 'calls', 'Limit.max')],
+     source="doc/syntax/modules_and_classes.rdoc 'Inheritance'; vm_insnhelper.c vm_get_ev_const")
+case('ruby', 'class-method-is-inherited', "a class method of a superclass is called through the subclass; the subclass's instance method of that name is not it",
+     RBW, {'a.rb': 'class A\n  def self.build\n    1\n  end\nend\n\nclass B < A\n  def build\n    2\n  end\nend\n\ndef run\n  B.build\nend\n'},
+     [('run', 'calls', 'A.build')], [('run', 'calls', 'a.rb:B.build@8')],
+     source="doc/syntax/modules_and_classes.rdoc 'Inheritance'; singleton class chain")
+case('ruby', 'refinement-active-after-using', 'after `using M`, a call on C is the refined method of M, before it the method of C',
+     RBW, {'a.rb': 'class C\n  def foo\n    1\n  end\nend\n\nmodule M\n  refine C do\n    def foo\n      2\n    end\n  end\nend\n\ndef before(x)\n  x.foo\nend\n\nusing M\n\ndef after\n  C.new.foo\nend\n'},
+     [('after', 'calls', 'M.foo')], [('after', 'calls', 'C.foo'), ('before', 'calls', 'M.foo')],
+     source="doc/syntax/refinements.rdoc 'Scope'")
+case('ruby', 'refined-method-called-from-outside-the-scope', 'a method written outside the scope of `using` calls the original, even when called from within it',
+     RBW, {'a.rb': 'class C\n  def foo\n    1\n  end\nend\n\nmodule M\n  refine C do\n    def foo\n      2\n    end\n  end\nend\n\ndef call_foo(x)\n  x.foo\nend\n\nusing M\n\ndef run\n  call_foo(C.new)\nend\n'},
+     [('run', 'calls', 'call_foo')], [('call_foo', 'calls', 'M.foo')],
+     source="doc/syntax/refinements.rdoc 'Scope'")
+case('ruby', 'using-ends-with-the-class-body', '`using M` inside a class is active in the rest of that class body only, not in a reopening of the class',
+     RBW, {'a.rb': 'class C\n  def foo\n    1\n  end\nend\n\nmodule M\n  refine C do\n    def foo\n      2\n    end\n  end\nend\n\nclass Foo\n  def before(x)\n    x.foo\n  end\n\n  using M\n\n  def during(x)\n    x.foo\n  end\nend\n\nclass Foo\n  def again(x)\n    x.foo\n  end\nend\n'},
+     [('Foo.during', 'calls', 'M.foo')], [('Foo.before', 'calls', 'M.foo'), ('Foo.again', 'calls', 'M.foo')],
+     source="doc/syntax/refinements.rdoc 'Scope'")
+case('ruby', 'refinement-before-the-class-own-method', "a refinement of the receiver's class is looked at before the class's own method of that name",
+     RBW, {'a.rb': 'class Parent\n  def foo\n    0\n  end\nend\n\nclass Child < Parent\n  def foo\n    1\n  end\nend\n\nmodule M\n  refine Child do\n    def foo\n      2\n    end\n  end\nend\n\nusing M\n\ndef run\n  Child.new.foo\nend\n'},
+     [('run', 'calls', 'M.foo')], [('run', 'calls', 'Child.foo'), ('run', 'calls', 'Parent.foo')],
+     source="doc/syntax/refinements.rdoc 'Method Lookup'")
+case('ruby', 'earlier-ancestor-beats-a-later-refinement', 'a method of the class earlier in the ancestor chain wins over a refinement of a later ancestor',
+     RBW, {'a.rb': 'class Parent\nend\n\nclass Child < Parent\n  def foo\n    1\n  end\nend\n\nmodule M\n  refine Parent do\n    def foo\n      2\n    end\n  end\nend\n\nusing M\n\ndef run\n  Child.new.foo\nend\n'},
+     [('run', 'calls', 'Child.foo')], [('run', 'calls', 'M.foo')],
+     source="doc/syntax/refinements.rdoc 'Method Lookup'")
+case('ruby', 'refinement-of-a-superclass-method', 'when no earlier ancestor has the method, a refinement of a later ancestor gives it',
+     RBW, {'a.rb': 'class Parent\nend\n\nclass Child < Parent\nend\n\nclass Other\n  def foo\n    0\n  end\nend\n\nmodule M\n  refine Parent do\n    def foo\n      2\n    end\n  end\nend\n\nusing M\n\ndef run\n  Child.new.foo\nend\n'},
+     [('run', 'calls', 'M.foo')], [('run', 'calls', 'Other.foo')],
+     source="doc/syntax/refinements.rdoc 'Method Lookup'")
+case('ruby', 'later-using-is-looked-at-first', 'of two refinements of one class that both define the method, the one activated later wins',
+     RBW, {'a.rb': 'class C\nend\n\nmodule M1\n  refine C do\n    def foo\n      1\n    end\n  end\nend\n\nmodule M2\n  refine C do\n    def foo\n      2\n    end\n  end\nend\n\nusing M1\nusing M2\n\ndef run\n  C.new.foo\nend\n'},
+     [('run', 'calls', 'M2.foo')], [('run', 'calls', 'M1.foo')],
+     source="doc/syntax/refinements.rdoc 'Method Lookup'")
+case('ruby', 'last-prepend-first', 'of two prepended modules with a method of one name, the one prepended last is found first',
+     RBW, {'a.rb': "module P1\n  def hello\n    'p1'\n  end\nend\n\nmodule P2\n  def hello\n    'p2'\n  end\nend\n\nclass A\n  prepend P1\n  prepend P2\n\n  def run\n    hello\n  end\nend\n"},
+     [('A.run', 'calls', 'P2.hello')], [('A.run', 'calls', 'P1.hello')],
+     source="doc/syntax/refinements.rdoc 'Method Lookup'; class.c rb_prepend_module")
+case('ruby', 'super-in-a-refinement-is-the-refined-class', '`super` in a refined method is the method of the refined class',
+     RBW, {'a.rb': 'class C\n  def foo\n    1\n  end\nend\n\nclass Other\n  def foo\n    3\n  end\nend\n\nmodule M\n  refine C do\n    def foo\n      super + 1\n    end\n  end\nend\n'},
+     [('M.foo', 'calls', 'C.foo')], [('M.foo', 'calls', 'Other.foo')],
+     source="doc/syntax/refinements.rdoc '+super+'")
+case('ruby', 'super-from-a-prepended-module', "`super` in a prepended module's method is the method of the class it is prepended to",
+     RBW, {'a.rb': 'class Base\n  def run\n    1\n  end\nend\n\nmodule Traced\n  def run\n    super\n  end\nend\n\nclass A < Base\n  prepend Traced\n\n  def run\n    2\n  end\nend\n'},
+     [('Traced.run', 'calls', 'A.run')], [('Traced.run', 'calls', 'Base.run')],
+     source="doc/syntax/refinements.rdoc '+super+'; class.c rb_mod_ancestors")
+case('ruby', 'using-a-module-that-includes-refinements', '`using C` where module C includes modules that refine a class activates their refinements',
+     RBW, {'a.rb': 'class K\n  def foo\n    1\n  end\nend\n\nmodule A\n  refine K do\n    def foo\n      2\n    end\n  end\nend\n\nmodule C\n  include A\nend\n\nusing C\n\ndef run\n  K.new.foo\nend\n'},
+     [('run', 'calls', 'A.foo')], [('run', 'calls', 'K.foo')],
+     source="doc/syntax/refinements.rdoc 'Refinement inheritance by Module#include'")
+case('ruby', 'alias-with-symbols', '`alias :new :old` and `alias_method :new, :old` alias in the same way',
+     RBW, {'a.rb': 'class Base\n  def legacy\n    1\n  end\n\n  def other\n    3\n  end\nend\n\nclass A < Base\n  def current\n    2\n  end\n\n  alias :legacy :current\n  alias_method :other, :current\n\n  def run\n    legacy + other\n  end\nend\n'},
+     [('A.run', 'calls', 'A.current')], [('A.run', 'calls', 'Base.legacy'), ('A.run', 'calls', 'Base.other')],
+     source="doc/syntax/miscellaneous.rdoc '+alias+'")
+case('ruby', 'included-module-before-superclass', "a method of an included module comes before the superclass's",
+     RBW, {'a.rb': "class Base\n  def hello\n    'base'\n  end\nend\n\nmodule Named\n  def hello\n    'named'\n  end\nend\n\nclass A < Base\n  include Named\n\n  def run\n    hello\n  end\nend\n"},
+     [('A.run', 'calls', 'Named.hello')], [('A.run', 'calls', 'Base.hello')],
+     source='class.c rb_mod_ancestors')
+case('ruby', 'module-included-in-a-module', 'a module included in a module is an ancestor of every class that includes the outer one',
+     RBW, {'a.rb': "def hello\n  'top'\nend\n\nmodule Inner\n  def hello\n    'inner'\n  end\nend\n\nmodule Outer\n  include Inner\nend\n\nclass A\n  include Outer\n\n  def run\n    hello\n  end\nend\n"},
+     [('A.run', 'calls', 'Inner.hello')], [('A.run', 'calls', 'hello')],
+     source='class.c rb_mod_ancestors')
+case('ruby', 'extended-module-before-superclass-class-method', 'a class method of an extended module comes before the one the superclass has',
+     RBW, {'a.rb': 'class Base\n  def self.make\n    1\n  end\nend\n\nmodule Maker\n  def make\n    2\n  end\nend\n\nclass A < Base\n  extend Maker\n\n  def self.run\n    make\n  end\nend\n'},
+     [('A.run', 'calls', 'Maker.make')], [('A.run', 'calls', 'Base.make')],
+     source='class.c Module#ancestors on the singleton class')
+case('ruby', 'class-method-before-extended-module', "a `def self.m` of the class comes before an extended module's m",
+     RBW, {'a.rb': 'module Maker\n  def make\n    2\n  end\nend\n\nclass A\n  extend Maker\n\n  def self.make\n    1\n  end\n\n  def self.run\n    make\n  end\nend\n'},
+     [('A.run', 'calls', 'a.rb:A.make@10')], [('A.run', 'calls', 'Maker.make')],
+     source='class.c Module#ancestors on the singleton class')
+case('ruby', 'prepend-before-the-class-own-method', "a prepended module's method comes before a method of the class itself",
+     RBW, {'a.rb': "module Traced\n  def label\n    'traced'\n  end\nend\n\nclass A\n  prepend Traced\n\n  def label\n    'a'\n  end\n\n  def run\n    label\n  end\nend\n"},
+     [('A.run', 'calls', 'Traced.label')], [('A.run', 'calls', 'A.label')],
+     source='class.c rb_prepend_module')
+case('ruby', 'include-of-a-module-the-superclass-has-is-ignored', 'including a module that is already an ancestor through the superclass changes nothing: a module included between wins',
+     RBW, {'a.rb': "module A\n  def hello\n    'a'\n  end\nend\n\nmodule B\n  def hello\n    'b'\n  end\nend\n\nclass Base\n  include A\nend\n\nclass Sub < Base\n  include B\n  include A\n\n  def run\n    hello\n  end\nend\n"},
+     [('Sub.run', 'calls', 'B.hello')], [('Sub.run', 'calls', 'A.hello')],
+     source='class.c do_include_modules_at (a module already in the superclass chain is skipped)')
+case('ruby', 'outer-class-ancestors-are-not-searched', 'the lexical scopes are asked for their own constants only: a superclass of an outer class does not give its constants to a class written inside',
+     RBW, {'a.rb': 'class Limit\n  def max\n    1\n  end\nend\n\nclass Base\n  class Limit\n    def max\n      2\n    end\n  end\nend\n\nclass Outer < Base\n  class Inner\n    def run\n      Limit.new.max\n    end\n  end\nend\n'},
+     [('Outer.Inner.run', 'calls', 'Limit.max')], [('Outer.Inner.run', 'calls', 'Base.Limit.max')],
+     source='vm_insnhelper.c vm_get_ev_const')
+case('ruby', 'scoped-constant-through-ancestors', '`Child::Name` finds Name in a superclass of Child',
+     RBW, {'a.rb': 'class Base\n  class Order\n    def total\n      1\n    end\n  end\nend\n\nclass Order\n  def total\n    2\n  end\nend\n\nclass Child < Base\nend\n\ndef run\n  Child::Order.new.total\nend\n'},
+     [('run', 'calls', 'Base.Order.total')], [('run', 'calls', 'Order.total')],
+     source='vm_insnhelper.c vm_get_ev_const (rb_public_const_get_from)')
+case('ruby', 'require-relative-is-relative-to-the-file', "`require_relative 'util'` is the util.rb beside the requiring file, not another util.rb of the project",
+     RBW, {'util.rb': 'def helper\n  1\nend\n', 'lib/util.rb': 'def helper\n  2\nend\n', 'lib/a.rb': "require_relative 'util'\n\ndef run\n  helper\nend\n"},
+     [('run', 'calls', 'lib/util.rb:helper')], [('run', 'calls', 'util.rb:helper')],
+     source='load.c rb_f_require_relative')
+case('ruby', 'a-file-sees-only-what-it-requires', 'a top-level method of a file the caller requires is in scope, one of a file nothing requires from it is not',
+     RBW, {'b.rb': 'def helper\n  1\nend\n', 'c.rb': 'def helper\n  2\nend\n', 'a.rb': "require_relative 'b'\n\ndef run\n  helper\nend\n"},
+     [('run', 'calls', 'b.rb:helper')], [('run', 'calls', 'c.rb:helper')],
+     source='load.c require')
+case('ruby', 'alias-keeps-the-method-it-copied', 'an alias is the method found when it was written: a later redefinition of the original does not change it',
+     RBW, {'a.rb': 'class Base\n  def current\n    1\n  end\nend\n\nclass A < Base\n  alias legacy current\n\n  def current\n    2\n  end\n\n  def run\n    legacy\n  end\nend\n'},
+     [('A.run', 'calls', 'Base.current')], [('A.run', 'calls', 'A.current')],
+     source='vm_method.c rb_alias')
+case('ruby', 'ruby-refinement-active-where-method-written', 'a method written after `using M` calls the refined method wherever it is called from',
+     RBW, {'c.rb': 'class C\n  def foo\n    1\n  end\nend\n', 'm.rb': "require_relative 'c'\nmodule M\n  refine C do\n    def foo\n      2\n    end\n  end\nend\n", 'm_user.rb': "require_relative 'm'\nusing M\nclass MUser\n  def call_foo(x)\n    C.new.foo\n  end\nend\n", 'main.rb': "require_relative 'm_user'\ndef run\n  MUser.new.call_foo(C.new)\nend\nrun\n"},
+     [('MUser.call_foo', 'calls', 'm.rb:M.foo')], [('MUser.call_foo', 'calls', 'c.rb:C.foo')],
+     source="refinements.rdoc 'Scope'")
+case('ruby', 'ruby-refinements-of-one-module-all-active', "using a module activates every one of its refine blocks, so a call on the second refined class means that block's method, not the class's own",
+     RBW, {'a.rb': 'class Num\n  def to_s2\n    "n"\n  end\nend\nclass Arr\n  def to_s2\n    "a"\n  end\nend\nmodule ToS\n  refine Num do\n    def to_s2\n      "rn"\n    end\n  end\n  refine Arr do\n    def to_s2\n      "ra"\n    end\n  end\nend\nusing ToS\ndef use_arr\n  Arr.new.to_s2\nend\nuse_arr\n'},
+     [('use_arr', 'calls', 'a.rb:ToS.to_s2@18')], [('use_arr', 'calls', 'a.rb:Arr.to_s2'), ('use_arr', 'calls', 'a.rb:ToS.to_s2@13')],
+     source="refinements.rdoc 'Scope'")
+case('ruby', 'ruby-refinement-descendant-before-included', 'of the refinements of one class in D and in a module D includes, the one written in D is looked at first',
+     RBW, {'a.rb': 'class X\n  def foo\n    1\n  end\nend\nmodule A\n  refine X do\n    def foo\n      2\n    end\n  end\nend\nmodule D\n  include A\n  refine X do\n    def foo\n      3\n    end\n  end\nend\nusing D\ndef run\n  X.new.foo\nend\nrun\n'},
+     [('run', 'calls', 'a.rb:D.foo')], [('run', 'calls', 'a.rb:A.foo'), ('run', 'calls', 'a.rb:X.foo')],
+     source="refinements.rdoc 'Refinement inheritance by Module#include'")
+case('ruby', 'ruby-super-in-refinement-next-refinement', "super in a refinement's method with another refinement of the class active at the super is that refinement's method, not the class's",
+     RBW, {'a.rb': 'class X\n  def foo\n    1\n  end\nend\nmodule A\n  refine X do\n    def foo\n      10 + super\n    end\n  end\nend\nmodule B\n  using A\n  refine X do\n    def foo\n      20 + super\n    end\n  end\nend\nusing B\ndef run\n  X.new.foo\nend\np run\n'},
+     [('run', 'calls', 'a.rb:B.foo'), ('B.foo', 'calls', 'a.rb:A.foo')], [('B.foo', 'calls', 'a.rb:X.foo')],
+     source="refinements.rdoc '+super+'")
+case('ruby', 'ruby-singleton-class-opened-outside', "a method defined under `class << Repo` at the top level is Repo's class method, overriding the superclass's",
+     RBW, {'a.rb': 'class Base\n  def self.find\n    0\n  end\nend\nclass Repo < Base\nend\nclass << Repo\n  def find\n    1\n  end\nend\ndef run\n  Repo.find\nend\np run\n'},
+     [('run', 'calls', 'a.rb:Repo.find')], [('run', 'calls', 'a.rb:Base.find')],
+     source="modules_and_classes.rdoc 'Singleton Classes'")
+case('ruby', 'explicit-receiver-is-not-self', "A call with an explicit receiver `x.m` is a method of the receiver's class, not of the self around it, even when self has a method of that name",
+     RBW, {'a.rb': 'class Repo\n  def find\n    1\n  end\nend\n\nclass A\n  def find\n    3\n  end\n\n  def run\n    repo = Repo.new\n    repo.find\n  end\nend\n'},
+     [('A.run', 'calls', 'Repo.find')], [('A.run', 'calls', 'A.find')],
+     source="calling_methods.rdoc 'Receiver'")
+case('ruby', 'double-colon-receiver', "`R::m` with a lowercase name designates a receiver: it is a call of R's method m",
+     RBW, {'a.rb': 'class Repo\n  def self.build\n    1\n  end\nend\n\nclass Other\n  def self.build\n    2\n  end\nend\n\ndef run\n  Repo::build\nend\n'},
+     [('run', 'calls', 'Repo.build')], [('run', 'calls', 'Other.build')],
+     source="calling_methods.rdoc 'Receiver'")
+case('ruby', 'chain-through-last-expression', 'In `a.f.g` g is looked up in the class of what f returns: the class its last expression constructs',
+     RBW, {'a.rb': 'class Product\n  def label\n    1\n  end\nend\n\nclass Other\n  def label\n    2\n  end\nend\n\nclass Factory\n  def self.make\n    Product.new\n  end\nend\n\ndef run\n  Factory.make.label\nend\n'},
+     [('run', 'calls', 'Factory.make'), ('run', 'calls', 'Product.label')], [('run', 'calls', 'Other.label')],
+     source="calling_methods.rdoc 'Chaining Method Calls'; methods.rdoc 'Return Values' (a method returns the last expression evaluated)")
+case('ruby', 'safe-navigation-chain', '`&.` skips one call only: each link of `a&.b&.c` is a call, resolved on the type of the one before',
+     RBW, {'a.rb': 'class Leaf\n  def done\n    1\n  end\nend\n\nclass Other\n  def done\n    2\n  end\nend\n\nclass Node\n  def child\n    Leaf.new\n  end\nend\n\ndef run\n  Node.new&.child&.done\nend\n'},
+     [('run', 'calls', 'Node.child'), ('run', 'calls', 'Leaf.done')], [('run', 'calls', 'Other.done')],
+     source="calling_methods.rdoc 'Safe Navigation Operator'")
+case('ruby', 'keyword-shorthand-reads-the-name', 'A keyword argument written without a value (`m(helper:)`) reads the name from the context: the local of that name, else a call of the method of self',
+     RBW, {'a.rb': 'class C\n  def helper\n    1\n  end\n\n  def use(helper:)\n    helper\n  end\n\n  def from_method\n    use(helper:)\n  end\n\n  def from_local\n    helper = 2\n    use(helper:)\n  end\nend\n'},
+     [('C.from_method', 'calls', 'C.helper')], [('C.from_local', 'calls', 'C.helper')],
+     source="calling_methods.rdoc 'Keyword Arguments'", since='3.1')
+case('ruby', 'keyword-argument-name-is-no-call', 'The label of a keyword argument (`m(helper: 1)`) names a parameter, never a call of a method of that name',
+     RBW, {'a.rb': 'class C\n  def helper\n    1\n  end\n\n  def use(helper: 0)\n    helper\n  end\n\n  def run\n    use(helper: 5)\n  end\nend\n'},
+     [('C.run', 'calls', 'C.use')], [('C.run', 'calls', 'C.helper')],
+     source="calling_methods.rdoc 'Keyword Arguments'")
+case('ruby', 'block-local-variable-hides-a-method', 'A block-local parameter (`|x; name|`) is a local of the block: it hides a method of its name there, and a plain name in another block is still the method',
+     RBW, {'a.rb': 'class C\n  def helper\n    1\n  end\n\n  def run(xs)\n    xs.each { |x; helper| helper = x }\n  end\n\n  def other(xs)\n    xs.each { |x| helper }\n  end\nend\n'},
+     [('C.other', 'calls', 'C.helper')], [('C.run', 'calls', 'C.helper')],
+     source="calling_methods.rdoc 'Block Argument'")
+case('ruby', 'splat-unpacks-through-to_a', "`m(*x)` calls `to_a` of x's class",
+     RBW, {'a.rb': 'class Name\n  def to_a\n    []\n  end\nend\n\nclass Other\n  def to_a\n    [1]\n  end\nend\n\ndef show(*xs)\n  xs\nend\n\ndef run\n  name = Name.new\n  show(*name)\nend\n'},
+     [('run', 'calls', 'Name.to_a'), ('run', 'calls', 'show')], [('run', 'calls', 'Other.to_a')],
+     source="calling_methods.rdoc 'Unpacking Positional Arguments'")
+case('ruby', 'double-splat-unpacks-through-to_hash', "`m(**x)` calls `to_hash` of x's class",
+     RBW, {'a.rb': 'class Name\n  def to_hash\n    {}\n  end\nend\n\nclass Other\n  def to_hash\n    {a: 1}\n  end\nend\n\ndef show(**kw)\n  kw\nend\n\ndef run\n  name = Name.new\n  show(**name)\nend\n'},
+     [('run', 'calls', 'Name.to_hash'), ('run', 'calls', 'show')], [('run', 'calls', 'Other.to_hash')],
+     source="calling_methods.rdoc 'Unpacking Keyword Arguments'")
+case('ruby', 'block-conversion-operand-is-a-call', 'The operand of `&` is an expression: a bare name that is no local is a call of a method of self',
+     RBW, {'a.rb': 'class Other\n  def handler\n    proc { }\n  end\nend\n\nclass C\n  def handler\n    proc { |x| x }\n  end\n\n  def run(xs)\n    xs.each(&handler)\n  end\nend\n'},
+     [('C.run', 'calls', 'C.handler')], [('C.run', 'calls', 'Other.handler')],
+     source="calling_methods.rdoc 'Proc to Block Conversion'")
+case('ruby', 'last-prepended-first', 'Of several prepended modules the last prepended is searched first',
+     RBW, {'a.rb': "module P\n  def hello\n    'p'\n  end\nend\n\nmodule Q\n  def hello\n    'q'\n  end\nend\n\nclass A\n  prepend P\n  prepend Q\n\n  def run\n    hello\n  end\nend\n"},
+     [('A.run', 'calls', 'Q.hello')], [('A.run', 'calls', 'P.hello')],
+     source="calling_methods.rdoc 'Method Lookup'")
+case('ruby', 'prepended-before-the-class-own-method', "Prepended modules come before the class's own method",
+     RBW, {'a.rb': "module Traced\n  def hello\n    't'\n  end\nend\n\nclass A\n  prepend Traced\n\n  def hello\n    'a'\n  end\n\n  def run\n    hello\n  end\nend\n"},
+     [('A.run', 'calls', 'Traced.hello')], [('A.run', 'calls', 'A.hello')],
+     source="calling_methods.rdoc 'Method Lookup'")
+case('ruby', 'module-included-in-module', "The modules a module includes are among its ancestors: a class that includes M finds N's methods",
+     RBW, {'a.rb': "module N\n  def hello\n    'n'\n  end\nend\n\nmodule M\n  include N\nend\n\nclass Other\n  def hello\n    'o'\n  end\nend\n\nclass A\n  include M\n\n  def run\n    hello\n  end\nend\n"},
+     [('A.run', 'calls', 'N.hello')], [('A.run', 'calls', 'Other.hello')],
+     source="calling_methods.rdoc 'Method Lookup'; class.c rb_mod_ancestors")
+case('ruby', 'assignment-method-call', '`obj.attr = v` calls the method `attr=` (not `attr`)',
+     RBW, {'a.rb': 'class C\n  def attr\n    @attr\n  end\n\n  def attr=(val)\n    @attr = val\n  end\nend\n\nclass Other\n  def attr=(val)\n    @x = val\n  end\nend\n\ndef run\n  c = C.new\n  c.attr = 10\nend\n'},
+     [('run', 'calls', 'C.attr=')], [('run', 'calls', 'C.attr'), ('run', 'calls', 'Other.attr=')],
+     source="methods.rdoc 'Method Names'")
+case('ruby', 'bare-assignment-is-a-local-not-an-assignment-method', 'A bare `attr = v` is a local assignment, never a call of `attr=`; `self.attr = v` is',
+     RBW, {'a.rb': 'class C\n  def attr=(val)\n    @attr = val\n  end\n\n  def run\n    attr = 10\n    attr\n  end\n\n  def other\n    self.attr = 10\n  end\nend\n'},
+     [('C.other', 'calls', 'C.attr=')], [('C.run', 'calls', 'C.attr=')],
+     source="methods.rdoc 'Method Names'; syntax/assignment.rdoc (a local is created by assignment)")
+case('ruby', 'method-name-with-bang-and-predicate-distinct', 'A method name ends with `!` or `?` as part of the name: `save!` and `save` are two methods',
+     RBW, {'a.rb': 'class C\n  def save\n    1\n  end\n\n  def save!\n    2\n  end\n\n  def run\n    save!\n  end\nend\n'},
+     [('C.run', 'calls', 'C.save!')], [('C.run', 'calls', 'C.save')],
+     source="methods.rdoc 'Method Names'")
+case('ruby', 'operator-is-the-left-operands-method', "An operator expression `a + b` is a call of `+` on the left operand's class",
+     RBW, {'a.rb': 'class Money\n  def +(other)\n    self\n  end\nend\n\nclass Other\n  def +(other)\n    self\n  end\nend\n\ndef run\n  a = Money.new\n  b = Other.new\n  a + b\nend\n'},
+     [('run', 'calls', 'Money.+')], [('run', 'calls', 'Other.+')],
+     source="methods.rdoc 'Method Names'; operators.rdoc 'Operator Behavior'")
+case('ruby', 'unary-operator-method', '`-obj` is a call of `-@`',
+     RBW, {'a.rb': 'class C\n  def -@\n    self\n  end\nend\n\nclass Other\n  def -@\n    self\n  end\nend\n\ndef run\n  obj = C.new\n  -obj\nend\n'},
+     [('run', 'calls', 'C.-@')], [('run', 'calls', 'Other.-@')],
+     source="methods.rdoc 'Method Names'")
+case('ruby', 'element-reference-and-assignment-methods', '`obj[a, b]` calls `[]` and `obj[a, b] = c` calls `[]=`',
+     RBW, {'a.rb': 'class C\n  def [](a, b)\n    a + b\n  end\n\n  def []=(a, b, c)\n    a * b + c\n  end\nend\n\nclass Other\n  def [](a, b)\n    0\n  end\n\n  def []=(a, b, c)\n    0\n  end\nend\n\ndef read\n  obj = C.new\n  obj[2, 3]\nend\n\ndef write\n  obj = C.new\n  obj[2, 3] = 4\nend\n'},
+     [('read', 'calls', 'C.[]'), ('write', 'calls', 'C.[]=')], [('read', 'calls', 'Other.[]'), ('write', 'calls', 'Other.[]='), ('write', 'calls', 'C.[]')],
+     source="methods.rdoc 'Method Names'")
+case('ruby', 'chain-through-explicit-return', "The class of a call's result is the class its method's `return` or last expression constructs",
+     RBW, {'a.rb': 'class Product\n  def label\n    1\n  end\nend\n\nclass Other\n  def label\n    2\n  end\nend\n\nclass Factory\n  def self.make(early)\n    return Product.new if early\n    Product.new\n  end\nend\n\ndef run\n  Factory.make(true).label\nend\n'},
+     [('run', 'calls', 'Factory.make'), ('run', 'calls', 'Product.label')], [('run', 'calls', 'Other.label')],
+     source="methods.rdoc 'Return Values'")
+case('ruby', 'later-definition-overrides', 'A `def` of an existing method replaces it: of two definitions of one method in a class, a call means the later',
+     RBW, {'a.rb': "class C\n  def hello\n    'first'\n  end\nend\n\nclass C\n  def hello\n    'second'\n  end\n\n  def run\n    hello\n  end\nend\n"},
+     [('C.run', 'calls', 'a.rb:C.hello@8')], [('C.run', 'calls', 'a.rb:C.hello@2')],
+     source="methods.rdoc 'Overriding'")
+case('ruby', 'reopened-core-class-method', "A class of the core library reopened by the project has the methods the project adds: a literal's method is looked up in it",
+     RBW, {'a.rb': "class String\n  def shout\n    upcase\n  end\nend\n\nclass Other\n  def shout\n    1\n  end\nend\n\ndef run\n  'a'.shout\nend\n"},
+     [('run', 'calls', 'String.shout')], [('run', 'calls', 'Other.shout')],
+     source="methods.rdoc 'Overriding'")
+case('ruby', 'parameter-hides-a-method', 'A positional parameter is a local of the method: it hides a method of its name in the body',
+     RBW, {'a.rb': 'class C\n  def helper\n    1\n  end\n\n  def run(helper)\n    helper\n  end\n\n  def other\n    helper\n  end\nend\n'},
+     [('C.other', 'calls', 'C.helper')], [('C.run', 'calls', 'C.helper')],
+     source="methods.rdoc 'Arguments'")
+case('ruby', 'rest-and-block-parameters-hide-a-method', 'A rest (`*x`), keyword-rest (`**x`) or block (`&x`) parameter is a local of the method too',
+     RBW, {'a.rb': 'class C\n  def helper\n    1\n  end\n\n  def run(*helper)\n    helper\n  end\n\n  def again(&helper)\n    helper\n  end\n\n  def kws(**helper)\n    helper\n  end\nend\n'},
+     [], [('C.run', 'calls', 'C.helper'), ('C.again', 'calls', 'C.helper'), ('C.kws', 'calls', 'C.helper')],
+     source="methods.rdoc 'Arguments', 'Array/Hash Argument', 'Block Argument'")
+case('ruby', 'default-value-sees-earlier-parameter', 'A default value sees the parameters before it as locals: `b = a` reads the parameter, and a parameter named like a method hides it',
+     RBW, {'a.rb': 'class C\n  def b\n    1\n  end\n\n  def run(a = 1, b = a)\n    b\n  end\nend\n'},
+     [], [('C.run', 'calls', 'C.b')],
+     source="methods.rdoc 'Default Values'")
+case('ruby', 'default-value-before-its-parameter-is-a-call', 'A default value naming a parameter that comes later is no local yet: the name is a call of the method',
+     RBW, {'a.rb': 'class C\n  def b\n    1\n  end\n\n  def run(a = b, b = 1)\n    a + b\n  end\nend\n'},
+     [('C.run', 'calls', 'C.b')], [],
+     source="methods.rdoc 'Default Values'")
+case('ruby', 'optional-parameter-hides-a-method', 'An optional parameter is a local of the method: it hides a method of its name',
+     RBW, {'a.rb': 'class C\n  def helper\n    1\n  end\n\n  def run(helper = 2)\n    helper\n  end\n\n  def other\n    helper\n  end\nend\n'},
+     [('C.other', 'calls', 'C.helper')], [('C.run', 'calls', 'C.helper')],
+     source="methods.rdoc 'Default Values'")
+case('ruby', 'keyword-parameter-hides-a-method', 'A keyword parameter is a local of the method: it hides a method of its name',
+     RBW, {'a.rb': 'class C\n  def helper\n    1\n  end\n\n  def run(helper: 2)\n    helper\n  end\n\n  def other\n    helper\n  end\nend\n'},
+     [('C.other', 'calls', 'C.helper')], [('C.run', 'calls', 'C.helper')],
+     source="methods.rdoc 'Keyword Arguments'")
+case('ruby', 'argument-forwarding-call', '`f(...)` forwarding is a call of f whose arguments name nothing; with leading arguments too',
+     RBW, {'a.rb': 'class Other\n  def concrete\n    2\n  end\nend\n\nclass C\n  def concrete(*a, **k, &b)\n    1\n  end\n\n  def forwarding(...)\n    concrete(...)\n  end\n\n  def leading(x, ...)\n    concrete(:a, ...)\n  end\nend\n'},
+     [('C.forwarding', 'calls', 'C.concrete'), ('C.leading', 'calls', 'C.concrete')], [('C.forwarding', 'calls', 'Other.concrete')],
+     source="methods.rdoc 'Argument Forwarding'", since='2.7')
+case('ruby', 'anonymous-argument-forwarding-call', 'Anonymous `*`, `**` and `&` forwarded in a call are no names: the call is still a call of its method',
+     RBW, {'a.rb': 'class Other\n  def concrete\n    2\n  end\nend\n\nclass C\n  def concrete(*a, **k, &b)\n    1\n  end\n\n  def delegate(*, **, &)\n    concrete(*, **, &)\n  end\nend\n'},
+     [('C.delegate', 'calls', 'C.concrete')], [('C.delegate', 'calls', 'Other.concrete')],
+     source="methods.rdoc 'Keyword Arguments', 'Block Argument'", since='3.2')
+case('ruby', 'left-operand-decides-the-method', "Of `a << b` the method is the one of a's class, not b's",
+     RBW, {'a.rb': 'class Log\n  def <<(entry)\n    self\n  end\nend\n\nclass Entry\n  def <<(other)\n    self\n  end\nend\n\ndef run\n  log = Log.new\n  entry = Entry.new\n  log << entry\nend\n'},
+     [('run', 'calls', 'Log.<<')], [('run', 'calls', 'Entry.<<')],
+     source="operators.rdoc 'Operator Behavior'")
+case('ruby', 'ruby-decomposed-parameter-is-local', 'Names inside a parenthesised parameter are locals of the method and hide a method of the same name',
+     RBW, {'a.rb': 'def a\n  :top_a\nend\n\nclass Maker\n  def pair((a, b))\n    [a, b]\n  end\n\n  def a\n    :method_a\n  end\n\n  def run((a, b))\n    a\n  end\nend\n'},
+     [], [('Maker.run', 'calls', 'Maker.a'), ('Maker.run', 'calls', 'a'), ('Maker.pair', 'calls', 'Maker.a')],
+     source='syntax methods.rdoc Array Decomposition (under Arguments)')
+case('ruby', 'ruby-op-assign-calls-reader-and-writer', "An operator assignment on an attribute calls the receiver class's reader and writer, not another class's",
+     RBW, {'a.rb': 'class Counter\n  def total\n    @total ||= 0\n  end\n\n  def total=(v)\n    @total = v\n  end\nend\n\nclass Other\n  def total\n    1\n  end\n\n  def total=(v)\n    v\n  end\nend\n\nclass Runner\n  def go\n    c = Counter.new\n    c.total += 1\n  end\nend\n'},
+     [('Runner.go', 'calls', 'Counter.total'), ('Runner.go', 'calls', 'Counter.total=')], [('Runner.go', 'calls', 'Other.total'), ('Runner.go', 'calls', 'Other.total=')],
+     source='syntax methods.rdoc Method Names; assignment methods')
+case('ruby', 'ruby-assignment-expression-value-is-argument', "The result of `x.a = v` is v, so a call chained on it is a method of v's class, whatever a= returns",
+     RBW, {'a.rb': 'class Seed\n  def grow\n    :seed\n  end\nend\n\nclass Plain\n  def grow\n    :plain\n  end\nend\n\nclass Box\n  def value=(v)\n    Plain.new\n  end\n\n  def run\n    (self.value = Seed.new).grow\n  end\nend\n'},
+     [('Box.run', 'calls', 'Seed.grow'), ('Box.run', 'calls', 'Box.value=')], [('Box.run', 'calls', 'Plain.grow')],
+     source='syntax methods.rdoc Return Values')
+case('ruby', 'ruby-omitted-keyword-value-parsed-as-next-expression', '`m 1, key:` followed by an expression: the label is a parameter name and the next expression is its value',
+     RBW, {'a.rb': 'def keyword1\n  :method\nend\n\ndef some_other_expression\n  :value\nend\n\ndef my_method(*args, **kw)\nend\n\ndef run\n  my_method 1, keyword1:\n\n  some_other_expression\nend\n'},
+     [('run', 'calls', 'my_method'), ('run', 'calls', 'some_other_expression')], [('run', 'calls', 'keyword1')],
+     source='syntax calling_methods.rdoc Keyword Arguments')
+case('ruby', 'ruby-not-and-not-equal-are-methods', "The unary `!` and the binary `!=` are methods looked up in the operand's class",
+     RBW, {'a.rb': 'class Flag\n  def !\n    true\n  end\n\n  def !=(other)\n    false\n  end\nend\n\nclass Plain\n  def !\n    false\n  end\n\n  def !=(other)\n    true\n  end\nend\n\nclass Check\n  def run\n    f = Flag.new\n    !f\n  end\n\n  def differ\n    f = Flag.new\n    f != 1\n  end\nend\n'},
+     [('Check.run', 'calls', 'Flag.!'), ('Check.differ', 'calls', 'Flag.!=')], [('Check.run', 'calls', 'Plain.!'), ('Check.differ', 'calls', 'Plain.!=')],
+     source='syntax methods.rdoc Method Names (unary methods); operators.rdoc')
+case('ruby', 'ruby-splat-without-to-a-calls-nothing', 'A splat of an object whose class defines no to_a is no call of a to_a of another class',
+     RBW, {'a.rb': 'class Name\n  def initialize(n)\n    @n = n\n  end\nend\n\nclass Wrong\n  def to_a\n    []\n  end\nend\n\ndef sink(*xs)\nend\n\nclass Run\n  def go\n    n = Name.new("x")\n    sink(*n)\n  end\nend\n'},
+     [('Run.go', 'calls', 'sink'), ('Run.go', 'calls', 'Name.initialize')], [('Run.go', 'calls', 'Wrong.to_a')],
+     source='syntax calling_methods.rdoc Unpacking Positional Arguments')
+
+
+# --- PHP, from the sweep (benchmarks/rule_inventory.py SECTIONS["php"]) ---
+found_by("sweep")
+PHW = "The PHP language specification (php/php-langspec@ca697b43031e) and php-src's compiler and tests (php/php-src@836817fe2826: Zend/zend_compile.c, zend_inheritance.c, Zend/tests)"
+case('php', 'closure-no-implicit-capture', 'an anonymous function does not see the variables of the function around it: `$r` is untyped inside it',
+     PHW, {'a.php': '<?php\nclass Repo { public function find(): int { return 1; } }\nclass Other { public function find(): int { return 2; } }\nfunction run(Repo $r)\n{\n    $f = function () {\n        return $r->find();\n    };\n    return $f();\n}\n'},
+     [], [('run', 'calls', 'Repo.find')],
+     source="04-basic-concepts 'Scope'; 10-expressions 'Anonymous Function Creation' (only the use clause makes variables of the enclosing scope available)")
+case('php', 'function-scope-not-global', 'a function does not see a variable assigned at file level',
+     PHW, {'a.php': '<?php\nclass Repo { public function find(): int { return 1; } }\nclass Other { public function find(): int { return 2; } }\n$r = new Repo();\n\nfunction run()\n{\n    return $r->find();\n}\n'},
+     [], [('run', 'calls', 'Repo.find')],
+     source="04-basic-concepts 'Scope' (variable scope); 07-variables 'Global Variables'")
+case('php', 'global-imports-file-variable', '`global $r;` in a function makes `$r` the file-level variable, typed by its `new Repo()`',
+     PHW, {'a.php': '<?php\nclass Repo { public function find(): int { return 1; } }\nclass Other { public function find(): int { return 2; } }\n$r = new Repo();\n\nfunction run()\n{\n    global $r;\n    return $r->find();\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="04-basic-concepts 'Scope'; 07-variables 'Global Variables'")
+case('php', 'self-in-parent-method', "`self::make()` written in a base class's method is the base's make, not the one a derived class redeclares",
+     PHW, {'a.php': '<?php\nclass Base\n{\n    public static function make(): int { return 1; }\n    public function run() { return self::make(); }\n}\nclass Child extends Base\n{\n    public static function make(): int { return 2; }\n}\n'},
+     [('Base.run', 'calls', 'Base.make')], [('Base.run', 'calls', 'Child.make')],
+     source="04-basic-concepts 'Scope' (class scope); 14-classes")
+case('php', 'closure-this', "`$this->helper()` inside a closure written in a method is the class's helper",
+     PHW, {'a.php': '<?php\nclass A\n{\n    public function helper(): int { return 1; }\n    public function run()\n    {\n        $f = function () {\n            return $this->helper();\n        };\n        return $f();\n    }\n}\nclass B\n{\n    public function helper(): int { return 2; }\n}\n'},
+     [('A.run', 'calls', 'A.helper')], [('A.run', 'calls', 'B.helper')],
+     source="10-expressions 'Anonymous Function Creation'; 04-basic-concepts 'Scope'")
+case('php', 'private-method-not-overridden', "a base's `$this->m()` on a private m is the base's m, not a derived class's m",
+     PHW, {'a.php': '<?php\nclass Base\n{\n    private function m(): int { return 1; }\n    public function run() { return $this->m(); }\n}\nclass Child extends Base\n{\n    private function m(): int { return 2; }\n}\n'},
+     [('Base.run', 'calls', 'Base.m')], [('Base.run', 'calls', 'Child.m')],
+     source="04-basic-concepts 'Scope'; 14-classes (visibility)")
+case('php', 'constant-read-in-function', 'a file-level `const LIMIT` read by name inside a function is a read of that constant',
+     PHW, {'a.php': '<?php\nconst LIMIT = 1;\n\nfunction run()\n{\n    return LIMIT;\n}\n'},
+     [('run', 'reads', 'LIMIT')], [],
+     source="07-variables 'Constants'")
+case('php', 'function-static-typed-by-initializer', "a function static initialised with `new Repo()` has Repo's methods",
+     PHW, {'a.php': '<?php\nclass Repo { public function find(): int { return 1; } }\nclass Other { public function find(): int { return 2; } }\nfunction run()\n{\n    static $r = new Repo();\n    return $r->find();\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="07-variables 'Function Statics'; php 8.3 allows `new` in static variable initializers", since='8.3')
+case('php', 'global-declaration-imports', "after `global $r;` the function's `$r` is the file-level variable (same case as the scope rule)",
+     PHW, {'a.php': '<?php\nclass Repo { public function find(): int { return 1; } }\nclass Other { public function find(): int { return 2; } }\n$r = new Repo();\n\nfunction run()\n{\n    global $r;\n    return $r->find();\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="07-variables 'Global Variables'")
+case('php', 'property-and-method-of-one-name', '`$this->items()` is the method items, not a read of the property items',
+     PHW, {'a.php': '<?php\nclass A\n{\n    private array $items = [];\n    public function items(): array { return $this->items; }\n    public function run()\n    {\n        return $this->items();\n    }\n}\n'},
+     [('A.run', 'calls', 'A.items')], [('A.run', 'reads', 'A.items')],
+     source="07-variables 'Instance Properties'; 14-classes 'Properties'")
+case('php', 'static-property-redeclared', "`self::$count` is the property of the class it is written in, not the base's of the same name",
+     PHW, {'a.php': '<?php\nclass Base\n{\n    public static int $count = 0;\n}\nclass Child extends Base\n{\n    public static int $count = 5;\n    public function run()\n    {\n        return self::$count;\n    }\n}\n'},
+     [('Child.run', 'reads', 'Child.count')], [('Child.run', 'reads', 'Base.count')],
+     source="07-variables 'Static Properties'")
+case('php', 'static-property-inherited', "`self::$count` with no own declaration is the parent's property, never another class's",
+     PHW, {'a.php': '<?php\nclass Base\n{\n    public static int $count = 0;\n}\nclass Child extends Base\n{\n    public function run()\n    {\n        return self::$count;\n    }\n}\nclass Other\n{\n    public static int $count = 9;\n}\n'},
+     [('Child.run', 'reads', 'Base.count')], [('Child.run', 'reads', 'Other.count')],
+     source="07-variables 'Static Properties'")
+case('php', 'class-constant-inherited', "`self::MAX` with no own MAX is the parent's constant, not another class's",
+     PHW, {'a.php': '<?php\nclass Base\n{\n    const MAX = 10;\n}\nclass Child extends Base\n{\n    public function run()\n    {\n        return self::MAX;\n    }\n}\nclass Other\n{\n    const MAX = 3;\n}\n'},
+     [('Child.run', 'reads', 'Base.MAX')], [('Child.run', 'reads', 'Other.MAX')],
+     source="07-variables 'Class and Interface Constants'; 14-classes 'Constants'")
+case('php', 'interface-constant-via-class', '`Impl::MAX` names the constant its interface declares',
+     PHW, {'a.php': '<?php\ninterface HasMax\n{\n    const MAX = 10;\n}\nclass Impl implements HasMax {}\nclass Other\n{\n    const MAX = 3;\n}\nfunction run()\n{\n    return Impl::MAX;\n}\n'},
+     [('run', 'reads', 'HasMax.MAX')], [('run', 'reads', 'Other.MAX')],
+     source="07-variables 'Class and Interface Constants'; 15-interfaces 'Constants'")
+case('php', 'constant-namespaced', "an unqualified constant in a namespace is the namespace's, before the global one of the same name",
+     PHW, {'g.php': '<?php\nconst LIMIT = 1;\n', 'b.php': '<?php\nnamespace App;\n\nconst LIMIT = 2;\n\nfunction run()\n{\n    return LIMIT;\n}\n'},
+     [('run', 'reads', 'b.php:LIMIT')], [('run', 'reads', 'g.php:LIMIT')],
+     source="18-namespaces 'Name Lookup' (constants); php-src Zend/zend_compile.c zend_resolve_const_name")
+case('php', 'constant-global-fallback', 'an unqualified constant in a namespace with no constant of that name is the global one',
+     PHW, {'g.php': '<?php\nconst LIMIT = 1;\n', 'a.php': '<?php\nnamespace App;\n\nfunction run()\n{\n    return LIMIT;\n}\n'},
+     [('run', 'reads', 'LIMIT')], [],
+     source='zend_compile.c zend_resolve_const_name (unqualified constants fall back to the global namespace)')
+case('php', 'catch-variable-typed', 'the variable of a catch clause is typed by its class',
+     PHW, {'a.php': '<?php\nclass AppError extends Exception\n{\n    public function code2(): int { return 1; }\n}\nclass OtherError extends Exception\n{\n    public function code2(): int { return 2; }\n}\nfunction run()\n{\n    try {\n        throw new AppError();\n    } catch (AppError $e) {\n        return $e->code2();\n    }\n}\n'},
+     [('run', 'calls', 'AppError.code2')], [('run', 'calls', 'OtherError.code2')],
+     source="11-statements 'The try Statement'")
+case('php', 'catch-union-types', 'both classes of `catch (A | B $e)` are referenced',
+     PHW, {'a.php': '<?php\nclass AppError extends Exception {}\nclass OtherError extends Exception {}\nfunction run()\n{\n    try {\n        throw new AppError();\n    } catch (AppError | OtherError $e) {\n        return 1;\n    }\n}\n'},
+     [('run', 'references', 'AppError'), ('run', 'references', 'OtherError')], [],
+     source="11-statements 'The try Statement'")
+case('php', 'static-closure-class-scope', "`self::helper()` inside a static closure written in a method is the class's helper",
+     PHW, {'a.php': '<?php\nclass A\n{\n    public static function helper(): int { return 1; }\n    public function run()\n    {\n        return static function () {\n            return self::helper();\n        };\n    }\n}\nclass B\n{\n    public static function helper(): int { return 2; }\n}\n'},
+     [('A.run', 'calls', 'A.helper')], [('A.run', 'calls', 'B.helper')],
+     source="10-expressions 'Anonymous Function Creation'")
+case('php', 'byref-assignment-alias', "`$b = &$a` where `$a = new Repo()`: `$b->find()` is Repo's find",
+     PHW, {'a.php': '<?php\nclass Repo { public function find(): int { return 1; } }\nclass Other { public function find(): int { return 2; } }\nfunction run()\n{\n    $a = new Repo();\n    $b = &$a;\n    return $b->find();\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="10-expressions 'byRef Assignment'")
+case('php', 'arrow-function-captures-outer', "`fn() => $r->find()` uses the enclosing function's typed `$r`",
+     PHW, {'a.php': '<?php\nclass Repo { public function find(): int { return 1; } }\nclass Other { public function find(): int { return 2; } }\nfunction run(Repo $r)\n{\n    $f = fn() => fn() => $r->find();\n    return $f()();\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='Zend/tests/arrow_functions/001.phpt (Nested arrow functions closing over variable)', since='7.4')
+case('php', 'arrow-function-parameter-shadows-outer', '`fn(Other $r) => $r->find()` uses its own parameter, not the outer `$r`',
+     PHW, {'a.php': '<?php\nclass Repo { public function find(): int { return 1; } }\nclass Other { public function find(): int { return 2; } }\nfunction run(Repo $r)\n{\n    $f = fn(Other $r) => $r->find();\n    return $f(new Other());\n}\n'},
+     [('run', 'calls', 'Other.find')], [('run', 'calls', 'Repo.find')],
+     source='Zend/tests/arrow_functions/001.phpt', since='7.4')
+case('php', 'php-local-reassigned-takes-new-type', "A local reassigned with another class is that class's for later member calls",
+     PHW, {'c.php': '<?php\nclass Repo { public function find() {} }\nclass Other { public function find() {} }\nfunction f(Other $r) {\n    $r = new Repo();\n    return $r->find();\n}\n'},
+     [('f', 'calls', 'Repo.find')], [('f', 'calls', 'Other.find')],
+     source="07-variables 'Local Variables'")
+case('php', 'php-closure-use-variable-reassigned', "Inside a closure a use variable reassigned with another class is that class's",
+     PHW, {'b.php': '<?php\nclass Repo { public function find() {} }\nclass Other { public function find() {} }\nfunction f() {\n    $r = new Repo();\n    $g = function () use ($r) { $r = new Other(); return $r->find(); };\n    return $g();\n}\n'},
+     [('f', 'calls', 'Other.find')], [('f', 'calls', 'Repo.find')],
+     source="10-expressions 'Anonymous Function Creation'")
+case('php', 'php-local-copied-from-local', 'A local copied from a typed local keeps its type',
+     PHW, {'d.php': '<?php\nclass Repo { public static function make() {} }\nclass Other { public static function make() {} }\nfunction f() {\n    $y = new Repo();\n    $z = $y;\n    return $z->make();\n}\n'},
+     [('f', 'calls', 'Repo.make')], [('f', 'calls', 'Other.make')],
+     source="07-variables 'Local Variables'")
+case('php', 'several-namespace-blocks-in-one-file', "a file with several `namespace X { }` blocks gives each block's names their own namespace: the unqualified `Repo` in block `B` is `B\\Repo`, not `A\\Repo` declared earlier in the file",
+     PHW, {'a.php': '<?php\nnamespace A {\n    class Repo\n    {\n    public function find(): int\n    {\n        return 1;\n    }\n    }\n}\n\nnamespace B {\n    class Repo\n    {\n    public function find(): int\n    {\n        return 2;\n    }\n    }\n\n    class Svc\n    {\n        public function run(Repo $r): int\n        {\n            return $r->find();\n        }\n    }\n}\n'},
+     [('Svc.run', 'calls', 'a.php:B.Repo.find')], [('Svc.run', 'calls', 'a.php:A.Repo.find')],
+     source="18-namespaces 'Defining Namespaces' (compound-statement form); tests/namespaces/ns_060.phpt")
+case('php', 'global-namespace-block', "code in `namespace { }` is the global namespace: its unqualified function is the global one, not the function of a named block's namespace",
+     PHW, {'a.php': '<?php\nnamespace Lib {\n    function twice(int $x): int\n    {\n        return 0;\n    }\n}\n\nnamespace {\n    function twice(int $x): int\n    {\n        return 2 * $x;\n    }\n\n    function run(): int\n    {\n        return twice(2);\n    }\n}\n'},
+     [('run', 'calls', 'a.php:twice@10')], [('run', 'calls', 'a.php:twice@3')],
+     source="18-namespaces 'Defining Namespaces' (`namespace` with no name); tests/namespaces/ns_060.phpt")
+case('php', 'namespace-names-are-case-insensitive', 'class, namespace and alias names are case-insensitive: `use LIB\\repo as store;` and a parameter typed `STORE` are `Lib\\Repo`',
+     PHW, {'lib/Repo.php': '<?php\nnamespace Lib;\n\nclass Repo\n{\n    public function find(): int\n    {\n        return 1;\n    }\n\n}\n', 'other/Repo.php': '<?php\nnamespace Other;\n\nclass Repo\n{\n    public function find(): int\n    {\n        return 2;\n    }\n\n}\n', 'app/A.php': '<?php\nnamespace App;\n\nuse LIB\\repo as store;\n\nclass A\n{\n    public function run(STORE $r): int\n    {\n        return $r->find();\n    }\n}\n'},
+     [('A.run', 'calls', 'lib/Repo.php:Repo.find')], [('A.run', 'calls', 'other/Repo.php:Repo.find')],
+     source="18-namespaces 'Defining Namespaces' (Namespace and sub-namespace names are case-insensitive); zend_hash_find_ptr_lc in zend_resolve_class_name")
+case('php', 'use-does-not-reach-the-next-namespace-block', "the imports of a namespace block end with it: a `use` in one `namespace X { }` of a file does not apply in the next block, whose unqualified name is its own namespace's",
+     PHW, {'a.php': '<?php\nnamespace Lib {\n    class Repo\n    {\n    public function find(): int\n    {\n        return 1;\n    }\n    }\n}\n\nnamespace One {\n    use Lib\\Repo;\n\n    class Holder\n    {\n    }\n}\n\nnamespace Two {\n    class Repo\n    {\n    public function find(): int\n    {\n        return 2;\n    }\n    }\n\n    class Svc\n    {\n        public function run(Repo $r): int\n        {\n            return $r->find();\n        }\n    }\n}\n'},
+     [('Svc.run', 'calls', 'a.php:Two.Repo.find')], [('Svc.run', 'calls', 'a.php:Lib.Repo.find')],
+     source="tests/use_function/ns_end_resets_seen_symbols_2.phpt; 18-namespaces 'Defining Namespaces' (the scope of the compound-statement form is the compound-statement)")
+case('php', 'sub-namespace-is-not-searched', 'a namespace and its sub-namespaces have no special relationship: an unqualified `Check` in `App` is not `App\\Handler\\Check`',
+     PHW, {'app/Handler/Check.php': '<?php\nnamespace App\\Handler;\n\nclass Check\n{\n    public static function ok(): bool\n    {\n        return true;\n    }\n}\n', 'app/A.php': '<?php\nnamespace App;\n\nclass A\n{\n    public function run(): bool\n    {\n        return Check::ok();\n    }\n}\n'},
+     [], [('A.run', 'calls', 'Check.ok')],
+     source="18-namespaces 'General' (Apart from their common prefix, a namespace and its sub-namespaces have no special relationship)")
+case('php', 'namespace-use-implied-alias-is-last-segment', '`use Lib\\Sub;` imports the namespace under its last segment, so `Sub\\Check` is `Lib\\Sub\\Check`, not a sub-namespace of the current one',
+     PHW, {'lib/Check.php': '<?php\nnamespace Lib\\Sub;\n\nclass Check\n{\n    public static function ok(): bool\n    {\n        return true;\n    }\n}\n', 'app/Sub/Check.php': '<?php\nnamespace App\\Sub;\n\nclass Check\n{\n    public static function ok(): bool\n    {\n        return false;\n    }\n}\n', 'app/A.php': '<?php\nnamespace App;\n\nuse Lib\\Sub;\n\nclass A\n{\n    public function run(): bool\n    {\n        return Sub\\Check::ok();\n    }\n}\n'},
+     [('A.run', 'calls', 'lib/Check.php:Check.ok')], [('A.run', 'calls', 'app/Sub/Check.php:Check.ok')],
+     source="18-namespaces 'Namespace Use Declarations'; zend_resolve_class_name (first part of a qualified name that is an alias is substituted)")
+case('php', 'use-of-a-global-class-in-a-namespace', '`use \\Repo as Store;` in a namespace imports the global class `Repo`: `Store` is the global one and not `App\\Repo`',
+     PHW, {'g.php': '<?php\nclass Repo\n{\n    public function find(): int\n    {\n        return 1;\n    }\n}\n', 'app/Repo.php': '<?php\nnamespace App;\n\nclass Repo\n{\n    public function find(): int\n    {\n        return 2;\n    }\n\n}\n', 'app/A.php': '<?php\nnamespace App;\n\nuse \\Repo as Store;\n\nclass A\n{\n    public function run(Store $r): int\n    {\n        return $r->find();\n    }\n}\n'},
+     [('A.run', 'calls', 'g.php:Repo.find')], [('A.run', 'calls', 'app/Repo.php:Repo.find')],
+     source="tests/namespaces/ns_061.phpt (`use \\A as B;`); 18-namespaces 'Namespace Use Declarations' (`use \\NS1\\C as C2`)")
+case('php', 'import-in-global-code-beats-global-class', "a `use` in code outside any namespace binds the name too: `use Lib\\Repo;` makes `Repo` Lib's, not the global `Repo` of the same name",
+     PHW, {'lib/Repo.php': '<?php\nnamespace Lib;\n\nclass Repo\n{\n    public function find(): int\n    {\n        return 1;\n    }\n\n}\n', 'g.php': '<?php\nclass Repo\n{\n    public function find(): int\n    {\n        return 2;\n    }\n}\n', 'a.php': '<?php\nuse Lib\\Repo;\n\nfunction run(Repo $r): int\n{\n    return $r->find();\n}\n'},
+     [('run', 'calls', 'lib/Repo.php:Repo.find')], [('run', 'calls', 'g.php:Repo.find')],
+     source='tests/namespaces/ns_061.phpt, ns_066.phpt (an import beats an internal class)')
+case('php', 'use-function-and-use-class-are-separate-spaces', 'a class import and a function import of the same name live apart: `new Thing` is the class, `Thing()` the function',
+     PHW, {'lib/Thing.php': '<?php\nnamespace Lib;\n\nclass Thing\n{\n    public function __construct()\n    {\n    }\n}\n', 'other/thing.php': '<?php\nnamespace Other;\n\nfunction Thing(): int\n{\n    return 1;\n}\n\nclass Thing\n{\n    public function __construct()\n    {\n    }\n}\n', 'app/A.php': '<?php\nnamespace App;\n\nuse Lib\\Thing;\nuse function Other\\Thing;\n\nclass A\n{\n    public function run()\n    {\n        $t = new Thing();\n        return Thing();\n    }\n}\n'},
+     [('A.run', 'calls', 'lib/Thing.php:Thing'), ('A.run', 'calls', 'other/thing.php:Thing@4')], [('A.run', 'calls', 'other/thing.php:Thing@9')],
+     source="18-namespaces 'Namespace Use Declarations' (constant, function and class imports live in different spaces); tests/use_function/no_conflict_with_classes.phpt")
+case('php', 'use-const-shadows-the-global-constant', "an imported constant wins over a global one of the same name: `use const Lib\\MAX;` then `MAX` is Lib's, never the global `MAX`",
+     PHW, {'g.php': '<?php\nconst MAX = 5;\n', 'lib/c.php': '<?php\nnamespace Lib;\n\nconst MAX = 3;\n', 'app/A.php': '<?php\nnamespace App;\n\nuse const Lib\\MAX;\n\nfunction run(): int\n{\n    return MAX;\n}\n'},
+     [('run', 'reads', 'lib/c.php:MAX')], [('run', 'reads', 'g.php:MAX')],
+     source='tests/use_const/shadow_global.phpt; zend_resolve_const_name (the const import table is asked first, case-sensitively)')
+case('php', 'group-use-mixed-kinds', 'a group `use Lib\\{Repo, function twice, const MAX};` imports each member by its own kind: the class, the function',
+     PHW, {'lib/Repo.php': '<?php\nnamespace Lib;\n\nclass Repo\n{\n    public function find(): int\n    {\n        return 1;\n    }\n\n}\n', 'other/Repo.php': '<?php\nnamespace Other;\n\nclass Repo\n{\n    public function find(): int\n    {\n        return 2;\n    }\n\n}\n', 'lib/util.php': '<?php\nnamespace Lib;\n\nconst MAX = 3;\n\nfunction twice(int $x): int\n{\n    return 2 * $x;\n}\n', 'g.php': '<?php\nfunction twice(int $x): int\n{\n    return 1;\n}\n', 'app/A.php': '<?php\nnamespace App;\n\nuse Lib\\{Repo, function twice, const MAX};\n\nclass A\n{\n    public function run(Repo $r): int\n    {\n        return twice($r->find());\n    }\n}\n'},
+     [('A.run', 'calls', 'lib/util.php:twice'), ('A.run', 'calls', 'lib/Repo.php:Repo.find')], [('A.run', 'calls', 'g.php:twice'), ('A.run', 'calls', 'other/Repo.php:Repo.find')],
+     source="18-namespaces 'Namespace Use Declarations' (namespace-use-group-clause-2); tests/namespaces/ns_089.phpt, ns_092.phpt")
+case('php', 'group-use-prefix-and-sub-namespace', 'a group member may itself be qualified, and the prefix may start with a backslash: `use \\Lib\\{Sub\\Check};` binds `Check` to `Lib\\Sub\\Check`',
+     PHW, {'lib/Check.php': '<?php\nnamespace Lib\\Sub;\n\nclass Check\n{\n    public static function ok(): bool\n    {\n        return true;\n    }\n}\n', 'app/Check.php': '<?php\nnamespace App;\n\nclass Check\n{\n    public static function ok(): bool\n    {\n        return false;\n    }\n}\n', 'app/A.php': '<?php\nnamespace App;\n\nuse \\Lib\\{Sub\\Check};\n\nclass A\n{\n    public function run(): bool\n    {\n        return Check::ok();\n    }\n}\n'},
+     [('A.run', 'calls', 'lib/Check.php:Check.ok')], [('A.run', 'calls', 'app/Check.php:Check.ok')],
+     source='tests/namespaces/ns_091.phpt, ns_095.phpt')
+case('php', 'qualified-function-has-no-global-fallback', 'a qualified function name is relative to the current namespace only: `Util\\twice()` in `App` is `App\\Util\\twice`, never the global `twice` (only an unqualified name falls back)',
+     PHW, {'g.php': '<?php\nfunction twice(int $x): int\n{\n    return 1;\n}\n', 'app/A.php': '<?php\nnamespace App;\n\nclass A\n{\n    public function run(): int\n    {\n        return Util\\twice(2);\n    }\n}\n'},
+     [], [('A.run', 'calls', 'twice')],
+     source='tests/namespaces/ns_026.phpt (`Foo\\Bar()` is `Foo\\Foo\\Bar`, undefined); zend_resolve_non_class_name (a compound name is prefixed, no fallback)')
+case('php', 'namespace-keyword-is-the-current-namespace', "`namespace\\f()` and `new namespace\\C` name the current namespace's function and class, never the global one of the same name",
+     PHW, {'g.php': '<?php\nfunction twice(int $x): int\n{\n    return 1;\n}\n\nclass Repo\n{\n    public function find(): int\n    {\n        return 2;\n    }\n}\n', 'app/util.php': '<?php\nnamespace App;\n\nfunction twice(int $x): int\n{\n    return 2 * $x;\n}\n\nclass Repo\n{\n    public function find(): int\n    {\n        return 1;\n    }\n}\n', 'app/A.php': '<?php\nnamespace App;\n\nclass A\n{\n    public function run(): int\n    {\n        $r = new namespace\\Repo();\n        return namespace\\twice($r->find());\n    }\n}\n'},
+     [('A.run', 'calls', 'app/util.php:twice'), ('A.run', 'calls', 'app/util.php:Repo.find')], [('A.run', 'calls', 'g.php:twice'), ('A.run', 'calls', 'g.php:Repo.find')],
+     source="18-namespaces 'Name Lookup' (the first component is the keyword `namespace`); tests/namespaces/ns_057.phpt")
+case('php', 'import-beats-current-namespace', "an imported class name wins over a class of the current namespace of that name: with `use Lib\\Repo;`, `Repo` is Lib's even where `App\\Repo` exists in another file",
+     PHW, {'lib/Repo.php': '<?php\nnamespace Lib;\n\nclass Repo\n{\n    public function find(): int\n    {\n        return 1;\n    }\n\n}\n', 'app/Repo.php': '<?php\nnamespace App;\n\nclass Repo\n{\n    public function find(): int\n    {\n        return 2;\n    }\n\n}\n', 'app/A.php': '<?php\nnamespace App;\n\nuse Lib\\Repo;\n\nclass A\n{\n    public function run(Repo $r): int\n    {\n        return $r->find();\n    }\n}\n'},
+     [('A.run', 'calls', 'lib/Repo.php:Repo.find')], [('A.run', 'calls', 'app/Repo.php:Repo.find')],
+     source='tests/namespaces/ns_022.phpt; zend_resolve_class_name (the imports are asked before the current namespace is prefixed)')
+case('php', 'use-applies-to-extends-implements-and-traits', "an imported name is resolved wherever a class is named: `extends`, `implements` and a trait `use T;` inside the class take the import, not the current namespace's class of that name",
+     PHW, {'lib/Base.php': '<?php\nnamespace Lib;\n\nclass Base\n{\n    public function find(): int\n    {\n        return 1;\n    }\n\n}\n', 'app/Base.php': '<?php\nnamespace App;\n\nclass Base\n{\n    public function find(): int\n    {\n        return 2;\n    }\n\n}\n', 'lib/Shape.php': '<?php\nnamespace Lib;\n\ninterface Shape\n{\n}\n', 'app/Shape.php': '<?php\nnamespace App;\n\ninterface Shape\n{\n}\n', 'lib/Named.php': "<?php\nnamespace Lib;\n\ntrait Named\n{\n    public function label(): string\n    {\n        return 'x';\n    }\n}\n", 'app/Named.php': "<?php\nnamespace App;\n\ntrait Named\n{\n    public function label(): string\n    {\n        return 'y';\n    }\n}\n", 'app/A.php': '<?php\nnamespace App;\n\nuse Lib\\Base;\nuse Lib\\Shape;\nuse Lib\\Named;\n\nclass A extends Base implements Shape\n{\n    use Named;\n}\n'},
+     [('A', 'inherits', 'lib/Base.php:Base'), ('A', 'implements', 'lib/Shape.php:Shape'), ('A', 'mixes_in', 'lib/Named.php:Named')], [('A', 'inherits', 'app/Base.php:Base'), ('A', 'implements', 'app/Shape.php:Shape'), ('A', 'mixes_in', 'app/Named.php:Named')],
+     source='zend_resolve_class_name is the one lookup of every class name (zend_compile_class_decl: extends, implements; zend_compile_use_trait)')
+case('php', 'use-function-shadows-the-global-function', "an imported function wins over a global one of the same name: `use function Lib\\twice;` then `twice()` is Lib's",
+     PHW, {'g.php': '<?php\nfunction twice(int $x): int\n{\n    return 1;\n}\n', 'lib/util.php': '<?php\nnamespace Lib;\n\nfunction twice(int $x): int\n{\n    return 2 * $x;\n}\n', 'app/A.php': '<?php\nnamespace App;\n\nuse function Lib\\twice;\n\nclass A\n{\n    public function run(): int\n    {\n        return twice(2);\n    }\n}\n'},
+     [('A.run', 'calls', 'lib/util.php:twice')], [('A.run', 'calls', 'g.php:twice')],
+     source='tests/use_function/shadow_global.phpt; zend_resolve_function_name (the import table is asked before the namespace)')
+case('php', 'use-function-has-no-global-fallback', 'a function imported by `use function` that is not defined is not looked up in the global table: `twice()` stays unresolved',
+     PHW, {'g.php': '<?php\nfunction twice(int $x): int\n{\n    return 1;\n}\n', 'app/A.php': '<?php\nnamespace App;\n\nuse function Lib\\twice;\n\nclass A\n{\n    public function run(): int\n    {\n        return twice(2);\n    }\n}\n'},
+     [], [('A.run', 'calls', 'twice')],
+     source='tests/use_function/no_global_fallback.phpt, no_global_fallback2.phpt')
+case('php', 'namespace-alias-prefix-of-function', 'the first segment of a qualified function name is replaced by the namespace alias a `use` gives, and a qualified function name never falls back to the global one',
+     PHW, {'lib/util.php': '<?php\nnamespace Lib\\Util;\n\nfunction twice(int $x): int\n{\n    return 2 * $x;\n}\n', 'app/util.php': '<?php\nnamespace App\\U;\n\nfunction twice(int $x): int\n{\n    return 0;\n}\n', 'g.php': '<?php\nfunction twice(int $x): int\n{\n    return 1;\n}\n', 'app/A.php': '<?php\nnamespace App;\n\nuse Lib\\Util as U;\n\nclass A\n{\n    public function run(): int\n    {\n        return U\\twice(2);\n    }\n}\n'},
+     [('A.run', 'calls', 'lib/util.php:twice')], [('A.run', 'calls', 'app/util.php:twice'), ('A.run', 'calls', 'g.php:twice')],
+     source='tests/namespaces/ns_022.phpt; zend_resolve_non_class_name')
+case('php', 'function-and-class-of-one-name', 'a call `Bar()` is a function lookup and `new Bar` a class lookup: a function and a class of one name in a namespace do not interfere',
+     PHW, {'a.php': '<?php\nnamespace Foo;\n\nclass Bar\n{\n    public function __construct()\n    {\n    }\n}\n\nfunction Bar(): int\n{\n    return 1;\n}\n\nfunction run()\n{\n    new Bar();\n    return Bar();\n}\n'},
+     [('run', 'calls', 'a.php:Bar@4'), ('run', 'calls', 'a.php:Bar@11')], [],
+     source='tests/namespaces/ns_026.phpt (`Foo\\Foo` class, `Foo\\Bar` function and method)')
+case('php', 'php-fq-function-absolute', "a fully qualified function call is the global function, not the namespace's function of the same name",
+     PHW, {'g.php': '<?php\nfunction twice() { return 2; }\n', 'app.php': '<?php\nnamespace App;\nfunction twice() { return 4; }\nfunction run() { return \\twice(); }\n'},
+     [('run', 'calls', 'g.php:twice')], [('run', 'calls', 'app.php:twice')],
+     source='18-namespaces Name Lookup; zend_resolve_function_name (fully qualified: name taken as written)')
+case('php', 'php-union-type-members-use-import', "the class names inside a nullable or union parameter or return type are resolved by the use imports, not as the current namespace's class",
+     PHW, {'lib.php': '<?php\nnamespace Lib;\nclass Repo { }\n', 'app.php': '<?php\nnamespace App;\nclass Repo { }\n', 'use.php': '<?php\nnamespace App;\nuse Lib\\Repo;\nfunction find(int|Repo|null $r, ?Repo $s): Repo|false { return false; }\n'},
+     [('find', 'references', 'lib.php:Repo')], [('find', 'references', 'app.php:Repo')],
+     source='zend_compile.c zend_resolve_class_name via zend_compile_typename')
+case('php', 'extends-by-import', "`extends Base` with `use Lib\\Base;` is Lib's Base, and its methods are the class's",
+     PHW, {'lib/Base.php': '<?php\nnamespace Lib;\n\nclass Base\n{\n    public function m(): int { return 1; }\n}\n', 'other/Base.php': '<?php\nnamespace Other;\n\nclass Base\n{\n    public function m(): int { return 2; }\n}\n', 'app/A.php': '<?php\nnamespace App;\n\nuse Lib\\Base;\n\nclass A extends Base\n{\n    public function run(): int\n    {\n        return $this->m();\n    }\n}\n'},
+     [('A', 'inherits', 'lib/Base.php:Base'), ('A.run', 'calls', 'lib/Base.php:Base.m')], [('A.run', 'calls', 'other/Base.php:Base.m'), ('A', 'inherits', 'other/Base.php:Base')],
+     source="php-langspec 14-classes.md 'Class Declarations'")
+case('php', 'extends-same-namespace', "`extends Base` names the current namespace's Base",
+     PHW, {'lib/Base.php': '<?php\nnamespace Lib;\n\nclass Base\n{\n}\n', 'app/Base.php': '<?php\nnamespace App;\n\nclass Base\n{\n}\n', 'app/A.php': '<?php\nnamespace App;\n\nclass A extends Base\n{\n}\n'},
+     [('A', 'inherits', 'app/Base.php:Base')], [('A', 'inherits', 'lib/Base.php:Base')],
+     source="php-langspec 14-classes.md 'Class Declarations' / 18-namespaces.md 'Name Lookup'")
+case('php', 'extends-fully-qualified', "`extends \\Lib\\Base` is Lib's Base though the namespace has its own Base",
+     PHW, {'lib/Base.php': '<?php\nnamespace Lib;\n\nclass Base\n{\n}\n', 'app/Base.php': '<?php\nnamespace App;\n\nclass Base\n{\n}\n', 'app/A.php': '<?php\nnamespace App;\n\nclass A extends \\Lib\\Base\n{\n}\n'},
+     [('A', 'inherits', 'lib/Base.php:Base')], [('A', 'inherits', 'app/Base.php:Base')],
+     source="php-langspec 18-namespaces.md 'Name Lookup'")
+case('php', 'implements-by-import-alias', "`implements Repository` with `use Lib\\Store as Repository;` is Lib's Store",
+     PHW, {'lib/Store.php': '<?php\nnamespace Lib;\n\ninterface Store\n{\n    public function find(): int;\n}\n', 'other/Store.php': '<?php\nnamespace Other;\n\ninterface Store\n{\n    public function find(): int;\n}\n', 'app/A.php': '<?php\nnamespace App;\n\nuse Lib\\Store as Repository;\n\nclass A implements Repository\n{\n    public function find(): int { return 1; }\n}\n'},
+     [('A', 'implements', 'lib/Store.php:Store')], [('A', 'implements', 'other/Store.php:Store')],
+     source="php-langspec 14-classes.md 'Class Declarations'")
+case('php', 'class-name-case-insensitive', '`new REPO()` constructs the class Repo, and `$r->find()` is its method',
+     PHW, {'a.php': '<?php\nclass Repo\n{\n    public function find(): int { return 1; }\n}\nclass Other\n{\n    public function find(): int { return 2; }\n}\nfunction run(): int\n{\n    $r = new REPO();\n    return $r->find();\n}\n'},
+     [('run', 'calls', 'Repo'), ('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="php-langspec 14-classes.md 'Class Declarations'")
+case('php', 'abstract-class-implements-interface-method', "`$this->find()` in an abstract class that does not declare find is the interface's find",
+     PHW, {'a.php': '<?php\ninterface Store\n{\n    public function find(): int;\n}\nabstract class Base implements Store\n{\n    public function run(): int\n    {\n        return $this->find();\n    }\n}\n'},
+     [('Base.run', 'calls', 'Store.find')], [],
+     source="php-langspec 14-classes.md 'Class Declarations'")
+case('php', 'static-method-on-subclass-name', '`Child::make()` is the static method Base declares, inherited',
+     PHW, {'a.php': '<?php\nclass Base\n{\n    public static function make(): int { return 1; }\n}\nclass Child extends Base\n{\n}\nclass Other\n{\n    public static function make(): int { return 2; }\n}\nfunction run(): int\n{\n    return Child::make();\n}\n'},
+     [('run', 'calls', 'Base.make')], [('run', 'calls', 'Other.make')],
+     source="php-langspec 14-classes.md 'Class Members'")
+case('php', 'visible-property-before-get', '`$p->x` reads the declared property x, and calls no `__get`',
+     PHW, {'a.php': '<?php\nclass Point\n{\n    public int $x = 0;\n\n    public function __get(string $name): mixed { return null; }\n}\nfunction run(Point $p): int\n{\n    return $p->x;\n}\n'},
+     [('run', 'reads', 'Point.x')], [('run', 'calls', 'Point.__get')],
+     source="php-langspec 14-classes.md 'Method `__get`'")
+case('php', 'visible-method-before-call', '`$w->iMethod(1)` calls the declared iMethod, not `__call`',
+     PHW, {'a.php': '<?php\nclass Widget\n{\n    public function iMethod(int $x): int { return $x; }\n\n    public function __call(string $name, array $args): mixed { return null; }\n}\nfunction run(Widget $w): int\n{\n    return $w->iMethod(1);\n}\n'},
+     [('run', 'calls', 'Widget.iMethod')], [('run', 'calls', 'Widget.__call')],
+     source="php-langspec 14-classes.md 'Method `__call`'")
+case('php', 'class-constant-redeclared', "`Child::MAX` is Child's own MAX, not Base's",
+     PHW, {'a.php': '<?php\nclass Base\n{\n    public const MAX = 10;\n}\nclass Child extends Base\n{\n    public const MAX = 20;\n}\nfunction run(): int\n{\n    return Child::MAX;\n}\n'},
+     [('run', 'reads', 'Child.MAX')], [('run', 'reads', 'Base.MAX')],
+     source="php-langspec 14-classes.md 'Constants' / 'Inheritance'")
+case('php', 'parent-constant', '`parent::MAX` reads Base.MAX, not Child.MAX',
+     PHW, {'a.php': '<?php\nclass Base\n{\n    public const MAX = 10;\n}\nclass Child extends Base\n{\n    public const MAX = 20;\n\n    public function run(): int\n    {\n        return parent::MAX;\n    }\n}\n'},
+     [('Child.run', 'reads', 'Base.MAX')], [('Child.run', 'reads', 'Child.MAX')],
+     source="php-langspec 14-classes.md 'Constants'; zend tests traits constant_001")
+case('php', 'class-constant-via-object', "`$r::MAX` of a Repo is Repo's MAX",
+     PHW, {'a.php': '<?php\nclass Repo\n{\n    public const MAX = 1;\n}\nclass Other\n{\n    public const MAX = 2;\n}\nfunction run(Repo $r): int\n{\n    return $r::MAX;\n}\n'},
+     [('run', 'reads', 'Repo.MAX')], [('run', 'reads', 'Other.MAX')],
+     source="php-langspec 10-expressions.md 'Scope Resolution Operator'; zend tests traits constant_001")
+case('php', 'enum-case-access', "`Suit::Hearts` reads the case Hearts of Suit, not Other's",
+     PHW, {'a.php': '<?php\nenum Suit\n{\n    case Hearts;\n    case Spades;\n}\nenum Other\n{\n    case Hearts;\n}\nfunction run(): Suit\n{\n    return Suit::Hearts;\n}\n'},
+     [('run', 'reads', 'Suit.Hearts')], [('run', 'reads', 'Other.Hearts')],
+     source='php-src Zend/tests/enum')
+case('php', 'enum-constant', "`self::Default` in an enum method is the enum's constant",
+     PHW, {'a.php': '<?php\nenum Suit\n{\n    case Hearts;\n\n    public const Default = self::Hearts;\n\n    public function run(): Suit\n    {\n        return self::Default;\n    }\n}\nclass Other\n{\n    public const Default = 1;\n}\n'},
+     [('Suit.run', 'reads', 'Suit.Default')], [('Suit.run', 'reads', 'Other.Default')],
+     source='php-src Zend/tests/enum')
+case('php', 'property-inherited', "`$this->size` in a subclass is the parent's property",
+     PHW, {'a.php': '<?php\nclass Base\n{\n    protected int $size = 0;\n}\nclass Child extends Base\n{\n    public function run(): int\n    {\n        return $this->size;\n    }\n}\nclass Other\n{\n    protected int $size = 1;\n}\n'},
+     [('Child.run', 'reads', 'Base.size')], [('Child.run', 'reads', 'Other.size')],
+     source="php-langspec 14-classes.md 'Properties' / 'Inheritance'")
+case('php', 'property-write', '`$this->size = 4` writes Base.size',
+     PHW, {'a.php': '<?php\nclass Base\n{\n    protected int $size = 0;\n}\nclass Child extends Base\n{\n    public function run(): void\n    {\n        $this->size = 4;\n    }\n}\nclass Other\n{\n    protected int $size = 1;\n}\n'},
+     [('Child.run', 'writes', 'Base.size')], [('Child.run', 'writes', 'Other.size')],
+     source="php-langspec 14-classes.md 'Properties'")
+case('php', 'property-redeclared', '`$this->size` of a class that redeclares size is its own',
+     PHW, {'a.php': '<?php\nclass Base\n{\n    protected int $size = 0;\n}\nclass Child extends Base\n{\n    protected int $size = 5;\n\n    public function run(): int\n    {\n        return $this->size;\n    }\n}\n'},
+     [('Child.run', 'reads', 'Child.size')], [('Child.run', 'reads', 'Base.size')],
+     source="php-langspec 14-classes.md 'Inheritance'")
+case('php', 'parent-static-property', '`parent::$count` reads Base.count, not Child.count',
+     PHW, {'a.php': '<?php\nclass Base\n{\n    public static int $count = 0;\n}\nclass Child extends Base\n{\n    public static int $count = 5;\n\n    public function run(): int\n    {\n        return parent::$count;\n    }\n}\n'},
+     [('Child.run', 'reads', 'Base.count')], [('Child.run', 'reads', 'Child.count')],
+     source="php-langspec 14-classes.md 'Inheritance'")
+case('php', 'inherited-typed-property', "`$this->repo->find()` with repo declared in the parent is Repo's find",
+     PHW, {'a.php': '<?php\nclass Repo { public function find(): int { return 1; } }\nclass Other { public function find(): int { return 2; } }\nclass Base\n{\n    protected Repo $repo;\n}\nclass Child extends Base\n{\n    public function run(): int\n    {\n        return $this->repo->find();\n    }\n}\n'},
+     [('Child.run', 'calls', 'Repo.find')], [('Child.run', 'calls', 'Other.find')],
+     source="php-langspec 14-classes.md 'Properties'")
+case('php', 'property-and-method-same-name', '`$this->items()` calls the method, no read of the property',
+     PHW, {'a.php': '<?php\nclass A\n{\n    private array $items = [];\n\n    public function items(): array\n    {\n        return $this->items;\n    }\n\n    public function run(): array\n    {\n        return $this->items();\n    }\n}\n'},
+     [('A.run', 'calls', 'A.items')], [('A.run', 'reads', 'A.items')],
+     source="php-langspec 14-classes.md 'General' / 'Class Members'")
+case('php', 'promoted-property-read', '`$this->size` reads the property a promoted parameter declares',
+     PHW, {'a.php': '<?php\nclass A\n{\n    public function __construct(private int $size = 0) {}\n\n    public function run(): int\n    {\n        return $this->size;\n    }\n}\nclass Other\n{\n    private int $size = 1;\n}\n'},
+     [('A.run', 'reads', 'A.size')], [('A.run', 'reads', 'Other.size')],
+     source='php-src Zend/tests/ctor_promotion')
+case('php', 'method-name-case-insensitive', '`$this->GETNAME()` calls getName',
+     PHW, {'a.php': "<?php\nclass A\n{\n    public function getName(): string { return 'a'; }\n\n    public function run(): string\n    {\n        return $this->GETNAME();\n    }\n}\nclass B\n{\n    public function getName(): string { return 'b'; }\n}\n"},
+     [('A.run', 'calls', 'A.getName')], [('A.run', 'calls', 'B.getName')],
+     source="php-langspec 14-classes.md 'Methods'")
+case('php', 'override-by-static-type', '`$c->m()` of a Child that overrides m is Child.m',
+     PHW, {'a.php': '<?php\nclass Base\n{\n    public function m(): int { return 1; }\n}\nclass Child extends Base\n{\n    public function m(): int { return 2; }\n}\nfunction run(Child $c): int\n{\n    return $c->m();\n}\n'},
+     [('run', 'calls', 'Child.m')], [('run', 'calls', 'Base.m')],
+     source="php-langspec 14-classes.md 'General' / 'Inheritance'")
+case('php', 'override-not-redeclared-is-parents', '`$c->n()` of a Child that does not declare n is Base.n',
+     PHW, {'a.php': '<?php\nclass Base\n{\n    public function m(): int { return 1; }\n    public function n(): int { return 1; }\n}\nclass Child extends Base\n{\n    public function m(): int { return 2; }\n}\nfunction run(Child $c): int\n{\n    return $c->n();\n}\n'},
+     [('run', 'calls', 'Base.n')], [('run', 'calls', 'Child.m')],
+     source="php-langspec 14-classes.md 'Class Declarations'")
+case('php', 'static-via-this', "`$this->helper()` is the class's own static helper",
+     PHW, {'a.php': '<?php\nclass A\n{\n    public static function helper(): int { return 1; }\n\n    public function run(): int\n    {\n        return $this->helper();\n    }\n}\nclass B\n{\n    public static function helper(): int { return 2; }\n}\n'},
+     [('A.run', 'calls', 'A.helper')], [('A.run', 'calls', 'B.helper')],
+     source="php-langspec 14-classes.md 'Class Members'")
+case('php', 'static-return-type-fluent', "`$c->fluent()->only()` of a Child is Child's only",
+     PHW, {'a.php': '<?php\nclass Base\n{\n    public function fluent(): static { return $this; }\n}\nclass Child extends Base\n{\n    public function only(): int { return 1; }\n}\nclass Other\n{\n    public function only(): int { return 2; }\n}\nfunction run(Child $c): int\n{\n    return $c->fluent()->only();\n}\n'},
+     [('run', 'calls', 'Child.only')], [('run', 'calls', 'Other.only')],
+     source='php-src Zend/tests/lsb')
+case('php', 'constructor-inherited', '`new Child(1)` calls Base.__construct when Child declares none',
+     PHW, {'a.php': '<?php\nclass Base\n{\n    public function __construct(int $x) {}\n}\nclass Child extends Base\n{\n}\nclass Other\n{\n    public function __construct(int $x) {}\n}\nfunction run(): Child\n{\n    return new Child(1);\n}\n'},
+     [('run', 'calls', 'Child'), ('run', 'calls', 'Base.__construct')], [('run', 'calls', 'Other.__construct')],
+     source="php-langspec 14-classes.md 'Constructors'; zend_inheritance.c ce->constructor")
+case('php', 'constructor-nearest-ancestor', "`parent::__construct()` of Child, whose parent Mid has none, is Grand's constructor",
+     PHW, {'a.php': '<?php\nclass Grand\n{\n    public function __construct() {}\n}\nclass Mid extends Grand\n{\n}\nclass Child extends Mid\n{\n    public function __construct()\n    {\n        parent::__construct();\n    }\n}\n'},
+     [('Child.__construct', 'calls', 'Grand.__construct')], [],
+     source="php-langspec 14-classes.md 'Constructors'")
+case('php', 'constructor-own-not-parents', "`new Child()` calls Child.__construct, not Base's",
+     PHW, {'a.php': '<?php\nclass Base\n{\n    public function __construct() {}\n}\nclass Child extends Base\n{\n    public function __construct() {}\n}\nfunction run(): Child\n{\n    return new Child();\n}\n'},
+     [('run', 'calls', 'Child.__construct')], [('run', 'calls', 'Base.__construct')],
+     source="php-langspec 14-classes.md 'Constructors'")
+case('php', 'destructor-parent', "`parent::__destruct()` is the parent's destructor",
+     PHW, {'a.php': '<?php\nclass Base\n{\n    public function __destruct() {}\n}\nclass Child extends Base\n{\n    public function __destruct()\n    {\n        parent::__destruct();\n    }\n}\n'},
+     [('Child.__destruct', 'calls', 'Base.__destruct')], [],
+     source="php-langspec 14-classes.md 'Destructors'")
+case('php', 'parent-property-hidden-by-redeclaration', '`$this->m()` where Child overrides m is Child.m',
+     PHW, {'a.php': '<?php\nclass Base\n{\n    public function m(): int { return 1; }\n}\nclass Child extends Base\n{\n    public function m(): int { return 2; }\n\n    public function run(): int\n    {\n        return $this->m();\n    }\n}\n'},
+     [('Child.run', 'calls', 'Child.m')], [('Child.run', 'calls', 'Base.m')],
+     source="php-langspec 14-classes.md 'Inheritance'")
+case('php', 'visible-static-before-callstatic', '`Widget::sMethod(1)` calls the declared static method, not `__callStatic`',
+     PHW, {'a.php': '<?php\nclass Widget\n{\n    public static function sMethod(int $x): int { return $x; }\n\n    public static function __callStatic(string $name, array $args): mixed { return null; }\n}\nfunction run(): int\n{\n    return Widget::sMethod(1);\n}\n'},
+     [('run', 'calls', 'Widget.sMethod')], [('run', 'calls', 'Widget.__callStatic')],
+     source="php-langspec 14-classes.md 'Method `__callStatic`'")
+case('php', 'invoke-on-new-object', '`$c(123)` where `$c = new Adder()` calls Adder.__invoke',
+     PHW, {'a.php': '<?php\nclass Adder\n{\n    public function __invoke(int $p): int { return $p + 1; }\n}\nclass Other\n{\n    public function __invoke(int $p): int { return $p; }\n}\nfunction run(): int\n{\n    $c = new Adder();\n    return $c(123);\n}\n'},
+     [('run', 'calls', 'Adder.__invoke')], [('run', 'calls', 'Other.__invoke')],
+     source="php-langspec 14-classes.md 'Method `__invoke`'")
+case('php', 'explicit-tostring', "an explicit `$p->__toString()` is Point's",
+     PHW, {'a.php': "<?php\nclass Point\n{\n    public function __toString(): string { return 'p'; }\n}\nclass Other\n{\n    public function __toString(): string { return 'o'; }\n}\nfunction run(Point $p): string\n{\n    return $p->__toString();\n}\n"},
+     [('run', 'calls', 'Point.__toString')], [('run', 'calls', 'Other.__toString')],
+     source="php-langspec 14-classes.md 'Method `__toString`'")
+case('php', 'interface-extends', '`$s->read()` on a Stream that extends Readable is Readable.read, and Stream inherits Readable',
+     PHW, {'a.php': '<?php\ninterface Readable\n{\n    public function read(): int;\n}\ninterface Stream extends Readable\n{\n}\nclass Other\n{\n    public function read(): int { return 2; }\n}\nfunction run(Stream $s): int\n{\n    return $s->read();\n}\n'},
+     [('run', 'calls', 'Readable.read'), ('Stream', 'inherits', 'Readable')], [('run', 'calls', 'Other.read')],
+     source="php-langspec 15-interfaces.md 'Interface Declarations'")
+case('php', 'interface-extends-several', '`Stream extends Readable, Writable` gives both read and write',
+     PHW, {'a.php': '<?php\ninterface Readable\n{\n    public function read(): int;\n}\ninterface Writable\n{\n    public function write(int $x): void;\n}\ninterface Stream extends Readable, Writable\n{\n}\nfunction run(Stream $s): void\n{\n    $s->read();\n    $s->write(1);\n}\n'},
+     [('run', 'calls', 'Readable.read'), ('run', 'calls', 'Writable.write')], [],
+     source="php-langspec 15-interfaces.md 'Interface Declarations'")
+case('php', 'interface-constant-via-implementer', '`self::MAX` and `Impl::MAX` of a class implementing HasMax read HasMax.MAX',
+     PHW, {'a.php': '<?php\ninterface HasMax\n{\n    public const MAX = 10;\n}\nclass Impl implements HasMax\n{\n    public function run(): int\n    {\n        return self::MAX;\n    }\n}\nclass Other\n{\n    public const MAX = 3;\n}\nfunction go(): int\n{\n    return Impl::MAX;\n}\n'},
+     [('Impl.run', 'reads', 'HasMax.MAX'), ('go', 'reads', 'HasMax.MAX')], [('go', 'reads', 'Other.MAX')],
+     source="php-langspec 15-interfaces.md 'Interface Members' (Constants); zend_inheritance.c do_inherit_iface_constant")
+case('php', 'interface-constant-through-extends', '`B::X` where B extends A is A.X',
+     PHW, {'a.php': '<?php\ninterface A\n{\n    public const X = 1;\n}\ninterface B extends A\n{\n}\nclass Other\n{\n    public const X = 2;\n}\nfunction run(): int\n{\n    return B::X;\n}\n'},
+     [('run', 'reads', 'A.X')], [('run', 'reads', 'Other.X')],
+     source="php-langspec 15-interfaces.md 'Interface Members'; php-src Zend/tests/interfaces")
+case('php', 'trait-uses-trait', '`$this->sort()` in a class using Tools, which uses Sorting, is Sorting.sort',
+     PHW, {'a.php': '<?php\ntrait Sorting\n{\n    public function sort(): int { return 1; }\n}\ntrait Tools\n{\n    use Sorting;\n}\nclass Other\n{\n    public function sort(): int { return 2; }\n}\nclass C\n{\n    use Tools;\n\n    public function run(): int\n    {\n        return $this->sort();\n    }\n}\n'},
+     [('C.run', 'calls', 'Sorting.sort')], [('C.run', 'calls', 'Other.sort')],
+     source="php-langspec 16-traits.md 'Trait Declarations'")
+case('php', 'trait-property', '`$this->count` in a class using Counts reads Counts.count',
+     PHW, {'a.php': '<?php\ntrait Counts\n{\n    private int $count = 0;\n}\nclass Other\n{\n    private int $count = 1;\n}\nclass C\n{\n    use Counts;\n\n    public function run(): int\n    {\n        return $this->count;\n    }\n}\n'},
+     [('C.run', 'reads', 'Counts.count')], [('C.run', 'reads', 'Other.count')],
+     source="php-langspec 16-traits.md 'Trait Declarations'")
+case('php', 'class-before-trait', "`$this->hello()` of a class that declares hello and uses a trait that also has it is the class's",
+     PHW, {'a.php': "<?php\ntrait T\n{\n    public function hello(): string { return 't'; }\n}\nclass C\n{\n    use T;\n\n    public function hello(): string { return 'c'; }\n\n    public function run(): string\n    {\n        return $this->hello();\n    }\n}\n"},
+     [('C.run', 'calls', 'C.hello')], [('C.run', 'calls', 'T.hello')],
+     source="php-langspec 16-traits.md 'General'")
+case('php', 'trait-static-method-via-class', '`A::make()` of A using Maker is Maker.make',
+     PHW, {'a.php': '<?php\ntrait Maker\n{\n    public static function make(): int { return 1; }\n}\nclass A\n{\n    use Maker;\n}\nclass B\n{\n    public static function make(): int { return 2; }\n}\nfunction run(): int\n{\n    return A::make();\n}\n'},
+     [('run', 'calls', 'Maker.make')], [('run', 'calls', 'B.make')],
+     source="php-langspec 16-traits.md 'General'; php-src Zend/tests/traits static_001")
+case('php', 'trait-static-property-via-class', '`A::$total` of A using Counts reads Counts.total',
+     PHW, {'a.php': '<?php\ntrait Counts\n{\n    public static int $total = 0;\n}\nclass A\n{\n    use Counts;\n}\nclass Other\n{\n    public static int $total = 1;\n}\nfunction run(): int\n{\n    return A::$total;\n}\n'},
+     [('run', 'reads', 'Counts.total')], [('run', 'reads', 'Other.total')],
+     source="php-langspec 16-traits.md 'General'")
+case('php', 'trait-abstract-method', "`$this->hook()` in a trait method is the trait's abstract hook",
+     PHW, {'a.php': '<?php\ntrait T\n{\n    abstract public function hook(): int;\n\n    public function run(): int\n    {\n        return $this->hook();\n    }\n}\nclass C\n{\n    use T;\n\n    public function hook(): int { return 1; }\n}\n'},
+     [('T.run', 'calls', 'T.hook')], [],
+     source='php-src Zend/tests/traits abstract_method_*')
+case('php', 'trait-constant', '`self::MAX` in a class using Limits is Limits.MAX',
+     PHW, {'a.php': '<?php\ntrait Limits\n{\n    public const MAX = 10;\n}\nclass Other\n{\n    public const MAX = 3;\n}\nclass C\n{\n    use Limits;\n\n    public function run(): int\n    {\n        return self::MAX;\n    }\n}\n'},
+     [('C.run', 'reads', 'Limits.MAX')], [('C.run', 'reads', 'Other.MAX')],
+     source='php-src Zend/tests/traits constant_001', since='8.2')
+case('php', 'trait-use-is-resolved-by-import', "`use T;` with `use Lib\\T;` is Lib's T",
+     PHW, {'lib/T.php': "<?php\nnamespace Lib;\n\ntrait T\n{\n    public function hello(): string { return 'lib'; }\n}\n", 'other/T.php': "<?php\nnamespace Other;\n\ntrait T\n{\n    public function hello(): string { return 'other'; }\n}\n", 'app/C.php': '<?php\nnamespace App;\n\nuse Lib\\T;\n\nclass C\n{\n    use T;\n\n    public function run(): string\n    {\n        return $this->hello();\n    }\n}\n'},
+     [('C.run', 'calls', 'lib/T.php:T.hello'), ('C', 'mixes_in', 'lib/T.php:T')], [('C.run', 'calls', 'other/T.php:T.hello')],
+     source="php-langspec 16-traits.md 'Trait Uses' / 18-namespaces.md")
+case('php', 'trait-alias', "`$this->greet()` is the trait's hello",
+     PHW, {'a.php': "<?php\ntrait T\n{\n    public function hello(): string { return 't'; }\n}\nclass Other\n{\n    public function greet(): string { return 'o'; }\n}\nclass C\n{\n    use T {\n        hello as greet;\n    }\n\n    public function run(): string\n    {\n        return $this->greet();\n    }\n}\n"},
+     [('C.run', 'calls', 'T.hello')], [('C.run', 'calls', 'Other.greet')],
+     source="php-langspec 16-traits.md 'Trait Uses'; zend_inheritance.c zend_traits_copy_functions")
+case('php', 'trait-alias-visibility-only', "`$this->hello()` after `hello as protected` is still the trait's hello",
+     PHW, {'a.php': "<?php\ntrait T\n{\n    public function hello(): string { return 't'; }\n}\nclass Other\n{\n    public function hello(): string { return 'o'; }\n}\nclass C\n{\n    use T {\n        hello as protected;\n    }\n\n    public function run(): string\n    {\n        return $this->hello();\n    }\n}\n"},
+     [('C.run', 'calls', 'T.hello')], [('C.run', 'calls', 'Other.hello')],
+     source="php-langspec 16-traits.md 'Trait Uses'; php-src Zend/tests/traits language008a")
+case('php', 'trait-alias-with-visibility', '`$this->sorter()` is T3.sort',
+     PHW, {'a.php': '<?php\ntrait T3\n{\n    public function sort(): int { return 1; }\n}\nclass Other\n{\n    public function sorter(): int { return 2; }\n}\nclass C\n{\n    use T3 {\n        T3::sort as private sorter;\n    }\n\n    public function run(): int\n    {\n        return $this->sorter();\n    }\n}\n'},
+     [('C.run', 'calls', 'T3.sort')], [('C.run', 'calls', 'Other.sorter')],
+     source="php-langspec 16-traits.md 'Trait Uses'")
+case('php', 'trait-direct-static-call', "`T::foo()` is the trait's foo",
+     PHW, {'a.php': '<?php\ntrait T\n{\n    public static function foo(): int { return 1; }\n}\nclass C\n{\n    use T;\n}\nclass Other\n{\n    public static function foo(): int { return 2; }\n}\nfunction run(): int\n{\n    return T::foo();\n}\n'},
+     [('run', 'calls', 'T.foo')], [('run', 'calls', 'Other.foo')],
+     source='php-src Zend/tests/traits direct_static_member_access')
+case('php', 'enum-implements-interface', '`Suit implements HasLabel` and `$l->label()` is HasLabel.label',
+     PHW, {'a.php': "<?php\ninterface HasLabel\n{\n    public function label(): string;\n}\nenum Suit: string implements HasLabel\n{\n    case Hearts = 'h';\n\n    public function label(): string { return 'x'; }\n}\nfunction run(HasLabel $l): string\n{\n    return $l->label();\n}\n"},
+     [('Suit', 'implements', 'HasLabel'), ('run', 'calls', 'HasLabel.label')], [],
+     source='php-src Zend/tests/enum')
+case('php', 'enum-uses-trait', "`$this->describe()` in an enum using a trait is the trait's",
+     PHW, {'a.php': "<?php\ntrait Describes\n{\n    public function describe(): string { return 'd'; }\n}\nenum Suit\n{\n    use Describes;\n\n    case Hearts;\n\n    public function run(): string\n    {\n        return $this->describe();\n    }\n}\nclass Other\n{\n    public function describe(): string { return 'o'; }\n}\n"},
+     [('Suit.run', 'calls', 'Describes.describe')], [('Suit.run', 'calls', 'Other.describe')],
+     source='php-src Zend/tests/enum traits')
+case('php', 'enum-static-method', '`self::fromChar()` in an enum is its own static method',
+     PHW, {'a.php': "<?php\nenum Suit: string\n{\n    case Hearts = 'h';\n\n    public static function fromChar(string $c): self\n    {\n        return self::from($c);\n    }\n\n    public static function make(): Suit\n    {\n        return self::fromChar('h');\n    }\n}\nenum Other\n{\n    case A;\n\n    public static function fromChar(string $c): self { return self::A; }\n}\n"},
+     [('Suit.make', 'calls', 'Suit.fromChar')], [('Suit.make', 'calls', 'Other.fromChar')],
+     source='php-src Zend/tests/enum')
+case('php', 'promoted-property-inherited', '`$this->repo->find()` in a subclass of a class with a promoted `protected Repo $repo` is Repo.find',
+     PHW, {'a.php': '<?php\nclass Repo { public function find(): int { return 1; } }\nclass Other { public function find(): int { return 2; } }\nclass Base\n{\n    public function __construct(protected Repo $repo) {}\n}\nclass Child extends Base\n{\n    public function run(): int\n    {\n        return $this->repo->find();\n    }\n}\n'},
+     [('Child.run', 'calls', 'Repo.find')], [('Child.run', 'calls', 'Other.find')],
+     source='php-src Zend/tests/ctor_promotion')
+case('php', 'anonymous-class-extends', '`$o->helper()` of an anonymous class extending Base is Base.helper',
+     PHW, {'a.php': '<?php\nclass Base\n{\n    public function helper(): int { return 1; }\n}\nclass Other\n{\n    public function helper(): int { return 2; }\n}\nfunction run(): int\n{\n    $o = new class extends Base {};\n    return $o->helper();\n}\n'},
+     [('run', 'calls', 'Base.helper')], [('run', 'calls', 'Other.helper')],
+     source='php-src Zend/tests/anon')
+case('php', 'anonymous-class-implements', '`make()->find()` through the interface type is Store.find',
+     PHW, {'a.php': '<?php\ninterface Store\n{\n    public function find(): int;\n}\nfunction make(): Store\n{\n    return new class implements Store {\n        public function find(): int { return 1; }\n    };\n}\nfunction run(): int\n{\n    return make()->find();\n}\n'},
+     [('run', 'calls', 'Store.find')], [],
+     source='php-src Zend/tests/anon')
+case('php', 'php-self-and-nullable-parameter-types', 'a parameter typed `self` or `?Repo` gives the members of that class',
+     PHW, {'a.php': '<?php\nclass Repo { public function find() { return 1; } }\nclass Other { public function find() { return 2; } }\nclass Svc {\n    public function go() { return 1; }\n    public function run(self $o, ?Repo $r) { $r->find(); return $o->go(); }\n}\nclass Other2 { public function go() { return 2; } }\n'},
+     [('Svc.run', 'calls', 'Repo.find'), ('Svc.run', 'calls', 'Svc.go')], [('Svc.run', 'calls', 'Other.find'), ('Svc.run', 'calls', 'Other2.go')],
+     source="14-classes 'Methods'; engine gap seen: the `self` parameter edge is not written")
+case('php', 'php-return-self-chain', '`$s->me()->go()` with `me(): self` is Svc.go',
+     PHW, {'b.php': '<?php\nclass Svc {\n    public function me(): self { return $this; }\n    public function go() { return 1; }\n}\nclass Other2 { public function go() { return 2; } }\nfunction use_it(Svc $s) { return $s->me()->go(); }\n'},
+     [('use_it', 'calls', 'Svc.me'), ('use_it', 'calls', 'Svc.go')], [('use_it', 'calls', 'Other2.go')],
+     source="14-classes 'Methods'")
+case('php', 'php-trait-parent-call-is-the-users-parent', "parent:: in a trait method means the using class's parent",
+     PHW, {'c.php': '<?php\nclass Base { public function hello() { return 1; } }\ntrait Greets { public function hello() { return parent::hello() + 1; } }\nclass Kid extends Base { use Greets; }\nclass Stranger { public function hello() { return 3; } }\n'},
+     [('Greets.hello', 'calls', 'Base.hello')], [('Greets.hello', 'calls', 'Stranger.hello'), ('Greets.hello', 'calls', 'Greets.hello')],
+     source="16-traits 'Trait Declarations'; engine gap seen: the edge is not written")
+case('php', 'php-self-constant-in-constant-expression', "self::A in a const or property initializer is this class's A",
+     PHW, {'d.php': '<?php\nclass Repo {\n    const A = 1;\n    const B = self::A * 2;\n    public $limit = self::A;\n}\nclass Other { const A = 9; }\n'},
+     [('Repo', 'reads', 'Repo.A')], [('Repo', 'reads', 'Other.A')],
+     source="14-classes 'Constants'")
+case('php', 'php-private-property-not-inherited', "each class's `$this->secret` is its own private property",
+     PHW, {'e.php': '<?php\nclass Base { private $secret = 1; public function peek() { return $this->secret; } }\nclass Kid extends Base { private $secret = 2; public function mine() { return $this->secret; } }\n'},
+     [('Base.peek', 'reads', 'Base.secret'), ('Kid.mine', 'reads', 'Kid.secret')], [('Base.peek', 'reads', 'Kid.secret'), ('Kid.mine', 'reads', 'Base.secret')],
+     source="14-classes 'Properties'")
+case('php', 'php-nullsafe-and-new-expression-call', '`?->` and `(new Repo)->` resolve like `->`',
+     PHW, {'f.php': '<?php\nclass Repo { public function find() { return 1; } }\nclass Other { public function find() { return 2; } }\nfunction f(?Repo $r) { return $r?->find(); }\nfunction g() { return (new Repo)->find(); }\n'},
+     [('f', 'calls', 'Repo.find'), ('g', 'calls', 'Repo.find')], [('f', 'calls', 'Other.find'), ('g', 'calls', 'Other.find')],
+     source="14-classes 'Methods'")
+case('php', 'constant-access-namespace-first', 'an unqualified constant is first a constant of the current namespace',
+     PHW, {'app/c.php': '<?php\nnamespace App;\n\nconst LIMIT = 1;\n', 'c.php': '<?php\nconst LIMIT = 2;\n', 'app/A.php': '<?php\nnamespace App;\n\nclass A\n{\n    public function run(): int\n    {\n        return LIMIT;\n    }\n}\n'},
+     [('A.run', 'reads', 'app/c.php:LIMIT')], [('A.run', 'reads', 'c.php:LIMIT')],
+     source="10-expressions 'Constant Access Expression'; zend_compile.c zend_resolve_const_name")
+case('php', 'constant-access-global-fallback', 'an unqualified constant the namespace does not define is the global one',
+     PHW, {'c.php': '<?php\nconst LIMIT = 2;\n\nclass Cfg\n{\n    const LIMIT = 3;\n}\n', 'app/A.php': '<?php\nnamespace App;\n\nclass A\n{\n    public function run(): int\n    {\n        return LIMIT;\n    }\n}\n'},
+     [('A.run', 'reads', 'LIMIT')], [('A.run', 'reads', 'Cfg.LIMIT')],
+     source="10-expressions 'Constant Access Expression'; zend_compile.c zend_resolve_const_name")
+case('php', 'use-const', '`use const N\\C;` binds the constant C',
+     PHW, {'lib/c.php': '<?php\nnamespace Lib;\n\nconst LIMIT = 1;\n', 'c.php': '<?php\nconst LIMIT = 2;\n', 'app/A.php': '<?php\nnamespace App;\n\nuse const Lib\\LIMIT;\n\nclass A\n{\n    public function run(): int\n    {\n        return LIMIT;\n    }\n}\n'},
+     [('A.run', 'reads', 'lib/c.php:LIMIT')], [('A.run', 'reads', 'c.php:LIMIT')],
+     source="10-expressions 'Constant Access Expression'; zend_compile.c zend_resolve_const_name (the use const table)")
+case('php', 'new-inherited-constructor', '`new C` with no constructor of its own calls the one C inherits',
+     PHW, {'a.php': '<?php\nclass Base\n{\n    public function __construct(int $n)\n    {\n    }\n}\n\nclass Other\n{\n    public function __construct(int $n)\n    {\n    }\n}\n\nclass Child extends Base\n{\n}\n\nfunction run(): Child\n{\n    return new Child(1);\n}\n'},
+     [('run', 'calls', 'Base.__construct')], [('run', 'calls', 'Other.__construct')],
+     source="10-expressions 'The `new` Operator'")
+case('php', 'new-imported-class', "`new C()` names the class a `use` imported, not another namespace's",
+     PHW, {'lib/Repo.php': '<?php\nnamespace Lib;\n\nclass Repo\n{\n    public function __construct()\n    {\n    }\n}\n', 'other/Repo.php': '<?php\nnamespace Other;\n\nclass Repo\n{\n    public function __construct()\n    {\n    }\n}\n', 'app/A.php': '<?php\nnamespace App;\n\nuse Lib\\Repo;\n\nfunction run(): Repo\n{\n    return new Repo();\n}\n'},
+     [('run', 'calls', 'lib/Repo.php:Repo.__construct')], [('run', 'calls', 'other/Repo.php:Repo.__construct')],
+     source="10-expressions 'The `new` Operator'")
+case('php', 'new-parent', '`new parent()` constructs the parent class',
+     PHW, {'a.php': '<?php\nclass Base\n{\n}\n\nclass Other\n{\n}\n\nclass Child extends Base\n{\n    public function copy(): Base\n    {\n        return new parent();\n    }\n}\n'},
+     [('Child.copy', 'calls', 'Base')], [('Child.copy', 'calls', 'Other'), ('Child.copy', 'calls', 'Child')],
+     source="10-expressions 'The `new` Operator': 'including support for self, parent and static'")
+case('php', 'anonymous-class-base', "a method of `new class extends Base` finds Base's methods through `$this`",
+     PHW, {'a.php': '<?php\nclass Base\n{\n    public function helper(): int\n    {\n        return 1;\n    }\n}\n\nclass Other\n{\n    public function helper(): int\n    {\n        return 2;\n    }\n}\n\nfunction run(): int\n{\n    $o = new class extends Base {\n        public function go(): int\n        {\n            return $this->helper();\n        }\n    };\n    return $o->go();\n}\n'},
+     [('run.go', 'calls', 'Base.helper')], [('run.go', 'calls', 'Other.helper')],
+     source="10-expressions 'The `new` Operator': anonymous class")
+case('php', 'array-access-offset', "`$obj[k]` calls offsetGet and `$obj[k] = v` offsetSet of the object's ArrayAccess class",
+     PHW, {'a.php': "<?php\nclass Bag implements ArrayAccess\n{\n    public function offsetExists(mixed $o): bool\n    {\n        return true;\n    }\n    public function offsetGet(mixed $o): mixed\n    {\n        return 1;\n    }\n    public function offsetSet(mixed $o, mixed $v): void\n    {\n    }\n    public function offsetUnset(mixed $o): void\n    {\n    }\n}\n\nclass Other implements ArrayAccess\n{\n    public function offsetExists(mixed $o): bool\n    {\n        return true;\n    }\n    public function offsetGet(mixed $o): mixed\n    {\n        return 2;\n    }\n    public function offsetSet(mixed $o, mixed $v): void\n    {\n    }\n    public function offsetUnset(mixed $o): void\n    {\n    }\n}\n\nfunction run(Bag $b)\n{\n    $b['a'] = 2;\n    return $b['a'];\n}\n"},
+     [('run', 'calls', 'Bag.offsetGet'), ('run', 'calls', 'Bag.offsetSet')], [('run', 'calls', 'Other.offsetGet'), ('run', 'calls', 'Other.offsetSet')],
+     source="10-expressions 'Subscript Operator': 'augmented by that object's methods offsetGet and offsetSet'")
+case('php', 'qualified-function-relative', 'a qualified function name `Util\\f()` is relative to the current namespace and never falls back',
+     PHW, {'app/util/f.php': '<?php\nnamespace App\\Util;\n\nfunction twice(int $x): int\n{\n    return $x;\n}\n', 'util/f.php': '<?php\nnamespace Util;\n\nfunction twice(int $x): int\n{\n    return 0;\n}\n', 'app/A.php': '<?php\nnamespace App;\n\nclass A\n{\n    public function run(): int\n    {\n        return Util\\twice(1);\n    }\n}\n'},
+     [('A.run', 'calls', 'app/util/f.php:twice')], [('A.run', 'calls', 'util/f.php:twice')],
+     source="10-expressions 'Function Call Operator'; zend_compile.c zend_resolve_function_name")
+case('php', 'namespace-keyword-function', "`namespace\\f()` is the current namespace's function, not the global one",
+     PHW, {'app/f.php': '<?php\nnamespace App;\n\nfunction twice(int $x): int\n{\n    return $x;\n}\n', 'f.php': '<?php\nfunction twice(int $x): int\n{\n    return 0;\n}\n', 'app/A.php': '<?php\nnamespace App;\n\nclass A\n{\n    public function run(): int\n    {\n        return namespace\\twice(1);\n    }\n}\n'},
+     [('A.run', 'calls', 'app/f.php:twice')], [('A.run', 'calls', 'f.php:twice')],
+     source="10-expressions 'Function Call Operator'; zend_compile.c zend_resolve_function_name (ZEND_NAME_RELATIVE)")
+case('php', 'invoke-object-call', "calling an object typed by a class that has `__invoke` calls that class's __invoke",
+     PHW, {'a.php': '<?php\nclass Repo\n{\n    public function __invoke(int $x): int\n    {\n        return $x;\n    }\n}\n\nclass Other\n{\n    public function __invoke(int $x): int\n    {\n        return 0;\n    }\n}\n\nfunction run(Repo $r): int\n{\n    return $r(1);\n}\n'},
+     [('run', 'calls', 'Repo.__invoke')], [('run', 'calls', 'Other.__invoke')],
+     source="10-expressions 'Function Call Operator': 'an object of a type that implements __invoke'")
+case('php', 'property-read-by-type', '`$r->p` is the property of the class $r is typed by',
+     PHW, {'a.php': '<?php\nclass Repo\n{\n    public int $count = 0;\n}\n\nclass Other\n{\n    public int $count = 0;\n}\n\nfunction run(Repo $r): int\n{\n    return $r->count;\n}\n'},
+     [('run', 'reads', 'Repo.count')], [('run', 'reads', 'Other.count')],
+     source="10-expressions 'Member Access Operator'")
+case('php', 'class-constant-read', '`C::X` reads the constant X of C',
+     PHW, {'a.php': '<?php\nclass Repo\n{\n    const MAX = 1;\n}\n\nclass Other\n{\n    const MAX = 2;\n}\n\nfunction run(): int\n{\n    return Repo::MAX;\n}\n'},
+     [('run', 'reads', 'Repo.MAX')], [('run', 'reads', 'Other.MAX')],
+     source="10-expressions 'Scope-Resolution Operator': class-constant-access-expression")
+case('php', 'static-property-read', '`C::$p` reads the static property p of C',
+     PHW, {'a.php': '<?php\nclass Repo\n{\n    public static int $count = 0;\n}\n\nclass Other\n{\n    public static int $count = 0;\n}\n\nfunction run(): int\n{\n    return Repo::$count;\n}\n'},
+     [('run', 'reads', 'Repo.count')], [('run', 'reads', 'Other.count')],
+     source="10-expressions 'Scope-Resolution Operator': scoped-property-access-expression")
+case('php', 'static-through-subclass', '`Child::m()` and `Child::X` find the static method and the constant Child inherits',
+     PHW, {'a.php': '<?php\nclass Base\n{\n    const LIMIT = 1;\n    public static function helper(): int\n    {\n        return 1;\n    }\n}\n\nclass Other\n{\n    const LIMIT = 2;\n    public static function helper(): int\n    {\n        return 2;\n    }\n}\n\nclass Child extends Base\n{\n}\n\nfunction run(): int\n{\n    return Child::helper() + Child::LIMIT;\n}\n'},
+     [('run', 'calls', 'Base.helper'), ('run', 'reads', 'Base.LIMIT')], [('run', 'calls', 'Other.helper'), ('run', 'reads', 'Other.LIMIT')],
+     source="10-expressions 'Scope-Resolution Operator': 'selection of a static property, static method'")
+case('php', 'relative-scope-constant', "`parent::X` is the parent's constant and `self::X` the class's own, when both declare X",
+     PHW, {'a.php': '<?php\nclass Base\n{\n    const X = 1;\n}\n\nclass Child extends Base\n{\n    const X = 2;\n\n    public function viaParent(): int\n    {\n        return parent::X;\n    }\n\n    public function viaSelf(): int\n    {\n        return self::X;\n    }\n}\n'},
+     [('Child.viaParent', 'reads', 'Base.X'), ('Child.viaSelf', 'reads', 'Child.X')], [('Child.viaParent', 'reads', 'Child.X'), ('Child.viaSelf', 'reads', 'Base.X')],
+     source="10-expressions 'Scope-Resolution Operator': relative-scope")
+case('php', 'object-as-scope-qualifier', '`$obj::m()` and `$obj::X` take the class of the object $obj is typed by',
+     PHW, {'a.php': '<?php\nclass Repo\n{\n    const MAX = 1;\n    public static function make(): int\n    {\n        return 1;\n    }\n}\n\nclass Other\n{\n    const MAX = 2;\n    public static function make(): int\n    {\n        return 2;\n    }\n}\n\nfunction run(Repo $r): int\n{\n    return $r::make() + $r::MAX;\n}\n'},
+     [('run', 'calls', 'Repo.make'), ('run', 'reads', 'Repo.MAX')], [('run', 'calls', 'Other.make'), ('run', 'reads', 'Other.MAX')],
+     source="10-expressions 'Scope-Resolution Operator': scope-resolution-qualifier: dereferencable-expression ... an object")
+case('php', 'enum-case-read', '`Suit::Hearts` reads the case Hearts of the enum Suit',
+     PHW, {'a.php': '<?php\nenum Suit\n{\n    case Hearts;\n    case Spades;\n}\n\nenum Color\n{\n    case Hearts;\n}\n\nfunction run(): Suit\n{\n    return Suit::Hearts;\n}\n'},
+     [('run', 'reads', 'Suit.Hearts')], [('run', 'reads', 'Color.Hearts')],
+     source="10-expressions 'Scope-Resolution Operator': class-constant-access-expression (an enum case is a class constant)")
+case('php', 'clone-calls-__clone', "`clone $r` calls the `__clone` of $r's class",
+     PHW, {'a.php': '<?php\nclass Repo\n{\n    public function __clone()\n    {\n    }\n}\n\nclass Other\n{\n    public function __clone()\n    {\n    }\n}\n\nfunction run(Repo $r): Repo\n{\n    return clone $r;\n}\n'},
+     [('run', 'calls', 'Repo.__clone')], [('run', 'calls', 'Other.__clone')],
+     source="10-expressions 'The `clone` Operator': 'if the class type has a method called __clone, it is called'")
+case('php', 'clone-keeps-type', 'a variable assigned `clone $r` has the class of $r',
+     PHW, {'a.php': '<?php\nclass Repo\n{\n    public function find(): int\n    {\n        return 1;\n    }\n}\n\nclass Other\n{\n    public function find(): int\n    {\n        return 2;\n    }\n}\n\nfunction run(Repo $r): int\n{\n    $c = clone $r;\n    return $c->find();\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="10-expressions 'The `clone` Operator': the result is a copy of the same class")
+case('php', 'instanceof-imported-class', '`$x instanceof C` names the class a `use` imported',
+     PHW, {'lib/Repo.php': '<?php\nnamespace Lib;\n\nclass Repo\n{\n}\n', 'other/Repo.php': '<?php\nnamespace Other;\n\nclass Repo\n{\n}\n', 'app/A.php': '<?php\nnamespace App;\n\nuse Lib\\Repo;\n\nfunction run($x): bool\n{\n    return $x instanceof Repo;\n}\n'},
+     [('run', 'references', 'lib/Repo.php:Repo')], [('run', 'references', 'other/Repo.php:Repo')],
+     source="10-expressions 'instanceof Operator': qualified-name specifies the type name directly")
+case('php', 'coalesce-keeps-type', '`$r ?? new Repo()` has the class of its operands',
+     PHW, {'a.php': '<?php\nclass Repo\n{\n    public function find(): int\n    {\n        return 1;\n    }\n}\n\nclass Other\n{\n    public function find(): int\n    {\n        return 2;\n    }\n}\n\nfunction run(?Repo $r): int\n{\n    $x = $r ?? new Repo();\n    return $x->find();\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="10-expressions 'Coalesce Operator': 'the result is e1 ... or e2'")
+case('php', 'conditional-keeps-type', '`$c ? new Repo() : new Repo()` has the class of its branches',
+     PHW, {'a.php': '<?php\nclass Repo\n{\n    public function find(): int\n    {\n        return 1;\n    }\n}\n\nclass Other\n{\n    public function find(): int\n    {\n        return 2;\n    }\n}\n\nfunction run(bool $c): int\n{\n    $x = $c ? new Repo() : new Repo();\n    return $x->find();\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="10-expressions 'Conditional Operator': 'the result and its type become the result and type of the whole expression'")
+case('php', 'assignment-copies-type', 'after `$a = $r;` the variable $a has the type of $r',
+     PHW, {'a.php': '<?php\nclass Repo\n{\n    public function find(): int\n    {\n        return 1;\n    }\n}\n\nclass Other\n{\n    public function find(): int\n    {\n        return 2;\n    }\n}\n\nfunction run(Repo $r): int\n{\n    $a = $r;\n    return $a->find();\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="10-expressions 'Simple Assignment': 'The type and value of the result is the type and value of the left-hand operand after the store'")
+case('php', 'assignment-chain', '`$a = $b = $r` gives both variables the type of $r',
+     PHW, {'a.php': '<?php\nclass Repo\n{\n    public function find(): int\n    {\n        return 1;\n    }\n}\n\nclass Other\n{\n    public function find(): int\n    {\n        return 2;\n    }\n}\n\nfunction run(Repo $r): int\n{\n    $a = $b = $r;\n    return $a->find() + $b->find();\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="10-expressions 'Simple Assignment': '$a = $b = 10 is equivalent to $a = ($b = 10)'")
+case('php', 'assignment-writes-property', '`$r->p = v` writes the property p of the class $r is typed by',
+     PHW, {'a.php': '<?php\nclass Repo\n{\n    public int $count = 0;\n}\n\nclass Other\n{\n    public int $count = 0;\n}\n\nfunction run(Repo $r): void\n{\n    $r->count = 1;\n}\n'},
+     [('run', 'writes', 'Repo.count')], [('run', 'writes', 'Other.count'), ('run', 'reads', 'Repo.count')],
+     source="10-expressions 'Simple Assignment' / 'Member Access Operator'")
+case('php', 'compound-assignment-reads-and-writes', '`$this->n += 1` both reads and writes n',
+     PHW, {'a.php': '<?php\nclass A\n{\n    private int $n = 0;\n\n    public function bump(): void\n    {\n        $this->n += 1;\n    }\n}\n\nclass B\n{\n    private int $n = 0;\n}\n'},
+     [('A.bump', 'writes', 'A.n'), ('A.bump', 'reads', 'A.n')], [('A.bump', 'writes', 'B.n')],
+     source="10-expressions 'Compound Assignment': 'e1 op= e2 is equivalent to e1 = e1 op (e2)'")
+case('php', 'function-name-case-insensitive', 'function names are not case-sensitive: `TWICE()` calls `twice`',
+     PHW, {'a.php': '<?php\nfunction twice(int $x): int\n{\n    return $x;\n}\n\nclass Cfg\n{\n    public static function TWICE(int $x): int\n    {\n        return $x;\n    }\n}\n\nfunction run(): int\n{\n    return TWICE(1);\n}\n'},
+     [('run', 'calls', 'twice')], [('run', 'calls', 'Cfg.TWICE')],
+     source="13-functions 'Function Definitions': 'Function names are not case-sensitive'")
+case('php', 'nested-function-definition', "a function defined inside another function's body is a global function once defined",
+     PHW, {'a.php': '<?php\nclass Cfg\n{\n    public function inner(): int\n    {\n        return 0;\n    }\n}\n\nfunction outer()\n{\n    function inner(): int\n    {\n        return 1;\n    }\n}\n\nfunction run(): int\n{\n    outer();\n    return inner();\n}\n'},
+     [('run', 'calls', 'inner')], [('run', 'calls', 'Cfg.inner')],
+     source="13-functions 'Function Definitions': 'inside any compound-statement, in which case, the function is conditionally defined'")
+case('php', 'callable-string-function', 'a function named by a string argument is a use of that function',
+     PHW, {'a.php': "<?php\nfunction twice(int $x): int\n{\n    return $x;\n}\n\nclass Cfg\n{\n    public function twice(int $x): int\n    {\n        return 0;\n    }\n}\n\nfunction run(array $xs): array\n{\n    return array_map('twice', $xs);\n}\n"},
+     [('run', 'indirect_call', 'twice')], [('run', 'indirect_call', 'Cfg.twice')],
+     source="13-functions 'Function Definitions': 'callable ... A string value containing the name of a function'")
+case('php', 'variadic-parameter-type', "a typed variadic parameter's elements have that type",
+     PHW, {'a.php': '<?php\nclass Repo\n{\n    public function find(): int\n    {\n        return 1;\n    }\n}\n\nclass Other\n{\n    public function find(): int\n    {\n        return 2;\n    }\n}\n\nfunction run(Repo ...$rs): int\n{\n    return $rs[0]->find();\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="13-functions 'Function Definitions': 'type ... apply to every extra parameter captured by it'")
+case('php', 'default-value-constant', "a parameter's default value `C::X` reads the constant of C",
+     PHW, {'a.php': '<?php\nclass Repo\n{\n    const SIZE = 1;\n}\n\nclass Other\n{\n    const SIZE = 2;\n}\n\nfunction run(int $n = Repo::SIZE): int\n{\n    return $n;\n}\n'},
+     [('run', 'reads', 'Repo.SIZE')], [('run', 'reads', 'Other.SIZE')],
+     source="13-functions 'Function Definitions': default-argument-specifier: constant-expression")
+case('php', 'default-value-new', "a parameter's default `new C()` (8.1) constructs C",
+     PHW, {'a.php': '<?php\nclass Repo\n{\n    public function find(): int\n    {\n        return 1;\n    }\n}\n\nclass Other\n{\n    public function find(): int\n    {\n        return 2;\n    }\n}\n\nfunction run(Repo $r = new Repo()): int\n{\n    return $r->find();\n}\n'},
+     [('run', 'calls', 'Repo'), ('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source="zend tests new_in_initializers; 13-functions 'Function Definitions'", since='8.1')
+case('php', 'self-type-parameter', 'a parameter typed `self` has the class the method is in',
+     PHW, {'a.php': '<?php\nclass Repo\n{\n    public function find(): int\n    {\n        return 1;\n    }\n\n    public function same(self $o): int\n    {\n        return $o->find();\n    }\n}\n\nclass Other\n{\n    public function find(): int\n    {\n        return 2;\n    }\n}\n'},
+     [('Repo.same', 'calls', 'Repo.find')], [('Repo.same', 'calls', 'Other.find')],
+     source='zend tests type_declarations/relative_types')
+case('php', 'parent-type-parameter', 'a parameter typed `parent` has the class the current class extends',
+     PHW, {'a.php': '<?php\nclass Base\n{\n    public function base(): int\n    {\n        return 1;\n    }\n}\n\nclass Other\n{\n    public function base(): int\n    {\n        return 2;\n    }\n}\n\nclass Child extends Base\n{\n    public function run(parent $p): int\n    {\n        return $p->base();\n    }\n}\n'},
+     [('Child.run', 'calls', 'Base.base')], [('Child.run', 'calls', 'Other.base')],
+     source='zend tests type_declarations/relative_types (bug60573)')
+case('php', 'nullsafe-chain', '`$a?->m()?->n()` types each link by the declared result of the one before',
+     PHW, {'a.php': '<?php\nclass Leaf\n{\n    public function leaf(): int\n    {\n        return 1;\n    }\n}\n\nclass Other\n{\n    public function leaf(): int\n    {\n        return 2;\n    }\n}\n\nclass Node\n{\n    public function next(): ?Leaf\n    {\n        return null;\n    }\n}\n\nfunction run(?Node $n): ?int\n{\n    return $n?->next()?->leaf();\n}\n'},
+     [('run', 'calls', 'Node.next'), ('run', 'calls', 'Leaf.leaf')], [('run', 'calls', 'Other.leaf')],
+     source='zend tests nullsafe_operator (short-circuit chains)')
+case('php', 'nullsafe-property-read', "`$r?->p` reads the property of $r's class",
+     PHW, {'a.php': '<?php\nclass Repo\n{\n    public int $count = 0;\n}\n\nclass Other\n{\n    public int $count = 0;\n}\n\nfunction run(?Repo $r): ?int\n{\n    return $r?->count;\n}\n'},
+     [('run', 'reads', 'Repo.count')], [('run', 'reads', 'Other.count')],
+     source='zend tests nullsafe_operator (property fetch)')
+case('php', 'first-class-callable-function', '`f(...)` is a use of the function f',
+     PHW, {'lib/f.php': '<?php\nnamespace Lib;\n\nfunction twice(int $x): int\n{\n    return $x;\n}\n', 'f.php': '<?php\nfunction twice(int $x): int\n{\n    return 0;\n}\n', 'app/A.php': '<?php\nnamespace App;\n\nuse function Lib\\twice;\n\nfunction run()\n{\n    return twice(...);\n}\n'},
+     [('run', 'calls', 'lib/f.php:twice')], [('run', 'calls', 'f.php:twice')],
+     source='zend tests first_class_callable_002 (8.1)', since='8.1')
+case('php', 'first-class-callable-method', '`$r->m(...)` is a use of the method m of the class $r is typed by',
+     PHW, {'a.php': '<?php\nclass Repo\n{\n    public function find(): int\n    {\n        return 1;\n    }\n}\n\nclass Other\n{\n    public function find(): int\n    {\n        return 2;\n    }\n}\n\nfunction run(Repo $r)\n{\n    return $r->find(...);\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='zend tests first_class_callable_003 (8.1)', since='8.1')
+case('php', 'first-class-callable-static', '`C::m(...)` is a use of the static method m of C',
+     PHW, {'a.php': '<?php\nclass Repo\n{\n    public static function make(): int\n    {\n        return 1;\n    }\n}\n\nclass Other\n{\n    public static function make(): int\n    {\n        return 2;\n    }\n}\n\nfunction run()\n{\n    return Repo::make(...);\n}\n'},
+     [('run', 'calls', 'Repo.make')], [('run', 'calls', 'Other.make')],
+     source='zend tests first_class_callable (static form)', since='8.1')
+case('php', 'match-keeps-type', 'a `match` whose arms are all `new C()` has the class C',
+     PHW, {'a.php': '<?php\nclass Repo\n{\n    public function find(): int\n    {\n        return 1;\n    }\n}\n\nclass Other\n{\n    public function find(): int\n    {\n        return 2;\n    }\n}\n\nfunction run(int $k): int\n{\n    $x = match ($k) {\n        1 => new Repo(),\n        default => new Repo(),\n    };\n    return $x->find();\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='zend tests match; 8.0', since='8.0')
+case('php', 'attribute-imported-class', 'an attribute name is resolved like a class name: through `use`',
+     PHW, {'lib/Route.php': '<?php\nnamespace Lib;\n\nclass Route\n{\n}\n', 'other/Route.php': '<?php\nnamespace Other;\n\nclass Route\n{\n}\n', 'app/A.php': '<?php\nnamespace App;\n\nuse Lib\\Route;\n\nclass A\n{\n    #[Route]\n    public function run(): int\n    {\n        return 1;\n    }\n}\n'},
+     [('A.run', 'references', 'lib/Route.php:Route')], [('A.run', 'references', 'other/Route.php:Route')],
+     source='zend tests attributes/004_name_resolution', since='8.0')
+case('php', 'attribute-fully-qualified-class', '`#[\\N\\C]` is the class C of N, not a global class of that name',
+     PHW, {'lib/Route.php': '<?php\nnamespace Lib;\n\nclass Route\n{\n}\n', 'gl.php': '<?php\nclass Route\n{\n}\n', 'app/A.php': '<?php\nnamespace App;\n\nclass A\n{\n    #[\\Lib\\Route]\n    public function run(): int\n    {\n        return 1;\n    }\n}\n'},
+     [('A.run', 'references', 'lib/Route.php:Route')], [('A.run', 'references', 'gl.php:Route')],
+     source='zend tests attributes/004_name_resolution', since='8.0')
+case('php', 'attribute-argument-self', "`self::X` in an attribute's argument is the constant of the class the attribute is written in",
+     PHW, {'a.php': '<?php\n#[Attribute]\nclass Tag\n{\n    public function __construct(public int $n = 0)\n    {\n    }\n}\n\nclass Other\n{\n    const LIMIT = 2;\n}\n\nclass C1\n{\n    const LIMIT = 1;\n\n    #[Tag(self::LIMIT)]\n    public function run(): int\n    {\n        return 1;\n    }\n}\n'},
+     [('C1.run', 'reads', 'C1.LIMIT')], [('C1.run', 'reads', 'Other.LIMIT')],
+     source='zend tests attributes/013_class_scope', since='8.0')
+case('php', 'self-return-type', 'a method declared `: self` gives the members of its own class',
+     PHW, {'a.php': '<?php\nclass Svc\n{\n    public function me(): self\n    {\n        return $this;\n    }\n\n    public function go(): int\n    {\n        return 1;\n    }\n\n    public function run(): int\n    {\n        return $this->me()->go();\n    }\n}\n\nclass Other\n{\n    public function go(): int\n    {\n        return 2;\n    }\n}\n'},
+     [('Svc.run', 'calls', 'Svc.go')], [('Svc.run', 'calls', 'Other.go')],
+     source='zend tests return_types; type_declarations/relative_types')
+case('php', 'trait-self-type', '`self` in a trait method is the class that uses the trait',
+     PHW, {'a.php': '<?php\ntrait Makes\n{\n    public function make(): self\n    {\n        return $this;\n    }\n}\n\nclass A\n{\n    use Makes;\n\n    public function own(): int\n    {\n        return 1;\n    }\n}\n\nclass B\n{\n    use Makes;\n\n    public function own(): int\n    {\n        return 2;\n    }\n}\n\nfunction run(A $a): int\n{\n    return $a->make()->own();\n}\n'},
+     [('run', 'calls', 'A.own')], [('run', 'calls', 'B.own')],
+     source='zend tests type_declarations/relative_types/traits')
+case('php', 'override-narrows-return-type', 'a method that overrides with a narrower result type gives the members of that type',
+     PHW, {'a.php': '<?php\ninterface Foo\n{\n    public function bar(): Foo;\n}\n\nclass Qux implements Foo\n{\n    public function bar(): Qux\n    {\n        return $this;\n    }\n\n    public function extra(): int\n    {\n        return 1;\n    }\n}\n\nclass Other\n{\n    public function extra(): int\n    {\n        return 2;\n    }\n}\n\nfunction run(Qux $q): int\n{\n    return $q->bar()->extra();\n}\n'},
+     [('run', 'calls', 'Qux.bar'), ('run', 'calls', 'Qux.extra')], [('run', 'calls', 'Foo.bar'), ('run', 'calls', 'Other.extra')],
+     source='zend tests return_types/008 (covariant return)')
+case('php', 'nullable-fully-qualified-type', '`?\\N\\C` is a nullable C of namespace N whatever the current namespace',
+     PHW, {'lib/Repo.php': '<?php\nnamespace Lib;\n\nclass Repo\n{\n    public function find(): int\n    {\n        return 1;\n    }\n}\n', 'app/Repo.php': '<?php\nnamespace App;\n\nclass Repo\n{\n    public function find(): int\n    {\n        return 2;\n    }\n}\n', 'app/A.php': '<?php\nnamespace App;\n\nfunction run(?\\Lib\\Repo $r): int\n{\n    return $r->find();\n}\n'},
+     [('run', 'calls', 'lib/Repo.php:Repo.find')], [('run', 'calls', 'app/Repo.php:Repo.find')],
+     source='zend tests type_declarations/fq_nullable')
+case('php', 'union-with-null-type', '`C|null` is a nullable C',
+     PHW, {'a.php': '<?php\nclass Repo\n{\n    public function find(): int\n    {\n        return 1;\n    }\n}\n\nclass Other\n{\n    public function find(): int\n    {\n        return 2;\n    }\n}\n\nfunction run(Repo|null $r): int\n{\n    return $r->find();\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='zend tests type_declarations (or_null)', since='8.0')
+case('php', 'php-function-and-class-of-one-name', 'classes, functions and constants have separate name spaces: a call `Repo()` is the function, never the class',
+     PHW, {'a.php': '<?php\nnamespace App;\nclass Repo { public function find(): int { return 1; } }\nfunction Repo(): int { return 2; }\nfunction direct(): int { return Repo(); }\nfunction built(): Repo { return new Repo(); }\n'},
+     [('direct', 'calls', 'a.php:Repo@4'), ('built', 'calls', 'a.php:Repo@3')], [('direct', 'calls', 'a.php:Repo@3'), ('built', 'calls', 'a.php:Repo@4')],
+     source="10-expressions 'Function Call Operator'; zend_compile.c zend_resolve_function_name / zend_resolve_class_name (separate lookups)")
+case('php', 'php-method-beside-property-of-one-name', 'a member call names the method, never a property of the same name',
+     PHW, {'a.php': '<?php\nclass Box {\n    public Handler $count;\n    public function count(): int { return 1; }\n    public function go(): int { return $this->count(); }\n}\nclass Handler { public function __invoke(): int { return 2; } }\n'},
+     [('Box.go', 'calls', 'Box.count')], [('Box.go', 'calls', 'Handler.__invoke'), ('Box.go', 'reads', 'Box.count')],
+     source="10-expressions 'Member Call Operator'")
+case('php', 'php-this-in-closure', "a closure written in a method is bound to the method's $this, so `$this->work()` finds the class's member before any other class's or a global function",
+     PHW, {'a.php': '<?php\nclass Svc {\n    public function go(): void {\n        $f = function () { return $this->work(); };\n        $g = fn() => $this->work();\n    }\n    public function work(): int { return 1; }\n}\nfunction work(): int { return 3; }\nclass Alt { public function work(): int { return 2; } }\n'},
+     [('Svc.go', 'calls', 'Svc.work')], [('Svc.go', 'calls', 'Alt.work'), ('Svc.go', 'calls', 'work')],
+     source="10-expressions 'Anonymous Function Creation Expression' (closure binding); zend tests closures")
+case('php', 'php-arrow-function-captures-typed-variable', 'an arrow function uses the outer typed parameter without `use`',
+     PHW, {'a.php': '<?php\nclass Repo { public function find(): int { return 1; } }\nclass Other { public function find(): int { return 2; } }\nfunction run(Repo $r): void {\n    $f = fn() => $r->find();\n}\n'},
+     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     source='zend tests arrow_functions (auto-capture by value)', since='7.4')
+case('php', 'php-interface-constant-through-subclass', 'a class constant of an interface is inherited by the implementing class and its subclasses',
+     PHW, {'a.php': '<?php\ninterface HasMax { const MAX = 10; }\nclass Base implements HasMax {}\nclass Child extends Base {\n    public function m(): int { return Child::MAX; }\n}\nclass Decoy { const MAX = 5; }\n'},
+     [('Child.m', 'reads', 'HasMax.MAX')], [('Child.m', 'reads', 'Decoy.MAX')],
+     source="14-classes 'Constants'; zend_inheritance.c do_inherit_class_constant")
+case('php', 'php-static-constant-in-declaring-class', "`static::X` inside A reads A's constant X; a subclass that redefines X is not the static reading",
+     PHW, {'a.php': '<?php\nclass A { const X = 1; public static function get(): int { return static::X; } }\nclass B extends A { const X = 2; }\n'},
+     [('A.get', 'reads', 'A.X')], [('A.get', 'reads', 'B.X')],
+     source="10-expressions 'Scope-Resolution Operator' (late static binding)")
+case('php', 'php-braced-namespace-blocks', 'braced namespace blocks in one file are separate namespaces for class and function lookup',
+     PHW, {'a.php': '<?php\nnamespace A {\n    class Repo { public function find(): int { return 1; } }\n    function make(): Repo { return new Repo(); }\n}\nnamespace B {\n    class Repo { public function find(): int { return 2; } }\n    function make(): Repo { return new Repo(); }\n    function run(): void { make()->find(); }\n}\n'},
+     [('a.php:make@8', 'calls', 'a.php:Repo@7'), ('run', 'calls', 'a.php:make@8'), ('run', 'calls', 'a.php:Repo.find@7')], [('a.php:make@8', 'calls', 'a.php:Repo@3'), ('run', 'calls', 'a.php:make@4'), ('run', 'calls', 'a.php:Repo.find@3')],
+     source="18-namespaces 'Defining a Namespace'")
+
+
 def _run_scip(cases: list[dict[str, Any]], jobs: int) -> dict[str, dict[str, Any]]:
     def index(c: dict[str, Any]) -> tuple[str, dict[str, Any] | str]:
         tmp = tempfile.mkdtemp(prefix="conformance-")
