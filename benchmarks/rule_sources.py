@@ -94,7 +94,7 @@ SOURCES: dict[str, list[tuple[str, list[str], dict[str, str]]]] = {
     ],
     "scala": [
         ("scala/scala3", ["compiler/src/dotty/tools/dotc/typer", "compiler/src/dotty/tools/dotc/config",
-                          "docs/_docs/reference"],
+                          "docs/_docs/reference", "docs/_spec"],
          {"binder": "compiler/src/dotty/tools/dotc/typer/Typer.scala",
           "members": "compiler/src/dotty/tools/dotc/typer/Applications.scala",
           "modules": "compiler/src/dotty/tools/dotc/typer/ImportInfo.scala",

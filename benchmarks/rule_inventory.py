@@ -1485,6 +1485,122 @@ SECTIONS["swift"] = [
     *((sec, "no rule") for sec in _SW_NO_RULE),
 ]
 
+def _sc(page: str, *heads: str) -> tuple[str, ...]:
+    return tuple(f"spec {page}.md '{h}'" for h in heads)
+
+
+def _scr(*pages: str) -> tuple[str, ...]:
+    return tuple(f"ref {p}.md" for p in pages)
+
+
+# scala/scala3: docs/_spec (the Scala 3 specification, chapter by heading),
+# docs/_docs/reference (a page each) and the typer of compiler/src/dotty/tools/dotc
+_SC_SECTIONS = {
+    "scopes": (
+        "spec 02-identifiers-names-and-scopes.md",
+        "Typer BindingPrec", "Typer checkNewOrShadowed",
+        *_sc("04-basic-definitions", "Value Definitions", "Variable Definitions", "Import Clauses",
+             "Non-given Imports", "Given Imports"),
+        *_sc("09-top-level-definitions", "Compilation Units", "Packagings", "Package Objects",
+             "Package References"),
+        *_scr("changed-features/imports", "dropped-features/class-shadowing", "dropped-features/package-objects",
+              "other-new-features/toplevel-definitions", "other-new-features/export", "contextual/given-imports"),
+        "typer ImportInfo.scala",
+    ),
+    "types": (
+        *_sc("03-types", "Designator Types", "Term Designators", "Type Designators", "Parameterized Types",
+             "This Types", "Super Types", "Literal Types", "By-Name Types", "Annotated Types", "Refined Types",
+             "Recursive Types", "Union and Intersection Types", "Join of a union type", "Match Types",
+             "Type Lambdas", "Infix Types", "Function Types", "Tuple Types", "Concrete Refined Types",
+             "Method Types", "Polymorphic Method Types", "Base Type", "As Seen From", "Member Type",
+             "Conformance", "Least upper bounds and greatest lower bounds", "Weak Conformance"),
+        *_sc("04-basic-definitions", "Type Member Definitions", "Type Alias", "Opaque Type Alias",
+             "Abstract Type", "Type Parameters"),
+        *_scr("new-types/intersection-types-spec", "new-types/union-types-spec", "new-types/match-types",
+              "new-types/type-lambdas-spec", "new-types/dependent-function-types-spec",
+              "new-types/polymorphic-function-types", "other-new-features/opaques",
+              "other-new-features/opaques-details", "other-new-features/named-tuples",
+              "changed-features/structural-types", "changed-features/type-inference",
+              "dropped-features/type-projection"),
+    ),
+    "members": (
+        *_sc("05-classes-and-objects", "Templates", "Constructor Invocations", "Class Linearization",
+             "Class Members", "Overriding", "Inheritance Closure", "`private`", "`protected`", "`override`",
+             "`abstract override`", "`lazy`", "`infix`", "Class Definitions", "Constructor Definitions",
+             "Case Classes", "Traits", "Extending parameterized traits", "Object Definitions",
+             "Enum Definitions", "Lowering of Enum Definitions", "Scopes for Enum Cases"),
+        *_sc("04-basic-definitions", "Method Definitions", "Default Arguments", "By-Name Parameters",
+             "Repeated Parameters", "Method Return Type Inference"),
+        *_scr("enums/enums", "enums/adts", "enums/desugarEnums", "other-new-features/creator-applications",
+              "other-new-features/trait-parameters", "other-new-features/targetName",
+              "other-new-features/transparent-traits", "dropped-features/this-qualifier",
+              "changed-features/main-functions"),
+    ),
+    "expressions": (
+        *_sc("06-expressions", "Designators", "This and Super", "Method Applications",
+             "Named and Default Arguments", "Method Values", "Type Applications", "Tuples",
+             "Instance Creation Expressions", "Blocks", "Prefix Operations", "Postfix Operations",
+             "Infix Operations", "Assignment Operators", "Typed Expressions", "Assignments",
+             "For Comprehensions and For Loops", "Try Expressions", "Anonymous Functions",
+             "Placeholder Syntax for Anonymous Functions", "Static Overloading Resolution",
+             "SAM conversion", "View Application", "Selection on `Dynamic`", "Implicit Application",
+             "Eta Expansion", "Empty Application"),
+        *_sc("08-pattern-matching", "Variable Patterns", "Typed Patterns", "Pattern Binders",
+             "Stable Identifier Patterns", "Constructor Patterns", "Tuple Patterns", "Extractor Patterns",
+             "Pattern Sequences", "Infix Operation Patterns", "Pattern Alternatives", "Type Patterns"),
+        *_scr("changed-features/overload-resolution", "changed-features/pattern-bindings",
+              "changed-features/pattern-matching", "changed-features/eta-expansion", "changed-features/operators",
+              "changed-features/vararg-splices", "other-new-features/parameter-untupling",
+              "other-new-features/better-fors", "dropped-features/auto-apply"),
+        "typer Applications.scala",
+    ),
+    "implicits": (
+        *_sc("07-implicits", "The Implicit Modifier", "Implicit Parameters", "Views",
+             "Context Bounds and View Bounds"),
+        *_scr("contextual/givens", "contextual/using-clauses", "contextual/context-bounds",
+              "contextual/extension-methods", "contextual/right-associative-extension-methods",
+              "contextual/context-functions", "contextual/conversions", "contextual/type-classes",
+              "contextual/deferred-givens", "contextual/by-name-context-parameters",
+              "changed-features/implicit-resolution", "changed-features/implicit-conversions"),
+        "typer Implicits.scala",
+    ),
+}
+_SC_NO_RULE = {
+    **dict.fromkeys(("spec 01-lexical-syntax.md", "spec 13-syntax-summary.md", "spec 10-xml-expressions-and-patterns.md"),
+                    "tokens and grammar: what a name is spelled with; what it names is read in the later chapters"),
+    "spec 11-annotations.md": "annotations of the compiler and the platform: no name is bound",
+    "spec 12-the-scala-standard-library.md": "the standard library's own classes",
+    **dict.fromkeys(_sc("05-classes-and-objects", "`abstract`", "`final`", "`sealed`"),
+                    "what a subclass may do; it changes no binding"),
+    **dict.fromkeys(_sc("06-expressions", "Literals", "The _Null_ Value", "Conditional Expressions",
+                        "While Loop Expressions", "Return Expressions", "Throw Expressions",
+                        "Constant Expressions", "Statements", "Harmonization", "Numeric Literal Conversion",
+                        "Value Discarding", "Annotated Expressions", "Signature Polymorphic Methods"),
+                    "an expression that binds no name of its own"),
+    **dict.fromkeys(_sc("08-pattern-matching", "Literal Patterns", "Interpolated string patterns",
+                        "XML Patterns", "Regular Expression Patterns", "Irrefutable Patterns"),
+                    "a pattern that binds or names nothing of the project"),
+    **dict.fromkeys(_sc("04-basic-definitions", "Variance Annotations", "Tail-Recursive Call Elimination"),
+                    "what a type or call may do; it changes no binding"),
+    **dict.fromkeys(_scr("other-new-features/indentation", "other-new-features/control-syntax",
+                         "other-new-features/binary-literals", "changed-features/match-syntax",
+                         "changed-features/wildcards", "changed-features/interpolation-escapes",
+                         "changed-features/numeric-literals"),
+                    "syntax: the same names, written another way"),
+    **dict.fromkeys(_scr("other-new-features/safe-initialization", "other-new-features/threadUnsafe-annotation",
+                         "other-new-features/experimental-defs", "other-new-features/preview-defs",
+                         "other-new-features/open-classes", "other-new-features/matchable",
+                         "other-new-features/runtimeChecked", "other-new-features/kind-polymorphism",
+                         "changed-features/lazy-vals-init", "changed-features/compiler-plugins",
+                         "contextual/multiversal-equality", "contextual/derivation",
+                         "contextual/derivation-macro"),
+                    "checks, run-time behavior or compiler plumbing: no name is bound"),
+}
+SECTIONS["scala"] = [
+    *((sec, group) for group, secs in _SC_SECTIONS.items() for sec in secs),
+    *((sec, "no rule") for sec in _SC_NO_RULE),
+]
+
 NO_RULE: dict[str, dict[str, str]] = {
     "go": {
         "spec Introduction": "prose",
@@ -8220,6 +8336,7 @@ _SW_NO_RULE.update({
 
 NO_RULE["kotlin"] = dict(_KT_NO_RULE)
 NO_RULE["swift"] = dict(_SW_NO_RULE)
+NO_RULE["scala"] = dict(_SC_NO_RULE)
 
 
 def section_status(lang: str) -> list[tuple[str, str, str, int]]:
