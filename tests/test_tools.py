@@ -8803,6 +8803,129 @@ def test_package_apis_leaves_out_what_the_project_declares(tmp_path, monkeypatch
         <= set(data["first_party_skipped"])
 
 
+def _js_workspace(tmp_path, monkeypatch, files):
+    """Write ``files`` and a graph with a node per source file: a manifest has
+    no node in a real graph either."""
+    nodes = []
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+        if not rel.endswith(".json"):
+            nodes.append({"id": rel, "label": rel.rsplit("/", 1)[-1], "source_file": rel,
+                          "source_location": "L1"})
+    _write_graph(tmp_path, {"nodes": nodes, "edges": []})
+    server._GRAPH_CACHE.clear()
+    server._API_CACHE.clear()
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    return sorted(n["source_file"] for n in nodes)
+
+
+_JS_WORKSPACE = {
+    "package.json": '{"name": "ws-root", "private": true, "workspaces": ["packages/*"],'
+                    ' "devDependencies": {"a": "workspace:*"}}',
+    "packages/a/package.json": '{"name": "a", "exports": {".": "./src/index.ts"}}',
+    "packages/a/src/index.ts": "export const x = 1;\n",
+    "packages/a/src/self.test.ts": "import { x } from 'a';\nimport { it } from 'vitest';\n",
+    "packages/scoped/package.json": '{"name": "@ws/scoped"}',
+    "packages/scoped/index.ts": "export const s = 1;\n",
+    "packages/b/package.json": '{"name": "b", "dependencies": {"a": "workspace:*",'
+                               ' "@ws/scoped": "^1.0.0", "a3": "npm:a@~3.0.0",'
+                               ' "left-pad": "^1.3.0"}}',
+    "packages/b/src/main.ts": "import { x } from 'a';\nimport { y } from 'a/sub';\n"
+                              "import { s } from '@ws/scoped/deep';\n"
+                              "import * as old from 'a3';\nimport pad from 'left-pad';\n"
+                              "import { z } from '@other/pkg/sub';\n"
+                              "import { local } from './local';\n",
+    # manifests that name no package of the project
+    "node_modules/left-pad/package.json": '{"name": "left-pad"}',
+    "node_modules/left-pad/index.js": "module.exports = 1;\n",
+    "vendor/other/package.json": '{"name": "@other/pkg"}',
+    "vendor/other/index.js": "module.exports = 1;\n",
+}
+
+
+def test_package_apis_leaves_out_a_js_workspace_s_own_packages(tmp_path, monkeypatch):
+    # zod: `zod` (packages/zod/package.json) was the first external package of
+    # its own repository, 176 of the 235 importing files being its own
+    _js_workspace(tmp_path, monkeypatch, _JS_WORKSPACE)
+    data = json.loads(server.graphlore_package_apis(as_json=True))
+    # by name, by subpath and by scoped name; from another package of the
+    # workspace and from the package itself
+    assert data["first_party_skipped"] == ["@ws/scoped", "a"]
+    by_pkg = {p["package"]: p for p in data["packages"]}
+    # `a3` is the registry's `a` under another name, `@other/pkg` and `left-pad`
+    # are named only by a vendored copy and by node_modules
+    assert set(by_pkg) == {"a3", "left-pad", "@other/pkg", "vitest"}
+    assert by_pkg["@other/pkg"]["symbols"] == ["z"]
+    assert "first-party (skipped): @ws/scoped, a" in server.graphlore_package_apis()
+    # asking for the project's own package says what it is, in both forms
+    own = json.loads(server.graphlore_package_apis(package="A", as_json=True))
+    assert own["code"] == "first_party" and "'a' is the project's own package" in own["error"]
+    assert "first-party" in server.graphlore_package_apis(package="a")
+    unknown = json.loads(server.graphlore_package_apis(package="nope", as_json=True))
+    assert "code" not in unknown and "No external package" in unknown["error"]
+
+
+def test_package_apis_keeps_a_registry_copy_of_the_project_s_own_name(tmp_path, monkeypatch):
+    # the nearest package.json that lists the name says what it means there
+    files = dict(_JS_WORKSPACE)
+    files.update({
+        "packages/compat/package.json": '{"name": "compat", "devDependencies":'
+                                        ' {"a": "npm:a@^1.0.0"}}',
+        "packages/compat/old.test.ts": "import { x } from 'a';\n",
+        "packages/tarball/package.json": '{"name": "tarball", "dependencies":'
+                                         ' {"a": "https://registry.npmjs.org/a/-/a-1.0.0.tgz"}}',
+        "packages/tarball/deep/t.ts": "import { x } from 'a/sub';\n",
+        # the package of that name is itself, whatever it lists
+        "packages/a/package.json": '{"name": "a", "devDependencies": {"a": "npm:a@^1.0.0"}}',
+    })
+    listed = _js_workspace(tmp_path, monkeypatch, files)
+    data = json.loads(server.graphlore_package_apis(as_json=True))
+    assert "a" in data["first_party_skipped"]
+    one = json.loads(server.graphlore_package_apis(package="a", as_json=True))
+    assert one["files"] == ["packages/compat/old.test.ts", "packages/tarball/deep/t.ts"]
+
+    first_party = server._FirstParty(listed)
+    assert first_party.js == {"ws-root", "a", "@ws/scoped", "b", "compat", "tarball"}
+    assert first_party.internal("a", "packages/a/src/self.test.ts")
+    assert first_party.internal("a", "packages/b/src/main.ts")
+    assert first_party.internal("a", "packages/scoped/index.ts")      # the root lists it
+    assert not first_party.internal("a", "packages/compat/old.test.ts")
+    assert not first_party.internal("a", "packages/tarball/deep/t.ts")
+    assert not first_party.internal("a3", "packages/b/src/main.ts")
+    assert not first_party.internal("left-pad", "packages/b/src/main.ts")
+
+
+def test_first_party_js_names_come_from_manifests_inside_the_project(tmp_path, monkeypatch):
+    proj = tmp_path / "proj"
+    files = {
+        "app/package.json": "{not json",                    # unreadable: no name
+        "app/main.ts": "", "app/tool.py": "",
+        "lib/package.json": '["name", "lib"]',              # not an object
+        "lib/index.js": "",
+        "named/package.json": '{"name": 7, "dependencies": ["x"]}',
+        "named/index.mjs": "",
+        "ok/package.json": '{"name": "ok"}', "ok/src/deep/x.tsx": "",
+        "docs/package.json": '{"name": "docs-only"}', "docs/readme.md": "",
+        "utils.py": "",
+    }
+    for rel, text in files.items():
+        (proj / rel).parent.mkdir(parents=True, exist_ok=True)
+        (proj / rel).write_text(text, encoding="utf-8")
+    # a manifest above the project is not the project's
+    (tmp_path / "package.json").write_text('{"name": "outside"}', encoding="utf-8")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", proj)
+    first_party = server._FirstParty(sorted(f for f in files if not f.endswith(".json")))
+    # only a directory at or above a JS/TS file is asked for its manifest
+    assert first_party.js == {"ok"}
+    assert first_party.internal("ok", "app/main.ts")
+    assert not first_party.internal("outside", "app/main.ts")
+    # a Python module of the project names nothing to a JS file, and still does
+    # to a Python one
+    assert first_party.internal("utils", "app/tool.py")
+    assert not first_party.internal("utils", "app/main.ts")
+
+
 def _routes_of(rel, source):
     from graphlore.routes import routes_for_source
     return [(r["framework"], r["method"], r["pattern"], r["handler"])
