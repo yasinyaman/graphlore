@@ -1888,6 +1888,9 @@ fn value_type(v: Node, src: &[u8]) -> Option<Vec<String>> {
 /// by name, or by position among its elements) or an assignment to a member
 /// (`c->f.read = netRead`). Only a bare name is a function put there; the
 /// resolver keeps it when it names one.
+/// What takes each slot fact: the holder, the field or position, the value.
+type SlotSink<'a> = dyn FnMut(Vec<String>, Option<String>, Option<u32>, Node) + 'a;
+
 fn slot_facts(n: Node, src: &[u8]) -> Vec<crate::facts::SlotFact> {
     let mut out = Vec::new();
     let mut fact = |holder: Vec<String>, field: Option<String>, position: Option<u32>, v: Node| {
@@ -1904,13 +1907,7 @@ fn slot_facts(n: Node, src: &[u8]) -> Vec<crate::facts::SlotFact> {
     // what an initializer list puts in the slots of `holder`: by position, by
     // a designator (`.ops.read = f` is the slot `read` of the member `ops`),
     // and an inner list for an array's element (`{ { f }, { g } }`)
-    fn list(
-        l: Node,
-        holder: &[String],
-        src: &[u8],
-        depth: usize,
-        fact: &mut dyn FnMut(Vec<String>, Option<String>, Option<u32>, Node),
-    ) {
+    fn list(l: Node, holder: &[String], src: &[u8], depth: usize, fact: &mut SlotSink) {
         for (i, item) in kids(l).into_iter().filter(|c| !is_comment(c)).enumerate() {
             match item.kind_str() {
                 "identifier" => fact(holder.to_vec(), None, u32::try_from(i).ok(), item),
@@ -1926,9 +1923,13 @@ fn slot_facts(n: Node, src: &[u8]) -> Vec<crate::facts::SlotFact> {
                         .collect();
                     let whole = names.len() == designators.len()
                         && kids(item).into_iter().all(|c| {
-                            !matches!(c.kind_str(), "subscript_designator" | "subscript_range_designator")
+                            !matches!(
+                                c.kind_str(),
+                                "subscript_designator" | "subscript_range_designator"
+                            )
                         });
-                    if let (Some((field, through)), Some(v), true) = (names.split_last(), value, whole)
+                    if let (Some((field, through)), Some(v), true) =
+                        (names.split_last(), value, whole)
                     {
                         let mut h = holder.to_vec();
                         h.extend(through.iter().cloned());
@@ -1944,8 +1945,7 @@ fn slot_facts(n: Node, src: &[u8]) -> Vec<crate::facts::SlotFact> {
     }
     match n.kind_str() {
         "init_declarator" => {
-            let Some(l) = n.by_field("value").filter(|v| v.kind_str() == "initializer_list")
-            else {
+            let Some(l) = n.by_field("value").filter(|v| v.kind_str() == "initializer_list") else {
                 return out;
             };
             let Some(name) = n.by_field("declarator").and_then(|d| bound_name(d, src)) else {

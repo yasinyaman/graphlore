@@ -7119,8 +7119,7 @@ impl<'a> Project<'a> {
                 self.def((r.0, x)).kind.is_callable()
                     && self.local_index(&(r.0, x, d.name.clone())).is_none()
                     && self.local_index(&(r.0, r.1, d.name.clone())).is_none()
-            })
-        {
+            }) {
             &d.name
         } else {
             &d.qualname
@@ -16181,9 +16180,9 @@ fn resolve_file(
                     && !(r.kind == RefKind::Read
                         && r.path.len() == 1
                         && p.files.decl(f).lang() == Some(Lang::C)))
-                    .then(|| p.def(t).parent.map(|e| (t.0, e)))
-                    .flatten()
-                    .filter(|e| p.def(*e).kind.is_class_like());
+                .then(|| p.def(t).parent.map(|e| (t.0, e)))
+                .flatten()
+                .filter(|e| p.def(*e).kind.is_class_like());
                 let (t, kind) = match made {
                     Some(e) => (e, RefKind::Type),
                     None => (t, r.kind),

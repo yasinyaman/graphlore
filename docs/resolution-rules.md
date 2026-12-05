@@ -25,11 +25,11 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-05 with graphlore-engine 0.5.82: **2940 of 3475 rules hold**
-(356 of the first 406 with 0.5.45); the 535 that do not are the open cases of
-six sweeps (a language's specification and its compiler read section by
-section): 180 of C++'s, 152 of Scala's, 65 of Ruby's, 59 of PHP's, 56 of
-Swift's and 23 of JavaScript's. Ten came from the Go type checker and
+Measured 2026-12-05 with graphlore-engine 0.5.82: **2995 of 3533 rules hold**
+(356 of the first 406 with 0.5.45); the 538 that do not are the open cases of
+seven sweeps (a language's specification and its compiler read section by
+section): 177 of C++'s, 152 of Scala's, 65 of Ruby's, 59 of PHP's, 56 of
+Swift's, 23 of JavaScript's and 6 of C's. Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
 compilers' own test suites ([native-engine.md](native-engine.md#the-compiler-as-the-judge)):
@@ -3036,11 +3036,11 @@ Found by: the specification 33, a compiler 5, comparison 0, the grammar 5, the l
 | a type nested in `Svc` hides the module's `Repo` inside `Svc` | `swift-nested-type-hides-global` | – | yes |
 | a type written in a subclass can be a type nested in its superclass, ahead of a top-level type of the same name | `inherited-nested-type` | – | yes |
 
-### c (17 of 17)
+### c (69 of 75)
 
 ISO C, 6.2.1 'Scopes of identifiers', 6.2.2 'Linkages of identifiers'.
 
-Found by: the specification 14, a compiler 0, comparison 0, the grammar 2, the language's own tools 1. With the place it was read in the language's own tools: 1.
+Found by: the specification 14, a compiler 0, comparison 0, the grammar 2, the language's own tools 1, a sweep of them 58. With the place it was read in the language's own tools: 59.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -3061,8 +3061,66 @@ Found by: the specification 14, a compiler 0, comparison 0, the grammar 2, the l
 | the type a local is declared with is a use of it | `local-declaration-type` | – | yes |
 | a `typedef` of a named type is a use of that type | `typedef-names-its-type` | – | yes |
 | a struct tag and a function of one name are in different name spaces | `tag-name-space` | – | yes |
+| a local variable hides a file-level variable of its name, for its block only | `local-hides-variable` | – | yes |
+| a name declared in an inner block is out of sight after the block: the file-level one is meant again | `block-scope-ends` | – | yes |
+| the scope of a name begins just after its declarator: the name in its own initializer is the new one | `own-initializer` | – | yes |
+| a function's name is in scope in its own body (the declarator is complete) | `recursive-call` | – | yes |
+| a label is in a name space of its own: `goto done` names no variable `done` | `label-name-space` | – | yes |
+| a `static` function of another file is no candidate: a declared external function is the one meant | `internal-linkage-invisible` | – | yes |
+| a later declaration without `static` keeps the internal linkage of the earlier `static` one: the file's own function | `static-then-plain-redeclaration` | – | yes |
+| `extern T x;` in a block names the object of external linkage another file defines | `block-scope-extern` | – | **no**: no run -reads-> state.c:counter |
+| a function declared in a block is the external function another file defines | `block-scope-function-declaration` | – | yes |
+| a file-level `const` object has external linkage in C (not internal as in C++): another file's `extern const` is it | `const-has-external-linkage` | – | yes |
+| a `static` local is a name of its function only: it hides the file-level variable of its name | `local-static` | – | yes |
+| a member name is in the name space of its struct: `r->pos` is the field, never the variable or function of that name | `member-name-space` | – | yes |
+| each struct has its own members: `a->pos` is the field of a's struct, though another struct has one of that name | `members-of-two-structs` | – | yes |
+| a tag and a typedef name of one spelling are different names: `struct item` is the tag, `item` the typedef | `tag-and-typedef` | – | **no**: no run -reads-> other.b |
+| an enumerator is an ordinary identifier of the file: a use is the enumerator of the file's enum, not another file's of that name | `enumerator` | – | yes |
+| a local variable hides a typedef name of its spelling in its block; the typedef is used outside | `typedef-hidden-by-local` | – | yes |
+| a designator names a member of the type initialized, not a variable of that name | `designated-initializer` | – | yes |
+| the members of an anonymous union are members of the struct around it | `anonymous-union-member` | 11– | yes |
+| a struct declared incomplete and defined later is one type: its members are read through the earlier name | `forward-declared-tag` | – | yes |
+| a struct defined in a block hides the file-level tag of its name there | `local-tag-hides` | – | yes |
+| a struct defined inside another struct is a type of the enclosing scope, not of the outer struct (unlike C++) | `nested-struct-file-scope` | – | yes |
+| a typedef of a typedef is the struct it names: `p->pos` is the struct's field | `typedef-chain` | – | yes |
+| a `case` label names an enumerator of the enum | `enumerator-in-case` | – | yes |
+| a variable declared in a `for` head is a name of the loop only | `for-declaration-scope` | – | yes |
+| a parameter hides a file-level variable of its name in the function's body | `parameter-hides-global` | – | yes |
+| a parameter of an old-style (K&R) definition hides a file-level variable of its name | `old-style-parameter` | – | yes |
+| a tentative definition and the definition after it are one object | `tentative-definition` | – | yes |
+| o->read(1) calls through the member of struct ops, not the file-level static function read | `c-call-through-member-not-function` | – | yes |
+| a static local named like a file-level variable is its own object; only the function without it touches the file-level one | `c-static-local-hides-file-variable` | – | yes |
+| a parameter named like an enumerator hides it in the function; another function reads the enumerator | `c-local-hides-enumerator` | – | yes |
+| a local variable hides a file-level variable of its name | `local-hides-file-variable` | – | yes |
+| `(f)(x)` is a call of f | `parenthesized-callee` | – | yes |
+| an enumerator named in an expression is a use of that enumerator | `enumerator-use` | – | yes |
+| a function named in a `_Generic` association is a use of it | `generic-selection-names-are-uses` | 11– | **no**: no run -indirect_call-> f_int; run -indirect_call-> f_other |
+| `o->read()` calls the member read, not a function named read | `call-through-slot` | – | yes |
+| `(*f)(x)` calls f and `&f` is a use of f | `function-designator-dereferenced` | – | yes |
+| a member selected from a call's result or a cast is the member of that type | `member-of-call-result` | – | **no**: no via_ptr -reads-> node.value; via_val -reads-> node.value |
+| `items[i].v` reads the member of the element type | `member-of-array-element` | – | yes |
+| `n->next->v` through a typedef'd pointer reads the struct's members | `typedef-pointer-member` | – | yes |
+| a struct tag declared inside a struct is a tag of the enclosing scope | `nested-struct-tag-file-scope` | – | yes |
+| a member whose name is a typedef's does not hide the typedef | `member-named-like-typedef` | – | yes |
+| a typedef of an incomplete struct is the struct defined later | `typedef-before-definition` | – | yes |
+| an enumerator of an enum written in a struct is a name of the file scope | `enumerator-of-struct-member-enum` | – | yes |
+| a local variable hides an enumerator of its name | `local-hides-enumerator` | – | yes |
+| an enumerator used in the initializer of a later one is that enumerator | `enumerator-in-later-initializer` | – | yes |
+| a parameter hides a file-level variable of its name | `parameter-hides-file-variable` | – | yes |
+| a parameter declared in a K&R declaration list hides a file-level variable | `old-style-parameter-hides-file-variable` | – | yes |
+| a function in a positional initializer goes to the member at its position | `positional-initializer` | – | yes |
+| `.write = f, .read = g` puts f in write and g in read, out of declaration order | `designator-by-name-not-position` | – | yes |
+| `.ops.read = f` puts f in the read slot of the struct type of the member ops | `nested-designator` | – | yes |
+| `{ {f}, {g} }` puts both f and g in the slot of the element type | `initializer-table` | – | yes |
+| a compound literal's designated initializer puts a function in the slot | `compound-literal-slot` | – | yes |
+| `static int (*fp)(void) = helper;` is a use of helper | `initializer-names-function` | – | **no**: no fp -indirect_call-> helper |
+| a local's initializer names the local itself | `local-initializer-sees-its-own-name` | – | yes |
+| a function declared in a header included through another header is the one the other file defines | `transitive-include` | – | yes |
+| a written macro call is a use of the macro's definition | `macro-invocation-names-the-macro` | – | yes |
+| a typedef and a struct tag of one name name different types | `typedef-and-tag-of-one-name` | – | **no**: no via_typedef -reads-> other.n has via_typedef -reads-> item.n |
+| a struct tag declared in a block does not hide a file-level object of its name | `block-tag-beside-object` | – | yes |
 
-### cpp (149 of 329)
+### cpp (152 of 329)
 
 ISO C++, [basic.lookup] (unqualified, qualified and argument-dependent lookup), [class.member.lookup], [dcl.ambig.res].
 
@@ -3120,7 +3178,7 @@ Found by: the specification 32, a compiler 0, comparison 0, the grammar 4, the l
 | the members of an anonymous union are bound in the union's parent scope: a bare name in a member function is the class's | `anonymous-union-member-is-the-parent-scopes` | – | yes |
 | of two member functions that differ in the const of the object, a const object calls the const one | `overload-by-the-constness-of-the-object` | – | **no**: has run -calls-> a.cc:Repo.Get@3; plain -calls-> a.cc:Repo.Get@6 |
 | a friend function defined in a class is found by argument-dependent lookup only, through an argument of that class | `adl-friend-function-defined-in-the-class` | – | yes |
-| a function declared extern in a block is the namespace's external one, not another file's static function | `block-scope-extern-names-the-external-function` | – | **no**: no run -calls-> a.cc:helper |
+| a function declared extern in a block is the namespace's external one, not another file's static function | `block-scope-extern-names-the-external-function` | – | yes |
 | a function of the scope's name hides a class of the same name: the bare name is the function | `function-hides-class-of-its-name` | – | yes |
 | the locus of a variable is after its declarator, before its initializer: in `Repo x(x.Find());` x is the new variable, not the outer one | `local-initializer-sees-the-new-variable` | – | yes |
 | a name in the declarator before the locus is still the outer one: in `int N[N];` the bound is the outer N | `array-bound-sees-the-outer-name` | – | **no**: no run -reads-> N |
@@ -3159,7 +3217,7 @@ Found by: the specification 32, a compiler 0, comparison 0, the grammar 4, the l
 | a using-directive of a namespace is ignored when the namespace directly declares the name | `qualified-lookup-stops-at-the-declaring-namespace` | – | yes |
 | each namespace is searched at most once, so two namespaces that nominate each other still give the names of both | `qualified-lookup-through-mutual-using-directives` | – | **no**: no run -calls-> B.b; run -calls-> A.a |
 | the name in a namespace-alias-definition is looked up among namespace names only: a local class of the name is skipped | `namespace-alias-looks-for-namespaces-only` | – | **no**: has run -calls-> run.util.twice |
-| a function declared static is internal to its file: another file's call of the name is the external one | `static-function-is-the-files-own` | – | **no**: no run -calls-> a.cc:helper |
+| a function declared static is internal to its file: another file's call of the name is the external one | `static-function-is-the-files-own` | – | yes |
 | a const variable of namespace scope has internal linkage: each file's own is the one it reads | `const-variable-has-internal-linkage` | – | yes |
 | a substatement of an `if` is a block scope even without braces: a variable declared in it is out of scope after the statement | `selection-substatement-is-a-block-scope` | – | yes |
 | a variable declared in an `if` condition is in scope in both substatements and not after the statement | `if-init-variable-in-else-not-after` | 17– | **no**: no after -calls-> Other.Find has after -calls-> Repo.Find |
@@ -3209,7 +3267,7 @@ Found by: the specification 32, a compiler 0, comparison 0, the grammar 4, the l
 | in the body of `T::f` the class T is searched before the namespace the definition is in | `out-of-class-body-sees-the-class-before-the-namespace` | – | yes |
 | after the `A::` of a declarator-id, names in the parameters are looked up in A first | `out-of-class-parameter-type-is-the-classs` | – | yes |
 | `void V::f()` written in the namespace around V defines V::f: calls of V::f reach that definition, not the f of an unrelated global V | `namespace-member-defined-in-an-enclosing-namespace` | – | yes |
-| a function declared in a block is a member of the innermost enclosing namespace: the call reaches it, not the global function of the name | `block-scope-declaration-names-the-namespace-member` | – | **no**: no app.run -calls-> app.helper |
+| a function declared in a block is a member of the innermost enclosing namespace: the call reaches it, not the global function of the name | `block-scope-declaration-names-the-namespace-member` | – | **no**: no app.run -calls-> app.helper has app.run -calls-> a.cc:helper |
 | a friend function defined in a class binds no name in the namespace: it is found by argument-dependent lookup, beside a function of the same name taking another type | `friend-defined-in-a-class-is-found-through-its-argument` | – | **no**: no run -calls-> a.cc:peek@7 has run -calls-> a.cc:peek@1 |
 | a definition `int A::f()` outside its class does not introduce f into the namespace: a bare f there is still the namespace's own | `out-of-line-member-definition-introduces-no-name` | – | yes |
 | `f(const char*)` and `f(char*)` are two functions: an argument of type const char* picks the first | `overload-by-pointee-constness` | – | **no**: has run -calls-> a.cc:f@1 |
@@ -3226,7 +3284,7 @@ Found by: the specification 32, a compiler 0, comparison 0, the grammar 4, the l
 | `using enum E;` makes E's enumerators usable unqualified in its scope, before a global of the name | `using-enum-declaration` | 20– | **no**: no run -reads-> Fruit.Orange has run -reads-> a.cc:Orange |
 | the declarations of an `extern "C" { }` block belong to the namespace around it | `linkage-specification-establishes-no-scope` | – | yes |
 | two declarations of a C-linkage function of one name declare the same function whatever their namespaces | `c-linkage-functions-of-different-namespaces-are-one` | – | **no**: no run -calls-> A.f |
-| `extern int x;` declares the variable defined with external linkage elsewhere, not another file's static variable of the name | `extern-variable-names-the-external-definition` | – | **no**: no run -reads-> b.cc:counter |
+| `extern int x;` declares the variable defined with external linkage elsewhere, not another file's static variable of the name | `extern-variable-names-the-external-definition` | – | yes |
 | a class declared in a function hides a class of its name outside it, for the rest of the block | `local-class-hides-the-global-class` | – | yes |
 | the members of an anonymous union are members of the class around it | `anonymous-union-member-is-the-classs` | – | yes |
 | a trailing return type after `A::f` is looked up in A first | `cpp-trailing-return-type-sees-class-scope` | – | **no**: has A.get -references-> Inner |
@@ -3769,4 +3827,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `static::X` inside A reads A's constant X; a subclass that redefines X is not the static reading | `php-static-constant-in-declaring-class` | – | yes |
 | braced namespace blocks in one file are separate namespaces for class and function lookup | `php-braced-namespace-blocks` | – | **no**: no a.php:make@8 -calls-> a.php:Repo@7; run -calls-> a.php:make@8; run -calls-> a.php:Repo.find@7 |
 
-2940 of 3475 rules hold
+2995 of 3533 rules hold

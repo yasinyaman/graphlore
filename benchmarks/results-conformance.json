@@ -1,5 +1,5 @@
 {
- "passed": 2974,
+ "passed": 2997,
  "total": 3535,
  "cases": [
   {
@@ -19304,14 +19304,8 @@
   },
   {
    "id": "cpp/block-scope-extern-names-the-external-function",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "a.cc:helper"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -19699,14 +19693,8 @@
   },
   {
    "id": "cpp/static-function-is-the-files-own",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "a.cc:helper"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -20262,7 +20250,13 @@
      "app.helper"
     ]
    ],
-   "unwanted": []
+   "unwanted": [
+    [
+     "app.run",
+     "calls",
+     "a.cc:helper"
+    ]
+   ]
   },
   {
    "id": "cpp/friend-defined-in-a-class-is-found-through-its-argument",
@@ -20444,14 +20438,8 @@
   },
   {
    "id": "cpp/extern-variable-names-the-external-definition",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "reads",
-     "b.cc:counter"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -24932,14 +24920,8 @@
   },
   {
    "id": "c/internal-linkage-invisible",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "util.c:helper"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -24962,26 +24944,14 @@
   },
   {
    "id": "c/block-scope-function-declaration",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "util.c:twice"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "c/const-has-external-linkage",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "reads",
-     "a.c:limit"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -24992,15 +24962,9 @@
   },
   {
    "id": "c/member-name-space",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "reads",
-     "pos"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "c/members-of-two-structs",
@@ -25022,14 +24986,8 @@
   },
   {
    "id": "c/enumerator",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "reads",
-     "color.RED"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -25040,15 +24998,9 @@
   },
   {
    "id": "c/designated-initializer",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "reads",
-     "pos"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "c/anonymous-union-member",
@@ -25070,14 +25022,8 @@
   },
   {
    "id": "c/nested-struct-file-scope",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "reads",
-     "outer.inner.v"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -25088,14 +25034,8 @@
   },
   {
    "id": "c/enumerator-in-case",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "reads",
-     "color.RED"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -25124,15 +25064,9 @@
   },
   {
    "id": "c/c-call-through-member-not-function",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "use",
-     "calls",
-     "read"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "c/c-static-local-hides-file-variable",
@@ -25142,14 +25076,8 @@
   },
   {
    "id": "c/c-local-hides-enumerator",
-   "ok": false,
-   "missing": [
-    [
-     "top",
-     "reads",
-     "color.GREEN"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -25166,14 +25094,8 @@
   },
   {
    "id": "c/enumerator-use",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "reads",
-     "color.RED"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -25201,19 +25123,8 @@
   },
   {
    "id": "c/function-designator-dereferenced",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "a.c:helper"
-    ],
-    [
-     "grab",
-     "indirect_call",
-     "a.c:helper"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -25229,25 +25140,14 @@
      "via_val",
      "reads",
      "node.value"
-    ],
-    [
-     "via_cast",
-     "reads",
-     "node.value"
     ]
    ],
    "unwanted": []
   },
   {
    "id": "c/member-of-array-element",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "reads",
-     "item.v"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -25258,21 +25158,9 @@
   },
   {
    "id": "c/nested-struct-tag-file-scope",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "reads",
-     "outer.inner.v"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "reads",
-     "b.c:inner.v"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "c/member-named-like-typedef",
@@ -25288,14 +25176,8 @@
   },
   {
    "id": "c/enumerator-of-struct-member-enum",
-   "ok": false,
-   "missing": [
-    [
-     "is_circle",
-     "reads",
-     "shape.CIRCLE"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -25336,43 +25218,20 @@
   },
   {
    "id": "c/nested-designator",
-   "ok": false,
-   "missing": [
-    [
-     "ops.read",
-     "dispatches_to",
-     "net_read"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "c/initializer-table",
-   "ok": false,
-   "missing": [
-    [
-     "ops.read",
-     "dispatches_to",
-     "net_read"
-    ],
-    [
-     "ops.read",
-     "dispatches_to",
-     "disk_read"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "c/compound-literal-slot",
-   "ok": false,
-   "missing": [
-    [
-     "ops.read",
-     "dispatches_to",
-     "net_read"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -25395,14 +25254,8 @@
   },
   {
    "id": "c/transitive-include",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "base.c:base_fn"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -25431,14 +25284,8 @@
   },
   {
    "id": "c/block-tag-beside-object",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "reads",
-     "a.c:table"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   }
  ]

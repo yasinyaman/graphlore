@@ -40,7 +40,8 @@ impl LanguageModule for CFamily {
                 });
                 let mut up = x.parent();
                 while let Some(p) = up {
-                    if p.kind_str().starts_with("preproc_") || p.kind_str() == "linkage_specification"
+                    if p.kind_str().starts_with("preproc_")
+                        || p.kind_str() == "linkage_specification"
                     {
                         up = p.parent();
                     } else {
