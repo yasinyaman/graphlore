@@ -363,6 +363,61 @@ All notable changes to this project are documented here. The format is based on
   yield type, and local anonymous structs expose their fields and embeddings.
   In Ruby a bare call no longer guesses a module method of the same name.
 
+- **C#'s deconstruction and operator binders, the last two files of the C#
+  sweep** (Roslyn's `Binder_Deconstruct.cs` and `Binder_Operators.cs`: all 190
+  sections are read, 30 new conformance cases, 25 of them held). A nested
+  deconstruction (`var (a, (b, c)) = o`) also calls the `Deconstruct` of the
+  nested part; a variable written with a type keeps it whatever the value is
+  (`(Base a, int n) = (d, 1)`); a bare name in a deconstruction is assigned,
+  not declared (`(Count, var b) = p` writes `Count`). `a && b` takes
+  `operator false` / `operator true` from the type that declares the `&` /
+  `|` chosen; a C# 14 instance `operator +=` or `operator ++` comes before the
+  static operator; `(a, x) == (b, y)` calls the `==` of each element pair; and
+  `x is _` names a type `_` the project declares. An operator declared in a
+  C# 14 `extension` block is a definition (`VecExt.operator+`) and is what
+  `a + b` calls when the operand types declare none, the closest namespace
+  first, and also when the type's own operator does not take the operands. A
+  second reading of the two files added 16 cases: `var (x, y) = this;` takes
+  the object apart, and a nested list against a tuple literal takes apart the
+  element it stands against (`(a, (var b, var c)) = (1, o)`); `a ?? b` and
+  `c ? a : b` are of the second value's type when only the first converts to
+  it (a base of the first's type), so a member read on the result is that
+  type's. Five of them are open defects (a conversion operator an element is
+  converted by, a field named `_` as a target, the parts of an iterated
+  array of tuples, a deconstruction used as a value, an instance compound
+  operator on a property).
+
+- **C# property reads and writes Roslyn found missing** (`oracle_csharp.py`
+  on restsharp, commandline, aspnetcore-realworld and todoapi: recall 93.9% to
+  97.3% of the uses the compiler binds, precision unchanged at 98.5%; seven
+  conformance cases). A property named `Value` that a base class declares is
+  that property on a derived value, no longer skipped as `Nullable<T>.Value`;
+  `x.Member!` is a read (the null-forgiving operator was taken for an update);
+  a member read of a call's result is a read of that member
+  (`tokens.Last().Text`); a lambda given to a constructor has the parameter
+  types of the constructor's delegate (`new Parser(c => c.Help = h)`);
+  `new() { X = v }` writes the member of the type its place gives (a
+  parameter, a declared type, the result of the member around); the type
+  arguments a cast writes type the members read on the value
+  (`((Parsed<Opts>)r).Value.Colors`), and `var x = Make()!;` is of the call's
+  type.
+
+### Fixed
+- **C# calls Roslyn contradicted** (the same run: 210 wrong edges to 191,
+  precision 98.5% to 98.6%; five conformance cases). An override is no
+  candidate where its type declares another member of the name, so
+  `Equals(other)` written in `override Equals(object)` is `Equals(Token)`,
+  no longer the override itself; an argument declared with a predefined type
+  (`object obj`) fits no parameter of a project class that declares no
+  conversion from it (`base.Equals(obj)`); an extension called as the static
+  method it is (`Delim(source, ",")`) takes its receiver as an argument; and
+  an extension is no longer guessed by its name for a receiver whose declared
+  type cannot be the one it is written for (`value.TrimEnd()` on a `string`
+  beside `TrimEnd(this StringBuilder)`) or for arguments it cannot take.
+- **A C# name converted or declared is no method group.** `(Parsed<T>)result`
+  and the name a `var` declares wrote a `uses` edge to the type of the value;
+  a method-group reference is kept only where it names a method.
+
 ### Changed
 - **Java: names of two kinds, `case` labels and annotation elements**
   (native engine): a field beside a method of its name (`int size;` and

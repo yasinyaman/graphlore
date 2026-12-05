@@ -25,11 +25,12 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-05 with graphlore-engine 0.5.82: **2995 of 3533 rules hold**
-(356 of the first 406 with 0.5.45); the 538 that do not are the open cases of
-seven sweeps (a language's specification and its compiler read section by
+Measured 2026-12-05 with graphlore-engine 0.5.82: **3032 of 3575 rules hold**
+(356 of the first 406 with 0.5.45); the 543 that do not are the open cases of
+eight sweeps (a language's specification and its compiler read section by
 section): 177 of C++'s, 152 of Scala's, 65 of Ruby's, 59 of PHP's, 56 of
-Swift's, 23 of JavaScript's and 6 of C's. Ten came from the Go type checker and
+Swift's, 23 of JavaScript's, 6 of C's and 5 of C#'s (from the second reading
+of Roslyn's deconstruction and operator binders). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
 compilers' own test suites ([native-engine.md](native-engine.md#the-compiler-as-the-judge)):
@@ -170,7 +171,6 @@ Nine of the Java cases came from what scip-java contradicted on gson
 ([concepts](concepts.md#what-could-not-be-measured-here)).
 
 ## The rules
-
 
 ### python (177 of 177)
 
@@ -2065,11 +2065,11 @@ Found by: the specification 20, a compiler 8, comparison 0, the grammar 4, the l
 | A selection of a member Repo lacks is the member of the imported implicit class, not of another implicit class that is not in scope | `scala-implicit-class-view-member` | – | **no**: no Main.run -calls-> Views.RichRepo.pretty |
 | `7.safeMod(3)` is the extension member of the given instance imported with `import Givens.given`, not the same-named extension of another class's given in an object not imported | `scala-extension-in-imported-given` | – | **no**: no Main.run -calls-> IntOps.safeMod |
 
-### csharp (399 of 399)
+### csharp (436 of 441)
 
 C# Language Specification, 'Namespace and type names', 'Member lookup', 'Extension method invocations'.
 
-Found by: the specification 39, a compiler 10, comparison 6, the grammar 1, the language's own tools 18, a sweep of them 325. With the place it was read in the language's own tools: 347.
+Found by: the specification 39, a compiler 22, comparison 6, the grammar 1, the language's own tools 18, a sweep of them 355. With the place it was read in the language's own tools: 389.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -2470,6 +2470,48 @@ Found by: the specification 39, a compiler 10, comparison 6, the grammar 1, the 
 | an attribute written with a using alias name means the aliased attribute class | `attribute-using-alias` | – | yes |
 | a namespace-qualified attribute name finds the suffixed class in that namespace only | `attribute-qualified-name` | – | yes |
 | a generic attribute's type arguments choose the class of that arity, not the non-generic class of the same name | `attribute-generic-arity` | 11– | yes |
+| a nested deconstruction var (a, (b, c)) = o calls Deconstruct of the type of the outer out parameter, as well as the outer one | `deconstruct-nested` | – | yes |
+| (Base a, int n) = (d, 1) gives a the written type Base: a.Go() is Base.Go, not the hiding Derived.Go | `deconstruct-declared-type-wins` | – | yes |
+| var (a, b) = p with p a Pair<Item> whose Deconstruct(out T a, out T b) gives a the type Item | `deconstruct-generic-out-types` | – | yes |
+| var (_, b) = p picks the two-out Deconstruct and b is typed by its second out parameter | `deconstruct-discard-counts-in-arity` | – | yes |
+| (Count, var b) = p writes the field Count of the class and types b by the second out parameter | `deconstruct-mixed-assigns-member` | 10– | yes |
+| var (x, y) = d with d : Derived, Derived : Base, calls Base.Deconstruct | `deconstruct-inherited` | – | yes |
+| the operator true/false that `a && b` calls are looked up in the type that declares the selected `&`, not in the operand's own type | `operator-true-false-of-the-declaring-type` | – | yes |
+| a C# 14 instance compound operator `void operator +=(T)` of the left operand's type is what `a += b` calls, before any static `operator +` (also an inherited one) | `instance-compound-assignment-operator` | 14– | yes |
+| a C# 14 instance increment operator `void operator ++()` of the operand's type is what `c++;` calls, before an inherited static `operator ++` | `instance-increment-operator` | 14– | yes |
+| an operator declared in an `extension(T)` block is a candidate for `a + b` when the operand types declare none of their own | `extension-block-operator` | 14– | yes |
+| an extension operator is tried only after the operand types' own operators found nothing: the type's own `operator +` wins over an extension block's | `own-operator-before-extension-operator` | 14– | yes |
+| extension operators are searched scope by scope, the closest namespace first, and the first scope with an applicable one decides | `extension-operator-closest-scope` | 14– | yes |
+| `(a, x) == (b, y)` compares element by element: each pair is `==` on the element types, a call of a user-defined `operator ==` of that type | `tuple-equality-calls-element-operator` | – | yes |
+| `x is _` binds `_` as a type first: where a type named `_` is in scope it is a type test and a use of that type | `is-underscore-type` | – | yes |
+| each element of a deconstruction converts to the written type of its variable, and a user-defined implicit conversion operator is a call: (Target t, int n) = p with Deconstruct(out Item, out int) calls Target.operator Target, not another type's | `deconstruct-element-implicit-conversion` | – | **no**: no Use.Run -calls-> Target.operator Target |
+| a nested variable list against a tuple literal element deconstructs that element's type: (a, (var b, var c)) = (1, o) calls Inner.Deconstruct | `deconstruct-tuple-literal-nested-deconstruct` | 10– | yes |
+| Deconstruct is looked up as an instance member of the right side's type: an interface-typed value or a type parameter constrained by the interface calls the interface's Deconstruct | `deconstruct-interface-and-constraint` | – | yes |
+| an extension Deconstruct written for a base class applies to a derived value; one written for an unrelated type does not | `deconstruct-extension-on-base-class` | – | yes |
+| var (x, y) = this; calls the Deconstruct of the enclosing class and types x by its out parameter | `deconstruct-this-receiver` | – | yes |
+| (box.A, box.B) = p writes the fields of box's type, not those of a same-named other type | `deconstruct-assigns-members-of-another-object` | – | yes |
+| a name `_` that lookup finds (a field named `_`) is an assignment target, not a discard: (_, var b) = p writes the field | `deconstruct-underscore-field-is-not-a-discard` | 10– | **no**: no Use.Run -writes-> Use._ |
+| foreach (var (n, (i, t)) in xs) over (int, Pair) calls Pair.Deconstruct for the nested list and types t by its out parameter | `deconstruct-foreach-nested` | 10– | **no**: no Use.Run -calls-> Thing.Go |
+| when the type has an instance Deconstruct of the arity, an extension Deconstruct of the same arity is not chosen: a is typed by the instance's out parameter | `deconstruct-instance-beats-extension` | – | yes |
+| a deconstruction used as a value is the tuple of the variables' types, not of the Deconstruct's out types: ((x, n) = p) with Base x gives Item1 of type Base | `deconstruct-expression-value-is-lhs-tuple` | 7– | **no**: no Use.Run -calls-> Base.Go |
+| an instance compound operator `void operator +=(T)` is tried only when the left operand is an assignable variable (a field, local, array element); a property or indexer operand is no location, so the static `operator +` is what `p += b` calls | `instance-compound-needs-a-variable` | 14– | **no**: no C.OnProperty -calls-> Vec.operator+ has C.OnProperty -calls-> Vec.operator+= |
+| extension operators are tried whenever the operand types' own operators leave no best candidate, also when they declare operators of that name that are not applicable: `a + b` with only `operator +(Vec, int)` in Vec is the extension `operator +(Vec, Vec)` | `extension-operator-when-own-inapplicable` | 14– | yes |
+| a unary operator declared in an `extension(T)` block is a candidate for `-a` when the operand type declares none of its own | `extension-block-unary-operator` | 14– | yes |
+| an instance operator `void operator +=(T)` declared in an `extension(T v)` block is what `a += b` calls, before a static extension `operator +` of the same scope | `extension-instance-compound-operator` | 14– | yes |
+| the type of `a ?? b` is A when b converts to A, else B when only a converts to B: with a Derived and b a Base the result is a Base, so a member read on it is Base's (not the hiding Derived's) | `coalesce-type-b-when-only-a-converts` | – | yes |
+| the type of `c ? x : y` is the best common type of the arms: one arm Derived and the other Base is a Base, so a member read on it is Base's | `conditional-type-best-common-base` | – | yes |
+| a property named Value that a base class declares is that property on a derived value, not Nullable<T>.Value | `inherited-value-property` | – | yes |
+| x.Member! reads the member: the null-forgiving operator changes neither the binding nor the value | `null-forgiving-member-read` | 8– | yes |
+| a member read of what a call gives is a read of that member of the result's type: tokens.Last().Text | `member-read-of-a-call-result` | – | yes |
+| a lambda passed to a constructor has the parameter types of the delegate the constructor's parameter is written as | `lambda-parameter-from-constructor-delegate` | – | yes |
+| new() { X = v } builds the type its place gives (a parameter, a declared type, the result), and its initializer writes that type's member | `target-typed-new-initializer` | 9– | yes |
+| the type arguments a cast writes type the members read on the value: ((Parsed<Opts>)r).Value.Colors is Opts.Colors | `cast-type-arguments-type-members` | – | yes |
+| var x = Make<T>()!; is of the type the call gives: the operator changes no type | `null-forgiving-call-result` | 8– | yes |
+| an override is no candidate where the type declares another member of the name: Equals(other) written in override Equals(object) is Equals(Token) | `override-is-no-candidate-beside-another` | – | yes |
+| an argument declared object converts to no class parameter without a cast: base.Same(obj) is Same(object), not Same(Base) | `object-argument-is-no-project-class` | – | yes |
+| an extension method called as the static method it is takes its receiver as the first argument | `extension-called-as-static-method` | – | yes |
+| an extension written for another type is no member of a value whose declared type cannot be it | `extension-not-for-the-declared-receiver-type` | – | yes |
+| an extension that cannot take the arguments written is not what a call of its name means | `extension-guess-takes-the-arguments` | – | yes |
 | a string parameter passed on converts to `object` (a reference conversion), an int one by boxing: `l.Put(s, 1)` is Put(object, int), never the three-parameter Put; `l.Show(n)` is Show(object), never Show(string) | `overload-reference-conversion-to-object` | – | yes |
 | `new Body(s, 1)` with a string parameter constructs with Body(object, int): restsharp's `new BodyParameter(body, contentType)` | `constructor-reference-conversion-to-object` | – | yes |
 
@@ -3833,4 +3875,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `static::X` inside A reads A's constant X; a subclass that redefines X is not the static reading | `php-static-constant-in-declaring-class` | – | yes |
 | braced namespace blocks in one file are separate namespaces for class and function lookup | `php-braced-namespace-blocks` | – | **no**: no a.php:make@8 -calls-> a.php:Repo@7; run -calls-> a.php:make@8; run -calls-> a.php:Repo.find@7 |
 
-2995 of 3533 rules hold
+3032 of 3575 rules hold

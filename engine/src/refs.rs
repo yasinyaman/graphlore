@@ -199,7 +199,15 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
     // selects the member's declaring type. Handle it before the expression
     // wrappers and call-shaped paths below.
     if k == "cast_expression" && crate::parse::current() == Some(crate::lang::Lang::CSharp) {
-        return path_of(n.by_field("type")?, src);
+        let ty = n.by_field("type")?;
+        let mut p = path_of(ty, src)?;
+        // (`((Parsed<Opts>)r).Value.Colors`: the type arguments the cast
+        // writes, for the members its parameters type)
+        let args = targs_of(ty, src);
+        if !args.is_empty() && args.iter().all(|a| !a.is_empty()) {
+            p.push(cast_targs(&args));
+        }
+        return Some(p);
     }
     // C `(*f)(x)`, `&f`, `(*p).v`: a function designator, or the object a
     // pointer points at, named through `*` / `&` and parentheses; C
@@ -530,6 +538,19 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
             }
         }
         p.push(UNKNOWN.into());
+        // (C# `((Parsed<Opts>)r).Value.Colors`: the type arguments the cast
+        // writes, for the members its parameters type)
+        if crate::parse::current() == Some(crate::lang::Lang::CSharp) {
+            let ty = match n.kind_str() {
+                "cast_expression" => n.by_field("type"),
+                "as_expression" => n.by_field("right"),
+                _ => None,
+            };
+            let args = ty.map(|t| targs_of(t, src)).unwrap_or_default();
+            if !args.is_empty() && args.iter().all(|a| !a.is_empty()) {
+                p.push(cast_targs(&args));
+            }
+        }
         return Some(p);
     }
     match k {
@@ -551,11 +572,13 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
             if crate::parse::current() == Some(crate::lang::Lang::CSharp)
                 && n.by_field("operator").is_some_and(|op| text(op, src) == "??") =>
         {
-            path_of(n.by_field("left")?, src)
+            either(path_of(n.by_field("left")?, src), n.by_field("right"), src)
         }
         "conditional_expression" if crate::parse::current() == Some(crate::lang::Lang::CSharp) => {
-            path_of(n.by_field("consequence")?, src)
-                .or_else(|| path_of(n.by_field("alternative")?, src))
+            match path_of(n.by_field("consequence")?, src) {
+                Some(first) => either(Some(first), n.by_field("alternative"), src),
+                None => path_of(n.by_field("alternative")?, src),
+            }
         }
         // C# `p with { … }`: a copy of `p`
         "with_expression" => path_of(kids(n).into_iter().find(|c| !is_comment(c))?, src),
@@ -1717,6 +1740,20 @@ fn value_type(v: Node, src: &[u8]) -> Option<Vec<String>> {
         return path_of(v, src).filter(|p| p[0] != UNKNOWN);
     }
     match v.kind_str() {
+        // C# `Make()!`: the null-forgiving operator changes no type
+        "postfix_unary_expression"
+            if crate::parse::current() == Some(crate::lang::Lang::CSharp)
+                && v.child(v.child_count().saturating_sub(1))
+                    .is_some_and(|c| c.kind_str() == "!") =>
+        {
+            value_type(kids(v).into_iter().find(|c| !is_comment(c))?, src)
+        }
+        // C# `var (x, y) = this;`: the object itself
+        "this" | "this_expression"
+            if crate::parse::current() == Some(crate::lang::Lang::CSharp) =>
+        {
+            Some(vec!["self".into()])
+        }
         // C# `new Repo[n]`: a collection whose elements are Repo.
         "array_creation_expression"
             if crate::parse::current() == Some(crate::lang::Lang::CSharp) =>
@@ -3037,6 +3074,10 @@ fn self_params(n: Node, src: &[u8], name: &str) -> Vec<String> {
 /// The call a declaration's value is (`val x = f(…)`, `var x = a.b<T>()`).
 fn declared_call(n: Node) -> Option<Node> {
     fn call(c: Node) -> Option<Node> {
+        // (C# `Make()!`: the call before the null-forgiving operator)
+        if c.kind_str() == "postfix_unary_expression" {
+            return kids(c).into_iter().next().filter(|x| is_call_kind(x.kind_str()));
+        }
         is_call_kind(c.kind_str()).then_some(c)
     }
     value_node(n).and_then(call).or_else(|| {
@@ -6163,6 +6204,9 @@ fn locals_of(n: Node, src: &[u8], in_params: bool) -> Vec<(String, Vec<String>, 
                                             // (`var sut = Parser.Default`: what
                                             // the member holds)
                                             | "member_access_expression"
+                                            // (`var x = Make()!;`: what is
+                                            // before the `!`)
+                                            | "postfix_unary_expression"
                                     )
                                     || (c.kind_str() == "binary_expression"
                                         && c.by_field("operator")
@@ -8445,15 +8489,47 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                 .then(|| kids(p).into_iter().last())
                                 .flatten()
                                 .unwrap_or(p);
-                            p.by_field("type").and_then(|t| first_type(t, src)).unwrap_or_default()
+                            // a written type is the local's, whatever the value
+                            // is (`(Base a, int n) = (d, 1)`); `var` writes none
+                            p.by_field("type")
+                                .filter(|t| t.kind_str() != "implicit_type")
+                                .map(|t| first_type(t, src).unwrap_or_default())
                         })
                         .collect::<Vec<_>>()
                 })
-                .filter(|ps| ps.len() == names.len() && ps.iter().all(|p| !p.is_empty()));
+                .filter(|ps| ps.len() == names.len());
+                // (C# `(Count, var b) = p`: a bare name is assigned, only a
+                // declaration makes a local, Roslyn's `BindDeconstructionVariables`)
+                let assigns: Vec<bool> = if n.kind_str() == "assignment_expression"
+                    && crate::parse::current() == Some(crate::lang::Lang::CSharp)
+                {
+                    n.by_field("left")
+                        .map(kids)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter(|c| !is_comment(c))
+                        .map(|p| {
+                            let p = (p.kind_str() == "argument")
+                                .then(|| kids(p).into_iter().last())
+                                .flatten()
+                                .unwrap_or(p);
+                            p.kind_str() != "declaration_expression"
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
                 if of.is_some() || literal.is_some() {
-                    for (i, name) in names.iter().enumerate().filter(|(_, n)| *n != "_") {
-                        let mut path = if let Some(part) =
-                            declared_parts.as_ref().and_then(|parts| parts.get(i)).cloned()
+                    for (i, name) in names
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, n)| *n != "_" && !assigns.get(*i).copied().unwrap_or(false))
+                    {
+                        let mut path = if let Some(part) = declared_parts
+                            .as_ref()
+                            .and_then(|parts| parts.get(i))
+                            .cloned()
+                            .flatten()
                         {
                             // `(Item a, Thing b) = p` writes each local's type.
                             part
@@ -8585,7 +8661,9 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     value_args,
                     sealed: declared && written_sealed(written, src),
                     keyed: declared && written_keyed(written, src),
-                    targs: if declared { written_targs(written, src) } else { Vec::new() },
+                    targs: Some(written_targs(written, src))
+                        .filter(|t| declared && !t.is_empty())
+                        .unwrap_or_else(|| csharp_cast_targs(n, src)),
                     targ_elems: if declared {
                         written_targ_elems(written, src)
                     } else {
@@ -8867,12 +8945,20 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 }
             }
         }
+        // (C# `x is _`: `_` is bound as a type first, Roslyn's `BindIsOperator`;
+        // it names one only where the project declares a type `_`)
+        if facts.lang == Some(crate::lang::Lang::CSharp)
+            && n.kind_str() == "is_pattern_expression"
+            && n.by_field("pattern").is_some_and(|p| p.kind_str() == "discard")
+        {
+            push(&mut refs, n, RefKind::Type, vec!["_".into()], "cast", None);
+        }
         // (C# `var (a, b) = p`, `(a, b) = p`, `foreach (var (a, b) in xs)`,
         // `p is (var a, var b)`: the `Deconstruct` of the value's type with as
         // many out parameters as names, the standard's 12.7 and 11.2.5;
         // context `language_call`, kept only where it resolves to one)
         if facts.lang == Some(crate::lang::Lang::CSharp) {
-            if let Some((mut path, count)) = csharp_deconstruction(n, src) {
+            for (mut path, count) in csharp_deconstructions(n, src) {
                 path.push("Deconstruct".into());
                 let at = refs.len();
                 push(&mut refs, n, RefKind::Call, path, "language_call", None);
@@ -11943,6 +12029,52 @@ fn targs_of(t: Node, src: &[u8]) -> Vec<Vec<String>> {
     }
 }
 
+/// C# `var p = (Parsed<Opts>)result;`, `var p = result as Parsed<Opts>;`: the
+/// type arguments the cast writes are the local's, as a declared type's are.
+fn csharp_cast_targs(n: Node, src: &[u8]) -> Vec<Vec<String>> {
+    if crate::parse::current() != Some(crate::lang::Lang::CSharp) {
+        return Vec::new();
+    }
+    // (the declarator, or the declaration that holds one)
+    let n = match n.kind_str() {
+        "variable_declarator" => n,
+        "variable_declaration" | "local_declaration_statement" => {
+            let mut found = None;
+            let mut stack = kids(n);
+            while let Some(c) = stack.pop() {
+                if c.kind_str() == "variable_declarator" {
+                    found = Some(c);
+                    break;
+                }
+                if c.kind_str() == "variable_declaration" {
+                    stack.extend(kids(c));
+                }
+            }
+            match found {
+                Some(d) => d,
+                None => return Vec::new(),
+            }
+        }
+        _ => return Vec::new(),
+    };
+    let Some(mut value) = kids(n).into_iter().skip(1).find(|c| !is_comment(c)) else {
+        return Vec::new();
+    };
+    // (`(…)!`, `((T)x)`: what is inside)
+    while matches!(value.kind_str(), "parenthesized_expression" | "postfix_unary_expression") {
+        match kids(value).into_iter().find(|c| !is_comment(c)) {
+            Some(inner) => value = inner,
+            None => return Vec::new(),
+        }
+    }
+    let ty = match value.kind_str() {
+        "cast_expression" => value.by_field("type"),
+        "as_expression" => value.by_field("right"),
+        _ => None,
+    };
+    ty.map(|t| targs_of(t, src)).unwrap_or_default()
+}
+
 /// The element type of each type argument a type position writes that is a
 /// collection (`Call<List<Contributor>>`: `[Some(["Contributor"])]`).
 fn targ_elems_of(t: Node, src: &[u8]) -> Vec<Option<Vec<String>>> {
@@ -12308,7 +12440,9 @@ fn destructured<'t>(n: Node<'t>, src: &[u8]) -> Option<(Vec<String>, Node<'t>)> 
                 None if p.kind_str() == "tuple_pattern"
                     && crate::parse::current() == Some(crate::lang::Lang::CSharp) =>
                 {
-                    kids(n).into_iter().skip(1).find(|c| !is_comment(c))?
+                    kids(n).into_iter().skip(1).find(|c| !is_comment(c)).or_else(|| {
+                        n.child(n.child_count().checked_sub(1)?).filter(|c| c.kind_str() == "this")
+                    })?
                 }
                 None => return None,
             };
@@ -12384,16 +12518,131 @@ fn csharp_operator<'t>(n: Node<'t>, src: &[u8]) -> Option<(Node<'t>, String)> {
     }
 }
 
+/// C#: a deconstruction and the ones nested in it (`var (a, (b, c)) = o`: the
+/// `Deconstruct` of o, and that of its second part, Roslyn's
+/// `MakeDeconstructionConversion`): each value's path and how many names it gives.
+fn csharp_deconstructions(n: Node, src: &[u8]) -> Vec<(Vec<String>, usize)> {
+    fn nested(p: Node, path: &[String], out: &mut Vec<(Vec<String>, usize)>) {
+        for (i, c) in kids(p).into_iter().filter(|c| !is_comment(c)).enumerate() {
+            // a tuple's element is an `argument` around a tuple or `var (b, c)`
+            let mut cur = c;
+            for _ in 0..3 {
+                if matches!(
+                    cur.kind_str(),
+                    "tuple_pattern" | "tuple_expression" | "parenthesized_variable_designation"
+                ) {
+                    let count = kids(cur).into_iter().filter(|c| !is_comment(c)).count();
+                    if count >= 2 {
+                        let mut inner = path.to_vec();
+                        inner.push(tuple_part(i));
+                        out.push((inner.clone(), count));
+                        nested(cur, &inner, out);
+                    }
+                    break;
+                }
+                if !matches!(cur.kind_str(), "argument" | "declaration_expression") {
+                    break;
+                }
+                match kids(cur).into_iter().rfind(|c| !is_comment(c)) {
+                    Some(last) => cur = last,
+                    None => break,
+                }
+            }
+        }
+    }
+    // an element of a list: the tuple-like it is, under its `argument` /
+    // `declaration_expression`
+    fn tuple_like(c: Node) -> Option<Node> {
+        let mut cur = c;
+        for _ in 0..3 {
+            if matches!(
+                cur.kind_str(),
+                "tuple_pattern" | "tuple_expression" | "parenthesized_variable_designation"
+            ) {
+                return Some(cur);
+            }
+            if !matches!(cur.kind_str(), "argument" | "declaration_expression") {
+                return None;
+            }
+            cur = kids(cur).into_iter().rfind(|c| !is_comment(c))?;
+        }
+        None
+    }
+    // a list against a tuple literal: each nested list takes apart the
+    // element it stands against (`(a, (var b, var c)) = (1, o)`: o)
+    fn against_literal(
+        pattern: Node,
+        value: Node,
+        src: &[u8],
+        out: &mut Vec<(Vec<String>, usize)>,
+    ) {
+        let ps: Vec<Node> = kids(pattern).into_iter().filter(|c| !is_comment(c)).collect();
+        let vs: Vec<Node> = kids(value).into_iter().filter(|c| !is_comment(c)).collect();
+        if ps.len() != vs.len() {
+            return;
+        }
+        for (p, v) in ps.into_iter().zip(vs) {
+            let Some(sub) = tuple_like(p) else { continue };
+            let count = kids(sub).into_iter().filter(|c| !is_comment(c)).count();
+            let v = (v.kind_str() == "argument")
+                .then(|| kids(v).into_iter().rfind(|c| !is_comment(c)))
+                .flatten()
+                .unwrap_or(v);
+            if count < 2 {
+                continue;
+            }
+            if v.kind_str() == "tuple_expression" {
+                against_literal(sub, v, src, out);
+            } else if let Some(path) = path_of(v, src).filter(|p| !p.iter().any(|s| s == UNKNOWN)) {
+                out.push((path.clone(), count));
+                nested(sub, &path, out);
+            }
+        }
+    }
+    let Some((path, count, pattern)) = csharp_deconstruction(n, src) else {
+        let mut out = Vec::new();
+        let sides = match n.kind_str() {
+            "assignment_expression" => n.by_field("left").zip(n.by_field("right")),
+            "variable_declarator" => {
+                let ks = kids(n);
+                ks.first().copied().zip(ks.iter().skip(1).find(|c| !is_comment(c)).copied())
+            }
+            _ => None,
+        };
+        if let Some((left, right)) = sides.filter(|(l, r)| {
+            matches!(l.kind_str(), "tuple_pattern" | "tuple_expression")
+                && r.kind_str() == "tuple_expression"
+        }) {
+            against_literal(left, right, src, &mut out);
+        }
+        return out;
+    };
+    let mut out = vec![(path.clone(), count)];
+    if let Some(pattern) = pattern {
+        nested(pattern, &path, &mut out);
+    }
+    out
+}
+
 /// C#: the value a deconstruction takes apart (the path of what it is, an
-/// element of it in a `foreach`) and how many names it gives.
-fn csharp_deconstruction(n: Node, src: &[u8]) -> Option<(Vec<String>, usize)> {
+/// element of it in a `foreach`), how many names it gives and the node that
+/// writes them.
+fn csharp_deconstruction<'t>(
+    n: Node<'t>,
+    src: &[u8],
+) -> Option<(Vec<String>, usize, Option<Node<'t>>)> {
     let named = |x: Node| kids(x).into_iter().filter(|c| !is_comment(c)).count();
+    let mut written = None;
     let (value, count, iterated) = match n.kind_str() {
         "variable_declarator" => {
             let ks = kids(n);
             let pattern = ks.first().filter(|c| c.kind_str() == "tuple_pattern")?;
-            let value = ks.iter().skip(1).find(|c| !is_comment(c))?;
-            (*value, named(*pattern), false)
+            // (`var (x, y) = this;`: `this` is no named node)
+            let value = ks.iter().skip(1).find(|c| !is_comment(c)).copied().or_else(|| {
+                n.child(n.child_count().checked_sub(1)?).filter(|c| c.kind_str() == "this")
+            })?;
+            written = Some(*pattern);
+            (value, named(*pattern), false)
         }
         "assignment_expression" => {
             let left = n.by_field("left").filter(|l| l.kind_str() == "tuple_expression")?;
@@ -12401,10 +12650,12 @@ fn csharp_deconstruction(n: Node, src: &[u8]) -> Option<(Vec<String>, usize)> {
             if op != "=" {
                 return None;
             }
+            written = Some(left);
             (n.by_field("right")?, named(left), false)
         }
         "foreach_statement" => {
             let left = n.by_field("left").filter(|l| l.kind_str() == "tuple_pattern")?;
+            written = Some(left);
             (n.by_field("right")?, named(left), true)
         }
         "is_pattern_expression" => {
@@ -12426,7 +12677,42 @@ fn csharp_deconstruction(n: Node, src: &[u8]) -> Option<(Vec<String>, usize)> {
     if iterated {
         path.push(ITERATED.into());
     }
-    Some((path, count))
+    Some((path, count, written))
+}
+
+/// The path segment for the type arguments a cast used where it is written
+/// gives its type (`[of Opts,App.Item]`, after the type and `()`).
+pub fn cast_targs(args: &[Vec<String>]) -> String {
+    let parts: Vec<String> = args.iter().map(|a| a.join(".")).collect();
+    format!("[of {}]", parts.join(","))
+}
+
+/// The type arguments a `cast_targs` segment holds.
+pub fn cast_targs_of(seg: &str) -> Option<Vec<Vec<String>>> {
+    let inner = seg.strip_prefix("[of ")?.strip_suffix(']')?;
+    Some(inner.split(',').map(|a| a.split('.').map(str::to_string).collect()).collect())
+}
+
+/// What marks a path as one of two values (`a ?? b`, `c ? a : b`): the first
+/// value's path, `[alt N]`, then the `N` segments of the second's. The type
+/// is the first's unless it converts to the second's (a base of it).
+pub const ALT: &str = "[alt ";
+
+/// The path of `a ?? b` / `c ? a : b`: a's, with b's after an `ALT` marker
+/// when b is a plain name or member the reader can write.
+fn either(first: Option<Vec<String>>, second: Option<Node>, src: &[u8]) -> Option<Vec<String>> {
+    let mut path = first?;
+    let other = second
+        .filter(|s| {
+            matches!(s.kind_str(), "identifier" | "member_access_expression" | "this_expression")
+        })
+        .and_then(|s| path_of(s, src))
+        .filter(|p| !p.iter().any(|s| s == UNKNOWN || s.starts_with('[')));
+    if let Some(other) = other.filter(|o| *o != path && !path.iter().any(|s| s.starts_with(ALT))) {
+        path.push(format!("{ALT}{}]", other.len()));
+        path.extend(other);
+    }
+    Some(path)
 }
 
 /// The path segment for what the `i`th argument of a call is given back as,
@@ -12815,8 +13101,9 @@ type DelegateTarget = (Vec<Vec<String>>, Option<Vec<String>>);
 fn csharp_method_group_target(n: Node, src: &[u8]) -> Option<DelegateTarget> {
     let ty = match n.parent() {
         Some(declarator) if declarator.kind_str() == "variable_declarator" => {
+            // (the value, never the name the declarator declares)
             if declarator.by_field("value").is_some_and(|v| v.id() != n.id())
-                || !kids(declarator).iter().any(|v| v.id() == n.id())
+                || !kids(declarator).iter().skip(1).any(|v| v.id() == n.id())
             {
                 return None;
             }
@@ -12874,13 +13161,21 @@ fn csharp_lambda_types(anc: &[Node], n: Node, src: &[u8]) -> Option<Vec<Vec<Stri
         }
         "argument" => {
             let list = up(1).filter(|l| l.kind_str() == "argument_list")?;
-            let call = up(2).filter(|c| c.kind_str() == "invocation_expression")?;
+            // (`new Parser(config => …)`: the constructor's parameter, asked of
+            // the type built)
+            let call = up(2).filter(|c| {
+                matches!(c.kind_str(), "invocation_expression" | "object_creation_expression")
+            })?;
             let at = kids(list)
                 .into_iter()
                 .filter(|c| !is_comment(c))
                 .position(|c| c.id() == parent.id())?;
-            let callee = path_of(call.by_field("function")?, src)
-                .filter(|p| !p.iter().any(|s| s == UNKNOWN))?;
+            let callee = if call.kind_str() == "object_creation_expression" {
+                first_type(call.by_field("type")?, src)
+            } else {
+                path_of(call.by_field("function")?, src)
+            }
+            .filter(|p| !p.is_empty() && !p.iter().any(|s| s == UNKNOWN))?;
             let count = closure_params(n, src).len();
             Some(
                 (0..count)
@@ -13246,7 +13541,39 @@ fn csharp_operator_uses<'t>(
             if op == "&&" || op == "||" {
                 let (test, bit) = if op == "&&" { ("false", "&") } else { ("true", "|") };
                 out.push((vec![pathed(l), pathed(r)], format!("operator{bit}"), vec![l, r]));
-                out.push((vec![pathed(l)], format!("operator {test}"), vec![l]));
+                // (`operator true` / `operator false` are those of the type
+                // that declares the `&` chosen: the path goes through it)
+                let through = pathed(l).map(|mut p| {
+                    p.push(format!("operator{bit}"));
+                    p
+                });
+                out.push((vec![through], format!("operator {test}"), vec![l]));
+                return out;
+            }
+            // (`(a, x) == (b, y)` compares element by element: each pair is
+            // an `==` of its own, Roslyn's `BindTupleBinaryOperator`)
+            if matches!(op.as_str(), "==" | "!=")
+                && l.kind_str() == "tuple_expression"
+                && r.kind_str() == "tuple_expression"
+            {
+                let parts = |t: Node<'t>| -> Vec<Node<'t>> {
+                    kids(t)
+                        .into_iter()
+                        .filter(|c| !is_comment(c))
+                        .map(|c| {
+                            (c.kind_str() == "argument")
+                                .then(|| kids(c).into_iter().last())
+                                .flatten()
+                                .unwrap_or(c)
+                        })
+                        .collect()
+                };
+                let (ls, rs) = (parts(l), parts(r));
+                if ls.len() == rs.len() {
+                    for (a, b) in ls.into_iter().zip(rs) {
+                        out.push((vec![pathed(a), pathed(b)], format!("operator{op}"), vec![a, b]));
+                    }
+                }
                 return out;
             }
             if let Some((_, op)) = csharp_operator(n, src) {
@@ -13264,9 +13591,16 @@ fn csharp_operator_uses<'t>(
                 let mut asked = vec![pathed(operand)];
                 if n.kind_str() == "assignment_expression" {
                     if let Some(r) = n.by_field("right") {
+                        // (C# 14: an instance `void operator +=(T)` of the
+                        // left operand's type is asked first, Roslyn's
+                        // `BindCompoundAssignment`)
+                        out.push((vec![pathed(operand)], format!("operator{op}="), vec![r]));
                         args.push(r);
                         asked.push(pathed(r));
                     }
+                } else if matches!(op.as_str(), "++" | "--") {
+                    // (C# 14: an instance `void operator ++()`, asked first)
+                    out.push((vec![pathed(operand)], format!("operator{op}"), Vec::new()));
                 }
                 let name =
                     if checked && args.len() == 2 && matches!(op.as_str(), "+" | "-" | "*" | "/") {
@@ -14304,6 +14638,29 @@ fn loop_vars(n: Node, src: &[u8]) -> Option<Vec<(String, Vec<String>)>> {
         && pair_names(var, src).is_none()
     {
         return None;
+    }
+    // C# `foreach (var (n, (i, t)) in xs)`: a list of any length, a list in
+    // it the parts of that part
+    if crate::parse::current() == Some(crate::lang::Lang::CSharp)
+        && var.kind_str() == "tuple_pattern"
+        && kids(var).iter().any(|c| c.kind_str() == "tuple_pattern")
+    {
+        fn parts(p: Node, of: &[String], src: &[u8], out: &mut Vec<(String, Vec<String>)>) {
+            for (i, c) in kids(p).into_iter().filter(|c| !is_comment(c)).enumerate() {
+                let mut path = of.to_vec();
+                path.push(tuple_part(i));
+                if c.kind_str() == "tuple_pattern" {
+                    parts(c, &path, src, out);
+                } else if c.kind_str() == "identifier" && text(c, src) != "_" {
+                    out.push((text(c, src), path));
+                }
+            }
+        }
+        let mut of = path_of(iterable, src).filter(|p| p[0] != UNKNOWN)?;
+        of.push(ITERATED.into());
+        let mut out = Vec::new();
+        parts(var, &of, src, &mut out);
+        return Some(out);
     }
     if let Some((key, value)) = pair_names(var, src) {
         // `for ((a, b) in xs.zip(ys))`, Python `zip(xs, ys)`: one of each

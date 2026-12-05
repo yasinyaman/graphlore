@@ -512,10 +512,22 @@ impl State {
     }
 
     fn push(&mut self, n: Node, kind: RefKind, path: Vec<String>, context: &'static str) {
-        if path.is_empty() || path.iter().any(|s| s == UNKNOWN || s.is_empty()) {
+        let through_call = matches!(kind, RefKind::Read | RefKind::Attr)
+            && path.iter().any(|s| s == UNKNOWN)
+            && read_through_call(&path);
+        if path.is_empty() || path.iter().any(|s| s.is_empty() || (s == UNKNOWN && !through_call)) {
             return;
         }
-        if path.len() == 1 && matches!(path[0].as_str(), "self" | "super" | "crate" | "_") {
+        // (C# `(_, var b) = p`: `_` is a discard only where no variable of
+        // the name is in scope, Roslyn's `BindDeconstructionVariables`; a
+        // write of it names the field `_` or nothing)
+        let underscore_target = kind == RefKind::Write
+            && path == ["_"]
+            && crate::parse::current() == Some(crate::lang::Lang::CSharp);
+        if path.len() == 1
+            && matches!(path[0].as_str(), "self" | "super" | "crate" | "_")
+            && !underscore_target
+        {
             return;
         }
         self.uses.push(RefFact {
@@ -844,7 +856,8 @@ impl State {
     /// value is), read on the way to something else, or changed in place.
     fn member<'t>(&mut self, n: Node<'t>, src: &[u8], anc: &[Node<'t>]) {
         let Some(path) = member_path(n, src) else { return };
-        if path.len() < 2 || path.iter().any(|s| s == UNKNOWN) {
+        let through_call = path.iter().any(|s| s == UNKNOWN);
+        if path.len() < 2 || (through_call && !read_through_call(&path)) {
             return;
         }
         let Some(p) = up(anc, 0) else { return };
@@ -873,7 +886,7 @@ impl State {
             return;
         }
         if is_object(p, n) {
-            if calls_mutator(n, src, anc) {
+            if !through_call && calls_mutator(n, src, anc) {
                 self.push(n, RefKind::Write, path.clone(), "mutate");
             }
             self.push(n, RefKind::Read, path, "read");
@@ -1073,6 +1086,15 @@ fn member_path(n: Node, src: &[u8]) -> Option<Vec<String>> {
     path_of(n, src)
 }
 
+/// C# `tokens.Last().Text`, `Make().Name`: a member read of what a call gives
+/// is a read of that member, which the walk types through the call; the path
+/// starts at a name and ends on the member.
+fn read_through_call(path: &[String]) -> bool {
+    crate::parse::current() == Some(crate::lang::Lang::CSharp)
+        && path.first().is_some_and(|s| s != UNKNOWN && !s.starts_with('['))
+        && path.last().is_some_and(|s| s != UNKNOWN && !s.starts_with('['))
+}
+
 /// Scala writes `x += 1` as an infix expression.
 fn scala_compound(n: Node, src: &[u8]) -> bool {
     n.by_field("operator").is_some_and(|o| {
@@ -1159,6 +1181,12 @@ fn targets<'t>(
         }
     } else if TARGET_LISTS.contains(&k) {
         for c in kids(t) {
+            // (C# wraps each element of a tuple in `argument`; a
+            // `declaration_expression` there declares, it writes nothing)
+            let c = (c.kind_str() == "argument" && k == "tuple_expression")
+                .then(|| kids(c).into_iter().last())
+                .flatten()
+                .unwrap_or(c);
             targets(c, src, ctx, out, depth + 1);
         }
     }
@@ -1216,6 +1244,59 @@ fn csharp_initialized(anc: &[Node], src: &[u8]) -> Option<Vec<String>> {
                 p.extend(names);
                 return Some(p);
             }
+            // `new() { X = 1 }`: the type is the place's — the parameter it
+            // is given as (the callee's path and `[out i]`, which the walk
+            // turns into that parameter's type), or the declared type
+            "implicit_object_creation_expression" => {
+                let place = up(anc, i + 2)?;
+                let mut p = match place.kind_str() {
+                    "argument" => {
+                        let list = up(anc, i + 3).filter(|l| l.kind_str() == "argument_list")?;
+                        let call =
+                            up(anc, i + 4).filter(|c| c.kind_str() == "invocation_expression")?;
+                        let at = kids(list)
+                            .into_iter()
+                            .filter(|c| c.kind_str() != "comment")
+                            .position(|c| c.id() == place.id())?;
+                        let mut p = path_of(call.by_field("function")?, src)
+                            .filter(|p| !p.iter().any(|s| s == UNKNOWN))?;
+                        p.push(crate::refs::out_param(at));
+                        p
+                    }
+                    "variable_declarator" => {
+                        let decl =
+                            up(anc, i + 3).filter(|d| d.kind_str() == "variable_declaration")?;
+                        let ty =
+                            decl.by_field("type").filter(|t| t.kind_str() != "implicit_type")?;
+                        path_of(ty, src)?
+                    }
+                    // `return new() { … };`, `=> new() { … }`: the result the
+                    // member around declares
+                    "return_statement" | "arrow_expression_clause" => {
+                        let mut found = None;
+                        for j in i + 3..i + 3 + MAX_CLIMB * 4 {
+                            let Some(a) = up(anc, j) else { break };
+                            match a.kind_str() {
+                                "lambda_expression" | "anonymous_method_expression" => break,
+                                "method_declaration"
+                                | "local_function_statement"
+                                | "property_declaration"
+                                | "operator_declaration"
+                                | "conversion_operator_declaration" => {
+                                    found = a.by_field("returns").or_else(|| a.by_field("type"));
+                                    break;
+                                }
+                                _ => {}
+                            }
+                        }
+                        path_of(found?, src)?
+                    }
+                    _ => return None,
+                };
+                names.reverse();
+                p.extend(names);
+                return Some(p);
+            }
             "assignment_expression" => {
                 names.push(text(holder.by_field("left")?, src));
                 i += 2;
@@ -1254,6 +1335,15 @@ fn is_write_target<'t>(n: Node<'t>, anc: &[Node<'t>]) -> bool {
             return target.is_some_and(|t| t.id() == cur.id());
         }
         if UPDATES.contains(&pk) || pk == "delete_statement" {
+            // (C# `x!`, the null-forgiving operator, changes nothing: what is
+            // around it decides)
+            let forgiving = pk == "postfix_unary_expression"
+                && crate::parse::current() == Some(crate::lang::Lang::CSharp)
+                && p.child(p.child_count().saturating_sub(1)).is_some_and(|c| c.kind_str() == "!");
+            if forgiving {
+                cur = p;
+                continue;
+            }
             return true;
         }
         let rust_destructuring = crate::parse::current() == Some(crate::lang::Lang::Rust)
@@ -1261,6 +1351,10 @@ fn is_write_target<'t>(n: Node<'t>, anc: &[Node<'t>]) -> bool {
         let through = TARGET_LISTS.contains(&pk)
             || rust_destructuring
             || pk == "directly_assignable_expression"
+            // (C# wraps each element of a tuple in `argument`: `(Count, var b) = p`)
+            || (pk == "argument"
+                && crate::parse::current() == Some(crate::lang::Lang::CSharp)
+                && up(anc, i + 1).is_some_and(|g| g.kind_str() == "tuple_expression"))
             || (is_item(pk) && p.named_child(0).is_some_and(|c| c.id() == cur.id()));
         if !through {
             return false;

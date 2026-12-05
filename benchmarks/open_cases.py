@@ -270,6 +270,17 @@ THEMES: dict[str, list[tuple[str, str, str]]] = {
          "(keep the `struct` keyword on type refs), `_Generic` selections, a member of a call "
          "result (`make()->v`), a function named in an initializer of a function pointer."),
     ],
+    "csharp": [
+        (r"^deconstruct-", "Deconstruction (Roslyn's Binder_Deconstruct)",
+         "Each variable of a deconstruction converts its element to the type written for it "
+         "(a user-defined implicit operator is a call); a `_` that lookup finds (a field) is a "
+         "target, not a discard; a nested list in a `foreach` is taken apart by its element's "
+         "`Deconstruct`; and a deconstruction used as a value is the tuple of the variables' "
+         "types, not of the out parameters'."),
+        (r"compound", "Compound assignment (Roslyn's Binder_Operators)",
+         "Try an instance `operator +=` only when the left operand is a variable (a field, "
+         "local or array element); a property or indexer operand gets the static `operator +`."),
+    ],
 }
 
 

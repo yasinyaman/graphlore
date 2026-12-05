@@ -1242,10 +1242,14 @@ and each was fixed by hand. The check itself learnt four things on the way:
 Roslyn lists the constructor a `new` or `: base(…)` chose, a use is the
 innermost definition's (but a field's type is its type's), a name the
 compiler wrote nothing of is no answer, and two definitions on one line say
-nothing of whose a use is. The inventory has 594 rules (499 held by a case,
-95 not followed) and all 190 sections read (`Binder_Operators.cs` and
-`Binder_Deconstruct.cs` got their rows after the sweep, from the cases that
-already cite them). The engine held 207 of the 397 cases.
+nothing of whose a use is. The inventory has 587 rules (492 held by a case,
+95 not followed) and 188 of the 190 sections read (`Binder_Operators.cs` and
+`Binder_Deconstruct.cs` got no row; they were read afterwards: seven rows from
+the cases that already cite them, then one reader a file: 36 rows, 14 new
+cases, every one compiled, the C# 14 ones with .NET 10, and asked of Roslyn;
+a second reader a file then found 17 rows the first lists lacked, 16 of them
+new cases, which leaves 647 rules, 544 held by a case, and all 190 sections
+read; five of the 30 cases are open). The engine held 207 of the 397 cases.
 The first fixes (block scopes, as in Go; `[Cache]` as `CacheAttribute`;
 user-defined operators; an object initializer writing the created type's
 members; the class a static member is reached through) brought it to 236;

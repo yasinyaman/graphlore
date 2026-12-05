@@ -5925,6 +5925,226 @@ fn csharp_deconstruction_element_types() {
     );
 }
 
+#[test]
+fn csharp_deconstruction_nested_declared_and_assigned() {
+    // Roslyn's Binder_Deconstruct.cs: a nested deconstruction calls the
+    // Deconstruct of the part too; a written type is the local's; a bare
+    // name in the list is assigned, not declared
+    let got = quals("cs-deconstruction-nested", &[(
+        "A.cs",
+        "namespace App { public class Inner { public void Deconstruct(out int x, out int y) { x = 0; y = 0; } } public class Decoy { public void Deconstruct(out int x, out int y) { x = 0; y = 0; } } public class Outer { public void Deconstruct(out int a, out Inner b) { a = 0; b = null; } } public class Base { public void Go() { } } public class Derived : Base { public new void Go() { } } public class Use { public int Count; public int Nested(Outer o) { var (a, (b, c)) = o; return a + b + c; } public void Declared(Derived d) { (Base a, int n) = (d, 1); a.Go(); } public void Mixed(Outer o) { (Count, var b) = o; } } }\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.Use.Nested", "calls", "App.Outer.Deconstruct"),
+            ("App.Use.Nested", "calls", "App.Inner.Deconstruct"),
+            ("App.Use.Declared", "calls", "App.Base.Go"),
+            ("App.Use.Mixed", "writes", "App.Use.Count"),
+            ("App.Use.Mixed", "calls", "App.Outer.Deconstruct"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("App.Use.Nested", "calls", "App.Decoy.Deconstruct"),
+            ("App.Use.Declared", "calls", "App.Derived.Go"),
+            ("App.Use.Mixed", "reads", "App.Use.Count"),
+        ],
+    );
+}
+
+#[test]
+fn csharp_operators_of_the_declaring_type_instance_forms_and_tuples() {
+    // Roslyn's Binder_Operators.cs: `a && b` takes `operator false` from the
+    // type that declares the `&`; a C# 14 instance `operator +=` / `operator
+    // ++` comes before the static operator; a tuple `==` is its elements';
+    // `x is _` names a type `_` the project declares
+    let got = quals("cs-operators-binder", &[(
+        "A.cs",
+        "namespace App\n{\n    public class B\n    {\n        public static B operator &(B x, B y) { return x; }\n        public static bool operator true(B x) { return true; }\n        public static bool operator false(B x) { return false; }\n        public static B operator +(B a, B b) { return a; }\n        public static B operator ++(B a) { return a; }\n    }\n    public class D : B\n    {\n        public static bool operator true(D x) { return true; }\n        public static bool operator false(D x) { return false; }\n        public void operator +=(D b) { }\n        public void operator ++() { }\n    }\n    public class Id\n    {\n        public static bool operator ==(Id a, Id b) { return true; }\n        public static bool operator !=(Id a, Id b) { return false; }\n    }\n    public class _ { }\n    public class C\n    {\n        public void And(D a, D b) { var r = a && b; }\n        public void Add(D a, D b) { a += b; }\n        public void Inc(D a) { a++; }\n        public void Plain(B a, B b) { a += b; a++; }\n        public bool Tuple(Id a, Id b) { return (a, 1) == (b, 1); }\n        public bool Under(object o) { return o is _; }\n    }\n}\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.C.And", "calls", "App.B.operator&"),
+            ("App.C.And", "calls", "App.B.operator false"),
+            ("App.C.Add", "calls", "App.D.operator+="),
+            ("App.C.Inc", "calls", "App.D.operator++"),
+            ("App.C.Plain", "calls", "App.B.operator+"),
+            ("App.C.Plain", "calls", "App.B.operator++"),
+            ("App.C.Tuple", "calls", "App.Id.operator=="),
+            ("App.C.Under", "references", "App._"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("App.C.And", "calls", "App.D.operator false"),
+            ("App.C.Add", "calls", "App.B.operator+"),
+            ("App.C.Inc", "calls", "App.B.operator++"),
+        ],
+    );
+}
+
+#[test]
+fn csharp_extension_block_operators() {
+    // Roslyn's BinaryOperatorExtensionOverloadResolution: an operator of an
+    // `extension` block is asked when the operand types declare none, the
+    // closest namespace first; the type's own operator comes before it
+    let got = quals("cs-extension-operators", &[(
+        "A.cs",
+        "namespace App\n{\n    public class Vec { }\n    public class Own\n    {\n        public static Own operator +(Own a, Own b) { return a; }\n    }\n    public class Other { }\n    public static class OuterExt\n    {\n        extension(Vec)\n        {\n            public static Vec operator +(Vec a, Vec b) { return a; }\n        }\n        extension(Own)\n        {\n            public static Own operator +(Own a, Own b) { return b; }\n        }\n    }\n    public static class OtherExt\n    {\n        extension(Other)\n        {\n            public static Other operator +(Other a, Other b) { return a; }\n        }\n    }\n    public class C\n    {\n        public Vec M(Vec a, Vec b) { return a + b; }\n        public Own N(Own a, Own b) { return a + b; }\n    }\n}\n\nnamespace App.Inner\n{\n    public static class InnerExt\n    {\n        extension(Vec)\n        {\n            public static Vec operator +(Vec a, Vec b) { return b; }\n        }\n    }\n    public class D\n    {\n        public Vec M(Vec a, Vec b) { return a + b; }\n    }\n}\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.C.M", "calls", "App.OuterExt.operator+"),
+            ("App.C.N", "calls", "App.Own.operator+"),
+            ("App.Inner.D.M", "calls", "App.Inner.InnerExt.operator+"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("App.C.M", "calls", "App.OtherExt.operator+"),
+            ("App.Inner.D.M", "calls", "App.OuterExt.operator+"),
+        ],
+    );
+}
+
+#[test]
+fn csharp_deconstruction_of_this_and_of_a_tuple_literals_element() {
+    // `var (x, y) = this;` takes the object apart; a nested list against a
+    // tuple literal takes apart the element it stands against
+    let got = quals("cs-deconstruction-this-literal", &[(
+        "A.cs",
+        "namespace App\n{\n    public class Item { public void Go() { } }\n    public class Inner { public void Deconstruct(out int x, out int y) { x = 0; y = 0; } }\n    public class Decoy { public void Deconstruct(out Item a, out int b) { a = null; b = 0; } }\n    public class P\n    {\n        public void Deconstruct(out Item a, out int b) { a = null; b = 0; }\n        public void Run()\n        {\n            var (x, y) = this;\n            x.Go();\n        }\n        public int Literal(Inner o)\n        {\n            int a;\n            (a, (var b, var c)) = (1, o);\n            return a + b + c;\n        }\n    }\n}\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.P.Run", "calls", "App.P.Deconstruct"),
+            ("App.P.Run", "calls", "App.Item.Go"),
+            ("App.P.Literal", "calls", "App.Inner.Deconstruct"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("App.P.Run", "calls", "App.Decoy.Deconstruct"),
+            ("App.P.Literal", "calls", "App.Decoy.Deconstruct"),
+        ],
+    );
+}
+
+#[test]
+fn csharp_extension_operator_when_the_types_own_does_not_apply() {
+    // Roslyn's BinaryOperatorOverloadResolution: extensions are asked
+    // whenever the type's own operators leave no best candidate
+    let got = quals("cs-extension-operator-inapplicable", &[(
+        "A.cs",
+        "namespace App\n{\n    public class Vec\n    {\n        public static Vec operator +(Vec a, int n) { return a; }\n    }\n    public static class VecExt\n    {\n        extension(Vec)\n        {\n            public static Vec operator +(Vec a, Vec b) { return a; }\n            public static Vec operator -(Vec a) { return a; }\n        }\n    }\n    public class C\n    {\n        public Vec M(Vec a, Vec b) { return a + b; }\n        public Vec N(Vec a) { return a + 1; }\n        public Vec U(Vec a) { return -a; }\n    }\n}\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.C.M", "calls", "App.VecExt.operator+"),
+            ("App.C.N", "calls", "App.Vec.operator+"),
+            ("App.C.U", "calls", "App.VecExt.operator-"),
+        ],
+    );
+    lacks(&got, &[("App.C.M", "calls", "App.Vec.operator+")]);
+}
+
+#[test]
+fn csharp_coalesce_and_conditional_take_the_common_type() {
+    // the standard's 12.15 and 12.18: `a ?? b` / `c ? a : b` is of b's type
+    // when only a converts to it (a base of a's type), else of a's
+    let got = quals("cs-coalesce-common-type", &[(
+        "A.cs",
+        "namespace App\n{\n    public class Base { public int Go() { return 1; } }\n    public class Derived : Base { public new int Go() { return 2; } }\n    public class C\n    {\n        public int First(Base a, Derived b) { var p = a ?? b; return p.Go(); }\n        public int Second(Derived a, Base b) { var p = a ?? b; return p.Go(); }\n        public int Same(Derived a, Derived b) { var p = a ?? b; return p.Go(); }\n        public int Cond(bool c, Derived a, Base b) { var p = c ? a : b; return p.Go(); }\n    }\n}\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.C.First", "calls", "App.Base.Go"),
+            ("App.C.Second", "calls", "App.Base.Go"),
+            ("App.C.Same", "calls", "App.Derived.Go"),
+            ("App.C.Cond", "calls", "App.Base.Go"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("App.C.First", "calls", "App.Derived.Go"),
+            ("App.C.Second", "calls", "App.Derived.Go"),
+            ("App.C.Cond", "calls", "App.Derived.Go"),
+        ],
+    );
+}
+
+#[test]
+fn csharp_property_reads_roslyn_found_missing() {
+    // found by Roslyn on whole repositories (`oracle_csharp.py`): an
+    // inherited `Value`, `x.M!`, a member of a call's result, a lambda
+    // given to a constructor, `new() { … }` typed by its place, and the type
+    // arguments a cast writes
+    let got = quals("cs-property-reads", &[(
+        "A.cs",
+        "using System;\nusing System.Collections.Generic;\nusing System.Linq;\nnamespace App\n{\n    public class Opts { public string Colors { get; set; } }\n    public abstract class Result<T> { public T Value { get; } }\n    public sealed class Parsed<T> : Result<T> { }\n    public class Base { public string Content { get; set; } }\n    public class Response : Base { }\n    public class Settings { public string Help { get; set; } }\n    public class Parser { public Parser(Action<Settings> configure) { } }\n    public class Token { public string Text { get; } }\n    public class Xml { public Opts Read() => null; }\n    public class Use\n    {\n        public object Inherited(Parsed<object> p) { return p.Value; }\n        public string Take(string s) => s;\n        public string Forgiving(Response response) => Take(response.Content!);\n        public string Through(List<Token> tokens) { return tokens.Last().Text; }\n        public Parser Lambda(string help) { return new Parser(config => config.Help = help); }\n        public Response Make(Response r) => r;\n        public Response Arg() { return Make(new() { Content = \"x\" }); }\n        public Response Ret() { return new() { Content = \"x\" }; }\n        public object Inline(Result<object> result) { return ((Parsed<Opts>)(object)result).Value.Colors; }\n        public object Local(Result<object> result) { var p = (Parsed<Opts>)(object)result; return p.Value.Colors; }\n        public object Bang(Xml xml) { var output = xml.Read()!; return output.Colors; }\n    }\n}\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.Use.Inherited", "reads", "App.Result.Value"),
+            ("App.Use.Forgiving", "reads", "App.Base.Content"),
+            ("App.Use.Through", "reads", "App.Token.Text"),
+            ("App.Use.Lambda", "writes", "App.Settings.Help"),
+            ("App.Use.Arg", "writes", "App.Base.Content"),
+            ("App.Use.Ret", "writes", "App.Base.Content"),
+            ("App.Use.Inline", "reads", "App.Opts.Colors"),
+            ("App.Use.Local", "reads", "App.Opts.Colors"),
+            ("App.Use.Bang", "reads", "App.Opts.Colors"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("App.Use.Forgiving", "writes", "App.Base.Content"),
+            ("App.Use.Local", "uses", "App.Parsed"),
+            ("App.Use.Inline", "uses", "App.Result"),
+        ],
+    );
+}
+
+#[test]
+fn csharp_overloads_and_extensions_roslyn_contradicted() {
+    // found by Roslyn on whole repositories: an override beside another
+    // member of its name, an `object` argument against a class parameter, an
+    // extension called as a static method, and extensions guessed by name
+    // for a receiver or arguments they cannot take
+    let got = quals("cs-overloads-roslyn", &[(
+        "A.cs",
+        "using System;\nusing System.Collections.Generic;\nusing System.Linq;\nusing System.Text;\nnamespace App\n{\n    public class Token\n    {\n        public override bool Equals(object obj) { var other = obj as Token; return Equals(other); }\n        public bool Equals(Token other) { return true; }\n        public bool Same(object obj) { return true; }\n        public bool Same(Token other) { return true; }\n    }\n    public class Name : Token\n    {\n        public bool Check(object obj) { return base.Same(obj); }\n    }\n    public static class Ext\n    {\n        public static string Delim<T>(this IEnumerable<T> source) { return Delim(source, null); }\n        public static string Delim<T>(this IEnumerable<T> source, string delimiter) { return \"\"; }\n        public static StringBuilder TrimEnd(this StringBuilder sb) { return sb; }\n        public static int Select(this Token t, Func<Token, int> f) { return 0; }\n    }\n    public class Use\n    {\n        public string Trim(string value) { return value.TrimEnd(); }\n        public int Sel(IEnumerable<string> xs) { return xs.Select(x => x.Length).Count(); }\n        public int Own(Token t) { return t.Select(x => 1); }\n    }\n}\n",
+    )]);
+    // (which overload is called is held by the conformance cases: a
+    // qualified name does not tell overloads apart)
+    has(
+        &got,
+        &[
+            ("App.Use.Own", "calls", "App.Ext.Select"),
+            ("App.Token.Equals", "calls", "App.Token.Equals"),
+            ("App.Name.Check", "calls", "App.Token.Same"),
+            ("App.Ext.Delim", "calls", "App.Ext.Delim"),
+        ],
+    );
+    lacks(
+        &got,
+        &[("App.Use.Trim", "calls", "App.Ext.TrimEnd"), ("App.Use.Sel", "calls", "App.Ext.Select")],
+    );
+}
+
 // What rust-analyzer's index of ripgrep and ureq found the source-built engine
 // lacked against the published 0.5.81 (`benchmarks/oracle_scip.py`): each is a
 // case of `benchmarks/conformance.py` (`found_by("compiler")`, after

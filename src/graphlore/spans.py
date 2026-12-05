@@ -616,17 +616,22 @@ def _ts_operator_name(node: Any) -> str | None:
     # (a word after `operator` keeps its space, and what follows it:
     # `operator true`, `operator checked +`)
     after: list[str] = []
+    kinds: list[str] = []
     seen = False
     for c in node.children:
         if seen:
             if c.type == "parameter_list":
                 break
             after.append(c.text.decode("utf-8", "replace"))
+            kinds.append(c.type)
         seen = seen or c.type == "operator"
     if not after:
         return None
     if not after[0][:1].isascii() or not after[0][:1].isalpha():
-        return "operator" + after[0]
+        # (C# 14 `void operator +=(T x)`: the grammar reads `+` and leaves the
+        # `=` as an error)
+        assigning = len(after) > 1 and kinds[1] == "ERROR" and after[1].strip() == "="
+        return "operator" + after[0] + ("=" if assigning else "")
     return "operator " + " ".join(after)
 
 
@@ -1011,7 +1016,14 @@ def _spans_treesitter(src: bytes, rel: str) -> list[tuple[int, int, int, str]]:
                     and (f_body is None or child.child_by_field_id(f_body) is None):
                 pass  # Rust `mod foo;` names a file, it defines nothing here
             elif name_node is not None:
-                base = name_node.text.decode("utf-8", "replace") + _TS_NAME_SUFFIX.get(t, "")
+                base = name_node.text.decode("utf-8", "replace")
+                # (C# 14: an operator in an `extension` block is read as a local
+                # function named `operator`, its symbol left as an error)
+                symbol = name_node.next_sibling
+                if (t == "local_function_statement" and base == "operator"
+                        and symbol is not None and symbol.type == "ERROR"):
+                    base += symbol.text.decode("utf-8", "replace").strip()
+                base += _TS_NAME_SUFFIX.get(t, "")
                 # Go method: prefix the receiver's type
                 recv = child.child_by_field_id(f_recv) if f_recv is not None else None
                 if recv is not None and (rt := _ts_receiver_type(recv)):

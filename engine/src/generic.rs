@@ -440,7 +440,11 @@ fn operator_name(node: Node, src: &[u8]) -> Option<String> {
     let at = all.iter().position(|c| c.kind_str() == "operator")?;
     let first = text(*all.get(at + 1)?, src);
     if !first.starts_with(|c: char| c.is_ascii_alphabetic()) {
-        return Some(format!("operator{first}"));
+        // (C# 14 `void operator +=(T x)`: the grammar reads `+` and leaves
+        // the `=` as an error)
+        let assigning =
+            all.get(at + 2).is_some_and(|c| c.kind_str() == "ERROR" && text(*c, src).trim() == "=");
+        return Some(format!("operator{first}{}", if assigning { "=" } else { "" }));
     }
     let words: Vec<String> = all[at + 1..]
         .iter()
@@ -488,8 +492,16 @@ pub fn classify<'t, M: LanguageModule + ?Sized>(m: &M, node: Node<'t>, src: &[u8
             }
             let owner = node.by_field("receiver").and_then(|r| receiver_type(r, src));
             let suffix = NAME_SUFFIX.iter().find(|(k, _)| *k == kind).map_or("", |(_, v)| *v);
+            // (C# 14: an operator in an `extension` block is read as a local
+            // function named `operator`, its symbol left as an error)
+            let symbol = (kind == "local_function_statement" && text(name_node, src) == "operator")
+                .then(|| name_node.next_sibling())
+                .flatten()
+                .filter(|e| e.kind_str() == "ERROR")
+                .map(|e| text(e, src).trim().to_string())
+                .unwrap_or_default();
             return Step::Def {
-                name: format!("{}{suffix}", text(name_node, src)),
+                name: format!("{}{symbol}{suffix}", text(name_node, src)),
                 node,
                 descend: node,
                 region_start: None,
