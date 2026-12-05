@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **`docs/open-cases.md`**: every open conformance case (538 of 3533), by
+  language and theme, with the edges each one misses or writes wrongly and a
+  plan per theme; `benchmarks/open_cases.py` writes it from a
+  `conformance.py --json` run.
 - **C routes and requests** (native engine and `routes.py`): in a file that
   includes the framework's header, CivetWeb's `mg_set_request_handler(ctx,
   "/x", handler, data)`, Ulfius's `ulfius_add_endpoint_by_val(&i, "GET",
