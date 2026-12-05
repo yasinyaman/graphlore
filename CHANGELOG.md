@@ -701,6 +701,29 @@ All notable changes to this project are documented here. The format is based on
   `sqlite_sequence`), on goose, datasette and sqlite-utils 2, 2 and 1, every
   one a real `UPDATE`. The engine's version keys the facts cache, so the first
   `update=True` after the upgrade reads every file again.
+- **`graphlore_package_apis`: a JavaScript / TypeScript workspace's own
+  packages are first-party.** The tool had no rule for JS / TS, so a package of
+  the repository imported by its published name was listed as external: in
+  zod's repository `zod` was the first row, 176 of the 235 importing files
+  being under `packages/zod/` itself. The `name` of each `package.json` at or
+  above a JS / TS file of the graph (the root's and each workspace package's)
+  is now the project's own: an import of that name, of a subpath (`zod/v4/core`)
+  or of a scoped name (`@scope/name/sub`) goes to `first_party_skipped`. It
+  counts from any package of the workspace, not only from the package itself,
+  whatever the dependency is written with (`workspace:*`, a version range): it
+  is the project's code either way. One exception keeps a real dependency
+  listed: where the nearest `package.json` that lists the name fetches it from
+  elsewhere (`"zod": "npm:zod@3"`, a tarball's URL, a git host), the import is
+  that package for the files under it; a dependency under another name
+  (`zod3: npm:zod@~3.24.0`) was never affected. A manifest under
+  `node_modules`, the output directory or a vendored directory is not read,
+  and a package with no JS / TS file in the graph is not seen. On zod: `zod`
+  and `@zod/mini` are skipped, `vitest` is the first row, `zod3`, `zod4` and
+  `zod443` are listed as before, and the reply at `limit=1` (47 KB of `zod`'s
+  own names) is 1 KB.
+  `package=` with a first-party name says so (`code: "first_party"`) instead
+  of "No external package". A JS / TS file no longer takes a Python module of
+  the project (a root `utils.py`) as its own `utils`.
 - **`graphlore_package_apis` without `package=` fits the 35,000-character
   reply limit.** A row listed its `symbols` and `qualified_paths` whole,
   whatever `limit` said: 47 KB for `limit=1` in zod's own repository, where

@@ -204,6 +204,7 @@ from .graph import (  # noqa: F401  (re-exported for the tools + tests)
 )
 from .history import _HISTORY_CACHE, History, history  # noqa: F401
 from .imports import (  # noqa: F401  (re-exported for the tools + tests)
+    _JS_EXTS,
     ImportChecker,
     _imports_for_file,
     _js_can_mean,
@@ -7260,6 +7261,13 @@ _PLATFORM_ROOTS = frozenset({
 _SWIFT_TARGET = re.compile(
     r"\.(?:target|executableTarget|library|testTarget)\s*\(\s*name:\s*\"([^\"]+)\"")
 _GEMSPEC_NAME = re.compile(r"\.name\s*=\s*['\"]([\w.-]+)['\"]")
+# The tables of a `package.json` that say what a bare name means to the package.
+_JS_DEPENDENCY_TABLES = (
+    "dependencies", "devDependencies", "peerDependencies", "optionalDependencies")
+# A dependency written so is fetched from elsewhere, whatever name it is given:
+# `"zod": "npm:zod@~3.24.0"`, a tarball's URL, a git host. (`workspace:`,
+# `file:`, `link:` and a plain version range can all be the workspace's own.)
+_JS_FOREIGN_SPEC = ("npm:", "git+", "git:", "github:", "gitlab:", "bitbucket:", "gist:")
 
 
 class _FirstParty:
@@ -7271,7 +7279,16 @@ class _FirstParty:
     would make ``GuzzleHttp\\Promise`` part of guzzle); Rust crate names from
     ``Cargo.toml``; Ruby gemspec names and ``lib/`` entries; Swift targets of
     ``Package.swift`` and ``Sources/`` directories; C/C++ directories that hold
-    headers (``include/cpr``, ``cpr/``).
+    headers (``include/cpr``, ``cpr/``); for JavaScript / TypeScript the ``name``
+    of each ``package.json`` at or above a JS/TS file of the graph (the root's
+    and each workspace package's: ``zod`` for ``zod/v4/core``, whichever package
+    of the workspace imports it). Such a manifest is never read under
+    ``node_modules``, the output directory or a vendored directory, and a
+    package with no JS/TS file in the graph is not seen. One exception keeps a
+    real dependency listed: where the nearest ``package.json`` that lists the
+    name fetches it from elsewhere (``"zod": "npm:zod@3"``, a URL, a git host),
+    the import is that package for the files under it (never for the files of
+    the package of that name itself).
     """
 
     def __init__(self, files: list[str]) -> None:
@@ -7298,6 +7315,20 @@ class _FirstParty:
         self.c_headers: set[str] = set()  # `<hiredis.h>` when hiredis.h is the project's
         self.ruby: set[str] = set()
         self.swift: set[str] = set()
+        self.js: set[str] = set()
+        # directory of a package.json -> (its name, the names it lists as
+        # dependencies: True for one it fetches from elsewhere)
+        self.js_manifests: dict[str, tuple[str, dict[str, bool]]] = {}
+        js_dirs: set[str] = set()
+        for f in files:
+            if not f.lower().endswith(_JS_EXTS):
+                continue
+            d = posixpath.dirname(f)
+            while d not in js_dirs:
+                js_dirs.add(d)
+                d = posixpath.dirname(d)
+        for d in sorted(js_dirs):
+            self._package_json(d)
         for f in files:
             if f.rsplit("/", 1)[-1] in ("Cargo.toml", "Package.swift") or f.endswith(".gemspec"):
                 self._manifest(f)
@@ -7338,10 +7369,60 @@ class _FirstParty:
         else:
             self.ruby.update(_GEMSPEC_NAME.findall(text))
 
+    def _package_json(self, rel_dir: str) -> None:
+        """The ``package.json`` of one directory: its ``name`` is the project's."""
+        if ("node_modules" in rel_dir.split("/") or _in_out_dir(rel_dir)
+                or _vendored_by_path(posixpath.join(rel_dir, "package.json"))):
+            return
+        full = _resolve_in_project(posixpath.join(rel_dir, "package.json"))
+        try:
+            if full is None or not full.is_file():
+                return
+            data = json.loads(full.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, ValueError):
+            return
+        if not isinstance(data, dict):
+            return
+        name = data.get("name")
+        name = name if isinstance(name, str) else ""
+        if name:
+            self.js.add(name)
+        listed: dict[str, bool] = {}
+        for table in _JS_DEPENDENCY_TABLES:
+            deps = data.get(table)
+            if not isinstance(deps, dict):
+                continue
+            for dep, spec in deps.items():
+                foreign = isinstance(spec, str) and (
+                    spec.startswith(_JS_FOREIGN_SPEC) or "://" in spec)
+                listed[dep] = listed.get(dep, False) or foreign
+        self.js_manifests[rel_dir] = (name, listed)
+
+    def _js_internal(self, pkg: str, file: str) -> bool:
+        if pkg not in self.js:
+            return False
+        # Node's order: the package the file is in, by its own name; then the
+        # nearest manifest that lists the name says what it means there
+        d = posixpath.dirname(file)
+        own = True
+        while True:
+            manifest = self.js_manifests.get(d)
+            if manifest is not None:
+                if own and manifest[0] == pkg:
+                    return True
+                own = False
+                if pkg in manifest[1]:
+                    return not manifest[1][pkg]
+            if not d:
+                return True
+            d = posixpath.dirname(d)
+
     def internal(self, pkg: str, file: str) -> bool:
         ext = file[file.rfind("."):].lower() if "." in file else ""
         if ext in _DECLARED_PACKAGE:
             return pkg in self.declared
+        if file.lower().endswith(_JS_EXTS):
+            return self._js_internal(pkg, file)
         if ext == ".rs":
             return pkg in self.crates
         if ext == ".rb":
@@ -7573,16 +7654,22 @@ def graphlore_package_apis(
                  "scope": view.payload()},
                 _with_note(f"{package} — no import of it read from the source "
                            f"({_API_SURFACE_NOTE}).", view))
+        own = next((p for p in sorted(skipped) if p.lower() == package.lower()), None)
+        if match is None and own is not None:
+            return _err(
+                f"'{own}' is the project's own package (first-party): it is left out of "
+                "the external API surface (first_party_skipped).",
+                as_json, code="first_party",
+            )
         if match is None:
             known = ", ".join(sorted(pkg_files)[:30]) or "(none found)"
             return _err(
                 f"No external package '{package}' in the scanned files. Known: {known}",
                 as_json,
             )
-        # A package used everywhere (a framework, the project's own published
-        # name in a workspace) lists hundreds of files per symbol: each list is
-        # cut at `limit`, the file list at ten times that, and the counts say
-        # what was left out.
+        # A package used everywhere (a framework, a test runner) lists hundreds
+        # of files per symbol: each list is cut at `limit`, the file list at ten
+        # times that, and the counts say what was left out.
         wide = max(1, limit) * 10
         cap = max(1, limit)
         every = {s: sorted(fs) for s, fs in sorted(sym_files.get(match, {}).items())}
@@ -7647,10 +7734,10 @@ def graphlore_package_apis(
                 lines.append(f"… {payload['hint']}")
             return payload, _with_note("\n".join(lines), view)
 
-        # Hundreds of symbols, 3 files each, are still a book (zod's own name in
-        # its repository; `java.util` in a Java one): the reply is measured, in
-        # both forms, and cut further until it fits — the file lists first, then
-        # which symbols have one, the file and path lists, the names last.
+        # Hundreds of symbols, 3 files each, are still a book (`java.util` in a
+        # Java repository): the reply is measured, in both forms, and cut
+        # further until it fits — the file lists first, then which symbols have
+        # one, the file and path lists, the names last.
         budget = _APIS_REPLY_CHARS * max(limit, 20) // 20
         floor = max(1, limit)
         knobs = {"cap": cap, "listed": len(by_use), "wide": wide, "named": len(by_use)}

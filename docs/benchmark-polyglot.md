@@ -278,7 +278,9 @@ time.
   saying how many it left out (`qualified_paths_left_out`,
   `symbols_left_out`; `packages_cut`, `truncated` and a `hint` on the reply).
   It is 24 KB as JSON for `limit=1`, 872 of the 1,744 paths listed, and 20 KB
-  at the default `limit`. That `zod` is listed at all is item 2 below.
+  at the default `limit`. And `zod` is no external package there any more: the
+  `name` of a workspace's `package.json` is first-party, so the tool leaves it
+  out.
 - **`TEST-PATH-MISSED`**: swift-argument-parser's
   `Sources/ArgumentParserTestHelpers/`, a library of test helpers no path rule
   names; and zod's `packages/bench/memory/`, where `.describe()` is zod's own
@@ -354,18 +356,12 @@ its macros — is in
 
 1. **Routes in Scala and Swift** (Play, http4s, Akka HTTP; Vapor) and in the
    Kotlin `router { }` DSL: no reader, and the reply says so in `not_read`.
-2. **A JavaScript / TypeScript workspace's own packages are not first-party.**
-   `graphlore_package_apis` leaves the project's own packages out per
-   language, and has no rule for a `package.json` name: in zod's repository
-   `zod` (`packages/zod/package.json`, taken by its neighbours as
-   `workspace:*`) is listed as an external package, 176 of the 235 files that
-   import it being its own.
-3. **Rust test helpers.** Everything inside a `#[cfg(test)]` module is test code,
+2. **Rust test helpers.** Everything inside a `#[cfg(test)]` module is test code,
    so a helper there is listed among a function's direct tests, as in the other
    languages without a naming rule.
-4. **Test code no path or marker names**: a library of test helpers under
+3. **Test code no path or marker names**: a library of test helpers under
    `Sources/` (swift-argument-parser).
-5. **A test its framework finds by base type** is listed as unreferenced
+4. **A test its framework finds by base type** is listed as unreferenced
    (scopt's `object … extends verify.BasicTestSuite`).
 
 ### About the environment the audit ran in
