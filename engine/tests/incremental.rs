@@ -378,3 +378,50 @@ fn what_a_body_returns_is_read_as_a_declaration() {
     assert!(calls_to(&updated, "motor_run"), "app.py calls Motor.run after the update");
     fs::remove_dir_all(&root).unwrap();
 }
+
+/// Which Cargo features are on is read from `Cargo.toml`, not from the Rust
+/// files: changing the `default` list reads the crate's files again, so an
+/// update writes what a full build writes.
+#[test]
+fn a_changed_default_feature_list_reads_the_crate_again() {
+    let root = std::env::temp_dir().join(format!("graphlore-incr-features-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let manifest = |default: &str| {
+        format!("[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[features]\ndefault = [{default}]\nfast = []\n")
+    };
+    write_files(
+        &root,
+        &[
+            ("Cargo.toml", &manifest("\"fast\"")),
+            ("src/lib.rs", "#[cfg(feature = \"fast\")]\npub fn pick() -> i32 {\n    1\n}\n\n#[cfg(not(feature = \"fast\"))]\npub fn pick() -> i32 {\n    2\n}\n\npub fn run() -> i32 {\n    pick()\n}\n"),
+        ],
+    );
+    age(&root);
+    let picked = |g: &Value| -> Vec<String> {
+        let line = |id: &str| {
+            g["nodes"].as_array().unwrap().iter().find(|n| n["id"] == id).unwrap()
+                ["source_location"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        g["links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["relation"] == "calls" && e["target"].as_str().unwrap().contains("pick"))
+            .map(|e| line(e["target"].as_str().unwrap()))
+            .collect()
+    };
+    let (first, _) = build_graph(&opts(&root, false)).unwrap();
+    assert_eq!(picked(&first), ["L2-L4"], "default on: the cfg(feature) pick");
+    fs::write(root.join("Cargo.toml"), manifest("")).unwrap();
+    let (updated, _, full) = update_and_full(&root);
+    assert_eq!(updated, full);
+    assert_eq!(picked(&updated), ["L7-L9"], "default off: the cfg(not(feature)) pick");
+    fs::write(root.join("Cargo.toml"), manifest("\"fast\"")).unwrap();
+    let (updated, _, full) = update_and_full(&root);
+    assert_eq!(updated, full);
+    assert_eq!(picked(&updated), ["L2-L4"]);
+    fs::remove_dir_all(&root).unwrap();
+}

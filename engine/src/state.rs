@@ -285,6 +285,10 @@ pub struct State {
     blocked: Vec<(usize, usize, String)>,
     /// Python `global x` / `nonlocal x`: assignments of `x` are not locals.
     outer: Vec<(usize, String)>,
+    /// Kotlin: where a declaration of `declared` ends, by its `(byte, name)`;
+    /// the name is the local's only after it (a use before the declaration,
+    /// or in its own initializer, is the outer name).
+    after: HashMap<(usize, String), usize>,
     /// An assignment to a bare name declares a local (Python).
     pub assignment_declares: bool,
 }
@@ -352,17 +356,43 @@ impl State {
                 .iter()
                 .any(|w| kind.contains(w))
             };
-            let scope = std::iter::once(&n)
-                .chain(anc.iter().rev())
-                .find(|a| crate::refs::is_scope(a.kind_str()) || of_type(a.kind_str()))
-                .filter(|a| scoped && !hoisted && !of_type(a.kind_str()));
+            // (TS: a namespace's body is the namespace's, whose `const` is a
+            // member: no block of the function around)
+            let chain: Vec<&Node> = std::iter::once(&n).chain(anc.iter().rev()).collect();
+            let ns_body = |i: usize| {
+                chain[i].kind_str() == "statement_block"
+                    && chain
+                        .get(i + 1)
+                        .is_some_and(|p| matches!(p.kind_str(), "internal_module" | "module"))
+            };
+            let scope = (0..chain.len())
+                .find(|&i| {
+                    crate::refs::is_scope(chain[i].kind_str()) || of_type(chain[i].kind_str())
+                })
+                .filter(|&i| scoped && !hoisted && !of_type(chain[i].kind_str()) && !ns_body(i))
+                .map(|i| chain[i]);
+            // (Kotlin: a `val` / `var` is the local's from the end of its
+            // declaration on, its own `variable_declaration` included)
+            let kotlin_end = (lang == Some(Lang::Kotlin))
+                .then(|| {
+                    std::iter::once(n)
+                        .chain((0..2).filter_map(|i| up(anc, i)))
+                        .find(|x| x.kind_str() == "property_declaration")
+                        .map(|x| x.end_byte())
+                })
+                .flatten();
             if let Some(scope) = scope {
                 let (lo, hi) = (scope.start_byte(), scope.end_byte());
+                let lo = kotlin_end.map_or(lo, |e| lo.max(e));
                 let names: Vec<String> =
                     self.declared[had..].iter().map(|(_, name)| name.clone()).collect();
                 self.blocked.extend(names.into_iter().map(|name| (lo, hi, name)));
                 // (its range says where it hides: no local of the whole function)
                 self.declared.truncate(had);
+            } else if let Some(e) = kotlin_end {
+                for (b, name) in &self.declared[had..] {
+                    self.after.insert((*b, name.clone()), e);
+                }
             }
         }
         if k == "infix_expression" && scala_compound(n, src) {
@@ -434,11 +464,21 @@ impl State {
             }
         } else if UPDATES.contains(&k) {
             let t = text(n, src);
-            if t.starts_with("++") || t.starts_with("--") || t.ends_with("++") || t.ends_with("--")
+            // Swift `bump(&count)`: an `inout` argument is written (and read)
+            // by the call ("In-Out Parameters")
+            let inout = k == "prefix_expression"
+                && crate::parse::current() == Some(crate::lang::Lang::Swift)
+                && n.by_field("operation").is_some_and(|o| text(o, src) == "&");
+            if t.starts_with("++")
+                || t.starts_with("--")
+                || t.ends_with("++")
+                || t.ends_with("--")
+                || inout
             {
                 let target = n
                     .by_field("argument")
                     .or_else(|| n.by_field("operand"))
+                    .or_else(|| n.by_field("target").filter(|_| inout))
                     .or_else(|| kids(n).into_iter().next());
                 let mut out = Vec::new();
                 if let Some(t) = target {
@@ -460,6 +500,8 @@ impl State {
         }
         if BARE_KINDS.contains(&k)
             || (k == "type_identifier" && crate::parse::current() == Some(crate::lang::Lang::Rust))
+            // JS `{ helper }`: the value of the name
+            || k == "shorthand_property_identifier"
         {
             // Rust's grammar calls a unit struct used as a value a
             // `type_identifier`; outside a type position it is an ordinary use.
@@ -519,6 +561,11 @@ impl State {
         if go_assigning(n, k, src) {
             return;
         }
+        // Java `try (res)`: an existing variable named, no declaration
+        // (JLS 14.20.3)
+        if k == "resource" && n.by_field("name").is_none() {
+            return;
+        }
         // JS `for ([a, b] of rows)` with no `let` / `const` / `var` assigns
         // names declared elsewhere
         if k == "for_in_statement"
@@ -550,6 +597,15 @@ impl State {
                         || c.kind_str() == "shorthand_property_identifier_pattern"
                     {
                         self.declared.push((n.start_byte(), text(c, src)));
+                    } else if matches!(
+                        c.kind_str(),
+                        "object_assignment_pattern" | "assignment_pattern"
+                    ) {
+                        // (`{ cb = fallback }`: the default is read, not bound)
+                        stack.extend(c.by_field("left").map(|x| (x, depth + 1)));
+                    } else if c.kind_str() == "pair_pattern" {
+                        // (`{ key: name }`: the key names a property)
+                        stack.extend(c.by_field("value").map(|x| (x, depth + 1)));
                     } else if depth < 4 && !MEMBER_KINDS.contains(&c.kind_str()) {
                         stack.extend(kids(c).into_iter().map(|x| (x, depth + 1)));
                     }
@@ -654,6 +710,36 @@ impl State {
         {
             return;
         }
+        // Java `case RED:` in a switch on an enum: the constant of the
+        // selector's enum (JLS 6.5.6.1), whatever a field of that name is;
+        // the resolver falls back to the bare name for a constant expression
+        if pk == "switch_label" && crate::parse::current() == Some(crate::lang::Lang::Java) {
+            let selector = anc
+                .iter()
+                .rev()
+                .find(|a| matches!(a.kind_str(), "switch_expression" | "switch_statement"))
+                .and_then(|sw| sw.by_field("condition"))
+                .map(|c| {
+                    if c.kind_str() == "parenthesized_expression" {
+                        kids(c).into_iter().next().unwrap_or(c)
+                    } else {
+                        c
+                    }
+                })
+                .and_then(|v| {
+                    if v.kind_str() == "identifier" {
+                        Some(vec![bare_name(v, src)])
+                    } else {
+                        member_path(v, src)
+                    }
+                })
+                .filter(|v| !v.iter().any(|s| s == UNKNOWN));
+            if let Some(mut path) = selector {
+                path.push(bare_name(n, src));
+                self.push(n, RefKind::Read, path, "case_label");
+                return;
+            }
+        }
         // (a base named where a type is declared is its base, no value read)
         if pk.contains("heritage")
             || pk.contains("extends")
@@ -681,7 +767,7 @@ impl State {
             || (pk.contains("type") && !typed_default && !array_length)
             || pk.contains("label")
             || pk.contains("decorator")
-            || pk.contains("annotation")
+            || (pk.contains("annotation") && !java_element_value(pk))
             || matches!(pk, "global_statement" | "nonlocal_statement" | "keyed_element")
         {
             return;
@@ -724,15 +810,45 @@ impl State {
         {
             return;
         }
-        if is_write_target(n, anc) {
+        if is_write_target(n, anc) || crate::refs::swift_misparsed_callee(n, anc) {
             return;
+        }
+        // C `(*f)(x)`: the function called through `*` and parentheses
+        if crate::parse::current() == Some(crate::lang::Lang::C) {
+            let mut cur = n;
+            let mut i = 0;
+            while let Some(p) = up(anc, i) {
+                if matches!(p.kind_str(), "parenthesized_expression" | "pointer_expression") {
+                    cur = p;
+                    i += 1;
+                    continue;
+                }
+                if i > 0 && is_callee(p, cur) {
+                    return;
+                }
+                break;
+            }
         }
         let path = vec![bare_name(n, src)];
         if calls_mutator(n, src, anc) {
             self.push(n, RefKind::Write, path.clone(), "mutate");
         }
         // (the object of `a.b` is read on the way to `b`: no value of its own)
-        let ctx = if MEMBER_KINDS.contains(&pk) { "object" } else { "read" };
+        // (Swift `Repo.self`: the name itself is the value)
+        let swift_self = crate::parse::current() == Some(crate::lang::Lang::Swift)
+            && up(anc, 0)
+                .and_then(|p| p.by_field("suffix"))
+                .and_then(|s| s.by_field("suffix"))
+                .is_some_and(|s| text(s, src) == "self");
+        let ctx = if MEMBER_KINDS.contains(&pk) && !swift_self {
+            "object"
+        } else if python_default(n, anc) {
+            // (read where the `def` is written: the resolver looks it up in
+            // the scope around the function)
+            "default"
+        } else {
+            "read"
+        };
         self.push(n, RefKind::Read, path, ctx);
     }
 
@@ -751,12 +867,22 @@ impl State {
         {
             return;
         }
-        if is_callee(p, n) || is_write_target(n, anc) {
+        if is_callee(p, n) || is_write_target(n, anc) || crate::refs::swift_misparsed_callee(n, anc)
+        {
             return;
         }
         if p.kind_str().contains("import")
             || (p.kind_str().contains("type") && !is_typed_default(p, n))
         {
+            return;
+        }
+        // Swift `Repo.self`, `r.self`: the type or value itself is read
+        if crate::parse::current() == Some(crate::lang::Lang::Swift)
+            && path.last().is_some_and(|s| s == "self")
+        {
+            if !is_object(p, n) {
+                self.push(n, RefKind::Read, path[..path.len() - 1].to_vec(), "read");
+            }
             return;
         }
         if is_object(p, n) {
@@ -795,18 +921,31 @@ impl State {
         };
         let outer: HashSet<(usize, String)> =
             at(&self.outer).into_iter().filter_map(|(d, n)| Some((owner(d)?, n))).collect();
-        let mut locals: HashMap<usize, HashSet<String>> = HashMap::new();
-        for (d, name) in at(&self.declared) {
+        // (each name with the first byte it hides from: 0, the whole function)
+        let mut locals: HashMap<usize, HashMap<String, usize>> = HashMap::new();
+        for ((d, name), (b, _)) in at(&self.declared).into_iter().zip(&self.declared) {
             if let Some(f) = owner(d) {
                 if !outer.contains(&(f, name.clone())) {
-                    locals.entry(f).or_default().insert(name);
+                    let from = self.after.get(&(*b, name.clone())).copied().unwrap_or(0);
+                    let e = locals.entry(f).or_default().entry(name).or_insert(from);
+                    *e = (*e).min(from);
                 }
             }
         }
-        let shadowed = |mut d: Option<usize>, name: &str| -> bool {
+        // (Java: a local or anonymous class may inherit a field of the name,
+        // which hides the method's local around it; resolution knows its
+        // bases, so the use is kept for it: JLS 6.4.1)
+        let java = crate::parse::current() == Some(crate::lang::Lang::Java);
+        let shadowed = |mut d: Option<usize>, name: &str, byte: usize| -> bool {
             while let Some(x) = d {
-                if locals.get(&x).is_some_and(|s| s.contains(name)) {
+                if locals.get(&x).and_then(|s| s.get(name)).is_some_and(|&from| from <= byte) {
                     return true;
+                }
+                if java
+                    && defs[x].kind.is_class_like()
+                    && defs[x].parent.is_some_and(|p| defs[p].kind.is_callable())
+                {
+                    return false;
                 }
                 d = defs[x].parent;
             }
@@ -824,6 +963,10 @@ impl State {
                     known.insert(a.as_str());
                 }
                 known.extend(imp.module.rsplit(['.', '/', ':']).next());
+                // (Python `import pkg.m` binds `pkg`)
+                if crate::parse::current() == Some(crate::lang::Lang::Python) {
+                    known.extend(imp.module.split('.').next());
+                }
             }
         }
         let star = imports.iter().any(|i| i.form == crate::facts::ImportForm::Wildcard);
@@ -844,16 +987,28 @@ impl State {
             }
             // a local of the same name hides a variable; `local.field` is the
             // field of the object the local holds, which resolution types
-            if u.path.len() == 1 && shadowed(home, head) {
+            if u.path.len() == 1 && shadowed(home, head, u.byte) {
                 continue;
             }
             // (or the name of a block the use is written in, unless what the
             // block declares by it is a function: `const f = () => …`)
+            // (Java: a local or anonymous class between the block and the use,
+            // as above)
+            let class_between = |lo: usize| {
+                java && defs.iter().any(|d| {
+                    d.kind.is_class_like()
+                        && d.parent.is_some_and(|p| defs[p].kind.is_callable())
+                        && lo <= d.start_byte
+                        && d.start_byte <= u.byte
+                        && u.byte < d.end_byte
+                })
+            };
             if u.path.len() == 1
                 && self.blocked.iter().any(|(lo, hi, n)| {
                     n == head
                         && *lo <= u.byte
                         && u.byte < *hi
+                        && !class_between(*lo)
                         && !defs.iter().any(|d| {
                             d.name == *n
                                 && d.kind.is_callable()
@@ -867,7 +1022,7 @@ impl State {
             // (`ctx.headers` of a parameter or local `ctx`: the member of the
             // object it holds, which resolution types)
             let of_local = u.path.len() > 1
-                && (shadowed(home, head)
+                && (shadowed(home, head, u.byte)
                     || self
                         .blocked
                         .iter()
@@ -910,6 +1065,16 @@ fn bare_name(n: Node, src: &[u8]) -> String {
 }
 
 /// `path_of`, and PHP `self::$total` (whose `$total` `path_of` cannot name).
+/// Java `@Ann(MAX)`, `@Ann(v = MAX)`, `@Ann({A, B})`: an element value is an
+/// expression (JLS 9.7.1), whose names are read.
+fn java_element_value(pk: &str) -> bool {
+    crate::parse::current() == Some(crate::lang::Lang::Java)
+        && matches!(
+            pk,
+            "annotation_argument_list" | "element_value_pair" | "element_value_array_initializer"
+        )
+}
+
 fn member_path(n: Node, src: &[u8]) -> Option<Vec<String>> {
     if n.kind_str() == "scoped_property_access_expression" {
         let mut p = path_of(n.by_field("scope")?, src)?;
@@ -1276,6 +1441,29 @@ fn calls_mutator<'t>(n: Node<'t>, src: &[u8], anc: &[Node<'t>]) -> bool {
         }
         cur = call;
         i += 2;
+    }
+    false
+}
+
+/// `n` is (in) a Python parameter's default value: evaluated when the
+/// `def` runs, in the scope around it (Language Reference 8.7).
+pub(crate) fn python_default(n: Node, anc: &[Node]) -> bool {
+    if crate::parse::current() != Some(crate::lang::Lang::Python) {
+        return false;
+    }
+    let mut child = n;
+    for i in 0..anc.len() {
+        let Some(a) = up(anc, i) else { return false };
+        match a.kind_str() {
+            "default_parameter" | "typed_default_parameter" => {
+                // (a lambda's defaults are read in the function around it,
+                // whose scope the use already has)
+                return a.by_field("value").is_some_and(|v| v.id() == child.id())
+                    && up(anc, i + 1).is_some_and(|l| l.kind_str() == "parameters");
+            }
+            "function_definition" | "lambda" | "class_definition" | "module" => return false,
+            _ => child = a,
+        }
     }
     false
 }

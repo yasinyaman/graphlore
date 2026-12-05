@@ -64,6 +64,7 @@ SOURCES: dict[str, list[tuple[str, list[str], dict[str, str]]]] = {
     "javascript": [
         ("nodejs/node", ["doc/api", "lib/internal/modules"],
          {"modules": "lib/internal/modules/cjs/loader.js", "spec": "doc/api/modules.md"}),
+        ("tc39/ecma262", [], {"spec": "spec.html"}),
     ],
     "python": [
         ("python/cpython", ["Python", "Lib/importlib", "Doc/reference", "Doc/whatsnew", "Grammar"],
@@ -89,10 +90,12 @@ SOURCES: dict[str, list[tuple[str, list[str], dict[str, str]]]] = {
         ("swiftlang/swift", ["lib/Sema", "lib/AST", "include/swift/Basic"],
          {"binder": "lib/AST/UnqualifiedLookup.cpp", "members": "lib/Sema/TypeCheckNameLookup.cpp",
           "modules": "lib/AST/NameLookup.cpp", "versions": "include/swift/Basic/Features.def"}),
+        ("swiftlang/swift-book", ["TSPL.docc/ReferenceManual", "TSPL.docc/LanguageGuide"],
+         {"spec": "TSPL.docc/ReferenceManual/Declarations.md"}),
     ],
     "scala": [
         ("scala/scala3", ["compiler/src/dotty/tools/dotc/typer", "compiler/src/dotty/tools/dotc/config",
-                          "docs/_docs/reference"],
+                          "docs/_docs/reference", "docs/_spec"],
          {"binder": "compiler/src/dotty/tools/dotc/typer/Typer.scala",
           "members": "compiler/src/dotty/tools/dotc/typer/Applications.scala",
           "modules": "compiler/src/dotty/tools/dotc/typer/ImportInfo.scala",
@@ -103,6 +106,7 @@ SOURCES: dict[str, list[tuple[str, list[str], dict[str, str]]]] = {
         ("llvm/llvm-project", ["clang/lib/Sema", "clang/include/clang/Basic"],
          {"binder": "clang/lib/Sema/SemaLookup.cpp", "members": "clang/lib/Sema/SemaOverload.cpp",
           "versions": "clang/include/clang/Basic/LangStandards.def"}),
+        ("cplusplus/draft", ["source"], {"spec": "source/basic.tex"}),
     ],
     "ruby": [
         ("ruby/ruby", ["doc"],
