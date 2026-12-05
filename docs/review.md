@@ -24,8 +24,7 @@ graphlore review --base HEAD~3 --format json --output review.json
   and the definitions' spans are read from the files.
 - The graph must be built at the head commit. When it is missing or older,
   `review` builds it with graphlore's native engine (an update when one
-  exists); `--no-build` refuses instead (exit 2). A graph built by graphify
-  works when it records the head commit (`built_at_commit`).
+  exists); `--no-build` refuses instead (exit 2).
 - `--hops` (default 3) is how far dependents are followed.
 - `--repo` names the repository of a [workspace](workspace.md) whose range it
   is: git reads that repository, the dependents and tests are the whole
@@ -48,7 +47,7 @@ graphlore review --base HEAD~3 --format json --output review.json
 |---|---|
 | Files | `graphlore_diff`'s changeset: added, removed, renamed and structurally modified files. Cosmetic-only files (comments, formatting) are counted and left out |
 | Changed | Each changed line of a source file (`git diff -U0`), blank lines left out, given to the innermost definition around it; a line no definition holds is the file's top level. A definition deleted from a file shows as a change to what held it. Documents and configuration files are listed with the files only |
-| What depends on it | One walk from all changed definitions over the graph's edges plus the ones graphlore resolves from the source, as `graphlore_impact` walks: nearest first, production code before tests, the most connected first; the first 60 rows, the rest counted. Shared state, docstrings and documents (a heading naming the code) are not walked; containment is walked, so the files importing a changed file are reached, but the file or class holding a changed definition is not listed |
+| What depends on it | One walk from all changed definitions over the graph's edges plus the ones a SCIP index of the project adds, as `graphlore_impact` walks: nearest first, production code before tests, the most connected first; the first 60 rows, the rest counted. Shared state, docstrings and documents (a heading naming the code) are not walked; containment is walked, so the files importing a changed file are reached, but the file or class holding a changed definition is not listed |
 | Removed | The definitions the base had and the head has not, by qualified name, read from both commits' sources with the span engine; a rename shows as the old name removed. The first 40, the rest counted |
 | Tests | `graphlore_tests_for` on each changed production function, method or type (the first 40; a variable, constant or field is read, not called, and is not looked up): tests that call it, or call something that calls it; and the ones no test reaches |
 | Import cycles | Cycles between files that pass through a changed file, each with when its imports run (runtime, deferred, type-only) and whether the change `introduced` it |
@@ -76,7 +75,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0          # the base commit's history
-      - uses: yasinyaman/graphlore@v0.8.0
+      - uses: yasinyaman/graphlore@v0.9.0
         with:
           fail-on: cycle,layer    # optional; empty reports only
 ```
@@ -104,7 +103,7 @@ graphlore-review:
   variables:
     GIT_DEPTH: 0
   script:
-    - pip install "graphlore[engine]==0.8.0"
+    - pip install "graphlore==0.9.0"
     - git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
     - graphlore review --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --output review.md --fail-on cycle
   artifacts:

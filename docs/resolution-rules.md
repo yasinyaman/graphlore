@@ -25,7 +25,7 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-11-30 with graphlore-engine 0.5.81: **1532 of 1537 rules hold**
+Measured 2026-12-05 with graphlore-engine 0.5.82: **1543 of 1548 rules hold**
 (the five open ones are C#'s, from the second reading of Roslyn's
 deconstruction and operator binders)
 (356 of the first 406 with 0.5.45). Ten came from the Go type checker and
@@ -54,9 +54,9 @@ properties, enum members, the types of aliases and signatures) and Scala's
 - **The places named** (a specification's section, by its title) were
   written from memory of those documents, not checked against a copy.
 
-No case fails with engine 0.5.46. A case that fails is the engine's open
-defect of this kind; with 0.5.45, 50 did, and they were few rules written in
-many languages. What 0.5.46 closed, by rule:
+A case that fails is the engine's open defect of this kind. None does now;
+with 0.5.45, 50 of the first 406 did, and they were few rules written in many
+languages. What 0.5.46 closed, by rule:
 
 - **A type written in an expression.** A cast used at once: Java and C#
   `((Repo) o).find()`, C# / TypeScript / Kotlin `x as Repo`, Swift
@@ -106,7 +106,9 @@ Each change was measured on the 45 audit repositories as well, by reading
 the edges it added and removed at their source lines; the page on the
 [native engine](native-engine.md#the-rules-themselves) has the numbers.
 Every case has been compiled by its own language
-(`benchmarks/verify_cases.py`: 666 of 666 accepted). The Versions column is
+(`benchmarks/verify_cases.py`; run again on 2026-12-04, 1,057 of 1,057
+accepted in the twelve languages whose compiler was at hand, and the 397 C#
+and 52 Swift cases not compiled again for want of `dotnet` and `swiftc`). The Versions column is
 the oldest version of the language whose compiler accepts the case, where the
 compiler can be asked (`verify_cases.py --min-version`: Java, Kotlin, Scala,
 C#, Swift, C, C++); `all` is the oldest version asked, `–` a language with no
@@ -137,8 +139,10 @@ rust-analyzer, scip-java through javac and scip-ruby):
 python benchmarks/conformance.py --only go,csharp --scip --jobs 4 --baseline benchmarks/results-conformance.json
 ```
 
-Measured 2026-11-27 (engine 0.5.80, scip-go 0.2.10, scip-dotnet 0.2.16, the same with the .NET 8 and the .NET 10 SDK): the engine alone holds 600 of the 715 Go and C# cases, precise mode
-675 — Go 314 of 318, C# 361 of 397. Two the engine holds break, both the
+Measured 2026-11-27 (engine 0.5.80, scip-go 0.2.10, scip-dotnet 0.2.16, the
+same with the .NET 8 and the .NET 10 SDK), and not measured again since: the
+engine alone held 600 of the 715 Go and C# cases then (all 715 with 0.5.82,
+the tables below), precise mode 675 — Go 314 of 318, C# 361 of 397. Two the engine holds break, both the
 indexer's errors (a type parameter's constraint naming one declared after
 it, in scip-go; the more specific of two generic overloads, in scip-dotnet).
 What stays open is mostly what an index does not say: a relation it marks
@@ -149,26 +153,22 @@ pattern or attribute argument writes.
 
 The other five languages with an indexer here lose nothing: TypeScript 60 of
 60, JavaScript 31 of 31, Java 71 of 71, Ruby 37 of 37 in precise mode. Rust
-was 75 of 75 before its sweep; of the 285 cases after it, precise mode holds
-264 and the engine alone 197 (rust-analyzer settles the ones that need a
-type: patterns, operators, `Deref`, aliases). Python holds 52 of 52 with
+was 75 of 75 before its sweep; of the 285 cases after it, precise mode held
+264 and the engine alone 197 (rust-analyzer settled the ones that need a
+type: patterns, operators, `Deref`, aliases; with 0.5.82 the engine alone
+holds all 296 Rust cases). Python holds 52 of 52 with
 scip-python, C 17 of 17 and C++ 46 of 46 with scip-clang, PHP 37 of 37 with
 scip-php, Scala 37 of 37 and Kotlin 55 of 55 through SemanticDB and
-scip-java — 1382 of the 1443 cases of the thirteen languages. Ruby's
-`module-method-is-no-bare-call` holds only there: the engine still guesses a
-module's method by name, because the facts hold no top-level `include`.
+scip-java — 1382 of the 1443 cases the thirteen languages had then (1454
+now). Ruby's `module-method-is-no-bare-call` held only there at the time;
+since engine 0.5.81 a bare Ruby call never guesses a module's method, and the
+engine holds it alone.
 Nine of the Java cases came from what scip-java contradicted on gson
 (overloads told apart by a library type), and the engine follows them.
 `results-conformance-scip.json` holds the state. Swift has no indexer
 ([concepts](concepts.md#what-could-not-be-measured-here)).
 
 ## The rules
-
-
-
-
-
-
 
 ### python (52 of 52)
 
@@ -1305,11 +1305,11 @@ Found by: the specification 39, a compiler 20, comparison 6, the grammar 1, the 
 | an extension written for another type is no member of a value whose declared type cannot be it | `extension-not-for-the-declared-receiver-type` | – | yes |
 | an extension that cannot take the arguments written is not what a call of its name means | `extension-guess-takes-the-arguments` | – | yes |
 
-### rust (285 of 285)
+### rust (296 of 296)
 
 The Rust Reference, 'Names' (name resolution, scopes, paths), 'Method call expressions', 'Field access expressions'.
 
-Found by: the specification 37, a compiler 17, comparison 6, the grammar 2, the language's own tools 15, a sweep of them 208. With the place it was read in the language's own tools: 230.
+Found by: the specification 37, a compiler 28, comparison 6, the grammar 2, the language's own tools 15, a sweep of them 208. With the place it was read in the language's own tools: 241.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -1598,6 +1598,17 @@ Found by: the specification 37, a compiler 17, comparison 6, the grammar 2, the 
 | a name bound in a struct pattern nested in a struct pattern is typed by the field it sits at | `nested-struct-pattern-binding-type` | – | yes |
 | names of a tuple pattern matched against a tuple expression of locals are typed by the operand at their position | `match-on-a-tuple-expression` | – | yes |
 | a function named in a macro's arguments is looked up at the invocation site: the nested `helper` beats the top-level one | `macro-argument-sees-invocation-site` | – | yes |
+| `edition.workspace = true` takes `[workspace.package] edition`: `use b::Glob;` is crate b's Glob, not a crate-relative path of edition 2015 | `edition-inherited-from-the-workspace` | – | yes |
+| edition 2015: `use b::Glob;` whose `b` the crate root does not have is the crate b | `edition-2015-use-of-a-dependency-crate` | –2015 | yes |
+| `use super::*;` in `mod tests` of a file module binds that file's items, private ones too | `super-glob-in-a-file-module` | – | yes |
+| `use super::{helper, Stepper};` in `mod tests` binds the parent's items, an inline module inheriting nothing else | `super-name-in-a-file-module` | – | yes |
+| an enum variant written with no visibility is as visible as its enum: `CaseMode::Smart` from another module | `variant-has-its-enums-visibility` | – | yes |
+| two inline modules of a file each `use` a name the file also imports: each module's own import is the one | `inline-modules-each-import-a-name` | – | yes |
+| a method of `impl Type` written below an `impl Trait for Type` is inherent, callable without the trait in scope | `inherent-impl-below-a-trait-impl` | – | yes |
+| a private item of `flags/mod.rs` is visible in `flags/defs.rs`, a descendant module | `private-item-of-a-parent-file-module` | – | yes |
+| `Error::from(e)` with `impl From<io::Error> for Error`: From is in the prelude, its impl's method is the call | `prelude-trait-method-needs-no-use` | – | yes |
+| `dyn Fn(&DirEntry) -> bool + Send` writes DirEntry and the result type | `trait-object-function-type` | – | yes |
+| `use crate::agent::Agent;` beside `pub fn agent()` in the crate root: a module path's names are modules | `module-path-beside-a-function` | – | yes |
 
 ### swift (52 of 52)
 
@@ -1833,4 +1844,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-1532 of 1537 rules hold
+1543 of 1548 rules hold

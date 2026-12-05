@@ -702,6 +702,7 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
                     elem: None,
                     receiver: None,
                     rust_mut_self: false,
+                    trait_impl: false,
                     anonymous: false,
                     misread: false,
                     block: false,

@@ -212,6 +212,7 @@ from .imports import (  # noqa: F401  (re-exported for the tools + tests)
 )
 from .resolve import (  # noqa: F401  (re-exported for the tools + tests)
     Resolved,
+    _external_uses,
     _resolved,
 )
 from .review import (  # noqa: F401  (re-exported for the tools + tests)
@@ -394,10 +395,9 @@ def _instructions(active: set[str] | frozenset[str] | None = None) -> str:
         "graphlore_tests_for")]
     if node_tools:
         lines.append(
-            f"Node-centric tools ({', '.join(node_tools)}) also read the calls graphlore "
-            "resolves from the source — `mod.func()` through an imported module — which "
-            "graph.json lacks; an empty answer from them means no edge was indexed, not "
-            "that the code has none."
+            f"Node-centric tools ({', '.join(node_tools)}) read the graph's edges, plus "
+            "the ones a SCIP index of the project confirms or adds when it has one; an "
+            "empty answer from them means no edge was indexed, not that the code has none."
         )
     if config.PROJECT_FROM_CLIENT and _has(active, "graphlore_project"):
         lines.append(
@@ -3850,9 +3850,8 @@ def graphlore_neighbors(
 ) -> str:
     """List the direct (1-hop) neighbors of a node, with relations.
 
-    Production code is listed before tests, most connected first. Includes the
-    calls and imports graphlore resolves from the source (a call through an
-    imported module, ``mod.func()``), which graph.json alone does not carry.
+    Production code is listed before tests, most connected first. Reads the
+    graph's edges, plus the ones a SCIP index of the project confirms or adds.
     A hub has more neighbors than fit a reply: past ``limit`` the result says
     how many there are (``total``) and how they split by relation (``counts``).
     Use for: one hop around one symbol. Not for: what a change reaches further
@@ -4442,9 +4441,9 @@ def graphlore_tests_for(
         production caller, or a helper / fixture in the test code (``via``).
       - ``weak``    — no call edge, only a hint: a test file that imports the
         symbol's module, or a test named after it.
-    Reads the graph's edges plus the calls graphlore resolves from the source
-    (``server.func()`` through an imported module — how most test files call the
-    code under test, and what graph.json alone does not carry).
+    Reads the graph's edges (a call through an imported module,
+    ``server.func()``, is one: how most test files call the code under test),
+    plus the ones a SCIP index of the project confirms or adds.
 
     An empty ``direct`` means no call edge was indexed, not that the symbol is
     untested: a call through an object, a fixture or a parametrized id is invisible.
@@ -5223,8 +5222,9 @@ def graphlore_node_details(node: str, as_json: bool = False) -> str:
     fields, constants, resources) and ``shared_with`` the other definitions that
     touch the same state, each with how: the code this one affects, or is
     affected by, without a call between them. For a variable or field it lists
-    its readers and writers instead. Use for: everything known about one node.
-    Not for: its source (use graphlore_fetch).
+    its readers and writers instead. With a SCIP index, ``scip`` is the
+    compiler's signature, documentation and what the node implements. Use for:
+    everything known about one node. Not for: its source (use graphlore_fetch).
 
     Args:
         node: The node: an id, a label or a bare name.
@@ -5276,8 +5276,11 @@ def _node_detail(
     co, co_text = _co_change_of(nodes, edges, _norm_relpath(_node_file(n)))
     if co:
         detail["co_change"] = co
+    precise, precise_text = _scip_of(n)
+    if precise:
+        detail["scip"] = precise
     detail["content_trust"] = _CONTENT_TRUST
-    detail["untrusted_fields"] = ["doc", "extra"]
+    detail["untrusted_fields"] = ["doc", "extra"] + (["scip"] if precise else [])
     loc = f"{detail['file']}:{detail['line']}" if detail["file"] else "(no source location)"
     text = [
         f"{detail['label']} [{detail['type'] or 'node'}]",
@@ -5288,8 +5291,62 @@ def _node_detail(
     ]
     if extra:
         text.append(f"  other    : {', '.join(extra.keys())}")
-    text += state_text + http_text + co_text
+    text += state_text + http_text + co_text + precise_text
     return detail, text
+
+
+_SCIP_DOC_CHARS = 1200
+
+
+def _scip_of(n: dict) -> tuple[dict[str, Any], list[str]]:
+    """What the project's SCIP index says of the node's symbol: its kind, the
+    signature the compiler gives it (inferred types included), its
+    documentation and what it implements. Empty without an index, or when no
+    symbol is defined where the node is."""
+    from . import scip
+
+    index = scip.load()
+    file = _norm_relpath(_node_file(n))
+    if index is None or not file or _is_file_hub_node(n):
+        return {}, []
+    try:
+        line = int(_node_line(n))
+    except (TypeError, ValueError):
+        return {}, []
+    symbol = index.symbol_at(file, line, _bare_name(_node_label(n)))
+    info = index.info.get(symbol) if symbol else None
+    if symbol is None or info is None:
+        return {}, []
+    out: dict[str, Any] = {"symbol": symbol}
+    manager, package, version = scip.package_of(symbol)
+    if package:
+        out["package"] = " ".join(x for x in (manager, package, version) if x)
+    if info.kind:
+        out["kind"] = info.kind
+    signature, doc = info.shown_signature(), info.prose()
+    if signature:
+        out["signature"] = signature
+    if doc:
+        out["documentation"] = doc[:_SCIP_DOC_CHARS]
+        if len(doc) > _SCIP_DOC_CHARS:
+            out["truncated"] = True
+            _cut_hint(out, "The index's documentation is cut; graphlore_fetch reads "
+                           "the source with its comments.")
+    if info.implements:
+        out["implements"] = [scip.descriptor(s) or s for s in info.implements]
+    if file in set(index.stale(config.PROJECT_DIR.resolve())):
+        out["stale"] = True
+    if len(out) == 1:
+        return {}, []
+    body = [x for x in (signature, out.get("documentation", "")) if x]
+    text = ["  SCIP index: " + ", ".join(
+        x for x in (out.get("kind", ""), out.get("package", "")) if x)
+        + (" (the file changed after the index was made)" if out.get("stale") else "")]
+    if body:
+        text.append(_frame_repo_text("\n\n".join(body)))
+    if info.implements:
+        text.append("  implements: " + ", ".join(out["implements"]))
+    return out, text
 
 
 _CO_CHANGE_PARTNERS = 5
@@ -6120,9 +6177,9 @@ def _workspace_freshness(
 def graphlore_freshness(as_json: bool = False) -> str:
     """Check whether graph.json is stale relative to the current git HEAD.
 
-    Prefers the commit graphify recorded the graph was built from
+    Prefers the commit the graph records it was built from
     (``built_at_commit``) over the file mtime — robust across checkouts where
-    mtime is reset — and flags both modified and newly-added (untracked) files.
+    mtime is reset — and flags modified and newly-added (untracked) files.
 
     Returns a ``recommended_action`` (fresh / update / rebuild) with a ``reason``:
     deletions, renames, or a large change set call for a full rebuild, since
@@ -6130,6 +6187,7 @@ def graphlore_freshness(as_json: bool = False) -> str:
     ``built_at_commit`` is recorded but unreachable in this clone (shallow clone,
     gc, rebase or squash), incremental update can't trust its base, so a full
     rebuild is recommended rather than a crash or a misleading "older commit".
+    ``scip`` says whether a SCIP index is behind its sources.
     Use for: whether to trust the graph or rebuild it first. Not for: what
     changed in the code itself (git diff shows that).
     """
@@ -6150,9 +6208,13 @@ def graphlore_freshness(as_json: bool = False) -> str:
         return _workspace_freshness(repos, nodes, graph_mtime, as_json)
     head = _git(["rev-parse", "HEAD"])
     payload: dict[str, Any] = {"graph_exists": True, "git": head is not None}
+    precise, precise_text = _scip_freshness()
+    if precise:
+        payload["scip"] = precise
     if head is None:
         return _fmt(payload, as_json,
-                    "graph.json exists, but this is not a git repo (or git unavailable).")
+                    "graph.json exists, but this is not a git repo (or git unavailable)."
+                    + precise_text)
     r = _repo_freshness(config.PROJECT_DIR, "", head, built_at, nodes, graph_mtime)
     if isinstance(r, str):
         payload["error"] = r
@@ -6206,7 +6268,38 @@ def graphlore_freshness(as_json: bool = False) -> str:
         text = f"Graph is fresh (HEAD {head[:10]}, no structural changes){suffix}."
     else:
         text = f"Graph is STALE: {reason}.\nRecommended: {command}"
-    return _fmt(payload, as_json, text)
+    return _fmt(payload, as_json, text + precise_text)
+
+
+def _scip_freshness() -> tuple[dict[str, Any], str]:
+    """Whether the project's SCIP index is behind its sources: the documents
+    whose file changed after the index file was written (modification times;
+    no git). Empty without an index."""
+    from . import scip
+
+    index = scip.load()
+    if index is None:
+        return {}, ""
+    stale = index.stale(config.PROJECT_DIR.resolve())
+    out: dict[str, Any] = {
+        "source": index.sources, "tools": index.tools, "documents": index.documents,
+        "stale": bool(stale), "stale_files": stale[:_FRESHNESS_LIST_CAP],
+        "stale_file_count": len(stale), "mismatched": index.mismatched,
+    }
+    if index.errors:
+        out["errors"] = index.errors
+    if len(stale) > _FRESHNESS_LIST_CAP:
+        out["truncated"] = True
+        _cut_hint(out, f"The first {_FRESHNESS_LIST_CAP} files; stale_file_count has the "
+                       "real length.")
+    name = ", ".join(index.tools) or "unknown indexer"
+    if not stale:
+        return out, f"\nSCIP index ({name}): {index.documents} document(s), none changed since."
+    return out, (
+        f"\nSCIP index ({name}) is BEHIND: {len(stale)} of its {index.documents} document(s) "
+        "changed after it was made (" + ", ".join(stale[:3])
+        + (f", +{len(stale) - 3} more" if len(stale) > 3 else "")
+        + "). Its answers for those files are of the old source: run the indexer again.")
 
 
 def _diff_records(
@@ -6635,8 +6728,8 @@ def graphlore_cycles(
     if isinstance(graph, str):
         return _err(graph, as_json)
     all_nodes, graph_edges = _nodes_edges(graph)
-    # A cycle that closes through `mod.func()` or `from pkg import mod` is a
-    # cycle: include the calls and imports graphlore resolves from the source.
+    # The edges as a SCIP index of the project confirms or adds them, when it
+    # has one: a cycle that closes through such an edge is a cycle.
     all_edges = _resolved(all_nodes, graph_edges).edges
     view = _scope_view(all_nodes, all_edges, scope, as_json)
     if isinstance(view, str):
@@ -6844,8 +6937,8 @@ def graphlore_unreferenced(
     view = _scope_view(all_nodes, all_edges, scope, as_json)
     if isinstance(view, str):
         return view
-    # References include the calls graphlore resolves from the source: a function
-    # only its tests call, as `server.func()`, is referenced.
+    # References include the edges a SCIP index adds: a function only its tests
+    # call, as `server.func()`, is referenced.
     found = _unreferenced(
         view.nodes, all_nodes, _resolved(all_nodes, all_edges).edges, count_test_references
     )
@@ -7310,6 +7403,100 @@ _API_SURFACE_NOTE = (
 _APIS_REPLY_CHARS = 30_000
 
 
+_PRECISE_SIGNATURE_CHARS = 160
+_PRECISE_USED_BY = 5
+
+
+def _precise_apis(nodes: list[dict], files: set[str], package: str,
+                  limit: int) -> tuple[dict[str, Any] | None, str]:
+    """What the project's SCIP index says of the packages the code uses, for
+    ``graphlore_package_apis``: (None, "") without an index. With no
+    ``package``, each package and version with its symbols counted; with one
+    (a package's name, or the module or import path a symbol is under), its
+    symbols, most used first, each with the definitions that use it."""
+    from . import scip
+
+    found = _external_uses(nodes)
+    if found is None:
+        return None, ""
+    index = scip.load()
+    cap = max(1, limit)
+    tools = ", ".join(found["tools"]) or "unknown indexer"
+    out: dict[str, Any] = {"tools": found["tools"]}
+
+    def in_scope(row: dict[str, Any]) -> int:
+        return sum(n for f, n in row["files"].items() if f in files)
+
+    if not package:
+        rows = []
+        for (manager, name, version), syms in found["packages"].items():
+            uses = {s: in_scope(r) for s, r in syms.items()}
+            used = {s: n for s, n in uses.items() if n}
+            if used:
+                top = sorted(used, key=lambda s: (-used[s], s))[:5]
+                rows.append({"package": name, "manager": manager, "version": version,
+                             "symbols": len(used), "uses": sum(used.values()),
+                             "top": [scip.bare_name(s) for s in top]})
+        rows.sort(key=lambda r: (-r["symbols"], -r["uses"], r["package"], r["version"]))
+        out["packages"] = rows[:cap]
+        out["total"] = len(rows)
+        lines = [f"From the SCIP index ({tools}), by package and version:"]
+        for r in out["packages"]:
+            lines.append(f"  {r['package']} {r['version'] or '(no version)'} — {r['symbols']} "
+                         f"symbol(s), {r['uses']} use(s): {', '.join(r['top'])}")
+        if len(rows) > cap:
+            out["truncated"] = True
+            _cut_hint(out, "Raise limit for the rest of the `total` packages, or pass "
+                           "package= for one.")
+            lines.append(f"  … +{len(rows) - cap} more package(s); raise `limit`.")
+        if not rows:
+            lines.append("  no use of another package's symbol in these files")
+        return out, "\n".join(lines)
+
+    want = package.lower()
+    picked: list[tuple[str, dict[str, Any], str]] = []
+    versions: set[str] = set()
+    for (_manager, name, version), syms in found["packages"].items():
+        whole = name.lower() == want
+        for sym, row in syms.items():
+            module = scip._module_and_rest(scip.descriptor(sym))[0].lower()
+            if whole or module == want or module.startswith((want + "/", want + ".")):
+                if in_scope(row):
+                    picked.append((sym, row, version))
+                    versions.add(f"{name} {version}".strip())
+    picked.sort(key=lambda x: (-in_scope(x[1]), x[0]))
+    labels = _display_labels(nodes)
+    out.update({"package": package, "versions": sorted(versions), "total": len(picked)})
+    symbols = []
+    body = []
+    for sym, row, _version in picked[:cap]:
+        by = sorted((labels.get(i, i) for i, f in row["by"].items() if f in files))
+        info = index.info.get(sym) if index is not None else None
+        sig = " ".join((info.shown_signature() if info else "").split())
+        item: dict[str, Any] = {"symbol": scip.descriptor(sym), "name": scip.bare_name(sym),
+                                "uses": in_scope(row), "used_by": by[:_PRECISE_USED_BY],
+                                "used_by_count": len(by)}
+        if sig:
+            item["signature"] = sig[:_PRECISE_SIGNATURE_CHARS]
+        symbols.append(item)
+        more = f" (+{len(by) - _PRECISE_USED_BY} more)" if len(by) > _PRECISE_USED_BY else ""
+        body.append(f"  {item['symbol']} — {item['uses']} use(s) by "
+                    f"{', '.join(item['used_by']) or 'no definition'}{more}"
+                    + (f"\n      {item['signature']}" if sig else ""))
+    out["symbols"] = symbols
+    head = (f"From the SCIP index ({tools}): {len(picked)} symbol(s) of "
+            f"{', '.join(sorted(versions)) or package}, most used first:")
+    if not picked:
+        return out, f"From the SCIP index ({tools}): no symbol of {package} is used in these files."
+    tail = ""
+    if len(picked) > cap:
+        out["truncated"] = True
+        out["symbols_left_out"] = len(picked) - cap
+        _cut_hint(out, "Raise limit for more symbols, or narrow with scope= (a directory).")
+        tail = f"\n… {out['hint']}"
+    return out, head + "\n" + _frame_repo_text("\n".join(body)) + tail
+
+
 @_tool(annotations=ToolAnnotations(title="External package API surface", read_only_hint=True))
 def graphlore_package_apis(
     package: str = "", limit: int = 20, as_json: bool = False, scope: str = ""
@@ -7324,7 +7511,8 @@ def graphlore_package_apis(
     (``first_party_skipped``). A lower bound: dynamic imports, getattr and
     ``import *`` are invisible; files in a language with no reader are counted in
     ``not_read``. Python is read with ast; the native engine reads every other
-    supported language from the same facts as its code graph.
+    supported language from the same facts as its code graph. With a SCIP index,
+    ``precise`` adds each package's version and, per symbol, who uses it.
 
     Args:
         package: One package in detail (files per symbol). Empty -> all packages.
@@ -7361,8 +7549,28 @@ def graphlore_package_apis(
                 sym_files.setdefault(pkg, {}).setdefault(s, set()).add(f)
             pkg_paths.setdefault(pkg, set()).update(paths.get(pkg, ()))
 
+    precise, precise_text = _precise_apis(nodes, set(files), package, limit)
+
+    def with_precise(payload: dict[str, Any], text: str) -> str:
+        if precise is None:
+            return _fmt(payload, as_json, text)
+        payload["precise"] = precise
+        if precise.get("symbols"):
+            payload["content_trust"] = _CONTENT_TRUST
+            payload["untrusted_fields"] = ["precise.symbols[].signature"]
+        return _fmt(payload, as_json, text + "\n" + precise_text)
+
     if package:
         match = next((p for p in pkg_files if p.lower() == package.lower()), None)
+        if match is None and precise is not None and precise.get("symbols"):
+            # a package only the index names (Go's standard library by its
+            # import path, a version the source never writes)
+            return with_precise(
+                {"package": package, "files": [], "file_count": 0, "symbols": [],
+                 "qualified_paths": [], "symbol_files": {}, "note": _API_SURFACE_NOTE,
+                 "scope": view.payload()},
+                _with_note(f"{package} — no import of it read from the source "
+                           f"({_API_SURFACE_NOTE}).", view))
         if match is None:
             known = ", ".join(sorted(pkg_files)[:30]) or "(none found)"
             return _err(
@@ -7453,7 +7661,7 @@ def graphlore_package_apis(
             if knob is None:
                 break
             knobs[knob] = max(floors[knob], knobs[knob] // 2)
-        return _fmt(payload, as_json, text)
+        return with_precise(payload, text)
 
     ranked = sorted(
         pkg_files,
@@ -7483,8 +7691,8 @@ def graphlore_package_apis(
     _cut_hint(payload, "Raise limit for the rest of the `total` packages, or pass package= "
                        "for one.")
     if not ranked:
-        return _fmt(
-            payload, as_json,
+        return with_precise(
+            payload,
             _with_note(
                 f"No external package use visible in {len(files)} graph file(s) "
                 f"({_API_SURFACE_NOTE})."
@@ -7509,7 +7717,7 @@ def graphlore_package_apis(
         lines.append("first-party (skipped): " + ", ".join(sorted(skipped)))
     if not_read:
         lines.append(_not_read_text(not_read))
-    return _fmt(payload, as_json, _with_note("\n".join(lines), view))
+    return with_precise(payload, _with_note("\n".join(lines), view))
 
 
 def _project_imports_js_server(files: Iterable[str]) -> bool:

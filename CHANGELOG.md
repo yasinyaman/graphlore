@@ -7,6 +7,27 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **A SCIP index says more than what a name is bound to, and graphlore reads
+  it.** Still at read time, never into graph.json, and only when the project
+  has an index:
+  - *Implementations and overrides.* A symbol's `is_implementation`
+    relationships become edges: `dispatches_to` from a declaration to the
+    method written for it, `implements` / `inherits` between types, confirmed
+    where the graph has them and added where it does not
+    (`resolved_edges.precision.implementations`). Go gains the most: its
+    interfaces are satisfied without being named, so the engine writes no
+    dispatch edge there; on chi scip-go's index adds 34 (`Router.Get` to
+    `Mux.Get`) and `graphlore_impact` walks them.
+  - *Packages and versions.* `graphlore_package_apis` adds `precise`: each
+    package the index names with its version, and for one package its symbols,
+    most used first, with the definitions that use each and its signature.
+  - *Signatures and documentation.* `graphlore_node_details` adds `scip`: the
+    symbol's kind, the signature the compiler gives it, its documentation and
+    what it implements.
+  - *A stale index is said.* `graphlore_freshness` adds `scip`: the documents
+    whose file changed after the index was written.
+  `benchmarks/scip_fields.py` counts what each indexer fills; the table is in
+  `docs/concepts.md`.
 - **Go's conversions, generics and iterators, and Ruby's bare calls**
   (native engine 0.5.81): all 318 Go and 37 Ruby conformance cases hold.
   Go conversion arguments are references, package function values win over
@@ -72,8 +93,27 @@ All notable changes to this project are documented here. The format is based on
   a method-group reference is kept only where it names a method.
 
 ### Changed
+- **Edges a SCIP index adds to a field or variable are one per relation.** A
+  definition that both reads and writes it gets a `reads` and a `writes` edge
+  (it had only the first use's), and a use the index itself marks a write is a
+  `writes` edge. `resolved_edges.precision.added` counts the edges, so it is a
+  little higher than before on such projects.
+- **The Action's description fits the GitHub Marketplace** (`action.yml`):
+  115 characters instead of 219, under the Marketplace's 125. `docs/review.md`
+  pins the Action to `v0.9.0`.
+- **The benchmarks run on the native engine's graphs only.**
+  `benchmarks/polyglot.py` builds and reads `graphlore-native/` in each clone
+  (`--engine` takes `native` alone; `--setup` only fetches the pinned
+  commits), no longer counts rejected imports or calls the removed
+  `graphlore_add`, and `benchmarks/results-polyglot.json` is the baseline of
+  both sets, 45 repositories, measured with engine 0.5.82.
+  `benchmarks/multilang.py` takes its six libraries from that same corpus
+  (`--root`, the audit's pinned commits) and measures `graphlore_locate` on
+  the built-in index; it needs neither graphify nor semble.
+  `docs/benchmark.md`, `docs/benchmark-polyglot.md` and the README's
+  benchmark section are written from these runs.
 - **C#'s binding and overload rules are covered end to end** (native engine
-  0.5.81): all 397 C# conformance cases hold. Member lookup now respects static
+  0.5.82): all 397 C# conformance cases hold. Member lookup now respects static
   versus instance receivers, overrides and inaccessible candidates; overloads
   use argument types, passing modes, generic constraints, `params` expanded
   form and null conversion specificity. Generic results are inferred from
@@ -193,7 +233,54 @@ All notable changes to this project are documented here. The format is based on
   `graphlore_routes` reads only the graph's route nodes and does not walk the
   project for legacy route-only files.
 
+### Fixed
+- **Rust graphs no longer regress against the published engine 0.5.81**
+  (native engine 0.5.82). On ripgrep, read against
+  rust-analyzer's SCIP index, precision is back to 99.7% (it had fallen to
+  96.6%) and recall is 87.3% (73.4%; the published wheel gives 85.9%); on
+  ureq recall outside `#[cfg(feature = "…")]` code is level with the wheel.
+  A crate that writes `edition.workspace = true` takes the workspace's
+  edition instead of being read as edition 2015 (which turned `use globset::Glob`
+  into a crate-relative path and sent the name to a namesake in another
+  crate); an edition 2015 `use b::X` whose `b` the crate root lacks is the
+  crate b; `use super::*` and `use super::Thing` in `mod tests` see the
+  parent's items again, private ones included; an enum variant has its
+  enum's visibility; each inline module keeps its own `use` of a name the
+  file also imports; a method of an inherent `impl T` below an
+  `impl Trait for T` is no trait method; a private item is visible in the
+  descendant modules of other files; a trait brought by a glob, a prelude
+  trait (`From`, `Clone`, `Iterator`, …) and the trait of a `dyn Trait` or a
+  bound count as in scope; `dyn Fn(&A) -> B + Send` keeps its types; a module
+  path's names are modules before a function of the name (`use
+  crate::agent::Agent` beside `pub fn agent()`). An import's position is now
+  kept in the facts cache (cache format 12), so an update scopes imports as a
+  full build does. Eleven Rust conformance cases hold the rules.
+- **A SCIP document of a dotfile keeps its dot.** `.prettierrc.js` was read as
+  `prettierrc.js`, a file the project does not have, so its uses were never
+  checked against the source.
+- **A SCIP member is not a namesake outside its type.** A symbol of a type's
+  member with no node of its own (Go's embedded field `util.Base` of `Svc`)
+  was matched to a definition of the name a few lines away (`var Base`), and
+  its uses became edges to that. A node off the symbol's line is the member
+  only when the type holds it.
+- **The server's instructions and tool descriptions no longer promise
+  read-time call resolution.** They said the node-centric tools also read
+  `mod.func()` calls resolved from the source; since that went, they read the
+  graph's edges plus what a SCIP index confirms or adds. The instructions,
+  the descriptions of `graphlore_neighbors` and `graphlore_tests_for`, the
+  skill and the documents (README, concepts, configuration, tools, review)
+  say so, and none still says a graph graphify wrote is read.
+
 ### Removed
+- **Python 3.10 is no longer supported.** graphlore needs Python 3.11 or
+  later (`requires-python = ">=3.11"`); 3.10 reached its end of life in
+  October 2026 and its dependencies no longer get fixes there: filelock, which
+  the `embed` and `semble` extras bring in through huggingface-hub, publishes
+  its security fixes (4.2.1 and later, 17 advisories) for Python 3.11 and up
+  only, so the lockfile kept the unpatched 4.1.0 for 3.10. `uv.lock` now holds
+  the patched 4.2.10 alone, CI runs on 3.11 and 3.12, and `graphlore setup codex`
+  always checks that the TOML it writes parses. The `graphlore-engine` wheel
+  is unchanged (abi3, Python 3.10+).
 - **Roadmap C: graphify compatibility is gone.** Only the native engine's
   `graphlore-out/graph.json` is read; `graphify-out/` and
   `.graphify_labels.json` are no longer discovered or migrated, and the
@@ -206,6 +293,14 @@ All notable changes to this project are documented here. The format is based on
   an import runs, but an edge whose source it cannot match is kept as
   `unclassified`; review and layer replies no longer carry rejected-import
   lists. The unused `GRAPH_REPORT.md` resource fallback was removed too.
+- **The figures measured on graphify's graphs are gone from the documents**:
+  the README's httpx token table, `docs/benchmark.md`'s "Results on httpx"
+  and its comparison with running semble and graphify separately, the
+  before / after counts of `docs/benchmark-polyglot.md`, and the four
+  hand-made report files that carried only those numbers
+  (`docs/benchmark.html`, `docs/benchmark.tr.html`, `docs/benchmark.svg`,
+  `docs/benchmark-multilang.svg`). `docs/native-engine.md` keeps its dated
+  comparison of the two engines.
 
 ## [0.9.0] - 2026-11-29
 

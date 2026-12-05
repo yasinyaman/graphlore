@@ -6144,3 +6144,158 @@ fn csharp_overloads_and_extensions_roslyn_contradicted() {
         &[("App.Use.Trim", "calls", "App.Ext.TrimEnd"), ("App.Use.Sel", "calls", "App.Ext.Select")],
     );
 }
+
+// What rust-analyzer's index of ripgrep and ureq found the source-built engine
+// lacked against the published 0.5.81 (`benchmarks/oracle_scip.py`): each is a
+// case of `benchmarks/conformance.py` (`found_by("compiler")`, after
+// `macro-argument-sees-invocation-site`).
+const RS_GLOB: &str = "pub struct Glob;\nimpl Glob {\n    pub fn new() -> Glob { Glob }\n    pub fn go(&self) -> u8 { 1 }\n}\n";
+const RS_2021: &str = "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+
+#[test]
+fn rust_edition_inherited_from_the_workspace() {
+    let pkg = |n: &str| {
+        format!("[package]\nname = \"{n}\"\nversion = \"0.1.0\"\nedition.workspace = true\n")
+    };
+    let (a, b, c) = (pkg("a"), pkg("b"), pkg("c"));
+    let calls = call_ids("rs-edition-workspace", &[
+        ("Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\", \"c\"]\n\n[workspace.package]\nedition = \"2021\"  # all crates\n"),
+        ("a/Cargo.toml", &a),
+        ("a/src/lib.rs", "use b::Glob;\npub fn run() -> u8 { let g = Glob::new(); g.go() }\n"),
+        ("b/Cargo.toml", &b),
+        ("b/src/lib.rs", RS_GLOB),
+        ("c/Cargo.toml", &c),
+        ("c/src/lib.rs", RS_GLOB),
+    ]);
+    assert!(calls.contains(&("run()".into(), "b_src_lib_glob_new".into())), "{calls:?}");
+    assert!(calls.contains(&("run()".into(), "b_src_lib_glob_go".into())), "{calls:?}");
+    assert!(!calls.iter().any(|(_, t)| t.starts_with("c_src")), "{calls:?}");
+}
+
+#[test]
+fn rust_2015_use_of_a_dependency_crate() {
+    let pkg =
+        |n: &str| format!("[package]\nname = \"{n}\"\nversion = \"0.1.0\"\nedition = \"2015\"\n");
+    let (a, b, c) = (pkg("a"), pkg("b"), pkg("c"));
+    let calls = call_ids(
+        "rs-2015-dependency",
+        &[
+            ("Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\", \"c\"]\n"),
+            ("a/Cargo.toml", &a),
+            (
+                "a/src/lib.rs",
+                "extern crate b;\nuse b::Glob;\npub fn run() -> u8 { Glob::new().go() }\n",
+            ),
+            ("b/Cargo.toml", &b),
+            ("b/src/lib.rs", RS_GLOB),
+            ("c/Cargo.toml", &c),
+            ("c/src/lib.rs", RS_GLOB),
+        ],
+    );
+    assert!(calls.contains(&("run()".into(), "b_src_lib_glob_new".into())), "{calls:?}");
+    assert!(!calls.iter().any(|(_, t)| t.starts_with("c_src")), "{calls:?}");
+}
+
+#[test]
+fn rust_parent_imports_of_a_test_module() {
+    let body = |imports: &str| {
+        format!(
+            "pub struct Stepper;\nimpl Stepper {{ pub fn new() -> Stepper {{ Stepper }} pub fn next(&self) -> u8 {{ 1 }} }}\nfn helper() {{}}\n#[cfg(test)]\nmod tests {{\n    {imports}\n    fn m() {{ helper(); let s = Stepper::new(); s.next(); }}\n}}\n"
+        )
+    };
+    for imports in ["use super::*;", "use super::{helper, Stepper};"] {
+        let src = body(imports);
+        let got = quals(
+            "rs-super-imports",
+            &[("Cargo.toml", RS_2021), ("src/lib.rs", "mod lines;\n"), ("src/lines.rs", &src)],
+        );
+        has(&got, &[("tests.m", "calls", "helper"), ("tests.m", "calls", "Stepper.new")]);
+    }
+}
+
+#[test]
+fn rust_variant_has_its_enums_visibility() {
+    let got = quals("rs-variant-visibility", &[
+        ("Cargo.toml", RS_2021),
+        ("src/lib.rs", "mod low;\nmod defs;\n"),
+        ("src/low.rs", "pub(crate) enum CaseMode { Smart, Sensitive }\n"),
+        ("src/defs.rs", "use crate::low::CaseMode;\npub(crate) fn run() -> CaseMode { CaseMode::Smart }\nfn other() -> CaseMode { CaseMode::Sensitive }\n"),
+    ]);
+    has(&got, &[("other", "references", "CaseMode")]);
+}
+
+#[test]
+fn rust_inline_modules_each_import_a_name() {
+    let got = call_ids("rs-inline-imports", &[
+        ("Cargo.toml", RS_2021),
+        ("src/lib.rs", "mod error;\nmod other;\nmod strip;\n"),
+        ("src/error.rs", "pub struct Error;\nimpl Error { pub fn new() -> Error { Error } }\n"),
+        ("src/other.rs", "pub struct Error;\nimpl Error { pub fn new() -> Error { Error } }\n"),
+        ("src/strip.rs", "use crate::other::Error;\npub fn strip() -> Error { Error::new() }\n#[cfg(test)]\nmod tests {\n    use crate::error::Error;\n    fn roundtrip() -> Error { Error::new() }\n}\n"),
+    ]);
+    assert!(got.contains(&("strip()".into(), "src_other_error_new".into())), "{got:?}");
+    assert!(got.contains(&("roundtrip()".into(), "src_error_error_new".into())), "{got:?}");
+    assert!(!got.contains(&("roundtrip()".into(), "src_other_error_new".into())), "{got:?}");
+}
+
+#[test]
+fn rust_inherent_impl_below_a_trait_impl() {
+    let got = quals("rs-inherent-below-trait", &[
+        ("Cargo.toml", RS_2021),
+        ("src/lib.rs", "pub mod walk;\npub mod run;\n"),
+        ("src/walk.rs", "pub trait Named { fn name(&self) -> u8; }\npub struct WalkBuilder;\nimpl Named for WalkBuilder { fn name(&self) -> u8 { 0 } }\nimpl WalkBuilder {\n    pub fn new() -> WalkBuilder { WalkBuilder }\n    pub fn follow_links(&mut self, _y: bool) -> &mut WalkBuilder { self }\n}\n"),
+        ("src/run.rs", "use crate::walk::WalkBuilder;\npub fn run() { let mut b = WalkBuilder::new(); b.follow_links(true); }\n"),
+    ]);
+    has(&got, &[("run", "calls", "WalkBuilder.new"), ("run", "calls", "WalkBuilder.follow_links")]);
+}
+
+#[test]
+fn rust_private_item_of_a_parent_file_module() {
+    let got = quals(
+        "rs-private-parent-file",
+        &[
+            ("Cargo.toml", RS_2021),
+            ("src/lib.rs", "mod flags;\n"),
+            (
+                "src/flags/mod.rs",
+                "mod defs;\nstruct Flag;\nimpl Flag { fn name_long(&self) -> u8 { 1 } }\n",
+            ),
+            (
+                "src/flags/defs.rs",
+                "use super::Flag;\nfn check(flag: &Flag) -> u8 { flag.name_long() }\n",
+            ),
+        ],
+    );
+    has(&got, &[("check", "calls", "Flag.name_long")]);
+}
+
+#[test]
+fn rust_prelude_trait_method_needs_no_use() {
+    let got = quals("rs-prelude-trait", &[
+        ("Cargo.toml", RS_2021),
+        ("src/lib.rs", "mod error;\nmod walk;\n"),
+        ("src/error.rs", "pub struct Error;\nimpl From<std::io::Error> for Error { fn from(_e: std::io::Error) -> Error { Error } }\n"),
+        ("src/walk.rs", "use crate::error::Error;\npub fn wrap(e: std::io::Error) -> Error { Error::from(e) }\n"),
+    ]);
+    has(&got, &[("wrap", "calls", "Error.from")]);
+}
+
+#[test]
+fn rust_trait_object_function_type() {
+    let got = quals("rs-dyn-fn", &[
+        ("Cargo.toml", RS_2021),
+        ("src/lib.rs", "pub struct DirEntry;\npub enum WalkState { Continue }\npub struct Filter(Box<dyn Fn(&DirEntry) -> bool + Send + Sync + 'static>);\npub type Visitor<'s> = Box<dyn FnMut(&DirEntry) -> WalkState + Send + 's>;\n"),
+    ]);
+    has(&got, &[("Filter", "references", "DirEntry"), ("Visitor", "references", "WalkState")]);
+}
+
+#[test]
+fn rust_module_path_beside_a_function() {
+    let got = quals("rs-module-beside-fn", &[
+        ("Cargo.toml", RS_2021),
+        ("src/lib.rs", "mod agent;\nmod run;\npub use agent::Agent;\npub fn agent() -> Agent { Agent::new() }\n"),
+        ("src/agent.rs", "pub struct Agent;\nimpl Agent { pub fn new() -> Agent { Agent } pub fn shutdown(self) {} }\n"),
+        ("src/run.rs", "use crate::agent::Agent;\npub fn run() { Agent::new().shutdown(); }\n"),
+    ]);
+    has(&got, &[("run", "calls", "Agent.new"), ("run", "calls", "Agent.shutdown")]);
+}
