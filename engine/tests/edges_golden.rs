@@ -9200,11 +9200,11 @@ static int disk_read(void) {
 static struct dev d = { .ops.read = net_read };
 static struct ops all[] = { { disk_read } };
 
-int run(int i, struct inner *p, void *q) {
+int run(int i, struct inner *p, void *q, int (*fp)(void)) {
     struct table {
         int a;
     };
-    int (*fp)(void) = &net_read;
+    fp = &net_read;
     return helper() + RED + table[0] + p->v + items[i].v
         + ((struct item *)q)->v + (*disk_read)() + fp();
 }
@@ -9214,7 +9214,7 @@ int run(int i, struct inner *p, void *q) {
     );
     let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
     for want in [
-        e("src_a_run", "calls", "src_util_helper"),
+        e("src_a_run", "calls", "src_util_c_helper"),
         e("src_a_run", "reads", "src_a_color_red"),
         e("src_a_run", "reads", "src_a_table"),
         e("src_a_run", "reads", "src_a_outer_inner_v"),
