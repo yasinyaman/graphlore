@@ -72,17 +72,93 @@ fn ts_options(p: &Project, rel: &str) -> Option<TsConfig> {
     Some(TsConfig { dir: dir_of(rel).to_string(), base_url, paths, paths_base })
 }
 
-/// The first string of a package.json target: a string, or the first
-/// condition of an object TypeScript reads (`types`, `import`, `node`,
-/// `require`, `default`), or the first of an array.
-fn js_target(v: &serde_json::Value) -> Option<String> {
+/// What a package.json `exports` / `imports` target gives under the
+/// conditions of the importer (Node's PACKAGE_TARGET_RESOLVE).
+enum PkgTarget {
+    /// a path relative to the package (`./x.js`), `*` replaced
+    Path(String),
+    /// `null`: the subpath is excluded
+    Null,
+    /// no condition of an object matched
+    NoMatch,
+    /// a target that is no relative path (`../x`, a bare name)
+    Invalid,
+}
+
+/// `v` under `conds`: an object's keys in the order written (the first that
+/// is `default` or a condition the importer has, read on past one whose
+/// value matches nothing), an array's first valid target.
+fn pkg_target(v: &serde_json::Value, rest: &str, conds: &[&str], depth: usize) -> PkgTarget {
+    if depth > 8 {
+        return PkgTarget::Invalid;
+    }
     match v {
-        serde_json::Value::String(s) => Some(s.clone()),
-        serde_json::Value::Array(a) => a.iter().find_map(js_target),
-        serde_json::Value::Object(o) => ["types", "import", "node", "require", "default"]
-            .iter()
-            .find_map(|k| o.get(*k).and_then(js_target)),
-        _ => None,
+        serde_json::Value::String(s) => {
+            let ok = s.starts_with("./")
+                && !s.split('/').any(|seg| seg == ".." || seg == "node_modules");
+            if ok {
+                PkgTarget::Path(s.replace('*', rest))
+            } else {
+                PkgTarget::Invalid
+            }
+        }
+        serde_json::Value::Null => PkgTarget::Null,
+        serde_json::Value::Array(a) => {
+            let mut last = PkgTarget::Invalid;
+            for t in a {
+                match pkg_target(t, rest, conds, depth + 1) {
+                    PkgTarget::Invalid => continue,
+                    PkgTarget::Null => last = PkgTarget::Null,
+                    other => return other,
+                }
+            }
+            last
+        }
+        serde_json::Value::Object(o) => {
+            for (k, t) in o {
+                if k == "default" || conds.contains(&k.as_str()) {
+                    match pkg_target(t, rest, conds, depth + 1) {
+                        PkgTarget::NoMatch => continue,
+                        other => return other,
+                    }
+                }
+            }
+            PkgTarget::NoMatch
+        }
+        _ => PkgTarget::Invalid,
+    }
+}
+
+/// The conditions a module path is resolved under: `require` or `import`,
+/// then `node`; a TypeScript importer reads `types` too.
+fn js_conditions(p: &Project, f: usize, require: bool) -> Vec<&'static str> {
+    let path = p.files.decl(f).path();
+    let ts = [".ts", ".tsx", ".mts", ".cts"].iter().any(|e| path.ends_with(e));
+    let mut c = Vec::new();
+    if ts {
+        c.push("types");
+    }
+    c.push(if require { "require" } else { "import" });
+    c.push("node");
+    c
+}
+
+/// A package's `exports` (its own value, as written) for `sub` (`.`,
+/// `./x`): the exact key, else the pattern key of the longest prefix; a
+/// value that is no map of subpaths is the map of `.`.
+fn pkg_exports(exports: &serde_json::Value, sub: &str, conds: &[&str]) -> PkgTarget {
+    let subpaths = exports.as_object().filter(|o| o.keys().any(|k| k.starts_with('.')));
+    let Some(o) = subpaths else {
+        return if sub == "." { pkg_target(exports, "", conds, 0) } else { PkgTarget::NoMatch };
+    };
+    let keys: Vec<(String, &serde_json::Value)> = o
+        .iter()
+        .filter(|(k, _)| k.matches('*').count() <= 1)
+        .map(|(k, v)| (k.clone(), v))
+        .collect();
+    match match_pattern(&keys, sub) {
+        Some((v, rest)) => pkg_target(v, &rest, conds, 0),
+        None => PkgTarget::NoMatch,
     }
 }
 
@@ -116,9 +192,11 @@ pub struct ModuleSystems {
     /// a package.json's directory -> its entry files (`types`, `typings`,
     /// `module`, `main`), as written
     js_entries: HashMap<String, Vec<String>>,
-    /// a package.json's directory -> its `imports` (`#x` -> target), the
-    /// deepest directory first
-    js_imports: Vec<(String, Vec<(String, String)>)>,
+    /// a package.json's directory -> its `imports` (`#x` -> target, as
+    /// written), the deepest directory first
+    js_imports: Vec<(String, Vec<(String, serde_json::Value)>)>,
+    /// a package.json's directory -> its `exports`, as written
+    js_exports: HashMap<String, serde_json::Value>,
     // Go
     go_modules: Vec<(String, String)>,
     go_dirs: HashMap<String, Vec<usize>>,
@@ -288,14 +366,17 @@ impl ModuleSystems {
                             m.js_entries.insert(dir.clone(), entries);
                         }
                         if let Some(obj) = v["imports"].as_object() {
-                            let imports: Vec<(String, String)> = obj
+                            let imports: Vec<(String, serde_json::Value)> = obj
                                 .iter()
                                 .filter(|(k, _)| k.starts_with('#'))
-                                .filter_map(|(k, t)| Some((k.clone(), js_target(t)?)))
+                                .map(|(k, t)| (k.clone(), t.clone()))
                                 .collect();
                             if !imports.is_empty() {
                                 m.js_imports.push((dir.clone(), imports));
                             }
+                        }
+                        if !v["exports"].is_null() {
+                            m.js_exports.insert(dir.clone(), v["exports"].clone());
                         }
                     }
                 }
@@ -803,9 +884,24 @@ fn js_file_in(p: &Project, base: &str, depth: usize) -> Option<usize> {
     None
 }
 
+/// A directory as a module (`./m/`): the entry its package.json names,
+/// else its `index`.
+fn js_index(p: &Project, dir: &str) -> Option<usize> {
+    let dir = normalize(dir)?;
+    for e in p.modsys.js_entries.get(dir.as_str()).into_iter().flatten() {
+        if let Some(i) = js_file_in(p, &join(&dir, e), 1) {
+            return Some(i);
+        }
+    }
+    JS_EXTS.iter().find_map(|ext| {
+        let idx = if dir.is_empty() { format!("index{ext}") } else { format!("{dir}/index{ext}") };
+        p.by_path.get(idx.as_str()).copied().filter(|&i| p.family[i] == Some(Family::Ecma))
+    })
+}
+
 /// What a JS / TS module path written in file `f` names.
 pub(super) fn js_spec(p: &Project, f: usize, spec: &str) -> ModRes {
-    js_resolve(p, f, spec)
+    js_resolve(p, f, spec, false)
 }
 
 /// The file a relative JS / TS module path written in file `from` names.
@@ -852,10 +948,16 @@ fn js_ambient_module(p: &Project, spec: &str) -> Option<DefRef> {
     None
 }
 
-fn js_resolve(p: &Project, f: usize, spec: &str) -> ModRes {
+fn js_resolve(p: &Project, f: usize, spec: &str, require: bool) -> ModRes {
     let importer = p.files.decl(f).path().as_str();
     if spec.starts_with('.') {
-        return match js_file(p, &join(dir_of(importer), spec)) {
+        // `./m/`: the directory, never the file `m.js`
+        let at = join(dir_of(importer), spec);
+        let found = match at.strip_suffix('/') {
+            Some(dir) => js_index(p, dir),
+            None => js_file(p, &at),
+        };
+        return match found {
             Some(i) => ModRes::Target(Target::Module(vec![i])),
             None => ModRes::Missing,
         };
@@ -892,9 +994,14 @@ fn js_resolve(p: &Project, f: usize, spec: &str) -> ModRes {
             if !(dir.is_empty() || importer.starts_with(&format!("{dir}/"))) {
                 continue;
             }
-            if let Some((target, rest)) = match_pattern(imports, spec) {
-                if let Some(i) = js_file(p, &join(dir, &target.replace('*', &rest))) {
-                    return ModRes::Target(Target::Module(vec![i]));
+            let conds = js_conditions(p, f, require);
+            let keys: Vec<(String, &serde_json::Value)> =
+                imports.iter().map(|(k, v)| (k.clone(), v)).collect();
+            if let Some((target, rest)) = match_pattern(&keys, spec) {
+                if let PkgTarget::Path(t) = pkg_target(target, &rest, &conds, 0) {
+                    if let Some(i) = js_file(p, &join(dir, &t)) {
+                        return ModRes::Target(Target::Module(vec![i]));
+                    }
                 }
             }
             return ModRes::Missing;
@@ -910,6 +1017,19 @@ fn js_resolve(p: &Project, f: usize, spec: &str) -> ModRes {
     for (name, dir) in packages {
         if *name == root {
             let rest = spec[root.len()..].trim_start_matches('/');
+            // a package with `exports` gives only what they map
+            if let Some(exports) = p.modsys.js_exports.get(dir.as_str()) {
+                let sub = if rest.is_empty() { ".".to_string() } else { format!("./{rest}") };
+                let conds = js_conditions(p, f, require);
+                if let PkgTarget::Path(t) = pkg_exports(exports, &sub, &conds) {
+                    if let Some(i) = js_file(p, &join(dir, &t)) {
+                        return ModRes::Target(Target::Module(vec![i]));
+                    }
+                }
+                // (a path the exports do not give is no file of the
+                // package: what it names is nothing of the project's)
+                return ModRes::Ext(root);
+            }
             let cands: Vec<String> = if rest.is_empty() {
                 ["src/index", "index", "lib/index", "src/main", "main"]
                     .iter()
@@ -1201,7 +1321,7 @@ pub fn resolve_import(p: &Project, fam: Family, f: usize, imp: &ImportFact) -> M
     let importer = p.files.decl(f).path().as_str();
     match fam {
         Family::Python => py_resolve(p, f, &imp.module),
-        Family::Ecma => js_resolve(p, f, &imp.module),
+        Family::Ecma => js_resolve(p, f, &imp.module, imp.require),
         Family::Go => go_resolve(p, f, &imp.module),
         Family::Jvm | Family::CSharp => match ns_target(p, fam, f, &imp.module) {
             Some(t) => ModRes::Target(t),

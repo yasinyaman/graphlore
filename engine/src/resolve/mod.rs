@@ -2305,7 +2305,9 @@ impl<'a> Project<'a> {
                     // (Swift's protocol requirement `var name: T { get }` is
                     // named as its span is, `var name`: it answers to `name`)
                     if let Some(b) = (fam == Some(Family::Swift))
-                        .then(|| d.name.strip_prefix("var ").or_else(|| d.name.strip_prefix("let ")))
+                        .then(|| {
+                            d.name.strip_prefix("var ").or_else(|| d.name.strip_prefix("let "))
+                        })
                         .flatten()
                     {
                         children.entry(par).or_default().entry(b.to_string()).or_default().push(di);
@@ -9007,9 +9009,18 @@ impl<'a> Project<'a> {
         }
         let name = &self.def(m).name;
         let class = self.class_of(m.0, self.def(m).parent)?;
-        self.bases(class)
-            .into_iter()
-            .filter_map(|b| self.class_member(b, name, 4))
+        // (`static find()` beside `find()`: the class's own instance member)
+        let own = self
+            .files
+            .decl(class.0)
+            .defs()
+            .iter()
+            .position(|x| x.parent == Some(class.1) && !x.is_static && &x.name == name)
+            .map(|i| (class.0, i));
+        own.into_iter()
+            .map(Some)
+            .chain(self.bases(class).into_iter().map(|b| self.class_member(b, name, 4)))
+            .flatten()
             .find(|x| !self.def(*x).is_static)
             .map(|x| (Target::Def(x), conf))
     }
@@ -9030,6 +9041,27 @@ impl<'a> Project<'a> {
             }
             named[i] = crate::refs::ELEMENT.to_string();
             return self.resolve_path(f, d, &named, bases);
+        }
+        // JS / TS `o.#secret`: a private name is the member of the class
+        // around the use that declares it, whatever `o` is
+        // (PrivateEnvironment: the innermost class with the name)
+        if self.family[f] == Some(Family::Ecma)
+            && path.len() == 2
+            && path[1].starts_with('#')
+            && path[0] != "self"
+        {
+            let defs = self.files.decl(f).defs();
+            let mut cur = d;
+            while let Some(x) = cur {
+                if defs[x].kind.is_class_like() {
+                    if let Some(i) =
+                        defs.iter().position(|m| m.parent == Some(x) && m.name == path[1])
+                    {
+                        return Some((Target::Def((f, i)), Confidence::Extracted));
+                    }
+                }
+                cur = defs[x].parent;
+            }
         }
         let found = self.resolve_path_inner(f, d, path, bases, false);
         let found = self.ecma_instance_member(f, d, path, found);
@@ -10356,37 +10388,39 @@ impl<'a> Project<'a> {
         // types hands the walk the others (`[&B]`), as a Swift `A & B` does
         let widened: Vec<String>;
         let rest: &[String] = match (fam, head_def, rest.is_empty()) {
-            (Family::Jvm | Family::Swift, None, false) => match self.local_path_in_force(f, d, head) {
-                Some(lp) if lp.iter().any(|s| crate::refs::intersected_type(s).is_some()) => {
-                    widened = lp
-                        .iter()
-                        .filter(|s| crate::refs::intersected_type(s).is_some())
-                        .cloned()
-                        .chain(rest.iter().cloned())
-                        .collect();
-                    &widened
-                }
-                // (`if (h.item is Repo) h.item.find()`: a stable property a
-                // smart cast narrows, read after its name)
-                _ => match rest
-                    .first()
-                    .and_then(|m| self.local_path_in_force(f, d, &format!("{head}.{m}")))
-                {
-                    Some(lp)
-                        if lp.last().is_some_and(|l| l == crate::refs::NARROWED)
-                            && rest.len() >= 2 =>
-                    {
-                        let ty: Vec<String> =
-                            lp.iter().take_while(|p| !p.starts_with('[')).cloned().collect();
-                        widened = std::iter::once(rest[0].clone())
-                            .chain(std::iter::once(format!("[is:{}]", ty.join("."))))
-                            .chain(rest[1..].iter().cloned())
+            (Family::Jvm | Family::Swift, None, false) => {
+                match self.local_path_in_force(f, d, head) {
+                    Some(lp) if lp.iter().any(|s| crate::refs::intersected_type(s).is_some()) => {
+                        widened = lp
+                            .iter()
+                            .filter(|s| crate::refs::intersected_type(s).is_some())
+                            .cloned()
+                            .chain(rest.iter().cloned())
                             .collect();
                         &widened
                     }
-                    _ => rest,
-                },
-            },
+                    // (`if (h.item is Repo) h.item.find()`: a stable property a
+                    // smart cast narrows, read after its name)
+                    _ => match rest
+                        .first()
+                        .and_then(|m| self.local_path_in_force(f, d, &format!("{head}.{m}")))
+                    {
+                        Some(lp)
+                            if lp.last().is_some_and(|l| l == crate::refs::NARROWED)
+                                && rest.len() >= 2 =>
+                        {
+                            let ty: Vec<String> =
+                                lp.iter().take_while(|p| !p.starts_with('[')).cloned().collect();
+                            widened = std::iter::once(rest[0].clone())
+                                .chain(std::iter::once(format!("[is:{}]", ty.join("."))))
+                                .chain(rest[1..].iter().cloned())
+                                .collect();
+                            &widened
+                        }
+                        _ => rest,
+                    },
+                }
+            }
             _ => rest,
         };
         for (i, seg) in rest.iter().enumerate() {
@@ -14811,9 +14845,12 @@ impl<'a> Project<'a> {
         let method = |d: &Def| d.kind.is_callable() && d.kind != DefKind::Constructor;
         // (Python `__helper`: mangled with its class, `_Base__helper`, so a
         // subclass's of the name is another attribute, 6.2.1)
-        let private = self.family[m.0] == Some(Family::Python)
+        let private = (self.family[m.0] == Some(Family::Python)
             && y.name.starts_with("__")
-            && !y.name.ends_with("__");
+            && !y.name.ends_with("__"))
+            // (JS `#hook`: a private name is its class's alone, never
+            // inherited: PrivateEnvironment)
+            || (self.family[m.0] == Some(Family::Ecma) && y.name.starts_with('#'));
         if m == base || private || !method(x) || !method(y) || x.anonymous || y.anonymous {
             return false;
         }
@@ -15970,6 +16007,26 @@ fn resolve_file(
                 let (t, kind) = match made {
                     Some(e) => (e, RefKind::Type),
                     None => (t, r.kind),
+                };
+                // JS `this.find = function () { … }`, then `r.find()`: the
+                // property called is the function its value is
+                let t = if fam == Family::Ecma && kind == RefKind::Call && p.def(t).kind.is_state()
+                {
+                    let (line, end, name) =
+                        (p.def(t).def_line, p.def(t).end_line, p.def(t).name.clone());
+                    p.files
+                        .decl(t.0)
+                        .defs()
+                        .iter()
+                        .position(|d| {
+                            d.kind.is_callable()
+                                && d.def_line == line
+                                && d.end_line == end
+                                && d.name == name
+                        })
+                        .map_or(t, |i| (t.0, i))
+                } else {
+                    t
                 };
                 let Some(id) = p.node_id(t) else { continue };
                 let tk = p.def(t).kind;

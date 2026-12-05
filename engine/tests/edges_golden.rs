@@ -8935,3 +8935,112 @@ func distance(m: Meters) -> Double {
         assert!(!got.contains(&never), "unexpected {never:?}");
     }
 }
+
+#[test]
+fn javascript_scopes_private_names_and_module_privacy() {
+    let got = id_edges(
+        "javascript_scopes_private_names_and_module_privacy",
+        &[
+            (
+                "app/a.js",
+                r##"import { util } from './c.js'
+
+function helper() { return 0 }
+function fallback() { return 0 }
+
+export function caught(job) {
+  try { job() } catch (helper) { helper() }
+  return helper()
+}
+
+export function pattern({ helper }, [other = fallback] = []) {
+  return helper() + other()
+}
+
+export function body(a) {
+  function a() { return 1 }
+  return a()
+}
+
+export function strict(ok) {
+  if (ok) {
+    function helper() { return 2 }
+  }
+  return helper()
+}
+
+export function shorthand() {
+  const api = { helper }
+  return api.helper()
+}
+
+export function defaults(opts) {
+  const { cb = fallback } = opts
+  return cb
+}
+
+export class Repo {
+  #secret() { return 1 }
+  static find() { return 1 }
+  find() { return 2 }
+  run() { return this.find() }
+  static boot() { return Repo.find() }
+  constructor() {
+    this.load = function () { return 3 }
+  }
+  static make() {
+    return class Inner {
+      read(o) { return o.#secret() }
+    }
+  }
+}
+
+export function loaded() {
+  const r = new Repo()
+  return util() + r.load() + quiet()
+}
+"##,
+            ),
+            (
+                "app/b.js",
+                r##"export const x = 1
+
+function quiet() {
+  return 1
+}
+"##,
+            ),
+            (
+                "app/c.js",
+                r##"export function util() {
+  return 2
+}
+"##,
+            ),
+        ],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_a_caught", "calls", "app_a_helper"),
+        e("app_a_body", "calls", "app_a_body_a"),
+        e("app_a_strict", "calls", "app_a_helper"),
+        e("app_a_shorthand", "calls", "app_a_helper"),
+        e("app_a_repo_run", "calls", "app_a_repo_find_2"),
+        e("app_a_repo_boot", "calls", "app_a_repo_find"),
+        e("app_a_repo_make_inner_read", "calls", "app_a_repo_secret"),
+        e("app_a_loaded", "calls", "app_a_repo_constructor_load"),
+        e("app_a_loaded", "calls", "app_c_util"),
+        e("app_a_pattern", "references", "app_a_fallback"),
+        e("app_a_defaults", "references", "app_a_fallback"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_a_pattern", "calls", "app_a_helper"),
+        e("app_a_strict", "calls", "app_a_strict_helper"),
+        e("app_a_repo_run", "calls", "app_a_repo_find"),
+        e("app_a_loaded", "calls", "app_b_quiet"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}

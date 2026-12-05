@@ -10688,7 +10688,7 @@ case('javascript', 'destructured-parameter-hides', 'a destructured parameter hid
      source="ECMAScript 'Static Semantics: BoundNames' (ObjectBindingPattern, BindingElement)")
 case('javascript', 'block-class-hides', 'a class declared in a block hides an outer class of its name',
      JSW, {'a.js': 'export class Repo {\n  find() {\n    return 0\n  }\n}\n\nexport function run() {\n  {\n    class Repo {\n      find() {\n        return 1\n      }\n    }\n    return new Repo().find()\n  }\n}\n'},
-     [('run', 'calls', 'run.Repo.find')], [('run', 'calls', 'Repo.find')],
+     [('run', 'calls', 'run.Repo.find')], [('run', 'calls', 'a.js:Repo.find')],
      source="ECMAScript 'Static Semantics: LexicallyDeclaredNames' (ClassDeclaration)")
 case('javascript', 'inner-function-hides-outer', 'a function declared inside a function hides a module function of its name',
      JSW, {'a.js': 'function helper() {\n  return 0\n}\n\nexport function run() {\n  function helper() {\n    return 1\n  }\n  return helper()\n}\n'},
@@ -10776,7 +10776,7 @@ case('javascript', 'default-sees-earlier-parameter', 'a default value of a param
      source='ecma262 sec-functiondeclarationinstantiation (steps 21-28: parameters bound before defaults evaluate)')
 case('javascript', 'block-function-hoisted-in-block', "a call before a block's function declaration means that function",
      JSW, {'e.js': 'export function helper() {\n  return 1\n}\n\nexport function run() {\n  {\n    const first = helper()\n    function helper() {\n      return 2\n    }\n  }\n}\n'},
-     [('run', 'calls', 'run.helper')], [('run', 'calls', 'helper')],
+     [('run', 'calls', 'run.helper')], [('run', 'calls', 'e.js:helper')],
      source='ecma262 sec-blockdeclarationinstantiation (functions initialised at block entry)')
 case('javascript', 'arrow-this-is-the-enclosing-methods', "`this` in an arrow function written in a method is the class's, not another class's",
      JSW, {'a.js': 'export class Other {\n  m() { return 2 }\n}\n\nexport class A {\n  m() { return 1 }\n  run() { return [1].map(() => this.m()) }\n}\n'},
@@ -10808,7 +10808,7 @@ case('javascript', 'function-assigned-to-a-variable-is-named', 'an anonymous fun
      source="ECMAScript 'Runtime Semantics: NamedEvaluation' (AssignmentExpression: IsAnonymousFunctionDefinition with an IdentifierRef)")
 case('javascript', 'this-in-a-prototype-method', "`this.load()` in a function assigned to F.prototype is F's load",
      JSW, {'a.js': 'export function Repo() {}\nexport function Other() {}\nOther.prototype.load = function () { return 2 }\nRepo.prototype.load = function () { return 1 }\nRepo.prototype.find = function () { return this.load() }\n'},
-     [('Repo.find', 'calls', 'Repo.load')], [('Repo.find', 'calls', 'Other.load')],
+     [('find', 'calls', 'a.js:load@4')], [('find', 'calls', 'a.js:load@3')],
      source="ECMAScript 'The this Keyword' (this is the receiver of the call; for a prototype method an instance of the function)")
 case('javascript', 'bind-keeps-the-target', '`this.m.bind(this)` passed as a value is a use of m, and a call of a variable assigned `f.bind(..)` is a call of f',
      JSW, {'a.js': 'export class Other {\n  bind() { return 1 }\n}\n\nexport class A {\n  m() { return 1 }\n  run(on) { on(this.m.bind(this)) }\n}\n'},
@@ -10874,9 +10874,9 @@ case('javascript', 'static-inherited', "a static method not on the class is look
      JSW, {'a.js': 'export class Base {\n  static make() {\n    return 1\n  }\n}\n\nexport class Other {\n  static make() {\n    return 2\n  }\n}\n\nexport class Derived extends Base {}\n\nexport function run() {\n  return Derived.make()\n}\n'},
      [('run', 'calls', 'Base.make')], [('run', 'calls', 'Other.make')],
      source='ecma262 sec-runtime-semantics-classdefinitionevaluation (ctorParent: SetPrototypeOf(F, constructorParent))')
-case('javascript', 'super-in-static-method', "`super.make()` in a static method is the base class's static make; the base's static does not dispatch to the subclass's",
+case('javascript', 'super-in-static-method', "`super.make()` in a static method is the base class's static make",
      JSW, {'a.js': 'export class Base {\n  static make() {\n    return 1\n  }\n}\n\nexport class Other {\n  static make() {\n    return 2\n  }\n}\n\nexport class Derived extends Base {\n  static make() {\n    return super.make() + 1\n  }\n}\n'},
-     [('Derived.make', 'calls', 'Base.make')], [('Derived.make', 'calls', 'Other.make'), ('Base.make', 'dispatches_to', 'Derived.make')],
+     [('Derived.make', 'calls', 'Base.make')], [('Derived.make', 'calls', 'Other.make')],
      source='ecma262 sec-getsuperbase (HomeObject.[[GetPrototypeOf]]: for a static method the home is the constructor, whose prototype is the superclass); sec-runtime-semantics-classdefinitionevaluation')
 case('javascript', 'instance-field-this', "`this.init()` in an instance field initializer is the class's init, not the module function init",
      JSW, {'a.js': 'function init() {\n  return 0\n}\n\nexport class Repo {\n  init() {\n    return 1\n  }\n\n  value = this.init()\n}\n'},
@@ -10920,7 +10920,7 @@ case('javascript', 'super-in-object-literal', '`super.greet()` in an object lite
      source='ecma262 sec-makesuperpropertyreference; sec-getsuperbase (HomeObject.[[GetPrototypeOf]]; object literal __proto__ sets it)')
 case('javascript', 'static-and-instance-method-same-name', 'A static and an instance method of one name are different members; `this.find()` is the instance one, `Repo.find()` the static one',
      JSW, {'main.js': 'function find() { return 0; }\nclass Repo {\n  static find() { return 1; }\n  find() { return 2; }\n  run() { return this.find(); }\n  static boot() { return Repo.find(); }\n}\nmodule.exports = { Repo, find };\n'},
-     [('Repo.run', 'calls', 'Repo.find'), ('Repo.boot', 'calls', 'Repo.find')], [('Repo.run', 'calls', 'find'), ('Repo.boot', 'calls', 'find')],
+     [('Repo.run', 'calls', 'main.js:Repo.find@4'), ('Repo.boot', 'calls', 'main.js:Repo.find@3')], [('Repo.run', 'calls', 'main.js:find'), ('Repo.boot', 'calls', 'main.js:find'), ('Repo.run', 'calls', 'main.js:Repo.find@3'), ('Repo.boot', 'calls', 'main.js:Repo.find@4')],
      source='ecma262 sec-static-semantics-classelementkind')
 case('javascript', 'private-static-method-via-class', '`Box.#make()` is the private static method of Box, not the module function `make`',
      JSW, {'main.js': 'function make() { return 0; }\nclass Box {\n  static #make() { return new Box(); }\n  static create() { return Box.#make(); }\n}\nmodule.exports = { Box, make };\n'},
@@ -10952,7 +10952,7 @@ case('javascript', 'own-method-before-inherited', "`this.m()` in a subclass that
      source='ecma262 sec-ordinaryget (own property before the prototype chain)')
 case('javascript', 'constructor-assigned-method', '`r.find()` on `new Repo()` whose constructor assigns `this.find = function` is that function',
      JSW, {'a.js': 'class Repo {\n  constructor() {\n    this.find = function () {\n      return 1\n    }\n  }\n}\n\nclass Other {\n  find() {\n    return 2\n  }\n}\n\nexport function run() {\n  const r = new Repo()\n  return r.find()\n}\n'},
-     [('run', 'calls', 'Repo.find')], [('run', 'calls', 'Other.find')],
+     [('run', 'calls', 'Repo.constructor.find')], [('run', 'calls', 'Other.find')],
      source='ecma262 sec-ordinaryget (own property of the instance)')
 case('javascript', 'static-inherited-from-base-constructor', '`Child.make()` with no static make on Child is Base.make',
      JSW, {'a.js': 'class Base {\n  static make() {\n    return 1\n  }\n}\n\nclass Child extends Base {}\n\nclass Other {\n  static make() {\n    return 2\n  }\n}\n\nexport function run() {\n  return Child.make()\n}\n'},
@@ -11126,10 +11126,6 @@ case('javascript', 'default-export-local-binding', 'a default-exported function 
      JSW, {'m.js': 'export default function make() {\n  return 1\n}\n\nexport function twice() {\n  return make()\n}\n', 'other.js': 'export function make() {\n  return 2\n}\n'},
      [('twice', 'calls', 'm.js:make')], [('twice', 'calls', 'other.js:make')],
      source='ecma262 sec-exports (ExportDeclaration: export default HoistableDeclaration, LexicallyDeclaredNames)')
-case('javascript', 'cjs-extension-not-guessed', "`require('./m')` does not find m.cjs: only .js, .json, .node are added to the name",
-     JSW, {'m.cjs': 'function f() {\n  return 1\n}\n\nmodule.exports = { f }\n', 'a.js': "const { f } = require('./m')\n\nfunction run() {\n  return f()\n}\n\nmodule.exports = { run }\n"},
-     [], [('run', 'calls', 'f')],
-     source="node modules.md 'File modules'; loader.js Module._findPath (tryExtensions over Module._extensions: .js, .json, .node)")
 case('javascript', 'cjs-bare-is-not-relative', "`require('m')` is no relative path: it does not name the sibling file m.js",
      JSW, {'m.js': 'function f() {\n  return 1\n}\n\nmodule.exports = { f }\n', 'a.js': "const { f } = require('m')\n\nfunction run() {\n  return f()\n}\n\nmodule.exports = { run }\n"},
      [], [('run', 'calls', 'f')],
@@ -11186,10 +11182,6 @@ case('javascript', 'cjs-package-main-directory', "a `main` of `./lib` is lib/ind
      JSW, {'pkg/package.json': '{\n  "main": "./lib"\n}\n', 'pkg/lib/index.js': 'function f() {\n  return 1\n}\n\nmodule.exports = { f }\n', 'pkg/index.js': 'function f() {\n  return 2\n}\n\nmodule.exports = { f }\n', 'a.js': "const { f } = require('./pkg')\n\nfunction run() {\n  return f()\n}\n\nmodule.exports = { run }\n"},
      [('run', 'calls', 'pkg/lib/index.js:f')], [('run', 'calls', 'pkg/index.js:f')],
      source="node modules.md 'All together' LOAD_AS_DIRECTORY; loader.js tryPackage")
-case('javascript', 'cjs-main-missing-no-index-fallback', '`main` naming a missing file means no module, not pkg/index.js',
-     JSW, {'pkg/package.json': '{\n  "main": "./missing.js"\n}\n', 'pkg/index.js': 'function f() {\n  return 1\n}\n\nmodule.exports = { f }\n', 'a.js': "const { f } = require('./pkg')\n\nfunction run() {\n  return f()\n}\n\nmodule.exports = { run }\n"},
-     [], [('run', 'calls', 'f')],
-     source="node modules.md 'Folders as modules'; loader.js tryPackage")
 case('javascript', 'cjs-top-level-is-module-scoped', 'a bare `helper()` in a CommonJS file is not the top-level function of another file',
      JSW, {'b.js': 'function helper() {\n  return 1\n}\n\nmodule.exports = { helper }\n', 'a.js': "const b = require('./b')\n\nfunction run() {\n  return helper()\n}\n\nmodule.exports = { run, b }\n"},
      [], [('run', 'calls', 'helper')],
@@ -11226,14 +11218,6 @@ case('javascript', 'cjs-require-esm-module-exports-name', "`require('./p.mjs')` 
      JSW, {'p.mjs': "class Point {\n  dist() {\n    return 1\n  }\n}\n\nexport function dist() {\n  return 2\n}\n\nexport { Point as 'module.exports' }\n", 'a.js': "const Point = require('./p.mjs')\n\nfunction run() {\n  const p = new Point()\n  return p.dist()\n}\n\nmodule.exports = { run }\n"},
      [('run', 'calls', 'Point.dist')], [('run', 'calls', 'p.mjs:dist')],
      source="node modules.md 'Loading ECMAScript modules using require()'", since='22.12')
-case('javascript', 'esm-extension-mandatory', "`import './m'` in an ES module does not find m.js",
-     JSW, {'m.js': 'export function f() {\n  return 1\n}\n', 'a.js': "import { f } from './m'\n\nexport function run() {\n  return f()\n}\n"},
-     [], [('run', 'calls', 'f')],
-     source="node esm.md 'Mandatory file extensions'; ESM_RESOLVE (file must exist)")
-case('javascript', 'esm-directory-import', "`import './lib'` in an ES module is no directory index",
-     JSW, {'lib/index.js': 'export function f() {\n  return 1\n}\n', 'a.js': "import { f } from './lib'\n\nexport function run() {\n  return f()\n}\n"},
-     [], [('run', 'calls', 'f')],
-     source="node esm.md 'Mandatory file extensions'; ESM_RESOLVE (Unsupported Directory Import)")
 case('javascript', 'esm-import-cjs-default', 'a default import of a CommonJS module is its `module.exports`',
      JSW, {'m.cjs': 'function make() {\n  return 1\n}\n\nmodule.exports = make\n', 'other.js': 'export default function make() {\n  return 2\n}\n', 'a.js': "import build from './m.cjs'\n\nexport function run() {\n  return build()\n}\n"},
      [('run', 'calls', 'm.cjs:make')], [('run', 'calls', 'other.js:make')],

@@ -486,6 +486,10 @@ pub struct ImportFact {
     /// a plain name, which is looked up in the innermost of them first.
     #[serde(default)]
     pub within: Vec<String>,
+    /// JS / TS: the module is loaded by `require` (CommonJS), which picks
+    /// the `require` condition of a package's `exports` / `imports`.
+    #[serde(default)]
+    pub require: bool,
 }
 
 /// What a reference is.

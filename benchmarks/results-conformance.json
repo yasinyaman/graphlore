@@ -1,6 +1,6 @@
 {
- "passed": 2562,
- "total": 2680,
+ "passed": 2594,
+ "total": 2676,
  "cases": [
   {
    "id": "python/module-function",
@@ -15466,15 +15466,9 @@
   },
   {
    "id": "javascript/var-in-for-head",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "a.js:helper"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "javascript/pattern-binds-the-target",
@@ -15484,27 +15478,15 @@
   },
   {
    "id": "javascript/destructured-parameter-hides",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "a.js:helper"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "javascript/block-class-hides",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "javascript/inner-function-hides-outer",
@@ -15532,26 +15514,14 @@
   },
   {
    "id": "javascript/module-top-level-is-private",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "b.js:helper"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "javascript/body-function-hides-parameter",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "run.a"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -15580,21 +15550,9 @@
   },
   {
    "id": "javascript/strict-block-function-is-block-scoped",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "a.js:helper"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "run.helper"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "javascript/block-lexical-ends-with-block",
@@ -15610,15 +15568,9 @@
   },
   {
    "id": "javascript/catch-parameter-scope",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "inside",
-     "calls",
-     "a.js:helper"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "javascript/for-let-scope-is-the-loop",
@@ -15682,15 +15634,9 @@
   },
   {
    "id": "javascript/block-function-hoisted-in-block",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "helper"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "javascript/arrow-this-is-the-enclosing-methods",
@@ -15736,14 +15682,8 @@
   },
   {
    "id": "javascript/this-in-a-prototype-method",
-   "ok": false,
-   "missing": [
-    [
-     "Repo.find",
-     "calls",
-     "Repo.load"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -15867,27 +15807,15 @@
   },
   {
    "id": "javascript/private-name-in-nested-class",
-   "ok": false,
-   "missing": [
-    [
-     "Outer.make.Inner.read",
-     "calls",
-     "Outer.#secret"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "javascript/private-name-not-inherited",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Base.#hook",
-     "dispatches_to",
-     "Derived.#hook"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "javascript/static-inherited",
@@ -15897,15 +15825,9 @@
   },
   {
    "id": "javascript/super-in-static-method",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Base.make",
-     "dispatches_to",
-     "Derived.make"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "javascript/instance-field-this",
@@ -15987,21 +15909,9 @@
   },
   {
    "id": "javascript/static-and-instance-method-same-name",
-   "ok": false,
-   "missing": [
-    [
-     "Repo.run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Repo.boot",
-     "calls",
-     "find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "javascript/private-static-method-via-class",
@@ -16053,14 +15963,8 @@
   },
   {
    "id": "javascript/constructor-assigned-method",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -16077,26 +15981,14 @@
   },
   {
    "id": "javascript/shorthand-property-is-a-use",
-   "ok": false,
-   "missing": [
-    [
-     "make",
-     "references",
-     "helper"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "javascript/shorthand-member-call",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "helper"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -16179,14 +16071,8 @@
   },
   {
    "id": "javascript/pattern-default-is-a-use",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "references",
-     "fallback"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -16406,18 +16292,6 @@
    "unwanted": []
   },
   {
-   "id": "javascript/cjs-extension-not-guessed",
-   "ok": false,
-   "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "f"
-    ]
-   ]
-  },
-  {
    "id": "javascript/cjs-bare-is-not-relative",
    "ok": true,
    "missing": [],
@@ -16431,128 +16305,56 @@
   },
   {
    "id": "javascript/cjs-trailing-slash-directory",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "m/index.js:f"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "m.js:f"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "javascript/cjs-package-imports-conditions",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/cjs.js:f"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/esm.mjs:f"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "javascript/cjs-exports-require-condition",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/cjs.js:f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "javascript/esm-exports-import-condition",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/esm.mjs:f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "javascript/cjs-exports-condition-order",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/other.js:f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "javascript/cjs-exports-over-main",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/new.js:f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "javascript/cjs-exports-encapsulate",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "src/internal.js:f"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "javascript/cjs-exports-pattern",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/features/x.js:f"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "features/x.js:f"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "javascript/cjs-exports-longest-pattern",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "src/special/x.js:f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -16572,18 +16374,6 @@
    "ok": true,
    "missing": [],
    "unwanted": []
-  },
-  {
-   "id": "javascript/cjs-main-missing-no-index-fallback",
-   "ok": false,
-   "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "f"
-    ]
-   ]
   },
   {
    "id": "javascript/cjs-top-level-is-module-scoped",
@@ -16664,30 +16454,6 @@
    "unwanted": []
   },
   {
-   "id": "javascript/esm-extension-mandatory",
-   "ok": false,
-   "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "f"
-    ]
-   ]
-  },
-  {
-   "id": "javascript/esm-directory-import",
-   "ok": false,
-   "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "f"
-    ]
-   ]
-  },
-  {
    "id": "javascript/esm-import-cjs-default",
    "ok": true,
    "missing": [],
@@ -16731,26 +16497,14 @@
   },
   {
    "id": "javascript/exports-null-target-excludes-subpath",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run2",
-     "calls",
-     "src/feat/private/a.js:go"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "javascript/exports-exact-key-beats-pattern",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "exact/one.js:go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -16821,60 +16575,26 @@
   },
   {
    "id": "javascript/pkg-exports-conditions-import-require",
-   "ok": false,
-   "missing": [
-    [
-     "runModule",
-     "calls",
-     "index-module.js:f"
-    ],
-    [
-     "runRequire",
-     "calls",
-     "index-require.cjs:f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "javascript/pkg-exports-condition-order",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "node.js:f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "javascript/pkg-exports-nested-conditions",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "feature-node.mjs:f"
-    ],
-    [
-     "runRequire",
-     "calls",
-     "feature-node.cjs:f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "javascript/pkg-exports-nested-fallthrough",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "default.js:f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {

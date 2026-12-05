@@ -25,10 +25,10 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-05 with graphlore-engine 0.5.82: **2455 of 2511 rules hold**
-(356 of the first 406 with 0.5.45); the 56 that do not are Swift's, the open
-cases of its sweep (The Swift Programming Language and the compiler's lookup
-read section by section). Ten came from the Go type checker and
+Measured 2026-12-05 with graphlore-engine 0.5.82: **2594 of 2676 rules hold**
+(356 of the first 406 with 0.5.45); the 82 that do not are the open cases of
+two sweeps (a language's specification and its compiler read section by
+section): 56 of Swift's and 26 of JavaScript's. Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
 compilers' own test suites ([native-engine.md](native-engine.md#the-compiler-as-the-judge)):
@@ -351,11 +351,11 @@ Found by: the specification 36, a compiler 7, comparison 0, the grammar 1, the l
 | the class named by a dotted class pattern is the class of the imported module, not a same-named class elsewhere | `python-class-pattern-dotted-class` | 3.10– | yes |
 | the call after `yield from` is bound by the ordinary name resolution: the imported function | `python-yield-from-call-binds-import` | – | yes |
 
-### javascript (31 of 31)
+### javascript (170 of 196)
 
 ECMAScript Language Specification, 'Executable Code and Execution Contexts' (scopes), 'Modules'.
 
-Found by: the specification 29, a compiler 0, comparison 0, the grammar 0, the language's own tools 2. With the place it was read in the language's own tools: 2.
+Found by: the specification 29, a compiler 0, comparison 0, the grammar 0, the language's own tools 2, a sweep of them 165. With the place it was read in the language's own tools: 167.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -390,6 +390,171 @@ Found by: the specification 29, a compiler 0, comparison 0, the grammar 0, the l
 | a local assigned `new C()` keeps its type in a nested callback | `for-of-new` | – | yes |
 | a `var` declared in a block is a name of the whole function | `var-is-the-functions` | – | yes |
 | the name of a function expression is a name of its own body only | `named-function-expression` | – | yes |
+| a `var` in a for-of head is a name of the whole function | `var-in-for-head` | – | yes |
+| `const { make: helper } = f` binds helper (hiding an outer helper) and not make | `pattern-binds-the-target` | – | yes |
+| a destructured parameter hides an outer function of its name | `destructured-parameter-hides` | – | yes |
+| a class declared in a block hides an outer class of its name | `block-class-hides` | – | yes |
+| a function declared inside a function hides a module function of its name | `inner-function-hides-outer` | – | yes |
+| `this` in an arrow function is the method's, in a nested plain function it is not the class | `this-in-plain-function` | – | **no**: has Repo.other.inner -calls-> Repo.helper |
+| a top-level function or const of a script (no import / export) is a name in every other script; a module's export is not | `script-top-level-is-global` | – | yes |
+| a module's top-level function is no name of a module that does not import it | `module-top-level-is-private` | – | yes |
+| a function declaration in the body is the name of a parameter of the same name | `body-function-hides-parameter` | – | yes |
+| a default value is resolved before the body's declarations: it sees the outer function, not the body's | `parameter-default-skips-body` | – | **no**: no run -calls-> a.js:helper has run -calls-> run.helper |
+| a top-level class of a script is a name in another script, a module's class is not | `script-class-is-global` | – | yes |
+| in strict code (a module) a function declared in a block is not a name after the block | `strict-block-function-is-block-scoped` | – | yes |
+| a const of a block is no name after the block | `block-lexical-ends-with-block` | – | yes |
+| a call before a `const` of its name in the same block is the const, not the outer function | `let-binds-from-block-start` | – | yes |
+| a catch parameter hides an outer function inside the catch block only | `catch-parameter-scope` | – | yes |
+| a `let` of a for head hides an outer function in the loop only | `for-let-scope-is-the-loop` | – | yes |
+| a `const` of a for-of head hides an outer function in the loop only | `for-of-let-scope-is-the-loop` | – | yes |
+| a `const` in one case clause is a name of another clause and hides an outer function there | `switch-case-block-is-one-scope` | – | yes |
+| a label named like a function does not hide it | `label-is-no-value-name` | – | yes |
+| in sloppy code a function declared in a block is a name of the whole function (Annex B) | `sloppy-block-function-is-var-too` | – | yes |
+| in sloppy code `if (c) function f() {}` declares f for the code after it | `if-function-declaration` | – | yes |
+| `tag: function f() {}` declares f in the enclosing function (sloppy code) | `labelled-function-declaration` | – | yes |
+| a method's name is no binding in scope: a bare call of that name in its body is the outer function | `method-name-binds-nothing` | – | yes |
+| a var of a class static block is a name of the block only, a method beside it calls the outer function | `static-block-var-is-its-own` | – | yes |
+| a default value of a parameter means an earlier parameter, which hides the outer function of its name | `default-sees-earlier-parameter` | – | yes |
+| a call before a block's function declaration means that function | `block-function-hoisted-in-block` | – | yes |
+| `this` in an arrow function written in a method is the class's, not another class's | `arrow-this-is-the-enclosing-methods` | – | yes |
+| `super.m()` in an arrow function inside a method is the base class's m | `arrow-super-is-the-enclosing-methods` | – | yes |
+| an arrow function's parameter hides an outer function of its name | `arrow-parameter-hides-function` | – | yes |
+| `super.make()` in a static method is the base class's static method | `static-super-is-the-base-static` | – | yes |
+| a read of a property is a use of the class's getter of that name | `getter-is-what-a-read-names` | – | yes |
+| a generator method and an async method called through `this` are the class's methods | `generator-and-async-methods-are-methods` | – | yes |
+| an anonymous function assigned to an existing variable is a function of that name | `function-assigned-to-a-variable-is-named` | – | yes |
+| `this.load()` in a function assigned to F.prototype is F's load | `this-in-a-prototype-method` | – | yes |
+| `this.m.bind(this)` passed as a value is a use of m, and a call of a variable assigned `f.bind(..)` is a call of f | `bind-keeps-the-target` | – | **no**: no A.run -indirect_call-> A.m |
+| calling `g` where `g = helper.bind(...)` is a call of helper | `bound-variable-is-the-target` | – | **no**: no run -calls-> helper |
+| `helper.call(obj)` / `helper.apply(obj, [..])` are calls of helper, `Parent.call(this)` a call of Parent | `call-and-apply-call-the-function` | – | **no**: no run -calls-> helper; Child -calls-> Parent |
+| A default parameter expression does not see a var declared in the function body: helper() there is the outer function. | `js-default-parameter-skips-body-var` | – | yes |
+| { run: () => this.run() } written in a class method: this is the class instance, so this.run() is Widget.run, not the literal's run. | `js-arrow-in-object-literal-keeps-outer-this` | – | **no**: no Widget.build -calls-> Widget.run |
+| const h = function inner(n){ inner(n-1) } recurses into itself; g() outside a function expression named g is the outer g. | `js-function-expression-name-is-itself` | – | yes |
+| Base.prototype.init.call(this) inside Child.prototype.init is a call of Base.init. | `js-prototype-method-call-calls-base-method` | – | **no**: no Child.init -calls-> Base.init |
+| this.name = v in a class with set name writes through that class's setter, not the same-named setter of another class. | `js-setter-is-assignment-target` | – | **no**: no A.rename -writes-> A.name |
+| the name of a class expression is a name of its own body only: inside it `Repo` is that class, not the imported one | `class-expression-inner-name` | – | yes |
+| `class A extends lib.Base` (a namespace import's member) makes Base the base class: `this.m()` is Base's m | `heritage-member-expression` | – | yes |
+| `this.#count = 1` writes the private field `#count`, not the public field `count` beside it | `private-name-not-public` | – | yes |
+| a static method is not a member of the class's instances: `r.find()` on `new Repo()` is no call of `static find` | `static-not-on-instance` | – | yes |
+| `this.#secret()` is the `#secret` of the class whose body it is written in | `private-method-lexical` | – | yes |
+| `o.#secret()` in a class nested in Outer is Outer's `#secret`, a private name of an enclosing class body | `private-name-in-nested-class` | – | yes |
+| a subclass's `#hook` does not override the base's: the base's `this.#hook()` is the base's method | `private-name-not-inherited` | – | yes |
+| a static method not on the class is looked up on its base class: `Derived.make()` is Base's static make | `static-inherited` | – | yes |
+| `super.make()` in a static method is the base class's static make | `super-in-static-method` | – | yes |
+| `this.init()` in an instance field initializer is the class's init, not the module function init | `instance-field-this` | – | yes |
+| `this.make()` in a static field initializer is the class's static make, not the module function make | `static-field-this` | – | yes |
+| `super.m()` in a field initializer is the base class's m | `super-in-field-initializer` | – | yes |
+| a `const` declared in a static block is local to it: the block's `helper()` is that const, and a method's `helper()` is the module function | `static-block-const-not-leaking` | – | **no**: has Cfg -calls-> helper |
+| a function declared in a static block is the block's own: `loc()` there is not the module's loc | `static-block-function-local` | – | **no**: has Cfg -calls-> a.js:loc |
+| `this.#value` reads the `#value` accessor of its own class, not another class's same-named one | `private-accessor` | – | yes |
+| `super.m()` is looked up on the base chain: the grandparent's m when the direct base has none | `super-through-chain` | – | yes |
+| `super(1)` in a derived constructor calls the base class's constructor | `super-call-constructor` | – | yes |
+| `super.m()` in an arrow function inside a method is the base class's m (GetThisEnvironment skips arrows) | `super-in-arrow` | – | yes |
+| `super.greet()` in an object literal method is the greet of the object its `__proto__` names | `super-in-object-literal` | – | **no**: no a.js:greet -calls-> base.js:greet |
+| A static and an instance method of one name are different members; `this.find()` is the instance one, `Repo.find()` the static one | `static-and-instance-method-same-name` | – | yes |
+| `Box.#make()` is the private static method of Box, not the module function `make` | `private-static-method-via-class` | – | yes |
+| `this.go()` in Leaf finds Mid.go, the nearest definition up the chain, not Base.go | `inherited-nearest-override-wins` | – | yes |
+| `class Leaf extends mixin(Base)` calls `mixin` (the function in scope), not another function | `extends-call-expression-calls-the-function` | – | **no**: no main.js -calls-> mixin |
+| `r['find']()` is Repo.find, the same member `r.find()` names | `bracket-literal-key` | – | yes |
+| `this.#m()` is the `#m` of the class that writes it, not another class's `#m` | `private-name-is-the-class-own` | – | yes |
+| `this.size` where the class declares `get size()` is a use of that accessor, not of another class's | `getter-through-this` | – | yes |
+| `this.m()` in a subclass that overrides m is the subclass's m, not the base's | `own-method-before-inherited` | – | yes |
+| `r.find()` on `new Repo()` whose constructor assigns `this.find = function` is that function | `constructor-assigned-method` | – | yes |
+| `Child.make()` with no static make on Child is Base.make | `static-inherited-from-base-constructor` | – | yes |
+| `this.helper()` in a static method is the class's static helper, not the module function helper | `static-this-is-the-class` | – | yes |
+| `{ helper }` in an object literal is a use of the function helper, not of another function | `shorthand-property-is-a-use` | – | yes |
+| `api.helper()` for `const api = { helper }` calls the function helper | `shorthand-member-call` | – | yes |
+| `this.size` in a literal's method reads the literal's `get size()` | `object-literal-getter-this` | – | **no**: no api.run -references-> api.size |
+| `child.find()` for `{ __proto__: base }` is base's find, not another object's find | `proto-key-sets-prototype` | – | **no**: no run -calls-> base.js:find |
+| `new m.Repo()` constructs the Repo exported by m | `new-through-namespace` | – | yes |
+| `super()` in a derived constructor is the base class's constructor, not another class's | `super-call-is-base-constructor` | – | yes |
+| tag`x` calls the function tag | `tagged-template-calls-the-tag` | – | yes |
+| `helper?.()` is a call of helper; `x?.find()` is the typed local's find | `optional-call-of-a-function` | – | yes |
+| `count = ...` writes the module variable; a local `let count` in another function is its own | `assignment-writes-the-bound-variable` | – | yes |
+| `api.load()` calls the function assigned to `api.load` | `member-assigned-function` | – | yes |
+| `[first] = xs` writes the module variable first; a local `first` in another function is its own | `destructuring-assignment-writes` | – | yes |
+| `const { helper } = make()` makes helper a local: `helper()` is not the module function | `destructured-name-hides-outer` | – | yes |
+| `const { other: helper } = make()` declares helper (not other) | `destructured-rename-hides-outer` | – | yes |
+| `const { cb = fallback } = opts` is a use of the function fallback | `pattern-default-is-a-use` | – | yes |
+| `const { make } = Repo; make()` calls Repo.make, not Other.make | `destructured-static-member` | – | **no**: no run -calls-> Repo.make |
+| `const { find } = new Repo(); find()` calls Repo.find, not Other.find | `destructured-instance-member` | – | **no**: no run -calls-> Repo.find |
+| `count++` reads and writes the module variable; a local count in another function is its own | `update-reads-and-writes` | – | yes |
+| `typeof helper` is a use of the function helper in scope | `typeof-is-a-use` | – | yes |
+| `o.find()` for `o = Object.create(proto)` is proto's find, not another object's find | `object-create-prototype` | – | **no**: no run -calls-> proto.js:find |
+| A computed key in a destructuring declaration is an expression whose calls are uses | `js-pattern-computed-key-is-a-use` | – | yes |
+| a top-level function of a module (a file that exports) is no global: a bare `log()` in a script is the script's global `log` | `module-top-level-is-not-global` | – | yes |
+| an import written after a function still binds the name that function uses | `imports-are-hoisted` | – | yes |
+| a non-exported function of one module is not what another module's imported name of the same spelling means | `non-exported-function-is-no-name-elsewhere` | – | yes |
+| a default import is the default export (`export default make`), not m's named export spelled like the local name | `export-default-names-a-binding` | – | yes |
+| `import { default as build }` is the default export (here written `export { make as default }`), not another export of m | `import-default-by-name` | – | yes |
+| `export { internal as f }` makes the importers' f the function `internal`, not the module's own non-exported `f` | `export-renames-a-local` | – | yes |
+| `export default make` is the function make; the importer's local name is its own | `export-default-identifier` | – | yes |
+| an imported binding exported with `export { inner as f }` is the original module's function | `import-then-export-passes-on` | – | yes |
+| a namespace import re-exported by name keeps being that module's namespace | `export-a-namespace-import` | – | yes |
+| a read of an imported `count` is a read of the exporting module's variable | `live-binding-read` | – | yes |
+| `export * from './m.js'` brings m's named exports but not m's default; the default is the one the index exports explicitly | `export-star-leaves-default-out` | – | **no**: no run -calls-> b.js:make has run -calls-> m.js:make |
+| two modules that `export *` each other still give an importer the function one of them declares | `export-star-cycle` | – | yes |
+| a name that two `export *` both bring from the same module resolves to that module's binding | `export-star-same-binding-twice` | – | yes |
+| `ns.f` of a namespace import is the f the module star-exports, not the module's own non-exported f | `namespace-sees-star-not-local` | – | **no**: no run -calls-> x.js:f has run -calls-> index.js:f |
+| `ns.f` where two `export *` give different f is no use of either f | `ambiguous-star-name-is-not-in-the-namespace` | – | **no**: has probe -references-> x.js:f |
+| `const { f } = ns` of `import * as ns from './m.js'` binds f to m's f | `destructure-namespace` | – | **no**: no run -calls-> m.js:f |
+| `const { f } = await import('./m.js')` binds f to m's f | `destructure-dynamic-import` | – | yes |
+| `ns.default` of `import * as ns` is the module's default export | `namespace-default-property` | – | yes |
+| `export { inner as default }` makes a default import mean inner | `export-as-default` | – | yes |
+| `import d, { f as h }` binds d to the default and h to the export f, not to m's own export h | `import-default-and-named-alias` | – | yes |
+| a default-exported function is a local name of its own module too | `default-export-local-binding` | – | yes |
+| `require('m')` is no relative path: it does not name the sibling file m.js | `cjs-bare-is-not-relative` | – | yes |
+| `require('./m')` is m.js when both m.js and m/index.js exist | `cjs-file-before-directory` | – | yes |
+| `require('./m/')` is the directory m/index.js, not the file m.js | `cjs-trailing-slash-directory` | – | yes |
+| `require('#dep')` takes the `require` condition of package.json `imports`, not `import` | `cjs-package-imports-conditions` | – | yes |
+| `require('app')` inside package app is the `require` condition of its exports, not `import` | `cjs-exports-require-condition` | – | yes |
+| `import 'app'` inside package app is the `import` condition of its exports, not `require` | `esm-exports-import-condition` | – | yes |
+| of the conditions of an exports object the first that matches wins: `default` before `node` is `default` | `cjs-exports-condition-order` | – | yes |
+| a package's `exports` beats its `main` | `cjs-exports-over-main` | – | yes |
+| `require('app/src/internal.js')` is no file when exports lists only `./util` | `cjs-exports-encapsulate` | – | yes |
+| `app/features/x.js` through the exports key `./features/*.js` is src/features/x.js, not features/x.js | `cjs-exports-pattern` | – | yes |
+| `app/features/x` matches `./*` and `./features/*`: the longer base wins | `cjs-exports-longest-pattern` | – | yes |
+| `require('./lib')` is lib/index.js | `cjs-directory-index` | – | yes |
+| `require('./pkg')` is the file package.json `main` names, not pkg/index.js | `cjs-package-main-over-index` | – | yes |
+| a `main` of `./lib` is lib/index.js, not the package's own index.js | `cjs-package-main-directory` | – | yes |
+| a bare `helper()` in a CommonJS file is not the top-level function of another file | `cjs-top-level-is-module-scoped` | – | yes |
+| `this.f = function` at the top of a CommonJS file is an export of that file | `cjs-this-is-exports` | – | yes |
+| after `exports = { hello: bad }` the module still exports `module.exports.hello` | `cjs-exports-reassign-not-exported` | – | yes |
+| `module.exports = exports = function make() {}` is what `require` gives | `cjs-module-exports-exports` | – | **no**: no run -calls-> m.js:make |
+| after `module.exports = { hello: late }` the earlier `exports.hello = early` is gone | `cjs-module-exports-replaced` | – | **no**: no run -calls-> late has run -calls-> early |
+| `const Store = require('./repo'); new Store().find()` is Repo.find | `cjs-module-exports-class` | – | yes |
+| `require('./m').f()` is m's f | `cjs-require-inline` | – | **no**: no run -calls-> m.js:f |
+| `const m = require('./m.mjs'); m.f()` is the export f of m.mjs | `cjs-require-esm-namespace` | 22.12– | yes |
+| `require('./p.mjs')` is the class exported as 'module.exports', so `new Point().dist()` is Point.dist, not the named export dist | `cjs-require-esm-module-exports-name` | 22.12– | yes |
+| a default import of a CommonJS module is its `module.exports` | `esm-import-cjs-default` | – | yes |
+| `import m from './m.cjs'; m.f()` is exports.f of m.cjs | `esm-import-cjs-namespace-default` | – | **no**: no run -calls-> f |
+| `module.exports.f = f` is a member of what require gives | `commonjs-module-exports-member` | – | yes |
+| an object literal assigned to module.exports gives its members to the requirer | `commonjs-module-exports-object-literal` | – | yes |
+| package.json main './entry' is entry.js (extensions tried), before index.js | `commonjs-main-extensionless` | – | yes |
+| require('..') is the parent directory's index.js | `commonjs-require-parent-directory` | – | yes |
+| a null exports target blocks the subpath a broader pattern would map | `exports-null-target-excludes-subpath` | – | yes |
+| an exact exports key is taken before a pattern key | `exports-exact-key-beats-pattern` | – | yes |
+| a require made by createRequire binds a CommonJS module relative to the ES module | `esm-createrequire-local` | – | yes |
+| `require('./util')` is util.js when both util.js and util/index.js exist | `pkg-cjs-file-before-directory` | – | yes |
+| `require('./lib')` of a directory is its index.js | `pkg-cjs-folder-index` | – | yes |
+| `import { f } from './m.cjs'` binds the `exports.f` of the CommonJS module | `pkg-esm-import-cjs-named` | – | yes |
+| `import m from './m.cjs'` is `module.exports`: `m.f()` is its f | `pkg-esm-import-cjs-default` | – | **no**: no run -calls-> m.cjs:f |
+| `require('./m.mjs')` is the ES module's namespace | `pkg-cjs-require-esm` | – | yes |
+| `import 'pkg'` inside package pkg follows `exports`, not `main` | `pkg-exports-before-main` | – | yes |
+| `#util` is read in the nearest package.json above the importer | `pkg-imports-nearest-package` | – | yes |
+| `#dep` takes the target of the first matching condition (`node` before `default`) | `pkg-imports-conditions` | – | yes |
+| `#internal/*.js` maps by replacement to `./src/internal/*.js` | `pkg-imports-pattern-trailer` | – | yes |
+| `import 'pkg'` is the `import` target and `require('pkg')` the `require` target | `pkg-exports-conditions-import-require` | – | yes |
+| the first matching condition of `exports` is the target (`node` before `default`) | `pkg-exports-condition-order` | – | yes |
+| nested conditions: `node` then `import` / `require`, else the parent's `default` | `pkg-exports-nested-conditions` | – | yes |
+| a nested conditions object with no match gives way to the parent's `default` | `pkg-exports-nested-fallthrough` | – | yes |
+| `exports` array: `./feature` is the first target | `pkg-exports-fallback-array` | – | yes |
+| an invalid first target (`../outside.js`) of an array is skipped for the next | `pkg-exports-fallback-array-invalid` | – | yes |
+| `require('a-package')` and `require('a-package/foo.js')` inside the package follow its exports | `pkg-self-reference-require` | – | yes |
+| `require('@my/package')` inside package `@my/package` is its exports target | `pkg-self-reference-scoped` | – | yes |
+| `require('./lib')` is the file lib/package.json `main` names, not lib/index.js | `pkg-cjs-package-main` | – | yes |
+| `main: "src/entry"` is src/entry.js | `pkg-cjs-package-main-no-extension` | – | yes |
+| a directory's missing `main` file falls back to its own index.js | `js-main-missing-falls-back-to-index` | – | yes |
 
 ### typescript (234 of 234)
 
@@ -2802,4 +2967,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-2455 of 2511 rules hold
+2594 of 2676 rules hold

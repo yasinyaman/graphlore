@@ -1408,6 +1408,29 @@ wrappers and result builders, `callAsFunction` / `@dynamicCallable`,
 unapplied references, key paths, generic `where` bounds and associated
 types, and overloads by constraint.
 
+JavaScript, the ninth: the ECMAScript specification (`tc39/ecma262`'s
+`spec.html` by section id) and Node's module documentation and loader
+(`modules.md`, `esm.md`, `packages.md` by heading, `lib/internal/modules`),
+138 sections in 7 groups (26 with no rule of name binding). The readers
+returned 301 rows: 169 new cases, 72 held, 50 not followed, 10 sections with
+no rule. JavaScript has no binding oracle here; each case was given to
+`node --check`, its expectations read against the rule, and the module
+cases run by Node itself where the rule was in doubt. That reading took
+four cases out: Node 22 still falls back to a directory's `index.js` when
+`main` names nothing (DEP0128), and a CommonJS path without its extension,
+an ES module path without its extension and an ES module import of a
+directory are refused by Node but resolved by every bundler and by
+TypeScript, so the engine keeps resolving them (rows not followed, with
+that reason). Of 165 cases the engine held 107 when they were written; the
+fixes that followed (Node's `exports` / `imports` resolution by condition,
+order, pattern and `null`; a package reached only through its `exports`;
+`catch` and pattern parameters; a body's function replacing a parameter;
+block-scoped functions in strict code and `var` in a `for` head; modules
+whose only export is a declaration; private names; a static and an instance
+method of one name; a function assigned to `this.x`; shorthand properties
+and pattern defaults as uses) hold 170 of JS's 196. The inventory has 291
+rules (238 held by a case, 53 not followed).
+
 Rust, the third: the Reference file by file (one section per file, a rule
 id going to the file of its longest prefix) and rustc's resolver
 (`rustc_resolve`'s `ident.rs`, `late.rs`, `imports.rs`,

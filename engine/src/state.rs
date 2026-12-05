@@ -500,6 +500,8 @@ impl State {
         }
         if BARE_KINDS.contains(&k)
             || (k == "type_identifier" && crate::parse::current() == Some(crate::lang::Lang::Rust))
+            // JS `{ helper }`: the value of the name
+            || k == "shorthand_property_identifier"
         {
             // Rust's grammar calls a unit struct used as a value a
             // `type_identifier`; outside a type position it is an ordinary use.
@@ -583,6 +585,15 @@ impl State {
                         || c.kind_str() == "shorthand_property_identifier_pattern"
                     {
                         self.declared.push((n.start_byte(), text(c, src)));
+                    } else if matches!(
+                        c.kind_str(),
+                        "object_assignment_pattern" | "assignment_pattern"
+                    ) {
+                        // (`{ cb = fallback }`: the default is read, not bound)
+                        stack.extend(c.by_field("left").map(|x| (x, depth + 1)));
+                    } else if c.kind_str() == "pair_pattern" {
+                        // (`{ key: name }`: the key names a property)
+                        stack.extend(c.by_field("value").map(|x| (x, depth + 1)));
                     } else if depth < 4 && !MEMBER_KINDS.contains(&c.kind_str()) {
                         stack.extend(kids(c).into_iter().map(|x| (x, depth + 1)));
                     }

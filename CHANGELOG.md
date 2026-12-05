@@ -27,6 +27,31 @@ All notable changes to this project are documented here. The format is based on
   `storage.get_all<User>()`, `db->load<person>(id)` read the model's table
   and `storage.insert(u)`, `db->persist(p)` write it. A C++ call written with
   template arguments (`s.get_all<User>()`) is now a call of its name.
+- **JavaScript's rules read section by section** (`benchmarks/conformance.py`,
+  `rule_inventory.py`, `rule_sources.py`): the ECMAScript specification
+  (`tc39/ecma262` by section id) and Node's module documentation and loader,
+  every section read; a sweep added 165 cases, each one Node accepts
+  (`node --check`). Cases that state what Node alone does and bundlers do
+  not (a CommonJS path without its extension, an ES module path without its
+  extension or to a directory) are rules the engine does not follow, with
+  the reason.
+- **JavaScript's module resolution, scopes and members** (native engine):
+  package.json `exports` and `imports` are resolved as Node resolves them
+  (conditions in the order written, `require` or `import` by how the module
+  is loaded, `null` targets, the longest pattern, an exact key before any
+  pattern), and a package with `exports` is reached only through them. A
+  `catch` parameter and the names of a pattern parameter hide outer names
+  where they are in force; a function declared in the body replaces a
+  parameter of its name; in a module a function, `let` or `const` declared
+  in a block is the block's, while a `var` (also in a `for` head) is the
+  function's. A file whose only module syntax is `export function` is a
+  module, so its unexported functions are no names of other files.
+  `o.#secret()` is the private method of the class around it, a private
+  method overrides nothing, and `this.find()` beside a `static find()` is the
+  instance method. `this.find = function () { … }` in a constructor makes
+  `r.find()` a call of that function; `{ helper }` and `{ cb = fallback }`
+  are uses of `helper` and `fallback`, and `api.helper()` on `const api = {
+  helper }` calls `helper`.
 - **Swift's rules read section by section** (`benchmarks/conformance.py`,
   `rule_inventory.py`, `rule_sources.py`): The Swift Programming Language
   (the Language Reference by its headings and the Language Guide by page,

@@ -1601,8 +1601,11 @@ fn first_type(n: Node, src: &[u8]) -> Option<Vec<String>> {
         None
     };
     if let Some(c) = composed {
-        let parts: Vec<Vec<String>> =
-            kids(c).into_iter().filter(|x| x.is_named()).filter_map(|x| first_type(x, src)).collect();
+        let parts: Vec<Vec<String>> = kids(c)
+            .into_iter()
+            .filter(|x| x.is_named())
+            .filter_map(|x| first_type(x, src))
+            .collect();
         if let Some((head, more)) = parts.split_first() {
             let mut p = head.clone();
             for m in more {
@@ -3498,6 +3501,23 @@ pub fn is_umd_global(n: Node) -> bool {
 /// The lines of the block a TypeScript declaration is written in, when that
 /// block is no function's body (there the declaration is the function's)
 /// and no file's or namespace's level.
+/// Whether a JavaScript file is strict code: a module (an `import` or
+/// `export` at its top level) or a script that starts `"use strict"`.
+fn js_strict(root: Node, src: &[u8]) -> bool {
+    let top = kids(root);
+    top.iter().any(|c| matches!(c.kind_str(), "import_statement" | "export_statement"))
+        || top
+            .iter()
+            .find(|c| c.kind_str() != "comment" && c.kind_str() != "hash_bang_line")
+            .is_some_and(|c| {
+                c.kind_str() == "expression_statement"
+                    && matches!(
+                        text(*c, src).trim_end_matches(';'),
+                        "\"use strict\"" | "'use strict'"
+                    )
+            })
+}
+
 fn ecma_block_scope(n: Node) -> Option<(u32, u32)> {
     let mut cur = n.parent();
     while let Some(p) = cur {
@@ -4235,6 +4255,31 @@ fn java_pattern_home(anc: &[Node]) -> Option<(usize, usize)> {
     None
 }
 
+/// The names a JS / TS binding pattern binds: `e`, `{ a, b: c }`,
+/// `[x, ...rest]`, `{ a = 1 }` (never the default's names).
+fn ecma_pattern_names(p: Node, src: &[u8]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut stack = vec![(p, 0usize)];
+    while let Some((p, depth)) = stack.pop() {
+        if depth > 8 {
+            continue;
+        }
+        match p.kind_str() {
+            "identifier" | "shorthand_property_identifier_pattern" => out.push(text(p, src)),
+            "pair_pattern" => stack.extend(p.by_field("value").map(|v| (v, depth + 1))),
+            "assignment_pattern" | "object_assignment_pattern" => {
+                stack.extend(p.by_field("left").map(|v| (v, depth + 1)))
+            }
+            "array_pattern" | "object_pattern" | "rest_pattern" => {
+                stack.extend(kids(p).into_iter().map(|c| (c, depth + 1)))
+            }
+            _ => {}
+        }
+    }
+    out.reverse();
+    out
+}
+
 fn bound_by_pattern(n: Node, src: &[u8], anc: &[Node]) -> Vec<Bound> {
     let mut out: Vec<Bound> = Vec::new();
     if matches!(n.kind_str(), "if_statement" | "expression_statement")
@@ -4459,6 +4504,24 @@ fn bound_by_pattern(n: Node, src: &[u8], anc: &[Node]) -> Vec<Bound> {
                     for binding in &mut out {
                         binding.3 = Some((scope.start_byte(), scope.end_byte()));
                     }
+                }
+            }
+        }
+        // JS / TS `catch (e)`, `catch ({ message })`: the names are the
+        // catch block's alone (ECMAScript CatchClauseEvaluation)
+        "catch_clause"
+            if matches!(
+                crate::parse::current(),
+                Some(
+                    crate::lang::Lang::JavaScript
+                        | crate::lang::Lang::TypeScript
+                        | crate::lang::Lang::Tsx
+                )
+            ) =>
+        {
+            if let (Some(p), Some(body)) = (n.by_field("parameter"), n.by_field("body")) {
+                for name in ecma_pattern_names(p, src) {
+                    out.push((name, Vec::new(), false, Some((body.start_byte(), body.end_byte()))));
                 }
             }
         }
@@ -6293,6 +6356,7 @@ pub fn import(n: Node, form: ImportForm, module: impl Into<String>) -> ImportFac
         byte: n.start_byte(),
         scope: None,
         within: Vec::new(),
+        require: false,
     }
 }
 
@@ -6416,6 +6480,7 @@ fn give_impl_params(imp: Node, params: &[(String, Option<Vec<String>>)], defs: &
 
 fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts, depth: usize) {
     let rust = facts.lang == Some(crate::lang::Lang::Rust);
+    let js_strict_file = facts.lang == Some(crate::lang::Lang::JavaScript) && js_strict(root, src);
     // Rust macro invocations, for the calls in their arguments
     let mut macros: Vec<Node> = Vec::new();
     let macro_depth = depth;
@@ -6575,9 +6640,12 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     })
             });
         // (JS `var` is the function's, whatever block it is written in)
+        // (`for (var x of xs)` too)
         let hoisted = ecma
             && (n.kind_str() == "variable_declaration"
-                || anc.last().is_some_and(|a| a.kind_str() == "variable_declaration"));
+                || anc.last().is_some_and(|a| a.kind_str() == "variable_declaration")
+                || (n.kind_str() == "for_in_statement"
+                    && n.by_field("kind").is_some_and(|k| text(k, src) == "var")));
         if scoped && !hoisted {
             // (what a definition's own node declares, its parameters, is its)
             let around = std::iter::once(&n).chain(anc.iter().rev());
@@ -7009,6 +7077,25 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             }
             // (TypeScript: a declaration in a block is a name of the block,
             // a function's too: NameResolver's block locals)
+            // (JavaScript: in strict code, a module or a `"use strict"`
+            // script, as TypeScript's; a sloppy script hoists it, Annex B)
+            // (a `var` is the function's wherever it is written)
+            let var = js_strict_file && {
+                let mut up = Some(n);
+                let mut found = false;
+                for _ in 0..3 {
+                    let Some(x) = up else { break };
+                    if x.kind_str() == "variable_declaration" {
+                        found = true;
+                        break;
+                    }
+                    up = x.parent();
+                }
+                found
+            };
+            if js_strict_file && !var {
+                facts.defs[di].scope_lines = ecma_block_scope(n);
+            }
             if matches!(facts.lang, Some(crate::lang::Lang::TypeScript | crate::lang::Lang::Tsx)) {
                 facts.defs[di].scope_lines = ecma_block_scope(n);
                 facts.defs[di].global = in_declare_global(n);
@@ -7219,9 +7306,65 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             if defaulted {
                                 continue;
                             }
+                            // JS `({ a, b: c }, [x = 1] = [])`: every name the
+                            // pattern binds (ECMAScript BoundNames)
+                            let ecma = matches!(
+                                facts.lang,
+                                Some(
+                                    crate::lang::Lang::JavaScript
+                                        | crate::lang::Lang::TypeScript
+                                        | crate::lang::Lang::Tsx
+                                )
+                            );
+                            if ecma
+                                && matches!(
+                                    c.kind_str(),
+                                    "object_pattern"
+                                        | "array_pattern"
+                                        | "assignment_pattern"
+                                        | "rest_pattern"
+                                )
+                            {
+                                for name in ecma_pattern_names(c, src) {
+                                    locals.push(Local {
+                                        name,
+                                        path: Vec::new(),
+                                        tuple: Vec::new(),
+                                        declared: false,
+                                        field: false,
+                                        assigned: false,
+                                        call_result: None,
+                                        given: None,
+                                        elem: None,
+                                        value_args: Vec::new(),
+                                        sealed: false,
+                                        keyed: false,
+                                        targs: Vec::new(),
+                                        targ_elems: Vec::new(),
+                                        key: None,
+                                        written_head: None,
+                                        from_def: Some(di),
+                                        byte: c.start_byte(),
+                                        until: 0,
+                                        scope: 0,
+                                        after: 0,
+                                    });
+                                }
+                                continue;
+                            }
                             if matches!(c.kind_str(), "identifier" | "simple_identifier") {
                                 let name = text(c, src);
-                                if name != "self" && name != "cls" {
+                                // (JS `function run(a) { function a() {} }`:
+                                // the body's function is the name, not the
+                                // parameter: FunctionDeclarationInstantiation)
+                                let replaced = ecma
+                                    && facts.defs.iter().any(|d| {
+                                        d.parent == Some(di)
+                                            && d.kind.is_callable()
+                                            && d.name == name
+                                            && d.scope_lines.is_none()
+                                    });
+                                if name != "self" && name != "cls" && !replaced {
                                     locals.push(Local {
                                         name,
                                         path: Vec::new(),
@@ -9845,12 +9988,17 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             for r in refs.iter_mut().filter(|r| r.path.len() >= 2) {
                 let keyed = indexed(&r.path, r.byte);
                 let path = keyed.as_deref().unwrap_or(&r.path);
-                if let Some(p) = through_literal(&literals, path, r.byte, r.path.len() == 2) {
+                if let Some(p) = through_literal(
+                    &literals,
+                    path,
+                    r.byte,
+                    (r.path.len() == 2).then_some(r.kind == RefKind::Call),
+                ) {
                     r.path = p;
                 }
             }
             for l in locals.iter_mut().filter(|l| !l.field) {
-                if let Some(p) = through_literal(&literals, &l.path, l.byte, false) {
+                if let Some(p) = through_literal(&literals, &l.path, l.byte, None) {
                     l.path = p;
                 }
             }
@@ -10487,7 +10635,9 @@ fn through_literal(
     literals: &[ObjectLiteral],
     path: &[String],
     byte: usize,
-    spread_only: bool,
+    // Some: only a spread answers (Some(true): a call, which an entry
+    // that is a bare name answers too)
+    spread_only: Option<bool>,
 ) -> Option<Vec<String>> {
     let (head, rest) = path.split_first()?;
     let key = rest.first()?;
@@ -10509,7 +10659,12 @@ fn through_literal(
     for (k, value) in lit.entries.iter().rev() {
         match k {
             Some(k) if k == key => {
-                if spread_only {
+                // (`const api = { helper }; api.helper()`: a call of an entry
+                // that is a bare name calls what the name is)
+                let bare = spread_only == Some(true)
+                    && value.as_ref().is_some_and(|v| v.len() == 1)
+                    && rest.len() == 1;
+                if spread_only.is_some() && !bare {
                     return None;
                 }
                 whole = Some(value.clone()?);
