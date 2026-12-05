@@ -6079,3 +6079,3158 @@ fn rust_module_path_beside_a_function() {
     ]);
     has(&got, &[("run", "calls", "Agent.new"), ("run", "calls", "Agent.shutdown")]);
 }
+
+/// C#: `object` takes any argument (a reference conversion, or boxing): a
+/// string or int parameter passed on picks the overload written with `object`
+/// (restsharp's `new BodyParameter(body, contentType)`).
+#[test]
+fn csharp_an_argument_converts_to_object() {
+    let got = call_ids("cs-to-object", &[(
+        "a.cs",
+        "namespace App\n{\n    public class Log\n    {\n        public int Put(string name, object value, int n) { return 1; }\n\n        public int Put(object value, int n) { return 2; }\n\n        public int Show(string s) { return 3; }\n\n        public int Show(object o) { return 4; }\n    }\n\n    public class Body\n    {\n        public Body(string name, object value, int n) { }\n\n        public Body(object value, int n) { }\n    }\n\n    public class C\n    {\n        public int Text(Log l, string s) { return l.Put(s, 1); }\n\n        public int Boxed(Log l, int n) { return l.Show(n); }\n\n        public Body Make(string s) { return new Body(s, 1); }\n    }\n}\n",
+    )]);
+    for (from, to) in
+        [(".Text()", "a_log_put_2"), (".Boxed()", "a_log_show_2"), (".Make()", "a_body_body_2")]
+    {
+        assert!(got.contains(&(from.to_string(), to.to_string())), "{from} -> {to}: {got:#?}");
+    }
+    for (from, to) in
+        [(".Text()", "a_log_put"), (".Boxed()", "a_log_show"), (".Make()", "a_body_body")]
+    {
+        assert!(!got.contains(&(from.to_string(), to.to_string())), "{from} -/-> {to}: {got:#?}");
+    }
+}
+
+/// Rust: a build with no flags turns `default` on and, from it, the features
+/// it lists; an item under `#[cfg(feature = …)]` of such a feature is there,
+/// its `#[cfg(not(feature = …))]` twin is not, and a feature no default
+/// reaches stays off.
+#[test]
+fn rust_default_features_are_on() {
+    let lib = "#[cfg(feature = \"fast\")]\npub fn fast_on() -> u8 { 1 }\n#[cfg(not(feature = \"fast\"))]\npub fn fast_off() -> u8 { 2 }\n#[cfg(feature = \"slow\")]\npub fn slow_on() -> u8 { 3 }\n#[cfg(not(feature = \"slow\"))]\npub fn slow_off() -> u8 { 4 }\npub fn run() -> u8 { fast_on() + fast_off() + slow_on() + slow_off() }\n";
+    let manifest = format!("{RS_2021}\n[features]\ndefault = [\"full\"] # what a plain build has\nfull = [\n    \"fast\",\n    \"dep:serde\",\n]\nfast = []\nslow = []\n");
+    let got = quals("rs-default-features", &[("Cargo.toml", &manifest), ("src/lib.rs", lib)]);
+    has(&got, &[("run", "calls", "fast_on"), ("run", "calls", "slow_off")]);
+    for gone in ["fast_off", "slow_on"] {
+        assert!(!got.iter().any(|(_, _, t)| t == gone), "{gone}: {got:#?}");
+    }
+}
+
+/// Java: a variable of a primitive type takes the overload of its own type,
+/// else the nearest widening (`int` to `long` before `float` and `double`),
+/// never `boolean` or a boxed type; a boxed `Integer` is a `Number` (JLS
+/// 15.12.2: phase 1 before boxing). gson's `JsonWriter.value`.
+#[test]
+fn java_a_primitive_variable_takes_the_nearest_overload() {
+    let got = call_ids("java-primitive-overloads", &[
+        ("W.java", "class W {\n  W value(String s) { return this; }\n  W value(boolean b) { return this; }\n  W value(Boolean b) { return this; }\n  W value(float f) { return this; }\n  W value(double d) { return this; }\n  W value(long l) { return this; }\n  W value(Number n) { return this; }\n}\n"),
+        ("U.java", "class U {\n  void widens(W out) { int v = 3; out.value(v); }\n  void same(W out) { double v = 3.0; out.value(v); }\n  void flag(W out) { boolean v = true; out.value(v); }\n  void param(W out, long v) { out.value(v); }\n  void boxed(W out, Integer v) { out.value(v); }\n}\n"),
+    ]);
+    // the overloads in order: value (String), _2 boolean, _3 Boolean, _4 float,
+    // _5 double, _6 long, _7 Number
+    for (from, to) in [
+        (".widens()", "w_w_value_6"),
+        (".same()", "w_w_value_5"),
+        (".flag()", "w_w_value_2"),
+        (".param()", "w_w_value_6"),
+        (".boxed()", "w_w_value_7"),
+    ] {
+        let picked: Vec<_> =
+            got.iter().filter(|(f, t)| f == from && t.starts_with("w_w_value")).collect();
+        assert_eq!(picked, [&(from.to_string(), to.to_string())], "{from}: {got:#?}");
+    }
+}
+
+/// Java: a JDK method of one result type gives its argument that type
+/// (`isPresent` a boolean, `length` an int), a `BigDecimal` is a `Number`;
+/// a method of the project of the same name is never read so.
+#[test]
+fn java_a_library_result_takes_its_overload() {
+    let got = call_ids("java-library-results", &[
+        ("W.java", "class W {\n  W value(String s) { return this; }\n  W value(boolean b) { return this; }\n  W value(Boolean b) { return this; }\n  W value(float f) { return this; }\n  W value(double d) { return this; }\n  W value(long l) { return this; }\n  W value(Number n) { return this; }\n}\n"),
+        ("Box.java", "class Box {\n  String size() { return \"\"; }\n}\n"),
+        ("U.java", "import java.math.BigDecimal;\nimport java.util.Optional;\nclass U {\n  void flag(W out, Optional<String> o) { out.value(o.isPresent()); }\n  void length(W out, String s) { out.value(s.length()); }\n  void decimal(W out, BigDecimal d) { out.value(d); }\n  void own(W out, Box b) { out.value(b.size()); }\n}\n"),
+    ]);
+    for (from, to) in
+        [(".flag()", "w_w_value_2"), (".length()", "w_w_value_6"), (".decimal()", "w_w_value_7")]
+    {
+        let picked: Vec<_> =
+            got.iter().filter(|(f, t)| f == from && t.starts_with("w_w_value")).collect();
+        assert_eq!(picked, [&(from.to_string(), to.to_string())], "{from}: {got:#?}");
+    }
+    // `Box.size()` is the project's: its result is no JDK `int`
+    assert!(!got.contains(&(".own()".to_string(), "w_w_value_6".to_string())), "{got:#?}");
+}
+
+/// Java: a floating literal is a `double` (`f` a `float`, an integer with `L`
+/// a `long`), a JDK constant or static method has its type (`Double.NaN`,
+/// `String.valueOf`, `Double.valueOf` a `Double`, so a `Number`), and a JDK
+/// method on a receiver written as a JDK type gives its result
+/// (`OptionalLong.orElse` a `long`, `AtomicBoolean.get` a `boolean`).
+#[test]
+fn java_typed_literals_and_jdk_values_take_their_overload() {
+    let got = call_ids("java-typed-literals", &[
+        ("W.java", "class W {\n  W value(String s) { return this; }\n  W value(boolean b) { return this; }\n  W value(Boolean b) { return this; }\n  W value(float f) { return this; }\n  W value(double d) { return this; }\n  W value(long l) { return this; }\n  W value(Number n) { return this; }\n}\n"),
+        ("U.java", "import java.util.OptionalLong;\nimport java.util.concurrent.atomic.AtomicBoolean;\nclass U {\n  void d(W out) { out.value(123.4); }\n  void f(W out) { out.value(1.0f); }\n  void l(W out) { out.value(5L); }\n  void nan(W out) { out.value(Double.NaN); }\n  void text(W out) { out.value(String.valueOf(3)); }\n  void boxed(W out) { out.value(Double.valueOf(1)); }\n  void opt(W out, OptionalLong o) { out.value(o.orElse(0)); }\n  void flag(W out, AtomicBoolean a) { out.value(a.get()); }\n}\n"),
+    ]);
+    for (from, to) in [
+        (".d()", "w_w_value_5"),
+        (".f()", "w_w_value_4"),
+        (".l()", "w_w_value_6"),
+        (".nan()", "w_w_value_5"),
+        (".text()", "w_w_value"),
+        (".boxed()", "w_w_value_7"),
+        (".opt()", "w_w_value_6"),
+        (".flag()", "w_w_value_2"),
+    ] {
+        let picked: Vec<_> =
+            got.iter().filter(|(f, t)| f == from && t.starts_with("w_w_value")).collect();
+        assert_eq!(picked, [&(from.to_string(), to.to_string())], "{from}: {got:#?}");
+    }
+}
+
+/// Java: a JDK generic's member gives its written type argument
+/// (`Map<K, String>.get` a `String`, `Map.Entry<String, Elem>.getValue` an
+/// `Elem`, `Iterator<?>.next` an `Object`), an element of a primitive array is
+/// the primitive, a project method gives the type it writes (`Number`), and
+/// another JDK class's static method no type of the project.
+#[test]
+fn java_generic_members_and_written_results_take_their_overload() {
+    let got = call_ids("java-generic-results", &[
+        ("Elem.java", "class Elem {\n  Number getAsNumber() { return 1; }\n}\n"),
+        ("G.java", "class G {\n  String toJson(Object o) { return \"\"; }\n  String toJson(Elem e) { return \"\"; }\n  void push(Object o) {}\n  void push(int i) {}\n  void value(String s) {}\n  void value(long l) {}\n  void value(Number n) {}\n  void value(boolean b) {}\n}\n"),
+        ("U.java", "import java.util.Calendar;\nimport java.util.Iterator;\nimport java.util.Map;\nclass U<K> {\n  private Map<K, String> names;\n  void factory(G g) { g.toJson(Calendar.getInstance()); }\n  void array(G g, int[] xs) { g.toJson(xs); }\n  void element(G g, long[] vs) { g.value(vs[0]); }\n  void lookup(G g, K k) { g.value(names.get(k)); }\n  void entry(G g, Map.Entry<String, Elem> e) { g.push(e.getValue()); }\n  void next(G g, Iterator<?> it) { g.push(it.next()); }\n  void number(G g, Elem p) { g.value(p.getAsNumber()); }\n}\n"),
+    ]);
+    for (from, prefix, to) in [
+        (".factory()", "g_g_tojson", "g_g_tojson"),
+        (".array()", "g_g_tojson", "g_g_tojson"),
+        (".element()", "g_g_value", "g_g_value_2"),
+        (".lookup()", "g_g_value", "g_g_value"),
+        (".entry()", "g_g_push", "g_g_push"),
+        (".next()", "g_g_push", "g_g_push"),
+        (".number()", "g_g_value", "g_g_value_3"),
+    ] {
+        let picked: Vec<_> =
+            got.iter().filter(|(f, t)| f == from && t.starts_with(prefix)).collect();
+        assert_eq!(picked, [&(from.to_string(), to.to_string())], "{from}: {got:#?}");
+    }
+}
+
+/// Java: a JDK type is a value of its supertypes and of no other JDK type
+/// (`getClass()` a `Class`, so a `Type`; a `StringReader` a `Reader`), a
+/// `String` method gives a `String`, `-1` is a literal, and `null` takes the
+/// most specific reference parameter.
+#[test]
+fn java_jdk_supertypes_and_null_take_their_overload() {
+    let got = call_ids("java-jdk-supertypes", &[
+        ("Elem.java", "class Elem {}\n"),
+        ("G.java", "import java.io.Reader;\nimport java.lang.reflect.Type;\nclass G {\n  String toJson(Object src, Type t) { return \"\"; }\n  void toJson(Object src, Appendable w) {}\n  String toJson(Object src) { return \"\"; }\n  String toJson(Elem e) { return \"\"; }\n  Object fromJson(String json) { return null; }\n  Object fromJson(Reader in) { return null; }\n  void value(String s) {}\n  void value(boolean b) {}\n  void value(long l) {}\n}\n"),
+        ("U.java", "import java.io.StringReader;\nimport java.io.StringWriter;\nclass U {\n  void cls(G g, Object o) { g.toJson(o, o.getClass()); }\n  void writer(G g, Object o, StringWriter w) { g.toJson(o, w); }\n  void reader(G g, String s) { g.fromJson(new StringReader(s)); }\n  void lower(G g, String s) { g.value(s.toLowerCase()); }\n  void signed(G g) { g.value(-1); }\n  void none(G g) { g.toJson(null); }\n}\n"),
+    ]);
+    for (from, prefix, to) in [
+        (".cls()", "g_g_tojson", "g_g_tojson"),
+        (".writer()", "g_g_tojson", "g_g_tojson_2"),
+        (".reader()", "g_g_fromjson", "g_g_fromjson_2"),
+        (".lower()", "g_g_value", "g_g_value"),
+        (".signed()", "g_g_value", "g_g_value_3"),
+        (".none()", "g_g_tojson", "g_g_tojson_4"),
+    ] {
+        let picked: Vec<_> =
+            got.iter().filter(|(f, t)| f == from && t.starts_with(prefix)).collect();
+        assert_eq!(picked, [&(from.to_string(), to.to_string())], "{from}: {got:#?}");
+    }
+}
+
+/// Java: a written call the project's one method of the name cannot take (two
+/// arguments, three parameters), in a class with a library's base, is the
+/// library's overload: no edge; a call it can take keeps its edge.
+#[test]
+fn java_a_call_the_arguments_rule_out_is_the_library_base_s() {
+    let got = call_ids("java-library-overload", &[
+        ("Base.java", "import io.quarkus.hibernate.orm.panache.PanacheRepositoryBase;\nabstract class Base<E> implements PanacheRepositoryBase<E, Long> {}\n"),
+        ("Repo.java", "import java.util.List;\nclass Repo extends Base<String> {\n  long count(List<String> a, List<String> b, List<String> c) { return 0; }\n  boolean exists(String slug) { return count(\"upper(slug)\", slug) > 0; }\n  long total(List<String> a) { return count(a, a, a); }\n}\n"),
+    ]);
+    let to_count = |from: &str| got.iter().any(|(f, t)| f == from && t == "repo_repo_count");
+    assert!(to_count(".total()"), "{got:#?}");
+    assert!(!to_count(".exists()"), "{got:#?}");
+}
+
+/// Java: a lambda fits a functional interface whose one method takes as many
+/// parameters and gives what its body can; a call as the body fits both a
+/// void and a value method, and the value one is the more specific.
+#[test]
+fn java_a_lambda_s_shape_takes_its_overload() {
+    let got = call_ids("java-lambda-shape", &[
+        ("Work.java", "interface Work<T> {\n  T run();\n}\n"),
+        ("Each.java", "interface Each {\n  void take(String s);\n}\n"),
+        ("Db.java", "import java.util.function.Supplier;\nclass Db {\n  void transaction(Runnable r) {}\n  <T> T transaction(Work<T> w) { return null; }\n  void loop(Each e) {}\n  void loop(Supplier<String> s) {}\n  String find() { return \"\"; }\n}\n"),
+        ("U.java", "class U {\n  Object value(Db db) { return db.transaction(() -> db.find()); }\n  void plain(Db db) { db.transaction(() -> { db.find(); }); }\n  void each(Db db) { db.loop(s -> db.find()); }\n  void gives(Db db) { db.loop(() -> { return \"x\"; }); }\n}\n"),
+    ]);
+    for (from, prefix, to) in [
+        (".value()", "db_db_transaction", "db_db_transaction_2"),
+        (".plain()", "db_db_transaction", "db_db_transaction"),
+        (".each()", "db_db_loop", "db_db_loop"),
+        (".gives()", "db_db_loop", "db_db_loop_2"),
+    ] {
+        let picked: Vec<_> =
+            got.iter().filter(|(f, t)| f == from && t.starts_with(prefix)).collect();
+        assert_eq!(picked, [&(from.to_string(), to.to_string())], "{from}: {got:#?}");
+    }
+}
+
+/// Java scopes (JLS 6.3): a local holds from its declaration to the end of
+/// its block, a `for` variable in its loop, an enhanced `for` variable in the
+/// body only (not the expression iterated), an exception parameter in its
+/// catch block, a resource in the try block; elsewhere the name is the
+/// field's.
+#[test]
+fn java_locals_hold_in_their_block_from_their_declaration() {
+    let got = call_ids("java-local-scopes", &[
+        ("Repo.java", "class Repo implements AutoCloseable {\n  int find() { return 1; }\n  Repo[] all() { return null; }\n  public void close() {}\n}\n"),
+        ("Other.java", "class Other {\n  int find() { return 2; }\n  Repo[] all() { return null; }\n}\n"),
+        ("Err.java", "class Err extends Exception {\n  int find() { return 3; }\n}\n"),
+        ("A.java", "class A {\n  Other f = new Other();\n  void before() { f.find(); Repo f = new Repo(); }\n  void block() { { Repo f = new Repo(); } f.find(); }\n  void loop() { for (Repo f = new Repo(); false;) {} f.find(); }\n  void each() { for (Repo f : f.all()) {} }\n  void thrower() throws Err {}\n  void caught() { try { thrower(); } catch (Err f) { f.find(); } }\n  void resource() { try (Repo f = new Repo()) {} catch (RuntimeException x) { f.find(); } }\n}\n"),
+    ]);
+    for (from, to) in [
+        (".before()", "other_other_find"),
+        (".block()", "other_other_find"),
+        (".loop()", "other_other_find"),
+        (".each()", "other_other_all"),
+        (".caught()", "err_err_find"),
+        (".resource()", "other_other_find"),
+    ] {
+        assert!(got.contains(&(from.to_string(), to.to_string())), "{from} -> {to}: {got:#?}");
+    }
+    for (from, to) in [(".before()", "repo_repo_find"), (".each()", "repo_repo_all")] {
+        assert!(!got.contains(&(from.to_string(), to.to_string())), "{from} -> {to}: {got:#?}");
+    }
+}
+
+/// Java pattern variables (JLS 6.3.1): where the match is true — the `if`
+/// branch, the `?:` branch, the case rule — and, negated, the `else` branch
+/// or after an `if` that has none; in the other branch the name is the
+/// field's.
+#[test]
+fn java_pattern_variables_hold_where_the_match_is_true() {
+    let got = call_ids("java-pattern-scopes", &[
+        ("Item.java", "class Item {\n  int go() { return 1; }\n}\n"),
+        ("Other.java", "class Other {\n  int go() { return 2; }\n}\n"),
+        ("U.java", "class U {\n  Other s;\n  int branch(Object o) { if (o instanceof Item s) { return 0; } else { return s.go(); } }\n  int cond(Object o) { return o instanceof Item s ? 0 : s.go(); }\n  int label(Object o) { return switch (o) { case Item s -> s.go(); default -> 0; }; }\n  int negated(Object o) { if (!(o instanceof Item s)) { return 0; } return s.go(); }\n}\n"),
+    ]);
+    for (from, to) in [
+        (".branch()", "other_other_go"),
+        (".cond()", "other_other_go"),
+        (".label()", "item_item_go"),
+        (".negated()", "item_item_go"),
+    ] {
+        assert!(got.contains(&(from.to_string(), to.to_string())), "{from} -> {to}: {got:#?}");
+    }
+    assert!(!got.contains(&(".label()".to_string(), "other_other_go".to_string())), "{got:#?}");
+}
+
+/// Java: `xs[i]` is an element of the array (`Item[] xs`, `Item xs[]`), and a
+/// `var` is the type of the creation or the value it is given.
+#[test]
+fn java_arrays_and_var_give_their_types() {
+    let got = call_ids("java-arrays-var", &[
+        ("Item.java", "import java.util.ArrayList;\nclass Item implements AutoCloseable {\n  int label() { return 1; }\n  public void close() {}\n}\n"),
+        ("U.java", "import java.util.ArrayList;\nclass U {\n  Item open() { return null; }\n  int param(Item[] xs) { return xs[0].label(); }\n  int brackets(int i) { Item r[] = new Item[2]; return r[i].label(); }\n  int created() { var xs = new ArrayList<Item>(); return xs.get(0).label(); }\n  int resource() throws Exception { try (var r = open()) { return r.label(); } }\n}\n"),
+    ]);
+    for from in [".param()", ".brackets()", ".created()", ".resource()"] {
+        assert!(
+            got.contains(&(from.to_string(), "item_item_label".to_string())),
+            "{from}: {got:#?}"
+        );
+    }
+}
+
+/// Java: a subclass inherits no `private` member of its base (JLS 8.2) and an
+/// implementing class no `static` method of an interface (JLS 8.4.8): a bare
+/// name in a class nested in another is then the outer class's.
+#[test]
+fn java_private_and_interface_static_members_are_not_inherited() {
+    let got = call_ids("java-not-inherited", &[
+        ("Base.java", "class Base {\n  private int size() { return 1; }\n}\n"),
+        ("Maker.java", "interface Maker {\n  static int make() { return 2; }\n}\n"),
+        ("A.java", "class A {\n  int size() { return 3; }\n  int make() { return 4; }\n  class Inner extends Base implements Maker {\n    int run() { return size() + make(); }\n  }\n}\n"),
+    ]);
+    for to in ["a_a_size", "a_a_make"] {
+        assert!(got.contains(&(".run()".to_string(), to.to_string())), "{to}: {got:#?}");
+    }
+    for to in ["base_base_size", "maker_maker_make"] {
+        assert!(!got.contains(&(".run()".to_string(), to.to_string())), "{to}: {got:#?}");
+    }
+}
+
+/// Java lambdas (JLS 15.27.3): an untyped parameter is the parameter of the
+/// target's one abstract method — a declared local's type (a JDK
+/// `Function<A, R>` gives `A`), a method's result for a `return`, the
+/// parameter of the call it is passed to — and hides a field of its name.
+#[test]
+fn java_a_lambda_parameter_is_its_target_s() {
+    let got = call_ids("java-lambda-target", &[
+        ("Item.java", "class Item {\n  int label() { return 1; }\n}\n"),
+        ("Other.java", "class Other {\n  int label() { return 2; }\n}\n"),
+        ("Fn.java", "interface Fn {\n  int apply(Item i);\n}\n"),
+        ("U.java", "import java.util.function.Function;\nclass U {\n  Other i;\n  int take(Fn f) { return 0; }\n  int declared() { Fn f = i -> i.label(); return 0; }\n  int jdk() { Function<Item, Integer> g = i -> i.label(); return 0; }\n  Fn returned() { return i -> i.label(); }\n  int passed() { return take(i -> i.label()); }\n}\n"),
+    ]);
+    for from in ["f()", "g()", ".returned()", ".passed()"] {
+        assert!(
+            got.contains(&(from.to_string(), "item_item_label".to_string())),
+            "{from}: {got:#?}"
+        );
+        assert!(
+            !got.contains(&(from.to_string(), "other_other_label".to_string())),
+            "{from}: {got:#?}"
+        );
+    }
+}
+
+/// Java inheritance (JLS 8.4.8, 15.12.1): of two interfaces' default methods
+/// the subinterface's is the one; a base's private method is no overload of
+/// a subclass's; `Outer.super.m()` is the superclass of the class named, and
+/// `super.f.m()` a member of what the base's field holds.
+#[test]
+fn java_supers_defaults_and_private_overloads() {
+    let got = call_ids("java-supers", &[
+        ("I.java", "interface I {\n  default String name() { return \"i\"; }\n}\n"),
+        ("J.java", "interface J extends I {\n  default String name() { return \"j\"; }\n}\n"),
+        ("C.java", "class C implements I, J {}\n"),
+        ("Repo.java", "class Repo {\n  int find() { return 1; }\n}\n"),
+        ("Other.java", "class Other {\n  int find() { return 2; }\n}\n"),
+        ("Sup.java", "class Sup {\n  Repo repo = new Repo();\n  int foo() { return 1; }\n  private static int two(int i) { return i; }\n}\n"),
+        ("Sub.java", "class Sub extends Sup {\n  Other repo = new Other();\n  int foo() { return 2; }\n  static long two(long j) { return j; }\n  String named(C c) { return c.name(); }\n  long overload() { return two(3); }\n  int field() { return super.repo.find(); }\n  class In {\n    int outer() { return Sub.super.foo(); }\n  }\n}\n"),
+    ]);
+    for (from, to) in [
+        (".named()", "j_j_name"),
+        (".overload()", "sub_sub_two"),
+        (".field()", "repo_repo_find"),
+        (".outer()", "sup_sup_foo"),
+    ] {
+        assert!(got.contains(&(from.to_string(), to.to_string())), "{from} -> {to}: {got:#?}");
+    }
+    for (from, to) in [
+        (".named()", "i_i_name"),
+        (".overload()", "sup_sup_two"),
+        (".field()", "other_other_find"),
+        (".outer()", "sub_sub_foo"),
+    ] {
+        assert!(!got.contains(&(from.to_string(), to.to_string())), "{from} -> {to}: {got:#?}");
+    }
+}
+
+/// Java: an enum constant's arguments pick its enum's constructor (JLS
+/// 8.9.1), and a multi-catch parameter has the members of what its
+/// alternatives share (JLS 14.20).
+#[test]
+fn java_enum_constants_and_multi_catch() {
+    let got = call_ids("java-enum-catch", &[
+        ("Level.java", "enum Level {\n  LOW(1),\n  HIGH(\"x\");\n  Level(int n) {}\n  Level(String s) {}\n}\n"),
+        ("Base.java", "class Base extends Exception {\n  int find() { return 3; }\n}\n"),
+        ("ErrA.java", "class ErrA extends Base {}\n"),
+        ("ErrB.java", "class ErrB extends Base {}\n"),
+        ("A.java", "class A {\n  void thrower() throws ErrA, ErrB {}\n  int run() { try { thrower(); } catch (ErrA | ErrB e) { return e.find(); } return 0; }\n}\n"),
+    ]);
+    for (from, to) in [
+        ("LOW", "level_level_level"),
+        ("HIGH", "level_level_level_2"),
+        (".run()", "base_base_find"),
+    ] {
+        assert!(got.contains(&(from.to_string(), to.to_string())), "{from} -> {to}: {got:#?}");
+    }
+    assert!(!got.contains(&("LOW".to_string(), "level_level_level_2".to_string())), "{got:#?}");
+}
+
+#[test]
+fn java_resources_records_and_local_classes() {
+    let got = edges("java-res-rec", &[
+        ("Repo.java", "class Repo implements AutoCloseable {\n  int find() { return 1; }\n  public void close() {}\n}\n"),
+        ("Other.java", "class Other {\n  int seek() { return 2; }\n}\n"),
+        ("Holder.java", "record Holder(Repo repo) {}\n"),
+        ("Pair.java", "record Pair(Repo left, Other right) {\n  int go() { return left.find(); }\n}\n"),
+        ("A.java", "class A {\n  final Repo res = new Repo();\n  int closes() throws Exception { try (res) { return 1; } }\n  int matches(Object o) { if (o instanceof Holder(var r)) { return r.find(); } return 0; }\n  int accessor(Pair p) { return p.right().seek(); }\n  int local() {\n    int n = new Repo().find();\n    class Repo { int mine() { return 5; } }\n    return n + new Repo().mine();\n  }\n}\n"),
+    ]);
+    has(
+        &got,
+        &[
+            (".closes()", "reads", "res"),
+            (".matches()", "calls", ".find()"),
+            (".go()", "calls", ".find()"),
+            (".accessor()", "calls", ".seek()"),
+            (".local()", "calls", ".find()"),
+            (".local()", "calls", ".mine()"),
+        ],
+    );
+}
+
+#[test]
+fn java_ternaries_casts_bounds_and_permits() {
+    let got = edges("java-cast-bound", &[
+        ("Item.java", "class Item {\n  int size() { return 1; }\n}\n"),
+        ("Alpha.java", "interface Alpha {\n  int alpha();\n}\n"),
+        ("Beta.java", "interface Beta {\n  int beta();\n}\n"),
+        ("C.java", "class C {\n  int fromClass() { return 1; }\n}\n"),
+        ("I.java", "interface I {\n  int fromInterface();\n}\n"),
+        ("Circle.java", "final class Circle implements Shape {}\n"),
+        ("Shape.java", "sealed interface Shape permits Circle {}\n"),
+        ("Host.java", "class Host {\n  int either(boolean c, Item a, Item b) { return (c ? a : b).size(); }\n  int both(Object o) { return ((Alpha & Beta) o).beta(); }\n  <T extends C & I> int bounded(T t) { return t.fromInterface() + t.fromClass(); }\n}\n"),
+    ]);
+    has(
+        &got,
+        &[
+            (".either()", "calls", ".size()"),
+            (".both()", "calls", ".beta()"),
+            (".bounded()", "calls", ".fromInterface()"),
+            (".bounded()", "calls", ".fromClass()"),
+            ("Shape", "references", "Circle"),
+        ],
+    );
+}
+
+#[test]
+fn java_qualified_names_and_anonymous_creations() {
+    let got = call_ids("java-qualified", &[
+        ("lib/Consts.java", "package lib;\npublic class Consts {\n  public static final Item MAIN = new Item();\n}\n"),
+        ("lib/Item.java", "package lib;\npublic class Item {\n  public int go() { return 1; }\n}\n"),
+        ("app/Tool.java", "package app;\npublic class Tool {\n  public int use() { return 2; }\n}\n"),
+        ("app/Outer.java", "package app;\npublic class Outer {\n  public static Tool Inner = new Tool();\n  public static class Inner {\n    public static int use() { return 1; }\n  }\n  public class Member {\n    int size() { return 1; }\n  }\n}\n"),
+        ("app/Member.java", "package app;\npublic class Member {}\n"),
+        ("app/U.java", "package app;\npublic class U {\n  int packaged() { return lib.Consts.MAIN.go(); }\n  int field() { return Outer.Inner.use(); }\n  int inner(Outer outer) { Outer.Member m = outer.new Member(); return m.size(); }\n  void anonymous() { new Object() { void hi() {} }.hi(); }\n}\n"),
+    ]);
+    for (from, to) in [
+        (".packaged()", "lib_item_item_go"),
+        (".field()", "app_tool_tool_use"),
+        (".inner()", "app_outer_outer_member"),
+        (".anonymous()", "app_u_u_anonymous_object_hi"),
+    ] {
+        assert!(got.contains(&(from.to_string(), to.to_string())), "{from} -> {to}: {got:#?}");
+    }
+    for (from, to) in [(".field()", "app_outer_outer_inner_use"), (".inner()", "app_member_member")]
+    {
+        assert!(!got.contains(&(from.to_string(), to.to_string())), "{from} -> {to}: {got:#?}");
+    }
+}
+
+#[test]
+fn java_a_field_a_local_class_inherits_hides_a_local() {
+    let got = edges("java-inherited-field", &[
+        ("Base.java", "class Base {\n  protected int size;\n}\n"),
+        ("U.java", "class U {\n  int size;\n  int go() {\n    int size = 5;\n    Base b = new Base() {\n      int twice() { return size * 2; }\n    };\n    Runnable r = new Runnable() {\n      public void run() { System.out.println(size); }\n    };\n    return size;\n  }\n}\n"),
+    ]);
+    // (`size` is Base's: U's own field is no member of the anonymous class,
+    // and a local the other anonymous class captures stays the local)
+    has(&got, &[(".twice()", "reads", "size")]);
+    assert!(!got.iter().any(|(s, r, _)| s == ".run()" && r == "reads"), "{got:#?}");
+    assert!(!got.iter().any(|(s, r, _)| s == ".go()" && r == "reads"), "{got:#?}");
+}
+
+#[test]
+fn java_an_anonymous_class_is_no_name_of_its_own() {
+    let got = edges(
+        "java-anon-name",
+        &[
+            ("Base.java", "class Base {}\n"),
+            (
+                "T.java",
+                "class T {\n  void m() {\n    Class<?> c = new Base() {}.getClass();\n  }\n}\n",
+            ),
+        ],
+    );
+    // (`getClass()` is Object's: no edge to the anonymous class)
+    assert!(!got.iter().any(|(s, r, _)| s == ".m()" && r == "references"), "{got:#?}");
+}
+
+#[test]
+fn java_variable_arity_phases_unboxing_and_a_method_named_like_its_class() {
+    let got = call_ids(
+        "java-overload-phases",
+        &[(
+            "app/U.java",
+            "class Base {}\nclass Sub extends Base {}\nclass U {\n  int f(Base... a) { return 1; }\n  int f(Sub... a) { return 2; }\n  int m(Object o) { return 1; }\n  int m(Object... os) { return 2; }\n  static void g(long n) {}\n  static void g(double o) {}\n  int U() { return 0; }\n  int h(Object o) { return 1; }\n  int h(Object... os) { return 2; }\n  int run(Sub s, Sub t, Integer boxed, String x) {\n    g(boxed);\n    h(x);\n    new U();\n    return f(s, t) + m(null) + U();\n  }\n}\n",
+        )],
+    );
+    let run = |t: &str| got.contains(&(".run()".to_string(), t.to_string()));
+    // the element type that is the subtype; `null` for the array of a
+    // variable arity method (phase 1); a fixed arity method before an
+    // expanded one; the nearest widening after unboxing (`long`)
+    for t in ["app_u_u_f_2", "app_u_u_m_2", "app_u_u_h", "app_u_u_g", "app_u_u_u", "app_u_u"] {
+        assert!(run(t), "{t}: {got:#?}");
+    }
+    for t in ["app_u_u_f", "app_u_u_m", "app_u_u_h_2", "app_u_u_g_2"] {
+        assert!(!run(t), "{t}: {got:#?}");
+    }
+    // `new U()` calls no method named U
+    assert_eq!(got.iter().filter(|(_, t)| t == "app_u_u_u").count(), 1, "{got:#?}");
+}
+
+#[test]
+fn python_bindings_and_the_special_methods_the_language_calls() {
+    let got = call_ids(
+        "py-protocols",
+        &[(
+            "a.py",
+            "class Repo:\n    def find(self):\n        return 1\n\n\nclass Other:\n    def find(self):\n        return 2\n\n\nclass Money:\n    def __add__(self, o):\n        return self\n\n    def __iadd__(self, o):\n        return self\n\n    def __contains__(self, x):\n        return True\n\n    def __getitem__(self, i):\n        return self\n\n    def __iter__(self):\n        return iter(())\n\n    def __call__(self):\n        return self\n\n\nclass Plain:\n    pass\n\n\nclass Back:\n    def __radd__(self, o):\n        return self\n\n\nclass Manager:\n    def __enter__(self) -> Repo:\n        return Repo()\n\n    def __exit__(self, *a):\n        return False\n\n    def find(self):\n        return 3\n\n\nitem = Other()\n\n\ndef helper():\n    return 0\n\n\ndef ops(m: Money, n: Money, p: Plain, b: Back):\n    m + n\n    m += n\n    1 in m\n    m[0]\n    m()\n    p + b\n    for x in m:\n        pass\n\n\ndef binds(rs: list[Repo], v):\n    if (h := Repo()):\n        h.find()\n    [item.find() for item in rs]\n    item.find()\n    with Manager() as r:\n        r.find()\n    match v:\n        case [helper]:\n            helper()\n",
+        )],
+    );
+    let has = |s: &str, t: &str| got.contains(&(s.to_string(), t.to_string()));
+    for t in [
+        "a_money_add",
+        "a_money_iadd",
+        "a_money_contains",
+        "a_money_getitem",
+        "a_money_call",
+        "a_back_radd",
+        "a_money_iter",
+    ] {
+        assert!(has("ops()", t), "{t}: {got:#?}");
+    }
+    // `m += n` takes `__iadd__`, never `__add__` twice over; Plain has no
+    // `__add__`, so `p + b` is Back's `__radd__`
+    for t in ["a_repo_find", "a_other_find"] {
+        assert!(has("binds()", t), "{t}: {got:#?}");
+    }
+    // (`with … as r` is `__enter__`'s Repo, never the manager's own find;
+    // a captured `helper` is a local, no call of the module's function)
+    assert!(!has("binds()", "a_manager_find"), "{got:#?}");
+    assert!(!has("binds()", "a_helper"), "{got:#?}");
+}
+
+#[test]
+fn python_results_of_await_iteration_subscription_and_unpacking() {
+    let got = call_ids(
+        "py-results",
+        &[(
+            "a.py",
+            "from typing import AsyncIterator, Iterator\n\n\nclass Repo:\n    def find(self):\n        return 1\n\n\nclass Other:\n    def find(self):\n        return 2\n\n\nclass Box:\n    def __iter__(self) -> Iterator[Repo]:\n        return iter([])\n\n    def __getitem__(self, i: int) -> Repo:\n        return Repo()\n\n    def __add__(self, o: 'Box') -> Repo:\n        return Repo()\n\n\nasync def load() -> Repo:\n    return Repo()\n\n\nasync def f1():\n    r = await load()\n    r.find()\n\n\ndef f2(b: Box):\n    for x in b:\n        x.find()\n\n\ndef f3(b: Box):\n    b[0].find()\n\n\ndef f4(b: Box):\n    (b + b).find()\n\n\ndef f5(rs: list[Repo]):\n    for i, y in enumerate(rs):\n        y.find()\n\n\ndef f6(rs: list[Repo]):\n    for z in rs[1:]:\n        z.find()\n\n\ndef f7():\n    a, _ = Repo(), Other()\n    a.find()\n\n\ndef f8(rs: list[Repo]):\n    first, *rest = rs\n    first.find()\n\n\nasync def f9(it: AsyncIterator[Repo]):\n    async for w in it:\n        w.find()\n",
+        )],
+    );
+    // (`await`, `__iter__`, `__getitem__`, `__add__`, `enumerate`, a slice,
+    // a tuple of values, a starred target, `async for`: each a Repo)
+    for f in ["f1()", "f2()", "f3()", "f4()", "f5()", "f6()", "f7()", "f8()", "f9()"] {
+        assert!(got.contains(&(f.to_string(), "a_repo_find".to_string())), "{f}: {got:#?}");
+        assert!(!got.contains(&(f.to_string(), "a_other_find".to_string())), "{f}: {got:#?}");
+    }
+}
+
+fn id_edges(name: &str, files: &[(&str, &str)]) -> BTreeSet<(String, String, String)> {
+    let dir = project(name, files);
+    let (g, _) = build_graph(&BuildOptions::new(&dir)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    g["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                e["source"].as_str().unwrap().to_string(),
+                e["relation"].as_str().unwrap().to_string(),
+                e["target"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn python_a_class_body_and_a_def_header_are_read_where_they_are_written() {
+    let got = id_edges(
+        "py-class-scope",
+        &[(
+            "a.py",
+            "from typing import Generic, TypeVar\n\nT = TypeVar(\"T\")\n\nLIMIT = 10\n\n\ndef deco(f):\n    return f\n\n\ndef helper():\n    return [1]\n\n\ndef tag():\n    return 1\n\n\nclass Item:\n    pass\n\n\nclass Stack(Generic[T]):\n    def push(self, x):\n        return x\n\n\nclass Other:\n    def push(self, x):\n        return x\n\n\nclass Shop:\n    LIMIT = 1\n\n    class Item:\n        pass\n\n    def deco(f):\n        return f\n\n    def helper():\n        return [2]\n\n    def tag():\n        return 2\n\n    @deco\n    def add(self, x: Item, n=LIMIT) -> Item:\n        return x\n\n    first = [x for x in helper()]\n    later = [tag() for _ in range(2)]\n    key = lambda self: tag()\n\n\nclass Sub(Stack[int]):\n    pass\n\n\ntype Items = list[Item]\n\n\ndef run():\n    s = Stack[int]()\n    return s.push(1)\n\n\ndef make(size=helper()):\n    return lambda size=helper(): size\n",
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    // (a method's decorator, annotations and defaults: the class body's)
+    for want in [
+        e("a_shop_add", "references", "a_shop_deco"),
+        e("a_shop_add", "references", "a_shop_item"),
+        e("a_shop_add", "reads", "a_shop_limit"),
+        // (a comprehension's first iterable is the class body's, its element
+        // and a lambda's body are not)
+        e("a_shop", "calls", "a_shop_helper"),
+        e("a_shop", "calls", "a_tag"),
+        // (a class subscripted by its name is the class)
+        e("a_sub", "inherits", "a_stack"),
+        e("a_run", "calls", "a_stack"),
+        e("a_run", "calls", "a_stack_push"),
+        // (a `type` statement is a definition of its own uses)
+        e("a_items", "references", "a_item"),
+        // (defaults, a lambda's too, are read outside the function)
+        e("a_make", "calls", "a_helper"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("a_shop_add", "references", "a_deco"),
+        e("a_shop_add", "references", "a_item"),
+        e("a_shop_add", "reads", "a_limit"),
+        e("a_shop", "calls", "a_helper"),
+        e("a_shop", "calls", "a_shop_tag"),
+        e("a_run", "calls", "a_other_push"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+#[test]
+fn python_names_the_language_binds_by_its_own_rules() {
+    let got = id_edges(
+        "py-binding-rules",
+        &[
+            ("pkg/__init__.py", "def f():\n    return 1\n"),
+            ("pkg.py", "def f():\n    return 2\n"),
+            ("pkg/m.py", "counter = 0\n"),
+            ("shapes.py", "class Circle:\n    pass\n"),
+            ("consts.py", "LIMIT = 10\n"),
+            (
+                "a.py",
+                "import consts\nimport pkg\nimport pkg.m\nimport shapes\n\n\ndef helper():\n    return 1\n\n\nclass Repo:\n    def find(self):\n        return 1\n\n\nclass Other:\n    def find(self):\n        return 2\n\n\nclass Meta(type):\n    def create(cls):\n        return cls()\n\n\nclass A:\n    def m(self):\n        return 1\n\n\nclass B(A):\n    pass\n\n\nclass C(A):\n    def m(self):\n        return 2\n\n\nclass D(B, C, metaclass=Meta):\n    def __hide(self):\n        return 1\n\n    def go(self):\n        return __class__.__hide(self)\n\n\nclass E(D):\n    def __hide(self):\n        return 2\n\n\nclass Holder:\n    __match_args__ = (\"repo\", \"other\")\n\n    def __init__(self, repo: Repo, other: Other):\n        self.repo = repo\n        self.other = other\n\n\ndef run(x: \"Repo\", h: Holder, v):\n    pkg.m.counter = 5\n    pkg.f()\n    D().m()\n    D.create()\n    helper(helper=1)\n    match v:\n        case consts.LIMIT:\n            pass\n        case shapes.Circle():\n            pass\n    match h:\n        case Holder(a, b):\n            a.find()\n\n\ndef outer():\n    def helper():\n        return 2\n\n    def middle():\n        global helper\n\n        def inner():\n            return helper()\n\n        return inner\n\n    return middle\n",
+            ),
+        ],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        // (a string annotation names the class)
+        e("a_run", "references", "a_repo"),
+        // (a module variable written through its module)
+        e("a_run", "writes", "pkg_m_counter"),
+        // (a package before a module of its name)
+        e("a_run", "calls", "pkg_init_f"),
+        // (the C3 order: D, B, C, A)
+        e("a_run", "calls", "a_c_m"),
+        // (a metaclass's method is an attribute of the class)
+        e("a_run", "calls", "a_meta_create"),
+        // (a dotted value pattern reads, a dotted class pattern names)
+        e("a_run", "reads", "consts_limit"),
+        e("a_run", "references", "shapes_circle"),
+        // (a positional capture is the attribute `__match_args__` lists)
+        e("a_run", "calls", "a_repo_find"),
+        // (`__class__` is the class being defined)
+        e("a_d_go", "calls", "a_d_hide"),
+        // (a `global` in the scope around makes the name the module's)
+        e("a_outer_middle_inner", "calls", "a_helper"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("a_run", "calls", "pkg_f"),
+        e("a_run", "calls", "a_a_m"),
+        e("a_run", "calls", "a_other_find"),
+        e("a_run", "indirect_call", "a_helper"),
+        e("a_outer_middle_inner", "calls", "a_outer_helper"),
+        e("a_d_hide", "dispatches_to", "a_e_hide"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+#[test]
+fn typescript_module_paths_the_compiler_resolves() {
+    let got = id_edges(
+        "ts-module-paths",
+        &[
+            (
+                "lib/index.ts",
+                r##"export function h(): number {
+  return 2
+}
+"##,
+            ),
+            (
+                "lib/package.json",
+                r##"{"name":"lib","main":"./src/entry.ts"}
+"##,
+            ),
+            (
+                "lib/src/entry.ts",
+                r##"export function h(): number {
+  return 1
+}
+"##,
+            ),
+            (
+                "other/repo.ts",
+                r##"export class Repo {
+  find(): number {
+    return 2
+  }
+}
+"##,
+            ),
+            (
+                "other/util.ts",
+                r##"export function f(): number {
+  return 2
+}
+"##,
+            ),
+            (
+                "other/v.ts",
+                r##"export function v(): number {
+  return 2
+}
+"##,
+            ),
+            (
+                "package.json",
+                r##"{"name":"app","imports":{"#internal/*":"./src/internal/*.ts"}}
+"##,
+            ),
+            (
+                "src/a/special/util.ts",
+                r##"export function g(): number {
+  return 1
+}
+"##,
+            ),
+            (
+                "src/b/util.ts",
+                r##"export function g(): number {
+  return 2
+}
+"##,
+            ),
+            (
+                "src/internal/util.ts",
+                r##"export function f(): number {
+  return 1
+}
+"##,
+            ),
+            (
+                "src/m.mts",
+                r##"export function k(): number {
+  return 1
+}
+"##,
+            ),
+            (
+                "src/m.ts",
+                r##"export function k(): number {
+  return 2
+}
+"##,
+            ),
+            (
+                "src/repo.ts",
+                r##"export class Repo {
+  find(): number {
+    return 1
+  }
+}
+"##,
+            ),
+            (
+                "src/run.ts",
+                r##"import { f } from '#internal/util'
+import { g } from '@lib/special/util'
+import { h } from '../lib'
+import { k } from './m.mjs'
+import { v } from 'virtual'
+
+export function run(r: import('./repo').Repo): number {
+  return f() + g() + h() + k() + v() + r.find()
+}
+"##,
+            ),
+            (
+                "src/types.d.ts",
+                r##"declare module 'virtual' {
+  export function v(): number
+}
+"##,
+            ),
+            (
+                "tsconfig.base.json",
+                r##"{"compilerOptions":{"paths":{"@lib/*":["./src/a/*"],"@lib/special/*":["./src/b/*"]}}}
+"##,
+            ),
+            (
+                "tsconfig.json",
+                r##"{"extends":"./tsconfig.base.json","compilerOptions":{"module":"ESNext"}}
+"##,
+            ),
+        ],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        // (package.json `imports`, `#internal/*`)
+        e("src_run_run", "calls", "src_internal_util_f"),
+        // (the `paths` pattern of the longest prefix, in what tsconfig extends)
+        e("src_run_run", "calls", "src_b_util_g"),
+        // (a directory's package.json `main` before its index)
+        e("src_run_run", "calls", "lib_src_entry_h"),
+        // (`./m.mjs` is `m.mts`)
+        e("src_run_run", "calls", "src_m_mts_k"),
+        // (`declare module 'virtual'` before any file)
+        e("src_run_run", "calls", "src_types_d_v"),
+        // (`import('./repo').Repo` written as a type)
+        e("src_run_run", "calls", "src_repo_repo_find"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("src_run_run", "calls", "other_util_f"),
+        e("src_run_run", "calls", "src_a_special_util_g"),
+        e("src_run_run", "calls", "lib_index_h"),
+        e("src_run_run", "calls", "src_m_k"),
+        e("src_run_run", "calls", "other_v_v"),
+        e("src_run_run", "calls", "other_repo_repo_find"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+#[test]
+fn typescript_declarations_the_binder_merges_and_scopes() {
+    let got = id_edges(
+        "ts-declarations",
+        &[
+            (
+                "a.ts",
+                r##"const rx = 1;
+
+export class Base {
+  constructor(n: number) {}
+  find(): number {
+    return 1;
+  }
+  set(): this {
+    return this;
+  }
+}
+
+export class Repo extends Base {
+  constructor() {
+    super(1);
+  }
+  static find(): number {
+    return 2;
+  }
+  go(): void {}
+}
+
+export interface Repo {
+  extra(): number;
+}
+
+export enum Kind {
+  A = 4,
+  B = A * 2,
+}
+
+export interface Shape {
+  kind: Kind.A;
+}
+
+export namespace V {
+  const rx = 2;
+  export function f() {
+    return rx;
+  }
+}
+
+export type R = Repo;
+export type Both = Base & { more: boolean };
+export type Ctor = new () => Repo;
+
+function helper(): number {
+  return 1;
+}
+
+function y(): number {
+  return 2;
+}
+
+export { helper as y };
+
+export function run(x: R, ys: Repo[], b: Both, c: Ctor): number {
+  for (const x of ys) {
+    x.go();
+  }
+  x.extra();
+  b.find();
+  new c().go();
+  y();
+  return x.find() + Repo.find() + rx;
+}
+
+export function chain(r: Repo): void {
+  r.set().go();
+}
+
+export function bound(this: Repo): void {
+  this.go();
+}
+"##,
+            ),
+            (
+                "b.ts",
+                r##"import { y } from './a';
+
+export function use(): number {
+  return y() + shared.get() + d3.select();
+}
+"##,
+            ),
+            (
+                "d3.d.ts",
+                r##"declare namespace D3 {
+  export interface Base {
+    select(): number;
+  }
+}
+
+declare var d3: D3.Base;
+"##,
+            ),
+            (
+                "store.ts",
+                r##"export class Store {
+  get(): number {
+    return 1;
+  }
+}
+
+declare global {
+  var shared: Store;
+}
+"##,
+            ),
+        ],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        // (a `for … of` variable is the loop's: the body sees it)
+        e("a_run", "calls", "a_repo_go"),
+        // (an interface merges with the class of its name)
+        e("a_run", "calls", "a_repo_extra"),
+        // (an instance has no static member: the base's instance one)
+        e("a_run", "calls", "a_base_find"),
+        // (the class has its static one)
+        e("a_run", "calls", "a_repo_find"),
+        // (`export { helper as y }`: the file's own y stays its own)
+        e("a_run", "calls", "a_y"),
+        e("b_use", "calls", "a_helper"),
+        // (`super(…)` is the base's constructor)
+        e("a_repo_constructor", "calls", "a_base_constructor"),
+        // (`set(): this` is what it is called on)
+        e("a_chain", "calls", "a_repo_go"),
+        // (`this: Repo`)
+        e("a_bound", "calls", "a_repo_go"),
+        // (an enum member's type is a use of the enum)
+        e("a_shape", "references", "a_kind"),
+        // (a namespace's own const)
+        e("a_f", "reads", "a_rx_2"),
+        e("a_run", "reads", "a_rx"),
+        // (`declare global` and a script's `declare var`)
+        e("b_use", "calls", "store_store_get"),
+        e("b_use", "calls", "d3_d_base_select"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("a_f", "reads", "a_rx"),
+        e("a_kind_b", "reads", "a_rx"),
+        e("b_use", "calls", "a_y"),
+        e("a_base_find", "dispatches_to", "a_repo_find"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+#[test]
+fn typescript_narrowing_and_unions() {
+    let got = id_edges(
+        "ts-narrowing",
+        &[(
+            "a.ts",
+            r##"export class Repo {
+  repo = 1;
+  find(): number { return 1; }
+  swim(): number { return 1; }
+}
+export class Other {
+  other = 2;
+  find(): number { return 2; }
+  fly(): number { return 2; }
+}
+export interface Named { name(): string }
+export interface Aged { age(): number }
+export function isRepo(x: Repo | Other): x is Repo {
+  return x instanceof Repo;
+}
+export function assertRepo(x: unknown): asserts x is Repo {
+  if (!(x instanceof Repo)) throw new Error();
+}
+export function isValid(x: Repo): boolean {
+  return true;
+}
+export function both(x: Repo | Other): number {
+  return x.find();
+}
+export function only(x: Repo | Other): number {
+  return x.fly();
+}
+export function guarded(x: Repo | Other): number {
+  if (x instanceof Repo) {
+    return x.find();
+  }
+  return 0;
+}
+export function early(x: Repo | Other): number {
+  if (!(x instanceof Other)) {
+    return 0;
+  }
+  return x.fly() + x.find();
+}
+export function predicate(x: Repo | Other): number {
+  if (isRepo(x)) {
+    return x.swim();
+  }
+  return 0;
+}
+export function asserted(x: Repo | Other): number {
+  assertRepo(x);
+  return x.find();
+}
+export function plain(x: Repo): number {
+  if (isValid(x)) {
+    return x.find();
+  }
+  return 0;
+}
+export function reassigned(): number {
+  let x: Repo | Other = new Other();
+  x = new Repo();
+  return x.find();
+}
+export function joined(p: Named & Aged): number {
+  p.name();
+  return p.age();
+}
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        // (a member of a union is each type's)
+        e("a_both", "calls", "a_repo_find"),
+        e("a_both", "calls", "a_other_find"),
+        // (only the type that has it)
+        e("a_only", "calls", "a_other_fly"),
+        // (`instanceof` narrows the branch)
+        e("a_guarded", "calls", "a_repo_find"),
+        // (a negated test that returns narrows the rest of the block)
+        e("a_early", "calls", "a_other_fly"),
+        e("a_early", "calls", "a_other_find"),
+        // (a type predicate `x is Repo`)
+        e("a_predicate", "calls", "a_repo_swim"),
+        // (an assertion function `asserts x is Repo`)
+        e("a_asserted", "calls", "a_repo_find"),
+        // (a call that is no predicate narrows nothing)
+        e("a_plain", "calls", "a_repo_find"),
+        // (an assignment narrows to what is assigned)
+        e("a_reassigned", "calls", "a_repo_find"),
+        // (an intersection has the members of both)
+        e("a_joined", "calls", "a_named_name"),
+        e("a_joined", "calls", "a_aged_age"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("a_guarded", "calls", "a_other_find"),
+        e("a_early", "calls", "a_repo_find"),
+        e("a_predicate", "calls", "a_other_find"),
+        e("a_asserted", "calls", "a_other_find"),
+        e("a_reassigned", "calls", "a_other_find"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+#[test]
+fn typescript_structural_types() {
+    let got = id_edges(
+        "ts-structural",
+        &[(
+            "a.ts",
+            r##"export class Repo {
+  find(): number { return 1; }
+}
+export class Other {
+  find(): number { return 2; }
+}
+export class Svc {
+  repo: Repo = new Repo();
+}
+export interface Opts {
+  repo?: Repo;
+}
+export interface Box<T> {
+  contents: T;
+}
+export interface Dict {
+  [key: string]: Repo;
+}
+export interface Maker {
+  (n: number): Repo;
+}
+export interface Ctor {
+  new (name: string): Repo;
+}
+export const handlers = { onTick() { return 1; } };
+function* gen(): Generator<Repo> {
+  yield new Repo();
+}
+export function color(value: string) {
+  return function (target: any): any { return target; };
+}
+export function literal(): number {
+  const o = { repo: new Repo(), other: new Other() };
+  return o.repo.find();
+}
+export function spread(s: Svc): number {
+  const o = { ...s, other: new Other() };
+  return o.repo.find();
+}
+export const obj = {
+  repo: new Repo(),
+  run(): number {
+    return this.repo.find();
+  },
+};
+export function pattern({ repo }: Svc, { a: b }: { a: Repo; c: Other }): number {
+  return repo.find() + b.find();
+}
+export function defaulted(r = new Repo()): number {
+  return r.find();
+}
+export function optional(o: Opts, b: Box<Repo>): number {
+  return o.repo!.find() + b.contents.find();
+}
+export function looked(r: Svc['repo'], d: Dict): number {
+  return r.find() + d['x'].find();
+}
+export function keyed(r: Repo): number {
+  return r["find"]();
+}
+export function queried(t: typeof handlers): number {
+  return t.onTick();
+}
+export function iterated(): number {
+  let n = 0;
+  for (const r of gen()) {
+    n += r.find();
+  }
+  return n;
+}
+export function signatures(m: Maker, c: Ctor): number {
+  const r = new c("x");
+  return m(1).find() + r.find();
+}
+export function iife(): number {
+  return ((r) => r.find())(new Repo());
+}
+export function bounded<T extends Repo, U extends T>(u: U): number {
+  return u.find();
+}
+export class Job {
+  color(value: string): number { return 1; }
+  @color("red")
+  run(): number { return 1; }
+}
+export class U { u = 1; }
+export class K { k = 1; }
+export type Unwrap<T> = T extends Array<infer U> ? U : never;
+export type Mapped = { [K in keyof Svc]: Repo };
+export type Cfg = typeof handlers;
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        // (an object literal's property, and through a spread)
+        e("a_literal", "calls", "a_repo_find"),
+        e("a_spread", "calls", "a_repo_find"),
+        // (`this` in an object literal's method)
+        e("a_run", "calls", "a_repo_find"),
+        // (binding patterns of parameters)
+        e("a_pattern", "calls", "a_repo_find"),
+        // (a default value types the parameter)
+        e("a_defaulted", "calls", "a_repo_find"),
+        // (an interface's optional property, a generic interface's)
+        e("a_optional", "calls", "a_repo_find"),
+        // (an indexed access type, an index signature)
+        e("a_looked", "calls", "a_repo_find"),
+        // (`r["find"]()`)
+        e("a_keyed", "calls", "a_repo_find"),
+        // (`typeof` a value, as a type and as a use)
+        e("a_queried", "calls", "a_ontick"),
+        e("a_queried", "references", "a_handlers"),
+        e("a_cfg", "references", "a_handlers"),
+        // (a generator's element)
+        e("a_iterated", "calls", "a_repo_find"),
+        // (call and construct signatures)
+        e("a_signatures", "calls", "a_repo_find"),
+        // (an IIFE's parameter is its argument)
+        e("a_iife", "calls", "a_repo_find"),
+        // (a bound that is another type parameter)
+        e("a_bounded", "calls", "a_repo_find"),
+        // (a decorator factory is called, the module's, not the method)
+        e("a_job_run", "calls", "a_color"),
+        // (a mapped type's value and key source)
+        e("a_mapped", "references", "a_repo"),
+        e("a_mapped", "references", "a_svc"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("a_literal", "calls", "a_other_find"),
+        e("a_spread", "calls", "a_other_find"),
+        e("a_job_run", "calls", "a_job_color"),
+        e("a_unwrap", "references", "a_u"),
+        e("a_mapped", "references", "a_k"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+#[test]
+fn typescript_aliases_contextual_types_and_inference() {
+    let got = id_edges(
+        "ts-inference",
+        &[(
+            "a.ts",
+            r##"export class Repo {
+  find(): number { return 1 }
+}
+export class Other {
+  find(): number { return 2 }
+}
+type R = Repo
+export function aliased(r: R): number { return r.find() }
+type Box<T> = { item: T }
+export function boxed(b: Box<Repo>): number { return b.item.find() }
+type Bag = { [k: string]: Repo }
+export function mapped(b: Bag): number { return b["x"].find() }
+export function each(cb: (r: Repo) => void): void {}
+export function callback(): void { each((r) => { r.find() }) }
+export interface Handler { handle(r: Repo): number }
+export const handler: Handler = { handle(r) { return r.find() } }
+export function tupled(p: [Repo, Other]): number { return p[1].find() }
+export const Maker = class { make(): Repo { return new Repo() } }
+export function made(): number { return new Maker().make().find() }
+function identity<T>(x: T): T { return x }
+export function inferred(): number { return identity(new Repo()).find() }
+function make<T>(): T { return {} as T }
+export function explicit(): number { return make<Repo>().find() }
+export function pick(x: string): Repo;
+export function pick(x: string | number): Other;
+export function pick(x: any): any { return x }
+export function byString(): number { return pick("a").find() }
+export function byBoth(v: string | number): number { return pick(v).find() }
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        // (an alias of one type, of an object type with a type argument, a mapped type)
+        e("a_aliased", "calls", "a_repo_find"),
+        e("a_boxed", "calls", "a_repo_find"),
+        e("a_mapped", "calls", "a_repo_find"),
+        // (a callback's and an object literal method's parameters take their contextual types)
+        e("a_callback", "calls", "a_repo_find"),
+        e("a_handle", "calls", "a_repo_find"),
+        // (a tuple's element by its index)
+        e("a_tupled", "calls", "a_other_find"),
+        // (a class expression bound to a name)
+        e("a_made", "calls", "a_maker"),
+        e("a_made", "calls", "a_maker_make"),
+        e("a_made", "calls", "a_repo_find"),
+        // (a generic call's result: inferred from the argument, or written)
+        e("a_inferred", "calls", "a_repo_find"),
+        e("a_explicit", "calls", "a_repo_find"),
+        // (the first overload the arguments do not rule out)
+        e("a_bystring", "calls", "a_repo_find"),
+        e("a_byboth", "calls", "a_other_find"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("a_aliased", "calls", "a_other_find"),
+        e("a_boxed", "calls", "a_other_find"),
+        e("a_callback", "calls", "a_other_find"),
+        e("a_handle", "calls", "a_other_find"),
+        e("a_tupled", "calls", "a_repo_find"),
+        e("a_made", "calls", "a_other_find"),
+        e("a_inferred", "calls", "a_other_find"),
+        e("a_explicit", "calls", "a_other_find"),
+        e("a_bystring", "calls", "a_other_find"),
+        e("a_byboth", "calls", "a_repo_find"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+#[test]
+fn typescript_umd_global_namespace() {
+    let got = id_edges(
+        "ts-umd",
+        &[
+            (
+                "lib.d.ts",
+                r##"export declare function f(): number;
+
+export as namespace Lib;
+"##,
+            ),
+            (
+                "other.ts",
+                r##"export function f(): number {
+  return 2
+}
+"##,
+            ),
+            (
+                "script.ts",
+                r##"function run(): number {
+  return Lib.f()
+}
+"##,
+            ),
+        ],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    let want = e("script_run", "calls", "lib_d_f");
+    assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    assert!(!got.contains(&e("script_run", "calls", "other_f")));
+}
+
+#[test]
+fn java_names_of_two_kinds_case_labels_and_element_values() {
+    let got = id_edges(
+        "java-two-kinds",
+        &[
+            (
+                "app/Color.java",
+                r##"package app;
+
+public enum Color {
+    RED,
+    BLUE
+}
+"##,
+            ),
+            (
+                "app/Mode.java",
+                r##"package app;
+
+public enum Mode {
+    FAST,
+    SLOW
+}
+"##,
+            ),
+            (
+                "app/Ann.java",
+                r##"package app;
+
+public @interface Ann {
+    int value() default 0;
+    Mode mode() default Mode.FAST;
+}
+"##,
+            ),
+            (
+                "app/Host.java",
+                r##"package app;
+
+public class Host {
+    static final int RED = 1;
+    static final int MAX = 9;
+    int size;
+
+    int size() {
+        return 1;
+    }
+
+    int run() {
+        return size();
+    }
+
+    int get() {
+        return size;
+    }
+
+    int pick(Color c) {
+        switch (c) {
+            case RED:
+                return 1;
+            default:
+                return 0;
+        }
+    }
+
+    @Ann(MAX)
+    int g() {
+        return 0;
+    }
+}
+"##,
+            ),
+        ],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_host_host_run", "calls", "app_host_host_size"),
+        e("app_host_host_get", "reads", "app_host_host_size_2"),
+        e("app_host_host_pick", "reads", "app_color_color_red"),
+        e("app_host_host_g", "reads", "app_host_host_max"),
+        e("app_ann_ann_mode", "references", "app_mode_mode"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_host_host_get", "calls", "app_host_host_size"),
+        e("app_host_host_pick", "reads", "app_host_host_red"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+/// Kotlin's operator conventions, delegates and smart casts (the sweep of
+/// the specification: `conformance.py`'s Kotlin cases under `found_by("sweep")`)
+#[test]
+fn kotlin_operator_conventions_delegates_and_smart_casts() {
+    let got = id_edges(
+        "kotlin_operator_conventions",
+        &[(
+            "app/Ops.kt",
+            r##"package app
+
+class Box {
+    operator fun plus(o: Box): Box = this
+    operator fun compareTo(o: Box): Int = 0
+    operator fun contains(o: Box): Boolean = true
+    operator fun inc(): Box = this
+    operator fun get(i: Int): Box = this
+    operator fun set(i: Int, v: Box) {}
+    operator fun iterator(): Walk = Walk()
+    operator fun component1(): Box = this
+    operator fun plusAssign(o: Box) {}
+    fun find(): Int = 1
+}
+
+class Walk {
+    operator fun hasNext(): Boolean = false
+    operator fun next(): Box = Box()
+}
+
+class Slot {
+    operator fun getValue(t: Any?, p: Any?): Box = Box()
+}
+
+class Other {
+    fun find(): Int = 2
+}
+
+var total = Box()
+
+class Holder {
+    val x: Box by Slot()
+}
+
+fun ops(a: Box, b: Box) {
+    a < b
+    a in b
+    a[0] = b
+    a += b
+    total++
+    for (w in a) {}
+    val (c) = a
+}
+
+fun narrow(x: Any): Int {
+    if (x is Box) {
+        return x.find()
+    }
+    if (x !is Other) return 0
+    return x.find()
+}
+
+class Greeter {
+    operator fun invoke(n: Int): Int = n
+}
+
+object Maker {
+    operator fun invoke(n: Int): Int = n
+}
+
+fun inv(g: Greeter): Int {
+    val h = Greeter()
+    return g(1) + h(2) + Maker(3)
+}
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_ops_ops", "calls", "app_ops_box_compareto"),
+        e("app_ops_ops", "calls", "app_ops_box_contains"),
+        e("app_ops_ops", "calls", "app_ops_box_set"),
+        e("app_ops_ops", "calls", "app_ops_box_plusassign"),
+        e("app_ops_ops", "calls", "app_ops_box_inc"),
+        e("app_ops_ops", "calls", "app_ops_box_iterator"),
+        e("app_ops_ops", "calls", "app_ops_walk_hasnext"),
+        e("app_ops_ops", "calls", "app_ops_walk_next"),
+        e("app_ops_ops", "calls", "app_ops_box_component1"),
+        e("app_ops_holder_x", "calls", "app_ops_slot_getvalue"),
+        e("app_ops_narrow", "calls", "app_ops_box_find"),
+        e("app_ops_narrow", "calls", "app_ops_other_find"),
+        e("app_ops_inv", "calls", "app_ops_greeter_invoke"),
+        e("app_ops_inv", "calls", "app_ops_maker_invoke"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    // (`a += b` is `plusAssign` where the type declares it, not `plus`)
+    let never = e("app_ops_ops", "calls", "app_ops_box_plus");
+    assert!(!got.contains(&never), "unexpected {never:?}");
+}
+
+#[test]
+fn kotlin_labeled_this_and_super() {
+    let got = id_edges(
+        "kotlin_labeled_this",
+        &[(
+            "app/Lab.kt",
+            r##"package app
+
+open class Base {
+    open fun greet(): Int = 0
+}
+
+class Item {
+    fun ping(): Int = 1
+}
+
+class Cfg {
+    fun ping(): Int = 3
+}
+
+class Host : Base() {
+    fun ping(): Int = 2
+
+    fun outer(): Int = Item().run { this@Host.ping() }
+
+    fun plain(): Int = Item().run { this.ping() }
+
+    inner class In {
+        fun up(): Int = super@Host.greet()
+    }
+}
+
+fun Item.ext(c: Cfg): Int = c.run { this@ext.ping() + this@run.ping() }
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_lab_host_outer", "calls", "app_lab_host_ping"),
+        e("app_lab_host_plain", "calls", "app_lab_item_ping"),
+        e("app_lab_host_in_up", "calls", "app_lab_base_greet"),
+        e("app_lab_ext", "calls", "app_lab_item_ping"),
+        e("app_lab_ext", "calls", "app_lab_cfg_ping"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_lab_host_outer", "calls", "app_lab_item_ping"),
+        e("app_lab_host_plain", "calls", "app_lab_host_ping"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+#[test]
+fn kotlin_extension_receiver_is_this() {
+    let got = id_edges(
+        "kotlin_extension_receiver",
+        &[(
+            "app/Ext.kt",
+            r##"package app
+
+class Repo {
+    fun find(): Int = 1
+}
+
+fun find(): Int = 2
+
+fun f(): Int = 0
+
+val Repo.first: Int
+    get() = find()
+
+fun Repo.twice(): Int = find() + find()
+
+class Job {
+    fun run(): Int = f()
+}
+
+fun Job.f(): Int = 1
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_ext_first", "calls", "app_ext_repo_find"),
+        e("app_ext_twice", "calls", "app_ext_repo_find"),
+        e("app_ext_job_run", "calls", "app_ext_f_2"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_ext_twice", "calls", "app_ext_find"),
+        e("app_ext_first", "calls", "app_ext_find"),
+        e("app_ext_job_run", "calls", "app_ext_f"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+#[test]
+fn kotlin_class_header_and_constructor_parameters() {
+    let got = id_edges(
+        "kotlin_class_header",
+        &[(
+            "app/Hd.kt",
+            r##"package app
+
+open class Base(val n: Int)
+
+class Repo {
+    fun find(): Int = 1
+}
+
+class Other {
+    fun find(): Int = 2
+}
+
+val repo = Other()
+
+fun make(): Int = 1
+
+class Child(repo: Repo) : Base(make()) {
+    val n2: Int = repo.find()
+
+    fun make(): Int = 2
+
+    fun run(): Int = repo.find()
+}
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_hd_child", "calls", "app_hd_make"),
+        e("app_hd_child", "calls", "app_hd_repo_find"),
+        e("app_hd_child_run", "calls", "app_hd_other_find"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_hd_child", "calls", "app_hd_child_make"),
+        e("app_hd_child", "calls", "app_hd_other_find"),
+        e("app_hd_child_run", "calls", "app_hd_repo_find"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+#[test]
+fn kotlin_values_of_branches_and_scope_functions() {
+    let got = id_edges(
+        "kotlin_branch_values",
+        &[(
+            "app/Val.kt",
+            r##"package app
+
+interface Shape {
+    fun area(): Int
+}
+
+class Left : Shape {
+    override fun area(): Int = 1
+}
+
+class Right : Shape {
+    override fun area(): Int = 2
+}
+
+class Repo {
+    fun find(): Int = 1
+}
+
+class Fault : Exception() {
+    fun describe(): Int = 1
+}
+
+fun make(): Repo = Repo()
+
+fun pick(c: Boolean): Int = (if (c) Left() else Right()).area()
+
+fun early(r: Repo?): Int {
+    val x = r ?: return 0
+    return x.find() + (r ?: make()).find()
+}
+
+fun guard(r: Repo): Int = r.takeIf { true }?.find() ?: r.let { it }.find()
+
+fun fail(): Int {
+    try {
+        return 0
+    } catch (e: Fault) {
+        return e.describe()
+    }
+}
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_val_pick", "calls", "app_val_shape_area"),
+        e("app_val_early", "calls", "app_val_repo_find"),
+        e("app_val_guard", "calls", "app_val_repo_find"),
+        e("app_val_fail", "calls", "app_val_fault_describe"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_val_pick", "calls", "app_val_left_area"),
+        e("app_val_pick", "calls", "app_val_right_area"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+/// Kotlin's loops, destructuring and the order of locals: `for` calls the
+/// `iterator()` / `next()` the iterated type declares, `E.entries` is a
+/// collection of E, `val (a, _) = p` is the data class's first property, and
+/// a local `val` names the local only after its declaration.
+#[test]
+fn kotlin_loops_destructuring_and_local_order() {
+    let got = id_edges(
+        "kotlin_loops",
+        &[(
+            "app/Loop.kt",
+            r##"package app
+
+val count = 1
+
+class Repo {
+    fun find(): Int = 1
+}
+
+class Other {
+    fun find(): Int = 2
+}
+
+class Cursor {
+    operator fun hasNext(): Boolean = false
+    operator fun next(): Repo = Repo()
+}
+
+class Bag {
+    operator fun iterator(): Cursor = Cursor()
+}
+
+enum class Color {
+    RED;
+
+    fun label(): String = "r"
+}
+
+data class Both(val first: Repo, val second: Other)
+
+fun walk(b: Bag) {
+    for (r in b) {
+        r.find()
+    }
+}
+
+fun colors() {
+    for (c in Color.entries) {
+        c.label()
+    }
+}
+
+fun split(p: Both): Int {
+    val (a, _) = p
+    return a.find()
+}
+
+fun later(): Int {
+    val before = count
+    val count = 2
+    return before + count
+}
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_loop_walk", "calls", "app_loop_bag_iterator"),
+        e("app_loop_walk", "calls", "app_loop_cursor_next"),
+        e("app_loop_walk", "calls", "app_loop_repo_find"),
+        e("app_loop_colors", "calls", "app_loop_color_label"),
+        e("app_loop_split", "calls", "app_loop_repo_find"),
+        e("app_loop_later", "reads", "app_loop_count"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_loop_walk", "calls", "app_loop_other_find"),
+        e("app_loop_split", "calls", "app_loop_other_find"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+/// Kotlin's lambdas and accessors: a lambda's parameters (`it` included) are
+/// those of the function type it is given as, one taken apart calls its
+/// type's `componentN`, `it` in a nested lambda is the inner one's, a
+/// setter's parameter and `field` are the property's type and hide outer
+/// names, a property is typed by its getter or its delegate's `getValue`,
+/// a `vararg` is an array of its type and `r.label` reads the extension
+/// property written for r's type.
+#[test]
+fn kotlin_lambdas_accessors_and_extension_properties() {
+    let got = id_edges(
+        "kotlin_lambdas",
+        &[
+            (
+                "app/Lam.kt",
+                r##"package app
+
+val field: Int = 5
+
+class Repo {
+    fun find(): Int = 1
+    fun item(): Item = Item()
+}
+
+class Item {
+    fun go(): Int = 1
+}
+
+class Other {
+    fun find(): Int = 2
+    fun go(): Int = 2
+}
+
+class Both(val a: Repo, val b: Other) {
+    operator fun component1(): Repo = a
+    operator fun component2(): Other = b
+}
+
+class Provider {
+    operator fun getValue(thisRef: Any?, p: kotlin.reflect.KProperty<*>): Repo = Repo()
+}
+
+fun each(f: (Repo) -> Int): Int = f(Repo())
+
+fun pair(p: Both, f: (Both) -> Int): Int = f(p)
+
+fun typed(): Int {
+    val f: (Repo) -> Int = { it.find() }
+    return f(Repo())
+}
+
+fun passed(): Int = each { r -> r.find() }
+
+fun apart(p: Both): Int = pair(p) { (x, _) -> x.find() }
+
+fun nested(rs: List<Repo>): List<Int> = rs.map { it.item().let { it.go() } }
+
+fun spread(vararg rs: Repo): Int = rs[0].find()
+
+class Svc {
+    val got get() = Repo()
+    val lazy by Provider()
+
+    var current: Repo = Repo()
+        set(repo) {
+            repo.find()
+            field = repo
+        }
+
+    fun run(): Int = got.find() + lazy.find()
+}
+"##,
+            ),
+            ("app/Ext.kt", "package app\n\nval Repo.label: String get() = \"r\"\n\nval Other.label: String get() = \"o\"\n\nfun named(r: Repo): String = r.label\n"),
+        ],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_lam_typed", "calls", "app_lam_repo_find"),
+        e("app_lam_passed", "calls", "app_lam_repo_find"),
+        e("app_lam_apart", "calls", "app_lam_repo_find"),
+        e("app_lam_apart", "calls", "app_lam_both_component1"),
+        e("app_lam_nested", "calls", "app_lam_item_go"),
+        e("app_lam_spread", "calls", "app_lam_repo_find"),
+        e("app_lam_svc_current", "calls", "app_lam_repo_find"),
+        e("app_lam_svc_run", "calls", "app_lam_repo_find"),
+        e("app_ext_named", "reads", "app_ext_label"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_lam_typed", "calls", "app_lam_other_find"),
+        e("app_lam_passed", "calls", "app_lam_other_find"),
+        e("app_lam_apart", "calls", "app_lam_both_component2"),
+        e("app_lam_nested", "calls", "app_lam_other_go"),
+        e("app_lam_svc_current", "reads", "app_lam_field"),
+        e("app_lam_svc_current", "writes", "app_lam_field"),
+        e("app_ext_named", "reads", "app_ext_label_2"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+/// Kotlin scopes: a base's private member is not inherited, a nested class
+/// does not see the outer class's instance members, a member comes before
+/// the companion's of its name, a local function is no name before it is
+/// declared, and `when (val r = …)` declares r for the `when` only.
+#[test]
+fn kotlin_scopes_private_nested_companion_and_local() {
+    let got = id_edges(
+        "kotlin_scopes",
+        &[(
+            "app/Sc.kt",
+            r##"package app
+
+fun hidden(): Int = 2
+fun f(): Int = 2
+fun g(): Int = 2
+
+open class Base {
+    private fun hidden(): Int = 1
+}
+
+class Sub : Base() {
+    fun run(): Int = hidden()
+}
+
+class Outer {
+    fun f(): Int = 1
+    class Nested {
+        fun run(): Int = f()
+    }
+}
+
+class C {
+    fun m(): Int = 1
+    companion object {
+        fun m(): Int = 2
+    }
+    fun run(): Int = m()
+}
+
+fun later(): Int {
+    val a = g()
+    fun g(): Int = 1
+    return a
+}
+
+class Repo { fun find(): Int = 1 }
+class Other { fun find(): Int = 2 }
+fun make(): Repo = Repo()
+val r: Other = Other()
+
+fun inside(): Int = when (val r = make()) { else -> r.find() }
+fun after(): Int { when (val r = make()) { else -> {} }; return r.find() }
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_sc_sub_run", "calls", "app_sc_hidden"),
+        e("app_sc_outer_nested_run", "calls", "app_sc_f"),
+        e("app_sc_c_run", "calls", "app_sc_c_m"),
+        e("app_sc_later", "calls", "app_sc_g"),
+        e("app_sc_inside", "calls", "app_sc_repo_find"),
+        e("app_sc_after", "calls", "app_sc_other_find"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_sc_sub_run", "calls", "app_sc_base_hidden"),
+        e("app_sc_outer_nested_run", "calls", "app_sc_outer_f"),
+        e("app_sc_c_run", "calls", "app_sc_c_m_2"),
+        e("app_sc_later", "calls", "app_sc_later_g"),
+        e("app_sc_inside", "calls", "app_sc_other_find"),
+        e("app_sc_after", "calls", "app_sc_repo_find"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+/// Kotlin imports and aliases: an import by name comes before the package's
+/// declarations and an `as` import hides the original name, a companion is
+/// reached by its name (in a path and in an import), a `typealias` called
+/// or written as a base is the class it names, a fully qualified nested
+/// class constructed gives its members, and of a class and a function of
+/// one name the arguments pick.
+#[test]
+fn kotlin_imports_aliases_and_companions() {
+    let got = id_edges(
+        "kotlin_imports",
+        &[
+            (
+                "lib/L.kt",
+                r##"package lib
+
+fun helper(): Int = 1
+
+class Repo {
+    companion object Factory {
+        fun make(): Int = 1
+    }
+}
+
+class Outer {
+    class Inner {
+        fun find(): Int = 1
+    }
+}
+"##,
+            ),
+            (
+                "app/H.kt",
+                r##"package app
+
+fun helper(): Int = 2
+
+fun make(): Int = 2
+
+class Inner {
+    fun find(): Int = 2
+}
+"##,
+            ),
+            (
+                "app/A.kt",
+                r##"package app
+
+import lib.*
+import app.helper as h
+import lib.Repo.Factory.make
+
+open class Shape(val sides: Int) {
+    fun area(): Int = sides
+}
+
+typealias Poly = Shape
+
+class Tri : Poly(3)
+
+class Cfg(val n: Int)
+
+fun Cfg(s: String): Cfg = Cfg(s.length)
+
+fun bare(): Int = helper()
+
+fun imported(): Int = make()
+
+fun named(): Int = Repo.Factory.make()
+
+fun built(): Int = Poly(4).area()
+
+fun nested(): Int = lib.Outer.Inner().find()
+
+fun text(): Cfg = Cfg("abc")
+
+fun number(): Cfg = Cfg(1)
+"##,
+            ),
+        ],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_a_bare", "calls", "lib_l_helper"),
+        e("app_a_imported", "calls", "lib_l_repo_make"),
+        e("app_a_named", "calls", "lib_l_repo_make"),
+        e("app_a_tri", "inherits", "app_a_shape"),
+        e("app_a_tri", "references", "app_a_poly"),
+        e("app_a_built", "calls", "app_a_shape"),
+        e("app_a_built", "calls", "app_a_shape_area"),
+        e("app_a_nested", "calls", "lib_l_outer_inner_find"),
+        e("app_a_text", "calls", "app_a_cfg_2"),
+        e("app_a_number", "calls", "app_a_cfg"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_a_bare", "calls", "app_h_helper"),
+        e("app_a_imported", "calls", "app_h_make"),
+        e("app_a_tri", "inherits", "app_a_poly"),
+        e("app_a_built", "calls", "app_a_poly"),
+        e("app_a_nested", "calls", "app_h_inner_find"),
+        e("app_a_text", "calls", "app_a_cfg"),
+        e("app_a_number", "calls", "app_a_cfg_2"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+/// Kotlin bounds and constructors: a value of a type parameter has the
+/// members of every bound (`where T : Finder, T : Named`), a literal picks
+/// the overload whose type parameter's bound takes it, a constructor's
+/// `: super(…)` / `: this(…)` calls the constructor its arguments fit, and
+/// an enum entry with arguments calls its enum's.
+#[test]
+fn kotlin_bounds_and_constructor_delegation() {
+    let got = id_edges(
+        "kotlin_bounds",
+        &[(
+            "app/B.kt",
+            r##"package app
+
+interface Finder {
+    fun find(): Int
+}
+
+interface Named {
+    fun label(): String
+}
+
+class Other {
+    fun find(): Int = 2
+    fun label(): String = "o"
+}
+
+fun <T> both(x: T): String where T : Finder, T : Named = x.label() + x.find()
+
+class Log {
+    fun <T : Number> write(x: T): Int = 1
+    fun <T : CharSequence> write(x: T): Int = 2
+}
+
+fun text(l: Log): Int = l.write("x")
+
+open class Base(val n: Int) {
+    constructor(s: String) : this(s.length)
+}
+
+class Child : Base {
+    constructor() : super("abc")
+}
+
+class Plain : Base {
+    constructor() : super(1)
+}
+
+enum class Dir(val symbol: Char) {
+    UP('^'),
+    DOWN('v');
+}
+
+fun UP(c: Char): Dir = Dir.DOWN
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_b_both", "calls", "app_b_named_label"),
+        e("app_b_both", "calls", "app_b_finder_find"),
+        e("app_b_text", "calls", "app_b_log_write_2"),
+        e("app_b_base_constructor", "calls", "app_b_base"),
+        e("app_b_child_constructor", "calls", "app_b_base_constructor"),
+        e("app_b_plain_constructor", "calls", "app_b_base"),
+        e("app_b_dir_up", "calls", "app_b_dir"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_b_both", "calls", "app_b_other_label"),
+        e("app_b_both", "calls", "app_b_other_find"),
+        e("app_b_text", "calls", "app_b_log_write"),
+        e("app_b_child_constructor", "calls", "app_b_base"),
+        e("app_b_dir_up", "calls", "app_b_up"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+/// Kotlin overloads: an integer literal is an `Int` before a `Long`, `1.5`
+/// a `Double`, a non-generic candidate beats a generic one, a lambda fits a
+/// function type of as many parameters, a member the arguments rule out
+/// gives way to a top-level function, a member not declared `operator`
+/// gives way to an operator extension, a reference passed to a call is the
+/// overload the parameter's function type takes, and `r::find` at the end
+/// of a file is a reference.
+#[test]
+fn kotlin_overloads_by_literal_arity_and_modifier() {
+    let got = id_edges(
+        "kotlin_overloads",
+        &[(
+            "app/O.kt",
+            r##"package app
+
+class Log {
+    fun write(n: Long): Int = 1
+    fun write(n: Int): Int = 2
+    fun put(n: Float): Int = 1
+    fun put(n: Double): Int = 2
+    fun <T> show(x: T): Int = 1
+    fun show(x: Any?): Int = 2
+}
+
+fun numbers(l: Log): Int = l.write(1) + l.put(1.5) + l.show("x")
+
+fun each(body: () -> Unit) {}
+fun each(body: (Int) -> Unit) {}
+
+fun loop() {
+    each { n: Int -> println(n) }
+}
+
+fun w(s: String): Int = 2
+
+class Job {
+    fun w(n: Int): Int = 1
+    fun run(): Int = w("x")
+}
+
+class Money(val cents: Int) {
+    fun plus(o: Money): Money = Money(cents + o.cents)
+}
+
+operator fun Money.plus(o: Money): Money = Money(cents + o.cents + 1000)
+
+fun total(a: Money, b: Money): Money = a + b
+
+fun foo(i: Int): Int = 2
+fun foo(d: Double): Double = 2.0
+fun bar(f: (Double) -> Double): Double = f(1.0)
+fun passed(): Double = bar(::foo)
+
+class Repo {
+    fun find(): Int = 1
+}
+
+fun bound(r: Repo): () -> Int = r::find
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_o_numbers", "calls", "app_o_log_write_2"),
+        e("app_o_numbers", "calls", "app_o_log_put_2"),
+        e("app_o_numbers", "calls", "app_o_log_show_2"),
+        e("app_o_loop", "calls", "app_o_each_2"),
+        e("app_o_job_run", "calls", "app_o_w"),
+        e("app_o_total", "calls", "app_o_plus"),
+        e("app_o_passed", "indirect_call", "app_o_foo_2"),
+        e("app_o_bound", "indirect_call", "app_o_repo_find"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_o_numbers", "calls", "app_o_log_write"),
+        e("app_o_numbers", "calls", "app_o_log_put"),
+        e("app_o_numbers", "calls", "app_o_log_show"),
+        e("app_o_loop", "calls", "app_o_each"),
+        e("app_o_job_run", "calls", "app_o_job_w"),
+        e("app_o_total", "calls", "app_o_money_plus"),
+        e("app_o_passed", "indirect_call", "app_o_foo"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+/// Kotlin smart casts the conformance sweep found: two positive checks of one
+/// name joined by `&&`, a `require` / `check` contract, and a branch that ends
+/// in a call that cannot return (`error`, `TODO`, a function declared
+/// `: Nothing`).
+#[test]
+fn kotlin_smart_casts_by_conjunction_contract_and_nothing() {
+    let got = id_edges(
+        "kotlin_smart_casts",
+        &[(
+            "app/S.kt",
+            r##"package app
+
+interface A {
+    fun a(): Int
+}
+
+interface B {
+    fun b(): Int
+}
+
+class Repo {
+    fun find(): Int = 1
+}
+
+fun Any.find(): Int = 2
+
+fun fail(): Nothing = throw IllegalStateException()
+
+fun both(x: Any): Int {
+    if (x is A && x is B) {
+        return x.a() + x.b()
+    }
+    return 0
+}
+
+fun guarded(x: Any): Int {
+    if (x !is Repo) fail()
+    return x.find()
+}
+
+fun required(y: Any): Int {
+    require(y is Repo)
+    return y.find()
+}
+
+fun errored(z: Any): Int {
+    if (z !is Repo) error("no")
+    return z.find()
+}
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_s_both", "calls", "app_s_a_a"),
+        e("app_s_both", "calls", "app_s_b_b"),
+        e("app_s_guarded", "calls", "app_s_repo_find"),
+        e("app_s_required", "calls", "app_s_repo_find"),
+        e("app_s_errored", "calls", "app_s_repo_find"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_s_guarded", "calls", "app_s_find"),
+        e("app_s_required", "calls", "app_s_find"),
+        e("app_s_errored", "calls", "app_s_find"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+/// Kotlin names of two kinds, defaults, receivers and indexed writes the
+/// conformance sweep found: a property read beside a function of its name
+/// and a call of a name whose property cannot be called, a call in a default
+/// value, a smart cast of `this` and of a stable `val` (never a `var`), a
+/// written property type, and `a[i]++` / `a.b[i] = v`.
+#[test]
+fn kotlin_names_defaults_receivers_and_indexed_writes() {
+    let got = id_edges(
+        "kotlin_names_defaults",
+        &[(
+            "app/N.kt",
+            r##"package app
+
+class Repo {
+    val name: String = "r"
+
+    fun name(prefix: String): String = prefix + name
+
+    fun find(): Int = 1
+}
+
+fun Any.find(): Int = 2
+
+fun readName(r: Repo): String = r.name
+
+fun callName(r: Repo): String = r.name("p")
+
+open class Base {
+    fun size(): Int = 1
+}
+
+class Sub : Base() {
+    val size: Int = 2
+
+    fun use(): Int = size() + size
+}
+
+class Holder {
+    fun tick(): Int = 1
+
+    fun run(x: Int = tick()) = x
+}
+
+fun tick(): Int = 2
+
+open class Shape
+
+class Circle : Shape() {
+    fun radius(): Int = 1
+}
+
+fun radius(): Int = 0
+
+fun Shape.describe(): Int {
+    if (this is Circle) {
+        return radius()
+    }
+    return 0
+}
+
+class Box(val item: Any) {
+    var other: Any = Repo()
+}
+
+fun stable(b: Box): Int {
+    if (b.item is Repo) return b.item.find()
+    return 0
+}
+
+fun unstable(b: Box): Int {
+    if (b.other is Repo) return b.other.find()
+    return 0
+}
+
+class A {
+    operator fun inc(): A = this
+}
+
+object Row {
+    operator fun get(i: Int): A = A()
+
+    operator fun set(i: Int, value: A) {}
+}
+
+object Table {
+    operator fun get(i: Int): Row = Row
+}
+
+class Grid {
+    operator fun set(i: Int, v: Int) {}
+}
+
+class Cell {
+    val items = Grid()
+
+    val typed: Grid = Grid()
+}
+
+fun bump() {
+    Table[0][0]++
+}
+
+fun write(c: Cell?) {
+    c?.items[0] = 1
+    c!!.typed[1] = 2
+}
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_n_readname", "reads", "app_n_repo_name_2"),
+        e("app_n_callname", "calls", "app_n_repo_name"),
+        e("app_n_sub_use", "calls", "app_n_base_size"),
+        e("app_n_sub_use", "reads", "app_n_sub_size"),
+        e("app_n_holder_run", "calls", "app_n_holder_tick"),
+        e("app_n_describe", "calls", "app_n_circle_radius"),
+        e("app_n_stable", "calls", "app_n_repo_find"),
+        e("app_n_bump", "calls", "app_n_row_set"),
+        e("app_n_bump", "calls", "app_n_a_inc"),
+        e("app_n_write", "calls", "app_n_grid_set"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_n_holder_run", "calls", "app_n_tick"),
+        e("app_n_describe", "calls", "app_n_radius"),
+        e("app_n_stable", "calls", "app_n_find"),
+        e("app_n_unstable", "calls", "app_n_repo_find"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+/// Kotlin annotations, delegates and invoked values the conformance sweep
+/// found: an annotation written as an annotation's argument is named, a
+/// property's annotation (with a use-site target too) is the property's
+/// use, a write to a delegated `var` calls the delegate's `setValue`, a
+/// bare `hashCode()` in a class is `Any`'s, and calling a property of
+/// function type reads the property.
+#[test]
+fn kotlin_annotations_delegates_and_invoked_values() {
+    let got = id_edges(
+        "kotlin_annotations_delegates",
+        &[(
+            "app/D.kt",
+            r##"package app
+
+import kotlin.reflect.KProperty
+
+class Repo
+
+annotation class Inner(val n: Int)
+
+annotation class Uses(val type: kotlin.reflect.KClass<*>, val inner: Inner)
+
+annotation class Tag
+
+@Uses(Repo::class, Inner(1))
+class Svc
+
+@get:Tag
+val item: Int = 1
+
+class Cell {
+    var v = 0
+
+    operator fun getValue(t: Any?, p: KProperty<*>): Int = v
+
+    operator fun setValue(t: Any?, p: KProperty<*>, x: Int) {
+        v = x
+    }
+}
+
+class Holder {
+    var count: Int by Cell()
+}
+
+fun bump(h: Holder) {
+    h.count = 5
+}
+
+fun hashCode(): Int = 1
+
+class Box(val f: () -> Int) {
+    fun key(): Int = hashCode()
+}
+
+fun Box.f(): Int = 2
+
+fun run(b: Box): Int = b.f()
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_d_svc", "references", "app_d_inner"),
+        e("app_d_svc", "references", "app_d_uses"),
+        e("app_d_item", "references", "app_d_tag"),
+        e("app_d_bump", "calls", "app_d_cell_setvalue"),
+        e("app_d_run", "reads", "app_d_box_f"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_d_svc", "calls", "app_d_inner"),
+        e("app_d_box_key", "calls", "app_d_hashcode"),
+        e("app_d_run", "calls", "app_d_f"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+/// Kotlin extensions chosen by receiver, the conformance sweep's: a class
+/// named is its companion (`Maker.build()` is `Maker.Companion`'s), a local
+/// of extension-function type before an extension of its name, a literal's
+/// type (`"x".tag()` is `String`'s before `Any`'s), a literal as `with`'s
+/// receiver, and an extension property beside a top-level property of its
+/// name.
+#[test]
+fn kotlin_extensions_by_receiver() {
+    let got = id_edges(
+        "kotlin_extensions_by_receiver",
+        &[(
+            "app/X.kt",
+            r##"package app
+
+class Maker {
+    companion object
+}
+
+fun Maker.build(): Int = 1
+
+fun Maker.Companion.build(): Int = 2
+
+fun make(): Int = Maker.build()
+
+fun made(m: Maker): Int = m.build()
+
+class Job
+
+fun Job.double(): Int = 1
+
+fun twice(j: Job): Int {
+    val double: Job.() -> Int = { 2 }
+    return j.double()
+}
+
+fun Any.tag(): Int = 1
+
+fun String.tag(): Int = 2
+
+fun tagged(): Int = "x".tag()
+
+val label: Int = 5
+
+val Double.label: Boolean
+    get() = this > 1.0
+
+fun labelled(): Boolean = with(2.0) { label }
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_x_make", "calls", "app_x_build_2"),
+        e("app_x_made", "calls", "app_x_build"),
+        e("app_x_tagged", "calls", "app_x_tag_2"),
+        e("app_x_labelled", "reads", "app_x_label_2"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_x_make", "calls", "app_x_build"),
+        e("app_x_made", "calls", "app_x_build_2"),
+        e("app_x_twice", "calls", "app_x_double"),
+        e("app_x_tagged", "calls", "app_x_tag"),
+        e("app_x_labelled", "reads", "app_x_label"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+#[test]
+fn kotlin_inferred_elements_object_literals_and_member_extensions() {
+    let got = id_edges(
+        "kotlin_inferred_elements_object_literals_and_member_extensions",
+        &[(
+            "app/N.kt",
+            r##"package app
+
+class Repo {
+    fun find(): Int = 1
+}
+
+class Other {
+    fun find(): Int = 2
+}
+
+fun built(): Int {
+    val xs = buildList {
+        add(Repo())
+    }
+    val ys = listOf(Repo())
+    return xs[0].find() + ys[0].find()
+}
+
+fun <T> id(x: T): T = x
+
+fun same(): Int = id(Repo()).find()
+
+fun each(rs: List<Repo>, f: (Repo) -> Int): Int = f(rs[0])
+
+fun looped(rs: List<Repo>): Int = each(rs) { r -> r.find() }
+
+open class Base {
+    fun ping(): Int = 1
+}
+
+class Host {
+    fun ping(): Int = 2
+
+    fun make(): Base = object : Base() {
+        fun pong(): Int = ping()
+    }
+}
+
+class Item {
+    fun go(): Int = 1
+}
+
+fun go(): Int = 2
+
+fun anon(): Int {
+    val f: Item.() -> Int = fun Item.(): Int { return go() }
+    return Item().f()
+}
+
+interface Y
+
+class X {
+    fun Y.foo(): Int = 1
+}
+
+class Z {
+    fun Y.foo(): Int = 2
+}
+
+fun through(x: X, y: Y): Int = with(x) { y.foo() }
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_n_built", "calls", "app_n_repo_find"),
+        e("app_n_same", "calls", "app_n_repo_find"),
+        e("app_n_looped", "calls", "app_n_repo_find"),
+        e("app_n_host_make_base_pong", "calls", "app_n_base_ping"),
+        e("app_n_anon", "calls", "app_n_item_go"),
+        e("app_n_through", "calls", "app_n_x_foo"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_n_built", "calls", "app_n_other_find"),
+        e("app_n_host_make_base_pong", "calls", "app_n_host_ping"),
+        e("app_n_anon", "calls", "app_n_go"),
+        e("app_n_through", "calls", "app_n_z_foo"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+#[test]
+fn swift_accessors_patterns_subscripts_operators_and_metatypes() {
+    let got = id_edges(
+        "swift_accessors_patterns_subscripts_operators_and_metatypes",
+        &[(
+            "app/S.swift",
+            r##"class Repo {
+    func find() -> Int { return 1 }
+    static func + (a: Repo, b: Repo) -> Repo { return a }
+}
+
+class Other {
+    func find() -> Int { return 2 }
+    static func + (a: Other, b: Other) -> Other { return a }
+}
+
+extension Error {
+    func describe() -> Int { return 3 }
+}
+
+struct Grid {
+    subscript(i: Int) -> Repo { return Repo() }
+}
+
+class Svc {
+    var stored: Repo = Repo()
+    var count = 0
+    var shown: Repo {
+        get { return stored }
+        set { _ = newValue.find() }
+    }
+
+    func failing() -> Int {
+        do {
+            throw NSErrorLike.bad
+        } catch {
+            return error.describe()
+        }
+    }
+
+    func captured() -> Int {
+        let f = { [stored = Other()] () -> Int in
+            return stored.find()
+        }
+        return f()
+    }
+
+    func bumped() {
+        bump(&count)
+    }
+}
+
+enum NSErrorLike: Error {
+    case bad
+}
+
+func bump(_ n: inout Int) {
+    n += 1
+}
+
+func pair() -> Int {
+    var a = Repo(), b = Other()
+    return a.find() + b.find()
+}
+
+func opened(items: [Repo?], o: Optional<Repo>) -> Int {
+    var n = 0
+    for case let item? in items {
+        n += item.find()
+    }
+    return n + o!.find()
+}
+
+func indexed(g: Grid, c: Bool) -> Int {
+    let r = c ? Repo() : Repo()
+    let xs = [Repo()]
+    return g[0].find() + r.find() + xs[0].find()
+}
+
+func added(a: Repo, b: Repo) -> Repo {
+    return a + b
+}
+
+func meta(r: Repo) -> Int {
+    let t = Repo.self
+    return t.init().find() + type(of: r).init().find()
+}
+
+protocol Named {
+    var name: String { get }
+}
+
+protocol Pinger {
+    func ping() -> Int
+}
+
+func named(n: Named, v: Named & Pinger) -> String {
+    _ = v.ping()
+    return n.name
+}
+
+struct Meters {
+    var v: Double
+}
+
+extension Meters {
+    var km: Double { return v * 1000 }
+}
+
+func distance(m: Meters) -> Double {
+    return m.km
+}
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_s_svc_shown", "calls", "app_s_repo_find"),
+        e("app_s_svc_failing", "calls", "app_s_describe"),
+        e("app_s_svc_captured", "calls", "app_s_other_find"),
+        e("app_s_svc_bumped", "writes", "app_s_svc_count"),
+        e("app_s_pair", "calls", "app_s_other_find"),
+        e("app_s_opened", "calls", "app_s_repo_find"),
+        e("app_s_indexed", "calls", "app_s_grid_subscript"),
+        e("app_s_indexed", "calls", "app_s_repo_find"),
+        e("app_s_added", "calls", "app_s_repo_2"),
+        e("app_s_meta", "calls", "app_s_repo_find"),
+        e("app_s_meta", "references", "app_s_repo"),
+        e("app_s_named_2", "calls", "app_s_pinger_ping"),
+        e("app_s_named_2", "reads", "app_s_named_var_name"),
+        e("app_s_distance", "reads", "app_s_meters_km"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_s_svc_captured", "calls", "app_s_repo_find"),
+        e("app_s_added", "calls", "app_s_other_2"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+#[test]
+fn javascript_scopes_private_names_and_module_privacy() {
+    let got = id_edges(
+        "javascript_scopes_private_names_and_module_privacy",
+        &[
+            (
+                "app/a.js",
+                r##"import { util } from './c.js'
+
+function helper() { return 0 }
+function fallback() { return 0 }
+
+export function caught(job) {
+  try { job() } catch (helper) { helper() }
+  return helper()
+}
+
+export function pattern({ helper }, [other = fallback] = []) {
+  return helper() + other()
+}
+
+export function body(a) {
+  function a() { return 1 }
+  return a()
+}
+
+export function strict(ok) {
+  if (ok) {
+    function helper() { return 2 }
+  }
+  return helper()
+}
+
+export function shorthand() {
+  const api = { helper }
+  return api.helper()
+}
+
+export function defaults(opts) {
+  const { cb = fallback } = opts
+  return cb
+}
+
+export class Repo {
+  #secret() { return 1 }
+  static find() { return 1 }
+  find() { return 2 }
+  run() { return this.find() }
+  static boot() { return Repo.find() }
+  constructor() {
+    this.load = function () { return 3 }
+  }
+  static make() {
+    return class Inner {
+      read(o) { return o.#secret() }
+    }
+  }
+}
+
+export function loaded() {
+  const r = new Repo()
+  return util() + r.load() + quiet()
+}
+
+export function taken() {
+  const { make } = Repo
+  return make()
+}
+"##,
+            ),
+            (
+                "app/b.js",
+                r##"export const x = 1
+
+function quiet() {
+  return 1
+}
+"##,
+            ),
+            (
+                "app/c.js",
+                r##"export function util() {
+  return 2
+}
+"##,
+            ),
+        ],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_a_caught", "calls", "app_a_helper"),
+        e("app_a_body", "calls", "app_a_body_a"),
+        e("app_a_strict", "calls", "app_a_helper"),
+        e("app_a_shorthand", "calls", "app_a_helper"),
+        e("app_a_repo_run", "calls", "app_a_repo_find_2"),
+        e("app_a_repo_boot", "calls", "app_a_repo_find"),
+        e("app_a_repo_make_inner_read", "calls", "app_a_repo_secret"),
+        e("app_a_loaded", "calls", "app_a_repo_constructor_load"),
+        e("app_a_loaded", "calls", "app_c_util"),
+        e("app_a_taken", "calls", "app_a_repo_make"),
+        e("app_a_pattern", "references", "app_a_fallback"),
+        e("app_a_defaults", "references", "app_a_fallback"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_a_pattern", "calls", "app_a_helper"),
+        e("app_a_strict", "calls", "app_a_strict_helper"),
+        e("app_a_repo_run", "calls", "app_a_repo_find"),
+        e("app_a_loaded", "calls", "app_b_quiet"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+#[test]
+fn scala_imports_by_scope_selector_and_value() {
+    let got = id_edges(
+        "scala_imports_by_scope_selector_and_value",
+        &[
+            (
+                "src/a/Thing.scala",
+                r##"package a
+
+class Thing {
+  def size: Int = 1
+}
+"##,
+            ),
+            (
+                "src/b/Thing.scala",
+                r##"package b
+
+class Thing {
+  def size: Int = 2
+}
+"##,
+            ),
+            (
+                "src/lib/Repo.scala",
+                r##"package lib
+
+class Repo {
+  def find(): Int = 1
+}
+
+object Repo {
+  def make(): Repo = new Repo()
+  private def hidden(): Int = 3
+}
+"##,
+            ),
+            (
+                "src/app/Top.scala",
+                r##"package app
+
+def hidden(): Int = 4
+"##,
+            ),
+            (
+                "src/app/A.scala",
+                r##"package app
+
+import a.Thing
+import lib.Repo as R
+
+object Main {
+  def outer(t: Thing): Int = t.size
+
+  def inner(): Int = {
+    import b.Thing
+    val t = new Thing()
+    t.size
+  }
+
+  def renamed(): Int = R.make().find()
+
+  def fromValue(t: Thing): Int = {
+    import t.*
+    size
+  }
+
+  def privateOnes(): Int = {
+    import lib.Repo.*
+    hidden()
+  }
+}
+"##,
+            ),
+        ],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("src_app_a_main_outer", "calls", "src_a_thing_thing_size"),
+        e("src_app_a_main_inner", "calls", "src_b_thing_thing_size"),
+        e("src_app_a_main_renamed", "calls", "src_lib_repo_repo_make"),
+        e("src_app_a_main_renamed", "calls", "src_lib_repo_repo_find"),
+        e("src_app_a_main_fromvalue", "calls", "src_a_thing_thing_size"),
+        e("src_app_a_main_privateones", "calls", "src_app_top_hidden"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("src_app_a_main_outer", "calls", "src_b_thing_thing_size"),
+        e("src_app_a_main_inner", "calls", "src_a_thing_thing_size"),
+        e("src_app_a_main_privateones", "calls", "src_lib_repo_repo_hidden"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+/// C, from the sweep of its clauses: an enumerator is a constant of the file
+/// scope, read where it is named; a `static` function of another file is no
+/// definition an outside prototype names; a tag is no value; a struct
+/// declared in a struct is a tag of the file; `.ops.read = f`, a table of
+/// structs and a compound literal fill slots; `items[i].v` and a cast name
+/// the member of the type; `(*f)(x)` calls f and `&f` takes it as a value.
+#[test]
+fn c_enumerators_linkage_tags_and_slots() {
+    let got = id_edges(
+        "c_enumerators_linkage_tags_and_slots",
+        &[
+            ("src/util.h", "int helper(void);\n"),
+            ("src/util.c", "int helper(void) {\n    return 1;\n}\n"),
+            ("src/other.c", "static int helper(void) {\n    return 0;\n}\n\nenum mode { RED };\n"),
+            (
+                "src/a.c",
+                r##"#include "util.h"
+
+enum color { RED, GREEN };
+
+int table[9];
+
+struct outer {
+    struct inner {
+        int v;
+    } in;
+};
+
+struct ops {
+    int (*read)(void);
+};
+
+struct dev {
+    struct ops ops;
+};
+
+struct item {
+    int v;
+};
+
+static struct item items[4];
+
+static int net_read(void) {
+    return 1;
+}
+
+static int disk_read(void) {
+    return 2;
+}
+
+static struct dev d = { .ops.read = net_read };
+static struct ops all[] = { { disk_read } };
+
+int run(int i, struct inner *p, void *q, int (*fp)(void)) {
+    struct table {
+        int a;
+    };
+    fp = &net_read;
+    return helper() + RED + table[0] + p->v + items[i].v
+        + ((struct item *)q)->v + (*disk_read)() + fp();
+}
+"##,
+            ),
+        ],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("src_a_run", "calls", "src_util_c_helper"),
+        e("src_a_run", "reads", "src_a_color_red"),
+        e("src_a_run", "reads", "src_a_table"),
+        e("src_a_run", "reads", "src_a_outer_inner_v"),
+        e("src_a_run", "reads", "src_a_item_v"),
+        e("src_a_run", "calls", "src_a_disk_read"),
+        e("src_a_run", "indirect_call", "src_a_net_read"),
+        e("src_a_ops_read", "dispatches_to", "src_a_net_read"),
+        e("src_a_ops_read", "dispatches_to", "src_a_disk_read"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("src_a_run", "calls", "src_other_helper"),
+        e("src_a_run", "reads", "src_other_mode_red"),
+        e("src_a_run", "references", "src_a_run_table"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}

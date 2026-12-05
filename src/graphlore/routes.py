@@ -903,6 +903,8 @@ def _routes_csharp(root: Any) -> list[RouteRow]:
 # Rust: axum and actix-web
 # ---------------------------------------------------------------------------
 
+# (`use rocket::get;`, `pub use rocket::{…}`: the first segment is the crate)
+_RUST_USES_ROCKET = re.compile(r"(?:pub(?:\([^)]*\))?\s+)?use\s+(?:::)?rocket\b")
 _RUST_VERB_ATTR = re.compile(
     r"^#\s*\[\s*(?:actix_web::)?(get|post|put|delete|patch|head|options|trace|route)"
     r"\s*\(\s*\"([^\"]*)\"(.*)\)\s*\]\s*$", re.S)
@@ -910,12 +912,14 @@ _RUST_METHOD_ARG = re.compile(r"method\s*=\s*\"(\w+)\"")
 
 
 def _routes_rust(root: Any) -> list[RouteRow]:
-    """actix-web ``#[get("/x")] async fn f`` and builders
+    """actix-web and Rocket ``#[get("/x")] async fn f`` and actix's builders
     (``web::scope("/api").service(web::resource("/x").route(web::get().to(f)))``),
     axum ``Router::new().route("/x", get(h).post(h2)).nest("/api", r)``. Gated on
     the crate being used in the file; the crate also picks the label."""
     used = " ".join(_text(u) for u in _all(root, "use_declaration"))
-    label = "axum" if "axum" in used else "actix-web" if "actix_web" in used else None
+    rocket = any(_RUST_USES_ROCKET.match(_text(u)) for u in _all(root, "use_declaration"))
+    label = ("axum" if "axum" in used else "actix-web" if "actix_web" in used
+             else "rocket" if rocket else None)
     if label is None:
         return []
     rows: list[RouteRow] = []
@@ -928,7 +932,8 @@ def _routes_rust(root: Any) -> list[RouteRow]:
             if m is not None and name is not None:
                 verb, path, rest = m.groups()
                 methods = _RUST_METHOD_ARG.findall(rest) if verb == "route" else [verb]
-                rows += [_row("actix-web", meth, _join_path("", path), _text(name),
+                framework = "rocket" if label == "rocket" else "actix-web"
+                rows += [_row(framework, meth, _join_path("", path), _text(name),
                               name.start_point[0] + 1) for meth in methods or ["ANY"]]
             prev = prev.prev_named_sibling
 
@@ -1349,6 +1354,421 @@ def _routes_php(root: Any) -> list[RouteRow]:
     return rows
 
 
+_SWIFT_VERBS = ("get", "post", "put", "patch", "delete")
+
+
+def _routes_swift(root: Any) -> list[RouteRow]:
+    """Vapor: verb methods on a router with the path as literal components
+    (``app.get("hello", ":name") { req in … }``, ``todos.post(use: create)``,
+    ``app.on(.GET, "x", use: h)``), a group bound to a name
+    (``let api = app.grouped("api")``) and a ``group("x") { r in … }``
+    closure, within the file (a ``RouteCollection`` registered from another
+    file is the native graph's). Gated on the file importing Vapor."""
+    if not any(_text(i).split()[-1:] == ["Vapor"] for i in _all(root, "import_declaration")):
+        return []
+    rows: list[RouteRow] = []
+
+    def call_parts(call: Any) -> tuple[str, Any | None, list[tuple[str, Any]], Any | None] | None:
+        if call is None or call.type != "call_expression" or not call.named_children:
+            return None
+        callee = call.named_children[0]
+        suffix = next((c for c in call.named_children if c.type == "call_suffix"), None)
+        if suffix is None:
+            return None
+        if callee.type == "navigation_expression":
+            nav = callee.child_by_field_name("suffix")
+            name_node = nav.child_by_field_name("suffix") if nav is not None else None
+            name, recv = (_text(name_node) if name_node is not None else ""), \
+                callee.child_by_field_name("target")
+        elif callee.type == "simple_identifier":
+            name, recv = _text(callee), None
+        else:
+            return None
+        args: list[tuple[str, Any]] = []
+        closure = None
+        for c in suffix.named_children:
+            if c.type == "value_arguments":
+                for a in c.named_children:
+                    if a.type != "value_argument":
+                        continue
+                    label = a.child_by_field_name("name")
+                    value = a.child_by_field_name("value")
+                    if value is not None:
+                        args.append(((_text(label).rstrip(":").strip() if label is not None
+                                      else ""), value))
+            elif c.type == "lambda_literal":
+                closure = c
+        return name, recv, args, closure
+
+    def components(args: list[tuple[str, Any]]) -> str:
+        path = ""
+        for label, v in args:
+            if not label and v.type == "line_string_literal":
+                path = _join_path(path, _strip_quotes(_text(v)))
+        return path or "/"
+
+    def prefix_of(recv: Any, groups: dict[str, str]) -> str:
+        chained = ""
+        while (parts := call_parts(recv)) is not None and parts[0] == "grouped" \
+                and parts[3] is None:
+            chained = _join_path(components(parts[2]), chained)
+            recv = parts[1]
+        return _join_path(groups.get(_text(recv), ""), chained) if recv is not None else chained
+
+    def walk(node: Any, groups: dict[str, str]) -> None:
+        for c in node.named_children:
+            if c.type == "function_declaration":
+                walk(c, {})
+                continue
+            if c.type == "property_declaration":
+                name = c.child_by_field_name("name")
+                bound = name.child_by_field_name("bound_identifier") if name is not None else None
+                parts = call_parts(c.child_by_field_name("value"))
+                if bound is not None and parts is not None and parts[0] == "grouped" \
+                        and parts[1] is not None:
+                    groups[_text(bound)] = _join_path(prefix_of(parts[1], groups),
+                                                      components(parts[2]))
+            parts = call_parts(c) if c.type == "call_expression" else None
+            if parts is not None and parts[1] is not None:
+                name, recv, args, closure = parts
+                method = name.upper() if name in _SWIFT_VERBS else None
+                if name == "on" and args and not args[0][0]:
+                    verb = _text(args[0][1]).lstrip(".").upper()
+                    method = verb if verb.isalpha() and verb.isupper() else None
+                if method is not None:
+                    handler = next((_text(v) for label, v in args if label == "use"), "<inline>")
+                    rows.append(_row("vapor", method,
+                                     _join_path(prefix_of(recv, groups), components(args)),
+                                     handler, c.start_point[0] + 1))
+                    continue
+                if name == "group" and closure is not None:
+                    param = next((p.child_by_field_name("name")
+                                  for p in _all(closure, "lambda_parameter")), None)
+                    if param is not None:
+                        inner = dict(groups)
+                        inner[_text(param)] = _join_path(prefix_of(recv, groups), components(args))
+                        walk(closure, inner)
+                        continue
+            walk(c, groups)
+
+    walk(root, {})
+    return rows
+
+
+_SCALA_VERBS = ("get", "post", "put", "delete", "patch", "head", "options")
+
+
+def _routes_scala(root: Any) -> list[RouteRow]:
+    """cask's ``@cask.get("/x") def f`` (``@cask.route("/x", methods =
+    Seq("get", "post"))``), and http4s's ``case GET -> Root / "users" /
+    IntVar(id) => …`` in a file that imports http4s (a name or an extractor is
+    a path parameter; the handler is the project function the case calls)."""
+    rows: list[RouteRow] = []
+    http4s = any(_text(i).split()[1:2] and _text(i).split()[1].startswith("org.http4s")
+                 for i in _all(root, "import_declaration"))
+
+    for fn in _all(root, "function_definition"):
+        name = fn.child_by_field_name("name")
+        for a in (c for c in fn.named_children if c.type == "annotation"):
+            ann = a.child_by_field_name("name")
+            verb = _text(ann)[len("cask."):] if ann is not None and \
+                _text(ann).startswith("cask.") else None
+            args = a.child_by_field_name("arguments")
+            strings = [n for n in _all(args, "string")] if args is not None else []
+            if verb is None or not strings or name is None:
+                continue
+            path = _join_path("", _strip_quotes(_text(strings[0])))
+            methods = [verb] if verb in _SCALA_VERBS else \
+                [m for m in (_strip_quotes(_text(s)).lower() for s in strings[1:])
+                 if m in _SCALA_VERBS] if verb == "route" else []
+            rows += [_row("cask", m, path, _text(name), name.start_point[0] + 1) for m in methods]
+
+    def pattern(p: Any, segs: list[str]) -> str | None:
+        if p is None or p.type != "infix_pattern":
+            return None
+        op = p.child_by_field_name("operator")
+        left, right = p.child_by_field_name("left"), p.child_by_field_name("right")
+        if op is None or left is None or right is None:
+            return None
+        if _text(op) == "->":
+            method = left.child_by_field_name("pattern") if left.type == "capture_pattern" else left
+            m = _text(method) if method is not None else ""
+            return m if m.upper() == m and m.lower() in _SCALA_VERBS and _text(right) == "Root" \
+                else None
+        if _text(op) != "/":
+            return None
+        method = pattern(left, segs)
+        if method is None:
+            return None
+        if right.type == "string":
+            segs.append(_strip_quotes(_text(right)))
+        elif right.type == "case_class_pattern":
+            inner = next((c for c in right.named_children if c.type == "identifier"), None)
+            segs.append("{" + (_text(inner) if inner is not None else "") + "}")
+        elif right.type == "identifier":
+            segs.append("{" + _text(right) + "}")
+        else:
+            segs.append("{}")
+        return method
+
+    if http4s:
+        for case in _all(root, "case_clause"):
+            segs: list[str] = []
+            method = pattern(case.child_by_field_name("pattern"), segs)
+            if method is None:
+                continue
+            body = case.child_by_field_name("body")
+            fn_node = body.child_by_field_name("function") if body is not None and \
+                body.type == "call_expression" else None
+            handler = _text(fn_node) if fn_node is not None and fn_node.type == "identifier" \
+                and _text(fn_node)[:1].islower() else "<inline>"
+            path = "/" + "/".join(segs) if segs else "/"
+            rows.append(_row("http4s", method, path, handler, case.start_point[0] + 1))
+    return rows
+
+
+_HTTPLIB_VERBS = ("Get", "Post", "Put", "Patch", "Delete", "Options")
+_CPP_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS")
+
+
+def _routes_cpp(root: Any) -> list[RouteRow]:
+    """cpp-httplib's ``svr.Get("/users/:id", h)`` on a receiver declared a
+    ``Server`` (or handed a lambda by one the file does not declare; a
+    ``Client`` makes requests), Crow's ``CROW_ROUTE(app, "/x")(h)`` with its
+    ``.methods("POST"_method)``, and Drogon's ``app().registerHandler("/x", h,
+    {Get, Post})``, each only in a file that includes the framework's header."""
+    heads = [_strip_quotes(_text(p)).strip("<>")
+             for i in _all(root, "preproc_include")
+             if (p := i.child_by_field_name("path")) is not None]
+
+    def includes(name: str) -> bool:
+        return any(h.split("/")[0] == name or h.rsplit("/", 1)[-1].startswith(name) for h in heads)
+
+    httplib, crow, drogon = includes("httplib"), includes("crow"), includes("drogon")
+    if not (httplib or crow or drogon):
+        return []
+    rows: list[RouteRow] = []
+    servers: set[str] = set()
+    clients: set[str] = set()
+    if httplib:
+        for d in _all(root, "declaration"):
+            ty = d.child_by_field_name("type")
+            last = _text(ty).rsplit("::", 1)[-1].strip() if ty is not None else ""
+            if last not in ("Server", "SSLServer", "Client", "SSLClient"):
+                continue
+            for c in d.named_children:
+                name = c.child_by_field_name("declarator") if c.type == "init_declarator" else \
+                    c if c.type == "identifier" else None
+                if name is not None:
+                    (servers if "Server" in last else clients).add(_text(name))
+
+    def path_of(n: Any) -> str | None:
+        if n is None or n.type not in ("string_literal", "raw_string_literal"):
+            return None
+        return _join_path("", _strip_quotes(_text(n)).split("?")[0])
+
+    def handler(h: Any) -> str | None:
+        if h is None:
+            return None
+        if h.type == "lambda_expression":
+            return "<inline>"
+        if h.type == "pointer_expression":
+            return handler(h.child_by_field_name("argument"))
+        return _text(h) if h.type in ("identifier", "qualified_identifier") else None
+
+    for call in _all(root, "call_expression"):
+        fn = call.child_by_field_name("function")
+        args_node = call.child_by_field_name("arguments")
+        args = list(args_node.named_children) if args_node is not None else []
+        if fn is None:
+            continue
+        if fn.type == "field_expression":
+            field = fn.child_by_field_name("field")
+            recv = fn.child_by_field_name("argument")
+            method = _text(field) if field is not None else ""
+            if httplib and method in _HTTPLIB_VERBS and recv is not None and len(args) == 2:
+                name = _text(recv)
+                h = handler(args[1])
+                lam = args[1].type == "lambda_expression"
+                if (name in servers and h) or (name not in clients and lam):
+                    path = path_of(args[0])
+                    if path is not None and h is not None:
+                        rows.append(_row("httplib", method, path, h, call.start_point[0] + 1))
+            elif drogon and method == "registerHandler" and len(args) >= 2:
+                path, h = path_of(args[0]), handler(args[1])
+                if path is None or h is None:
+                    continue
+                ms = [m for m in (_text(x).rsplit("::", 1)[-1].upper() for x in
+                                  (args[2].named_children if len(args) > 2
+                                   and args[2].type == "initializer_list" else []))
+                      if m in _CPP_METHODS] or ["ANY"]
+                rows += [_row("drogon", m, path, h, call.start_point[0] + 1) for m in ms]
+        elif fn.type == "call_expression" and crow:
+            methods: list[str] = []
+            cur = fn
+            ok = False
+            while cur is not None and cur.type == "call_expression":
+                callee = cur.child_by_field_name("function")
+                if callee is None:
+                    break
+                if callee.type == "identifier":
+                    ok = _text(callee) in ("CROW_ROUTE", "CROW_BP_ROUTE")
+                    break
+                field = callee.child_by_field_name("field") if callee.type == "field_expression" \
+                    else None
+                if field is None or _text(field) != "methods":
+                    break
+                margs = cur.child_by_field_name("arguments")
+                for m in (margs.named_children if margs is not None else []):
+                    if m.type == "user_defined_literal":
+                        lit = next((c for c in m.named_children
+                                    if c.type == "string_literal"), None)
+                        if lit is not None:
+                            methods.append(_strip_quotes(_text(lit)).upper())
+                    else:
+                        methods.append(_text(m).rsplit("::", 1)[-1].upper())
+                cur = callee.child_by_field_name("argument")
+            if not ok or cur is None:
+                continue
+            rargs = cur.child_by_field_name("arguments")
+            rlist = list(rargs.named_children) if rargs is not None else []
+            path = path_of(rlist[1]) if len(rlist) > 1 else None
+            h = handler(args[0]) if args else None
+            if path is None or h is None:
+                continue
+            rows += [_row("crow", m, path, h, call.start_point[0] + 1) for m in methods or ["GET"]]
+    return rows
+
+
+_C_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS")
+
+
+def _routes_c(root: Any) -> list[RouteRow]:
+    """CivetWeb's ``mg_set_request_handler(ctx, "/x", h, data)``, Ulfius's
+    ``ulfius_add_endpoint_by_val(&i, "GET", prefix, "/x/:id", 0, &cb, data)``,
+    Mongoose's ``mg_http_match_uri(hm, "/x")`` / ``mg_match(hm->uri,
+    mg_str("/x"), NULL)`` / ``mg_vcmp(&hm->uri, "/x")`` (the function testing
+    the URI handles it) and ``mg_register_http_endpoint(nc, "/x", h)``, and
+    libonion's ``onion_url_add(urls, "x", h)``, each only in a file that
+    includes the framework's header; a macro ``#define``d as a string is that
+    string (the engine's ``http/c.rs``)."""
+    heads = [_strip_quotes(_text(p)).strip("<>")
+             for i in _all(root, "preproc_include")
+             if (p := i.child_by_field_name("path")) is not None]
+
+    def includes(name: str) -> bool:
+        return any(h.split("/")[0] == name or h.rsplit("/", 1)[-1].startswith(name) for h in heads)
+
+    civet, ulfius, mongoose, onion = (includes("civetweb"), includes("ulfius"),
+                                      includes("mongoose"), includes("onion"))
+    if not (civet or ulfius or mongoose or onion):
+        return []
+    macros: dict[str, str] = {}
+    for d in _all(root, "preproc_def"):
+        name, value = d.child_by_field_name("name"), d.child_by_field_name("value")
+        v = _text(value).strip() if value is not None else ""
+        if name is not None and len(v) >= 2 and v[0] == v[-1] == '"' and '"' not in v[1:-1]:
+            macros[_text(name)] = v[1:-1]
+
+    def string(n: Any) -> str | None:
+        if n is None:
+            return None
+        if n.type == "string_literal":
+            return _strip_quotes(_text(n))
+        if n.type == "concatenated_string":
+            return "".join(_strip_quotes(_text(c)) for c in n.named_children)
+        if n.type == "identifier":
+            return macros.get(_text(n))
+        return None
+
+    def path_of(n: Any) -> str | None:
+        s = string(n)
+        return None if s is None else _join_path("", s.split("?")[0])
+
+    def handler(h: Any) -> str | None:
+        if h is None:
+            return None
+        if h.type in ("pointer_expression", "parenthesized_expression"):
+            inner = h.child_by_field_name("argument") if h.type == "pointer_expression" \
+                else (h.named_children[0] if h.named_children else None)
+            return handler(inner)
+        return _text(h) if h.type == "identifier" else None
+
+    def enclosing(n: Any) -> str | None:
+        cur = n.parent
+        while cur is not None and cur.type != "function_definition":
+            cur = cur.parent
+        if cur is None:
+            return None
+        d = cur.child_by_field_name("declarator")
+        while d is not None and d.type != "identifier":
+            d = d.child_by_field_name("declarator")
+        return _text(d) if d is not None else None
+
+    def is_uri(n: Any) -> bool:
+        if n is not None and n.type == "pointer_expression":
+            n = n.child_by_field_name("argument")
+        field = n.child_by_field_name("field") if n is not None and \
+            n.type == "field_expression" else None
+        return field is not None and _text(field) == "uri"
+
+    def mg_str(n: Any) -> str | None:
+        if n is not None and n.type == "call_expression":
+            f = n.child_by_field_name("function")
+            a = n.child_by_field_name("arguments")
+            if f is None or _text(f) not in ("mg_str", "MG_STR", "mg_str_s") or a is None \
+                    or not a.named_children:
+                return None
+            return path_of(a.named_children[0])
+        return path_of(n)
+
+    rows: list[RouteRow] = []
+    for call in _all(root, "call_expression"):
+        fn = call.child_by_field_name("function")
+        if fn is None or fn.type != "identifier":
+            continue
+        name = _text(fn)
+        a = call.child_by_field_name("arguments")
+        args = list(a.named_children) if a is not None else []
+        line = call.start_point[0] + 1
+        if civet and name == "mg_set_request_handler" and len(args) >= 3:
+            path, h = path_of(args[1]), handler(args[2])
+            if path is not None and h is not None:
+                rows.append(_row("civetweb", "ANY", path, h, line))
+        elif ulfius and name == "ulfius_add_endpoint_by_val" and len(args) >= 6:
+            method = (string(args[1]) or "").upper()
+            method = "ANY" if method == "*" else method
+            if method != "ANY" and method not in _C_METHODS:
+                continue
+            prefix = "" if _text(args[2]) == "NULL" else string(args[2])
+            url = "" if _text(args[3]) == "NULL" else string(args[3])
+            h = handler(args[5])
+            if prefix is not None and url is not None and h is not None:
+                rows.append(_row("ulfius", method, _join_path(prefix, url), h, line))
+        elif mongoose and name == "mg_http_match_uri" and len(args) >= 2:
+            path, h = path_of(args[1]), enclosing(call)
+            if path is not None and h is not None:
+                rows.append(_row("mongoose", "ANY", path, h, line))
+        elif mongoose and name in ("mg_match", "mg_strcmp", "mg_vcmp") and len(args) >= 2 \
+                and is_uri(args[0]):
+            path, h = mg_str(args[1]), enclosing(call)
+            if path is not None and h is not None:
+                rows.append(_row("mongoose", "ANY", path, h, line))
+        elif mongoose and name == "mg_register_http_endpoint" and len(args) >= 3:
+            path, h = path_of(args[1]), handler(args[2])
+            if path is not None and h is not None:
+                rows.append(_row("mongoose", "ANY", path, h, line))
+        elif onion and name in ("onion_url_add", "onion_url_add_with_data") and len(args) >= 3:
+            raw = string(args[1])
+            if raw is None:
+                continue
+            raw = raw.lstrip("^").rstrip("$")
+            h = handler(args[2])
+            if h is not None and not any(c in "()[]|+*\\." for c in raw):
+                rows.append(_row("onion", "ANY", _join_path("", raw), h, line))
+    return rows
+
+
 _TS_ROUTE_EXTRACTORS = {
     "javascript": _routes_js,
     "typescript": _routes_js,
@@ -1361,6 +1781,10 @@ _TS_ROUTE_EXTRACTORS = {
     "rust": _routes_rust,
     "ruby": _routes_ruby,
     "php": _routes_php,
+    "swift": _routes_swift,
+    "scala": _routes_scala,
+    "cpp": _routes_cpp,
+    "c": _routes_c,
 }
 
 

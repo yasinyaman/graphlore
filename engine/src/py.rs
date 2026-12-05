@@ -68,20 +68,44 @@ fn definition_spans(py: Python<'_>, src: &[u8], rel: &str) -> Vec<(u32, u32, u32
     py.detach(|| crate::definition_spans(&src, rel))
 }
 
-/// Everything the engine reads from one file, as a JSON string.
+/// Everything the engine reads from one file, as a JSON string. `features`:
+/// the Cargo features of a Rust file's crate that are on
+/// (`default_features`); none, every feature off.
 #[pyfunction]
-fn file_facts(py: Python<'_>, src: &[u8], rel: &str) -> PyResult<String> {
+#[pyo3(signature = (src, rel, features=None))]
+fn file_facts(
+    py: Python<'_>,
+    src: &[u8],
+    rel: &str,
+    features: Option<Vec<String>>,
+) -> PyResult<String> {
     let src = src.to_vec();
-    let facts = py.detach(|| crate::file_facts(&src, rel));
+    let features = features.unwrap_or_default();
+    let facts = py.detach(|| crate::file_facts_with_features(&src, rel, &features));
     serde_json::to_string(&facts).map_err(|e| PyRuntimeError::new_err(e.to_string()))
+}
+
+/// The features a build of a crate with no flags turns on, from the text of
+/// its `Cargo.toml`.
+#[pyfunction]
+fn default_features(cargo_toml: &str) -> Vec<String> {
+    crate::cargo_default_features(cargo_toml)
 }
 
 /// External-package API uses of one file, as a JSON string. Python's reader
 /// stays in graphlore; every tree-sitter language shares the graph's facts.
 #[pyfunction]
-fn api_uses(py: Python<'_>, src: &[u8], rel: &str) -> PyResult<String> {
+#[pyo3(signature = (src, rel, features=None))]
+fn api_uses(
+    py: Python<'_>,
+    src: &[u8],
+    rel: &str,
+    features: Option<Vec<String>>,
+) -> PyResult<String> {
     let src = src.to_vec();
-    let uses = py.detach(|| crate::api::from_facts(&crate::file_facts(&src, rel)));
+    let features = features.unwrap_or_default();
+    let uses = py
+        .detach(|| crate::api::from_facts(&crate::file_facts_with_features(&src, rel, &features)));
     serde_json::to_string(&uses).map_err(|e| PyRuntimeError::new_err(e.to_string()))
 }
 
@@ -168,6 +192,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(definition_spans, m)?)?;
     m.add_function(wrap_pyfunction!(file_facts, m)?)?;
     m.add_function(wrap_pyfunction!(api_uses, m)?)?;
+    m.add_function(wrap_pyfunction!(default_features, m)?)?;
     m.add_function(wrap_pyfunction!(languages, m)?)?;
     Ok(())
 }

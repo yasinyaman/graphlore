@@ -156,10 +156,18 @@ pub struct Def {
     /// knows it by its name too.
     #[serde(default)]
     pub returned_out: bool,
+    /// TypeScript: declared in `declare global { … }`, a name of every file
+    /// whatever file writes it (a module's declarations are otherwise its own).
+    #[serde(default)]
+    pub global: bool,
     /// A C# property with a body (`get { … }`, `set => …`, `=> expr`): what
     /// its body uses is the property's use, as a method's is the method's.
     #[serde(default)]
     pub computed: bool,
+    /// Kotlin: a property declared `var` (no smart cast holds across a read
+    /// of it).
+    #[serde(default)]
+    pub mutable: bool,
     /// C, C++: a field declared with an anonymous struct type (`struct {
     /// void *data; void (*addRead)(void *); } ev;`): the bytes of that body,
     /// whose members the grammar gives to the struct around.
@@ -169,6 +177,23 @@ pub struct Def {
     /// object is created from (`http.IncomingMessage.prototype`).
     #[serde(default)]
     pub created_from: Option<Vec<String>>,
+    /// Python `class C(metaclass=Meta)`: the metaclass written, whose
+    /// methods are attributes of the class (3.3.3.1).
+    #[serde(default)]
+    pub metaclass: Option<Vec<String>>,
+    /// Python `__match_args__ = ("repo", "other")`: the attributes a class
+    /// pattern's positional captures take, in order (8.6.4.9).
+    #[serde(default)]
+    pub match_args: Vec<String>,
+    /// A Kotlin class's companion object, by its name (`Companion` when it
+    /// has none): `C.Companion.make()` and `C.Factory.make()` are C's.
+    #[serde(default)]
+    pub companion: Option<String>,
+    /// A Kotlin function declared `operator` or `infix` (or `override`,
+    /// which keeps what it overrides): only such a member answers an
+    /// operator or infix call; otherwise the extension is meant.
+    #[serde(default)]
+    pub operator: bool,
     /// JS `const Article = mongoose.model('Article')`: the model it names.
     #[serde(default)]
     pub model_name: Option<String>,
@@ -461,6 +486,10 @@ pub struct ImportFact {
     /// a plain name, which is looked up in the innermost of them first.
     #[serde(default)]
     pub within: Vec<String>,
+    /// JS / TS: the module is loaded by `require` (CommonJS), which picks
+    /// the `require` condition of a package's `exports` / `imports`.
+    #[serde(default)]
+    pub require: bool,
 }
 
 /// What a reference is.
@@ -720,7 +749,21 @@ pub enum Arg {
     /// A Java character literal (`'x'`): a `char`, boxed to `Character`, never
     /// a `String` (a string literal is `Str`).
     Char,
+    /// Java: a value whose type the source fixes and the project defines no
+    /// type of: a floating or long literal (`1.5` a `double`, `1.5f` a
+    /// `float`, `3L` a `long`) or a cast to a primitive (`(char) 111`).
+    Written(String),
+    /// A Java lambda: how many parameters it writes, and what its body can
+    /// give (`JAVA_LAMBDA_VOID`: a block with no `return x;`;
+    /// `JAVA_LAMBDA_VALUE`: an expression no statement can be, or a block
+    /// that returns a value; `JAVA_LAMBDA_EITHER`: a call, an assignment, a
+    /// construction). JLS 15.27.2–3.
+    JavaLambda(u8, u8),
 }
+
+pub const JAVA_LAMBDA_VOID: u8 = 0;
+pub const JAVA_LAMBDA_VALUE: u8 = 1;
+pub const JAVA_LAMBDA_EITHER: u8 = 2;
 
 /// An argument: the name it is passed under, if any, and what it is.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -807,6 +850,25 @@ pub struct FileFacts {
     /// clause and the path to each member it forwards (`["p", "print"]`).
     #[serde(default)]
     pub forwards: Vec<(usize, Vec<String>)>,
+    /// Python comprehensions and lambdas written in a class body: the bytes
+    /// of each and of the part of it read in the class scope (a
+    /// comprehension's first iterable; none of a lambda's body).
+    #[serde(default)]
+    pub class_inner_scopes: Vec<(usize, usize, usize, usize)>,
+    /// TypeScript decorators: the bytes of each, whose uses are read in the
+    /// scope around the definition decorated (NameResolver's KindDecorator).
+    #[serde(default)]
+    pub decorator_spans: Vec<(usize, usize)>,
+    /// Kotlin class headers: the bytes from the primary constructor (or the
+    /// first supertype) to the body, whose values (a parameter's default, a
+    /// superclass constructor's arguments, a delegation expression) are read
+    /// outside the instance: the constructor's parameters, never a member.
+    #[serde(default)]
+    pub header_spans: Vec<(usize, usize)>,
+    /// Python `global x` statements: the definition written with one and the
+    /// name, which is the module's there and in the functions inside it.
+    #[serde(default)]
+    pub py_globals: Vec<(usize, String)>,
     pub refs: Vec<RefFact>,
     pub locals: Vec<Local>,
     /// Names a type answers to without a definition of that name: Ruby
@@ -833,6 +895,10 @@ pub struct FileFacts {
     /// registers, with the schema each is made of.
     #[serde(default)]
     pub models: Vec<(String, String)>,
+    /// C++ sqlite_orm `make_table("users", make_column("id", &User::id), …)`:
+    /// the type each table is made of (its last name, as written) and the table.
+    #[serde(default)]
+    pub orm_tables: Vec<(String, String)>,
     /// JS: a function passed to a call (`User.load(options, function (err,
     /// user) {…})`): the byte it starts at (what its parameters are renamed
     /// with, `user@483`), the call's path and its parameters in order.
@@ -881,6 +947,10 @@ impl FileFacts {
             ns_aliases: Vec::new(),
             inline_namespaces: Vec::new(),
             forwards: Vec::new(),
+            class_inner_scopes: Vec::new(),
+            decorator_spans: Vec::new(),
+            header_spans: Vec::new(),
+            py_globals: Vec::new(),
             refs: Vec::new(),
             locals: Vec::new(),
             attrs: Vec::new(),
@@ -889,6 +959,7 @@ impl FileFacts {
             example_includes: Vec::new(),
             slots: Vec::new(),
             models: Vec::new(),
+            orm_tables: Vec::new(),
             callbacks: Vec::new(),
             runtime_props: Vec::new(),
             request_props: Vec::new(),

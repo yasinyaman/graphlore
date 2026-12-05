@@ -46,6 +46,11 @@ impl LanguageModule for Swift {
                 _ => DefKind::Class,
             };
         }
+        // (a protocol's property requirement is a property, though the
+        // grammar's kind names the protocol)
+        if node.kind_str() == "protocol_property_declaration" {
+            return DefKind::Property;
+        }
         generic::kind_of(node.kind_str())
     }
 

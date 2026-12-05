@@ -170,6 +170,10 @@ def verdicts(graph: dict[str, Any], uses: list[dict[str, Any]], lang: str, imple
     return out, rows
 
 
+# Node kinds of a Go type a conversion `T(x)` names.
+GO_TYPE_KINDS = {"struct", "interface", "type_alias", "class"}
+
+
 def restricted(graph: dict[str, Any], keep: Any) -> dict[str, Any]:
     """`graph` with only the edges `keep` accepts (the nodes are shared)."""
     key = "links" if "links" in graph else "edges"
@@ -235,10 +239,15 @@ def judge(root: Path, lang: str, uses: list[dict[str, Any]], native: Path | None
             only = [tuple(p) for p in row.get("only_graphify_pairs", [])]
             as_enum = [p for p in only if (g != "references" or p not in referenced) and to_enum(p)
                        and (g == "bases" or str(by_id.get(p[1], {}).get("kind") or "") == "enum_member")]
+            # (a Go conversion `T(x)`, which graphify writes as a call: the
+            # native graph writes it as a reference to the type, its rule)
+            as_conversion = [p for p in only if lang == "go" and g == "calls" and p in referenced
+                             and str(by_id.get(p[1], {}).get("kind") or "") in GO_TYPE_KINDS]
+            written = set(as_enum) | set(as_conversion)
             out[g] = {"graphify": row.get("graphify", 0), "both": row.get("both", 0),
-                      "as_enum": len(as_enum),
+                      "as_enum": len(as_enum), "as_conversion": len(as_conversion),
                       "only_graphify": [f"{label[a]} -> {label[b]} ({where[b]}), at {seen_at.get((a, b, g), '?')}"
-                                        for a, b in only if (a, b) not in set(as_enum)]}
+                                        for a, b in only if (a, b) not in written]}
         return out
 
     counts: dict[str, dict[str, dict[str, int]]] = {g: {} for g in GROUPS}
@@ -252,7 +261,8 @@ def judge(root: Path, lang: str, uses: list[dict[str, Any]], native: Path | None
 
 def lacking(results: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
     """Per repository and kind: the confirmed edges the native graph lacks
-    (those it writes as an edge to the enum are not lacking)."""
+    (those it writes as an edge to the enum, or a Go conversion it writes as a
+    reference to the type, are not lacking)."""
     return {f"{r['repo']}:{r['language']}": {g: len(r["confirmed"][g]["only_graphify"]) for g in GROUPS}
             for r in results}
 
@@ -277,7 +287,7 @@ def render(results: list[dict[str, Any]], markdown: bool, samples: int) -> str:
     langs = [x for x in ("go", "rust", "csharp") if any(r["language"] == x for r in results)]
     titles = {"go": "Go", "rust": "Rust", "csharp": "C#"}
     if markdown:
-        out.append("| Language | edges | graphify's, compared | confirmed | refuted | to an implementation | no answer | native has, of all | of the confirmed | with an enum for its member | of the refuted |")
+        out.append("| Language | edges | graphify's, compared | confirmed | refuted | to an implementation | no answer | native has, of all | of the confirmed | with an enum for its member or a Go conversion | of the refuted |")
         out.append("|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|")
     for lang in langs:
         repos = [r["repo"] for r in results if r["language"] == lang]
@@ -286,7 +296,8 @@ def render(results: list[dict[str, Any]], markdown: bool, samples: int) -> str:
         for g in GROUPS:
             both, n = total(results, lang, "all", g)
             cb, cn = total(results, lang, "confirmed", g)
-            ce_ = sum(r["confirmed"][g]["as_enum"] for r in results if r["language"] == lang)
+            ce_ = sum(r["confirmed"][g]["as_enum"] + r["confirmed"][g].get("as_conversion", 0)
+                      for r in results if r["language"] == lang)
             rb, rn = total(results, lang, "refuted", g)
             ub, un = total(results, lang, "unanswered", g)
             db, dn = total(results, lang, "dispatch", g)

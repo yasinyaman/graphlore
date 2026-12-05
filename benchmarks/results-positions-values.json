@@ -1,14 +1,9 @@
 {
  "c": {
-  "ERROR.-": {
-   "example": "tests/unity/test/tests/testunity.c:2315  TEST_ASSERT_EACH_EQUAL_PTR(&B, p0, 4);",
-   "read": 15,
-   "seen": 19
-  },
   "argument_list.-": {
    "example": "tests/unity/extras/fixture/test/unity_fixture_Test.c:307  TEST_ASSERT_EQUAL(saved, Unity.NumberOfTests);",
-   "read": 325,
-   "seen": 347
+   "read": 398,
+   "seen": 416
   },
   "argument_list.-[member]": {
    "example": "tests/unity/extras/fixture/test/unity_fixture_Test.c:307  TEST_ASSERT_EQUAL(saved, Unity.NumberOfTests);",
@@ -16,19 +11,19 @@
    "seen": 226
   },
   "assignment_expression.left": {
-   "example": "tests/unity/examples/example_2/test/TestProductionCode.c:49  Counter = 0x1234;",
-   "read": 37,
-   "seen": 38
+   "example": "",
+   "read": 41,
+   "seen": 41
   },
   "assignment_expression.left[member]": {
    "example": "",
-   "read": 223,
-   "seen": 223
+   "read": 224,
+   "seen": 224
   },
   "assignment_expression.right": {
    "example": "",
-   "read": 32,
-   "seen": 32
+   "read": 30,
+   "seen": 30
   },
   "assignment_expression.right[member]": {
    "example": "",
@@ -47,8 +42,8 @@
   },
   "binary_expression.right": {
    "example": "",
-   "read": 4,
-   "seen": 4
+   "read": 3,
+   "seen": 3
   },
   "binary_expression.right[member]": {
    "example": "",
@@ -57,8 +52,8 @@
   },
   "call_expression.function": {
    "example": "",
-   "read": 4159,
-   "seen": 4159
+   "read": 3503,
+   "seen": 3503
   },
   "call_expression.function[member]": {
    "example": "",
@@ -85,11 +80,6 @@
    "read": 10,
    "seen": 10
   },
-  "declaration.declarator": {
-   "example": "tests/unity/test/tests/testunity.c:58  static int SetToOneMeanWeAlreadyCheckedThisGuy;",
-   "read": 0,
-   "seen": 2
-  },
   "field_declaration.declarator": {
    "example": "test.c:66  } ssl;",
    "read": 0,
@@ -101,9 +91,9 @@
    "seen": 5
   },
   "function_declarator.declarator": {
-   "example": "tests/unity/test/tests/testparameterized.c:108  TEST_ASSERT_TRUE(0);",
-   "read": 31,
-   "seen": 152
+   "example": "async.c:231  redisAsyncSetConnectCallbackImpl(redisAsyncContext *ac, redisConnectCallback *fn,",
+   "read": 0,
+   "seen": 6
   },
   "if_statement.condition": {
    "example": "",
@@ -135,16 +125,6 @@
    "read": 11,
    "seen": 14
   },
-  "macro_type_specifier.name": {
-   "example": "tests/unity/test/tests/testunity.c:2689  TEST_ASSERT_EQUAL_HEX32_ARRAY(p0, p3, 1);",
-   "read": 13,
-   "seen": 14
-  },
-  "parenthesized_declarator.-": {
-   "example": "tests/unity/extras/fixture/test/unity_fixture_Test.c:19  TEST_TEAR_DOWN(UnityFixture)",
-   "read": 2,
-   "seen": 3
-  },
   "pointer_declarator.declarator": {
    "example": "test.c:60  const char *host;",
    "read": 0,
@@ -153,7 +133,7 @@
   "pointer_expression.argument": {
    "example": "tests/misc_tests.c:519  printbuffer buffer = {NULL, 10, 0, 0, false, false, {&malloc, &free, &failing_realloc}};",
    "read": 5,
-   "seen": 10
+   "seen": 9
   },
   "pointer_expression.argument[member]": {
    "example": "",
@@ -255,7 +235,7 @@
   "function_declarator.declarator": {
    "example": "adapters/libuv.h:108  static void redisLibuvTimeout(uv_timer_t *timer) {",
    "read": 0,
-   "seen": 1
+   "seen": 4
   },
   "unary_expression.argument[member]": {
    "example": "",
@@ -266,13 +246,13 @@
  "cpp": {
   "ERROR.-": {
    "example": "",
-   "read": 5,
-   "seen": 5
+   "read": 3,
+   "seen": 3
   },
   "argument_list.-": {
    "example": "test/httpServer.cpp:125  mg_send(static_cast<mg_connection*>(connection), response.c_str(), response.length());",
-   "read": 327,
-   "seen": 331
+   "read": 328,
+   "seen": 332
   },
   "argument_list.-[member]": {
    "example": "db/version_set.cc:196  EncodeFixed64(value_buf_ + 8, (*flist_)[index_]->file_size);",
@@ -291,8 +271,8 @@
   },
   "assignment_expression.left": {
    "example": "",
-   "read": 138,
-   "seen": 138
+   "read": 144,
+   "seen": 144
   },
   "assignment_expression.left[member]": {
    "example": "db/db_impl.cc:849  compact->current_output()->file_size = current_bytes;",
@@ -300,8 +280,8 @@
    "seen": 105
   },
   "assignment_expression.right": {
-   "example": "db/corruption_test.cc:142  offset = file_size;",
-   "read": 18,
+   "example": "table/block.cc:257  current_ = restarts_;",
+   "read": 21,
    "seen": 22
   },
   "assignment_expression.right[member]": {
@@ -310,34 +290,34 @@
    "seen": 17
   },
   "binary_expression.left": {
-   "example": "db/corruption_test.cc:145  bytes_to_corrupt = file_size - offset;",
-   "read": 73,
-   "seen": 97
+   "example": "",
+   "read": 113,
+   "seen": 113
   },
   "binary_expression.left[member]": {
    "example": "",
-   "read": 39,
-   "seen": 39
+   "read": 45,
+   "seen": 45
   },
   "binary_expression.right": {
-   "example": "db/corruption_test.cc:144  if (offset + bytes_to_corrupt > file_size) {",
-   "read": 81,
-   "seen": 95
+   "example": "db/skiplist_test.cc:219  const uint32_t k = rnd->Next() % K;",
+   "read": 92,
+   "seen": 96
   },
   "binary_expression.right[member]": {
    "example": "",
-   "read": 19,
-   "seen": 19
+   "read": 20,
+   "seen": 20
   },
   "call_expression.function": {
    "example": "",
-   "read": 3138,
-   "seen": 3138
+   "read": 3186,
+   "seen": 3186
   },
   "call_expression.function[member]": {
    "example": "",
-   "read": 4370,
-   "seen": 4370
+   "read": 4374,
+   "seen": 4374
   },
   "cast_expression.value": {
    "example": "",
@@ -360,8 +340,8 @@
    "seen": 8
   },
   "conditional_expression.alternative": {
-   "example": "db/fault_injection_test.cc:360  int64_t sync_pos = pos_at_last_sync_ == -1 ? 0 : pos_at_last_sync_;",
-   "read": 2,
+   "example": "",
+   "read": 3,
    "seen": 3
   },
   "conditional_expression.alternative[member]": {
@@ -386,7 +366,7 @@
   },
   "declaration.declarator": {
    "example": "db/corruption_test.cc:161  int result;",
-   "read": 15,
+   "read": 17,
    "seen": 23
   },
   "declaration.declarator[member]": {
@@ -401,8 +381,8 @@
   },
   "destructor_name.-": {
    "example": "db/fault_injection_test.cc:112  ~TestWritableFile() override;",
-   "read": 70,
-   "seen": 73
+   "read": 71,
+   "seen": 74
   },
   "expression_statement.-[member]": {
    "example": "",
@@ -411,23 +391,23 @@
   },
   "field_initializer.-": {
    "example": "cpr/threadpool.cpp:38  Impl(boost::asio::io_context& context, size_t minimum, size_t maximum) : backend(MakeThreadPoolBacke",
-   "read": 25,
-   "seen": 127
+   "read": 27,
+   "seen": 133
   },
   "for_range_loop.right": {
+   "example": "",
+   "read": 6,
+   "seen": 6
+  },
+  "function_declarator.declarator": {
    "example": "",
    "read": 2,
    "seen": 2
   },
-  "function_declarator.declarator": {
-   "example": "db/db_test.cc:55  void Reset() LOCKS_EXCLUDED(mu_) {",
-   "read": 2,
-   "seen": 4
-  },
   "init_declarator.value": {
    "example": "table/table_builder.cc:271  Rep* r = rep_;",
-   "read": 2,
-   "seen": 8
+   "read": 6,
+   "seen": 12
   },
   "init_declarator.value[member]": {
    "example": "db/db_impl.cc:837  const uint64_t output_number = compact->current_output()->number;",
@@ -445,8 +425,8 @@
    "seen": 14
   },
   "new_declarator.length": {
-   "example": "helpers/memenv/memenv.cc:122  blocks_.push_back(new char[kBlockSize]);",
-   "read": 1,
+   "example": "",
+   "read": 2,
    "seen": 2
   },
   "parameter_declaration.declarator": {
@@ -461,8 +441,8 @@
   },
   "pointer_expression.argument": {
    "example": "test/asio_context_tests.cpp:44  auto result = pool.Submit([](std::unique_ptr<int> value) { return *value; }, std::make_unique<int>(4",
-   "read": 121,
-   "seen": 184
+   "read": 131,
+   "seen": 197
   },
   "pointer_expression.argument[member]": {
    "example": "",
@@ -501,8 +481,8 @@
   },
   "subscript_expression.argument": {
    "example": "db/version_set.cc:550  const std::vector<FileMetaData*>& files = files_[level];",
-   "read": 59,
-   "seen": 60
+   "read": 72,
+   "seen": 74
   },
   "subscript_expression.argument[member]": {
    "example": "",
@@ -526,26 +506,21 @@
   },
   "update_expression.argument": {
    "example": "db/repair.cc:299  std::string copy = TableFileName(dbname_, next_file_number_++);",
-   "read": 15,
-   "seen": 16
+   "read": 19,
+   "seen": 20
   },
   "update_expression.argument[member]": {
    "example": "",
-   "read": 15,
-   "seen": 15
+   "read": 17,
+   "seen": 17
   },
   "using_declaration.-[member]": {
    "example": "",
-   "read": 7,
-   "seen": 7
+   "read": 8,
+   "seen": 8
   }
  },
  "csharp": {
-  "ERROR.-": {
-   "example": "src/RestSharp/RestClient.Extensions.cs:157  public async IAsyncEnumerable<T> StreamJsonAsync<T>(",
-   "read": 0,
-   "seen": 1
-  },
   "anonymous_object_creation_expression.-": {
    "example": "",
    "read": 88,
@@ -558,13 +533,13 @@
   },
   "argument.-": {
    "example": "",
-   "read": 205,
-   "seen": 205
+   "read": 194,
+   "seen": 194
   },
   "argument.-[member]": {
    "example": "src/Conduit/Program.cs:69  builder.Services.AddJwt(builder.Configuration);",
-   "read": 801,
-   "seen": 830
+   "read": 827,
+   "seen": 828
   },
   "argument.name": {
    "example": "",
@@ -577,8 +552,8 @@
    "seen": 2
   },
   "arrow_expression_clause.-[member]": {
-   "example": "src/RestSharp/Options/RestClientOptions.cs:119  get => RedirectOptions.MaxRedirects;",
-   "read": 8,
+   "example": "",
+   "read": 9,
    "seen": 9
   },
   "as_expression.left[member]": {
@@ -593,32 +568,32 @@
   },
   "assignment_expression.left": {
    "example": "",
-   "read": 339,
-   "seen": 339
+   "read": 334,
+   "seen": 334
   },
   "assignment_expression.left[member]": {
-   "example": "src/RestSharp/Options/RestClientOptions.cs:121  if (value.HasValue) RedirectOptions.MaxRedirects = value.Value;",
-   "read": 128,
+   "example": "",
+   "read": 129,
    "seen": 129
   },
   "assignment_expression.right": {
    "example": "",
-   "read": 40,
-   "seen": 40
+   "read": 30,
+   "seen": 30
   },
   "assignment_expression.right[member]": {
-   "example": "src/CommandLine/Text/HelpText.cs:351  errors = ((NotParsed<T>)parserResult).Errors;",
-   "read": 132,
+   "example": "src/RestSharp/Extensions/ReflectionExtensions.cs:54  toCheck = toCheck.GetTypeInfo().BaseType;",
+   "read": 135,
    "seen": 137
   },
   "binary_expression.left": {
    "example": "",
-   "read": 30,
-   "seen": 30
+   "read": 24,
+   "seen": 24
   },
   "binary_expression.left[member]": {
-   "example": "src/Conduit/Features/Articles/Delete.cs:32  if (article.Author?.PersonId != currentUserAccessor.GetCurrentPersonId())",
-   "read": 271,
+   "example": "",
+   "read": 279,
    "seen": 279
   },
   "binary_expression.right": {
@@ -627,8 +602,8 @@
    "seen": 18
   },
   "binary_expression.right[member]": {
-   "example": "src/CommandLine/Core/OptionMapper.cs:39  bool isFlag = pt.Specification.Tag == SpecificationType.Option && ((OptionSpecification)pt.Specifica",
-   "read": 185,
+   "example": "",
+   "read": 189,
    "seen": 189
   },
   "cast_expression.value": {
@@ -637,8 +612,8 @@
    "seen": 1
   },
   "cast_expression.value[member]": {
-   "example": "gen/SourceGenerator/InheritedCloneGenerator.cs:43  var methodName    = (string)attributeData.NamedArguments.FirstOrDefault(arg => arg.Key == \"Name\").Va",
-   "read": 170,
+   "example": "",
+   "read": 172,
    "seen": 172
   },
   "conditional_expression.alternative": {
@@ -663,8 +638,8 @@
   },
   "conditional_expression.consequence": {
    "example": "",
-   "read": 12,
-   "seen": 12
+   "read": 9,
+   "seen": 9
   },
   "conditional_expression.consequence[member]": {
    "example": "",
@@ -680,16 +655,6 @@
    "example": "src/RestSharp/RestClient.Async.cs:414  Method.Merge  => new(\"MERGE\"),",
    "read": 97,
    "seen": 98
-  },
-  "declaration_expression.name": {
-   "example": "",
-   "read": 3,
-   "seen": 3
-  },
-  "element_access_expression.expression": {
-   "example": "",
-   "read": 2,
-   "seen": 2
   },
   "element_access_expression.expression[member]": {
    "example": "",
@@ -715,11 +680,6 @@
    "example": "",
    "read": 4,
    "seen": 4
-  },
-  "from_clause.name": {
-   "example": "",
-   "read": 1,
-   "seen": 1
   },
   "group_clause.-[member]": {
    "example": "",
@@ -748,23 +708,23 @@
   },
   "interpolation.-": {
    "example": "",
-   "read": 4,
-   "seen": 4
+   "read": 3,
+   "seen": 3
   },
   "interpolation.-[member]": {
-   "example": "test/RestSharp.InteractiveTests/TwitterClient.cs:95  return $\"{response!.TokenType} {response!.AccessToken}\";",
-   "read": 33,
+   "example": "",
+   "read": 35,
    "seen": 35
   },
   "invocation_expression.function": {
    "example": "",
-   "read": 686,
-   "seen": 686
+   "read": 683,
+   "seen": 683
   },
   "invocation_expression.function[member]": {
    "example": "src/RestSharp/Ensure.cs:21  var s = value as string ?? value?.ToString();",
-   "read": 2483,
-   "seen": 2485
+   "read": 2479,
+   "seen": 2480
   },
   "is_pattern_expression.expression[member]": {
    "example": "",
@@ -780,11 +740,6 @@
    "example": "",
    "read": 107,
    "seen": 107
-  },
-  "local_function_statement.name": {
-   "example": "src/RestSharp/RestClient.cs:260  void ConfigureSerializers(ConfigureSerialization? configureSerialization) {",
-   "read": 0,
-   "seen": 1
   },
   "method_declaration.returns": {
    "example": "",
@@ -802,8 +757,8 @@
    "seen": 12
   },
   "order_by_clause.-[member]": {
-   "example": "src/CommandLine/Core/InstanceBuilder.cs:96  (from pt in specProps where pt.Specification.IsValue() orderby ((ValueSpecification)pt.Specification",
-   "read": 1,
+   "example": "",
+   "read": 2,
    "seen": 2
   },
   "parameter.-[member]": {
@@ -822,13 +777,13 @@
    "seen": 2
   },
   "postfix_unary_expression.-[member]": {
-   "example": "src/RestSharp/BuildUriExtensions.cs:84  client.Options.EncodeQuery(parameter.Name!, client.Options.Encoding),",
-   "read": 29,
+   "example": "",
+   "read": 46,
    "seen": 46
   },
   "prefix_unary_expression.-[member]": {
-   "example": "src/CommandLine/ErrorExtensions.cs:22  .Where(e => !e.StopsProcessing)",
-   "read": 1,
+   "example": "",
+   "read": 13,
    "seen": 13
   },
   "property_declaration.value[member]": {
@@ -848,7 +803,7 @@
   },
   "return_statement.-[member]": {
    "example": "src/CommandLine/Infrastructure/ReflectionHelper.cs:70  return assembly.GetName().Name;",
-   "read": 11,
+   "read": 13,
    "seen": 24
   },
   "select_clause.-[member]": {
@@ -902,8 +857,8 @@
    "seen": 4
   },
   "variable_declarator.-[member]": {
-   "example": "src/CommandLine/Text/HelpText.cs:424  var errors = ((NotParsed<T>)parserResult).Errors;",
-   "read": 24,
+   "example": "",
+   "read": 32,
    "seen": 32
   },
   "where_clause.-[member]": {
@@ -925,8 +880,8 @@
  "go": {
   "argument_list.-": {
    "example": "",
-   "read": 996,
-   "seen": 996
+   "read": 989,
+   "seen": 989
   },
   "argument_list.-[member]": {
    "example": "",
@@ -934,9 +889,9 @@
    "seen": 1015
   },
   "binary_expression.left": {
-   "example": "hedging.go:248  if idx != i {",
+   "example": "middleware_test.go:1555  if s == http.StateNew {",
    "read": 30,
-   "seen": 34
+   "seen": 31
   },
   "binary_expression.left[member]": {
    "example": "",
@@ -944,9 +899,9 @@
    "seen": 557
   },
   "binary_expression.right": {
-   "example": "flag_groups.go:282  if fName != flagName {",
+   "example": "",
    "read": 126,
-   "seen": 127
+   "seen": 126
   },
   "binary_expression.right[member]": {
    "example": "",
@@ -955,8 +910,8 @@
   },
   "call_expression.function": {
    "example": "",
-   "read": 5734,
-   "seen": 5734
+   "read": 5738,
+   "seen": 5738
   },
   "call_expression.function[member]": {
    "example": "",
@@ -964,9 +919,9 @@
    "seen": 8833
   },
   "expression_list.-": {
-   "example": "completions.go:196  return completionFunc, exists",
-   "read": 266,
-   "seen": 284
+   "example": "doc/md_docs.go:126  identity := func(s string) string { return s }",
+   "read": 259,
+   "seen": 264
   },
   "expression_list.-[member]": {
    "example": "mux.go:229  hFn = Chain(mx.middlewares...).HandlerFunc(hFn).ServeHTTP",
@@ -979,19 +934,19 @@
    "seen": 9
   },
   "if_statement.condition": {
-   "example": "completions.go:178  if _, exists := flagCompletionFunctions[flag]; exists {",
+   "example": "",
    "read": 2,
-   "seen": 5
+   "seen": 2
   },
   "if_statement.condition[member]": {
    "example": "completions.go:330  if c.Root().TraverseChildren {",
-   "read": 18,
-   "seen": 19
+   "read": 17,
+   "seen": 18
   },
   "index_expression.index": {
    "example": "client_test.go:1833  errs[idx] = c.Close()",
    "read": 21,
-   "seen": 23
+   "seen": 22
   },
   "index_expression.index[member]": {
    "example": "",
@@ -1010,8 +965,8 @@
   },
   "keyed_element.key": {
    "example": "_examples/graceful/main.go:19  server := &http.Server{Addr: \"0.0.0.0:3333\", Handler: service()}",
-   "read": 184,
-   "seen": 1789
+   "read": 213,
+   "seen": 1786
   },
   "literal_element.-": {
    "example": "middleware/wrap_writer_test.go:40  return &http2FancyWriter{basicWriter{ResponseWriter: w}}",
@@ -1074,9 +1029,9 @@
    "seen": 1
   },
   "unary_expression.operand": {
-   "example": "benchmark_test.go:239  if !ok {",
+   "example": "",
    "read": 5,
-   "seen": 8
+   "seen": 5
   },
   "unary_expression.operand[member]": {
    "example": "bash_completions.go:576  if localNonPersistentFlags.Lookup(flag.Name) != nil && !cmd.Root().TraverseChildren {",
@@ -1139,11 +1094,6 @@
    "example": "",
    "read": 1,
    "seen": 1
-  },
-  "enum_constant.name": {
-   "example": "gson/src/test/java/com/google/gson/functional/EnumWithObfuscatedTest.java:45  FEMALE",
-   "read": 0,
-   "seen": 2
   },
   "inferred_parameters.-": {
    "example": "gson/src/test/java/com/google/gson/GsonBuilderTest.java:95  (src, typeOfSrc, context) -> new JsonPrimitive(\"custom-hierarchy-adapter\"));",
@@ -1386,13 +1336,13 @@
  "kotlin": {
   "additive_expression.-": {
    "example": "",
-   "read": 14,
-   "seen": 14
+   "read": 15,
+   "seen": 15
   },
   "additive_expression.-[member]": {
    "example": "kotlinpoet/src/jvmTest/kotlin/com/squareup/kotlinpoet/AnnotatedTypeNameTest.kt:146  TypeUseAnnotation::class.java.canonicalName +",
-   "read": 21,
-   "seen": 23
+   "read": 26,
+   "seen": 28
   },
   "as_expression.-": {
    "example": "",
@@ -1411,18 +1361,18 @@
   },
   "assignment.-[member]": {
    "example": "samples/plugins/src/main/kotlin/com/github/ajalt/clikt/samples/plugins/setuser.kt:31  repo.config[\"password\"] = \"*\".repeat(password.length)",
-   "read": 42,
-   "seen": 47
+   "read": 44,
+   "seen": 49
   },
   "call_expression.-": {
    "example": "",
-   "read": 2130,
-   "seen": 2130
+   "read": 2121,
+   "seen": 2121
   },
   "call_expression.-[member]": {
    "example": "",
-   "read": 9566,
-   "seen": 9566
+   "read": 9533,
+   "seen": 9533
   },
   "callable_reference.-": {
    "example": "",
@@ -1460,14 +1410,14 @@
    "seen": 3
   },
   "comparison_expression.-": {
-   "example": "",
+   "example": "interop/ksp/src/main/kotlin/com/squareup/kotlinpoet/ksp/Annotations.kt:104  if (index > 0) member.add(\", \")",
    "read": 7,
-   "seen": 7
+   "seen": 8
   },
   "comparison_expression.-[member]": {
    "example": "src/test/kotlin/io/realworld/app/web/controllers/ArticleControllerTest.kt:93  assertTrue(response.body.articles.first().favoritesCount > 0)",
-   "read": 16,
-   "seen": 17
+   "read": 23,
+   "seen": 24
   },
   "conjunction_expression.-": {
    "example": "",
@@ -1509,20 +1459,15 @@
    "read": 41,
    "seen": 44
   },
-  "enum_entry.-": {
-   "example": "",
-   "read": 1,
-   "seen": 1
-  },
   "equality_expression.-": {
    "example": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/parameters/groups/CoOccurringOptionGroup.kt:80  if (occurred == true) g",
-   "read": 54,
-   "seen": 60
+   "read": 56,
+   "seen": 62
   },
   "equality_expression.-[member]": {
    "example": "interop/kotlin-metadata/src/main/kotlin/com/squareup/kotlinpoet/metadata/classinspectors/ElementsClassInspector.kt:130  return lookupTypeElement(className)?.kind == INTERFACE",
-   "read": 112,
-   "seen": 113
+   "read": 115,
+   "seen": 116
   },
   "for_statement.-": {
    "example": "samples/copy/src/main/kotlin/com/github/ajalt/clikt/samples/copy/main.kt:25  for (file in source) {",
@@ -1543,11 +1488,6 @@
    "example": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/internal/Util.kt:9  internal val Option.group: ParameterGroup? get() = (this as? GroupableOption)?.parameterGroup",
    "read": 5,
    "seen": 6
-  },
-  "function_declaration.-": {
-   "example": "",
-   "read": 1449,
-   "seen": 1449
   },
   "if_expression.condition": {
    "example": "",
@@ -1570,9 +1510,9 @@
    "seen": 23
   },
   "indexing_suffix.-": {
-   "example": "kotlinpoet/src/commonMain/kotlin/com/squareup/kotlinpoet/LineWrapper.kt:147  out.append(segments[i])",
+   "example": "interop/ksp/src/main/kotlin/com/squareup/kotlinpoet/ksp/Annotations.kt:78  defaultValue.indices.all { index -> isDefaultValue(value[index], defaultValue[index]) }",
    "read": 7,
-   "seen": 8
+   "seen": 10
   },
   "indexing_suffix.-[member]": {
    "example": "",
@@ -1609,6 +1549,11 @@
    "read": 9,
    "seen": 15
   },
+  "multiplicative_expression.-[member]": {
+   "example": "",
+   "read": 1,
+   "seen": 1
+  },
   "parameter.-": {
    "example": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/core/Context.kt:324  var argumentFileReader: ((filename: String) -> String)?",
    "read": 0,
@@ -1631,8 +1576,8 @@
   },
   "property_declaration.-[member]": {
    "example": "clikt-mordant/src/commonMain/kotlin/com/github/ajalt/clikt/parameters/options/PromptOptions.kt:64  val validator = (option as? OptionWithValues<T, T, T>)?.transformValidator",
-   "read": 21,
-   "seen": 31
+   "read": 22,
+   "seen": 32
   },
   "range_expression.-": {
    "example": "",
@@ -1641,8 +1586,8 @@
   },
   "range_expression.-[member]": {
    "example": "",
-   "read": 1,
-   "seen": 1
+   "read": 2,
+   "seen": 2
   },
   "spread_expression.-": {
    "example": "test/src/commonTest/kotlin/com/github/ajalt/clikt/parameters/EnvvarInferTest.kt:22  val o by option(*names)",
@@ -1661,18 +1606,18 @@
   },
   "value_argument.-": {
    "example": "samples/plugins/src/main/kotlin/com/github/ajalt/clikt/samples/plugins/setuser.kt:13  class SetUser : CliktCommand(name = \"setuser\") {",
-   "read": 1238,
-   "seen": 1277
+   "read": 1239,
+   "seen": 1278
   },
   "value_argument.-[member]": {
    "example": "src/main/kotlin/io/realworld/service/UserService.kt:54  userRepository.findByEmail(login.email!!)?.let {",
-   "read": 749,
-   "seen": 781
+   "read": 752,
+   "seen": 784
   },
   "variable_declaration.-": {
    "example": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/core/Context.kt:388  var envvarReader: (key: String) -> String?",
    "read": 11,
-   "seen": 37
+   "seen": 39
   },
   "when_condition.-": {
    "example": "",
@@ -1933,11 +1878,6 @@
    "read": 14,
    "seen": 14
   },
-  "binary_operator.right": {
-   "example": "",
-   "read": 5,
-   "seen": 5
-  },
   "binary_operator.right[member]": {
    "example": "",
    "read": 11,
@@ -1975,8 +1915,8 @@
   },
   "call.function[member]": {
    "example": "",
-   "read": 3282,
-   "seen": 3282
+   "read": 3280,
+   "seen": 3280
   },
   "comparison_operator.-": {
    "example": "tests/client/test_async_client.py:122  if 400 <= status_code < 600:",
@@ -2189,8 +2129,8 @@
    "seen": 2
   },
   "typed_default_parameter.value": {
-   "example": "httpx/_api.py:414  timeout: TimeoutTypes = DEFAULT_TIMEOUT_CONFIG,",
-   "read": 2,
+   "example": "",
+   "read": 25,
    "seen": 25
   }
  },
@@ -2474,22 +2414,22 @@
   },
   "arguments.-": {
    "example": "src/app/mod.rs:113  .route(web::get().to_async(tags::get))",
-   "read": 292,
-   "seen": 305
+   "read": 289,
+   "seen": 313
   },
   "arguments.-[member]": {
    "example": "src/app/mod.rs:109  .route(web::delete().to_async(articles::comments::delete))",
-   "read": 389,
-   "seen": 420
+   "read": 371,
+   "seen": 402
   },
   "array_expression.-": {
    "example": "crates/matcher/src/lib.rs:316  ByteSet(BitSet([u64::MAX; 4]))",
-   "read": 88,
-   "seen": 90
+   "read": 87,
+   "seen": 89
   },
   "array_expression.-[member]": {
-   "example": "",
-   "read": 37,
+   "example": "src/lib.rs:1311  tls::TlsProvider::NativeTls,",
+   "read": 36,
    "seen": 37
   },
   "array_expression.length": {
@@ -2504,8 +2444,8 @@
   },
   "assignment_expression.left[member]": {
    "example": "src/config.rs:737  self.config().allow_non_standard_methods = v;",
-   "read": 206,
-   "seen": 222
+   "read": 204,
+   "seen": 220
   },
   "assignment_expression.right": {
    "example": "",
@@ -2518,9 +2458,9 @@
    "seen": 20
   },
   "binary_expression.left": {
-   "example": "crates/cli/src/hostname.rs:68  let Some(zeropos) = buf.iter().position(|&b| b == 0) else {",
-   "read": 10,
-   "seen": 20
+   "example": "src/body/mod.rs:877  if from == UTF_8 {",
+   "read": 6,
+   "seen": 8
   },
   "binary_expression.left[member]": {
    "example": "src/tls/native_tls.rs:48  if details.config.tls_config().provider != TlsProvider::NativeTls {",
@@ -2528,34 +2468,34 @@
    "seen": 70
   },
   "binary_expression.right": {
-   "example": "crates/globset/src/glob.rs:553  .any(|&(start, end)| start <= '/' && '/' <= end);",
-   "read": 26,
-   "seen": 27
+   "example": "",
+   "read": 29,
+   "seen": 29
   },
   "binary_expression.right[member]": {
    "example": "",
-   "read": 68,
-   "seen": 68
+   "read": 64,
+   "seen": 64
   },
   "block.-": {
-   "example": "crates/ignore/examples/walk.rs:34  Continue",
-   "read": 6,
+   "example": "",
+   "read": 7,
    "seen": 7
   },
   "block.-[member]": {
    "example": "",
-   "read": 212,
-   "seen": 212
+   "read": 210,
+   "seen": 210
   },
   "call_expression.function": {
-   "example": "",
-   "read": 2462,
-   "seen": 2462
+   "example": "src/body/charset.rs:147  let res = agent",
+   "read": 2427,
+   "seen": 2438
   },
   "call_expression.function[member]": {
-   "example": "src/query.rs:37  .add(b'}');",
-   "read": 9170,
-   "seen": 9193
+   "example": "crates/cli/src/process.rs:113  StderrReader::r#async(child.stderr.take().unwrap())",
+   "read": 9025,
+   "seen": 9134
   },
   "closure_expression.body": {
    "example": "crates/ignore/src/dir.rs:403  .filter(|&(_, &matched)| matched)",
@@ -2569,8 +2509,8 @@
   },
   "closure_parameters.-": {
    "example": "crates/core/search.rs:314  let result = self.search_reader(path, &mut rdr).map_err(|err| {",
-   "read": 3,
-   "seen": 13
+   "read": 0,
+   "seen": 6
   },
   "compound_assignment_expr.left[member]": {
    "example": "src/io_timeout_tests.rs:28  self.0.lock().unwrap().connections += 1;",
@@ -2585,7 +2525,7 @@
   "field_initializer.field": {
    "example": "src/db/articles.rs:374  articles_count: article_list.len(),",
    "read": 126,
-   "seen": 347
+   "seen": 344
   },
   "field_initializer.value": {
    "example": "",
@@ -2594,38 +2534,33 @@
   },
   "field_initializer.value[member]": {
    "example": "",
-   "read": 105,
-   "seen": 105
+   "read": 103,
+   "seen": 103
   },
   "for_expression.pattern": {
    "example": "src/unversioned/transport/socks.rs:763  for protocol in [\"socks4\", \"socks4a\", \"socks5\", \"socks5h\"] {",
-   "read": 15,
-   "seen": 16
+   "read": 8,
+   "seen": 9
   },
   "for_expression.value": {
-   "example": "crates/ignore/src/types.rs:489  for name in names {",
-   "read": 1,
-   "seen": 2
+   "example": "src/unversioned/transport/test.rs:140  for (k, v) in headers {",
+   "read": 3,
+   "seen": 5
   },
   "generic_function.function[member]": {
    "example": "",
    "read": 25,
    "seen": 25
   },
-  "if_expression.condition": {
-   "example": "src/tls/mod.rs:549  let reason = if fail_read {",
-   "read": 0,
-   "seen": 1
-  },
   "if_expression.condition[member]": {
-   "example": "crates/printer/src/standard.rs:1667  if self.config().heading {",
-   "read": 59,
-   "seen": 70
+   "example": "crates/core/flags/hiargs.rs:443  if self.crlf {",
+   "read": 56,
+   "seen": 69
   },
   "index_expression.-": {
-   "example": "crates/ignore/src/default_types.rs:354  let mut names = DEFAULT_TYPES.iter().map(|(aliases, _)| aliases[0]);",
-   "read": 2,
-   "seen": 3
+   "example": "",
+   "read": 12,
+   "seen": 12
   },
   "index_expression.-[member]": {
    "example": "",
@@ -2641,6 +2576,11 @@
    "example": "",
    "read": 4,
    "seen": 4
+  },
+  "let_declaration.pattern": {
+   "example": "src/body/charset.rs:145  let agent: Agent = Agent::config_builder().max_redirects(0).build().into();",
+   "read": 0,
+   "seen": 7
   },
   "let_declaration.value": {
    "example": "",
@@ -2659,7 +2599,7 @@
   },
   "macro_invocation.macro": {
    "example": "crates/cli/src/decompress.rs:504  log::debug!(\"{}\", err);",
-   "read": 69,
+   "read": 67,
    "seen": 544
   },
   "macro_invocation.macro[member]": {
@@ -2668,9 +2608,9 @@
    "seen": 56
   },
   "match_arm.value": {
-   "example": "crates/ignore/src/dir.rs:1124  Some(Ok(line)) => line,",
+   "example": "src/query.rs:59  _ => part,",
    "read": 3,
-   "seen": 6
+   "seen": 4
   },
   "match_arm.value[member]": {
    "example": "",
@@ -2678,9 +2618,9 @@
    "seen": 66
   },
   "match_expression.value": {
-   "example": "crates/printer/src/hyperlink/mod.rs:495  let is_valid_scheme_char = |byte| match byte {",
-   "read": 1,
-   "seen": 3
+   "example": "src/query.rs:57  let mut iter = utf8_percent_encode(i, ENCODED_IN_QUERY).map(|part| match part {",
+   "read": 0,
+   "seen": 1
   },
   "match_expression.value[member]": {
    "example": "",
@@ -2689,13 +2629,13 @@
   },
   "match_pattern.-": {
    "example": "crates/ignore/src/incremental.rs:399  std::path::Component::CurDir => continue,",
-   "read": 74,
-   "seen": 77
+   "read": 73,
+   "seen": 76
   },
   "match_pattern.-[member]": {
-   "example": "",
-   "read": 253,
-   "seen": 253
+   "example": "crates/core/flags/hiargs.rs:424  BoundaryMode::Word => builder.word(true),",
+   "read": 243,
+   "seen": 249
   },
   "match_pattern.condition[member]": {
    "example": "",
@@ -2704,17 +2644,17 @@
   },
   "or_pattern.-": {
    "example": "crates/ignore/src/incremental.rs:395  | std::path::Component::RootDir",
-   "read": 26,
-   "seen": 29
+   "read": 9,
+   "seen": 11
   },
   "or_pattern.-[member]": {
    "example": "",
-   "read": 44,
-   "seen": 44
+   "read": 40,
+   "seen": 40
   },
   "range_expression.-": {
-   "example": "crates/globset/src/glob.rs:450  for t in &self.tokens[0..end] {",
-   "read": 2,
+   "example": "",
+   "read": 3,
    "seen": 3
   },
   "range_expression.-[member]": {
@@ -2722,25 +2662,20 @@
    "read": 13,
    "seen": 13
   },
-  "ref_pattern.-": {
-   "example": "",
-   "read": 1,
-   "seen": 1
-  },
   "reference_expression.value": {
-   "example": "",
-   "read": 23,
-   "seen": 23
+   "example": "src/unversioned/transport/test.rs:686  w.write_all(&bytes)?;",
+   "read": 24,
+   "seen": 25
   },
   "reference_expression.value[member]": {
    "example": "crates/regex/src/ast.rs:124  self.from_ast_class_set(&x.kind);",
-   "read": 60,
-   "seen": 64
+   "read": 58,
+   "seen": 62
   },
   "reference_pattern.-": {
-   "example": "crates/cli/src/hostname.rs:68  let Some(zeropos) = buf.iter().position(|&b| b == 0) else {",
-   "read": 5,
-   "seen": 12
+   "example": "crates/ignore/src/dir.rs:403  .filter(|&(_, &matched)| matched)",
+   "read": 0,
+   "seen": 1
   },
   "return_expression.-": {
    "example": "",
@@ -2753,24 +2688,24 @@
    "seen": 8
   },
   "scoped_type_identifier.path": {
-   "example": "src/util.rs:82  impl<T> IoResultExt for io::Result<T> {",
-   "read": 555,
-   "seen": 556
+   "example": "src/cookies.rs:144  pub fn load_json<R: io::BufRead>(&mut self, reader: R) -> Result<(), Error> {",
+   "read": 547,
+   "seen": 558
   },
   "scoped_type_identifier.path[member]": {
-   "example": "",
-   "read": 85,
+   "example": "crates/core/search.rs:196  PCRE2(grep::pcre2::RegexMatcher),",
+   "read": 83,
    "seen": 85
   },
   "shorthand_field_initializer.-": {
    "example": "src/db/articles.rs:352  following,",
    "read": 0,
-   "seen": 6
+   "seen": 2
   },
   "token_tree.-": {
    "example": "src/schema.rs:75  comments,",
-   "read": 5939,
-   "seen": 6252
+   "read": 5850,
+   "seen": 6233
   },
   "tuple_expression.-": {
    "example": "",
@@ -2784,8 +2719,8 @@
   },
   "tuple_pattern.-": {
    "example": "src/db/articles.rs:328  let (favorited, following) = match user_id {",
-   "read": 11,
-   "seen": 25
+   "read": 2,
+   "seen": 5
   },
   "tuple_pattern.-[member]": {
    "example": "",
@@ -2793,9 +2728,9 @@
    "seen": 41
   },
   "tuple_struct_pattern.-": {
-   "example": "src/http/articles/comments.rs:124  Path(slug): Path<String>,",
-   "read": 6,
-   "seen": 10
+   "example": "",
+   "read": 2,
+   "seen": 2
   },
   "tuple_struct_pattern.-[member]": {
    "example": "",
@@ -2812,19 +2747,14 @@
    "read": 8,
    "seen": 8
   },
-  "type_cast_expression.value": {
-   "example": "",
-   "read": 4,
-   "seen": 4
-  },
   "unary_expression.-": {
    "example": "",
-   "read": 5,
-   "seen": 5
+   "read": 6,
+   "seen": 6
   },
   "unary_expression.-[member]": {
-   "example": "crates/printer/src/standard.rs:1710  if !self.config().byte_offset {",
-   "read": 53,
+   "example": "crates/core/flags/hiargs.rs:437  if !self.no_unicode {",
+   "read": 52,
    "seen": 57
   }
  },
@@ -3378,8 +3308,8 @@
   },
   "pattern.-": {
    "example": "",
-   "read": 937,
-   "seen": 937
+   "read": 944,
+   "seen": 944
   },
   "pattern.-[member]": {
    "example": "",
@@ -3388,13 +3318,13 @@
   },
   "pattern.bound_identifier": {
    "example": "Examples/math/Math.swift:40  var hexadecimalOutput = false",
-   "read": 114,
-   "seen": 127
+   "read": 113,
+   "seen": 126
   },
   "prefix_expression.target": {
    "example": "Source/Core/DataRequest.swift:450  emptyRequestMethods: Set<HTTPMethod> = DecodableResponseSerializer<Value>.defaultEmptyRequestMethods",
-   "read": 1534,
-   "seen": 2294
+   "read": 1568,
+   "seen": 2329
   },
   "prefix_expression.target[member]": {
    "example": "Source/Core/DataRequest.swift:272  guard !self.isCancelled, let serializerError = result.failure, let delegate = self.delegate else {",
@@ -3477,8 +3407,8 @@
    "seen": 1
   },
   "tuple_expression.name": {
-   "example": "",
-   "read": 4,
+   "example": "Source/Core/RequestTaskMap.swift:85  taskEvents[task] = (completed: false, metricsGathered: false)",
+   "read": 2,
    "seen": 4
   },
   "tuple_expression.value": {
@@ -3493,18 +3423,18 @@
   },
   "value_argument.value": {
    "example": "",
-   "read": 667,
-   "seen": 667
+   "read": 657,
+   "seen": 657
   },
   "value_argument.value[member]": {
    "example": "Source/Features/AuthenticationInterceptor.swift:391  mutableState.refreshTimestamps.append(Instant().value)",
-   "read": 1747,
-   "seen": 1841
+   "read": 1757,
+   "seen": 1851
   },
   "value_argument_label.-": {
    "example": "Example/Source/DetailViewController.swift:208  if Sections(rawValue: section) == .body, let elapsedTime {",
    "read": 596,
-   "seen": 3166
+   "seen": 3168
   },
   "where_clause.-[member]": {
    "example": "",

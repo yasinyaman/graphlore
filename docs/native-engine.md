@@ -1,13 +1,14 @@
 # The native engine
 
 `engine/` is graphlore's own extractor: a Rust library, shipped as the Python
-package `graphlore-engine`, that walks a project and writes a
-graphify-compatible `graph.json`. It is graphlore's default extractor
-(`GRAPHLORE_ENGINE=auto`, the `engine` extra, see
-[configuration](configuration.md#the-native-engine)); the graphify CLI is the
-deprecated fallback when the engine is not installed, and goes in the next
-release. This page says what the engine does, how it compares with graphify on
-real code, and what is left before graphify can go.
+package `graphlore-engine`, that walks a project and writes `graph.json` (in
+the node-link shape graphify's had, so the keys read the same). It is
+graphlore's only extractor and a dependency of graphlore
+([configuration](configuration.md#the-native-engine)): the graphify CLI, which
+built the graph before 0.9.0, is no longer run, and a graph it wrote is no
+longer read. This page says what the engine does, how it compared with
+graphify on real code while it replaced it (each comparison carries its date
+and versions), and what is left after graphify.
 
 ## What it extracts
 
@@ -681,6 +682,10 @@ which of those whose resolution would have been reused came out otherwise:
 none on the 45 audit repositories (four seeded edits each) or on kubernetes.
 On the 45, the share of files whose resolution an update takes from the last
 build went from 84% to 90–93% (`incremental_check.py`, edits of every kind).
+With engine 0.5.82 (2026-12-04, `--edits 5`, 225 updates): every update
+writes the graph a full build writes on all 45, and an update reuses the
+resolution of 91% of the files on average (96% at the median; the least on
+sinatra-warden, 40%, requests-scala, 44%, and clikt, 47%).
 
 On kubernetes (13,989 files), after an edit of `pkg/kubelet/kubelet.go`, which
 876 other files read:
@@ -761,9 +766,15 @@ key written as a string literal: environment variables (`os.getenv`,
 stream or page emits) and cache keys (`localStorage`, Redis-like stores).
 A data model names its table (`__tablename__`, Django `Meta.db_table`, `@Table`
 / `@Entity`, `[Table]`, Laravel `$table`, Rails `table_name`, an ORM base class,
-EF `DbSet<T>`, `mongoose.model`), and a call through it (`User.objects.filter`,
-`Post.create`, `user.save()`, `db.Items.Add`) reads or writes that table
-(`INFERRED`). A resource is a node (`res_<kind>_<key>`) only when two
+EF `DbSet<T>`, `mongoose.model`, Fluent `schema`, GRDB `databaseTableName`,
+Slick `Table[T](tag, "name")`, SeaORM `#[sea_orm(table_name = …)]`), and a call through it (`User.objects.filter`,
+`Post.create`, `user.save()`, `db.Items.Add`, `Todo.query(on:)`, `users +=
+u` on a `TableQuery`) reads or writes that table (`INFERRED`). GORM names the
+model by the argument (`db.Create(&u)`, the `Model(&User{})` of a chain) and
+the table by `TableName()` or its snake-case plural; Diesel by the `table!`
+module a query starts at (`users::table`, a `dsl::*` import). SeaORM's `Entity` is the
+macro's, so `cake::Entity::find()` names the table of its module's `Model`;
+Quill's `query[Person]` names the class's. A resource is a node (`res_<kind>_<key>`) only when two
 definitions or more touch it; the rest are counted in the build reply.
 
 On the 31 audit repositories:
@@ -1844,6 +1855,7 @@ own definition is what the source names, so a difference is a leak.
 |---|---:|---:|
 | engine 0.5.48 | 38,317 | 199 (42 names) |
 | engine 0.5.49 | 39,657 | 1 |
+| engine 0.5.82 (2026-12-04) | 44,074 | 1 |
 
 - **161: the wrapper tables.** A project's own generic class named
   `Optional`, `Future`, `Lazy`, `Promise`, `Provider`, `Mutex`, `Ref`,
@@ -1892,13 +1904,17 @@ python benchmarks/oracle_typescript.py ts/tsc/testdata/baselines/reference/compi
 (The paths are those of the repository on 2026-11-20, commit `6417c48`; the
 tests' sources are looked for beside the baselines, or where `--cases` says.)
 
-| | 0.5.51 | 0.5.52 | 0.5.53 | 0.5.54 | 0.5.55 |
-|---|---:|---:|---:|---:|---:|
-| programs (those with a definition and a use) | 3,169 | 3,169 | 3,169 | 3,169 | 3,169 |
-| edges whose site the compiler has an answer for | 7,806 | 7,935 | 8,822 | 9,283 | 9,398 |
-| of them, to the declaration the compiler names | 7,721 (98.9%) | 7,864 (99.1%) | 8,747 (99.1%) | 9,240 (99.5%) | 9,347 (99.5%) |
-| uses the compiler binds to a definition the graph has | 19,430 | 19,526 | 19,760 | 19,760 | 19,760 |
-| of them, with an edge from the definition around | 14,237 (73.3%) | 14,426 (73.9%) | 15,691 (79.4%) | 16,526 (83.6%) | 17,004 (86.1%) |
+| | 0.5.51 | 0.5.52 | 0.5.53 | 0.5.54 | 0.5.55 | 0.5.82 |
+|---|---:|---:|---:|---:|---:|---:|
+| programs (those with a definition and a use) | 3,169 | 3,169 | 3,169 | 3,169 | 3,169 | 3,169 |
+| edges whose site the compiler has an answer for | 7,806 | 7,935 | 8,822 | 9,283 | 9,398 | 9,565 |
+| of them, to the declaration the compiler names | 7,721 (98.9%) | 7,864 (99.1%) | 8,747 (99.1%) | 9,240 (99.5%) | 9,347 (99.5%) | 9,516 (99.5%) |
+| uses the compiler binds to a definition the graph has | 19,430 | 19,526 | 19,760 | 19,760 | 19,760 | 20,228 |
+| of them, with an edge from the definition around | 14,237 (73.3%) | 14,426 (73.9%) | 15,691 (79.4%) | 16,526 (83.6%) | 17,004 (86.1%) | 17,498 (86.5%) |
+
+(The 0.5.82 column was measured on 2026-12-04, on the same commit of the
+suite, as were the 0.5.82 columns of the Scala, Kotlin and Swift tables
+below.)
 
 The first number is the one that matters: an edge that goes somewhere else
 than the compiler says is a wrong edge, and all but two of the 85 were
@@ -1951,11 +1967,11 @@ git -C scala3 sparse-checkout set tests/semanticdb/expect
 python benchmarks/oracle_scala.py scala3/tests/semanticdb/expect --samples 20
 ```
 
-| | 0.5.52 | 0.5.53 |
-|---|---:|---:|
-| edges whose site the compiler has an answer for | 262 | 212 |
-| of them, to the declaration the compiler names | 192 (73.3%) | 205 (96.7%) |
-| uses the compiler binds to a definition the graph has, with an edge | 292 of 434 (67.3%) | 313 of 439 (71.3%) |
+| | 0.5.52 | 0.5.53 | 0.5.82 |
+|---|---:|---:|---:|
+| edges whose site the compiler has an answer for | 262 | 212 | 232 |
+| of them, to the declaration the compiler names | 192 (73.3%) | 205 (96.7%) | 226 (97.4%) |
+| uses the compiler binds to a definition the graph has, with an edge | 292 of 434 (67.3%) | 313 of 439 (71.3%) | 339 of 439 (77.2%) |
 
 (Commit `1615177` of 2026-11-20. A few of the first 70 wrong rows were the
 judge's own: a case class's companion and locals numbered per file.) One in
@@ -1983,12 +1999,12 @@ git -C kotlin checkout
 python benchmarks/oracle_kotlin.py kotlin/analysis/analysis-api/testData/components/resolver/allByPsi --samples 20
 ```
 
-| | 0.5.54 | 0.5.55 |
-|---|---:|---:|
-| programs (one file, with a use of a definition) | 186 | 186 |
-| edges whose site the compiler has an answer for | 612 | 781 |
-| of them, to the declaration the compiler names | 610 (99.7%) | 776 (99.4%) |
-| uses the compiler binds to a definition the graph has, with an edge | 1,102 of 1,771 (62.2%) | 1,567 of 1,771 (88.5%) |
+| | 0.5.54 | 0.5.55 | 0.5.82 |
+|---|---:|---:|---:|
+| programs (one file, with a use of a definition) | 186 | 186 | 186 |
+| edges whose site the compiler has an answer for | 612 | 781 | 782 |
+| of them, to the declaration the compiler names | 610 (99.7%) | 776 (99.4%) | 777 (99.4%) |
+| uses the compiler binds to a definition the graph has, with an edge | 1,102 of 1,771 (62.2%) | 1,567 of 1,771 (88.5%) | 1,573 of 1,771 (88.8%) |
 
 (Commit `04f3c969` of 2026-11-20. The 0.5.54 column counts an enum entry
 named as missed where the edge goes to its enum, as the engine's rule has it:
@@ -2019,14 +2035,16 @@ git -C swift sparse-checkout set test/Index
 python benchmarks/oracle_swift.py swift/test/Index --samples 20
 ```
 
-| | 0.5.54 | 0.5.55 |
-|---|---:|---:|
-| programs with an answer | 16 | 16 |
-| edges whose site the compiler has an answer for | 55 | 63 |
-| of them, to the declaration the compiler names | 51 (92.7%) | 59 (93.7%) |
-| uses the compiler binds to a definition the graph has, with an edge | 84 of 140 (60.0%) | 92 of 140 (65.7%) |
+| | 0.5.54 | 0.5.55 | 0.5.82 |
+|---|---:|---:|---:|
+| programs with an answer | 16 | 16 | 16 |
+| edges whose site the compiler has an answer for | 55 | 63 | 67 |
+| of them, to the declaration the compiler names | 51 (92.7%) | 59 (93.7%) | 63 (94.0%) |
+| uses the compiler binds to a definition the graph has, with an edge | 84 of 140 (60.0%) | 92 of 140 (65.7%) | 96 of 144 (66.7%) |
 
-(Commit `df95e65` of 2026-11-20.) A small list: the tests assert what their
+(Commit `df95e65` of 2026-11-20; the 0.5.82 column was measured at commit
+`d7bfda92`, the head of 2026-12-04, because the earlier one could no longer
+be fetched by its short id, so its four more uses may be the suite's.) A small list: the tests assert what their
 authors chose to, and most of their symbols are another module's. The four
 edges called wrong are a test that imports a module declaring the same names
 as the file, an Objective-C protocol's method and a property wrapper's `$y`.
@@ -2199,6 +2217,23 @@ type. What the index still calls wrong is mostly its own: a function defined
 under `try` it does not see (`httpx.main`), two classes of one name local to
 two test functions taken for one symbol, `self.type` read as the builtin
 `type`.
+
+Engine 0.5.82, the same commands on the same eight repositories
+(2026-12-04, go 1.24 and rust-analyzer 1.97):
+
+| | Go | Rust |
+|---|---:|---:|
+| edges whose site the compiler has an answer for | 12,435 | 12,470 |
+| of them, to the declaration it names | 12,428 (99.9%) | 12,383 (99.3%) |
+| wrong | 7 | 87 |
+| uses it binds to a definition the graph has, with an edge | 20,055 of 23,318 (86.0%) | 26,189 of 31,124 (84.1%) |
+
+Go's seven are guesses but one (six `INFERRED`, among them `req.URL` and
+`req.Query()` of the standard library's request read as resty's). Rust has
+257 fewer judged edges than with 0.5.80; one reason is that code under
+`#[cfg(feature = "…")]` is no longer read when no feature is enabled, which
+[the positions measure](rule-sources.md#where-the-work-stands) shows as
+names read less in the files with such a gate.
 
 What this is not: Java, C, C++, Ruby, PHP. javac and clang could be asked the
 same way (and scip-java, scip-clang write SCIP indexes `oracle_scip.py`
@@ -2460,7 +2495,11 @@ Ruby 28, Kotlin 22, Go 14, Java 12, Python 9, TSX 4, Scala 4. No group of
 them is larger than 13 rows, and each is its own mechanism in one
 repository: what a library's generic holds (`http::Response<Body>`,
 `Protected<T>`'s closure parameter), a promise's methods added at run time
-(got's `promise.buffer()`), a parameter no source types.) The 2,114 by language: PHP 445, TypeScript 405, Ruby 304, C# 196, Rust 192,
+(got's `promise.buffer()`), a parameter no source types. Engine 0.5.82
+(2026-12-04), on all 45 repositories: 9,993 rows, 1,209 of them unmarked
+(1,258 with 0.5.46, 305 on the first set and 953 on the second) —
+TypeScript 321, Ruby 229, Rust 128, Swift 127, Kotlin 110, PHP 88, Java 60,
+Python 46, C# 37, Scala 32, Go 17, C++ 7, TSX 4, JavaScript 3.) The 2,114 by language: PHP 445, TypeScript 405, Ruby 304, C# 196, Rust 192,
 C++ 169, Swift 94, Kotlin 79, JavaScript 71, Java 49, Go 34, C 33, Python
 20, TSX 19, Scala 4. They are still an upper bound: the marks are
 conservative, and PHP's and TypeScript's rows are mostly PSR-7 and Node
@@ -2469,29 +2508,29 @@ names on parameters the source gives no type (`$request->getUri()`,
 
 ### The polyglot audit on native graphs
 
-`benchmarks/polyglot.py --engine native` runs every tool on the native graphs
-of the same 31 repositories (built into `graphlore-native/`, semantic tools
-skipped), and the same run on graphify's graphs is the baseline. Findings, per
-id, summed over the repositories (measured 2026-11-16):
+`benchmarks/polyglot.py` runs every tool on the native graphs of the audit's
+repositories (built into `graphlore-native/`). The current run, on all 45, has
+[a page of its own](benchmark-polyglot.md); this is what the audit found in
+the engine on the way there. The first run, on the first 31 repositories
+(2026-11-16; findings per id, summed over the repositories):
 
-| Finding | graphify graphs | native graphs |
-|---|--:|--:|
-| `FETCH-SHADOW-SPAN` (high: fetch returns another definition's span) | 7 | 0 |
-| `FETCH-NO-SPAN` (fetch falls back to a line window) | 94 | 0 |
-| `FETCH-ENCLOSING-SPAN` (fetch returns the definition around the node) | 9 | 1 |
-| `SLOW` (a call over the time limit) | 11 | 0 |
-| `SKELETON-EMPTY` (a file with definitions yields no symbols) | 6 | 5 |
-| `TEST-PATH-MISSED` (a file holding tests is not seen as a test file) | 1 | 2 |
-| `REPLY-TOO-LARGE` (a reply over 90 KB with default arguments) | 0 | 5 |
-| `ROUTES-SILENT-EMPTY`, `IMPORTS-UNCLASSIFIED`, `UNREFERENCED-LISTS-A-TEST` | 3 | 1 |
-| `GRAPH-ORPHAN-NODES` (info) | 26 | 20 |
+| Finding | native graphs |
+|---|--:|
+| `FETCH-SHADOW-SPAN` (high: fetch returns another definition's span) | 0 |
+| `FETCH-NO-SPAN` (fetch falls back to a line window) | 0 |
+| `FETCH-ENCLOSING-SPAN` (fetch returns the definition around the node) | 1 |
+| `SLOW` (a call over the time limit) | 0 |
+| `SKELETON-EMPTY` (a file with definitions yields no symbols) | 5 |
+| `TEST-PATH-MISSED` (a file holding tests is not seen as a test file) | 2 |
+| `REPLY-TOO-LARGE` (a reply over 90 KB with default arguments) | 5 |
+| `ROUTES-SILENT-EMPTY`, `IMPORTS-UNCLASSIFIED`, `UNREFERENCED-LISTS-A-TEST` | 1 |
+| `GRAPH-ORPHAN-NODES` (info) | 20 |
 
-Every tool answers on every native graph as it does on graphify's,
-`communities` and `label_communities` included since the engine detects
-communities (engine 0.3.0; an `AMBIGUOUS-LABELS` that run found, six
-`.filter()` object-key functions in one file listed alike, was a display bug
-of graphlore's, now fixed). The run takes 134 s of tool time against 216 s on
-graphify's graphs. What the native graphs still raise:
+Every tool answers on every native graph, `communities` and
+`label_communities` included since the engine detects communities (engine
+0.3.0; an `AMBIGUOUS-LABELS` that run found, six `.filter()` object-key
+functions in one file listed alike, was a display bug of graphlore's, now
+fixed). The run took 134 s of tool time. What the native graphs raised then:
 
 - **`REPLY-TOO-LARGE`** comes from their denser edges, not from wrong ones:
   more edges make other nodes the hubs the audit picks, and those are big.
@@ -2547,11 +2586,21 @@ on disk. It now rebuilds one built by another version of the engine and says
 so.
 
 The first native run also found three bugs that had nothing to do with the
-engine, and they are now fixed for both engines. A Go function type in a map
-type (`map[string]func() hash.Hash`) was taken for a function named `string`,
-in `spans.py` as well as in `generic.rs`. `neighbors` listed one row where
-two nodes reference each other. `path` and `explain` read the CLI's default
-`graphify-out/` when `GRAPHLORE_OUT_DIR` named another directory.
+engine, fixed since. A Go function type in a map type
+(`map[string]func() hash.Hash`) was taken for a function named `string`, in
+`spans.py` as well as in `generic.rs`. `neighbors` listed one row where two
+nodes reference each other. `path` and `explain` read the default output
+directory when `GRAPHLORE_OUT_DIR` named another one.
+
+Rerun on graphs built by engine 0.5.82 (2026-12-04, graphlore 0.9.0), on both
+sets, 45 repositories: no tool errors, 197 s of tool time, and beside the
+`GRAPH-ORPHAN-NODES` note on 32 graphs it raises retrofit's and zod's builds
+through `graphlore_build` (8.7 s and 5.1 s, `SLOW`), scopt's four test
+objects in `graphlore_unreferenced`, a library of test helpers no rule names
+as test code (swift-argument-parser) and one reply over the limit that the
+0.5.79 run did not have: `graphlore_package_apis(limit=1)` in zod's own
+repository, 47 KB. Each is described on
+[the audit's page](benchmark-polyglot.md#findings).
 
 ### Before graphify goes: the comparison again
 
@@ -2645,15 +2694,18 @@ roadmap below, release B).
    - **B (done in 0.9.0):** graphify goes: `_run_cli`, the `graphify`
      extra, `graphlore_add`, `mode`, `no_viz` and `GRAPHLORE_BIN`;
      `graphlore-engine` is a dependency of graphlore. Builds write
-     `graphlore-out/` and `.graphlore_labels.json`; a `graphify-out/` graph
-     is still read, and the first build moves the folder to `graphlore-out/`
-     (cache, communities and names kept; left in place when git tracks it).
-   - **C (done):** what read graphify's graphs went: `resolve.py`'s added
-     edges, `ImportChecker`'s rejection of name-resolved imports, the
-     `graphify-out/`, `.graphify_labels.json` and `GRAPHIFY_*` fallbacks.
+     `graphlore-out/` and `.graphlore_labels.json`. In 0.9.0 itself a
+     `graphify-out/` graph was still read, and the first build moved the
+     folder to `graphlore-out/`.
+   - **C (done, in the release after 0.9.0):** what read graphify's graphs
+     went: `resolve.py`'s added edges, `ImportChecker`'s rejection of
+     name-resolved imports, the `graphify-out/`, `.graphify_labels.json` and
+     `GRAPHIFY_*` fallbacks. Only the engine's `graphlore-out/graph.json` is
+     read.
 
-   graphify stays a tool of the benchmarks only (`compare_engines.py`,
-   `verify_graphify.py`, `polyglot.py --engine graphify`), never a dependency.
+   graphify stays a tool of two benchmarks only (`compare_engines.py`,
+   `verify_graphify.py`, which read its graph.json themselves), never a
+   dependency; the audit (`polyglot.py`) reads native graphs only.
 
 ### After graphify
 
@@ -2664,8 +2716,8 @@ each is a piece of work of its own:
   tables list them; the engine counts their files in `not_read`).
 - **What graphify does with an LLM:** semantic extraction of documents, papers
   and images (a native version would ask the host model by MCP sampling),
-  `mode="deep"`'s inferred edges, sources added by URL (`graphlore_add`),
-  rationale and concept nodes.
+  `mode="deep"`'s inferred edges, sources added by URL (what `graphlore_add`
+  did until 0.9.0), rationale and concept nodes.
 - **Where the engine has less than graphify** (the comparison above): imports
   in Swift, C#, Go and JavaScript; calls in JavaScript, Scala, C++, Kotlin and
   Ruby; the confirmed edges `verify_graphify.py` still lists; the Python `super`

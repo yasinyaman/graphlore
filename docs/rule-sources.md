@@ -17,7 +17,7 @@ then implemented. Running on repositories stays, as the test that the rules
 were read right, not as the way to find them.
 
 - [`docs/resolution-rules.md`](resolution-rules.md) is the checklist as it
-  stands (510 cases); [`docs/native-engine.md`](native-engine.md) has the
+  stands (1506 cases, 510 when this plan was written); [`docs/native-engine.md`](native-engine.md) has the
   measurements.
 - `benchmarks/rule_sources.py` fetches what this document names.
 
@@ -306,6 +306,20 @@ Twenty-six cases of the checklist are marked `grammar`. One mistake of the
 measure was found on the way: it compared `$`-prefixed TypeScript names
 without their `$`, and reported zod's `$ZodType` family as unread.
 
+Measured again with engine 0.5.82 (2026-12-04, the 45 repositories at their
+pinned commits, 400 files a language): 99.4% of 30,935 names read, every
+language at 98.3% or more. One language reads less than it did, on purpose:
+Rust, 4,660 of 4,715 (98.8%; engine 0.5.81 reads 4,712 on the same files).
+Since 0.5.82 a definition under `#[cfg(feature = "…")]` gives no node,
+import or reference when no feature is enabled, and the measure still counts
+the names written there (ureq's `#[cfg(feature = "charset")]` tests): every
+name read less is in a file with such a gate. The counts differ from the
+table above because the sample does: `benchmarks/results-positions.json` is
+that earlier run's, and `--baseline` against it also lists four places of
+Java, Kotlin and TypeScript that 0.5.81 reads no more of on today's sample.
+The file is left as it is until the Rust rows are decided (read the gated
+code, or leave it out of the measure).
+
 **The places a value is written.** `positions.py --values` does the same
 for every name of the repository's own functions, methods, constants,
 variables, properties and enum members written where a value is (a call's
@@ -367,6 +381,17 @@ member of a local typed by what a call returns, or by the one type that has
 every member the local is used with (`structural_type`); the second is a
 guess, and it is wrong where a library type the project does not define has
 the same members (got's `response.body` is read as `Options.body`).
+
+Measured again with engine 0.5.82 (2026-12-04, `--values --files 600`): 97.6%
+of 162,119 names, every language within half a point of the table above but
+three. C# reads more (6,528 of 6,565, 99.4%), the C / C++ headers have three
+more names and the same 47 read (of 51). Rust reads less (20,342 of
+21,093, 96.4%; 0.5.81 reads 20,592 of 21,108): the names are those of
+feature-gated code, as for the types above. Counted file by file over the
+four Rust repositories, the files with a `cfg(feature` gate lose 257 names
+from 0.5.81 to 0.5.82 and the others gain 5. `--baseline
+benchmarks/results-positions-values.json` lists 19 places read less, 15 of
+them Rust's; the file is left as it is for the same reason.
 
 
 ### Phase 2: C#
@@ -1199,6 +1224,10 @@ block starts), a short variable's own value (tried: it cost 11 uses on chi)
 and a variable holding a function literal. Two engine changes tried for
 these were taken back after measuring (keeping every Go declaration of a
 name broke `v, ok := f()` redeclaring `v`; the own-value rule cost 11 uses).
+Closed since: engine 0.5.81 holds all 318 Go cases (conversions, generic
+instances, core types, iterators, anonymous structs), and with 0.5.82
+`go/types` finds 12,428 of 12,435 judged edges right on the same four
+repositories and 86.0% of the uses with an edge (2026-12-04).
 
 C#, the second: 190 clauses of the standard and Roslyn's binder files in 9
 groups (64 with no rule of name binding, settled by hand). 34 readers (three
@@ -1213,9 +1242,10 @@ and each was fixed by hand. The check itself learnt four things on the way:
 Roslyn lists the constructor a `new` or `: base(…)` chose, a use is the
 innermost definition's (but a field's type is its type's), a name the
 compiler wrote nothing of is no answer, and two definitions on one line say
-nothing of whose a use is. The inventory has 587 rules (492 held by a case,
-95 not followed) and 188 of the 190 sections read (`Binder_Operators.cs` and
-`Binder_Deconstruct.cs` got no row). The engine held 207 of the 397 cases.
+nothing of whose a use is. The inventory has 594 rules (499 held by a case,
+95 not followed) and all 190 sections read (`Binder_Operators.cs` and
+`Binder_Deconstruct.cs` got their rows after the sweep, from the cases that
+already cite them). The engine held 207 of the 397 cases.
 The first fixes (block scopes, as in Go; `[Cache]` as `CacheAttribute`;
 user-defined operators; an object initializer writing the created type's
 members; the class a static member is reached through) brought it to 236;
@@ -1238,7 +1268,278 @@ where the graph names the project's extension. (Roslyn's check reads names,
 so operators are judged by the cases alone.) Open: the predefined types
 extensions are written for (`await 3`), aliases and `global::`, attribute
 targets, accessibility, nullable value types, and the finer points of
-overload resolution.
+overload resolution. Closed since: engine 0.5.82 holds all 397 C# cases
+(`conformance.py`, 2026-12-04; Roslyn was not asked again).
+
+Java, the fourth: the JLS (SE 21) by its two-level sections and javac's
+`Resolve`, `Attr`, `TypeEnter` and `MemberEnter`, 114 sections in 5 groups
+(53 with no rule of name binding, settled by hand). 10 readers (one round of
+gap hunting) returned 367 rows: 183 new cases, 118 held, 60 not followed, 6
+sections with no rule. Java's binding check is javac's own tree API
+(`benchmarks/oracle_java/JavaBinder.java`: each identifier, member select,
+construction and method reference, bound by `Trees.getElement`), which
+agrees with all 79 earlier cases. Of the 180 distinct new cases all compiled
+(one only on a second try: the check's compile step failed once) and javac
+contradicted none. The inventory has 391 rules (327 held by a case, 64 not
+followed) and 114 of 114 sections read. The engine held 111 of the 180;
+the fixes that followed (block and pattern scopes, arrays, `var`, members
+no subclass inherits, lambdas typed by their target, `super` forms, default
+methods, enum constants' constructors, record components and patterns,
+local classes in scope from their declaration, fields a local class
+inherits, qualified names through fields, intersection casts and bounds,
+`outer.new Inner()`, a call on an anonymous class, the phases of variable
+arity, unboxing then the nearest widening, a method named like its class)
+bring it to 176; six
+cases had the edge's source or relation of another shape than the graph's
+(a lambda a local is given, and a method of an anonymous class, are
+definitions of their own; a method reference is an `indirect_call`) and
+were corrected, their targets unchanged. The last 4 followed: a field beside
+a method of its name is a definition of its own (its node takes the next
+id), a name used as a value is the field and a name called the method; an
+annotation element writes its type as a method writes its result, and its
+value's names are read; a bare name in a `case` of a switch on an enum is
+the constant of the selector's enum. All 180 hold.
+
+Python, the fifth: the Language Reference by its numbered sections, CPython's
+`Python/symtable.c` and importlib's `_bootstrap.py`, 148 sections in 5 groups
+(57 with no rule of name binding, settled by hand, and 8 more the readers
+found none in). The readers returned 264 rows: 126 new cases, 76 held, 60 not
+followed, 15 sections with no rule. scip-python answers `verify_cases.py
+--binding` for Python (`oracle_scip.py --dump`: each use it binds in a case's
+project), and agreed with all 52 earlier cases. Of the 125 distinct new cases
+all compiled; the binding check flagged 6. Three named an edge the case left
+ambiguous (`helper` both the module's and a nested function's), qualified by
+hand; two were right where pyright is not, CPython being the judge (a
+package's `__init__.py` before a module of its name in one directory, a
+module before a namespace directory), and kept. The inventory has 278 rules
+(222 held by a case, 56 not followed) and 148 of 148 sections read. Eight
+reasons the readers gave for "not followed" were rewritten against the
+engine's own rule: an operator, a `for`, an `await`, a subscription and a
+call of an instance are calls the language makes by name, written as C#'s
+and Rust's are, so their rows are cases; the `with` protocol's
+`__enter__` / `__exit__` are not written yet. The engine held 60 of the 125;
+engine 0.5.82 writes the calls the language makes by name (`__add__`,
+`__lt__`, `__contains__`, `__getitem__`, `__setitem__`, `__call__`,
+`__iter__`, `__radd__`, `__iadd__`, `__await__`, `__aiter__`), what such a
+call and a `with` target give, unpacking (starred, `enumerate`, slices) and
+the bindings of a walrus, `del`, a capture pattern and an annotation alone,
+and holds 96; the rest of 0.5.82 (a def's header read where the def is, a
+class body's own scope, a class subscripted by its name, `type` statements,
+string annotations, the C3 order and metaclasses, `__class__`, private
+names, `global` across scopes, a package before a module of its name, and
+`match` patterns by `__match_args__` and dotted names) holds all 125.
+
+TypeScript, the sixth: no current specification, so the compiler's Go port
+(`tsc/internal`: `NameResolver.Resolve` branch by branch, the binder's
+declarations, the checker functions that say what a name or member means,
+the module resolver) and the handbook (TypeScript-Website, section by
+section), 310 sections in 8 groups (50 with no rule of name binding, settled
+by hand, and 14 more the readers found none in). 16 readers (one round of
+gap hunting) returned 385 rows: 178 new cases, 136 held, 55 not followed, 16
+sections with no rule. scip-typescript answers `verify_cases.py --binding`
+for TypeScript (`oracle_scip.py --dump` indexes a `.ts` project with it) and
+agreed with all 60 earlier cases. Of the 174 distinct new cases two did not
+compile (`export as namespace` outside a `.d.ts`, JSX with no `--jsx`) and
+were fixed; the binding check flagged 10. Six were the case's own mistake:
+an absent edge named by a bare name another definition also ends with
+(`find` both a method and a function), a narrowing between two classes the
+compiler holds structurally equal (no member tells them apart, so nothing
+narrows), and a namespace merged with an enum, whose members are names of
+the enum's body only (the expectation was the other way round). One,
+`import { f as g }`, is scip-typescript's blind spot (it binds `g` to the
+specifier) and was kept on the rule. The inventory has 400 rules (340 held
+by a case, 60 not followed) and 310 of 310 sections read. The engine held 147
+of the 234 cases; the open 87 are narrowing, structural types (mapped,
+intersection, indexed access, tuples, spread), contextual typing, generic
+inference, declaration merging across blocks and files, ambient and
+augmented modules, and module resolution by `package.json` `imports` /
+`main`, `paths`' longest prefix, `extends` and `.mts`. The first round of
+fixes took 38 of them (module resolution, ambient and augmented modules,
+the global scope, declaration merging, static against instance members,
+aliases of one type, `this` parameters and results, block scopes): the
+engine holds 185 of the 234. The second took 37 more (narrowing by
+`instanceof`, type predicates, assertion functions and assignment; members
+of unions and intersections; object literals and spreads, binding
+patterns, `typeof`, indexed access and index signatures, call and construct
+signatures, generators' elements, bounds that name another type parameter,
+decorator factories): 222 of the 234 hold. The third took the last 12
+(aliases of an object type and their type arguments, mapped types, tuples
+by their index, a class expression bound to a name, a generic call's
+result inferred from its argument or written, the first overload the
+arguments do not rule out, contextual typing of callbacks and object
+literal methods, and a UMD module's global name): all 234 hold.
+
+Kotlin, the seventh: the specification by its headings and the K2 resolver
+(FIR: the tower and its groups, the scopes, qualified names, the type
+resolver, overload conflict resolution, arguments to parameters), 219
+sections in 9 groups (77 with no rule of name binding, settled by hand, and
+7 more the readers found none in). The readers returned 496 rows: 313 new
+cases, 84 held, 76 not followed, 23 sections with no rule. Kotlin has no
+binding oracle here, so each case was compiled by kotlinc 2.2 (all 313 were
+accepted) and its expectations read against the rule; six case names that
+two groups both chose were renamed. The inventory has 497 rules (417 held by a
+case, 80 not followed: mostly the library's own members, a type checker's
+inference of a lambda's result or a function type, and compile errors) and
+219 of 219 sections read. The engine held 126 of the 313 when they were
+merged; the operator conventions (`+`, `+=`, `in`, `<`, `++`, `a[i] = v`,
+`..`, `invoke`, `for`'s `iterator` / `hasNext` / `next`, `componentN`, a
+delegate's `getValue` / `setValue`), smart casts, labeled `this` and
+`super`, an extension's receiver as `this`, the scopes of a class header
+and of a constructor's plain parameters, and the type of `if`, `when`,
+`try`, `?:`, `let` and `takeIf` used as a value, a loop variable's type
+(`iterator()` / `next()`, `E.entries`), a data class taken apart and a local
+named only after its declaration, a lambda's parameters from the function
+type it is given as, a getter's and a setter's names, a delegated property's
+type, `vararg` and extension properties brought it to 241; private members
+of a base and of a file, the static scope of a nested class and a
+companion, local functions in declaration order and a `when` subject's
+scope to 251; imports before the package, aliases, companions by name and
+type aliases to 263; every bound of a type parameter and constructor
+delegation to 270; overloads by literal kind, type arguments, lambda arity,
+applicability, the `operator` / `infix` modifier and a reference's expected
+type to 286; smart casts by `&&`, a `require` contract and a call that
+returns `Nothing` to 289; smart casts of `this` and of a stable property,
+names of two kinds, a default value's scope, written property types and
+indexed increments to 296; annotations' arguments and use-site targets, a
+delegated `var`'s `setValue`, `Any`'s members and an invoked property to
+301; extensions chosen by receiver (a companion, a local, a literal) to
+306; and a type argument inferred from the arguments (a collection
+factory's elements and a builder's `add`, a generic result, a lambda's
+parameter by the function it is given to), object literals as classes (`object
+: Base() { … }` and `object { … }`, whose members come before the class
+around), an anonymous extension function's receiver and a member extension
+reached through `with` to 313: every case holds.
+
+Swift, the eighth: The Swift Programming Language (`swiftlang/swift-book`:
+the Language Reference by its `##` and `###` headings, and the Language
+Guide page by page) and the compiler's lookup (`UnqualifiedLookup.cpp`,
+`ASTScopeLookup.cpp`, `NameLookup.cpp`, `TypeCheckNameLookup.cpp`,
+`CSRanking.cpp`, `TypeCheckType.cpp`), 210 sections in 5 groups (71 with no
+rule of name binding, settled by hand, and 10 more the readers found none
+in). The readers returned 338 rows: 205 new cases, 70 held, 47 not
+followed, 16 sections with no rule. Swift has no binding oracle here, so
+each case was type-checked by swiftc 6.1 (all 201 distinct ones were
+accepted; `verify_cases.py` now gives swiftc a language mode, `5` for a
+feature of 5.7) and its expectations read against the rule. The inventory
+has 337 rules (287 held by a case, 50 not followed: operator and macro
+declarations the graph has no node for, a macro's expansion, access control
+that only narrows what compiles, a function held in a variable, and the
+type checker's inference of a closure or a key path from its context). The
+engine held 92 of the 201 new cases when they were written; engine 0.5.82
+holds 145 (197 of Swift's 253): the accessors' `newValue` / `oldValue` and a
+`catch`'s `error`, block, `if let` / `guard` and `case` pattern scopes, an
+enum case's payload, capture lists, several declarators in one `var`,
+subscripts (a project type's `subscript` and its result, `xs[0]`, `d["k"]`),
+`c ? a : b` and `if` as values, `Optional<T>` opened by `!`, operator
+methods, `inout` arguments, `.self`, `type(of:)`, `t.init()`, `A & B`, a
+protocol's property requirement and an extension's computed property. The
+56 still open are tuple labels and aliases, nested collections, property
+wrappers and result builders, `callAsFunction` / `@dynamicCallable`,
+unapplied references, key paths, generic `where` bounds and associated
+types, and overloads by constraint.
+
+JavaScript, the ninth: the ECMAScript specification (`tc39/ecma262`'s
+`spec.html` by section id) and Node's module documentation and loader
+(`modules.md`, `esm.md`, `packages.md` by heading, `lib/internal/modules`),
+138 sections in 7 groups (26 with no rule of name binding). The readers
+returned 301 rows: 169 new cases, 72 held, 50 not followed, 10 sections with
+no rule. JavaScript has no binding oracle here; each case was given to
+`node --check`, its expectations read against the rule, and the module
+cases run by Node itself where the rule was in doubt. That reading took
+four cases out: Node 22 still falls back to a directory's `index.js` when
+`main` names nothing (DEP0128), and a CommonJS path without its extension,
+an ES module path without its extension and an ES module import of a
+directory are refused by Node but resolved by every bundler and by
+TypeScript, so the engine keeps resolving them (rows not followed, with
+that reason). Of 165 cases the engine held 107 when they were written; the
+fixes that followed (Node's `exports` / `imports` resolution by condition,
+order, pattern and `null`; a package reached only through its `exports`;
+`catch` and pattern parameters; a body's function replacing a parameter;
+block-scoped functions in strict code and `var` in a `for` head; modules
+whose only export is a declaration; private names; a static and an instance
+method of one name; a function assigned to `this.x`; shorthand properties
+and pattern defaults as uses) hold 170 of JS's 196. The inventory has 291
+rules (238 held by a case, 53 not followed).
+
+Scala, the tenth: the Scala 3 specification and reference
+(`scala/scala3`'s `docs/_spec` chapters and `docs/_docs/reference` pages by
+heading) and the typer (`Typer.scala`, `Namer.scala`, `Applications.scala`,
+`Implicits.scala`), 210 sections, 151 read in 7 groups (59 with no rule of
+name binding). The readers returned 402 rows: 245 new cases, 45 held, 84 not
+followed, 28 sections with no rule. scalac 3.3.6 compiles each of the 241
+cases and its SemanticDB answers `verify_cases.py --binding` for them; all
+241 agree with the compiler. The engine holds 72 of them as written (109 of
+Scala's 278). The 169 open ones are the shape of what Scala binds that the
+other languages do not: imports as nested scopes (an inner import shadowing
+an outer one, renaming, hiding with `_`, imports from a value), `export`
+clauses, implicits and givens (`using` arguments, implicit scope, views,
+extension methods in givens), extractors and patterns (`unapply`,
+`unapplySeq`, name-based extractors, `for` generators), operators and
+assignment desugaring (`x_=`, `update`, right-associative and prefix
+operators), path-dependent and refined types, self types and linearization.
+The inventory has 385 rules (297 held by a case, 88 not followed). The
+fixes that followed (imports in force from their clause to the end of the
+block or template around them, a wildcard's qualifier resolved as a name of
+the scope or a value, selectors that rename or hide, `given` imports,
+`import p as q`, `_root_`, private members, a companion's members through a
+class's name, a parameterless method named alone) hold 126 of Scala's 278.
+
+C++, the eleventh: the working draft (`cplusplus/draft`, by its `\rSec`
+labels) and clang's Sema (`SemaLookup.cpp`, `SemaCXXScopeSpec.cpp`,
+`SemaDecl.cpp`, `SemaDeclCXX.cpp`, `SemaExprMember.cpp`,
+`SemaOverload.cpp`, `SemaTemplate*.cpp`, `SemaExpr.cpp`), 258 sections, 180
+read in 8 groups (78 with no rule of name binding). The readers returned 534
+rows: 289 new cases, 87 held, 128 not followed, 30 sections with no rule.
+g++ (`-std=c++20`, or the standard a case names) compiles each of the 283
+cases. The engine holds 103 of them (149 of C++'s 329); the open ones are
+argument-dependent lookup, using-declarations and using-directives in their
+scopes, overloads by conversion rank and by the object's `const`, operators
+found as members and as non-members, templates (dependent bases, partial
+specializations, deduction), lambdas' captures, and the point of
+declaration. The inventory has 525 rules (393 held by a case, 132 not
+followed).
+
+Ruby, the twelfth: the syntax documentation (`doc/syntax/*.rdoc` by heading)
+and the interpreter (`class.c`'s ancestors, `vm_insnhelper.c`'s constant
+lookup, `vm_method.c`'s method lookup, `load.c`), 93 sections, 62 read in 3
+groups. The readers returned 168 rows: 117 new cases, 27 held, 18 not
+followed, 6 sections with no rule. Each of the 112 cases passes `ruby -c`
+(3.3) and is loaded. The engine holds 47 of them (84 of Ruby's 149); the
+open ones are locals made by the parser (a block's own locals, `for`,
+`||=`), multiple assignment and pattern bindings, operators and `x.y = v` as
+method calls, `prepend`, refinements, `alias` and `undef`, singleton classes
+and `::Name`. The inventory has 172
+rules (153 held by a case, 19 not followed).
+
+PHP, the thirteenth: the language specification (`php/php-langspec` by
+heading), php-src's name resolution (`zend_compile.c`) and inheritance
+(`zend_inheritance.c`), and its tests (`Zend/tests`) for what the
+specification predates, 137 sections, 90 read in 4 groups. The readers
+returned 319 rows: 171 new cases, 70 held, 63 not followed, 15 sections with
+no rule. Each of the 165 cases passes `php -l` (8.3). The engine holds 106
+of them (143 of PHP's 202); the open ones are closures and `global`
+(variable scopes), namespaced constants and their global fallback,
+case-insensitive names, trait aliases, enum cases, promoted properties,
+inherited constructors, and the type an expression keeps (`clone`, `??`,
+`?:`, `match`, an assignment). The inventory has 316 rules (251 held by a case,
+65 not followed).
+
+C, the fourteenth and last: its clauses by number (the standard's text could
+not be fetched here; each clause was read as the readers know it and checked
+against clang, which implements it), clang's Sema read for its C paths
+(`SemaLookup.cpp`, `SemaDecl.cpp`, `IdentifierResolver.cpp`, `SemaExpr.cpp`,
+`SemaExprMember.cpp`) and the C++ draft's Annex C, where C binds a name
+otherwise than C++: 44 sections, 32 read in 2 groups. The readers returned
+123 rows: 71 new cases (58 distinct), 24 held, 22 not followed, 6 with no
+rule. Each case passes `gcc -fsyntax-only` (a C23 one `-std=c2x`). The
+engine holds 69 of the 75 C cases, after the fixes they asked for: an
+enumerator is a constant of the file scope, a struct declared in a struct a
+tag of the file, a `static` definition no other file's, a tag no value, and
+designators, tables of structs and compound literals fill slots. The open
+ones are a block's `extern` declaration, a tag beside a typedef of its name
+(the reader does not keep `struct` on a type it reads), `_Generic`, the
+member of a call's result, and a function pointer's initializer. The
+inventory has 120 rules (100 held by a case, 20 not followed).
 
 Rust, the third: the Reference file by file (one section per file, a rule
 id going to the file of its longest prefix) and rustc's resolver
@@ -1263,7 +1564,16 @@ typed by what they take apart (`for (a, b)`, `while let`, struct, tuple
 struct, slice and `@` patterns, a parameter pattern), operators as calls of
 their traits' impls (`+`, `==`, `!`, `?`, `[]`, `*`), globs that skip private
 names, type aliases, `Deref` targets, `where` bounds and associated types,
-edition 2015 paths and `#[path]`.
+edition 2015 paths and `#[path]`. Closed since: engine 0.5.82 holds all 296
+Rust cases, and rust-analyzer finds 12,383 of 12,470 judged edges right on
+ureq, ripgrep, axum-realworld and actix-realworld (99.3%) and 84.1% of the
+uses with an edge (2026-12-04).
+
+The inventory after the three sweeps (`rule_inventory.py`, 2026-12-04):
+C# 587 rules (492 held by a case, 95 not followed; 188 of 190 sections
+read), Rust 509 (362 held, 147 not followed; 121 of 121), Go 425 (369 held,
+56 not followed; 156 of 156); with the nine languages read once, 1,692
+rules, 1,367 held by a case and 325 not followed, each with its reason.
 
 **Phase 3: inference, by the numbers.** (Measured: see 'Phase 3: inference, by the numbers' above; nothing built.) Per language, what one step of
 inference would add (a closure parameter typed by the collection it is

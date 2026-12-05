@@ -159,6 +159,27 @@ def position(leaf: Any, lang: str) -> tuple[str, Any] | None:
     return None
 
 
+
+_CRATE_FEATURES: dict[Path, list[str]] = {}
+
+
+def crate_features(path: Path) -> list[str]:
+    """The Cargo features a plain build of a Rust file's crate turns on (the
+    nearest Cargo.toml with a [package] above it), as a build reads the file:
+    code under `#[cfg(feature = …)]` of a feature on is read."""
+    import graphlore_engine as engine
+    for d in path.parents:
+        manifest = d / "Cargo.toml"
+        if manifest in _CRATE_FEATURES:
+            return _CRATE_FEATURES[manifest]
+        if manifest.is_file():
+            text = manifest.read_text(encoding="utf-8", errors="replace")
+            if any(line.strip() == "[package]" for line in text.splitlines()):
+                on = list(getattr(engine, "default_features", lambda _t: [])(text))
+                _CRATE_FEATURES[manifest] = on
+                return on
+    return []
+
 TYPE_KINDS = {"class", "struct", "interface", "enum", "type_alias", "union", "object", "record"}
 
 
@@ -399,7 +420,9 @@ def main() -> int:
                 if len(src) > 400_000:
                     continue
                 try:
-                    facts = json.loads(engine.file_facts(src, rel))
+                    features = crate_features(path) if path.suffix == ".rs" else []
+                    facts = json.loads(engine.file_facts(src, rel, features=features)
+                                       if features else engine.file_facts(src, rel))
                 except Exception:  # noqa: BLE001 (a file the engine cannot read is not a position)
                     continue
                 own.update(d["name"].removeprefix("var ").removeprefix("let ")
