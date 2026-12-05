@@ -21,12 +21,15 @@ fn main() {
     for l in &f.locals {
         let from = l.from_def.map(|d| f.defs[d].qualname.clone()).unwrap_or_default();
         println!(
-            "L {} : {} declared={} field={} in={}",
+            "L {} : {} declared={} field={} in={} byte={} until={} after={}",
             l.name,
             l.path.join("."),
             l.declared,
             l.field,
-            from
+            from,
+            l.byte,
+            l.until,
+            l.after
         );
     }
     for d in &f.defs {

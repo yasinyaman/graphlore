@@ -464,11 +464,21 @@ impl State {
             }
         } else if UPDATES.contains(&k) {
             let t = text(n, src);
-            if t.starts_with("++") || t.starts_with("--") || t.ends_with("++") || t.ends_with("--")
+            // Swift `bump(&count)`: an `inout` argument is written (and read)
+            // by the call ("In-Out Parameters")
+            let inout = k == "prefix_expression"
+                && crate::parse::current() == Some(crate::lang::Lang::Swift)
+                && n.by_field("operation").is_some_and(|o| text(o, src) == "&");
+            if t.starts_with("++")
+                || t.starts_with("--")
+                || t.ends_with("++")
+                || t.ends_with("--")
+                || inout
             {
                 let target = n
                     .by_field("argument")
                     .or_else(|| n.by_field("operand"))
+                    .or_else(|| n.by_field("target").filter(|_| inout))
                     .or_else(|| kids(n).into_iter().next());
                 let mut out = Vec::new();
                 if let Some(t) = target {
@@ -777,7 +787,7 @@ impl State {
         {
             return;
         }
-        if is_write_target(n, anc) {
+        if is_write_target(n, anc) || crate::refs::swift_misparsed_callee(n, anc) {
             return;
         }
         let path = vec![bare_name(n, src)];
@@ -785,7 +795,13 @@ impl State {
             self.push(n, RefKind::Write, path.clone(), "mutate");
         }
         // (the object of `a.b` is read on the way to `b`: no value of its own)
-        let ctx = if MEMBER_KINDS.contains(&pk) {
+        // (Swift `Repo.self`: the name itself is the value)
+        let swift_self = crate::parse::current() == Some(crate::lang::Lang::Swift)
+            && up(anc, 0)
+                .and_then(|p| p.by_field("suffix"))
+                .and_then(|s| s.by_field("suffix"))
+                .is_some_and(|s| text(s, src) == "self");
+        let ctx = if MEMBER_KINDS.contains(&pk) && !swift_self {
             "object"
         } else if python_default(n, anc) {
             // (read where the `def` is written: the resolver looks it up in
@@ -811,12 +827,22 @@ impl State {
         {
             return;
         }
-        if is_callee(p, n) || is_write_target(n, anc) {
+        if is_callee(p, n) || is_write_target(n, anc) || crate::refs::swift_misparsed_callee(n, anc)
+        {
             return;
         }
         if p.kind_str().contains("import")
             || (p.kind_str().contains("type") && !is_typed_default(p, n))
         {
+            return;
+        }
+        // Swift `Repo.self`, `r.self`: the type or value itself is read
+        if crate::parse::current() == Some(crate::lang::Lang::Swift)
+            && path.last().is_some_and(|s| s == "self")
+        {
+            if !is_object(p, n) {
+                self.push(n, RefKind::Read, path[..path.len() - 1].to_vec(), "read");
+            }
             return;
         }
         if is_object(p, n) {

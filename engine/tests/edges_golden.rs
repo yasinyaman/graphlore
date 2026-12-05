@@ -8793,3 +8793,145 @@ fun through(x: X, y: Y): Int = with(x) { y.foo() }
         assert!(!got.contains(&never), "unexpected {never:?}");
     }
 }
+
+#[test]
+fn swift_accessors_patterns_subscripts_operators_and_metatypes() {
+    let got = id_edges(
+        "swift_accessors_patterns_subscripts_operators_and_metatypes",
+        &[(
+            "app/S.swift",
+            r##"class Repo {
+    func find() -> Int { return 1 }
+    static func + (a: Repo, b: Repo) -> Repo { return a }
+}
+
+class Other {
+    func find() -> Int { return 2 }
+    static func + (a: Other, b: Other) -> Other { return a }
+}
+
+extension Error {
+    func describe() -> Int { return 3 }
+}
+
+struct Grid {
+    subscript(i: Int) -> Repo { return Repo() }
+}
+
+class Svc {
+    var stored: Repo = Repo()
+    var count = 0
+    var shown: Repo {
+        get { return stored }
+        set { _ = newValue.find() }
+    }
+
+    func failing() -> Int {
+        do {
+            throw NSErrorLike.bad
+        } catch {
+            return error.describe()
+        }
+    }
+
+    func captured() -> Int {
+        let f = { [stored = Other()] () -> Int in
+            return stored.find()
+        }
+        return f()
+    }
+
+    func bumped() {
+        bump(&count)
+    }
+}
+
+enum NSErrorLike: Error {
+    case bad
+}
+
+func bump(_ n: inout Int) {
+    n += 1
+}
+
+func pair() -> Int {
+    var a = Repo(), b = Other()
+    return a.find() + b.find()
+}
+
+func opened(items: [Repo?], o: Optional<Repo>) -> Int {
+    var n = 0
+    for case let item? in items {
+        n += item.find()
+    }
+    return n + o!.find()
+}
+
+func indexed(g: Grid, c: Bool) -> Int {
+    let r = c ? Repo() : Repo()
+    let xs = [Repo()]
+    return g[0].find() + r.find() + xs[0].find()
+}
+
+func added(a: Repo, b: Repo) -> Repo {
+    return a + b
+}
+
+func meta(r: Repo) -> Int {
+    let t = Repo.self
+    return t.init().find() + type(of: r).init().find()
+}
+
+protocol Named {
+    var name: String { get }
+}
+
+protocol Pinger {
+    func ping() -> Int
+}
+
+func named(n: Named, v: Named & Pinger) -> String {
+    _ = v.ping()
+    return n.name
+}
+
+struct Meters {
+    var v: Double
+}
+
+extension Meters {
+    var km: Double { return v * 1000 }
+}
+
+func distance(m: Meters) -> Double {
+    return m.km
+}
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("app_s_svc_shown", "calls", "app_s_repo_find"),
+        e("app_s_svc_failing", "calls", "app_s_describe"),
+        e("app_s_svc_captured", "calls", "app_s_other_find"),
+        e("app_s_svc_bumped", "writes", "app_s_svc_count"),
+        e("app_s_pair", "calls", "app_s_other_find"),
+        e("app_s_opened", "calls", "app_s_repo_find"),
+        e("app_s_indexed", "calls", "app_s_grid_subscript"),
+        e("app_s_indexed", "calls", "app_s_repo_find"),
+        e("app_s_added", "calls", "app_s_repo_2"),
+        e("app_s_meta", "calls", "app_s_repo_find"),
+        e("app_s_meta", "references", "app_s_repo"),
+        e("app_s_named_2", "calls", "app_s_pinger_ping"),
+        e("app_s_named_2", "reads", "app_s_named_var_name"),
+        e("app_s_distance", "reads", "app_s_meters_km"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("app_s_svc_captured", "calls", "app_s_repo_find"),
+        e("app_s_added", "calls", "app_s_other_2"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}

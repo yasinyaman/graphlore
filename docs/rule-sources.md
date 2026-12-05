@@ -1395,7 +1395,18 @@ has 337 rules (287 held by a case, 50 not followed: operator and macro
 declarations the graph has no node for, a macro's expansion, access control
 that only narrows what compiles, a function held in a variable, and the
 type checker's inference of a closure or a key path from its context). The
-engine held 92 of the 201 new cases when they were written.
+engine held 92 of the 201 new cases when they were written; engine 0.5.82
+holds 145 (197 of Swift's 253): the accessors' `newValue` / `oldValue` and a
+`catch`'s `error`, block, `if let` / `guard` and `case` pattern scopes, an
+enum case's payload, capture lists, several declarators in one `var`,
+subscripts (a project type's `subscript` and its result, `xs[0]`, `d["k"]`),
+`c ? a : b` and `if` as values, `Optional<T>` opened by `!`, operator
+methods, `inout` arguments, `.self`, `type(of:)`, `t.init()`, `A & B`, a
+protocol's property requirement and an extension's computed property. The
+56 still open are tuple labels and aliases, nested collections, property
+wrappers and result builders, `callAsFunction` / `@dynamicCallable`,
+unapplied references, key paths, generic `where` bounds and associated
+types, and overloads by constraint.
 
 Rust, the third: the Reference file by file (one section per file, a rule
 id going to the file of its longest prefix) and rustc's resolver

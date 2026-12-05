@@ -2302,6 +2302,14 @@ impl<'a> Project<'a> {
                 }
                 if let Some(par) = d.parent {
                     children.entry(par).or_default().entry(d.name.clone()).or_default().push(di);
+                    // (Swift's protocol requirement `var name: T { get }` is
+                    // named as its span is, `var name`: it answers to `name`)
+                    if let Some(b) = (fam == Some(Family::Swift))
+                        .then(|| d.name.strip_prefix("var ").or_else(|| d.name.strip_prefix("let ")))
+                        .flatten()
+                    {
+                        children.entry(par).or_default().entry(b.to_string()).or_default().push(di);
+                    }
                     if let Some(b) = bare {
                         children.entry(par).or_default().entry(b.to_string()).or_default().push(di);
                     }
@@ -2335,9 +2343,11 @@ impl<'a> Project<'a> {
                     self.fqn.raw_mut().entry(fq).or_default().push((fi, di));
                 }
                 if let Some(owner) = &d.owner {
+                    // (and a Swift extension's property, a member of its type)
                     if d.kind.is_callable()
                         || (fam == Family::Rust
                             && (d.kind == DefKind::TypeAlias || d.kind.is_state()))
+                        || (fam == Family::Swift && d.kind.is_state())
                     {
                         let bare = owner.rsplit(['.', ':']).next().unwrap_or(owner).to_string();
                         self.owner_methods.raw_mut().entry((fam, bare)).or_default().push((fi, di));
@@ -4840,7 +4850,10 @@ impl<'a> Project<'a> {
         // := f(); …` ended with the `if`, `{ var y = … }`), or one declared
         // after the use (Java), types nothing there
         if (matches!(self.family[f], Some(Family::Go | Family::CSharp))
-            || matches!(self.files.decl(f).lang(), Some(Lang::Java | Lang::Python | Lang::Kotlin)))
+            || matches!(
+                self.files.decl(f).lang(),
+                Some(Lang::Java | Lang::Python | Lang::Kotlin | Lang::Swift)
+            ))
             && (*self.site.borrow()).is_some_and(|(sf, _)| sf == f)
             && !self.is_local_name(f, d, name)
         {
@@ -6666,7 +6679,9 @@ impl<'a> Project<'a> {
                 let python = self.files.decl(f).lang() == Some(Lang::Python);
                 // (Kotlin: from its declaration on, and not in its own
                 // initializer, which names the outer one)
-                let kotlin = self.files.decl(f).lang() == Some(Lang::Kotlin);
+                // (Swift likewise: a local is in scope from its declaration
+                // to the end of its block, ASTScopeLookup)
+                let kotlin = matches!(self.files.decl(f).lang(), Some(Lang::Kotlin | Lang::Swift));
                 let in_scope = |at: usize, i: usize| {
                     let l = &locals[i];
                     (l.until == 0 || at < l.until)
@@ -9697,8 +9712,15 @@ impl<'a> Project<'a> {
         // name is still the outer one
         let own_init = self.own_initializer(f, d, path);
         // a local or parameter declared as a collection
-        let head_many =
-            (!own_init && collection_next(0)).then(|| self.local_elem(f, d, head)).flatten();
+        // (Swift `o!.find()` of an `Optional<Repo>`: what a sealed wrapper
+        // opened holds is no collection of its argument)
+        let opened_wrapper = opened_after(0)
+            && fam == Family::Swift
+            && self.is_local_name(f, d, head)
+            && self.local_sealed(f, d, head);
+        let head_many = (!own_init && collection_next(0) && !opened_wrapper)
+            .then(|| self.local_elem(f, d, head))
+            .flatten();
         // JS: what a framework hands a function (express's own `req` / `res`),
         // a document of a Mongoose model
         if fam == Family::Ecma && !rest.is_empty() && !bases && head_many.is_none() {
@@ -10331,10 +10353,10 @@ impl<'a> Project<'a> {
         let mut unwrapping = false;
         let csharp = fam == Family::CSharp;
         // Kotlin `if (x is A && x is B) x.b()`: a local narrowed to several
-        // types hands the walk the others (`[&B]`)
+        // types hands the walk the others (`[&B]`), as a Swift `A & B` does
         let widened: Vec<String>;
         let rest: &[String] = match (fam, head_def, rest.is_empty()) {
-            (Family::Jvm, None, false) => match self.local_path_in_force(f, d, head) {
+            (Family::Jvm | Family::Swift, None, false) => match self.local_path_in_force(f, d, head) {
                 Some(lp) if lp.iter().any(|s| crate::refs::intersected_type(s).is_some()) => {
                     widened = lp
                         .iter()
@@ -10602,8 +10624,11 @@ impl<'a> Project<'a> {
                     binds = None;
                     continue;
                 }
-                // Rust `self.0` on `struct Script(Arc<Mutex<State>>)`
-                if def.kind.is_class_like() {
+                // Rust `self.0` on `struct Script(Arc<Mutex<State>>)`; Swift
+                // `case .first(let r)`: what the case carries at that place
+                if def.kind.is_class_like()
+                    || (def.kind == DefKind::EnumMember && !def.rets.is_empty())
+                {
                     let p = def.rets.get(part).filter(|p| !p.is_empty())?;
                     let ft = self
                         .type_of_path(c.0, def.parent, p, true)
@@ -10702,8 +10727,14 @@ impl<'a> Project<'a> {
                         let mut given = None;
                         let mut at = vec![c];
                         for _ in 0..4 {
+                            // (Swift's `subscript`)
+                            let name = if self.family[c.0] == Some(Family::Swift) {
+                                "subscript"
+                            } else {
+                                crate::refs::INDEXER
+                            };
                             given = at.iter().find_map(|k| {
-                                self.members(*k, crate::refs::INDEXER)
+                                self.members(*k, name)
                                     .into_iter()
                                     .find_map(|x| self.return_type(x).map(|(r, _)| r))
                             });

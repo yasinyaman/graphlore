@@ -25,8 +25,8 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-04 with graphlore-engine 0.5.82: **2402 of 2511 rules hold**
-(356 of the first 406 with 0.5.45); the 109 that do not are Swift's, the open
+Measured 2026-12-05 with graphlore-engine 0.5.82: **2455 of 2511 rules hold**
+(356 of the first 406 with 0.5.45); the 56 that do not are Swift's, the open
 cases of its sweep (The Swift Programming Language and the compiler's lookup
 read section by section). Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
@@ -164,8 +164,6 @@ Nine of the Java cases came from what scip-java contradicted on gson
 
 ## The rules
 
-
-### python (177 of 177)
 
 ### python (177 of 177)
 
@@ -2369,7 +2367,7 @@ Found by: the specification 37, a compiler 30, comparison 6, the grammar 2, the 
 | a feature `default` lists is on in a build: `pick()` is the `#[cfg(feature = "fast")]` definition, never the `#[cfg(not(feature = "fast"))]` one | `cfg-default-feature-is-on` | – | yes |
 | a feature a default feature lists is on too, one no default reaches stays off: `pick()` is `#[cfg(feature = "fast")]`'s, `other()` `#[cfg(not(feature = "slow"))]`'s | `cfg-feature-a-default-feature-enables` | – | yes |
 
-### swift (144 of 253)
+### swift (197 of 253)
 
 The Swift Programming Language, 'Declarations', 'Extensions', 'Protocols' (member lookup is the compiler's).
 
@@ -2430,36 +2428,36 @@ Found by: the specification 33, a compiler 5, comparison 0, the grammar 5, the l
 | of overloads that fit, the one that fills no default argument | `fewer-defaults` | – | yes |
 | a closure's parameter is a name of the closure: it hides a function of its name | `closure-parameter-hides-a-function` | – | yes |
 | a top-level `let` of main.swift is a global the other files of the module use, and gives its type's members | `main-top-level-variable-is-global` | – | yes |
-| a `let` declared in an `if` body hides a property of its name only inside the body | `block-local-ends-with-the-block` | – | **no**: no Svc.run -calls-> Repo.find |
-| `let (a, b) = (Repo(), Other())` binds a to a Repo and b to an Other | `tuple-pattern-by-constructors` | – | **no**: no run -calls-> Other.find |
+| a `let` declared in an `if` body hides a property of its name only inside the body | `block-local-ends-with-the-block` | – | yes |
+| `let (a, b) = (Repo(), Other())` binds a to a Repo and b to an Other | `tuple-pattern-by-constructors` | – | yes |
 | `let r: Repo` assigned later gives r's members of Repo | `local-declared-type-without-value` | – | yes |
 | a call on a subclass value is the subclass's override, not the base's method | `override-wins-over-base` | – | yes |
-| `set(fresh)` makes fresh a local of the property's type inside the setter | `setter-parameter-is-a-local` | – | **no**: no Svc.repo -calls-> Repo.find |
-| `newValue` in a setter has the property's type | `computed-setter-new-value` | – | **no**: no Svc.shown -calls-> Repo.find |
-| `oldValue` and `newValue` in observers have the observed property's type | `new-value-is-the-property-type` | – | **no**: no Svc.repo -calls-> Repo.find |
+| `set(fresh)` makes fresh a local of the property's type inside the setter | `setter-parameter-is-a-local` | – | yes |
+| `newValue` in a setter has the property's type | `computed-setter-new-value` | – | yes |
+| `oldValue` and `newValue` in observers have the observed property's type | `new-value-is-the-property-type` | – | yes |
 | `t: Table<Repo>` with `typealias Table<V> = Cache<String, V>` makes `t.value` a Repo | `generic-typealias` | – | **no**: no run -calls-> Repo.find |
 | `typealias Store = Other` inside Svc is the Other of Svc's methods | `typealias-in-type` | – | yes |
 | `Repo.make()` is the static method, `r.make()` the instance method of the same name | `static-and-instance-of-one-name` | – | **no**: has viaType -calls-> a.swift:Repo.make@6; viaValue -calls-> a.swift:Repo.make@2 |
 | a lazy property's initializer calls the type's own method before a global of its name | `lazy-initializer-sees-self` | – | yes |
 | each file's call of `helper()` is its own file's private function | `private-top-level-is-per-file` | – | yes |
-| a loop variable hides a property of its name in the body, not after the loop | `for-variable-ends-with-the-loop` | – | **no**: no Svc.run -calls-> Repo.find |
+| a loop variable hides a property of its name in the body, not after the loop | `for-variable-ends-with-the-loop` | – | yes |
 | `for x in Countdown()` calls Countdown's next, not another type's | `for-in-calls-next` | – | **no**: no run -calls-> Countdown.next |
-| `if let repo = make()` hides a property in the body; after the if the property is meant | `if-let-binding-is-the-then-branch` | – | **no**: no Svc.run -calls-> Repo.find |
+| `if let repo = make()` hides a property in the body; after the if the property is meant | `if-let-binding-is-the-then-branch` | – | yes |
 | `if let repo {` binds repo as the unwrapped Repo | `shorthand-let-binding` | 5.7– | yes |
-| in `guard let repo = make() else { … }` the else body sees the property, the code after sees the binding | `guard-else-sees-outer` | – | **no**: no Svc.run -calls-> Repo.find |
-| `case .first(let item)` and `case .second(let item)` bind item with each payload's type | `case-binding-is-its-own-case` | – | **no**: no run -calls-> Repo.find; run -calls-> Other.find |
+| in `guard let repo = make() else { … }` the else body sees the property, the code after sees the binding | `guard-else-sees-outer` | – | yes |
+| `case .first(let item)` and `case .second(let item)` bind item with each payload's type | `case-binding-is-its-own-case` | – | yes |
 | `continue outer` with `outer:` a label is no use of the function `outer` | `label-is-no-name` | – | yes |
-| a `let` in a do block hides a property of its name only inside the block | `do-block-local-ends-with-the-block` | – | **no**: no Svc.run -calls-> Repo.find |
-| `error.describe()` in a bare catch is the Error extension's method, not the property `error`'s type's | `catch-binds-error` | – | **no**: no Job.run -calls-> Error.describe has Job.run -calls-> Other.describe |
+| a `let` in a do block hides a property of its name only inside the block | `do-block-local-ends-with-the-block` | – | yes |
+| `error.describe()` in a bare catch is the Error extension's method, not the property `error`'s type's | `catch-binds-error` | – | yes |
 | with `#if false … #else … #endif`, a call is the else branch's definition | `conditional-compilation-active-branch` | – | **no**: has run -calls-> a.swift:pick@2 |
 | in `let (_, b) = pair()` b is the second part | `tuple-pattern-wildcard-keeps-position` | – | yes |
-| `case let (a, b)` binds a and b to the parts of the switched tuple | `case-let-distributes-over-a-tuple` | – | **no**: no run -calls-> Repo.find; run -calls-> Other.find |
-| `let (a, b) = pair()` binds a to the first, b to the second part of the result | `tuple-pattern-binds-each-part` | – | **no**: no run -calls-> Other.find |
+| `case let (a, b)` binds a and b to the parts of the switched tuple | `case-let-distributes-over-a-tuple` | – | yes |
+| `let (a, b) = pair()` binds a to the first, b to the second part of the result | `tuple-pattern-binds-each-part` | – | yes |
 | `case .header` over a `Section?` is Section's case | `enum-case-pattern-through-an-optional` | – | yes |
-| `if case .second(let item) = b` binds item as the payload type | `if-case-binds-the-payload` | – | **no**: no run -calls-> Other.find; run -calls-> Repo.find |
-| `for case let item? in items` binds item as the wrapped Repo | `optional-pattern-binds-the-wrapped-type` | – | **no**: no run -calls-> Repo.find |
-| `case let r as Repo` binds r as a Repo | `case-let-as-binds-the-cast-type` | – | **no**: no run -calls-> Repo.find; run -calls-> Other.find |
-| `case is Repo:` names Repo | `is-pattern-in-switch` | – | **no**: no run -references-> Repo |
+| `if case .second(let item) = b` binds item as the payload type | `if-case-binds-the-payload` | – | yes |
+| `for case let item? in items` binds item as the wrapped Repo | `optional-pattern-binds-the-wrapped-type` | – | yes |
+| `case let r as Repo` binds r as a Repo | `case-let-as-binds-the-cast-type` | – | yes |
+| `case is Repo:` names Repo | `is-pattern-in-switch` | – | yes |
 | `i: Item` inside Outer is Outer.Item, not the top-level Item | `nested-type-before-global` | – | yes |
 | inside Outer.B, `a: A` is Outer.A, not the top-level A | `sibling-nested-type` | – | yes |
 | `Inner()` in a method of Outer is Outer.Inner's initializer, not the top-level Inner's | `nested-type-constructed-by-its-short-name` | – | yes |
@@ -2472,26 +2470,26 @@ Found by: the specification 33, a compiler 5, comparison 0, the grammar 5, the l
 | in `run<Item: Sized>`, `x: Item` is the type parameter, not the struct Item | `type-parameter-hides-a-type` | – | yes |
 | `size()` before `let size = 5` is the function | `local-var-after-declaration` | – | yes |
 | `h()` before the local `func h` is the local function, not the method h | `local-function-used-before-its-declaration` | – | yes |
-| `{ [repo = Other()] in repo.find() }` uses the capture, not the property repo | `capture-list-entry-is-a-local` | – | **no**: no Svc.run -calls-> Other.find has Svc.run -calls-> Repo.find |
+| `{ [repo = Other()] in repo.find() }` uses the capture, not the property repo | `capture-list-entry-is-a-local` | – | yes |
 | `xs.map { $0.find() }` over `[Repo]` calls Repo.find | `closure-shorthand-argument` | – | yes |
 | the item of a for-in is a name of its where clause | `swift-for-in-where-clause-sees-item` | – | yes |
-| a case's bound name is seen by its where clause, and by its body when several patterns bind it | `swift-case-where-and-multi-pattern-binding` | – | **no**: no run -calls-> Repo.ok |
-| a binding inside a nested enumeration case pattern has the type of the inner payload | `swift-nested-enum-case-pattern-binds-payload` | – | **no**: no run -calls-> Repo.find |
-| each variable of `var a = A(), b = B()` has the type of its own initializer | `swift-multiple-declarators-each-typed` | – | **no**: no run -calls-> Other.find |
+| a case's bound name is seen by its where clause, and by its body when several patterns bind it | `swift-case-where-and-multi-pattern-binding` | – | yes |
+| a binding inside a nested enumeration case pattern has the type of the inner payload | `swift-nested-enum-case-pattern-binds-payload` | – | yes |
+| each variable of `var a = A(), b = B()` has the type of its own initializer | `swift-multiple-declarators-each-typed` | – | yes |
 | `Number.integer` named without a call (passed to `map`) is a use of that case, not of another enum's case of the same name | `enum-case-as-function` | – | **no**: no run -reads-> Number.integer |
 | `t.makeNoise()` on a `Train` is Train's override, not Vehicle's method | `override-before-inherited` | – | yes |
 | a call through a protocol that inherits another is the inherited protocol's requirement | `protocol-inheritance-requirement` | – | yes |
-| a member asked of `A & B` is a member of A or of B | `composition-member` | – | **no**: no run -calls-> A.fa; run -calls-> B.fb |
-| `n.name` on a protocol-typed value reads the protocol's property requirement | `protocol-requirement-read` | – | **no**: no run -reads-> Named.var name |
+| a member asked of `A & B` is a member of A or of B | `composition-member` | – | yes |
+| `n.name` on a protocol-typed value reads the protocol's property requirement | `protocol-requirement-read` | – | yes |
 | `S.x` is the protocol extension's default when S declares none, S's own `x` when it does | `protocol-static-extension-default` | – | **no**: no run -reads-> P.x |
 | `c.first()` gives the associated type `Item: Shape`, so `.area()` on it is Shape's | `associated-type-bound` | – | **no**: no run -calls-> Shape.area |
-| `m.km` is the computed property an extension adds to Meters, not Feet's | `extension-computed-property` | – | **no**: no run -reads-> Meters.km |
+| `m.km` is the computed property an extension adds to Meters, not Feet's | `extension-computed-property` | – | yes |
 | a nested type an extension adds is `Shape.Kind`, not another type's `Kind` | `extension-nested-type` | – | **no**: no run -references-> Shape.Kind; run -calls-> Shape.Kind.name |
 | `p.total()` is the `where Self: Priced` extension's when the type is Priced, the plain one's when it is not | `constrained-protocol-extension` | – | **no**: no run -calls-> a.swift:Item.total@16; runFree -calls-> a.swift:Item.total@6 |
 | `p.log()` on a concrete type conforming to the refining protocol is the refining protocol's default | `refined-protocol-extension` | – | yes |
 | `x.log()` with `T: Loggable` is Loggable's requirement, never Titled's extension | `generic-context-uses-minimum-requirement` | – | yes |
 | `xs.serialize()` on `[Int]` is the method of the `Array` extension, not the protocol requirement | `array-conditional-extension` | – | yes |
-| `Self.logTitle` in an extension of Titled is Titled's static requirement, not another protocol's | `self-static-requirement` | – | **no**: no Titled.show -reads-> Titled.var logTitle |
+| `Self.logTitle` in an extension of Titled is Titled's static requirement, not another protocol's | `self-static-requirement` | – | yes |
 | `super.description` in an overriding property reads the superclass's property | `super-property` | – | yes |
 | `v.makeNoise()` on a `Vehicle`-typed value is Vehicle's method, not the subclass's override | `call-through-base-type` | – | yes |
 | a method an extension adds to the superclass is found from a subclass before a module function of its name | `inherited-extension-member` | – | yes |
@@ -2504,7 +2502,7 @@ Found by: the specification 33, a compiler 5, comparison 0, the grammar 5, the l
 | a parameter named like a property hides the property | `swift-parameter-hides-property` | – | yes |
 | a generic parameter named like a project type is not that type | `swift-generic-parameter-hides-type` | – | yes |
 | inside Svc, `Repo` is Svc.Repo, not the top-level Repo | `swift-nested-type-hides-module-type` | – | yes |
-| `case .found(let r)` binds r as the Repo the case carries | `swift-enum-payload-binding` | – | **no**: no run -calls-> Repo.find |
+| `case .found(let r)` binds r as the Repo the case carries | `swift-enum-payload-binding` | – | yes |
 | `super.init(x:)` is Base's init; a convenience `self.init(x:)` is the class's own designated init | `swift-initializer-delegation` | – | yes |
 | `extension A.Item` adds size to A.Item, not B.Item | `swift-extension-of-qualified-nested-type` | – | yes |
 | `r.copy()` where copy returns Self is a Repo, so `.find()` is Repo.find | `swift-self-result-of-protocol-extension` | – | **no**: no run -calls-> copy; run -calls-> Repo.find |
@@ -2522,11 +2520,11 @@ Found by: the specification 33, a compiler 5, comparison 0, the grammar 5, the l
 | `S(a: 1, b: 2)` of a struct with no initializer calls the memberwise initializer of S | `memberwise-initializer` | – | yes |
 | a value bound from a failable initializer's result is of the type | `failable-initializer` | – | yes |
 | `E(rawValue:)` constructs the enum, whose methods the bound value has | `enum-raw-value-initializer` | – | yes |
-| `x[i]` on a type with a declared subscript is of the type that subscript returns | `user-subscript` | – | **no**: no run -calls-> Repo.find |
-| subscripts of one type are overloaded by their parameters | `subscript-overload-by-type` | – | **no**: no run -calls-> Repo.find |
-| `T[i]` is a `static subscript` of T | `type-subscript` | – | **no**: no run -calls-> Repo.find |
-| `a op b` is the static method named `op` of the operand's type | `infix-operator-method` | – | **no**: no run -calls-> Vec.+++ |
-| `op x` is the `static prefix func` named `op` of the operand's type | `prefix-operator-method` | – | **no**: no run -calls-> Vec.+++ |
+| `x[i]` on a type with a declared subscript is of the type that subscript returns | `user-subscript` | – | yes |
+| subscripts of one type are overloaded by their parameters | `subscript-overload-by-type` | – | yes |
+| `T[i]` is a `static subscript` of T | `type-subscript` | – | yes |
+| `a op b` is the static method named `op` of the operand's type | `infix-operator-method` | – | yes |
+| `op x` is the `static prefix func` named `op` of the operand's type | `prefix-operator-method` | – | yes |
 | `x(args)` on a `@dynamicCallable` value is a call of its `dynamicallyCall` | `dynamic-callable` | – | **no**: no run -calls-> Exchange.dynamicallyCall |
 | a declared member is found before the dynamic-member subscript | `dynamic-member-declared-first` | – | yes |
 | `@W` on a property names the wrapper type W | `property-wrapper-attribute` | – | **no**: no Form.age -references-> Clamped |
@@ -2539,23 +2537,23 @@ Found by: the specification 33, a compiler 5, comparison 0, the grammar 5, the l
 | an unqualified name in a type method is a type-level member, not the instance one of its name | `static-method-body-sees-type-members` | – | **no**: has Tracker.go -calls-> a.swift:Tracker.unlock@6 |
 | `Self.m()` is a static method of the type around | `self-type-static` | – | yes |
 | a stored property with no written type has the type of its initial value | `property-typed-by-value` | – | yes |
-| `oldValue` in `didSet` is the property's type | `observer-old-value` | – | **no**: no Svc.repo -calls-> Repo.find |
-| `newValue` in a setter is the property's type | `setter-new-value` | – | **no**: no Svc.repo -calls-> Repo.find |
+| `oldValue` in `didSet` is the property's type | `observer-old-value` | – | yes |
+| `newValue` in a setter is the property's type | `setter-new-value` | – | yes |
 | a type name is looked up without the protocol extensions' members first: the module's type wins over a typealias an extension adds | `type-before-protocol-extension-type` | – | yes |
 | `T.Item` is the typealias a type declares to satisfy an associated type | `member-typealias-type` | – | yes |
 | `T.Item` of a conforming type with no typealias is the type its witness gives | `associated-type-witness` | – | **no**: no run -calls-> Repo.find |
 | a requirement a protocol restates is found on the protocol, not on the one it inherits | `subprotocol-restated-requirement` | – | yes |
-| `&x` passes the variable itself: the call writes it | `inout-argument-writes` | – | **no**: no Box.run -writes-> Box.count |
-| an infix operator is the operator function declared for the operand types | `infix-operator-declared` | – | **no**: no run -calls-> Money.+ |
+| `&x` passes the variable itself: the call writes it | `inout-argument-writes` | – | yes |
+| an infix operator is the operator function declared for the operand types | `infix-operator-declared` | – | yes |
 | assigning to a tuple of names sets each part: every name is written | `tuple-assignment-writes` | – | yes |
-| `c ? A() : B()` is a value of the branches' type | `ternary-branch-type` | – | **no**: no run -calls-> Repo.find |
+| `c ? A() : B()` is a value of the branches' type | `ternary-branch-type` | – | yes |
 | `(x as? T)?.m()` is T's m: `as?` gives an optional of the type | `as-optional-chain` | – | yes |
 | `f(x as Any)` selects the overload for the type written after `as` | `as-picks-overload` | – | **no**: has run -calls-> a.swift:Log.write@6 |
 | `self.name` is the member where a parameter of that name hides it | `self-disambiguates-parameter` | – | yes |
 | `self.init(…)` calls the initializer whose labels the arguments match | `delegating-initializer` | – | yes |
 | `super.init(…)` calls the superclass initializer whose labels match | `super-initializer` | – | yes |
-| an `if` expression's value has the type of its branches | `if-expression-value` | 5.9– | **no**: no run -calls-> Repo.find |
-| `[r = e]` in a capture list makes a constant r of the type of e, hiding the outer r | `capture-list-binding` | – | **no**: no run -calls-> Other.find has run -calls-> Repo.find |
+| an `if` expression's value has the type of its branches | `if-expression-value` | 5.9– | yes |
+| `[r = e]` in a capture list makes a constant r of the type of e, hiding the outer r | `capture-list-binding` | – | yes |
 | where an optional is expected, `.name` is a member of the wrapped type | `implicit-member-optional` | – | yes |
 | `.shared.make()` chains from the static member of the type the context implies | `implicit-member-chained` | 5.4– | **no**: no run -calls-> Repo.make; run -reads-> Repo.shared |
 | `\T.prop` refers to T's property | `key-path-property` | – | **no**: no run -references-> Repo.size |
@@ -2563,27 +2561,27 @@ Found by: the specification 33, a compiler 5, comparison 0, the grammar 5, the l
 | a labeled trailing closure matches the parameter of its label | `labeled-trailing-closure` | 5.3– | **no**: no run -calls-> a.swift:Job.start@6 has run -calls-> a.swift:Job.start@2 |
 | `T.m` used as a value is T's method | `unapplied-method-reference` | – | **no**: no run -indirect_call-> Repo.find |
 | `T.init` used as a value is the initializer its type context selects | `initializer-as-value` | – | **no**: no run -indirect_call-> a.swift:Repo.init@5 |
-| `type(of: x).make()` calls the static make of x's type | `type-of-static` | – | **no**: no run -calls-> Repo.make |
+| `type(of: x).make()` calls the static make of x's type | `type-of-static` | – | yes |
 | `t.0` is the first element of a tuple | `tuple-member` | – | yes |
 | `m.move(by:)` names the overload whose argument names are written | `member-with-argument-names` | – | **no**: no run -indirect_call-> a.swift:Mover.move@6 |
-| `x.self` is x | `postfix-self-value` | – | **no**: no run -calls-> Repo.find |
-| `T.self` is a use of the type T | `type-self` | – | **no**: no run -references-> Repo |
-| `g[0]` is the result of the subscript its type declares | `subscript-of-a-type` | – | **no**: no run -calls-> Repo.find |
+| `x.self` is x | `postfix-self-value` | – | yes |
+| `T.self` is a use of the type T | `type-self` | – | yes |
+| `g[0]` is the result of the subscript its type declares | `subscript-of-a-type` | – | yes |
 | `opt!.m()` is the wrapped type's m | `forced-value` | – | yes |
 | `[self]` in a capture list lets the closure call the type's methods unqualified | `escaping-capture-self` | 5.3– | yes |
 | a chain of optional properties `a.b?.c?.m()` types each link by the property's wrapped type | `optional-chain-levels` | – | yes |
 | `a?.make()?.m()` continues from what an optional-returning method returns | `optional-method-chain` | – | yes |
 | a dictionary subscript is an optional of the value type: `d[k]?.m()` | `dictionary-subscript-optional` | – | yes |
 | `if let r = x as? T` binds r as a T | `if-let-as` | – | yes |
-| `case let r as T:` binds r as a T in the case body | `switch-case-let-as` | – | **no**: no run -calls-> Repo.find; run -references-> Repo |
+| `case let r as T:` binds r as a T in the case body | `switch-case-let-as` | – | **no**: no run -references-> Repo |
 | `catch E.case` names the enum E | `catch-enum-pattern` | – | yes |
 | with `throws(E)`, the implicit `error` of a bare `catch` is an E | `catch-error-typed` | 6.0– | **no**: no run -calls-> Failure.describe |
 | `throw .case` names a case of the function's error type | `typed-throw-implicit-member` | 6.0– | yes |
 | `await a.m()` is the actor type's method | `actor-method` | 5.5– | yes |
 | `async let r = f()` binds r as the type f returns | `async-let-binding` | 5.5– | yes |
-| `super[i]` is the superclass's subscript | `super-subscript` | – | **no**: no A.subscript -calls-> Base.subscript |
+| `super[i]` is the superclass's subscript | `super-subscript` | – | yes |
 | an assignment through optional chaining writes the last property of the chain's wrapped type | `optional-chain-assignment` | – | yes |
-| `init` called on a metatype value is the held type's initializer, giving that type | `metatype-value-init` | – | **no**: no run -calls-> Repo.init; run -calls-> Repo.find |
+| `init` called on a metatype value is the held type's initializer, giving that type | `metatype-value-init` | – | yes |
 | `t.label` is the tuple element of that label, typed by its declared type | `tuple-label-member` | – | **no**: no run -calls-> Repo.find |
 | `self.m()` in a static method is the static m of the type | `self-in-static-method` | – | yes |
 | a typealias of a tuple type: `p.0` is the tuple's first element type | `swift-tuple-typealias` | – | **no**: no run -calls-> Repo.find |
@@ -2595,18 +2593,18 @@ Found by: the specification 33, a compiler 5, comparison 0, the grammar 5, the l
 | calling a `() -> Repo` parameter gives a Repo | `swift-function-type-result` | – | yes |
 | `a[0][1]` on `[[Repo]]` is a Repo | `swift-nested-array` | – | **no**: no run -calls-> Repo.find |
 | `Array<Repo>` is `[Repo]`: its `first` is an optional Repo | `swift-array-written-long` | – | yes |
-| `d["a"]!` on `Dictionary<String, Repo>` is a Repo | `swift-dictionary-written-long` | – | **no**: no run -calls-> Repo.find |
-| `if let v = d["x"]` on `[String: Repo]` binds a Repo | `swift-dictionary-subscript-bound` | – | **no**: no run -calls-> Repo.find |
+| `d["a"]!` on `Dictionary<String, Repo>` is a Repo | `swift-dictionary-written-long` | – | yes |
+| `if let v = d["x"]` on `[String: Repo]` binds a Repo | `swift-dictionary-subscript-bound` | – | yes |
 | `d["a"]![0]` on `[String: [Repo]]` is a Repo | `swift-dictionary-of-arrays` | – | **no**: no run -calls-> Repo.find |
-| `o!` on `Optional<Repo>` is a Repo | `swift-optional-written-long` | – | **no**: no run -calls-> Repo.find |
+| `o!` on `Optional<Repo>` is a Repo | `swift-optional-written-long` | – | yes |
 | a `Repo!` parameter's `.find()` is Repo's | `swift-implicitly-unwrapped` | – | yes |
-| a call through `P & Q` is the requirement of whichever protocol declares it | `swift-protocol-composition` | – | **no**: no run -calls-> P.ping; run -calls-> Q.pong |
+| a call through `P & Q` is the requirement of whichever protocol declares it | `swift-protocol-composition` | – | yes |
 | `make().ping()` where `make() -> some P` is P's requirement | `swift-opaque-result` | 5.1– | **no**: no run -calls-> P.ping has run -calls-> Both.ping |
 | a `let` assigned a `some P` call is a P | `swift-opaque-result-local` | 5.1– | **no**: no run -calls-> P.ping has run -calls-> Both.ping |
 | `x: some P`, `x.ping()` is P's requirement | `swift-opaque-parameter` | 5.7– | yes |
 | a call on `any P` (and on `[any P]`'s element) is P's requirement | `swift-boxed-protocol` | 5.6– | yes |
-| `type(of: b).shared()` is the static method of b's type | `swift-type-of-metatype` | – | **no**: no run -calls-> Base.shared |
-| `t.init().find()` on `t: Repo.Type` is Repo's find | `swift-metatype-initializer` | – | **no**: no run -calls-> Repo.find |
+| `type(of: b).shared()` is the static method of b's type | `swift-type-of-metatype` | – | yes |
+| `t.init().find()` on `t: Repo.Type` is Repo's find | `swift-metatype-initializer` | – | yes |
 | a `-> Self` method called on a Sub gives a Sub | `swift-self-result-subclass` | – | **no**: no run -calls-> Sub.go |
 | `Self.shared()` in a subclass is the superclass's static method | `swift-self-static-member` | – | yes |
 | `Self.make().ping()` in a protocol extension is the protocol's requirements | `swift-protocol-extension-self` | – | **no**: no Maker.run -calls-> Maker.ping |
@@ -2623,11 +2621,11 @@ Found by: the specification 33, a compiler 5, comparison 0, the grammar 5, the l
 | `let x = b.v` on `Box<Repo>` is a Repo | `swift-generic-member-local` | – | **no**: no run -calls-> Repo.find |
 | `s.twice()` on `Stack<Repo>`, `twice() -> Element` from an extension, is a Repo | `swift-generic-extension-element` | – | yes |
 | `C.Element` names `Container.Element`, never a struct `Element` | `swift-dependent-member-type` | – | yes |
-| `s[0]` on a type with `subscript(i: Int) -> Thing` is a Thing | `swift-subscript-declared-result` | – | **no**: no run -calls-> Thing.ping |
+| `s[0]` on a type with `subscript(i: Int) -> Thing` is a Thing | `swift-subscript-declared-result` | – | yes |
 | a `for` variable over `Set<Repo>` is a Repo | `swift-set-for-in` | – | yes |
 | `for (_, v) in d` over `[String: Repo]` binds v as a Repo | `swift-dictionary-for-pairs` | – | **no**: no run -calls-> Repo.find |
-| `var xs = [Repo]()`: `xs[0]` is a Repo | `swift-empty-array-initializer` | – | **no**: no run -calls-> Repo.find |
-| `let xs = [Repo()]`: `xs[0]` is a Repo | `swift-array-literal-element` | – | **no**: no run -calls-> Repo.find |
+| `var xs = [Repo]()`: `xs[0]` is a Repo | `swift-empty-array-initializer` | – | yes |
+| `let xs = [Repo()]`: `xs[0]` is a Repo | `swift-array-literal-element` | – | yes |
 | a type nested in `Svc` hides the module's `Repo` inside `Svc` | `swift-nested-type-hides-global` | – | yes |
 | a type written in a subclass can be a type nested in its superclass, ahead of a top-level type of the same name | `inherited-nested-type` | – | yes |
 
@@ -2804,4 +2802,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `A::hello insteadof B` picks A's method of two used traits | `trait-insteadof` | – | yes |
 | a method a trait brings comes before an inherited one, and the class's own before both | `trait-before-inherited` | – | yes |
 
-2402 of 2511 rules hold
+2455 of 2511 rules hold

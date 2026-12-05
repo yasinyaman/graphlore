@@ -33,11 +33,27 @@ All notable changes to this project are documented here. The format is based on
   fetched from `swiftlang/swift-book`) and the compiler's lookup, 210
   sections, every one read; a sweep added 201 cases, each type-checked by
   swiftc 6.1 (`verify_cases.py` gives swiftc a language mode it takes), and
-  the inventory has 337 rules. The engine holds 92 of the new cases; the
-  other 109 are open defects (block and pattern scopes, setter and observer
-  parameters, `callAsFunction`, subscripts, operator methods, property
-  wrappers, tuple labels, generic `where` bounds), listed in
-  `docs/resolution-rules.md`.
+  the inventory has 337 rules. The engine holds 145 of the new cases; the
+  other 56 are open defects (`callAsFunction`, property wrappers, tuple
+  labels, nested collections, generic `where` bounds and associated types),
+  listed in `docs/resolution-rules.md`.
+- **Swift's scopes, accessors, subscripts and operators** (native engine):
+  a setter's `newValue` (or the name it writes), `willSet`'s and `didSet`'s
+  `oldValue` and a bare `catch`'s `error` (an `Error`) are typed names of
+  their block; `if let` / `guard let` bind for the branch or the rest of the
+  block, `case let` patterns (`if case`, `switch`, `for case let x?`) bind
+  an enum case's payload, a tuple's parts or the opened value, a local of a
+  block ends with it, a capture list's `[r = Other()]` is the closure's, and
+  `var a = Repo(), b = Other()` types each name. `g[0]` calls the
+  `subscript` of g's type and is what it returns (`xs[0]`, `d["k"]` an
+  element); `c ? a : b`, `if c { a } else { b }`, `[Repo()]`, `[Repo]()`,
+  `o!` of an `Optional<Repo>`, `r.self`, `type(of: r)` and `t.init()` are
+  values of the type they give; `a + b`, `a +++ b`, `+++a` call the
+  operator method of a's type; `f(&x)` writes x; `Repo.self` references
+  Repo; `v: A & B` has B's members where A lacks them; a protocol's `var
+  name: T { get }` is a property of it, and an extension's computed property
+  a member of its type (`Meters.km`). A call misparsed around an operator
+  (`n + repo.find()`) is the call on the right.
 - **Kotlin's sections for a sweep** (`rule_inventory.py`): the Kotlin
   specification by its headings and the K2 resolver's files, with the
   reasons of those that bind no name; C#'s inventory reads every one of its

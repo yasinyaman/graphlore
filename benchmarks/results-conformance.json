@@ -1,5 +1,5 @@
 {
- "passed": 2402,
+ "passed": 2455,
  "total": 2511,
  "cases": [
   {
@@ -13870,26 +13870,14 @@
   },
   {
    "id": "swift/block-local-ends-with-the-block",
-   "ok": false,
-   "missing": [
-    [
-     "Svc.run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "swift/tuple-pattern-by-constructors",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Other.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13906,38 +13894,20 @@
   },
   {
    "id": "swift/setter-parameter-is-a-local",
-   "ok": false,
-   "missing": [
-    [
-     "Svc.repo",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "swift/computed-setter-new-value",
-   "ok": false,
-   "missing": [
-    [
-     "Svc.shown",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "swift/new-value-is-the-property-type",
-   "ok": false,
-   "missing": [
-    [
-     "Svc.repo",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -13989,14 +13959,8 @@
   },
   {
    "id": "swift/for-variable-ends-with-the-loop",
-   "ok": false,
-   "missing": [
-    [
-     "Svc.run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14013,14 +13977,8 @@
   },
   {
    "id": "swift/if-let-binding-is-the-then-branch",
-   "ok": false,
-   "missing": [
-    [
-     "Svc.run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14031,31 +13989,14 @@
   },
   {
    "id": "swift/guard-else-sees-outer",
-   "ok": false,
-   "missing": [
-    [
-     "Svc.run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "swift/case-binding-is-its-own-case",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ],
-    [
-     "run",
-     "calls",
-     "Other.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14066,33 +14007,15 @@
   },
   {
    "id": "swift/do-block-local-ends-with-the-block",
-   "ok": false,
-   "missing": [
-    [
-     "Svc.run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "swift/catch-binds-error",
-   "ok": false,
-   "missing": [
-    [
-     "Job.run",
-     "calls",
-     "Error.describe"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Job.run",
-     "calls",
-     "Other.describe"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "swift/conditional-compilation-active-branch",
@@ -14114,31 +14037,14 @@
   },
   {
    "id": "swift/case-let-distributes-over-a-tuple",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ],
-    [
-     "run",
-     "calls",
-     "Other.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "swift/tuple-pattern-binds-each-part",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Other.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14149,60 +14055,26 @@
   },
   {
    "id": "swift/if-case-binds-the-payload",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Other.find"
-    ],
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "swift/optional-pattern-binds-the-wrapped-type",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "swift/case-let-as-binds-the-cast-type",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ],
-    [
-     "run",
-     "calls",
-     "Other.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "swift/is-pattern-in-switch",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "references",
-     "Repo"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14291,21 +14163,9 @@
   },
   {
    "id": "swift/capture-list-entry-is-a-local",
-   "ok": false,
-   "missing": [
-    [
-     "Svc.run",
-     "calls",
-     "Other.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Svc.run",
-     "calls",
-     "Repo.find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "swift/closure-shorthand-argument",
@@ -14321,38 +14181,20 @@
   },
   {
    "id": "swift/swift-case-where-and-multi-pattern-binding",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.ok"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "swift/swift-nested-enum-case-pattern-binds-payload",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "swift/swift-multiple-declarators-each-typed",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Other.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14381,31 +14223,14 @@
   },
   {
    "id": "swift/composition-member",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "A.fa"
-    ],
-    [
-     "run",
-     "calls",
-     "B.fb"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "swift/protocol-requirement-read",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "reads",
-     "Named.var name"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14434,14 +14259,8 @@
   },
   {
    "id": "swift/extension-computed-property",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "reads",
-     "Meters.km"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14498,14 +14317,8 @@
   },
   {
    "id": "swift/self-static-requirement",
-   "ok": false,
-   "missing": [
-    [
-     "Titled.show",
-     "reads",
-     "Titled.var logTitle"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14593,14 +14406,8 @@
   },
   {
    "id": "swift/swift-enum-payload-binding",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14742,62 +14549,32 @@
   },
   {
    "id": "swift/user-subscript",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "swift/subscript-overload-by-type",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "swift/type-subscript",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "swift/infix-operator-method",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Vec.+++"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "swift/prefix-operator-method",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Vec.+++"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14916,26 +14693,14 @@
   },
   {
    "id": "swift/observer-old-value",
-   "ok": false,
-   "missing": [
-    [
-     "Svc.repo",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "swift/setter-new-value",
-   "ok": false,
-   "missing": [
-    [
-     "Svc.repo",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -14970,26 +14735,14 @@
   },
   {
    "id": "swift/inout-argument-writes",
-   "ok": false,
-   "missing": [
-    [
-     "Box.run",
-     "writes",
-     "Box.count"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "swift/infix-operator-declared",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Money.+"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -15000,14 +14753,8 @@
   },
   {
    "id": "swift/ternary-branch-type",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -15048,33 +14795,15 @@
   },
   {
    "id": "swift/if-expression-value",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "swift/capture-list-binding",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Other.find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "swift/implicit-member-optional",
@@ -15173,14 +14902,8 @@
   },
   {
    "id": "swift/type-of-static",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.make"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -15203,38 +14926,20 @@
   },
   {
    "id": "swift/postfix-self-value",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "swift/type-self",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "references",
-     "Repo"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "swift/subscript-of-a-type",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -15277,11 +14982,6 @@
    "id": "swift/switch-case-let-as",
    "ok": false,
    "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ],
     [
      "run",
      "references",
@@ -15328,14 +15028,8 @@
   },
   {
    "id": "swift/super-subscript",
-   "ok": false,
-   "missing": [
-    [
-     "A.subscript",
-     "calls",
-     "Base.subscript"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -15346,19 +15040,8 @@
   },
   {
    "id": "swift/metatype-value-init",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.init"
-    ],
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -15471,26 +15154,14 @@
   },
   {
    "id": "swift/swift-dictionary-written-long",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "swift/swift-dictionary-subscript-bound",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -15507,14 +15178,8 @@
   },
   {
    "id": "swift/swift-optional-written-long",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -15525,19 +15190,8 @@
   },
   {
    "id": "swift/swift-protocol-composition",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "P.ping"
-    ],
-    [
-     "run",
-     "calls",
-     "Q.pong"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -15590,26 +15244,14 @@
   },
   {
    "id": "swift/swift-type-of-metatype",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Base.shared"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "swift/swift-metatype-initializer",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -15776,14 +15418,8 @@
   },
   {
    "id": "swift/swift-subscript-declared-result",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Thing.ping"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -15806,26 +15442,14 @@
   },
   {
    "id": "swift/swift-empty-array-initializer",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "swift/swift-array-literal-element",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {

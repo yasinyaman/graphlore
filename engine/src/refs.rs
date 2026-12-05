@@ -277,7 +277,17 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
     if k == "postfix_expression" {
         let mut cursor = n.walk();
         if n.children(&mut cursor).any(|c| c.kind_str() == "bang" || c.kind_str() == "!!") {
-            return path_of(n.by_field("target").or_else(|| kids(n).into_iter().next())?, src);
+            let p = path_of(n.by_field("target").or_else(|| kids(n).into_iter().next())?, src);
+            // (Swift `o!` of an `Optional<Repo>`: what it holds)
+            if crate::parse::current() == Some(crate::lang::Lang::Swift) {
+                return p.map(|mut p| {
+                    if p.last().is_some_and(|s| s != OPENED) {
+                        p.push(OPENED.into());
+                    }
+                    p
+                });
+            }
+            return p;
         }
     }
     // `xs[0]`: an element of `xs`
@@ -382,6 +392,48 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
         && kids(n).iter().any(|c| c.kind_str() == "class_body")
     {
         return Some(vec![format!("[new@{}]", n.start_byte())]);
+    }
+    if crate::parse::current() == Some(crate::lang::Lang::Swift) {
+        // Swift `r.self`, `Repo.self`: the value or type itself
+        if k == "navigation_expression"
+            && n.by_field("suffix")
+                .and_then(|s| s.by_field("suffix"))
+                .is_some_and(|s| text(s, src) == "self")
+        {
+            return path_of(n.by_field("target")?, src);
+        }
+        // `type(of: r)`: r's type, which the walk does not tell from r
+        if let Some(of) = swift_type_of(n, src) {
+            return path_of(of, src);
+        }
+        // `t.init()`: a value of the type t is, as `T()` is
+        if let Some(p) = swift_init_call(n, src) {
+            return Some(p);
+        }
+        // Swift `xs[0]`, `d["a"]`: a call whose arguments are in brackets
+        // is a subscript, an element of what it is written on
+        if k == "call_expression" && swift_subscript(n, src) {
+            let object = swift_call_target(kids(n).into_iter().next()?);
+            let mut p = path_of(object, src).filter(|p| p[0] != UNKNOWN)?;
+            p.push(ELEMENT.into());
+            return Some(p);
+        }
+        // `[Repo()]`: a collection of its first element; `[Repo]()`: an
+        // empty one of the type written
+        if k == "array_literal" {
+            let mut p = path_of(n.by_field("element")?, src).filter(|p| p[0] != UNKNOWN)?;
+            p.push(MANY.into());
+            return Some(p);
+        }
+        if k == "call_expression" {
+            if let Some(t) = kids(n).into_iter().next().filter(|c| c.kind_str() == "array_literal")
+            {
+                let mut p = path_of(t.by_field("element")?, src).filter(|p| p[0] != UNKNOWN)?;
+                p.push(UNKNOWN.into());
+                p.push(MANY.into());
+                return Some(p);
+            }
+        }
     }
     if is_call_kind(k) || matches!(k, "new_expression" | "object_creation_expression") {
         // the callee is read once: a chain of calls is as deep as it is long
@@ -611,6 +663,15 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
                 path_of(a, src)
             }
         }
+        // Swift `c ? a : b`, `if c { a } else { b }` as a value: the first
+        // branch's (the branches have one type)
+        "ternary_expression" if crate::parse::current() == Some(crate::lang::Lang::Swift) => {
+            path_of(n.by_field("if_true")?, src)
+        }
+        "if_statement" if crate::parse::current() == Some(crate::lang::Lang::Swift) => {
+            let first = kids(n).into_iter().find(|c| c.kind_str() == "statements")?;
+            path_of(*kids(first).last()?, src)
+        }
         // Python `await load()`: an `async def`'s annotation is the result
         // already (the coroutine is no wrapper the source writes)
         "await" if crate::parse::current() == Some(crate::lang::Lang::Python) => {
@@ -675,6 +736,17 @@ pub fn is_call_kind(k: &str) -> bool {
 /// The callee of a call node, and whether it constructs (`new`).
 pub fn callee(n: Node, src: &[u8]) -> Option<(RefKind, Vec<String>)> {
     let k = n.kind_str();
+    // Swift `g[0]`, `super[i]`, `Reg[0]`: the subscript of what it is
+    // written on
+    if k == "call_expression"
+        && crate::parse::current() == Some(crate::lang::Lang::Swift)
+        && swift_subscript(n, src)
+    {
+        let object = swift_call_target(kids(n).into_iter().next()?);
+        let mut p = path_of(object, src).filter(|p| p[0] != UNKNOWN)?;
+        p.push("subscript".into());
+        return Some((RefKind::Call, p));
+    }
     if matches!(
         k,
         "new_expression"
@@ -769,6 +841,7 @@ pub fn callee(n: Node, src: &[u8]) -> Option<(RefKind, Vec<String>)> {
     if f.kind_str() == "import" {
         return None; // JS `import()`: an import, read by the module
     }
+    let f = swift_call_target(f);
     // Swift `Self()`: a construction of the type around
     if text(f, src) == "Self" && crate::parse::current() == Some(crate::lang::Lang::Swift) {
         return Some((RefKind::New, vec!["self".into()]));
@@ -782,6 +855,58 @@ pub fn callee(n: Node, src: &[u8]) -> Option<(RefKind, Vec<String>)> {
         return Some((RefKind::Attr, path_of(f, src)?));
     }
     Some((RefKind::Call, path_of(f, src)?))
+}
+
+/// tree-sitter-swift parses `n + repo.find()` and `!a.ok()` as a call of
+/// the whole operation (`call_expression(additive_expression(n + repo.find),
+/// ())`): the call is of the operation's right side, `repo.find`. What a
+/// call node's callee really is, through such operations (arithmetic and
+/// prefix ones; comparisons, `&&`, `??` and ranges parse as written).
+pub fn swift_call_target(mut f: Node) -> Node {
+    if crate::parse::current() != Some(crate::lang::Lang::Swift) {
+        return f;
+    }
+    for _ in 0..16 {
+        let next = match f.kind_str() {
+            "additive_expression" | "multiplicative_expression" => f.by_field("rhs"),
+            "prefix_expression" => f.by_field("target"),
+            _ => None,
+        };
+        match next {
+            Some(n) => f = n,
+            None => break,
+        }
+    }
+    f
+}
+
+/// Whether `n`, under the ancestors `anc` (outermost first), is the right
+/// side of the operations a Swift call node was misparsed around
+/// (`swift_call_target`), and so what that call calls.
+pub fn swift_misparsed_callee(n: Node, anc: &[Node]) -> bool {
+    if crate::parse::current() != Some(crate::lang::Lang::Swift) {
+        return false;
+    }
+    let up: Vec<Node> = anc.iter().rev().take(17).copied().collect();
+    let mut cur = n;
+    let mut i = 0;
+    while let Some(p) = up.get(i) {
+        let side = match p.kind_str() {
+            "additive_expression" | "multiplicative_expression" => p.by_field("rhs"),
+            "prefix_expression" => p.by_field("target"),
+            _ => None,
+        };
+        if side.is_none_or(|x| x.id() != cur.id()) {
+            break;
+        }
+        cur = *p;
+        i += 1;
+    }
+    i > 0
+        && up.get(i).is_some_and(|c| {
+            c.kind_str() == "call_expression"
+                && kids(*c).into_iter().next().is_some_and(|x| x.id() == cur.id())
+        })
 }
 
 /// The types a type position names: `Foo`, `pkg.Foo`, the arguments of
@@ -1071,7 +1196,13 @@ fn signature_types(def: Node, src: &[u8], out: &mut Vec<(Vec<String>, &'static s
                 | "formal_parameters"
                 | "parameter" => param_types(child, src, out),
                 // Kotlin: the result type is a bare child of the function
-                "user_type" | "nullable_type" if def.kind_str() == "function_declaration" => {
+                // (and Swift's, a subscript's too)
+                "user_type" | "nullable_type"
+                    if matches!(
+                        def.kind_str(),
+                        "function_declaration" | "subscript_declaration"
+                    ) =>
+                {
                     types_in(child, src, "return_type", out)
                 }
                 _ => {}
@@ -1461,6 +1592,25 @@ fn first_type(n: Node, src: &[u8]) -> Option<Vec<String>> {
     {
         return None; // `var`, `auto`: the type is the value's
     }
+    // Swift `A & B`: A, then B where A lacks what is asked (`[&B]`)
+    let composed = if n.kind_str() == "protocol_composition_type" {
+        Some(n)
+    } else if matches!(n.kind_str(), "type_annotation" | "parameter") {
+        kids(n).into_iter().find(|c| c.kind_str() == "protocol_composition_type")
+    } else {
+        None
+    };
+    if let Some(c) = composed {
+        let parts: Vec<Vec<String>> =
+            kids(c).into_iter().filter(|x| x.is_named()).filter_map(|x| first_type(x, src)).collect();
+        if let Some((head, more)) = parts.split_first() {
+            let mut p = head.clone();
+            for m in more {
+                p.push(intersected(&m.join(".")));
+            }
+            return Some(p);
+        }
+    }
     let mut v = Vec::new();
     types_in(n, src, "", &mut v);
     // types_in yields the outer type, then its arguments (in reverse order)
@@ -1515,6 +1665,27 @@ fn is_cast(n: Node) -> bool {
 }
 
 fn value_type(v: Node, src: &[u8]) -> Option<Vec<String>> {
+    // Swift `t.init()`: a value of the type t is
+    if crate::parse::current() == Some(crate::lang::Lang::Swift)
+        && v.kind_str() == "call_expression"
+        && swift_init_call(v, src).is_some()
+    {
+        return swift_init_call(v, src);
+    }
+    // Swift `xs[0]`, `[Repo()]`, `[Repo]()`, `c ? a : b`: `path_of`'s reading
+    if crate::parse::current() == Some(crate::lang::Lang::Swift)
+        && (matches!(v.kind_str(), "array_literal" | "ternary_expression" | "if_statement")
+            || (v.kind_str() == "navigation_expression"
+                && v.by_field("suffix")
+                    .and_then(|s| s.by_field("suffix"))
+                    .is_some_and(|s| text(s, src) == "self"))
+            || swift_type_of(v, src).is_some()
+            || (v.kind_str() == "call_expression"
+                && (swift_subscript(v, src)
+                    || v.child(0).is_some_and(|c| c.kind_str() == "array_literal"))))
+    {
+        return path_of(v, src).filter(|p| p[0] != UNKNOWN);
+    }
     match v.kind_str() {
         // C# `new Repo[n]`: a collection whose elements are Repo.
         "array_creation_expression"
@@ -4214,6 +4385,19 @@ fn bound_by_pattern(n: Node, src: &[u8], anc: &[Node]) -> Vec<Bound> {
                 b.3 = range;
             }
         }
+        // Swift `catch { … }`: an implicit `error` of the type `Error`
+        // (The Swift Programming Language, "Error Handling")
+        "catch_block"
+            if crate::parse::current() == Some(crate::lang::Lang::Swift)
+                && n.by_field("error").is_none() =>
+        {
+            out.push((
+                "error".to_string(),
+                vec!["Error".to_string()],
+                true,
+                Some((n.start_byte(), n.end_byte())),
+            ));
+        }
         // Kotlin `catch (e: Fault) { … }`: the catch block
         "catch_block" if crate::parse::current() == Some(crate::lang::Lang::Kotlin) => {
             let ty = kids(n).into_iter().find(|c| c.kind_str() == "user_type");
@@ -4397,6 +4581,26 @@ fn bound_by_pattern(n: Node, src: &[u8], anc: &[Node]) -> Vec<Bound> {
                 }
             }
         }
+        // Swift `case .first(let r):`, `case let (a, b):`, `case let r as
+        // Repo:`: what each name of the entry's patterns holds, in the entry
+        "switch_entry" if crate::parse::current() == Some(crate::lang::Lang::Swift) => {
+            let subject = anc
+                .last()
+                .filter(|s| s.kind_str() == "switch_statement")
+                .and_then(|s| s.by_field("expr"))
+                .and_then(|v| held_path(v, src))
+                .filter(|p| p[0] != UNKNOWN);
+            if let Some(subject) = subject {
+                let range = Some((n.start_byte(), n.end_byte()));
+                for sp in kids(n).into_iter().filter(|c| c.kind_str() == "switch_pattern") {
+                    for p in kids(sp).into_iter().filter(|c| c.kind_str() == "pattern") {
+                        let mut found = Vec::new();
+                        swift_pattern_binds(p, subject.clone(), false, src, &mut found);
+                        out.extend(found.into_iter().map(|(a, b)| (a, b, false, range)));
+                    }
+                }
+            }
+        }
         // Swift: `bound_identifier`, `=`, then the value, once per binding
         "if_statement" | "guard_statement" => {
             let mut cursor = n.walk();
@@ -4405,6 +4609,61 @@ fn bound_by_pattern(n: Node, src: &[u8], anc: &[Node]) -> Vec<Bound> {
                 .enumerate()
                 .map(|(i, c)| (n.field_name_for_child(i as u32), c))
                 .collect();
+            // where the names are bound (TSPL 'If Statement', 'Guard
+            // Statement'): an `if`'s in its first block, a `guard`'s from
+            // the end of the statement to the end of the block around it
+            let range = if n.kind_str() == "guard_statement" {
+                anc.last().map(|b| (n.end_byte(), b.end_byte()))
+            } else {
+                let open = all.iter().position(|(_, c)| c.kind_str() == "{");
+                let close = open.and_then(|o| {
+                    all.iter().skip(o).position(|(_, c)| c.kind_str() == "}").map(|x| x + o)
+                });
+                open.zip(close).map(|(o, c)| (all[o].1.start_byte(), all[c].1.end_byte()))
+            };
+            // `if case .second(let item) = b`: the case's name, its
+            // patterns, then `=` and the value
+            if let Some(at) =
+                all.iter().position(|(f, c)| *f == Some("condition") && c.kind_str() == "case")
+            {
+                let eq = all.iter().skip(at).position(|(_, c)| c.kind_str() == "=").map(|e| e + at);
+                let value = eq
+                    .and_then(|e| all.get(e + 1))
+                    .and_then(|(_, v)| held_path(*v, src))
+                    .filter(|p| p[0] != UNKNOWN);
+                if let (Some(e), Some(value)) = (eq, value) {
+                    let between = &all[at + 1..e];
+                    let case = between
+                        .iter()
+                        .find(|(_, c)| c.kind_str() == "simple_identifier")
+                        .map(|(_, c)| text(*c, src));
+                    let subs: Vec<Node> = between
+                        .iter()
+                        .filter(|(_, c)| c.kind_str() == "pattern")
+                        .map(|(_, c)| *c)
+                        .collect();
+                    let binding =
+                        between.iter().any(|(_, c)| c.kind_str() == "value_binding_pattern");
+                    let mut found = Vec::new();
+                    match case {
+                        Some(case) => {
+                            for (i, sub) in subs.iter().enumerate() {
+                                let mut v = value.clone();
+                                v.push(case.clone());
+                                v.push(format!("[#{i}]"));
+                                swift_pattern_binds(*sub, v, binding, src, &mut found);
+                            }
+                        }
+                        None => {
+                            for sub in subs {
+                                swift_pattern_binds(sub, value.clone(), binding, src, &mut found);
+                            }
+                        }
+                    }
+                    out.extend(found.into_iter().map(|(a, b)| (a, b, false, range)));
+                }
+                return out;
+            }
             for (i, (field, c)) in all.iter().enumerate() {
                 if *field != Some("bound_identifier") {
                     continue;
@@ -4419,12 +4678,89 @@ fn bound_by_pattern(n: Node, src: &[u8], anc: &[Node]) -> Vec<Bound> {
                     continue;
                 }
                 path.push(OPENED.into());
-                out.push((name, path, false, None));
+                out.push((name, path, false, range));
             }
         }
         _ => {}
     }
     out
+}
+
+/// The types a Swift enumeration case carries (`case first(Repo)`, `case
+/// pair(a: Repo, b: Other)`), in order; nothing for a case written with
+/// others on one line (`case a(Int), b(Repo)`).
+fn swift_case_payload(n: Node, src: &[u8]) -> Vec<Vec<String>> {
+    let names = kids(n).into_iter().filter(|c| c.kind_str() == "simple_identifier").count();
+    let Some(params) = n.by_field("data_contents").filter(|_| names == 1) else {
+        return Vec::new();
+    };
+    let mut cursor = params.walk();
+    let types: Vec<Node> = params
+        .children(&mut cursor)
+        .enumerate()
+        .filter(|(i, _)| params.field_name_for_child(*i as u32) == Some("name"))
+        .map(|(_, c)| c)
+        .filter(|c| c.kind_str() != "simple_identifier")
+        .collect();
+    types.into_iter().map(|t| first_type(t, src).unwrap_or_default()).collect()
+}
+
+/// The names a Swift pattern binds and what each holds, `value` being the
+/// path of what the pattern matches (TSPL 'Patterns'): a case pattern's
+/// parts are the case's payload (`[value, case, [#i]]`), a tuple pattern's
+/// the tuple's parts, `let r as Repo` a Repo; `binding` is a `let` / `var`
+/// written around the pattern.
+fn swift_pattern_binds(
+    p: Node,
+    value: Vec<String>,
+    binding: bool,
+    src: &[u8],
+    out: &mut Vec<(String, Vec<String>)>,
+) {
+    if out.len() > 32 || value.len() > 24 {
+        return;
+    }
+    let ks = kids(p);
+    let binding = binding || ks.iter().any(|c| c.kind_str() == "value_binding_pattern");
+    // `let r as Repo`: what is bound is a Repo
+    let cast = p.by_field("name").filter(|t| t.kind_str() != "simple_identifier");
+    let value = match cast.and_then(|t| first_type(t, src)) {
+        Some(t) => t,
+        None => value,
+    };
+    if let Some(b) = p.by_field("bound_identifier") {
+        out.push((text(b, src), value));
+        return;
+    }
+    let subs: Vec<Node> = ks.iter().copied().filter(|c| c.kind_str() == "pattern").collect();
+    let case = ks.iter().find(|c| c.kind_str() == "simple_identifier").map(|c| text(*c, src));
+    match case {
+        // `.first(let r)`: the case's payload, part by part
+        Some(case) if !subs.is_empty() => {
+            for (i, sub) in subs.into_iter().enumerate() {
+                let mut v = value.clone();
+                v.push(case.clone());
+                v.push(format!("[#{i}]"));
+                swift_pattern_binds(sub, v, binding, src, out);
+            }
+        }
+        // a name under `let` (`case let .first(item)`'s `item`)
+        Some(name) if binding && cast.is_none() => out.push((name, value)),
+        // `(a, b)`: the tuple's parts; `let r as Repo`'s pattern
+        None if cast.is_some() => {
+            for sub in subs {
+                swift_pattern_binds(sub, value.clone(), binding, src, out);
+            }
+        }
+        None => {
+            for (i, sub) in subs.into_iter().enumerate() {
+                let mut v = value.clone();
+                v.push(format!("[#{i}]"));
+                swift_pattern_binds(sub, v, binding, src, out);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// The path of a value a pattern takes apart: what it constructs or calls
@@ -5348,6 +5684,29 @@ fn locals_of(n: Node, src: &[u8], in_params: bool) -> Vec<(String, Vec<String>, 
         }
         return out;
     }
+    // Swift `set { … }` / `set(v)`, `willSet` / `didSet`: `newValue` (or the
+    // name written) and `oldValue` have the property's type, names of the
+    // accessor only (The Swift Programming Language, "Properties")
+    if matches!(k, "computed_setter" | "willset_clause" | "didset_clause")
+        && crate::parse::current() == Some(crate::lang::Lang::Swift)
+    {
+        let property = std::iter::successors(n.parent(), |p| p.parent())
+            .take(3)
+            .find(|p| p.kind_str() == "property_declaration");
+        let ty = property
+            .and_then(|p| kids(p).into_iter().find(|c| c.kind_str() == "type_annotation"))
+            .and_then(|t| t.by_field("name").or_else(|| kids(t).into_iter().next()))
+            .and_then(|t| first_type(t, src))
+            .unwrap_or_default();
+        let written = kids(n).into_iter().find(|c| c.kind_str() == "simple_identifier");
+        let name = match (written, k) {
+            (Some(w), _) => text(w, src),
+            (None, "didset_clause") => "oldValue".to_string(),
+            (None, _) => "newValue".to_string(),
+        };
+        out.push((name, ty, true, false));
+        return out;
+    }
     match k {
         // `x = Foo()`, `self.x = Foo()`, `$x = new Foo`, `@x = Foo.new`
         "assignment" | "assignment_expression" => {
@@ -5515,6 +5874,51 @@ fn locals_of(n: Node, src: &[u8], in_params: bool) -> Vec<(String, Vec<String>, 
                 })
             {
                 return out;
+            }
+            // Swift `var a = Repo(), b = Other()`: each name with the type or
+            // value written after it
+            if k == "property_declaration"
+                && crate::parse::current() == Some(crate::lang::Lang::Swift)
+            {
+                let mut cursor = n.walk();
+                let names = n.children_by_field_name("name", &mut cursor).count();
+                if names > 1 {
+                    let field = n.parent().is_some_and(|p| p.kind_str() == "class_body");
+                    let mut cur: Option<SwiftDeclarator> = None;
+                    let flush =
+                        |c: Option<SwiftDeclarator>,
+                         out: &mut Vec<(String, Vec<String>, bool, bool)>| {
+                            if let Some((name, ty, value)) = c {
+                                match (ty, value) {
+                                    (Some(t), _) => out.push((name, t, true, field)),
+                                    (None, Some(v)) => out.push((name, v, false, field)),
+                                    (None, None) => out.push((name, Vec::new(), false, field)),
+                                }
+                            }
+                        };
+                    for i in 0..n.child_count() {
+                        let Some(c) = n.child(i) else { continue };
+                        match n.field_name_for_child(i) {
+                            Some("name") => {
+                                flush(cur.take(), &mut out);
+                                cur = bound_name(c, src).map(|x| (x, None, None));
+                            }
+                            Some("value") => {
+                                if let Some(cur) = cur.as_mut() {
+                                    cur.2 = value_type(c, src);
+                                }
+                            }
+                            _ if c.kind_str() == "type_annotation" => {
+                                if let Some(cur) = cur.as_mut() {
+                                    cur.1 = first_type(c, src);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    flush(cur.take(), &mut out);
+                    return out;
+                }
             }
             // a field only when declared in a type's body (Swift / Kotlin use
             // property_declaration for locals too)
@@ -6423,6 +6827,11 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             if matches!(n.kind_str(), "object_creation_expression" | "object_literal") {
                 facts.defs[di].anonymous = true;
             }
+            // Swift `case first(Repo)`: the types of what the case carries,
+            // in order (what `case .first(let r)` takes apart)
+            if n.kind_str() == "enum_entry" {
+                facts.defs[di].rets = swift_case_payload(n, src);
+            }
             if facts.defs[di].kind.is_class_like() {
                 let name = facts.defs[di].name.clone();
                 facts.defs[di].self_params = self_params(n, src, &name);
@@ -7232,6 +7641,19 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 push(&mut refs, n, RefKind::Type, p, ctx, None);
             }
         }
+        // Swift `case is Repo:`: the type tested
+        if facts.lang == Some(crate::lang::Lang::Swift)
+            && n.kind_str() == "pattern"
+            && n.child(0).is_some_and(|c| c.kind_str() == "is")
+        {
+            if let Some(t) = n.by_field("name") {
+                let mut types = Vec::new();
+                types_in(t, src, "cast", &mut types);
+                for (p, ctx) in types {
+                    push(&mut refs, n, RefKind::Type, p, ctx, None);
+                }
+            }
+        }
         // what a type alias is written with (TypeScript's has its own rule
         // above), and what a `where` clause bounds a type parameter by
         if matches!(
@@ -7701,6 +8123,19 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     }
                 }
             }
+            // Swift `{ [repo = Other()] in … }`: a capture with a value is a
+            // name of the closure, of its value's type
+            if facts.lang == Some(crate::lang::Lang::Swift) && n.kind_str() == "lambda_literal" {
+                let items = n.by_field("captures").into_iter().flat_map(kids);
+                for item in items.filter(|c| c.kind_str() == "capture_list_item") {
+                    if let (Some(name), Some(value)) =
+                        (item.by_field("name"), item.by_field("value"))
+                    {
+                        let ty = value_type(value, src).unwrap_or_default();
+                        params.push((text(name, src), ty, false));
+                    }
+                }
+            }
             // (C#: a single `_` is a parameter; two or more are discards)
             let sole_discard = facts.lang == Some(crate::lang::Lang::CSharp) && params.len() == 1;
             params.retain(|(name, ..)| name != "_" || sole_discard);
@@ -8046,6 +8481,39 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 {
                     path.push(format!("operator{op}"));
                     push(&mut refs, n, RefKind::Call, path, "operator", None);
+                }
+            }
+        }
+        // Swift: an operator is a static method of its operand's type named
+        // by it (`static func + (a: Money, b: Money)`, `static prefix func
+        // +++`; "Advanced Operators"); context `operator`, kept only where it
+        // resolves to one
+        if facts.lang == Some(crate::lang::Lang::Swift) {
+            let op = match n.kind_str() {
+                "infix_expression"
+                | "additive_expression"
+                | "multiplicative_expression"
+                | "equality_expression"
+                | "comparison_expression" => {
+                    n.by_field("op").zip(n.by_field("lhs")).map(|(o, l)| (text(o, src), l, 2))
+                }
+                "prefix_expression" => n
+                    .by_field("operation")
+                    .filter(|o| matches!(o.kind_str(), "custom_operator" | "-" | "!" | "~"))
+                    .zip(n.by_field("target"))
+                    .map(|(o, t)| (text(o, src), t, 1)),
+                _ => None,
+            };
+            if let Some((op, operand, args)) = op {
+                if let Some(mut path) =
+                    path_of(operand, src).filter(|p| !p.iter().any(|s| s == UNKNOWN))
+                {
+                    path.push(op);
+                    let at = refs.len();
+                    push(&mut refs, n, RefKind::Call, path, "operator", None);
+                    if let Some(r) = refs.get_mut(at) {
+                        r.args = Some(args);
+                    }
                 }
             }
         }
@@ -13670,8 +14138,12 @@ fn loop_vars(n: Node, src: &[u8]) -> Option<Vec<(String, Vec<String>)>> {
                 .iter()
                 .filter(|c| matches!(c.kind_str(), "identifier" | "simple_identifier"))
                 .collect();
+            // (Swift `for case let item? in xs`: `let` and one name)
+            let swift_let = ks.len() == 2
+                && ks.iter().any(|c| c.kind_str() == "value_binding_pattern")
+                && crate::parse::current() == Some(crate::lang::Lang::Swift);
             match ids.as_slice() {
-                [one] if ks.len() == 1 || var.kind_str() == "variable_declaration" => {
+                [one] if ks.len() == 1 || var.kind_str() == "variable_declaration" || swift_let => {
                     bound_name(**one, src)?
                 }
                 _ => return None,
@@ -13684,6 +14156,12 @@ fn loop_vars(n: Node, src: &[u8]) -> Option<Vec<(String, Vec<String>)>> {
     }
     let mut path = path_of(iterable, src).filter(|p| p[0] != UNKNOWN)?;
     path.push(ITERATED.into());
+    // Swift `for case let item? in xs`: the element opened
+    if crate::parse::current() == Some(crate::lang::Lang::Swift)
+        && text(var, src).trim_end().ends_with('?')
+    {
+        path.push(OPENED.into());
+    }
     Some(vec![(name, path)])
 }
 
@@ -14287,7 +14765,13 @@ fn add_extras(
                 }
                 None
             })
-            .flatten();
+            .flatten()
+            // (a Swift extension's property is its type's, as its methods are)
+            .or_else(|| {
+                parent
+                    .filter(|p| defs[*p].kind == crate::facts::DefKind::Extension)
+                    .map(|p| defs[p].name.clone())
+            });
         let qualname = match (&owner, parent) {
             (Some(owner), _) => format!("{owner}.{name}"),
             (None, Some(p)) => format!("{}.{name}", defs[p].qualname),
@@ -14478,4 +14962,49 @@ fn kotlin_top_accessor(node: Node) -> Option<Node> {
         at = n.next_named_sibling();
     }
     last
+}
+
+/// A Swift declarator of `var a = Repo(), b = Other()`: its name, its
+/// written type and its value's.
+type SwiftDeclarator = (String, Option<Vec<String>>, Option<Vec<String>>);
+
+/// Swift `xs[0]`: a call whose argument list is written in brackets.
+pub fn swift_subscript(n: Node, src: &[u8]) -> bool {
+    kids(n)
+        .into_iter()
+        .find(|c| c.kind_str() == "call_suffix")
+        .and_then(|s| kids(s).into_iter().find(|c| c.kind_str() == "value_arguments"))
+        .is_some_and(|a| src.get(a.start_byte()) == Some(&b'['))
+}
+
+/// Swift `type(of: x)`: x.
+fn swift_type_of<'t>(n: Node<'t>, src: &[u8]) -> Option<Node<'t>> {
+    if n.kind_str() != "call_expression" {
+        return None;
+    }
+    let ks = kids(n);
+    ks.first().filter(|f| f.kind_str() == "simple_identifier" && text(**f, src) == "type")?;
+    let args = ks
+        .iter()
+        .find(|c| c.kind_str() == "call_suffix")
+        .and_then(|s| kids(*s).into_iter().find(|c| c.kind_str() == "value_arguments"))?;
+    let all = kids(args);
+    let [arg] = all.as_slice() else { return None };
+    let label = arg.by_field("name").map(|l| text(l, src));
+    (label.as_deref() == Some("of")).then(|| arg.by_field("value")).flatten()
+}
+
+/// Swift `t.init()`, `Repo.init(size: 1)`: a construction of what `init` is
+/// asked of, as the path `t`, `()`.
+fn swift_init_call(n: Node, src: &[u8]) -> Option<Vec<String>> {
+    if n.kind_str() != "call_expression" || swift_subscript(n, src) {
+        return None;
+    }
+    let (_, mut p) = callee(n, src)?;
+    if p.len() < 2 || p.last().is_none_or(|s| s != "init") {
+        return None;
+    }
+    p.pop();
+    p.push(UNKNOWN.into());
+    Some(p)
 }
