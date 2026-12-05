@@ -24,6 +24,12 @@ Run:
   python benchmarks/polyglot.py --root /tmp/polyglot --only go,rust --tools routes,fetch
   python benchmarks/polyglot.py --root /tmp/polyglot --baseline benchmarks/results-polyglot.json
   python benchmarks/polyglot.py --root /tmp/polyglot --set 2      # only the second 14 repositories
+  python benchmarks/polyglot.py --root /tmp/polyglot --rebuild    # build every graph again first
+
+A graph is built when it is missing or another version of the engine built it.
+Until release C the audit also ran on the graphs `graphify update .` built;
+graphlore no longer reads those, and `--engine` has the one choice `native`.
+`--baseline` compares the repositories both runs hold and names the others.
 
 The read-only battery runs against the clone itself and is checked to leave
 graph.json and the working tree untouched. Everything that writes (edits for
@@ -284,8 +290,15 @@ def _reset(project_dir: Path) -> None:
     s._TS_PARSERS.clear()
 
 
+NATIVE_OUT = "graphlore-native"
+# Kept out of `git status` in each clone: the audit's own graphs, a graph
+# graphlore_build writes, and graphify's, which verify_graphify.py and
+# compare_engines.py read from REPO/graphify-out/ when one is put there.
+EXCLUDED = ("graphify-out/", "graphlore-out/", f"{NATIVE_OUT}/")
+
+
 def setup(root: Path, repos: list[dict[str, Any]]) -> None:
-    """Fetch each pinned commit. `build_native` builds the graphs."""
+    """Fetch each pinned commit; `build_native` builds the graphs."""
     root.mkdir(parents=True, exist_ok=True)
     for repo in repos:
         d = root / repo["key"]
@@ -296,10 +309,11 @@ def setup(root: Path, repos: list[dict[str, Any]]) -> None:
             _git(d, "fetch", "-q", "--depth", "1", "origin", repo["sha"])
             _git(d, "checkout", "-q", "FETCH_HEAD")
         exclude = d / ".git" / "info" / "exclude"
-        ignored = exclude.read_text(encoding="utf-8") if exclude.exists() else ""
-        if "graphlore-out/" not in ignored:
+        have = exclude.read_text(encoding="utf-8").splitlines() if exclude.exists() else []
+        missing = [line for line in EXCLUDED if line not in have]
+        if missing:
             with exclude.open("a", encoding="utf-8") as fh:
-                fh.write("graphlore-out/\n")
+                fh.write("".join(f"{line}\n" for line in missing))
         print(f"fetched {repo['key']}")
 
 
@@ -1393,9 +1407,6 @@ def check_extension_tables(a: Audit) -> dict[str, dict[str, bool]]:
     return matrix
 
 
-NATIVE_OUT = "graphlore-native"
-
-
 def build_native(root: Path, repos: list[dict[str, Any]], rebuild: bool) -> None:
     """Build each repo's graph with the native engine into graphlore-native/ and
     point the audit (and the build check inside it) at the native engine."""
@@ -1498,7 +1509,15 @@ def render(a: Audit, baseline: dict[str, Any] | None) -> None:
     grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for f in a.findings.values():
         grouped[f["id"]].append(f)
-    old = {(f["id"], f["repo"], f["tool"], f["lang"]) for f in (baseline or {}).get("findings", [])}
+    # A finding is new or gone only in a repository both runs hold: a run of
+    # one repository says nothing about the others' rows in the baseline, and a
+    # repository the baseline never saw has no finding that is new to it.
+    ran = set(a.matrix)
+    held = {r["key"] for r in (baseline or {}).get("repos", [])} \
+        or set((baseline or {}).get("matrix", {}))
+    shared = (ran & held) | {"(static)"}
+    old = {(f["id"], f["repo"], f["tool"], f["lang"])
+           for f in (baseline or {}).get("findings", []) if f["repo"] in shared}
     print("\n=== findings ===")
     for fid, rows in sorted(grouped.items(),
                             key=lambda kv: (SEVERITY_RANK[kv[1][0]["severity"]], kv[0])):
@@ -1506,15 +1525,25 @@ def render(a: Audit, baseline: dict[str, Any] | None) -> None:
         total = sum(r["count"] for r in rows)
         print(f"\n[{first['severity']}/{first['kind']}] {fid}: {first['summary']}  (x{total})")
         for r in sorted(rows, key=lambda r: -r["count"])[:8]:
-            new = "" if baseline is None or (r["id"], r["repo"], r["tool"], r["lang"]) in old \
-                else "  NEW"
+            new = "  NEW" if baseline is not None and r["repo"] in shared \
+                and (r["id"], r["repo"], r["tool"], r["lang"]) not in old else ""
             where = "/".join(x for x in (r["repo"], r["tool"], r["lang"]) if x)
             shown = json.dumps(r["samples"][:2], default=str)[:230]
             print(f"   {where}: x{r['count']}{new}  {shown}")
     if baseline is not None:
-        now = set(a.findings)
+        now = {key for key in a.findings if key[1] in shared}
         fixed = sorted(old - now)
-        print(f"\n=== against the baseline: {len(now - old)} new, {len(fixed)} gone ===")
+        both = len(ran & held)
+        print(f"\n=== against the baseline ({both} repositor{'y' if both == 1 else 'ies'} "
+              f"in both): {len(now - old)} new, {len(fixed)} gone ===")
+        engine = baseline.get("engine", "native")
+        if engine != "native":
+            print(f"   the baseline was measured on {engine}'s graphs and this run on the "
+                  "native engine's: new and gone compare two different graphs")
+        for what, keys in (("not in the baseline", ran - held),
+                           ("in the baseline, not audited here", held - ran)):
+            if keys:
+                print(f"   {what} ({len(keys)}): {', '.join(sorted(keys))}")
         for key in fixed[:40]:
             print("   gone:", "/".join(x for x in key if x))
 
@@ -1534,14 +1563,15 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--keep-sandbox", action="store_true")
     parser.add_argument("--json", metavar="PATH", default=None)
     parser.add_argument("--baseline", metavar="PATH", default=None,
-                        help="an earlier --json result: mark findings new or gone")
+                        help="an earlier --json result: mark findings new or gone, in the "
+                             "repositories both runs hold")
     parser.add_argument("--engine", choices=("native",), default="native",
-                        help="the native engine, the only extractor (kept so the "
-                             "commands written before graphify went still run): its "
-                             "graphs are in graphlore-native/, built when missing, "
-                             "built by another engine version, or with --rebuild")
+                        help="the engine whose graphs are audited: graphlore's native one, "
+                             "the only one since graphify's graphs are no longer read "
+                             "(graphlore-native/, built when missing, built by another "
+                             "engine version, or with --rebuild)")
     parser.add_argument("--rebuild", action="store_true",
-                        help="rebuild every native graph first")
+                        help="build every graph again first")
     opts = parser.parse_args(argv)
 
     only = {x for x in opts.only.split(",") if x}

@@ -162,9 +162,9 @@ def _parser() -> argparse.ArgumentParser:
                    help="in a workspace of several repositories, the one whose range it is")
     r.add_argument("--format", default="markdown", choices=("markdown", "json"))
     r.add_argument("--fail-on", default="",
-                   help="comma-separated gates that exit 1: cycle (a runtime import cycle "
-                        "introduced), layer (a layer rule broken on a changed line), untested "
-                        "(a changed definition no test reaches)")
+                   help="comma-separated gates that exit 1: cycle (a runtime import loop "
+                        "closed on a changed line), layer (a layer rule broken on a changed "
+                        "line), untested (a changed definition no test reaches)")
     r.add_argument("--hops", type=int, default=3, help="how far dependents are followed")
     r.add_argument("--no-build", action="store_true",
                    help="refuse instead of building the graph when it is not at the head commit")
