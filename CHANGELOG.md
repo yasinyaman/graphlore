@@ -7,6 +7,320 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **`docs/open-cases.md`**: every open conformance case (538 of 3533), by
+  language and theme, with the edges each one misses or writes wrongly and a
+  plan per theme; `benchmarks/open_cases.py` writes it from a
+  `conformance.py --json` run.
+- **C routes and requests** (native engine and `routes.py`): in a file that
+  includes the framework's header, CivetWeb's `mg_set_request_handler(ctx,
+  "/x", handler, data)`, Ulfius's `ulfius_add_endpoint_by_val(&i, "GET",
+  prefix, "/x/:id", 0, &cb, data)`, Mongoose's `mg_http_match_uri(hm,
+  "/x")` / `mg_match(hm->uri, mg_str("/x"), NULL)` (the function testing the
+  URI is the handler) and `mg_register_http_endpoint`, and libonion's
+  `onion_url_add(urls, "x", handler)` are routes; a path or prefix written as
+  a macro `#define`d to a string is that string. On a native graph libcurl's
+  `curl_easy_setopt(h, CURLOPT_URL, "http://…")` is a request, its method
+  from the other options the function sets on the handle (`CURLOPT_POST`,
+  `CURLOPT_CUSTOMREQUEST`, …), linked to the routes. `graphlore_routes` no
+  longer counts `.c` / `.h` files in `not_read`.
+- **C++ data models** (native engine): ODB's `#pragma db object
+  table("people")` names the table of the class under it (`#pragma db
+  object` alone: the class's own name), and sqlite_orm's `make_table("users",
+  make_column("id", &User::id), …)` makes `User` the table `users`. In a file
+  that includes sqlite_orm or ODB (or a header of the project that does),
+  `storage.get_all<User>()`, `db->load<person>(id)` read the model's table
+  and `storage.insert(u)`, `db->persist(p)` write it. A C++ call written with
+  template arguments (`s.get_all<User>()`) is now a call of its name.
+- **C's rules read section by section** (`benchmarks/conformance.py`,
+  `rule_inventory.py`): C's clauses on scopes, linkage, name spaces, tags,
+  members and initialization, read through clang's Sema for C and the C++
+  draft's Annex C (58 cases, each one gcc compiles; 120 rules over 44
+  sections, every one read). The engine holds 69 of the 75 C cases.
+- **C enumerators, linkage, tags and initializer slots** (native engine): an
+  enumerator is a constant of the file scope (an `enum_member` node, read
+  where it is named, also in a `case` label and the enum of a struct
+  member), and a struct, union or enum declared inside another is a tag of
+  the file. A `static` function or variable is a name of its file only: an
+  outside prototype or `extern` declaration is never its definition, and
+  `int f(int);` written in a function declares the file's `f`. A tag is no
+  value (`table[0]` beside a block's `struct table` reads the array).
+  `.ops.read = f`, an array of structs `{ { f }, { g } }` and a compound
+  literal `(struct ops){ .read = f }` fill their slots; `items[i].v` and
+  `((struct item *)p)->v` read the member of the element or cast type;
+  `(*f)(x)` calls `f`, and `&f`, `fp = f` take it as a value
+  (`indirect_call`).
+- **C++, Ruby and PHP rules read section by section**
+  (`benchmarks/conformance.py`, `rule_inventory.py`): the C++ working draft
+  and clang's Sema (283 cases, each one g++ compiles), Ruby's syntax
+  documentation and interpreter (112 cases, each one `ruby -c` accepts and
+  Ruby loads) and the PHP specification with php-src's compiler and tests
+  (165 cases, each one `php -l` accepts); every section of the three read.
+  The engine holds 103, 47 and 106 of them; the rest are open cases.
+- **Scala imports by scope, selector and value** (native engine): an import
+  in a block or a template body is in force from its clause to the end of
+  what holds it, and one at the top of a file after a definition from its
+  clause on, so an inner import shadows an outer one and a use before an
+  import does not see it. `import p.{X as Y, *}` and `import p.{X as _, *}`
+  leave X out of the wildcard, a wildcard brings no private member,
+  `import p.given` binds no name, `import p.X as Y` renames the class and
+  its companion object, `import p as q` names the package, `import r.*`
+  of a value brings the members of its type, the qualifier of an import
+  resolves through earlier imports, and `_root_.p` is the top-level
+  package. A private top-level definition is its package's; a base's
+  private member is not inherited; a method that takes nothing, named
+  alone, is a call of it.
+- **Scala's rules read section by section** (`benchmarks/conformance.py`,
+  `rule_inventory.py`): the Scala 3 specification and reference and the
+  typer, every section read; a sweep added 241 cases, each one scalac 3.3.6
+  compiles and binds as the case says. The engine holds 72 of them; the
+  others (nested imports, `export`, givens and extensions, extractors,
+  assignment desugaring, path-dependent types) are open cases.
+- **A JavaScript local taken from a member is that member** (native
+  engine): `const { make } = Repo; make()` and `const m = Repo.make; m()`
+  call `Repo.make`.
+- **JavaScript's rules read section by section** (`benchmarks/conformance.py`,
+  `rule_inventory.py`, `rule_sources.py`): the ECMAScript specification
+  (`tc39/ecma262` by section id) and Node's module documentation and loader,
+  every section read; a sweep added 165 cases, each one Node accepts
+  (`node --check`). Cases that state what Node alone does and bundlers do
+  not (a CommonJS path without its extension, an ES module path without its
+  extension or to a directory) are rules the engine does not follow, with
+  the reason.
+- **JavaScript's module resolution, scopes and members** (native engine):
+  package.json `exports` and `imports` are resolved as Node resolves them
+  (conditions in the order written, `require` or `import` by how the module
+  is loaded, `null` targets, the longest pattern, an exact key before any
+  pattern), and a package with `exports` is reached only through them. A
+  `catch` parameter and the names of a pattern parameter hide outer names
+  where they are in force; a function declared in the body replaces a
+  parameter of its name; in a module a function, `let` or `const` declared
+  in a block is the block's, while a `var` (also in a `for` head) is the
+  function's. A file whose only module syntax is `export function` is a
+  module, so its unexported functions are no names of other files.
+  `o.#secret()` is the private method of the class around it, a private
+  method overrides nothing, and `this.find()` beside a `static find()` is the
+  instance method. `this.find = function () { … }` in a constructor makes
+  `r.find()` a call of that function; `{ helper }` and `{ cb = fallback }`
+  are uses of `helper` and `fallback`, and `api.helper()` on `const api = {
+  helper }` calls `helper`.
+- **Swift's rules read section by section** (`benchmarks/conformance.py`,
+  `rule_inventory.py`, `rule_sources.py`): The Swift Programming Language
+  (the Language Reference by its headings and the Language Guide by page,
+  fetched from `swiftlang/swift-book`) and the compiler's lookup, 210
+  sections, every one read; a sweep added 201 cases, each type-checked by
+  swiftc 6.1 (`verify_cases.py` gives swiftc a language mode it takes), and
+  the inventory has 337 rules. The engine holds 145 of the new cases; the
+  other 56 are open defects (`callAsFunction`, property wrappers, tuple
+  labels, nested collections, generic `where` bounds and associated types),
+  listed in `docs/resolution-rules.md`.
+- **Swift's scopes, accessors, subscripts and operators** (native engine):
+  a setter's `newValue` (or the name it writes), `willSet`'s and `didSet`'s
+  `oldValue` and a bare `catch`'s `error` (an `Error`) are typed names of
+  their block; `if let` / `guard let` bind for the branch or the rest of the
+  block, `case let` patterns (`if case`, `switch`, `for case let x?`) bind
+  an enum case's payload, a tuple's parts or the opened value, a local of a
+  block ends with it, a capture list's `[r = Other()]` is the closure's, and
+  `var a = Repo(), b = Other()` types each name. `g[0]` calls the
+  `subscript` of g's type and is what it returns (`xs[0]`, `d["k"]` an
+  element); `c ? a : b`, `if c { a } else { b }`, `[Repo()]`, `[Repo]()`,
+  `o!` of an `Optional<Repo>`, `r.self`, `type(of: r)` and `t.init()` are
+  values of the type they give; `a + b`, `a +++ b`, `+++a` call the
+  operator method of a's type; `f(&x)` writes x; `Repo.self` references
+  Repo; `v: A & B` has B's members where A lacks them; a protocol's `var
+  name: T { get }` is a property of it, and an extension's computed property
+  a member of its type (`Meters.km`). A call misparsed around an operator
+  (`n + repo.find()`) is the call on the right.
+- **Kotlin's sections for a sweep** (`rule_inventory.py`): the Kotlin
+  specification by its headings and the K2 resolver's files, with the
+  reasons of those that bind no name; C#'s inventory reads every one of its
+  190 sections.
+- **Kotlin's rules read section by section** (`benchmarks/conformance.py`,
+  `rule_inventory.py`): a sweep of the specification and the K2 resolver
+  added 313 cases, each compiled by kotlinc 2.2; the inventory has 497 rules
+  and every one of the 219 sections is read. The engine holds 126 of the new
+  cases; the other 187 are open defects (operator conventions, smart casts,
+  labeled `this`, constructor and delegation scopes, overloads by literal
+  kind and lambda arity), listed in `docs/resolution-rules.md`.
+- **Kotlin's operator conventions and smart casts** (native engine): `a <
+  b`, `==`, `in`, `..`, `++`, `-a`, `!a`, `a[i] = v`, `a += b`
+  (`plusAssign`, else `plus`), `for (x in c)` (`iterator`, `hasNext`,
+  `next`), destructuring (`componentN`) and a delegated property (`getValue`,
+  `setValue`) are calls of the operator function of the operand's type; a
+  name `is` checks (`if`, `when`, `&&`, `!is` with an early return), a
+  statement `x as T` and an assignment `x = T()` give it that type where the
+  check holds. A top-level `var total = Money(0)` is a `Money`, and so is a
+  local `val m = Money(0)`. Calling a value, an object, `this` or a call's
+  result calls its type's `invoke`; `this@Outer`, `this@ext`, `this@run` /
+  a labelled lambda's `this@l` and `super@Outer` name the class, the
+  extension's receiver or the lambda's receiver they label. Inside an
+  extension function or property a bare name is a member of its receiver
+  type first, and in a class an extension written for the class comes
+  before a top-level function of the name (a top-level property's `get()`,
+  which the grammar writes after it, is the property's own). A class
+  header's values (a parameter's default, a superclass constructor's
+  arguments, a delegation expression) are read outside the instance, and a
+  constructor parameter written without `val` / `var` is a name of the
+  header, the property initializers and `init` only, not of the methods.
+  `if`, `when` and `try` used as a value are what their branches give (the
+  branches' common supertype when they differ), `a ?: b` what `a` holds,
+  `x.let { … }` what its lambda gives, `x.also` / `apply` / `takeIf` x, and
+  a `catch (e: T)` parameter a T. A `for` loop's variable is what the
+  iterated type's `iterator()` / `next()` gives (`E.entries` is a list of
+  E), `val (a, b) = p` takes a data class's properties by position, and a
+  local `val` names the local only after its declaration: a use before it,
+  or in its own initializer (`val base = base + 1`), is the outer name. A
+  lambda's parameters, `it` included, are those of the function type it is
+  given as (a declaration's, or the parameter of the function it is passed
+  to), one taken apart (`{ (a, b) -> }`, `for ((a, b) in xs)`) calls its
+  type's `componentN`, and `it` in a nested lambda is the inner one's. A
+  setter's parameter and `field` are the property's type and hide the
+  names around (the accessors written after a class's property are its
+  own), a property with no type is its getter's result or its delegate's
+  `getValue`'s, a `vararg` parameter is an array of its type, an anonymous
+  function's parameters are its own, and `r.label` reads the extension
+  property written for r's type. A base's `private` member is not
+  inherited, a nested (not `inner`) class and a companion see no instance
+  member of the class around, a member comes before the companion's of its
+  name, a `private` top-level declaration is its file's, a local function is
+  no name before it is declared and the innermost one comes first, and
+  `when (val r = …)` declares r for the `when` only. An import by name
+  (an alias too) comes before the package's declarations and an `as`
+  import hides the original name; a companion is reached by its name
+  (`Repo.Factory.make()`, `Repo.Companion`, `import lib.Repo.Companion.make`);
+  a `typealias` called or written as a base is the class it names; a fully
+  qualified nested class constructed (`lib.Outer.Inner().find()`) gives its
+  members; and of a class and a function of one name the arguments pick.
+  A value of a type parameter has the members of every bound (`where T :
+  A, T : B`), a literal rules out an overload whose type parameter's bound
+  cannot take it, `constructor() : super(…)` / `: this(…)` calls the
+  constructor its arguments fit, and an enum entry with arguments calls its
+  enum's. Overloads: an integer literal is an `Int` before a `Short`,
+  `Byte` or `Long` and a signed type before an unsigned one, `1.5` a
+  `Double` (a literal has no implicit conversion), a non-generic candidate
+  beats a generic one, `b.get<Int>(…)` takes the generic one, a lambda fits
+  a function type of as many parameters, a member the arguments rule out
+  (`w("x")`, `w(b = 1)`) gives way to the scope further out, a member not
+  declared `operator` / `infix` gives way to such an extension, and a
+  reference passed to a call (`bar(::foo)`) is the overload the parameter's
+  function type takes. `o::find` as a file's last expression is a
+  reference. Smart casts also follow two positive checks of one name joined
+  by `&&` (`x is A && x is B`: both types' members), a `require` / `check` /
+  `assert` contract, and a branch that ends in a call that cannot return
+  (`error`, `TODO`, a function of the file declared `: Nothing`), and so
+  does `this is Circle` (a bare call is then Circle's) and a stable `val`
+  property (`h.item is Repo`: `h.item.find()` is Repo's; never a `var`).
+  A property read beside a function of its name (`r.name`) is the
+  property, a call of a name whose property cannot be called (`val size:
+  Int`) is the function, here or in a base; a call in a parameter's default
+  value is no parameter; a property's written type is its type, never its
+  value's (`val x: Any = Repo()`); `a[i]++` also calls `a.set`; and
+  `n?.items[0] = 1` reaches `set` through a property the initializer
+  constructs. An annotation written as an annotation's argument (`@Uses(
+  Inner(1))`) is named, not constructed; a property's annotations (`@Tag
+  val item`, `@get:Tag`) are read and are the property's use; a write to a
+  delegated `var` calls the delegate's `setValue` (a read its `getValue`);
+  a bare `hashCode()` / `toString()` / `equals(…)` in a class is `Any`'s,
+  never a top-level function of the name; and calling a property of
+  function type (`b.f()`) reads it, before an extension of the name.
+  Extensions are chosen by receiver: a class named is its companion
+  (`Maker.build()` calls the extension written for `Maker.Companion`, never
+  `Maker`'s), a local of extension-function type comes before an extension
+  of its name, a literal receiver is its type (`"x".tag()` is `String`'s
+  before `Any`'s; `with(2.0) { label }` the `Double` extension property's),
+  and an extension property is no redeclaration of a top-level property of
+  its name. Type arguments are inferred from the arguments: `listOf(Repo())`
+  and `buildList { add(Repo()) }` hold `Repo`s, `id(Repo())` is a `Repo`,
+  and a lambda passed to a project function takes its parameter's types. An
+  object literal is a class: `object : Base() { … }` is named `Base` as
+  `object : Listener { … }` was (the span rule, `spans.py` and the engine
+  alike), `object { … }` is named `Any`, and their members come before the
+  class around (`this.go()` is the object's). `fun Item.(): Int { … }` sees
+  an `Item` as `this`, and `with(x) { y.foo() }` calls the member extension
+  `Y.foo` X declares. All 368 Kotlin cases hold.
+- **TypeScript's rules read section by section** (`benchmarks/conformance.py`,
+  `rule_inventory.py`): a sweep of the compiler's Go port (its name
+  resolver, binder, checker and module resolver) and the handbook added 174
+  cases, each compiled by tsc and checked against scip-typescript's
+  bindings, which `verify_cases.py --binding` now asks for TypeScript; the
+  inventory has 400 rules and every one of the 310 sections is read. The
+  engine holds 87 of the new cases; the other 87 are open
+  (`docs/resolution-rules.md`).
+- **Python's rules read section by section** (`benchmarks/conformance.py`,
+  `rule_inventory.py`): a sweep of the Language Reference, CPython's
+  `symtable.c` and importlib added 125 cases, each compiled, imported and
+  checked against scip-python's bindings (CPython's answer where the two
+  differ); the inventory has 278 rules and every one of the 148 sections is
+  read. The engine holds 60 of the new cases; the other 65 are open
+  (`docs/resolution-rules.md`).
+- **Java's rules read section by section** (`benchmarks/conformance.py`,
+  `rule_inventory.py`): a sweep of the JLS and javac's binder added 180 cases,
+  each compiled and checked against javac's bindings; the inventory has 391
+  rules and every section of the sources is read. The engine holds 111 of
+  the new cases; the other 69 are open (`docs/resolution-rules.md`).
+- **`verify_cases.py --binding` answers for Java**: javac's own tree API
+  (`benchmarks/oracle_java/JavaBinder.java`, run as a single-file program)
+  attributes a case's project and prints what each name, construction and
+  method reference is bound to; all 79 Java cases agree with it. Java's
+  sections (the JLS by its two-level sections, javac's `Resolve`, `Attr`,
+  `TypeEnter`, `MemberEnter`) are in `rule_inventory.py` for a sweep, with
+  the reasons of the 50 that bind no name.
+- **C++ routes and requests** (native engine and `routes.py`): in a file
+  that includes the framework's header, cpp-httplib's `svr.Get("/users/:id",
+  handler)` (`Post`, `Put`, `Patch`, `Delete`, `Options`) on a receiver
+  declared a `Server` (or handed a lambda by one the file does not declare),
+  Crow's `CROW_ROUTE(app, "/x")(handler)` with `.methods("POST"_method)`, and
+  Drogon's `app().registerHandler("/x", handler, {Get, Post})` are routes. On
+  a native graph a cpp-httplib `Client`'s `cli.Get("/x")` (its constructor's
+  URL the base) and cpr's `cpr::Get(cpr::Url{"http://…"})` are requests
+  linked to the routes. `graphlore_routes` no longer counts `.cc` / `.cpp` /
+  `.cxx` / `.hpp` / `.hxx` files in `not_read`.
+- **ORM tables in Go, Rust, Swift and Scala** (native engine): a data
+  model's table is read and written through its ORM, as Django, Rails,
+  Laravel, JPA, EF and Mongoose models already were. GORM, in a file that
+  imports it: the model passed to `db.Create(&u)` / `db.Find(&users)` / `First`
+  / `Delete` / `Save`, or to the `Model(&User{})` of a chain, names the
+  table its `TableName()` returns, else GORM's snake-case plural
+  (`UserProfile` → `user_profiles`). Diesel: a chain that starts at
+  `users::table` (or at `posts` under `use …::posts::dsl::*`) read by
+  `load` / `first` / `get_result(s)`, and `diesel::insert_into` / `update` /
+  `delete` writes. Fluent's `static let schema = "todos"`, GRDB's
+  `databaseTableName` or a GRDB record's own name, read by `query(on:)…all()`
+  / `fetchAll` and written by `save` / `insert` / `delete`. Slick's
+  `Table[User](tag, "users")`, read and written through a `TableQuery` of it
+  (`users.result`, `users.filter(…)`, `users += u`, `insertOrUpdate`).
+- **SeaORM and Quill tables** (native engine): a SeaORM entity module's
+  `#[sea_orm(table_name = "cake")] struct Model` names its table, read by
+  `cake::Entity::find()` / `Cake::find()` (under `use …::cake::Entity as
+  Cake`) and written by `insert` / `update` / `delete(_by_id)`. Quill's
+  `query[Person]` is the class's table and `querySchema[Person]("people")`
+  the one written, written when the chain inserts, updates or deletes.
+- **C++ file streams are file resources** (native engine): the file a
+  `std::ifstream in("config.txt")` / `std::ofstream` / `std::fstream`
+  declaration opens, and a temporary `std::ofstream("x")`, are reads or
+  writes of that file (an `fstream` writes with an `out` or `app` mode), as
+  `fopen` already was.
+- **cask and http4s routes** (Scala, native engine and `routes.py`):
+  `@cask.get("/hello/:name")` / `@cask.route("/x", methods = Seq("get",
+  "post"))` on a method, and in a file that imports http4s `case GET -> Root
+  / "users" / IntVar(id) =>` (a name or an extractor is a path parameter;
+  the handler is the project function the case calls). On a native graph
+  requests-scala's `requests.get(url)` is a request linked to the routes.
+  `graphlore_routes` no longer counts `.scala` files in `not_read`.
+- **Vapor routes** (Swift, native engine and `routes.py`): in a file that
+  imports Vapor, `app.get("hello", ":name")`, `todos.post(use: create)` and
+  `app.on(.PATCH, "x", use: h)` are routes, with the path written as the
+  literal components; `let api = app.grouped("api")` and a `group("x") { r
+  in … }` closure are groups. On a native graph a function's router
+  parameter (`func boot(routes: RoutesBuilder)`) is mounted where
+  `register(collection: TodoController())` names its type, across files, and
+  Alamofire's `AF.request(url)` / a session's `request(url)` is a request
+  linked to the routes. `graphlore_routes` no longer counts `.swift` files
+  in `not_read`.
+- **Rocket routes** (Rust, native engine and `routes.py`): in a file that
+  uses `rocket`, `#[get("/users/<id>")]` on a handler is a route, and
+  `rocket::build().mount("/api", routes![users::show])` puts the prefix on
+  the handlers it lists, in another module too (each handler is a router of
+  its own that the mount names).
 - **A SCIP index says more than what a name is bound to, and graphlore reads
   it.** Still at read time, never into graph.json, and only when the project
   has an index:
@@ -38,6 +352,195 @@ All notable changes to this project are documented here. The format is based on
   In Ruby a bare call no longer guesses a module method of the same name.
 
 ### Changed
+- **Java: names of two kinds, `case` labels and annotation elements**
+  (native engine): a field beside a method of its name (`int size;` and
+  `int size()`) is a node of its own, and a name used as a value or passed
+  as an argument is the field, a name called the method; `case RED:` in a
+  switch on an enum reads the enum's constant, whatever field of that name
+  the class has (a constant expression's bare name is still read); an
+  annotation element's type is a use of it (`Mode mode() default …`) and
+  the names of an element value are read (`@Ann(MAX)`). The Java cases of
+  `benchmarks/conformance.py` hold 180 of 180, every case of every
+  language 1997 of 1997.
+- **TypeScript's inference, contextual typing and overloads** (native
+  engine): an alias of an object type is a type of its own (`type Box<T> =
+  { item: T }`: `b.item` of a `Box<Repo>` is a `Repo`), a mapped type or an
+  index signature in an alias gives its element (`b["x"]`), a tuple
+  parameter's element is the one its index names (`p[1]` of `[Repo,
+  Other]`); a callback's untyped parameter takes the type the called
+  function declares for it, and an object literal method assigned to a
+  declared interface takes the interface member's parameter types; `const
+  Maker = class { … }` is the class `Maker` (`new Maker().make()`); a
+  generic call's result is the type argument written (`make<Repo>()`) or
+  the argument's type (`identity(new Repo())`, `first(repos)`); of
+  overload signatures the first the arguments do not rule out gives the
+  result (`pick("a")` the `string` overload's); and `export as namespace
+  Lib;` makes `Lib.f()` in a script the module's `f`. The TypeScript cases
+  of `benchmarks/conformance.py` hold 234 of 234 (from 222).
+- **TypeScript's narrowing, unions and structural types** (native engine):
+  a member of a union parameter is each type's that has it (`x.find()` of
+  `Repo | Other` names both), an intersection's member is the type's that
+  declares it; `if (x instanceof Repo)` narrows the branch, a negated test
+  whose branch returns narrows the rest of the block, a type predicate
+  (`x is Repo`) and an assertion function (`asserts x is Repo`) narrow as
+  the compiler does, and an assignment narrows to what is assigned. An
+  object literal's properties, shorthands and spreads are members
+  (`o.repo.find()`, `{ ...s }`, `this` in a literal's method); a binding
+  pattern of a parameter is typed by the type it is written with; a
+  parameter's default value types it; `typeof handlers` is the value's
+  type and a use of it; `Svc['repo']`, an index signature (`d['x']`),
+  `r["find"]()`, an interface's properties (optional ones included), a
+  generator's element (`Generator<Repo>`, `Iterable<…>` and the rest), a
+  call or construct signature (`m(1)`, `new c()`), an IIFE's parameter
+  (its argument) and a type parameter bounded by another (`U extends T`)
+  are followed; a decorator factory (`@color("red")`) is called. `infer U`
+  and a mapped type's key are no references. 37 more of the open
+  TypeScript cases now hold (1981 of 1997 overall).
+- **TypeScript's modules, merged declarations and scopes** (native engine):
+  a tsconfig's `paths` take the exact pattern, else the longest prefix, and
+  are read through what the tsconfig `extends` (`tsconfig.base.json` and
+  its kind are read as manifests); package.json `imports` (`#internal/*`)
+  of the nearest package above the importer; a directory with a
+  package.json is its `types` / `typings` / `module` / `main` before its
+  `index`; `./m.mjs` names `m.mts` (`.cjs` `m.cts`, `.js` `m.ts`) before any
+  other; `declare module 'x' { … }` written in the project answers an
+  import of `x` before any file; `import('./m').Repo` written as a type is
+  m's Repo. The global scope is every script's top level and what
+  `declare global { … }` declares (`declare var d3: D3.Base` included);
+  interfaces merge across script files, a class merges with the interfaces
+  of its name, and `declare module './observable' { interface Observable
+  … }` adds to that module's class. An instance has no static member
+  (`r.find()` of a `Repo` with a `static find` is the base's instance
+  method; `this` in a static method or block is the class) and a static
+  method overrides nothing; `export { helper as y }` makes the module's y
+  helper while the file's own y stays its own; a namespace's `const` is a
+  member, no block local; an enum's members are bare names in it; an
+  alias of one type (`type R = Repo`, `Animal & { … }`, `new () => Repo`)
+  has that type's members; `kind: ShapeKind.Circle` uses the enum;
+  `function f(this: Repo)` types `this`; `set(): this` is the type it is
+  called on; `super(…)` calls the base's constructor; a `for … of`
+  variable is in force in the loop's body. 38 of the open TypeScript cases
+  now hold (1944 of 1997 overall).
+- **Python bindings and the special methods the language calls** (native
+  engine): a walrus (`(h := Maker())`, inside a comprehension too), a `del`
+  target, an annotation with no value (`conf: Maker`) and a name a `case`
+  pattern captures are locals of the function; a comprehension's target is
+  its own name, out of force in its first iterable and gone after it;
+  `with M() as r` is what `M.__enter__` returns (`__aenter__` under `async
+  with`; the manager itself when its class declares none, and `self: T -> T`
+  or `-> typing.Self` the manager's type); `case Circle() as c` is a Circle.
+  The special methods Python calls without their names are calls: `a + b`
+  is `__add__`, else the right operand's `__radd__`, `a += b` `__iadd__`,
+  else `__add__`, comparisons, unary operators, `x in a` `__contains__`,
+  else `__iter__`, else `__getitem__`, `a[i]` `__getitem__` /
+  `__setitem__` / `__delitem__` (never `Stack[int]`), `for` and a
+  comprehension `__iter__` / `__aiter__`, `await x` `__await__`, and a
+  typed instance called its class's `__call__`; each only where it is a
+  method of the operand's type. What they give types what follows: the
+  element an `__iter__` / `__aiter__` declares (`-> Iterator[Repo]`), what
+  `__getitem__` or `__add__` returns, an awaited `async def`'s annotation,
+  an `AsyncIterator[T]` / `Generator[T, …]`'s `T`, a slice of a list, the
+  element of `enumerate(xs)`, `a, b = A(), B()` part by part and the names
+  of `first, *rest = xs`. 36 of the 65 open Python cases hold (1790 of 1823
+  in all); against scip-python httpx's recall goes from 92.8% to 93.1%,
+  click and fastapi-template are unchanged, precision too.
+- **Python's class bodies, def headers and `type` statements** (native
+  engine): a def's decorators, annotations and default values are read where
+  the `def` is written, so in a class body they name the class's own
+  attributes, nested classes and functions (a PEP 695 type parameter only in
+  the annotations); a lambda's defaults are read outside it; what is written
+  directly in a class body sees the class's names once their statement has
+  run, a comprehension's first iterable too, while its element, a lambda's
+  body and a method's body do not. A class subscripted by its name
+  (`Stack[int]()`, `class Sub(Base[int])`) is the class. `type Items[T] =
+  …` (3.12) is a type alias definition, and a module's type alias is the
+  source of the types its value names.
+- **Python's remaining binding rules** (native engine): a string annotation
+  (`x: "Later"`) names its class; member lookup follows the C3 order
+  (`D(B, C)` with `B(A)`, `C(A)`: C's method before A's) and then the
+  metaclass (`class C(metaclass=Meta)`); `__class__` in a method is its
+  class; a private `__name` overrides nothing; a `global` in an enclosing
+  function makes the name the module's in the functions inside it; a
+  package (`pkg/__init__.py`) comes before a module of its name; `pkg.m.x`
+  through `import pkg.m` is a read or write of `x`; a keyword argument's
+  name is no use of a function of that name; `case consts.LIMIT:` reads the
+  constant, `case shapes.Circle():` names the class, and `case Holder(a,
+  b):` gives `a` and `b` the attributes `__match_args__` lists. Every one of
+  the 177 Python cases holds (1819 of 1823 in all); against scip-python
+  click's recall goes from 91.3% to 92.1% and httpx's to 93.3%. click's
+  precision reads 97.7% (from 97.8%): its six new "wrong" rows are the
+  `click.INT` reads `import click` now gives, the right definition, which
+  scip-python names `click.types/INT#` where a test reads it and
+  `src.click.types/INT.INT.` where it is defined.
+- **Java scopes, arrays, `var` and inheritance from the sweep's cases**
+  (native engine): a Java local holds from its declaration to the end of its
+  block, a `for` variable in its loop, an enhanced `for` variable in the body
+  only, an exception parameter in its catch block and a resource in its try
+  block; a pattern variable holds where its match is true (the `if` or `?:`
+  branch, the case rule; negated, the `else` branch or after the `if`); `xs[i]`
+  and `Item r[]` give an element of the array, `var x = new T<…>()` and
+  `try (var r = open())` the type of the value; a subclass inherits no
+  `private` member and an implementing class no `static` interface method.
+  A lambda's untyped parameter is the parameter of its target's one abstract
+  method (a declared local's type, a JDK `Function<A, R>`'s `A`, the
+  method's result for a `return`, the parameter of the call it is passed
+  to); of two interfaces' default methods the subinterface's is called;
+  `Outer.super.m()` is the superclass's and `super.f.m()` a member of the
+  base field's type; an enum constant's arguments pick its constructor; a
+  multi-catch parameter has its alternatives' shared members. `try (res)`
+  reads the variable it names; `(c ? a : b).m()` is the branches' type's
+  member; a record's components are its fields and accessors, and
+  `o instanceof Holder(var r)` types `r` by the component; a local class is
+  a name from its declaration on; a field a local or anonymous class
+  inherits hides the method's local around it; `lib.Consts.MAIN.go()` and
+  `Outer.Inner.go()` (a field beside a member class) go through the field;
+  `outer.new Inner()` is the member class of `outer`'s type;
+  `((A & B) o).m()` and `<T extends C & I>` have the members of each type;
+  `permits` names types; `new Object() { void hi() {} }.hi()` is the
+  anonymous class's method. A variable arity method is a fixed arity method
+  of an array before its arguments are taken as elements (`m(null)` is
+  `m(Object...)`, `h(x)` is `h(Object)` beside `h(Object...)`, and of
+  `f(Base...)` and `f(Sub...)` the subtype's is called); an `Integer` passed
+  to `g(long)` and `g(double)` unboxes and takes the nearest widening; a
+  method named like its class (`int Box()`) is no constructor of `new Box()`.
+  65 of the 69 open Java cases hold (1694 of 1698 in all).
+- **Java overloads by typed literals and JDK values** (native engine): a
+  floating literal is a `double` (`1.0f` a `float`, `5L` a `long`), a cast to
+  a primitive is that primitive, a JDK class's constant or static method has
+  its type (`Double.NaN`, `String.valueOf(x)`, `Double.valueOf(x)` a
+  `Double`, so a `Number`), and a JDK method on a receiver written as a JDK
+  type gives its result (`OptionalLong.orElse`, `AtomicBoolean.get`,
+  `Class.getName`): each takes the overload JLS 15.12.2 picks for it, where
+  the overloads used to tie. On gson, measured against scip-java, the wrong
+  `INFERRED` call edges fell from 262 to 182. A JDK generic's member gives its
+  written type argument (`Map<K, String>.get` a `String`, `Map.Entry<String,
+  Elem>.getValue` an `Elem`, `Iterator<?>.next` an `Object`), an element of a
+  primitive array its primitive, a project method the type it writes as its
+  result (`Number`), and another JDK class's static method a value of no type
+  of the project (`Calendar.getInstance()` takes `toJson(Object)`, not
+  `toJson(JsonElement)`): 117 left, gson's precision 99.0%. A JDK type is a
+  value of its supertypes and of no other JDK type (`getClass()` a `Class`, so
+  a `Type`, never an `Appendable`; a `StringReader` a `Reader`, never a
+  `String`), a `String` method gives a `String`, a signed literal is that
+  literal, an array no type of the project, and `null` takes the most
+  specific reference parameter (JLS 15.12.2.5): 56 left, 99.5%.
+  A lambda fits a functional interface whose one method takes as many
+  parameters and gives what its body can (a block with no `return x;` only a
+  void one, an expression that is no statement only a value one), and of a
+  body that is either, the method that gives a value is the more specific:
+  `transaction(() -> em.find(…))` is `transaction(Work<T>)`, not
+  `transaction(Runnable)`. quarkus-realworld's precision reads 99.6%. The facts
+  cache's format is 13, so an update reads Java files anew.
+- **`benchmarks/oracle_scip.py` judges a construction as the graph writes
+  it**: at `new X(…)` the index names the constructor, and the graph's call
+  of the class `X` there was counted wrong; the class now answers too. gson's
+  precision reads 98.6% (93.6% before, of which 637 rows were this).
+- **A module of test support is test code** (`graph._is_test_path`, the
+  native engine's `is_test_path`, the viewer): a path part or file name that
+  ends in `TestHelpers`, `TestHelper`, `TestSupport`, `TestUtils` or
+  `TestUtil` after a lowercase letter or a dot (swift-argument-parser's
+  `Sources/ArgumentParserTestHelpers`) is test code, as one ending in `Tests`
+  already was.
 - **Edges a SCIP index adds to a field or variable are one per relation.** A
   definition that both reads and writes it gets a `reads` and a `writes` edge
   (it had only the first use's), and a use the index itself marks a write is a
@@ -107,9 +610,15 @@ All notable changes to this project are documented here. The format is based on
   `Result` calls the `From` impl of the function's declared error type, and
   struct-destructuring assignments write the value places without reading them
   or mistaking field labels for same-named statics.
-- **Rust disabled feature items stay out of name resolution.** With no Cargo
-  feature enabled, a definition under `#[cfg(feature = "…")]` emits no node,
-  import or reference, while its `#[cfg(not(feature = "…"))]` counterpart remains.
+- **Rust disabled feature items stay out of name resolution.** The features
+  on are those a build with no flags turns on: `default` in the crate's
+  `Cargo.toml` and every feature a feature on lists (`dep:x` and `x/feat`
+  turn on none of the crate's own). A definition under
+  `#[cfg(feature = "…")]` of a feature that is off emits no node, import or
+  reference, and one under `#[cfg(not(feature = "…"))]` of a feature that is
+  on emits none either. A change to the `default` list reads the crate's
+  files again on an update. On ureq, read against rust-analyzer, recall goes
+  from 76.2% to 78.3% (156 more right edges; precision 98.6%).
 - **Rust module aliases keep their target's lexical scope.** `extern crate
   self as demo` and `use super as parent` resolve through the crate root or
   parent module without treating an inline child's items as root items. A tuple
@@ -179,6 +688,55 @@ All notable changes to this project are documented here. The format is based on
   project for legacy route-only files.
 
 ### Fixed
+- **A call the project's method cannot take, in a class with a library
+  base, is the library's** (native engine; Java, Kotlin, C#): where the one
+  method of the name has another number of parameters than the call writes
+  arguments and the class (or a base of it) extends a type the project does
+  not define, no edge is written. quarkus-realworld's `count("upper(slug)",
+  slug)` beside its own `count(List, List, List)` is Panache's
+  `count(String, Object...)`.
+- **`benchmarks/oracle_typescript.py` / `oracle_scip.py` leave a read made
+  through an accessor call unjudged**: Lombok's `getSlug()` writes a `reads`
+  of the field, but the name written is the generated getter's, which no
+  source defines; those 41 rows were counted wrong. quarkus-realworld's
+  precision reads 99.0%.
+- **`graphlore_package_apis` reads a Rust file with its crate's default
+  features on**, as a build does. A Rust file's imports under
+  `#[cfg(feature = "…")]` counted as absent even when the crate's `default`
+  turns the feature on (`use serde_json::Value` under ureq's `json`). The
+  engine's Python API takes the features (`file_facts` / `api_uses`
+  `features=`, and `default_features(cargo_toml)`), and `apis.py` reads them
+  from the nearest `Cargo.toml` with a `[package]`, cached on its
+  modification time; an engine older than this one reads every feature as
+  off, as before. `benchmarks/positions.py` reads Rust files the same way.
+- **A Java overload taken by a variable's primitive type** (native engine).
+  A parameter written `long` or `boolean` has no type path, so a variable
+  passed for it fit every primitive overload alike and each became an
+  `INFERRED` guess (gson's `JsonWriter.value`). Java has no user-defined
+  conversions, so a variable's argument is read against the written type
+  too, by the phases of JLS 15.12.2: its own type, then the nearest widening
+  (`int` to `long` before `float` and `double`), then boxing; a boxed
+  `Integer` is a `Number`. A JDK method of one result type called on a value
+  the project does not type gives its argument that type (`isPresent` a
+  boolean, `length` an int), and `BigDecimal` / `BigInteger` / the atomic
+  numbers are `Number`s. scip-java on gson: 44 fewer wrong edges.
+- **An annotated definition's line is the one it is written on** (native
+  engine and `spans.py`). In Java, Kotlin, Scala, C#, PHP and Swift the
+  grammar puts `@Entity` / `[Serializable]` / `#[Attr]` inside the
+  definition's node, so `source_location` and every `file:line` named the
+  first annotation, where Python's decorated `def` names its own line. The
+  definition line is now past them (`region_start` still starts at the first
+  annotation). A SCIP index names the class's own line, so a class with four
+  annotations or more (Lombok, JPA, Spring) now meets its node:
+  scip-java on quarkus-realworld, precision 82.6% -> 93.4%.
+- **A C# argument converts to `object` again** (native engine). A rule of the
+  unreleased C# work ruled out an overload whose parameter is `object` (or a
+  type parameter) for an argument typed `string` or `int`, so `p.M(s, 1)` went
+  to the three-parameter `M(string, object, int)` and restsharp's
+  `new BodyParameter(body, contentType)` called no constructor. A reference
+  conversion or boxing to `object` is applicable (C# §10.2.8–9); the
+  conformance cases `overload-reference-conversion-to-object` and
+  `constructor-reference-conversion-to-object` hold it.
 - **Rust graphs no longer regress against the published engine 0.5.81**
   (native engine 0.5.82). On ripgrep, read against
   rust-analyzer's SCIP index, precision is back to 99.7% (it had fallen to

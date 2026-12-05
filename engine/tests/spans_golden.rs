@@ -544,3 +544,25 @@ fn csharp_an_extension_block_is_a_scope_of_the_class() {
     assert!(facts.defs[has.parent.expect("in the block")].block);
     assert!(facts.locals.iter().any(|l| l.name == "request" && l.path == ["RestRequest"]));
 }
+
+/// A definition's line is the one it is written on, past the annotations its
+/// grammar puts inside its node, as Python's `def` line is past its
+/// decorators; the region still starts at the first annotation. A `modifiers`
+/// group with a word in it starts where the word is.
+#[test]
+fn annotated_definitions_start_on_their_own_line() {
+    let cases = [
+        ("A.java", "@Getter\n@Setter\n@JsonRootName(\"profile\")\n@RegisterForReflection\npublic class A {\n  @Override\n  public String toString() { return \"\"; }\n}\n", "A", (1, 8, 5), "A.toString", (6, 7, 7)),
+        ("A.kt", "@Deprecated(\"x\")\n@JvmInline\nvalue class A(val v: Int) {\n  @JvmStatic\n  fun f() {}\n}\n", "A", (1, 6, 3), "A.f", (4, 5, 5)),
+        ("A.cs", "[Serializable]\n[Obsolete]\npublic class A {\n  [Obsolete]\n  public void F() {}\n}\n", "A", (1, 6, 3), "A.F", (4, 5, 5)),
+        ("A.php", "<?php\n#[Attr]\n#[Other]\nclass A {\n  #[Attr]\n  public function f() {}\n}\n", "A", (2, 7, 4), "A.f", (5, 6, 6)),
+        ("A.swift", "@available(iOS 13, *)\n@MainActor\nclass A {\n  @objc\n  func f() {}\n}\n", "A", (1, 6, 3), "A.f", (4, 5, 5)),
+        ("A.scala", "@deprecated(\"x\")\n@inline\nclass A {\n  @inline\n  def f() = 1\n}\n", "A", (1, 6, 3), "A.f", (4, 5, 5)),
+        // (no annotation: the node's own first line, as before)
+        ("B.java", "public class B {\n  void g() {}\n}\n", "B", (1, 3, 1), "B.g", (2, 2, 2)),
+    ];
+    for (rel, src, outer, want_outer, inner, want_inner) in cases {
+        assert_eq!(span(rel, src, outer), want_outer, "{rel} {outer}");
+        assert_eq!(span(rel, src, inner), want_inner, "{rel} {inner}");
+    }
+}

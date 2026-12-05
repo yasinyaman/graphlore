@@ -229,3 +229,277 @@ fn orm_models_couple_through_their_table() {
     );
     has(&got, &[(".create()", "writes", "table:post"), (".index()", "reads", "table:post")]);
 }
+
+/// C++: the file a stream a declaration constructs opens (`std::ifstream
+/// in("x")` reads, `std::ofstream` writes, an `fstream` writes with an `out`
+/// or `app` mode), and a temporary stream.
+#[test]
+fn cpp_streams_open_files() {
+    let (got, _) = uses(
+        "cpp-streams",
+        &[(
+            "src/store.cpp",
+            "#include <fstream>\n#include <string>\n\nvoid save(const std::string& s) { std::ofstream out(\"data.txt\"); out << s; }\nstd::string load() { std::ifstream in(\"data.txt\"); std::string s; in >> s; return s; }\nvoid append() { std::fstream f(\"data.txt\", std::ios::out | std::ios::app); }\nvoid peek() { std::fstream f(\"data.txt\", std::ios::in); }\nvoid log() { std::ofstream(\"audit.log\") << \"x\"; }\nvoid audit() { std::ifstream(\"audit.log\"); }\n",
+        )],
+    );
+    has(
+        &got,
+        &[
+            ("save()", "writes", "file:data.txt"),
+            ("load()", "reads", "file:data.txt"),
+            ("append()", "writes", "file:data.txt"),
+            ("peek()", "reads", "file:data.txt"),
+            ("log()", "writes", "file:audit.log"),
+            ("audit()", "reads", "file:audit.log"),
+        ],
+    );
+}
+
+/// GORM: the model a call is given (`db.Create(&u)`, `db.Find(&users)`, the
+/// `Model(&User{})` of a chain) names its table: what its `TableName()`
+/// returns, else GORM's snake-case plural. Only in a file that imports gorm.
+#[test]
+fn gorm_models_name_their_tables() {
+    let (got, _) = uses(
+        "gorm",
+        &[
+            ("go.mod", "module example.com/app\n\ngo 1.21\n"),
+            (
+                "models/models.go",
+                "package models\n\nimport \"gorm.io/gorm\"\n\ntype UserProfile struct {\n\tgorm.Model\n\tName string\n}\n\ntype Order struct {\n\tID uint\n}\n\nfunc (Order) TableName() string { return \"purchase_orders\" }\n\ntype Category struct{ ID uint }\n",
+            ),
+            (
+                "store/store.go",
+                "package store\n\nimport (\n\t\"example.com/app/models\"\n\t\"gorm.io/gorm\"\n)\n\nfunc Signup(db *gorm.DB, u *models.UserProfile) { db.Create(u) }\n\nfunc Rename(db *gorm.DB) {\n\tdb.Model(&models.UserProfile{}).Where(\"id = ?\", 1).Update(\"name\", \"x\")\n}\n\nfunc List(db *gorm.DB) []models.UserProfile {\n\tvar users []models.UserProfile\n\tdb.Find(&users)\n\treturn users\n}\n\nfunc Tally(db *gorm.DB) int64 {\n\tvar n int64\n\tdb.Model(&models.UserProfile{}).Count(&n)\n\treturn n\n}\n\nfunc Place(db *gorm.DB) { db.Create(&models.Order{}) }\n\nfunc Orders(db *gorm.DB) { var o models.Order; db.First(&o, 1) }\n\nfunc Kinds(db *gorm.DB) { var c []models.Category; db.Find(&c) }\nfunc Prune(db *gorm.DB) { db.Delete(&models.Category{}, 3) }\n",
+            ),
+            (
+                "cache/cache.go",
+                "package cache\n\nimport \"example.com/app/models\"\n\ntype Store struct{}\n\nfunc (Store) Create(x any) {}\n\nfunc Put(s Store) { s.Create(&models.Order{}) }\nfunc Put2(s Store) { s.Create(&models.Category{}) }\n",
+            ),
+        ],
+    );
+    has(
+        &got,
+        &[
+            ("Signup()", "writes", "table:user_profiles"),
+            ("Rename()", "writes", "table:user_profiles"),
+            ("List()", "reads", "table:user_profiles"),
+            ("Tally()", "reads", "table:user_profiles"),
+            ("Place()", "writes", "table:purchase_orders"),
+            ("Orders()", "reads", "table:purchase_orders"),
+            ("Kinds()", "reads", "table:categories"),
+            ("Prune()", "writes", "table:categories"),
+        ],
+    );
+    // (a file that does not import gorm calls no ORM)
+    assert!(!got.iter().any(|(s, _, _)| s == "Put()" || s == "Put2()"), "{got:?}");
+}
+
+/// Diesel: the table the `table!` macro names, read through a chain that
+/// starts at `users::table` (or at `posts` under `use …::posts::dsl::*`) and
+/// written by `insert_into` / `update` / `delete`.
+#[test]
+fn diesel_queries_name_their_tables() {
+    let (got, _) = uses(
+        "diesel",
+        &[
+            ("Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\n"),
+            ("src/lib.rs", "pub mod schema;\npub mod users;\npub mod posts;\n"),
+            (
+                "src/schema.rs",
+                "diesel::table! {\n    users (id) {\n        id -> Integer,\n        name -> Text,\n    }\n}\n",
+            ),
+            (
+                "src/users.rs",
+                "use diesel::prelude::*;\nuse crate::schema::users;\n\npub fn create(conn: &mut PgConnection, n: &NewUser) {\n    diesel::insert_into(users::table).values(n).execute(conn).unwrap();\n}\n\npub fn all(conn: &mut PgConnection) -> Vec<User> {\n    users::table.filter(users::name.eq(\"x\")).load::<User>(conn).unwrap()\n}\n\npub fn rename(conn: &mut PgConnection, id: i32) {\n    diesel::update(users::table.find(id)).set(users::name.eq(\"y\")).execute(conn).unwrap();\n}\n",
+            ),
+            (
+                "src/posts.rs",
+                "use diesel::prelude::*;\nuse crate::schema::posts::dsl::*;\n\npub fn published(conn: &mut PgConnection) -> Vec<Post> {\n    posts.filter(published.eq(true)).load(conn).unwrap()\n}\n\npub fn purge(conn: &mut PgConnection) {\n    diesel::delete(posts.filter(published.eq(false))).execute(conn).unwrap();\n}\n\npub fn other(items: Vec<u8>) { items.first(); }\n",
+            ),
+        ],
+    );
+    has(
+        &got,
+        &[
+            ("create()", "writes", "table:users"),
+            ("all()", "reads", "table:users"),
+            ("rename()", "writes", "table:users"),
+            ("published()", "reads", "table:posts"),
+            ("purge()", "writes", "table:posts"),
+        ],
+    );
+    assert!(!got.iter().any(|(s, _, _)| s == "other()"), "{got:?}");
+}
+
+/// Swift: a Fluent model's `schema` and a GRDB record's `databaseTableName`
+/// (else its own name) are its table, read and written through the model.
+#[test]
+fn fluent_and_grdb_models_name_their_tables() {
+    let (got, _) = uses(
+        "swift-orm",
+        &[
+            (
+                "Sources/App/Models/Todo.swift",
+                "import Fluent\n\nfinal class Todo: Model {\n    static let schema = \"todos\"\n    @ID(key: .id) var id: UUID?\n    init() {}\n}\n",
+            ),
+            (
+                "Sources/App/Controllers/TodoController.swift",
+                "import Fluent\nimport Vapor\n\nstruct TodoController {\n    func index(req: Request) async throws -> [Todo] {\n        try await Todo.query(on: req.db).all()\n    }\n    func purge(req: Request) async throws {\n        try await Todo.query(on: req.db).delete()\n    }\n    func create(req: Request) async throws -> Todo {\n        let todo = Todo()\n        try await todo.save(on: req.db)\n        return todo\n    }\n}\n",
+            ),
+            (
+                "Sources/App/Player.swift",
+                "import GRDB\n\nstruct Player: Codable, FetchableRecord, PersistableRecord {\n    var name: String\n}\n\nstruct Score: TableRecord {\n    static let databaseTableName = \"scores\"\n}\n\nfunc players(db: Database) throws -> [Player] { try Player.fetchAll(db) }\nfunc add(db: Database, p: Player) throws { try p.insert(db) }\nfunc best(db: Database) throws -> Int { try Score.fetchCount(db) }\nfunc clear(db: Database) throws { try Score.deleteAll(db) }\n",
+            ),
+        ],
+    );
+    has(
+        &got,
+        &[
+            (".index()", "reads", "table:todos"),
+            (".create()", "writes", "table:todos"),
+            (".purge()", "writes", "table:todos"),
+            ("players()", "reads", "table:player"),
+            ("add()", "writes", "table:player"),
+            ("best()", "reads", "table:scores"),
+            ("clear()", "writes", "table:scores"),
+        ],
+    );
+}
+
+/// Slick: the table a `Table[…](tag, "users")` class declares, read and
+/// written through a `TableQuery` of it in another file.
+#[test]
+fn slick_queries_name_their_tables() {
+    let (got, _) = uses(
+        "slick",
+        &[
+            (
+                "src/main/scala/app/Tables.scala",
+                "package app\n\nimport slick.jdbc.PostgresProfile.api._\n\nclass Users(tag: Tag) extends Table[User](tag, \"users\") {\n  def id = column[Int](\"id\")\n  def * = id\n}\n",
+            ),
+            (
+                "src/main/scala/app/UserDao.scala",
+                "package app\n\nimport slick.jdbc.PostgresProfile.api._\n\nobject UserDao {\n  val users = TableQuery[Users]\n  def all(db: Database) = db.run(users.result)\n  def add(db: Database, u: User) = db.run(users += u)\n  def upsert(db: Database, u: User) = db.run(users.insertOrUpdate(u))\n  def byId(db: Database, id: Int) = db.run(users.filter(_.id === id).result)\n}\n",
+            ),
+        ],
+    );
+    has(
+        &got,
+        &[
+            (".all()", "reads", "table:users"),
+            (".add()", "writes", "table:users"),
+            (".upsert()", "writes", "table:users"),
+            (".byId()", "reads", "table:users"),
+        ],
+    );
+}
+
+/// SeaORM: an entity module's `Model` names its table
+/// (`#[sea_orm(table_name = "cake")]`); `cake::Entity::find()`, `Cake::find()`
+/// under `use …::cake::Entity as Cake` and `Entity::insert` in the module
+/// itself read or write it.
+#[test]
+fn sea_orm_entities_name_their_tables() {
+    let (got, _) = uses(
+        "sea-orm",
+        &[
+            ("Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+            ("src/lib.rs", "pub mod entity;\npub mod service;\n"),
+            ("src/entity/mod.rs", "pub mod cake;\n"),
+            (
+                "src/entity/cake.rs",
+                "use sea_orm::entity::prelude::*;\n\n#[derive(Clone, Debug, DeriveEntityModel)]\n#[sea_orm(table_name = \"cakes\")]\npub struct Model {\n    #[sea_orm(primary_key)]\n    pub id: i32,\n}\n\npub async fn add(db: &DbConn, m: ActiveModel) {\n    Entity::insert(m).exec(db).await.unwrap();\n}\n",
+            ),
+            (
+                "src/service.rs",
+                "use crate::entity::cake;\nuse crate::entity::cake::Entity as Cake;\n\npub async fn all(db: &DbConn) {\n    Cake::find().all(db).await.unwrap();\n}\n\npub async fn drop_one(db: &DbConn) {\n    cake::Entity::delete_by_id(1).exec(db).await.unwrap();\n}\n",
+            ),
+        ],
+    );
+    has(
+        &got,
+        &[
+            ("add()", "writes", "table:cakes"),
+            ("all()", "reads", "table:cakes"),
+            ("drop_one()", "writes", "table:cakes"),
+        ],
+    );
+}
+
+/// Quill: `query[Person]` names the class's table, `querySchema[Person]("people")`
+/// the one written; an `insertValue` / `update` / `delete` in the chain
+/// writes it.
+#[test]
+fn quill_queries_name_their_tables() {
+    let (got, _) = uses(
+        "quill",
+        &[(
+            "src/main/scala/app/Dao.scala",
+            "package app\n\nimport io.getquill._\n\nobject Dao {\n  def adults() = ctx.run(query[Person].filter(p => p.age > 18))\n  def add(p: Person) = ctx.run(query[Person].insertValue(lift(p)))\n  def archived() = ctx.run(querySchema[Person](\"people\"))\n  def purge() = ctx.run(querySchema[Person](\"people\").delete)\n}\n",
+        )],
+    );
+    has(
+        &got,
+        &[
+            (".adults()", "reads", "table:person"),
+            (".add()", "writes", "table:person"),
+            (".archived()", "reads", "table:people"),
+            (".purge()", "writes", "table:people"),
+        ],
+    );
+}
+
+/// C++: sqlite_orm's `make_table("users", make_column("id", &User::id))`
+/// makes `User` the table `users`, read by `storage.get_all<User>()` and
+/// written by `storage.insert(u)` in a file that includes sqlite_orm (or a
+/// header of the project that does); ODB's `#pragma db object table("people")`
+/// names the table of the class under it (`#pragma db object` alone: the
+/// class's own name), read by `db->load<person>(id)`, written by
+/// `db->persist(p)`. A file that includes neither calls no ORM.
+#[test]
+fn sqlite_orm_and_odb_models_name_their_tables() {
+    let (got, _) = uses(
+        "cpp-orm",
+        &[
+            (
+                "src/model.h",
+                "#pragma once\n#include <string>\n\nstruct User {\n  int id;\n  std::string name;\n};\n\nstruct Post {\n  int id;\n};\n",
+            ),
+            (
+                "src/db.h",
+                "#pragma once\n#include <sqlite_orm/sqlite_orm.h>\n#include \"model.h\"\n\nusing namespace sqlite_orm;\n\ninline auto init_storage() {\n  return make_storage(\"app.db\",\n    make_table(\"users\", make_column(\"id\", &User::id, primary_key()), make_column(\"name\", &User::name)),\n    make_table(\"posts\", make_column(\"id\", &Post::id)));\n}\n",
+            ),
+            (
+                "src/repo.cpp",
+                "#include \"db.h\"\n\ntemplate <class S> int count_users(S& storage) { return storage.template count<User>(); }\n\nvoid add_user(decltype(init_storage())& storage, const User& u) { storage.insert(u); }\n\nvoid list_users(decltype(init_storage())& storage) { auto all = storage.get_all<User>(); }\n\nvoid drop_post(decltype(init_storage())& storage, int id) { storage.remove<Post>(id); }\n\nint count_posts(decltype(init_storage())& storage) { return storage.count<Post>(); }\n",
+            ),
+            (
+                "src/person.hxx",
+                "#pragma once\n#include <odb/core.hxx>\n#include <string>\n\n#pragma db object table(\"people\")\nclass person {\npublic:\n  std::string first_;\n};\n\n#pragma db object\nclass account {\n  int id_;\n};\n",
+            ),
+            (
+                "src/people.cxx",
+                "#include <odb/database.hxx>\n#include \"person.hxx\"\n\nvoid save(odb::database& db, person& p) { db.persist(p); }\n\nvoid find_one(odb::database& db, long id) { auto p = db.load<person>(id); }\n\nvoid close_account(odb::database& db, account& a) { db.erase(a); }\n\nvoid open_account(odb::database& db) { auto a = db.find<account>(1); }\n",
+            ),
+            (
+                "src/cache.cpp",
+                "#include \"model.h\"\n#include <map>\n\nstruct Cache { void insert(const User& u) {} };\n\nvoid remember(Cache& c, const User& u) { c.insert(u); }\n",
+            ),
+        ],
+    );
+    has(
+        &got,
+        &[
+            ("add_user()", "writes", "table:users"),
+            ("list_users()", "reads", "table:users"),
+            ("drop_post()", "writes", "table:posts"),
+            ("count_posts()", "reads", "table:posts"),
+            ("save()", "writes", "table:people"),
+            ("find_one()", "reads", "table:people"),
+            ("close_account()", "writes", "table:account"),
+            ("open_account()", "reads", "table:account"),
+        ],
+    );
+    assert!(!got.iter().any(|(s, _, _)| s == "remember()"), "{got:?}");
+}

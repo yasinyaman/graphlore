@@ -138,6 +138,25 @@ impl LanguageModule for Python {
     /// `CACHE = {}` at module level (a variable; `MAX = 3` a constant) and
     /// `count = 0` / `name: str` in a class body (a class attribute).
     fn state_defs<'t>(&self, node: Node<'t>, _src: &[u8]) -> Vec<(Node<'t>, Node<'t>, DefKind)> {
+        // `type Point = tuple[int, int]`, `type Items[T] = …` (3.12): a name
+        // for a type, in a module or a class body
+        if node.kind_str() == "type_alias_statement" {
+            let at_top = node.parent().is_some_and(|s| {
+                s.kind_str() == "module"
+                    || (s.kind_str() == "block"
+                        && s.parent().is_some_and(|c| c.kind_str() == "class_definition"))
+            });
+            let name = node.by_field("left").and_then(|l| {
+                let l = kids(l).into_iter().next().unwrap_or(l);
+                let l =
+                    if l.kind_str() == "generic_type" { kids(l).into_iter().next()? } else { l };
+                (l.kind_str() == "identifier").then_some(l)
+            });
+            return match name {
+                Some(name) if at_top => vec![(node, name, DefKind::TypeAlias)],
+                _ => Vec::new(),
+            };
+        }
         if node.kind_str() != "assignment" {
             return Vec::new();
         }

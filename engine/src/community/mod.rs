@@ -87,7 +87,10 @@ fn top(path: &str) -> &str {
 /// graphlore's `graph._is_test_path`.
 pub fn is_test_path(path: &str) -> bool {
     static NAME: OnceLock<Regex> = OnceLock::new();
-    let name = NAME.get_or_init(|| Regex::new(r"[a-z0-9.](?:Tests?|TestCase)(?:$|\.)").unwrap());
+    let name = NAME.get_or_init(|| {
+        Regex::new(r"[a-z0-9.](?:Tests?|TestCase|TestHelpers?|TestSupport|TestUtils?)(?:$|\.)")
+            .unwrap()
+    });
     const DIRS: [&str; 7] = ["test", "tests", "spec", "specs", "__tests__", "testing", "e2e"];
     let parts: Vec<&str> = path.split('/').collect();
     let (last, dirs) = parts.split_last().unwrap_or((&"", &[]));
@@ -1366,10 +1369,19 @@ mod tests {
             "src/jvmTest/A.kt",
             "OwnerControllerTests.java",
             "conftest.py",
+            "Sources/ArgumentParserTestHelpers/A.swift",
+            "Sources/NetTestSupport/Stub.swift",
+            "src/fooTestUtils.ts",
         ] {
             assert!(is_test_path(p), "{p}");
         }
-        for p in ["src/a.py", "contest.py", "lib/TypeSpec.kt", "latest/x.py"] {
+        for p in [
+            "src/a.py",
+            "contest.py",
+            "lib/TypeSpec.kt",
+            "latest/x.py",
+            "App/TestHelpersView.swift",
+        ] {
             assert!(!is_test_path(p), "{p}");
         }
     }
