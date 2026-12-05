@@ -1,6 +1,6 @@
 ---
 name: graphlore-explore
-description: Explore, understand, review or debug a codebase through its code knowledge graph using the graphlore MCP tools. Use when onboarding to an unfamiliar repository, tracing how a named flow or feature works end-to-end, finding likely root-cause locations for a bug, reviewing a codebase's structure (import cycles, layering, dead or duplicated code), or answering "where/how is X implemented" — especially when a graphlore-out/graph.json (or an older graphify-out/graph.json) exists. Favors token-budgeted subgraph extraction over opening many files.
+description: Explore, understand, review or debug a codebase through its code knowledge graph using the graphlore MCP tools. Use when onboarding to an unfamiliar repository, tracing how a named flow or feature works end-to-end, finding likely root-cause locations for a bug, reviewing a codebase's structure (import cycles, layering, dead or duplicated code), or answering "where/how is X implemented" — especially when a graphlore-out/graph.json exists. Favors token-budgeted subgraph extraction over opening many files.
 ---
 
 # Exploring a codebase with graphlore
@@ -30,8 +30,8 @@ switches to another repository (there is no per-call project argument).
 `graphlore_build` builds with graphlore's native engine (the graph has
 definitions, spans, imports, calls and type references resolved from the source,
 and communities of its own, as the build result says). The build writes
-`graphlore-out/` inside the folder it reads (an older `graphify-out/` is moved
-there by the first build), so after
+`graphlore-out/` inside the folder it reads (a graph the graphify CLI wrote
+into `graphify-out/` is not read: build again), so after
 `graphlore_build("/path/to/other/repo")` the build result tells you to switch
 before the read tools can see that graph. The build also writes `graph.html`, a
 page for the user: the graph, the tools' findings (cycles, shared state,
@@ -131,13 +131,13 @@ issues — gauge how much to trust the graph).
   true when every node within `hops` is listed; `beyond_hops` says separately
   how many nodes one more hop would add, for when you need a wider walk.
 - **An empty answer is about the index, not the code.** "Nothing depends on X"
-  means no edge was indexed. graphlore adds the calls made through an imported
-  module (`mod.func()`, how tests usually call code) from the source — Python,
-  and JS/TS default and dynamic imports — but calls through an object, a
-  callback or dynamic dispatch stay invisible.
+  means no edge was indexed. The engine resolves a call through an imported
+  module (`mod.func()`, how tests usually call code) when it builds the graph,
+  and a SCIP index of the project adds what a compiler knows, but a call
+  through a callback or dynamic dispatch can stay invisible.
 - **Inferred edges are leads.** `graphlore_impact`, `graphlore_neighbors` and
-  `graphlore_subgraph` mark them `inferred` (and edges graphlore resolved from
-  the source `resolved`);
+  `graphlore_subgraph` mark them `inferred` (and edges a SCIP index added
+  `resolved_by: "scip"`);
   `strict=True` walks only the edges the extractor resolved, for when you need
   proof rather than candidates.
 - **Hub functions:** `graphlore_impact` and `graphlore_subgraph` list production

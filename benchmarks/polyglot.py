@@ -12,10 +12,9 @@ tools, or a comparison against a crude per-language oracle (a regex that knows
 what a route, an import or a test looks like in that language) that turns a
 silently empty answer into a finding.
 
-Setup (one venv with graphlore[dev,treesitter] and the native engine built from
-engine/, `maturin build -m engine/Cargo.toml --release`; no API key, the engine
-reads the sources and nothing else). It clones the pinned commits and builds
-each graph into graphlore-native/:
+Setup (graphlore[treesitter] and the native engine, `graphlore-engine`; no API
+key and no other tool: the pinned commits are fetched and the engine builds
+each graph into `graphlore-native/`):
 
   python benchmarks/polyglot.py --setup --root /tmp/polyglot
 
@@ -550,7 +549,7 @@ def check_orientation(a: Audit, sub: Subject) -> None:
             a.finding("GOD-NODES-UNSORTED", "medium", "bug", "god_nodes", "not sorted by degree")
         if any(g.get("type") == "" for g in gods.get("god_nodes", [])):
             a.finding("EMPTY-TYPE-FIELD", "low", "bug", "god_nodes",
-                      "every row carries `type: \"\"`",
+                      "every row carries `type: \"\"` (the graph writes file_type)",
                       gods["god_nodes"][0])
         for hint in ov.get("suggested_next", []):
             for name in re.findall(r"graphlore_\w+", hint):
@@ -754,7 +753,7 @@ def check_hostile(a: Audit, sub: Subject) -> None:
 
 # googletest's `TEST(Suite, Name)`, with its parts: since engine 0.5.76
 # (`generic::test_macro_name`, `spans._ts_test_macro_name`) its span is named
-# `Suite.Name` while graphify's node is the macro, `TEST()`
+# `Suite.Name`, not the macro's (`TEST()`)
 _TEST_MACRO_PARTS = re.compile(r"^\s*([A-Z][A-Z0-9_]*)\s*\(\s*(\w+)\s*,\s*(\w+)\s*\)")
 
 
@@ -1088,7 +1087,7 @@ def check_languages(a: Audit, sub: Subject, repo: dict[str, Any]) -> None:
             ("_LANG_FAMILY", gl_graph._LANG_FAMILY)) if ext not in table]
         if missing:
             a.finding("EXT-TABLE-GAP", "medium", "bug", "freshness",
-                      "an extension the engine indexes is missing from graphlore's tables",
+                      "an extension the graph indexes is missing from graphlore's tables",
                       {"missing_from": missing, "files": len(rels_)}, ext)
 
 
@@ -1281,11 +1280,9 @@ def check_sandbox(a: Audit, sub: Subject, repo_dir: Path, keep: bool) -> None:
                               "graphlore_communities nor graphlore_overview")
             a.call("set_labels", names={"999999": "x"}, expect_error=True)
         # build through graphlore's own argv, from nothing; code_only=True skips
-        # the docs, so the code nodes are what the two builds must agree on: the
-        # graph the audit read (`build_native`, the engine called directly) and
-        # the one graphlore_build writes. Count, in both, only the nodes of the
-        # source files of the languages the audit reads (EXT_LANG), without the
-        # nodes of external names
+        # the docs, so the code nodes are what the two builds must agree on:
+        # count, in both graphs, only the nodes of the source files of the
+        # languages the audit reads (EXT_LANG), never external names
         def code_nodes(nodes: list[dict]) -> int:
             return sum(1 for n in nodes
                        if str(n.get("file_type") or "code") == "code"
@@ -1309,7 +1306,7 @@ def check_sandbox(a: Audit, sub: Subject, repo_dir: Path, keep: bool) -> None:
             elif code_nodes(s._nodes_edges(graph)[0]) < before * 0.5:
                 a.finding("BUILD-SMALL-GRAPH", "medium", "bug", "build",
                           "the graph graphlore_build wrote has under half the code "
-                          "nodes of the one the audit read",
+                          "nodes of the graph the audit read",
                           {"audited": before, "build": code_nodes(s._nodes_edges(graph)[0])})
         a.call("project", path=str(box / s.config.OUT_DIR_NAME))
         a.call("project", path=str(tmp / "does-not-exist"), expect_error=True)
