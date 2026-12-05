@@ -64,6 +64,7 @@ SOURCES: dict[str, list[tuple[str, list[str], dict[str, str]]]] = {
     "javascript": [
         ("nodejs/node", ["doc/api", "lib/internal/modules"],
          {"modules": "lib/internal/modules/cjs/loader.js", "spec": "doc/api/modules.md"}),
+        ("tc39/ecma262", [], {"spec": "spec.html"}),
     ],
     "python": [
         ("python/cpython", ["Python", "Lib/importlib", "Doc/reference", "Doc/whatsnew", "Grammar"],

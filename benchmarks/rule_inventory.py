@@ -1601,6 +1601,83 @@ SECTIONS["scala"] = [
     *((sec, "no rule") for sec in _SC_NO_RULE),
 ]
 
+def _es(*ids: str) -> tuple[str, ...]:
+    return tuple(f"ecma262 {i}" for i in ids)
+
+
+def _nd(page: str, *heads: str) -> tuple[str, ...]:
+    return tuple(f"node {page}.md '{h}'" for h in heads)
+
+
+# tc39/ecma262 spec.html (a clause by its `<emu-clause id>`), and Node.js's
+# module docs (doc/api, a heading each) with lib/internal/modules/cjs/loader.js
+INVENTORY.setdefault("javascript", [])
+_JS_SECTIONS = {
+    "scopes": _es(
+        "sec-syntax-directed-operations-scope-analysis", "sec-static-semantics-boundnames",
+        "sec-static-semantics-lexicallydeclarednames", "sec-static-semantics-vardeclarednames",
+        "sec-static-semantics-toplevellexicallydeclarednames", "sec-environment-records",
+        "sec-declarative-environment-records", "sec-object-environment-records",
+        "sec-function-environment-records", "sec-global-environment-records", "sec-module-environment-records",
+        "sec-getidentifierreference", "sec-resolvebinding", "sec-identifier-reference",
+        "sec-functiondeclarationinstantiation", "sec-globaldeclarationinstantiation",
+        "sec-blockdeclarationinstantiation", "sec-block", "sec-let-and-const-declarations",
+        "sec-variable-statement", "sec-with-statement", "sec-try-statement", "sec-for-statement",
+        "sec-for-in-and-for-of-statements", "sec-switch-statement", "sec-labelled-statements",
+        "sec-block-level-function-declarations-web-legacy-compatibility-semantics",
+        "sec-functiondeclarations-in-ifstatement-statement-clauses", "sec-labelled-function-declarations"),
+    "functions": _es(
+        "sec-function-definitions", "sec-arrow-function-definitions", "sec-method-definitions",
+        "sec-generator-function-definitions", "sec-async-function-definitions",
+        "sec-runtime-semantics-instantiateordinaryfunctionexpression", "sec-runtime-semantics-namedevaluation",
+        "sec-this-keyword", "sec-getthisenvironment", "sec-resolvethisbinding", "sec-arguments-exotic-objects",
+        "sec-makeconstructor", "sec-function.prototype.bind", "sec-function.prototype.call"),
+    "classes": _es(
+        "sec-class-definitions", "sec-static-semantics-classelementkind", "sec-private-names",
+        "sec-runtime-semantics-classdefinitionevaluation", "sec-runtime-semantics-classfielddefinitionevaluation",
+        "sec-runtime-semantics-classstaticblockdefinitionevaluation", "sec-definefield",
+        "sec-initializeinstanceelements", "sec-privateget", "sec-super-keyword", "sec-makesuperpropertyreference",
+        "sec-getsuperbase", "sec-makemethod"),
+    "objects": _es(
+        "sec-property-accessors", "sec-ordinary-object-internal-methods-and-internal-slots-get-p-receiver",
+        "sec-ordinaryget", "sec-ordinarysetprototypeof", "sec-object-initializer", "sec-new-operator",
+        "sec-function-calls", "sec-evaluatecall", "sec-tagged-templates", "sec-optional-chains",
+        "sec-assignment-operators", "sec-destructuring-assignment", "sec-destructuring-binding-patterns",
+        "sec-update-expressions", "sec-delete-operator", "sec-instanceofoperator", "sec-typeof-operator",
+        "sec-object.create", "sec-object.assign", "sec-object.defineproperty"),
+    "modules": (
+        *_es("sec-modules", "sec-imports", "sec-exports", "sec-source-text-module-records",
+             "sec-getexportednames", "sec-resolveexport", "sec-getmodulenamespace", "sec-import-calls",
+             "sec-meta-properties"),
+        *_nd("modules", "All together", "File modules", "Folders as modules", "Loading from `node_modules` folders",
+             "Cycles", "The module wrapper", "The module scope", "`exports`", "`module.exports`", "`require(id)`",
+             "Loading ECMAScript modules using `require()`"),
+        *_nd("packages", "Determining module system", "Module resolution and loading", "Main entry point export",
+             "Subpath exports", "Exports sugar", "Subpath imports", "Subpath patterns", "Conditional exports",
+             "Nested conditions", "Target fallback arrays", "Self-referencing a package using its name",
+             "`\"main\"`", "`\"type\"`", "`\"exports\"`", "`\"imports\"`"),
+        *_nd("esm", "Mandatory file extensions", "`import` statements", "`require`", "CommonJS Namespaces",
+             "Resolution Algorithm Specification"),
+        "node loader.js",
+    ),
+}
+_JS_NO_RULE = {
+    **dict.fromkeys(_nd("modules", "Enabling", "Accessing the main module", "Package manager tips", "Caching",
+                        "Module caching caveats", "Built-in modules", "Loading from the global folders",
+                        "Source map v3 support"),
+                    "loading, caching and the host's own modules: no name of the project is bound otherwise"),
+    **dict.fromkeys(_nd("esm", "Import attributes", "JSON modules", "Wasm modules", "Top-level `await`", "Loaders",
+                        "URLs", "Built-in modules"),
+                    "a kind of module or a load step that binds no name of the project's code"),
+    **dict.fromkeys(_nd("packages", "Dual CommonJS/ES module packages", "Package maps", "`\"name\"`",
+                        "`\"private\"`", "Community Conditions Definitions", "Resolving user conditions"),
+                    "packaging and publishing: what a name means is read under the entry points"),
+}
+SECTIONS["javascript"] = [
+    *((sec, group) for group, secs in _JS_SECTIONS.items() for sec in secs),
+    *((sec, "no rule") for sec in _JS_NO_RULE),
+]
+
 NO_RULE: dict[str, dict[str, str]] = {
     "go": {
         "spec Introduction": "prose",
@@ -8337,6 +8414,7 @@ _SW_NO_RULE.update({
 NO_RULE["kotlin"] = dict(_KT_NO_RULE)
 NO_RULE["swift"] = dict(_SW_NO_RULE)
 NO_RULE["scala"] = dict(_SC_NO_RULE)
+NO_RULE["javascript"] = dict(_JS_NO_RULE)
 
 
 def section_status(lang: str) -> list[tuple[str, str, str, int]]:
