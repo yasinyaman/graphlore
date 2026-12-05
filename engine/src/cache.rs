@@ -23,8 +23,10 @@ use crate::facts::FileFacts;
 pub const CACHE_DIR: &str = "cache";
 /// The layout of the cached facts (`Key::format`): 2 keeps a definition's
 /// byte range, which an update resolved without before; 3 keeps each file's
-/// shadowed names and the hash of its facts.
-pub const FORMAT: u32 = 12;
+/// shadowed names and the hash of its facts; 13 reads Java's arguments anew
+/// (lambdas, typed literals, written result and array types); 20 keeps
+/// Kotlin's class headers.
+pub const FORMAT: u32 = 25;
 pub const CACHE_FILE: &str = "graphlore-native.bin";
 /// A file modified this close to the cache being written may have changed
 /// again within the same timestamp: its content hash decides.
@@ -39,8 +41,9 @@ pub struct Stamp {
 }
 
 /// What the cache keeps of a file: its stamp, its facts, the names it was
-/// read with as the project's own types (`parse::shadowed`, sorted) and the
-/// hash of its facts (`facts_hash`).
+/// read with (`parse::shadowed`, sorted: the project's own types named like a
+/// wrapper, and `feature:NAME` for each Cargo feature its crate turns on) and
+/// the hash of its facts (`facts_hash`).
 #[derive(Serialize, Deserialize)]
 pub struct Entry {
     pub stamp: Stamp,

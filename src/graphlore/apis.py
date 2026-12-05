@@ -24,8 +24,9 @@ from __future__ import annotations
 
 import ast
 import json
+from pathlib import Path
 
-from .spans import _cached_file_analysis
+from .spans import _cached_file_analysis, _resolve_in_project
 
 # (packages, symbols, paths): every absolutely-imported package (even with no
 # visible symbol), package -> short symbols used, package -> qualified use paths.
@@ -33,6 +34,10 @@ ApiUses = tuple[set[str], dict[str, set[str]], dict[str, set[str]]]
 
 _API_CACHE: dict[str, tuple[float, ApiUses]] = {}
 _API_CACHE_MAX = 4096
+# (a Rust file's uses read with its crate's Cargo features on, per feature set)
+_API_CACHE_FEATURES: dict[tuple[str, ...], dict[str, tuple[float, ApiUses]]] = {}
+# Cargo.toml path -> (mtime, the features a plain build turns on)
+_CARGO_FEATURES: dict[str, tuple[float, bool, tuple[str, ...]]] = {}
 
 
 def _empty() -> ApiUses:
@@ -111,12 +116,18 @@ def _api_uses_python(src: bytes) -> ApiUses:
     return uses
 
 
-def _api_uses_native(src: bytes, rel: str) -> ApiUses:
+def _api_uses_native(src: bytes, rel: str, features: tuple[str, ...] = ()) -> ApiUses:
     """The native engine's import/use facts, converted to the public contract."""
     try:
         from graphlore_engine import _native
 
-        data = json.loads(_native.api_uses(src, rel))  # type: ignore[attr-defined]
+        read = _native.api_uses  # type: ignore[attr-defined]
+        try:
+            data = json.loads(read(src, rel, features=list(features)) if features
+                              else read(src, rel))
+        except TypeError:
+            # (an engine older than 0.5.82 reads every Cargo feature as off)
+            data = json.loads(read(src, rel))
         return (
             set(data["packages"]),
             {pkg: set(names) for pkg, names in data["symbols"].items()},
@@ -128,21 +139,79 @@ def _api_uses_native(src: bytes, rel: str) -> ApiUses:
         return _empty()
 
 
-def api_uses_for_source(src: bytes | str, rel: str) -> ApiUses:
+def api_uses_for_source(src: bytes | str, rel: str, features: tuple[str, ...] = ()) -> ApiUses:
     """Return ``(packages, symbols, paths)`` for one source blob.
 
     This is the stable public seam (also exported from ``graphlore``). ``rel``
     only selects the language; the caller owns the bytes and no file IO occurs.
+    ``features``: for a Rust file, the Cargo features of its crate that are on
+    (none: every feature off, as for a file with no crate at hand).
     All three results are lower bounds, as described in the module docstring.
     """
     data = src if isinstance(src, bytes) else src.encode("utf-8", "replace")
     if str(rel).lower().endswith(".py"):
         return _api_uses_python(data)
-    return _api_uses_native(data, str(rel))
+    return _api_uses_native(data, str(rel), tuple(features))
+
+
+def _rust_features(file_path: str) -> tuple[str, ...]:
+    """The Cargo features a plain build of a Rust file's crate turns on: the
+    nearest ``Cargo.toml`` with a ``[package]`` at or above the file, within
+    the project, read by the engine (``default_features``), cached on its
+    modification time. None for another file, or with an engine that cannot
+    read them (older than 0.5.82)."""
+    if not str(file_path).lower().endswith(".rs"):
+        return ()
+    full = _resolve_in_project(file_path)
+    root = _resolve_in_project(".")
+    if full is None or root is None:
+        return ()
+    d = full.parent
+    while True:
+        manifest = d / "Cargo.toml"
+        try:
+            mtime = manifest.stat().st_mtime
+        except OSError:
+            mtime = None
+        if mtime is not None:
+            key = str(manifest)
+            cached = _CARGO_FEATURES.get(key)
+            if cached is None or cached[0] != mtime:
+                cached = (mtime, *_read_cargo(manifest))
+                _CARGO_FEATURES[key] = cached
+            if cached[1]:
+                return cached[2]
+        if d == root or d.parent == d:
+            return ()
+        d = d.parent
+
+
+def _read_cargo(manifest: Path) -> tuple[bool, tuple[str, ...]]:
+    """Whether a ``Cargo.toml`` is a crate's (a ``[package]``), and the
+    features a plain build of it turns on."""
+    try:
+        text = manifest.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False, ()
+    if not any(line.strip() == "[package]" for line in text.splitlines()):
+        return False, ()
+    try:
+        from graphlore_engine import _native
+
+        return True, tuple(_native.default_features(text))  # type: ignore[attr-defined]
+    except Exception:
+        return True, ()
 
 
 def _api_uses_for_file(file_path: str) -> ApiUses:
-    """Read one project-confined source file, cached by path and mtime."""
+    """Read one project-confined source file, cached by path and mtime (a
+    Rust file with its crate's Cargo features, cached apart per feature set)."""
+    features = _rust_features(file_path)
+    if not features:
+        return _cached_file_analysis(
+            _API_CACHE, file_path, api_uses_for_source, _empty, _API_CACHE_MAX
+        )
     return _cached_file_analysis(
-        _API_CACHE, file_path, api_uses_for_source, _empty, _API_CACHE_MAX
+        _API_CACHE_FEATURES.setdefault(features, {}), file_path,
+        lambda src, rel: api_uses_for_source(src, rel, features), _empty, _API_CACHE_MAX,
     )
