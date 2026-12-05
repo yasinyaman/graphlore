@@ -415,7 +415,12 @@ pub fn discover(
     for (rel, path, size) in found {
         let path = path.as_path();
         let base = rel.rsplit('/').next().unwrap_or(&rel);
-        if MANIFESTS.contains(&base) || MANIFEST_SUFFIXES.iter().any(|x| base.ends_with(x)) {
+        // (`tsconfig.base.json` and its kind: what a tsconfig `extends`)
+        let ts_base = base.starts_with("tsconfig.") && base.ends_with(".json");
+        if MANIFESTS.contains(&base)
+            || MANIFEST_SUFFIXES.iter().any(|x| base.ends_with(x))
+            || ts_base
+        {
             result.manifests.push((rel.clone(), path.to_path_buf()));
         }
         let kind = if let Some(lang) = lang::detect(&rel, None) {

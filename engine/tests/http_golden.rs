@@ -568,3 +568,220 @@ fn a_framework_taken_by_relative_path_in_its_own_repository() {
     let (got, _) = routes("own-other", &other);
     assert!(got.is_empty(), "{got:#?}");
 }
+
+/// Rocket: `#[get("/<id>")]` on a handler, and `.mount("/api", routes![…])`
+/// putting a prefix on the handlers it lists, in another module too; a verb
+/// attribute in a file that uses no Rocket is no Rocket route.
+#[test]
+fn rocket_routes_and_mounts_across_files() {
+    let (got, g) = routes(
+        "rocket",
+        &[
+            ("Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\n"),
+            (
+                "src/main.rs",
+                "mod users;\n\nuse rocket::{get, launch, routes};\n\n#[get(\"/\")]\nfn index() -> &'static str { \"hi\" }\n\n#[launch]\nfn rocket() -> _ {\n    rocket::build()\n        .mount(\"/\", routes![index])\n        .mount(\"/api\", routes![users::show, users::create])\n}\n",
+            ),
+            (
+                "src/users.rs",
+                "use rocket::{get, post};\n\n#[get(\"/users/<id>\")]\npub fn show(id: u32) -> String { id.to_string() }\n\n#[post(\"/users\", data = \"<body>\")]\npub fn create(body: String) -> String { body }\n",
+            ),
+        ],
+    );
+    has(
+        &got,
+        &[("GET /", "index()"), ("GET /api/users/<id>", "show()"), ("POST /api/users", "create()")],
+    );
+    let frameworks: BTreeSet<String> = g["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|n| n["framework"].as_str().map(str::to_string))
+        .collect();
+    assert!(frameworks.contains("rocket"), "{frameworks:?}");
+}
+
+/// Vapor: verb methods with the path as literal components, a group bound
+/// to a name, a `group` closure, and a `RouteCollection` registered from
+/// another file (its `boot` parameter is the router it is registered on);
+/// Alamofire's `AF.request` reaches the route.
+#[test]
+fn vapor_routes_groups_and_collections() {
+    let (got, g) = routes(
+        "vapor",
+        &[
+            (
+                "Sources/App/routes.swift",
+                "import Vapor\n\nfunc routes(_ app: Application) throws {\n    app.get(\"hello\", \":name\") { req in \"hi\" }\n    let api = app.grouped(\"api\")\n    api.post(\"login\", use: login)\n    api.group(\"admin\") { admin in\n        admin.delete(\"cache\", use: clearCache)\n    }\n    try api.register(collection: TodoController())\n}\n\nfunc login(req: Request) -> String { \"\" }\n\nfunc clearCache(req: Request) -> String { \"\" }\n",
+            ),
+            (
+                "Sources/App/TodoController.swift",
+                "import Vapor\n\nstruct TodoController: RouteCollection {\n    func boot(routes: RoutesBuilder) throws {\n        let todos = routes.grouped(\"todos\")\n        todos.get(use: index)\n        todos.on(.PATCH, \":id\", use: update)\n    }\n\n    func index(req: Request) -> String { \"\" }\n\n    func update(req: Request) -> String { \"\" }\n}\n",
+            ),
+            (
+                "Sources/Client/Api.swift",
+                "import Alamofire\n\nfunc fetchTodos() {\n    AF.request(\"http://localhost:8080/api/todos\")\n}\n",
+            ),
+        ],
+    );
+    has(
+        &got,
+        &[
+            ("GET /hello/:name", "routes()"),
+            ("POST /api/login", "login()"),
+            ("DELETE /api/admin/cache", "clearCache()"),
+            ("GET /api/todos", ".index()"),
+            ("PATCH /api/todos/:id", ".update()"),
+        ],
+    );
+    let links: Vec<(String, String)> = calls(&g).into_iter().map(|(a, b, _)| (a, b)).collect();
+    assert!(
+        links.iter().any(|(from, to)| from.contains("fetchTodos") && to.contains("/api/todos")),
+        "{links:?}"
+    );
+}
+
+/// Scala: cask's `@cask.get("/x")` on a method, http4s's `case GET -> Root
+/// / "users" / IntVar(id) =>` (its handler the project function the case
+/// calls), and requests-scala's `requests.get(url)` reaching a route.
+#[test]
+fn scala_cask_http4s_and_requests() {
+    let (got, g) = routes(
+        "scala",
+        &[
+            (
+                "app/App.scala",
+                "object App extends cask.MainRoutes {\n  @cask.get(\"/hello/:name\")\n  def hello(name: String) = s\"hi $name\"\n\n  @cask.route(\"/items\", methods = Seq(\"get\", \"post\"))\n  def items(request: cask.Request) = \"x\"\n\n  initialize()\n}\n",
+            ),
+            (
+                "svc/Users.scala",
+                "import org.http4s._\nimport org.http4s.dsl.io._\n\nobject Users {\n  val routes = HttpRoutes.of[IO] {\n    case GET -> Root / \"users\" / IntVar(id) => Ok(\"x\")\n    case req @ POST -> Root / \"users\" => create(req)\n  }\n\n  def create(req: Request[IO]) = Ok(\"made\")\n}\n",
+            ),
+            (
+                "client/Client.scala",
+                "object Client {\n  def fetch() = requests.get(\"http://localhost:8080/users/7\")\n}\n",
+            ),
+        ],
+    );
+    has(
+        &got,
+        &[
+            ("GET /hello/:name", ".hello()"),
+            ("GET /items", ".items()"),
+            ("POST /items", ".items()"),
+            ("POST /users", ".create()"),
+        ],
+    );
+    assert!(got.iter().any(|(r, _)| r == "GET /users/{id}"), "{got:#?}");
+    let links: Vec<(String, String)> = calls(&g).into_iter().map(|(a, b, _)| (a, b)).collect();
+    assert!(
+        links.iter().any(|(from, to)| from.contains("fetch") && to == "GET /users/{id}"),
+        "{links:?}"
+    );
+}
+
+/// C++: cpp-httplib's `svr.Get("/x", h)` on a declared `Server`, Crow's
+/// `CROW_ROUTE(app, "/x")(h)` with `.methods(…)`, Drogon's
+/// `registerHandler`; an httplib `Client` and cpr make requests, linked to
+/// the routes. A header the file does not include reads nothing.
+#[test]
+fn cpp_httplib_crow_drogon_and_cpr() {
+    let (got, g) = routes(
+        "cpp",
+        &[
+            (
+                "src/server.cpp",
+                "#include \"httplib.h\"\n\nvoid handle_user(const httplib::Request& req, httplib::Response& res) {}\n\nint main() {\n  httplib::Server svr;\n  svr.Get(\"/hi\", [](const httplib::Request&, httplib::Response& res) { res.set_content(\"x\", \"text/plain\"); });\n  svr.Post(\"/users/:id\", handle_user);\n  svr.listen(\"0.0.0.0\", 8080);\n}\n",
+            ),
+            (
+                "src/crow_app.cpp",
+                "#include \"crow.h\"\n\ncrow::response create_json(const crow::request& req) { return {}; }\n\nvoid setup(crow::SimpleApp& app) {\n  CROW_ROUTE(app, \"/add/<int>/<int>\")([](int a, int b) { return a + b; });\n  CROW_ROUTE(app, \"/json\").methods(\"POST\"_method, \"PUT\"_method)(create_json);\n}\n",
+            ),
+            (
+                "src/drogon_app.cpp",
+                "#include <drogon/drogon.h>\nusing namespace drogon;\n\nvoid wire() {\n  app().registerHandler(\"/test?username={name}\", [](const HttpRequestPtr& req, std::function<void(const HttpResponsePtr&)>&& cb) {}, {Get, Post});\n}\n",
+            ),
+            (
+                "src/client.cpp",
+                "#include \"httplib.h\"\n#include <cpr/cpr.h>\n\nvoid ping() {\n  httplib::Client cli(\"http://localhost:8080\");\n  auto r = cli.Get(\"/hi\");\n}\n\nvoid fetch() {\n  auto p = cpr::Post(cpr::Url{\"http://localhost:8080/users/7\"}, cpr::Body{\"x\"});\n}\n",
+            ),
+            (
+                "src/other.cpp",
+                "#include \"store.h\"\n\nvoid put(Store& s) { s.Get(\"/x\", [](int) {}); }\n",
+            ),
+        ],
+    );
+    has(
+        &got,
+        &[
+            ("POST /users/:id", "handle_user()"),
+            ("POST /json", "create_json()"),
+            ("PUT /json", "create_json()"),
+        ],
+    );
+    for r in ["GET /hi", "GET /add/<int>/<int>", "GET /test", "POST /test"] {
+        assert!(got.iter().any(|(x, _)| x == r), "{r} in {got:#?}");
+    }
+    assert!(!got.iter().any(|(x, _)| x == "GET /x"), "{got:#?}");
+    let links: Vec<(String, String)> = calls(&g).into_iter().map(|(a, b, _)| (a, b)).collect();
+    assert!(links.iter().any(|(f, t)| f.contains("ping") && t == "GET /hi"), "{links:?}");
+    assert!(links.iter().any(|(f, t)| f.contains("fetch") && t == "POST /users/:id"), "{links:?}");
+}
+
+/// C: CivetWeb, Ulfius (a prefix `#define`d as a string), Mongoose (the
+/// function testing the URI handles it) and libonion register routes;
+/// libcurl's `CURLOPT_URL` is a request, POST when the same function sets
+/// `CURLOPT_POSTFIELDS` on the handle. A header the file does not include
+/// reads nothing.
+#[test]
+fn c_civetweb_ulfius_mongoose_onion_and_curl() {
+    let (got, g) = routes(
+        "c",
+        &[
+            (
+                "src/civet.c",
+                "#include \"civetweb.h\"\n\nstatic int list_items(struct mg_connection *conn, void *data) { return 200; }\n\nvoid start(struct mg_context *ctx) {\n  mg_set_request_handler(ctx, \"/api/items\", list_items, 0);\n}\n",
+            ),
+            (
+                "src/ulf.c",
+                "#include <ulfius.h>\n\n#define PREFIX \"/api/v1\"\n\nint get_user(const struct _u_request *req, struct _u_response *res, void *data) { return 0; }\n\nint main(void) {\n  struct _u_instance instance;\n  ulfius_add_endpoint_by_val(&instance, \"GET\", PREFIX, \"/users/:id\", 0, &get_user, NULL);\n  return 0;\n}\n",
+            ),
+            (
+                "src/mg.c",
+                "#include \"mongoose.h\"\n\nstatic void ev_handler(struct mg_connection *c, int ev, void *ev_data) {\n  if (ev == MG_EV_HTTP_MSG) {\n    struct mg_http_message *hm = (struct mg_http_message *) ev_data;\n    if (mg_match(hm->uri, mg_str(\"/api/stats\"), NULL)) {\n      mg_http_reply(c, 200, \"\", \"{}\");\n    } else if (mg_http_match_uri(hm, \"/api/health\")) {\n      mg_http_reply(c, 200, \"\", \"ok\");\n    }\n  }\n}\n",
+            ),
+            (
+                "src/on.c",
+                "#include <onion/onion.h>\n#include <onion/url.h>\n\nonion_connection_status index_page(void *_, onion_request *req, onion_response *res) { return OCS_PROCESSED; }\n\nvoid wire(onion_url *urls) {\n  onion_url_add(urls, \"^about$\", index_page);\n  onion_url_add(urls, \"^static/(.*)\", index_page);\n}\n",
+            ),
+            (
+                "src/client.c",
+                "#include <curl/curl.h>\n\nvoid fetch_items(void) {\n  CURL *h = curl_easy_init();\n  curl_easy_setopt(h, CURLOPT_URL, \"http://localhost:8080/api/items\");\n  curl_easy_perform(h);\n}\n\nvoid send_user(void) {\n  CURL *h = curl_easy_init();\n  curl_easy_setopt(h, CURLOPT_URL, \"http://localhost:8080/api/v1/users/7\");\n  curl_easy_setopt(h, CURLOPT_CUSTOMREQUEST, \"GET\");\n  curl_easy_perform(h);\n}\n",
+            ),
+            (
+                "src/other.c",
+                "#include \"store.h\"\n\nint list(void *conn) { return 0; }\n\nvoid put(void *ctx) { mg_set_request_handler(ctx, \"/x\", list, 0); }\n",
+            ),
+        ],
+    );
+    has(
+        &got,
+        &[
+            ("ANY /api/items", "list_items()"),
+            ("GET /api/v1/users/:id", "get_user()"),
+            ("ANY /api/stats", "ev_handler()"),
+            ("ANY /api/health", "ev_handler()"),
+            ("ANY /about", "index_page()"),
+        ],
+    );
+    assert!(!got.iter().any(|(x, _)| x == "ANY /x" || x.starts_with("ANY /static")), "{got:#?}");
+    let links: Vec<(String, String)> = calls(&g).into_iter().map(|(a, b, _)| (a, b)).collect();
+    assert!(
+        links.iter().any(|(f, t)| f.contains("fetch_items") && t == "ANY /api/items"),
+        "{links:?}"
+    );
+    assert!(
+        links.iter().any(|(f, t)| f.contains("send_user") && t == "GET /api/v1/users/:id"),
+        "{links:?}"
+    );
+}

@@ -229,6 +229,11 @@ def compare(name: str, files: dict[str, list[str]], uses: list[dict[str, Any]],
         if t is None:
             continue
         have.add((e["source"], e["target"]))
+        # (a field read or written through an accessor call, Lombok's
+        # `getSlug()`: the name written is the accessor's, which no source
+        # defines, so the compiler has no answer for the field)
+        if e.get("relation") in ("reads", "writes") and e.get("context") == "call":
+            continue
         site = (str(e.get("source_file") or ""), line_of(e.get("source_location")))
         named = [u for u in by_site.get(site, [])
                  if last_name(u["expr"]) == bare(t) and not u["alias"]]
