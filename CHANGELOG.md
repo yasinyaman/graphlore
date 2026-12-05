@@ -419,6 +419,57 @@ All notable changes to this project are documented here. The format is based on
   a method-group reference is kept only where it names a method.
 
 ### Changed
+- **`graph.html` is rebuilt as a workbench that shows every whole-graph answer
+  graphlore has.** The page a build writes had the graph, a node's impact and
+  five kinds of finding; most of the tools' output was not in it.
+  - *Layout.* Sections on the left, a drawing and a table of the same rows in
+    the middle, the details of what is selected on the right. A row selected in
+    the table is selected in the drawing and the other way round; the table
+    sorts, filters and is walked with the arrow keys (`role="grid"`). On a
+    phone the sections are a bar at the foot and the table and details a sheet.
+  - *Sections.* **Map** (communities, nodes, files), **Findings** (surprising
+    links, unreferenced code, files that change together, same names, identical
+    bodies), **Rankings** (PageRank, betweenness, degree), **Structure**
+    (cycles; bridges and cut points between files, directories or nodes; layer
+    violations where the repository has a `.graphlore-layers.json`),
+    **HTTP & State** (routes with their callers and handlers, shared state with
+    writers, readers and the pairs with no call path, state nodes),
+    **Packages** (each package, the files that use it, what they take) and
+    **Health** (the lint, freshness as of the build, the build's numbers).
+    They come from the tools' own functions, so the page and the tools agree; a
+    list that is cut says how many of how many and copies the call for the rest.
+  - *A node.* Its neighbourhood (1–3 hops), its impact (`I`), its tests (`T`)
+    and a path to another node (`P`) are worked out in the page, as
+    `graphlore_neighbors`, `graphlore_impact`, `graphlore_tests_for` and
+    `graphlore_path` work them out; tests hold each equal to its tool on every
+    node, and on a project with a SCIP index the page walks the edges the index
+    confirmed, added and contradicted. The details list every edge with its
+    relation, context, line and when an import runs, and the findings the node
+    is in.
+  - *Getting around.* `/` or Ctrl-K finds a node, a file, a community or a
+    command (every match is ranked and counted, the best 40 listed, where the
+    search stopped at the first 400 it met); the address
+    keeps the section, the selected row, the sort and the filters
+    (`#f=<section>.<tab>`, `#t=<id>`, `#p=<id>&to=<id>` beside `#n=`, `#c=`,
+    `#i=`; links to the old `#f=cycles` and its like still open); light, dark
+    or the system's theme; shapes and line styles repeat what colour says.
+  - *Size.* A drawing holds 400, 2,000 or 10,000 nodes (it held 400): the
+    layout's repulsion goes through a grid and gives the same positions as pair
+    by pair. On Django (77,854 nodes) the page is ready in 0.7 s, a layout step
+    of 2,000 nodes takes 5 ms and one of 10,000 nodes 40 ms.
+  - *The viewer.* A graph.json opened in the page has no analysis: the map, the
+    node views, routes, state nodes, the degree ranking and the lint work there,
+    and the other sections say they come with a build.
+  - *What it costs a build.* The analysis is worked out at every build, with no
+    setting. Measured with `benchmarks/viz_cost.py`, first build of a process
+    and then with the per-file caches of a running server warm: httpx (2,148
+    nodes) 1.3 s / 0.6 s, graphlore itself (6,229) 15.9 s / 3.2 s, Django
+    (77,854) 58 s / 39 s, where the page before took 0.5 s, 3.0 s and 20 s.
+    The page grows by its own code (84 KB to 200 KB) and by the analysis (92 KB
+    on httpx, about 350 KB on Django, of a 21 MB page).
+  `benchmarks/viz_page.mjs` opens a page in Chromium and checks every section,
+  the node views, the address on a reload, pointer and keys, the phone sheet,
+  the dark theme, and that the page logs no error and makes no request.
 - **Java: names of two kinds, `case` labels and annotation elements**
   (native engine): a field beside a method of its name (`int size;` and
   `int size()`) is a node of its own, and a name used as a value or passed

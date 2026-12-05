@@ -134,17 +134,21 @@ A misspelled name gets a suggestion, not a guess:
 `No node matching 'Clinet'. Did you mean: Client (httpx/_client.py:50)?`
 
 **Or look at it.** Every build also writes `graphlore-out/graph.html`, one file
-that opens in any browser with no network: the communities first, then one
-community or one symbol's neighbourhood, with search and a details panel. The
-same page opens any graph.json, graphlore's or Graphify's, without graphlore
-installed: [the viewer on GitHub Pages](https://yasinyaman.github.io/graphlore/viewer/)
+that opens in any browser with no network. It is a workbench: sections on the
+left, a drawing and a sortable table of the same rows in the middle, the details
+of what you select on the right. The sections hold what graphlore's tools find,
+for the whole graph: the communities, surprising links, unreferenced code,
+same-named and identical definitions, the PageRank / betweenness / degree
+rankings, cycles, bridges and cut points, layer violations, routes, shared
+state, package usage and the graph's health. A node opens as its neighbourhood,
+its impact (`I`), its tests (`T`) or a path to another node (`P`), worked out in
+the page as `graphlore_impact`, `graphlore_tests_for` and `graphlore_path` work
+them out. `/` finds anything, the address bar keeps the view so a link opens it
+again, and every view has a button that copies the matching tool call for the
+assistant. The same page opens any graph.json, graphlore's or Graphify's, without
+graphlore installed: [the viewer on GitHub Pages](https://yasinyaman.github.io/graphlore/viewer/)
 reads the file you drop in your browser and uploads nothing
-([demo](https://yasinyaman.github.io/graphlore/viewer/demo.html)). A node's page copies
-the `graphlore_explain` / `graphlore_fetch` call for it, so what you find there goes
-straight to the assistant, and the address bar keeps the view, so a link opens it again.
-The page also shows what graphlore's tools find: import and call cycles, shared
-state with no call path, surprising links and unreferenced code (**Findings**, `G`),
-and a node's blast radius as `graphlore_impact` walks it (**Impact**, `I`).
+([demo](https://yasinyaman.github.io/graphlore/viewer/demo.html)).
 
 ## Tools
 

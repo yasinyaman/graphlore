@@ -4771,7 +4771,9 @@ def test_graph_html_carries_what_the_native_engine_writes():
     # a resource is the project's own, not an external package
     assert not rows["env"][6] & 2 and data["kinds"][rows["env"][5]] != "external"
     pos = {r[0]: i for i, r in enumerate(data["nodes"])}
-    assert data["routes"] == [[pos["r1"], "GET", "/items", "fastapi"]]
+    assert data["routes"] == [[pos["r1"], "GET", "/items", "fastapi", 0]]
+    # a test path is marked apart from the engine's own `test`
+    assert not rows["run"][6] & 32
     assert data["coupling"] == [[pos["cfg"], 3, 1, [[pos["run"], pos["load"], None, True],
                                                    [pos["run"], -1, 2, None]]]]
     attrs = [data["eattrs"][k:k + 3] for k in range(0, len(data["eattrs"]), 3)]
@@ -4779,6 +4781,44 @@ def test_graph_html_carries_what_the_native_engine_writes():
     assert attrs[3] == [7, -1, data["runs"].index("deferred")]
     walks = {name: walk for name, _g, walk in data["rels"]}
     assert walks["writes"] == 2 and walks["rationale_for"] == 0 and walks["handles"] == 1
+    # a resource has no file either: outside to graphlore_path's walk (16), the
+    # project's own to the page's filters (not 2)
+    assert rows["env"][6] & 16 and not rows["env"][6] & 2
+
+
+def _viz_confidence_graph():
+    """Every way an edge says how sure it is, as graph._edge_flags reads them."""
+    return {
+        "nodes": [{"id": "a", "label": "a()", "source_file": "a.py"},
+                  {"id": "b", "label": "b()", "source_file": "b.py"}],
+        "links": [
+            {"source": "a", "target": "b", "relation": "calls"},
+            {"source": "a", "target": "b", "relation": "calls", "confidence": "extracted"},
+            {"source": "a", "target": "b", "relation": "calls", "confidence": "inferred"},
+            {"source": "a", "target": "b", "relation": "calls", "confidence": "AMBIGUOUS"},
+            {"source": "a", "target": "b", "relation": "calls", "confidence": "likely"},
+            {"source": "a", "target": "b", "relation": "calls", "confidence": []},
+            {"source": "a", "target": "b", "relation": "calls", "confidence": 0.5},
+            {"source": "a", "target": "b", "relation": "calls", "resolved_by": "scip"},
+            {"source": "a", "target": "b", "relation": "calls", "confidence": "INFERRED",
+             "scip": "contradicted"},
+            {"source": "a", "target": "b", "relation": "calls", "scip": "", "resolved_by": {}},
+            {"source": "a", "target": "nowhere", "relation": "calls"},
+            {"source": "nowhere", "target": "elsewhere", "relation": "calls"},
+        ],
+    }
+
+
+def test_graph_html_says_how_sure_each_edge_is():
+    viz = server.viz
+    data = viz.page_data(_viz_confidence_graph())
+    assert data["edges"][3::4] == [
+        viz.CONF_EXTRACTED, viz.CONF_EXTRACTED, viz.CONF_INFERRED, viz.CONF_AMBIGUOUS,
+        viz.CONF_OTHER, viz.CONF_EXTRACTED, viz.CONF_OTHER, viz.CONF_FLAGGED,
+        viz.CONF_INFERRED | viz.CONF_FLAGGED, viz.CONF_EXTRACTED]
+    assert data["dangling"] == 2 and data["meta"]["edges"] == 10
+    # what graphlore_path takes for a guess is one of the two classes
+    assert server._GUESSED_CONFIDENCES == {"INFERRED", "AMBIGUOUS"}
 
 
 def test_graph_html_data_is_compact_and_complete():
@@ -4796,6 +4836,8 @@ def test_graph_html_data_is_compact_and_complete():
     assert rows["t"][6] & 1 and rows["a"][3] == 3 and rows["a"][7] == 3      # test, line, degree
     flat = data["edges"]
     assert len(flat) == 12 and flat[-1] == 1                                  # inferred flag
+    assert data["dangling"] == 1                 # the edge to "gone": counted, not drawn
+    assert rows["os"][6] & 16 and not rows["a"][6] & 16
     assert len(data["eattrs"]) == 9 and "analysis" not in data
     assert rows["a"][8:] == [0, "", -1]                       # no span end, qualname, language
     assert data["cedges"] == [0, 1, 1]          # test_run (1) calls run (0): one edge between
@@ -4847,7 +4889,7 @@ def test_the_viewer_reads_a_raw_graph_as_python_does():
 
     import pytest
     fixtures = Path(__file__).parent / "fixtures"
-    graphs = [_viz_graph(), _viz_native_graph(),
+    graphs = [_viz_graph(), _viz_native_graph(), _viz_confidence_graph(),
               json.loads((fixtures / "graph.json").read_text(encoding="utf-8")),
               json.loads((fixtures / "polyglot" / "graph.json").read_text(encoding="utf-8")),
               {"vertices": [{"name": 0, "file": "a/tests/x.py", "line": "7", "cluster": 2},
@@ -4941,6 +4983,422 @@ def test_the_overview_counts_what_the_show_filters_leave():
     assert all(comm["t"] not in gone["cedges"][j:j + 2] for j in range(0, len(gone["cedges"]), 3))
 
 
+def _viewer_walks(data, resolved=False):
+    """The page's node tools (its walk:begin / walk:end block) under node, on
+    every node of ``data``: the path of every ordered pair, each node's
+    neighbours and tests, the routes and the lint. None without node.
+    ``resolved``: after the page's ``withResolved`` (its impact block) has put
+    what a SCIP index made of the edges into ``data``, as the page does."""
+    import shutil as _sh
+    import subprocess as _sp
+    node = _sh.which("node")
+    if node is None:
+        return None
+    page = server.viz.TEMPLATE.read_text(encoding="utf-8")
+    block = page.split("// walk:begin", 1)[1].split("// walk:end", 1)[0]
+    if resolved:
+        block = page.split("// impact:begin", 1)[1].split("// impact:end", 1)[0] + block
+    script = block + (
+        "\nconst data = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+        + ("\nwithResolved(data);" if resolved else "") +
+        "\nconst G = walkGraph(data), n = data.nodes.length;"
+        "\nconst id = i => i < 0 ? null : data.nodes[i][0], rel = r => data.rels[r][0];"
+        "\nconst edge = j => [id(G.src(j)), id(G.dst(j)), rel(G.rel(j))];"
+        "\nconst out = { sets: WALK_SETS, paths: {}, neighbours: {}, tests: {} };"
+        "\nfor (let a = 0; a < n; a++) {"
+        "\n  out.neighbours[id(a)] = neighboursOf(G, a).map("
+        "\n    ([t, r, o, f]) => [id(t), rel(r), o, f]);"
+        "\n  const t = testsOf(G, a);"
+        "\n  out.tests[id(a)] = { direct: t.direct.map(([s, j]) => [id(s), ...edge(j)]),"
+        "\n    through: t.through.map(([s, c, j]) => [id(s), id(c), ...edge(j)]),"
+        "\n    weak: t.weak.map(w => w.file ? [w.file, w.why] : [id(w.test), w.why]) };"
+        "\n  for (let b = 0; b < n; b++) {"
+        "\n    const p = pathBetween(G, a, b);"
+        "\n    out.paths[id(a) + ' ' + id(b)] = { ...p, steps: p.steps.map("
+        "\n      s => [id(s.from), id(s.to), rel(s.rel), s.forward, s.guessed]) };"
+        "\n  }"
+        "\n}"
+        "\nout.routes = routesOf(G).map(r => ({ ...r, node: id(r.node), handler: id(r.handler),"
+        "\n  handlers: r.handlers.map(id), callers: r.callers.map(id) }));"
+        "\nconst l = lintOf(G);"
+        "\nout.lint = { dangling: l.dangling, self_loops: l.selfLoops.map(edge),"
+        "\n  recursive: l.recursive.map(edge), duplicates: l.duplicates.map(edge),"
+        "\n  orphans: l.orphans.map(id) };"
+        "\nprocess.stdout.write(JSON.stringify(out));"
+    )
+    run = _sp.run([node, "-e", script], input=json.dumps(data), capture_output=True,
+                  text=True, timeout=120)
+    assert run.returncode == 0, run.stderr
+    return json.loads(run.stdout)
+
+
+def _random_graphs(count, seed=7):
+    """Small graphs of every shape the walks meet: relations of each group,
+    guessed and ambiguous edges, repeated edges, self-loops, test and external
+    and document nodes. No edge with a missing end: the page drops those."""
+    import random
+    rng = random.Random(seed)
+    relations = ["contains", "method", "calls", "calls", "calls", "imports", "imports_from",
+                 "references", "inherits", "reads", "writes", "couples_with", "documents",
+                 "rationale_for", "handles", "indirect_call", "dispatches_to"]
+    files = ["src/a.py", "src/b.py", "src/c.go", "tests/test_a.py", "tests/test_b.py",
+             "lib/x.ts", "lib/x.test.ts", "docs/guide.md"]
+    names = ["run", "load", "test_run", "TestLoad", "helper", "Config", "setUp", "main",
+             "runner", "loader"]
+    graphs = []
+    for _ in range(count):
+        n = rng.randint(6, 12)
+        nodes = []
+        for i in range(n):
+            f = rng.choice(files)
+            node = {"id": f"n{i}", "source_file": f, "source_location": f"L{rng.randint(1, 40)}",
+                    "file_type": "document" if f.endswith(".md") else "code"}
+            kind = rng.random()
+            if kind < 0.15:
+                node["label"] = f.rsplit("/", 1)[-1]          # the file's hub
+            elif kind < 0.25:
+                node.update(label=f"pkg{i}", type="external", source_file="")
+            else:
+                node["label"] = f"{rng.choice(names)}{i}" + rng.choice(["()", "()", ""])
+            nodes.append(node)
+        links = []
+        for _ in range(rng.randint(n, 3 * n)):
+            a, b = rng.randrange(n), rng.randrange(n)
+            if a == b and rng.random() < 0.7:
+                continue
+            e = {"source": f"n{a}", "target": f"n{b}", "relation": rng.choice(relations)}
+            conf = rng.choice(["", "", "EXTRACTED", "INFERRED", "INFERRED", "AMBIGUOUS", "likely"])
+            if conf:
+                e["confidence"] = conf
+            links.append(e)
+            if rng.random() < 0.1:
+                links.append(dict(e))
+        graphs.append({"nodes": nodes, "links": links})
+    return graphs
+
+
+def _without_dangling(graph):
+    ids = {n["id"] for n in graph["nodes"]}
+    kept = [e for e in graph["links"] if e["source"] in ids and e["target"] in ids]
+    return {**graph, "links": kept}
+
+
+def _walk_projects(tmp_path):
+    """(name, project directory) of each graph the page's walks are checked on:
+    the fixtures of this file and a run of random graphs."""
+    out = []
+    for name, build in (("calls", _module_call_project), ("tools", _viz_tools_project)):
+        d = tmp_path / name
+        d.mkdir()
+        build(d)
+        out.append((name, d))
+    graphs = [("viz", _without_dangling(_viz_graph())), ("native", _viz_native_graph()),
+              ("confidence", _without_dangling(_viz_confidence_graph()))]
+    graphs += [(f"random{i}", g) for i, g in enumerate(_random_graphs(40))]
+    for name, graph in graphs:
+        d = tmp_path / name
+        d.mkdir()
+        _write_graph(d, graph)
+        out.append((name, d))
+    return out
+
+
+_CONF_CLASS = {"EXTRACTED": 0, "INFERRED": 1, "AMBIGUOUS": 2}
+
+
+def test_the_viewer_walks_the_graph_as_the_node_tools_do(tmp_path, monkeypatch):
+    import pytest
+    if _viewer_walks(server.viz.page_data({"nodes": [], "links": []})) is None:
+        pytest.skip("node is not installed")
+    checked = {"paths": 0, "found": 0, "undirected": 0, "guessed": 0, "shorter": 0,
+               "neighbours": 0, "direct": 0, "through": 0, "weak": 0}
+    for name, project in _walk_projects(tmp_path):
+        monkeypatch.setattr(server.config, "PROJECT_DIR", project)
+        server._GRAPH_CACHE.clear()
+        graph = json.loads((project / "graphlore-out" / "graph.json").read_text(encoding="utf-8"))
+        nodes, _edges = server._nodes_edges(graph)
+        shown = server._display_labels(nodes)
+        ids = [server._node_id(n) for n in nodes]
+        at = {nid: i for i, nid in enumerate(ids)}
+        got = _viewer_walks(server.viz.page_data(graph))
+
+        def tool(tool_name, *args, **kw):
+            return json.loads(getattr(server, tool_name)(*args, as_json=True, **kw))
+
+        for a in ids:
+            # graphlore_neighbors: each row, in the tool's order
+            want = tool("graphlore_neighbors", a, limit=10**6)["neighbors"]
+            rows = got["neighbours"][a]
+            assert [(shown.get(t, t), rel, "out" if out else "in") for t, rel, out, _f in rows] == [
+                (r["node"], r["relation"], r["direction"]) for r in want], (name, a)
+            assert [f & 3 for _t, _r, _o, f in rows] == [
+                _CONF_CLASS.get(r.get("confidence", "EXTRACTED"), 3) for r in want], (name, a)
+            checked["neighbours"] += len(rows)
+
+            # graphlore_tests_for: the three tiers
+            want = tool("graphlore_tests_for", a, limit=10**6)
+            tiers = got["tests"][a]
+
+            def site(nid, at=at, nodes=nodes):
+                n = nodes[at[nid]]
+                return (server._node_file(n), server._node_line(n) or None)
+
+            assert [(*site(t), rel) for t, _s, _t, rel in tiers["direct"]] == [
+                (r["file"], r["line"], r["relation"]) for r in want["direct"]], (name, a)
+            assert [(*site(t), shown.get(via, via), rel)
+                    for t, via, _s, _t, rel in tiers["through"]] == [
+                (r["file"], r["line"], r["via"], r["relation"])
+                for r in want["through_one_caller"]], (name, a)
+            assert [(w[0], w[1]) if w[1] != "named after it" else (*site(w[0]), w[1])
+                    for w in tiers["weak"]] == [
+                (r["file"], r["why"]) if "test" not in r else (r["file"], r["line"], r["why"])
+                for r in want["weak"]], (name, a)
+            for tier in ("direct", "through", "weak"):
+                checked[tier] += len(tiers[tier])
+
+            # graphlore_path, to every node
+            for b in ids:
+                want = tool("graphlore_path", a, b)
+                p = got["paths"][f"{a} {b}"]
+                assert (p["found"], p["direction"], p["viaContainment"]) == (
+                    want["found"], want["direction"], want["via_containment"]), (name, a, b)
+                assert [(shown.get(s, s), shown.get(t, t), rel, "forward" if fwd else "backward",
+                         guessed) for s, t, rel, fwd, guessed in p["steps"]] == [
+                    (r["from"], r["to"], r["relation"], r["edge"], "confidence" in r)
+                    for r in want["path"]], (name, a, b)
+                assert p["inferred"] == want["inferred_steps"]
+                short = want.get("shortest")
+                assert p["shortest"] == (short and {
+                    "hops": short["hops"], "inferred": short["inferred_steps"]}), (name, a, b)
+                checked["paths"] += 1
+                checked["found"] += bool(p["steps"])
+                checked["undirected"] += p["direction"] == "undirected"
+                checked["guessed"] += bool(p["inferred"])
+                checked["shorter"] += p["shortest"] is not None
+
+        # graphlore_validate over the whole graph
+        want = tool("graphlore_validate", scope="all", limit=10**6)
+        lint = got["lint"]
+        assert {"dangling_edges": lint["dangling"], "self_loops": len(lint["self_loops"]),
+                "duplicate_edges": len(lint["duplicates"]),
+                "orphan_nodes": len(lint["orphans"])} == want["issues"], name
+        assert len(lint["recursive"]) == want["recursive_calls"], name
+        assert [shown.get(i, i) for i in lint["orphans"]] == want["examples"]["orphan_nodes"]
+        assert [shown.get(s, s) for s, _t, _r in lint["recursive"]] == (
+            want["examples"]["recursive_calls"])
+        assert [{"from": shown.get(s, s), "to": shown.get(t, t), "relation": r}
+                for s, t, r in lint["duplicates"]] == want["examples"]["duplicate_edges"]
+    # the graphs had every case in them
+    assert all(checked.values()), checked
+    sets = got["sets"]
+    for key, python in (("containment", server._CONTAINMENT_RELATIONS),
+                        ("imports", server._IMPORT_RELATIONS), ("calls", server._CALL_RELATIONS),
+                        ("state", server._STATE_RELATIONS),
+                        ("coupling", server._COUPLING_RELATIONS),
+                        ("documents", server._DOCUMENT_RELATIONS),
+                        ("nonDependency", server._NON_DEPENDENCY_RELATIONS)):
+        assert set(sets[key]) == set(python) and len(sets[key]) == len(python), key
+    assert set(sets["nonDependency"] + sets["state"]) == set(server._CYCLE_IGNORED_RELATIONS)
+
+
+def test_the_viewer_walks_what_a_scip_index_made_of_the_edges(tmp_path, monkeypatch):
+    """With a SCIP index the node tools read the edges it confirmed, added and
+    contradicted. The page reads them from the analysis (`resolved`,
+    `edge_conf`): its neighbours, paths and impact are the tools' there too."""
+    import pytest
+    _scip_project(tmp_path, monkeypatch)
+    gp = tmp_path / "graphlore-out" / "graph.json"
+    graph = json.loads(gp.read_text(encoding="utf-8"))
+    analysis, _note = server._viz_analysis(gp)
+    viz = server.viz
+    # run -> helper of b.py confirmed, run -> helper of c.py contradicted, run -> other added
+    assert analysis["edge_conf"] == [4, viz.CONF_EXTRACTED | viz.CONF_FLAGGED,
+                                     5, viz.CONF_AMBIGUOUS | viz.CONF_FLAGGED]
+    assert analysis["resolved"] == [[1, 4, "references", viz.GROUPS.index("references"),
+                                     viz.impact_walk("references"),
+                                     viz.CONF_EXTRACTED | viz.CONF_FLAGGED, 6]]
+    data = viz.page_data(graph, analysis=analysis)
+    got = _viewer_walks(data, resolved=True)
+    if got is None:
+        pytest.skip("node is not installed")
+    nodes, _edges = server._nodes_edges(graph)
+    shown = server._display_labels(nodes)
+    ids = [server._node_id(n) for n in nodes]
+
+    def tool(tool_name, *args, **kw):
+        return json.loads(getattr(server, tool_name)(*args, as_json=True, **kw))
+
+    rows_seen = 0
+    for a in ids:
+        want = tool("graphlore_neighbors", a, limit=10**6)["neighbors"]
+        rows = got["neighbours"][a]
+        assert [(shown.get(t, t), rel, "out" if out else "in") for t, rel, out, _f in rows] == [
+            (r["node"], r["relation"], r["direction"]) for r in want], a
+        assert [f & 3 for _t, _r, _o, f in rows] == [
+            _CONF_CLASS.get(r.get("confidence", "EXTRACTED"), 3) for r in want], a
+        rows_seen += len(rows)
+        for b in ids:
+            want = tool("graphlore_path", a, b)
+            p = got["paths"][f"{a} {b}"]
+            assert (p["found"], p["direction"], p["inferred"]) == (
+                want["found"], want["direction"], want["inferred_steps"]), (a, b)
+            assert [(shown.get(s, s), shown.get(t, t), rel, "forward" if fwd else "backward",
+                     guessed) for s, t, rel, fwd, guessed in p["steps"]] == [
+                (r["from"], r["to"], r["relation"], r["edge"], "confidence" in r)
+                for r in want["path"]], (a, b)
+    assert rows_seen
+    # the edge the index added is one of them, and the contradicted one is a guess
+    assert ["bo", "references", True] in [r[:3] for r in got["neighbours"]["run"]]
+    assert [f & 3 for t, _r, _o, f in got["neighbours"]["run"] if t == "ch"] == [
+        viz.CONF_AMBIGUOUS]
+    walked = _viewer_impact(viz.page_data(graph, analysis=analysis))
+    for nid in ids:
+        want = {r["node"]: r["distance"]
+                for r in tool("graphlore_impact", nid, budget_tokens=10**6)["impacted"]}
+        assert {shown.get(k, k): h for k, h in walked[nid].items()} == want, nid
+    assert walked["bo"]            # run depends on other() only through the index
+    # a project with no index has neither key
+    (tmp_path / "index.scip").unlink()
+    server._GRAPH_CACHE.clear()
+    import os as _os
+    later = gp.stat().st_mtime + 60
+    _os.utime(gp, (later, later))
+    plain, _note = server._viz_analysis(gp)
+    assert "resolved" not in plain and "edge_conf" not in plain
+
+
+def _viz_routes_graph():
+    """Routes as the native engine writes them: one handled twice, one asked for
+    by two callers (one of them twice), one in a test file, one with no handler."""
+    def fn(nid, label, file, line):
+        return {"id": nid, "label": label, "source_file": file, "source_location": f"L{line}",
+                "file_type": "code"}
+
+    def route(nid, method, pattern, file, line, **more):
+        return {"id": nid, "label": f"{method} {pattern}", "type": "route", "method": method,
+                "pattern": pattern, "framework": "fastapi", "source_file": file,
+                "source_location": f"L{line}", **more}
+
+    return {
+        "graph": {"engine": "graphlore", "schema_version": 6},
+        "nodes": [
+            fn("list_items", "list_items()", "app/api.py", 10),
+            fn("alias", "alias()", "app/api.py", 30),
+            fn("client", "fetch()", "web/client.py", 5), fn("other", "other()", "web/other.py", 7),
+            fn("t", "test_items()", "tests/test_api.py", 3),
+            route("r_items", "GET", "/items", "app/api.py", 9),
+            route("r_item", "GET", "/items/{id}", "app/api.py", 120, prefix_unresolved=True),
+            route("r_ping", "GET", "/ping", "app/api.py", 20),
+            route("r_test", "POST", "/fake", "tests/test_api.py", 2),
+        ],
+        "links": [
+            {"source": "r_items", "target": "list_items", "relation": "handles"},
+            {"source": "r_items", "target": "alias", "relation": "handles"},
+            {"source": "r_item", "target": "alias", "relation": "handles"},
+            {"source": "r_test", "target": "t", "relation": "handles"},
+            {"source": "other", "target": "r_items", "relation": "http_calls"},
+            {"source": "client", "target": "r_items", "relation": "http_calls"},
+            {"source": "client", "target": "r_items", "relation": "http_calls"},
+            {"source": "client", "target": "r_item", "relation": "http_calls"},
+        ],
+    }
+
+
+def test_the_viewer_lists_the_routes_graphlore_routes_lists(tmp_path, monkeypatch):
+    import pytest
+    graph = _viz_routes_graph()
+    _write_graph(tmp_path, graph)
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    server._GRAPH_CACHE.clear()
+    got = _viewer_walks(server.viz.page_data(graph))
+    if got is None:
+        pytest.skip("node is not installed")
+    nodes, _edges = server._nodes_edges(graph)
+    shown = server._display_labels(nodes)
+    want = json.loads(server.graphlore_routes(scope="+tests +vendored", limit=10**6, as_json=True))
+    assert want["source"] == "graph" and want["count"] == len(got["routes"]) == 4
+    for g, w in zip(got["routes"], want["routes"], strict=True):
+        assert (g["framework"], g["method"], g["pattern"], g["file"], str(g["line"])) == (
+            w["framework"], w["method"], w["pattern"], w["file"], str(w["line"]))
+        assert (shown.get(g["handler"], "") if g["handler"] else "") == w["handler"]
+        assert len(g["callers"]) == w["called_by"]
+        assert [shown[c] for c in g["callers"]][:3] == w.get("callers", [])
+        assert ([shown[h] for h in g["handlers"]] if len(g["handlers"]) > 1 else None) == (
+            w.get("handlers"))
+        assert g["prefixUnresolved"] == bool(w.get("prefix_unresolved"))
+    # the test file's route is one the tool leaves out unless asked: the page marks it
+    data = server.viz.page_data(graph)
+    marked = [data["nodes"][r[0]][0] for r in data["routes"] if data["nodes"][r[0]][6] & 32]
+    assert marked == ["r_test"]
+    assert json.loads(server.graphlore_routes(as_json=True))["count"] == 3
+
+
+def test_the_viewer_lays_out_through_a_grid_as_it_would_pair_by_pair():
+    """The page's force layout (its layout:begin / layout:end block) finds the
+    pairs that push each other through a grid of cells; the grid must give the
+    forces that comparing every two items gives: the same positions after a
+    step, from crowded and from spread-out starts."""
+    import shutil as _sh
+    import subprocess as _sp
+
+    import pytest
+    node = _sh.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    page = server.viz.TEMPLATE.read_text(encoding="utf-8")
+    block = page.split("// layout:begin", 1)[1].split("// layout:end", 1)[0]
+    script = block + """
+let seed = 7;
+const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+const worst = [];
+const cases = [[400, 300, 150], [400, 3000, 150], [250, 1500, 500], [60, 5, 260]];
+for (const [n, spread, cut] of cases) {
+  const item = () => ({ x: (rnd() - 0.5) * spread, y: (rnd() - 0.5) * spread, vx: 0, vy: 0,
+                        r: 3 + rnd() * 9, pinned: rnd() < 0.02 });
+  const make = () => { seed = n + spread; return Array.from({ length: n }, item); };
+  const a = make(), b = make();
+  const links = Array.from({ length: n * 2 }, (_, k) => (
+    { a: k % n, b: (k * 7 + 3) % n, w: 1 + k % 5, s: 1 / (1 + k % 3) }));
+  let far = 0, moved = 0;
+  for (let step = 0; step < 3; step++) {
+    const o = { k: 900, len: 46, overview: step === 2, cut, alpha: 1 };
+    layoutStep(a, links, o, false); layoutStep(b, links, o, true);
+    for (let i = 0; i < n; i++) {
+      far = Math.max(far, Math.abs(a[i].x - b[i].x), Math.abs(a[i].y - b[i].y));
+      moved = Math.max(moved, Math.abs(a[i].vx), Math.abs(a[i].vy));
+      // each step is compared from one state
+      b[i].x = a[i].x; b[i].y = a[i].y; b[i].vx = a[i].vx; b[i].vy = a[i].vy;
+    }
+  }
+  worst.push([far, moved]);
+}
+process.stdout.write(JSON.stringify(worst));
+"""
+    run = _sp.run([node, "-e", script], capture_output=True, text=True, timeout=60)
+    assert run.returncode == 0, run.stderr[-800:]
+    for far, moved in json.loads(run.stdout):
+        assert moved > 0.1, "the items were pushed"
+        assert far < 1e-6, f"the grid and the pairs disagree by {far}"
+
+
+def test_the_viewer_script_parses():
+    # the page has no build step: a slip of syntax would only show in a browser
+    import shutil as _sh
+    import subprocess as _sp
+
+    import pytest
+    node = _sh.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    page = server.viz.TEMPLATE.read_text(encoding="utf-8")
+    scripts = [part.split("</script>", 1)[0] for part in page.split("<script>")[1:]]
+    assert scripts, "the page's script is a plain <script>"
+    for script in scripts:
+        run = _sp.run([node, "-e", "new Function(require('fs').readFileSync(0, 'utf8'))"],
+                      input=script, capture_output=True, text=True, timeout=60)
+        assert run.returncode == 0, run.stderr[-800:]
+
+
 def _graph_html_data(page):
     text = page.read_text(encoding="utf-8")
     raw = text.split('<script id="graph-data" type="application/json">', 1)[1]
@@ -4984,6 +5442,256 @@ def test_graph_html_shows_what_graphlore_s_tools_find(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "graphlore_cycles", lambda **kw: 1 / 0)
     server._write_viz(gp)
     assert "cycles" in _graph_html_data(gp.with_name("graph.html"))["analysis"]
+
+
+def _viz_tools_project(tmp_path):
+    """Five files in a chain of imports, with what each whole-graph tool looks
+    for: a name two modules define, a body written twice, an external package,
+    a layer rule broken, a bridge that cuts off two files."""
+    dup = "def dup(x):\n    y = x + 1\n    z = y * 2\n    return z - x\n"
+    _write(tmp_path, "app/__init__.py", "")
+    _write(tmp_path, "lib/__init__.py", "")
+    _write(tmp_path, "app/a.py",
+           "import requests\n"
+           "from app import b\n\n\n"
+           "class Settings:\n    pass\n\n\n"                      # 5
+           "def load():\n    return requests.get(b.only_b())\n\n\n"  # 9
+           + dup)                                                  # 13
+    _write(tmp_path, "app/b.py",
+           "import requests\n\n\n"
+           "def only_b():\n    return requests.post('y')\n")         # 4
+    _write(tmp_path, "lib/c.py",
+           "import os\n"
+           "from app import b\n\n\n"
+           "class Settings:\n    pass\n\n\n"                      # 5
+           "def leaf():\n    return b.only_b() + os.getcwd()\n")     # 9
+    _write(tmp_path, "lib/d.py",
+           "from lib import c\n\n\n"
+           "def mid():\n    return c.leaf()\n\n\n"                 # 4
+           + dup)                                                  # 8
+    _write(tmp_path, "lib/e.py",
+           "from lib import d\n\n\n"
+           "def top():\n    return d.mid()\n")                       # 4
+    _write(tmp_path, ".graphlore-layers.json", json.dumps({"app": [], "lib": ["lib"]}))
+
+    def hub(nid, file):
+        return {"id": nid, "label": file.rsplit("/", 1)[-1], "source_file": file,
+                "source_location": "L1", "file_type": "code"}
+
+    def d(nid, label, file, line, kind="function"):
+        return {"id": nid, "label": label, "source_file": file, "kind": kind,
+                "source_location": f"L{line}", "file_type": "code"}
+
+    def call(s, t, file, line):
+        return {"source": s, "target": t, "relation": "calls", "confidence": "EXTRACTED",
+                "source_file": file, "source_location": f"L{line}"}
+
+    members = {"fa": ["a_settings", "a_load", "a_dup"], "fb": ["only_b"],
+               "fc": ["c_settings", "leaf"], "fd": ["mid", "d_dup"], "fe": ["top"]}
+    _write_graph(tmp_path, {
+        "nodes": [
+            hub("fa", "app/a.py"), hub("fb", "app/b.py"), hub("fc", "lib/c.py"),
+            hub("fd", "lib/d.py"), hub("fe", "lib/e.py"),
+            d("a_settings", "Settings", "app/a.py", 5, "class"),
+            d("a_load", "load()", "app/a.py", 9), d("a_dup", "dup()", "app/a.py", 13),
+            d("only_b", "only_b()", "app/b.py", 4),
+            d("c_settings", "Settings", "lib/c.py", 5, "class"),
+            d("leaf", "leaf()", "lib/c.py", 9),
+            d("mid", "mid()", "lib/d.py", 4), d("d_dup", "dup()", "lib/d.py", 8),
+            d("top", "top()", "lib/e.py", 4),
+            {"id": "ext_requests", "label": "requests", "type": "external"},
+        ],
+        "links": [
+            *({"source": f, "target": m, "relation": "contains"}
+              for f, ms in members.items() for m in ms),
+            {"source": "fa", "target": "fb", "relation": "imports_from",
+             "source_file": "app/a.py", "source_location": "L2"},
+            {"source": "fc", "target": "fb", "relation": "imports_from",
+             "source_file": "lib/c.py", "source_location": "L2"},
+            {"source": "fd", "target": "fc", "relation": "imports_from",
+             "source_file": "lib/d.py", "source_location": "L1"},
+            {"source": "fe", "target": "fd", "relation": "imports_from",
+             "source_file": "lib/e.py", "source_location": "L1"},
+            {"source": "fa", "target": "ext_requests", "relation": "imports"},
+            call("a_load", "only_b", "app/a.py", 10), call("leaf", "only_b", "lib/c.py", 10),
+            call("mid", "leaf", "lib/d.py", 5), call("top", "mid", "lib/e.py", 5),
+            call("a_dup", "a_dup", "app/a.py", 14),
+        ],
+    })
+
+
+def test_graph_html_carries_each_whole_graph_tool_s_answer(tmp_path, monkeypatch):
+    # what the page lists is what the tool answers, with every node it names
+    # given as its place in graph.json
+    _viz_tools_project(tmp_path)
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    server._GRAPH_CACHE.clear()
+    server._VIZ_ANALYSIS.clear()
+    gp = tmp_path / "graphlore-out" / "graph.json"
+    assert server._write_viz(gp).startswith("graph.html written")
+    data = _graph_html_data(gp.with_name("graph.html"))
+    a, rows = data["analysis"], data["nodes"]
+    assert a["notes"] == [] and "skipped" not in a
+    assert set(server._VIZ_TIMINGS) == {name for name, _ in server._VIZ_SECTIONS}
+    nodes, _edges = server._nodes_edges(json.loads(gp.read_text(encoding="utf-8")))
+    shown = server._display_labels(nodes)
+
+    def tool(name, **kw):
+        return json.loads(getattr(server, name)(as_json=True, **kw))
+
+    def label(i):
+        assert 0 <= i < len(rows), i
+        return shown.get(rows[i][0], rows[i][0])
+
+    def site(i):
+        assert 0 <= i < len(rows), i
+        return f"{rows[i][2]}:{rows[i][3]}"
+
+    # rankings: the tool's order, degree and score, every node of the scope
+    for rank in ("degree", "pagerank", "betweenness"):
+        want = tool("graphlore_god_nodes", rank=rank, top_n=10**6)
+        got = a["rankings"][rank]
+        assert got["total"] == want["total"] == len(got["rows"]) > 0
+        assert [label(r[0]) for r in got["rows"]] == [g["node"] for g in want["god_nodes"]]
+        assert [r[1] for r in got["rows"]] == [g["degree"] for g in want["god_nodes"]]
+        if rank != "degree":
+            assert [r[2] for r in got["rows"]] == [g[rank] for g in want["god_nodes"]]
+            assert got["how"] == want[rank]
+    assert a["rankings"]["scope"] == tool("graphlore_god_nodes")["scope"]
+    assert a["rankings"]["tool"] == "graphlore_god_nodes"
+
+    # bridges and cut points, at each level
+    for level in ("file", "directory", "node"):
+        want = tool("graphlore_bridges", level=level, top_n=10**6)
+        got = a["bridges"][level]
+        keys = ("between", "cuts_off", "with", "component", "edges")
+        assert [{k: b[k] for k in keys} for b in got["bridges"]] == want["bridges"]
+        assert [{k: c[k] for k in ("node", "cuts_off", "pieces", "component")}
+                for c in got["cut_points"]] == want["cut_points"]
+        assert got["counts"] == want["counts"] and got["units"] == want["units"]
+        for b in got["bridges"]:
+            assert b["with"] == b["between"][b["near"]]
+            if level == "file":
+                assert [rows[i][2] for i in b["nodes"]] == b["between"]
+            elif level == "node":
+                assert [label(i) for i in b["nodes"]] == b["between"]
+            else:
+                assert b["nodes"] == [-1, -1]
+        for c in got["cut_points"]:
+            if level == "file":
+                assert rows[c["at"]][2] == c["node"]
+            elif level == "node":
+                assert label(c["at"]) == c["node"]
+    assert a["bridges"]["file"]["bridges"], "the fixture has a bridge that cuts off two files"
+    assert a["bridges"]["min_size"] == tool("graphlore_bridges")["min_size"]
+
+    # names two modules define
+    want = tool("graphlore_same_names", limit=10**6)
+    got = a["same_names"]
+    assert got["total"] == want["name_count"] == len(got["rows"]) == 2
+    for g, w in zip(got["rows"], want["names"], strict=True):
+        assert (g["name"], g["kinds"], g["modules"]) == (w["name"], w["kinds"], w["modules"])
+        assert [[f"{x['file']}:{x['line']}", x["imported_by"], x["referenced_by"],
+                 int(x["used_in_own_file"])] for x in w["definitions"]] == [
+                [site(x[0]), *x[1:]] for x in g["defs"]]
+    assert got["scope"] == want["scope"]
+
+    # bodies written twice: the scan's exact tier
+    want = tool("graphlore_duplication_scan")
+    got = a["identical_bodies"]
+    assert got["total"] == want["identical_group_count"] == 1
+    assert [[site(i) for i in g["nodes"]] for g in got["rows"]] == [
+        [x["site"] for x in g["definitions"]] for g in want["identical_bodies"]]
+    assert [(g["copies"], g["lines"]) for g in got["rows"]] == [
+        (g["copies"], g["lines"]) for g in want["identical_bodies"]]
+
+    # external packages: which files use each, and which name where
+    want = tool("graphlore_package_apis", limit=10**6)
+    got = a["packages"]
+    assert [p["package"] for p in got["rows"]] == [p["package"] for p in want["packages"]]
+    assert {"requests", "os"} <= {p["package"] for p in got["rows"]}
+    assert got["total"] == want["total"] and got["files_scanned"] == want["files_scanned"]
+    assert got["first_party_skipped"] == want["first_party_skipped"]
+    for g, w in zip(got["rows"], want["packages"], strict=True):
+        one = tool("graphlore_package_apis", package=g["package"], limit=10**6)
+        assert g["file_count"] == w["file_count"] == one["file_count"]
+        assert [rows[i][2] for i in g["files"]] == one["files"]
+        assert [s[0] for s in g["symbols"]] == w["symbols"]
+        assert {s[0]: [rows[g["files"][j]][2] for j in s[2]] for s in g["symbols"]
+                if s[1]} == one["symbol_files"]
+        assert all(s[1] == len(s[2]) for s in g["symbols"])
+
+    # layer rules, from the repository's own file
+    want = tool("graphlore_layers", limit=10**6)
+    got = a["layers"]
+    assert got["total"] == want["violation_count"] >= 1
+    assert got["imports_checked"] == want["imports_checked"]
+    for g, w in zip(got["rows"], want["layers"], strict=True):
+        assert (g["layer"], g["may_import"], g["total"]) == (
+            w["layer"], w["may_import"], w["violation_count"])
+        for v, x in zip(g["violations"], w["violations"], strict=True):
+            assert (v["site"], v["to_file"], v["runs"]) == (x["site"], x["to_file"], x["import"])
+            assert rows[v["from"]][2] == x["from_file"] and rows[v["to"]][2] == x["to_file"]
+
+    # the graph's own health
+    want = tool("graphlore_validate", limit=10**6)
+    got = a["health"]
+    assert got["issues"] == want["issues"] and got["total"] == want["total_issues"]
+    assert got["recursive_calls"] == want["recursive_calls"] == 1
+    assert [label(i) for i in got["rows"]["recursive_calls"]] == want["examples"]["recursive_calls"]
+    assert [label(i) for i in got["rows"]["orphan_nodes"]] == want["examples"]["orphan_nodes"]
+
+    # routes (none here: the page says where they would come from), freshness
+    want = tool("graphlore_routes")
+    assert a["routes"]["total"] == want["count"] and a["routes"]["source"] == want["source"]
+    assert a["freshness"]["tool"] == "graphlore_freshness" and a["freshness"]["as_of"] > 0
+    assert a["freshness"]["graph_exists"] is True
+    assert a["tests_extra"] == []
+
+    # every section says which tool it is the answer of
+    for key in ("cycles", "surprises", "shared_state", "co_change", "unreferenced", "rankings",
+                "bridges", "same_names", "identical_bodies", "routes", "packages", "layers",
+                "health", "freshness"):
+        assert a[key]["tool"].startswith("graphlore_"), key
+
+
+def test_graph_html_says_which_section_it_lacks(tmp_path, monkeypatch):
+    _viz_tools_project(tmp_path)
+    (tmp_path / ".graphlore-layers.json").unlink()
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    server._GRAPH_CACHE.clear()
+    gp = tmp_path / "graphlore-out" / "graph.json"
+    # the helper that fails -> the sections that say so, the key (and part) lost
+    cases = [("pagerank", ["rankings.pagerank"], "rankings", ["pagerank"]),
+             ("_bridge_rows", ["bridges.file", "bridges.directory", "bridges.node"], "bridges",
+              ["file", "directory", "node"]),
+             ("_same_named", ["same_names"], "same_names", None),
+             ("_identical_bodies", ["identical_bodies"], "identical_bodies", None),
+             ("_package_uses", ["packages"], "packages", None),
+             ("_test_node_ids", ["tests_extra"], "tests_extra", None)]
+    server._VIZ_ANALYSIS.clear()
+    whole, _note = server._viz_analysis(gp)
+    # no rules file: not a failure, and the page says what would bring the section
+    assert "layers" not in whole and whole["notes"] == []
+    assert server._LAYERS_DEFAULT_FILE in whole["skipped"]["layers"]
+    for helper, sections, key, parts in cases:
+        server._VIZ_ANALYSIS.clear()
+        server._CENTRALITY_CACHE.clear()
+        with monkeypatch.context() as m:
+            m.setattr(server, helper, lambda *a, **kw: 1 / 0)
+            got, note = server._viz_analysis(gp)
+        assert [n.split(":")[0] for n in got["notes"]] == sections, helper
+        assert "ZeroDivisionError" in got["notes"][0] and "missing" in note
+        if parts is None:
+            assert key not in got, helper
+        else:
+            assert not set(parts) & set(got.get(key, {})), helper
+        if helper == "pagerank":
+            assert {"degree", "betweenness"} <= set(got["rankings"])
+        # every other section is whole
+        for other in whole:
+            if other not in (key, "notes", "freshness"):
+                assert got[other] == whole[other], (helper, other)
 
 
 def test_graph_html_links_a_node_to_its_lines_on_the_repository_host():

@@ -101,6 +101,7 @@ import re
 import secrets
 import subprocess
 import sys
+import time
 import warnings
 from collections import Counter
 from collections.abc import Callable, Iterable
@@ -2016,8 +2017,12 @@ def _viz_source(project: Path, graph: dict) -> dict[str, str] | None:
 # The findings graph.html shows, worked out once per graph.json (path, mtime):
 # graphlore_set_labels rewrites the page without changing the graph.
 _VIZ_ANALYSIS: dict[str, tuple[float, dict[str, Any]]] = {}
-# Rows of one kind of finding the page lists, in the tool's own order.
+# Rows of one kind of finding the page lists, in the tool's own order; of a
+# ranking; of routes; and the files listed of one package.
 VIZ_ROWS = 200
+VIZ_RANK_ROWS = 500
+VIZ_ROUTE_ROWS = 500
+VIZ_PACKAGE_FILES = 300
 
 _LABEL_AT = re.compile(r"^(.*) \((.+?)(?::L(\d+))?\)$")
 
@@ -2071,10 +2076,395 @@ class _NodeFinder:
         return cands[0]
 
 
+class _VizCtx:
+    """What the sections of the page's analysis share: the graph's own lists (the
+    caches are keyed on them), the finder that turns a tool's label into a
+    position in graph.json, one import reading, and the analysis being filled."""
+
+    def __init__(self, nodes: list[dict], edges: list[dict]):
+        self.nodes, self.edges = nodes, edges
+        self.find = _NodeFinder(nodes)
+        self.out: dict[str, Any] = {"notes": [], "skipped": {}}
+        self.checker = ImportChecker()
+        self._views: dict[bool, ScopeView] = {}
+        self._first: dict[str, int] | None = None
+
+    def pos(self, nid: object) -> int:
+        """Where the node of this id is in graph.json, or -1."""
+        return self.find.pos.get(str(nid), -1)
+
+    def file(self, path: object) -> int:
+        """The node that stands for a file: its hub, else its first node, or -1."""
+        path = str(path)
+        hub = self.find.hubs.get(path)
+        if hub is not None:
+            return hub
+        if self._first is None:
+            self._first = {}
+            for i, n in enumerate(self.nodes):
+                self._first.setdefault(_norm_relpath(_node_file(n)), i)
+        return self._first.get(_norm_relpath(path), -1)
+
+    def view(self, tests: bool = True) -> ScopeView:
+        """The default scope, as a tool with no ``scope`` argument reads the
+        graph (``tests=False``: the tools that leave test code out)."""
+        if tests not in self._views:
+            view = _scoped(self.nodes, self.edges, default_tests=tests)
+            if isinstance(view, str):
+                raise ValueError(view)
+            self._views[tests] = view
+        return self._views[tests]
+
+    def tool(self, name: str, **kw: Any) -> dict[str, Any] | None:
+        """A tool's own answer, or None with a line of ``notes`` saying why."""
+        try:
+            got = json.loads(globals()[name](as_json=True, **kw))
+        except Exception as e:  # a failure costs this finding, never the page
+            self.out["notes"].append(f"{name}: {type(e).__name__}: {e}")
+            return None
+        if not isinstance(got, dict) or "error" in got:
+            self.out["notes"].append(
+                f"{name}: {got.get('error') if isinstance(got, dict) else got}")
+            return None
+        return got
+
+
+def _viz_ints(payload: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in payload.items() if isinstance(v, (int, bool)) and v is not None}
+
+
+def _viz_cycles(ctx: _VizCtx) -> None:
+    c = ctx.tool("graphlore_cycles", max_cycles=VIZ_ROWS)
+    if c is None:
+        return
+    find = ctx.find.find
+    ctx.out["cycles"] = {
+        "rows": [{"kind": r.get("kind", ""), "runs": r.get("import_kind", ""),
+                  "labels": r.get("nodes", []),
+                  "nodes": [find(x) for x in r.get("nodes", [])],
+                  "path": [find(x) for x in r.get("path", [])]}
+                 for r in c.get("cycles", [])],
+        "self_loops": [find(x) for x in c.get("self_loops", [])][:VIZ_ROWS],
+        "counts": _viz_ints(c), "scope": c.get("scope"), "tool": "graphlore_cycles",
+    }
+
+
+def _viz_surprises(ctx: _VizCtx) -> None:
+    s = ctx.tool("graphlore_surprises", limit=VIZ_ROWS)
+    if s is None:
+        return
+    find, tool = ctx.find, "graphlore_surprises"
+    ctx.out["surprises"] = {
+        "rows": [{"labels": [r.get("from", ""), r.get("to", "")],
+                  "from": find.find(r.get("from", ""), r.get("from_file", "")),
+                  "to": find.find(r.get("to", ""), r.get("to_file", "")),
+                  "relation": r.get("relation", ""), "score": r.get("score"),
+                  "strength": r.get("strength", ""), "why": r.get("why", [])}
+                 for r in s.get("surprises", [])],
+        "basis": s.get("basis", ""), "counts": _viz_ints(s), "scope": s.get("scope"),
+        "tool": tool,
+    }
+    ctx.out["shared_state"] = {
+        "rows": [{"label": r.get("state", ""),
+                  "state": find.find(r.get("state", ""), r.get("file", "")),
+                  "kind": r.get("kind", ""), "score": r.get("score"),
+                  "strength": r.get("strength", ""), "why": r.get("why", []),
+                  "writers": r.get("writers_total", len(r.get("writers") or [])),
+                  "readers": r.get("readers_total", len(r.get("readers") or [])),
+                  "hidden": r.get("hidden_pairs"), "co_changing": r.get("co_changing_pairs")}
+                 for r in s.get("shared_state", [])],
+        "total": s.get("shared_state_total"), "tool": tool,
+    }
+    ctx.out["co_change"] = {
+        "rows": [{"labels": r.get("files", []),
+                  "files": [find.hubs.get(str(f), -1) for f in r.get("files", [])],
+                  "commits": r.get("commits"), "degree": r.get("degree"),
+                  "why": r.get("why", [])}
+                 for r in s.get("co_change", [])],
+        "total": s.get("co_change_total"), "history": s.get("history"), "tool": tool,
+    }
+
+
+def _viz_unreferenced(ctx: _VizCtx) -> None:
+    u = ctx.tool("graphlore_unreferenced", limit=VIZ_ROWS)
+    if u is None:
+        return
+    ctx.out["unreferenced"] = {
+        "rows": [{"label": r.get("node", ""), "kind": r.get("kind", ""),
+                  "node": ctx.find.find(r.get("node", ""), r.get("file", ""), r.get("line")),
+                  "mentions": r.get("mentions")}
+                 for r in u.get("unreferenced", [])],
+        "counts": _viz_ints(u), "scope": u.get("scope"), "tool": "graphlore_unreferenced",
+    }
+
+
+def _viz_ranking(ranking: str) -> Callable[[_VizCtx], None]:
+    """One of graphlore_god_nodes' rankings: rows of [node, degree(, score)]."""
+    def section(ctx: _VizCtx) -> None:
+        view = ctx.view()
+        order, degree, scores, how = _god_order(view, ranking, _BETWEENNESS_SAMPLES)
+        digits = 6 if ranking == "pagerank" else 1
+        rows = [[ctx.pos(nid), degree[nid]]
+                + ([round(scores[nid], digits)] if ranking != "degree" else [])
+                for nid in order[:VIZ_RANK_ROWS]]
+        entry: dict[str, Any] = {"rows": rows, "total": len(order)}
+        if how:
+            entry["how"] = how
+        top = ctx.out.setdefault("rankings", {"scope": view.payload(),
+                                              "tool": "graphlore_god_nodes"})
+        top[ranking] = entry
+    return section
+
+
+def _viz_bridges(level: str) -> Callable[[_VizCtx], None]:
+    """graphlore_bridges at one level. A file is named by its node (its hub), a
+    directory by its path alone (``nodes`` are -1 there)."""
+    def section(ctx: _VizCtx) -> None:
+        view = ctx.view()
+        labels = ctx.find.labels
+        name = (lambda u: labels.get(u, u)) if level == "node" else (lambda u: u)
+        at = {"node": ctx.pos, "file": ctx.file}.get(level, lambda _u: -1)
+        found = _bridge_rows(view, level, ctx.checker, 2, name)
+        entry = {
+            "bridges": [{**row, "nodes": [at(u), at(v)], "near": 1 if near == v else 0}
+                        for row, (u, v, near) in found.bridges[:VIZ_ROWS]],
+            "cut_points": [{**row, "at": at(c)} for row, c in found.cuts[:VIZ_ROWS]],
+            "units": found.units, "links": found.links,
+            "counts": {"bridges": found.all_bridges, "bridges_listed": len(found.bridges),
+                       "cut_points": found.all_cuts, "cut_points_listed": len(found.cuts)},
+        }
+        top = ctx.out.setdefault("bridges", {"min_size": 2, "scope": view.payload(),
+                                             "tool": "graphlore_bridges"})
+        top[level] = entry
+    return section
+
+
+def _viz_same_names(ctx: _VizCtx) -> None:
+    view = ctx.view(tests=False)
+    groups = _same_named(view.nodes, ctx.nodes, _resolved(ctx.nodes, ctx.edges).edges,
+                         frozenset({"class", "function"}), False)
+    rows = []
+    for g in groups[:VIZ_ROWS]:
+        defs = g["definitions"]
+        row = {"name": g["name"], "language": g.get("language", ""), "kinds": g["kinds"],
+               "modules": g["modules"],
+               "defs": [[ctx.pos(d.get("id")), d["imported_by"], d["referenced_by"],
+                         1 if d["used_in_own_file"] else 0] for d in defs[:_SAME_NAME_DEFS]]}
+        if len(defs) > _SAME_NAME_DEFS:
+            row["defs_total"] = len(defs)
+        rows.append(row)
+    ctx.out["same_names"] = {"rows": rows, "total": len(groups), "scope": view.payload(),
+                             "tool": "graphlore_same_names"}
+
+
+def _viz_identical_bodies(ctx: _VizCtx) -> None:
+    # the exact tier of graphlore_duplication_scan alone: its semantic tier may
+    # load a model, which a build never waits for
+    view = ctx.view()
+    groups = _identical_bodies(view.nodes, ctx.nodes, ctx.edges, False)
+    ctx.out["identical_bodies"] = {
+        "rows": [{"copies": g["copies"], "lines": g["lines"],
+                  "nodes": [ctx.pos(d["id"]) for d in g["definitions"][:_SAME_NAME_DEFS]]}
+                 for g in groups[:VIZ_ROWS]],
+        "total": len(groups), "scope": view.payload(), "tool": "graphlore_duplication_scan",
+    }
+
+
+def _viz_routes(ctx: _VizCtx) -> None:
+    r = ctx.tool("graphlore_routes", limit=VIZ_ROUTE_ROWS)
+    if r is None:
+        return
+    entry: dict[str, Any] = {
+        "total": r.get("count", 0), "source": r.get("source", ""), "note": r.get("note", ""),
+        "files_scanned": r.get("files_scanned"), "scope": r.get("scope"),
+        "tool": "graphlore_routes",
+    }
+    if r.get("not_read"):
+        entry["not_read"] = r["not_read"]
+    if entry["source"] != "graph":
+        # read from the source: the graph has no route nodes for the page to join
+        entry["rows"] = [
+            {"framework": x.get("framework", ""), "method": x.get("method", ""),
+             "pattern": x.get("pattern", ""), "label": x.get("node", ""),
+             "file": x.get("file", ""), "line": x.get("line"),
+             "node": ctx.find.find(x.get("node", ""), x.get("file", "")) if x.get("node") else -1}
+            for x in r.get("routes", [])]
+    ctx.out["routes"] = entry
+
+
+def _viz_packages(ctx: _VizCtx) -> None:
+    view = ctx.view()
+    uses = _package_uses(view, ctx.nodes)
+    ranked = uses.ranked()
+    rows = []
+    for p in ranked[:VIZ_ROWS]:
+        files = sorted(uses.pkg_files[p])
+        listed = files[:VIZ_PACKAGE_FILES]
+        at = {f: i for i, f in enumerate(listed)}
+        syms = uses.sym_files.get(p, {})
+        rows.append({
+            "package": p, "file_count": len(files), "files": [ctx.file(f) for f in listed],
+            # each name with how many files use it and which of the listed ones
+            "symbols": [[s, len(syms.get(s, ())), sorted(at[f] for f in syms.get(s, ()) if f in at)]
+                        for s in sorted(uses.pkg_syms.get(p, ()))],
+            "paths": len(uses.pkg_paths.get(p, ())),
+        })
+    entry: dict[str, Any] = {
+        "rows": rows, "total": len(ranked), "files_scanned": len(uses.files),
+        "first_party_skipped": sorted(uses.skipped), "note": _API_SURFACE_NOTE,
+        "scope": view.payload(), "tool": "graphlore_package_apis",
+    }
+    not_read = _not_read(uses.files, _API_EXTS)
+    if not_read:
+        entry["not_read"] = not_read
+    ctx.out["packages"] = entry
+
+
+def _viz_layers(ctx: _VizCtx) -> None:
+    full = _resolve_in_project(_LAYERS_DEFAULT_FILE)
+    if full is None or not full.is_file():
+        ctx.out["skipped"]["layers"] = (
+            f"no {_LAYERS_DEFAULT_FILE} in the repository: graphlore_layers(rules=...) "
+            "checks rules given in the call")
+        return
+    got = ctx.tool("graphlore_layers", limit=VIZ_ROWS)
+    if got is None:
+        return
+    ctx.out["layers"] = {
+        "rows": [{"layer": e.get("layer", ""), "may_import": e.get("may_import", []),
+                  "total": e.get("violation_count", 0),
+                  "violations": [{"from": ctx.file(v.get("from_file", "")),
+                                  "to": ctx.file(v.get("to_file", "")),
+                                  "site": v.get("site", ""), "to_file": v.get("to_file", ""),
+                                  "to_layer": v.get("to_layer", ""),
+                                  "imported": v.get("imported", ""), "runs": v.get("import", "")}
+                                 for v in e.get("violations", [])]}
+                 for e in got.get("layers", [])],
+        "total": got.get("violation_count", 0), "imports_checked": got.get("imports_checked"),
+        "unmatched_prefixes": got.get("unmatched_prefixes", []),
+        "rules_source": got.get("rules_source", ""), "strict": got.get("strict", False),
+        "scope": got.get("scope"), "tool": "graphlore_layers",
+    }
+
+
+def _viz_health(ctx: _VizCtx) -> None:
+    v = ctx.tool("graphlore_validate", limit=VIZ_ROWS)
+    if v is None:
+        return
+    ex, find = v.get("examples") or {}, ctx.find.find
+    ctx.out["health"] = {
+        "nodes": v.get("nodes"), "edges": v.get("edges"), "healthy": v.get("healthy"),
+        "total": v.get("total_issues", 0), "issues": v.get("issues", {}),
+        "recursive_calls": v.get("recursive_calls", 0),
+        "rows": {
+            "dangling": ex.get("dangling", []),
+            "self_loops": [[find(x.get("node", "")), x.get("relation", "")]
+                           for x in ex.get("self_loops", [])],
+            "duplicate_edges": [[find(x.get("from", "")), find(x.get("to", "")),
+                                 x.get("relation", "")] for x in ex.get("duplicate_edges", [])],
+            "orphan_nodes": [find(x) for x in ex.get("orphan_nodes", [])],
+            "recursive_calls": [find(x) for x in ex.get("recursive_calls", [])],
+        },
+        "resolved_edges": v.get("resolved_edges") or {},
+        "scope": v.get("scope"), "tool": "graphlore_validate",
+    }
+
+
+def _viz_freshness(ctx: _VizCtx) -> None:
+    f = ctx.tool("graphlore_freshness")
+    if f is None:
+        return
+    entry: dict[str, Any] = {}
+    for k, v in f.items():
+        if isinstance(v, list):
+            entry[k] = v[:VIZ_ROWS]
+        elif k not in ("content_trust", "untrusted_fields"):
+            entry[k] = v
+    # the page is a file: what it says of freshness is of the moment it was written
+    entry["as_of"] = int(time.time())
+    entry["tool"] = "graphlore_freshness"
+    ctx.out["freshness"] = entry
+
+
+def _viz_tests_extra(ctx: _VizCtx) -> None:
+    """The nodes whose being test code the page cannot tell from the graph
+    alone (a Rust ``#[cfg(test)]`` region is read from the source): where
+    ``_is_test_node`` and the page's own flag differ."""
+    tests = _test_node_ids(ctx.nodes)
+    ctx.out["tests_extra"] = [i for i, n in enumerate(ctx.nodes)
+                              if (_node_id(n) in tests) != viz._is_test(n)]
+
+
+def _viz_resolved(ctx: _VizCtx) -> None:
+    """What a SCIP index made of the edges (``_resolved``), so that the page's
+    own walks read the edges the node tools read: ``resolved`` holds the edges
+    the index added (rows ``[source, target, relation, group, walk, confidence,
+    line]``, the first two as positions in graph.json) and ``edge_conf`` the
+    confidence of the edges it confirmed or contradicted (flat pairs: the edge's
+    position among the page's edges, which leave out those with a missing end,
+    and its ``viz.CONF_*``). Neither key without an index."""
+    res = _resolved(ctx.nodes, ctx.edges).edges
+    if res is ctx.edges:
+        return
+    conf: list[int] = []
+    k = 0
+    for raw, e in zip(ctx.edges, res, strict=False):
+        s, t = _edge_ends(raw)
+        if ctx.pos(s) < 0 or ctx.pos(t) < 0:
+            continue
+        c = viz._confidence(e)
+        if c != viz._confidence(raw):
+            conf += [k, c]
+        k += 1
+    added: list[list[Any]] = []
+    for e in res[len(ctx.edges):]:
+        s, t = _edge_ends(e)
+        si, ti = ctx.pos(s), ctx.pos(t)
+        if si < 0 or ti < 0:
+            continue
+        rel = _edge_rel(e) or "related"
+        added.append([si, ti, rel, viz.GROUPS.index(viz.relation_group(rel)),
+                      viz.impact_walk(rel), viz._confidence(e), viz._loc_line(e)])
+    ctx.out["resolved"] = added
+    ctx.out["edge_conf"] = conf
+
+
+def _viz_vendored(ctx: _VizCtx) -> None:
+    files = sorted({str(f) for f in map(_node_file, ctx.nodes) if f})
+    ctx.out["vendored_files"] = [f for f in files if _is_vendored_file(f)]
+
+
+# The page's analysis, a section at a time and in this order. A section writes
+# its own key(s) of the analysis; one that raises costs its key and a line of
+# `notes`, never the page. `_VIZ_TIMINGS` holds what each took in the last run.
+_VIZ_SECTIONS: list[tuple[str, Callable[[_VizCtx], None]]] = [
+    ("cycles", _viz_cycles),
+    ("surprises", _viz_surprises),
+    ("unreferenced", _viz_unreferenced),
+    ("rankings.degree", _viz_ranking("degree")),
+    ("rankings.pagerank", _viz_ranking("pagerank")),
+    ("rankings.betweenness", _viz_ranking("betweenness")),
+    ("bridges.file", _viz_bridges("file")),
+    ("bridges.directory", _viz_bridges("directory")),
+    ("bridges.node", _viz_bridges("node")),
+    ("same_names", _viz_same_names),
+    ("identical_bodies", _viz_identical_bodies),
+    ("routes", _viz_routes),
+    ("packages", _viz_packages),
+    ("layers", _viz_layers),
+    ("health", _viz_health),
+    ("freshness", _viz_freshness),
+    ("tests_extra", _viz_tests_extra),
+    ("resolved", _viz_resolved),
+    ("vendored files", _viz_vendored),
+]
+_VIZ_TIMINGS: dict[str, float] = {}
+
+
 def _viz_analysis(gp: Path) -> tuple[dict[str, Any] | None, str]:
     """What graphlore's tools find in the graph at ``gp``, for graph.html: the
-    tools' own answers (as JSON), with each node they name given as its position
-    in graph.json. Only for the active project's graph, which is the one the
+    tools' own answers, with each node they name given as its position in
+    graph.json. Only for the active project's graph, which is the one the
     tools read; the note says why when there is none."""
     try:
         same = gp.resolve() == _graph_path().resolve()
@@ -2091,79 +2481,18 @@ def _viz_analysis(gp: Path) -> tuple[dict[str, Any] | None, str]:
     if isinstance(graph, str):
         return None, ""
     nodes, edges = _nodes_edges(graph)
-    find = _NodeFinder(nodes)
-    out: dict[str, Any] = {"notes": []}
-
-    def run(name: str, call: Callable[[], str]) -> dict[str, Any] | None:
+    ctx = _VizCtx(nodes, edges)
+    _VIZ_TIMINGS.clear()
+    for name, section in _VIZ_SECTIONS:
+        started = time.monotonic()
         try:
-            got = json.loads(call())
-        except Exception as e:  # a failure costs this finding, never the page
-            out["notes"].append(f"{name}: {type(e).__name__}: {e}")
-            return None
-        if not isinstance(got, dict) or "error" in got:
-            out["notes"].append(f"{name}: {got.get('error') if isinstance(got, dict) else got}")
-            return None
-        return got
-
-    def ints(payload: dict[str, Any]) -> dict[str, Any]:
-        return {k: v for k, v in payload.items() if isinstance(v, (int, bool)) and v is not None}
-
-    c = run("graphlore_cycles", lambda: graphlore_cycles(max_cycles=VIZ_ROWS, as_json=True))
-    if c is not None:
-        out["cycles"] = {
-            "rows": [{"kind": r.get("kind", ""), "runs": r.get("import_kind", ""),
-                      "labels": r.get("nodes", []),
-                      "nodes": [find.find(x) for x in r.get("nodes", [])],
-                      "path": [find.find(x) for x in r.get("path", [])]}
-                     for r in c.get("cycles", [])],
-            "self_loops": [find.find(x) for x in c.get("self_loops", [])][:VIZ_ROWS],
-            "counts": ints(c),
-        }
-    s = run("graphlore_surprises", lambda: graphlore_surprises(limit=VIZ_ROWS, as_json=True))
-    if s is not None:
-        out["surprises"] = {
-            "rows": [{"labels": [r.get("from", ""), r.get("to", "")],
-                      "from": find.find(r.get("from", ""), r.get("from_file", "")),
-                      "to": find.find(r.get("to", ""), r.get("to_file", "")),
-                      "relation": r.get("relation", ""), "score": r.get("score"),
-                      "strength": r.get("strength", ""), "why": r.get("why", [])}
-                     for r in s.get("surprises", [])],
-            "basis": s.get("basis", ""), "counts": ints(s),
-        }
-        out["shared_state"] = {
-            "rows": [{"label": r.get("state", ""),
-                      "state": find.find(r.get("state", ""), r.get("file", "")),
-                      "kind": r.get("kind", ""), "score": r.get("score"),
-                      "strength": r.get("strength", ""), "why": r.get("why", []),
-                      "writers": r.get("writers_total", len(r.get("writers") or [])),
-                      "readers": r.get("readers_total", len(r.get("readers") or [])),
-                      "hidden": r.get("hidden_pairs"), "co_changing": r.get("co_changing_pairs")}
-                     for r in s.get("shared_state", [])],
-            "total": s.get("shared_state_total"),
-        }
-        out["co_change"] = {
-            "rows": [{"labels": r.get("files", []),
-                      "files": [find.hubs.get(str(f), -1) for f in r.get("files", [])],
-                      "commits": r.get("commits"), "degree": r.get("degree"),
-                      "why": r.get("why", [])}
-                     for r in s.get("co_change", [])],
-            "total": s.get("co_change_total"), "history": s.get("history"),
-        }
-    u = run("graphlore_unreferenced",
-            lambda: graphlore_unreferenced(limit=VIZ_ROWS, as_json=True))
-    if u is not None:
-        out["unreferenced"] = {
-            "rows": [{"label": r.get("node", ""), "kind": r.get("kind", ""),
-                      "node": find.find(r.get("node", ""), r.get("file", ""), r.get("line")),
-                      "mentions": r.get("mentions")}
-                     for r in u.get("unreferenced", [])],
-            "counts": ints(u),
-        }
-    try:
-        files = sorted({str(f) for f in map(_node_file, nodes) if f})
-        out["vendored_files"] = [f for f in files if _is_vendored_file(f)]
-    except Exception as e:
-        out["notes"].append(f"vendored files: {type(e).__name__}: {e}")
+            section(ctx)
+        except Exception as e:  # a failure costs this section, never the page
+            ctx.out["notes"].append(f"{name}: {type(e).__name__}: {e}")
+        _VIZ_TIMINGS[name] = time.monotonic() - started
+    out = ctx.out
+    if not out["skipped"]:
+        del out["skipped"]
     _VIZ_ANALYSIS[str(gp)] = (mtime, out)
     return out, _viz_note(out)
 
@@ -2811,6 +3140,24 @@ def _centrality(view: ScopeView, ranking: str, samples: int) -> tuple[dict[str, 
     return scores, how
 
 
+def _god_order(
+    view: ScopeView, ranking: str, samples: int,
+) -> tuple[list[str], Counter[str], dict[str, float], dict[str, Any]]:
+    """The scope's nodes in the order ``ranking`` puts them, every one of them:
+    ``(ids, degree, scores, how the scores were made)``. What graphlore_god_nodes
+    lists the top of and graph.html draws."""
+    degree: Counter[str] = Counter()
+    for e in view.edges:
+        s, t = _edge_ends(e)
+        degree[s] += 1
+        degree[t] += 1
+    if ranking == "degree":
+        return [nid for nid, _d in degree.most_common()], degree, {}, {}
+    scores, how = _centrality(view, ranking, max(0, samples))
+    order = sorted(scores, key=lambda nid: (-scores[nid], -degree[nid], nid))
+    return order, degree, scores, how
+
+
 @_tool(annotations=ToolAnnotations(title="God nodes", read_only_hint=True))
 def graphlore_god_nodes(
     top_n: int = 10, as_json: bool = False, scope: str = "", rank: str = "degree",
@@ -2846,22 +3193,11 @@ def graphlore_god_nodes(
     view = _scope_view(nodes, edges, scope, as_json)
     if isinstance(view, str):
         return view
-    degree: Counter[str] = Counter()
-    for e in view.edges:
-        s, t = _edge_ends(e)
-        degree[s] += 1
-        degree[t] += 1
     labels = _display_labels(nodes)
     types = {_node_id(n): _node_type(n) for n in view.nodes}
-    how: dict[str, Any] = {}
-    if ranking == "degree":
-        order = [nid for nid, _d in degree.most_common(top_n)]
-        total = len(degree)
-        scores: dict[str, float] = {}
-    else:
-        scores, how = _centrality(view, ranking, max(0, samples))
-        order = sorted(scores, key=lambda nid: (-scores[nid], -degree[nid], nid))[:top_n]
-        total = len(scores)
+    order, degree, scores, how = _god_order(view, ranking, samples)
+    total = len(order)
+    order = order[:top_n]
     items = []
     for nid in order:
         item: dict[str, Any] = {"node": labels.get(nid, nid), "type": types.get(nid, ""),
@@ -2938,6 +3274,48 @@ def _bridge_graph(
     return nb, weight
 
 
+class _Bridges(NamedTuple):
+    """What ``_bridge_rows`` found: the units and links read, the bridges and
+    cut points of ``floor`` or more in the tool's order, each with the units it
+    names (``(u, v, near)`` / the cut unit), and how many there are of any size."""
+
+    units: int
+    links: int
+    bridges: list[tuple[dict[str, Any], tuple[str, str, str]]]
+    cuts: list[tuple[dict[str, Any], str]]
+    all_bridges: int
+    all_cuts: int
+
+
+def _bridge_rows(
+    view: ScopeView, level: str, checker: ImportChecker, floor: int,
+    name: Callable[[str], str],
+) -> _Bridges:
+    """The bridges and cut points of the scope at ``level``, as graphlore_bridges
+    lists them and graph.html draws them: one reading for both."""
+    nb, weight = _bridge_graph(view, level, checker)
+    ids = sorted(nb)
+    cs = cut_structure(ids, nb)
+    bridges: list[tuple[dict[str, Any], tuple[str, str, str]]] = []
+    for u, v, side, comp in cs.bridges:
+        small = min(side, comp - side)
+        if small < floor:
+            continue
+        # the end that is on the smaller side
+        near = v if side <= comp - side else u
+        bridges.append((
+            {"between": [name(u), name(v)], "cuts_off": small, "with": name(near),
+             "component": comp, "edges": weight[(u, v) if u < v else (v, u)]},
+            (u, v, near)))
+    bridges.sort(key=lambda b: (-b[0]["cuts_off"], b[0]["between"]))
+    cuts: list[tuple[dict[str, Any], str]] = [
+        ({"node": name(c), "cuts_off": lost, "pieces": pieces, "component": comp}, c)
+        for c, (lost, pieces, comp) in cs.cuts.items() if lost >= floor]
+    cuts.sort(key=lambda c: (-c[0]["cuts_off"], -c[0]["pieces"], c[0]["node"]))
+    return _Bridges(len(ids), sum(len(x) for x in nb.values()) // 2, bridges, cuts,
+                    len(cs.bridges), len(cs.cuts))
+
+
 @_tool(annotations=ToolAnnotations(title="Bridges and cut points", read_only_hint=True))
 def graphlore_bridges(
     level: str = "file", top_n: int = 10, min_size: int = 2, as_json: bool = False,
@@ -2971,33 +3349,18 @@ def graphlore_bridges(
     view = _scope_view(nodes, edges, scope, as_json)
     if isinstance(view, str):
         return view
-    checker = ImportChecker()
-    nb, weight = _bridge_graph(view, lv, checker)
-    ids = sorted(nb)
-    cs = cut_structure(ids, nb)
     labels = _display_labels(nodes)
     name = (lambda u: labels.get(u, u)) if lv == "node" else (lambda u: u)
     floor = max(1, min_size)
-    bridges: list[dict[str, Any]] = []
-    for u, v, side, comp in cs.bridges:
-        small = min(side, comp - side)
-        if small < floor:
-            continue
-        # the end that is on the smaller side
-        near = v if side <= comp - side else u
-        bridges.append({"between": [name(u), name(v)], "cuts_off": small, "with": name(near),
-                        "component": comp, "edges": weight[(u, v) if u < v else (v, u)]})
-    bridges.sort(key=lambda b: (-b["cuts_off"], b["between"]))
-    cuts: list[dict[str, Any]] = [
-        {"node": name(c), "cuts_off": lost, "pieces": pieces, "component": comp}
-        for c, (lost, pieces, comp) in cs.cuts.items() if lost >= floor]
-    cuts.sort(key=lambda c: (-c["cuts_off"], -c["pieces"], c["node"]))
+    found = _bridge_rows(view, lv, ImportChecker(), floor, name)
+    bridges = [row for row, _units in found.bridges]
+    cuts = [row for row, _unit in found.cuts]
     shown_b, shown_c = bridges[:max(0, top_n)], cuts[:max(0, top_n)]
     payload: dict[str, Any] = {
-        "level": lv, "units": len(ids), "links": sum(len(x) for x in nb.values()) // 2,
+        "level": lv, "units": found.units, "links": found.links,
         "bridges": shown_b, "cut_points": shown_c,
-        "counts": {"bridges": len(cs.bridges), "bridges_listed": len(bridges),
-                   "cut_points": len(cs.cuts), "cut_points_listed": len(cuts)},
+        "counts": {"bridges": found.all_bridges, "bridges_listed": len(bridges),
+                   "cut_points": found.all_cuts, "cut_points_listed": len(cuts)},
         "min_size": floor,
         "truncated": len(bridges) > len(shown_b) or len(cuts) > len(shown_c),
         "scope": view.payload(),
@@ -3005,8 +3368,8 @@ def graphlore_bridges(
     _cut_hint(payload, "Raise top_n for more of the counted bridges and cut points, or "
                        "lower min_size for the small ones.")
     unit = {"file": "files", "directory": "directories", "node": "nodes"}[lv]
-    text = [f"{len(ids)} {unit} joined by {payload['links']} dependency link(s): "
-            f"{len(cs.bridges)} bridge(s), {len(cs.cuts)} cut point(s); listed: those "
+    text = [f"{found.units} {unit} joined by {payload['links']} dependency link(s): "
+            f"{found.all_bridges} bridge(s), {found.all_cuts} cut point(s); listed: those "
             f"cutting off {floor} or more."]
     if shown_b:
         text.append(f"\nBridges ({len(shown_b)} of {len(bridges)}): "
@@ -7577,6 +7940,44 @@ def _precise_apis(nodes: list[dict], files: set[str], package: str,
     return out, head + "\n" + _frame_repo_text("\n".join(body)) + tail
 
 
+class _PackageUses(NamedTuple):
+    """The external packages the scope's files use (``_package_uses``)."""
+
+    files: list[str]                          # the files read
+    pkg_files: dict[str, set[str]]            # package -> the files that use it
+    pkg_syms: dict[str, set[str]]             # package -> the names used of it
+    pkg_paths: dict[str, set[str]]            # package -> the qualified paths written
+    sym_files: dict[str, dict[str, set[str]]]  # package -> name -> the files that use it
+    skipped: set[str]                         # packages that are the project's own
+    path_uses: dict[str, Counter[str]]        # package -> files that use each qualified path
+
+    def ranked(self) -> list[str]:
+        """The packages, the one most files use first."""
+        return sorted(self.pkg_files, key=lambda p: (
+            -len(self.pkg_files[p]), -len(self.pkg_syms.get(p, ())), p))
+
+
+def _package_uses(view: ScopeView, nodes: list[dict]) -> _PackageUses:
+    """Which names of which external package each file of the scope uses: what
+    graphlore_package_apis reports and graph.html lists."""
+    files = sorted({_norm_relpath(_node_file(n)) for n in view.nodes} - {""})
+    first_party = _FirstParty(sorted({_norm_relpath(_node_file(n)) for n in nodes} - {""}))
+    uses = _PackageUses(files, {}, {}, {}, {}, set(), {})
+    for f in files:
+        packages, symbols, paths = _api_uses_for_file(f)
+        for pkg in packages:
+            if first_party.internal(pkg, f):
+                uses.skipped.add(pkg)
+                continue
+            uses.pkg_files.setdefault(pkg, set()).add(f)
+            for s in symbols.get(pkg, ()):
+                uses.pkg_syms.setdefault(pkg, set()).add(s)
+                uses.sym_files.setdefault(pkg, {}).setdefault(s, set()).add(f)
+            uses.pkg_paths.setdefault(pkg, set()).update(paths.get(pkg, ()))
+            uses.path_uses.setdefault(pkg, Counter()).update(set(paths.get(pkg, ())))
+    return uses
+
+
 @_tool(annotations=ToolAnnotations(title="External package API surface", read_only_hint=True))
 def graphlore_package_apis(
     package: str = "", limit: int = 20, as_json: bool = False, scope: str = ""
@@ -7609,28 +8010,10 @@ def graphlore_package_apis(
     view = _scope_view(nodes, edges, scope, as_json)
     if isinstance(view, str):
         return view
-    files = sorted({_norm_relpath(_node_file(n)) for n in view.nodes} - {""})
-
-    first_party = _FirstParty(sorted({_norm_relpath(_node_file(n)) for n in nodes} - {""}))
-    skipped: set[str] = set()
-
-    pkg_files: dict[str, set[str]] = {}
-    pkg_syms: dict[str, set[str]] = {}
-    pkg_paths: dict[str, set[str]] = {}
-    path_uses: dict[str, Counter[str]] = {}  # files that use each qualified path
-    sym_files: dict[str, dict[str, set[str]]] = {}
-    for f in files:
-        packages, symbols, paths = _api_uses_for_file(f)
-        for pkg in packages:
-            if first_party.internal(pkg, f):
-                skipped.add(pkg)
-                continue
-            pkg_files.setdefault(pkg, set()).add(f)
-            for s in symbols.get(pkg, ()):
-                pkg_syms.setdefault(pkg, set()).add(s)
-                sym_files.setdefault(pkg, {}).setdefault(s, set()).add(f)
-            pkg_paths.setdefault(pkg, set()).update(paths.get(pkg, ()))
-            path_uses.setdefault(pkg, Counter()).update(set(paths.get(pkg, ())))
+    uses = _package_uses(view, nodes)
+    files, skipped = uses.files, uses.skipped
+    pkg_files, pkg_syms, pkg_paths, sym_files, path_uses = (
+        uses.pkg_files, uses.pkg_syms, uses.pkg_paths, uses.sym_files, uses.path_uses)
 
     precise, precise_text = _precise_apis(nodes, set(files), package, limit)
 
@@ -7752,10 +8135,7 @@ def graphlore_package_apis(
             knobs[knob] = max(floors[knob], knobs[knob] // 2)
         return with_precise(payload, text)
 
-    ranked = sorted(
-        pkg_files,
-        key=lambda p: (-len(pkg_files[p]), -len(pkg_syms.get(p, ())), p),
-    )
+    ranked = uses.ranked()
     shown = ranked[:max(0, limit)]
     not_read = _not_read(files, _API_EXTS)
     # A package used all over a repository (zod's own name in its workspace:

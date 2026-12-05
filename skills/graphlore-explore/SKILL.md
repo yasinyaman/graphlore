@@ -34,9 +34,11 @@ and communities of its own, as the build result says). The build writes
 into `graphify-out/` is not read: build again), so after
 `graphlore_build("/path/to/other/repo")` the build result tells you to switch
 before the read tools can see that graph. The build also writes `graph.html`, a
-page for the user: the graph, the tools' findings (cycles, shared state,
-surprises, unreferenced code) and a node's impact. Point the user to it when a
-picture helps; the tools remain your way in.
+page for the user: the graph, what the analysis tools find in all of it
+(surprises, unreferenced code, same names, rankings, cycles, bridges, layers,
+routes, shared state, packages, health) and a node's neighbourhood, impact,
+tests and paths. Point the user to it when a picture helps; its buttons copy
+tool calls back to you, and the tools remain your way in.
 
 ## Preconditions: make sure the graph exists and is fresh
 
