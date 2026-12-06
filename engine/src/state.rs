@@ -904,6 +904,11 @@ impl State {
             return;
         }
         let Some(p) = up(anc, 0) else { return };
+        // (C++ `Status::operator=` defined out of its class: the name a
+        // definition is written with, no value read)
+        if p.kind_str() == "function_declarator" {
+            return;
+        }
         if crate::parse::current() == Some(crate::lang::Lang::CSharp)
             && p.kind_str() == "subpattern"
             && first_named(p) == Some(n.id())

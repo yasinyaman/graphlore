@@ -43,11 +43,13 @@ THEMES: dict[str, list[tuple[str, str, str]]] = {
          "in it. A friend defined in a class is a name only through ADL (never `top_in`)."),
         (r"operator|subscript|arrow|increment|indirection|address-of|call-operator|function-call-operator|user-defined-literal|co-await|assignment-by|assignment-operator|compound-assignment",
          "Operators (member and free) and their overloads",
-         "Write every C++ operator expression as an `operator` `Call` ref: unary (`*p`, `&x`, `-x`, "
-         "`!x`, `++` prefix/postfix with the `int` dummy parameter), `a[i]`, `p->m` (`operator->` "
-         "chain), `f(x)` on an object (`operator()`), `=` / `+=`, user-defined literals, `co_await`. "
-         "Look up both a member of the left operand's type and a free function (ordinary and ADL), "
-         "then `pick_overload` with the operand types."),
+         "Unary, binary, assignment, subscript, `operator->` / `operator*` and `operator()` "
+         "expressions are `operator` `Call` refs (`refs::cpp_operator_use`; member, then ADL and "
+         "the free functions in sight, `cpp_operator_adl`). Left: a function named by its address "
+         "where the target type picks the overload (`&Twice` assigned to or cast to a function "
+         "pointer: [over.over]), user-defined literals (`2.5_km` calls `operator\"\"_km`), "
+         "`co_await` (the awaiter's `await_ready` / `await_resume`) and `new` / `delete` "
+         "(the class's own `operator new` / `operator delete`, `::new` the global one)."),
         (r"^cpp-over-|overload|promotion|conversion|const-reference|derived-pointer|pointer-to-bool|qualification|ellipsis|more-specialized|direct-initialization|copy-initialization|initializer-list-constructor|constness|const-object|ref-qualified|array-parameter",
          "Overload resolution",
          "`fit` / `arg_fits` must rank C++ implicit conversions: exact > promotion > conversion, "

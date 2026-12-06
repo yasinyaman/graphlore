@@ -403,6 +403,22 @@ All notable changes to this project are documented here. The format is based on
   type.
 
 ### Fixed
+- **C++ operator expressions are calls of the operator functions they name**
+  (native engine 0.5.83; 22 conformance cases, 3142 of 3575 hold). `-a`,
+  `!a`, `*p`, `&x`, `++c` / `c++`, `a = b`, `a += b`, `g[i]`, the binary
+  operators, `a.operator+(b)` and `f(x)` on an object call the member or free
+  `operator…` the operand types pick (members first, then argument-dependent
+  lookup and the free functions in sight, with the overload chosen by the
+  operands); `[]` on a class is what its `operator[]` returns, and a member
+  reached through a smart pointer is looked up on what `operator->` /
+  `operator*` returns. An operand that is a pointer, `this`, a null pointer
+  or an address is the built-in operator, and a `= delete` function is never
+  the target: on leveldb, 99 pointer comparisons that were edges to
+  `operator==` / `operator!=` are gone. A definition written out of its class
+  (`Status::operator=`) no longer reads its own name as a value: 81 edges from
+  a method to itself gone on cpr, 17 on leveldb. Twelve C++ cases named an
+  edge to a definition by a bare name their own wrong reading also matched;
+  they name it by file now.
 - **C# calls Roslyn contradicted** (the same run: 210 wrong edges to 191,
   precision 98.5% to 98.6%; five conformance cases). An override is no
   candidate where its type declares another member of the name, so

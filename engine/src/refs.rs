@@ -228,6 +228,22 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
         }
         return Some(p);
     }
+    // C++ `(*h).Id()`: the object `h` points at, a value of its class (its
+    // `operator*` is followed where the class has one and lacks the member)
+    if crate::parse::current() == Some(crate::lang::Lang::Cpp) {
+        match k {
+            "pointer_expression" if n.by_field("operator").is_some_and(|o| text(o, src) == "*") => {
+                return path_of(n.by_field("argument")?, src);
+            }
+            "parenthesized_expression" => {
+                let inner = kids(n).into_iter().find(|c| c.is_named() && !is_comment(c));
+                if let Some(p) = inner.and_then(|c| path_of(c, src)) {
+                    return Some(p);
+                }
+            }
+            _ => {}
+        }
+    }
     // C `(*f)(x)`, `&f`, `(*p).v`: a function designator, or the object a
     // pointer points at, named through `*` / `&` and parentheses; C
     // `((struct node *)p)->value`: the type the cast gives
@@ -295,6 +311,13 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
         // PHP `self::`, `static::`, `parent::`
         let t = text(n, src);
         return Some(vec![if t == "parent" { "super".into() } else { "self".into() }]);
+    }
+    // C++ `a.operator+(b)`, `r->~Repo()`: the member named as its definition
+    // is (`generic::declarator_name`: the text written)
+    if matches!(k, "operator_name" | "destructor_name")
+        && crate::parse::current() == Some(crate::lang::Lang::Cpp)
+    {
+        return Some(vec![text(n, src)]);
     }
     if NAME_KINDS.contains(&k) {
         let t = text(n, src);
@@ -831,6 +854,23 @@ pub fn is_call_kind(k: &str) -> bool {
 /// The callee of a call node, and whether it constructs (`new`).
 pub fn callee(n: Node, src: &[u8]) -> Option<(RefKind, Vec<String>)> {
     let k = n.kind_str();
+    // C++ `a.operator+(b)`: the grammar reads `a` as the function and the
+    // rest, `.operator+`, as an error; the member is the operator function
+    if k == "call_expression" && crate::parse::current() == Some(crate::lang::Lang::Cpp) {
+        let error = kids(n).into_iter().find(|c| {
+            c.kind_str() == "ERROR" && {
+                let t = text(*c, src);
+                t.starts_with('.') || t.starts_with("->")
+            }
+        });
+        if let Some(op) =
+            error.and_then(|e| kids(e).into_iter().find(|c| c.kind_str() == "operator_name"))
+        {
+            let mut p = path_of(n.by_field("function")?, src).filter(|p| p[0] != UNKNOWN)?;
+            p.push(text(op, src));
+            return Some((RefKind::Call, p));
+        }
+    }
     // Swift `g[0]`, `super[i]`, `Reg[0]`: the subscript of what it is
     // written on
     if k == "call_expression"
@@ -5066,6 +5106,104 @@ fn rust_try_from(n: Node, src: &[u8], anc: &[Node]) -> Option<Vec<String>> {
     Some(path)
 }
 
+/// C++: the names declared under `scope` as pointers or arrays (`const Slice*
+/// keys`, `Repo raws[2]`, `Env* env_;`): an operator on one of them is the
+/// built-in one, never an operator function of the class it points at.
+fn cpp_pointer_names(scope: Node, src: &[u8]) -> std::collections::HashSet<String> {
+    let mut out = std::collections::HashSet::new();
+    let mut stack = vec![scope];
+    while let Some(x) = stack.pop() {
+        if matches!(x.kind_str(), "pointer_declarator" | "array_declarator") {
+            if let Some(name) = bound_name(x, src) {
+                out.insert(name);
+            }
+        }
+        stack.extend(kids(x));
+    }
+    out
+}
+
+/// C++: whether an operator's operand is a name declared as a pointer or an
+/// array in the function around it (or a pointer field of the file).
+fn cpp_operand_is_pointer(
+    operand: &[String],
+    anc: &[Node],
+    root: Node,
+    src: &[u8],
+    cache: &mut HashMap<usize, std::collections::HashSet<String>>,
+) -> bool {
+    let Some(name) = operand.last() else { return false };
+    let func = anc
+        .iter()
+        .rev()
+        .find(|a| matches!(a.kind_str(), "function_definition" | "lambda_expression"));
+    if operand.len() == 1 {
+        if let Some(func) = func {
+            if cache
+                .entry(func.id())
+                .or_insert_with(|| cpp_pointer_names(*func, src))
+                .contains(name)
+            {
+                return true;
+            }
+        }
+    }
+    // (a field: `this->env_`, `opt->env`; the file's declarations of the name)
+    cache
+        .entry(root.id())
+        .or_insert_with(|| {
+            let mut fields = std::collections::HashSet::new();
+            let mut stack = vec![root];
+            while let Some(x) = stack.pop() {
+                if x.kind_str() == "field_declaration" {
+                    fields.extend(cpp_pointer_names(x, src));
+                } else if !matches!(x.kind_str(), "function_definition" | "compound_statement") {
+                    stack.extend(kids(x));
+                }
+            }
+            fields
+        })
+        .contains(name)
+}
+
+/// C++ operator expressions other than the binary ones: the operand whose
+/// class is asked, the operator function's name, the other operand (an
+/// argument) and whether it is a postfix `++` / `--`, which passes the `int`
+/// dummy argument ([over.match.oper], [over.inc]): `-a` `operator-`, `*h`
+/// `operator*`, `&g` `operator&`, `++c` / `c++` `operator++`, `a = b`
+/// `operator=`, `a += b` `operator+=`, `g[i]` `operator[]`.
+fn cpp_operator_use<'t>(
+    n: Node<'t>,
+    src: &[u8],
+) -> Option<(Node<'t>, String, Option<Node<'t>>, bool)> {
+    match n.kind_str() {
+        "unary_expression" | "pointer_expression" => {
+            let op = text(n.by_field("operator")?, src);
+            matches!(op.as_str(), "-" | "+" | "!" | "~" | "*" | "&")
+                .then(|| (n.by_field("argument"), format!("operator{op}")))
+                .and_then(|(a, name)| Some((a?, name, None, false)))
+        }
+        "update_expression" => {
+            let operand = n.by_field("argument")?;
+            let op = text(n.by_field("operator")?, src);
+            let postfix = n.by_field("operator")?.start_byte() > operand.start_byte();
+            Some((operand, format!("operator{op}"), None, postfix))
+        }
+        "assignment_expression" => {
+            let op = text(n.by_field("operator")?, src);
+            Some((n.by_field("left")?, format!("operator{op}"), n.by_field("right"), false))
+        }
+        "subscript_expression" => {
+            let index = n
+                .by_field("indices")
+                .and_then(|i| kids(i).into_iter().find(|c| c.is_named() && !is_comment(c)))
+                .or_else(|| n.by_field("index"));
+            Some((n.by_field("argument")?, "operator[]".to_string(), index, false))
+        }
+        _ => None,
+    }
+}
+
 fn rust_operator<'t>(n: Node<'t>, src: &[u8]) -> Option<(Node<'t>, &'static str)> {
     let binary = |op: &str| -> Option<&'static str> {
         Some(match op {
@@ -6726,6 +6864,9 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
     let mut misread: Vec<(usize, usize)> = Vec::new();
     // JS: what a `this` at each byte belongs to (`RefFact::this_of`)
     let mut this_at: HashMap<usize, Vec<String>> = HashMap::new();
+    // C++: the names each function declares as pointers or arrays, and the
+    // file's pointer fields (`cpp_pointer_names`)
+    let mut cpp_pointers: HashMap<usize, std::collections::HashSet<String>> = HashMap::new();
     let csharp = facts.lang == Some(crate::lang::Lang::CSharp);
     let java = facts.lang == Some(crate::lang::Lang::Java);
     let push = |refs: &mut Vec<RefFact>, n: Node, kind, path: Vec<String>, context, def| {
@@ -8919,6 +9060,24 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             let right = n.by_field("right");
             let lhs = left.and_then(|l| path_of(l, src));
             let rhs = right.and_then(|r| path_of(r, src));
+            // (an operand that is `this`, a null pointer or a name declared as
+            // a pointer or array makes the operator the built-in one: `next
+            // != this`, `p == nullptr`, `child != current_`)
+            let mut builtin = false;
+            for (side, path) in [(left, &lhs), (right, &rhs)] {
+                let Some(side) = side else { continue };
+                if matches!(side.kind_str(), "this" | "null" | "nullptr")
+                    || (side.kind_str() == "pointer_expression"
+                        && side.by_field("operator").is_some_and(|o| text(o, src) == "&"))
+                    || matches!(text(side, src).as_str(), "this" | "nullptr" | "NULL")
+                    || path.as_ref().is_some_and(|p| {
+                        cpp_operand_is_pointer(p, &anc, root, src, &mut cpp_pointers)
+                    })
+                {
+                    builtin = true;
+                }
+            }
+            let (lhs, rhs) = if builtin { (None, None) } else { (lhs, rhs) };
             let hint = |value: Option<Node>| {
                 value
                     .map(|v| crate::facts::ArgFact {
@@ -8932,7 +9091,21 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             if let Some(op) = op.filter(|op| {
                 matches!(
                     op.as_str(),
-                    "+" | "-" | "*" | "/" | "%" | "==" | "!=" | "<" | ">" | "<=" | ">="
+                    "+" | "-"
+                        | "*"
+                        | "/"
+                        | "%"
+                        | "|"
+                        | "&"
+                        | "^"
+                        | "<<"
+                        | ">>"
+                        | "=="
+                        | "!="
+                        | "<"
+                        | ">"
+                        | "<="
+                        | ">="
                 )
             }) {
                 // C++20 first tries the operator as written. Only then does
@@ -8961,6 +9134,33 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                         if let Some(r) = refs.get_mut(at) {
                             r.hints = hint(left);
                         }
+                    }
+                }
+            }
+        }
+        // (C++ `-a`, `*h`, `++c`, `a = b`, `a += b`, `g[i]`: the operator
+        // function of the operand's class, else a free one; a postfix `++`
+        // takes the `int` dummy argument)
+        if facts.lang == Some(crate::lang::Lang::Cpp) {
+            if let Some((operand, name, other, postfix)) = cpp_operator_use(n, src) {
+                if let Some(mut path) = path_of(operand, src)
+                    .filter(|p| !p.iter().any(|s| s == UNKNOWN))
+                    .filter(|p| !cpp_operand_is_pointer(p, &anc, root, src, &mut cpp_pointers))
+                {
+                    path.push(name);
+                    let kind = match other {
+                        Some(v) => Some(arg_kind(v, src)),
+                        None if postfix => Some(crate::facts::Arg::Int),
+                        None => None,
+                    };
+                    let at = refs.len();
+                    push(&mut refs, n, RefKind::Call, path, "operator", None);
+                    if let Some(r) = refs.get_mut(at) {
+                        r.hints = kind
+                            .map(|kind| crate::facts::ArgFact { label: None, kind, passing: None })
+                            .into_iter()
+                            .collect();
+                        r.args = u8::try_from(r.hints.len()).ok();
                     }
                 }
             }
@@ -15503,6 +15703,7 @@ fn add_blocks(
             is_new: false,
             is_static: false,
             friend: false,
+            deleted: false,
             enum_scoped: false,
             name: String::new(),
             qualname: String::new(),
@@ -15782,6 +15983,7 @@ fn add_extras(
             is_new: m.new_def(*node, src),
             is_static: m.static_def(*node, src),
             friend: false,
+            deleted: false,
             enum_scoped: false,
             name,
             qualname,

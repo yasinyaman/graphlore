@@ -1871,6 +1871,9 @@ pub struct Project<'a> {
     /// The Go type an embedded field's name was taken for (`member`): a
     /// read that ends there is of the field, which has no node
     embedded_hit: std::cell::Cell<Option<DefRef>>,
+    /// C++: the `operator->` / `operator*` a member was reached through
+    /// (`h->Run()` of a smart pointer), called by the use too.
+    cpp_operator_hit: std::cell::Cell<Option<DefRef>>,
     /// The bindings a local's value gives, per local (`local_value_binds`).
     value_binds: Memo<(usize, usize), Option<Binds>>,
     /// The bindings the last path walked ended with.
@@ -2077,6 +2080,7 @@ impl<'a> Project<'a> {
             call_targets: RefCell::new(HashMap::new()),
             guessed: std::cell::Cell::new(false),
             embedded_hit: std::cell::Cell::new(None),
+            cpp_operator_hit: std::cell::Cell::new(None),
             cut: std::cell::Cell::new(false),
             value_binds: RefCell::new(HashMap::new()),
             end_binds: RefCell::new(None),
@@ -2552,6 +2556,7 @@ impl<'a> Project<'a> {
         *self.end_binds.borrow_mut() = None;
         self.guessed.set(false);
         self.embedded_hit.set(None);
+        self.cpp_operator_hit.set(None);
         self.cut.set(false);
     }
 
@@ -5735,7 +5740,7 @@ impl<'a> Project<'a> {
         {
             return None;
         }
-        for name in last.split('|') {
+        for name in alternatives(last) {
             let mut q = head.to_vec();
             q.push(name.to_string());
             let found = self.resolve_path(f, d, &q, strict);
@@ -5843,6 +5848,21 @@ impl<'a> Project<'a> {
         strict: bool,
     ) -> Option<(Target, Confidence)> {
         let mut ordinary = self.resolve_path(f, d, &r.path, strict);
+        // `add(1)` on an object (a local, a parameter, a field, a variable)
+        // of class type: the `operator()` of its class ([over.call])
+        let object = self.is_local_name(f, d, &r.path[0])
+            || matches!(&ordinary, Some((Target::Def(c), _)) if {
+                let k = self.def(*c).kind;
+                !k.is_callable() && !k.is_class_like() && k != DefKind::Namespace
+            });
+        if object {
+            let q = [r.path[0].clone(), "operator()".to_string()];
+            if let Some(hit) = self.resolve_path(f, d, &q, strict) {
+                if matches!(hit, (Target::Def(t), _) if self.def(t).kind.is_callable()) {
+                    return Some(hit);
+                }
+            }
+        }
         // A class member found by ordinary lookup turns ADL off, even when a
         // namespace function would be the better overload.
         if matches!(&ordinary, Some((Target::Def(c), _)) if self.def(*c).kind.is_callable() && self.def(*c).parent.is_some_and(|p| self.def((c.0, p)).kind.is_class_like()))
@@ -5976,18 +5996,31 @@ impl<'a> Project<'a> {
         r: &RefFact,
     ) -> Option<(Target, Confidence)> {
         let (names, receiver) = r.path.split_last()?;
-        let other = r.hints.first()?.kind.clone();
         let this = crate::facts::Arg::Path(receiver.to_vec());
-        let mut operands =
-            if r.context == "operator_reversed" { vec![other, this] } else { vec![this, other] };
+        // (a unary operator has no other operand: `-a` is `operator-(a)`)
+        let mut operands = match r.hints.first().map(|h| h.kind.clone()) {
+            Some(other) if r.context == "operator_reversed" => vec![other, this],
+            Some(other) => vec![this, other],
+            None => vec![this],
+        };
         let mut namespaces = Vec::new();
+        // (an operator function needs an operand of class or enumeration
+        // type: on built-in operands the built-in operator is meant)
+        let mut typed = false;
         for arg in &operands {
             let crate::facts::Arg::Path(path) = arg else { continue };
-            let Some(c) =
-                self.type_of_path(f, d, path, false).filter(|c| self.def(*c).kind.is_class_like())
+            // (`Flags::A | Flags::B`: an enumerator is a value of its enum)
+            let Some(c) = self
+                .type_of_path(f, d, path, false)
+                .map(|c| match self.def(c).kind {
+                    DefKind::EnumMember => self.def(c).parent.map_or(c, |p| (c.0, p)),
+                    _ => c,
+                })
+                .filter(|c| self.def(*c).kind.is_class_like())
             else {
                 continue;
             };
+            typed = true;
             let mut parent = self.def(c).parent;
             while let Some(i) = parent {
                 let def = &self.files.decl(c.0).defs()[i];
@@ -6000,15 +6033,16 @@ impl<'a> Project<'a> {
         }
         namespaces.sort_unstable();
         namespaces.dedup();
+        let operands_len = operands.len();
         let hints = operands
             .drain(..)
             .map(|kind| crate::facts::ArgFact { label: None, kind, passing: None })
             .collect();
         let mut call = r.clone();
-        call.args = Some(2);
+        call.args = u8::try_from(operands_len).ok();
         call.hints = hints;
         let arguments: Vec<crate::facts::Arg> = call.hints.iter().map(|a| a.kind.clone()).collect();
-        for name in names.split('|') {
+        for name in alternatives(names) {
             let candidates = namespaces.iter().flat_map(|ns| {
                 self.namespace_members(*ns, name)
                     .into_iter()
@@ -6028,8 +6062,81 @@ impl<'a> Project<'a> {
             if let Some((friend, _)) = self.cpp_hidden_friend(f, d, name, &arguments, &call) {
                 return Some((Target::Def(friend), Confidence::Extracted));
             }
+            // (the non-member candidates of ordinary unqualified lookup from
+            // where the expression is written, which ignores members of the
+            // classes around it: [over.match.oper] p3.2)
+            if !typed {
+                continue;
+            }
+            if let Some(first) = self.best(self.cpp_nonmember_functions(f, d, name)) {
+                let picked = self.pick_overload(f, d, first, &call);
+                if self.fit(f, d, picked[0], &call).is_some() {
+                    let conf = if picked.len() == 1 {
+                        Confidence::Extracted
+                    } else {
+                        Confidence::Inferred
+                    };
+                    return Some((Target::Def(picked[0]), conf));
+                }
+            }
         }
         None
+    }
+
+    /// C++: what the operator function `name` of class `c` (or of a base)
+    /// returns: `operator[]`, `operator->`, `operator*`.
+    fn cpp_operator_result(&self, c: DefRef, name: &str) -> Option<DefRef> {
+        let mut at = vec![c];
+        for _ in 0..4 {
+            let given = at.iter().find_map(|k| {
+                self.members(*k, name)
+                    .into_iter()
+                    .filter(|x| self.def(*x).kind.is_callable())
+                    .find_map(|x| self.return_type(x).map(|(r, _)| r))
+            });
+            if given.is_some() {
+                return given;
+            }
+            at = at.iter().flat_map(|k| self.bases(*k)).collect();
+            if at.is_empty() {
+                break;
+            }
+        }
+        None
+    }
+
+    /// C++ unqualified lookup of a function name that ignores class members:
+    /// the functions of the innermost namespace around `d` that has one,
+    /// else of the global namespace in the file and the files it includes.
+    fn cpp_nonmember_functions(&self, f: usize, d: Option<usize>, name: &str) -> Vec<DefRef> {
+        let defs = self.files.decl(f).defs();
+        let mut cur = d;
+        while let Some(x) = cur {
+            if defs[x].kind == DefKind::Namespace {
+                let found: Vec<DefRef> = self
+                    .namespace_members((f, x), name)
+                    .into_iter()
+                    .filter(|c| {
+                        self.def(*c).kind.is_callable()
+                            && self
+                                .def(*c)
+                                .parent
+                                .is_some_and(|p| self.def((c.0, p)).kind == DefKind::Namespace)
+                    })
+                    .collect();
+                if !found.is_empty() {
+                    return found;
+                }
+            }
+            cur = defs[x].parent;
+        }
+        let mut files: Vec<usize> = vec![f];
+        files.extend(self.scopes[f].imported.iter().copied().filter(|&g| g != f));
+        files
+            .iter()
+            .flat_map(|&g| self.top[g].get(name).into_iter().flatten().map(move |&i| (g, i)))
+            .filter(|c| self.def(*c).parent.is_none() && self.def(*c).kind.is_callable())
+            .collect()
     }
 
     /// TS: the type a function's `this` parameter declares (`function
@@ -8101,6 +8208,7 @@ impl<'a> Project<'a> {
         let end_binds = self.end_binds.replace(None);
         let guessed = self.guessed.replace(false);
         let embedded = self.embedded_hit.replace(None);
+        let operator_hit = self.cpp_operator_hit.replace(None);
         self.trace.open_kept();
         let mut out = self.written_bases(c);
         // a C# partial type has the bases any of its declarations writes
@@ -8113,6 +8221,7 @@ impl<'a> Project<'a> {
         }
         let frame = self.trace.close_kept();
         self.embedded_hit.set(embedded);
+        self.cpp_operator_hit.set(operator_hit);
         self.guessed.set(guessed);
         *self.end_binds.borrow_mut() = end_binds;
         *self.typing_value.borrow_mut() = typing_value;
@@ -9073,6 +9182,29 @@ impl<'a> Project<'a> {
                 if let Some(o) = self.namesake(*c) {
                     if !self.members(o, name).is_empty() {
                         return self.member(&Target::Def(o), name, depth);
+                    }
+                }
+            }
+        }
+        // C++ `h->Run()`, `(*h).Run()` on a smart pointer or an iterator: a
+        // member the class lacks is that of what its `operator->` (else its
+        // `operator*`) returns ([over.ref], [over.unary]); a raw pointer is
+        // typed as the class itself
+        if let Target::Def(c) = t {
+            if self.files.decl(c.0).lang() == Some(Lang::Cpp)
+                && self.def(*c).kind.is_class_like()
+                && depth < 4
+                && self.class_member(*c, name, depth).is_none()
+            {
+                for op in ["operator->", "operator*"] {
+                    let Some(r) = self.cpp_operator_result(*c, op).filter(|r| r != c) else {
+                        continue;
+                    };
+                    if self.class_member(r, name, depth).is_some() {
+                        if let Some(o) = self.members(*c, op).into_iter().next() {
+                            self.cpp_operator_hit.set(Some(o));
+                        }
+                        return self.member(&Target::Def(r), name, depth + 1);
                     }
                 }
             }
@@ -12026,6 +12158,19 @@ impl<'a> Project<'a> {
                             t = Target::Def(x);
                             continue;
                         }
+                    }
+                    // C++ `t[0]` of a class with an `operator[]`: what it
+                    // returns ([over.sub]); of a class without one, an
+                    // element of an array of it or of a pointer to it (a
+                    // value of the class: [expr.sub]). Only a `[]` written:
+                    // asked whether a value is a collection, no class is.
+                    if self.def(c).kind.is_class_like()
+                        && seg == crate::refs::ELEMENT
+                        && self.files.decl(c.0).lang() == Some(Lang::Cpp)
+                        && !self.asking_elem.get()
+                    {
+                        t = Target::Def(self.cpp_operator_result(c, "operator[]").unwrap_or(c));
+                        continue;
                     }
                     // C# `shelf[0]` of a type with an indexer: what the
                     // indexer gives (of several, the first that says)
@@ -16746,6 +16891,7 @@ fn resolve_file(
         *p.ref_kind.borrow_mut() = Some(r.kind);
         p.guessed.set(false);
         p.embedded_hit.set(None);
+        p.cpp_operator_hit.set(None);
         let found = if let Some(place) = &r.implicit {
             // Swift `.status(301)`: a static member of the type the
             // place it stands in asks for
@@ -16820,9 +16966,12 @@ fn resolve_file(
             // C++20: an ordinary candidate beats a rewritten one. A reversed
             // equality candidate is considered only when the ordinary form
             // at the same expression did not resolve.
+            // (a function written `= delete` / `= default` is no operator
+            // the source calls: `db = Open()` assigns a pointer of the class)
             let resolve = |candidate: &RefFact| {
                 p.python_protocol(f, scope_def, &candidate.path, strict)
                     .or_else(|| p.cpp_operator_adl(f, scope_def, candidate))
+                    .filter(|(t, _)| !matches!(t, Target::Def(x) if p.def(*x).deleted))
             };
             let taken = (r.context == "operator_reversed")
                 .then(|| {
@@ -17125,6 +17274,23 @@ fn resolve_file(
                             runs: None,
                         });
                     }
+                }
+            }
+        }
+        // C++ `h->Run()` of a smart pointer: its `operator->` is called too
+        if let Some(op) = p.cpp_operator_hit.take() {
+            if matches!(&found, Some((Target::Def(_), _))) {
+                if let Some(id) = p.node_id(op).filter(|id| *id != src) {
+                    out.edges.push(EdgeOut {
+                        source: src.clone(),
+                        target: id.to_string(),
+                        relation: "calls",
+                        confidence: Confidence::Extracted,
+                        file: f,
+                        line: r.line,
+                        context: "operator",
+                        runs: None,
+                    });
                 }
             }
         }
@@ -19047,4 +19213,24 @@ fn vendored_path(path: &str) -> bool {
                 "vendor" | "node_modules" | "wwwroot" | "third_party" | "dist" | "bower_components"
             )
         })
+}
+
+/// The names an operator use tries in turn, written `a|b` (`__iadd__|__add__`,
+/// `operator!=|operator==`). A C++ operator function's own name may hold a
+/// `|` (`operator|`, `operator||`, `operator|=`): there each name starts with
+/// `operator`.
+fn alternatives(names: &str) -> Vec<&str> {
+    if !names.starts_with("operator") {
+        return names.split('|').collect();
+    }
+    let mut out = Vec::new();
+    let mut start = 0;
+    for (i, _) in names.match_indices("|operator") {
+        if i > start {
+            out.push(&names[start..i]);
+            start = i + 1;
+        }
+    }
+    out.push(&names[start..]);
+    out
 }
