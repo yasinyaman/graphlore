@@ -87,10 +87,11 @@ Please:
 - Keep tools read-only unless they genuinely mutate state, and set the matching MCP annotation (`read_only_hint` / `destructive_hint`).
 - Add a test in `tests/` for any new tool or behavior; reuse the `project` fixture.
 - Stay schema-tolerant — a `graph.json` from an older engine can vary in shape, so parse defensively (see the `_node_*` / `_edge_*` helpers in `graph.py`).
-- Keep the graph.json analysis tools dependency-free (no graphify CLI required); the tree-sitter span backend stays an optional `[treesitter]` extra that degrades gracefully when absent.
+- Keep the graph.json analysis tools free of optional dependencies; the tree-sitter span backend stays an optional `[treesitter]` extra, and the native engine gives the spans when it is absent.
 
 ## Releasing
 
+0. If the release needs something a published `graphlore-engine` does not have (a new fact the Python side reads, a new schema), release the engine first (below), then raise the floor of `graphlore-engine>=…` in `pyproject.toml` to that version and say so in the changelog ("needs graphlore-engine X.Y.Z"). `uv lock` can only resolve an engine that is on PyPI, so the order is: engine tag, wheels published, pin, lock.
 1. Bump the version in `pyproject.toml`, `src/graphlore/server.py` (`__version__`), `.claude-plugin/plugin.json`, `plugin.json`, `gemini-extension.json` and `server.json` (twice: the top-level `version` and the package's), then run `uv lock`.
 2. In `CHANGELOG.md`, move the `[Unreleased]` entries under a new version heading.
 3. Merge, then publish a GitHub release whose tag is the version (`v0.3.0` or `0.3.0`).
@@ -104,7 +105,7 @@ Or, after step 2, run that workflow by hand on `master` (Actions → *Publish to
 The engine in `engine/` is its own distribution with its own version, kept only in `engine/Cargo.toml` (independent of graphlore's).
 
 1. Bump `version` in `engine/Cargo.toml` (and `SCHEMA_VERSION` in `engine/src/lib.rs` plus `engine.SUPPORTED_SCHEMAS` if graph.json changed in a way readers must know about).
-2. Merge, then push a tag `engine-vX.Y.Z` equal to that version.
+2. Merge, then push a tag `engine-vX.Y.Z` equal to that version. `engine/README.md` is the project's page on PyPI, read when the wheels are built: check it says what this version does before tagging.
 
 The tag runs `.github/workflows/engine-wheels.yml`: it builds the abi3 wheels (Linux x86-64 and ARM on glibc, Linux x86-64 on musl, macOS universal2, Windows x64) and an sdist, installs each wheel and builds the polyglot fixture with it, and uploads them to PyPI. It refuses to upload when the tag and the `Cargo.toml` version differ. The same workflow runs without uploading on every pull request that touches `engine/`, and by hand (`workflow_dispatch`) with `publish_to: testpypi` to try a release on TestPyPI first.
 
@@ -120,7 +121,7 @@ mcp-publisher login github        # device-code login; grants the io.github.yasi
 mcp-publisher publish             # run in the repository root, reads server.json
 ```
 
-The registry verifies ownership by looking for `mcp-name: io.github.yasinyaman/graphlore` in the README that PyPI shows, which is why that line sits in an HTML comment at the top of `README.md`. Don't remove it, and keep it equal to `name` in `server.json` (a test checks both, and the two versions). The description is capped at 100 characters. `server.json` runs the server as `uvx --with graphlore-engine graphlore`, so the native engine is installed alongside it.
+The registry verifies ownership by looking for `mcp-name: io.github.yasinyaman/graphlore` in the README that PyPI shows, which is why that line sits in an HTML comment at the top of `README.md`. Don't remove it, and keep it equal to `name` in `server.json` (a test checks both, and the two versions). The description is capped at 100 characters. `server.json` names the PyPI package, which depends on `graphlore-engine`, so the native engine is installed with it.
 
 One-time setup, before the first release: on PyPI, add a *pending trusted publisher* for the project name `graphlore` with owner `yasinyaman`, repository `graphlore`, workflow `publish.yml` and environment `pypi`. No API token is needed.
 

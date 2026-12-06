@@ -41,11 +41,13 @@ graphlore's edges come from name and scope rules applied to the source, not a
 type checker, so a call through an object it cannot type, a callback or
 dynamic dispatch can be missing. It is checked against the compilers where
 they can be asked (`benchmarks/oracle_*.py`: TypeScript, Scala, Kotlin, Swift,
-Go, Rust, C#; Python and TypeScript through a SCIP index; see
-[the native engine](native-engine.md)). A project that has a SCIP index
+Go, Rust, C#; Python, TypeScript, Java and others through a SCIP index; the
+programs of its rule checklist are given to each language's own compiler,
+javac among them; see [the native engine](native-engine.md)). A project that has a SCIP index
 (`index.scip`, made by `scip-python`, `scip-typescript`, `rust-analyzer scip`
 and others) gets the indexer's answer at read time: the graph's edges it agrees
-with are confirmed, the ones it lacks added, the ones it disagrees with marked
+with are confirmed, the ones it lacks added, the ones it disagrees with marked,
+and the index's implementations, signatures and package versions are read too
 (see [concepts](concepts.md#a-compilers-answer-scip-indexes)). What graphlore
 adds is the walk: a language server answers one hop per call, graphlore the
 blast radius, the cycles or the routes of the whole repository in one.
@@ -70,7 +72,7 @@ breaks) is one call away.
 | [Serena](https://github.com/oraios/serena) | GPL-3.0-or-later (its SolidLSP part MIT) | language servers (or a paid JetBrains backend) | symbol-level reading **and editing** (replace a symbol's body, insert, safe delete) and a memory system |
 | [code-review-graph](https://github.com/tirth8205/code-review-graph) | MIT | tree-sitter + SQLite | "shows what a change can break" with a risk score; a composite GitHub Action with a comment updated on each push and an optional `fail-on-risk` gate |
 | [Claude Context](https://github.com/zilliztech/claude-context) | MIT | hybrid BM25 + dense vectors | embeddings from OpenAI, VoyageAI, Ollama or Gemini; a vector database, Milvus or Zilliz Cloud (its quick start uses Zilliz Cloud) |
-| [Graphify](https://github.com/Graphify-Labs/graphify) | Apache-2.0 ([`graphifyy` on PyPI](https://pypi.org/project/graphifyy/)) | tree-sitter | the CLI graphlore used to build graphs with; graphlore still reads its `graph.json` (deprecated, see the [roadmap](native-engine.md)) |
+| [Graphify](https://github.com/Graphify-Labs/graphify) | Apache-2.0 ([`graphifyy` on PyPI](https://pypi.org/project/graphifyy/)) | tree-sitter | the CLI graphlore built its graphs with before 0.9.0; graphlore has its own engine now and, since 0.10.0, no longer reads a `graph.json` Graphify wrote (see the [roadmap](native-engine.md#roadmap)) |
 
 Where graphlore differs from most of them: its replies are budgeted and say
 what they cut; its edges carry their confidence; it reads shared state and

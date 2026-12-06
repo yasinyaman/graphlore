@@ -1,14 +1,40 @@
 # The native engine
 
 `engine/` is graphlore's own extractor: a Rust library, shipped as the Python
-package `graphlore-engine`, that walks a project and writes `graph.json` (in
-the node-link shape graphify's had, so the keys read the same). It is
-graphlore's only extractor and a dependency of graphlore
-([configuration](configuration.md#the-native-engine)): the graphify CLI, which
-built the graph before 0.9.0, is no longer run, and a graph it wrote is no
-longer read. This page says what the engine does, how it compared with
-graphify on real code while it replaced it (each comparison carries its date
-and versions), and what is left after graphify.
+package `graphlore-engine`, that walks a project, parses each file with a
+tree-sitter grammar compiled into the wheel, resolves the names it reads and
+writes `graph.json`. It is graphlore's only extractor and a dependency of
+graphlore ([configuration](configuration.md#the-native-engine)), so
+`pip install graphlore` installs it. graphlore 0.10.0 ships with engine
+0.5.83.
+
+Where it stands, in numbers that are measured:
+
+- **14 languages**: Python, JavaScript, TypeScript, Go, Java, Kotlin, Scala,
+  C#, Rust, Swift, C, C++, Ruby and PHP, each with definitions and spans,
+  resolved imports, calls, bases and type references, shared state, and HTTP
+  routes and requests.
+- **3,166 of 3,575 name-resolution cases hold.** Each language's binding rules
+  are read out of its specification and its compiler, one small project per
+  rule ([resolution-rules.md](resolution-rules.md)); the 409 that do not hold
+  are listed with what each needs ([open-cases.md](open-cases.md)).
+- **Checked against the compilers.** The engine's edges are compared with what
+  the TypeScript, Scala, Kotlin and Swift compilers' own tests bind, and with
+  `go/types`, rust-analyzer, Roslyn and SCIP indexes on whole repositories
+  ([below](#the-compiler-as-the-judge)). A project that has a
+  SCIP index gets the compiler's answer at read time as well
+  ([concepts](concepts.md#a-compilers-answer-scip-indexes)).
+- **An update writes the graph a full build writes**, byte for byte, parsing
+  only the files that changed.
+
+The graphify CLI built the graph before 0.9.0; it is no longer run, and since
+0.10.0 a graph it wrote is no longer read. This page says what the engine
+does, how it compared with graphify on real code while it replaced it (each
+comparison carries its date and versions), and what is left after graphify.
+The measurements dated 2026-12-04 name engine 0.5.82: that is the development
+version between the published 0.5.81 and 0.5.83, never published itself;
+0.5.83 is that tree with the C++ work of graphlore 0.10.0 on top (operators,
+constructors, overloads by conversion rank).
 
 ## What it extracts
 
@@ -90,15 +116,15 @@ and versions), and what is left after graphify.
   community, which the next build uses to keep ids and saved names.
 - **Incremental updates.** `update=True` parses only the files that changed
   since the last build ([below](#incremental-updates)).
-- **graphify's conventions.** Node ids are path slugs (`core/src/lib.rs` +
+- **The graph's shape.** Node ids are path slugs (`core/src/lib.rs` +
   `Fixed.acquire` → `core_src_lib_fixed_acquire`), labels are `name()` /
-  `.name()` / bare, and the node-link layout is graphify's, so every graphlore
-  tool — and graphify's own `query` / `path` / `explain` — reads the graph
-  unchanged. `built_at_commit` is recorded for freshness. The graph says
-  `graph.engine: graphlore` and `schema_version: 7` (7: `documents` edges), and graphlore then trusts
+  `.name()` / bare, and the layout is node-link (the conventions graphify's
+  graphs had, kept so that nothing reading a graph.json had to change).
+  `built_at_commit` is recorded for freshness. The graph says
+  `graph.engine: graphlore` and `schema_version: 7` (7: `documents` edges), and graphlore trusts
   its edges: `ImportChecker` reads `runs` instead of re-checking an import
-  against the source, and the edges `resolve.py` adds to graphify's graphs are
-  already there.
+  against the source, and calls and imports through a module object are
+  edges of the graph itself, not added at read time.
 
 ### How definitions are found
 
@@ -759,7 +785,8 @@ Resources (`engine/src/resources.rs`) are what lies outside the program, by a
 key written as a string literal: environment variables (`os.getenv`,
 `os.environ[…]`, `process.env.X`, `System.getenv`, `env::var`, `ENV[…]`,
 `$_ENV`, `getenv`), files (`open(p, mode)`, `fs.writeFileSync`, `os.ReadFile`,
-`File.WriteAllText`, `fs::write`, `fopen`, …), tables in SQL strings (`FROM` /
+`File.WriteAllText`, `fs::write`, `fopen`, a C++ `std::ifstream` /
+`std::ofstream` / `std::fstream` declared with a file name, …), tables in SQL strings (`FROM` /
 `JOIN` read; `INSERT INTO`, `UPDATE … SET`, `DELETE FROM` write; names a
 `WITH` defines left out), event names (`emit` / `publish` write, `on` /
 `subscribe` read; only when the project does both, and not for names every
@@ -767,9 +794,10 @@ stream or page emits) and cache keys (`localStorage`, Redis-like stores).
 A data model names its table (`__tablename__`, Django `Meta.db_table`, `@Table`
 / `@Entity`, `[Table]`, Laravel `$table`, Rails `table_name`, an ORM base class,
 EF `DbSet<T>`, `mongoose.model`, Fluent `schema`, GRDB `databaseTableName`,
-Slick `Table[T](tag, "name")`, SeaORM `#[sea_orm(table_name = …)]`), and a call through it (`User.objects.filter`,
+Slick `Table[T](tag, "name")`, SeaORM `#[sea_orm(table_name = …)]`, ODB's
+`#pragma db object table("people")`, sqlite_orm's `make_table("users", …)`), and a call through it (`User.objects.filter`,
 `Post.create`, `user.save()`, `db.Items.Add`, `Todo.query(on:)`, `users +=
-u` on a `TableQuery`) reads or writes that table (`INFERRED`). GORM names the
+u` on a `TableQuery`, `storage.get_all<User>()`, `db->persist(p)`) reads or writes that table (`INFERRED`). GORM names the
 model by the argument (`db.Create(&u)`, the `Model(&User{})` of a chain) and
 the table by `TableName()` or its snake-case plural; Diesel by the `table!`
 module a query starts at (`users::table`, a `dsl::*` import). SeaORM's `Entity` is the
@@ -912,9 +940,13 @@ ends and links them. Each language module reads its frameworks' routes
 | Java / Kotlin | Spring, JAX-RS, Ktor | Feign, `@FeignClient` / `@HttpExchange` / `@RegisterRestClient` interfaces, Retrofit, `RestTemplate`, `WebClient` / `RestClient`, MockMvc, RestAssured, the Ktor client |
 | C# | ASP.NET Core controllers, minimal APIs | `HttpClient` |
 | Go | gin, echo, chi, gorilla, net/http | `http.Get`, `http.NewRequest`, resty |
-| Rust | axum, actix-web | reqwest, ureq |
+| Rust | axum, actix-web, Rocket | reqwest, ureq |
 | Ruby | Rails `routes.draw`, Sinatra | HTTParty, Faraday, rack-test |
 | PHP | Laravel, Symfony | Guzzle, Laravel `Http::`, Laravel test requests |
+| Swift | Vapor | Alamofire |
+| Scala | cask, http4s | requests-scala |
+| C++ | cpp-httplib, Crow, Drogon | a cpp-httplib `Client`, cpr |
+| C | CivetWeb, Ulfius, Mongoose, libonion | libcurl |
 
 Unlike `routes.py`, the engine joins a route's path across files. A router has
 a prefix of its own (`APIRouter(prefix="/users")`, `Blueprint(url_prefix=…)`,
@@ -1822,8 +1854,12 @@ its namespace is looked up in the asking file first, then in the files it
 includes: leveldb's three benchmark files each define `leveldb::Benchmark`,
 and `Comparator` was linked to a test's struct of that name.
 
-What passing every case does not say: the list is the rules written so far,
-not every rule of each language, and it has no type inference in it.
+What passing every case does not say: the list was the rules written so far,
+not every rule of each language, and it had no type inference in it then. (It
+has since been read out of each language's specification section by section,
+inference, narrowing and overload resolution included:
+[rule-sources.md](rule-sources.md), and 3,575 cases as of engine 0.5.83, of
+which 3,166 hold.)
 
 The comparison with graphify did not move with them: the share of graphify's
 calls the native graph has was 84.7% on the first set before 0.5.46 and after
@@ -1831,7 +1867,7 @@ it. Those 50 rules were edges neither engine had. What moved it was reading
 the edges only graphify had in the lowest cells of the second set (0.5.47,
 [above](#a-second-set-of-repositories)): 84.9% to 90.1% of the calls there,
 79.9% to 97.4% of the bases. Each rule found that way became a case of the
-list too, which now has 414.
+list too, which had 414 then.
 
 ### One language's rule, read in another
 
@@ -2674,13 +2710,15 @@ roadmap below, release B).
 4. **Shared state and resources.** Done (this page): what two definitions
    couple through without a call.
 5. **HTTP routes and requests.** Done (this page): route nodes with full
-   paths in 10 languages, and the requests that reach them. The call-path
+   paths in all 14 languages (Swift, Scala, C and C++ since 0.10.0), and the
+   requests that reach them. The call-path
    check of shared-state pairs is the engine's ([above](#implicit-coupling));
    git co-change is read on graphlore's side
-   ([concepts](concepts.md#files-that-change-together)), for both engines.
+   ([concepts](concepts.md#files-that-change-together)).
 6. **No CLI behind the CLI tools.** Done for the tools: `query`, `path` and
-   `explain` are answered over graph.json in Python, community naming is MCP
-   sampling or `graphlore_set_labels` only, and `graphlore://report` is made
+   `explain` are answered over graph.json in Python, community naming is the
+   names derived from the graph (the default), MCP sampling or
+   `graphlore_set_labels`, and `graphlore://report` is made
    from graph.json. The package-API extractor is native too: `api.rs` reads the
    same import and reference facts as the code graph, and `apis.py` retains only
    the stdlib-ast Python reader and the public result conversion.
@@ -2698,7 +2736,7 @@ roadmap below, release B).
      `graphlore-out/` and `.graphlore_labels.json`. In 0.9.0 itself a
      `graphify-out/` graph was still read, and the first build moved the
      folder to `graphlore-out/`.
-   - **C (done, in the release after 0.9.0):** what read graphify's graphs
+   - **C (done in 0.10.0):** what read graphify's graphs
      went: `resolve.py`'s added edges, `ImportChecker`'s rejection of
      name-resolved imports, the `graphify-out/`, `.graphify_labels.json` and
      `GRAPHIFY_*` fallbacks. Only the engine's `graphlore-out/graph.json` is
@@ -2719,7 +2757,9 @@ each is a piece of work of its own:
   and images (a native version would ask the host model by MCP sampling),
   `mode="deep"`'s inferred edges, sources added by URL (what `graphlore_add`
   did until 0.9.0), rationale and concept nodes.
-- **Where the engine has less than graphify** (the comparison above): imports
+- **Where the engine has less than graphify** (the comparison above, last
+  measured with engine 0.5.80; the C++ calls have moved since with 0.5.83's
+  operators, constructors and overload ranking, and were not measured again): imports
   in Swift, C#, Go and JavaScript; calls in JavaScript, Scala, C++, Kotlin and
   Ruby; the confirmed edges `verify_graphify.py` still lists; the Python `super`
   row of `results-neutrality.json`; the calls `unresolved.py` leaves on the

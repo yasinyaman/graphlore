@@ -10,11 +10,14 @@ Back to the [README](../README.md) · [Benchmark](benchmark.md) ·
 [Tool reference](tools.md) · [Concepts](concepts.md)
 
 Measured 2026-12-04 with graphlore 0.9.0, graphlore-engine
-0.5.82 (built from the same commit),
+0.5.82 (built from the same commit; that development version was released as
+0.5.83, with the C++ work of graphlore 0.10.0 on top),
 tree-sitter-language-pack 1.25.2 and Python
 3.13.18, with the search a default install has (the built-in index, no
 `[embed]` extra, no semble). Results:
 [`benchmarks/results-polyglot.json`](../benchmarks/results-polyglot.json).
+What graphlore 0.10.0 changed after this run is said where it applies: routes
+are read in Scala, Swift, C and C++ now, and two of the findings are fixed.
 
 ## In short
 
@@ -32,9 +35,11 @@ tree-sitter-language-pack 1.25.2 and Python
   limit, one library of test helpers no rule names as test code, four test
   objects listed as unreferenced code, two builds that take over 5 s, and
   two mistakes of the audit itself.
-- Package APIs are read in all fourteen languages; routes in eleven, covering
-  the common frameworks of each, and `graphlore_routes` says so where it reads
-  none (Scala, Swift, C, C++).
+- Package APIs are read in all fourteen languages; routes in eleven in this
+  run, covering the common frameworks of each, with `graphlore_routes` saying
+  so where it read none (Scala, Swift, C, C++). Since 0.10.0 those four are
+  read too (cask and http4s, Vapor, CivetWeb, Ulfius, Mongoose and libonion,
+  cpp-httplib, Crow and Drogon): routes in all fourteen.
 - What is not done is [at the end](#what-is-still-missing).
 
 ## What was run
@@ -196,6 +201,9 @@ source files:
 | Ruby | 103 | 102 module-level, 1 deferred | 96 of 230 files | read |
 | PHP | 952 | 948 module-level, 4 deferred | 440 of 511 files | read |
 
+(The routes column is this run's. Since 0.10.0 Scala, Swift, C and C++ files
+are read for routes as well and are no longer counted in `not_read`.)
+
 Routes, on the applications picked for them. "Idiom hits" is the oracle's count
 of route registrations in non-test source — a regex, which counts a Rails
 `resources` line once although it declares several routes, and knows neither
@@ -284,7 +292,11 @@ time.
 - **`TEST-PATH-MISSED`**: swift-argument-parser's
   `Sources/ArgumentParserTestHelpers/`, a library of test helpers no path rule
   names; and zod's `packages/bench/memory/`, where `.describe()` is zod's own
-  method and the audit's marker for a test (the audit's mistake).
+  method and the audit's marker for a test (the audit's mistake). The first is
+  fixed since the run (0.10.0): a path part or file name ending in
+  `TestHelpers`, `TestHelper`, `TestSupport`, `TestUtils` or `TestUtil` is
+  test code, and a rerun on 2026-12-06 with engine 0.5.83 no longer reports
+  swift-argument-parser.
 - **`UNREFERENCED-LISTS-A-TEST`**: scopt's four test objects
   (`MonadicParserSpecJVM`, `ImmutableParserSpec`, …), which the test framework
   finds by their base type (`extends verify.BasicTestSuite`). The fifth is
@@ -354,13 +366,15 @@ its macros — is in
 
 ## What is still missing
 
-1. **Routes in Scala and Swift** (Play, http4s, Akka HTTP; Vapor) and in the
-   Kotlin `router { }` DSL: no reader, and the reply says so in `not_read`.
+1. **Routes in Play and Akka HTTP** (Scala) and in the Kotlin `router { }`
+   DSL: no reader. (http4s, cask and Vapor are read since 0.10.0, as are the
+   C and C++ frameworks named above.)
 2. **Rust test helpers.** Everything inside a `#[cfg(test)]` module is test code,
    so a helper there is listed among a function's direct tests, as in the other
    languages without a naming rule.
-3. **Test code no path or marker names**: a library of test helpers under
-   `Sources/` (swift-argument-parser).
+3. **Test code no path or marker names.** A library of test helpers under
+   `Sources/` (swift-argument-parser's `ArgumentParserTestHelpers`) is named
+   by a rule since 0.10.0; one whose name says nothing of tests still is not.
 4. **A test its framework finds by base type** is listed as unreferenced
    (scopt's `object … extends verify.BasicTestSuite`).
 

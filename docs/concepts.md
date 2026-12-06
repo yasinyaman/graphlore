@@ -569,8 +569,9 @@ general-purpose search does not:
 - **One chunk per definition.** Chunks are the span engine's functions, methods
   and classes (a class holds only its own lines, not its methods'), so every hit
   joins to its graph node exactly. Module-level code between definitions is a
-  low-weight `module` chunk; a file the span engine cannot read (another language
-  without `[treesitter]`) is cut into 40-line windows, counted in
+  low-weight `module` chunk; a file the span engine cannot read (a language
+  neither the native engine nor tree-sitter has a grammar for) is cut into
+  40-line windows, counted in
   `window_chunked_files`.
 - **Identifier-aware BM25F.** `getUserName`, `get_user_name` and `GetUserName`
   share a term, and so do their parts (`user`, `name`); the definition's name and
@@ -640,12 +641,13 @@ alone. graphlore also pairs well with running semble's own MCP server
 alongside it.
 
 The chunk→node join and the freshness cosmetic-vs-structural check work
-**across languages**: Python uses the stdlib `ast` (no extra deps), and every
-other language (JS/TS, Go, Rust, Java, Kotlin, Scala, C#, Swift, Ruby, PHP,
-C/C++, …) is handled by an optional **tree-sitter** backend —
-`pip install "graphlore[treesitter]"`; when the native engine is installed, its
-compiled-in grammars give the spans instead. Without either, non-Python files
-fall back to nearest-line matching. A `.h` file that reads as
+**across languages**: Python uses the stdlib `ast`, and every other language
+the engine builds (JS/TS, Go, Rust, Java, Kotlin, Scala, C#, Swift, Ruby, PHP,
+C/C++) gets its spans from the native engine's compiled-in grammars, so a
+default install needs nothing more. The optional **tree-sitter** backend
+(`pip install "graphlore[treesitter]"`) is used first where it is installed;
+the two follow the same rule and give the same spans. A file in a language
+neither reads falls back to nearest-line matching. A `.h` file that reads as
 C++ (a `class`, a `namespace`, a `template<`) is parsed as C++.
 [What was measured per language](benchmark-polyglot.md), on real repositories.
 
@@ -678,8 +680,8 @@ The tools use it in four places:
   A hidden pair, one with no call path, is what a call graph cannot show; it
   raises the score, and more when the two files also change together. The
   native engine works the pairs out when it builds and writes them on the
-  state node (`coupling`); on any other graph graphlore looks for the paths
-  itself, with the same result.
+  state node (`coupling`); for a pair the node does not list (it lists the
+  first of them) graphlore looks for the path itself, by the same rules.
 - `graphlore_node_details` says what a definition reads and writes and which
   other definitions share that state with it.
 

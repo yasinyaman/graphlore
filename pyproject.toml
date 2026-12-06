@@ -11,7 +11,7 @@ requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "yasinyaman" }]
 keywords = [
-    "mcp", "mcp-server", "model-context-protocol", "graphlore", "graphify",
+    "mcp", "mcp-server", "model-context-protocol", "graphlore",
     "knowledge-graph", "code-graph", "codebase", "code-navigation", "code-search",
     "semantic-search", "impact-analysis", "static-analysis", "tree-sitter",
     "ai", "llm", "ai-agents", "coding-assistant", "claude", "claude-code",
@@ -53,10 +53,10 @@ semble = ["semble>=0.3"]
 # builtin): static code embeddings, fused with its always-on BM25 tier. The first
 # use downloads the model (minishlab/potion-code-16M-v2) from the Hugging Face Hub.
 embed = ["model2vec>=0.10", "numpy>=1.24"]
-# Multi-language span/structure backend for graphify_locate and graphify_freshness
+# Multi-language span/structure backend for graphlore_locate and graphlore_freshness
 # (Python works without it via stdlib ast; without it the native engine gives the spans).
-# Bounds: the floors are the oldest pair the suite passed with (on Python 3.10,
-# with mcp 2.1). Language-pack 1.9 and 1.10 hand back a Language that
+# Bounds: the floors are the oldest pair the suite passed with (mcp 2.1).
+# Language-pack 1.9 and 1.10 hand back a Language that
 # `tree_sitter.Parser` rejects, and 1.11 needs tree-sitter >= 0.23. Both stay below
 # the next major: the pack bundles grammars that churn, and the golden span tests
 # should not regress silently on a grammar update. 1.27 reads a Rust item's
@@ -64,9 +64,9 @@ embed = ["model2vec>=0.10", "numpy>=1.24"]
 # and the spans part from the engine's compiled-in grammar, so it stays below 1.27.
 treesitter = ["tree-sitter>=0.23,<1.0", "tree-sitter-language-pack>=1.11,<1.27"]
 # Exact token counting for the budgeted subgraph tools (opt-in via
-# GRAPHIFY_TOKENIZER=tiktoken); without it the conservative chars/3.5 estimate is used.
+# GRAPHLORE_TOKENIZER=tiktoken); without it the conservative chars/3.5 estimate is used.
 tiktoken = ["tiktoken>=0.7"]
-# Opt-in filesystem watcher (GRAPHIFY_WATCH=1) that re-syncs the graph on structural
+# Opt-in filesystem watcher (GRAPHLORE_WATCH=1) that re-syncs the graph on structural
 # source changes. Off by default so the stdio server stays light.
 watch = ["watchdog>=4.0"]
 all = [

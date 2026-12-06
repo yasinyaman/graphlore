@@ -21,7 +21,7 @@ All notable changes to this project are documented here. The format is based on
   its tokens beside those of the files a reader opens for the same answer;
   `TOUR.md` is its output. The script exits 1 when a reply stops containing
   what its step claims, and `tests/test_engine.py` runs it.
-- **`docs/open-cases.md`**: every open conformance case (538 of 3533), by
+- **`docs/open-cases.md`**: every open conformance case (409 of 3575), by
   language and theme, with the edges each one misses or writes wrongly and a
   plan per theme; `benchmarks/open_cases.py` writes it from a
   `conformance.py --json` run.
@@ -603,6 +603,20 @@ All notable changes to this project are documented here. The format is based on
   the descriptions of `graphlore_neighbors` and `graphlore_tests_for`, the
   skill and the documents (README, concepts, configuration, tools, review)
   say so, and none still says a graph graphify wrote is read.
+- **The exploration skill's calls are the tools' own** (`skills/graphlore-explore`,
+  shipped by every plugin): `graphlore_fetch(["<node>"])` takes a list and
+  `graphlore_skeleton` one of `file=` / `node=` / `community=` (the skill wrote
+  both with a bare string, which the schema refuses); `strict` is named for
+  `graphlore_impact` and `graphlore_tests_for` only; "165+ languages" is the 14
+  the engine builds; the route frameworks are those of all 14. It now says
+  what to do on `code: "project_unknown"` (a plugin of Codex or Copilot CLI),
+  where a SCIP index goes and what it adds, that `.graphlore-layers.json`
+  holds the layer rules for `graphlore_layers`, `graph.html` and `graphlore
+  review`, how to run `graphlore review`, and what the hooks' `graphlore:`
+  notes mean.
+- **`graphlore_routes`' description and the server's module docstring name
+  what is read**: the frameworks of all 14 languages (the description listed
+  nine), `graphlore_path` as the most certain path, the modules there are.
 
 ### Changed
 - **`graph.html` is rebuilt as a workbench that shows every whole-graph answer
@@ -852,7 +866,7 @@ All notable changes to this project are documented here. The format is based on
   little higher than before on such projects.
 - **The Action's description fits the GitHub Marketplace** (`action.yml`):
   115 characters instead of 219, under the Marketplace's 125. `docs/review.md`
-  pins the Action to `v0.9.0`.
+  pins the Action to `v0.10.0`.
 - **The benchmarks run on the native engine's graphs only.**
   `benchmarks/polyglot.py` builds and reads `graphlore-native/` in each clone
   (`--engine` takes `native` alone; `--setup` only fetches the pinned
@@ -990,6 +1004,37 @@ All notable changes to this project are documented here. The format is based on
 - **Native route queries no longer scan source candidates.** On a native graph,
   `graphlore_routes` reads only the graph's route nodes and does not walk the
   project for legacy route-only files.
+- **The `trace_bug` prompt starts from `graphlore_locate`.** It named
+  `graphlore_search` first wherever both were registered, so on the default
+  surface a symptom written in plain words was looked up by node name. The
+  prompt now says what the server's instructions and the skill say: locate
+  for a behaviour (and read its hidden links), search where locate is not
+  registered.
+- **The agents guide names `graphlore_routes`** (`graphlore agents-md`, the
+  Gemini extension's context file): "which code a URL reaches and who calls
+  it", on a toolset that has the tool.
+- **The viewer's demo on GitHub Pages is the sample application**
+  (`.github/workflows/pages.yml`): `viewer/demo.html` is the `graph.html`
+  that `graphlore_build` writes for `examples/storefront`, built at deploy
+  time by the native engine, with its findings (cycles, layer violations,
+  shared state, routes) and each node linked to its lines on GitHub. It was a
+  graph the graphify CLI had built of a test fixture. The site is published
+  again when `pyproject.toml` or the sample application changes.
+- **`graphlore-engine`'s page on PyPI says what the engine is**
+  (`engine/README.md`, the package descriptions): graphlore's extractor, not
+  an experiment behind `GRAPHLORE_ENGINE=native`, with what it resolves, the
+  3,166 of 3,575 rule cases that hold and the compilers it is checked against.
+- **The documentation describes one engine.** The README (routes in all 14
+  languages, 45 audit repositories, SCIP, no "without the engine" case, the
+  Graphify FAQ), `docs/tools.md`, `configuration.md`, `concepts.md`,
+  `comparison.md`, `native-engine.md` (a summary of where the engine stands,
+  the route and resource tables with what 0.10.0 reads, the roadmap) and the
+  benchmark pages no longer speak of graphs graphify wrote or of import edges
+  being rejected, and say which of their numbers were measured before 0.10.0.
+  `.github/copilot-instructions.md` carries the rules AGENTS.md gained since
+  (C++, the viewer, the hooks, the sample application), and AGENTS.md the
+  workspace rule for git calls. `CONTRIBUTING.md` says to publish the engine
+  before a graphlore release that needs it.
 
 ### Removed
 - **Python 3.10 is no longer supported.** graphlore needs Python 3.11 or
