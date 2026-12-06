@@ -18,7 +18,8 @@ graph.json analysis tools:
   - graphlore_overview   : one-shot orientation (call this first)
   - graphlore_query      : natural-language question -> code search seeds ->
                           token-budgeted walk (breadth- or depth-first)
-  - graphlore_path       : shortest path between two nodes
+  - graphlore_path       : the most certain path between two nodes (fewest
+                          inferred steps, then fewest steps)
   - graphlore_explain    : a node's metadata and its connections by relation
   - graphlore_locate     : code search (built-in BM25 [+ embeddings with [embed]], or
                           semble) -> enclosing node -> token-budgeted subgraph +
@@ -53,7 +54,9 @@ graph.json analysis tools:
                           package is actually used for — upgrade-audit input)
   - graphlore_routes     : framework route -> handler table (FastAPI/Flask/Django,
                           Express/NestJS, gin/chi/net-http, Spring/JAX-RS, Ktor,
-                          ASP.NET Core, axum/actix-web, Rails/Sinatra, Laravel/Symfony)
+                          ASP.NET Core, axum/actix-web/Rocket, Rails/Sinatra,
+                          Laravel/Symfony, Vapor, cask/http4s, cpp-httplib/Crow/Drogon,
+                          CivetWeb/Ulfius/Mongoose/libonion)
 
 Project selection:
   - graphlore_project    : show / switch the project directory the server reads
@@ -76,17 +79,21 @@ Prompts:
 
 Internal layout: config.py (shared PROJECT_DIR), engine.py (the native
 graphlore_engine extractor), graph.py (graph.json load +
-node/edge/traversal helpers), spans.py (tree-sitter/ast span engine + structural
-diff), scope.py (the analysis scope: vendored / external / test filtering),
-apis.py and routes.py (per-file extractors), imports.py (import statements read
-from source, per language: what they can mean and when they run), resolve.py (calls and imports
-through a module object, added at read time), review.py (unreferenced
-code, same-named symbols, identical bodies, layer rules), embed.py (the optional
-static-embedding tier), search.py (the built-in code search index), and this
-module (the MCPServer surface: tools, resources, prompts, main).
+node/edge/traversal helpers), algorithms.py (PageRank, betweenness, dominators,
+bridges, the most certain route), history.py (files that change together, from
+git), spans.py (tree-sitter/ast span engine + structural diff), scope.py (the
+analysis scope: vendored / external / test filtering), apis.py and routes.py
+(per-file extractors), imports.py (when the import behind an edge runs),
+scip.py and resolve.py (a SCIP index of the project, and the graph's edges
+confirmed, added or contradicted by it), review.py (unreferenced code,
+same-named symbols, identical bodies, layer rules), viz.py (graph.html),
+embed.py (the optional static-embedding tier), search.py (the built-in code
+search index), and this module (the MCPServer surface: tools, resources,
+prompts, main). On top of it: change_review.py (`graphlore review`), cli.py
+(the console script) and hooks.py (the agents' command hooks).
 
 Usage:
-  GRAPHLORE_PROJECT_DIR=/path/to/repo python server.py
+  GRAPHLORE_PROJECT_DIR=/path/to/repo python -m graphlore
 """
 
 from __future__ import annotations
@@ -8382,16 +8389,15 @@ def graphlore_routes(
 ) -> str:
     """Framework route -> handler table: which URL patterns reach which code.
 
-    Reads route registrations in Python (Flask, FastAPI, Django), JS/TS (Express,
-    Fastify, Koa, NestJS), Go (gin, echo, chi, net/http, gorilla), Java / Kotlin
-    (Spring, JAX-RS, Ktor), C# (ASP.NET Core), Rust (axum, actix-web), Ruby
-    (Sinatra, Rails) and PHP (Laravel, Symfony), each row joined to its graph node.
-    On a native graph the rows are its route nodes (``source: "graph"``): full
+    Reads the web frameworks of all 14 languages (FastAPI, Flask, Django, Express,
+    NestJS, gin, chi, Spring, Ktor, ASP.NET Core, axum, actix-web, Rocket, Rails,
+    Laravel, Vapor, http4s, Crow, Mongoose and others), each row joined to its
+    graph node. The rows are the graph's route nodes (``source: "graph"``): full
     paths with prefixes joined across files, the handler, and ``callers`` (the
     code whose requests reach it). A lower bound: dynamic registration and
     prefixes set in configuration are invisible; files in a language with no
     reader are counted in ``not_read``. Zero routes means no visibility, not no
-    routes. Native graphs need no source parser or [treesitter] extra.
+    routes.
 
     Args:
         framework: Keep one framework label, e.g. "fastapi", "express", "spring",
@@ -8604,9 +8610,10 @@ def trace_bug(symptom: str) -> str:
     return _render_prompt(
         f"I'm debugging this symptom: {symptom}",
         [
-            (("graphlore_search", "Use graphlore_search to find nodes related to the symptom."),
-             ("graphlore_locate", "Use graphlore_locate('<the symptom>') to find the code "
-              "involved.")),
+            (("graphlore_locate", "Use graphlore_locate('<the symptom in plain words>') to "
+              "find the code involved; read the hidden links it returns (semantic_cousins "
+              "with linked=false) as leads."),
+             ("graphlore_search", "Use graphlore_search to find nodes related to the symptom.")),
             (("graphlore_subgraph", "Use graphlore_subgraph around the most relevant node to "
               "see what it touches."),),
             (("graphlore_path", "Use graphlore_path between suspect nodes to find the "

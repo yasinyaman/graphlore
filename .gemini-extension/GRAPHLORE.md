@@ -11,6 +11,7 @@ The graphlore MCP server holds a graph of this repository: its definitions with 
 - Read the code of the nodes you settled on with `graphlore_fetch([...])`: their exact lines, under one budget.
 - Tests that exercise a symbol: `graphlore_tests_for("<name>")`.
 - How A reaches B: `graphlore_path("A", "B")`, the most certain path.
+- Which code a URL reaches and who calls it: `graphlore_routes(pattern="/users")`, each route with its full path, its handler and the code whose requests reach it.
 - Reviewing structure: `graphlore_cycles` (import cycles, runtime first), `graphlore_layers` (layer rules), `graphlore_unreferenced` (dead-code candidates: confirm each before deleting).
 - Where the code hangs by one link: `graphlore_bridges`; what everything leans on: `graphlore_god_nodes(rank="pagerank")`.
 - After editing code, `graphlore_freshness` says whether the graph is stale; `graphlore_build(update=True)` brings it up to date.

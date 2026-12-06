@@ -38,6 +38,9 @@ _FLOW: tuple[tuple[tuple[str, ...], str], ...] = (
      "Tests that exercise a symbol: `graphlore_tests_for(\"<name>\")`."),
     (("graphlore_path",),
      "How A reaches B: `graphlore_path(\"A\", \"B\")`, the most certain path."),
+    (("graphlore_routes",),
+     "Which code a URL reaches and who calls it: `graphlore_routes(pattern=\"/users\")`, "
+     "each route with its full path, its handler and the code whose requests reach it."),
     (("graphlore_cycles", "graphlore_layers", "graphlore_unreferenced"),
      "Reviewing structure: `graphlore_cycles` (import cycles, runtime first), "
      "`graphlore_layers` (layer rules), `graphlore_unreferenced` (dead-code "

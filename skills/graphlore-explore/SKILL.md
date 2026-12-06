@@ -5,9 +5,10 @@ description: Explore, understand, review or debug a codebase through its code kn
 
 # Exploring a codebase with graphlore
 
-The `graphlore` MCP server (tools are named `graphlore_*`; they read the
-code graph graphlore builds) exposes a codebase knowledge
-graph as tools. Reach for it **before** grepping or reading many files: it
+The `graphlore` MCP server builds a knowledge graph of a codebase (files,
+definitions with their line spans, and the imports, calls, types, shared state
+and HTTP routes that join them) and exposes it as tools named `graphlore_*`.
+Reach for it **before** grepping or reading many files: it
 answers structural questions ("what connects to X", "which subsystems exist",
 "where does this flow run") cheaply, returning just the relevant slice instead
 of whole files.
@@ -17,8 +18,10 @@ exact; use graphlore when the question is about relations (callers, dependents,
 what breaks), impact, or orientation in code you don't know yet. Every answer
 carries `file:line` — confirm an edge with Read or `rg` before acting on it.
 
-If the graphlore_* tools are not available, the MCP server isn't connected — see
-the project README for the `.mcp.json` / Claude Desktop config. If only some are
+If the graphlore_* tools are not available, the MCP server isn't connected:
+`graphlore setup <client>` prints the config block for the client in use
+(`graphlore clients` lists them), and the project README has the `.mcp.json` /
+Claude Desktop config. If only some are
 (no `graphlore_cycles`, `graphlore_tests_for`, `graphlore_skeleton`…), the server
 runs a trimmed toolset: `lean` is the default outside this plugin, which sets
 `GRAPHLORE_TOOLSET=full`. Say which tool is missing instead of working around it
@@ -26,18 +29,22 @@ silently.
 
 The server reads one project at a time — at first the directory it was started
 with. `graphlore_project()` shows it; `graphlore_project("/path/to/other/repo")`
-switches to another repository (there is no per-call project argument).
+switches to another repository (there is no per-call project argument). Started
+as a plugin of Codex or Copilot CLI it takes the client's workspace root
+instead; if a tool answers `code: "project_unknown"`, call
+`graphlore_project(path="<absolute path of the repository you work in>")` once
+and repeat the call.
 `graphlore_build` builds with graphlore's native engine (the graph has
 definitions, spans, imports, calls and type references resolved from the source,
 and communities of its own, as the build result says). The build writes
-`graphlore-out/` inside the folder it reads (a graph the graphify CLI wrote
-into `graphify-out/` is not read: build again), so after
+`graphlore-out/` inside the folder it reads, so after
 `graphlore_build("/path/to/other/repo")` the build result tells you to switch
 before the read tools can see that graph. The build also writes `graph.html`, a
 page for the user: the graph, what the analysis tools find in all of it
-(surprises, unreferenced code, same names, rankings, cycles, bridges, layers,
-routes, shared state, packages, health) and a node's neighbourhood, impact,
-tests and paths. Point the user to it when a picture helps; its buttons copy
+(surprises, files that change together, unreferenced code, same names and
+identical bodies, rankings, cycles, bridges, layer violations when the project
+has a `.graphlore-layers.json`, routes, shared state, packages, health) and a
+node's neighbourhood, impact, tests and paths. Point the user to it when a picture helps; its buttons copy
 tool calls back to you, and the tools remain your way in.
 
 ## Preconditions: make sure the graph exists and is fresh
@@ -62,7 +69,8 @@ the lines under the seed: a question often has two homes (the tool that exposes
 a behavior and the module that implements it). "Seed calls into" lists what the
 seed calls in other files — where the implementation lives when the seed is a thin
 wrapper — and "Also matched" lists the other top hits by definition. Works
-across Python, JS/TS, Go, Java, Rust, C++ and 165+ languages, with no extra
+in the 14 languages the engine builds (Python, JavaScript, TypeScript, Go,
+Java, Kotlin, Scala, C#, Rust, Swift, C, C++, Ruby, PHP), with no extra
 installed: it runs on graphlore's built-in index (semble only when
 `GRAPHLORE_SEMANTIC_BACKEND=semble`; `backend` in the reply says which). The built-in index without the `[embed]`
 extra is BM25 only (`mode: "bm25"`): phrase the query in the words the code would
@@ -139,23 +147,40 @@ issues — gauge how much to trust the graph).
   through a callback or dynamic dispatch can stay invisible.
 - **Inferred edges are leads.** `graphlore_impact`, `graphlore_neighbors` and
   `graphlore_subgraph` mark them `inferred` (and edges a SCIP index added
-  `resolved_by: "scip"`);
-  `strict=True` walks only the edges the extractor resolved, for when you need
-  proof rather than candidates.
+  `resolved_by: "scip"`); `strict=True` on `graphlore_impact` and
+  `graphlore_tests_for` walks only the edges the extractor resolved, for when
+  you need proof rather than candidates.
+- **A compiler's answer, when the project has one.** With a SCIP index
+  (`index.scip` at the project root or in `graphlore-out/`, written by
+  `scip-python`, `scip-typescript`, `scip-go`, `rust-analyzer scip` and others;
+  `GRAPHLORE_SCIP` names another file) the graph's edges come back confirmed,
+  added or contradicted. `graphlore_node_details` then carries `scip` (the
+  symbol's kind, signature, documentation, what it implements),
+  `graphlore_package_apis` a `precise` section (each package with its version)
+  and `graphlore_freshness` says which files changed after the index was
+  written (`scip.stale_files`). No index: nothing changes.
 - **Hub functions:** `graphlore_impact` and `graphlore_subgraph` list production
   callers before tests and say how many rows a budget dropped; `scope="-tests"`
   removes test code from the walk altogether.
 
 ## Scope: whose code is being analysed
 
-`graphlore_god_nodes`, `graphlore_bridges`, `graphlore_validate`, `graphlore_cycles`,
-`graphlore_surprises`, `graphlore_duplication_scan`, `graphlore_unreferenced` and
-`graphlore_same_names` take a `scope` string. By default they leave out vendored
+The tools that rank or audit the whole graph (`graphlore_god_nodes`,
+`graphlore_bridges`, `graphlore_validate`, `graphlore_cycles`,
+`graphlore_surprises`, `graphlore_duplication_scan`, `graphlore_unreferenced`,
+`graphlore_same_names`, `graphlore_layers`, `graphlore_package_apis`,
+`graphlore_routes`) take a `scope` string. By default they leave out vendored
 and minified files and nodes standing for external packages, and each result
 ends with what was left out. Narrow or widen it with comma/space separated
 tokens: a path prefix or glob to keep (`src/pkg`), `!pattern` to drop, `-tests`,
 `+external`, `+vendored`, or `all`. If a result looks dominated by code that is
 not the project's own, check that line before drawing conclusions.
+
+The tools that start from a node or a question (`graphlore_impact`,
+`graphlore_subgraph`, `graphlore_neighbors`, `graphlore_tests_for`,
+`graphlore_path`, `graphlore_query`, `graphlore_search`, `graphlore_locate`)
+take `scope` too, but leave nothing out by default: there it only narrows
+(`-tests`, `-external`, `-vendored`, a path prefix).
 
 ## Token discipline
 
@@ -166,9 +191,11 @@ already carry their payload as MCP `structuredContent`; pass `as_json=True` when
 you also want the JSON in the text.
 
 When structure isn't enough, escalate in steps instead of Reading whole files:
-`graphlore_skeleton("<file-or-node>")` gives def/class **signatures** (bodies
-stripped) — the middle layer between the map and full code — and
-`graphlore_fetch("<node>")` hydrates just that node's source, token-capped. A
+`graphlore_skeleton(file="<path>")` (or `node="<name>"`, or `community="<id>"`:
+exactly one of the three) gives def/class **signatures** (bodies stripped) —
+the middle layer between the map and full code — and
+`graphlore_fetch(["<node>", ...])` (a list, even for one node) hydrates just
+those nodes' source, token-capped. A
 definition over 8,000 tokens comes back cut (`cut` says which lines of how
 many): list its members with `graphlore_skeleton` and fetch the one you need.
 
@@ -196,10 +223,13 @@ many): list its members with `graphlore_skeleton` and fetch the one you need.
   3. `graphlore_layers(rules={"<layer>": ["<what it may import>"]})` — write the
      intended layering down (from the README, the directory layout, or the
      project's own architecture test) and list the imports that break it.
+     With no `rules`, the project's `.graphlore-layers.json` is read; suggest
+     saving the rules there, because `graph.html` and `graphlore review
+     --fail-on layer` read the same file.
      `graphlore_bridges(level="directory")` shows the parts joined by a single
      link and the directories one side reaches the rest through.
   4. `graphlore_unreferenced()` — dead-code candidates with `file:line`;
-     `graphlore_fetch` each one before calling it dead (dynamic dispatch is
+     `graphlore_fetch([...])` them before calling one dead (dynamic dispatch is
      invisible to the graph). A row "name shared with file:line" is the unused
      one of two same-named definitions.
   5. `graphlore_same_names()` — classes and functions defined twice under one
@@ -215,13 +245,13 @@ many): list its members with `graphlore_skeleton` and fetch the one you need.
 - **Before a refactor** → `graphlore_impact("<node>")` — the reverse-dependency
   **blast radius**, ordered by hop distance: what breaks if this changes, and its
   `chokepoints`, the dependents everything further out reaches it through — then
-  `graphlore_tests_for("<node>")` for the tests to run afterwards. On a native
-  graph, `graphlore_impact("<node>", shared_state=True)` adds the code it
+  `graphlore_tests_for("<node>")` for the tests to run afterwards.
+  `graphlore_impact("<node>", shared_state=True)` adds the code it
   affects without a call: what reads the variables, fields, environment
   variables, files or tables it writes (`state_nodes_skipped` says when that
   matters), and `graphlore_node_details("<node>")` lists them under
   `shared_with`.
-- **"Who calls this endpoint?"** → on a native graph, `graphlore_routes(pattern="/users")`
+- **"Who calls this endpoint?"** → `graphlore_routes(pattern="/users")`
   gives each route's full path, handler and `callers` (the frontend or client
   code whose requests reach it), and `graphlore_impact("<handler>")` walks from
   the handler through its route to that code; `relations="http"` keeps only
@@ -235,7 +265,13 @@ many): list its members with `graphlore_skeleton` and fetch the one you need.
   state written in one file and read in another, the implicit coupling no call
   graph shows.
 - **Reviewing a changeset** → `graphlore_diff(base, head)` — the file-level
-  structural changes between two git refs, cosmetic-only edits separated.
+  structural changes between two git refs, cosmetic-only edits separated. For
+  the whole review in one report, run the command line (no model, no network):
+  `graphlore review --base <ref> --head <ref>` lists each changed definition,
+  what depends on it, the tests that reach it, and the import cycles and layer
+  violations written on a changed line; `--fail-on cycle,layer,untested` makes
+  it exit 1, which is how a CI job or the project's GitHub Action gates a pull
+  request.
 - **A workspace of several repositories** (`graphlore_overview()` lists them
   under `workspace`) → `scope="<repo>"` narrows a tool to one repository;
   `cross_repo_edges` counts what crosses between them (`http_calls`, imports),
@@ -251,11 +287,13 @@ many): list its members with `graphlore_skeleton` and fetch the one you need.
 - **Auditing a dependency upgrade** → `graphlore_package_apis("<package>")` —
   which symbols of the external package are actually used, and from where.
 - **Finding an endpoint** → `graphlore_routes(pattern="/items")` — which URL
-  patterns hit which handlers (FastAPI/Flask/Django, Express/NestJS,
-  gin/chi/net-http, Spring/JAX-RS, Ktor, ASP.NET Core, axum/actix-web,
-  Rails/Sinatra, Laravel/Symfony), each row joined to its graph node and
-  `file:line`. Test code is left out unless `scope="+tests"`; `not_read` counts
-  the files of a language it has no reader for.
+  patterns hit which handlers, in all 14 languages (FastAPI/Flask/Django,
+  Express/NestJS, gin/chi/net-http, Spring/JAX-RS, Ktor, ASP.NET Core,
+  axum/actix-web/Rocket, Rails/Sinatra, Laravel/Symfony, Vapor, cask/http4s,
+  cpp-httplib/Crow/Drogon, CivetWeb/Ulfius/Mongoose/libonion), each row joined
+  to its graph node and `file:line`, with prefixes applied in another file.
+  Test code is left out unless `scope="+tests"`; `not_read` counts the files of
+  a language it has no reader for.
 
 ## Naming communities (optional, for readable subsystems)
 
@@ -266,6 +304,8 @@ graph (its most connected member, after the directory most members share);
 sampling (`graphlore_sampling_status()`). For names a reader would choose, read
 a community's members and push your own with
 `graphlore_set_labels({"<id>": "<name>", ...})` — no key, no sampling required.
+It writes: the names go to `.graphlore_labels.json` in `graphlore-out/` and
+`graph.html` is written again with them.
 
 ## After code changes
 
@@ -275,6 +315,14 @@ when the graph's line now lands in another symbol: the code shown is not the
 node you asked for), and a `build_drift.changed_files` list on
 `graphlore_locate`, `graphlore_impact` and `graphlore_subgraph`. Treat edges into
 those files as leads and read the current code before relying on them.
+
+Where the graphlore plugin's hooks are installed, notes that begin
+`graphlore:` appear in your context on their own. "graphlore: the code graph
+defines X at file:line" (before a grep or glob for one identifier) is where the
+graph has that name: go there instead of searching. "graphlore: HEAD is now …;
+the code graph was built at …" and "graphlore: source files changed since the
+code graph was built" (after a git command or an edit) mean the graph is
+behind: re-sync before the next structural question.
 
 Re-sync before trusting the graph again: `graphlore_freshness()` →
 `graphlore_build(".", update=True)`. After deleting or renaming source files,

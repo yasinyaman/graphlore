@@ -170,10 +170,12 @@ def _parser() -> argparse.ArgumentParser:
                    help="refuse instead of building the graph when it is not at the head commit")
     r.add_argument("--output", default="", help="write the report to this file")
     r.set_defaults(fn=_cmd_review)
-    h = sub.add_parser("hook", help="a Claude Code hook: the call's JSON on stdin, a note on "
-                                    "stdout (`graphlore setup claude-code --with-hooks`)")
+    h = sub.add_parser("hook", help="a Claude Code or Codex command hook: the call's JSON on "
+                                    "stdin, a note on stdout "
+                                    "(`graphlore setup claude-code|codex --with-hooks`)")
     h.add_argument("event", choices=("pre", "post"),
-                   help="pre: PreToolUse on Grep/Glob; post: PostToolUse on Bash/Edit/Write")
+                   help="pre: before a search (Grep, Glob, or a Bash rg / grep / git grep) "
+                        "for one identifier; post: after a git command, an edit or a patch")
     h.set_defaults(fn=_cmd_hook)
     return p
 
