@@ -3047,6 +3047,26 @@ impl<'a> Project<'a> {
         // the positional ones
         let swift = self.family[c.0] == Some(Family::Swift);
         let (mut score, mut positional) = (0, true);
+        // C++ `r.Get()`: a const object calls only a const member function,
+        // another prefers the one that is not ([over.match.funcs])
+        let cpp = self.files.decl(c.0).lang() == Some(Lang::Cpp);
+        if cpp
+            && r.path.len() == 2
+            && def.parent.is_some_and(|p| self.files.decl(c.0).defs()[p].kind.is_class_like())
+            && !def.is_static
+        {
+            if let Some(given) =
+                self.cpp_given_type(f, d, &crate::facts::Arg::Path(vec![r.path[0].clone()]))
+            {
+                let constant = given.1.starts_with("const");
+                if constant && !def.const_method {
+                    return None;
+                }
+                if !constant && def.const_method {
+                    score -= 1;
+                }
+            }
+        }
         for (i, a) in r.hints.iter().enumerate() {
             let param = match &a.label {
                 Some(l) => {
@@ -3221,6 +3241,37 @@ impl<'a> Project<'a> {
                     if let Some(rank) = kotlin_literal_rank(&a.kind, &ty[0]) {
                         score += rank?;
                         continue;
+                    }
+                }
+            }
+            // C++: the implicit conversion sequence of a built-in type, a
+            // pointer or a reference to the parameter, ranked as
+            // [over.ics.rank] ranks them (identity, qualification,
+            // promotion, conversion; a pointer to bool last)
+            if cpp {
+                // (an ellipsis conversion is worse than any other, [over.ics.rank])
+                if param.variadic && param.name == "..." {
+                    score -= 100;
+                    continue;
+                }
+                if let (Some(pt), Some(given)) =
+                    (param.cpp_type.as_deref(), self.cpp_given_type(f, d, &a.kind))
+                {
+                    match cpp_conversion_rank(&given, pt) {
+                        CppRank::Fits(x) => {
+                            score += x;
+                            continue;
+                        }
+                        CppRank::No => return None,
+                        CppRank::Unknown => {
+                            // a derived class (a pointer or reference to
+                            // one) to a base: the nearer base is the better
+                            // conversion ([over.ics.rank] 4.4)
+                            if let Some(dist) = self.cpp_base_distance(f, d, c, &given, pt) {
+                                score += 39 - dist.min(8) as i32;
+                                continue;
+                            }
+                        }
                     }
                 }
             }
@@ -7031,6 +7082,97 @@ impl<'a> Project<'a> {
         None
     }
 
+    /// C++: what an argument is, as `(base, shape, rvalue)` (see
+    /// `ParamFact::cpp_type`): a literal's type, or a local's or
+    /// parameter's declared type.
+    fn cpp_given_type(
+        &self,
+        f: usize,
+        d: Option<usize>,
+        a: &crate::facts::Arg,
+    ) -> Option<(String, String, bool)> {
+        use crate::facts::Arg;
+        let lit = |b: &str, s: &str| Some((b.to_string(), s.to_string(), true));
+        match a {
+            Arg::Int => lit("int", ""),
+            Arg::Num => lit("double", ""),
+            Arg::Char => lit("char", ""),
+            Arg::Bool => lit("bool", ""),
+            // (C++ `'a'` and `"a"` are both `Arg::Str`: `arg_fits` tells)
+            Arg::Path(p) if p.len() == 1 => {
+                let defs = &self.files.decl(f).defs();
+                let mut cur = d;
+                while let Some(x) = cur {
+                    if let Some(written) = defs[x]
+                        .plist
+                        .iter()
+                        .find(|q| q.name == p[0])
+                        .and_then(|q| q.cpp_type.as_deref())
+                    {
+                        let (b, s) = written.split_once('|')?;
+                        return Some((b.to_string(), s.to_string(), false));
+                    }
+                    if let Some(&li) = self.local_index(&(f, x, p[0].clone())) {
+                        let written = self.local_at(f, li).cpp_type.clone()?;
+                        let (b, s) = written.split_once('|')?;
+                        return Some((b.to_string(), s.to_string(), false));
+                    }
+                    cur = defs[x].parent;
+                }
+                // (`Payload()` is given as the class's name: a temporary)
+                let c = self.type_of_path(f, d, p, false)?;
+                let def = self.def(c);
+                (def.kind.is_class_like() && def.name == p[0])
+                    .then(|| (p[0].clone(), String::new(), true))
+            }
+            _ => None,
+        }
+    }
+
+    /// C++: how many steps of inheritance lead from the class an argument
+    /// is (or points at) to the parameter's class, with as many pointers.
+    fn cpp_base_distance(
+        &self,
+        f: usize,
+        d: Option<usize>,
+        c: DefRef,
+        given: &(String, String, bool),
+        param: &str,
+    ) -> Option<usize> {
+        let (pb, ps) = param.split_once('|')?;
+        let ptrs = |s: &str| s.chars().filter(|x| *x == '*').count();
+        if ptrs(&given.1) != ptrs(ps) {
+            return None;
+        }
+        let path =
+            |t: &str| -> Vec<String> { t.split("::").map(|x| x.trim().to_string()).collect() };
+        let from = self.type_of_path(f, d, &path(&given.0), true)?;
+        let to = self.type_of_path(c.0, Some(c.1), &path(pb), true)?;
+        if from == to {
+            return None;
+        }
+        let mut level = vec![from];
+        let mut seen = HashSet::new();
+        for dist in 1..=8 {
+            let mut next = Vec::new();
+            for x in level {
+                for b in self.written_bases(x) {
+                    if b == to {
+                        return Some(dist);
+                    }
+                    if seen.insert(b) {
+                        next.push(b);
+                    }
+                }
+            }
+            if next.is_empty() {
+                return None;
+            }
+            level = next;
+        }
+        None
+    }
+
     fn is_external_local(&self, f: usize, d: Option<usize>, name: &str) -> bool {
         let defs = &self.files.decl(f).defs();
         let mut cur = d;
@@ -8436,6 +8578,24 @@ impl<'a> Project<'a> {
             .filter(|c| *c != t && self.def(*c).kind.is_class_like())
     }
 
+    /// C / C++: the class a `typedef` or `using X = T;` names, for a
+    /// construction or a mem-initializer written with the alias
+    /// (`C() : GlobalA()`).
+    fn c_aliased(&self, t: DefRef) -> Option<DefRef> {
+        let def = self.def(t);
+        if def.kind != DefKind::TypeAlias
+            || !matches!(
+                self.files.decl(t.0).lang(),
+                Some(crate::lang::Lang::Cpp | crate::lang::Lang::C)
+            )
+        {
+            return None;
+        }
+        let ty = def.declared_type.clone()?;
+        self.type_of_path(t.0, def.parent, &ty, true)
+            .filter(|c| *c != t && self.def(*c).kind.is_class_like())
+    }
+
     fn written_bases(&self, c: DefRef) -> Vec<DefRef> {
         let mut out: Vec<(DefRef, RefKind)> = Vec::new();
         let cname = &self.def(c).name;
@@ -8921,6 +9081,33 @@ impl<'a> Project<'a> {
                             )))
             })
             .collect();
+        // C++ `using B::B;` in the class: B's constructors are inherited
+        // ([class.inhctor.init], [namespace.udecl])
+        if self.files.decl(c.0).lang() == Some(Lang::Cpp) && self.def(c).kind.is_class_like() {
+            let (lo, hi) = (self.def(c).start_byte, self.def(c).end_byte);
+            let inherited: Vec<String> = self
+                .files
+                .decl(c.0)
+                .imports()
+                .iter()
+                .filter(|imp| {
+                    imp.form == ImportForm::From
+                        && imp.scope.is_some_and(|(a, b)| lo <= a && b <= hi)
+                })
+                .filter_map(|imp| {
+                    let base = imp.module.rsplit("::").next().unwrap_or(&imp.module);
+                    let base = base.rsplit('.').next().unwrap_or(base);
+                    imp.names.iter().any(|(n, _)| n == base).then(|| base.to_string())
+                })
+                .collect();
+            for name in inherited {
+                for b in self.written_bases(c) {
+                    if b != c && self.def(b).name == name {
+                        out.extend(self.constructors(b));
+                    }
+                }
+            }
+        }
         out.sort();
         out
     }
@@ -9185,6 +9372,15 @@ impl<'a> Project<'a> {
                     }
                 }
             }
+        }
+        // C++ `delete r`: the destructor of r's class (`refs::DESTRUCTOR`)
+        if name == crate::refs::DESTRUCTOR {
+            let Target::Def(c) = t else { return None };
+            if !self.def(*c).kind.is_class_like() {
+                return None;
+            }
+            let dtor = format!("~{}", self.def(*c).name);
+            return self.members(*c, &dtor).into_iter().next().map(Target::Def);
         }
         // C++ `h->Run()`, `(*h).Run()` on a smart pointer or an iterator: a
         // member the class lacks is that of what its `operator->` (else its
@@ -17352,10 +17548,60 @@ fn resolve_file(
             other => other,
         };
         // Kotlin: a type alias called or written as a base is the class it
-        // names (`Poly(4)`, `class Tri : Poly(3)`); the alias is used
+        // names (`Poly(4)`, `class Tri : Poly(3)`); the alias is used. C++:
+        // a typedef constructed or named by a mem-initializer likewise
+        // (C++ `static_cast<Kind>(c)`: an enumeration has no constructor)
+        if r.context == "conversion"
+            && matches!(&found, Some((Target::Def(t), _)) if p.def(*t).kind == DefKind::Enum)
+        {
+            continue;
+        }
+        let cpp_new = facts.lang == Some(crate::lang::Lang::Cpp) && r.kind == RefKind::New;
+        // C++ `Holder() : part(1, 2)`: a member of class type is initialized
+        // by the constructor of its class that fits the arguments
+        if cpp_new
+            && r.context == "mem_init"
+            && r.path.len() == 1
+            && !matches!(&found, Some((Target::Def(t), _)) if p.def(*t).kind.is_class_like())
+        {
+            let class = p.class_of(f, scope_def);
+            let held = class
+                .and_then(|c| p.class_member(c, &r.path[0], 4))
+                .filter(|m| p.def(*m).kind.is_state())
+                .and_then(|m| p.held_type(m))
+                .filter(|c| p.def(*c).kind.is_class_like());
+            if let Some(c) = held {
+                let built = p.constructors(c);
+                let scored: Vec<(DefRef, i32)> = built
+                    .iter()
+                    .filter_map(|k| p.fit(f, scope_def, *k, r).map(|s| (*k, s)))
+                    .collect();
+                let fits = p.exact_first(p.top_fits(&scored), r);
+                let one = if built.len() == 1 {
+                    built.first()
+                } else if fits.len() == 1 {
+                    fits.first()
+                } else {
+                    None
+                };
+                if let Some(id) = one.and_then(|k| p.node_id(*k)).filter(|id| *id != src) {
+                    out.edges.push(EdgeOut {
+                        source: src.clone(),
+                        target: id.to_string(),
+                        relation: "calls",
+                        confidence: Confidence::Extracted,
+                        file: f,
+                        line: r.line,
+                        context: "constructor",
+                        runs: None,
+                    });
+                }
+                continue;
+            }
+        }
         let found = match found {
             Some((Target::Def(t), conf))
-                if facts.lang == Some(crate::lang::Lang::Kotlin)
+                if (facts.lang == Some(crate::lang::Lang::Kotlin) || cpp_new)
                     && matches!(
                         r.kind,
                         RefKind::Call
@@ -17366,7 +17612,8 @@ fn resolve_file(
                     )
                     && r.path.len() == 1 =>
             {
-                match p.kotlin_aliased(t) {
+                let aliased = if cpp_new { p.c_aliased(t) } else { p.kotlin_aliased(t) };
+                match aliased {
                     Some(a) => {
                         if let Some(id) = p.node_id(t).filter(|id| *id != src) {
                             out.edges.push(EdgeOut {
@@ -19233,4 +19480,134 @@ fn alternatives(names: &str) -> Vec<&str> {
     }
     out.push(&names[start..]);
     out
+}
+
+/// How a C++ argument converts to a parameter (`fit`).
+enum CppRank {
+    Fits(i32),
+    No,
+    Unknown,
+}
+
+/// A built-in arithmetic type of C / C++, as written.
+fn cpp_arithmetic(t: &str) -> bool {
+    !t.is_empty()
+        && t.split_whitespace().all(|w| {
+            matches!(
+                w,
+                "unsigned"
+                    | "signed"
+                    | "char"
+                    | "short"
+                    | "int"
+                    | "long"
+                    | "float"
+                    | "double"
+                    | "bool"
+                    | "wchar_t"
+                    | "char8_t"
+                    | "char16_t"
+                    | "char32_t"
+            ) || (w.ends_with("_t") && !w.contains("::"))
+        })
+}
+
+/// The conversion of a C++ argument `(base, shape, rvalue)` to a parameter
+/// written `base|shape`, by [over.ics.rank]: identity 60, a qualification
+/// added (or a `const&` taking a non-const object) 50, a promotion 40, a
+/// conversion 30 (a derived class to its base is ranked by `fit`, between
+/// 30 and 40), a pointer to `void*` 20, a pointer to `bool` 10; `No` where
+/// none is allowed, and `Unknown` where the class types or values decide.
+fn cpp_conversion_rank(given: &(String, String, bool), param: &str) -> CppRank {
+    let Some((pb, ps)) = param.split_once('|') else { return CppRank::Unknown };
+    let (gb, gs, rvalue) = (given.0.as_str(), given.1.as_str(), given.2);
+    let parts = |s: &str| {
+        let constant = s.starts_with("const");
+        let rest = s.trim_start_matches("const");
+        let ptrs = rest.chars().filter(|c| *c == '*').count();
+        let reference = if rest.ends_with("&&") {
+            2
+        } else if rest.ends_with('&') {
+            1
+        } else {
+            0
+        };
+        (constant, ptrs, reference)
+    };
+    let (gc, gp, _) = parts(gs);
+    let (pc, pp, pr) = parts(ps);
+    let last = |t: &str| t.rsplit("::").next().unwrap_or(t).trim().to_string();
+    let same = last(gb) == last(pb);
+    // a non-const lvalue reference binds no temporary and no const object
+    if pr == 1 && !pc && pp == 0 && (rvalue || gc) {
+        return CppRank::No;
+    }
+    // an rvalue reference binds no lvalue of its own type (a conversion would
+    // make a temporary it binds)
+    if pr == 2 && pp == 0 && !rvalue && (same || (cpp_arithmetic(gb) && cpp_arithmetic(pb))) {
+        return CppRank::No;
+    }
+    // (any object pointer converts to `void*`)
+    if gp > 0 && pp == 1 && pb == "void" && gb != "void" {
+        return if gc && !pc { CppRank::No } else { CppRank::Fits(20) };
+    }
+    if gp != pp {
+        if gp > 0 && pp == 0 && pr == 0 && pb == "bool" {
+            return CppRank::Fits(10);
+        }
+        // (a literal `0` is a null pointer)
+        if rvalue && pp > 0 {
+            return CppRank::Unknown;
+        }
+        if cpp_arithmetic(gb) && cpp_arithmetic(pb) {
+            return CppRank::No;
+        }
+        return CppRank::Unknown;
+    }
+    if gp > 0 {
+        if !same {
+            return if cpp_arithmetic(gb) && cpp_arithmetic(pb) {
+                CppRank::No
+            } else {
+                CppRank::Unknown
+            };
+        }
+        return match (gc, pc) {
+            (true, false) => CppRank::No,
+            (false, true) => CppRank::Fits(50),
+            _ => CppRank::Fits(60),
+        };
+    }
+    if same {
+        // a reference: the less cv-qualified one binds better
+        // and an rvalue binds an rvalue reference before a const one
+        return if (pr == 1 && pc && !gc && !rvalue) || (pr == 1 && rvalue) {
+            CppRank::Fits(50)
+        } else {
+            CppRank::Fits(60)
+        };
+    }
+    if cpp_arithmetic(gb) && cpp_arithmetic(pb) {
+        if pr == 1 && !pc {
+            return CppRank::No;
+        }
+        let promoted = matches!(
+            (gb, pb),
+            (
+                "bool"
+                    | "char"
+                    | "signed char"
+                    | "unsigned char"
+                    | "short"
+                    | "unsigned short"
+                    | "short int"
+                    | "wchar_t"
+                    | "char16_t"
+                    | "char32_t",
+                "int"
+            ) | ("float", "double")
+        );
+        return CppRank::Fits(if promoted { 40 } else { 30 });
+    }
+    CppRank::Unknown
 }

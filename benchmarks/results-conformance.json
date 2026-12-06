@@ -1,5 +1,5 @@
 {
- "passed": 3142,
+ "passed": 3166,
  "total": 3575,
  "cases": [
   {
@@ -19527,20 +19527,9 @@
   },
   {
    "id": "cpp/overload-by-the-constness-of-the-object",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "a.cc:Repo.Get@3"
-    ],
-    [
-     "plain",
-     "calls",
-     "a.cc:Repo.Get@6"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/adl-friend-function-defined-in-the-class",
@@ -19920,14 +19909,8 @@
   },
   {
    "id": "cpp/mem-initializer-member-and-parameter",
-   "ok": false,
-   "missing": [
-    [
-     "R.R",
-     "writes",
-     "R.count"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -20052,14 +20035,8 @@
   },
   {
    "id": "cpp/inherited-constructor-is-selected-by-the-using-declaration",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Base.Base"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -20195,27 +20172,15 @@
   },
   {
    "id": "cpp/overload-by-pointee-constness",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "a.cc:f@1"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/array-parameter-is-the-pointer-parameter",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "a.cc:f@3"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/default-arguments-make-fewer-arguments-viable",
@@ -20500,38 +20465,20 @@
   },
   {
    "id": "cpp/mem-initializer-names-the-member",
-   "ok": false,
-   "missing": [
-    [
-     "Box.Box",
-     "writes",
-     "Box.count"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/mem-initializer-base-by-typedef",
-   "ok": false,
-   "missing": [
-    [
-     "C.C",
-     "calls",
-     "A"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/base-initializer-calls-base-constructor",
-   "ok": false,
-   "missing": [
-    [
-     "Derived.Derived",
-     "calls",
-     "Base"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -20542,14 +20489,8 @@
   },
   {
    "id": "cpp/inherited-constructor",
-   "ok": false,
-   "missing": [
-    [
-     "Run",
-     "calls",
-     "a.cc:B.B@5"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -20590,15 +20531,9 @@
   },
   {
    "id": "cpp/const-object-const-overload",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Read",
-     "calls",
-     "a.cc:Table.Get@6"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/static-member-through-object",
@@ -20674,14 +20609,8 @@
   },
   {
    "id": "cpp/direct-initialization-picks-by-argument",
-   "ok": false,
-   "missing": [
-    [
-     "Make",
-     "calls",
-     "a.cc:Box.Box@5"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -20722,21 +20651,9 @@
   },
   {
    "id": "cpp/ellipsis-viable",
-   "ok": false,
-   "missing": [
-    [
-     "Run",
-     "calls",
-     "a.cc:Log@5"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Run",
-     "calls",
-     "a.cc:Log@1"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "cpp/function-template-more-specialized",
@@ -20758,15 +20675,9 @@
   },
   {
    "id": "cpp/promotion-before-conversion",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Run",
-     "calls",
-     "a.cc:Put@1"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/standard-before-user-conversion",
@@ -20782,27 +20693,15 @@
   },
   {
    "id": "cpp/const-reference-takes-rvalue",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Run",
-     "calls",
-     "a.cc:Use@1"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/derived-pointer-to-nearest-base",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Run",
-     "calls",
-     "a.cc:F@5"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/pointer-to-base-before-void-pointer",
@@ -20812,27 +20711,15 @@
   },
   {
    "id": "cpp/pointer-to-bool-is-worse",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Run",
-     "calls",
-     "a.cc:Show@1"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/qualification-conversion-better",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Run",
-     "calls",
-     "a.cc:F@1"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/address-of-overload-by-target",
@@ -20914,44 +20801,21 @@
   },
   {
    "id": "cpp/cpp-over-inherited-constructor-picked-by-argument",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "a.cc:Base.Base@2"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/cpp-over-delegating-constructor-by-arity",
-   "ok": false,
-   "missing": [
-    [
-     "a.cc:Repo.Repo@4",
-     "calls",
-     "a.cc:Repo.Repo@3"
-    ],
-    [
-     "a.cc:Repo.Repo@3",
-     "calls",
-     "a.cc:Repo.Repo@2"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/cpp-over-less-cv-qualified-reference-wins",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "a.cc:Load@3"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/cpp-over-ellipsis-is-worst-conversion",
@@ -21685,14 +21549,8 @@
   },
   {
    "id": "cpp/delete-calls-destructor",
-   "ok": false,
-   "missing": [
-    [
-     "Drop",
-     "calls",
-     "Repo.~Repo"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -21739,14 +21597,8 @@
   },
   {
    "id": "cpp/return-converting-constructor",
-   "ok": false,
-   "missing": [
-    [
-     "Make",
-     "calls",
-     "Wrapper"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -21781,31 +21633,14 @@
   },
   {
    "id": "cpp/cpp-cast-to-class-calls-constructor",
-   "ok": false,
-   "missing": [
-    [
-     "make",
-     "calls",
-     "Wrapper"
-    ],
-    [
-     "make2",
-     "calls",
-     "Wrapper"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/cpp-return-braced-list-calls-constructor",
-   "ok": false,
-   "missing": [
-    [
-     "make",
-     "calls",
-     "Pair"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {

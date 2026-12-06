@@ -745,6 +745,7 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
                 let children_owner =
                     if kind == DefKind::Extension { Some(bare.clone()) } else { None };
                 defs.push(Def {
+                    const_method: cpp_const_method(node, src),
                     owner_targs: Vec::new(),
                     blanket: false,
                     private: m.private_def(node, src),
@@ -868,6 +869,37 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
         }
     }
     defs
+}
+
+/// C++ `int Get() const`: a member function whose declarator writes `const`
+/// after its parameters.
+fn cpp_const_method(node: Node, src: &[u8]) -> bool {
+    if crate::parse::current() != Some(crate::lang::Lang::Cpp) {
+        return false;
+    }
+    let mut d = node.by_field("declarator");
+    let mut hops = 0;
+    while let Some(x) = d {
+        hops += 1;
+        if hops > 8 {
+            return false;
+        }
+        if x.kind_str() == "function_declarator" {
+            let mut cursor = x.walk();
+            let found = x.children(&mut cursor).any(|c| {
+                c.kind_str() == "type_qualifier" && c.utf8_text(src).is_ok_and(|t| t == "const")
+            });
+            return found;
+        }
+        // (`reference_declarator` holds its declarator with no field name)
+        d = x.by_field("declarator").or_else(|| {
+            let mut cursor = x.walk();
+            let inner =
+                x.named_children(&mut cursor).find(|c| c.kind_str().ends_with("declarator"));
+            inner
+        });
+    }
+    false
 }
 
 #[cfg(test)]

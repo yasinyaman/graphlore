@@ -403,6 +403,18 @@ All notable changes to this project are documented here. The format is based on
   type.
 
 ### Fixed
+- **C++ constructors and overloads follow the language's rules** (native
+  engine 0.5.83; 24 more conformance cases, 3166 of 3575 hold). A
+  mem-initializer writes the member and calls its class's constructor (a base
+  named directly or through a typedef, its constructor), `delete p` calls the
+  destructor, a cast to a class and a `return` of a literal or a braced list
+  call the converting constructor, and inherited constructors (`using B::B;`)
+  are found. Of several overloads the one whose parameters take the arguments
+  best is called: identity before qualification, promotion and conversion, a
+  derived pointer to its nearest base before `void*`, a pointer to `bool` and
+  an ellipsis last, a `const&` or `&&` by the argument's value category, and a
+  const object's `const` member. On cpr, 58 calls that were tied between overloads
+  (a `const T&` and a `T&&` one, mostly) now name the one the argument binds.
 - **C++ operator expressions are calls of the operator functions they name**
   (native engine 0.5.83; 22 conformance cases, 3142 of 3575 hold). `-a`,
   `!a`, `*p`, `&x`, `++c` / `c++`, `a = b`, `a += b`, `g[i]`, the binary

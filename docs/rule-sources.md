@@ -1500,10 +1500,11 @@ argument-dependent lookup, using-declarations and using-directives in their
 scopes, overloads by conversion rank and by the object's `const`, operators
 found as members and as non-members, templates (dependent bases, partial
 specializations, deduction), lambdas' captures, and the point of
-declaration. With engine 0.5.83 it holds 251 of C++'s 329, operator
+declaration. With engine 0.5.83 it holds 275 of C++'s 329, operator
 expressions among them (members, free functions and ADL, subscripts,
-`operator->`, `operator()`); [open-cases.md](open-cases.md) lists the 78
-left. The inventory has 525 rules (393 held by a case, 132 not
+`operator->`, `operator()`), mem-initializers, converting and inherited
+constructors, `delete` and overloads ranked by their conversions and the
+object's `const`; [open-cases.md](open-cases.md) lists the 54 left. The inventory has 525 rules (393 held by a case, 132 not
 followed).
 
 Ruby, the twelfth: the syntax documentation (`doc/syntax/*.rdoc` by heading)

@@ -10715,3 +10715,159 @@ int run(Money a, Money b, Counter c, Grid g, Handle h) {
         assert!(!got.contains(&never), "unexpected {never:?}");
     }
 }
+
+#[test]
+fn cpp_member_initializers_destructors_and_conversions() {
+    let got = id_edges(
+        "cpp_member_initializers_destructors_and_conversions",
+        &[(
+            "src/a.cc",
+            r##"struct Base {
+  Base(int n) {}
+};
+
+struct Part {
+  Part(int a, int b) {}
+};
+
+struct Slot {
+  ~Slot() {}
+};
+
+typedef Base Alias;
+
+struct Url {
+  Url(const char* s) {}
+};
+
+struct Kind {
+  Kind(int v) {}
+};
+
+enum Mode { On, Off };
+
+struct Widget : Alias {
+  using Alias::Alias;
+};
+
+struct Holder : Base {
+  Part part;
+  int count;
+  Holder() : Base(1), part(1, 2), count(0) {}
+};
+
+Url make() { return "x"; }
+
+Part pair() { return {1, 2}; }
+
+void drop(Slot* s) {
+  delete s;
+  Kind k = static_cast<Kind>(3);
+  Kind j = (Kind)4;
+  Mode m = static_cast<Mode>(1);
+  Alias a(2);
+  Widget w(5);
+}
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("src_a_holder_holder", "calls", "src_a_base_base"),
+        e("src_a_holder_holder", "calls", "src_a_part_part"),
+        e("src_a_holder_holder", "writes", "src_a_holder_part"),
+        e("src_a_holder_holder", "writes", "src_a_holder_count"),
+        e("src_a_make", "calls", "src_a_url_url"),
+        e("src_a_pair", "calls", "src_a_part_part"),
+        e("src_a_drop", "calls", "src_a_slot_slot"),
+        e("src_a_drop", "calls", "src_a_kind_kind"),
+        e("src_a_drop", "calls", "src_a_base_base"),
+        e("src_a_alias", "references", "src_a_base"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in
+        [e("src_a_drop", "calls", "src_a_mode"), e("src_a_slot_slot", "calls", "src_a_slot_slot")]
+    {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+#[test]
+fn cpp_overloads_by_conversion_rank_and_constness() {
+    let got = id_edges(
+        "cpp_overloads_by_conversion_rank_and_constness",
+        &[(
+            "src/a.cc",
+            r##"struct Payload {};
+
+struct Text {
+  const char* str() { return ""; }
+  const char* str() const { return ""; }
+};
+
+struct Session {
+  void Set(const Payload& p) {}
+  void Set(Payload&& p) {}
+  void Take(int n) {}
+  void Take(double d) {}
+  void Name(const char* s) {}
+  void Name(bool b) {}
+  void Log(const char* f, ...) {}
+  void Log(int n) {}
+  void Ref(int& n) {}
+  void Ref(const long& n) {}
+};
+
+struct Animal {};
+struct Dog : Animal {};
+
+void feed(Animal* a) {}
+void feed(void* p) {}
+
+void run(Session& s, const Text& t, Text& u, Payload p, Dog* d) {
+  s.Set(p);
+  s.Set(Payload());
+  t.str();
+  u.str();
+  s.Take('c');
+  s.Take(2.5f);
+  s.Name(d);
+  s.Log(1);
+  s.Ref(3);
+  feed(d);
+}
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        // an lvalue binds `const Payload&`, a temporary `Payload&&`
+        e("src_a_run", "calls", "src_a_session_set"),
+        e("src_a_run", "calls", "src_a_session_set_2"),
+        // a const object calls the const member, a non-const one the other
+        e("src_a_run", "calls", "src_a_text_str_2"),
+        e("src_a_run", "calls", "src_a_text_str"),
+        // promotion before conversion: `'c'` is an int, `2.5f` a double
+        e("src_a_run", "calls", "src_a_session_take"),
+        e("src_a_run", "calls", "src_a_session_take_2"),
+        // a pointer converts to `bool`, never to another pointee
+        e("src_a_run", "calls", "src_a_session_name_2"),
+        // an ellipsis is the worst match
+        e("src_a_run", "calls", "src_a_session_log_2"),
+        // a temporary binds `const long&`, never `int&`
+        e("src_a_run", "calls", "src_a_session_ref_2"),
+        // a derived pointer converts to its base before `void*`
+        e("src_a_run", "calls", "src_a_feed"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("src_a_run", "calls", "src_a_session_name"),
+        e("src_a_run", "calls", "src_a_session_log"),
+        e("src_a_run", "calls", "src_a_session_ref"),
+        e("src_a_run", "calls", "src_a_feed_2"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}

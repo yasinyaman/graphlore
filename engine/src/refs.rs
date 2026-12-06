@@ -112,6 +112,9 @@ const VALUE_FIELDS: &[&str] = &["value", "default_value", "default", "body", "in
 const DECORATOR_KINDS: &[&str] =
     &["decorator", "marker_annotation", "annotation", "attribute", "attribute_item"];
 
+/// C++ `delete r`: a path's last name for the destructor of the class the
+/// path before it holds (`member` answers it with `~Name`).
+pub const DESTRUCTOR: &str = "[~]";
 pub const UNKNOWN: &str = "()";
 /// The head of a C# member binding (`?.b`) until the access around it puts
 /// the object in its place.
@@ -2310,12 +2313,12 @@ fn misread_variable<'t>(
 /// A construction whose type is written on the declaration and not at the
 /// call: C# `Box b = new(1, 2)` (a local, a field, a property), C++ `Buf b(3)`
 /// and `Buf b{3}`. The type's path and how many arguments are passed.
-fn declared_construction(
-    n: Node,
+fn declared_construction<'t>(
+    n: Node<'t>,
     src: &[u8],
-    anc: &[Node],
+    anc: &[Node<'t>],
     lang: Option<crate::lang::Lang>,
-) -> Option<(Vec<String>, Option<u8>)> {
+) -> Option<(Vec<String>, Option<u8>, Option<Node<'t>>)> {
     let count =
         |list: Node| u8::try_from(kids(list).iter().filter(|c| !is_comment(c)).count()).ok();
     match n.kind_str() {
@@ -2324,9 +2327,8 @@ fn declared_construction(
                 matches!(a.kind_str(), "variable_declaration" | "property_declaration")
             })?;
             let path = path_of(decl.by_field("type")?, src)?;
-            let args =
-                kids(n).into_iter().find(|c| c.kind_str() == "argument_list").and_then(count);
-            Some((path, args))
+            let list = kids(n).into_iter().find(|c| c.kind_str() == "argument_list");
+            Some((path, list.and_then(count), None))
         }
         "init_declarator" if lang == Some(crate::lang::Lang::Cpp) => {
             let value = n.by_field("value")?;
@@ -2339,7 +2341,7 @@ fn declared_construction(
             }
             let decl = anc.last().filter(|a| a.kind_str() == "declaration")?;
             let path = path_of(decl.by_field("type")?, src)?;
-            Some((path, count(value)))
+            Some((path, count(value), Some(value)))
         }
         _ => None,
     }
@@ -3360,7 +3362,9 @@ fn arg_kind(v: Node, src: &[u8]) -> crate::facts::Arg {
             return Arg::Written(format!("{}[]", text(t, src)));
         }
     }
-    if k == "character_literal" && crate::parse::current() == Some(crate::lang::Lang::Java) {
+    if (k == "character_literal" && crate::parse::current() == Some(crate::lang::Lang::Java))
+        || (k == "char_literal" && crate::parse::current() == Some(crate::lang::Lang::Cpp))
+    {
         Arg::Char
     } else if k.contains("string") || k.contains("char_literal") || k == "character_literal" {
         Arg::Str
@@ -3947,7 +3951,12 @@ fn params_in(holder: Node, only_parameters: bool, src: &[u8]) -> Vec<crate::fact
             })
             .flatten();
         let elem = elem.or_else(|| spread.and_then(|t| first_type(t, src)));
+        let cpp_type =
+            matches!(crate::parse::current(), Some(crate::lang::Lang::C | crate::lang::Lang::Cpp))
+                .then(|| cpp_declared_type(c, &name, src))
+                .flatten();
         out.push(ParamFact {
+            cpp_type,
             name,
             ty,
             elem,
@@ -3983,6 +3992,18 @@ fn params_in(holder: Node, only_parameters: bool, src: &[u8]) -> Vec<crate::fact
             alts,
         });
     }
+    // C / C++ `int Log(int level, ...)`: the variable arguments
+    if matches!(crate::parse::current(), Some(crate::lang::Lang::C | crate::lang::Lang::Cpp))
+        && holder.kind_str() == "parameter_list"
+        && raw.iter().any(|c| !c.is_named() && c.kind_str() == "...")
+    {
+        out.push(ParamFact {
+            name: "...".to_string(),
+            variadic: true,
+            written: "...".to_string(),
+            ..ParamFact::default()
+        });
+    }
     if csharp_tail {
         let ty = raw.iter().rev().copied().find(|c| c.kind_str().contains("type"));
         let name = raw
@@ -3994,6 +4015,7 @@ fn params_in(holder: Node, only_parameters: bool, src: &[u8]) -> Vec<crate::fact
         let written = ty.map(|t| text(t, src).split_whitespace().collect()).unwrap_or_default();
         let tail = raw.iter().map(|c| text(*c, src)).collect::<Vec<_>>().join(" ");
         out.push(ParamFact {
+            cpp_type: None,
             name,
             ty: ty.and_then(|t| first_type(t, src)).unwrap_or_default(),
             elem: ty.and_then(|t| written_elem(t, src)),
@@ -4060,6 +4082,7 @@ fn bind_closure_params(closures: &[ClosureScope], refs: &mut [RefFact], locals: 
         }
         for (name, path, declared) in params {
             locals.push(Local {
+                cpp_type: None,
                 name: format!("{name}@{start}"),
                 path: path.clone(),
                 tuple: Vec::new(),
@@ -5104,6 +5127,79 @@ fn rust_try_from(n: Node, src: &[u8], anc: &[Node]) -> Option<Vec<String>> {
     let mut path = kids(args).into_iter().filter_map(|c| path_of(c, src)).nth(1)?;
     path.push("from".into());
     Some(path)
+}
+
+/// C / C++: the type a declaration writes for `name`, as `base|shape`: the
+/// base type as written (`char`, `Cfg`, `std::string`) and what the
+/// declarator and qualifiers make of it (`const`, `*`, `const*`, `&`,
+/// `const&`, `&&`; an array is a pointer, as a parameter is).
+fn cpp_declared_type(decl: Node, name: &str, src: &[u8]) -> Option<String> {
+    let ty = decl.by_field("type")?;
+    let base: String = text(ty, src).split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut constant =
+        kids(decl).into_iter().any(|c| c.kind_str() == "type_qualifier" && text(c, src) == "const");
+    let mut cursor = decl.walk();
+    let declarators: Vec<Node> = decl.children_by_field_name("declarator", &mut cursor).collect();
+    let mut d = declarators
+        .into_iter()
+        .find(|d| name.is_empty() || bound_name(*d, src).is_some_and(|n| n == name));
+    if d.is_none() && !name.is_empty() {
+        return None;
+    }
+    let (mut ptrs, mut reference) = (0, "");
+    let mut hops = 0;
+    while let Some(x) = d {
+        hops += 1;
+        if hops > 12 {
+            break;
+        }
+        match x.kind_str() {
+            "pointer_declarator"
+            | "abstract_pointer_declarator"
+            | "array_declarator"
+            | "abstract_array_declarator" => ptrs += 1,
+            "reference_declarator" | "abstract_reference_declarator" => {
+                reference = if text(x, src).trim_start().starts_with("&&") { "&&" } else { "&" };
+            }
+            "init_declarator" | "parenthesized_declarator" => {}
+            _ => break,
+        }
+        d = x.by_field("declarator").or_else(|| {
+            kids(x)
+                .into_iter()
+                .find(|c| c.kind_str().contains("declarator") || c.kind_str() == "identifier")
+        });
+    }
+    if base.starts_with("const ") {
+        constant = true;
+    }
+    let base = base.trim_start_matches("const ").to_string();
+    let shape = format!("{}{}{}", if constant { "const" } else { "" }, "*".repeat(ptrs), reference);
+    Some(format!("{base}|{shape}"))
+}
+
+/// C++: the path of a class type written as a cast's type or a function's
+/// result (`Wrapper`, `ns::Wrapper`, `Box<int>`): no pointer, reference or
+/// primitive type.
+fn cpp_class_type_path(t: Node, src: &[u8]) -> Option<Vec<String>> {
+    let t = if t.kind_str() == "type_descriptor" {
+        if t.by_field("declarator").is_some() {
+            return None;
+        }
+        t.by_field("type")?
+    } else {
+        t
+    };
+    let written = match t.kind_str() {
+        "type_identifier" | "qualified_identifier" => text(t, src),
+        "template_type" => text(t.by_field("name")?, src),
+        _ => return None,
+    };
+    if written.contains('<') {
+        return None;
+    }
+    let path: Vec<String> = written.split("::").map(|s| s.trim().to_string()).collect();
+    path.iter().all(|s| !s.is_empty()).then_some(path)
 }
 
 /// C++: the names declared under `scope` as pointers or arrays (`const Slice*
@@ -7637,6 +7733,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             written
                         };
                         locals.push(Local {
+                            cpp_type: None,
                             name,
                             path,
                             tuple: Vec::new(),
@@ -7707,6 +7804,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             {
                                 for name in ecma_pattern_names(c, src) {
                                     locals.push(Local {
+                                        cpp_type: None,
                                         name,
                                         path: Vec::new(),
                                         tuple: Vec::new(),
@@ -7746,6 +7844,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                     });
                                 if name != "self" && name != "cls" && !replaced {
                                     locals.push(Local {
+                                        cpp_type: None,
                                         name,
                                         path: Vec::new(),
                                         tuple: Vec::new(),
@@ -7791,6 +7890,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                     .map(|x| text(x, src));
                                 if let Some(name) = name {
                                     locals.push(Local {
+                                        cpp_type: None,
                                         name,
                                         path: Vec::new(),
                                         tuple: Vec::new(),
@@ -7844,6 +7944,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                 java_primitive_type(c, src).or_else(|| java_primitive_array(c, src))
                             });
                         locals.push(Local {
+                            cpp_type: None,
                             sealed: own.is_some_and(|c| written_sealed(c, src)),
                             keyed: own.is_some_and(|c| written_keyed(c, src)),
                             targs: own.map(|c| written_targs(c, src)).unwrap_or_default(),
@@ -7911,6 +8012,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             for (name, path, declared, _) in found {
                                 let own = declared.then(|| param_node(x, &name, src)).flatten();
                                 locals.push(Local {
+                                    cpp_type: None,
                                     sealed: own.is_some_and(|c| written_sealed(c, src)),
                                     keyed: own.is_some_and(|c| written_keyed(c, src)),
                                     targs: own.map(|c| written_targs(c, src)).unwrap_or_default(),
@@ -8718,6 +8820,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             // `for (x in xs)`, `for x in xs`, `for _, x := range xs`
             for (name, of) in loop_variable(n, src, &anc) {
                 locals.push(Local {
+                    cpp_type: None,
                     name,
                     path: of,
                     tuple: Vec::new(),
@@ -8834,6 +8937,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             Vec::new()
                         };
                         locals.push(Local {
+                            cpp_type: None,
                             name: name.clone(),
                             path: std::mem::take(&mut path),
                             tuple: Vec::new(),
@@ -8862,6 +8966,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             // `for (Pet pet : pets)`, `o is Pet p`, `if let Some(p) = e`
             for (name, path, declared, range) in bound_by_pattern(n, src, &anc) {
                 locals.push(Local {
+                    cpp_type: None,
                     name,
                     path,
                     tuple: Vec::new(),
@@ -8927,6 +9032,20 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     }
                 }
                 locals.push(Local {
+                    cpp_type: if matches!(
+                        facts.lang,
+                        Some(crate::lang::Lang::C | crate::lang::Lang::Cpp)
+                    ) {
+                        // (`short t = 3;` declares from its `init_declarator`)
+                        let decl = if n.by_field("type").is_some() {
+                            n
+                        } else {
+                            anc.last().copied().unwrap_or(n)
+                        };
+                        cpp_declared_type(decl, &name, src)
+                    } else {
+                        None
+                    },
                     name,
                     path,
                     tuple: if declared {
@@ -9143,7 +9262,16 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         // takes the `int` dummy argument)
         if facts.lang == Some(crate::lang::Lang::Cpp) {
             if let Some((operand, name, other, postfix)) = cpp_operator_use(n, src) {
+                // (an address, `this` or a null pointer given to it makes the
+                // operand a pointer: `reporter.status = &s`)
+                let pointer_given = other.is_some_and(|v| {
+                    matches!(v.kind_str(), "this" | "null" | "nullptr")
+                        || matches!(text(v, src).as_str(), "this" | "nullptr" | "NULL")
+                        || (v.kind_str() == "pointer_expression"
+                            && v.by_field("operator").is_some_and(|o| text(o, src) == "&"))
+                });
                 if let Some(mut path) = path_of(operand, src)
+                    .filter(|_| !pointer_given)
                     .filter(|p| !p.iter().any(|s| s == UNKNOWN))
                     .filter(|p| !cpp_operand_is_pointer(p, &anc, root, src, &mut cpp_pointers))
                 {
@@ -9541,6 +9669,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 if let Some(path) = first_type(ty, src) {
                     push(&mut refs, ty, RefKind::Type, path.clone(), "variable_type", None);
                     locals.push(Local {
+                        cpp_type: None,
                         name: text(name, src),
                         path,
                         tuple: Vec::new(),
@@ -9741,11 +9870,16 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     }
                 }
             }
-        } else if let Some((path, args)) = declared_construction(n, src, &anc, facts.lang) {
+        } else if let Some((path, args, list)) = declared_construction(n, src, &anc, facts.lang) {
             let at = refs.len();
             push(&mut refs, n, RefKind::New, path, "constructor", None);
             if let Some(r) = refs.get_mut(at) {
                 r.args = args;
+                // (C++ `D d("x")`: what the arguments are picks the
+                // constructor)
+                if list.is_some() {
+                    r.hints = arg_facts_of(list, 0, src);
+                }
             }
         }
         // A class named `var` makes the apparent implicit type of a local
@@ -9903,6 +10037,126 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             push(&mut refs, n, RefKind::New, vec![head.to_string()], "constructor", None);
             if let Some(r) = refs.get_mut(at) {
                 r.args = passed.and_then(|n| u8::try_from(n).ok());
+            }
+        }
+        // C++ `(Wrapper)n`, `static_cast<Wrapper>(n)`: a cast to a class
+        // constructs it ([expr.cast], [expr.static.cast]); `return 5;` and
+        // `return {1, 2};` in a function returning a class copy-initialize
+        // its result, a call of its constructor ([stmt.return])
+        if facts.lang == Some(crate::lang::Lang::Cpp) {
+            let mut made: Option<(Vec<String>, Vec<crate::facts::ArgFact>)> = None;
+            match n.kind_str() {
+                "cast_expression" => {
+                    if let Some(ty) = n.by_field("type").and_then(|t| cpp_class_type_path(t, src)) {
+                        made =
+                            Some((ty, arg_facts_of(Some(n), 0, src).into_iter().skip(1).collect()));
+                    }
+                }
+                "call_expression" => {
+                    let f = n.by_field("function").filter(|f| f.kind_str() == "template_function");
+                    let cast = f.and_then(|f| f.by_field("name")).is_some_and(|x| {
+                        matches!(text(x, src).as_str(), "static_cast" | "std::static_cast")
+                    });
+                    let ty = f
+                        .and_then(|f| f.by_field("arguments"))
+                        .and_then(|a| kids(a).into_iter().find(|c| !is_comment(c)))
+                        .and_then(|t| cpp_class_type_path(t, src));
+                    if let (true, Some(ty)) = (cast, ty) {
+                        made = Some((ty, arg_facts_of(n.by_field("arguments"), 0, src)));
+                    }
+                }
+                "return_statement" => {
+                    let value = kids(n).into_iter().find(|c| !is_comment(c));
+                    let literal = value.filter(|v| {
+                        matches!(
+                            v.kind_str(),
+                            "number_literal"
+                                | "string_literal"
+                                | "char_literal"
+                                | "concatenated_string"
+                                | "raw_string_literal"
+                                | "initializer_list"
+                        )
+                    });
+                    let func = anc.iter().rev().find(|a| {
+                        matches!(a.kind_str(), "function_definition" | "lambda_expression")
+                    });
+                    let ty = func
+                        .filter(|f| f.kind_str() == "function_definition")
+                        .filter(|f| {
+                            f.by_field("declarator")
+                                .is_some_and(|d| d.kind_str() == "function_declarator")
+                        })
+                        .and_then(|f| f.by_field("type"))
+                        .and_then(|t| cpp_class_type_path(t, src));
+                    if let (Some(v), Some(ty)) = (literal, ty) {
+                        let hints = if v.kind_str() == "initializer_list" {
+                            arg_facts_of(Some(v), 0, src)
+                        } else {
+                            vec![crate::facts::ArgFact {
+                                label: None,
+                                kind: arg_kind(v, src),
+                                passing: None,
+                            }]
+                        };
+                        made = Some((ty, hints));
+                    }
+                }
+                _ => {}
+            }
+            if let Some((path, hints)) = made {
+                let at = refs.len();
+                push(&mut refs, n, RefKind::New, path, "conversion", None);
+                if let Some(r) = refs.get_mut(at) {
+                    r.args = u8::try_from(hints.len()).ok();
+                    r.hints = hints;
+                }
+            }
+        }
+        // C++ `delete r` / `delete[] rs`: the destructor of r's class
+        // ([expr.delete])
+        if facts.lang == Some(crate::lang::Lang::Cpp) && n.kind_str() == "delete_expression" {
+            let arg = kids(n).into_iter().rev().find(|c| !is_comment(c));
+            if let Some(mut path) =
+                arg.and_then(|a| path_of(a, src)).filter(|p| !p.iter().any(|s| s == UNKNOWN))
+            {
+                path.push(DESTRUCTOR.to_string());
+                push(&mut refs, n, RefKind::Call, path, "delete", None);
+            }
+        }
+        // C++ `R(int count) : Base(1), count(count)`: a mem-initializer names
+        // a member of the class, which it writes, or a base (by its name or
+        // a typedef of it), whose constructor it calls ([class.base.init])
+        if facts.lang == Some(crate::lang::Lang::Cpp) && n.kind_str() == "field_initializer" {
+            let named = kids(n).into_iter().find(|c| !is_comment(c));
+            let list = kids(n)
+                .into_iter()
+                .find(|c| matches!(c.kind_str(), "argument_list" | "initializer_list"));
+            if let Some(named) = named {
+                let path = match named.kind_str() {
+                    "field_identifier" => Some(vec![text(named, src)]),
+                    "template_method" => named.by_field("name").map(|x| vec![text(x, src)]),
+                    _ => path_of(named, src),
+                };
+                if let Some(path) = path.filter(|p| !p.iter().any(|s| s == UNKNOWN)) {
+                    if path.len() == 1 {
+                        push(
+                            &mut refs,
+                            named,
+                            RefKind::Write,
+                            vec!["self".to_string(), path[0].clone()],
+                            "mem_init",
+                            None,
+                        );
+                    }
+                    let at = refs.len();
+                    push(&mut refs, named, RefKind::New, path, "mem_init", None);
+                    if let Some(r) = refs.get_mut(at) {
+                        let hints = arg_facts_of(list, 0, src);
+                        r.args = u8::try_from(hints.len()).ok();
+                        r.hints = hints;
+                    }
+                }
             }
         }
         // Kotlin `constructor() : super("abc")` / `: this(1)`: the base's
@@ -10323,6 +10577,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     }
                 }
                 locals.push(Local {
+                    cpp_type: None,
                     name,
                     path: ty,
                     tuple: Vec::new(),
@@ -15695,6 +15950,7 @@ fn add_blocks(
         }
         let parent = open.last().map(|&(i, _)| i);
         defs.push(Def {
+            const_method: false,
             owner_targs: Vec::new(),
             blanket: false,
             private: false,
@@ -15973,6 +16229,7 @@ fn add_extras(
         let kotlin_property = node.kind_str() == "property_declaration"
             && crate::parse::current() == Some(crate::lang::Lang::Kotlin);
         defs.push(Def {
+            const_method: false,
             owner_targs: Vec::new(),
             blanket: false,
             private: m.private_def(*node, src),
