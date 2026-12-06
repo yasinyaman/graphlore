@@ -520,6 +520,10 @@ impl State {
         {
             // Rust's grammar calls a unit struct used as a value a
             // `type_identifier`; outside a type position it is an ordinary use.
+            // (C++ `~Repo()`: a destructor's name reads no value)
+            if up(anc, 0).is_some_and(|p| p.kind_str() == "destructor_name") {
+                return;
+            }
             self.bare(n, src, anc);
         } else if MEMBER_KINDS.contains(&k) {
             self.member(n, src, anc);

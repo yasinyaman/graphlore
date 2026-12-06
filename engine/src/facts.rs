@@ -129,6 +129,10 @@ pub struct Def {
     /// pointer of a class whose `operator=` is deleted).
     #[serde(default)]
     pub deleted: bool,
+    /// C++: a member function written `const` after its parameters: the one
+    /// a const object calls, and the worse one for another.
+    #[serde(default)]
+    pub const_method: bool,
     /// C++: an `enum class` or `enum struct`, whose enumerators are names of
     /// the enumeration scope only, not of the scope around it.
     #[serde(default)]
@@ -599,6 +603,9 @@ pub struct Local {
     /// `Def::written_head`): only the diagnostics read it.
     #[serde(default)]
     pub written_head: Option<String>,
+    /// C / C++: the declared type, `base|shape` (see `ParamFact::cpp_type`).
+    #[serde(default)]
+    pub cpp_type: Option<String>,
     pub from_def: Option<usize>,
     /// Where it is declared: a use written before it is no use of it, and of
     /// two of one name the one declared last before a use is meant.
@@ -738,6 +745,11 @@ pub struct ParamFact {
     /// `A | B | None`, `Union[A, B]`): what a member asked of it may be of.
     #[serde(default)]
     pub alts: Vec<Vec<String>>,
+    /// C / C++: the type as written, `base|shape` (`char|const*`, `Cfg|&`,
+    /// `int|`): the overload ranks read the qualifiers, pointers and
+    /// references `written` leaves out.
+    #[serde(default)]
+    pub cpp_type: Option<String>,
 }
 
 /// What an argument of a call is.
