@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-06
+
 ### Added
 - **A sample application, and a tour of what graphlore answers about it.**
   `examples/storefront` is a small shop in three languages (a FastAPI backend,
