@@ -1,6 +1,6 @@
 # Storefront tour
 
-What graphlore answers about the [Storefront sample application](README.md): a FastAPI backend, a TypeScript web client and a Go worker that share one HTTP API, one database and one environment. Each reply below is a graphlore tool's own, cut to its first lines where long. Written by `python examples/storefront/tour.py --markdown examples/storefront/TOUR.md` with graphlore 0.9.0 and its native engine 0.5.82; the script fails when a reply stops containing what its step claims.
+What graphlore answers about the [Storefront sample application](README.md): a FastAPI backend, a TypeScript web client and a Go worker that share one HTTP API, one database and one environment. Each reply below is a graphlore tool's own, cut to its first lines where long. Written by `python examples/storefront/tour.py --markdown examples/storefront/TOUR.md` with graphlore 0.10.0 and its native engine 0.5.83; the script fails when a reply stops containing what its step claims.
 
 ## 0. Build the graph
 
@@ -9,12 +9,12 @@ graphlore_build()
 ```
 
 ```text
-native engine 0.5.82: 225 nodes, 647 edges from 41 source files (3 languages) and 1 document
+native engine 0.5.83: 225 nodes, 658 edges from 41 source files (3 languages) and 1 document
   python 27 files, 86 definitions · typescript 9 files, 39 definitions · go 5 files, 19 definitions
-  resolved: go 62 edges (1 inferred), 31 unresolved · javascript/typescript 118 edges (18 inferred), 74 unresolved · python 292 edges (28 inferred), 139 unresolved
+  resolved: go 63 edges (1 inferred), 31 unresolved · javascript/typescript 118 edges (18 inferred), 74 unresolved · python 295 edges (28 inferred), 139 unresolved
   documents: 7 headings, 13 links to the definition a name of code in them means
-  shared state: 40 variable/fields, 86 reads, 15 writes; resources: env 2, event 1, table 2 (2 more touched in one place only, not shown)
-  implicit coupling: 11 pairs of definitions share state, 11 with no call path between them
+  shared state: 40 variable/fields, 86 reads, 19 writes; resources: env 2, event 1, table 2 (2 more touched in one place only, not shown)
+  implicit coupling: 18 pairs of definitions share state, 18 with no call path between them
   communities: 10 (largest 43 nodes, modularity 0.7078)
 Built by graphlore's native engine: this graph has files, definitions with their spans, containment, document headings and the code they name, the imports, calls, bases and type references it could resolve from the source, and communities by its own weighting (edge kind, confidence and directory). update=True parses only the files that changed.
 ```
@@ -30,17 +30,17 @@ graphlore_overview()
 ```
 
 ```text
-225 nodes, 647 edges, 10 communities, no surprise flags (graphlore_surprises computes candidates).
+225 nodes, 658 edges, 10 communities, no surprise flags (graphlore_surprises computes candidates).
 
 Top 8 god nodes:
   Order (api/models.py:L29) — degree 25
   OrderLine — degree 21
   pricing.py — degree 19
+  .save() — degree 17
   checkout.py — degree 17
   models.py — degree 16
   ProductRepository — degree 16
   place_order() — degree 16
-  .save() — degree 15
 
 Graph age: built at HEAD (graphlore_freshness for detail).
 
@@ -48,7 +48,7 @@ Left out of analysis: 24 external node(s) (scope="+external" or "all" to include
 
 Suggested next steps: graphlore_locate("<natural-language question>"); graphlore_subgraph("Order (api/models.py:L29)"); graphlore_communities(); graphlore_surprises()
 
-Server: graphlore 0.9.0
+Server: graphlore 0.10.0
 ```
 
 The size of the graph, the definitions everything hangs off and where to go next, before a single file is opened.
@@ -199,8 +199,8 @@ graphlore_surprises(limit=4)
 ```text
 … (12 lines above)
 Shared state: 4 variable(s)/field(s) written in one file and read or written in another (no call between them needed):
-  [strong 6] orders (table, outside the code): written by .save(); read by OrderRepository.get(), .Paid() — 2 pair(s) with no call path
-      2 of 2 pair(s) share it with no call path between them; crosses top-level directories; touched from more than one community
+  [strong 6] orders (table, outside the code): written by .save(), .set_status(), .SetLabel(); read by OrderRepository.get(), .Paid() — 9 pair(s) with no call path
+      9 of 9 pair(s) share it with no call path between them; crosses top-level directories; touched from more than one community
   [medium 4] status (property, api/models.py): written by ship(); read by order_row(), .save() — 2 pair(s) with no call path
       2 of 2 pair(s) share it with no call path between them; touched from more than one community
   [medium 4] cart:changed (event, outside the code): written by .add(), .clear(), .remove(); read by mountCartBadge() — 6 pair(s) with no call path
@@ -213,7 +213,7 @@ Left out of scope: 24 external node(s) (scope="+external" or "all" to include).
 
 The reply's *Shared state* part: the Python API writes the `orders` table and the Go worker reads it; `change_price` and `unit_price` meet only in `PRICE_CACHE`; the cart badge hears the cart through an event. None of these pairs has a call path, in any direction.
 
-**Cost:** 660 tokens, one call. By hand: every source file (36), 7,131 tokens (11×).
+**Cost:** 668 tokens, one call. By hand: every source file (36), 7,131 tokens (11×).
 
 ## 7. Follow a change through shared state
 
@@ -486,7 +486,7 @@ Range: `2f509a03b453`..`510fe17471a1`, 1 cosmetic-only file(s) left out
 No test found for: `.set_price()`
 
 #### Import cycles through changed files
-- **introduced**, runtime: `api/repositories/products.py` → `api/services/pricing.py` → `api/repositories/products.py`
+- **introduced**, runtime: `api/repositories/products.py` → `api/services/pricing.py` → `api/repositories/products.py` (the import at `api/repositories/products.py:3`)
 
 #### Layer rules (.graphlore-layers.json)
 - **introduced**: `api/repositories/products.py:L3` imports `api/services/pricing.py` (layer `api/repositories`)
@@ -507,7 +507,7 @@ Tokens are the server's own estimate (characters / 3.5) on both sides. *By hand*
 | 3 | The blast radius of a change, across languages | 906 | 3,602 | 4.0× |
 | 4 | From a click to the database | 43 | 1,910 | 44× |
 | 5 | Every endpoint, its handler and who calls it | 308 | 1,338 | 4.3× |
-| 6 | Coupling no call graph shows | 660 | 7,131 | 11× |
+| 6 | Coupling no call graph shows | 668 | 7,131 | 11× |
 | 7 | Follow a change through shared state | 453 | 1,865 | 4.1× |
 | 8 | One setting, two programs | 22 | | |
 | 9 | Import cycles, and when they bite | 221 | 7,131 | 32× |
@@ -516,7 +516,7 @@ Tokens are the server's own estimate (characters / 3.5) on both sides. *By hand*
 | 12 | Copies | 461 | 7,131 | 15× |
 | 13 | Which tests to run | 88 | 715 | 8.1× |
 | 14 | Read only the code that matters | 134 | 437 | 3.3× |
-| | **The 12 compared** | **3,959** | **43,088** | **11×** |
+| | **The 12 compared** | **3,967** | **43,088** | **11×** |
 
 This application is 36 small files, so the ratios are small too: by hand grows with the repository, a reply stays under its budget. On httpx `graphlore_locate` averages 235 tokens against 61,836 for grep and read ([benchmark](../../docs/benchmark.md)), and agents were measured on 16 checked questions in [benchmark-agents](../../docs/benchmark-agents.md).
 
