@@ -718,7 +718,7 @@ pub fn blank_annotation_macros(src: &[u8]) -> Option<Vec<u8>> {
     }
     let pattern = PATTERN.get_or_init(|| {
         regex::bytes::Regex::new(
-            r"(?m)^([^#\n]*?)([A-Za-z_][A-Za-z0-9_]*|\)|\])(?:[ \t]+|[ \t]*\r?\n[ \t]*)([A-Z][A-Z0-9_]{2,}[ \t]*\(([^()\n]*)\))[ \t]*(?:;|\{|=|,)",
+            r"(?m)^([^#\n]*?)([A-Za-z_][A-Za-z0-9_]*|\)|\])(?:[ \t]+|[ \t]*\r?\n[ \t]*)([A-Z][A-Z0-9_]{2,}[ \t]*\(([^()\n]*)\))[ \t]*(?:;|\{|=|,|(:)(?:[^:]|$))",
         )
         .expect("a valid pattern")
     });
@@ -776,6 +776,11 @@ pub fn blank_annotation_macros(src: &[u8]) -> Option<Vec<u8>> {
             if is(word, NOT_DECLARATOR) || !typeish {
                 continue;
             }
+        }
+        // (`:` only after a parameter list: a constructor's mem-initializers,
+        // `explicit MutexLock(Mutex* mu) EXCLUSIVE_LOCK_FUNCTION(mu) : mu_(mu)`)
+        if found.get(5).is_some() && word != b")" {
+            continue;
         }
         if word == b")" {
             // the word before the `(` this closes, on this line or one above

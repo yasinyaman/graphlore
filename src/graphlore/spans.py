@@ -757,7 +757,7 @@ def _blank_class_macros(src: bytes) -> bytes:
 
 _ANNOTATION_MACRO = re.compile(
     rb"(?m)^([^#\n]*?)([A-Za-z_][A-Za-z0-9_]*|\)|\])(?:[ \t]+|[ \t]*\r?\n[ \t]*)"
-    rb"([A-Z][A-Z0-9_]{2,}[ \t]*\(([^()\n]*)\))[ \t]*(?:;|\{|=|,)")
+    rb"([A-Z][A-Z0-9_]{2,}[ \t]*\(([^()\n]*)\))[ \t]*(?:;|\{|=|,|(:)(?:[^:]|$))")
 # Words a declarator name is never: what stands before a call statement
 # (`return FOO(x);`) and the words of a type (`static int ADD(int a);`).
 _NOT_DECLARATOR = frozenset(
@@ -818,6 +818,10 @@ def _blank_annotation_macros(src: bytes) -> bytes:
             if word in _NOT_DECLARATOR or not before or before[-1:] not in \
                     b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_*&>":
                 continue
+        # (`:` only after a parameter list: a constructor's mem-initializers,
+        # `explicit MutexLock(Mutex* mu) EXCLUSIVE_LOCK_FUNCTION(mu) : mu_(mu)`)
+        if m.group(5) and word != b")":
+            continue
         if word == b")":
             # the word before the `(` this closes, on this line or one above
             # (`Status Recover(VersionEdit* edit,` / `bool* save)` / `REQUIRES(mu);`)
