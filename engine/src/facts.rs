@@ -119,6 +119,14 @@ pub struct Def {
     /// and a receiver through a type cannot invoke an instance overload.
     #[serde(default)]
     pub is_static: bool,
+    /// C++: a friend function defined in a class. It is not a class member for
+    /// lookup, but argument-dependent lookup finds it through its arguments.
+    #[serde(default)]
+    pub friend: bool,
+    /// C++: an `enum class` or `enum struct`, whose enumerators are names of
+    /// the enumeration scope only, not of the scope around it.
+    #[serde(default)]
+    pub enum_scoped: bool,
     /// The type an extension function or method is written for (Kotlin `fun
     /// Km.toSpec()`, C# `static R Name(this string s)`): a member of that type
     /// to its callers, a plain function where it is defined.
@@ -160,6 +168,10 @@ pub struct Def {
     /// whatever file writes it (a module's declarations are otherwise its own).
     #[serde(default)]
     pub global: bool,
+    /// A C# field, rather than a property of the same `Property` kind: an
+    /// assignable variable location for C# 14's instance compound operators.
+    #[serde(default)]
+    pub field: bool,
     /// A C# property with a body (`get { … }`, `set => …`, `=> expr`): what
     /// its body uses is the property's use, as a method's is the method's.
     #[serde(default)]

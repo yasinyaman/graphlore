@@ -1017,6 +1017,9 @@ def _spans_treesitter(src: bytes, rel: str) -> list[tuple[int, int, int, str]]:
                 pass  # Rust `mod foo;` names a file, it defines nothing here
             elif name_node is not None:
                 base = name_node.text.decode("utf-8", "replace")
+                if lang == "cpp" and t == "namespace_definition":
+                    # `namespace A::inline B`: inline is not part of B's name.
+                    base = base.replace("::inline ", ".").replace("::", ".")
                 # (C# 14: an operator in an `extension` block is read as a local
                 # function named `operator`, its symbol left as an error)
                 symbol = name_node.next_sibling
