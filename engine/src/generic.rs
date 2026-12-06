@@ -322,14 +322,17 @@ fn next_declarator<'t>(d: Node<'t>, also_qualified: bool) -> Option<Node<'t>> {
 }
 
 /// `_ts_declarator_name`: C/C++ `Session::Get` -> `Session.Get`.
-fn declarator_name(node: Node, src: &[u8]) -> Option<String> {
+fn declarator_name_node(node: Node) -> Option<Node> {
     let mut decl = node.by_field("declarator");
     for _ in 0..8 {
         let d = decl?;
         match d.kind_str() {
-            "identifier" | "field_identifier" | "destructor_name" | "type_identifier"
-            | "operator_name" => return Some(text(d, src)),
-            "qualified_identifier" => return Some(text(d, src).replace("::", ".")),
+            "identifier"
+            | "field_identifier"
+            | "destructor_name"
+            | "type_identifier"
+            | "operator_name"
+            | "qualified_identifier" => return Some(d),
             _ => {}
         }
         decl = next_declarator(d, true).or_else(|| {
@@ -340,6 +343,10 @@ fn declarator_name(node: Node, src: &[u8]) -> Option<String> {
         });
     }
     None
+}
+
+fn declarator_name(node: Node, src: &[u8]) -> Option<String> {
+    declarator_name_node(node).map(|d| text(d, src).replace("::", "."))
 }
 
 /// `_ts_braced_initializer`: a `function_definition` whose declarator is a
@@ -398,14 +405,29 @@ fn test_macro_name(node: Node, src: &[u8]) -> Option<String> {
 }
 
 /// `_ts_declares_function`: `int f(void);`, not a variable or a field.
+/// The name of `int (*fp)(void)` is behind a pointer, so `fp` is a variable;
+/// in `int *f(void)` and `int (*f(void))(int)` it meets the function first.
 fn declares_function(node: Node) -> bool {
-    let mut decl = node.by_field("declarator");
-    for _ in 0..8 {
-        let Some(d) = decl else { return false };
-        if d.kind_str() == "function_declarator" {
-            return true;
+    // A function-pointer field is the struct's callable slot: dispatch and
+    // `o->read()` use that definition, unlike a file-scope pointer variable.
+    if node.kind_str() == "field_declaration" {
+        let mut decl = node.by_field("declarator");
+        for _ in 0..8 {
+            let Some(d) = decl else { return false };
+            if d.kind_str() == "function_declarator" {
+                return true;
+            }
+            decl = next_declarator(d, false);
         }
-        decl = next_declarator(d, false);
+        return false;
+    }
+    let mut cur = declarator_name_node(node);
+    while let Some(d) = cur.filter(|d| d.id() != node.id()) {
+        match d.kind_str() {
+            "function_declarator" => return true,
+            "pointer_declarator" | "reference_declarator" | "array_declarator" => return false,
+            _ => cur = d.parent(),
+        }
     }
     false
 }
@@ -682,9 +704,25 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
         }
         match m.classify(item.node, src) {
             Step::Def { name, node, descend, region_start, owner, kind } => {
+                // `namespace A::inline B`: `inline` qualifies how B is
+                // opened; it is no part of B's name.
+                let name = if crate::parse::current() == Some(crate::lang::Lang::Cpp)
+                    && node.kind_str() == "namespace_definition"
+                {
+                    name.replace("::inline ", ".")
+                } else {
+                    name
+                };
+                let qual_name = if crate::parse::current() == Some(crate::lang::Lang::Cpp)
+                    && node.kind_str() == "namespace_definition"
+                {
+                    name.replace("::", ".")
+                } else {
+                    name.clone()
+                };
                 let qual_base = match &owner {
-                    Some(o) => format!("{o}.{name}"),
-                    None => name.clone(),
+                    Some(o) => format!("{o}.{qual_name}"),
+                    None => qual_name,
                 };
                 let qualname = format!("{}{}", item.prefix, qual_base);
                 let (name_owner, bare) = split_qualified(&name);
@@ -716,6 +754,8 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
                     is_override: m.override_def(node, src),
                     is_new: m.new_def(node, src),
                     is_static: m.static_def(node, src),
+                    friend: node.parent().is_some_and(|p| p.kind_str() == "friend_declaration"),
+                    enum_scoped: m.scoped_enum_def(node, src),
                     name: bare,
                     qualname: qualname.clone(),
                     kind,
@@ -759,6 +799,7 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
                     unspanned: false,
                     returned_out: false,
                     global: false,
+                    field: false,
                     computed: false,
                     mutable: false,
                     inline_body: None,

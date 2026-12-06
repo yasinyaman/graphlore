@@ -1,5 +1,5 @@
 {
- "passed": 3032,
+ "passed": 3111,
  "total": 3575,
  "cases": [
   {
@@ -7708,14 +7708,8 @@
   },
   {
    "id": "csharp/deconstruct-element-implicit-conversion",
-   "ok": false,
-   "missing": [
-    [
-     "Use.Run",
-     "calls",
-     "Target.operator Target"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -7750,26 +7744,14 @@
   },
   {
    "id": "csharp/deconstruct-underscore-field-is-not-a-discard",
-   "ok": false,
-   "missing": [
-    [
-     "Use.Run",
-     "writes",
-     "Use._"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "csharp/deconstruct-foreach-nested",
-   "ok": false,
-   "missing": [
-    [
-     "Use.Run",
-     "calls",
-     "Thing.Go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -7780,33 +7762,15 @@
   },
   {
    "id": "csharp/deconstruct-expression-value-is-lhs-tuple",
-   "ok": false,
-   "missing": [
-    [
-     "Use.Run",
-     "calls",
-     "Base.Go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "csharp/instance-compound-needs-a-variable",
-   "ok": false,
-   "missing": [
-    [
-     "C.OnProperty",
-     "calls",
-     "Vec.operator+"
-    ]
-   ],
-   "unwanted": [
-    [
-     "C.OnProperty",
-     "calls",
-     "Vec.operator+="
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "csharp/extension-operator-when-own-inapplicable",
@@ -19551,14 +19515,8 @@
   },
   {
    "id": "cpp/unscoped-enumerator-bare-name",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "references",
-     "Color.Red"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -19610,26 +19568,14 @@
   },
   {
    "id": "cpp/array-bound-sees-the-outer-name",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "reads",
-     "N"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/enumerator-initializer-names-the-outer-variable",
-   "ok": false,
-   "missing": [
-    [
-     "S.E.kStep",
-     "references",
-     "kStep"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -19658,21 +19604,9 @@
   },
   {
    "id": "cpp/for-init-variable-ends-with-the-loop",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Other.Find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "Repo.Find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "cpp/inner-block-hides-and-ends",
@@ -19682,21 +19616,9 @@
   },
   {
    "id": "cpp/handler-parameter-scope",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.Find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "Other.Find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "cpp/parameter-hides-global",
@@ -19712,39 +19634,15 @@
   },
   {
    "id": "cpp/lambda-parameter-hides-enclosing-local",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.Find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "Other.Find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "cpp/out-of-line-namespace-member-sees-namespace",
-   "ok": false,
-   "missing": [
-    [
-     "V.f",
-     "calls",
-     "V.helper"
-    ]
-   ],
-   "unwanted": [
-    [
-     "V.f",
-     "calls",
-     "a.cc:helper"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "cpp/out-of-class-member-sees-class",
@@ -19766,15 +19664,9 @@
   },
   {
    "id": "cpp/enumerator-initializer-sees-earlier-enumerator",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Level.kHigh",
-     "references",
-     "kLow"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/scoped-enumerator-is-not-bound-outside",
@@ -19790,39 +19682,15 @@
   },
   {
    "id": "cpp/variable-hides-class-in-expressions",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Other.Find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "Repo.Find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "cpp/declaration-after-the-use-is-not-visible",
-   "ok": false,
-   "missing": [
-    [
-     "app.run",
-     "calls",
-     "a.cc:helper"
-    ]
-   ],
-   "unwanted": [
-    [
-     "app.run",
-     "calls",
-     "app.helper"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "cpp/elaborated-specifier-skips-the-hiding-variable",
@@ -19898,32 +19766,14 @@
   },
   {
    "id": "cpp/name-before-scope-operator-ignores-variables",
-   "ok": false,
-   "missing": [
-    [
-     "member",
-     "calls",
-     "Other.Get"
-    ]
-   ],
-   "unwanted": [
-    [
-     "member",
-     "calls",
-     "Cfg.Get"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "cpp/qualified-member-call-through-an-alias",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Base.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -19934,14 +19784,8 @@
   },
   {
    "id": "cpp/qualified-lookup-through-using-directives",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "A.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -19952,32 +19796,15 @@
   },
   {
    "id": "cpp/qualified-lookup-through-mutual-using-directives",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "B.b"
-    ],
-    [
-     "run",
-     "calls",
-     "A.a"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/namespace-alias-looks-for-namespaces-only",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "run.util.twice"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/static-function-is-the-files-own",
@@ -19999,39 +19826,15 @@
   },
   {
    "id": "cpp/if-init-variable-in-else-not-after",
-   "ok": false,
-   "missing": [
-    [
-     "after",
-     "calls",
-     "Other.Find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "after",
-     "calls",
-     "Repo.Find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "cpp/switch-init-variable-scope",
-   "ok": false,
-   "missing": [
-    [
-     "after",
-     "calls",
-     "Other.Find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "after",
-     "calls",
-     "Repo.Find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "cpp/loop-body-is-a-block-scope",
@@ -20081,57 +19884,27 @@
   },
   {
    "id": "cpp/use-before-local-declaration-is-outer",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Other.Find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/declaration-ambiguity-is-a-declaration",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.Find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "Other.Find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "cpp/qualified-member-call-names-the-base",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Base.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/adl-ignores-using-directives",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "other.show"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/default-argument-sees-class",
@@ -20165,21 +19938,9 @@
   },
   {
    "id": "cpp/while-condition-variable-scope",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "B.stop"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "A.stop"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "cpp/nested-class-sees-enclosing-static",
@@ -20195,86 +19956,38 @@
   },
   {
    "id": "cpp/namespace-reopened-in-another-file",
-   "ok": false,
-   "missing": [
-    [
-     "app.run",
-     "calls",
-     "app.helper"
-    ]
-   ],
-   "unwanted": [
-    [
-     "app.run",
-     "calls",
-     "a.cc:helper"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "cpp/nested-namespace-definition",
-   "ok": false,
-   "missing": [
-    [
-     "outer.inner.run",
-     "calls",
-     "outer.base"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/nested-inline-namespace-definition",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "lib.v1.Get"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/inline-namespace-member-seen-unqualified-from-the-namespace-around",
-   "ok": false,
-   "missing": [
-    [
-     "lib.Use",
-     "calls",
-     "lib.v2.Get"
-    ]
-   ],
-   "unwanted": [
-    [
-     "lib.Use",
-     "calls",
-     "a.cc:Get"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "cpp/inline-namespace-members-are-transitive",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "lib.v2.impl.Get"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/inline-namespace-reopened-without-inline",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "lib.v2.More"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -20285,26 +19998,14 @@
   },
   {
    "id": "cpp/namespace-alias-of-alias-and-nested",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "a.b.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/namespace-name-lookup-ignores-other-names",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "util.twice"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -20333,21 +20034,9 @@
   },
   {
    "id": "cpp/using-declaration-ignores-later-overloads",
-   "ok": false,
-   "missing": [
-    [
-     "bar",
-     "calls",
-     "a.cc:A.f@10"
-    ]
-   ],
-   "unwanted": [
-    [
-     "bar",
-     "calls",
-     "a.cc:A.f@2"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "cpp/derived-declaration-hides-the-using-declared-base-member",
@@ -20357,51 +20046,21 @@
   },
   {
    "id": "cpp/using-declaration-of-an-enumerator-in-a-class",
-   "ok": false,
-   "missing": [
-    [
-     "S.Run",
-     "reads",
-     "Button.Up"
-    ]
-   ],
-   "unwanted": [
-    [
-     "S.Run",
-     "reads",
-     "a.cc:Up"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "cpp/using-declaration-in-a-namespace-is-found-by-qualified-name",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "impl.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/block-using-declaration-hides-the-outer-function",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "util.twice"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "a.cc:twice"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "cpp/inherited-constructor-is-selected-by-the-using-declaration",
@@ -20471,14 +20130,8 @@
   },
   {
    "id": "cpp/auto-with-several-declarators",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.Find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -20542,21 +20195,9 @@
   },
   {
    "id": "cpp/friend-defined-in-a-class-is-found-through-its-argument",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "a.cc:peek@7"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "a.cc:peek@1"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "cpp/out-of-line-member-definition-introduces-no-name",
@@ -20637,50 +20278,21 @@
   },
   {
    "id": "cpp/unscoped-enumerator-is-in-the-enclosing-scope",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "reads",
-     "Color.Red"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/scoped-enumerator-by-qualified-name",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "reads",
-     "Light.Red"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/enumerator-of-a-class-member-enum",
-   "ok": false,
-   "missing": [
-    [
-     "A.Run",
-     "reads",
-     "A.State.On"
-    ],
-    [
-     "use",
-     "reads",
-     "A.State.Off"
-    ]
-   ],
-   "unwanted": [
-    [
-     "A.Run",
-     "reads",
-     "a.cc:On"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "cpp/using-enum-declaration",
@@ -20774,14 +20386,8 @@
   },
   {
    "id": "cpp/class-enumerator-is-a-member",
-   "ok": false,
-   "missing": [
-    [
-     "X.f",
-     "reads",
-     "X.Color.Red"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -20918,21 +20524,9 @@
   },
   {
    "id": "cpp/hidden-friend-found-by-adl",
-   "ok": false,
-   "missing": [
-    [
-     "Run",
-     "calls",
-     "X.peek"
-    ]
-   ],
-   "unwanted": [
-    [
-     "Run",
-     "calls",
-     "a.cc:peek"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "cpp/mem-initializer-names-the-member",
@@ -20990,26 +20584,14 @@
   },
   {
    "id": "cpp/rewritten-inequality-is-equality",
-   "ok": false,
-   "missing": [
-    [
-     "Run",
-     "calls",
-     "P.operator=="
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/rewritten-relational-is-spaceship",
-   "ok": false,
-   "missing": [
-    [
-     "Run",
-     "calls",
-     "P.operator<=>"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -21092,14 +20674,8 @@
   },
   {
    "id": "cpp/operator-found-by-adl",
-   "ok": false,
-   "missing": [
-    [
-     "Total",
-     "calls",
-     "shop.operator+"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -21116,38 +20692,20 @@
   },
   {
    "id": "cpp/not-equal-rewritten-to-equal",
-   "ok": false,
-   "missing": [
-    [
-     "Differ",
-     "calls",
-     "Id.operator=="
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/reversed-equality-candidate",
-   "ok": false,
-   "missing": [
-    [
-     "Same",
-     "calls",
-     "Id.operator=="
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/relational-rewritten-to-spaceship",
-   "ok": false,
-   "missing": [
-    [
-     "Older",
-     "calls",
-     "Ver.operator<=>"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -21456,14 +21014,8 @@
   },
   {
    "id": "cpp/cpp-over-hidden-friend-operator-by-adl",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "geo.operator+"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -21515,15 +21067,9 @@
   },
   {
    "id": "cpp/cpp-over-enum-promotes-to-int",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "a.cc:Pick@3"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/cpp-over-address-of-overload-in-cast",
@@ -21610,14 +21156,15 @@
      "type_arg",
      "calls",
      "a.cc:make@2"
-    ],
+    ]
+   ],
+   "unwanted": [
     [
-     "value_arg",
+     "type_arg",
      "calls",
      "a.cc:make@7"
     ]
-   ],
-   "unwanted": []
+   ]
   },
   {
    "id": "cpp/template-id-ignores-non-template-functions",
@@ -21629,7 +21176,13 @@
      "a.cc:pick@6"
     ]
    ],
-   "unwanted": []
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "a.cc:pick@1"
+    ]
+   ]
   },
   {
    "id": "cpp/template-template-argument",
@@ -21719,7 +21272,13 @@
      "a.cc:D.f@10"
     ]
    ],
-   "unwanted": []
+   "unwanted": [
+    [
+     "a.cc:D.f@12",
+     "calls",
+     "a.cc:D.f@12"
+    ]
+   ]
   },
   {
    "id": "cpp/function-parameter-pack-hides-global",
@@ -21741,14 +21300,8 @@
   },
   {
    "id": "cpp/friend-function-template-defined-in-class",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "peek"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -21795,14 +21348,8 @@
   },
   {
    "id": "cpp/cpp-adl-finds-template-id-name",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "ns.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -21819,15 +21366,9 @@
   },
   {
    "id": "cpp/cpp-friend-template-innermost-namespace",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "b.Safe",
-     "references",
-     "Peer"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/partial-ordering-function-templates",
@@ -21971,7 +21512,13 @@
      "a.cc:f@1"
     ]
    ],
-   "unwanted": []
+   "unwanted": [
+    [
+     "run",
+     "calls",
+     "a.cc:f@2"
+    ]
+   ]
   },
   {
    "id": "cpp/template-parameter-hides-namespace-name-out-of-class",
@@ -21999,15 +21546,9 @@
   },
   {
    "id": "cpp/this-pointer-call",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Repo.run",
-     "calls",
-     "Find"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/lambda-in-member-sees-class",
@@ -22047,14 +21588,8 @@
   },
   {
    "id": "cpp/alias-qualified-static",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.Make"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -22077,39 +21612,15 @@
   },
   {
    "id": "cpp/init-capture-hides-outer",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Other.Find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "Repo.Find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "cpp/lambda-parameter-hides-local",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Other.Find"
-    ]
-   ],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "Repo.Find"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "cpp/subscript-operator",
@@ -22154,14 +21665,8 @@
   },
   {
    "id": "cpp/qualified-member-call",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Base.Get"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -22196,14 +21701,8 @@
   },
   {
    "id": "cpp/dynamic-cast-result",
-   "ok": false,
-   "missing": [
-    [
-     "go",
-     "calls",
-     "Derived.Run"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -22214,26 +21713,14 @@
   },
   {
    "id": "cpp/static-cast-result",
-   "ok": false,
-   "missing": [
-    [
-     "go",
-     "calls",
-     "Derived.Run"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/reinterpret-cast-result",
-   "ok": false,
-   "missing": [
-    [
-     "go",
-     "calls",
-     "Derived.Run"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -22244,27 +21731,15 @@
   },
   {
    "id": "cpp/cpp-adl-finds-argument-namespace-function",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "touch"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/const-cast-type",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "shop.Mut",
-     "references",
-     "Item"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/unary-operator-call",
@@ -22362,15 +21837,9 @@
   },
   {
    "id": "cpp/sizeof-type-id",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "shop.Width",
-     "references",
-     "Item"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/class-operator-new",
@@ -22422,15 +21891,9 @@
   },
   {
    "id": "cpp/c-style-cast-type",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "shop.Peek",
-     "references",
-     "Item"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/conversion-function-call",
@@ -22452,14 +21915,8 @@
   },
   {
    "id": "cpp/inequality-rewritten-to-equality",
-   "ok": false,
-   "missing": [
-    [
-     "Differ",
-     "calls",
-     "Id.operator=="
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -22524,26 +21981,14 @@
   },
   {
    "id": "cpp/lambda-implicit-this-member",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Repo.Run",
-     "calls",
-     "Find"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/cpp-eq-reversed-candidate",
-   "ok": false,
-   "missing": [
-    [
-     "check",
-     "calls",
-     "Feet.operator=="
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -22577,14 +22022,8 @@
   },
   {
    "id": "cpp/cpp-operator-plus-found-by-adl",
-   "ok": false,
-   "missing": [
-    [
-     "add",
-     "calls",
-     "geo.operator+"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -25208,14 +24647,8 @@
   },
   {
    "id": "c/block-scope-extern",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "reads",
-     "state.c:counter"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -25250,14 +24683,8 @@
   },
   {
    "id": "c/tag-and-typedef",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "reads",
-     "other.b"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -25376,19 +24803,8 @@
   },
   {
    "id": "c/generic-selection-names-are-uses",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "indirect_call",
-     "f_int"
-    ],
-    [
-     "run",
-     "indirect_call",
-     "f_other"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -25405,19 +24821,8 @@
   },
   {
    "id": "c/member-of-call-result",
-   "ok": false,
-   "missing": [
-    [
-     "via_ptr",
-     "reads",
-     "node.value"
-    ],
-    [
-     "via_val",
-     "reads",
-     "node.value"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -25512,14 +24917,8 @@
   },
   {
    "id": "c/initializer-names-function",
-   "ok": false,
-   "missing": [
-    [
-     "fp",
-     "indirect_call",
-     "helper"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -25542,21 +24941,9 @@
   },
   {
    "id": "c/typedef-and-tag-of-one-name",
-   "ok": false,
-   "missing": [
-    [
-     "via_typedef",
-     "reads",
-     "other.n"
-    ]
-   ],
-   "unwanted": [
-    [
-     "via_typedef",
-     "reads",
-     "item.n"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "c/block-tag-beside-object",

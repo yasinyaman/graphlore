@@ -25,8 +25,19 @@ pub const CACHE_DIR: &str = "cache";
 /// byte range, which an update resolved without before; 3 keeps each file's
 /// shadowed names and the hash of its facts; 13 reads Java's arguments anew
 /// (lambdas, typed literals, written result and array types); 20 keeps
-/// Kotlin's class headers.
-pub const FORMAT: u32 = 25;
+/// Kotlin's class headers; 26 marks C++ friend functions defined in a class;
+/// 27 distinguishes C++ enumerators and scoped enumerations; 28 preserves
+/// C++ member-qualified call paths; 29 reads nested namespace alias paths;
+/// 30 gives C++ named casts their target type; 31 gives C++ lambda
+/// parameters and init-captures their own locals; 32 gives C++ statement
+/// initializers and handler parameters their own local scopes; 33 starts C
+/// and C++ state hiding at each declarator's locus; 34 reads C++ `T(x);` as a
+/// parenthesized declaration; 35 types C++ address-of initializers; 36
+/// normalizes C++ nested-namespace qualnames; 37 keeps C++ using-directives;
+/// 38 reads nested inline namespaces; 39 keeps namespace-body C++
+/// using-declarations; 40 keeps global and block C++ using-declarations; 41
+/// keeps class-body C++ using-declarations.
+pub const FORMAT: u32 = 41;
 pub const CACHE_FILE: &str = "graphlore-native.bin";
 /// A file modified this close to the cache being written may have changed
 /// again within the same timestamp: its content hash decides.
