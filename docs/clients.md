@@ -120,7 +120,7 @@ graphlore's tools loaded from the start instead, set `"alwaysLoad": true` in
 the server's entry of `.mcp.json` (all of a server's tools load then, and
 startup waits up to 5 seconds for them), or turn deferral off for every server
 with `ENABLE_TOOL_SEARCH=false`. The 12 `lean` tools' definitions are about
-17,000 characters (~5k tokens), the 33 of `full` about 50,000.
+17,000 characters (~5k tokens), the 33 of `full` about 49,000 (~14k).
 Source: [code.claude.com/docs/en/mcp](https://code.claude.com/docs/en/mcp).
 
 **Hooks.** An agent asked to find a name often greps for it, then reads file

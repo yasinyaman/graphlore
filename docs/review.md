@@ -38,8 +38,8 @@ graphlore review --base HEAD~3 --format json --output review.json
   - `layer`: a rule of `.graphlore-layers.json` broken on a changed line (see
     `graphlore_layers` in the [tool reference](tools.md));
   - `untested`: a changed definition that no test reaches, directly or through
-    one caller. This one is a heuristic: a call through an object or a callback
-    is not in the graph.
+    one caller. This one is a heuristic: a call through an object the engine
+    cannot type, or through a callback, can be missing from the graph.
 - Exit codes: 0 clean, 1 a `--fail-on` gate failed, 2 no review could be made
   (not a repository, an unknown ref, a shallow clone without the base commit,
   another commit checked out).

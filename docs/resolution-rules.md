@@ -160,8 +160,8 @@ type: patterns, operators, `Deref`, aliases; with 0.5.82 the engine alone
 holds all 296 Rust cases). Python holds 52 of 52 with
 scip-python, C 17 of 17 and C++ 46 of 46 with scip-clang, PHP 37 of 37 with
 scip-php, Scala 37 of 37 and Kotlin 55 of 55 through SemanticDB and
-scip-java — 1382 of the 1443 cases the thirteen languages had then (1454
-now). Ruby's `module-method-is-no-bare-call` held only there at the time;
+scip-java — 1382 of the 1443 cases the thirteen languages had then (the
+list has 3575 now). Ruby's `module-method-is-no-bare-call` held only there at the time;
 since engine 0.5.81 a bare Ruby call never guesses a module's method, and the
 engine holds it alone.
 Nine of the Java cases came from what scip-java contradicted on gson

@@ -39,7 +39,7 @@ It works with any MCP client. Setup for Claude Code and Claude Desktop is below.
 
 **See it on a sample application.** [`examples/storefront`](https://github.com/yasinyaman/graphlore/blob/master/examples/storefront/README.md)
 is a small shop in Python, TypeScript and Go whose three programs meet only in
-an HTTP API, a database table and an environment variable.
+an HTTP API, a database table, an environment variable and an event bus.
 [Its tour](https://github.com/yasinyaman/graphlore/blob/master/examples/storefront/TOUR.md) is graphlore's answers about it,
 each a real tool reply: a change in Python followed through an HTTP route into
 TypeScript, a table one program writes and another reads, and a pull request
@@ -145,10 +145,11 @@ its impact (`I`), its tests (`T`) or a path to another node (`P`), worked out in
 the page as `graphlore_impact`, `graphlore_tests_for` and `graphlore_path` work
 them out. `/` finds anything, the address bar keeps the view so a link opens it
 again, and every view has a button that copies the matching tool call for the
-assistant. The same page opens any graph.json, graphlore's or Graphify's, without
+assistant. The same page opens any graph.json graphlore built, without
 graphlore installed: [the viewer on GitHub Pages](https://yasinyaman.github.io/graphlore/viewer/)
 reads the file you drop in your browser and uploads nothing
-([demo](https://yasinyaman.github.io/graphlore/viewer/demo.html)).
+([demo](https://yasinyaman.github.io/graphlore/viewer/demo.html): the sample
+application's graph, with what graphlore finds in it).
 
 ## Tools
 
@@ -225,14 +226,17 @@ duplicated code).
 
 ### How is it different from Graphify's own MCP server?
 
-graphlore builds its own graph (its native engine, in Rust): it does not need
-[Graphify](https://github.com/Graphify-Labs/graphify) installed, and it does
-not read a graph Graphify built. Graphify's embedded server has graph
-navigation, token-budgeted subgraphs, an HTTP transport and multi-project
-serving, which graphlore lacks. graphlore adds the span engine and what it
-makes possible: semantic `locate` joined to the enclosing symbol, source
-hydration (`fetch`, `skeleton`), route and package-API extraction, and
-cosmetic-vs-structural freshness. Prefer one server per project.
+graphlore began as an MCP server over the graph the
+[Graphify](https://github.com/Graphify-Labs/graphify) CLI wrote. Since 0.9.0 it
+builds its own graph with its native engine, in Rust: it does not need Graphify
+installed, and since 0.10.0 it does not read a graph Graphify built. The two
+are separate projects now, each with its own graph and its own MCP server.
+What graphlore's graph carries that its tools are built on: every definition's
+real span (so `locate`, `fetch` and `skeleton` hand back the right lines),
+edges that say whether the source states them or graphlore inferred them,
+shared state and HTTP routes joined across languages, and a freshness check
+that tells a cosmetic edit from a structural one. Prefer one server per
+project.
 → [How graphlore works](https://github.com/yasinyaman/graphlore/blob/master/docs/concepts.md)
 
 ### Does it replace grep?
@@ -277,16 +281,17 @@ table linked below also lists what it cannot constrain.
 
 The native engine builds the graph for Python, JavaScript, TypeScript/TSX, Go,
 Java, Kotlin, Scala, C#, Rust, Swift, C, C++, Ruby and PHP, and gives their
-spans from its compiled-in grammars. Without the engine, Python works through
-the standard library and the other languages tree-sitter covers need the
-`[treesitter]` extra; without either, non-Python files fall back to
-nearest-line matching. Package-API extraction reads all of
-these; route extraction reads Python, JS/TS, Go, Java, Kotlin, C#, Rust, Ruby
-and PHP frameworks
-([tool reference](https://github.com/yasinyaman/graphlore/blob/master/docs/tools.md)),
-and both say which files they did not read.
+spans from its compiled-in grammars; the engine is installed with graphlore
+(prebuilt wheels for Linux, macOS and Windows), so no extra is needed for any
+of them. Package-API extraction reads all 14. Route extraction reads web
+frameworks in all 14 as well: FastAPI, Flask and Django, Express and NestJS,
+Gin and chi, Spring, ASP.NET, axum, actix-web and Rocket, Rails, Laravel,
+Vapor, http4s and cask, Crow, Drogon and cpp-httplib, CivetWeb and Mongoose
+among them
+([tool reference](https://github.com/yasinyaman/graphlore/blob/master/docs/tools.md)).
+Both say which files they did not read.
 [What was measured in each language](https://github.com/yasinyaman/graphlore/blob/master/docs/benchmark-polyglot.md),
-on 31 real repositories.
+on 45 real repositories.
 
 ### Does graphlore_locate need semble or an embedding model?
 
@@ -337,8 +342,14 @@ own. The old `GRAPHIFY_*` environment variables are no longer read.
   adds no external sources (papers, tweets) to the graph.
 - `graphlore review` reports on a change; it does not read or answer review
   threads.
-- Calls through an object, a callback or dynamic dispatch are not in the graph,
-  so an empty answer means "no edge was indexed", not "nothing calls this".
+- The edges come from name and scope rules applied to the source, not from a
+  type checker: a call through an object the engine cannot type, a callback or
+  dynamic dispatch can be missing, so an empty answer means "no edge was
+  indexed", not "nothing calls this". A project with a
+  [SCIP index](https://github.com/yasinyaman/graphlore/blob/master/docs/concepts.md#a-compilers-answer-scip-indexes)
+  (`index.scip`, from `scip-python`, `scip-typescript`, `rust-analyzer scip`
+  and others) gets the compiler's answer on top: edges confirmed, added or
+  contradicted, implementations, signatures and package versions.
 
 ## Documentation
 
@@ -351,7 +362,7 @@ own. The old `GRAPHIFY_*` environment variables are no longer read.
 - [Workspaces](https://github.com/yasinyaman/graphlore/blob/master/docs/workspace.md): several repositories built and read as one graph
 - [Benchmark](https://github.com/yasinyaman/graphlore/blob/master/docs/benchmark.md): method, cross-language results, caveats
 - [Comparison](https://github.com/yasinyaman/graphlore/blob/master/docs/comparison.md): graphlore beside language servers, code search and other code-graph MCP servers, with sources
-- [Native engine](https://github.com/yasinyaman/graphlore/blob/master/docs/native-engine.md): graphlore's own extractor in Rust, compared with graphify on 31 repositories, and the roadmap
+- [Native engine](https://github.com/yasinyaman/graphlore/blob/master/docs/native-engine.md): graphlore's own extractor in Rust: what it reads and resolves in 14 languages, how it is checked against the compilers, and the roadmap
 - [Changelog](https://github.com/yasinyaman/graphlore/blob/master/CHANGELOG.md) · [Contributing](https://github.com/yasinyaman/graphlore/blob/master/CONTRIBUTING.md) · [Guidance for coding agents](https://github.com/yasinyaman/graphlore/blob/master/AGENTS.md)
 
 ## Development

@@ -88,8 +88,8 @@ tools for the same verbs — Graphify's `query` / node lookup / `neighbors` /
 `communities` / god nodes / shortest path against graphlore's `query`,
 `node_details`, `neighbors`, `communities`, `god_nodes` and `path`. Prefer one
 server per project. If you need both (Graphify's PR triage, its multi-project
-serving), keep graphlore on `lean`, which leaves out its `query` / `path` /
-`explain` passthroughs, and tell the model which server answers what.
+serving), keep graphlore on `lean`, which leaves out its own `query`, `path`
+and `explain`, and tell the model which server answers what.
 
 ## How large a reply gets
 
@@ -216,15 +216,13 @@ has a node per file, per definition (with its `start..end` span, `kind` and
 heading (Sphinx `.txt` sources included), with a `documents` edge from a heading
 to the definition a name of code under it means; containment; and the imports (with when each runs), calls, bases and
 type references it resolves from the source, each `EXTRACTED` or, when found
-by name alone, `INFERRED`. It is written in graphify's id and label conventions,
-so every tool reads it. It also has shared state: variables, fields and
+by name alone, `INFERRED`. It also has shared state: variables, fields and
 constants, and environment variables, files, tables, events and cache keys,
 linked by `reads` / `writes` to the definitions that touch them
 ([native-engine.md](native-engine.md#shared-state-and-resources)). Its communities are its own (Leiden on edges weighted
 by kind, confidence and directory, see
-[native-engine.md](native-engine.md#communities)), not graphify's, and stay put
-across rebuilds, so names saved for them stay attached; every native build says
-so.
+[native-engine.md](native-engine.md#communities)) and stay put across
+rebuilds, so names saved for them stay attached; every build says so.
 
 It is a dependency of graphlore, prebuilt for Linux (glibc and musl, x86-64
 and ARM), macOS and Windows, so `pip install graphlore` installs it; no Rust
@@ -247,9 +245,14 @@ it); the graph is the one a full build writes, and the nodes of deleted files
 go, `cluster_only` detects the communities of the graph
 on disk again, `code_only` skips the document headings, and every build writes
 `graph.html` beside graph.json. The build runs in a child process bounded by
-`GRAPHLORE_TIMEOUT`. `benchmarks/compare_engines.py REPO` compares its graph of
-a repository with graphify's, per language; [native-engine.md](native-engine.md)
-has the results on 31 repositories and the roadmap.
+`GRAPHLORE_TIMEOUT`.
+
+How far its name resolution goes is written down rule by rule:
+[resolution-rules.md](resolution-rules.md) lists each language's rules with
+whether the engine follows them (3,166 of 3,575 cases hold),
+[open-cases.md](open-cases.md) the ones that do not, and
+[native-engine.md](native-engine.md) what it extracts, how its edges are
+checked against the compilers, and the roadmap.
 
 ## Environment variables
 
