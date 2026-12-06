@@ -18,8 +18,7 @@ GRAPHLORE_PROJECT_DIR=~/work python -m graphlore
     └── common/ (a git checkout)
 ```
 
-The native engine builds it (a graph graphify wrote before 0.9.0 knows nothing
-of repositories inside a folder).
+The native engine builds it.
 
 ## Which folders are repositories
 

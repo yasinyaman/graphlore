@@ -2,9 +2,15 @@ name: Viewer on Pages
 
 # Publishes graphlore's graph viewer (src/graphlore/viewer.html) to GitHub Pages:
 # viewer/ is the bare page, which opens any graph.json the visitor picks, and
-# viewer/demo.html the same page with the polyglot fixture's graph in it. The
-# page reads the file in the browser and its Content Security Policy forbids
-# every request, so nothing a visitor opens leaves their machine.
+# viewer/demo.html the graph.html of the sample application
+# (examples/storefront), built here by graphlore_build: the native engine's
+# graph of it, with what the analysis tools find in it. The page reads the file
+# in the browser and its Content Security Policy forbids every request, so
+# nothing a visitor opens leaves their machine.
+# The engine is the one `pip install` brings from PyPI, so pyproject.toml is a
+# path too: a release, or a raised graphlore-engine pin, publishes the demo
+# again. (No `release` trigger: a tag is a ref the github-pages environment
+# does not deploy from by default.)
 # One-time setup: Settings -> Pages -> Source: GitHub Actions.
 on:
   push:
@@ -12,6 +18,8 @@ on:
     paths:
       - "src/graphlore/viewer.html"
       - "src/graphlore/viz.py"
+      - "examples/storefront/**"
+      - "pyproject.toml"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -35,13 +43,19 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e .
           python - <<'EOF'
-          import json, pathlib, shutil
-          from graphlore import viz
+          import os, pathlib, shutil, sys
+          project = pathlib.Path("examples/storefront").resolve()
+          os.environ["GRAPHLORE_PROJECT_DIR"] = str(project)
+          from graphlore import server, viz
           site = pathlib.Path("site/viewer")
           site.mkdir(parents=True)
           shutil.copy(viz.TEMPLATE, site / "index.html")
-          graph = json.loads(pathlib.Path("tests/fixtures/polyglot/graph.json").read_text())
-          (site / "demo.html").write_text(viz.render(graph, "polyglot demo — graphlore"))
+          # Built in place, so the page links each node to its lines on GitHub.
+          print(server.graphlore_build(path="."))
+          page = project / "graphlore-out" / "graph.html"
+          if not page.is_file():
+              sys.exit("the build wrote no graph.html")
+          shutil.copy(page, site / "demo.html")
           pathlib.Path("site/index.html").write_text(
               '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=viewer/">'
               '<title>graphlore</title><a href="viewer/">graphlore graph viewer</a>\n')

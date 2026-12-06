@@ -17,6 +17,9 @@ a real tool reply with what it cost.
 
 ![A node's neighbourhood in graph.html](graph.png)
 
+The application's `graph.html` is online, to click through without installing
+anything: [the demo on GitHub Pages](https://yasinyaman.github.io/graphlore/viewer/demo.html).
+
 ## Run the tour
 
 ```bash

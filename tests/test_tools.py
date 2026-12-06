@@ -8414,7 +8414,9 @@ def test_instructions_and_prompts_name_only_active_tools(monkeypatch):
 def test_review_prompt_on_a_trimmed_surface_points_to_full(monkeypatch):
     monkeypatch.setattr(server, "_registered_tool_names", lambda: set(server.LEAN_TOOLS))
     assert "GRAPHLORE_TOOLSET=full" in server.review()
-    assert "graphlore_search" in server.trace_bug("x")
+    # locate first: what the instructions and the skill say for a symptom in words
+    assert "graphlore_locate" in server.trace_bug("x")
+    assert "graphlore_search" not in server.trace_bug("x")
 
 
 def test_apply_toolset_lean_rewrites_the_instructions(monkeypatch):

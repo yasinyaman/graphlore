@@ -59,7 +59,8 @@ builds:
 `graphlore_freshness`'s cosmetic-vs-structural check is right in all six (a
 trailing comment is cosmetic, a renamed definition structural).
 
-Measured 2026-12-04 with graphlore 0.9.0, graphlore-engine 0.5.82 and
+Measured 2026-12-04 with graphlore 0.9.0, graphlore-engine 0.5.82 (the
+development version released as 0.5.83) and
 tree-sitter-language-pack 1.25.2 on Python 3.13, with the search a default
 install has (the built-in index's BM25 tier, no `[embed]` extra, the engine's
 kernel): its chunks are the span engine's definitions, which is why most hits
@@ -118,7 +119,7 @@ an update resolved every file: 67 s for each of the updates above, and the
 full build took 118 s and 5.0 GB; recording what each file reads costs the
 full build about a tenth of its time and 0.6 GB.
 
-With `vendor/` read, as before this release (18,946 files, 508,099 nodes,
+With `vendor/` read, as before 0.9.0 (18,946 files, 508,099 nodes,
 2.44 million edges, a 1.1 GB `graph.json`):
 
 | | full build | peak memory |
@@ -238,10 +239,10 @@ warm index, then the median over repositories. 4 CPU cores, no GPU, measured
   is the span engine's tree-sitter walk, which later tools reuse. The index is
   then kept and refreshed per file, so this is paid once per session. These
   index times were measured before the span walk was made 3–5× faster
-  (CHANGELOG, Unreleased); the built-in index builds faster now than this table
+  (CHANGELOG, 0.7.0); the built-in index builds faster now than this table
   says, and its rankings are unchanged, since the spans are the same.
 - The graph overlay (docstrings, call-neighbour names) is not measured here: the
-  benchmark repositories have no Graphify graph.
+  benchmark repositories had no graph built for them.
 
 Per language, NDCG@10 (BM25 / hybrid / semble):
 
