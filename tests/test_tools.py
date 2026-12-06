@@ -8091,6 +8091,9 @@ def test_listing_tools_report_totals(project):
     assert data["truncated"] is False
     data = json.loads(server.graphlore_god_nodes(top_n=1, as_json=True))
     assert data["total"] == 5 and data["truncated"] is True
+    # (a count below one is refused, never a slice from the end of the list)
+    data = json.loads(server.graphlore_god_nodes(top_n=-3, as_json=True))
+    assert data["code"] == "bad_argument" and "items" not in data
     data = json.loads(server.graphlore_surprises(limit=5, as_json=True))
     assert data["total"] == 1 and data["truncated"] is False
 

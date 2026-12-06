@@ -403,6 +403,15 @@ All notable changes to this project are documented here. The format is based on
   type.
 
 ### Fixed
+- **`graphlore_god_nodes` refuses a `top_n` below 1** (`code: bad_argument`).
+  Since the rankings were joined into one order, `top_n=-3` listed every node
+  but the last three: a reply of up to 205 KB on the audit repositories.
+- **A C++ constructor with a lock annotation before its mem-initializers is
+  one definition** (`explicit MutexLock(Mutex* mu) EXCLUSIVE_LOCK_FUNCTION(mu)
+  : mu_(mu) { … }`): the macro is blanked as it is before `;` or `{`, in the
+  native engine and in `spans.py` alike. It was read as a one-line
+  declaration and a function named after the macro, so `graphlore_fetch`
+  returned the constructor's first line only.
 - **C++ constructors and overloads follow the language's rules** (native
   engine 0.5.83; 24 more conformance cases, 3166 of 3575 hold). A
   mem-initializer writes the member and calls its class's constructor (a base
@@ -445,6 +454,153 @@ All notable changes to this project are documented here. The format is based on
 - **A C# name converted or declared is no method group.** `(Parsed<T>)result`
   and the name a `var` declares wrote a `uses` edge to the type of the value;
   a method-group reference is kept only where it names a method.
+- **An `UPDATE` or `REPLACE` at the very start of a string is read as SQL**
+  (native engine 0.5.83). The reader took a literal's prefix letters off
+  (`f"…"`, `rb'…'`) and went on past the quote, so a statement that begins with
+  one of `r f b u` lost its first letter: `"UPDATE orders SET status = ?"` and
+  `"REPLACE INTO orders …"` were no statement, and their function had no
+  `writes` edge to the table. `INSERT`, `SELECT` and `DELETE` were read, and so
+  was an `UPDATE` after a space or a newline. Letters are now a prefix only
+  before the opening quote. A project that updates its tables gains those
+  `writes` edges, and with them the coupling pairs and `couples_with` edges of
+  the writers: on Django's sources 4 edges and 2 tables (`schema_node`,
+  `sqlite_sequence`), on goose, datasette and sqlite-utils 2, 2 and 1, every
+  one a real `UPDATE`. The engine's version keys the facts cache, so the first
+  `update=True` after the upgrade reads every file again.
+- **`graphlore_package_apis`: a JavaScript / TypeScript workspace's own
+  packages are first-party.** The tool had no rule for JS / TS, so a package of
+  the repository imported by its published name was listed as external: in
+  zod's repository `zod` was the first row, 176 of the 235 importing files
+  being under `packages/zod/` itself. The `name` of each `package.json` at or
+  above a JS / TS file of the graph (the root's and each workspace package's)
+  is now the project's own: an import of that name, of a subpath (`zod/v4/core`)
+  or of a scoped name (`@scope/name/sub`) goes to `first_party_skipped`. It
+  counts from any package of the workspace, not only from the package itself,
+  whatever the dependency is written with (`workspace:*`, a version range): it
+  is the project's code either way. One exception keeps a real dependency
+  listed: where the nearest `package.json` that lists the name fetches it from
+  elsewhere (`"zod": "npm:zod@3"`, a tarball's URL, a git host), the import is
+  that package for the files under it; a dependency under another name
+  (`zod3: npm:zod@~3.24.0`) was never affected. A manifest under
+  `node_modules`, the output directory or a vendored directory is not read,
+  and a package with no JS / TS file in the graph is not seen. On zod: `zod`
+  and `@zod/mini` are skipped, `vitest` is the first row, `zod3`, `zod4` and
+  `zod443` are listed as before, and the reply at `limit=1` (47 KB of `zod`'s
+  own names) is 1 KB.
+  `package=` with a first-party name says so (`code: "first_party"`) instead
+  of "No external package". A JS / TS file no longer takes a Python module of
+  the project (a root `utils.py`) as its own `utils`.
+- **`graphlore_package_apis` without `package=` fits the 35,000-character
+  reply limit.** A row listed its `symbols` and `qualified_paths` whole,
+  whatever `limit` said: 47 KB for `limit=1` in zod's own repository, where
+  235 files import `zod` by name (44 KB of it the one row's qualified paths),
+  and nothing said a list was long. The reply is now measured as the
+  `package=` form is and each row's lists are cut until it fits, the paths
+  first, keeping the ones most files use: a cut row carries
+  `symbols_left_out` and `qualified_paths_left_out`, the reply `packages_cut`,
+  `truncated` and a `hint` (pass `package=` for one, or narrow with `scope=`).
+  A larger `limit` is a larger budget, and a reply that already fit is
+  unchanged. The polyglot audit raised it as `REPLY-TOO-LARGE`.
+- **`graphlore review --fail-on cycle` no longer passes a loop closed inside a
+  group that was already cyclic.** A cycle group is a strongly connected
+  component, and the review asked only whether an import of the one loop it
+  names was on a changed line: when the change made the group larger or added
+  a second loop to it, that loop was usually the old one, the report said
+  "already there" and the gate did not fire. A group is now `introduced` when
+  the change wrote an import that lies on one of its loops: an import between
+  two of its files, of a kind its tier counts (module-level for `runtime`),
+  with every such import from the one file to the other on a changed line.
+  The loop shown goes through that import, and the report says where it is
+  written (`sites` in the JSON). An import inside a function or under
+  `if TYPE_CHECKING:` on a changed line no longer marks a runtime group
+  (it did, when it sat on the named loop), nor does a second import of a file
+  the importer already imports on an unchanged line; an import that closes a
+  runtime loop marks the runtime group, not the deferred group around it.
+- **A call the project's method cannot take, in a class with a library
+  base, is the library's** (native engine; Java, Kotlin, C#): where the one
+  method of the name has another number of parameters than the call writes
+  arguments and the class (or a base of it) extends a type the project does
+  not define, no edge is written. quarkus-realworld's `count("upper(slug)",
+  slug)` beside its own `count(List, List, List)` is Panache's
+  `count(String, Object...)`.
+- **`benchmarks/oracle_typescript.py` / `oracle_scip.py` leave a read made
+  through an accessor call unjudged**: Lombok's `getSlug()` writes a `reads`
+  of the field, but the name written is the generated getter's, which no
+  source defines; those 41 rows were counted wrong. quarkus-realworld's
+  precision reads 99.0%.
+- **`graphlore_package_apis` reads a Rust file with its crate's default
+  features on**, as a build does. A Rust file's imports under
+  `#[cfg(feature = "…")]` counted as absent even when the crate's `default`
+  turns the feature on (`use serde_json::Value` under ureq's `json`). The
+  engine's Python API takes the features (`file_facts` / `api_uses`
+  `features=`, and `default_features(cargo_toml)`), and `apis.py` reads them
+  from the nearest `Cargo.toml` with a `[package]`, cached on its
+  modification time; an engine older than this one reads every feature as
+  off, as before. `benchmarks/positions.py` reads Rust files the same way.
+- **A Java overload taken by a variable's primitive type** (native engine).
+  A parameter written `long` or `boolean` has no type path, so a variable
+  passed for it fit every primitive overload alike and each became an
+  `INFERRED` guess (gson's `JsonWriter.value`). Java has no user-defined
+  conversions, so a variable's argument is read against the written type
+  too, by the phases of JLS 15.12.2: its own type, then the nearest widening
+  (`int` to `long` before `float` and `double`), then boxing; a boxed
+  `Integer` is a `Number`. A JDK method of one result type called on a value
+  the project does not type gives its argument that type (`isPresent` a
+  boolean, `length` an int), and `BigDecimal` / `BigInteger` / the atomic
+  numbers are `Number`s. scip-java on gson: 44 fewer wrong edges.
+- **An annotated definition's line is the one it is written on** (native
+  engine and `spans.py`). In Java, Kotlin, Scala, C#, PHP and Swift the
+  grammar puts `@Entity` / `[Serializable]` / `#[Attr]` inside the
+  definition's node, so `source_location` and every `file:line` named the
+  first annotation, where Python's decorated `def` names its own line. The
+  definition line is now past them (`region_start` still starts at the first
+  annotation). A SCIP index names the class's own line, so a class with four
+  annotations or more (Lombok, JPA, Spring) now meets its node:
+  scip-java on quarkus-realworld, precision 82.6% -> 93.4%.
+- **A C# argument converts to `object` again** (native engine). A rule of the
+  unreleased C# work ruled out an overload whose parameter is `object` (or a
+  type parameter) for an argument typed `string` or `int`, so `p.M(s, 1)` went
+  to the three-parameter `M(string, object, int)` and restsharp's
+  `new BodyParameter(body, contentType)` called no constructor. A reference
+  conversion or boxing to `object` is applicable (C# §10.2.8–9); the
+  conformance cases `overload-reference-conversion-to-object` and
+  `constructor-reference-conversion-to-object` hold it.
+- **Rust graphs no longer regress against the published engine 0.5.81**
+  (native engine 0.5.82). On ripgrep, read against
+  rust-analyzer's SCIP index, precision is back to 99.7% (it had fallen to
+  96.6%) and recall is 87.3% (73.4%; the published wheel gives 85.9%); on
+  ureq recall outside `#[cfg(feature = "…")]` code is level with the wheel.
+  A crate that writes `edition.workspace = true` takes the workspace's
+  edition instead of being read as edition 2015 (which turned `use globset::Glob`
+  into a crate-relative path and sent the name to a namesake in another
+  crate); an edition 2015 `use b::X` whose `b` the crate root lacks is the
+  crate b; `use super::*` and `use super::Thing` in `mod tests` see the
+  parent's items again, private ones included; an enum variant has its
+  enum's visibility; each inline module keeps its own `use` of a name the
+  file also imports; a method of an inherent `impl T` below an
+  `impl Trait for T` is no trait method; a private item is visible in the
+  descendant modules of other files; a trait brought by a glob, a prelude
+  trait (`From`, `Clone`, `Iterator`, …) and the trait of a `dyn Trait` or a
+  bound count as in scope; `dyn Fn(&A) -> B + Send` keeps its types; a module
+  path's names are modules before a function of the name (`use
+  crate::agent::Agent` beside `pub fn agent()`). An import's position is now
+  kept in the facts cache (cache format 12), so an update scopes imports as a
+  full build does. Eleven Rust conformance cases hold the rules.
+- **A SCIP document of a dotfile keeps its dot.** `.prettierrc.js` was read as
+  `prettierrc.js`, a file the project does not have, so its uses were never
+  checked against the source.
+- **A SCIP member is not a namesake outside its type.** A symbol of a type's
+  member with no node of its own (Go's embedded field `util.Base` of `Svc`)
+  was matched to a definition of the name a few lines away (`var Base`), and
+  its uses became edges to that. A node off the symbol's line is the member
+  only when the type holds it.
+- **The server's instructions and tool descriptions no longer promise
+  read-time call resolution.** They said the node-centric tools also read
+  `mod.func()` calls resolved from the source; since that went, they read the
+  graph's edges plus what a SCIP index confirms or adds. The instructions,
+  the descriptions of `graphlore_neighbors` and `graphlore_tests_for`, the
+  skill and the documents (README, concepts, configuration, tools, review)
+  say so, and none still says a graph graphify wrote is read.
 
 ### Changed
 - **`graph.html` is rebuilt as a workbench that shows every whole-graph answer
@@ -832,155 +988,6 @@ All notable changes to this project are documented here. The format is based on
 - **Native route queries no longer scan source candidates.** On a native graph,
   `graphlore_routes` reads only the graph's route nodes and does not walk the
   project for legacy route-only files.
-
-### Fixed
-- **An `UPDATE` or `REPLACE` at the very start of a string is read as SQL**
-  (native engine 0.5.83). The reader took a literal's prefix letters off
-  (`f"…"`, `rb'…'`) and went on past the quote, so a statement that begins with
-  one of `r f b u` lost its first letter: `"UPDATE orders SET status = ?"` and
-  `"REPLACE INTO orders …"` were no statement, and their function had no
-  `writes` edge to the table. `INSERT`, `SELECT` and `DELETE` were read, and so
-  was an `UPDATE` after a space or a newline. Letters are now a prefix only
-  before the opening quote. A project that updates its tables gains those
-  `writes` edges, and with them the coupling pairs and `couples_with` edges of
-  the writers: on Django's sources 4 edges and 2 tables (`schema_node`,
-  `sqlite_sequence`), on goose, datasette and sqlite-utils 2, 2 and 1, every
-  one a real `UPDATE`. The engine's version keys the facts cache, so the first
-  `update=True` after the upgrade reads every file again.
-- **`graphlore_package_apis`: a JavaScript / TypeScript workspace's own
-  packages are first-party.** The tool had no rule for JS / TS, so a package of
-  the repository imported by its published name was listed as external: in
-  zod's repository `zod` was the first row, 176 of the 235 importing files
-  being under `packages/zod/` itself. The `name` of each `package.json` at or
-  above a JS / TS file of the graph (the root's and each workspace package's)
-  is now the project's own: an import of that name, of a subpath (`zod/v4/core`)
-  or of a scoped name (`@scope/name/sub`) goes to `first_party_skipped`. It
-  counts from any package of the workspace, not only from the package itself,
-  whatever the dependency is written with (`workspace:*`, a version range): it
-  is the project's code either way. One exception keeps a real dependency
-  listed: where the nearest `package.json` that lists the name fetches it from
-  elsewhere (`"zod": "npm:zod@3"`, a tarball's URL, a git host), the import is
-  that package for the files under it; a dependency under another name
-  (`zod3: npm:zod@~3.24.0`) was never affected. A manifest under
-  `node_modules`, the output directory or a vendored directory is not read,
-  and a package with no JS / TS file in the graph is not seen. On zod: `zod`
-  and `@zod/mini` are skipped, `vitest` is the first row, `zod3`, `zod4` and
-  `zod443` are listed as before, and the reply at `limit=1` (47 KB of `zod`'s
-  own names) is 1 KB.
-  `package=` with a first-party name says so (`code: "first_party"`) instead
-  of "No external package". A JS / TS file no longer takes a Python module of
-  the project (a root `utils.py`) as its own `utils`.
-- **`graphlore_package_apis` without `package=` fits the 35,000-character
-  reply limit.** A row listed its `symbols` and `qualified_paths` whole,
-  whatever `limit` said: 47 KB for `limit=1` in zod's own repository, where
-  235 files import `zod` by name (44 KB of it the one row's qualified paths),
-  and nothing said a list was long. The reply is now measured as the
-  `package=` form is and each row's lists are cut until it fits, the paths
-  first, keeping the ones most files use: a cut row carries
-  `symbols_left_out` and `qualified_paths_left_out`, the reply `packages_cut`,
-  `truncated` and a `hint` (pass `package=` for one, or narrow with `scope=`).
-  A larger `limit` is a larger budget, and a reply that already fit is
-  unchanged. The polyglot audit raised it as `REPLY-TOO-LARGE`.
-- **`graphlore review --fail-on cycle` no longer passes a loop closed inside a
-  group that was already cyclic.** A cycle group is a strongly connected
-  component, and the review asked only whether an import of the one loop it
-  names was on a changed line: when the change made the group larger or added
-  a second loop to it, that loop was usually the old one, the report said
-  "already there" and the gate did not fire. A group is now `introduced` when
-  the change wrote an import that lies on one of its loops: an import between
-  two of its files, of a kind its tier counts (module-level for `runtime`),
-  with every such import from the one file to the other on a changed line.
-  The loop shown goes through that import, and the report says where it is
-  written (`sites` in the JSON). An import inside a function or under
-  `if TYPE_CHECKING:` on a changed line no longer marks a runtime group
-  (it did, when it sat on the named loop), nor does a second import of a file
-  the importer already imports on an unchanged line; an import that closes a
-  runtime loop marks the runtime group, not the deferred group around it.
-- **A call the project's method cannot take, in a class with a library
-  base, is the library's** (native engine; Java, Kotlin, C#): where the one
-  method of the name has another number of parameters than the call writes
-  arguments and the class (or a base of it) extends a type the project does
-  not define, no edge is written. quarkus-realworld's `count("upper(slug)",
-  slug)` beside its own `count(List, List, List)` is Panache's
-  `count(String, Object...)`.
-- **`benchmarks/oracle_typescript.py` / `oracle_scip.py` leave a read made
-  through an accessor call unjudged**: Lombok's `getSlug()` writes a `reads`
-  of the field, but the name written is the generated getter's, which no
-  source defines; those 41 rows were counted wrong. quarkus-realworld's
-  precision reads 99.0%.
-- **`graphlore_package_apis` reads a Rust file with its crate's default
-  features on**, as a build does. A Rust file's imports under
-  `#[cfg(feature = "…")]` counted as absent even when the crate's `default`
-  turns the feature on (`use serde_json::Value` under ureq's `json`). The
-  engine's Python API takes the features (`file_facts` / `api_uses`
-  `features=`, and `default_features(cargo_toml)`), and `apis.py` reads them
-  from the nearest `Cargo.toml` with a `[package]`, cached on its
-  modification time; an engine older than this one reads every feature as
-  off, as before. `benchmarks/positions.py` reads Rust files the same way.
-- **A Java overload taken by a variable's primitive type** (native engine).
-  A parameter written `long` or `boolean` has no type path, so a variable
-  passed for it fit every primitive overload alike and each became an
-  `INFERRED` guess (gson's `JsonWriter.value`). Java has no user-defined
-  conversions, so a variable's argument is read against the written type
-  too, by the phases of JLS 15.12.2: its own type, then the nearest widening
-  (`int` to `long` before `float` and `double`), then boxing; a boxed
-  `Integer` is a `Number`. A JDK method of one result type called on a value
-  the project does not type gives its argument that type (`isPresent` a
-  boolean, `length` an int), and `BigDecimal` / `BigInteger` / the atomic
-  numbers are `Number`s. scip-java on gson: 44 fewer wrong edges.
-- **An annotated definition's line is the one it is written on** (native
-  engine and `spans.py`). In Java, Kotlin, Scala, C#, PHP and Swift the
-  grammar puts `@Entity` / `[Serializable]` / `#[Attr]` inside the
-  definition's node, so `source_location` and every `file:line` named the
-  first annotation, where Python's decorated `def` names its own line. The
-  definition line is now past them (`region_start` still starts at the first
-  annotation). A SCIP index names the class's own line, so a class with four
-  annotations or more (Lombok, JPA, Spring) now meets its node:
-  scip-java on quarkus-realworld, precision 82.6% -> 93.4%.
-- **A C# argument converts to `object` again** (native engine). A rule of the
-  unreleased C# work ruled out an overload whose parameter is `object` (or a
-  type parameter) for an argument typed `string` or `int`, so `p.M(s, 1)` went
-  to the three-parameter `M(string, object, int)` and restsharp's
-  `new BodyParameter(body, contentType)` called no constructor. A reference
-  conversion or boxing to `object` is applicable (C# §10.2.8–9); the
-  conformance cases `overload-reference-conversion-to-object` and
-  `constructor-reference-conversion-to-object` hold it.
-- **Rust graphs no longer regress against the published engine 0.5.81**
-  (native engine 0.5.82). On ripgrep, read against
-  rust-analyzer's SCIP index, precision is back to 99.7% (it had fallen to
-  96.6%) and recall is 87.3% (73.4%; the published wheel gives 85.9%); on
-  ureq recall outside `#[cfg(feature = "…")]` code is level with the wheel.
-  A crate that writes `edition.workspace = true` takes the workspace's
-  edition instead of being read as edition 2015 (which turned `use globset::Glob`
-  into a crate-relative path and sent the name to a namesake in another
-  crate); an edition 2015 `use b::X` whose `b` the crate root lacks is the
-  crate b; `use super::*` and `use super::Thing` in `mod tests` see the
-  parent's items again, private ones included; an enum variant has its
-  enum's visibility; each inline module keeps its own `use` of a name the
-  file also imports; a method of an inherent `impl T` below an
-  `impl Trait for T` is no trait method; a private item is visible in the
-  descendant modules of other files; a trait brought by a glob, a prelude
-  trait (`From`, `Clone`, `Iterator`, …) and the trait of a `dyn Trait` or a
-  bound count as in scope; `dyn Fn(&A) -> B + Send` keeps its types; a module
-  path's names are modules before a function of the name (`use
-  crate::agent::Agent` beside `pub fn agent()`). An import's position is now
-  kept in the facts cache (cache format 12), so an update scopes imports as a
-  full build does. Eleven Rust conformance cases hold the rules.
-- **A SCIP document of a dotfile keeps its dot.** `.prettierrc.js` was read as
-  `prettierrc.js`, a file the project does not have, so its uses were never
-  checked against the source.
-- **A SCIP member is not a namesake outside its type.** A symbol of a type's
-  member with no node of its own (Go's embedded field `util.Base` of `Svc`)
-  was matched to a definition of the name a few lines away (`var Base`), and
-  its uses became edges to that. A node off the symbol's line is the member
-  only when the type holds it.
-- **The server's instructions and tool descriptions no longer promise
-  read-time call resolution.** They said the node-centric tools also read
-  `mod.func()` calls resolved from the source; since that went, they read the
-  graph's edges plus what a SCIP index confirms or adds. The instructions,
-  the descriptions of `graphlore_neighbors` and `graphlore_tests_for`, the
-  skill and the documents (README, concepts, configuration, tools, review)
-  say so, and none still says a graph graphify wrote is read.
 
 ### Removed
 - **Python 3.10 is no longer supported.** graphlore needs Python 3.11 or

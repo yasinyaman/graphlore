@@ -3189,6 +3189,9 @@ def graphlore_god_nodes(
     if ranking not in _GOD_RANKINGS:
         return _err(f"ERROR: rank must be one of {', '.join(_GOD_RANKINGS)}.", as_json,
                     code="bad_rank")
+    if top_n < 1:
+        # (a negative slice would list every node but the last few)
+        return _err("ERROR: top_n must be at least 1.", as_json, code="bad_argument")
     nodes, edges = _nodes_edges(graph)
     view = _scope_view(nodes, edges, scope, as_json)
     if isinstance(view, str):
