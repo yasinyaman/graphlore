@@ -298,6 +298,12 @@ pub trait LanguageModule: Send + Sync {
         generic::kind_of(node.kind_str())
     }
 
+    /// Whether an enumeration is scoped (`enum class` in C++), so its
+    /// enumerators do not join the scope around it.
+    fn scoped_enum_def(&self, _node: Node, _src: &[u8]) -> bool {
+        false
+    }
+
     /// Whether a definition is private where the language has that notion.
     fn private_def(&self, _node: Node, _src: &[u8]) -> bool {
         false

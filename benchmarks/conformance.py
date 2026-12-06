@@ -12583,7 +12583,7 @@ case('cpp', 'body-sees-later-nested-type', 'a member function body sees a nested
      source='ISO C++ [class.mem] (a function body is a complete-class context), [basic.lookup.unqual]')
 case('cpp', 'enumerator-initializer-sees-earlier-enumerator', "an enumerator's initializer sees the enumerators before it in its enum, before a variable of the name outside",
      CXW, {'a.cc': 'const int kLow = 5;\n\nenum class Level { kLow = 1, kHigh = kLow + 1 };\n'},
-     [('Level.kHigh', 'references', 'Level.kLow')], [('Level.kHigh', 'references', 'kLow')],
+     [('Level.kHigh', 'references', 'Level.kLow')], [('Level.kHigh', 'references', 'a.cc:kLow')],
      source='ISO C++ [basic.scope.enum] (an enumeration scope includes the enumerator-list), [basic.scope.pdecl] (the locus of an enumerator-definition is immediately after it)')
 case('cpp', 'scoped-enumerator-is-not-bound-outside', "the name of a scoped enumerator is bound in its enumeration scope only: a bare name outside is the namespace's variable",
      CXW, {'a.cc': 'int Red = 1;\n\nenum class Color { Red, Green };\n\nint scoped() {\n  return Red;\n}\n'},
@@ -12723,11 +12723,11 @@ case('cpp', 'adl-ignores-using-directives', 'ADL ignores using-directives of the
      source='basic.lookup.argdep')
 case('cpp', 'default-argument-sees-class', 'default argument names are looked up in the class first',
      CXW, {'a.cc': 'int limit() { return 1; }\nstruct R {\n  static int limit() { return 2; }\n  int f(int n = limit());\n  static int total;\n};\nint R::f(int n) { return n; }\nint R::total = limit();\n'},
-     [('R.f', 'calls', 'R.limit'), ('R.total', 'calls', 'R.limit')], [('R.f', 'calls', 'limit'), ('R.total', 'calls', 'limit')],
+     [('R.f', 'calls', 'R.limit'), ('R.total', 'calls', 'R.limit')], [('R.f', 'calls', 'a.cc:limit'), ('R.total', 'calls', 'a.cc:limit')],
      source='basic.scope.class, basic.lookup.unqual (default arguments; initializer of a static member defined out of its class)')
 case('cpp', 'mem-initializer-member-and-parameter', 'mem-initializer-id names the member, the argument the parameter, not the global of the name',
      CXW, {'a.cc': 'int count = 0;\nstruct R {\n  int count;\n  R(int count) : count(count) {}\n};\n'},
-     [('R.R', 'writes', 'R.count')], [('R.R', 'writes', 'count'), ('R.R', 'reads', 'count')],
+     [('R.R', 'writes', 'R.count')], [('R.R', 'writes', 'a.cc:count'), ('R.R', 'reads', 'count')],
      source='basic.lookup.unqual')
 case('cpp', 'while-condition-variable-scope', 'while condition declaration is visible in the body only',
      CXW, {'a.cc': 'struct A { int go() { return 1; } int stop() { return 0; } };\nstruct B { int go() { return 2; } int stop() { return 0; } };\nA* next() { return nullptr; }\nB* r = nullptr;\nint run() { int t = 0; while (A* r = next()) { t += r->go(); } return t + r->stop(); }\n'},
@@ -12735,7 +12735,7 @@ case('cpp', 'while-condition-variable-scope', 'while condition declaration is vi
      source='stmt.iter.general, stmt.while')
 case('cpp', 'nested-class-sees-enclosing-static', 'nested class member body looks in the enclosing class before the namespace',
      CXW, {'a.cc': 'int helper() { return 1; }\nstruct Outer {\n  static int helper() { return 2; }\n  struct Inner { int run() { return helper(); } };\n};\n'},
-     [('Outer.Inner.run', 'calls', 'Outer.helper')], [('Outer.Inner.run', 'calls', 'helper')],
+     [('Outer.Inner.run', 'calls', 'Outer.helper')], [('Outer.Inner.run', 'calls', 'a.cc:helper')],
      source='basic.scope.class, basic.lookup.unqual')
 case('cpp', 'namespace-reopened-in-another-file', 'a namespace definition extends the namespace of its name: a second block sees what the first declared, before the global name',
      CXW, {'lib.h': 'namespace app {\nint helper() {\n  return 1;\n}\n}  // namespace app\n', 'a.cc': '#include "lib.h"\n\nint helper() {\n  return 0;\n}\n\nnamespace app {\nint run() {\n  return helper();\n}\n}  // namespace app\n'},
@@ -12875,7 +12875,7 @@ case('cpp', 'block-scope-declaration-names-the-namespace-member', 'a function de
      source='ISO C++ [dcl.meaning.general] (example X::q)')
 case('cpp', 'friend-defined-in-a-class-is-found-through-its-argument', 'a friend function defined in a class binds no name in the namespace: it is found by argument-dependent lookup, beside a function of the same name taking another type',
      CXW, {'a.cc': 'int peek(int x) {\n  return x;\n}\n\nclass Box {\n public:\n  friend int peek(const Box& b) {\n    return 1;\n  }\n};\n\nint run(const Box& b) {\n  return peek(b);\n}\n'},
-     [('run', 'calls', 'a.cc:peek@7')], [('run', 'calls', 'a.cc:peek@1')],
+     [('run', 'calls', 'Box.peek')], [('run', 'calls', 'a.cc:peek@1')],
      source='ISO C++ [dcl.meaning.general], [class.friend], [basic.lookup.argdep]')
 case('cpp', 'out-of-line-member-definition-introduces-no-name', "a definition `int A::f()` outside its class does not introduce f into the namespace: a bare f there is still the namespace's own",
      CXW, {'a.cc': 'int f() {\n  return 0;\n}\n\nclass A {\n public:\n  int f();\n};\n\nint A::f() {\n  return 1;\n}\n\nint run() {\n  return f();\n}\n'},
@@ -12951,11 +12951,11 @@ case('cpp', 'anonymous-union-member-is-the-classs', 'the members of an anonymous
      source='clang SemaDecl.cpp BuildAnonymousStructOrUnion; ISO C++ [class.union.anon]')
 case('cpp', 'cpp-trailing-return-type-sees-class-scope', 'a trailing return type after `A::f` is looked up in A first',
      CXW, {'a.cc': 'struct Inner { int n; };\nstruct A {\n  struct Inner { int k; };\n  auto get() -> Inner;\n};\nauto A::get() -> Inner { Inner r; r.k = 1; return r; }\nint main() { A a; a.get(); }\n'},
-     [('A.get', 'references', 'A.Inner')], [('A.get', 'references', 'Inner')],
+     [('A.get', 'references', 'A.Inner')], [('A.get', 'references', 'a.cc:Inner')],
      source='[dcl.meaning.general] / [basic.lookup.unqual]')
 case('cpp', 'cpp-using-declaration-base-data-member', "`using Base::x;` in a derived class: x in its member is Base's field, not the global x",
      CXW, {'a.cc': 'struct Base { int x; };\nint x;\nstruct D : Base {\n  using Base::x;\n  int get() { return x; }\n};\nint main() { D d; return d.get(); }\n'},
-     [('D.get', 'reads', 'Base.x')], [('D.get', 'reads', 'x')],
+     [('D.get', 'reads', 'Base.x')], [('D.get', 'reads', 'a.cc:x')],
      source='[namespace.udecl]')
 case('cpp', 'cpp-elaborated-type-ignores-function-of-name', 'an elaborated-type-specifier looks up only types: a function of the same name does not hide the class, and a plain call stat() is the function',
      CXW, {'a.cc': 'int stat() { return 0; }\nstruct stat { int sz; };\nint use() { struct stat s; s.sz = 1; return stat() + s.sz; }\nint main() { return use(); }\n'},
@@ -13015,7 +13015,7 @@ case('cpp', 'local-class-body-sees-namespace-names-through-its-function', "a mem
      source='ISO C++ [class.local], [basic.lookup.unqual]')
 case('cpp', 'local-class-hides-global-class', "`R r; r.g()` in a function that declares its own struct R is the local class's g",
      CXW, {'a.cc': 'struct R {\n  int g();\n};\n\nint f() {\n  struct R {\n    int g() {\n      return 1;\n    }\n  };\n  R r;\n  return r.g();\n}\n'},
-     [('f', 'calls', 'f.R.g')], [('f', 'calls', 'R.g')],
+     [('f', 'calls', 'f.R.g')], [('f', 'calls', 'a.cc:R.g')],
      source='ISO C++ [class.local], [class.name]')
 case('cpp', 'base-name-lookup-is-type-only', '`struct D : Base` in a namespace that has a function Base inherits the global class Base',
      CXW, {'a.cc': 'struct Base {\n  int v;\n};\n\nnamespace n {\nint Base() {\n  return 1;\n}\n\nstruct D : Base {\n  int get() {\n    return v;\n  }\n};\n}  // namespace n\n'},
@@ -13231,7 +13231,7 @@ case('cpp', 'user-defined-literal', '`2.5_km` calls `operator""_km`',
      source='ISO C++ [over.literal] note (literal operators are looked up like ordinary functions); [lex.ext]')
 case('cpp', 'cpp-over-hidden-friend-operator-by-adl', "A hidden friend operator is a candidate of an operator expression through ADL on its class's namespace.",
      CXW, {'a.cc': 'namespace geo {\nstruct P {\n    int v;\n    friend int operator+(P a, P b) { return a.v + b.v; }\n};\n}\nnamespace other {\nstruct Q { int v; };\nint operator+(Q a, Q b) { return a.v + b.v; }\n}\nint run() {\n    geo::P a{1}, b{2};\n    return a + b;\n}\n'},
-     [('run', 'calls', 'geo.operator+')], [('run', 'calls', 'other.operator+')],
+     [('run', 'calls', 'geo.P.operator+')], [('run', 'calls', 'other.operator+')],
      source='over.match.oper, basic.lookup.argdep')
 case('cpp', 'cpp-over-inherited-constructor-picked-by-argument', 'Derived d(3) with using Base::Base calls the Base constructor that takes int.',
      CXW, {'a.cc': 'struct Base {\n    Base(int x) : v(x) {}\n    Base(const char *s) : v(0) {}\n    int v;\n};\nstruct Derived : Base {\n    using Base::Base;\n};\nint run() {\n    Derived d(3);\n    return d.v;\n}\n'},
@@ -13359,7 +13359,7 @@ case('cpp', 'cpp-template-argument-picks-overload-by-parameter-type', '`Runner<&
      source='[temp.arg.general], [over.over]; clang SemaTemplate.cpp CheckTemplateArgument (non-type, function address)')
 case('cpp', 'cpp-friend-template-innermost-namespace', '`template<class U> friend class Peer;` in namespace b is b::Peer, not the global Peer',
      CXW, {'a.cc': 'template<class T> class Peer { };\nnamespace b {\ntemplate<class T> class Safe { template<class U> friend class Peer; };\ntemplate<class T> class Peer { };\n}\nint main() { b::Safe<int> s; }\n'},
-     [('b.Safe', 'references', 'b.Peer')], [('b.Safe', 'references', 'Peer')],
+     [('b.Safe', 'references', 'b.Peer')], [('b.Safe', 'references', 'a.cc:Peer')],
      source='[temp.friend], [namespace.memdef] p3; clang SemaDecl.cpp ActOnTag friend lookup (innermost enclosing namespace)')
 case('cpp', 'partial-ordering-function-templates', 'of two function templates both deducible, the more specialized (f(T*)) is the one a pointer call means',
      CXW, {'a.cc': 'template <class T> int f(T) { return 1; }\ntemplate <class T> int f(T*) { return 2; }\nint run(int* p) { return f(p); }\nint main() { int x; return run(&x); }\n'},
@@ -13379,7 +13379,7 @@ case('cpp', 'dependent-base-not-searched-unqualified', 'an unqualified call in a
      source='ISO C++ [temp.res.general] example struct Y : T; [temp.dep.type] dependent base class; clang SemaTemplate.cpp (dependent base classes are not searched)')
 case('cpp', 'this-arrow-searches-dependent-base', "`this->g()` in a class template with base `Base<T>` is Base's member, not the function of the namespace around",
      CXW, {'a.cc': 'template <class T> struct Base { int g() { return 1; } };\nint g() { return 2; }\ntemplate <class T> struct D : Base<T> {\n  int f() { return this->g(); }\n};\nint main() { D<int> d; return d.f(); }\n'},
-     [('D.f', 'calls', 'Base.g')], [('D.f', 'calls', 'g')],
+     [('D.f', 'calls', 'Base.g')], [('D.f', 'calls', 'a.cc:g')],
      source='ISO C++ [temp.res.general], [temp.dep.expr]; clang SemaTemplate.cpp')
 case('cpp', 'injected-class-name-is-the-class', "`Box* next;` in `template<class T> struct Box` is a Box<T>: `next->get()` is Box's member",
      CXW, {'a.cc': 'struct Other { int get() { return 2; } };\ntemplate <class T> struct Box {\n  Box* next;\n  int get() { return 1; }\n  int run() { return next->get(); }\n};\nint main() { Box<int> b; return b.run(); }\n'},
@@ -13395,11 +13395,11 @@ case('cpp', 'base-class-before-template-parameter', 'in an out-of-class member o
      source='ISO C++ [temp.local] example `template<class B> template<class C> void N::A<B>::g(C)`; clang SemaTemplate.cpp')
 case('cpp', 'current-instantiation-qualified-member', "`A<T>::g()` inside `template<class T> struct A` is A's own member g, not the function g of the namespace around",
      CXW, {'a.cc': 'int g() { return 2; }\ntemplate <class T> struct A {\n  static int g() { return 1; }\n  int run() { return A<T>::g(); }\n};\nint main() { A<int> a; return a.run(); }\n'},
-     [('A.run', 'calls', 'A.g')], [('A.run', 'calls', 'g')],
+     [('A.run', 'calls', 'A.g')], [('A.run', 'calls', 'a.cc:g')],
      source='ISO C++ [temp.dep.type] member of the current instantiation; clang SemaTemplate.cpp')
 case('cpp', 'non-dependent-base-found-beside-dependent-base', "in `template<class T> struct C : A, T`, an unqualified `m` is A's member (the non-dependent base), not the global m",
      CXW, {'a.cc': 'int m = 0;\nstruct A { int m; };\nstruct P { int m; };\ntemplate <class T> struct C : A, T {\n  int g() { return m; }\n};\nint main() { C<P> c; c.A::m = 1; return 0; }\n'},
-     [('C.g', 'reads', 'A.m')], [('C.g', 'reads', 'm')],
+     [('C.g', 'reads', 'A.m')], [('C.g', 'reads', 'a.cc:m')],
      source='ISO C++ [temp.dep.type] (C : A, T example); clang SemaTemplate.cpp')
 case('cpp', 'dependent-receiver-member-binds-nothing', '`x.size()` on a parameter of type T names no project member in the template, even when one class has a `size`',
      CXW, {'a.cc': 'struct Item { int size() { return 1; } };\ntemplate <class T> int run(T x) { return x.size(); }\nint main() { Item i; return run(i); }\n'},
@@ -13423,7 +13423,7 @@ case('cpp', 'current-instantiation-base-of-nested-class', "A nested class of a c
      source='[temp.dep.type] note, dependent base class')
 case('cpp', 'this-pointer-call', '`this->Find()` is the member of the current class, not the free function of the same name',
      CXW, {'a.cc': 'int Find() {\n  return 0;\n}\n\nclass Repo {\n public:\n  int Find() {\n    return 1;\n  }\n  int run() {\n    return this->Find() + (*this).Find();\n  }\n};\n'},
-     [('Repo.run', 'calls', 'Repo.Find')], [('Repo.run', 'calls', 'Find')],
+     [('Repo.run', 'calls', 'Repo.Find')], [('Repo.run', 'calls', 'a.cc:Find')],
      source='ISO C++ [expr.prim.this]')
 case('cpp', 'lambda-in-member-sees-class', "a lambda in a member function sees the members of the class around it, before the namespace's functions",
      CXW, {'a.cc': 'int Helper() {\n  return 0;\n}\n\nclass A {\n public:\n  int Helper() {\n    return 1;\n  }\n  int Run() {\n    auto f = [this]() { return Helper(); };\n    return f();\n  }\n};\n'},
@@ -13515,11 +13515,11 @@ case('cpp', 'cpp-qualified-base-member-call-in-member', "Base::Get() in a member
      source='[expr.prim.id.qual], [class.mfct.non.static]')
 case('cpp', 'cpp-adl-finds-argument-namespace-function', "unqualified call finds the function of the argument type's namespace by ADL",
      CXW, {'a.cc': 'namespace ui { struct Widget {}; void touch(Widget) {} }\nvoid touch(int) {}\nvoid run() { ui::Widget w; touch(w); }\nint main() { run(); }\n'},
-     [('run', 'calls', 'ui.touch')], [('run', 'calls', 'touch')],
+     [('run', 'calls', 'ui.touch')], [('run', 'calls', 'a.cc:touch')],
      source='[expr.call], [basic.lookup.argdep]')
 case('cpp', 'const-cast-type', 'the type written in const_cast<T> is looked up in the scopes around the cast',
      CXW, {'a.cc': 'class Item {\n public:\n  int v = 0;\n};\n\nnamespace shop {\nclass Item {\n public:\n  int w = 0;\n};\n\nItem* Mut(const Item* p) {\n  return const_cast<Item*>(p);\n}\n}  // namespace shop\n'},
-     [('shop.Mut', 'references', 'shop.Item')], [('shop.Mut', 'references', 'Item')],
+     [('shop.Mut', 'references', 'shop.Item')], [('shop.Mut', 'references', 'a.cc:Item')],
      source='ISO C++ [expr.const.cast]; [basic.lookup.unqual] (the type-id is looked up where it is written)')
 case('cpp', 'unary-operator-call', "`-m` calls the unary operator- of m's class",
      CXW, {'a.cc': 'class Money {\n public:\n  int cents;\n  Money operator-() const {\n    return Money{-cents};\n  }\n};\n\nclass Other {\n public:\n  int v;\n  Other operator-() const {\n    return Other{-v};\n  }\n};\n\nMoney Negate(const Money& m) {\n  return -m;\n}\n'},
@@ -13535,7 +13535,7 @@ case('cpp', 'address-of-operator-call', "`&g` calls operator& of g's class when 
      source='ISO C++ [expr.unary.op], [over.match.oper]')
 case('cpp', 'pointer-to-member-names-base-member', '`&Derived::Get` names the Base::Get that qualified lookup in Derived finds',
      CXW, {'a.cc': 'class Base {\n public:\n  int Get() {\n    return 1;\n  }\n};\n\nclass Derived : public Base {\n};\n\nint Get() {\n  return 2;\n}\n\nint Run(Derived& d) {\n  int (Derived::*f)() = &Derived::Get;\n  return (d.*f)();\n}\n'},
-     [('Run', 'references', 'Base.Get')], [('Run', 'references', 'Get')],
+     [('Run', 'references', 'Base.Get')], [('Run', 'references', 'a.cc:Get')],
      source='ISO C++ [expr.unary.op] (qualified-id designating a member: the result designates C::m, C the class that has it)')
 case('cpp', 'address-of-overload-by-target-type', '`double (*f)(double) = &twice;` is the double overload',
      CXW, {'a.cc': 'int twice(int x) {\n  return 2 * x;\n}\n\ndouble twice(double x) {\n  return 2.0 * x;\n}\n\ndouble run() {\n  double (*f)(double) = &twice;\n  return f(1.5);\n}\n'},
@@ -13551,11 +13551,11 @@ case('cpp', 'co-await-calls-awaiter-members', "`co_await r;` calls Ready's await
      source='ISO C++ [expr.await] (await-ready, await-suspend, await-resume are members of the awaiter e)')
 case('cpp', 'sizeof-type-id', '`sizeof(Item)` names the Item of the namespace around',
      CXW, {'a.cc': 'class Item {\n public:\n  int v = 0;\n};\n\nnamespace shop {\nclass Item {\n public:\n  int w = 0;\n};\n\nint Width() {\n  return sizeof(Item);\n}\n}  // namespace shop\n'},
-     [('shop.Width', 'references', 'shop.Item')], [('shop.Width', 'references', 'Item')],
+     [('shop.Width', 'references', 'shop.Item')], [('shop.Width', 'references', 'a.cc:Item')],
      source='ISO C++ [expr.sizeof], [basic.lookup.unqual]')
 case('cpp', 'class-operator-new', "`new Node` calls Node's own operator new, hiding the global one",
      CXW, {'a.cc': '#include <cstddef>\n#include <cstdlib>\nclass Node {\n public:\n  int v = 0;\n  static void* operator new(std::size_t n) {\n    return std::malloc(n);\n  }\n};\n\nvoid* operator new(std::size_t n, int tag) {\n  return std::malloc(n);\n}\n\nclass Plain {\n public:\n  int v = 0;\n};\n\nNode* Make() {\n  return new Node;\n}\n'},
-     [('Make', 'calls', 'Node.operator new')], [('Make', 'calls', 'operator new')],
+     [('Make', 'calls', 'Node.operator new')], [('Make', 'calls', 'a.cc:operator new')],
      source='ISO C++ [expr.new] (allocation function looked up in the scope of T, then the global scope)')
 case('cpp', 'scope-operator-new', "`::new (3) Node` calls the global operator new, not Node's",
      CXW, {'a.cc': '#include <cstddef>\n#include <cstdlib>\nclass Node {\n public:\n  int v = 0;\n  static void* operator new(std::size_t n) {\n    return std::malloc(n);\n  }\n};\n\nvoid* operator new(std::size_t n, int tag) {\n  return std::malloc(n);\n}\n\nNode* Make() {\n  return ::new (3) Node;\n}\n'},
@@ -13571,7 +13571,7 @@ case('cpp', 'delete-calls-destructor', "`delete r` calls Repo's destructor",
      source='ISO C++ [expr.delete], [class.dtor]')
 case('cpp', 'c-style-cast-type', '`(Item*)p` names the Item of the namespace around',
      CXW, {'a.cc': 'class Item {\n public:\n  int v = 0;\n};\n\nnamespace shop {\nclass Item {\n public:\n  int w = 0;\n};\n\nint Peek(void* p) {\n  return ((Item*)p)->w;\n}\n}  // namespace shop\n'},
-     [('shop.Peek', 'references', 'shop.Item')], [('shop.Peek', 'references', 'Item')],
+     [('shop.Peek', 'references', 'shop.Item')], [('shop.Peek', 'references', 'a.cc:Item')],
      source='ISO C++ [expr.cast], [basic.lookup.unqual]')
 case('cpp', 'conversion-function-call', "`(int)m` calls Money's operator int",
      CXW, {'a.cc': 'class Money {\n public:\n  int cents = 0;\n  operator int() const {\n    return cents;\n  }\n};\n\nclass Other {\n public:\n  int v = 0;\n  operator int() const {\n    return v;\n  }\n};\n\nint Total(const Money& m) {\n  return (int)m;\n}\n'},
@@ -13607,11 +13607,11 @@ case('cpp', 'adl-not-when-a-member-is-found', 'a class member found by ordinary 
      source='clang SemaExpr.cpp UseArgumentDependentLookup; ISO C++ [basic.lookup.argdep]/3')
 case('cpp', 'nested-class-sees-outer-static', "a bare call in Outer::Inner is Outer's static member, not the global function of its name",
      CXW, {'a.cc': 'int Helper() {\n  return 0;\n}\n\nclass Outer {\n public:\n  static int Helper() {\n    return 1;\n  }\n  class Inner {\n   public:\n    int Run() {\n      return Helper();\n    }\n  };\n};\n'},
-     [('Outer.Inner.Run', 'calls', 'Outer.Helper')], [('Outer.Inner.Run', 'calls', 'Helper')],
+     [('Outer.Inner.Run', 'calls', 'Outer.Helper')], [('Outer.Inner.Run', 'calls', 'a.cc:Helper')],
      source='clang SemaExpr.cpp ActOnIdExpression/BuildPossibleImplicitMemberExpr; ISO C++ [basic.lookup.unqual]')
 case('cpp', 'lambda-implicit-this-member', '`Find()` in a lambda in Repo::Run is Repo::Find',
      CXW, {'a.cc': 'int Find() {\n  return 0;\n}\n\nclass Repo {\n public:\n  int Find() {\n    return 1;\n  }\n  int Run() {\n    auto f = [this]() { return Find(); };\n    return f();\n  }\n};\n'},
-     [('Repo.Run', 'calls', 'Repo.Find')], [('Repo.Run', 'calls', 'Find')],
+     [('Repo.Run', 'calls', 'Repo.Find')], [('Repo.Run', 'calls', 'a.cc:Find')],
      source='clang SemaExpr.cpp ActOnIdExpression; ISO C++ [expr.prim.lambda.capture], [class.mfct.non-static]')
 case('cpp', 'cpp-eq-reversed-candidate', "a == b with only B::operator==(A) is the reversed candidate b == a: a call of B's operator==",
      CXW, {'a.cc': 'struct Meters { int v; };\nstruct Feet { int v; bool operator==(const Meters& m) const { return v == m.v; } };\nstruct Plain { int v; bool operator==(const Meters& m) const { return false; } };\nbool check(Meters m, Feet f) { return m == f; }\n'},
@@ -13627,7 +13627,7 @@ case('cpp', 'cpp-return-braced-list-calls-constructor', "return {a, b} is a call
      source='[stmt.return]')
 case('cpp', 'cpp-operator-plus-found-by-adl', "a non-member operator+ in the operand class's namespace is the one called",
      CXW, {'a.cc': 'namespace geo { struct Pt { int x; }; Pt operator+(Pt a, Pt b) { return a; } }\nstruct Pt2 { int x; };\nPt2 operator+(Pt2 a, Pt2 b) { return a; }\ngeo::Pt add(geo::Pt a, geo::Pt b) { return a + b; }\n'},
-     [('add', 'calls', 'geo.operator+')], [('add', 'calls', 'operator+')],
+     [('add', 'calls', 'geo.operator+')], [('add', 'calls', 'a.cc:operator+')],
      source='[expr.add], [over.match.oper], [basic.lookup.argdep]')
 
 

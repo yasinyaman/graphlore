@@ -196,11 +196,14 @@ What is measured, on real code and with graphlore's own engine:
 - **Every tool on 45 repositories in 14 languages**
   ([the audit](https://github.com/yasinyaman/graphlore/blob/master/docs/benchmark-polyglot.md)):
   what works in each language, what does not, and what is still open.
-- **The engine's name resolution against each language's own rules**: 1,506
+- **The engine's name resolution against each language's own rules**: 3,575
   small projects, one per rule of scoping, imports, member lookup and
-  overloads, all of which hold
+  overloads, read out of each language's specification and compiler; 3,166
+  hold
   ([the checklist](https://github.com/yasinyaman/graphlore/blob/master/docs/resolution-rules.md)),
-  and its edges against what the compilers themselves bind
+  and the 409 open ones are listed with what each needs
+  ([open cases](https://github.com/yasinyaman/graphlore/blob/master/docs/open-cases.md)).
+  Its edges are also checked against what the compilers themselves bind
   ([the engine page](https://github.com/yasinyaman/graphlore/blob/master/docs/native-engine.md)).
 - **One large repository**: kubernetes (13,989 files, 4.2 million lines of Go)
   builds in about a minute, and the node tools answer in well under a second.

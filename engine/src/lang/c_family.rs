@@ -13,8 +13,8 @@ use tree_sitter::Node;
 
 use super::{Lang, LanguageModule};
 use crate::facts::{DefKind, ImportFact, ImportForm, RefKind};
-use crate::generic::{self, kids};
-use crate::refs::{import, path_of, string_value};
+use crate::generic::{self, kids, text};
+use crate::refs::{import, is_extern, path_of, string_value};
 
 pub struct CFamily;
 
@@ -96,7 +96,13 @@ impl LanguageModule for CFamily {
                     || (p.kind_str() == "declaration_list"
                         && p.parent().is_some_and(|q| q.kind_str() == "namespace_definition"))
             });
-        if !(in_class || at_file) {
+        let w = words(n);
+        // C 6.2.2p4: a block-scope `extern` object is a declaration of the
+        // external object, not a local. Ordinary and `static` locals stay out.
+        let block_extern = n.kind_str() == "declaration"
+            && up.is_some_and(|p| p.kind_str() == "compound_statement")
+            && is_extern(n, src);
+        if !(in_class || at_file || block_extern) {
             return Vec::new();
         }
         // (`ffc_internal ffc_inline` above a function: macro words the
@@ -107,7 +113,6 @@ impl LanguageModule for CFamily {
         if !ended {
             return Vec::new();
         }
-        let w = words(n);
         let constant = w.iter().any(|x| x == "const" || x == "constexpr");
         let kind = match (in_class, constant) {
             (_, true) => DefKind::Constant,
@@ -119,7 +124,7 @@ impl LanguageModule for CFamily {
         for d in n.children_by_field_name("declarator", &mut cursor) {
             // `int x`, `int x = 1`, `int *p`, `int a[3]`; never a function
             let mut cur = d;
-            for _ in 0..4 {
+            for _ in 0..8 {
                 match cur.kind_str() {
                     "identifier" | "field_identifier" => {
                         out.push((n, cur, kind));
@@ -128,7 +133,9 @@ impl LanguageModule for CFamily {
                     "init_declarator"
                     | "pointer_declarator"
                     | "array_declarator"
-                    | "reference_declarator" => {
+                    | "reference_declarator"
+                    | "function_declarator"
+                    | "parenthesized_declarator" => {
                         match cur.by_field("declarator").or_else(|| cur.named_child(0)) {
                             Some(next) => cur = next,
                             None => break,
@@ -156,22 +163,71 @@ impl LanguageModule for CFamily {
         match node.kind_str() {
             "class_specifier" => DefKind::Class,
             "union_specifier" => DefKind::Struct,
-            // (C: an enumerator is a constant of the file scope, read where
-            // it is named; C++ keeps it an enum, named through its type)
-            "enumerator" if crate::parse::current() == Some(crate::lang::Lang::C) => {
-                DefKind::EnumMember
-            }
+            // C and C++: an enumerator is a value of its enumeration, not
+            // another enum. C binds it in the scope around the enumeration;
+            // C++ does so only for an unscoped enumeration.
+            "enumerator" => DefKind::EnumMember,
             k => generic::kind_of(k),
         }
     }
 
+    fn scoped_enum_def(&self, node: Node, _src: &[u8]) -> bool {
+        node.kind_str() == "enum_specifier"
+            && generic::all_kids(node)
+                .into_iter()
+                .any(|c| matches!(c.kind_str(), "class" | "struct"))
+    }
+
     fn imports_of(&self, n: Node, src: &[u8]) -> Option<Vec<ImportFact>> {
-        if n.kind_str() != "preproc_include" {
+        if n.kind_str() == "preproc_include" {
+            let p = n.by_field("path")?;
+            let mut f = import(n, ImportForm::Module, string_value(p, src));
+            f.system = p.kind_str() == "system_lib_string";
+            return Some(vec![f]);
+        }
+        if crate::parse::current() != Some(Lang::Cpp) || n.kind_str() != "using_declaration" {
             return None;
         }
-        let p = n.by_field("path")?;
-        let mut f = import(n, ImportForm::Module, string_value(p, src));
-        f.system = p.kind_str() == "system_lib_string";
+        let target = kids(n).into_iter().find(|c| {
+            matches!(c.kind_str(), "identifier" | "namespace_identifier" | "qualified_identifier")
+        })?;
+        let parent = n.parent()?;
+        let directive = generic::all_kids(n).iter().any(|c| c.kind_str() == "namespace");
+        let namespace = match parent.kind_str() {
+            "translation_unit" => None,
+            "declaration_list" => {
+                Some(parent.parent().filter(|p| p.kind_str() == "namespace_definition")?)
+            }
+            "compound_statement" if !directive => None,
+            "field_declaration_list" if !directive => None,
+            _ => return None,
+        };
+        if directive {
+            let mut f = import(n, ImportForm::Wildcard, text(target, src).replace("::", "."));
+            // A using-directive belongs to the namespace body that writes it.
+            // Do not mistake one in a function body for one of the namespace.
+            if let Some(ns) = namespace {
+                f.scope = Some((ns.start_byte(), ns.end_byte()));
+            }
+            return Some(vec![f]);
+        }
+        // A using-declaration introduces just the nominated member. Its scope
+        // and locus decide which overloads a bare name can mean. Class-scope
+        // declarations are facts too, but class-member lookup handles them.
+        if target.kind_str() != "qualified_identifier" {
+            return None;
+        }
+        let path = text(target, src);
+        let (module, name) = path.strip_prefix("::").unwrap_or(&path).rsplit_once("::")?;
+        let mut f = import(n, ImportForm::From, module.replace("::", "."));
+        f.names.push((name.to_string(), None));
+        f.scope = match parent.kind_str() {
+            "translation_unit" => None,
+            "compound_statement" | "field_declaration_list" => {
+                Some((parent.start_byte(), parent.end_byte()))
+            }
+            _ => namespace.map(|ns| (ns.start_byte(), ns.end_byte())),
+        };
         Some(vec![f])
     }
 

@@ -1871,6 +1871,9 @@ pub struct Project<'a> {
     /// The Go type an embedded field's name was taken for (`member`): a
     /// read that ends there is of the field, which has no node
     embedded_hit: std::cell::Cell<Option<DefRef>>,
+    /// C++: the `operator->` / `operator*` a member was reached through
+    /// (`h->Run()` of a smart pointer), called by the use too.
+    cpp_operator_hit: std::cell::Cell<Option<DefRef>>,
     /// The bindings a local's value gives, per local (`local_value_binds`).
     value_binds: Memo<(usize, usize), Option<Binds>>,
     /// The bindings the last path walked ended with.
@@ -2077,6 +2080,7 @@ impl<'a> Project<'a> {
             call_targets: RefCell::new(HashMap::new()),
             guessed: std::cell::Cell::new(false),
             embedded_hit: std::cell::Cell::new(None),
+            cpp_operator_hit: std::cell::Cell::new(None),
             cut: std::cell::Cell::new(false),
             value_binds: RefCell::new(HashMap::new()),
             end_binds: RefCell::new(None),
@@ -2306,6 +2310,12 @@ impl<'a> Project<'a> {
                 let c_file_scope = f.lang == Some(Lang::C)
                     && (d.kind == DefKind::EnumMember || d.kind.is_class_like())
                     && in_types_only(&f.defs, di);
+                // C++: an unscoped enumerator is also a name of the scope
+                // around its enum. A scoped enumerator is only `E::name`.
+                let cpp_unscoped = f.lang == Some(Lang::Cpp)
+                    && d.kind == DefKind::EnumMember
+                    && d.parent
+                        .is_some_and(|p| f.defs[p].kind == DefKind::Enum && !f.defs[p].enum_scoped);
                 if (is_top(&f.defs, di) || c_file_scope) && !of_owner && !go_field {
                     top.entry(d.name.clone()).or_default().push(di);
                     if let Some(b) = bare {
@@ -2339,6 +2349,17 @@ impl<'a> Project<'a> {
                     }
                     if let Some(b) = bare {
                         children.entry(par).or_default().entry(b.to_string()).or_default().push(di);
+                    }
+                }
+                if cpp_unscoped {
+                    match d.parent.and_then(|p| f.defs[p].parent) {
+                        Some(outer) => children
+                            .entry(outer)
+                            .or_default()
+                            .entry(d.name.clone())
+                            .or_default()
+                            .push(di),
+                        None => top.entry(d.name.clone()).or_default().push(di),
                     }
                 }
                 let Some(fam) = fam else { continue };
@@ -2535,6 +2556,7 @@ impl<'a> Project<'a> {
         *self.end_binds.borrow_mut() = None;
         self.guessed.set(false);
         self.embedded_hit.set(None);
+        self.cpp_operator_hit.set(None);
         self.cut.set(false);
     }
 
@@ -3025,6 +3047,26 @@ impl<'a> Project<'a> {
         // the positional ones
         let swift = self.family[c.0] == Some(Family::Swift);
         let (mut score, mut positional) = (0, true);
+        // C++ `r.Get()`: a const object calls only a const member function,
+        // another prefers the one that is not ([over.match.funcs])
+        let cpp = self.files.decl(c.0).lang() == Some(Lang::Cpp);
+        if cpp
+            && r.path.len() == 2
+            && def.parent.is_some_and(|p| self.files.decl(c.0).defs()[p].kind.is_class_like())
+            && !def.is_static
+        {
+            if let Some(given) =
+                self.cpp_given_type(f, d, &crate::facts::Arg::Path(vec![r.path[0].clone()]))
+            {
+                let constant = given.1.starts_with("const");
+                if constant && !def.const_method {
+                    return None;
+                }
+                if !constant && def.const_method {
+                    score -= 1;
+                }
+            }
+        }
         for (i, a) in r.hints.iter().enumerate() {
             let param = match &a.label {
                 Some(l) => {
@@ -3155,6 +3197,7 @@ impl<'a> Project<'a> {
                 element = param.elem.clone().unwrap_or_default();
                 &element
             } else if (literal
+                || (self.family[c.0] == Some(Family::C) && primitive(w).is_some())
                 || (self.files.decl(c.0).lang() == Some(crate::lang::Lang::Java)
                     && java_primitive(w).is_some()))
                 && (matches!(self.family[c.0], Some(Family::CSharp | Family::C))
@@ -3198,6 +3241,37 @@ impl<'a> Project<'a> {
                     if let Some(rank) = kotlin_literal_rank(&a.kind, &ty[0]) {
                         score += rank?;
                         continue;
+                    }
+                }
+            }
+            // C++: the implicit conversion sequence of a built-in type, a
+            // pointer or a reference to the parameter, ranked as
+            // [over.ics.rank] ranks them (identity, qualification,
+            // promotion, conversion; a pointer to bool last)
+            if cpp {
+                // (an ellipsis conversion is worse than any other, [over.ics.rank])
+                if param.variadic && param.name == "..." {
+                    score -= 100;
+                    continue;
+                }
+                if let (Some(pt), Some(given)) =
+                    (param.cpp_type.as_deref(), self.cpp_given_type(f, d, &a.kind))
+                {
+                    match cpp_conversion_rank(&given, pt) {
+                        CppRank::Fits(x) => {
+                            score += x;
+                            continue;
+                        }
+                        CppRank::No => return None,
+                        CppRank::Unknown => {
+                            // a derived class (a pointer or reference to
+                            // one) to a base: the nearer base is the better
+                            // conversion ([over.ics.rank] 4.4)
+                            if let Some(dist) = self.cpp_base_distance(f, d, c, &given, pt) {
+                                score += 39 - dist.min(8) as i32;
+                                continue;
+                            }
+                        }
                     }
                 }
             }
@@ -4217,7 +4291,14 @@ impl<'a> Project<'a> {
                 Vec::new()
             }
         };
-        let mut all = self.overloads(m);
+        let using_declared = if self.files.decl(f).lang() == Some(Lang::Cpp) && path.len() == 1 {
+            self.cpp_using_declaration_candidates(f, d, &path[0], true)
+                .or_else(|| self.cpp_using_declaration_candidates(f, d, &path[0], false))
+                .filter(|candidates| candidates.contains(&m))
+        } else {
+            None
+        };
+        let mut all = using_declared.unwrap_or_else(|| self.overloads(m));
         if self.family[m.0] == Some(Family::CSharp) && path.len() > 1 {
             // Unlike a class, an interface can inherit unrelated overload sets.
             // Member lookup keeps every base interface's candidates, not just
@@ -4949,10 +5030,10 @@ impl<'a> Project<'a> {
 
     /// The type of a local name or parameter seen from `d`.
     fn local_type(&self, f: usize, d: Option<usize>, name: &str) -> Option<(DefRef, Confidence)> {
-        // Go, C#, Java: a local of a block the use is not written in (`if x
-        // := f(); …` ended with the `if`, `{ var y = … }`), or one declared
-        // after the use (Java), types nothing there
-        if (matches!(self.family[f], Some(Family::Go | Family::CSharp))
+        // Go, C#, C/C++, Java: a local of a block the use is not written in
+        // (`if x := f(); …` ended with the `if`, `{ var y = … }`), or one
+        // declared after the use (Java), types nothing there
+        if (matches!(self.family[f], Some(Family::Go | Family::CSharp | Family::C))
             || matches!(
                 self.files.decl(f).lang(),
                 Some(Lang::Java | Lang::Python | Lang::Kotlin | Lang::Swift)
@@ -5710,7 +5791,7 @@ impl<'a> Project<'a> {
         {
             return None;
         }
-        for name in last.split('|') {
+        for name in alternatives(last) {
             let mut q = head.to_vec();
             q.push(name.to_string());
             let found = self.resolve_path(f, d, &q, strict);
@@ -5720,6 +5801,393 @@ impl<'a> Project<'a> {
             }
         }
         None
+    }
+
+    /// The classes of the arguments that give a C++ call its associated
+    /// namespaces and hidden friends ([basic.lookup.argdep]).
+    fn cpp_argument_classes(
+        &self,
+        f: usize,
+        d: Option<usize>,
+        arguments: &[crate::facts::Arg],
+    ) -> Vec<DefRef> {
+        let mut classes = Vec::new();
+        for arg in arguments {
+            let crate::facts::Arg::Path(path) = arg else { continue };
+            if let Some(c) =
+                self.value_type_of(f, d, path).filter(|c| self.def(*c).kind.is_class_like())
+            {
+                classes.push(c);
+            }
+        }
+        classes.sort_unstable();
+        classes.dedup();
+        classes
+    }
+
+    /// The innermost namespace around each argument class. ADL considers its
+    /// direct members, not names a using-directive merely makes visible there.
+    fn cpp_associated_namespaces(&self, classes: &[DefRef]) -> Vec<DefRef> {
+        let mut namespaces = Vec::new();
+        for &c in classes {
+            let mut parent = self.def(c).parent;
+            while let Some(i) = parent {
+                let def = &self.files.decl(c.0).defs()[i];
+                if def.kind == DefKind::Namespace {
+                    namespaces.push((c.0, i));
+                    break;
+                }
+                parent = def.parent;
+            }
+        }
+        namespaces.sort_unstable();
+        namespaces.dedup();
+        namespaces
+    }
+
+    /// The direct namespace functions ADL adds to an unqualified call.
+    fn cpp_namespace_candidates(
+        &self,
+        f: usize,
+        d: Option<usize>,
+        name: &str,
+        classes: &[DefRef],
+        r: &RefFact,
+    ) -> Vec<(DefRef, i32)> {
+        self.cpp_associated_namespaces(classes)
+            .into_iter()
+            .flat_map(|ns| self.namespace_members(ns, name))
+            .filter(|c| self.def(*c).kind.is_callable())
+            .filter_map(|c| self.fit(f, d, c, r).map(|score| (c, score)))
+            .collect()
+    }
+
+    /// The one best hidden friend of `name` associated with an argument's
+    /// class. A friend defined in a class is no ordinary member or namespace
+    /// name, but ADL considers it beside the namespace's own functions.
+    fn cpp_hidden_friend(
+        &self,
+        f: usize,
+        d: Option<usize>,
+        name: &str,
+        arguments: &[crate::facts::Arg],
+        r: &RefFact,
+    ) -> Option<(DefRef, i32)> {
+        let classes = self.cpp_argument_classes(f, d, arguments);
+        let fits: Vec<(DefRef, i32)> = classes
+            .into_iter()
+            .flat_map(|c| self.members(c, name))
+            .filter(|c| self.def(*c).friend && self.def(*c).kind.is_callable())
+            .filter_map(|c| self.fit(f, d, c, r).map(|score| (c, score)))
+            .collect();
+        let best = self.exact_first(self.top_fits(&fits), r);
+        let [one] = best.as_slice() else { return None };
+        let score = fits.iter().find(|(c, _)| c == one)?.1;
+        Some((*one, score))
+    }
+
+    /// An unqualified C++ call considers ordinary lookup and ADL together.
+    /// The generic top-level index also contains namespace members, including
+    /// names a using-directive makes visible: keep those in the overload set,
+    /// but do not let one hide a direct global function. With no visible
+    /// function, an explicit template-id is found by ADL alone ([temp.names]).
+    fn cpp_unqualified_call(
+        &self,
+        f: usize,
+        d: Option<usize>,
+        r: &RefFact,
+        strict: bool,
+    ) -> Option<(Target, Confidence)> {
+        let mut ordinary = self.resolve_path(f, d, &r.path, strict);
+        // `add(1)` on an object (a local, a parameter, a field, a variable)
+        // of class type: the `operator()` of its class ([over.call])
+        let object = self.is_local_name(f, d, &r.path[0])
+            || matches!(&ordinary, Some((Target::Def(c), _)) if {
+                let k = self.def(*c).kind;
+                !k.is_callable() && !k.is_class_like() && k != DefKind::Namespace
+            });
+        if object {
+            let q = [r.path[0].clone(), "operator()".to_string()];
+            if let Some(hit) = self.resolve_path(f, d, &q, strict) {
+                if matches!(hit, (Target::Def(t), _) if self.def(t).kind.is_callable()) {
+                    return Some(hit);
+                }
+            }
+        }
+        // A class member found by ordinary lookup turns ADL off, even when a
+        // namespace function would be the better overload.
+        if matches!(&ordinary, Some((Target::Def(c), _)) if self.def(*c).kind.is_callable() && self.def(*c).parent.is_some_and(|p| self.def((c.0, p)).kind.is_class_like()))
+        {
+            return ordinary;
+        }
+        let mut enclosing = Vec::new();
+        let mut cur = d;
+        let defs = self.files.decl(f).defs();
+        if let Some(x) = d {
+            if defs[x].parent.is_none() && defs[x].kind.is_callable() {
+                if let Some(owner) = defs[x].owner.as_deref() {
+                    // An out-of-line definition's namespace comes from its
+                    // declarator, not from its lexical parents.
+                    enclosing.push(owner.to_string());
+                    let mut nested = owner;
+                    while let Some((outer, _)) = nested.rsplit_once('.') {
+                        enclosing.push(outer.to_string());
+                        nested = outer;
+                    }
+                }
+            }
+        }
+        while let Some(x) = cur {
+            if defs[x].kind == DefKind::Namespace {
+                enclosing.push(defs[x].qualname.clone());
+                // `namespace outer::inner` also opens each namespace named
+                // by its flattened qualname's prefixes.
+                let mut nested = defs[x].qualname.as_str();
+                while let Some((outer, _)) = nested.rsplit_once('.') {
+                    enclosing.push(outer.to_string());
+                    nested = outer;
+                }
+            }
+            cur = defs[x].parent;
+        }
+        let unrelated = match &ordinary {
+            Some((Target::Def(c), _)) if self.def(*c).kind.is_callable() => {
+                self.def(*c).parent.and_then(|p| {
+                    // An inline namespace's members are ordinary members of
+                    // every namespace around it, not names imported there by
+                    // a using-directive ([namespace.def.general]).
+                    let mut scope = Some(p);
+                    let mut ordinary_here = false;
+                    while let Some(i) = scope {
+                        let namespace = self.def((c.0, i));
+                        if namespace.kind != DefKind::Namespace {
+                            break;
+                        }
+                        if enclosing.contains(&namespace.qualname) {
+                            ordinary_here = true;
+                            break;
+                        }
+                        if !self.files.decl(c.0).inline_namespaces().contains(&namespace.start_byte)
+                        {
+                            break;
+                        }
+                        scope = namespace.parent;
+                    }
+                    (self.def((c.0, p)).kind == DefKind::Namespace && !ordinary_here).then_some(*c)
+                })
+            }
+            _ => None,
+        };
+        // A block using-declaration is an ordinary declaration that hides the
+        // outer function, not a using-directive whose nominee a global beats.
+        let block_declared = match &ordinary {
+            Some((Target::Def(c), _)) => self
+                .cpp_using_declaration_candidates(f, d, &r.path[0], true)
+                .is_some_and(|candidates| candidates.contains(c)),
+            _ => false,
+        };
+        let unrelated = if block_declared { None } else { unrelated };
+        let mut imported = None;
+        if unrelated.is_some() {
+            let direct = self.top[f]
+                .get(&r.path[0])
+                .into_iter()
+                .flatten()
+                .copied()
+                .filter(|&i| defs[i].parent.is_none() && defs[i].kind.is_callable())
+                .map(|i| (f, i));
+            if let Some(global) = self.best(direct) {
+                imported = unrelated;
+                ordinary = Some((Target::Def(global), Confidence::Extracted));
+            }
+        }
+        let arguments: Vec<crate::facts::Arg> = r.hints.iter().map(|a| a.kind.clone()).collect();
+        let classes = self.cpp_argument_classes(f, d, &arguments);
+        let mut fits = self.cpp_namespace_candidates(f, d, &r.path[0], &classes, r);
+        if let Some(friend) = self.cpp_hidden_friend(f, d, &r.path[0], &arguments, r) {
+            fits.push(friend);
+        }
+        if imported.is_none() && unrelated.is_some() && r.targs > 0 && !fits.is_empty() {
+            ordinary = None;
+        }
+        let ordinary_def = match &ordinary {
+            Some((Target::Def(c), _)) if self.def(*c).kind.is_callable() => Some(*c),
+            _ => None,
+        };
+        for c in ordinary_def.into_iter().chain(imported) {
+            if let Some(score) = self.fit(f, d, c, r) {
+                fits.push((c, score));
+            }
+        }
+        fits.sort_unstable();
+        fits.dedup_by_key(|(c, _)| *c);
+        if fits.is_empty() {
+            return ordinary;
+        }
+        let best = self.exact_first(self.top_fits(&fits), r);
+        if ordinary_def.is_some_and(|c| best.contains(&c)) {
+            return ordinary;
+        }
+        match best.as_slice() {
+            [one] => Some((Target::Def(*one), Confidence::Extracted)),
+            _ => None,
+        }
+    }
+
+    /// C++ argument-dependent lookup for an operator expression: the free
+    /// operators of the innermost namespace around either operand's class
+    /// ([basic.lookup.argdep], [over.match.oper]). The member path has already
+    /// had its ordinary candidates tried. The two explicit parameters of a
+    /// non-member operator take both operands, reversed for a reversed
+    /// equality candidate.
+    fn cpp_operator_adl(
+        &self,
+        f: usize,
+        d: Option<usize>,
+        r: &RefFact,
+    ) -> Option<(Target, Confidence)> {
+        let (names, receiver) = r.path.split_last()?;
+        let this = crate::facts::Arg::Path(receiver.to_vec());
+        // (a unary operator has no other operand: `-a` is `operator-(a)`)
+        let mut operands = match r.hints.first().map(|h| h.kind.clone()) {
+            Some(other) if r.context == "operator_reversed" => vec![other, this],
+            Some(other) => vec![this, other],
+            None => vec![this],
+        };
+        let mut namespaces = Vec::new();
+        // (an operator function needs an operand of class or enumeration
+        // type: on built-in operands the built-in operator is meant)
+        let mut typed = false;
+        for arg in &operands {
+            let crate::facts::Arg::Path(path) = arg else { continue };
+            // (`Flags::A | Flags::B`: an enumerator is a value of its enum)
+            let Some(c) = self
+                .type_of_path(f, d, path, false)
+                .map(|c| match self.def(c).kind {
+                    DefKind::EnumMember => self.def(c).parent.map_or(c, |p| (c.0, p)),
+                    _ => c,
+                })
+                .filter(|c| self.def(*c).kind.is_class_like())
+            else {
+                continue;
+            };
+            typed = true;
+            let mut parent = self.def(c).parent;
+            while let Some(i) = parent {
+                let def = &self.files.decl(c.0).defs()[i];
+                if def.kind == DefKind::Namespace {
+                    namespaces.push((c.0, i));
+                    break;
+                }
+                parent = def.parent;
+            }
+        }
+        namespaces.sort_unstable();
+        namespaces.dedup();
+        let operands_len = operands.len();
+        let hints = operands
+            .drain(..)
+            .map(|kind| crate::facts::ArgFact { label: None, kind, passing: None })
+            .collect();
+        let mut call = r.clone();
+        call.args = u8::try_from(operands_len).ok();
+        call.hints = hints;
+        let arguments: Vec<crate::facts::Arg> = call.hints.iter().map(|a| a.kind.clone()).collect();
+        for name in alternatives(names) {
+            let candidates = namespaces.iter().flat_map(|ns| {
+                self.namespace_members(*ns, name)
+                    .into_iter()
+                    .filter(|c| self.def(*c).kind.is_callable())
+            });
+            if let Some(first) = self.best(candidates) {
+                let picked = self.pick_overload(f, d, first, &call);
+                if self.fit(f, d, picked[0], &call).is_some() {
+                    let conf = if picked.len() == 1 {
+                        Confidence::Extracted
+                    } else {
+                        Confidence::Inferred
+                    };
+                    return Some((Target::Def(picked[0]), conf));
+                }
+            }
+            if let Some((friend, _)) = self.cpp_hidden_friend(f, d, name, &arguments, &call) {
+                return Some((Target::Def(friend), Confidence::Extracted));
+            }
+            // (the non-member candidates of ordinary unqualified lookup from
+            // where the expression is written, which ignores members of the
+            // classes around it: [over.match.oper] p3.2)
+            if !typed {
+                continue;
+            }
+            if let Some(first) = self.best(self.cpp_nonmember_functions(f, d, name)) {
+                let picked = self.pick_overload(f, d, first, &call);
+                if self.fit(f, d, picked[0], &call).is_some() {
+                    let conf = if picked.len() == 1 {
+                        Confidence::Extracted
+                    } else {
+                        Confidence::Inferred
+                    };
+                    return Some((Target::Def(picked[0]), conf));
+                }
+            }
+        }
+        None
+    }
+
+    /// C++: what the operator function `name` of class `c` (or of a base)
+    /// returns: `operator[]`, `operator->`, `operator*`.
+    fn cpp_operator_result(&self, c: DefRef, name: &str) -> Option<DefRef> {
+        let mut at = vec![c];
+        for _ in 0..4 {
+            let given = at.iter().find_map(|k| {
+                self.members(*k, name)
+                    .into_iter()
+                    .filter(|x| self.def(*x).kind.is_callable())
+                    .find_map(|x| self.return_type(x).map(|(r, _)| r))
+            });
+            if given.is_some() {
+                return given;
+            }
+            at = at.iter().flat_map(|k| self.bases(*k)).collect();
+            if at.is_empty() {
+                break;
+            }
+        }
+        None
+    }
+
+    /// C++ unqualified lookup of a function name that ignores class members:
+    /// the functions of the innermost namespace around `d` that has one,
+    /// else of the global namespace in the file and the files it includes.
+    fn cpp_nonmember_functions(&self, f: usize, d: Option<usize>, name: &str) -> Vec<DefRef> {
+        let defs = self.files.decl(f).defs();
+        let mut cur = d;
+        while let Some(x) = cur {
+            if defs[x].kind == DefKind::Namespace {
+                let found: Vec<DefRef> = self
+                    .namespace_members((f, x), name)
+                    .into_iter()
+                    .filter(|c| {
+                        self.def(*c).kind.is_callable()
+                            && self
+                                .def(*c)
+                                .parent
+                                .is_some_and(|p| self.def((c.0, p)).kind == DefKind::Namespace)
+                    })
+                    .collect();
+                if !found.is_empty() {
+                    return found;
+                }
+            }
+            cur = defs[x].parent;
+        }
+        let mut files: Vec<usize> = vec![f];
+        files.extend(self.scopes[f].imported.iter().copied().filter(|&g| g != f));
+        files
+            .iter()
+            .flat_map(|&g| self.top[g].get(name).into_iter().flatten().map(move |&i| (g, i)))
+            .filter(|c| self.def(*c).parent.is_none() && self.def(*c).kind.is_callable())
+            .collect()
     }
 
     /// TS: the type a function's `this` parameter declares (`function
@@ -5917,6 +6385,28 @@ impl<'a> Project<'a> {
 
     /// A local assigned something external (`ts := httptest.NewServer()`):
     /// its methods are the external type's, never a project namesake's.
+    /// Inline namespaces opened by C++'s nested spelling
+    /// `namespace A::inline B { … }`. Unlike an ordinary inline child, B has
+    /// no synthetic A block around it: A is its owner, not its parent.
+    fn cpp_nested_inline_namespaces(&self, ns: &str) -> Vec<DefRef> {
+        let prefix = format!("{ns}.");
+        let mut out: Vec<DefRef> = self
+            .namespaces
+            .iter()
+            .filter(|(fam, name)| *fam == Family::C && name.starts_with(&prefix))
+            .flat_map(|(_, name)| self.by_qual.get(name).into_iter().flatten().copied())
+            .filter(|r| {
+                let d = self.def(*r);
+                d.kind == DefKind::Namespace
+                    && d.owner.as_deref() == Some(ns)
+                    && self.files.decl(r.0).inline_namespaces().contains(&d.start_byte)
+            })
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+
     /// The members named `name` of a namespace: its block's, and in C, C++
     /// and C# those of every block that opens the same namespace
     /// (`namespace cpr { … }` in each header), its own first.
@@ -5959,11 +6449,15 @@ impl<'a> Project<'a> {
                     for &k in kids {
                         let d = &self.files.decl(b.0).defs()[k];
                         if d.kind == DefKind::Namespace && inline.contains(&d.start_byte) {
-                            let inner = self.children[b.0].get(&k).and_then(|m| m.get(name));
-                            out.extend(inner.into_iter().flatten().map(|&x| (b.0, x)));
+                            // Inline membership is transitive, and every
+                            // block reopening the inline child contributes.
+                            out.extend(self.namespace_members((b.0, k), name));
                         }
                     }
                 }
+            }
+            for inline in self.cpp_nested_inline_namespaces(&self.def(c).qualname) {
+                out.extend(self.namespace_members(inline, name));
             }
             out.sort();
             out.dedup();
@@ -5976,6 +6470,317 @@ impl<'a> Project<'a> {
             !(d.owner.is_some() && d.kind.is_callable())
         });
         out
+    }
+
+    /// Qualified namespace lookup adds using-directives only when the namespace
+    /// itself declares nothing of the name. Unqualified lookup and ADL keep
+    /// `namespace_members`, whose direct declarations have their own rules.
+    fn qualified_namespace_members(&self, c: DefRef, name: &str) -> Vec<DefRef> {
+        let direct = self.namespace_members(c, name);
+        if !direct.is_empty() || self.files.decl(c.0).lang() != Some(Lang::Cpp) {
+            return direct;
+        }
+        let mut out = self.cpp_using_namespace_members(c, name, &mut HashSet::new());
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    fn cpp_using_namespace_members(
+        &self,
+        c: DefRef,
+        name: &str,
+        visited: &mut HashSet<DefRef>,
+    ) -> Vec<DefRef> {
+        let f = c.0;
+        let key = qual_key(Family::C, &self.def(c).qualname);
+        let blocks: Vec<DefRef> = std::iter::once(c)
+            .chain(self.by_qual.get(&key).into_iter().flatten().copied())
+            .filter(|ns| {
+                self.def(*ns).kind == DefKind::Namespace
+                    && (ns.0 == f || self.scopes[f].imported.contains(&ns.0))
+            })
+            .collect();
+        let mut out = Vec::new();
+        for b in blocks {
+            if !visited.insert(b) {
+                continue;
+            }
+            let scope = (self.def(b).start_byte, self.def(b).end_byte);
+            for imp in self
+                .files
+                .decl(b.0)
+                .imports()
+                .iter()
+                .filter(|imp| imp.form == ImportForm::Wildcard && imp.scope == Some(scope))
+            {
+                for ns in self
+                    .by_qual
+                    .get(&qual_key(Family::C, &imp.module))
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                    .filter(|ns| {
+                        self.def(*ns).kind == DefKind::Namespace
+                            && (ns.0 == f || self.scopes[f].imported.contains(&ns.0))
+                    })
+                {
+                    let direct: Vec<DefRef> = self
+                        .namespace_members(ns, name)
+                        .into_iter()
+                        .filter(|r| r.0 == f || self.scopes[f].imported.contains(&r.0))
+                        .collect();
+                    if direct.is_empty() {
+                        out.extend(self.cpp_using_namespace_members(ns, name, visited));
+                    } else {
+                        out.extend(direct);
+                    }
+                }
+            }
+            for imp in self
+                .files
+                .decl(b.0)
+                .imports()
+                .iter()
+                .filter(|imp| imp.form == ImportForm::From && imp.scope == Some(scope))
+            {
+                for (imported, alias) in &imp.names {
+                    if alias.as_deref().unwrap_or(imported) != name {
+                        continue;
+                    }
+                    for ns in self
+                        .by_qual
+                        .get(&qual_key(Family::C, &imp.module))
+                        .into_iter()
+                        .flatten()
+                        .copied()
+                        .filter(|ns| {
+                            self.def(*ns).kind == DefKind::Namespace
+                                && (ns.0 == f || self.scopes[f].imported.contains(&ns.0))
+                        })
+                    {
+                        out.extend(
+                            self.namespace_members(ns, imported)
+                                .into_iter()
+                                .filter(|r| r.0 == f || self.scopes[f].imported.contains(&r.0))
+                                // The declaration nominates the overloads in
+                                // scope at its locus, not later same-file ones.
+                                .filter(|r| r.0 != b.0 || self.def(*r).start_byte < imp.byte),
+                        );
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The class whose body directly holds a C++ using-declaration. The fact's
+    /// scope is the field list, while the definition spans the whole class.
+    fn cpp_class_using_owner(&self, f: usize, imp: &crate::facts::ImportFact) -> Option<DefRef> {
+        if self.files.decl(f).lang() != Some(Lang::Cpp) || imp.form != ImportForm::From {
+            return None;
+        }
+        let (lo, hi) = imp.scope?;
+        self.files
+            .decl(f)
+            .defs()
+            .iter()
+            .enumerate()
+            .filter(|(_, def)| {
+                def.kind.is_class_like() && def.start_byte <= lo && hi <= def.end_byte
+            })
+            .min_by_key(|(_, def)| def.end_byte - def.start_byte)
+            .map(|(i, _)| (f, i))
+    }
+
+    /// A C++ class using-declaration can make an enumerator a member of the
+    /// class's lookup scope. Keep this narrow: other nominated class members
+    /// (base functions, fields and inherited constructors) have their own rules.
+    fn cpp_class_using_enumerator(&self, c: DefRef, name: &str) -> Option<DefRef> {
+        let f = c.0;
+        let mut out = Vec::new();
+        for imp in self.files.decl(f).imports().iter().filter(|imp| {
+            self.cpp_class_using_owner(f, imp) == Some(c)
+                && imp.names.iter().any(|(n, alias)| alias.as_deref().unwrap_or(n) == name)
+        }) {
+            for (imported, _) in &imp.names {
+                for e in self
+                    .by_qual
+                    .get(&qual_key(Family::C, &imp.module))
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                    .filter(|e| {
+                        self.def(*e).kind == DefKind::Enum
+                            && (e.0 == f || self.scopes[f].imported.contains(&e.0))
+                            && (e.0 != f || self.def(*e).start_byte < imp.byte)
+                    })
+                {
+                    out.extend(self.members(e, imported).into_iter().filter(|m| {
+                        self.def(*m).kind == DefKind::EnumMember
+                            && (m.0 == f || self.scopes[f].imported.contains(&m.0))
+                            && (m.0 != f || self.def(*m).start_byte < imp.byte)
+                    }));
+                }
+            }
+        }
+        self.best(out)
+    }
+
+    /// The overloads a C++ using-declaration nominates for a bare name. Block
+    /// declarations are looked up separately from file-scope ones: the former
+    /// hide outer names, while the latter join namespace-scope lookup. The
+    /// nominated set is fixed at each declaration's locus.
+    fn cpp_using_declaration_candidates(
+        &self,
+        f: usize,
+        d: Option<usize>,
+        name: &str,
+        block: bool,
+    ) -> Option<Vec<DefRef>> {
+        if self.files.decl(f).lang() != Some(Lang::Cpp) {
+            return None;
+        }
+        let defs = self.files.decl(f).defs();
+        let site = (*self.site.borrow()).filter(|(sf, _)| *sf == f).map(|(_, at)| at);
+        let home = d.map(|x| (defs[x].start_byte, defs[x].end_byte));
+        let at = site.or(home.map(|(a, _)| a));
+        let imports = self.files.decl(f).imports();
+        let eligible = |imp: &crate::facts::ImportFact| {
+            imp.form == ImportForm::From
+                && imp.scope.is_some() == block
+                && imp.names.iter().any(|(n, alias)| alias.as_deref().unwrap_or(n) == name)
+                && at.is_none_or(|at| imp.byte <= at)
+                && if block {
+                    let Some((lo, hi)) = imp.scope else { return false };
+                    let in_scope = match (site, home) {
+                        (Some(at), _) => lo <= at && at < hi,
+                        (None, Some((a, b))) => a <= lo && hi <= b,
+                        _ => false,
+                    };
+                    // Namespace-body declarations participate in namespace
+                    // lookup, not in the closer block-declaration rule.
+                    in_scope
+                        && !defs.iter().any(|def| {
+                            def.kind == DefKind::Namespace
+                                && (def.start_byte, def.end_byte) == (lo, hi)
+                        })
+                } else {
+                    true
+                }
+        };
+        let selected = if block {
+            imports
+                .iter()
+                .filter(|imp| eligible(imp))
+                .filter_map(|imp| imp.scope)
+                .min_by_key(|(lo, hi)| hi - lo)
+        } else {
+            None
+        };
+        if block && selected.is_none() {
+            return None;
+        }
+        let mut out = Vec::new();
+        for imp in imports.iter().filter(|imp| eligible(imp) && imp.scope == selected) {
+            for (imported, _) in &imp.names {
+                for ns in self
+                    .by_qual
+                    .get(&qual_key(Family::C, &imp.module))
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                    .filter(|ns| {
+                        self.def(*ns).kind == DefKind::Namespace
+                            && (ns.0 == f || self.scopes[f].imported.contains(&ns.0))
+                    })
+                {
+                    out.extend(
+                        self.namespace_members(ns, imported)
+                            .into_iter()
+                            .filter(|r| r.0 == f || self.scopes[f].imported.contains(&r.0))
+                            .filter(|r| r.0 != f || self.def(*r).start_byte < imp.byte),
+                    );
+                }
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        (!out.is_empty()).then_some(out)
+    }
+
+    /// The namespace a visible C++ alias names. Its target is looked up among
+    /// namespaces only: a local class or variable of the same name hides none.
+    fn namespace_alias(
+        &self,
+        f: usize,
+        d: Option<usize>,
+        name: &str,
+        depth: usize,
+    ) -> Option<DefRef> {
+        if depth == 0 || self.is_local_name(f, d, name) {
+            return None;
+        }
+        let of = self.files.decl(f).ns_aliases().iter().find(|(a, _)| a == name)?.1.clone();
+        let defs = self.files.decl(f).defs();
+        let visible = defs.iter().any(|def| {
+            def.kind == DefKind::Namespace
+                && def.name == name
+                && def
+                    .parent
+                    .is_none_or(|p| std::iter::successors(d, |x| defs[*x].parent).any(|x| x == p))
+        });
+        if !visible {
+            return None;
+        }
+        self.namespace_target(f, d, &of, depth - 1)
+    }
+
+    /// A namespace named by a C++ alias's (possibly qualified) target.
+    fn namespace_target(
+        &self,
+        f: usize,
+        d: Option<usize>,
+        path: &[String],
+        depth: usize,
+    ) -> Option<DefRef> {
+        if path.is_empty() || depth == 0 {
+            return None;
+        }
+        if path.len() == 1 {
+            if let Some(alias) = self.namespace_alias(f, d, &path[0], depth) {
+                return Some(alias);
+            }
+        }
+        let defs = self.files.decl(f).defs();
+        let mut prefixes = Vec::new();
+        let mut cur = d;
+        while let Some(x) = cur {
+            if defs[x].kind == DefKind::Namespace {
+                prefixes.push(format!("{}.", defs[x].qualname));
+            }
+            cur = defs[x].parent;
+        }
+        prefixes.push(String::new());
+        for pre in prefixes {
+            let key = format!("{pre}{}", path.join("."));
+            let found =
+                self.by_qual.get(&qual_key(Family::C, &key)).into_iter().flatten().copied().filter(
+                    |r| {
+                        self.def(*r).kind == DefKind::Namespace
+                            && self
+                                .files
+                                .decl(r.0)
+                                .ns_aliases()
+                                .iter()
+                                .all(|(a, _)| a != &self.def(*r).name)
+                    },
+                );
+            if let Some(found) = self.best(found) {
+                return Some(found);
+            }
+        }
+        None
     }
 
     /// The other specializations of the C++ template `c` is one of (and the
@@ -6273,6 +7078,97 @@ impl<'a> Project<'a> {
                 return self.local_at(f, li).written_head.as_deref();
             }
             cur = defs[x].parent;
+        }
+        None
+    }
+
+    /// C++: what an argument is, as `(base, shape, rvalue)` (see
+    /// `ParamFact::cpp_type`): a literal's type, or a local's or
+    /// parameter's declared type.
+    fn cpp_given_type(
+        &self,
+        f: usize,
+        d: Option<usize>,
+        a: &crate::facts::Arg,
+    ) -> Option<(String, String, bool)> {
+        use crate::facts::Arg;
+        let lit = |b: &str, s: &str| Some((b.to_string(), s.to_string(), true));
+        match a {
+            Arg::Int => lit("int", ""),
+            Arg::Num => lit("double", ""),
+            Arg::Char => lit("char", ""),
+            Arg::Bool => lit("bool", ""),
+            // (C++ `'a'` and `"a"` are both `Arg::Str`: `arg_fits` tells)
+            Arg::Path(p) if p.len() == 1 => {
+                let defs = &self.files.decl(f).defs();
+                let mut cur = d;
+                while let Some(x) = cur {
+                    if let Some(written) = defs[x]
+                        .plist
+                        .iter()
+                        .find(|q| q.name == p[0])
+                        .and_then(|q| q.cpp_type.as_deref())
+                    {
+                        let (b, s) = written.split_once('|')?;
+                        return Some((b.to_string(), s.to_string(), false));
+                    }
+                    if let Some(&li) = self.local_index(&(f, x, p[0].clone())) {
+                        let written = self.local_at(f, li).cpp_type.clone()?;
+                        let (b, s) = written.split_once('|')?;
+                        return Some((b.to_string(), s.to_string(), false));
+                    }
+                    cur = defs[x].parent;
+                }
+                // (`Payload()` is given as the class's name: a temporary)
+                let c = self.type_of_path(f, d, p, false)?;
+                let def = self.def(c);
+                (def.kind.is_class_like() && def.name == p[0])
+                    .then(|| (p[0].clone(), String::new(), true))
+            }
+            _ => None,
+        }
+    }
+
+    /// C++: how many steps of inheritance lead from the class an argument
+    /// is (or points at) to the parameter's class, with as many pointers.
+    fn cpp_base_distance(
+        &self,
+        f: usize,
+        d: Option<usize>,
+        c: DefRef,
+        given: &(String, String, bool),
+        param: &str,
+    ) -> Option<usize> {
+        let (pb, ps) = param.split_once('|')?;
+        let ptrs = |s: &str| s.chars().filter(|x| *x == '*').count();
+        if ptrs(&given.1) != ptrs(ps) {
+            return None;
+        }
+        let path =
+            |t: &str| -> Vec<String> { t.split("::").map(|x| x.trim().to_string()).collect() };
+        let from = self.type_of_path(f, d, &path(&given.0), true)?;
+        let to = self.type_of_path(c.0, Some(c.1), &path(pb), true)?;
+        if from == to {
+            return None;
+        }
+        let mut level = vec![from];
+        let mut seen = HashSet::new();
+        for dist in 1..=8 {
+            let mut next = Vec::new();
+            for x in level {
+                for b in self.written_bases(x) {
+                    if b == to {
+                        return Some(dist);
+                    }
+                    if seen.insert(b) {
+                        next.push(b);
+                    }
+                }
+            }
+            if next.is_empty() {
+                return None;
+            }
+            level = next;
         }
         None
     }
@@ -6730,6 +7626,42 @@ impl<'a> Project<'a> {
             .max_by_key(|l| l.byte)
     }
 
+    /// The type of a file-scope C++ object used with `.`, not `::`. The two
+    /// have the same extracted call path, but only object access also records
+    /// the receiver's read. A class of the same name is not that object.
+    fn cpp_file_object_type(&self, f: usize, d: Option<usize>, name: &str) -> Option<DefRef> {
+        if self.files.decl(f).lang() != Some(Lang::Cpp) {
+            return None;
+        }
+        let (cf, ri) = (*self.cur.borrow()).filter(|(cf, _)| *cf == f)?;
+        let r = &self.files[cf].refs[ri];
+        if r.kind != RefKind::Call || r.path.len() != 2 || r.path[0] != name {
+            return None;
+        }
+        let object = self.files[f].refs.iter().any(|o| {
+            o.byte == r.byte
+                && o.kind == RefKind::Read
+                && o.context == "object"
+                && o.path.len() == 1
+                && o.path[0] == name
+        });
+        if !object {
+            return None;
+        }
+        let local = self.files[f]
+            .locals
+            .iter()
+            .filter(|l| {
+                l.from_def.is_none()
+                    && !l.field
+                    && l.until == 0
+                    && l.name == name
+                    && l.byte <= r.byte
+            })
+            .max_by_key(|l| l.byte)?;
+        self.type_of_path(f, d, &local.path, local.declared)
+    }
+
     /// Whether the name is a local or parameter declared with its type.
     fn declared_local(&self, f: usize, d: Option<usize>, name: &str) -> bool {
         let defs = &self.files.decl(f).defs();
@@ -6777,6 +7709,9 @@ impl<'a> Project<'a> {
                 // (Java: from its declarator on, its own value included:
                 // JLS 6.3)
                 let java = self.files.decl(f).lang() == Some(Lang::Java);
+                // C, C++: a variable's scope starts at its declarator, before
+                // its initializer; a use above the declaration is the outer one.
+                let c_family = self.family[f] == Some(Family::C);
                 // (Python: a comprehension's target is no name of its first
                 // iterable, 6.2.6)
                 let python = self.files.decl(f).lang() == Some(Lang::Python);
@@ -6790,6 +7725,7 @@ impl<'a> Project<'a> {
                     (l.until == 0 || at < l.until)
                         && (!go || (l.byte <= at && (l.declared || l.after == 0 || l.after <= at)))
                         && (!java || l.byte <= at)
+                        && (!c_family || l.byte <= at)
                         && (!kotlin || l.field || (l.byte <= at && (l.after == 0 || l.after <= at)))
                         && (!python || l.after == 0 || at < l.byte || l.after <= at)
                 };
@@ -7115,6 +8051,10 @@ impl<'a> Project<'a> {
         let Some(fam) = self.family[f] else { return s };
         let _asking = Asking(&self.asking, self.asking.replace(Some(f)));
         for (i, imp) in self.files.decl(f).imports().iter().enumerate() {
+            if self.cpp_class_using_owner(f, imp).is_some() {
+                s.modules.push(ModRes::Missing);
+                continue;
+            }
             let res = modules::resolve_import(self, fam, f, imp);
             let target = match &res {
                 ModRes::Target(t) => Some(t.clone()),
@@ -7220,6 +8160,19 @@ impl<'a> Project<'a> {
         (cands.len() == 1).then(|| cands[0])
     }
 
+    /// C++ [basic.lookup.general]: an unqualified function search finds a
+    /// namespace's declarations only before the use. Type declarations keep
+    /// their existing lookup paths: a friend declaration can introduce a name.
+    fn cpp_namespace_function_declared_after_use(&self, r: DefRef) -> bool {
+        if self.files.decl(r.0).lang() != Some(Lang::Cpp) || !self.def(r).kind.is_callable() {
+            return false;
+        }
+        let defs = &self.files.decl(r.0).defs();
+        let Some(parent) = self.def(r).parent else { return false };
+        defs[parent].kind == DefKind::Namespace
+            && (*self.site.borrow()).is_some_and(|(f, at)| f == r.0 && at < self.def(r).start_byte)
+    }
+
     /// Top-level `name` in files.
     fn top_in(&self, files: &[usize], name: &str) -> Option<DefRef> {
         // an `extension Session { … }` adds to a type, it does not declare the
@@ -7232,9 +8185,21 @@ impl<'a> Project<'a> {
             .flat_map(|&f| self.top[f].get(name).into_iter().flatten().map(move |&d| (f, d)))
             // (an RSpec `let` is a name of its block only)
             .filter(|r| {
-                self.def(*r).kind != DefKind::Extension && self.def(*r).scope_lines.is_none()
+                self.def(*r).kind != DefKind::Extension
+                    && self.def(*r).scope_lines.is_none()
+                    && !self.cpp_namespace_function_declared_after_use(*r)
             })
             .collect();
+        // C: where an ordinary type name is written, a typedef of that name
+        // is its meaning; a tag of the same spelling belongs to the tag name
+        // space and is reached only through `struct` / `union` / `enum`.
+        if found.len() > 1
+            && self.naming_type()
+            && found.iter().all(|r| self.files.decl(r.0).lang() == Some(Lang::C))
+            && found.iter().any(|r| self.def(*r).kind == DefKind::TypeAlias)
+        {
+            found.retain(|r| self.def(*r).kind == DefKind::TypeAlias);
+        }
         // TS: a name can be a type and a value at once (`export interface
         // $ZodString` beside `export const $ZodString`): where a type is
         // written it is the type, anywhere else the value
@@ -7385,6 +8350,7 @@ impl<'a> Project<'a> {
         let end_binds = self.end_binds.replace(None);
         let guessed = self.guessed.replace(false);
         let embedded = self.embedded_hit.replace(None);
+        let operator_hit = self.cpp_operator_hit.replace(None);
         self.trace.open_kept();
         let mut out = self.written_bases(c);
         // a C# partial type has the bases any of its declarations writes
@@ -7397,6 +8363,7 @@ impl<'a> Project<'a> {
         }
         let frame = self.trace.close_kept();
         self.embedded_hit.set(embedded);
+        self.cpp_operator_hit.set(operator_hit);
         self.guessed.set(guessed);
         *self.end_binds.borrow_mut() = end_binds;
         *self.typing_value.borrow_mut() = typing_value;
@@ -7611,6 +8578,24 @@ impl<'a> Project<'a> {
             .filter(|c| *c != t && self.def(*c).kind.is_class_like())
     }
 
+    /// C / C++: the class a `typedef` or `using X = T;` names, for a
+    /// construction or a mem-initializer written with the alias
+    /// (`C() : GlobalA()`).
+    fn c_aliased(&self, t: DefRef) -> Option<DefRef> {
+        let def = self.def(t);
+        if def.kind != DefKind::TypeAlias
+            || !matches!(
+                self.files.decl(t.0).lang(),
+                Some(crate::lang::Lang::Cpp | crate::lang::Lang::C)
+            )
+        {
+            return None;
+        }
+        let ty = def.declared_type.clone()?;
+        self.type_of_path(t.0, def.parent, &ty, true)
+            .filter(|c| *c != t && self.def(*c).kind.is_class_like())
+    }
+
     fn written_bases(&self, c: DefRef) -> Vec<DefRef> {
         let mut out: Vec<(DefRef, RefKind)> = Vec::new();
         let cname = &self.def(c).name;
@@ -7707,6 +8692,11 @@ impl<'a> Project<'a> {
     }
 
     fn class_member(&self, c: DefRef, name: &str, depth: usize) -> Option<DefRef> {
+        if self.files.decl(c.0).lang() == Some(Lang::Cpp) {
+            if let Some(m) = self.cpp_class_using_enumerator(c, name) {
+                return Some(m);
+            }
+        }
         let operator_call = self.kotlin_operator_call(name);
         let mut own: Vec<DefRef> = self
             .members(c, name)
@@ -7997,11 +8987,14 @@ impl<'a> Project<'a> {
         false
     }
 
-    /// A type alias delegates a member it does not declare itself to the type
-    /// it names (`Id::make()` where `type Id = Wide`).
-    fn rust_alias_member(&self, c: DefRef, name: &str, depth: usize) -> Option<DefRef> {
+    /// A Rust or C++ type alias delegates a member it does not declare itself
+    /// to the type it names (`Id::make()` where `type Id = Wide`).
+    fn alias_member(&self, c: DefRef, name: &str, depth: usize) -> Option<DefRef> {
         let d = self.def(c);
-        if self.family[c.0] != Some(Family::Rust) || d.kind != DefKind::TypeAlias || depth == 0 {
+        if !matches!(self.family[c.0], Some(Family::Rust | Family::C))
+            || d.kind != DefKind::TypeAlias
+            || depth == 0
+        {
             return None;
         }
         let path = d.declared_type.as_ref().or(d.value_path.as_ref())?;
@@ -8088,6 +9081,33 @@ impl<'a> Project<'a> {
                             )))
             })
             .collect();
+        // C++ `using B::B;` in the class: B's constructors are inherited
+        // ([class.inhctor.init], [namespace.udecl])
+        if self.files.decl(c.0).lang() == Some(Lang::Cpp) && self.def(c).kind.is_class_like() {
+            let (lo, hi) = (self.def(c).start_byte, self.def(c).end_byte);
+            let inherited: Vec<String> = self
+                .files
+                .decl(c.0)
+                .imports()
+                .iter()
+                .filter(|imp| {
+                    imp.form == ImportForm::From
+                        && imp.scope.is_some_and(|(a, b)| lo <= a && b <= hi)
+                })
+                .filter_map(|imp| {
+                    let base = imp.module.rsplit("::").next().unwrap_or(&imp.module);
+                    let base = base.rsplit('.').next().unwrap_or(base);
+                    imp.names.iter().any(|(n, _)| n == base).then(|| base.to_string())
+                })
+                .collect();
+            for name in inherited {
+                for b in self.written_bases(c) {
+                    if b != c && self.def(b).name == name {
+                        out.extend(self.constructors(b));
+                    }
+                }
+            }
+        }
         out.sort();
         out
     }
@@ -8353,6 +9373,38 @@ impl<'a> Project<'a> {
                 }
             }
         }
+        // C++ `delete r`: the destructor of r's class (`refs::DESTRUCTOR`)
+        if name == crate::refs::DESTRUCTOR {
+            let Target::Def(c) = t else { return None };
+            if !self.def(*c).kind.is_class_like() {
+                return None;
+            }
+            let dtor = format!("~{}", self.def(*c).name);
+            return self.members(*c, &dtor).into_iter().next().map(Target::Def);
+        }
+        // C++ `h->Run()`, `(*h).Run()` on a smart pointer or an iterator: a
+        // member the class lacks is that of what its `operator->` (else its
+        // `operator*`) returns ([over.ref], [over.unary]); a raw pointer is
+        // typed as the class itself
+        if let Target::Def(c) = t {
+            if self.files.decl(c.0).lang() == Some(Lang::Cpp)
+                && self.def(*c).kind.is_class_like()
+                && depth < 4
+                && self.class_member(*c, name, depth).is_none()
+            {
+                for op in ["operator->", "operator*"] {
+                    let Some(r) = self.cpp_operator_result(*c, op).filter(|r| r != c) else {
+                        continue;
+                    };
+                    if self.class_member(r, name, depth).is_some() {
+                        if let Some(o) = self.members(*c, op).into_iter().next() {
+                            self.cpp_operator_hit.set(Some(o));
+                        }
+                        return self.member(&Target::Def(r), name, depth + 1);
+                    }
+                }
+            }
+        }
         match t {
             Target::Def(c) => {
                 let d = self.def(*c);
@@ -8374,7 +9426,7 @@ impl<'a> Project<'a> {
                     }
                 }
                 if d.kind == DefKind::Namespace {
-                    let all = self.namespace_members(*c, name);
+                    let all = self.qualified_namespace_members(*c, name);
                     // (two files can each define the name in the namespace:
                     // `leveldb::Benchmark` of each benchmark's own file)
                     if let Some(f) = *self.asking.borrow() {
@@ -8458,7 +9510,7 @@ impl<'a> Project<'a> {
                     return Some(Target::Def(*c)); // `Klass.new` constructs Klass
                 }
                 self.class_member(*c, name, 4)
-                    .or_else(|| self.rust_alias_member(*c, name, depth))
+                    .or_else(|| self.alias_member(*c, name, depth))
                     .or_else(|| self.rust_deref_member(*c, name, depth))
                     .or_else(|| self.namesake_member(*c, name))
                     .or_else(|| self.reopened_member(*c, name))
@@ -8551,10 +9603,21 @@ impl<'a> Project<'a> {
                     return Some(Target::Def(d));
                 }
                 // (a namespace of that name, in any family)
-                FAMILIES
-                    .iter()
-                    .any(|fam| self.namespaces.contains(&(*fam, full.clone())))
-                    .then_some(Target::Ns(full))
+                if FAMILIES.iter().any(|fam| self.namespaces.contains(&(*fam, full.clone()))) {
+                    return Some(Target::Ns(full));
+                }
+                // A nested inline namespace has no synthetic block for its
+                // enclosing namespace, so qualified lookup reaches its
+                // members through this namespace-prefix target as well.
+                if self.asking.borrow().is_some_and(|f| self.family[f] == Some(Family::C)) {
+                    let found: Vec<DefRef> = self
+                        .cpp_nested_inline_namespaces(ns)
+                        .into_iter()
+                        .flat_map(|c| self.qualified_namespace_members(c, name))
+                        .collect();
+                    return self.best(found).map(Target::Def);
+                }
+                None
             }
             Target::Ext(e, rest) => {
                 let mut r = rest.clone();
@@ -8707,6 +9770,15 @@ impl<'a> Project<'a> {
                 }
             }
         }
+        // C++: a using-declaration in a block declares the name there and
+        // hides every outer meaning, with the overload set fixed at its locus.
+        if let Some(candidates) = self.cpp_using_declaration_candidates(f, d, name, true) {
+            if let Some(r) = self.best(candidates) {
+                if self.acceptable(&Target::Def(r)) {
+                    return Some(Target::Def(r));
+                }
+            }
+        }
         // enclosing definitions: nested functions; class members where
         // methods see them
         let item_line = (*self.cur.borrow())
@@ -8756,6 +9828,76 @@ impl<'a> Project<'a> {
                     }
                 }
             }
+            // C++: an included reopening of the namespace is the same scope
+            // for unqualified lookup ([namespace.def]). A direct declaration
+            // keeps the ordinary lookup above; members of an inline namespace
+            // participate here with the same declaration-locus rule.
+            if self.files.decl(f).lang() == Some(Lang::Cpp)
+                && defs[x].kind == DefKind::Namespace
+                && self.children[f].get(&x).and_then(|m| m.get(name)).is_none()
+            {
+                let merged = self
+                    .namespace_members((f, x), name)
+                    .into_iter()
+                    .filter(|r| {
+                        (r.0 == f || self.scopes[f].imported.contains(&r.0))
+                            && self.def(*r).parent.is_some_and(|p| {
+                                let parent = self.def((r.0, p));
+                                parent.kind == DefKind::Namespace
+                                    && (parent.qualname == defs[x].qualname
+                                        || self
+                                            .files
+                                            .decl(r.0)
+                                            .inline_namespaces()
+                                            .contains(&parent.start_byte))
+                            })
+                            && !self.cpp_namespace_function_declared_after_use(*r)
+                    })
+                    .collect::<Vec<_>>();
+                if let Some(r) = self.best(merged) {
+                    if self.acceptable(&Target::Def(r)) {
+                        return Some(Target::Def(r));
+                    }
+                }
+            }
+            // C++ `namespace outer::inner { … }` opens `outer` too
+            // ([namespace.def.general]): after `inner`, unqualified lookup
+            // searches the visible blocks of `outer` before the global scope.
+            if self.files.decl(f).lang() == Some(Lang::Cpp)
+                && defs[x].kind == DefKind::Namespace
+                && self.children[f].get(&x).and_then(|m| m.get(name)).is_none()
+            {
+                if let Some(outer) = defs[x].owner.as_deref() {
+                    let enclosing = self
+                        .by_qual
+                        .get(&qual_key(fam, outer))
+                        .into_iter()
+                        .flatten()
+                        .copied()
+                        .filter(|ns| {
+                            self.def(*ns).kind == DefKind::Namespace
+                                && (ns.0 == f || self.scopes[f].imported.contains(&ns.0))
+                        })
+                        .flat_map(|ns| {
+                            self.children[ns.0]
+                                .get(&ns.1)
+                                .and_then(|m| m.get(name))
+                                .into_iter()
+                                .flatten()
+                                .map(move |&i| (ns.0, i))
+                        })
+                        .filter(|r| {
+                            let d = self.def(*r);
+                            !(d.owner.is_some() && d.kind.is_callable())
+                                && !self.cpp_namespace_function_declared_after_use(*r)
+                        });
+                    if let Some(r) = self.best(enclosing) {
+                        if self.acceptable(&Target::Def(r)) {
+                            return Some(Target::Def(r));
+                        }
+                    }
+                }
+            }
             // (Kotlin: the local functions of every function around come
             // before the members of an implicit receiver: a local class's
             // method calls the function's local `f` before its own `f`, the
@@ -8794,10 +9936,12 @@ impl<'a> Project<'a> {
                 // (Python: a class body's names are seen by what is written
                 // directly in it, never by its methods' bodies)
                 // (TS: an enum's members are names inside the enum, before
-                // the file's: checker `resolveEntityName` in an initializer)
+                // the file's: checker `resolveEntityName` in an initializer.
+                // C and C++ enumeration scopes work the same way, except that
+                // an enumerator is visible only after its own definition.)
                 let member_scope = (fam.implicit_this() && defs[x].kind.is_class_like())
                     || python_member
-                    || (fam == Family::Ecma && defs[x].kind == DefKind::Enum);
+                    || (matches!(fam, Family::Ecma | Family::C) && defs[x].kind == DefKind::Enum);
                 if callable_scope || member_scope || defs[x].kind == DefKind::Namespace {
                     // (Java: a local class is a name from its declaration on,
                     // JLS 6.3; before it the outer meaning holds)
@@ -8816,6 +9960,14 @@ impl<'a> Project<'a> {
                     // class's once its statement has run)
                     let python_unbound =
                         |i: usize| python_member && site.is_some_and(|at| at < defs[i].end_byte);
+                    // [basic.scope.pdecl]: an enumerator's locus is after its
+                    // definition. Its own initializer therefore sees the outer
+                    // name; a later initializer sees this enumerator.
+                    let enum_unbound = |i: usize| {
+                        fam == Family::C
+                            && defs[x].kind == DefKind::Enum
+                            && site.is_some_and(|at| at < defs[i].end_byte)
+                    };
                     let kotlin_members = kotlin && defs[x].kind.is_class_like();
                     // (Kotlin: a member before a companion's of its name, from
                     // where there is an instance)
@@ -8828,6 +9980,8 @@ impl<'a> Project<'a> {
                             && !(instance_one && defs[i].is_static)
                             && !java_local_before(i)
                             && !python_unbound(i)
+                            && !enum_unbound(i)
+                            && !self.cpp_namespace_function_declared_after_use((f, i))
                             && !defs[i].explicit_interface
                             && self.csharp_invocable((f, i))
                             && ((fam != Family::Rust && defs[i].scope_lines.is_none())
@@ -8850,12 +10004,47 @@ impl<'a> Project<'a> {
                     }
                 }
             }
+            // C++: after the declarator-id of an out-of-line definition, the
+            // function's parameter list and body are in its namespace's scope
+            // ([basic.scope.namespace]). Its lexical parent is outside that
+            // namespace, so follow the owner written in the declarator.
+            if self.files.decl(f).lang() == Some(Lang::Cpp)
+                && defs[x].parent.is_none()
+                && defs[x].kind.is_callable()
+            {
+                if let Some(owner) = defs[x].owner.as_deref() {
+                    let candidates = self
+                        .by_qual
+                        .get(&qual_key(fam, owner))
+                        .into_iter()
+                        .flatten()
+                        .copied()
+                        .filter(|ns| {
+                            self.def(*ns).kind == DefKind::Namespace
+                                && (ns.0 == f || self.scopes[f].imported.contains(&ns.0))
+                        })
+                        .flat_map(|ns| self.namespace_members(ns, name))
+                        .filter(|r| {
+                            (r.0 == f || self.scopes[f].imported.contains(&r.0))
+                                && !self.cpp_namespace_function_declared_after_use(*r)
+                        });
+                    if let Some(r) = self.best(candidates) {
+                        if self.acceptable(&Target::Def(r)) {
+                            return Some(Target::Def(r));
+                        }
+                    }
+                }
+            }
             // (Ruby: a constant is looked up in the lexical nesting first, and
             // only then in the ancestors of the innermost class, the
             // `class_of` lookup below: vm_get_ev_const)
             let ruby_constant =
                 fam == Family::Ruby && name.chars().next().is_some_and(char::is_uppercase);
-            if fam.implicit_this() && defs[x].kind.is_class_like() && !ruby_constant {
+            if fam.implicit_this()
+                && defs[x].kind.is_class_like()
+                && !ruby_constant
+                && !(fam == Family::C && defs[x].kind == DefKind::Enum)
+            {
                 if let Some(m) = self.class_member((f, x), name, 4) {
                     if self.acceptable(&Target::Def(m))
                         && kotlin_static_ok(no_instance, m)
@@ -8872,12 +10061,14 @@ impl<'a> Project<'a> {
         }
         if fam.implicit_this() {
             if let Some(c) = self.class_of(f, d) {
-                if let Some(m) = self.class_member(c, name, 4) {
-                    if self.acceptable(&Target::Def(m))
-                        && kotlin_static_ok(no_instance, m)
-                        && !self.kotlin_inapplicable(f, d, m)
-                    {
-                        return Some(Target::Def(m));
+                if !(fam == Family::C && self.def(c).kind == DefKind::Enum) {
+                    if let Some(m) = self.class_member(c, name, 4) {
+                        if self.acceptable(&Target::Def(m))
+                            && kotlin_static_ok(no_instance, m)
+                            && !self.kotlin_inapplicable(f, d, m)
+                        {
+                            return Some(Target::Def(m));
+                        }
                     }
                 }
             }
@@ -8937,6 +10128,15 @@ impl<'a> Project<'a> {
         } else {
             Vec::new()
         };
+        // A file-scope C++ using-declaration is a namespace-scope declaration,
+        // not a project-wide guess by the imported function's name.
+        if let Some(candidates) = self.cpp_using_declaration_candidates(f, d, name, false) {
+            if let Some(r) = self.best(candidates) {
+                if self.acceptable(&Target::Def(r)) {
+                    return Some(Target::Def(r));
+                }
+            }
+        }
         let top = if fam == Family::Rust {
             // Scope filters apply before choosing among same-named items: an
             // inner block's item must not hide the module's item outside it.
@@ -9243,6 +10443,20 @@ impl<'a> Project<'a> {
         path: &[String],
         bases: bool,
     ) -> Option<(Target, Confidence)> {
+        // C 6.2.3: `struct item` names the tag even when a typedef named
+        // `item` stands for another type. The extractor preserves that syntax
+        // in the first segment; only a class-like tag can answer it.
+        if self.files.decl(f).lang() == Some(Lang::C) {
+            if let Some(head) = path.first() {
+                let name = ["struct ", "union ", "enum "]
+                    .into_iter()
+                    .find_map(|prefix| head.strip_prefix(prefix));
+                if let Some(name) = name {
+                    let tag = self.type_named(f, name)?;
+                    return self.walk(Target::Def(tag), &path[1..], Confidence::Extracted);
+                }
+            }
+        }
         // JS / TS `r["find"]`: the member of that name, else an element
         if let Some(i) = path.iter().position(|s| crate::refs::keyed_member_name(s).is_some()) {
             let mut named = path.to_vec();
@@ -9686,6 +10900,13 @@ impl<'a> Project<'a> {
         };
         let opened_after = |i: usize| opened.get(i).copied().unwrap_or(false);
         let (head, rest) = path.split_first()?;
+        // C++ `Object Cfg; Cfg.Get()`: the object read distinguishes this
+        // from `Cfg::Get()`, whose qualifier ignores the variable.
+        if fam == Family::C && rest.len() == 1 {
+            if let Some(t) = self.cpp_file_object_type(f, d, head) {
+                return self.walk(Target::Def(t), rest, Confidence::Extracted);
+            }
+        }
         // Kotlin `"x".tag()`: a literal's type is the library's; only an
         // extension written for it, else for `Any`, is the project's
         if let Some(ty) = head.strip_prefix(crate::refs::LITERAL).and_then(|t| t.strip_suffix(']'))
@@ -9899,6 +11120,29 @@ impl<'a> Project<'a> {
                 return named;
             }
         }
+        // C++ `d.Base::f()`: the nested-name-specifier nominates the class
+        // whose member is meant, not a member of the receiver's class. An
+        // alias of a base class is a qualifier too ([basic.lookup.qual.general]).
+        if fam == Family::C && rest.len() >= 3 && rest[0] == crate::refs::CPP_QUALIFIED_MEMBER {
+            let (receiver, _) = self.local_type(f, d, head)?;
+            let nested = self.member(&Target::Def(receiver), &rest[1], 3);
+            let before = self.types_only.replace(true);
+            let named = self.resolve_path(f, d, &rest[1..2], false);
+            *self.types_only.borrow_mut() = before;
+            let qualifier = match nested {
+                Some(Target::Def(q)) => Some(q),
+                _ => match named {
+                    Some((Target::Def(q), _)) => Some(q),
+                    _ => None,
+                },
+            }?;
+            if self.def(qualifier).kind.is_class_like()
+                || self.def(qualifier).kind == DefKind::TypeAlias
+            {
+                return self.walk(Target::Def(qualifier), &rest[2..], Confidence::Extracted);
+            }
+            return None;
+        }
         // Rust: a module and a function of one name are in two namespaces
         // (`mod log` beside `fn log`): `log::write()` is the module's,
         // `log()` the function (r[names.namespaces.kinds])
@@ -10024,16 +11268,20 @@ impl<'a> Project<'a> {
                 };
             }
         }
-        // C++ `namespace u = util; u::twice()`: the namespace the alias names
-        // (TS `import Internal = My.Internal;`, also named alone: `new C()`)
-        if (fam == Family::Ecma || (fam == Family::C && !rest.is_empty()))
-            && !self.files.decl(f).ns_aliases().is_empty()
-        {
+        // TS `import Internal = My.Internal;`, also named alone: `new C()`.
+        if fam == Family::Ecma && !self.files.decl(f).ns_aliases().is_empty() {
             let named = self.files.decl(f).ns_aliases().iter().find(|(a, _)| a == head);
             if let Some((_, of)) = named.filter(|_| !self.is_local_name(f, d, head)) {
                 let mut whole = of.clone();
                 whole.extend(rest.iter().cloned());
                 return self.resolve_path_inner(f, d, &whole, bases, want_many);
+            }
+        }
+        // C++ `namespace u = util; u::twice()`: only a namespace can be the
+        // alias's target, including through another alias or a nested path.
+        if fam == Family::C && !rest.is_empty() && !self.files.decl(f).ns_aliases().is_empty() {
+            if let Some(ns) = self.namespace_alias(f, d, head, 8) {
+                return self.walk(Target::Def(ns), rest, Confidence::Extracted);
             }
         }
         // In a Rust module path, `self::super` is just `super`: the first
@@ -11107,6 +12355,19 @@ impl<'a> Project<'a> {
                             continue;
                         }
                     }
+                    // C++ `t[0]` of a class with an `operator[]`: what it
+                    // returns ([over.sub]); of a class without one, an
+                    // element of an array of it or of a pointer to it (a
+                    // value of the class: [expr.sub]). Only a `[]` written:
+                    // asked whether a value is a collection, no class is.
+                    if self.def(c).kind.is_class_like()
+                        && seg == crate::refs::ELEMENT
+                        && self.files.decl(c.0).lang() == Some(Lang::Cpp)
+                        && !self.asking_elem.get()
+                    {
+                        t = Target::Def(self.cpp_operator_result(c, "operator[]").unwrap_or(c));
+                        continue;
+                    }
                     // C# `shelf[0]` of a type with an indexer: what the
                     // indexer gives (of several, the first that says)
                     if self.def(c).kind.is_class_like() && seg == crate::refs::ELEMENT {
@@ -11592,7 +12853,7 @@ impl<'a> Project<'a> {
             if let Target::Def(ns) = t {
                 if fam == Family::C && self.def(ns).kind == DefKind::Namespace {
                     let more = rest.get(i + 1).is_some_and(|s| s != "()" && !s.starts_with('['));
-                    let cands = self.namespace_members(ns, seg);
+                    let cands = self.qualified_namespace_members(ns, seg);
                     let fits: Vec<DefRef> = cands
                         .iter()
                         .copied()
@@ -12181,16 +13442,25 @@ impl<'a> Project<'a> {
     fn tuple_local_path(&self, f: usize, d: Option<usize>, path: &[String]) -> Option<Vec<String>> {
         let (head, rest) = path.split_first()?;
         let segment = rest.first()?;
-        let part = match segment.as_str() {
-            s if crate::refs::tuple_index(s).is_some() => Some(crate::refs::tuple_index(s)?),
-            "first" | "Item1" => Some(0),
-            "second" | "Item2" => Some(1),
-            "third" | "Item3" => Some(2),
-            "Item4" => Some(3),
-            // A C# named tuple element is resolved through the callable's
-            // declared element names below.
-            _ if self.family[f] == Some(Family::CSharp) => None,
-            _ => return None,
+        let (part, consumed) = if self.family[f] == Some(Family::CSharp)
+            && matches!(segment.as_str(), crate::refs::ITERATED | crate::refs::ELEMENT)
+        {
+            // An array of tuples: its element's parts are recorded on the
+            // local's declared tuple type just as an unwrapped tuple's are.
+            (crate::refs::tuple_index(rest.get(1)?), 2)
+        } else {
+            let part = match segment.as_str() {
+                s if crate::refs::tuple_index(s).is_some() => Some(crate::refs::tuple_index(s)?),
+                "first" | "Item1" => Some(0),
+                "second" | "Item2" => Some(1),
+                "third" | "Item3" => Some(2),
+                "Item4" => Some(3),
+                // A C# named tuple element is resolved through the callable's
+                // declared element names below.
+                _ if self.family[f] == Some(Family::CSharp) => None,
+                _ => return None,
+            };
+            (part, 1)
         };
         let defs = &self.files.decl(f).defs();
         let mut cur = d;
@@ -12204,7 +13474,7 @@ impl<'a> Project<'a> {
         let l = &self.local_at(f, li);
         if let Some(part) = part.and_then(|part| l.tuple.get(part)) {
             let mut whole = part.clone();
-            whole.extend(rest.iter().skip(1).cloned());
+            whole.extend(rest.iter().skip(consumed).cloned());
             return Some(whole);
         }
         if l.declared || l.path.is_empty() || l.path.iter().any(|s| s.starts_with("[#")) {
@@ -13160,7 +14430,9 @@ impl<'a> Project<'a> {
                     let t = self.walk_target(Target::Def(r), &path[k..])?;
                     return Some((t, Confidence::Extracted));
                 }
-                if k < path.len() && self.namespaces.contains(&(fam, key.clone())) {
+                let namespace_prefix = self.namespaces.contains(&(fam, key.clone()))
+                    || (fam == Family::C && !self.cpp_nested_inline_namespaces(&key).is_empty());
+                if k < path.len() && namespace_prefix {
                     let t = self.walk_target(Target::Ns(key), &path[k..])?;
                     return Some((t, Confidence::Extracted));
                 }
@@ -15171,6 +16443,14 @@ impl<'a> Project<'a> {
                 // what its value names are its own, there being no type
                 // around to have them)
                 || (rust_item(x) && defs[x].extra)
+                // A C scalar variable's initializer is the variable's own
+                // use (`static int (*fp)(void) = helper;`). Aggregate
+                // initializers keep their slot/dispatch attribution.
+                || (self.files.decl(f).lang() == Some(Lang::C)
+                    && defs[x].extra
+                    && defs[x].kind == DefKind::Variable
+                    && defs[x].parent.is_none()
+                    && defs[x].value_path.as_ref() == Some(&r.path))
                 // (a Python type alias of a module: the types its value
                 // names are its own, `type Items = list[Item]`)
                 || (self.family[f] == Some(Family::Python)
@@ -15807,6 +17087,7 @@ fn resolve_file(
         *p.ref_kind.borrow_mut() = Some(r.kind);
         p.guessed.set(false);
         p.embedded_hit.set(None);
+        p.cpp_operator_hit.set(None);
         let found = if let Some(place) = &r.implicit {
             // Swift `.status(301)`: a static member of the type the
             // place it stands in asks for
@@ -15870,6 +17151,43 @@ fn resolve_file(
             let q = [r.path[0].clone(), "__call__".to_string()];
             p.python_protocol(f, scope_def, &q, strict)
                 .or_else(|| p.resolve_path(f, scope_def, &r.path, strict))
+        } else if facts.lang == Some(crate::lang::Lang::Cpp)
+            && r.kind == RefKind::Call
+            && r.path.len() == 1
+        {
+            p.cpp_unqualified_call(f, scope_def, r, strict)
+        } else if facts.lang == Some(crate::lang::Lang::Cpp)
+            && matches!(r.context, "operator" | "operator_reversed")
+        {
+            // C++20: an ordinary candidate beats a rewritten one. A reversed
+            // equality candidate is considered only when the ordinary form
+            // at the same expression did not resolve.
+            // (a function written `= delete` / `= default` is no operator
+            // the source calls: `db = Open()` assigns a pointer of the class)
+            let resolve = |candidate: &RefFact| {
+                p.python_protocol(f, scope_def, &candidate.path, strict)
+                    .or_else(|| p.cpp_operator_adl(f, scope_def, candidate))
+                    .filter(|(t, _)| !matches!(t, Target::Def(x) if p.def(*x).deleted))
+            };
+            let taken = (r.context == "operator_reversed")
+                .then(|| {
+                    facts.refs[..ri]
+                        .iter()
+                        .rev()
+                        .find(|before| before.byte == r.byte && before.context == "operator")
+                })
+                .flatten()
+                .is_some_and(|before| {
+                    matches!(
+                        resolve(before),
+                        Some((Target::Def(t), Confidence::Extracted)) if p.def(t).kind.is_callable()
+                    )
+                });
+            if taken {
+                None
+            } else {
+                resolve(r)
+            }
         } else if facts.lang == Some(crate::lang::Lang::Kotlin)
             && r.context == "operator"
             && r.path.last().is_some_and(|s| s.contains('|'))
@@ -16155,6 +17473,23 @@ fn resolve_file(
                 }
             }
         }
+        // C++ `h->Run()` of a smart pointer: its `operator->` is called too
+        if let Some(op) = p.cpp_operator_hit.take() {
+            if matches!(&found, Some((Target::Def(_), _))) {
+                if let Some(id) = p.node_id(op).filter(|id| *id != src) {
+                    out.edges.push(EdgeOut {
+                        source: src.clone(),
+                        target: id.to_string(),
+                        relation: "calls",
+                        confidence: Confidence::Extracted,
+                        file: f,
+                        line: r.line,
+                        context: "operator",
+                        runs: None,
+                    });
+                }
+            }
+        }
         // Kotlin: a class and a function of one name in one file
         // (`class Cfg(val n: Int)`, `fun Cfg(s: String)`): the call is the
         // one whose parameters the arguments fit, the class on a tie
@@ -16213,10 +17548,60 @@ fn resolve_file(
             other => other,
         };
         // Kotlin: a type alias called or written as a base is the class it
-        // names (`Poly(4)`, `class Tri : Poly(3)`); the alias is used
+        // names (`Poly(4)`, `class Tri : Poly(3)`); the alias is used. C++:
+        // a typedef constructed or named by a mem-initializer likewise
+        // (C++ `static_cast<Kind>(c)`: an enumeration has no constructor)
+        if r.context == "conversion"
+            && matches!(&found, Some((Target::Def(t), _)) if p.def(*t).kind == DefKind::Enum)
+        {
+            continue;
+        }
+        let cpp_new = facts.lang == Some(crate::lang::Lang::Cpp) && r.kind == RefKind::New;
+        // C++ `Holder() : part(1, 2)`: a member of class type is initialized
+        // by the constructor of its class that fits the arguments
+        if cpp_new
+            && r.context == "mem_init"
+            && r.path.len() == 1
+            && !matches!(&found, Some((Target::Def(t), _)) if p.def(*t).kind.is_class_like())
+        {
+            let class = p.class_of(f, scope_def);
+            let held = class
+                .and_then(|c| p.class_member(c, &r.path[0], 4))
+                .filter(|m| p.def(*m).kind.is_state())
+                .and_then(|m| p.held_type(m))
+                .filter(|c| p.def(*c).kind.is_class_like());
+            if let Some(c) = held {
+                let built = p.constructors(c);
+                let scored: Vec<(DefRef, i32)> = built
+                    .iter()
+                    .filter_map(|k| p.fit(f, scope_def, *k, r).map(|s| (*k, s)))
+                    .collect();
+                let fits = p.exact_first(p.top_fits(&scored), r);
+                let one = if built.len() == 1 {
+                    built.first()
+                } else if fits.len() == 1 {
+                    fits.first()
+                } else {
+                    None
+                };
+                if let Some(id) = one.and_then(|k| p.node_id(*k)).filter(|id| *id != src) {
+                    out.edges.push(EdgeOut {
+                        source: src.clone(),
+                        target: id.to_string(),
+                        relation: "calls",
+                        confidence: Confidence::Extracted,
+                        file: f,
+                        line: r.line,
+                        context: "constructor",
+                        runs: None,
+                    });
+                }
+                continue;
+            }
+        }
         let found = match found {
             Some((Target::Def(t), conf))
-                if facts.lang == Some(crate::lang::Lang::Kotlin)
+                if (facts.lang == Some(crate::lang::Lang::Kotlin) || cpp_new)
                     && matches!(
                         r.kind,
                         RefKind::Call
@@ -16227,7 +17612,8 @@ fn resolve_file(
                     )
                     && r.path.len() == 1 =>
             {
-                match p.kotlin_aliased(t) {
+                let aliased = if cpp_new { p.c_aliased(t) } else { p.kotlin_aliased(t) };
+                match aliased {
                     Some(a) => {
                         if let Some(id) = p.node_id(t).filter(|id| *id != src) {
                             out.edges.push(EdgeOut {
@@ -16270,6 +17656,20 @@ fn resolve_file(
                 || (last.ends_with('=')
                     && !matches!(last, "operator==" | "operator!=" | "operator<=" | "operator>="));
             if instance_form {
+                // Roslyn tries an instance compound operator only for an
+                // assignable variable. A field qualifies; a property or an
+                // indexer does not, so its static binary operator remains.
+                let operand = &r.path[..r.path.len() - 1];
+                let variable = !operand.last().is_some_and(|s| s == crate::refs::INDEXER)
+                    && (operand.len() < 2
+                        || !matches!(
+                            p.resolve_path(f, scope_def, operand, true),
+                            Some((Target::Def(v), _))
+                                if p.def(v).kind.is_state() && !p.def(v).field
+                        ));
+                if !variable {
+                    continue;
+                }
                 match &found {
                     Some((Target::Def(t), Confidence::Extracted))
                         if p.def(*t).kind.is_callable() && !p.def(*t).is_static =>
@@ -16290,8 +17690,10 @@ fn resolve_file(
         }
         // a Kotlin operator (`a + b`) is the operator of a's type, never
         // a guess by its name (`plus` of some other type)
-        if (matches!(r.context, "operator" | "operator_reflected" | "language_call")
-            || r.context.starts_with("indexer"))
+        if (matches!(
+            r.context,
+            "operator" | "operator_reflected" | "operator_reversed" | "language_call"
+        ) || r.context.starts_with("indexer"))
             && !matches!(
                 &found,
                 Some((Target::Def(t), Confidence::Extracted)) if p.def(*t).kind.is_callable()
@@ -16475,6 +17877,10 @@ fn resolve_file(
                     RefKind::Call | RefKind::New | RefKind::Attr | RefKind::Read | RefKind::Type
                 ) && p.def(t).kind == DefKind::EnumMember
                     && r.context != "case_label"
+                    // C++: keep the enumerator itself as the target. It is
+                    // both a named member and a constant value, represented
+                    // by a reference and a read below.
+                    && p.files.decl(f).lang() != Some(Lang::Cpp)
                     // (C `RED`: a constant of the file, read below)
                     && !(r.kind == RefKind::Read
                         && r.path.len() == 1
@@ -16508,6 +17914,25 @@ fn resolve_file(
                 };
                 let Some(id) = p.node_id(t) else { continue };
                 let tk = p.def(t).kind;
+                let cpp_enum_initializer = p.files.decl(f).lang() == Some(Lang::Cpp)
+                    && r.from_def.is_some_and(|d| p.def((f, d)).kind == DefKind::EnumMember);
+                if tk == DefKind::EnumMember
+                    && p.files.decl(f).lang() == Some(Lang::Cpp)
+                    && !cpp_enum_initializer
+                    && matches!(kind, RefKind::Attr | RefKind::Read)
+                    && id != src
+                {
+                    out.edges.push(EdgeOut {
+                        source: src.clone(),
+                        target: id.to_string(),
+                        relation: "references",
+                        confidence: conf,
+                        file: f,
+                        line: r.line,
+                        context: r.context,
+                        runs: None,
+                    });
+                }
                 let rel = match kind {
                     RefKind::Call | RefKind::New => {
                         // a C# indexer: read, written, or named by an
@@ -16595,6 +18020,17 @@ fn resolve_file(
                     // `nameof(Order.Total)` binds the property without
                     // evaluating or reading it.
                     RefKind::Attr if r.context == "nameof" => "references",
+                    // A dependency of an enumerator's initializer is a
+                    // declaration-level reference, not a function's state read.
+                    RefKind::Attr | RefKind::Read if cpp_enum_initializer => "references",
+                    // C++: an enumerator is a constant value too. The named
+                    // reference was emitted above; this is its value read.
+                    RefKind::Attr
+                        if tk == DefKind::EnumMember
+                            && p.files.decl(f).lang() == Some(Lang::Cpp) =>
+                    {
+                        "reads"
+                    }
                     // a member read on its own: state is read, a method
                     // taken as a value is referred to
                     RefKind::Attr if tk.is_state() => "reads",
@@ -16697,6 +18133,12 @@ fn resolve_file(
                             && conf == Confidence::Extracted
                             && r.path.len() == 1
                             && p.files.decl(f).lang() == Some(Lang::C) =>
+                    {
+                        "reads"
+                    }
+                    RefKind::Read
+                        if tk == DefKind::EnumMember
+                            && p.files.decl(f).lang() == Some(Lang::Cpp) =>
                     {
                         "reads"
                     }
@@ -18018,4 +19460,154 @@ fn vendored_path(path: &str) -> bool {
                 "vendor" | "node_modules" | "wwwroot" | "third_party" | "dist" | "bower_components"
             )
         })
+}
+
+/// The names an operator use tries in turn, written `a|b` (`__iadd__|__add__`,
+/// `operator!=|operator==`). A C++ operator function's own name may hold a
+/// `|` (`operator|`, `operator||`, `operator|=`): there each name starts with
+/// `operator`.
+fn alternatives(names: &str) -> Vec<&str> {
+    if !names.starts_with("operator") {
+        return names.split('|').collect();
+    }
+    let mut out = Vec::new();
+    let mut start = 0;
+    for (i, _) in names.match_indices("|operator") {
+        if i > start {
+            out.push(&names[start..i]);
+            start = i + 1;
+        }
+    }
+    out.push(&names[start..]);
+    out
+}
+
+/// How a C++ argument converts to a parameter (`fit`).
+enum CppRank {
+    Fits(i32),
+    No,
+    Unknown,
+}
+
+/// A built-in arithmetic type of C / C++, as written.
+fn cpp_arithmetic(t: &str) -> bool {
+    !t.is_empty()
+        && t.split_whitespace().all(|w| {
+            matches!(
+                w,
+                "unsigned"
+                    | "signed"
+                    | "char"
+                    | "short"
+                    | "int"
+                    | "long"
+                    | "float"
+                    | "double"
+                    | "bool"
+                    | "wchar_t"
+                    | "char8_t"
+                    | "char16_t"
+                    | "char32_t"
+            ) || (w.ends_with("_t") && !w.contains("::"))
+        })
+}
+
+/// The conversion of a C++ argument `(base, shape, rvalue)` to a parameter
+/// written `base|shape`, by [over.ics.rank]: identity 60, a qualification
+/// added (or a `const&` taking a non-const object) 50, a promotion 40, a
+/// conversion 30 (a derived class to its base is ranked by `fit`, between
+/// 30 and 40), a pointer to `void*` 20, a pointer to `bool` 10; `No` where
+/// none is allowed, and `Unknown` where the class types or values decide.
+fn cpp_conversion_rank(given: &(String, String, bool), param: &str) -> CppRank {
+    let Some((pb, ps)) = param.split_once('|') else { return CppRank::Unknown };
+    let (gb, gs, rvalue) = (given.0.as_str(), given.1.as_str(), given.2);
+    let parts = |s: &str| {
+        let constant = s.starts_with("const");
+        let rest = s.trim_start_matches("const");
+        let ptrs = rest.chars().filter(|c| *c == '*').count();
+        let reference = if rest.ends_with("&&") {
+            2
+        } else if rest.ends_with('&') {
+            1
+        } else {
+            0
+        };
+        (constant, ptrs, reference)
+    };
+    let (gc, gp, _) = parts(gs);
+    let (pc, pp, pr) = parts(ps);
+    let last = |t: &str| t.rsplit("::").next().unwrap_or(t).trim().to_string();
+    let same = last(gb) == last(pb);
+    // a non-const lvalue reference binds no temporary and no const object
+    if pr == 1 && !pc && pp == 0 && (rvalue || gc) {
+        return CppRank::No;
+    }
+    // an rvalue reference binds no lvalue of its own type (a conversion would
+    // make a temporary it binds)
+    if pr == 2 && pp == 0 && !rvalue && (same || (cpp_arithmetic(gb) && cpp_arithmetic(pb))) {
+        return CppRank::No;
+    }
+    // (any object pointer converts to `void*`)
+    if gp > 0 && pp == 1 && pb == "void" && gb != "void" {
+        return if gc && !pc { CppRank::No } else { CppRank::Fits(20) };
+    }
+    if gp != pp {
+        if gp > 0 && pp == 0 && pr == 0 && pb == "bool" {
+            return CppRank::Fits(10);
+        }
+        // (a literal `0` is a null pointer)
+        if rvalue && pp > 0 {
+            return CppRank::Unknown;
+        }
+        if cpp_arithmetic(gb) && cpp_arithmetic(pb) {
+            return CppRank::No;
+        }
+        return CppRank::Unknown;
+    }
+    if gp > 0 {
+        if !same {
+            return if cpp_arithmetic(gb) && cpp_arithmetic(pb) {
+                CppRank::No
+            } else {
+                CppRank::Unknown
+            };
+        }
+        return match (gc, pc) {
+            (true, false) => CppRank::No,
+            (false, true) => CppRank::Fits(50),
+            _ => CppRank::Fits(60),
+        };
+    }
+    if same {
+        // a reference: the less cv-qualified one binds better
+        // and an rvalue binds an rvalue reference before a const one
+        return if (pr == 1 && pc && !gc && !rvalue) || (pr == 1 && rvalue) {
+            CppRank::Fits(50)
+        } else {
+            CppRank::Fits(60)
+        };
+    }
+    if cpp_arithmetic(gb) && cpp_arithmetic(pb) {
+        if pr == 1 && !pc {
+            return CppRank::No;
+        }
+        let promoted = matches!(
+            (gb, pb),
+            (
+                "bool"
+                    | "char"
+                    | "signed char"
+                    | "unsigned char"
+                    | "short"
+                    | "unsigned short"
+                    | "short int"
+                    | "wchar_t"
+                    | "char16_t"
+                    | "char32_t",
+                "int"
+            ) | ("float", "double")
+        );
+        return CppRank::Fits(if promoted { 40 } else { 30 });
+    }
+    CppRank::Unknown
 }
