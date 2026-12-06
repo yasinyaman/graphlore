@@ -648,7 +648,7 @@ watch = [
 
 [package.metadata]
 requires-dist = [
-    { name = "graphlore-engine", specifier = ">=0.5.79,<0.6" },
+    { name = "graphlore-engine", specifier = ">=0.5.83,<0.6" },
     { name = "mcp", specifier = ">=2.1,<3.0" },
     { name = "model2vec", marker = "extra == 'all'", specifier = ">=0.10" },
     { name = "model2vec", marker = "extra == 'embed'", specifier = ">=0.10" },
@@ -675,15 +675,15 @@ provides-extras = ["engine", "semble", "embed", "treesitter", "tiktoken", "watch
 
 [[package]]
 name = "graphlore-engine"
-version = "0.5.79"
+version = "0.5.83"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/14/46/dc512f313c41cfc486bce233efdae5312987054de743c31e136f00f13af8/graphlore_engine-0.5.79.tar.gz", hash = "sha256:852201d9356d8e97663730309526c739ebcfd1bd825732f56ddfb8cfca247415", size = 409030, upload-time = "2026-11-23T12:09:40.241Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/3b/db/20aa08abaf857529b54410f059eabe7cb3c7da4e75ab98539835f3055a92/graphlore_engine-0.5.83.tar.gz", hash = "sha256:24ccee71d74194313466d4a3eab3fb7e82d333bf957cca9ad7f2c4d4eaa96c7b", size = 756400, upload-time = "2026-12-06T20:40:23.11Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2a/1a/57540ca968b39de983e6c2a63446f7035d87c457628d31f2051f407d5885/graphlore_engine-0.5.79-cp310-abi3-macosx_10_12_universal2.macosx_10_12_x86_64.macosx_11_0_arm64.whl", hash = "sha256:bf2253193fd135bfc00e29998d63140da2043782c3961f36ac9f16aa9af3ad32", size = 11198788, upload-time = "2026-11-23T12:09:30.008Z" },
-    { url = "https://files.pythonhosted.org/packages/f7/97/4d4f91653af655c76ce260e7f9298f8e43e18ffb9ccddad6a3e0452726a3/graphlore_engine-0.5.79-cp310-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:7c49f04051ee03318272a8721054e84c6b4a38545e8bcf1f24fc58c1c5a6cb41", size = 5496594, upload-time = "2026-11-23T12:09:33.028Z" },
-    { url = "https://files.pythonhosted.org/packages/4c/6d/22ca96fccff151789843cf15729a9104e46231133f900a12eb095ca92f2c/graphlore_engine-0.5.79-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:e085aa3160ad69a636965d17a45750c26d9fb7fc8f4deb705975f34e03952ac6", size = 5708375, upload-time = "2026-11-23T12:09:34.912Z" },
-    { url = "https://files.pythonhosted.org/packages/44/6c/a9ed4db11437ce468f2ac52617f8c2541c189d34918807f656b413f3a418/graphlore_engine-0.5.79-cp310-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:10ab9c219afb8299103bf281ae4c89b30cbfcaeb1eac60e75aae68b07debfee8", size = 5953775, upload-time = "2026-11-23T12:09:36.638Z" },
-    { url = "https://files.pythonhosted.org/packages/d3/c4/46594a13ee7711c14ce56ba74faca7ca360f01baec3931e5c4e200993809/graphlore_engine-0.5.79-cp310-abi3-win_amd64.whl", hash = "sha256:52057272330a48129242f307dcf516ff2d330b144f0d65bcb2a6d1457bf29930", size = 5667682, upload-time = "2026-11-23T12:09:38.342Z" },
+    { url = "https://files.pythonhosted.org/packages/ce/ab/0c634548fb9ce513c914fcb5826a68cf0ab1310fd0b5dff74314174b0602/graphlore_engine-0.5.83-cp310-abi3-macosx_10_12_universal2.macosx_10_12_x86_64.macosx_11_0_arm64.whl", hash = "sha256:f3bcc867db6c7ac8917df4fb69b445d2692f05d20ff486a24f237beaaec70f1d", size = 13511048, upload-time = "2026-12-06T20:40:13.75Z" },
+    { url = "https://files.pythonhosted.org/packages/7f/a8/c4f0bb53ce0081a614b637ab55d112cc6d005f8cfb659f37925918f9cee9/graphlore_engine-0.5.83-cp310-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:9cb5e3fc8c825e1f554460b7144fb99dc872b9e6320708fdf8062166c1714082", size = 6602793, upload-time = "2026-12-06T20:40:15.907Z" },
+    { url = "https://files.pythonhosted.org/packages/c9/d6/8e72094002c65e1b2e6d6066e0c3b5ad4347b6673ec530d74e605217517a/graphlore_engine-0.5.83-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:a384f13745442574f4af58eb2722088086b723c5c4cca57b20ea67319be0105c", size = 6912563, upload-time = "2026-12-06T20:40:17.36Z" },
+    { url = "https://files.pythonhosted.org/packages/f8/e4/e395c4a14bc72d37d0e0d380887ad230088c156813836f42b1a87920c671/graphlore_engine-0.5.83-cp310-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:f94b26de846f65259ca2056a4db82ea9b47462f74df25792aef1bf2e1cd8b533", size = 7168125, upload-time = "2026-12-06T20:40:19.23Z" },
+    { url = "https://files.pythonhosted.org/packages/16/c0/97564c7f7cfd68615ff94032758b1ab58d7d60a6222e41ec57e4814b4e9b/graphlore_engine-0.5.83-cp310-abi3-win_amd64.whl", hash = "sha256:0a2d72adbafe3f7f87cdaa76daa9974ee2545d904336ed40a95ab18ad22439a4", size = 6967102, upload-time = "2026-12-06T20:40:20.692Z" },
 ]
 
 [[package]]

@@ -619,6 +619,15 @@ All notable changes to this project are documented here. The format is based on
   nine), `graphlore_path` as the most certain path, the modules there are.
 
 ### Changed
+- **graphlore needs graphlore-engine 0.5.83** (`graphlore-engine>=0.5.83,<0.6`;
+  the floor was 0.5.79). What this release reads is what that engine writes:
+  the definition line past annotations, attributes and decorators, which
+  `spans.py` and the engine must agree on for a node to find its span, a
+  workspace of several repositories, a Rust crate's default features for
+  `graphlore_package_apis`, and the C and C++ work above. An upgrade from
+  0.9.0 installs it; with an older engine the annotated definitions of Kotlin,
+  Scala, Swift, C#, PHP and Java had one line in the graph and another in the
+  span engine.
 - **`graph.html` is rebuilt as a workbench that shows every whole-graph answer
   graphlore has.** The page a build writes had the graph, a node's impact and
   five kinds of finding; most of the tools' output was not in it.

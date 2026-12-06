@@ -41,7 +41,7 @@ dependencies = [
     # abi3 wheels for Linux, macOS and Windows, so no Rust toolchain enters
     # graphlore's install. Pinned to its minor; a release graphlore needs is
     # published first.
-    "graphlore-engine>=0.5.79,<0.6",
+    "graphlore-engine>=0.5.83,<0.6",
 ]
 
 [project.optional-dependencies]
