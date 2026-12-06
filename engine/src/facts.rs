@@ -119,6 +119,24 @@ pub struct Def {
     /// and a receiver through a type cannot invoke an instance overload.
     #[serde(default)]
     pub is_static: bool,
+    /// C++: a friend function defined in a class. It is not a class member for
+    /// lookup, but argument-dependent lookup finds it through its arguments.
+    #[serde(default)]
+    pub friend: bool,
+    /// C++: a function written `= delete`: overload resolution can pick one,
+    /// but a program that calls it does not compile, so an operator
+    /// expression is never read as a call of one (an assignment to a
+    /// pointer of a class whose `operator=` is deleted).
+    #[serde(default)]
+    pub deleted: bool,
+    /// C++: a member function written `const` after its parameters: the one
+    /// a const object calls, and the worse one for another.
+    #[serde(default)]
+    pub const_method: bool,
+    /// C++: an `enum class` or `enum struct`, whose enumerators are names of
+    /// the enumeration scope only, not of the scope around it.
+    #[serde(default)]
+    pub enum_scoped: bool,
     /// The type an extension function or method is written for (Kotlin `fun
     /// Km.toSpec()`, C# `static R Name(this string s)`): a member of that type
     /// to its callers, a plain function where it is defined.
@@ -160,6 +178,10 @@ pub struct Def {
     /// whatever file writes it (a module's declarations are otherwise its own).
     #[serde(default)]
     pub global: bool,
+    /// A C# field, rather than a property of the same `Property` kind: an
+    /// assignable variable location for C# 14's instance compound operators.
+    #[serde(default)]
+    pub field: bool,
     /// A C# property with a body (`get { … }`, `set => …`, `=> expr`): what
     /// its body uses is the property's use, as a method's is the method's.
     #[serde(default)]
@@ -581,6 +603,9 @@ pub struct Local {
     /// `Def::written_head`): only the diagnostics read it.
     #[serde(default)]
     pub written_head: Option<String>,
+    /// C / C++: the declared type, `base|shape` (see `ParamFact::cpp_type`).
+    #[serde(default)]
+    pub cpp_type: Option<String>,
     pub from_def: Option<usize>,
     /// Where it is declared: a use written before it is no use of it, and of
     /// two of one name the one declared last before a use is meant.
@@ -720,6 +745,11 @@ pub struct ParamFact {
     /// `A | B | None`, `Union[A, B]`): what a member asked of it may be of.
     #[serde(default)]
     pub alts: Vec<Vec<String>>,
+    /// C / C++: the type as written, `base|shape` (`char|const*`, `Cfg|&`,
+    /// `int|`): the overload ranks read the qualifiers, pointers and
+    /// references `written` leaves out.
+    #[serde(default)]
+    pub cpp_type: Option<String>,
 }
 
 /// What an argument of a call is.

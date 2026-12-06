@@ -21,7 +21,10 @@ use tree_sitter::Node;
 
 use crate::facts::{Def, ImportFact, RefFact, RefKind};
 use crate::generic::{kids, line, prefix, text};
-use crate::refs::{bound_name, is_call_kind, path_of, MEMBER_FIELDS, UNKNOWN};
+use crate::refs::{
+    bound_name, cpp_parenthesized_declaration, is_call_kind, is_extern, path_of, MEMBER_FIELDS,
+    UNKNOWN,
+};
 
 /// Member-access shapes: `a.b`, `a::b`, `a->b`.
 const MEMBER_KINDS: &[&str] = &[
@@ -279,9 +282,9 @@ pub struct State {
     uses: Vec<RefFact>,
     /// `(byte, name)` of every name a declaration binds.
     declared: Vec<(usize, String)>,
-    /// Names declared in a block, a loop or a closure: `(the scope's first
-    /// byte, its end, the name)`. Outside every function nothing else says
-    /// that a use in there is the block's own.
+    /// Names declared in a block, a loop or a closure: `(the first byte it
+    /// hides from, its end, the name)`. Outside every function nothing else
+    /// says that a use in there is the block's own.
     blocked: Vec<(usize, usize, String)>,
     /// Python `global x` / `nonlocal x`: assignments of `x` are not locals.
     outer: Vec<(usize, String)>,
@@ -316,8 +319,16 @@ impl State {
         self.blocked.push((lo, hi, name));
     }
 
-    pub fn visit<'t>(&mut self, n: Node<'t>, src: &[u8], anc: &[Node<'t>]) {
+    pub fn visit<'t>(&mut self, n: Node<'t>, src: &[u8], anc: &[Node<'t>], defs: &[Def]) {
         let k = n.kind_str();
+        // The argument of C++ `T(x);` is the declared name, not a value read.
+        if BARE_KINDS.contains(&k)
+            && up(anc, 2).is_some_and(|statement| {
+                cpp_parenthesized_declaration(statement, src, defs).is_some()
+            })
+        {
+            return;
+        }
         if matches!(k, "global_statement" | "nonlocal_statement") {
             for c in kids(n) {
                 self.outer.push((n.start_byte(), text(c, src)));
@@ -325,7 +336,7 @@ impl State {
             return;
         }
         let had = self.declared.len();
-        self.declarations(n, k, src);
+        self.declarations(n, k, src, defs);
         if self.declared.len() > had {
             use crate::lang::Lang;
             let lang = crate::parse::current();
@@ -384,9 +395,13 @@ impl State {
             if let Some(scope) = scope {
                 let (lo, hi) = (scope.start_byte(), scope.end_byte());
                 let lo = kotlin_end.map_or(lo, |e| lo.max(e));
-                let names: Vec<String> =
-                    self.declared[had..].iter().map(|(_, name)| name.clone()).collect();
-                self.blocked.extend(names.into_iter().map(|name| (lo, hi, name)));
+                let c_family = matches!(lang, Some(Lang::C | Lang::Cpp));
+                self.blocked.extend(self.declared[had..].iter().map(|(at, name)| {
+                    // C, C++: the declarator's end is the locus. An array
+                    // bound before it still reads the outer name.
+                    let from = if c_family { *at } else { lo };
+                    (from, hi, name.clone())
+                }));
                 // (its range says where it hides: no local of the whole function)
                 self.declared.truncate(had);
             } else if let Some(e) = kotlin_end {
@@ -505,6 +520,10 @@ impl State {
         {
             // Rust's grammar calls a unit struct used as a value a
             // `type_identifier`; outside a type position it is an ordinary use.
+            // (C++ `~Repo()`: a destructor's name reads no value)
+            if up(anc, 0).is_some_and(|p| p.kind_str() == "destructor_name") {
+                return;
+            }
             self.bare(n, src, anc);
         } else if MEMBER_KINDS.contains(&k) {
             self.member(n, src, anc);
@@ -552,9 +571,37 @@ impl State {
         });
     }
 
-    fn declarations(&mut self, n: Node, k: &str, src: &[u8]) {
+    fn declarations(&mut self, n: Node, k: &str, src: &[u8], defs: &[Def]) {
         let parameter = k.contains("parameter") && !k.contains("type_parameter");
+        if let Some((_, name)) = cpp_parenthesized_declaration(n, src, defs) {
+            self.declared.push((name.end_byte(), text(name, src)));
+            return;
+        }
         if !parameter && !DECLARATIONS.contains(&k) {
+            return;
+        }
+        // C / C++: only the declarator binds a name. The initializer's names
+        // are uses (`int (*fp)(int) = _Generic(…, int: f, default: g)`), and
+        // an `extern` declaration names an object of external linkage, not a
+        // local. The enclosing declaration handles every init_declarator.
+        if matches!(crate::parse::current(), Some(crate::lang::Lang::C | crate::lang::Lang::Cpp))
+            && matches!(k, "declaration" | "init_declarator")
+        {
+            if k == "declaration" && !is_extern(n, src) {
+                let mut cursor = n.walk();
+                for d in n.children_by_field_name("declarator", &mut cursor) {
+                    if let Some(name) = bound_name(d, src) {
+                        // The locus follows the complete declarator and
+                        // precedes its initializer (`int N[N]`, `T x = …`).
+                        let at = if d.kind_str() == "init_declarator" {
+                            d.by_field("declarator").map_or_else(|| d.end_byte(), |v| v.end_byte())
+                        } else {
+                            d.end_byte()
+                        };
+                        self.declared.push((at, name));
+                    }
+                }
+            }
             return;
         }
         // (Go `for _, x = range xs`, `case x = <-ch`: assigned, not declared)
@@ -861,6 +908,11 @@ impl State {
             return;
         }
         let Some(p) = up(anc, 0) else { return };
+        // (C++ `Status::operator=` defined out of its class: the name a
+        // definition is written with, no value read)
+        if p.kind_str() == "function_declarator" {
+            return;
+        }
         if crate::parse::current() == Some(crate::lang::Lang::CSharp)
             && p.kind_str() == "subpattern"
             && first_named(p) == Some(n.id())
@@ -1086,11 +1138,11 @@ fn member_path(n: Node, src: &[u8]) -> Option<Vec<String>> {
     path_of(n, src)
 }
 
-/// C# `tokens.Last().Text`, `Make().Name`: a member read of what a call gives
-/// is a read of that member, which the walk types through the call; the path
-/// starts at a name and ends on the member.
+/// C# `tokens.Last().Text`, C `make_ptr()->value`, `Make().Name`: a member
+/// read of what a call gives is a read of that member, which the walk types
+/// through the call; the path starts at a name and ends on the member.
 fn read_through_call(path: &[String]) -> bool {
-    crate::parse::current() == Some(crate::lang::Lang::CSharp)
+    matches!(crate::parse::current(), Some(crate::lang::Lang::CSharp | crate::lang::Lang::C))
         && path.first().is_some_and(|s| s != UNKNOWN && !s.starts_with('['))
         && path.last().is_some_and(|s| s != UNKNOWN && !s.starts_with('['))
 }

@@ -43,18 +43,22 @@ THEMES: dict[str, list[tuple[str, str, str]]] = {
          "in it. A friend defined in a class is a name only through ADL (never `top_in`)."),
         (r"operator|subscript|arrow|increment|indirection|address-of|call-operator|function-call-operator|user-defined-literal|co-await|assignment-by|assignment-operator|compound-assignment",
          "Operators (member and free) and their overloads",
-         "Write every C++ operator expression as an `operator` `Call` ref: unary (`*p`, `&x`, `-x`, "
-         "`!x`, `++` prefix/postfix with the `int` dummy parameter), `a[i]`, `p->m` (`operator->` "
-         "chain), `f(x)` on an object (`operator()`), `=` / `+=`, user-defined literals, `co_await`. "
-         "Look up both a member of the left operand's type and a free function (ordinary and ADL), "
-         "then `pick_overload` with the operand types."),
+         "Unary, binary, assignment, subscript, `operator->` / `operator*` and `operator()` "
+         "expressions are `operator` `Call` refs (`refs::cpp_operator_use`; member, then ADL and "
+         "the free functions in sight, `cpp_operator_adl`). Left: a function named by its address "
+         "where the target type picks the overload (`&Twice` assigned to or cast to a function "
+         "pointer: [over.over]), user-defined literals (`2.5_km` calls `operator\"\"_km`), "
+         "`co_await` (the awaiter's `await_ready` / `await_resume`) and `new` / `delete` "
+         "(the class's own `operator new` / `operator delete`, `::new` the global one)."),
         (r"^cpp-over-|overload|promotion|conversion|const-reference|derived-pointer|pointer-to-bool|qualification|ellipsis|more-specialized|direct-initialization|copy-initialization|initializer-list-constructor|constness|const-object|ref-qualified|array-parameter",
          "Overload resolution",
-         "`fit` / `arg_fits` must rank C++ implicit conversions: exact > promotion > conversion, "
-         "derived-to-nearest-base, qualification (const), `const&` binding an rvalue, pointer→bool "
-         "worst, ellipsis last, `explicit` constructors out of copy-initialization, "
-         "`initializer_list` first for braces, the object's constness and `&` / `&&` qualifiers for "
-         "member functions. Needs the argument's type (`hints`) and the parameter's written text."),
+         "`fit` ranks C++ implicit conversions by the written types (`ParamFact::cpp_type`, "
+         "`Local::cpp_type`, `cpp_conversion_rank`): identity, qualification, promotion, "
+         "conversion, derived-to-nearest-base, pointer→`void*`, pointer→bool, ellipsis last, "
+         "reference binding by value category, and the object's `const` (`Def::const_method`). "
+         "Left: `explicit` constructors out of copy-initialization, `initializer_list` constructors "
+         "first for braces, `&` / `&&` qualifiers of member functions, and partial ordering of "
+         "function templates."),
         (r"template|specialization|dependent|instantiation|concept|partial-ordering|current-instantiation|empty-template",
          "Templates",
          "Template parameters as names (hiding globals; default arguments), `t.template f<…>()`, "
@@ -77,10 +81,13 @@ THEMES: dict[str, list[tuple[str, str, str]]] = {
          "the same for C++ and index them in the enclosing scope."),
         (r"initializer|constructor|mem-init|base-initializer|destructor|delete|new",
          "Constructors, initializers, new/delete",
-         "Mem-initializers (`: x(v)` is the member, a base by name or typedef → its constructor), "
-         "delegating and inherited constructors chosen by arguments, `T{…}` / `return {…}` calling "
-         "a constructor, `new` / `delete` calling a class's `operator new` / `delete` and the "
-         "destructor, `x.~T()`."),
+         "Mem-initializers (`: x(v)` writes the member and calls its class's constructor; a base "
+         "by name or typedef → its constructor), delegating and inherited constructors chosen by "
+         "arguments, `return {…}` / `return x` / a cast calling the converting constructor and "
+         "`delete p` the destructor are read (`refs::DESTRUCTOR`, `conversion` refs). Left are "
+         "the scopes of other initializers: a range-`for` init-statement, a static data member's "
+         "initializer (class scope) and a default member initializer (the members in sight, "
+         "attributed to the field)."),
         (r"cast|sizeof|decltype|typeid",
          "Casts and type expressions",
          "`static_cast<T>(x)` / `dynamic_cast` / `reinterpret_cast` / `const_cast` / C-style "

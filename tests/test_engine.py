@@ -190,7 +190,8 @@ _SNIPPETS = {
     "locks.cc": "class S {\n  int num GUARDED_BY(mu);\n  int stats_[4] GUARDED_BY(mu);\n"
                 "  void f() EXCLUSIVE_LOCKS_REQUIRED(mu);\n"
                 "  int Recover(int* edit,\n      bool* save)\n      EXCLUSIVE_LOCKS_REQUIRED(mu);\n"
-                "  void g() const LOCKS_EXCLUDED(mu) {\n  }\n};\n"
+                "  void g() const LOCKS_EXCLUDED(mu) {\n  }\n"
+                "  explicit Lock(int* mu) LOCK_FUNCTION(mu) : mu_(mu) {\n  }\n};\n"
                 "int ADD(int a, int b) {\n  return ADD2(a);\n}\n"
                 "typedef void (Cb)(int);\n",
     # a gtest test is named by its two names; a macro alone on a line before a

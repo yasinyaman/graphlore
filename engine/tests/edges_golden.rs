@@ -3472,6 +3472,120 @@ fn cpp_and_swift_rules_from_the_compilers() {
     lacks(&got, &[("app.Run", "calls", "app.Helper"), ("Job.run", "calls", "Job.h")]);
 }
 
+/// C++20 rewritten and reversed comparison candidates: `!=` falls back to
+/// `==`, a relational operator to `<=>`, and equality can reverse its operands.
+/// An operator written for the expression still beats every fallback.
+#[test]
+fn cpp_rewritten_and_reversed_comparison_operators() {
+    let got = quals("cppcomparisons", &[(
+        "a.cc",
+        "#include <compare>\n\nstruct P {\n  int v;\n  bool operator==(const P& o) const { return v == o.v; }\n  auto operator<=>(const P& o) const = default;\n};\nstruct Q {\n  int v;\n  bool operator==(const Q& o) const { return v == o.v; }\n  bool operator<(const Q& o) const { return v < o.v; }\n};\nbool Run(const P& a, const P& b) { return a != b; }\nbool RunRelational(const P& a, const P& b) { return a < b; }\n\nclass Id {\n public:\n  bool operator==(const Id& o) const { return true; }\n  bool operator==(int n) const { return true; }\n};\nclass Other {\n public:\n  bool operator==(const Other& o) const { return true; }\n};\nbool Differ(const Id& a, const Id& b) { return a != b; }\nbool Same(const Id& a) { return 5 == a; }\n\nclass Ver {\n public:\n  std::strong_ordering operator<=>(const Ver& o) const { return std::strong_ordering::equal; }\n};\nbool Older(const Ver& a, const Ver& b) { return a < b; }\n\nstruct Meters { int v; };\nstruct Feet { int v; bool operator==(const Meters& m) const { return v == m.v; } };\nstruct Plain { int v; bool operator==(const Meters& m) const { return false; } };\nbool check(Meters m, Feet f) { return m == f; }\n\nstruct S {\n  friend std::strong_ordering operator<=>(const S&, const S&) { return std::strong_ordering::equal; }\n  friend bool operator<(const S&, const S&) { return true; }\n};\nbool Less(const S& a, const S& b) { return a < b; }\n\nstruct DirectNot {\n  bool operator==(const DirectNot& o) const { return true; }\n  bool operator!=(const DirectNot& o) const { return false; }\n};\nbool DirectDiffer(const DirectNot& a, const DirectNot& b) { return a != b; }\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("Run", "calls", "P.operator=="),
+            ("RunRelational", "calls", "P.operator<=>"),
+            ("Differ", "calls", "Id.operator=="),
+            ("Same", "calls", "Id.operator=="),
+            ("Older", "calls", "Ver.operator<=>"),
+            ("check", "calls", "Feet.operator=="),
+            ("Less", "calls", "S.operator<"),
+            ("DirectDiffer", "calls", "DirectNot.operator!="),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("Run", "calls", "Q.operator=="),
+            ("RunRelational", "calls", "Q.operator<"),
+            ("Differ", "calls", "Other.operator=="),
+            ("check", "calls", "Plain.operator=="),
+            ("Less", "calls", "S.operator<=>"),
+            ("DirectDiffer", "calls", "DirectNot.operator=="),
+        ],
+    );
+}
+
+/// C++ operator expressions use argument-dependent lookup: a namespace's
+/// non-member operator is a candidate, while an unrelated namespace's operator
+/// is not ([basic.lookup.argdep], [over.match.oper]).
+#[test]
+fn cpp_operator_lookup_uses_argument_namespaces() {
+    let got = quals("cppoperatoradl", &[(
+        "a.cc",
+        "namespace shop {\nstruct Money { int cents; };\nMoney operator+(const Money& a, const Money& b) { return a; }\n}\nnamespace other {\nshop::Money operator+(const shop::Money& a, const shop::Money& b) { return a; }\n}\nshop::Money Total(const shop::Money& a, const shop::Money& b) { return a + b; }\n\nnamespace geo { struct Pt { int x; }; Pt operator+(Pt a, Pt b) { return a; } }\nstruct Pt2 { int x; };\nPt2 operator+(Pt2 a, Pt2 b) { return a; }\ngeo::Pt add(geo::Pt a, geo::Pt b) { return a + b; }\n",
+    )]);
+    has(&got, &[("Total", "calls", "shop.operator+"), ("add", "calls", "geo.operator+")]);
+    lacks(&got, &[("Total", "calls", "other.operator+"), ("add", "calls", "operator+")]);
+}
+
+/// C++ hidden friends are ADL candidates of unqualified calls and operator
+/// expressions. The exact friend beats an incompatible namespace overload;
+/// a friend of an unrelated class is not a candidate.
+#[test]
+fn cpp_hidden_friends_are_found_by_argument_dependent_lookup() {
+    let got = quals("cpphiddenfriends", &[(
+        "a.cc",
+        "struct X { friend int peek(X x) { return 1; } };\nint peek(long n) { return 2; }\nint Run(X x) { return peek(x); }\n\nclass Box { public: friend int peek(const Box& b) { return 1; } };\nint UseBox(const Box& b) { return peek(b); }\n\nnamespace geo { struct P { int v; friend int operator+(P a, P b) { return a.v + b.v; } }; }\nnamespace other { struct Q { int v; }; int operator+(Q a, Q b) { return a.v + b.v; } }\nint run() { geo::P a{1}, b{2}; return a + b; }\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("Run", "calls", "X.peek"),
+            ("UseBox", "calls", "Box.peek"),
+            ("run", "calls", "geo.P.operator+"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("Run", "calls", "peek"),
+            ("UseBox", "calls", "peek"),
+            ("run", "calls", "other.operator+"),
+        ],
+    );
+}
+
+/// Unqualified C++ calls add the direct functions of each argument class's
+/// innermost namespace. A using-directive adds no ADL candidate, and an explicit
+/// template-id still names its function ([basic.lookup.argdep], [temp.names]).
+#[test]
+fn cpp_unqualified_calls_use_argument_dependent_lookup() {
+    let got = quals("cppunqualifiedadl", &[(
+        "a.cc",
+        "namespace lib { struct S {}; }\nnamespace other { void show(lib::S) {} }\nnamespace lib { using namespace other; }\nvoid show(lib::S) {}\nvoid run_show() { lib::S s; show(s); }\n\nnamespace ns { struct S {}; template<class T> int f(S) { return 1; } }\nnamespace other { template<class T> int f(ns::S) { return 2; } }\nint run_template() { ns::S s; return f<int>(s); }\n\nnamespace ui { struct Widget {}; void touch(Widget) {} }\nvoid touch(int) {}\nvoid run_touch() { ui::Widget w; touch(w); }\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("run_show", "calls", "show"),
+            ("run_template", "calls", "ns.f"),
+            ("run_touch", "calls", "ui.touch"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("run_show", "calls", "other.show"),
+            ("run_template", "calls", "other.f"),
+            ("run_touch", "calls", "touch"),
+        ],
+    );
+}
+
+/// A friend class template names the class of the innermost enclosing
+/// namespace, not a global class of the same spelling ([namespace.memdef]).
+#[test]
+fn cpp_friend_template_type_uses_innermost_namespace() {
+    let got = quals("cppfriendinnermost", &[(
+        "a.cc",
+        "template<class T> class Peer { };\nnamespace b {\ntemplate<class T> class Safe { template<class U> friend class Peer; };\ntemplate<class T> class Peer { };\n}\nint main() { b::Safe<int> s; }\n",
+    )]);
+    has(&got, &[("b.Safe", "references", "b.Peer")]);
+    lacks(&got, &[("b.Safe", "references", "Peer")]);
+}
+
 /// Python, PHP and Ruby rules from their references (engine 0.5.73): a
 /// class body's names are no names of its methods, `global`, a trait before
 /// the parent, the last included module first, a Ruby local only after its
@@ -6034,6 +6148,43 @@ fn csharp_deconstruction_of_this_and_of_a_tuple_literals_element() {
         &[
             ("App.P.Run", "calls", "App.Decoy.Deconstruct"),
             ("App.P.Literal", "calls", "App.Decoy.Deconstruct"),
+        ],
+    );
+}
+
+#[test]
+fn csharp_deconstruction_conversions_targets_and_expression_values() {
+    // Roslyn's Binder_Deconstruct.cs and Binder_Operators.cs: typed elements
+    // convert; a visible field named `_` is not a discard; nested foreach
+    // elements retain their tuple types; a deconstruction expression yields
+    // its left-hand tuple; instance compound operators need a variable.
+    let got = quals("cs-deconstruction-conversions-values", &[(
+        "A.cs",
+        "namespace App\n{\n    public class Item { public void Go() { } }\n    public class Target { public void Go() { } public static implicit operator Target(Item i) { return new Target(); } }\n    public class Other { public static implicit operator Target(Other o) { return null; } }\n    public class Thing { public void Go() { } }\n    public class Decoy { public void Deconstruct(out Item a, out Thing b) { a = null; b = null; } }\n    public class Pair { public void Deconstruct(out Item a, out Thing b) { a = null; b = null; } }\n    public class P { public void Deconstruct(out Item a, out int b) { a = null; b = 0; } }\n    public class Base { public void Go() { } }\n    public class Derived : Base { public new void Go() { } }\n    public class D { public void Deconstruct(out Derived a, out int b) { a = null; b = 0; } }\n    public class Vec { public static Vec operator +(Vec a, Vec b) { return a; } public void operator +=(Vec b) { } }\n    public class Holder { public Vec Field; public Vec Prop { get; set; } }\n    public class Use\n    {\n        public Item _;\n        public void Conversion(P p) { (Target t, int n) = p; t.Go(); }\n        public void Underscore(P p) { (_, var b) = p; }\n        public void Nested((int, Pair)[] xs) { foreach (var (n, (i, t)) in xs) { t.Go(); } }\n        public void Expression(D p) { Base x; int n; var t = ((x, n) = p); t.Item1.Go(); }\n        public void OnField(Holder h, Vec b) { h.Field += b; }\n        public void OnProperty(Holder h, Vec b) { h.Prop += b; }\n    }\n}\n",
+    )]);
+    has(
+        &got,
+        &[
+            ("App.Use.Conversion", "calls", "App.P.Deconstruct"),
+            ("App.Use.Conversion", "calls", "App.Target.operator Target"),
+            ("App.Use.Conversion", "calls", "App.Target.Go"),
+            ("App.Use.Underscore", "writes", "App.Use._"),
+            ("App.Use.Nested", "calls", "App.Pair.Deconstruct"),
+            ("App.Use.Nested", "calls", "App.Thing.Go"),
+            ("App.Use.Expression", "calls", "App.Base.Go"),
+            ("App.Use.OnField", "calls", "App.Vec.operator+="),
+            ("App.Use.OnProperty", "calls", "App.Vec.operator+"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("App.Use.Conversion", "calls", "App.Other.operator Target"),
+            ("App.Use.Underscore", "reads", "App.Use._"),
+            ("App.Use.Nested", "calls", "App.Decoy.Deconstruct"),
+            ("App.Use.Expression", "calls", "App.Derived.Go"),
+            ("App.Use.OnField", "calls", "App.Vec.operator+"),
+            ("App.Use.OnProperty", "calls", "App.Vec.operator+="),
         ],
     );
 }
@@ -9367,6 +9518,887 @@ object Main {
     }
 }
 
+/// C++: an unscoped enumerator joins the scope around its enum, a scoped one
+/// is named through the enum, and a class's unscoped enumerators are members.
+/// An initializer sees earlier enumerators, but its own name still means the
+/// outer declaration until the enumerator's definition ends.
+#[test]
+fn cpp_enumerator_scope_and_value_edges() {
+    let got = quals(
+        "cpp-enumerator-values",
+        &[(
+            "a.cc",
+            r##"enum Color { Red, Green };
+enum class Light { Red, Blue };
+struct Paint { int Red; };
+int run() { return Red; }
+int qualified() { return static_cast<int>(Light::Red); }
+"##,
+        )],
+    );
+    has(
+        &got,
+        &[
+            ("run", "references", "Color.Red"),
+            ("run", "reads", "Color.Red"),
+            ("qualified", "references", "Light.Red"),
+            ("qualified", "reads", "Light.Red"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("run", "references", "Paint.Red"),
+            ("qualified", "references", "Color.Red"),
+            ("qualified", "reads", "Color.Red"),
+        ],
+    );
+
+    let got = quals(
+        "cpp-enumerator-members",
+        &[(
+            "a.cc",
+            r##"int On = 0;
+class A {
+ public:
+  enum State { On, Off };
+  int Run() { return On; }
+};
+int use() { return A::Off; }
+enum Other { Red = 9 };
+struct X {
+  enum Color { Red, Green };
+  int f() { return Red; }
+};
+"##,
+        )],
+    );
+    has(
+        &got,
+        &[
+            ("A.Run", "reads", "A.State.On"),
+            ("use", "reads", "A.State.Off"),
+            ("X.f", "reads", "X.Color.Red"),
+        ],
+    );
+    lacks(&got, &[("A.Run", "reads", "On"), ("X.f", "reads", "Other.Red")]);
+
+    let got = quals(
+        "cpp-enumerator-initializers",
+        &[(
+            "a.cc",
+            r##"const int kStep = 3;
+struct S { enum class E { kStep = kStep }; };
+const int kLow = 5;
+enum class Level { kLow = 1, kHigh = kLow + 1 };
+"##,
+        )],
+    );
+    has(&got, &[("S.E.kStep", "references", "kStep"), ("Level.kHigh", "references", "Level.kLow")]);
+    lacks(&got, &[("S.E.kStep", "references", "S.E.kStep"), ("Level.kHigh", "references", "kLow")]);
+
+    let got = quals(
+        "cpp-scoped-enumerator-control",
+        &[(
+            "a.cc",
+            "int Red = 1;\nenum class Color { Red, Green };\nint scoped() { return Red; }\n",
+        )],
+    );
+    has(&got, &[("scoped", "reads", "Red")]);
+    lacks(&got, &[("scoped", "reads", "Color.Red")]);
+}
+
+/// C++: a member-qualified call names the member of the class written after
+/// the object, including through an alias. A type alias also names static
+/// members of the type it aliases.
+#[test]
+fn cpp_qualified_member_calls_and_alias_members() {
+    let got = quals(
+        "cpp-qualified-member-call",
+        &[(
+            "a.cc",
+            r##"class Base { public: int Get() { return 1; } };
+class Derived : public Base { public: int Get() { return 2; } };
+int run(Derived& d) { return d.Base::Get(); }
+"##,
+        )],
+    );
+    has(&got, &[("run", "calls", "Base.Get")]);
+    lacks(&got, &[("run", "calls", "Derived.Get")]);
+
+    let got = quals(
+        "cpp-qualified-member-alias",
+        &[(
+            "a.cc",
+            r##"struct Base { int f() { return 1; } };
+using B = Base;
+struct Derived : Base { int f() { return 2; } };
+int run(Derived& d) { return d.Base::f() + d.B::f(); }
+"##,
+        )],
+    );
+    has(&got, &[("run", "calls", "Base.f")]);
+    lacks(&got, &[("run", "calls", "Derived.f")]);
+
+    let got = quals(
+        "cpp-alias-static-member",
+        &[(
+            "a.cc",
+            r##"class Repo { public: static int Make() { return 1; } };
+class Other { public: static int Make() { return 2; } };
+using R = Repo;
+int run() { return R::Make(); }
+"##,
+        )],
+    );
+    has(&got, &[("run", "calls", "Repo.Make")]);
+    lacks(&got, &[("run", "calls", "Other.Make")]);
+}
+
+/// A C++ type-id is looked up where it is written: a type of the namespace
+/// around it comes before a global type of the same bare name.
+#[test]
+fn cpp_type_ids_use_inner_namespace() {
+    let got = quals(
+        "cpp-type-ids-use-inner-namespace",
+        &[(
+            "a.cc",
+            r##"class Item { public: int v = 0; };
+namespace shop {
+class Item { public: int w = 0; };
+Item* Mut(const Item* p) { return const_cast<Item*>(p); }
+int Width() { return sizeof(Item); }
+int Peek(void* p) { return ((Item*)p)->w; }
+}
+"##,
+        )],
+    );
+    has(
+        &got,
+        &[
+            ("shop.Mut", "references", "shop.Item"),
+            ("shop.Width", "references", "shop.Item"),
+            ("shop.Peek", "references", "shop.Item"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("shop.Mut", "references", "Item"),
+            ("shop.Width", "references", "Item"),
+            ("shop.Peek", "references", "Item"),
+        ],
+    );
+}
+
+/// C++ named casts yield the type written in their template argument, so a
+/// following member call belongs to that type rather than the cast's name.
+#[test]
+fn cpp_named_cast_result_types() {
+    let got = quals(
+        "cpp-named-cast-result-types",
+        &[(
+            "a.cc",
+            r##"class Base { public: virtual ~Base() {} };
+class Derived : public Base { public: int Run() { return 1; } };
+class Other { public: int Run() { return 2; } };
+int dynamic(Base* b) { return dynamic_cast<Derived*>(b)->Run(); }
+int stat(Base* b) { return static_cast<Derived*>(b)->Run(); }
+int reinterpret(Base* b) { return reinterpret_cast<Derived*>(b)->Run(); }
+int constant(const Derived* d) { return const_cast<Derived*>(d)->Run(); }
+"##,
+        )],
+    );
+    has(
+        &got,
+        &[
+            ("dynamic", "references", "Derived"),
+            ("dynamic", "calls", "Derived.Run"),
+            ("stat", "references", "Derived"),
+            ("stat", "calls", "Derived.Run"),
+            ("reinterpret", "references", "Derived"),
+            ("reinterpret", "calls", "Derived.Run"),
+            ("constant", "references", "Derived"),
+            ("constant", "calls", "Derived.Run"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("dynamic", "calls", "Other.Run"),
+            ("stat", "calls", "Other.Run"),
+            ("reinterpret", "calls", "Other.Run"),
+            ("constant", "calls", "Other.Run"),
+        ],
+    );
+}
+
+/// C++ lambda parameters and init-captures hide enclosing locals. Explicit
+/// `this` and a captured `this` name the current class's member, not a free
+/// function of the same name.
+#[test]
+fn cpp_lambda_parameters_captures_and_this() {
+    let got = quals(
+        "cpp-lambda-parameters-captures-and-this",
+        &[(
+            "a.cc",
+            r##"int Find() { return 0; }
+class Repo {
+ public:
+  int Find() { return 1; }
+  int run() { return this->Find() + (*this).Find(); }
+  int Run() {
+    auto f = [this]() { return Find(); };
+    return f();
+  }
+};
+class Other { public: int Find() { return 2; } };
+int parameter() {
+  Other x;
+  auto f = [](Repo& x) { return x.Find(); };
+  return f(*new Repo());
+}
+int capture() {
+  Repo r;
+  auto f = [r = Other()]() mutable { return r.Find(); };
+  return f();
+}
+int local() {
+  Repo r;
+  auto f = [](Other r) { return r.Find(); };
+  return f(Other());
+}
+"##,
+        )],
+    );
+    has(
+        &got,
+        &[
+            ("Repo.run", "calls", "Repo.Find"),
+            ("Repo.Run", "calls", "Repo.Find"),
+            ("parameter", "calls", "Repo.Find"),
+            ("capture", "calls", "Other.Find"),
+            ("local", "calls", "Other.Find"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            ("Repo.run", "calls", "Find"),
+            ("Repo.Run", "calls", "Find"),
+            ("parameter", "calls", "Other.Find"),
+            ("capture", "calls", "Repo.Find"),
+            ("local", "calls", "Repo.Find"),
+        ],
+    );
+}
+
+/// C++ statement scopes end with their statement, and a handler's exception
+/// declaration hides the enclosing parameter only inside that handler.
+#[test]
+fn cpp_statement_local_scopes_and_handlers() {
+    let got = quals(
+        "cpp-statement-local-scopes-and-handlers",
+        &[(
+            "a.cc",
+            r##"class Repo {
+ public:
+  int Find() { return 1; }
+  int go() { return 1; }
+  int stop() { return 0; }
+};
+class Other {
+ public:
+  int Find() { return 2; }
+  int go() { return 2; }
+  int stop() { return 0; }
+};
+Other x;
+Other* r = nullptr;
+Repo* next() { return nullptr; }
+int for_scope() {
+  for (Repo x; ;) {
+    x.Find();
+    break;
+  }
+  return x.Find();
+}
+int if_inside() {
+  if (Repo x; true) {
+    x.Find();
+  } else {
+    return x.Find();
+  }
+}
+int if_after() {
+  if (Repo x; true) {
+  }
+  return x.Find();
+}
+int switch_inside(int n) {
+  switch (Repo x; n) {
+    case 1:
+      return x.Find();
+  }
+  return 0;
+}
+int switch_after(int n) {
+  switch (Repo x; n) {
+    case 1:
+      break;
+  }
+  return x.Find();
+}
+int while_scope() {
+  while (Repo* r = next()) {
+    r->go();
+  }
+  return r->stop();
+}
+int handler(Other& x) {
+  try {
+  } catch (Repo& x) {
+    x.Find();
+  }
+  return x.Find();
+}
+"##,
+        )],
+    );
+    has(
+        &got,
+        &[
+            ("for_scope", "calls", "Repo.Find"),
+            ("for_scope", "calls", "Other.Find"),
+            ("if_inside", "calls", "Repo.Find"),
+            ("if_after", "calls", "Other.Find"),
+            ("switch_inside", "calls", "Repo.Find"),
+            ("switch_after", "calls", "Other.Find"),
+            ("while_scope", "calls", "Repo.go"),
+            ("while_scope", "calls", "Other.stop"),
+            ("handler", "calls", "Repo.Find"),
+            ("handler", "calls", "Other.Find"),
+        ],
+    );
+    lacks(&got, &[("while_scope", "calls", "Repo.stop"), ("while_scope", "calls", "Other.go")]);
+}
+
+/// C++: a local hides an outer name from its declarator's locus, not earlier;
+/// an array bound before that locus still reads the outer constant.
+#[test]
+fn cpp_declaration_locus_and_array_bounds() {
+    let got = quals(
+        "cpp-declaration-locus-and-array-bounds",
+        &[(
+            "a.cc",
+            r##"class Repo {
+ public:
+  int Find() { return 1; }
+};
+class Other {
+ public:
+  int Find() { return 2; }
+};
+Other x;
+const int N = 2;
+int run() {
+  x.Find();
+  Repo x;
+  return x.Find();
+}
+int initializer() {
+  Repo x(x.Find());
+  return x.Find();
+}
+int bound() {
+  int N[N];
+  return 0;
+}
+"##,
+        )],
+    );
+    has(
+        &got,
+        &[
+            ("run", "calls", "Other.Find"),
+            ("run", "calls", "Repo.Find"),
+            ("initializer", "calls", "Repo.Find"),
+            ("bound", "reads", "N"),
+        ],
+    );
+    lacks(&got, &[("initializer", "calls", "Other.Find")]);
+}
+
+/// C++: `T(x);` is a declaration with a parenthesized declarator, not a
+/// conversion call. A type alias need not have a capitalized name, while an
+/// ordinary function call of the same shape remains a call.
+#[test]
+fn cpp_parenthesized_declaration_statement() {
+    let got = quals(
+        "cpp-parenthesized-declaration-statement",
+        &[(
+            "a.cc",
+            r##"class Repo {
+ public:
+  int Find() { return 1; }
+};
+class Other {
+ public:
+  int Find() { return 2; }
+};
+using repo = Repo;
+Other x;
+int convert(int value) { return value; }
+int run() {
+  Repo(x);
+  return x.Find();
+}
+int alias_run() {
+  repo(x);
+  return x.Find();
+}
+int invoke(int value) {
+  return convert(value);
+}
+"##,
+        )],
+    );
+    has(
+        &got,
+        &[
+            ("run", "calls", "Repo.Find"),
+            ("alias_run", "calls", "Repo.Find"),
+            ("invoke", "calls", "convert"),
+        ],
+    );
+    lacks(&got, &[("run", "calls", "Other.Find"), ("alias_run", "calls", "Other.Find")]);
+}
+
+/// C++: each declarator of an `auto` declaration is typed by its own value;
+/// the address of a local holds what that local holds.
+#[test]
+fn cpp_auto_declarators_use_their_own_initializers() {
+    let got = quals(
+        "cpp-auto-declarators-use-their-own-initializers",
+        &[(
+            "a.cc",
+            r##"class Repo {
+ public:
+  int Find() { return 1; }
+};
+class Other {
+ public:
+  int Find() { return 2; }
+};
+int run() {
+  auto a = Repo(), *b = &a;
+  return b->Find();
+}
+"##,
+        )],
+    );
+    has(&got, &[("run", "calls", "Repo.Find")]);
+    lacks(&got, &[("run", "calls", "Other.Find")]);
+}
+
+/// C++: an unqualified namespace search finds only declarations before the
+/// use. Once the namespace's own function is declared, it hides the outer one.
+#[test]
+fn cpp_namespace_declaration_locus() {
+    let got = quals(
+        "cpp-namespace-declaration-locus",
+        &[(
+            "a.cc",
+            r##"int helper() { return 1; }
+namespace app {
+int run() { return helper(); }
+int helper() { return 2; }
+int after() { return helper(); }
+}
+"##,
+        )],
+    );
+    has(&got, &[("app.run", "calls", "helper"), ("app.after", "calls", "app.helper")]);
+    lacks(&got, &[("app.run", "calls", "app.helper")]);
+}
+
+/// C++: every included reopening of a namespace contributes to unqualified
+/// lookup, so an outer function does not hide the namespace's own function.
+#[test]
+fn cpp_namespace_reopened_in_another_file() {
+    let got = quals(
+        "cpp-namespace-reopened-in-another-file",
+        &[
+            (
+                "lib.h",
+                r##"namespace app {
+int helper() { return 1; }
+}
+"##,
+            ),
+            (
+                "a.cc",
+                r##"#include "lib.h"
+int helper() { return 0; }
+namespace app {
+int run() { return helper(); }
+}
+"##,
+            ),
+        ],
+    );
+    has(&got, &[("app.run", "calls", "app.helper")]);
+    lacks(&got, &[("app.run", "calls", "helper")]);
+}
+
+/// C++: `namespace outer::inner` also opens `outer`, so its body sees the
+/// enclosing namespace's declarations before a global name of the same name.
+#[test]
+fn cpp_nested_namespace_definition() {
+    let got = quals(
+        "cpp-nested-namespace-definition",
+        &[(
+            "a.cc",
+            r##"int base() { return 0; }
+namespace outer {
+int base() { return 1; }
+}
+namespace outer::inner {
+int run() { return base(); }
+}
+"##,
+        )],
+    );
+    has(&got, &[("outer.inner.run", "calls", "outer.base")]);
+    lacks(&got, &[("outer.inner.run", "calls", "base")]);
+}
+
+/// C++: `namespace lib::inline v1` makes `v1` an inline namespace of `lib`,
+/// so qualified lookup in `lib` finds its members ([namespace.def]).
+#[test]
+fn cpp_nested_inline_namespace_definition() {
+    let got = quals(
+        "cpp-nested-inline-namespace-definition",
+        &[(
+            "a.cc",
+            r##"namespace lib::inline v1 {
+int Get() { return 1; }
+}
+namespace other {
+int Get() { return 2; }
+}
+int run() { return lib::Get(); }
+"##,
+        )],
+    );
+    has(&got, &[("run", "calls", "lib.v1.Get")]);
+    lacks(&got, &[("run", "calls", "other.Get")]);
+}
+
+/// C++: unqualified lookup in a namespace finds the members of an inline
+/// namespace before names of the global scope ([namespace.def]).
+#[test]
+fn cpp_inline_namespace_member_seen_unqualified_from_namespace_around() {
+    let got = quals(
+        "cpp-inline-namespace-unqualified",
+        &[(
+            "a.cc",
+            r##"int Get() { return 0; }
+namespace lib {
+inline namespace v2 {
+int Get() { return 2; }
+}
+int Use() { return Get(); }
+}
+"##,
+        )],
+    );
+    has(&got, &[("lib.Use", "calls", "lib.v2.Get")]);
+    lacks(&got, &[("lib.Use", "calls", "Get")]);
+}
+
+/// C++: members of an inline namespace of an inline namespace are members of
+/// the outermost namespace too ([namespace.def.general]).
+#[test]
+fn cpp_inline_namespace_members_are_transitive() {
+    let got = quals(
+        "cpp-inline-namespace-transitive",
+        &[(
+            "a.cc",
+            r##"namespace lib {
+inline namespace v2 {
+inline namespace impl {
+int Get() { return 2; }
+}
+}
+}
+int run() { return lib::Get(); }
+"##,
+        )],
+    );
+    has(&got, &[("run", "calls", "lib.v2.impl.Get")]);
+}
+
+/// C++: a later definition without `inline` reopens the same inline
+/// namespace, seeing its members and exposing its own to the namespace around.
+#[test]
+fn cpp_inline_namespace_reopened_without_inline() {
+    let got = quals(
+        "cpp-inline-namespace-reopened",
+        &[(
+            "a.cc",
+            r##"namespace lib {
+inline namespace v2 {
+int Get() { return 2; }
+}
+}
+namespace lib {
+namespace v2 {
+int More() { return Get(); }
+}
+}
+int run() { return lib::More(); }
+"##,
+        )],
+    );
+    has(&got, &[("lib.v2.More", "calls", "lib.v2.Get"), ("run", "calls", "lib.v2.More")]);
+}
+
+/// C++: the body of a function defined outside its namespace is still in
+/// that namespace's scope, so its own declarations precede global names.
+#[test]
+fn cpp_out_of_line_namespace_member_sees_namespace() {
+    let got = quals(
+        "cpp-out-of-line-namespace-member",
+        &[(
+            "a.cc",
+            r##"int helper() { return 1; }
+namespace V {
+int helper() { return 2; }
+int f();
+}
+int V::f() { return helper(); }
+"##,
+        )],
+    );
+    has(&got, &[("V.f", "calls", "V.helper")]);
+    lacks(&got, &[("V.f", "calls", "helper")]);
+}
+
+/// C++: qualified lookup searches namespaces nominated by using-directives
+/// when the named namespace has no direct declaration, including transitively.
+#[test]
+fn cpp_qualified_lookup_through_using_directives() {
+    let got = quals(
+        "cpp-qualified-using-directives",
+        &[(
+            "a.cc",
+            r##"namespace A { int f(int x) { return x; } }
+namespace B { using namespace A; }
+namespace C { using namespace B; }
+int run() { return C::f(1); }
+"##,
+        )],
+    );
+    has(&got, &[("run", "calls", "A.f")]);
+}
+
+/// C++: qualified lookup visits each nominated namespace at most once, so
+/// mutual using-directives still expose both namespaces' own declarations.
+#[test]
+fn cpp_qualified_lookup_through_mutual_using_directives() {
+    let got = quals(
+        "cpp-qualified-mutual-using-directives",
+        &[(
+            "a.cc",
+            r##"namespace B { int b() { return 1; } }
+namespace A { using namespace B; int a() { return 2; } }
+namespace B { using namespace A; }
+int run() { return A::b() + B::a(); }
+"##,
+        )],
+    );
+    has(&got, &[("run", "calls", "B.b"), ("run", "calls", "A.a")]);
+}
+
+/// C++: a using-declaration nominates one member of another namespace, and
+/// qualified lookup finds that declaration rather than a namesake elsewhere.
+#[test]
+fn cpp_qualified_lookup_through_using_declaration() {
+    let got = quals(
+        "cpp-qualified-using-declaration",
+        &[(
+            "a.cc",
+            r##"namespace impl { int f() { return 1; } }
+namespace other { int f() { return 2; } }
+namespace api { using impl::f; }
+int run() { return api::f(); }
+"##,
+        )],
+    );
+    has(&got, &[("run", "calls", "impl.f")]);
+    lacks(&got, &[("run", "calls", "other.f")]);
+}
+
+/// C++: a using-declaration names the overload set at its own locus. A later
+/// block declaration sees the later overload; an earlier global one does not.
+#[test]
+fn cpp_using_declaration_overload_locus() {
+    let got = id_edges(
+        "cpp-using-declaration-overload-locus",
+        &[(
+            "a.cc",
+            r##"namespace A {
+int f(int x) { return x; }
+}
+using A::f;
+namespace A {
+int f(char c) { return 1; }
+}
+int foo() { return f('a'); }
+int bar() {
+using A::f;
+return f('a');
+}
+"##,
+        )],
+    );
+    has(&got, &[("a_foo", "calls", "a_f"), ("a_bar", "calls", "a_f_2")]);
+    lacks(&got, &[("a_foo", "calls", "a_f_2"), ("a_bar", "calls", "a_f")]);
+}
+
+/// C++: a block using-declaration hides the function of the same name outside.
+#[test]
+fn cpp_block_using_declaration_hides_outer_function() {
+    let got = quals(
+        "cpp-block-using-declaration-hides-outer",
+        &[(
+            "a.cc",
+            r##"int twice(int x) { return 3 * x; }
+namespace util { int twice(int x) { return 2 * x; } }
+int run() {
+using util::twice;
+return twice(2);
+}
+"##,
+        )],
+    );
+    has(&got, &[("run", "calls", "util.twice")]);
+    lacks(&got, &[("run", "calls", "twice")]);
+}
+
+/// C++: a class using-declaration can nominate an enumerator of an unrelated
+/// enum. A bare read in a member function means that enumerator, not a global.
+#[test]
+fn cpp_class_using_declaration_of_enumerator() {
+    let got = quals(
+        "cpp-class-using-enumerator",
+        &[(
+            "a.cc",
+            r##"enum class Button { Up, Down };
+int Up = 7;
+struct S {
+  using Button::Up;
+  int Run() { return Up == Up; }
+};
+"##,
+        )],
+    );
+    has(&got, &[("S.Run", "reads", "Button.Up")]);
+    lacks(&got, &[("S.Run", "reads", "Up")]);
+}
+
+/// C++: a class using-declaration nominates a base data member. A bare read
+/// in a derived member function means that field, not the global of its name.
+#[test]
+fn cpp_class_using_declaration_of_base_data_member() {
+    let got = quals(
+        "cpp-class-using-base-data-member",
+        &[(
+            "a.cc",
+            r##"struct Base { int x; };
+int x;
+struct D : Base {
+  using Base::x;
+  int get() { return x; }
+};
+int main() { D d; return d.get(); }
+"##,
+        )],
+    );
+    has(&got, &[("D.get", "reads", "Base.x")]);
+    lacks(&got, &[("D.get", "reads", "x")]);
+}
+
+/// C++: `::` looks through values to a type, while `.` uses the object.
+/// Namespace aliases nominate namespaces only, through nested paths and other
+/// aliases, whatever local class or variable has the same name.
+#[test]
+fn cpp_namespace_aliases_and_scope_lookup() {
+    let got = quals(
+        "cpp-scope-ignores-variables",
+        &[(
+            "a.cc",
+            r##"class Cfg { public: static int Get() { return 1; } };
+class Other { public: int Get() { return 2; } };
+Other Cfg;
+int scope() { return Cfg::Get(); }
+int member() { return Cfg.Get(); }
+"##,
+        )],
+    );
+    has(&got, &[("scope", "calls", "Cfg.Get"), ("member", "calls", "Other.Get")]);
+    lacks(&got, &[("scope", "calls", "Other.Get"), ("member", "calls", "Cfg.Get")]);
+
+    let got = quals(
+        "cpp-namespace-alias-ignores-class",
+        &[(
+            "a.cc",
+            r##"namespace util { int twice(int x) { return 2 * x; } }
+int run() {
+    struct util { static int twice(int x) { return x; } };
+    namespace u = util;
+    return u::twice(1);
+}
+"##,
+        )],
+    );
+    has(&got, &[("run", "calls", "util.twice")]);
+    lacks(&got, &[("run", "calls", "run.util.twice")]);
+
+    let got = quals(
+        "cpp-namespace-alias-chain",
+        &[(
+            "a.cc",
+            r##"namespace a { namespace b { int f() { return 1; } } }
+namespace c { int f() { return 2; } }
+namespace x = a::b;
+namespace y = x;
+int run() { return y::f(); }
+"##,
+        )],
+    );
+    has(&got, &[("run", "calls", "a.b.f")]);
+    lacks(&got, &[("run", "calls", "c.f")]);
+
+    let got = quals(
+        "cpp-namespace-alias-ignores-variable",
+        &[(
+            "a.cc",
+            r##"namespace util { int twice(int x) { return 2 * x; } }
+namespace other { int twice(int x) { return 3 * x; } }
+int run() {
+    int util = 1;
+    namespace u = util;
+    return u::twice(util);
+}
+"##,
+        )],
+    );
+    has(&got, &[("run", "calls", "util.twice")]);
+    lacks(&got, &[("run", "calls", "other.twice")]);
+}
+
 /// C, from the sweep of its clauses: an enumerator is a constant of the file
 /// scope, read where it is named; a `static` function of another file is no
 /// definition an outside prototype names; a tag is no value; a struct
@@ -9450,6 +10482,391 @@ int run(int i, struct inner *p, void *q, int (*fp)(void)) {
         e("src_a_run", "calls", "src_other_helper"),
         e("src_a_run", "reads", "src_other_mode_red"),
         e("src_a_run", "references", "src_a_run_table"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+/// C block `extern` declarations are external objects; initializer and
+/// `_Generic` names are uses; a pointer declarator is not a function; tag and
+/// typedef lookup stay in their own name spaces; call results have members.
+#[test]
+fn c_extern_generic_declarators_tags_and_call_results() {
+    let got = id_edges(
+        "c_extern_generic_declarators_tags_and_call_results",
+        &[
+            ("src/state.c", "int counter;\n"),
+            (
+                "src/a.c",
+                r##"static int f_int(int x) {
+    return x;
+}
+
+static int f_other(int x) {
+    return x + 1;
+}
+
+static int f_unused(int x) {
+    return x + 2;
+}
+
+static int helper(void) {
+    return 1;
+}
+
+static int (*fp)(void) = helper;
+
+struct item {
+    int a;
+    int n;
+};
+
+typedef struct other {
+    int b;
+    int n;
+} item;
+
+struct node {
+    int value;
+};
+
+struct other_node {
+    int value;
+};
+
+struct node *make_ptr(void);
+struct node make_val(void);
+
+int run(void) {
+    extern int counter;
+    int (*choice)(int) = _Generic(0, int: f_int, default: f_other);
+    return counter + choice(1);
+}
+
+int tags(struct item *p, item *q) {
+    return p->a + q->b;
+}
+
+int via_typedef(item *p) {
+    return p->n;
+}
+
+int via_tag(struct item *q) {
+    return q->n;
+}
+
+int via_ptr(void) {
+    return make_ptr()->value;
+}
+
+int via_val(void) {
+    return make_val().value;
+}
+
+int via_cast(void *p) {
+    return ((struct node *)p)->value;
+}
+"##,
+            ),
+        ],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("src_a_run", "reads", "src_state_counter"),
+        e("src_a_run", "indirect_call", "src_a_f_int"),
+        e("src_a_run", "indirect_call", "src_a_f_other"),
+        e("src_a_fp", "indirect_call", "src_a_helper"),
+        e("src_a_tags", "reads", "src_a_item_a"),
+        e("src_a_tags", "reads", "src_a_item_other_b"),
+        e("src_a_via_typedef", "reads", "src_a_item_other_n"),
+        e("src_a_via_tag", "reads", "src_a_item_n"),
+        e("src_a_via_ptr", "reads", "src_a_node_value"),
+        e("src_a_via_val", "reads", "src_a_node_value"),
+        e("src_a_via_cast", "reads", "src_a_node_value"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("src_a_run", "indirect_call", "src_a_f_unused"),
+        e("src_a_tags", "reads", "src_a_item_other_a"),
+        e("src_a_tags", "reads", "src_a_item_b"),
+        e("src_a_via_typedef", "reads", "src_a_item_n"),
+        e("src_a_via_tag", "reads", "src_a_item_other_n"),
+        e("src_a_via_ptr", "reads", "src_a_other_node_value"),
+        e("src_a_via_val", "reads", "src_a_other_node_value"),
+        e("src_a_via_cast", "reads", "src_a_other_node_value"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+/// C++ operator expressions ([over.match.oper], [over.oper]): a member of the
+/// operand's class picked by the operands (unary `-a` against binary, `a =
+/// 5` by the argument, postfix `c++` by its `int` dummy), else a free
+/// operator found by unqualified lookup that skips the members of the class
+/// around (an enumeration's too); `a.operator+(b)` written out; `g[1][2]`
+/// through each class's `operator[]`, an array's element, `h->m` and `(*h).m`
+/// through a smart pointer's `operator->` / `operator*`, `adder(1, 2)` on an
+/// object its class's `operator()`.
+#[test]
+fn cpp_operator_functions_subscripts_and_smart_pointers() {
+    let got = id_edges(
+        "cpp_operator_functions_subscripts_and_smart_pointers",
+        &[(
+            "src/a.cc",
+            r##"struct Money {
+  int cents;
+  Money operator-() const { return Money{-cents}; }
+  Money operator-(const Money& o) const { return Money{cents - o.cents}; }
+  Money& operator=(int c) { cents = c; return *this; }
+  Money& operator=(const Money& o) { cents = o.cents; return *this; }
+  Money& operator+=(const Money& o) { cents += o.cents; return *this; }
+};
+
+Money operator+(const Money& a, const Money& b) { return Money{a.cents + b.cents}; }
+
+enum class Flags { A = 1, B = 2 };
+Flags operator|(Flags a, Flags b) { return Flags::A; }
+
+struct Counter {
+  Counter& operator++() { return *this; }
+  Counter operator++(int) { return *this; }
+};
+
+struct Repo {
+  int Find() { return 1; }
+};
+
+struct Other {
+  int Find() { return 2; }
+};
+
+struct Row {
+  Repo& operator[](int j) { return r; }
+  Repo r;
+};
+
+struct Grid {
+  Row operator[](int i) { return Row(); }
+};
+
+struct Handle {
+  Repo* operator->() { return nullptr; }
+  Repo& operator*() { return r; }
+  Repo r;
+};
+
+struct Adder {
+  int operator()(int a) const { return a; }
+  int operator()(int a, int b) const { return a + b; }
+};
+
+int add(int a) { return a; }
+
+struct Sheet {
+  Money operator+(const Money& o) const { return o; }
+  Money total(const Money& a, const Money& b) { return a + b; }
+};
+
+int run(Money a, Money b, Counter c, Grid g, Handle h) {
+  Money m = a + b;
+  Money n = -a;
+  a = 5;
+  a += b;
+  Flags f = Flags::A | Flags::B;
+  c++;
+  Sheet s;
+  Money e = s.operator+(b);
+  Repo raws[2];
+  Adder adder;
+  return g[1][2].Find() + h->Find() + (*h).Find() + raws[0].Find() + adder(1, 2);
+}
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("src_a_run", "calls", "src_a_operator"),
+        e("src_a_sheet_total", "calls", "src_a_operator"),
+        e("src_a_run", "calls", "src_a_money_operator"),
+        e("src_a_run", "calls", "src_a_money_operator_3"),
+        e("src_a_run", "calls", "src_a_money_operator_5"),
+        e("src_a_run", "calls", "src_a_operator_2"),
+        e("src_a_run", "calls", "src_a_counter_operator_2"),
+        e("src_a_run", "calls", "src_a_sheet_operator"),
+        e("src_a_run", "calls", "src_a_grid_operator"),
+        e("src_a_run", "calls", "src_a_row_operator"),
+        e("src_a_run", "calls", "src_a_handle_operator"),
+        e("src_a_run", "calls", "src_a_handle_operator_2"),
+        e("src_a_run", "calls", "src_a_repo_find"),
+        e("src_a_run", "calls", "src_a_adder_operator_2"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("src_a_sheet_total", "calls", "src_a_sheet_operator"),
+        e("src_a_run", "calls", "src_a_money_operator_2"),
+        e("src_a_run", "calls", "src_a_money_operator_4"),
+        e("src_a_run", "calls", "src_a_counter_operator"),
+        e("src_a_run", "calls", "src_a_other_find"),
+        e("src_a_run", "calls", "src_a_adder_operator"),
+        e("src_a_run", "calls", "src_a_add"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+#[test]
+fn cpp_member_initializers_destructors_and_conversions() {
+    let got = id_edges(
+        "cpp_member_initializers_destructors_and_conversions",
+        &[(
+            "src/a.cc",
+            r##"struct Base {
+  Base(int n) {}
+};
+
+struct Part {
+  Part(int a, int b) {}
+};
+
+struct Slot {
+  ~Slot() {}
+};
+
+typedef Base Alias;
+
+struct Url {
+  Url(const char* s) {}
+};
+
+struct Kind {
+  Kind(int v) {}
+};
+
+enum Mode { On, Off };
+
+struct Widget : Alias {
+  using Alias::Alias;
+};
+
+struct Holder : Base {
+  Part part;
+  int count;
+  Holder() : Base(1), part(1, 2), count(0) {}
+};
+
+Url make() { return "x"; }
+
+Part pair() { return {1, 2}; }
+
+void drop(Slot* s) {
+  delete s;
+  Kind k = static_cast<Kind>(3);
+  Kind j = (Kind)4;
+  Mode m = static_cast<Mode>(1);
+  Alias a(2);
+  Widget w(5);
+}
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("src_a_holder_holder", "calls", "src_a_base_base"),
+        e("src_a_holder_holder", "calls", "src_a_part_part"),
+        e("src_a_holder_holder", "writes", "src_a_holder_part"),
+        e("src_a_holder_holder", "writes", "src_a_holder_count"),
+        e("src_a_make", "calls", "src_a_url_url"),
+        e("src_a_pair", "calls", "src_a_part_part"),
+        e("src_a_drop", "calls", "src_a_slot_slot"),
+        e("src_a_drop", "calls", "src_a_kind_kind"),
+        e("src_a_drop", "calls", "src_a_base_base"),
+        e("src_a_alias", "references", "src_a_base"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in
+        [e("src_a_drop", "calls", "src_a_mode"), e("src_a_slot_slot", "calls", "src_a_slot_slot")]
+    {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}
+
+#[test]
+fn cpp_overloads_by_conversion_rank_and_constness() {
+    let got = id_edges(
+        "cpp_overloads_by_conversion_rank_and_constness",
+        &[(
+            "src/a.cc",
+            r##"struct Payload {};
+
+struct Text {
+  const char* str() { return ""; }
+  const char* str() const { return ""; }
+};
+
+struct Session {
+  void Set(const Payload& p) {}
+  void Set(Payload&& p) {}
+  void Take(int n) {}
+  void Take(double d) {}
+  void Name(const char* s) {}
+  void Name(bool b) {}
+  void Log(const char* f, ...) {}
+  void Log(int n) {}
+  void Ref(int& n) {}
+  void Ref(const long& n) {}
+};
+
+struct Animal {};
+struct Dog : Animal {};
+
+void feed(Animal* a) {}
+void feed(void* p) {}
+
+void run(Session& s, const Text& t, Text& u, Payload p, Dog* d) {
+  s.Set(p);
+  s.Set(Payload());
+  t.str();
+  u.str();
+  s.Take('c');
+  s.Take(2.5f);
+  s.Name(d);
+  s.Log(1);
+  s.Ref(3);
+  feed(d);
+}
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        // an lvalue binds `const Payload&`, a temporary `Payload&&`
+        e("src_a_run", "calls", "src_a_session_set"),
+        e("src_a_run", "calls", "src_a_session_set_2"),
+        // a const object calls the const member, a non-const one the other
+        e("src_a_run", "calls", "src_a_text_str_2"),
+        e("src_a_run", "calls", "src_a_text_str"),
+        // promotion before conversion: `'c'` is an int, `2.5f` a double
+        e("src_a_run", "calls", "src_a_session_take"),
+        e("src_a_run", "calls", "src_a_session_take_2"),
+        // a pointer converts to `bool`, never to another pointee
+        e("src_a_run", "calls", "src_a_session_name_2"),
+        // an ellipsis is the worst match
+        e("src_a_run", "calls", "src_a_session_log_2"),
+        // a temporary binds `const long&`, never `int&`
+        e("src_a_run", "calls", "src_a_session_ref_2"),
+        // a derived pointer converts to its base before `void*`
+        e("src_a_run", "calls", "src_a_feed"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("src_a_run", "calls", "src_a_session_name"),
+        e("src_a_run", "calls", "src_a_session_log"),
+        e("src_a_run", "calls", "src_a_session_ref"),
+        e("src_a_run", "calls", "src_a_feed_2"),
     ] {
         assert!(!got.contains(&never), "unexpected {never:?}");
     }

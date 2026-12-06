@@ -350,10 +350,10 @@ fn swift_one_case_line_declares_each_name() {
 #[test]
 fn cpp_a_lock_annotation_is_no_declarator() {
     // `int num GUARDED_BY(mu);` is a field, `void f() REQUIRES(mu);` the
-    // function f: the macro is blanked; a function in capitals and a call
-    // statement stay
-    let src = "class S {\n  int num GUARDED_BY(mu);\n  int stats_[4] GUARDED_BY(mu);\n  void f() EXCLUSIVE_LOCKS_REQUIRED(mu);\n  int Recover(int* edit,\n              bool* save)\n      EXCLUSIVE_LOCKS_REQUIRED(mu);\n  void g() const LOCKS_EXCLUDED(mu) {\n  }\n};\nint ADD(int a, int b) {\n  if (a) LOG(b);\n  return ADD2(a);\n}\n";
-    assert_eq!(quals("s.cc", src), set(&["S", "S.f", "S.Recover", "S.g", "ADD"]));
+    // function f, and so before a constructor's mem-initializers: the macro
+    // is blanked; a function in capitals and a call statement stay
+    let src = "class S {\n  int num GUARDED_BY(mu);\n  int stats_[4] GUARDED_BY(mu);\n  void f() EXCLUSIVE_LOCKS_REQUIRED(mu);\n  int Recover(int* edit,\n              bool* save)\n      EXCLUSIVE_LOCKS_REQUIRED(mu);\n  void g() const LOCKS_EXCLUDED(mu) {\n  }\n  explicit Lock(int* mu) LOCK_FUNCTION(mu) : mu_(mu) {\n  }\n};\nint ADD(int a, int b) {\n  if (a) LOG(b);\n  return ADD2(a);\n}\n";
+    assert_eq!(quals("s.cc", src), set(&["S", "S.f", "S.Recover", "S.g", "S.Lock", "ADD"]));
     let facts = file_facts(src.as_bytes(), "s.cc");
     assert!(facts.defs.iter().any(|d| d.name == "num" && d.kind == DefKind::Property));
     assert!(facts.defs.iter().any(|d| d.name == "stats_" && d.kind == DefKind::Property));
