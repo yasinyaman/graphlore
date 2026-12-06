@@ -37,7 +37,7 @@ pub const CACHE_DIR: &str = "cache";
 /// 38 reads nested inline namespaces; 39 keeps namespace-body C++
 /// using-declarations; 40 keeps global and block C++ using-declarations; 41
 /// keeps class-body C++ using-declarations.
-pub const FORMAT: u32 = 41;
+pub const FORMAT: u32 = 42;
 pub const CACHE_FILE: &str = "graphlore-native.bin";
 /// A file modified this close to the cache being written may have changed
 /// again within the same timestamp: its content hash decides.

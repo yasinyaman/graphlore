@@ -25,12 +25,11 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-05 with graphlore-engine 0.5.82: **3111 of 3575 rules hold**
-(356 of the first 406 with 0.5.45); the 464 that do not are the open cases of
-eight sweeps (a language's specification and its compiler read section by
-section): 109 of C++'s, 152 of Scala's, 65 of Ruby's, 59 of PHP's, 56 of
-Swift's, 23 of JavaScript's, 6 of C's and 5 of C#'s (from the second reading
-of Roslyn's deconstruction and operator binders). Ten came from the Go type checker and
+Measured 2026-12-06 with graphlore-engine 0.5.83: **3142 of 3575 rules hold**
+(356 of the first 406 with 0.5.45); the 433 that do not are the open cases of
+six sweeps (a language's specification and its compiler read section by
+section): 152 of Scala's, 78 of C++'s, 65 of Ruby's, 59 of PHP's, 56 of
+Swift's and 23 of JavaScript's. Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
 compilers' own test suites ([native-engine.md](native-engine.md#the-compiler-as-the-judge)):
@@ -3168,7 +3167,7 @@ Found by: the specification 14, a compiler 0, comparison 0, the grammar 2, the l
 | a typedef and a struct tag of one name name different types | `typedef-and-tag-of-one-name` | – | yes |
 | a struct tag declared in a block does not hide a file-level object of its name | `block-tag-beside-object` | – | yes |
 
-### cpp (220 of 329)
+### cpp (251 of 329)
 
 ISO C++, [basic.lookup] (unqualified, qualified and argument-dependent lookup), [class.member.lookup], [dcl.ambig.res].
 
@@ -3278,10 +3277,10 @@ Found by: the specification 32, a compiler 0, comparison 0, the grammar 4, the l
 | `T(x);` is a declaration of x (a parenthesized declarator), hiding a variable x of the namespace | `declaration-ambiguity-is-a-declaration` | – | yes |
 | `d.Base::f()` is the member of Base, not the derived class's one of the name | `qualified-member-call-names-the-base` | – | yes |
 | ADL ignores using-directives of the associated namespace | `adl-ignores-using-directives` | – | yes |
-| default argument names are looked up in the class first | `default-argument-sees-class` | – | **no**: no R.total -calls-> R.limit has R.f -calls-> limit |
+| default argument names are looked up in the class first | `default-argument-sees-class` | – | **no**: no R.total -calls-> R.limit |
 | mem-initializer-id names the member, the argument the parameter, not the global of the name | `mem-initializer-member-and-parameter` | – | **no**: no R.R -writes-> R.count |
 | while condition declaration is visible in the body only | `while-condition-variable-scope` | – | yes |
-| nested class member body looks in the enclosing class before the namespace | `nested-class-sees-enclosing-static` | – | **no**: has Outer.Inner.run -calls-> helper |
+| nested class member body looks in the enclosing class before the namespace | `nested-class-sees-enclosing-static` | – | yes |
 | a namespace definition extends the namespace of its name: a second block sees what the first declared, before the global name | `namespace-reopened-in-another-file` | – | yes |
 | `namespace A::B { }` is `namespace A { namespace B { } }`: the body sees the names of A | `nested-namespace-definition` | – | yes |
 | `namespace A::inline B { }` makes B an inline namespace of A | `nested-inline-namespace-definition` | – | yes |
@@ -3335,8 +3334,8 @@ Found by: the specification 32, a compiler 0, comparison 0, the grammar 4, the l
 | `extern int x;` declares the variable defined with external linkage elsewhere, not another file's static variable of the name | `extern-variable-names-the-external-definition` | – | yes |
 | a class declared in a function hides a class of its name outside it, for the rest of the block | `local-class-hides-the-global-class` | – | yes |
 | the members of an anonymous union are members of the class around it | `anonymous-union-member-is-the-classs` | – | yes |
-| a trailing return type after `A::f` is looked up in A first | `cpp-trailing-return-type-sees-class-scope` | – | **no**: has A.get -references-> Inner |
-| `using Base::x;` in a derived class: x in its member is Base's field, not the global x | `cpp-using-declaration-base-data-member` | – | **no**: has D.get -reads-> x |
+| a trailing return type after `A::f` is looked up in A first | `cpp-trailing-return-type-sees-class-scope` | – | yes |
+| `using Base::x;` in a derived class: x in its member is Base's field, not the global x | `cpp-using-declaration-base-data-member` | – | yes |
 | an elaborated-type-specifier looks up only types: a function of the same name does not hide the class, and a plain call stat() is the function | `cpp-elaborated-type-ignores-function-of-name` | – | yes |
 | `struct Item*` names the class where a function Item hides it; `Item(p)` calls the function | `elaborated-type-specifier-names-the-class` | – | yes |
 | an enumerator of an enum declared in a class is found as the class's member before a global enumerator of the name | `class-enumerator-is-a-member` | – | yes |
@@ -3351,7 +3350,7 @@ Found by: the specification 32, a compiler 0, comparison 0, the grammar 4, the l
 | a nested class defined as `class E::I2` has the qualified name E.I2 and its member is found through `E::I2 i; i.m()` | `nested-class-defined-outside-its-class` | – | **no**: no E.run -calls-> E.I2.m |
 | `i` in a member of a class with an anonymous union holding `int i` is the class's i, not the global i | `anonymous-union-member-is-the-classs` | – | yes |
 | a member of a local class calls the namespace's function and its `s` is the function's static local, not the global s | `local-class-body-sees-namespace-names-through-its-function` | – | yes |
-| `R r; r.g()` in a function that declares its own struct R is the local class's g | `local-class-hides-global-class` | – | **no**: has f -calls-> R.g |
+| `R r; r.g()` in a function that declares its own struct R is the local class's g | `local-class-hides-global-class` | – | yes |
 | `struct D : Base` in a namespace that has a function Base inherits the global class Base | `base-name-lookup-is-type-only` | – | yes |
 | `B::f()` in `D::f` calls B's f, not D's own | `qualified-call-bypasses-override` | – | yes |
 | `A::val = B::val` writes A's val and reads B's val | `qualified-member-picks-the-subobject` | – | yes |
@@ -3372,15 +3371,15 @@ Found by: the specification 32, a compiler 0, comparison 0, the grammar 4, the l
 | on a const object `t.Get()` is the const overload, not the non-const one | `const-object-const-overload` | – | **no**: has Read -calls-> a.cc:Table.Get@6 |
 | `u.Make(1)` on an object picks the static `Make(int)` by its arguments, not the non-static overload | `static-member-through-object` | – | yes |
 | `Buf().Take()` on a temporary is the `&&` overload, not the `&` one | `ref-qualified-member` | – | **no**: has Run -calls-> a.cc:Buf.Take@3 |
-| `f(1, 2)` on an object is the `operator()` of its class taking two arguments | `function-call-operator` | – | **no**: no Run -calls-> a.cc:Adder.operator()@6 |
-| `a + b` on class objects calls a free `operator+(const Money&, const Money&)` | `free-operator-function` | – | **no**: no Total -calls-> operator+ |
+| `f(1, 2)` on an object is the `operator()` of its class taking two arguments | `function-call-operator` | – | yes |
+| `a + b` on class objects calls a free `operator+(const Money&, const Money&)` | `free-operator-function` | – | yes |
 | `a + b` on `shop::Money` calls `shop::operator+` by argument-dependent lookup, not the same-looking `other::operator+` | `operator-found-by-adl` | – | yes |
-| inside `B::f`, `a + a` on two `A` objects is the global `operator+`, not B's member `operator+` | `expression-operator-ignores-member-functions` | – | **no**: no B.f -calls-> operator+ |
+| inside `B::f`, `a + a` on two `A` objects is the global `operator+`, not B's member `operator+` | `expression-operator-ignores-member-functions` | – | yes |
 | `a != b` calls the class's `operator==` (C++20 rewritten candidate) | `not-equal-rewritten-to-equal` | 20– | yes |
 | `5 == a` calls the member `Id::operator==(int)` as its reversed form | `reversed-equality-candidate` | 20– | yes |
 | `a < b` calls the class's `operator<=>` (C++20 rewritten candidate) | `relational-rewritten-to-spaceship` | 20– | yes |
 | with both `operator<=>` and `operator<` declared, `a < b` is `operator<` | `relational-before-rewritten` | 20– | yes |
-| `a \| b` on enum values calls the free `operator\|` declared for the enum | `enumeration-operator` | – | **no**: no Both -calls-> operator\| |
+| `a \| b` on enum values calls the free `operator\|` declared for the enum | `enumeration-operator` | – | yes |
 | `Box b("x")` calls the constructor taking a `const char*`, not the one taking an `int` | `direct-initialization-picks-by-argument` | – | **no**: no Make -calls-> a.cc:Box.Box@5 |
 | `Box b = 1;` calls the non-explicit `Box(double)`, never `explicit Box(int)` | `copy-initialization-skips-explicit-constructors` | – | **no**: no Make -calls-> a.cc:Box.Box@5 |
 | `Seq s{1, 2}` calls the `std::initializer_list<int>` constructor, not `Seq(int, int)` | `initializer-list-constructor-first` | – | **no**: no Make -calls-> a.cc:Seq.Seq@7 has Make -calls-> a.cc:Seq.Seq@5 |
@@ -3397,13 +3396,13 @@ Found by: the specification 32, a compiler 0, comparison 0, the grammar 4, the l
 | `F(p)` with an `int*` calls `F(int*)`, not `F(const int*)` | `qualification-conversion-better` | – | **no**: has Run -calls-> a.cc:F@1 |
 | `int (*p)(int) = &Twice;` names `Twice(int)`, not `Twice(double)` | `address-of-overload-by-target` | – | **no**: no Run -references-> a.cc:Twice@5 |
 | `d + 1` on a `Derived` calls `Base::operator+` | `inherited-operator` | – | yes |
-| `a.operator+(b)` calls the class's `operator+` | `explicit-operator-call` | – | **no**: no Total -calls-> Money.operator+ |
-| `-a` calls `operator-()`, not `operator-(const V&)` | `unary-and-binary-operator-of-one-name` | – | **no**: no Neg -calls-> a.cc:V.operator-@3 |
-| `b = 5` calls `Box::operator=(int)`, not `operator=(const Box&)` through the converting constructor | `assignment-by-operand-type` | – | **no**: no Run -calls-> a.cc:Box.operator=@5 |
-| `add_(1)` on a data member of class type calls that class's `operator()` | `call-operator-on-member-object` | – | **no**: no Worker.Run -calls-> Adder.operator() |
-| `g[1][2]` calls `Grid::operator[]` and then `Row::operator[]` | `subscript-operator-chain` | – | **no**: no Cell -calls-> Grid.operator[]; Cell -calls-> Row.operator[] |
-| `h->Run()` calls `Handle::operator->` and then `Target::Run` | `arrow-operator` | – | **no**: no Use -calls-> Handle.operator->; Use -calls-> Target.Run |
-| `c++` calls `operator++(int)`, not the prefix `operator++()` | `prefix-and-postfix-increment` | – | **no**: no Tick -calls-> a.cc:Counter.operator++@6 |
+| `a.operator+(b)` calls the class's `operator+` | `explicit-operator-call` | – | yes |
+| `-a` calls `operator-()`, not `operator-(const V&)` | `unary-and-binary-operator-of-one-name` | – | yes |
+| `b = 5` calls `Box::operator=(int)`, not `operator=(const Box&)` through the converting constructor | `assignment-by-operand-type` | – | yes |
+| `add_(1)` on a data member of class type calls that class's `operator()` | `call-operator-on-member-object` | – | yes |
+| `g[1][2]` calls `Grid::operator[]` and then `Row::operator[]` | `subscript-operator-chain` | – | yes |
+| `h->Run()` calls `Handle::operator->` and then `Target::Run` | `arrow-operator` | – | yes |
+| `c++` calls `operator++(int)`, not the prefix `operator++()` | `prefix-and-postfix-increment` | – | yes |
 | `2.5_km` calls `operator""_km` | `user-defined-literal` | – | **no**: no Dist -calls-> operator""_km |
 | A hidden friend operator is a candidate of an operator expression through ADL on its class's namespace. | `cpp-over-hidden-friend-operator-by-adl` | – | yes |
 | Derived d(3) with using Base::Base calls the Base constructor that takes int. | `cpp-over-inherited-constructor-picked-by-argument` | – | **no**: no run -calls-> a.cc:Base.Base@2 |
@@ -3442,12 +3441,12 @@ Found by: the specification 32, a compiler 0, comparison 0, the grammar 4, the l
 | `Leaf<Item>` with `template<class T> using Leaf = Page<T>;` is `Page<Item>`: its members are Page's, typed by Item | `alias-template-specialization` | – | yes |
 | a non-dependent call in a template binds at the definition: a better overload declared after the template is not considered | `non-dependent-name-bound-at-definition` | – | **no**: no g -calls-> a.cc:f@1 has g -calls-> a.cc:f@5 |
 | an unqualified call in a class template whose base is `Base<T>` is not a member of that base: it is the function of the namespace around | `dependent-base-not-searched-unqualified` | – | **no**: has D.f -calls-> Base.g |
-| `this->g()` in a class template with base `Base<T>` is Base's member, not the function of the namespace around | `this-arrow-searches-dependent-base` | – | **no**: has D.f -calls-> g |
+| `this->g()` in a class template with base `Base<T>` is Base's member, not the function of the namespace around | `this-arrow-searches-dependent-base` | – | yes |
 | `Box* next;` in `template<class T> struct Box` is a Box<T>: `next->get()` is Box's member | `injected-class-name-is-the-class` | – | yes |
 | in `template<class T> struct X`, a member `T t;` is of the parameter T, not of a global `struct T`: `t.go()` binds no `T.go` | `template-parameter-hides-outer-type` | – | yes |
 | in an out-of-class member of `template<class T> struct A : B`, a name `B` is the base class B before the template parameter named B | `base-class-before-template-parameter` | – | **no**: no a.cc:A.f@6 -calls-> B.ping |
-| `A<T>::g()` inside `template<class T> struct A` is A's own member g, not the function g of the namespace around | `current-instantiation-qualified-member` | – | **no**: has A.run -calls-> g |
-| in `template<class T> struct C : A, T`, an unqualified `m` is A's member (the non-dependent base), not the global m | `non-dependent-base-found-beside-dependent-base` | – | **no**: has C.g -reads-> m |
+| `A<T>::g()` inside `template<class T> struct A` is A's own member g, not the function g of the namespace around | `current-instantiation-qualified-member` | – | yes |
+| in `template<class T> struct C : A, T`, an unqualified `m` is A's member (the non-dependent base), not the global m | `non-dependent-base-found-beside-dependent-base` | – | yes |
 | `x.size()` on a parameter of type T names no project member in the template, even when one class has a `size` | `dependent-receiver-member-binds-nothing` | – | yes |
 | a call on `Stream<char>` is a member of `template<> struct Stream<char>`, not of the primary template | `explicit-class-specialization-members` | – | **no**: no run -calls-> Stream<char>.put has run -calls-> Stream.put |
 | `f<>(1)` is the function template f, not the non-template `int f(int)` | `empty-template-argument-list` | – | **no**: no run -calls-> a.cc:f@1 has run -calls-> a.cc:f@2 |
@@ -3457,20 +3456,20 @@ Found by: the specification 32, a compiler 0, comparison 0, the grammar 4, the l
 | a lambda in a member function sees the members of the class around it, before the namespace's functions | `lambda-in-member-sees-class` | – | yes |
 | a call in a default member initializer is the class's member, not the namespace's function of the name | `default-member-initializer-sees-members` | – | **no**: no A.n -calls-> A.Helper |
 | a member of an anonymous union is a member of the enclosing class | `anonymous-union-member` | – | yes |
-| `r->~Repo()` calls the destructor of Repo | `explicit-destructor-call` | – | **no**: no run -calls-> Repo.~Repo |
+| `r->~Repo()` calls the destructor of Repo | `explicit-destructor-call` | – | yes |
 | `R::Make()` where R aliases Repo is Repo's member | `alias-qualified-static` | – | yes |
 | `decltype(r)::Make()` is the static member of r's class | `decltype-qualifier` | – | **no**: no run -calls-> Repo.Make |
 | a local closure variable named like a free function is what a call of that name means | `lambda-variable-hides-function` | – | yes |
 | `[r = Other()]` makes r in the body an Other, not the outer Repo r | `init-capture-hides-outer` | – | yes |
 | a lambda's parameter `Other r` hides the enclosing `Repo r` | `lambda-parameter-hides-local` | – | yes |
-| `t[0].Find()` goes through Table::operator[] to Repo::Find | `subscript-operator` | – | **no**: no run -calls-> Table.operator[]; run -calls-> Repo.Find |
-| an element of a C array or a pointer is of the element type | `builtin-subscript-element` | – | **no**: no run -calls-> Repo.Find |
-| `add(1)` on a local object `add` calls Adder::operator(), not the free function `add` | `call-operator-of-object` | – | **no**: no run -calls-> Adder.operator() |
+| `t[0].Find()` goes through Table::operator[] to Repo::Find | `subscript-operator` | – | yes |
+| an element of a C array or a pointer is of the element type | `builtin-subscript-element` | – | yes |
+| `add(1)` on a local object `add` calls Adder::operator(), not the free function `add` | `call-operator-of-object` | – | yes |
 | `d.Base::Get()` is Base's Get though Derived declares one | `qualified-member-call` | – | yes |
 | `Repo(1).Find()` is a call of Repo's constructor and of Repo::Find | `functional-cast-result` | – | yes |
 | `r.Find()` and `r.Make()` (static, through an object) are Repo's, not the free functions of those names | `member-access-ignores-free-function` | – | yes |
 | `d.Helper()` and `p->Helper()` on a Derived are Base::Helper, not the free Helper | `member-access-finds-base-member` | – | yes |
-| `c++` calls the postfix operator++ (with the int dummy parameter), not the prefix one | `postfix-increment-operator` | – | **no**: no run -calls-> a.cc:Counter.operator++@6 |
+| `c++` calls the postfix operator++ (with the int dummy parameter), not the prefix one | `postfix-increment-operator` | – | yes |
 | `dynamic_cast<Derived*>(b)->Run()` is Derived::Run and references Derived | `dynamic-cast-result` | – | yes |
 | `typeid(Repo)` is a use of the class Repo | `typeid-type-operand` | – | yes |
 | `static_cast<Derived*>(b)->Run()` is Derived::Run and references Derived | `static-cast-result` | – | yes |
@@ -3478,12 +3477,12 @@ Found by: the specification 32, a compiler 0, comparison 0, the grammar 4, the l
 | Base::Get() in a member function calls Base's Get, not the derived override | `cpp-qualified-base-member-call-in-member` | – | yes |
 | unqualified call finds the function of the argument type's namespace by ADL | `cpp-adl-finds-argument-namespace-function` | – | yes |
 | the type written in const_cast<T> is looked up in the scopes around the cast | `const-cast-type` | – | yes |
-| `-m` calls the unary operator- of m's class | `unary-operator-call` | – | **no**: no Negate -calls-> Money.operator- |
-| `*h` calls operator* of h's class | `indirection-operator-call` | – | **no**: no Run -calls-> Handle.operator*; Run -calls-> Item.Id |
-| `&g` calls operator& of g's class when it declares one | `address-of-operator-call` | – | **no**: no Ptr -calls-> Guard.operator& |
-| `&Derived::Get` names the Base::Get that qualified lookup in Derived finds | `pointer-to-member-names-base-member` | – | **no**: has Run -references-> Get |
+| `-m` calls the unary operator- of m's class | `unary-operator-call` | – | yes |
+| `*h` calls operator* of h's class | `indirection-operator-call` | – | yes |
+| `&g` calls operator& of g's class when it declares one | `address-of-operator-call` | – | yes |
+| `&Derived::Get` names the Base::Get that qualified lookup in Derived finds | `pointer-to-member-names-base-member` | – | yes |
 | `double (*f)(double) = &twice;` is the double overload | `address-of-overload-by-target-type` | – | **no**: no run -references-> a.cc:twice@5 |
-| `++c` calls operator++ of c's class | `prefix-increment-operator` | – | **no**: no Tick -calls-> Counter.operator++ |
+| `++c` calls operator++ of c's class | `prefix-increment-operator` | – | yes |
 | `co_await r;` calls Ready's await_resume | `co-await-calls-awaiter-members` | – | **no**: no Run -calls-> Ready.await_resume; Run -calls-> Ready.await_ready |
 | `sizeof(Item)` names the Item of the namespace around | `sizeof-type-id` | – | yes |
 | `new Node` calls Node's own operator new, hiding the global one | `class-operator-new` | – | **no**: no Make -calls-> Node.operator new |
@@ -3494,12 +3493,12 @@ Found by: the specification 32, a compiler 0, comparison 0, the grammar 4, the l
 | `(int)m` calls Money's operator int | `conversion-function-call` | – | **no**: no Total -calls-> Money.operator int |
 | `a < b` calls the operator< of a's class | `relational-operator-call` | – | yes |
 | `a != b` calls the operator== of a's class | `inequality-rewritten-to-equality` | – | yes |
-| `a = b` calls the operator= of a's class | `assignment-operator-call` | – | **no**: no Copy -calls-> Buf.operator= |
-| `a += b` calls operator+= of a's class and not its operator+ | `compound-assignment-operator-call` | – | **no**: no Add -calls-> Money.operator+= |
+| `a = b` calls the operator= of a's class | `assignment-operator-call` | – | yes |
+| `a += b` calls operator+= of a's class and not its operator+ | `compound-assignment-operator-call` | – | yes |
 | `return 5;` in a function returning Wrapper calls Wrapper's converting constructor | `return-converting-constructor` | – | **no**: no Make -calls-> Wrapper |
 | `util::total(o)` is util's total, never the function of the argument's namespace | `adl-not-for-qualified-name` | – | yes |
 | a class member found by ordinary lookup turns argument-dependent lookup off: the member wins even when a namespace function fits better | `adl-not-when-a-member-is-found` | – | yes |
-| a bare call in Outer::Inner is Outer's static member, not the global function of its name | `nested-class-sees-outer-static` | – | **no**: has Outer.Inner.Run -calls-> Helper |
+| a bare call in Outer::Inner is Outer's static member, not the global function of its name | `nested-class-sees-outer-static` | – | yes |
 | `Find()` in a lambda in Repo::Run is Repo::Find | `lambda-implicit-this-member` | – | yes |
 | a == b with only B::operator==(A) is the reversed candidate b == a: a call of B's operator== | `cpp-eq-reversed-candidate` | 20– | yes |
 | a cast to a class type calls the class's constructor, not another class's | `cpp-cast-to-class-calls-constructor` | – | **no**: no make -calls-> Wrapper; make2 -calls-> Wrapper |
@@ -3875,4 +3874,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `static::X` inside A reads A's constant X; a subclass that redefines X is not the static reading | `php-static-constant-in-declaring-class` | – | yes |
 | braced namespace blocks in one file are separate namespaces for class and function lookup | `php-braced-namespace-blocks` | – | **no**: no a.php:make@8 -calls-> a.php:Repo@7; run -calls-> a.php:make@8; run -calls-> a.php:Repo.find@7 |
 
-3111 of 3575 rules hold
+3142 of 3575 rules hold

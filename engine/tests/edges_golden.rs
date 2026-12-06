@@ -10599,3 +10599,119 @@ int via_cast(void *p) {
         assert!(!got.contains(&never), "unexpected {never:?}");
     }
 }
+
+/// C++ operator expressions ([over.match.oper], [over.oper]): a member of the
+/// operand's class picked by the operands (unary `-a` against binary, `a =
+/// 5` by the argument, postfix `c++` by its `int` dummy), else a free
+/// operator found by unqualified lookup that skips the members of the class
+/// around (an enumeration's too); `a.operator+(b)` written out; `g[1][2]`
+/// through each class's `operator[]`, an array's element, `h->m` and `(*h).m`
+/// through a smart pointer's `operator->` / `operator*`, `adder(1, 2)` on an
+/// object its class's `operator()`.
+#[test]
+fn cpp_operator_functions_subscripts_and_smart_pointers() {
+    let got = id_edges(
+        "cpp_operator_functions_subscripts_and_smart_pointers",
+        &[(
+            "src/a.cc",
+            r##"struct Money {
+  int cents;
+  Money operator-() const { return Money{-cents}; }
+  Money operator-(const Money& o) const { return Money{cents - o.cents}; }
+  Money& operator=(int c) { cents = c; return *this; }
+  Money& operator=(const Money& o) { cents = o.cents; return *this; }
+  Money& operator+=(const Money& o) { cents += o.cents; return *this; }
+};
+
+Money operator+(const Money& a, const Money& b) { return Money{a.cents + b.cents}; }
+
+enum class Flags { A = 1, B = 2 };
+Flags operator|(Flags a, Flags b) { return Flags::A; }
+
+struct Counter {
+  Counter& operator++() { return *this; }
+  Counter operator++(int) { return *this; }
+};
+
+struct Repo {
+  int Find() { return 1; }
+};
+
+struct Other {
+  int Find() { return 2; }
+};
+
+struct Row {
+  Repo& operator[](int j) { return r; }
+  Repo r;
+};
+
+struct Grid {
+  Row operator[](int i) { return Row(); }
+};
+
+struct Handle {
+  Repo* operator->() { return nullptr; }
+  Repo& operator*() { return r; }
+  Repo r;
+};
+
+struct Adder {
+  int operator()(int a) const { return a; }
+  int operator()(int a, int b) const { return a + b; }
+};
+
+int add(int a) { return a; }
+
+struct Sheet {
+  Money operator+(const Money& o) const { return o; }
+  Money total(const Money& a, const Money& b) { return a + b; }
+};
+
+int run(Money a, Money b, Counter c, Grid g, Handle h) {
+  Money m = a + b;
+  Money n = -a;
+  a = 5;
+  a += b;
+  Flags f = Flags::A | Flags::B;
+  c++;
+  Sheet s;
+  Money e = s.operator+(b);
+  Repo raws[2];
+  Adder adder;
+  return g[1][2].Find() + h->Find() + (*h).Find() + raws[0].Find() + adder(1, 2);
+}
+"##,
+        )],
+    );
+    let e = |s: &str, r: &str, t: &str| (s.to_string(), r.to_string(), t.to_string());
+    for want in [
+        e("src_a_run", "calls", "src_a_operator"),
+        e("src_a_sheet_total", "calls", "src_a_operator"),
+        e("src_a_run", "calls", "src_a_money_operator"),
+        e("src_a_run", "calls", "src_a_money_operator_3"),
+        e("src_a_run", "calls", "src_a_money_operator_5"),
+        e("src_a_run", "calls", "src_a_operator_2"),
+        e("src_a_run", "calls", "src_a_counter_operator_2"),
+        e("src_a_run", "calls", "src_a_sheet_operator"),
+        e("src_a_run", "calls", "src_a_grid_operator"),
+        e("src_a_run", "calls", "src_a_row_operator"),
+        e("src_a_run", "calls", "src_a_handle_operator"),
+        e("src_a_run", "calls", "src_a_handle_operator_2"),
+        e("src_a_run", "calls", "src_a_repo_find"),
+        e("src_a_run", "calls", "src_a_adder_operator_2"),
+    ] {
+        assert!(got.contains(&want), "missing {want:?} in {got:#?}");
+    }
+    for never in [
+        e("src_a_sheet_total", "calls", "src_a_sheet_operator"),
+        e("src_a_run", "calls", "src_a_money_operator_2"),
+        e("src_a_run", "calls", "src_a_money_operator_4"),
+        e("src_a_run", "calls", "src_a_counter_operator"),
+        e("src_a_run", "calls", "src_a_other_find"),
+        e("src_a_run", "calls", "src_a_adder_operator"),
+        e("src_a_run", "calls", "src_a_add"),
+    ] {
+        assert!(!got.contains(&never), "unexpected {never:?}");
+    }
+}

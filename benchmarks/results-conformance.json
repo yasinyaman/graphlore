@@ -1,5 +1,5 @@
 {
- "passed": 3111,
+ "passed": 3142,
  "total": 3575,
  "cases": [
   {
@@ -19916,13 +19916,7 @@
      "R.limit"
     ]
    ],
-   "unwanted": [
-    [
-     "R.f",
-     "calls",
-     "limit"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/mem-initializer-member-and-parameter",
@@ -19944,15 +19938,9 @@
   },
   {
    "id": "cpp/nested-class-sees-enclosing-static",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Outer.Inner.run",
-     "calls",
-     "helper"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/namespace-reopened-in-another-file",
@@ -20350,27 +20338,15 @@
   },
   {
    "id": "cpp/cpp-trailing-return-type-sees-class-scope",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "A.get",
-     "references",
-     "Inner"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/cpp-using-declaration-base-data-member",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "D.get",
-     "reads",
-     "x"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/cpp-elaborated-type-ignores-function-of-name",
@@ -20482,15 +20458,9 @@
   },
   {
    "id": "cpp/local-class-hides-global-class",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "f",
-     "calls",
-     "R.g"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/base-name-lookup-is-type-only",
@@ -20650,26 +20620,14 @@
   },
   {
    "id": "cpp/function-call-operator",
-   "ok": false,
-   "missing": [
-    [
-     "Run",
-     "calls",
-     "a.cc:Adder.operator()@6"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/free-operator-function",
-   "ok": false,
-   "missing": [
-    [
-     "Total",
-     "calls",
-     "operator+"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -20680,14 +20638,8 @@
   },
   {
    "id": "cpp/expression-operator-ignores-member-functions",
-   "ok": false,
-   "missing": [
-    [
-     "B.f",
-     "calls",
-     "operator+"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -20716,14 +20668,8 @@
   },
   {
    "id": "cpp/enumeration-operator",
-   "ok": false,
-   "missing": [
-    [
-     "Both",
-     "calls",
-     "operator|"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -20908,96 +20854,44 @@
   },
   {
    "id": "cpp/explicit-operator-call",
-   "ok": false,
-   "missing": [
-    [
-     "Total",
-     "calls",
-     "Money.operator+"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/unary-and-binary-operator-of-one-name",
-   "ok": false,
-   "missing": [
-    [
-     "Neg",
-     "calls",
-     "a.cc:V.operator-@3"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/assignment-by-operand-type",
-   "ok": false,
-   "missing": [
-    [
-     "Run",
-     "calls",
-     "a.cc:Box.operator=@5"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/call-operator-on-member-object",
-   "ok": false,
-   "missing": [
-    [
-     "Worker.Run",
-     "calls",
-     "Adder.operator()"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/subscript-operator-chain",
-   "ok": false,
-   "missing": [
-    [
-     "Cell",
-     "calls",
-     "Grid.operator[]"
-    ],
-    [
-     "Cell",
-     "calls",
-     "Row.operator[]"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/arrow-operator",
-   "ok": false,
-   "missing": [
-    [
-     "Use",
-     "calls",
-     "Handle.operator->"
-    ],
-    [
-     "Use",
-     "calls",
-     "Target.Run"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/prefix-and-postfix-increment",
-   "ok": false,
-   "missing": [
-    [
-     "Tick",
-     "calls",
-     "a.cc:Counter.operator++@6"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -21420,15 +21314,9 @@
   },
   {
    "id": "cpp/this-arrow-searches-dependent-base",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "D.f",
-     "calls",
-     "g"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/injected-class-name-is-the-class",
@@ -21456,27 +21344,15 @@
   },
   {
    "id": "cpp/current-instantiation-qualified-member",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "A.run",
-     "calls",
-     "g"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/non-dependent-base-found-beside-dependent-base",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "C.g",
-     "reads",
-     "m"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/dependent-receiver-member-binds-nothing",
@@ -21576,14 +21452,8 @@
   },
   {
    "id": "cpp/explicit-destructor-call",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.~Repo"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -21624,43 +21494,20 @@
   },
   {
    "id": "cpp/subscript-operator",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Table.operator[]"
-    ],
-    [
-     "run",
-     "calls",
-     "Repo.Find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/builtin-subscript-element",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Repo.Find"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/call-operator-of-object",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Adder.operator()"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -21689,14 +21536,8 @@
   },
   {
    "id": "cpp/postfix-increment-operator",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "a.cc:Counter.operator++@6"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -21743,56 +21584,27 @@
   },
   {
    "id": "cpp/unary-operator-call",
-   "ok": false,
-   "missing": [
-    [
-     "Negate",
-     "calls",
-     "Money.operator-"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/indirection-operator-call",
-   "ok": false,
-   "missing": [
-    [
-     "Run",
-     "calls",
-     "Handle.operator*"
-    ],
-    [
-     "Run",
-     "calls",
-     "Item.Id"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/address-of-operator-call",
-   "ok": false,
-   "missing": [
-    [
-     "Ptr",
-     "calls",
-     "Guard.operator&"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/pointer-to-member-names-base-member",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Run",
-     "references",
-     "Get"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/address-of-overload-by-target-type",
@@ -21808,14 +21620,8 @@
   },
   {
    "id": "cpp/prefix-increment-operator",
-   "ok": false,
-   "missing": [
-    [
-     "Tick",
-     "calls",
-     "Counter.operator++"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -21921,26 +21727,14 @@
   },
   {
    "id": "cpp/assignment-operator-call",
-   "ok": false,
-   "missing": [
-    [
-     "Copy",
-     "calls",
-     "Buf.operator="
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "cpp/compound-assignment-operator-call",
-   "ok": false,
-   "missing": [
-    [
-     "Add",
-     "calls",
-     "Money.operator+="
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -21969,15 +21763,9 @@
   },
   {
    "id": "cpp/nested-class-sees-outer-static",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "Outer.Inner.Run",
-     "calls",
-     "Helper"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "cpp/lambda-implicit-this-member",

@@ -755,6 +755,7 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
                     is_new: m.new_def(node, src),
                     is_static: m.static_def(node, src),
                     friend: node.parent().is_some_and(|p| p.kind_str() == "friend_declaration"),
+                    deleted: kids(node).into_iter().any(|c| c.kind_str() == "delete_method_clause"),
                     enum_scoped: m.scoped_enum_def(node, src),
                     name: bare,
                     qualname: qualname.clone(),

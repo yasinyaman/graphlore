@@ -123,6 +123,12 @@ pub struct Def {
     /// lookup, but argument-dependent lookup finds it through its arguments.
     #[serde(default)]
     pub friend: bool,
+    /// C++: a function written `= delete`: overload resolution can pick one,
+    /// but a program that calls it does not compile, so an operator
+    /// expression is never read as a call of one (an assignment to a
+    /// pointer of a class whose `operator=` is deleted).
+    #[serde(default)]
+    pub deleted: bool,
     /// C++: an `enum class` or `enum struct`, whose enumerators are names of
     /// the enumeration scope only, not of the scope around it.
     #[serde(default)]
