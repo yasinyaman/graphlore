@@ -100,7 +100,7 @@ packages = ["src/graphlore"]
 # The native engine (engine/) is its own distribution, graphlore-engine, built
 # with maturin; keeping it out of this sdist keeps graphlore pure Python.
 [tool.hatch.build.targets.sdist]
-exclude = ["/engine"]
+exclude = ["/engine", "/docs/demo/*.gif", "/docs/demo/*.mp4"]
 
 [tool.ruff]
 line-length = 100
