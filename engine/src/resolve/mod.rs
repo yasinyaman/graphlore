@@ -5154,10 +5154,16 @@ impl<'a> Project<'a> {
     /// `x.m` where `x` is a TypeScript parameter written as a union (`x: Repo
     /// | Other`) or an intersection (`p: Named & Aged`) and no condition
     /// narrows it there: the member `m` of each of its types that has one
-    /// (the compiler's union and intersection properties).
-    fn ts_union_members(&self, f: usize, d: Option<usize>, path: &[String]) -> Vec<DefRef> {
+    /// (the compiler's union and intersection properties). A Python
+    /// parameter written `x: A | B`, `Union[A, B]` likewise: a value of a
+    /// union is of one of its members, so `x.m` is the `m` of each that has
+    /// one, whichever is written first.
+    fn union_members(&self, f: usize, d: Option<usize>, path: &[String]) -> Vec<DefRef> {
         if path.len() != 2
-            || !matches!(self.files.decl(f).lang(), Some(Lang::TypeScript | Lang::Tsx))
+            || !matches!(
+                self.files.decl(f).lang(),
+                Some(Lang::TypeScript | Lang::Tsx | Lang::Python)
+            )
         {
             return Vec::new();
         }
@@ -5493,6 +5499,26 @@ impl<'a> Project<'a> {
             }
         }
         let (_, fixture) = best?;
+        // a fixture that yields is declared as the iterator of what its
+        // tests are given (`-> Iterator[Server]`, `Generator[Server, None,
+        // None]`): the value is the element
+        if let (Some(ret), Some(elem)) =
+            (self.return_path(fixture), self.def(fixture).elem.as_ref())
+        {
+            const YIELDS: &[&str] = &[
+                "Iterator",
+                "Iterable",
+                "Generator",
+                "AsyncIterator",
+                "AsyncIterable",
+                "AsyncGenerator",
+            ];
+            if ret.last().is_some_and(|n| YIELDS.contains(&n.as_str())) {
+                return self
+                    .type_of_path(fixture.0, self.def(fixture).parent, elem, true)
+                    .filter(|t| self.is_type_like(*t));
+            }
+        }
         self.return_type(fixture).map(|(t, _)| t)
     }
 
@@ -17396,10 +17422,11 @@ fn resolve_file(
         };
         // (TypeScript `x: Repo | Other`: `x.find()` is each type's find)
         let mut union_rest: Vec<DefRef> = Vec::new();
-        let found = if fam == Family::Ecma
+        // (Python `x: Repo | Other`, `Union[Repo, Other]`: the same)
+        let found = if matches!(fam, Family::Ecma | Family::Python)
             && matches!(r.kind, RefKind::Call | RefKind::Attr | RefKind::Read | RefKind::Write)
         {
-            let members = p.ts_union_members(f, scope_def, &r.path);
+            let members = p.union_members(f, scope_def, &r.path);
             match members.split_first() {
                 Some((first, rest)) => {
                     union_rest = rest.to_vec();

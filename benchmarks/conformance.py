@@ -2917,6 +2917,52 @@ case("python", "method-named-open-is-not-the-builtin", "`log.open(\"w\")` is the
           ("write", "reads", "file:w"), ("write_again", "reads", "file:w")],
      source="The Python Standard Library, pathlib, `Path.open(mode='r', ...)` (the path is the object; the first argument is the mode)")
 
+# Python, from the same engine compared with the published one on the audit's
+# repositories (click writes `import typing as t` and `types.ParamType[t.Any]`):
+# a type written through a module is a `subscript` in the grammar, which reads
+# only `Name[...]` as a generic type.
+case("python", "generic-type-through-its-module", "`models.Box[int]` is the class Box of the module, as `Box[int]` is: the name subscripted is the type and the rest its arguments, for a parameter, a field and a result",
+     PY, {"models.py": "import typing as t\n\nT = t.TypeVar(\"T\")\n\n\nclass Box(t.Generic[T]):\n    def open(self):\n        return 1\n",
+          "a.py": "import typing as t\n\nimport models\n\n\ndef run(b: models.Box[t.Any]):\n    return b.open()\n\n\n"
+                  "class Holder:\n    def __init__(self, b):\n        self.b: models.Box[int] = b\n\n    def use(self):\n        return self.b.open()\n\n\n"
+                  "def make() -> models.Box[int]:\n    return build()\n\n\ndef result():\n    return make().open()\n"},
+     [("run", "calls", "Box.open"), ("Holder.use", "calls", "Box.open"), ("result", "calls", "Box.open")],
+     source="typing specification, 'Generics' (a generic class is parameterized by subscription, `Mapping[str, int]`); " + PY + " 6.3.2 'Subscriptions' (the primary subscripted is any expression, so `module.Class[args]`)")
+case("python", "container-through-typing-module-is-not-its-element", "`xs: t.List[Item]` is a list: what is called on `xs` is the list's, and an element of it is an Item, as with `List[Item]`",
+     PY, {"a.py": "import typing as t\n\n\nclass Item:\n    def go(self):\n        return 1\n\n    def count(self, x):\n        return 0\n\n\n"
+                  "def run(xs: t.List[Item], by: t.Dict[str, Item]):\n    for x in xs:\n        x.go()\n    return xs.count(1), by.count(2)\n"},
+     [("run", "calls", "Item.go")], [("run", "calls", "Item.count")],
+     source="typing specification, 'Generics' (`list[int]` is a list whose elements are int: the type is the container's)")
+case("python", "typing-qualifiers-are-their-argument", "`Annotated[Foo, ...]` is Foo with notes, and `Final[Foo]` says how the name is bound: the type is the first argument, with the names imported or through `typing`",
+     PY, {"a.py": "import typing as t\nfrom typing import Annotated, Final\n\n\nclass Foo:\n    def go(self):\n        return 1\n\n\n"
+                  "def a(x: Annotated[Foo, \"note\"]):\n    return x.go()\n\n\ndef b(x: t.Annotated[Foo, \"note\"]):\n    return x.go()\n\n\n"
+                  "class Holder:\n    def __init__(self):\n        self.one: Final[Foo] = make()\n        self.two: t.Final[Foo] = make()\n\n"
+                  "    def use(self):\n        return self.one.go()\n\n    def again(self):\n        return self.two.go()\n"},
+     [("a", "calls", "Foo.go"), ("b", "calls", "Foo.go"), ("Holder.use", "calls", "Foo.go"), ("Holder.again", "calls", "Foo.go")],
+     source="typing specification, 'Type qualifiers' (`Annotated[T, x]`: T with metadata, a type checker treats it as T; `Final[T]`: a name of type T that is not rebound)")
+case("python", "union-with-none-is-optional", "`Union[Foo, None]` is `Optional[Foo]`: a Foo for a parameter, a field and a result; of `Union[A, B]` a member is the one type that has it",
+     PY, {"a.py": "import typing as t\nfrom typing import Union\n\n\nclass Foo:\n    def go(self):\n        return 1\n\n\nclass Other:\n    def stop(self):\n        return 2\n\n\n"
+                  "def a(x: Union[Foo, None]):\n    return x.go()\n\n\ndef make() -> Union[Foo, None]:\n    return build()\n\n\ndef b():\n    return make().go()\n\n\n"
+                  "def make_too() -> t.Union[Foo, None]:\n    return build()\n\n\ndef c():\n    return make_too().go()\n\n\n"
+                  "def d(x: Union[Foo, Other]):\n    return x.stop()\n"},
+     [("a", "calls", "Foo.go"), ("b", "calls", "Foo.go"), ("c", "calls", "Foo.go"), ("d", "calls", "Other.stop")],
+     source="typing specification, 'Union types' (`Optional[T]` is `Union[T, None]`; a value of a union is of one of its members)")
+case("python", "yield-fixture-gives-what-it-yields", "a fixture written as a generator is declared by what it iterates (`-> Iterator[Server]`): the test's parameter is the Server it yields, not the iterator",
+     PY, {"app.py": "class Server:\n    def url(self):\n        return \"http://x\"\n",
+          "tests/conftest.py": "import typing\nfrom collections.abc import Generator\n\nimport pytest\n\nfrom app import Server\n\n\n"
+                               "@pytest.fixture\ndef server() -> typing.Iterator[Server]:\n    yield make()\n\n\n"
+                               "@pytest.fixture\ndef other() -> Generator[Server, None, None]:\n    yield make()\n",
+          "tests/test_app.py": "def test_one(server):\n    assert server.url()\n\n\ndef test_two(other):\n    assert other.url()\n"},
+     [("test_one", "calls", "Server.url"), ("test_two", "calls", "Server.url")],
+     source="pytest documentation, 'How to use fixtures', 'Teardown/Cleanup: yield fixtures' (the yielded object is what the test is handed); typing specification, 'Generics' (`Iterator[T]`, `Generator[YieldType, SendType, ReturnType]`)")
+case("python", "attribute-declared-with-a-value", "`self.kind: Kind = pick(x)` declares the attribute a Kind for every method of the class: a member read on it is Kind's, whatever the value's own type has of that name",
+     PY, {"a.py": "class Kind:\n    name: str\n\n    def show(self):\n        return 1\n\n\nclass Text(Kind):\n    name = \"text\"\n\n\n"
+                  "def pick(x) -> Text:\n    return Text()\n\n\n"
+                  "class Param:\n    def __init__(self, x):\n        self.kind: Kind = pick(x)\n\n"
+                  "    def label(self):\n        return self.kind.name\n\n    def show(self):\n        return self.kind.show()\n"},
+     [("Param.label", "reads", "Kind.name"), ("Param.show", "calls", "Kind.show")], [("Param.label", "reads", "Text.name")],
+     source="PEP 526, 'Global and local variable annotations' and 'Class and instance variable annotations' (`self.x: T = value` in `__init__` declares the instance variable's type); typing specification, 'Type narrowing' (an assignment narrows the name where it is made, not the attribute in another method)")
+
 # Go, from go/types on chi, cobra, gin-examples and resty (benchmarks/oracle_go.py,
 # engine 0.5.80): the uses it binds that the graph had no edge for.
 case("go", "element-of-a-named-slice-type", "an element of a named slice type (`type byName []*Command`) is of the element type: `c[i].Name()` is Command's",

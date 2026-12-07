@@ -7,8 +7,10 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 What a real-world run found: every tool on a Python service of 158 files, each
-answer checked against the source. The engine changes are native engine
-0.5.84; graphlore keeps reading 0.5.83 until that one is published.
+answer checked against the source, and then that engine compared edge by edge
+with the published one on the 45 audit repositories. The engine changes are
+native engine 0.5.84; graphlore keeps reading 0.5.83 until that one is
+published.
 
 ### Added
 - **`graphlore_routes` reads Starlette's route table.** `Route("/v1/search",
@@ -55,7 +57,7 @@ answer checked against the source. The engine changes are native engine
   # far from the others` gave the note "method of a subclass of far" on every
   method. The header is read up to its comment.
 - **Python calls that had no edge** (native engine 0.5.84; 8 conformance
-  cases, 3174 of 3583 hold). A field or local assigned `cache or Cache()` or
+  cases, 3180 of 3589 hold with the ones below). A field or local assigned `cache or Cache()` or
   `a if c else make()` has the type of the branch that has one, so
   `self.cache.get_many()` is a call of `Cache.get_many` (INFERRED, as every
   type the engine works out from two branches). A result annotated `-> Any`
@@ -63,9 +65,27 @@ answer checked against the source. The engine changes are native engine
   (`to_thread(retriever.search, q)`, `runner.invoke(pkg.main)`) is an
   `indirect_call`, as a bare function name is; a `@property` read as an
   argument stays a reference. `check = None` followed by a `def check(…)`
-  under an `if` no longer hides the function. On httpx: 122 edges more and 11
-  references that became indirect calls; on click 54 more; the FastAPI
-  template's graph is unchanged.
+  under an `if` no longer hides the function.
+- **A Python type written through its module was read as its argument**
+  (native engine 0.5.84; 6 conformance cases). The grammar reads only
+  `Name[args]` as a generic type, so `types.ParamType[t.Any]` was typed `Any`,
+  `t.Optional[Foo]` worked only by that accident and `xs: t.List[Item]` made
+  `xs` an Item. The name subscripted is now the type and the rest its
+  arguments, however the name is written. With it: `Annotated[T, …]`,
+  `Final[T]`, `ClassVar[T]`, `NotRequired[T]` and `ReadOnly[T]` are T;
+  `Union[T, None]` is `Optional[T]`; a member read on a parameter typed
+  `Union[A, B]` or `A | B` is the one member type that has it; a pytest
+  fixture declared `-> Iterator[T]` or `Generator[T, None, None]` hands the
+  test the T it yields; and `self.kind: Kind = pick(x)` declares the attribute
+  a Kind for every method (EXTRACTED), where the value's own type had been
+  guessed.
+- **The whole change against the published engine, on the 45 audit
+  repositories:** 43 graphs are the same byte for byte (every repository of
+  the 13 other languages, and the FastAPI template). httpx has 127 edges more
+  and 12 fewer (11 references that became indirect calls and one wrong
+  `uses`); click has 58 more and 17 fewer (eight such references, six false
+  file reads, three `uses` of a container's element type). Every added call,
+  read and indirect call was checked against its source line.
 - **Reads and writes guessed onto a class that only shares attribute names**
   (native engine 0.5.84). `e = build_parser().parse_args()` is an
   `argparse.Namespace`: `e.cache_dir` was read as the field `cache_dir` of a

@@ -1,6 +1,6 @@
 {
- "passed": 3174,
- "total": 3583,
+ "passed": 3180,
+ "total": 3589,
  "cases": [
   {
    "id": "python/module-function",
@@ -4114,6 +4114,42 @@
   },
   {
    "id": "python/method-named-open-is-not-the-builtin",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/generic-type-through-its-module",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/container-through-typing-module-is-not-its-element",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/typing-qualifiers-are-their-argument",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/union-with-none-is-optional",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/yield-fixture-gives-what-it-yields",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/attribute-declared-with-a-value",
    "ok": true,
    "missing": [],
    "unwanted": []

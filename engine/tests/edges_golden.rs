@@ -10914,3 +10914,62 @@ fn python_either_values_any_results_and_bound_methods() {
         ],
     );
 }
+
+/// A type written through a module (`models.Box[int]`, `t.List[Item]`) is a
+/// subscript in the grammar: read as `Box[int]` is, the name subscripted the
+/// type and the rest its arguments. typing's qualifiers are their argument,
+/// `Union[T, None]` is `Optional[T]`, and a member of a union parameter is
+/// the member of each of its types that has one.
+#[test]
+fn python_types_written_through_a_module_and_typing_forms() {
+    let got = edges("py-typing-forms", &[
+        ("app/__init__.py", ""),
+        ("app/models.py", "import typing as t\n\nT = t.TypeVar(\"T\")\n\n\nclass Box(t.Generic[T]):\n    def open_box(self):\n        return 1\n\n\nclass Item:\n    def go(self):\n        return 1\n\n    def count(self, x):\n        return 0\n\n\nclass Other:\n    def stop(self):\n        return 2\n"),
+        ("app/use.py", "import typing as t\nfrom typing import Annotated, Final, Union\n\nfrom app import models\nfrom app.models import Item, Other\n\n\ndef by_module(b: models.Box[t.Any]):\n    return b.open_box()\n\n\nclass Holder:\n    def __init__(self, b):\n        self.b: models.Box[int] = b\n        self.one: Final[Item] = b\n        self.two: t.Final[Item] = b\n\n    def field_by_module(self):\n        return self.b.open_box()\n\n    def final_bare(self):\n        return self.one.go()\n\n    def final_dotted(self):\n        return self.two.go()\n\n\ndef make() -> models.Box[int]:\n    return build()\n\n\ndef result_by_module():\n    return make().open_box()\n\n\ndef opt() -> t.Optional[Item]:\n    return build()\n\n\ndef result_optional():\n    return opt().go()\n\n\ndef container(xs: t.List[Item]):\n    for x in xs:\n        x.go()\n    return xs.count(1)\n\n\ndef annotated(x: Annotated[Item, \"note\"], y: t.Annotated[Item, \"note\"]):\n    return x.go(), y.go()\n\n\ndef legacy_optional(x: Union[Item, None]):\n    return x.go()\n\n\ndef union_bare(x: Union[Item, Other]):\n    return x.stop()\n\n\ndef union_dotted(x: t.Union[Other, Item]):\n    return x.stop()\n\n\ndef union_bar(x: Item | Other):\n    return x.go()\n"),
+    ]);
+    has(
+        &got,
+        &[
+            ("by_module()", "calls", ".open_box()"),
+            (".field_by_module()", "calls", ".open_box()"),
+            ("result_by_module()", "calls", ".open_box()"),
+            ("result_optional()", "calls", ".go()"),
+            // an element of the list is an Item
+            ("container()", "calls", ".go()"),
+            (".final_bare()", "calls", ".go()"),
+            (".final_dotted()", "calls", ".go()"),
+            ("annotated()", "calls", ".go()"),
+            ("legacy_optional()", "calls", ".go()"),
+            // whichever member of the union is written first
+            ("union_bare()", "calls", ".stop()"),
+            ("union_dotted()", "calls", ".stop()"),
+            ("union_bar()", "calls", ".go()"),
+        ],
+    );
+    // the list is no Item: `xs.count` is the list's own
+    lacks(&got, &[("container()", "calls", ".count()")]);
+}
+
+/// A fixture written as a generator is declared by what it iterates: the
+/// test is handed what it yields. And `self.kind: Kind = pick(x)` declares
+/// the attribute for every method, whatever the value's own type is; a local
+/// so written is the declaration where its value cannot be typed.
+#[test]
+fn python_yield_fixtures_and_attributes_declared_with_a_value() {
+    let got = quals("py-yield-fixture", &[
+        ("app.py", "class Server:\n    def url(self):\n        return \"http://x\"\n\n\nclass Kind:\n    name: str\n\n    def show(self):\n        return 1\n\n\nclass Text(Kind):\n    name = \"text\"\n\n    def show(self):\n        return 2\n\n\ndef pick(x) -> Text:\n    return Text()\n\n\nclass Param:\n    def __init__(self, x):\n        self.kind: Kind = pick(x)\n\n    def label(self):\n        return self.kind.show()\n\n\ndef local(raw):\n    k: Kind = raw[0]\n    return k.show()\n"),
+        ("tests/conftest.py", "import typing\nfrom collections.abc import Generator\n\nimport pytest\n\nfrom app import Server\n\n\n@pytest.fixture\ndef server() -> typing.Iterator[Server]:\n    yield make()\n\n\n@pytest.fixture\ndef other() -> Generator[Server, None, None]:\n    yield make()\n"),
+        ("tests/test_app.py", "def test_one(server):\n    assert server.url()\n\n\ndef test_two(other):\n    assert other.url()\n"),
+    ]);
+    has(
+        &got,
+        &[
+            ("test_one", "calls", "Server.url"),
+            ("test_two", "calls", "Server.url"),
+            ("Param.label", "calls", "Kind.show"),
+            ("local", "calls", "Kind.show"),
+        ],
+    );
+    // the declared type's method, not the value's
+    lacks(&got, &[("Param.label", "calls", "Text.show")]);
+}
