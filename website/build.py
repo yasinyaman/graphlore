@@ -2,6 +2,7 @@
 
     python website/build.py --out _site          # the landing page and the documentation
     python website/build.py --out _site --demo   # and the viewer, with the sample's graph
+    python website/build.py --out _site --url https://example.org/graphlore/   # served elsewhere
 
 The site has no text of its own to keep in step: the landing page (index.html)
 is a layout around README.md's sections, and every page under docs/ is a file
@@ -32,11 +33,17 @@ import shutil
 import sys
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 HERE = Path(__file__).resolve().parent
 REPO_URL = "https://github.com/yasinyaman/graphlore"
 RAW_URL = "https://raw.githubusercontent.com/yasinyaman/graphlore"
+# The address the repository's own files link to. GitHub serves the site at the
+# account's custom domain when it has one and redirects this address there, so
+# the pages' canonical addresses, the pictures and data a shared link or a
+# search engine reads, llms.txt and the sitemap take the address the build is
+# told (`--url`, which the Pages workflow asks GitHub for), this one otherwise.
 SITE_URL = "https://yasinyaman.github.io/graphlore/"
 BRANCH = "master"
 # The README's video (docs/demo/, made by its render.mjs): the files the landing
@@ -145,9 +152,10 @@ class Doc:
 
 
 class Site:
-    def __init__(self) -> None:
+    def __init__(self, url: str = SITE_URL) -> None:
         from markdown_it import MarkdownIt
 
+        self.url = url.rstrip("/") + "/"    # where the site is served
         self.md = MarkdownIt("commonmark", {"html": True}).enable(["table", "strikethrough"])
         self.problems: list[str] = []
         self.assets: dict[str, str] = {}    # repository file -> path in the site
@@ -275,8 +283,8 @@ class Site:
         return fill(template, {
             "title": html.escape(doc.title),
             "description": html.escape(doc.description(), quote=True),
-            "canonical": SITE_URL + doc.page,
-            "social": SITE_URL + VIDEO["docs/demo/social.png"],
+            "canonical": self.url + doc.page,
+            "social": self.url + VIDEO["docs/demo/social.png"],
             "markdown": f"{RAW_URL}/{BRANCH}/{doc.source}",
             "root": root,
             "nav": self.nav(doc.page),
@@ -345,8 +353,7 @@ class Site:
         page = {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": data}
         return "\n".join(blocks), json.dumps(page, ensure_ascii=False).replace("</", "<\\/")
 
-    @staticmethod
-    def _site_data(description: str, video: str) -> str:
+    def _site_data(self, description: str, video: str) -> str:
         """schema.org data of the landing page beside its FAQ: the software and
         the video, in the words of the README."""
         import tomllib
@@ -354,10 +361,10 @@ class Site:
         project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
         app = {
             "@type": "SoftwareApplication",
-            "@id": SITE_URL + "#software",
+            "@id": self.url + "#software",
             "name": "graphlore",
             "description": description,
-            "url": SITE_URL,
+            "url": self.url,
             "applicationCategory": "DeveloperApplication",
             "operatingSystem": "Linux, macOS, Windows",
             "softwareVersion": project["version"],
@@ -373,11 +380,11 @@ class Site:
             "@type": "VideoObject",
             "name": VIDEO_NAME,
             "description": video,
-            "thumbnailUrl": SITE_URL + VIDEO["docs/demo/graphlore-claude-code.png"],
-            "contentUrl": SITE_URL + VIDEO["docs/demo/graphlore-claude-code.mp4"],
+            "thumbnailUrl": self.url + VIDEO["docs/demo/graphlore-claude-code.png"],
+            "contentUrl": self.url + VIDEO["docs/demo/graphlore-claude-code.mp4"],
             "uploadDate": VIDEO_UPLOADED,
             "duration": VIDEO_DURATION,
-            "about": {"@id": SITE_URL + "#software"},
+            "about": {"@id": self.url + "#software"},
         }
         data = {"@context": "https://schema.org", "@graph": [app, clip]}
         return json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
@@ -407,14 +414,14 @@ class Site:
         cut -= 1 if cut < len(start) else 0      # the paragraph's opening token
 
         def here(text: str) -> str:      # a link to a heading of the README is the site's
-            return text.replace("](#", f"]({SITE_URL}#")
+            return text.replace("](#", f"]({self.url}#")
 
         index = ["# graphlore", "", f"> {summary}", "",
                  here(self._source(landing, self._block(preamble, "bullet_list"))), "",
                  here(self._source(landing, start[:cut])), "",
                  f"The pages below are the repository's Markdown, as its `{BRANCH}` branch has it; "
-                 f"the same pages for a browser are at {SITE_URL}. "
-                 f"[llms-full.txt]({SITE_URL}llms-full.txt) is their text in one file."]
+                 f"the same pages for a browser are at {self.url}. "
+                 f"[llms-full.txt]({self.url}llms-full.txt) is their text in one file."]
         full = ["# graphlore", "", f"> {summary}"]
         left_out = []
         for group, rows in NAV:
@@ -431,7 +438,7 @@ class Site:
                     continue
                 index.append(row)
                 text = (ROOT / source).read_text(encoding="utf-8").strip()
-                full += ["", "---", "", f"Source: {raw}", f"Page: {SITE_URL}{page}".removesuffix(
+                full += ["", "---", "", f"Source: {raw}", f"Page: {self.url}{page}".removesuffix(
                     "index.html"), "", text]
         if left_out:
             index += ["", "## Optional", "", *left_out]
@@ -464,8 +471,8 @@ class Site:
         first = description.split(". ")[0] + "."
         return fill(template, {
             "description": html.escape(first, quote=True),
-            "canonical": SITE_URL,
-            "social": SITE_URL + VIDEO["docs/demo/social.png"],
+            "canonical": self.url,
+            "social": self.url + VIDEO["docs/demo/social.png"],
             "markdown": f"{RAW_URL}/{BRANCH}/{LANDING}",
             "video_note": self.render(note, doc.source),
             "video_asked": self.render(asked, doc.source),
@@ -502,15 +509,18 @@ class Site:
         index, full = self.llms()
         (out / "llms.txt").write_text(index, encoding="utf-8")
         (out / "llms-full.txt").write_text(full, encoding="utf-8")
-        missing = fill((HERE / "404.html").read_text(encoding="utf-8"), {"site": SITE_URL})
+        # GitHub serves 404.html at any depth, and under either host: its links
+        # are the site's path from the root of the host.
+        base = urlsplit(self.url).path
+        missing = fill((HERE / "404.html").read_text(encoding="utf-8"), {"site": base})
         (out / "404.html").write_text(missing, encoding="utf-8")
-        urls = "\n".join(f"  <url><loc>{SITE_URL}{'' if page == 'index.html' else page}</loc></url>"
+        urls = "\n".join(f"  <url><loc>{self.url}{'' if page == 'index.html' else page}</loc></url>"
                          for page in pages)
         (out / "sitemap.xml").write_text(
             '<?xml version="1.0" encoding="UTF-8"?>\n'
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-            f"{urls}\n  <url><loc>{SITE_URL}viewer/</loc></url>\n"
-            f"  <url><loc>{SITE_URL}viewer/demo.html</loc></url>\n</urlset>\n", encoding="utf-8")
+            f"{urls}\n  <url><loc>{self.url}viewer/</loc></url>\n"
+            f"  <url><loc>{self.url}viewer/demo.html</loc></url>\n</urlset>\n", encoding="utf-8")
 
 
 def fill(template: str, values: dict[str, str]) -> str:
@@ -519,10 +529,11 @@ def fill(template: str, values: dict[str, str]) -> str:
     return re.sub(r"\{\{(\w+)\}\}", lambda m: values.get(m.group(1), m.group(0)), template)
 
 
-def build(out: Path) -> list[str]:
-    """Write the landing page and the documentation into `out`; the problems
-    found (a link or an anchor that leads nowhere), none when all is well."""
-    site = Site()
+def build(out: Path, url: str = SITE_URL) -> list[str]:
+    """Write the landing page and the documentation into `out`, as the site
+    served at `url`; the problems found (a link or an anchor that leads
+    nowhere), none when all is well."""
+    site = Site(url)
     site.write(out)
     return site.problems
 
@@ -552,8 +563,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=ROOT / "_site", help="the directory to write")
     parser.add_argument("--demo", action="store_true",
                         help="also build viewer/ and the sample application's graph")
+    parser.add_argument("--url", default=SITE_URL,
+                        help="the address the site is served at (canonical links, the sitemap)")
     args = parser.parse_args(argv)
-    problems = build(args.out)
+    problems = build(args.out, args.url or SITE_URL)
     if args.demo:
         build_demo(args.out)
     for problem in problems:

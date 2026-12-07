@@ -21,7 +21,10 @@ All notable changes to this project are documented here. The format is based on
   list. The pages load nothing from another host, set no cookie and follow the
   system's light or dark theme. `.github/workflows/pages.yml` publishes it with
   the viewer on a push to master that touches the README, `docs/`, `website/`,
-  the viewer or the sample application.
+  the viewer or the sample application. GitHub redirects that address to the
+  account's custom domain when it has one; the pages' canonical links, the
+  picture and data a shared link or a search engine reads, `llms.txt` and the
+  sitemap name the address the site is served at.
 
 - **A one-minute video at the top of the README**: Claude Code with the plugin
   on the sample application, as the replay of a recorded session. Three

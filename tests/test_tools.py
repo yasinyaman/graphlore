@@ -12815,6 +12815,28 @@ def test_the_website_builds_from_the_readme_and_the_docs(tmp_path):
             assert url.startswith((build.SITE_URL, "data:")) or not re.match(r"[a-z]+:|//", url), (
                 page, url)
 
+    # served at another address (an account's custom domain), the pages name
+    # that one, and the 404 page, served at any depth, links from the host's root
+    assert f'<link rel="canonical" href="{build.SITE_URL}docs/tools.html">' in (
+        tmp_path / "docs" / "tools.html").read_text(encoding="utf-8")
+    elsewhere = tmp_path / "elsewhere"
+    assert build.build(elsewhere, "http://example.test/lore") == []
+    assert '<link rel="canonical" href="http://example.test/lore/docs/tools.html">' in (
+        elsewhere / "docs" / "tools.html").read_text(encoding="utf-8")
+    assert "<loc>http://example.test/lore/viewer/demo.html</loc>" in (
+        elsewhere / "sitemap.xml").read_text(encoding="utf-8")
+    assert 'href="/lore/assets/site.css"' in (elsewhere / "404.html").read_text(encoding="utf-8")
+    # and so do the picture of a shared link, the structured data and llms.txt
+    landing = (elsewhere / "index.html").read_text(encoding="utf-8")
+    assert '<meta property="og:image" content="http://example.test/lore/assets/social.png">' in (
+        landing)
+    assert '"contentUrl": "http://example.test/lore/assets/graphlore-claude-code.mp4"' in landing
+    assert build.SITE_URL not in (elsewhere / "llms.txt").read_text(encoding="utf-8")
+    assert "Page: http://example.test/lore/docs/tools.html" in (
+        elsewhere / "llms-full.txt").read_text(encoding="utf-8")
+    missing = (tmp_path / "404.html").read_text(encoding="utf-8")
+    assert 'href="/graphlore/docs/tools.html"' in missing
+
     # a link that leads nowhere is a problem the build reports (and exits 1 on)
     site = build.Site()
     before = len(site.problems)
