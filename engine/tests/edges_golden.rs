@@ -10871,3 +10871,46 @@ void run(Session& s, const Text& t, Text& u, Payload p, Dog* d) {
         assert!(!got.contains(&never), "unexpected {never:?}");
     }
 }
+
+/// What a real repository showed missing or wrong (a Python service read
+/// with every tool, the report in CHANGELOG 0.5.84): a value that is one of
+/// two expressions, a result annotated `Any`, a bound method handed over, a
+/// `def` beside a local of its name, and a library's value that a project
+/// type happens to answer for.
+#[test]
+fn python_either_values_any_results_and_bound_methods() {
+    let got = edges("py-either", &[
+        ("app/__init__.py", ""),
+        ("app/cache.py", "class Cache:\n    def get_many(self, keys):\n        return keys\n\n    def put_many(self, keys):\n        return None\n"),
+        ("app/job.py", "class Job:\n    cache_dir: str = \"\"\n    data: str = \"\"\n\n\ndef run(job: Job):\n    return job.cache_dir + job.data\n"),
+        ("app/use.py", "import argparse\nfrom typing import Any\n\nfrom app.cache import Cache\n\n\ndef make():\n    return Cache()\n\n\ndef make_any() -> Any:\n    return Cache()\n\n\nclass Either:\n    def __init__(self, cache=None):\n        self.cache = cache or Cache()\n\n    def read_either(self):\n        return self.cache.get_many([])\n\n\nclass Conditional:\n    def __init__(self, cache=None):\n        self.cache = cache if cache is not None else make()\n\n    def read_conditional(self):\n        return self.cache.get_many([])\n\n\ndef local_any():\n    r = make_any()\n    return r.put_many([])\n\n\ndef in_thread(fn, *args):\n    return fn(*args)\n\n\ndef handed(cache: Cache):\n    return in_thread(cache.get_many, [])\n\n\ndef guarded(flag):\n    check = None\n    if flag:\n        def check(x):\n            return x\n    return in_thread(check)\n\n\ndef build_parser() -> argparse.ArgumentParser:\n    return argparse.ArgumentParser()\n\n\ndef main():\n    e = build_parser().parse_args([])\n    print(e.cache_dir)\n    e.cache_dir = \"x\"\n    return e.data\n"),
+        ("app/box.py", "def merge(a, b):\n    return a\n\n\nclass Box:\n    @property\n    def items(self):\n        return []\n\n    def keep(self):\n        return merge(self.items, [])\n"),
+    ]);
+    has(
+        &got,
+        &[
+            // a property read as an argument is its value, as before
+            (".keep()", "references", ".items()"),
+            // `cache or Cache()`: the operand nothing types rules nothing out
+            (".read_either()", "calls", ".get_many()"),
+            // `a if c else make()`: one of the two
+            (".read_conditional()", "calls", ".get_many()"),
+            // `-> Any` says nothing of what the body returns
+            ("local_any()", "calls", ".put_many()"),
+            // a bound method handed over is called there, as a function is
+            ("handed()", "indirect_call", ".get_many()"),
+            // `def check` binds the name `check = None` bound
+            ("guarded()", "indirect_call", "check()"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            // what `parse_args` gives is argparse's: Job has the names, no more
+            ("main()", "reads", "cache_dir"),
+            ("main()", "writes", "cache_dir"),
+            ("main()", "reads", "data"),
+            (".keep()", "indirect_call", ".items()"),
+        ],
+    );
+}

@@ -790,6 +790,19 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
             let first = kids(n).into_iter().find(|c| c.kind_str() == "statements")?;
             path_of(*kids(first).last()?, src)
         }
+        // Python `a or b`: a when it is true, else b; `a if c else b`: one of
+        // the two (6.11, 6.13). The value is of the type they share
+        // (`[lub]`), an operand nothing types left out by the resolver.
+        "boolean_operator"
+            if crate::parse::current() == Some(crate::lang::Lang::Python)
+                && n.by_field("operator").is_some_and(|op| text(op, src) == "or") =>
+        {
+            lub_path([n.by_field("left"), n.by_field("right")], src)
+        }
+        "conditional_expression" if crate::parse::current() == Some(crate::lang::Lang::Python) => {
+            let ks: Vec<Node> = kids(n).into_iter().filter(|c| !is_comment(c)).collect();
+            lub_path([ks.first().copied(), ks.last().copied()], src)
+        }
         // Python `await load()`: an `async def`'s annotation is the result
         // already (the coroutine is no wrapper the source writes)
         "await" if crate::parse::current() == Some(crate::lang::Lang::Python) => {
@@ -1989,6 +2002,12 @@ fn value_type(v: Node, src: &[u8]) -> Option<Vec<String>> {
             ) {
                 return path_of(v, src).filter(|p| p.first().is_some_and(|s| s != UNKNOWN));
             }
+            // Python `cache or Cache()`, `a if c else b`: one of the two
+            if crate::parse::current() == Some(crate::lang::Lang::Python)
+                && matches!(v.kind_str(), "boolean_operator" | "conditional_expression")
+            {
+                return path_of(v, src).filter(|p| p.first().is_some_and(|s| s != UNKNOWN));
+            }
             // (a member read with no call is what the member holds: `req :=
             // dl.Request`)
             let read = || {
@@ -2403,6 +2422,27 @@ fn kotlin_branch_values(n: Node, src: &[u8]) -> Option<Vec<String>> {
         }
         _ => None,
     }
+}
+
+/// The path of a value that is one of two expressions: the one path they
+/// both have, the path of the only one that has any, else a `[lub]` of the two.
+fn lub_path(branches: [Option<Node>; 2], src: &[u8]) -> Option<Vec<String>> {
+    let mut paths: Vec<Vec<String>> = Vec::new();
+    for b in branches.into_iter().flatten() {
+        if let Some(p) = path_of(b, src).filter(|p| p.first().is_some_and(|h| h != UNKNOWN)) {
+            if !paths.contains(&p) {
+                paths.push(p);
+            }
+        }
+    }
+    let second = paths.pop()?;
+    let Some(first) = paths.pop() else { return Some(second) };
+    let mut out = vec![LUB.to_string()];
+    out.extend(first);
+    out.push(LUB_OR.into());
+    out.extend(second);
+    out.push(LUB_END.into());
+    Some(out)
 }
 
 /// A Kotlin value whose branches give different types: the path of their
@@ -9843,6 +9883,17 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             if crate::parse::current() == Some(crate::lang::Lang::Go) =>
                         {
                             if let Some(p) = path_of(a, src) {
+                                push(&mut refs, a, RefKind::Indirect, p, "argument", None);
+                            }
+                        }
+                        // Python `to_thread(retriever.search, q)`, `map(str.strip,
+                        // xs)`: a bound method handed over, as a bare function is
+                        "attribute"
+                            if crate::parse::current() == Some(crate::lang::Lang::Python) =>
+                        {
+                            if let Some(p) =
+                                path_of(a, src).filter(|p| !p.iter().any(|s| s == "()"))
+                            {
                                 push(&mut refs, a, RefKind::Indirect, p, "argument", None);
                             }
                         }

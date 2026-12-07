@@ -2872,6 +2872,51 @@ case("python", "field-typed-by-its-parameter", "`self.request = request` in `__i
      [("Compat.add", "writes", "Request.headers")], [("Compat.add", "writes", "Response.headers")],
      source=PY + " 3.2 (an instance attribute is created by assignment; its value is the parameter's)")
 
+# Python, from a run of every tool on a service of 158 files and a check of its
+# answers against the source (engine 0.5.83): the calls that had no edge, and the
+# reads and writes that had one they should not.
+case("python", "or-value-is-either-operand", "`self.cache = cache or Cache()`: the value is one of the two operands; the one nothing types rules nothing out",
+     PY, {"a.py": "class Cache:\n    def get_many(self, keys):\n        return keys\n\n\n"
+          "class Reader:\n    def __init__(self, cache=None):\n        self.cache = cache or Cache()\n\n    def read(self):\n        return self.cache.get_many([])\n"},
+     [("Reader.read", "calls", "Cache.get_many")],
+     source=PY + " 6.11 'Boolean operations' (`x or y` evaluates x; if x is true, its value is returned; otherwise, y is evaluated and the resulting value is returned)")
+case("python", "conditional-value-is-either-branch", "`a if c else make()`: the value is one of the two branches",
+     PY, {"a.py": "class Cache:\n    def get_many(self, keys):\n        return keys\n\n\ndef make():\n    return Cache()\n\n\n"
+          "class Reader:\n    def __init__(self, cache=None):\n        self.cache = cache if cache is not None else make()\n\n    def read(self):\n        return self.cache.get_many([])\n"},
+     [("Reader.read", "calls", "Cache.get_many")],
+     source=PY + " 6.13 'Conditional expressions' (`x if C else y`: if C is true, x is evaluated and its value is returned; otherwise, y is evaluated and its value is returned)")
+case("python", "any-return-says-nothing", "a result annotated `-> Any` is whatever the body returns: the annotation names no type",
+     PY, {"a.py": "from typing import Any\n\n\nclass Cache:\n    def put_many(self, keys):\n        return None\n\n\n"
+          "def make() -> Any:\n    return Cache()\n\n\ndef run():\n    r = make()\n    return r.put_many([])\n"},
+     [("run", "calls", "Cache.put_many")],
+     source="typing specification, 'Special types in annotations', `Any` (Any represents an unknown static type: every type is assignable to it and it to every type)")
+case("python", "bound-method-handed-over", "`cache.get_many` passed as an argument is the bound method, handed over to be called: an indirect call, as a function's name is",
+     PY, {"a.py": "class Cache:\n    def get_many(self, keys):\n        return keys\n\n\ndef in_thread(fn, *args):\n    return fn(*args)\n\n\n"
+          "def run(cache: Cache):\n    return in_thread(cache.get_many, [])\n"},
+     [("run", "indirect_call", "Cache.get_many")],
+     source=PY + " 3.2 'Instance methods' (an instance method object is created when a function attribute of a class is retrieved via one of its instances; calling it calls the function)")
+case("python", "property-read-is-not-handed-over", "`merge(self.items, other)` where `items` is a `@property` passes what the property gives: a reference, never an indirect call",
+     PY, {"a.py": "def merge(a, b):\n    return a\n\n\nclass Box:\n    @property\n    def items(self):\n        return []\n\n    def keep(self):\n        return merge(self.items, [])\n"},
+     [("Box.keep", "references", "Box.items")], [("Box.keep", "indirect_call", "Box.items")],
+     source="The Python Standard Library, built-in functions, `property` (the attribute's value is what the getter returns: reading it calls the getter)")
+case("python", "def-beside-a-local-of-its-name", "`check = None` and then `def check(...)` under an `if`: the name is the function wherever the `def` ran, never unknown for the `None`",
+     PY, {"a.py": "def in_thread(fn):\n    return fn()\n\n\ndef run(flag):\n    check = None\n    if flag:\n        def check():\n            return 1\n    return in_thread(check)\n"},
+     [("run", "indirect_call", "run.check")],
+     source=PY + " 8.7 'Function definitions' (a function definition binds the function name in the current local namespace to a function object)")
+case("python", "library-value-is-not-guessed-by-its-attributes", "what a library gives (`parser.parse_args()`) is the library's: a project class that happens to have the attributes read from it is not its type",
+     PY, {"a.py": "import argparse\n\n\nclass Job:\n    cache_dir: str = \"\"\n    data: str = \"\"\n\n\ndef use(job: Job):\n    return job.cache_dir + job.data\n\n\n"
+          "def build_parser() -> argparse.ArgumentParser:\n    return argparse.ArgumentParser()\n\n\n"
+          "def main():\n    e = build_parser().parse_args([])\n    e.cache_dir = \"x\"\n    return e.cache_dir + e.data\n"},
+     [("use", "reads", "Job.cache_dir")],
+     [("main", "reads", "Job.cache_dir"), ("main", "writes", "Job.cache_dir"), ("main", "reads", "Job.data")],
+     source="The Python Standard Library, argparse, 'The parse_args() method' (it returns the populated namespace: an `argparse.Namespace`)")
+case("python", "method-named-open-is-not-the-builtin", "`log.open(\"w\")` is the method of whatever `log` is: its first argument is not a path, and no file is touched by that name",
+     PY, {"a.py": "from pathlib import Path\n\n\ndef write(log: Path):\n    with log.open(\"w\") as fh:\n        fh.write(\"x\")\n\n\n"
+          "def write_again(log: Path):\n    with log.open(\"w\") as fh:\n        fh.write(\"y\")\n"},
+     [], [("write", "writes", "file:w"), ("write_again", "writes", "file:w"),
+          ("write", "reads", "file:w"), ("write_again", "reads", "file:w")],
+     source="The Python Standard Library, pathlib, `Path.open(mode='r', ...)` (the path is the object; the first argument is the mode)")
+
 # Go, from go/types on chi, cobra, gin-examples and resty (benchmarks/oracle_go.py,
 # engine 0.5.80): the uses it binds that the graph had no edge for.
 case("go", "element-of-a-named-slice-type", "an element of a named slice type (`type byName []*Command`) is of the element type: `c[i].Name()` is Command's",

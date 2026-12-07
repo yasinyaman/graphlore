@@ -1,6 +1,6 @@
 {
- "passed": 3166,
- "total": 3575,
+ "passed": 3174,
+ "total": 3583,
  "cases": [
   {
    "id": "python/module-function",
@@ -4066,6 +4066,54 @@
   },
   {
    "id": "python/field-typed-by-its-parameter",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/or-value-is-either-operand",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/conditional-value-is-either-branch",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/any-return-says-nothing",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/bound-method-handed-over",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/property-read-is-not-handed-over",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/def-beside-a-local-of-its-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/library-value-is-not-guessed-by-its-attributes",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/method-named-open-is-not-the-builtin",
    "ok": true,
    "missing": [],
    "unwanted": []

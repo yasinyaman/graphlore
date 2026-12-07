@@ -3949,12 +3949,16 @@ impl<'a> Project<'a> {
     /// nearest type of the first that every other is (a class's nearest
     /// supertype first, breadth first).
     fn lub_of(&self, f: usize, d: Option<usize>, branches: &[Vec<String>]) -> Option<DefRef> {
-        let types: Vec<DefRef> = branches
-            .iter()
-            .map(|b| {
-                self.type_of_path(f, d, b, false).filter(|t| self.def(*t).kind.is_class_like())
-            })
-            .collect::<Option<_>>()?;
+        let typed = branches.iter().map(|b| {
+            self.type_of_path(f, d, b, false).filter(|t| self.def(*t).kind.is_class_like())
+        });
+        // (Python `cache or Cache()`, `a if c else b`: nothing types an
+        // operand that is a plain parameter, and it rules nothing out)
+        let types: Vec<DefRef> = if self.family[f] == Some(Family::Python) {
+            typed.flatten().collect()
+        } else {
+            typed.collect::<Option<_>>()?
+        };
         let (first, others) = types.split_first()?;
         let mut queue = std::collections::VecDeque::from([*first]);
         let mut seen = vec![*first];
@@ -4933,6 +4937,16 @@ impl<'a> Project<'a> {
         let declared = self.files.decl(r.0).decl_refs().find(|x| {
             x.from_def == Some(r.1) && x.kind == RefKind::Type && x.context == "return_type"
         });
+        // (Python `-> Any`: the annotation says the result can be anything,
+        // not what it is; what the body returns still does)
+        let declared = declared.filter(|rt| {
+            !(self.family[r.0] == Some(Family::Python)
+                && rt.path.last().is_some_and(|s| s == "Any")
+                && matches!(
+                    rt.path.first().and_then(|h| self.resolve_name(r.0, self.def(r).parent, h)),
+                    Some(Target::Ext(_, _))
+                ))
+        });
         let Some(rt) = declared else {
             let mut found: Option<DefRef> = None;
             for path in &self.def(r).returns {
@@ -5383,7 +5397,8 @@ impl<'a> Project<'a> {
                 || matches!(
                     l.path.first().and_then(|h| self.resolve_name(f, Some(x), h)),
                     Some(Target::Ext(_, _))
-                );
+                )
+                || self.gives_library_value(f, x, &l.path);
             if external {
                 return None;
             }
@@ -5420,6 +5435,21 @@ impl<'a> Project<'a> {
             Confidence::Inferred
         };
         Some((t, conf))
+    }
+
+    /// Whether the value of `path` comes out of a library: it starts with a
+    /// call of a project function whose written result type is a library's
+    /// (`def build_parser() -> argparse.ArgumentParser`, then
+    /// `build_parser().parse_args()`). What is asked of such a value is the
+    /// library's, never a project type that happens to have the names.
+    fn gives_library_value(&self, f: usize, x: usize, path: &[String]) -> bool {
+        if path.get(1).map(String::as_str) != Some(crate::refs::UNKNOWN) {
+            return false;
+        }
+        let Some(Target::Def(r)) = self.resolve_name(f, Some(x), &path[0]) else {
+            return false;
+        };
+        self.def(r).kind.is_callable() && self.library_typed(r)
     }
 
     /// What a pytest fixture named `name` returns, for a parameter of that
@@ -7286,6 +7316,10 @@ impl<'a> Project<'a> {
         } else {
             None
         };
+        // (Python `-> Any`, `x: Any`: anything, so nothing a library defines)
+        let written = written.filter(|p| {
+            !(self.family[x.0] == Some(Family::Python) && p.last().is_some_and(|s| s == "Any"))
+        });
         let Some(head) = written.and_then(|p| p.first()) else { return false };
         match self.resolve_name(x.0, def.parent, head) {
             Some(Target::Ext(..)) => true,
@@ -7339,7 +7373,18 @@ impl<'a> Project<'a> {
                 // call is of the local, whatever its type says)
                 let two_kinds =
                     matches!(self.files.decl(f).lang(), Some(Lang::Java | Lang::Kotlin));
+                // (Python `check = None` beside `def check(…):` in one
+                // function: a `def` binds the name as an assignment does, 4.2.1,
+                // so the name can be that function wherever it is used)
+                let own_def = self.family[f] == Some(Family::Python)
+                    && self.children[f]
+                        .get(&x)
+                        .and_then(|m| m.get(name))
+                        .into_iter()
+                        .flatten()
+                        .any(|&c| defs[c].kind.is_callable() || defs[c].kind.is_class_like());
                 return l.assigned
+                    || own_def
                     || before
                     || (called
                         && ((l.declared && two_kinds)
@@ -18191,6 +18236,15 @@ fn resolve_file(
                             continue;
                         }
                         if tk.is_callable() {
+                            // (Python `merge(self.cookies, other)`: a
+                            // property read is its value, not a method
+                            // handed over; the member read says so)
+                            if p.family[f] == Some(Family::Python)
+                                && r.path.len() > 1
+                                && p.is_property(t)
+                            {
+                                continue;
+                            }
                             // Ruby has no bare function values: a method
                             // named as an argument is called there
                             if p.family[f] == Some(Family::Ruby) {

@@ -935,7 +935,7 @@ ends and links them. Each language module reads its frameworks' routes
 
 | | routes | requests |
 |---|---|---|
-| Python | FastAPI, Flask, Sanic, Quart, Litestar, Django | `requests`, `httpx`, `aiohttp` (and clients with a `base_url`) |
+| Python | FastAPI, Flask, Sanic, Quart, Litestar, Django, Starlette (`Route` / `Mount` tables) | `requests`, `httpx`, `aiohttp` (and clients with a `base_url`) |
 | JS / TS | Express, Fastify, Koa, Restify, Polka, NestJS | `fetch`, axios (and `axios.create({ baseURL })`), generated SDKs (`client.get({ url })`), jQuery, Angular `HttpClient`, `EventSource`, supertest |
 | Java / Kotlin | Spring, JAX-RS, Ktor | Feign, `@FeignClient` / `@HttpExchange` / `@RegisterRestClient` interfaces, Retrofit, `RestTemplate`, `WebClient` / `RestClient`, MockMvc, RestAssured, the Ktor client |
 | C# | ASP.NET Core controllers, minimal APIs | `HttpClient` |
