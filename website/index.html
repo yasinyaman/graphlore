@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; frame-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; media-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'">
 <title>graphlore: an MCP server for codebase knowledge graphs</title>
 <meta name="description" content="{{description}}">
 <link rel="canonical" href="{{canonical}}">
@@ -11,9 +11,17 @@
 <meta property="og:title" content="graphlore: an MCP server for codebase knowledge graphs">
 <meta property="og:description" content="{{description}}">
 <meta property="og:url" content="{{canonical}}">
+<meta property="og:site_name" content="graphlore">
+<meta property="og:image" content="{{social}}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="graphlore: the knowledge graph of a codebase for AI coding assistants. 33 tools, 14 languages, runs locally.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="text/markdown" href="{{markdown}}">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/site.css">
 <script type="application/ld+json">{{faq_data}}</script>
+<script type="application/ld+json">{{site_data}}</script>
 </head>
 <body id="top">
 <!-- The text of this page is README.md's: website/build.py puts its sections
@@ -22,6 +30,7 @@
   <div class="wrap">
     <a class="brand" href="./"><img src="assets/favicon.svg" alt="">graphlore</a>
     <nav aria-label="Site">
+      <a href="#video">Video</a>
       <a href="#demo">Demo</a>
       <a href="#quick-start">Install</a>
       <a href="docs/tools.html">Docs</a>
@@ -55,6 +64,17 @@
     <h2>What an assistant gets from it</h2>
     <p class="sub">It works with any MCP client, beside a language server and the client's own code search.</p>
     {{features}}
+  </div>
+</section>
+
+<section class="video" id="video">
+  <div class="wrap">
+    <h2>One minute in Claude Code</h2>
+    <div class="sub">{{video_note}}</div>
+    <video controls muted playsinline preload="none" width="1920" height="1200" poster="assets/graphlore-claude-code.png" aria-label="graphlore in Claude Code: three questions about the sample application, answered from its graph">
+      <source src="assets/graphlore-claude-code.mp4" type="video/mp4">
+    </video>
+    <div class="asked">{{video_asked}}</div>
   </div>
 </section>
 
@@ -147,6 +167,7 @@
       <a href="https://pypi.org/project/graphlore/">PyPI</a>
       <a href="https://github.com/yasinyaman/graphlore/blob/master/CHANGELOG.md">Changelog</a>
       <a href="https://github.com/yasinyaman/graphlore/issues">Issues</a>
+      <a href="llms.txt">llms.txt</a>
     </nav>
   </div>
 </footer>

@@ -105,6 +105,15 @@ section h2 { margin: 0 0 .5rem; font-size: clamp(1.4rem, 2.6vw, 1.8rem); letter-
   border-radius: 10px; background: var(--panel); }
 .demo .after { margin: .9rem 0 0; color: var(--muted); font-size: .9375rem; }
 
+/* the README's video, and under it the questions it asks, as text */
+.video .sub p { margin: 0; }
+.video .sub em { font-style: normal; }
+.video video { display: block; width: 100%; height: auto; border: 1px solid var(--line);
+  border-radius: 10px; background: #131518; }
+.video .asked ol { margin: 1.25rem 0 0; padding-left: 1.25rem; display: grid; gap: .6rem;
+  color: var(--muted); font-size: .9375rem; }
+.video .asked li > strong:first-child { color: var(--ink); }
+
 /* install: one row per client, every command in view */
 .install { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .6rem 1.25rem;
   align-items: center; margin: 0; }

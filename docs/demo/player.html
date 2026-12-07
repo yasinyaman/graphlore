@@ -199,6 +199,10 @@ function plan(session) {
   scenes.push({ kind: "end", start: at, end: at + END });
   total = at + END;
   window.DURATION = total;
+  // The two frames render.mjs keeps as pictures: the first answer, all there and
+  // marked (the video's poster), and the last card (the link preview).
+  const first = scenes.find(s => s.kind === "turn");
+  window.MOMENTS = { poster: first ? first.start + first.litAt + 0.6 : 0, card: total - 1 };
 }
 
 // -- drawing one moment ---------------------------------------------------------
