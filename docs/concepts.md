@@ -593,6 +593,15 @@ general-purpose search does not:
   it is `bm25`, and `dense_unavailable` says why. A BM25 index matches the code's
   own words: "where are failed requests retried" finds `retry`, not code that
   says `attempt` and `backoff`; that is what the embedding adds.
+  The model is loaded in the background (on first use, downloaded), and a call
+  waits for it at most `GRAPHLORE_EMBED_LOAD_TIMEOUT` seconds (20 by default):
+  a download that stalls behind a proxy raises nothing and never returns, and
+  an MCP client gives a tool call about a minute. Past the limit the reply is
+  the BM25 one, `dense_unavailable` says the model is still loading, no later
+  call waits again, and the first call after the load ends is `hybrid`. Where
+  the download never ends, the cause seen so far is a proxy that refuses
+  Hugging Face's xet transfer host; `HF_HUB_DISABLE_XET=1` makes it a plain
+  HTTPS download.
 
 The index is built on the first call and kept for the session, one per project:
 every later call stats the project's files and re-reads only those whose

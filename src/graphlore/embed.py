@@ -6,7 +6,11 @@ vector; similarity is a dot product of L2-normalised rows. Everything here is
 optional: ``model2vec`` and ``numpy`` come from the ``[embed]`` extra and are
 imported inside functions, and every failure — the extra missing, the model not
 downloadable, ``GRAPHLORE_OFFLINE`` with no cached copy — is a ``(None, reason)``
-the caller reports, never an exception.
+the caller reports, never an exception. A load that does not end is one of them:
+the model is loaded in a thread of its own, a caller waits for it at most
+``GRAPHLORE_EMBED_LOAD_TIMEOUT`` seconds and answers without the dense tier
+meanwhile (the reason is a :class:`Loading`), and the load goes on, so a later
+call has the model once it is there.
 
 Vectors are keyed by a hash of the model id and the embedded text, so editing a
 file re-embeds only the definitions whose text changed. They can be kept on disk
@@ -19,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import os
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -33,10 +38,36 @@ _EMBED_MAX_CHARS = 4000
 EMBED_MAX_CHUNKS = 100_000
 _OFF = frozenset({"off", "none", "0", "false", "no"})
 
-# spec -> (model or None, reason it is None). Failures are cached too: a model that
-# cannot be downloaded would otherwise cost a network timeout on every call.
+# Seconds a caller waits for the model before it answers without the dense tier
+# (``GRAPHLORE_EMBED_LOAD_TIMEOUT``). A download through a proxy that answers the
+# Hub's API and then stalls the file transfer raises nothing and never returns;
+# an MCP client gives a tool call about 60 s.
+LOAD_TIMEOUT = 20.0
+
+# (spec, offline) -> (model or None, reason it is None). Failures are cached too: a
+# model that cannot be downloaded would otherwise cost a network timeout on every call.
 _MODEL_CACHE: dict[tuple[str, bool], tuple[Any, str]] = {}
 _MODEL_LOCK = threading.Lock()
+
+
+class Loading(str):
+    """Why there is no model yet: its load has not ended. Unlike every other
+    reason this one is not final: asking again later can give the model."""
+
+
+class _Load:
+    """One load of a model, running in a thread of its own."""
+
+    def __init__(self) -> None:
+        self.started = time.monotonic()
+        self.done = threading.Event()
+        self.result: tuple[Any, str] | None = None
+
+
+# (spec, offline) -> the load in flight. An entry leaves when its load ends, with
+# the result written to _MODEL_CACHE; a load that never ends stays, and every call
+# after its time limit is answered at once.
+_LOADS: dict[tuple[str, bool], _Load] = {}
 
 
 def model_spec() -> str:
@@ -49,6 +80,21 @@ def dense_wanted() -> bool:
     return model_spec().lower() not in _OFF
 
 
+def load_timeout() -> float:
+    """``GRAPHLORE_EMBED_LOAD_TIMEOUT``: the seconds a call waits for the model to
+    load before it answers with BM25 alone. ``0`` never waits (the model loads in
+    the background and calls are lexical until it is there). Default:
+    :data:`LOAD_TIMEOUT`, also for a value that is no number or below zero."""
+    raw = (config.env("EMBED_LOAD_TIMEOUT", "") or "").strip()
+    try:
+        value = float(raw)
+    except ValueError:
+        return LOAD_TIMEOUT
+    if not value >= 0:  # negative, or not a number
+        return LOAD_TIMEOUT
+    return min(value, threading.TIMEOUT_MAX)
+
+
 # How to get the model onto a machine before it is needed; quoted in replies that
 # ran without the dense tier because the model could not be loaded.
 MODEL_PREFETCH_NOTE = (
@@ -59,16 +105,70 @@ MODEL_PREFETCH_NOTE = (
 )
 
 
+# What a download that never ends has been, where it was seen: the Hub's API
+# answers and the file transfer (xet, another host) is retried without end.
+STALLED_NOTE = (
+    "A download that never ends can be a proxy that refuses Hugging Face's xet "
+    "transfer host: HF_HUB_DISABLE_XET=1 downloads over plain HTTPS instead."
+)
+
+
 def _load_model(spec: str) -> tuple[Any, str]:
-    """Load the static model, or ``(None, why not)``. Cached per (spec, offline)."""
+    """The static model, or ``(None, why not)``. Cached per (spec, offline).
+
+    The load runs in a thread of its own and this waits for it until
+    :func:`load_timeout` seconds after it started, never under ``_MODEL_LOCK``: a
+    second caller waits only for what is left of that time, and one that comes
+    after it does not wait. A load still running then is a :class:`Loading`
+    reason; it is not stopped, and its result is what later calls get."""
     key = (spec, config.offline())
     with _MODEL_LOCK:
         cached = _MODEL_CACHE.get(key)
         if cached is not None:
             return cached
-        result = _load_model_uncached(spec)
-        _MODEL_CACHE[key] = result
-        return result
+        load = _LOADS.get(key)
+        if load is None:
+            load = _Load()
+            thread = threading.Thread(
+                target=_run_load, args=(key, load), name="graphlore-embed-load", daemon=True
+            )
+            try:
+                thread.start()
+            except RuntimeError:  # no thread to be had: load here, as before
+                result = _load_model_uncached(spec)
+                _MODEL_CACHE[key] = result
+                return result
+            _LOADS[key] = load
+    limit = load_timeout()
+    load.done.wait(max(0.0, load.started + limit - time.monotonic()))
+    if load.result is not None:
+        return load.result
+    waited = time.monotonic() - load.started
+    stalled = "" if key[1] else STALLED_NOTE + " "  # offline, nothing is downloaded
+    return None, Loading(
+        f"embedding model {spec} is still loading after {waited:.0f} s "
+        f"(GRAPHLORE_EMBED_LOAD_TIMEOUT is {limit:g} s). The load goes on in the "
+        "background and a later call uses the model once it is there. "
+        + stalled + MODEL_PREFETCH_NOTE
+    )
+
+
+def _run_load(key: tuple[str, bool], load: _Load) -> None:
+    """The body of a load's thread: load, publish the result, wake the waiters."""
+    try:
+        result = _load_model_uncached(key[0])
+    except Exception as exc:  # noqa: BLE001 - nobody reads a thread's exception
+        why = f"{type(exc).__name__}: {str(exc).strip()[:200]}"
+        result = (
+            None,
+            f"embedding model {key[0]} could not be loaded ({why}). " + MODEL_PREFETCH_NOTE,
+        )
+    with _MODEL_LOCK:
+        if _LOADS.get(key) is load:  # not forgotten meanwhile (a test's reset)
+            del _LOADS[key]
+            _MODEL_CACHE[key] = result
+    load.result = result
+    load.done.set()
 
 
 def _load_model_uncached(spec: str) -> tuple[Any, str]:

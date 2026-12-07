@@ -78,6 +78,8 @@ def _builtin_search_offline_model(monkeypatch):
     monkeypatch.setenv("GRAPHLORE_CACHE_DIR", "off")
     search._INDEX_CACHE.clear()
     embed._MODEL_CACHE.clear()
+    embed._LOADS.clear()
     yield
     search._INDEX_CACHE.clear()
     embed._MODEL_CACHE.clear()
+    embed._LOADS.clear()

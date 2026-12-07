@@ -27,6 +27,26 @@ All notable changes to this project are documented here. The format is based on
 - The package's `Documentation` link (PyPI's sidebar) is the website; it was
   the repository's `docs/` folder.
 
+### Fixed
+- **`graphlore_locate` no longer hangs on an embedding model that never
+  finishes downloading.** With the `[embed]` extra and no model in the local
+  Hugging Face cache, the first search call loads the model, and behind a proxy
+  that answers the Hub's API and then stalls the file transfer that load raised
+  nothing and never returned: the call ran into the client's timeout (60 s in
+  Claude Code) and every other search call waited behind it. The model is now
+  loaded in a thread of its own, and a call waits for it at most
+  `GRAPHLORE_EMBED_LOAD_TIMEOUT` seconds (20 by default, counted from the start
+  of the load; `0` never waits). Past that the reply is the BM25 one,
+  `backend.dense_unavailable` says the model is still loading and how to fetch
+  it ahead of time, and no later call waits again. The load goes on in the
+  background: the first call after it ends is `hybrid`, and a load that fails
+  is the reason kept, as before. `graphlore_query`'s seeding and
+  `graphlore_duplication_scan` read the same index. Where the download never
+  ends, the cause seen so far is a proxy that refuses Hugging Face's xet
+  transfer host; `HF_HUB_DISABLE_XET=1` makes it a plain HTTPS download, and
+  the reason says so. Nothing changes under `GRAPHLORE_OFFLINE=1`: only a
+  cached model loads.
+
 ## [0.10.0] - 2026-12-06
 
 ### Added
