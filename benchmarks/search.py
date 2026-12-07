@@ -225,6 +225,8 @@ def _warm_model(systems: list[str]) -> None:
     if "hybrid" in systems:
         from graphlore import embed
 
+        # A benchmark of the hybrid tier waits for the model, however slow the download.
+        os.environ.setdefault("GRAPHLORE_EMBED_LOAD_TIMEOUT", "3600")
         model, why = embed._load_model(embed.model_spec())
         if model is None:
             raise SystemExit(f"hybrid needs the [embed] extra and the model: {why}")

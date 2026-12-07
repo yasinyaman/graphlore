@@ -496,6 +496,8 @@ class CodeIndex:
         self.dense_reason = (
             "" if spec != "off" else "the dense tier is off (GRAPHLORE_EMBED_MODEL=off)"
         )
+        # The reason is "the model is still loading": not final, so ask again.
+        self.dense_loading = False
         self.ekeys: dict[int, bytes] = {}
         self._matrix: tuple[int, list[int], Any] | None = None
         self.last_embedded = 0
@@ -648,18 +650,24 @@ class CodeIndex:
         if self.spec == "off":
             return
         if self.dense is None:
-            if self.dense_reason:
+            if self.dense_reason and not self.dense_loading:
                 return
+            self.dense_loading = False
             if len(self.chunks) > embed.EMBED_MAX_CHUNKS:
                 self.dense_reason = (
                     f"the dense tier is off: {len(self.chunks)} chunks is more than "
                     f"{embed.EMBED_MAX_CHUNKS}"
                 )
                 return
+            # Waits for the model at most GRAPHLORE_EMBED_LOAD_TIMEOUT seconds from
+            # the start of its load; a load still running is asked about again on
+            # the next refresh, which costs nothing once that time has passed.
             model, why = embed._load_model(self.spec)
             if model is None:
                 self.dense_reason = why
+                self.dense_loading = isinstance(why, embed.Loading)
                 return
+            self.dense_reason = ""
             self.dense = embed.VectorStore(model, self.spec, self.root)
             # Texts are not kept: chunks indexed before this call are re-read
             # when the store (perhaps loaded from disk) has no vector for them.
