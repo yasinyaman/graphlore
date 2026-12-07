@@ -86,6 +86,10 @@ NAV: list[tuple[str, list[tuple[str, str, str]]]] = [
         ("docs/resolution-rules.md", "docs/resolution-rules.html", "Resolution rules"),
         ("docs/open-cases.md", "docs/open-cases.html", "Open cases"),
         ("docs/rule-sources.md", "docs/rule-sources.html", "Where the rules come from"),
+        ("docs/engine-rules.md", "docs/engine-rules.html", "Engine rules by language"),
+    ]),
+    ("Contributing", [
+        ("docs/internals.md", "docs/internals.html", "Internals"),
     ]),
 ]
 PAGE_OF = {source: page for _, rows in NAV for source, page, _ in rows}
@@ -93,8 +97,9 @@ LANDING = "README.md"
 # README sections the landing page shows under ids of its own.
 LANDING_IDS = ("quick-start", "tools", "benchmark", "faq", "known-limits")
 # The groups of NAV that llms.txt lists as optional and llms-full.txt leaves out:
-# the engine's reference pages, a megabyte a model seldom needs.
-LLMS_OPTIONAL = ("Engine",)
+# the engine's reference pages and the repository's own guide for contributors,
+# over a megabyte a model seldom needs.
+LLMS_OPTIONAL = ("Engine", "Contributing")
 # A page with more headings than this lists only its `##` ones beside the text.
 TOC_MAX = 40
 
@@ -140,6 +145,12 @@ class Doc:
             if level == 1 and not self.title:
                 self.title = text
         self.anchors = {anchor for _, _, anchor in self.headings}
+        # an anchor the page writes itself (`<a id="s6"></a>` above a heading
+        # whose text, and so whose own anchor, may change) is one too
+        for token in self.tokens:
+            for part in [token, *(token.children or [])]:
+                if part.type in ("html_block", "html_inline"):
+                    self.anchors.update(re.findall(r'<a\s+id="([^"]+)"', part.content))
 
     def description(self) -> str:
         """The first paragraph, as the page's description."""

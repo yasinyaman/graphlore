@@ -63,7 +63,10 @@ graphlore/
 `scope.py` → `apis.py` / `routes.py` → `imports.py` → `resolve.py` → `review.py` →
 `server.py`); each module imports only from earlier ones. `server.py` re-exports
 the helpers tests reach as `server._x`. [`AGENTS.md`](AGENTS.md) describes each
-layer and the conventions that span files.
+layer and the conventions that span files in short;
+[`docs/internals.md`](docs/internals.md) is its long form, and
+[`docs/engine-rules.md`](docs/engine-rules.md) holds the native engine's
+resolution rules, language by language.
 
 ## Before opening a PR
 

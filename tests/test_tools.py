@@ -11234,6 +11234,35 @@ def test_a_plugin_started_server_without_roots_waits_for_graphlore_project(
     assert server.config.project_pending is True
 
 
+def test_agents_md_fits_what_codex_reads():
+    """AGENTS.md is the guide every coding agent reads here, and Codex stops at
+    32 KiB (`project_doc_max_bytes`): what comes after was never read. Its long
+    form is docs/internals.md, section by section under the same headings, and
+    the engine's per-language resolution rules are docs/engine-rules.md; new
+    detail is written there."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    guide = (root / "AGENTS.md").read_bytes()
+    assert len(guide) < 32 * 1024, (
+        f"AGENTS.md is {len(guide)} bytes: move detail to docs/internals.md")
+    text = guide.decode("utf-8")
+
+    def sections(markdown):
+        return [line[3:] for line in markdown.splitlines() if line.startswith("## ")]
+
+    assert sections(text) == [
+        "What this is", "Commands", "Architecture", "Conventions that span files",
+        "When adding or changing a tool", "Documentation layout", "MCP Registry entry",
+        "Plugins", "The native engine (`engine/`)",
+        "Reading a language's rules: the sweep", "Tests"]
+    for doc in ("docs/internals.md", "docs/engine-rules.md"):
+        assert f"`{doc}`" in text and (root / doc).is_file()
+    internals = (root / "docs" / "internals.md").read_text(encoding="utf-8")
+    assert sections(internals) == sections(text)
+    assert "(engine-rules.md)" in internals
+
+
 def test_plugin_manifests_stay_in_sync():
     from pathlib import Path
 

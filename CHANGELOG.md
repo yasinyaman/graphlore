@@ -55,6 +55,19 @@ All notable changes to this project are documented here. The format is based on
   (Codex, Cursor, Gemini CLI, GitHub Copilot) and what it is searched for
   (call graph, dependency graph, code review).
 
+- **`AGENTS.md` is under 32 KiB** (it was about 200 KB), so that every agent
+  reads all of it: Codex stops at 32 KiB and never saw the sections after
+  "Architecture". It keeps its eleven sections, each rule in short, and
+  `test_agents_md_fits_what_codex_reads` holds the size. Nothing was removed:
+  the native engine's resolution rules, language by language and version by
+  version, are in the new `docs/engine-rules.md` with their text unchanged and
+  an index by language, and the long form of every section (each module,
+  convention, command and engine part) is in the new `docs/internals.md`.
+  A new rule is written there, not in `AGENTS.md`. Both are pages of the
+  website (left out of `llms-full.txt`, listed as optional in `llms.txt`), and
+  the site's build takes an anchor a page writes itself (`<a id="s6"></a>`)
+  as a link target, as it takes a heading's.
+
 ### Fixed
 - **`graphlore_locate` no longer hangs on an embedding model that never
   finishes downloading.** With the `[embed]` extra and no model in the local
