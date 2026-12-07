@@ -10,6 +10,12 @@ rendered. A link between them becomes a link between pages, a link to any other
 file of the repository goes to GitHub, and a link or an anchor that leads
 nowhere is a problem the build reports and fails on.
 
+For search engines and language models it also writes what they read instead of
+the layout: sitemap.xml, schema.org data on the landing page (the FAQ, the
+software, the video), a preview picture for a shared link, and llms.txt /
+llms-full.txt (llmstxt.org), the pages with their Markdown sources and their
+text in one file.
+
 Needs markdown-it-py (in the `dev` extra); `--demo` needs graphlore installed,
 with its engine. `.github/workflows/pages.yml` runs both and publishes the
 result.
@@ -30,8 +36,20 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 HERE = Path(__file__).resolve().parent
 REPO_URL = "https://github.com/yasinyaman/graphlore"
+RAW_URL = "https://raw.githubusercontent.com/yasinyaman/graphlore"
 SITE_URL = "https://yasinyaman.github.io/graphlore/"
 BRANCH = "master"
+# The README's video (docs/demo/, made by its render.mjs): the files the landing
+# page shows, the picture a shared link shows, and what a search engine is told
+# of the video. `uploaded` is the day the session it replays was recorded.
+VIDEO = {
+    "docs/demo/graphlore-claude-code.mp4": "assets/graphlore-claude-code.mp4",
+    "docs/demo/graphlore-claude-code.png": "assets/graphlore-claude-code.png",
+    "docs/demo/social.png": "assets/social.png",
+}
+VIDEO_NAME = "graphlore in Claude Code"
+VIDEO_UPLOADED = "2026-12-07"
+VIDEO_DURATION = "PT1M"
 
 # The pages, in the order the sidebar lists them: (group, [(source, page, label)]).
 # README.md is the landing page; every file of docs/ must be listed (the build
@@ -67,6 +85,9 @@ PAGE_OF = {source: page for _, rows in NAV for source, page, _ in rows}
 LANDING = "README.md"
 # README sections the landing page shows under ids of its own.
 LANDING_IDS = ("quick-start", "tools", "benchmark", "faq", "known-limits")
+# The groups of NAV that llms.txt lists as optional and llms-full.txt leaves out:
+# the engine's reference pages, a megabyte a model seldom needs.
+LLMS_OPTIONAL = ("Engine",)
 # A page with more headings than this lists only its `##` ones beside the text.
 TOC_MAX = 40
 
@@ -138,7 +159,7 @@ class Site:
         # the landing page's anchors: its own sections, and the questions of the FAQ
         landing = self.docs[LANDING]
         faq = [anchor for _, _, anchor in self._under(landing, "faq")]
-        self.landing_anchors = set(LANDING_IDS) | set(faq) | {"demo", "top"}
+        self.landing_anchors = set(LANDING_IDS) | set(faq) | {"demo", "video", "top"}
 
     @staticmethod
     def _under(doc: Doc, section: str) -> list[tuple[int, str, str]]:
@@ -255,6 +276,8 @@ class Site:
             "title": html.escape(doc.title),
             "description": html.escape(doc.description(), quote=True),
             "canonical": SITE_URL + doc.page,
+            "social": SITE_URL + VIDEO["docs/demo/social.png"],
+            "markdown": f"{RAW_URL}/{BRANCH}/{doc.source}",
             "root": root,
             "nav": self.nav(doc.page),
             "toc": self.toc(doc),
@@ -322,6 +345,99 @@ class Site:
         page = {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": data}
         return "\n".join(blocks), json.dumps(page, ensure_ascii=False).replace("</", "<\\/")
 
+    @staticmethod
+    def _site_data(description: str, video: str) -> str:
+        """schema.org data of the landing page beside its FAQ: the software and
+        the video, in the words of the README."""
+        import tomllib
+
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+        app = {
+            "@type": "SoftwareApplication",
+            "@id": SITE_URL + "#software",
+            "name": "graphlore",
+            "description": description,
+            "url": SITE_URL,
+            "applicationCategory": "DeveloperApplication",
+            "operatingSystem": "Linux, macOS, Windows",
+            "softwareVersion": project["version"],
+            "license": "https://opensource.org/licenses/MIT",
+            "downloadUrl": "https://pypi.org/project/graphlore/",
+            "sameAs": [REPO_URL, "https://pypi.org/project/graphlore/"],
+            "keywords": ", ".join(project["keywords"]),
+            "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+            "author": {"@type": "Person", "name": project["authors"][0]["name"],
+                       "url": "https://github.com/yasinyaman"},
+        }
+        clip = {
+            "@type": "VideoObject",
+            "name": VIDEO_NAME,
+            "description": video,
+            "thumbnailUrl": SITE_URL + VIDEO["docs/demo/graphlore-claude-code.png"],
+            "contentUrl": SITE_URL + VIDEO["docs/demo/graphlore-claude-code.mp4"],
+            "uploadDate": VIDEO_UPLOADED,
+            "duration": VIDEO_DURATION,
+            "about": {"@id": SITE_URL + "#software"},
+        }
+        data = {"@context": "https://schema.org", "@graph": [app, clip]}
+        return json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
+
+    # -- for language models: llms.txt and llms-full.txt ---------------------------
+
+    @staticmethod
+    def _source(doc: Doc, tokens: list[Any]) -> str:
+        """The Markdown a block of a document was parsed from."""
+        lines = (ROOT / doc.source).read_text(encoding="utf-8").splitlines()
+        spans = [t.map for t in tokens if t.map and not t.level]
+        return "\n".join(lines[spans[0][0]:spans[-1][1]]) if spans else ""
+
+    def llms(self) -> tuple[str, str]:
+        """llms.txt, the pages with a line on each and their Markdown sources,
+        and llms-full.txt, the text of those pages in one file (llmstxt.org)."""
+        landing = self.docs[LANDING]
+        first = next((at for at, t in enumerate(landing.tokens)
+                      if t.type == "heading_open" and t.tag == "h2"), len(landing.tokens))
+        preamble = landing.tokens[:first]
+        lead = self._block(preamble, "paragraph", lambda t: t.content.startswith("**graphlore is"))
+        summary = " ".join(plain(lead[1].children).split()) if lead else ""
+        # how to install it, in the README's words: Quick start, up to its tour of the viewer
+        start = self._section(landing, "quick-start")
+        cut = next((at for at, t in enumerate(start) if t.content.startswith("**Or look at it")),
+                   len(start))
+        cut -= 1 if cut < len(start) else 0      # the paragraph's opening token
+
+        def here(text: str) -> str:      # a link to a heading of the README is the site's
+            return text.replace("](#", f"]({SITE_URL}#")
+
+        index = ["# graphlore", "", f"> {summary}", "",
+                 here(self._source(landing, self._block(preamble, "bullet_list"))), "",
+                 here(self._source(landing, start[:cut])), "",
+                 f"The pages below are the repository's Markdown, as its `{BRANCH}` branch has it; "
+                 f"the same pages for a browser are at {SITE_URL}. "
+                 f"[llms-full.txt]({SITE_URL}llms-full.txt) is their text in one file."]
+        full = ["# graphlore", "", f"> {summary}"]
+        left_out = []
+        for group, rows in NAV:
+            optional = group in LLMS_OPTIONAL
+            if not optional:
+                index += ["", f"## {group}", ""]
+            for source, page, label in rows:
+                doc = self.docs[source]
+                raw = f"{RAW_URL}/{BRANCH}/{source}"
+                about = summary.split(". ")[0] + "." if source == LANDING else doc.description()
+                row = f"- [{label}]({raw})" + (f": {about}" if about else "")
+                if optional:
+                    left_out.append(row)
+                    continue
+                index.append(row)
+                text = (ROOT / source).read_text(encoding="utf-8").strip()
+                full += ["", "---", "", f"Source: {raw}", f"Page: {SITE_URL}{page}".removesuffix(
+                    "index.html"), "", text]
+        if left_out:
+            index += ["", "## Optional", "", *left_out]
+            full += ["", "---", "", "Left out of this file for their length:", "", *left_out]
+        return "\n".join(index) + "\n", "\n".join(full) + "\n"
+
     def landing(self, template: str) -> str:
         doc = self.docs[LANDING]
         first = next((at for at, t in enumerate(doc.tokens)
@@ -336,9 +452,25 @@ class Site:
             self.problems.append("README.md: no ```text example under Quick start")
         faq, faq_data = self._faq(doc)
         description = " ".join(plain(lead[1].children).split()) if lead else ""
+        # the video: the README's own note under it, and its list of what is asked
+        note = self._block(preamble, "paragraph", lambda t: t.content.startswith("*One minute"))
+        asked = self._block(preamble, "ordered_list")
+        if not note or not asked:
+            self.problems.append("README.md: no '*One minute…' note and numbered list "
+                                 "for the video")
+        for path in VIDEO:
+            if not (ROOT / path).is_file():
+                self.problems.append(f"{path} is missing (docs/demo/render.mjs writes it)")
+        first = description.split(". ")[0] + "."
         return fill(template, {
-            "description": html.escape(description.split(". ")[0] + ".", quote=True),
+            "description": html.escape(first, quote=True),
             "canonical": SITE_URL,
+            "social": SITE_URL + VIDEO["docs/demo/social.png"],
+            "markdown": f"{RAW_URL}/{BRANCH}/{LANDING}",
+            "video_note": self.render(note, doc.source),
+            "video_asked": self.render(asked, doc.source),
+            "site_data": self._site_data(first, " ".join(plain(note[1].children).split())
+                                         if note else ""),
             "nav": self.nav(doc.page),
             "lead": self.render(lead, doc.source),
             "features": self.render(self._block(preamble, "bullet_list"), doc.source),
@@ -363,9 +495,13 @@ class Site:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(text, encoding="utf-8")
         shutil.copytree(HERE / "assets", out / "assets", dirs_exist_ok=True)
-        for path, kept in self.assets.items():
-            (out / kept).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(ROOT / path, out / kept)
+        for path, kept in {**self.assets, **VIDEO}.items():
+            if (ROOT / path).is_file():
+                (out / kept).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(ROOT / path, out / kept)
+        index, full = self.llms()
+        (out / "llms.txt").write_text(index, encoding="utf-8")
+        (out / "llms-full.txt").write_text(full, encoding="utf-8")
         missing = fill((HERE / "404.html").read_text(encoding="utf-8"), {"site": SITE_URL})
         (out / "404.html").write_text(missing, encoding="utf-8")
         urls = "\n".join(f"  <url><loc>{SITE_URL}{'' if page == 'index.html' else page}</loc></url>"

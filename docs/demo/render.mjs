@@ -6,8 +6,10 @@
 // writes docs/demo/graphlore-claude-code.mp4 (1920×1200) and .gif (960×600).
 // `--graph` is the graph.html of the session's own build (docs/demo/session.py
 // says how the session is recorded); three of its views are screenshotted for
-// the video's last scene. `--still SECONDS --out FILE.png` writes one frame,
-// `--frames DIR` keeps the frames.
+// the video's last scene. It also writes two pictures of it: the .png, the
+// frame a player shows before it plays (the first answer), and social.png
+// (1200×630), the last card as the preview of a shared link.
+// `--still SECONDS --out FILE.png` writes one frame, `--frames DIR` keeps them.
 // Needs Playwright's Chromium (as benchmarks/viz_page.mjs does), ffmpeg, and
 // the Inter and JetBrains Mono fonts installed.
 
@@ -95,6 +97,22 @@ try {
     const gif = "fps=12,scale=960:-1:flags=lanczos,split[a][b];" +
       "[a]palettegen=max_colors=160:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle";
     execFileSync("ffmpeg", [...input, "-filter_complex", gif, join(out, `${name}.gif`)], { stdio: "inherit" });
+    if (!kept) rmSync(frames, { recursive: true, force: true });
+
+    const moments = await page.evaluate(() => window.MOMENTS);
+    const small = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await small.addInitScript(([s, v]) => { window.SESSION = s; window.SHOTS = v; }, [session, shots]);
+    await small.goto(pathToFileURL(join(here, "player.html")).href);
+    await small.evaluate(async () => { await document.fonts.ready; });
+    await small.evaluate(t => window.seek(t), moments.poster);
+    await small.screenshot({ path: join(out, `${name}.png`) });
+    // the card, cut to 1.9:1 around its middle and drawn 1200 wide
+    await small.evaluate(t => window.seek(t), moments.card);
+    const card = join(frames, "card.png");
+    mkdirSync(frames, { recursive: true });
+    await small.screenshot({ path: card, clip: { x: 0, y: 49, width: 1280, height: 672 } });
+    execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-i", card, "-vf", "scale=1200:630:flags=lanczos",
+      join(out, "social.png")], { stdio: "inherit" });
     if (!kept) rmSync(frames, { recursive: true, force: true });
     console.log(`${duration.toFixed(1)}s, ${count} frames: ${join(out, name)}.mp4 and .gif`);
   }
