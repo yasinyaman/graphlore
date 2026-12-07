@@ -17,6 +17,9 @@ env/
 coverage.xml
 htmlcov/
 
+# website/build.py's output (the site .github/workflows/pages.yml publishes)
+_site/
+
 # Graphify output
 graphlore-out/
 graphify-out/

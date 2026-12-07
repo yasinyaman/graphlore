@@ -353,6 +353,9 @@ own. The old `GRAPHIFY_*` environment variables are no longer read.
 
 ## Documentation
 
+These pages are also a website, with the sample application's graph to look at:
+[yasinyaman.github.io/graphlore](https://yasinyaman.github.io/graphlore/).
+
 - [Sample application](https://github.com/yasinyaman/graphlore/blob/master/examples/storefront/README.md): a shop in three languages and a [tour](https://github.com/yasinyaman/graphlore/blob/master/examples/storefront/TOUR.md) of what graphlore answers about it
 - [Tool reference](https://github.com/yasinyaman/graphlore/blob/master/docs/tools.md): all 33 tools, resources, prompts, what a result carries
 - [MCP clients](https://github.com/yasinyaman/graphlore/blob/master/docs/clients.md): setting up Codex, Gemini CLI, Cursor, Copilot, Kimi, Zed, Windsurf, Cline and Claude, and what each one shows the model

@@ -46,11 +46,12 @@ graphlore/
 ├── tests/                  # pytest suite (in-process MCP client + unit tests)
 ├── benchmarks/             # multilang benchmark, polyglot audit + committed results JSON
 ├── docs/                   # tool reference, concepts, configuration, benchmark reports
+├── website/                # build.py: README.md and docs/ rendered as the site on GitHub Pages
 ├── .claude-plugin/         # Claude Code plugin + marketplace manifests (Codex and Copilot read the marketplace)
 ├── .gemini-extension/      # GRAPHLORE.md, the Gemini CLI extension's context file
 ├── skills/                 # graphlore-explore skill, shipped by every plugin
 ├── .claude/skills/         # a link to skills/graphlore-explore, for this repository's sessions
-├── .github/workflows/      # CI: ruff + mypy + pytest on py 3.11–3.12, the engine job; PyPI publish on release
+├── .github/workflows/      # CI: ruff + mypy + pytest on py 3.11–3.12, the engine job; PyPI publish on release; the site on Pages
 ├── server.json             # MCP Registry manifest (see "Releasing")
 ├── plugin.json             # Agent Plugins 1.0 manifest (Codex, Copilot CLI)
 ├── mcp.json                # the Agent Plugins plugin's MCP server

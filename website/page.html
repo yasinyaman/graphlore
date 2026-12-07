@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>{{title}} · graphlore</title>
+<meta name="description" content="{{description}}">
+<link rel="canonical" href="{{canonical}}">
+<meta property="og:type" content="article">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
+<meta property="og:url" content="{{canonical}}">
+<link rel="icon" href="{{root}}assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="{{root}}assets/site.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap shell-wide">
+    <a class="brand" href="{{root}}"><img src="{{root}}assets/favicon.svg" alt="">graphlore</a>
+    <nav aria-label="Site">
+      <a href="{{root}}#demo">Demo</a>
+      <a href="{{root}}#quick-start">Install</a>
+      <a href="{{root}}docs/tools.html" aria-current="true">Docs</a>
+      <a href="{{root}}docs/storefront-tour.html">Tour</a>
+      <a href="https://github.com/yasinyaman/graphlore">GitHub</a>
+    </nav>
+  </div>
+</header>
+<div class="shell">
+  <nav class="side" aria-label="Documentation">
+{{nav}}
+  </nav>
+  <main class="doc">
+    <details class="menu">
+      <summary>Documentation</summary>
+{{nav}}
+    </details>
+    <article class="prose">
+{{content}}
+    </article>
+    <p class="source">This page is <a href="{{source}}"><code>{{source_name}}</code></a> of the repository, as it is at its default branch.</p>
+  </main>
+  <aside class="toc" aria-label="On this page">
+{{toc}}
+  </aside>
+</div>
+<script src="{{root}}assets/site.js"></script>
+</body>
+</html>

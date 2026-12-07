@@ -1,12 +1,17 @@
-name: Viewer on Pages
+name: Site on Pages
 
-# Publishes graphlore's graph viewer (src/graphlore/viewer.html) to GitHub Pages:
-# viewer/ is the bare page, which opens any graph.json the visitor picks, and
-# viewer/demo.html the graph.html of the sample application
-# (examples/storefront), built here by graphlore_build: the native engine's
-# graph of it, with what the analysis tools find in it. The page reads the file
-# in the browser and its Content Security Policy forbids every request, so
-# nothing a visitor opens leaves their machine.
+# Publishes graphlore's website to GitHub Pages: website/build.py renders
+# README.md as the landing page and the docs/ pages (with the sample
+# application's tour) as the documentation, and puts the graph viewer
+# (src/graphlore/viewer.html) beside them: viewer/ is the bare page, which opens
+# any graph.json the visitor picks, and viewer/demo.html the graph.html of the
+# sample application (examples/storefront), built here by graphlore_build: the
+# native engine's graph of it, with what the analysis tools find in it. The
+# viewer reads the file in the browser and its Content Security Policy forbids
+# every request, so nothing a visitor opens leaves their machine; the site's own
+# pages ask nothing of any other host either.
+# The build fails on a link or an anchor between the pages that leads nowhere,
+# and on a docs/ page the site's navigation does not list.
 # The engine is the one `pip install` brings from PyPI, so pyproject.toml is a
 # path too: a release, or a raised graphlore-engine pin, publishes the demo
 # again. (No `release` trigger: a tag is a ref the github-pages environment
@@ -16,6 +21,9 @@ on:
   push:
     branches: [master]
     paths:
+      - "website/**"
+      - "README.md"
+      - "docs/**"
       - "src/graphlore/viewer.html"
       - "src/graphlore/viz.py"
       - "examples/storefront/**"
@@ -41,36 +49,20 @@ jobs:
       - name: Build the site
         run: |
           python -m pip install --upgrade pip
-          pip install -e .
-          python - <<'EOF'
-          import os, pathlib, shutil, sys
-          project = pathlib.Path("examples/storefront").resolve()
-          os.environ["GRAPHLORE_PROJECT_DIR"] = str(project)
-          from graphlore import server, viz
-          site = pathlib.Path("site/viewer")
-          site.mkdir(parents=True)
-          shutil.copy(viz.TEMPLATE, site / "index.html")
-          # Built in place, so the page links each node to its lines on GitHub.
-          print(server.graphlore_build(path="."))
-          page = project / "graphlore-out" / "graph.html"
-          if not page.is_file():
-              sys.exit("the build wrote no graph.html")
-          shutil.copy(page, site / "demo.html")
-          pathlib.Path("site/index.html").write_text(
-              '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=viewer/">'
-              '<title>graphlore</title><a href="viewer/">graphlore graph viewer</a>\n')
-          EOF
-          ls -lR site
+          pip install -e . markdown-it-py
+          # The demo is built in place, so its page links each node to its lines on GitHub.
+          python website/build.py --out _site --demo
+          find _site -type f | sort
       - uses: actions/upload-pages-artifact@v4
         with:
-          path: site
+          path: _site
 
   deploy:
     needs: build
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}viewer/
+      url: ${{ steps.deployment.outputs.page_url }}
     permissions:
       pages: write
       id-token: write

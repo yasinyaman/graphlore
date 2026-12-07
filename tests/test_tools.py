@@ -12631,3 +12631,68 @@ def test_scip_matches_a_symbol_by_its_descriptors():
     assert idx.def_of("scip-python python x 1.0 `a`/run().") is None
     assert idx.def_of("scip-python python click 8.5.0 `click.utils`/missing().") is None
     assert scip.descriptor("local 3") == ""
+
+
+def test_the_website_builds_from_the_readme_and_the_docs(tmp_path):
+    """website/build.py renders README.md and docs/ as the site GitHub Pages
+    serves: every link and anchor between its pages leads somewhere, the
+    landing page names the `lean` tools and the README's own install commands,
+    and no page needs what its Content Security Policy refuses."""
+    import html
+    import importlib.util
+    import re
+    from pathlib import Path
+
+    import pytest
+
+    pytest.importorskip("markdown_it")
+    root = Path(__file__).resolve().parent.parent
+    spec = importlib.util.spec_from_file_location("website_build", root / "website" / "build.py")
+    build = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build)
+
+    assert build.build(tmp_path) == []
+    pages = sorted(p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*.html"))
+    assert set(build.PAGE_OF.values()) | {"404.html"} == set(pages)
+    # every page of docs/ is a page of the site
+    for doc in (root / "docs").glob("*.md"):
+        assert f"docs/{doc.stem}.html" in pages, doc.name
+
+    landing = (tmp_path / "index.html").read_text(encoding="utf-8")
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    for tool in server.LEAN_TOOLS:
+        assert tool in landing, tool
+    commands = re.findall(r'<dd class="cmd"><code>(.*?)</code>', landing)
+    assert len(commands) >= 5
+    for command in commands:
+        # the template's install commands are the README's, word for word
+        assert html.unescape(command) in readme, command
+    faq = json.loads(re.search(
+        r'<script type="application/ld\+json">(.*?)</script>', landing, re.S).group(1))
+    asked = [q["name"] for q in faq["mainEntity"]]
+    # the questions search engines are told of are the ones the page shows
+    assert len(asked) >= 5 and len(asked) == landing.count('<div class="qa"')
+    assert all(q["acceptedAnswer"]["text"].strip() for q in faq["mainEntity"])
+
+    for page in pages:
+        text = (tmp_path / page).read_text(encoding="utf-8")
+        assert not re.search(r"\{\{\w+\}\}", text), page
+        # style-src 'self' and script-src 'self': no inline style, no inline code
+        assert not re.search(r"<[^>]+\sstyle=", text), page
+        assert "<style" not in text, page
+        for script in re.findall(r"<script\b([^>]*)>", text):
+            assert "src=" in script or "application/ld+json" in script, page
+        # nothing is loaded from another host
+        loaded = re.findall(r'<(?:script|img|iframe)\b[^>]*?\ssrc="([^"]+)"', text)
+        loaded += re.findall(r'<link rel="(?:icon|stylesheet)" href="([^"]+)"', text)
+        assert loaded, page
+        for url in loaded:
+            assert url.startswith((build.SITE_URL, "data:")) or not re.match(r"[a-z]+:|//", url), (
+                page, url)
+
+    # a link that leads nowhere is a problem the build reports (and exits 1 on)
+    site = build.Site()
+    before = len(site.problems)
+    site.link("docs/no-such-page.md", "README.md")
+    site.link("docs/tools.md#no-such-heading", "README.md")
+    assert len(site.problems) == before + 2
