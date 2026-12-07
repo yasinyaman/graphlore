@@ -11234,6 +11234,35 @@ def test_a_plugin_started_server_without_roots_waits_for_graphlore_project(
     assert server.config.project_pending is True
 
 
+def test_agents_md_fits_what_codex_reads():
+    """AGENTS.md is the guide every coding agent reads here, and Codex stops at
+    32 KiB (`project_doc_max_bytes`): what comes after was never read. Its long
+    form is docs/internals.md, section by section under the same headings, and
+    the engine's per-language resolution rules are docs/engine-rules.md; new
+    detail is written there."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    guide = (root / "AGENTS.md").read_bytes()
+    assert len(guide) < 32 * 1024, (
+        f"AGENTS.md is {len(guide)} bytes: move detail to docs/internals.md")
+    text = guide.decode("utf-8")
+
+    def sections(markdown):
+        return [line[3:] for line in markdown.splitlines() if line.startswith("## ")]
+
+    assert sections(text) == [
+        "What this is", "Commands", "Architecture", "Conventions that span files",
+        "When adding or changing a tool", "Documentation layout", "MCP Registry entry",
+        "Plugins", "The native engine (`engine/`)",
+        "Reading a language's rules: the sweep", "Tests"]
+    for doc in ("docs/internals.md", "docs/engine-rules.md"):
+        assert f"`{doc}`" in text and (root / doc).is_file()
+    internals = (root / "docs" / "internals.md").read_text(encoding="utf-8")
+    assert sections(internals) == sections(text)
+    assert "(engine-rules.md)" in internals
+
+
 def test_plugin_manifests_stay_in_sync():
     from pathlib import Path
 
@@ -12814,6 +12843,28 @@ def test_the_website_builds_from_the_readme_and_the_docs(tmp_path):
         for url in loaded:
             assert url.startswith((build.SITE_URL, "data:")) or not re.match(r"[a-z]+:|//", url), (
                 page, url)
+
+    # served at another address (an account's custom domain), the pages name
+    # that one, and the 404 page, served at any depth, links from the host's root
+    assert f'<link rel="canonical" href="{build.SITE_URL}docs/tools.html">' in (
+        tmp_path / "docs" / "tools.html").read_text(encoding="utf-8")
+    elsewhere = tmp_path / "elsewhere"
+    assert build.build(elsewhere, "http://example.test/lore") == []
+    assert '<link rel="canonical" href="http://example.test/lore/docs/tools.html">' in (
+        elsewhere / "docs" / "tools.html").read_text(encoding="utf-8")
+    assert "<loc>http://example.test/lore/viewer/demo.html</loc>" in (
+        elsewhere / "sitemap.xml").read_text(encoding="utf-8")
+    assert 'href="/lore/assets/site.css"' in (elsewhere / "404.html").read_text(encoding="utf-8")
+    # and so do the picture of a shared link, the structured data and llms.txt
+    landing = (elsewhere / "index.html").read_text(encoding="utf-8")
+    assert '<meta property="og:image" content="http://example.test/lore/assets/social.png">' in (
+        landing)
+    assert '"contentUrl": "http://example.test/lore/assets/graphlore-claude-code.mp4"' in landing
+    assert build.SITE_URL not in (elsewhere / "llms.txt").read_text(encoding="utf-8")
+    assert "Page: http://example.test/lore/docs/tools.html" in (
+        elsewhere / "llms-full.txt").read_text(encoding="utf-8")
+    missing = (tmp_path / "404.html").read_text(encoding="utf-8")
+    assert 'href="/graphlore/docs/tools.html"' in missing
 
     # a link that leads nowhere is a problem the build reports (and exits 1 on)
     site = build.Site()

@@ -21,7 +21,10 @@ All notable changes to this project are documented here. The format is based on
   list. The pages load nothing from another host, set no cookie and follow the
   system's light or dark theme. `.github/workflows/pages.yml` publishes it with
   the viewer on a push to master that touches the README, `docs/`, `website/`,
-  the viewer or the sample application.
+  the viewer or the sample application. GitHub redirects that address to the
+  account's custom domain when it has one; the pages' canonical links, the
+  picture and data a shared link or a search engine reads, `llms.txt` and the
+  sitemap name the address the site is served at.
 
 - **A one-minute video at the top of the README**: Claude Code with the plugin
   on the sample application, as the replay of a recorded session. Three
@@ -51,6 +54,19 @@ All notable changes to this project are documented here. The format is based on
   the repository's `docs/` folder. Its keywords name the clients it plugs into
   (Codex, Cursor, Gemini CLI, GitHub Copilot) and what it is searched for
   (call graph, dependency graph, code review).
+
+- **`AGENTS.md` is under 32 KiB** (it was about 200 KB), so that every agent
+  reads all of it: Codex stops at 32 KiB and never saw the sections after
+  "Architecture". It keeps its eleven sections, each rule in short, and
+  `test_agents_md_fits_what_codex_reads` holds the size. Nothing was removed:
+  the native engine's resolution rules, language by language and version by
+  version, are in the new `docs/engine-rules.md` with their text unchanged and
+  an index by language, and the long form of every section (each module,
+  convention, command and engine part) is in the new `docs/internals.md`.
+  A new rule is written there, not in `AGENTS.md`. Both are pages of the
+  website (left out of `llms-full.txt`, listed as optional in `llms.txt`), and
+  the site's build takes an anchor a page writes itself (`<a id="s6"></a>`)
+  as a link target, as it takes a heading's.
 
 ### Fixed
 - **`graphlore_locate` no longer hangs on an embedding model that never

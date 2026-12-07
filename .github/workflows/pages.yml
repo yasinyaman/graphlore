@@ -41,17 +41,27 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Build the site
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           python -m pip install --upgrade pip
           pip install -e . markdown-it-py
+          # Where GitHub serves the site (the account's custom domain when it has
+          # one): the pages' canonical addresses and the sitemap. Without an
+          # answer the build keeps the github.io address, which redirects there.
+          url=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .html_url 2>/dev/null || true)
+          echo "site address: ${url:-not given, the default}"
           # The demo is built in place, so its page links each node to its lines on GitHub.
-          python website/build.py --out _site --demo
+          python website/build.py --out _site --demo --url "$url"
           find _site -type f | sort
       - uses: actions/upload-pages-artifact@v4
         with:
