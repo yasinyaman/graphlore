@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-07
+
 ### Added
 - **A website: [yasinyaman.github.io/graphlore](https://yasinyaman.github.io/graphlore/).**
   The landing page is the README's own text in a layout (what graphlore is, the
