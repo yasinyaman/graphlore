@@ -17,6 +17,15 @@ builds the graph with its own extractor (Rust and tree-sitter, 14 languages)
 and joins every node to its real `start..end` source span (Python via `ast`,
 other languages via tree-sitter).
 
+[![graphlore in Claude Code: three questions about a sample application, answered from its graph](https://raw.githubusercontent.com/yasinyaman/graphlore/master/docs/demo/graphlore-claude-code.gif)](https://github.com/yasinyaman/graphlore/blob/master/docs/demo/graphlore-claude-code.mp4)
+
+*One minute of Claude Code with the graphlore plugin, on the
+[sample application](https://github.com/yasinyaman/graphlore/blob/master/examples/storefront/README.md):
+the replay of a recorded session. The questions, the tool calls and the answers
+are the session's own; the waits are shortened. Click it for the sharper video;
+[`docs/demo`](https://github.com/yasinyaman/graphlore/tree/master/docs/demo)
+has the transcript it is drawn from.*
+
 - **Find code by what it does.** `graphlore_locate("where are failed requests retried?")`
   returns the enclosing symbol, its neighborhood and similar-but-unconnected
   code in one call: 244 tokens for one question on httpx, against about
