@@ -10312,6 +10312,101 @@ def test_builtin_search_says_why_there_is_no_dense_tier(tmp_path, monkeypatch):
     assert server.os.environ.get("HF_HUB_OFFLINE") == "1"
 
 
+def test_locate_answers_lexically_while_the_model_load_hangs(tmp_path, monkeypatch):
+    import importlib.util
+    import threading
+    import time
+
+    from graphlore import embed
+    _search_project(tmp_path)
+    spec = "minishlab/potion-code-16M-v2"
+    monkeypatch.setenv("GRAPHLORE_EMBED_MODEL", spec)
+    monkeypatch.setenv("GRAPHLORE_EMBED_LOAD_TIMEOUT", "1")
+    release = threading.Event()
+    loads = []
+
+    def stalled(spec):  # a download that answers nothing and raises nothing
+        loads.append(spec)
+        release.wait(60)
+        return _FakeModel(), ""
+
+    monkeypatch.setattr(embed, "_load_model_uncached", stalled)
+    _builtin(tmp_path, monkeypatch)
+    try:
+        start = time.monotonic()
+        data = json.loads(server.graphlore_locate("apply_discount", as_json=True))
+        first = time.monotonic() - start
+        assert 0.9 <= first < 30  # it waited for the limit, not for the load
+        assert data["seed"]["node"] == ".apply_discount()"
+        backend = data["backend"]
+        assert backend["mode"] == "bm25" and backend["tiers"] == ["bm25"]
+        why = backend["dense_unavailable"]
+        assert spec in why and "still loading" in why
+        assert "GRAPHLORE_EMBED_LOAD_TIMEOUT is 1 s" in why and embed.MODEL_PREFETCH_NOTE in why
+        assert "HF_HUB_DISABLE_XET=1" in why
+
+        # the load is still stuck: the next calls do not wait for it again,
+        # and no second load is started
+        start = time.monotonic()
+        text = server.graphlore_locate("retry_with_backoff")
+        again = json.loads(server.graphlore_duplication_scan(as_json=True))
+        assert time.monotonic() - start < 0.9
+        assert "retry_request" in text
+        assert "Search: built-in, BM25 only — no dense tier: embedding model" in text
+        assert "still loading" in text
+        assert "still loading" in again["backend"]["dense_unavailable"]
+        assert loads == [spec] and not release.is_set()
+    finally:
+        release.set()
+    # the load went on in the background: once it ends, its result is the answer
+    load = embed._LOADS.get((spec, False))
+    assert load is None or load.done.wait(30)
+    model, why = embed._load_model(spec)
+    assert isinstance(model, _FakeModel) and why == "" and loads == [spec]
+    assert not embed._LOADS
+    if importlib.util.find_spec("numpy") is not None:  # CI installs no [embed] extra
+        data = json.loads(server.graphlore_locate("apply_discount", as_json=True))
+        assert data["backend"]["mode"] == "hybrid" and data["backend"]["model"] == spec
+        assert "dense_unavailable" not in data["backend"]
+
+
+def test_the_model_load_time_limit_is_a_setting_and_a_failure_is_kept(monkeypatch):
+    import threading
+
+    from graphlore import embed
+    for raw, want in (("", 20.0), ("abc", 20.0), ("-3", 20.0), ("nan", 20.0), ("0", 0.0),
+                      ("2.5", 2.5), ("inf", threading.TIMEOUT_MAX)):
+        monkeypatch.setenv("GRAPHLORE_EMBED_LOAD_TIMEOUT", raw)
+        assert embed.load_timeout() == want
+    monkeypatch.delenv("GRAPHLORE_EMBED_LOAD_TIMEOUT")
+    assert embed.load_timeout() == embed.LOAD_TIMEOUT == 20.0
+
+    # a load that raises what nobody expected is a reason, cached like any other
+    calls = []
+
+    def broken(spec):
+        calls.append(spec)
+        raise RuntimeError("numpy is broken")
+
+    monkeypatch.setattr(embed, "_load_model_uncached", broken)
+    model, why = embed._load_model("some/model")
+    assert model is None and "RuntimeError: numpy is broken" in why
+    assert not isinstance(why, embed.Loading)
+    assert embed._load_model("some/model") == (None, why) and calls == ["some/model"]
+
+    # no waiting at all: the answer is "loading" at once, and the model later
+    monkeypatch.setenv("GRAPHLORE_EMBED_LOAD_TIMEOUT", "0")
+    release = threading.Event()
+    monkeypatch.setattr(embed, "_load_model_uncached",
+                        lambda spec: (release.wait(60), ("model", ""))[1])
+    model, why = embed._load_model("other/model")
+    assert model is None and isinstance(why, embed.Loading)
+    load = embed._LOADS[("other/model", False)]
+    release.set()
+    assert load.done.wait(30)
+    assert embed._load_model("other/model") == ("model", "")
+
+
 def test_locate_on_the_builtin_index(tmp_path, monkeypatch):
     _search_project(tmp_path)
     _builtin(tmp_path, monkeypatch)
