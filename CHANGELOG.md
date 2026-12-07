@@ -6,6 +6,79 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+What a real-world run found: every tool on a Python service of 158 files, each
+answer checked against the source. The engine changes are native engine
+0.5.84; graphlore keeps reading 0.5.83 until that one is published.
+
+### Added
+- **`graphlore_routes` reads Starlette's route table.** `Route("/v1/search",
+  search, methods=["POST"])` in a file that imports `starlette` is a route to
+  its endpoint, under the prefix of each `Mount("/api", routes=[…])` it is
+  written in. With no `methods` a function answers `GET` and an endpoint class
+  `ANY`, as Starlette's own `Route` decides; a path that is not a string
+  literal is no route. A service whose nine routes are such a table had none
+  listed. The source reader (`routes.py`) and the engine's (`http/python.rs`)
+  hold the same rule.
+- **`graphlore_freshness` reports `in_graph_changes`**: the uncommitted files
+  the graph was built from and that are unchanged since (see Fixed).
+
+### Fixed
+- **Freshness is read against what the build read, not against HEAD alone.**
+  The engine builds from the working tree, and the graph recorded only its
+  commit: right after `graphlore_build(update=True)` on an edited file the
+  graph was reported stale, and after the edit was put back (`git checkout --
+  file`) it was reported fresh while it still held the removed function.
+  `graphlore_build` now writes `graphlore-out/build_state.json`: each file
+  that was modified, staged or untracked when it ran, with a hash of its
+  content. A pending file that is as the build read it is in the graph
+  (`in_graph_changes`, `fresh`); one changed again is a structural change; one
+  put back to the commit makes the graph stale with a reason that says so, and
+  `build_drift` / `file_changed_since_build` follow the same reading. A graph
+  written by anything else is read against its commit, as before. The files of
+  an untracked directory are now listed one by one.
+- **A qualified name means the definition in that scope.** `Retriever.pick`
+  resolved to a script's top-level `pick()` (a definition of the same last
+  name, listed first), and `ScoreCache._key`, which does not exist, silently
+  to `EmbeddingCache._key`. Every tool that takes a node name now keeps, for a
+  dotted name, only the nodes written in that scope (`Retriever.pick`,
+  `retriever.Retriever.pick`, `app.retriever.Retriever.pick`). When that scope
+  has no such name, the nodes of the last name alone are used and the reply
+  always says so: `matched.by: "unqualified"`, "No '_key' is defined in
+  'ScoreCache'; matched 1 by the name '_key' alone, using …".
+- **A `scope` never leaves out the node asked about.** `graphlore_neighbors`,
+  `graphlore_impact`, `graphlore_subgraph`, `graphlore_tests_for` and
+  `graphlore_path` with a scope that excludes the file of the node itself
+  (`scope="!src/app/retriever.py"` on a class of that file) answered with no
+  edge at all. The scope now says which neighbours to show; the node, and for
+  the walks of several hops what it contains, stay.
+- **`graphlore_unreferenced` read a comment as a class's bases.** `class Far:
+  # far from the others` gave the note "method of a subclass of far" on every
+  method. The header is read up to its comment.
+- **Python calls that had no edge** (native engine 0.5.84; 8 conformance
+  cases, 3174 of 3583 hold). A field or local assigned `cache or Cache()` or
+  `a if c else make()` has the type of the branch that has one, so
+  `self.cache.get_many()` is a call of `Cache.get_many` (INFERRED, as every
+  type the engine works out from two branches). A result annotated `-> Any`
+  is whatever the body returns. A bound method passed as an argument
+  (`to_thread(retriever.search, q)`, `runner.invoke(pkg.main)`) is an
+  `indirect_call`, as a bare function name is; a `@property` read as an
+  argument stays a reference. `check = None` followed by a `def check(…)`
+  under an `if` no longer hides the function. On httpx: 122 edges more and 11
+  references that became indirect calls; on click 54 more; the FastAPI
+  template's graph is unchanged.
+- **Reads and writes guessed onto a class that only shares attribute names**
+  (native engine 0.5.84). `e = build_parser().parse_args()` is an
+  `argparse.Namespace`: `e.cache_dir` was read as the field `cache_dir` of a
+  project dataclass that has the same names, which then coupled the command
+  line to that class (`couples_with`, a surprising link). A value that comes
+  out of a call whose written result is a library type is the library's, and
+  gets no structural guess.
+- **`log.open("w")` recorded a file named `w`** (native engine 0.5.84). The
+  builtin `open(path)` was matched by its last name, so the mode of
+  `Path.open` became a shared file resource between unrelated functions. In
+  Python the builtin is the call written with no receiver. On click, six such
+  reads are gone.
+
 ## [0.10.1] - 2026-12-07
 
 ### Added

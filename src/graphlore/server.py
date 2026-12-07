@@ -99,6 +99,7 @@ Usage:
 from __future__ import annotations
 
 import functools
+import hashlib
 import importlib.util
 import inspect
 import json
@@ -875,6 +876,182 @@ def _age_at(built_at: str, cwd: Path | None = None) -> str | None:
     return "built at a divergent commit"
 
 
+# What a build read that HEAD does not hold: `<out dir>/build_state.json`, written
+# by graphlore_build. The engine builds from the working tree, so the commit a
+# graph records says nothing of the files that were modified or untracked then;
+# this file names them with the content each had, and freshness and drift read
+# the graph against that instead of against HEAD alone.
+_BUILD_STATE_FILE = "build_state.json"
+# Past this many pending files a build records nothing (hashing them would cost
+# more than the answer is worth) and freshness reads the graph against HEAD.
+_BUILD_STATE_CAP = 2000
+_BUILD_STATE_MAX_BYTES = 20_000_000
+# What a path that is not there hashes to, and one that cannot be told.
+_GONE, _UNTOLD = "", "?"
+
+
+def _content_stamp(path: Path) -> list[Any]:
+    """``[sha1, size, mtime_ns]`` of the file at ``path``: ``_GONE`` for one that
+    is not there, ``_UNTOLD`` for a directory (a nested repository) or a file too
+    large or unreadable."""
+    try:
+        st = path.stat()
+    except OSError:
+        return [_GONE, 0, 0]
+    if not path.is_file() or st.st_size > _BUILD_STATE_MAX_BYTES:
+        return [_UNTOLD, st.st_size, st.st_mtime_ns]
+    try:
+        digest = hashlib.sha1(path.read_bytes(), usedforsecurity=False).hexdigest()
+    except OSError:
+        return [_UNTOLD, st.st_size, st.st_mtime_ns]
+    return [digest, st.st_size, st.st_mtime_ns]
+
+
+def _same_as_built(path: Path, stamp: Any) -> bool:
+    """Whether the file at ``path`` still holds what a build recorded as ``stamp``.
+    Size and modification time first, so the usual case reads no file."""
+    if not (isinstance(stamp, list) and len(stamp) == 3) or stamp[0] == _UNTOLD:
+        return False
+    try:
+        st = path.stat()
+    except OSError:
+        return stamp[0] == _GONE
+    if stamp[0] == _GONE or st.st_size != stamp[1]:
+        return False
+    if st.st_mtime_ns == stamp[2]:
+        return True
+    return bool(_content_stamp(path)[0] == stamp[0])
+
+
+def _status_changes(cwd: Path, lead: str) -> tuple[list[str], list[str]] | None:
+    """(changed, removed) of the repository at ``cwd``: every file `git status`
+    lists as modified, staged or untracked, and the old path of each deletion or
+    rename, led by ``lead`` (a workspace repository's ``svc-a/``). None when git
+    cannot say."""
+    # `-z`: NUL-separated with paths printed verbatim. Default porcelain C-quotes
+    # paths containing spaces or non-ASCII bytes (e.g. `"my file.py"`), which would
+    # leave the literal quotes in the path and break the `git show ref:path` AST
+    # diff (every such file would look structurally changed).
+    # `--untracked-files=all`: each file of a new directory, not the directory,
+    # which has no extension to judge and no content to compare.
+    status = _git(["status", "--porcelain", "-z", "--untracked-files=all"], cwd)
+    if status is None:
+        return None
+
+    # Porcelain paths are REPO-ROOT-relative; the project may be a subdirectory of
+    # the repo, so re-anchor them (dropping changes outside the project) before
+    # any working-tree read or node-path comparison.
+    prefix = ""
+    top = _git(["rev-parse", "--show-toplevel"], cwd)
+    if top:
+        try:
+            rel_root = cwd.resolve().relative_to(Path(top).resolve())
+            prefix = "" if str(rel_root) == "." else rel_root.as_posix() + "/"
+        except (ValueError, OSError):
+            prefix = ""
+
+    def _reanchor(p: str) -> str | None:
+        if not prefix:
+            return lead + p
+        return lead + p[len(prefix):] if p.startswith(prefix) else None
+
+    changed_files: list[str] = []
+    removed: list[str] = []  # deleted/renamed -> old nodes linger under incremental update
+    fields = iter(status.split("\0"))
+    for entry in fields:
+        if not entry:
+            continue  # trailing empty field after the final NUL separator
+        code = entry[:2]
+        raw_path = entry[3:]  # "XY <path>"; verbatim, no unquoting needed
+        raw_old = raw_path
+        # `-z` emits a rename/copy as two fields — new path, then original path —
+        # not the `old -> new` of default porcelain. Consume the paired field.
+        if "R" in code or "C" in code:
+            raw_old = next(fields, raw_path)
+        path = _reanchor(raw_path)
+        if path is None:
+            continue  # changed outside the project
+        old = _reanchor(raw_old)
+        if _in_out_dir(path):
+            continue
+        changed_files.append(path)
+        if ("D" in code or "R" in code) and old is not None:
+            removed.append(old)
+    return changed_files, removed
+
+
+def _pending_state(target: Path) -> dict[str, Any] | None:
+    """What a build of ``target`` is about to read that HEAD does not hold: per
+    repository its HEAD, and per pending file the content it has now. None when
+    that cannot be told or is too much to record (``_BUILD_STATE_CAP``)."""
+    commits: dict[str, str] = {}
+    files: dict[str, list[Any]] = {}
+    for repo in config.workspace_repos(target) or [""]:
+        cwd = target / repo if repo else target
+        head = _git(["rev-parse", "HEAD"], cwd)
+        if head is None:
+            continue
+        found = _status_changes(cwd, f"{repo}/" if repo else "")
+        if found is None or len(files) + len(found[0]) + len(found[1]) > _BUILD_STATE_CAP:
+            return None
+        commits[repo] = head
+        for f in (*found[0], *found[1]):
+            files[f] = _content_stamp(target / f)
+    return {"version": 1, "commits": commits, "files": files} if commits else None
+
+
+def _write_build_state(target: Path, state: dict[str, Any] | None) -> None:
+    """Record ``state`` beside the graph just built, or remove the record of the
+    build before when there is nothing to say of this one."""
+    path = config.out_dir(target) / _BUILD_STATE_FILE
+    try:
+        if state is None:
+            path.unlink(missing_ok=True)
+            return
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+    except OSError:
+        pass  # no record: freshness reads the graph against HEAD, as before
+
+
+def _keep_build_state(out: Path) -> None:
+    """After graph.json was written again from itself (communities detected anew,
+    phantom nodes pruned): the record of what it was built from still holds."""
+    try:
+        os.utime(out / _BUILD_STATE_FILE)
+    except OSError:
+        pass
+
+
+def _built_files(repo: str, built_at: str | None) -> dict[str, list[Any]] | None:
+    """The pending files the graph of the active project was built from in
+    ``repo`` ("" for a project that is one repository), each with its content
+    stamp; {} when the tree was clean. None when no record says: none was
+    written, it is of another build (graph.json is newer, or names another
+    commit), or it cannot be read."""
+    if not built_at:
+        return None
+    path = _out_dir() / _BUILD_STATE_FILE
+    try:
+        if path.stat().st_mtime_ns < _graph_path().stat().st_mtime_ns:
+            return None
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    commits = data.get("commits") if isinstance(data, dict) else None
+    files = data.get("files") if isinstance(data, dict) else None
+    if not isinstance(commits, dict) or not isinstance(files, dict):
+        return None
+    commit = commits.get(repo)
+    if not isinstance(commit, str) or not commit:
+        return None
+    if not (commit.startswith(built_at) or built_at.startswith(commit)):
+        return None
+    lead = f"{repo}/" if repo else ""
+    return {str(f): v for f, v in files.items() if str(f).startswith(lead)}
+
+
 def _graph_age() -> str | None:
     """Lightweight 'how stale is the graph' note for embedding in frequent tool
     outputs, so staleness is visible even without a separate graphlore_freshness
@@ -923,11 +1100,21 @@ def _drift_at(built_at: str, repo: str = "") -> _Drift:
         return _Drift(False, lead + reason, built_at, frozenset())
     untracked = _git(["ls-files", "--others", "--exclude-standard", "-z"], cwd) or ""
     pre = f"{repo}/" if repo else ""
-    changed = frozenset(
+    changed = {
         pre + p for p in (*diff.split("\0"), *untracked.split("\0"))
         if p and not _in_out_dir(pre + p)
-    )
-    return _Drift(True, "", built_at, changed)
+    }
+    built = _built_files(repo, built_at)
+    if built:
+        # The build read the working tree: a file pending then and unchanged since
+        # is what the graph holds, and one that went back to the commit is not.
+        root = config.PROJECT_DIR
+        for f, stamp in built.items():
+            if _same_as_built(root / f, stamp):
+                changed.discard(f)
+            else:
+                changed.add(f)
+    return _Drift(True, "", built_at, frozenset(changed))
 
 
 def _build_drift() -> _Drift:
@@ -936,8 +1123,11 @@ def _build_drift() -> _Drift:
     two per repository, each against the commit that repository was built at;
     ``commit`` then names them (``svc-a@1a2b3c4d``).
 
-    The engine builds from the working tree, so a file already dirty at build time
-    reads as changed — the safe direction for a "check before you trust it" flag.
+    The engine builds from the working tree: with the record graphlore_build
+    writes (``_built_files``), a file pending at build time and unchanged since
+    reads as unchanged, and one that went back to the commit as changed. Without
+    it a file already dirty at build time reads as changed — the safe direction
+    for a "check before you trust it" flag.
     """
     g = _load_graph()
     built_at = g.get("built_at_commit") if isinstance(g, dict) else None
@@ -1291,6 +1481,19 @@ class _DisplayLabels:
             return base
         return self._fqn(nid, base) or base
 
+    def scoped(self, nid: str) -> str:
+        """The name of ``nid`` with the scopes it is written in, dotted and with no
+        call marker (``Retriever.pick``): what the engine recorded (``qualname``),
+        else the span's, else the bare label. Whether its label is shared or not."""
+        n = self._node.get(nid)
+        if n is None:
+            return ""
+        base = self._label[nid]
+        qual = n.get("qualname")
+        if not isinstance(qual, str) or not qual:
+            qual = self._fqn(nid, base) or base
+        return qual.removesuffix("()").replace("::", ".").lstrip(".")
+
     def _fqn(self, nid: str, base: str) -> str | None:
         """Span-recovered qualified name for an ambiguous label, if there is one."""
         if nid in self._fqns:
@@ -1589,15 +1792,32 @@ def _with_note(text: str, view: ScopeView) -> str:
 
 
 def _nav_view(
-    nodes: list[dict], edges: list[dict], scope: str, as_json: bool
+    nodes: list[dict], edges: list[dict], scope: str, as_json: bool,
+    named: tuple[dict, ...] = (), members: bool = True,
 ) -> tuple[ScopeView, Resolved] | str:
     """Edges and scope for a tool that walks out from one node the caller named.
 
     The edges are the graph's plus the calls and imports graphlore resolves from
-    the source (see resolve.py); the scope leaves nothing out unless asked.
+    the source (see resolve.py); the scope leaves nothing out unless asked, and
+    never the ``named`` nodes themselves: a scope says which of their neighbours
+    to show, and one that excludes the node's own file would leave no edge at all.
+    With ``members`` it keeps what they contain as well (a class's methods, a
+    file's definitions), which a walk of several hops starts from.
     """
     resolved = _resolved(nodes, edges)
-    view = _scoped(nodes, resolved.edges, scope, navigation=True)
+    keep: set[str] = set()
+    if named and scope.strip():
+        forward, _reverse = _directed_edge_adjacency(resolved.edges)
+        todo = [_node_id(n) for n in named]
+        while todo:
+            nid = todo.pop()
+            if nid in keep:
+                continue
+            keep.add(nid)
+            if members:
+                todo += [nb for nb, e in forward.get(nid, [])
+                         if _edge_rel(e).strip().lower() in _CONTAINMENT_RELATIONS]
+    view = _scoped(nodes, resolved.edges, scope, navigation=True, keep=frozenset(keep))
     return _err(view, as_json) if isinstance(view, str) else (view, resolved)
 
 
@@ -1619,8 +1839,8 @@ _SYMBOL_KEY = re.compile(r"\.?[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*(?:\(\))?")
 
 class _Picked(NamedTuple):
     """What a name resolved to: the node, the other nodes it could have meant, how
-    it matched (``id``, ``label``, ``name``, ``path``, ``substring``; ``None`` when
-    nothing did) and how many nodes matched in all."""
+    it matched (``id``, ``label``, ``name``, ``path``, ``unqualified``,
+    ``substring``; ``None`` when nothing did) and how many nodes matched in all."""
 
     node: dict | None
     others: list[dict]
@@ -1635,6 +1855,11 @@ def _pick_node(nodes: list[dict], key: str) -> _Picked:
     ``graphlore_locate()``) shared by several nodes resolves to a source
     definition before a doc heading of the same name, and the rest come back so
     the caller can say "matched 3, using this one" instead of picking silently.
+    A qualified key (``Retriever.pick``) means the nodes whose qualified name ends
+    with it, and only those: the function ``pick()`` of another file is not one
+    of them. When no node of that name is in that scope (``ScoreCache._key`` where
+    only ``EmbeddingCache._key`` exists), the nodes of the last name alone are
+    used and always reported (``how == "unqualified"``).
     A key that names no node falls back to a case-insensitive substring match,
     which is always reported (``how == "substring"``): ``Response`` asked for and
     ``ResponseHeaders`` used must not look like an exact hit.
@@ -1662,17 +1887,20 @@ def _pick_node(nodes: list[dict], key: str) -> _Picked:
         how = "path"
     if same:
         ranked = sorted(same, key=lambda n: not _is_code_definition(n))  # stable
-        if "." in dotted.strip(".") and len(ranked) > 1:
-            # `Client.send`: of all the `.send()` methods, the one whose qualified
-            # name says Client comes first (`pkg.Client.send` says it too)
-            want = dotted.removesuffix("()")
+        want = dotted.removesuffix("()").strip(".")
+        if "." not in want or how == "path":
+            pass
+        elif any(_node_label(n) == key for n in ranked):
+            ranked.sort(key=lambda n: _node_label(n) != key)  # stable: the label itself
+        else:
+            # `Client.send`: of all the `.send()` methods and `send()` functions,
+            # the ones written in Client (`pkg.Client.send` says it too)
             labels = _display_labels(nodes)
-
-            def other_scope(n: dict) -> bool:
-                shown = labels.get(_node_id(n), "").removesuffix("()").replace("::", ".")
-                return not (shown == want or shown.endswith("." + want))
-
-            ranked.sort(key=other_scope)
+            inside = [n for n in ranked if _in_scope(n, labels.scoped(_node_id(n)), want)]
+            if inside:
+                ranked = inside
+            else:
+                how = "unqualified"
         return _Picked(ranked[0], ranked[1:], how, len(ranked))
     hits, total = _substring_matches(nodes, key)
     if not hits:
@@ -1680,11 +1908,35 @@ def _pick_node(nodes: list[dict], key: str) -> _Picked:
     return _Picked(hits[0], hits[1:], "substring", total)
 
 
+def _in_scope(n: dict, scoped: str, want: str) -> bool:
+    """Whether the dotted name ``want`` names ``n``, whose scoped name is
+    ``scoped``: by its scopes (``Retriever.pick``), or led by its file or its
+    directory as a module or package would be (``retriever.Retriever.pick``,
+    ``chi.NewRouter`` for ``chi/mux.go``)."""
+    if scoped == want or scoped.endswith("." + want):
+        return True
+    rel = _norm_relpath(_node_file(n))
+    if not rel:
+        return False
+    parts = rel.split("/")
+    stem = parts[-1].rsplit(".", 1)[0]
+    dirs = ".".join(parts[:-1])
+    by_file = ".".join(x for x in (dirs, "" if stem in ("__init__", "index", "mod") else stem,
+                                   scoped) if x)
+    by_dir = ".".join(x for x in (dirs, scoped) if x)
+    return any(full == want or full.endswith("." + want) for full in (by_file, by_dir))
+
+
+# Matches that are not what was asked for by name: always reported.
+_LOOSE_MATCHES = frozenset({"substring", "unqualified"})
+
+
 def _matched(key: str, picked: _Picked) -> tuple[dict[str, Any] | None, str]:
     """(payload, text line) saying how ``key`` resolved when that is worth knowing:
-    several nodes matched, or only a substring did. (None, "") otherwise."""
+    several nodes matched, only a substring did, or the name did outside the
+    scope asked for. (None, "") otherwise."""
     start, others = picked.node, picked.others
-    if start is None or (not others and picked.how != "substring"):
+    if start is None or (not others and picked.how not in _LOOSE_MATCHES):
         return None, ""
 
     def site(n: dict) -> str:
@@ -1706,6 +1958,12 @@ def _matched(key: str, picked: _Picked) -> tuple[dict[str, Any] | None, str]:
         text = (
             f"'{key}' is not a node id or name; matched {picked.total} by substring, "
             f"using {_node_label(start)} ({site(start)})." + rest
+        )
+    elif picked.how == "unqualified":
+        scope, _, last = key.replace("::", ".").removesuffix("()").strip(".").rpartition(".")
+        text = (
+            f"No '{last}' is defined in '{scope}'; matched {picked.total} by the name "
+            f"'{last}' alone, using {_node_label(start)} ({site(start)})." + rest
         )
     else:
         text = (
@@ -2521,6 +2779,8 @@ def _build_native(
     target = _build_target(path)
     if not target.is_dir():
         return _err(f"ERROR: not a directory: {target}", False)
+    # taken before the build: a file edited while it runs then reads as changed
+    state = _pending_state(target)
     report = engine.build(
         target, documents=not code_only, commit=_git(["rev-parse", "HEAD"], target),
         timeout=CLI_TIMEOUT, incremental=update,
@@ -2528,6 +2788,7 @@ def _build_native(
     _GRAPH_CACHE.pop(str(_graph_path()), None)
     if isinstance(report, str):
         return _err(report, False)
+    _write_build_state(target, state)
     text = engine.render_report(report, verbose, update=update)
     notes = _build_notes(path)
     written = target / config.OUT_DIR_NAME / "graph.json"
@@ -2553,6 +2814,7 @@ def _cluster_native(path: str, *, note: str, viz_page: bool = True) -> str:
     _GRAPH_CACHE.pop(str(_graph_path()), None)
     if isinstance(report, str):
         return _err(report, False)
+    _keep_build_state(gp.parent)
     text = "native engine: " + engine.render_communities(report)
     if viz_page:
         text += "\n\n" + _write_viz(gp)
@@ -2794,7 +3056,7 @@ def graphlore_path(node_a: str, node_b: str, as_json: bool = False, scope: str =
         return _not_found(nodes, node_a, as_json)
     if picked_b.node is None:
         return _not_found(nodes, node_b, as_json)
-    nav = _nav_view(nodes, edges, scope, as_json)
+    nav = _nav_view(nodes, edges, scope, as_json, (picked_a.node, picked_b.node))
     if isinstance(nav, str):
         return nav
     view, resolved = nav
@@ -4246,7 +4508,7 @@ def graphlore_neighbors(
     n = picked.node
     if n is None:
         return _not_found(nodes, node, as_json)
-    nav = _nav_view(nodes, edges, scope, as_json)
+    nav = _nav_view(nodes, edges, scope, as_json, (n,), members=False)
     if isinstance(nav, str):
         return nav
     view, resolved = nav
@@ -4337,7 +4599,7 @@ def graphlore_subgraph(
     start = picked.node
     if start is None:
         return _not_found(nodes, node, as_json)
-    nav = _nav_view(nodes, edges, scope, as_json)
+    nav = _nav_view(nodes, edges, scope, as_json, (start,))
     if isinstance(nav, str):
         return nav
     view, resolved = nav
@@ -4514,7 +4776,7 @@ def graphlore_impact(
     start = picked.node
     if start is None:
         return _not_found(nodes, node, as_json)
-    nav = _nav_view(nodes, graph_edges, scope, as_json)
+    nav = _nav_view(nodes, graph_edges, scope, as_json, (start,))
     if isinstance(nav, str):
         return nav
     view, resolved = nav
@@ -4838,7 +5100,7 @@ def graphlore_tests_for(
     start = picked.node
     if start is None:
         return _not_found(nodes, node, as_json)
-    nav = _nav_view(nodes, graph_edges, scope, as_json)
+    nav = _nav_view(nodes, graph_edges, scope, as_json, (start,))
     if isinstance(nav, str):
         return nav
     view, resolved = nav
@@ -6071,7 +6333,8 @@ def graphlore_fetch(
             head += "]"
         if it.get("matched"):
             m = it["matched"]
-            how = "by substring" if m["by"] == "substring" else f"{m['count']} nodes"
+            how = {"substring": "by substring", "unqualified": "by its last name alone"}.get(
+                m["by"], f"{m['count']} nodes")
             head += f"  [asked '{it['requested']}': matched {how}; pass an id to pick another]"
         if it.get("cut"):
             c = it["cut"]
@@ -6305,63 +6568,22 @@ _FRESHNESS_LIST_CAP = 50
 
 def _repo_freshness(
     cwd: Path, lead: str, head: str, built_at: str | None, nodes: list[dict],
-    graph_mtime: float,
+    graph_mtime: float, built: dict[str, list[Any]] | None = None,
 ) -> dict[str, Any] | str:
     """graphlore_freshness for one git repository at ``cwd``: its pending changes
     (paths led by ``lead``, a workspace repository's ``svc-a/``), whether the graph
-    is behind its HEAD, and the action that follows. A string when git failed."""
+    is behind its HEAD, and the action that follows. ``built`` is what the build
+    read of the files pending then (``_built_files``), None when unrecorded.
+    A string when git failed."""
     # Modified AND untracked files — `git diff --name-only HEAD` misses new files.
-    # Skip the graph's own output dir so an un-gitignored graphlore-out/ doesn't
-    # mark the graph perpetually stale.
-    # `-z`: NUL-separated with paths printed verbatim. Default porcelain C-quotes
-    # paths containing spaces or non-ASCII bytes (e.g. `"my file.py"`), which would
-    # leave the literal quotes in the path and break the `git show ref:path` AST
-    # diff below (every such file would look structurally changed).
-    status = _git(["status", "--porcelain", "-z"], cwd)
-    if status is None:
+    # The graph's own output dir is skipped, so an un-gitignored graphlore-out/
+    # doesn't mark the graph perpetually stale.
+    found = _status_changes(cwd, lead)
+    if found is None:
         # A failed/timed-out `git status` must NOT read as a clean tree — that
         # would report "fresh" over real pending changes.
         return "git status failed"
-
-    # Porcelain paths are REPO-ROOT-relative; PROJECT_DIR may be a subdirectory of
-    # the repo, so re-anchor them (dropping changes outside the project) before
-    # any working-tree read or node-path comparison.
-    prefix = ""
-    top = _git(["rev-parse", "--show-toplevel"], cwd)
-    if top:
-        try:
-            rel_root = cwd.resolve().relative_to(Path(top).resolve())
-            prefix = "" if str(rel_root) == "." else rel_root.as_posix() + "/"
-        except (ValueError, OSError):
-            prefix = ""
-
-    def _reanchor(p: str) -> str | None:
-        if not prefix:
-            return lead + p
-        return lead + p[len(prefix):] if p.startswith(prefix) else None
-
-    changed_files: list[str] = []
-    removed: list[str] = []  # deleted/renamed -> old nodes linger under incremental update
-    fields = iter(status.split("\0"))
-    for entry in fields:
-        if not entry:
-            continue  # trailing empty field after the final NUL separator
-        code = entry[:2]
-        raw_path = entry[3:]  # "XY <path>"; verbatim, no unquoting needed
-        raw_old = raw_path
-        # `-z` emits a rename/copy as two fields — new path, then original path —
-        # not the `old -> new` of default porcelain. Consume the paired field.
-        if "R" in code or "C" in code:
-            raw_old = next(fields, raw_path)
-        path = _reanchor(raw_path)
-        if path is None:
-            continue  # changed outside PROJECT_DIR
-        old = _reanchor(raw_old)
-        if _in_out_dir(path):
-            continue
-        changed_files.append(path)
-        if ("D" in code or "R" in code) and old is not None:
-            removed.append(old)
+    changed_files, removed = found
 
     # Prefer the commit graphify built the graph from; fall back to mtime vs commit.
     built_unreachable = False
@@ -6399,6 +6621,25 @@ def _repo_freshness(
     graph_files = {_norm_relpath(_node_file(n)) for n in nodes if _node_file(n)}
     non_source = [f for f in to_classify if not _graph_relevant_file(f, graph_files)]
     to_classify = [f for f in to_classify if _graph_relevant_file(f, graph_files)]
+    # What the build itself read of the pending files (`_built_files`): one that
+    # holds what it held then is in the graph already, and one that changed again,
+    # or went back to the commit, is not, whatever it looks like beside HEAD.
+    in_graph: list[str] = []
+    reverted: list[str] = []
+    if built is not None and not behind:
+        root = config.PROJECT_DIR
+        pending = set(changed_files) | removed_norm
+        in_graph = [f for f in to_classify if f in built and _same_as_built(root / f, built[f])]
+        reverted = sorted(
+            f for f in built
+            if f not in pending and _graph_relevant_file(f, graph_files)
+            and not _same_as_built(root / f, built[f])
+        )
+        held = set(in_graph)
+        changed_again = [f for f in to_classify if f in built and f not in held]
+        to_classify = [f for f in to_classify if f not in built]
+    else:
+        changed_again = []
     cosmetic: list[str] = []
     structural: list[str] = list(to_classify)
     if to_classify and len(to_classify) <= 25:
@@ -6406,6 +6647,7 @@ def _repo_freshness(
         for f in to_classify:
             same = _ast_equivalent(f[len(lead):], head, cwd) is True
             (cosmetic if same else structural).append(f)
+    structural += changed_again + reverted
 
     # A deletion/rename only forces a rebuild while its phantom nodes still linger;
     # graphlore_prune drops them, after which the deletion no longer drives a rebuild.
@@ -6420,6 +6662,12 @@ def _repo_freshness(
             reason = (
                 f"only cosmetic changes ({len(cosmetic)} file(s): comments/whitespace/"
                 "formatting, AST-identical to HEAD) — no regraph needed"
+            )
+        elif in_graph:
+            action = "fresh"
+            reason = (
+                f"graph was built from the working tree as it is: {len(in_graph)} "
+                "uncommitted file(s) are in it"
             )
         else:
             action, reason = "fresh", "graph matches HEAD with no pending changes"
@@ -6447,13 +6695,17 @@ def _repo_freshness(
         if structural:
             extra = f" ({len(cosmetic)} cosmetic skipped)" if cosmetic else ""
             bits.append(f"{len(structural)} file(s) changed structurally, no deletions{extra}")
+        if reverted:
+            bits.append(
+                f"{len(reverted)} of them built from uncommitted content that is no "
+                "longer in the working tree")
         reason = "; ".join(bits) or "graph is behind HEAD"
 
     return {
         "head": head, "built_at": built_at, "built_unreachable": built_unreachable,
         "changed_files": changed_files, "removed": removed, "structural": structural,
         "cosmetic": cosmetic, "non_source": non_source, "phantom_removed": phantom_removed,
-        "stale": stale, "action": action, "reason": reason,
+        "in_graph": in_graph, "stale": stale, "action": action, "reason": reason,
     }
 
 
@@ -6479,7 +6731,8 @@ def _workspace_freshness(
         if head is None:
             per[repo] = {"git": False}
             continue
-        r = _repo_freshness(cwd, f"{repo}/", head, commit, nodes, graph_mtime)
+        r = _repo_freshness(cwd, f"{repo}/", head, commit, nodes, graph_mtime,
+                            _built_files(repo, commit))
         if isinstance(r, str):
             per[repo] = {"git": True, "error": r}
             continue
@@ -6492,7 +6745,7 @@ def _workspace_freshness(
         }
     failed = [repo for repo, v in per.items() if v.get("error")]
     keys = ("changed_files", "structural", "cosmetic", "non_source", "removed",
-            "phantom_removed")
+            "phantom_removed", "in_graph")
     lists = {k: [f for _, r in results for f in r[k]] for k in keys}
     action = max((r["action"] for _, r in results), key=_ACTION_RANK.__getitem__,
                  default="fresh")
@@ -6508,6 +6761,7 @@ def _workspace_freshness(
         "uncommitted_or_untracked_files": lists["changed_files"][:cap],
         "structural_changes": lists["structural"][:cap],
         "cosmetic_changes": lists["cosmetic"][:cap],
+        "in_graph_changes": lists["in_graph"][:cap],
         "non_source_changes": lists["non_source"][:cap],
         "deleted_or_renamed": lists["removed"][:cap],
         "phantom_files": lists["phantom_removed"][:cap],
@@ -6515,6 +6769,7 @@ def _workspace_freshness(
             "uncommitted_or_untracked_files": len(lists["changed_files"]),
             "structural_changes": len(lists["structural"]),
             "cosmetic_changes": len(lists["cosmetic"]),
+            "in_graph_changes": len(lists["in_graph"]),
             "non_source_changes": len(lists["non_source"]),
             "deleted_or_renamed": len(lists["removed"]),
             "phantom_files": len(lists["phantom_removed"]),
@@ -6551,16 +6806,16 @@ def _workspace_freshness(
 def graphlore_freshness(as_json: bool = False) -> str:
     """Check whether graph.json is stale relative to the current git HEAD.
 
-    Prefers the commit the graph records it was built from
-    (``built_at_commit``) over the file mtime — robust across checkouts where
-    mtime is reset — and flags modified and newly-added (untracked) files.
+    Reads the graph against the commit it records (``built_at_commit``) and the
+    modified and untracked files. A build reads the working tree: uncommitted
+    files it read and that are unchanged since are in the graph
+    (``in_graph_changes``); one changed again, or put back to the commit, makes
+    the graph stale.
 
     Returns a ``recommended_action`` (fresh / update / rebuild) with a ``reason``:
     deletions, renames, or a large change set call for a full rebuild, since
-    incremental update can't drop nodes for code that no longer exists. If
-    ``built_at_commit`` is recorded but unreachable in this clone (shallow clone,
-    gc, rebase or squash), incremental update can't trust its base, so a full
-    rebuild is recommended rather than a crash or a misleading "older commit".
+    incremental update can't drop nodes for code that no longer exists; so does
+    a ``built_at_commit`` this clone cannot reach (shallow clone, rebase).
     ``scip`` says whether a SCIP index is behind its sources.
     Use for: whether to trust the graph or rebuild it first. Not for: what
     changed in the code itself (git diff shows that).
@@ -6589,7 +6844,8 @@ def graphlore_freshness(as_json: bool = False) -> str:
         return _fmt(payload, as_json,
                     "graph.json exists, but this is not a git repo (or git unavailable)."
                     + precise_text)
-    r = _repo_freshness(config.PROJECT_DIR, "", head, built_at, nodes, graph_mtime)
+    r = _repo_freshness(config.PROJECT_DIR, "", head, built_at, nodes, graph_mtime,
+                        _built_files("", built_at))
     if isinstance(r, str):
         payload["error"] = r
         return _fmt(
@@ -6603,6 +6859,7 @@ def graphlore_freshness(as_json: bool = False) -> str:
     built_unreachable = r["built_unreachable"]
     changed_files, removed = r["changed_files"], r["removed"]
     non_source, phantom_removed = r["non_source"], r["phantom_removed"]
+    in_graph = r["in_graph"]
     command = _ACTION_COMMAND[action]
 
     payload.update({
@@ -6614,6 +6871,7 @@ def graphlore_freshness(as_json: bool = False) -> str:
         "uncommitted_or_untracked_files": changed_files[:_FRESHNESS_LIST_CAP],
         "structural_changes": structural[:_FRESHNESS_LIST_CAP],
         "cosmetic_changes": cosmetic[:_FRESHNESS_LIST_CAP],
+        "in_graph_changes": in_graph[:_FRESHNESS_LIST_CAP],
         "non_source_changes": non_source[:_FRESHNESS_LIST_CAP],
         "deleted_or_renamed": removed[:_FRESHNESS_LIST_CAP],
         "phantom_files": phantom_removed[:_FRESHNESS_LIST_CAP],
@@ -6622,12 +6880,14 @@ def graphlore_freshness(as_json: bool = False) -> str:
             "uncommitted_or_untracked_files": len(changed_files),
             "structural_changes": len(structural),
             "cosmetic_changes": len(cosmetic),
+            "in_graph_changes": len(in_graph),
             "non_source_changes": len(non_source),
             "deleted_or_renamed": len(removed),
             "phantom_files": len(phantom_removed),
         },
         "truncated": any(len(x) > _FRESHNESS_LIST_CAP for x in (
-            changed_files, structural, cosmetic, non_source, removed, phantom_removed)),
+            changed_files, structural, cosmetic, in_graph, non_source, removed,
+            phantom_removed)),
         "recommended_action": action,
         "reason": reason,
         "recommendation": command,
@@ -6639,6 +6899,8 @@ def graphlore_freshness(as_json: bool = False) -> str:
     )
     if not stale:
         suffix = f" ({len(cosmetic)} cosmetic-only change(s) ignored)" if cosmetic else ""
+        if in_graph:
+            suffix += f" ({len(in_graph)} uncommitted file(s) are in the graph as they are)"
         text = f"Graph is fresh (HEAD {head[:10]}, no structural changes){suffix}."
     else:
         text = f"Graph is STALE: {reason}.\nRecommended: {command}"
@@ -6911,6 +7173,7 @@ def graphlore_prune(dry_run: bool = True, as_json: bool = False) -> str:
     tmp = gp.with_name(gp.name + ".tmp")
     tmp.write_text(json.dumps(new_graph, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(gp)
+    _keep_build_state(gp.parent)
     # The path+mtime cache self-heals on the new mtime, but clear eagerly so an
     # immediate same-second re-read (coarse mtime) can't return the stale object.
     _GRAPH_CACHE.pop(str(gp), None)
@@ -8389,9 +8652,10 @@ def graphlore_routes(
 ) -> str:
     """Framework route -> handler table: which URL patterns reach which code.
 
-    Reads the web frameworks of all 14 languages (FastAPI, Flask, Django, Express,
-    NestJS, gin, chi, Spring, Ktor, ASP.NET Core, axum, actix-web, Rocket, Rails,
-    Laravel, Vapor, http4s, Crow, Mongoose and others), each row joined to its
+    Reads the web frameworks of all 14 languages (FastAPI, Flask, Django,
+    Starlette, Express, NestJS, gin, chi, Spring, Ktor, ASP.NET Core, axum,
+    actix-web, Rocket, Rails, Laravel, Vapor, http4s, Crow, Mongoose and others),
+    each row joined to its
     graph node. The rows are the graph's route nodes (``source: "graph"``): full
     paths with prefixes joined across files, the handler, and ``callers`` (the
     code whose requests reach it). A lower bound: dynamic registration and

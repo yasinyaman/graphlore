@@ -194,6 +194,7 @@ class ScopeView:
     filtered_nodes: int = 0
     keep_tests: bool = True
     keep_vendored: bool = True
+    dropped_ids: frozenset[str] = frozenset()
 
     def keeps_file(self, rel: str) -> bool:
         """Whether this scope keeps a file the graph has no node for (a routes file
@@ -272,7 +273,7 @@ _SCOPE_CACHE_MAX = 8
 
 def _build_view(
     nodes: list[dict], edges: list[dict], scope: Scope, tests: bool, external: bool,
-    vendored: bool,
+    vendored: bool, keep: frozenset[str] = frozenset(),
 ) -> ScopeView:
     view = ScopeView(nodes=nodes, edges=edges, scope=scope,
                      keep_tests=tests, keep_vendored=vendored)
@@ -281,6 +282,9 @@ def _build_view(
     dropped: set[str] = set()
     kept: list[dict] = []
     for n in nodes:
+        if keep and _node_id(n) in keep:
+            kept.append(n)  # the node the caller asked about, whatever the scope
+            continue
         rel = _norm_relpath(_node_file(n))
         reason = ""
         if rel and not vendored:
@@ -316,6 +320,7 @@ def _build_view(
     if not dropped:
         return view  # nothing left out: hand back the very lists we were given
     view.vendored_files = sorted(vendored_files)
+    view.dropped_ids = frozenset(dropped)
     view.nodes = kept
     # An edge survives when neither endpoint was left out. An endpoint that is no
     # node at all (a dangling edge) is kept: that is graphlore_validate's finding.
@@ -328,7 +333,7 @@ def _build_view(
 
 def _scoped(
     nodes: list[dict], edges: list[dict], spec: str = "", default_tests: bool = True,
-    navigation: bool = False,
+    navigation: bool = False, keep: frozenset[str] = frozenset(),
 ) -> ScopeView | str:
     """The view of ``nodes``/``edges`` that ``spec`` keeps, or an error string.
 
@@ -337,6 +342,8 @@ def _scoped(
     walk out from one node the caller named (impact, subgraph, neighbors): they
     leave nothing out unless the spec asks, where the tools that rank or audit
     the whole graph leave out vendored files and external nodes by default.
+    ``keep`` are the ids of the nodes such a tool was asked about: no scope
+    leaves them out.
     """
     scope = _parse_scope(spec)
     if isinstance(scope, str):
@@ -359,4 +366,14 @@ def _scoped(
         if len(views) >= 16:
             views.pop(next(iter(views)), None)
         view = views[key] = _build_view(nodes, edges, scope, tests, external, vendored)
-    return view
+    keep = keep & view.dropped_ids
+    if not keep:
+        return view  # the scope keeps the named nodes anyway: one view for all of them
+    key += "\0" + "\0".join(sorted(keep))
+    kept_view = views.get(key)
+    if kept_view is None:
+        if len(views) >= 16:
+            views.pop(next(iter(views)), None)
+        kept_view = views[key] = _build_view(
+            nodes, edges, scope, tests, external, vendored, keep)
+    return kept_view

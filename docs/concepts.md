@@ -490,7 +490,9 @@ holding most of them (`vendored_dirs`), plus a one-line note in the text.
 
 `graphlore_impact`, `graphlore_subgraph` and `graphlore_neighbors` take the same
 `scope` string but leave nothing out by default: they walk out from a node you
-named, and `scope="-tests"` or `scope="src"` is how to narrow the walk.
+named, and `scope="-tests"` or `scope="src"` is how to narrow the walk. The
+node you named is never left out by its own scope: `scope="!src/app/retriever.py"`
+on a class of that file shows its neighbours in every other file, not nothing.
 
 Tokens are separated by commas or spaces: `scope="src/pkg -tests"`. To keep
 vendored files out of the graph itself, list them in `.graphloreignore` —
@@ -508,9 +510,20 @@ in a different symbol), and `graphlore_locate`, `graphlore_impact` and
 `graphlore_subgraph` carry a `build_drift` block listing the changed files the
 answer rests on. The comparison is the build commit against the working tree
 (committed, staged and unstaged changes and untracked files, two git calls per
-answer); a file that was already dirty when the graph was built reads as
-changed. Without a recorded build commit or git, `build_drift.known` is false and
-says why. To stop thinking about it, regenerate on every commit with a git **post-commit
+answer). A build reads the working tree, not the commit: `graphlore_build`
+records beside the graph (`graphlore-out/build_state.json`) each file that was
+modified, staged or untracked when it ran, with a hash of what it held. With
+that record a pending file that is as the build read it is in the graph:
+`graphlore_freshness` lists it under `in_graph_changes` and stays `fresh`, and
+`build_drift` does not flag it. One that changed again is a structural change,
+and so is one put back to the commit (`git checkout -- file`): the tree is
+clean then and the graph still holds what was removed, which freshness reports
+as stale with the reason. The record is of one build: a graph written by
+something else since (the engine run from a hook, another commit) is read
+against its commit alone, as before, and a file that was already dirty when
+the graph was built then reads as changed. More than 2,000 pending files are
+not recorded. Without a recorded build commit or git, `build_drift.known` is
+false and says why. To stop thinking about it, regenerate on every commit with a git **post-commit
 hook** — the recommended first-class auto-update flow:
 
 ```sh

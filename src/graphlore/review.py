@@ -229,6 +229,10 @@ def _class_bases(text: str) -> list[str]:
     if not m:
         return []
     rest = m.group(2).strip()
+    if not rest.startswith("("):
+        # `class Model:  # binds the tools found so far, each turn` names no base:
+        # a comment after the header is not a list of them
+        rest = re.split(r"#|//|/\*", rest, maxsplit=1)[0].strip()
     raw: list[str] = []
     if rest.startswith("("):
         depth, cur = 0, ""
@@ -255,7 +259,7 @@ def _class_bases(text: str) -> list[str]:
     for r in raw:
         name = re.split(r"[\[<(]", r.strip())[0].strip().split()[-1:] or [""]
         last = name[0].rsplit(".", 1)[-1]
-        if last and _IDENT.fullmatch(last):
+        if last and last != "pass" and _IDENT.fullmatch(last):  # `class X: pass`
             out.append(last)
     return out
 

@@ -12872,3 +12872,223 @@ def test_the_website_builds_from_the_readme_and_the_docs(tmp_path):
     site.link("docs/no-such-page.md", "README.md")
     site.link("docs/tools.md#no-such-heading", "README.md")
     assert len(site.problems) == before + 2
+
+
+# --- what a real-world run on a Python service found -------------------------
+
+def test_freshness_reads_the_graph_against_what_the_build_read(tmp_path, monkeypatch):
+    """A build reads the working tree. With its record (`build_state.json`) an
+    uncommitted file that is as the build read it is in the graph, and one that
+    went back to the commit is not, although nothing is pending any more."""
+    _require_git()
+    (tmp_path / "m.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+    git = _git_init(tmp_path)
+    git("add", "m.py")
+    git("commit", "-m", "init")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    # edited and a new file in a new directory, then built
+    (tmp_path / "m.py").write_text(
+        "def f():\n    return 1\n\n\ndef probe():\n    return f()\n", encoding="utf-8")
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "new.py").write_text("def g():\n    return 2\n", encoding="utf-8")
+    state = server._pending_state(tmp_path)
+    assert state is not None and set(state["files"]) == {"m.py", "pkg/new.py"}
+    _write_graph(tmp_path, {
+        "nodes": [{"id": "m_probe", "label": "probe()", "source_file": "m.py",
+                   "source_location": "L5"}],
+        "links": [], "built_at_commit": _head(tmp_path)})
+    server._write_build_state(tmp_path, state)
+    server._GRAPH_CACHE.clear()
+
+    data = json.loads(server.graphlore_freshness(as_json=True))
+    assert data["recommended_action"] == "fresh" and data["stale"] is False
+    assert data["in_graph_changes"] == ["m.py", "pkg/new.py"]
+    assert data["structural_changes"] == []
+    assert "uncommitted file(s) are in the graph" in server.graphlore_freshness()
+    assert server._build_drift().changed == frozenset()
+
+    # changed again after the build: not what the graph holds
+    (tmp_path / "pkg" / "new.py").write_text("def g():\n    return 3\n", encoding="utf-8")
+    data = json.loads(server.graphlore_freshness(as_json=True))
+    assert data["recommended_action"] == "update"
+    assert data["structural_changes"] == ["pkg/new.py"]
+    assert data["in_graph_changes"] == ["m.py"]
+    assert server._build_drift().changed == frozenset({"pkg/new.py"})
+
+    # put back, both of them: the tree is clean and the graph still has probe()
+    git("checkout", "--", "m.py")
+    (tmp_path / "pkg" / "new.py").unlink()
+    data = json.loads(server.graphlore_freshness(as_json=True))
+    assert data["stale"] is True and data["recommended_action"] == "update"
+    assert data["structural_changes"] == ["m.py", "pkg/new.py"]
+    assert data["uncommitted_or_untracked_files"] == []
+    assert "no longer in the working tree" in data["reason"]
+    assert server._build_drift().changed == frozenset({"m.py", "pkg/new.py"})
+
+
+def test_the_build_record_is_of_one_build(tmp_path, monkeypatch):
+    """A record older than graph.json, or of another commit, says nothing of the
+    graph; one that graphlore kept across a rewrite of graph.json still does."""
+    import os
+    _require_git()
+    (tmp_path / "m.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+    git = _git_init(tmp_path)
+    git("add", "m.py")
+    git("commit", "-m", "init")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    head = _head(tmp_path)
+    (tmp_path / "m.py").write_text("def f():\n    return 2\n", encoding="utf-8")
+    _write_graph(tmp_path, {"nodes": [], "links": [], "built_at_commit": head})
+    out = tmp_path / "graphlore-out"
+    server._write_build_state(tmp_path, server._pending_state(tmp_path))
+    server._GRAPH_CACHE.clear()
+    assert set(server._built_files("", head) or {}) == {"m.py"}
+    assert server._built_files("", "0" * 40) is None           # another commit
+    assert server._built_files("", None) is None
+
+    # graph.json written by something else after the record: the record is stale
+    later = (out / server._BUILD_STATE_FILE).stat().st_mtime + 30
+    os.utime(out / "graph.json", (later, later))
+    assert server._built_files("", head) is None
+    data = json.loads(server.graphlore_freshness(as_json=True))
+    assert data["recommended_action"] == "update" and data["in_graph_changes"] == []
+    # ... unless graphlore rewrote the graph from itself and kept the record
+    os.utime(out / server._BUILD_STATE_FILE, (later + 30, later + 30))
+    assert set(server._built_files("", head) or {}) == {"m.py"}
+
+    # nothing to say of a build (no git, too many files): the old record goes
+    server._write_build_state(tmp_path, None)
+    assert not (out / server._BUILD_STATE_FILE).exists()
+    monkeypatch.setattr(server, "_BUILD_STATE_CAP", 0)
+    assert server._pending_state(tmp_path) is None
+    # a file that is not there, and one too large to hash
+    assert server._content_stamp(tmp_path / "ghost.py")[0] == server._GONE
+    monkeypatch.setattr(server, "_BUILD_STATE_MAX_BYTES", 1)
+    stamp = server._content_stamp(tmp_path / "m.py")
+    assert stamp[0] == server._UNTOLD and not server._same_as_built(tmp_path / "m.py", stamp)
+
+
+def _scoped_names_graph(tmp_path, monkeypatch):
+    """Two classes with a method of one name, a script's function of that name,
+    and a method only one of the classes has."""
+    def node(nid, label, file, line, qual):
+        return {"id": nid, "label": label, "source_file": file,
+                "source_location": f"L{line}", "qualname": qual}
+    _write_graph(tmp_path, {
+        "nodes": [
+            node("scripts_run_pick", "pick()", "scripts/run.py", 3, "pick"),
+            node("src_retriever_retriever", "Retriever", "src/app/retriever.py", 1, "Retriever"),
+            node("src_retriever_retriever_pick", ".pick()", "src/app/retriever.py", 4,
+                 "Retriever.pick"),
+            node("src_cache_embeddingcache", "EmbeddingCache", "src/app/cache.py", 1,
+                 "EmbeddingCache"),
+            node("src_cache_embeddingcache_key", "._key()", "src/app/cache.py", 3,
+                 "EmbeddingCache._key"),
+            node("src_cache_scorecache", "ScoreCache", "src/app/cache.py", 9, "ScoreCache"),
+            node("tests_test_retriever_test_pick", "test_pick()", "tests/test_retriever.py", 2,
+                 "test_pick"),
+        ],
+        "links": [
+            {"source": "src_retriever_retriever", "target": "src_retriever_retriever_pick",
+             "relation": "method"},
+            {"source": "tests_test_retriever_test_pick", "target": "src_retriever_retriever_pick",
+             "relation": "calls"},
+            {"source": "tests_test_retriever_test_pick", "target": "src_retriever_retriever",
+             "relation": "references"},
+            {"source": "src_retriever_retriever_pick", "target": "src_cache_embeddingcache_key",
+             "relation": "calls"},
+        ],
+    })
+    server._GRAPH_CACHE.clear()
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    return server._load_graph()["nodes"]
+
+
+def test_a_qualified_name_means_the_definition_in_that_scope(tmp_path, monkeypatch):
+    nodes = _scoped_names_graph(tmp_path, monkeypatch)
+
+    def pick(key):
+        p = server._pick_node(nodes, key)
+        return server._node_id(p.node), p.how, p.total
+
+    # the method of the class, never the script's function of the same name
+    assert pick("Retriever.pick") == ("src_retriever_retriever_pick", "name", 1)
+    assert pick("Retriever.pick()") == ("src_retriever_retriever_pick", "name", 1)
+    assert pick("retriever.Retriever.pick")[0] == "src_retriever_retriever_pick"
+    assert pick("app.retriever.Retriever.pick")[0] == "src_retriever_retriever_pick"
+    # the bare name still means all of them, a definition first
+    assert pick("pick")[2] == 2
+    # a class that has no such method: the other class's is used, and said
+    assert pick("ScoreCache._key") == ("src_cache_embeddingcache_key", "unqualified", 1)
+    picked = server._pick_node(nodes, "ScoreCache._key")
+    payload, text = server._matched("ScoreCache._key", picked)
+    assert payload is not None and payload["by"] == "unqualified"
+    assert text.startswith("No '_key' is defined in 'ScoreCache'; matched 1 by the name '_key'")
+    assert server._matched("Retriever.pick", server._pick_node(nodes, "Retriever.pick")) == (
+        None, "")
+    data = json.loads(server.graphlore_node_details("ScoreCache._key", as_json=True))
+    assert data["matched"]["by"] == "unqualified"
+    assert "matched" not in json.loads(
+        server.graphlore_node_details("Retriever.pick", as_json=True))
+
+
+def test_a_scope_never_leaves_out_the_node_asked_about(tmp_path, monkeypatch):
+    """`scope` says which neighbours to show. One that excludes the file of the
+    node itself answered with nothing at all."""
+    _scoped_names_graph(tmp_path, monkeypatch)
+    data = json.loads(server.graphlore_neighbors(
+        "Retriever", scope="!src/app/retriever.py", as_json=True))
+    # its own method is in the excluded file: a neighbour the scope leaves out
+    assert [(nb["node"], nb["relation"]) for nb in data["neighbors"]] == [
+        ("test_pick()", "references")]
+    assert data["scope"]["left_out"]["filtered_nodes"] == 1
+
+    # impact walks from the class through what it contains: its methods stay
+    data = json.loads(server.graphlore_impact(
+        "Retriever", relations="calls", scope="!src/app/retriever.py", as_json=True))
+    assert [(r["node"], r["relation"]) for r in data["impacted"]] == [("test_pick()", "calls")]
+    data = json.loads(server.graphlore_tests_for(
+        "Retriever", scope="!src/app/retriever.py", as_json=True))
+    assert [t["test"] for t in data["direct"]] == ["test_pick()"]
+    # and with no scope nothing changes
+    data = json.loads(server.graphlore_neighbors("Retriever", as_json=True))
+    assert {nb["node"] for nb in data["neighbors"]} == {".pick()", "test_pick()"}
+
+
+def test_class_bases_stop_at_a_comment():
+    from graphlore import review
+    assert review._class_bases("class Far:  # far from the others\n") == []
+    assert review._class_bases("class Far(Base):  # far (see Near)\n") == ["Base"]
+    assert review._class_bases("class Far extends Base { // far (Near)\n") == ["Base"]
+    assert review._class_bases("class Far: pass\n") == []
+
+
+def test_routes_python_starlette_route_table():
+    src = (
+        "from starlette.applications import Starlette\n"
+        "from starlette.endpoints import HTTPEndpoint\n"
+        "from starlette.routing import Mount, Route\n"
+        "\n"
+        "async def search(request): ...\n"
+        "async def health(request): ...\n"
+        "\n"
+        "class Items(HTTPEndpoint):\n"
+        "    async def get(self, request): ...\n"
+        "\n"
+        "def build(prefix):\n"
+        "    return Starlette(routes=[\n"
+        "        Route('/v1/search', search, methods=['POST']),\n"
+        "        Route('/health', endpoint=health),\n"
+        "        Mount('/admin', routes=[Route('/items', Items)]),\n"
+        "        Route(prefix + '/x', health),\n"
+        "    ])\n"
+    )
+    rows = server._routes_python(src.encode())
+    assert [(r["method"], r["pattern"], r["handler"], r["line"]) for r in rows] == [
+        ("POST", "/v1/search", "search", 13),
+        ("GET", "/health", "health", 14),      # a function with no methods= answers GET
+        ("ANY", "/admin/items", "Items", 15),  # a class answers what it defines
+    ]
+    assert {r["framework"] for r in rows} == {"starlette"}
+    # `Route` of a file that imports no starlette is somebody else's
+    assert server._routes_python(b"from x import Route\nr = [Route('/a', f)]\n") == []
