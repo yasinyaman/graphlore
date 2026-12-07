@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; frame-src 'self'; base-uri 'none'; form-action 'none'">
+<title>graphlore: an MCP server for codebase knowledge graphs</title>
+<meta name="description" content="{{description}}">
+<link rel="canonical" href="{{canonical}}">
+<meta property="og:type" content="website">
+<meta property="og:title" content="graphlore: an MCP server for codebase knowledge graphs">
+<meta property="og:description" content="{{description}}">
+<meta property="og:url" content="{{canonical}}">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
+<script type="application/ld+json">{{faq_data}}</script>
+</head>
+<body id="top">
+<!-- The text of this page is README.md's: website/build.py puts its sections
+     where the {{…}} names are. Change the words there, the layout here. -->
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./"><img src="assets/favicon.svg" alt="">graphlore</a>
+    <nav aria-label="Site">
+      <a href="#demo">Demo</a>
+      <a href="#quick-start">Install</a>
+      <a href="docs/tools.html">Docs</a>
+      <a href="docs/storefront-tour.html">Tour</a>
+      <a href="https://github.com/yasinyaman/graphlore">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<div class="hero">
+  <div class="wrap">
+    <div>
+      <p class="eyebrow">MCP server · 14 languages · MIT</p>
+      <h1>Answers that need the whole repository at once</h1>
+      <div class="lead">{{lead}}</div>
+      <div class="actions">
+        <a class="button primary" href="#quick-start">Install</a>
+        <a class="button" href="#demo">See it on a sample application</a>
+      </div>
+    </div>
+    <figure class="reply">
+      <figcaption>What the assistant asks, and one reply</figcaption>
+      <pre><code>{{example}}</code></pre>
+    </figure>
+  </div>
+</div>
+
+<section class="features">
+  <div class="wrap">
+    <h2>What an assistant gets from it</h2>
+    <p class="sub">It works with any MCP client, beside a language server and the client's own code search.</p>
+    {{features}}
+  </div>
+</section>
+
+<section class="demo" id="demo">
+  <div class="wrap">
+    <h2>Look at a graph</h2>
+    <p class="sub">A shop in Python, TypeScript and Go whose three programs meet only in an HTTP API, a database table, an environment variable and an event bus. This is the <code>graph.html</code> a build writes for it: one file, opened here as it opens from disk, with no request to anywhere.</p>
+    <nav class="views" aria-label="Views of the sample graph">
+      <a href="viewer/demo.html#f=map.communities" target="demo-frame" aria-current="true">Map</a>
+      <a href="viewer/demo.html#f=findings.surprises" target="demo-frame">Surprising links</a>
+      <a href="viewer/demo.html#f=state.shared" target="demo-frame">Shared state</a>
+      <a href="viewer/demo.html#f=state.routes" target="demo-frame">HTTP routes</a>
+      <a href="viewer/demo.html#f=structure.cycles" target="demo-frame">Import cycles</a>
+      <a href="viewer/demo.html#f=rankings.pagerank" target="demo-frame">PageRank</a>
+    </nav>
+    <iframe name="demo-frame" src="viewer/demo.html#f=map.communities" title="The sample application's graph, in graphlore's viewer" loading="lazy"></iframe>
+    <p class="after"><a href="viewer/demo.html">Open it full screen</a> · <a href="viewer/">Open a graph.json of your own</a> (read in your browser, uploaded nowhere) · <a href="docs/storefront-tour.html">Read the tour</a>: 14 questions about this application, each with the tool's own reply.</p>
+  </div>
+</section>
+
+<section id="quick-start">
+  <div class="wrap">
+    <h2>Quick start</h2>
+    <p class="sub">The plugins install the server, graphlore's native engine and an exploration skill, with nothing to configure. They need <a href="https://docs.astral.sh/uv/">uv</a>.</p>
+    <dl class="install">
+      <dt>Claude Code</dt>
+      <dd class="cmd"><code>/plugin install graphlore --marketplace yasinyaman/graphlore</code></dd>
+      <dt>Codex</dt>
+      <dd class="cmd"><code>codex plugin marketplace add yasinyaman/graphlore &amp;&amp; codex plugin add graphlore@graphlore</code></dd>
+      <dt>Copilot CLI</dt>
+      <dd class="cmd"><code>copilot plugin marketplace add yasinyaman/graphlore &amp;&amp; copilot plugin install graphlore@graphlore</code></dd>
+      <dt>Gemini CLI</dt>
+      <dd class="cmd"><code>gemini extensions install https://github.com/yasinyaman/graphlore</code></dd>
+      <dt>Any MCP client</dt>
+      <dd class="cmd"><code>pip install graphlore</code></dd>
+      <dt>then, for example</dt>
+      <dd class="cmd"><code>graphlore setup codex --write --with-agents-md</code></dd>
+    </dl>
+    <p><code>graphlore clients</code> lists the clients <code>setup</code> writes a config for, Cursor, VS Code, Zed, Windsurf and Cline among them. Each client's file, key and limits are in <a href="docs/clients.html">MCP clients</a>; the extras, toolsets and transports in <a href="docs/configuration.html">Configuration</a>. Then ask: the assistant builds the graph once and explores from there.</p>
+  </div>
+</section>
+
+<section class="tools text" id="tools">
+  <div class="wrap">
+    <h2>Tools</h2>
+    {{tools}}
+  </div>
+</section>
+
+<section class="benchmark text" id="benchmark">
+  <div class="wrap">
+    <h2>Benchmark</h2>
+    {{benchmark}}
+  </div>
+</section>
+
+<section class="faq" id="faq">
+  <div class="wrap">
+    <h2>Questions</h2>
+    <p class="sub">What it is for, what it is not, and what it sends anywhere.</p>
+    <div class="qas">
+{{faq}}
+    </div>
+  </div>
+</section>
+
+<section class="limits text" id="known-limits">
+  <div class="wrap">
+    <h2>Known limits</h2>
+    {{limits}}
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Documentation</h2>
+    <p class="sub">The pages of the repository's <code>docs/</code>, as they are at its default branch.</p>
+    <div class="directory">
+{{nav}}
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>graphlore is open source under the MIT license. This site sets no cookie and asks nothing of any other host.</p>
+    <nav aria-label="Project">
+      <a href="https://github.com/yasinyaman/graphlore">GitHub</a>
+      <a href="https://pypi.org/project/graphlore/">PyPI</a>
+      <a href="https://github.com/yasinyaman/graphlore/blob/master/CHANGELOG.md">Changelog</a>
+      <a href="https://github.com/yasinyaman/graphlore/issues">Issues</a>
+    </nav>
+  </div>
+</footer>
+<script src="assets/site.js"></script>
+</body>
+</html>

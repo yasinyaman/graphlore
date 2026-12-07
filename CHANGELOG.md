@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+- **A website: [yasinyaman.github.io/graphlore](https://yasinyaman.github.io/graphlore/).**
+  The landing page is the README's own text in a layout (what graphlore is, the
+  install command of each client with a copy button, the 12 `lean` tools, the
+  benchmark, the FAQ, the known limits) around the sample application's graph,
+  open in the viewer with links to its map, surprising links, shared state,
+  routes, cycles and PageRank ranking. Every page of `docs/`, the sample
+  application's README and its tour are pages of the site, with the
+  documentation's navigation and each page's headings beside them.
+  `website/build.py` renders them from the repository's Markdown, so the site
+  has no text of its own; a link or an anchor between the pages that leads
+  nowhere fails the build, and so does a `docs/` page the navigation does not
+  list. The pages load nothing from another host, set no cookie and follow the
+  system's light or dark theme. `.github/workflows/pages.yml` publishes it with
+  the viewer on a push to master that touches the README, `docs/`, `website/`,
+  the viewer or the sample application.
+
+### Changed
+- The package's `Documentation` link (PyPI's sidebar) is the website; it was
+  the repository's `docs/` folder.
+
 ## [0.10.0] - 2026-12-06
 
 ### Added
