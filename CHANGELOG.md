@@ -23,9 +23,34 @@ All notable changes to this project are documented here. The format is based on
   the viewer on a push to master that touches the README, `docs/`, `website/`,
   the viewer or the sample application.
 
+- **A one-minute video at the top of the README**: Claude Code with the plugin
+  on the sample application, as the replay of a recorded session. Three
+  questions (what a change to `apply_discount` breaks outside the Python API,
+  how a click on Pay becomes a row of the orders table, which code shares state
+  without calling each other), the tool calls Claude made and its answers, then
+  the `graph.html` of the build it ran. `docs/demo/` holds how it is made:
+  `session.py` turns the session's transcripts into `session.json`,
+  `player.html` draws any moment of the video from it, and `render.mjs`
+  (Playwright, ffmpeg) writes the GIF and the MP4. The media files are left out
+  of the sdist. Under the video the README says what it asks as text, and the
+  website's landing page plays it, with the same text.
+- **The website says what it is to search engines and language models.**
+  `llms.txt` lists every page with a line on it and its Markdown source, after
+  the README's summary and its install commands; `llms-full.txt` is the text of
+  the pages in one file (the engine's reference pages, a megabyte, are linked
+  and left out). The landing page carries the software and the video as
+  schema.org data beside its FAQ, every page a preview picture for a shared
+  link (`og:image`, 1200×630) and a link to its Markdown source.
+- **Four FAQ entries** in the README, and so on the landing page and in its
+  FAQ data: how to use graphlore with Claude Code, what to ask an assistant
+  that has it (each question with its tool), which assistants it works with,
+  and whether it is free and open source.
+
 ### Changed
 - The package's `Documentation` link (PyPI's sidebar) is the website; it was
-  the repository's `docs/` folder.
+  the repository's `docs/` folder. Its keywords name the clients it plugs into
+  (Codex, Cursor, Gemini CLI, GitHub Copilot) and what it is searched for
+  (call graph, dependency graph, code review).
 
 ### Fixed
 - **`graphlore_locate` no longer hangs on an embedding model that never

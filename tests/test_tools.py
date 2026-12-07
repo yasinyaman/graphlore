@@ -12732,7 +12732,8 @@ def test_the_website_builds_from_the_readme_and_the_docs(tmp_path):
     """website/build.py renders README.md and docs/ as the site GitHub Pages
     serves: every link and anchor between its pages leads somewhere, the
     landing page names the `lean` tools and the README's own install commands,
-    and no page needs what its Content Security Policy refuses."""
+    no page needs what its Content Security Policy refuses, and search engines
+    and language models get the pages as data (schema.org, llms.txt)."""
     import html
     import importlib.util
     import re
@@ -12769,9 +12770,38 @@ def test_the_website_builds_from_the_readme_and_the_docs(tmp_path):
     assert len(asked) >= 5 and len(asked) == landing.count('<div class="qa"')
     assert all(q["acceptedAnswer"]["text"].strip() for q in faq["mainEntity"])
 
+    # beside the FAQ, the software and the README's video as schema.org data;
+    # the video plays from the site itself and what it asks is on the page as text
+    data = [json.loads(block) for block in re.findall(
+        r'<script type="application/ld\+json">(.*?)</script>', landing, re.S)]
+    told = {item["@type"]: item for item in data[1]["@graph"]}
+    assert told["SoftwareApplication"]["softwareVersion"] == server.__version__
+    for key in ("contentUrl", "thumbnailUrl"):
+        assert told["VideoObject"][key].startswith(build.SITE_URL)
+        assert (tmp_path / told["VideoObject"][key][len(build.SITE_URL):]).is_file(), key
+    assert '<source src="assets/graphlore-claude-code.mp4"' in landing
+    assert "media-src 'self'" in landing
+    assert "Which code shares state without calling each other?" in landing
+    assert (tmp_path / "assets" / "social.png").is_file()
+
+    # llms.txt: every page with its Markdown source, and how to install; no link
+    # that only works on the page it was written for. llms-full.txt: their text.
+    llms = (tmp_path / "llms.txt").read_text(encoding="utf-8")
+    full = (tmp_path / "llms-full.txt").read_text(encoding="utf-8")
+    assert llms.startswith("# graphlore\n\n> graphlore is a Model Context Protocol (MCP) server")
+    for source in build.PAGE_OF:
+        assert f"{build.RAW_URL}/{build.BRANCH}/{source})" in llms, source
+    assert "pip install graphlore" in llms and "](#" not in llms
+    assert "### Does it replace grep?" in full and "graphlore_surprises" in full
+    assert len(full) < 400_000, "llms-full.txt is for one context window: see LLMS_OPTIONAL"
+
     for page in pages:
         text = (tmp_path / page).read_text(encoding="utf-8")
         assert not re.search(r"\{\{\w+\}\}", text), page
+        if page != "404.html":
+            # the picture a shared link shows, and the page's Markdown for a model
+            assert f'<meta property="og:image" content="{build.SITE_URL}assets/social.png">' in text
+            assert f'<link rel="alternate" type="text/markdown" href="{build.RAW_URL}/' in text
         # style-src 'self' and script-src 'self': no inline style, no inline code
         assert not re.search(r"<[^>]+\sstyle=", text), page
         assert "<style" not in text, page

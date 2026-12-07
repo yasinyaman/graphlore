@@ -14,7 +14,9 @@ keywords = [
     "mcp", "mcp-server", "model-context-protocol", "graphlore",
     "knowledge-graph", "code-graph", "codebase", "code-navigation", "code-search",
     "semantic-search", "impact-analysis", "static-analysis", "tree-sitter",
+    "call-graph", "dependency-graph", "code-review",
     "ai", "llm", "ai-agents", "coding-assistant", "claude", "claude-code",
+    "codex", "cursor", "gemini-cli", "github-copilot",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -100,7 +102,7 @@ packages = ["src/graphlore"]
 # The native engine (engine/) is its own distribution, graphlore-engine, built
 # with maturin; keeping it out of this sdist keeps graphlore pure Python.
 [tool.hatch.build.targets.sdist]
-exclude = ["/engine"]
+exclude = ["/engine", "/docs/demo/*.gif", "/docs/demo/*.mp4", "/docs/demo/*.png"]
 
 [tool.ruff]
 line-length = 100

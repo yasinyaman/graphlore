@@ -1,0 +1,96 @@
+{
+  "project": "examples/storefront",
+  "client": "Claude Code",
+  "turns": [
+    {
+      "question": "Use graphlore: if I change apply_discount, what breaks outside the Python API?",
+      "model": "claude-sonnet-5-5",
+      "seconds": 11.1,
+      "steps": [
+        {
+          "tool": "graphlore_impact",
+          "args": {
+            "node": "apply_discount",
+            "hops": 4,
+            "shared_state": true,
+            "budget_tokens": 3000
+          },
+          "plugin": true,
+          "result": "ERROR: graphlore-out/graph.json not found. Run the graphlore_build tool first",
+          "error": true
+        },
+        {
+          "tool": "graphlore_build",
+          "args": {},
+          "plugin": true,
+          "result": "native engine 0.5.83: 225 nodes, 658 edges from 41 source files (3 languages) and 1 document in 0.0s",
+          "error": false
+        },
+        {
+          "tool": "graphlore_impact",
+          "args": {
+            "node": "apply_discount",
+            "hops": 4,
+            "shared_state": true,
+            "budget_tokens": 3000
+          },
+          "plugin": true,
+          "result": "30 node(s) depend on apply_discount() within 4 hops · calls 8, http_calls 1, handles 2, documents 2 · chokepoint quote()",
+          "error": false
+        }
+      ],
+      "answer": "Changing apply_discount (api/services/pricing.py:21) reaches these things outside the Python API:\n- HTTP: POST /api/v1/orders/quote (quote_cart, api/routes/orders.py:15) and POST /api/v1/orders (create_order, :20).\n- Web client: requestQuote() at web/src/api/client.ts:46 calls the quote route, so a changed response shape breaks the TypeScript UI.\n- Docs: docs/architecture.md describes Pricing (:12) and Checkout (:17), and both could go stale.\n- Shared state: PRICE_CACHE (api/cache.py:4) links this to catalog.change_price (api/services/catalog.py:19). That edge comes through a test write, so it's weaker evidence.\n- Go: the graph found no path from apply_discount to the Go files.\n- quote() is the chokepoint. It shields 14 nodes, including place_order, so checkout, inventory and notifications are affected only if quote()'s behavior changes."
+    },
+    {
+      "question": "What is the path from a click on Pay in the browser to a row in the orders table?",
+      "model": "claude-sonnet-5-5",
+      "seconds": 6.7,
+      "steps": [
+        {
+          "tool": "graphlore_locate",
+          "args": {
+            "query": "Pay button click submits order and inserts into orders table",
+            "hops": 3,
+            "budget_tokens": 2500
+          },
+          "plugin": true,
+          "result": "seed submitOrder() web/src/api/client.ts:53 · 51 nodes around it · 1 hidden link(s)",
+          "error": false
+        },
+        {
+          "tool": "graphlore_impact",
+          "args": {
+            "node": "create_order",
+            "direction": "dependencies",
+            "hops": 4,
+            "shared_state": true,
+            "scope": "-tests",
+            "budget_tokens": 2000
+          },
+          "plugin": true,
+          "result": "create_order() depends on 39 node(s) within 4 hops · calls 18 · chokepoint place_order()",
+          "error": false
+        }
+      ],
+      "answer": "Path from Pay click to the orders row, per the graph (the browser-side Pay handler is inferred from names):\n1. CheckoutPage.submit (web/src/pages/checkout.ts:22) builds the lines with Cart.toLines and reads the discount code.\n2. submitOrder (web/src/api/client.ts:53) sends POST /api/v1/orders.\n3. create_order (api/routes/orders.py:20) calls _lines and place_order. It maps OutOfStock to an error response.\n4. place_order (api/services/checkout.py) runs reserve (inventory.py:9), then quote at :17, which calls apply_discount and add_tax. It builds an Order with a uuid.\n5. OrderRepository.save (api/repositories/orders.py:15) writes the orders row. order_placed (notifications.py:15) then writes to OUTBOX.\n6. Back in the browser, submit clears the cart. The graph has no edge from the Pay button element to submit, so that link is my guess."
+    },
+    {
+      "question": "Which code shares state without calling each other?",
+      "model": "claude-sonnet-5-5",
+      "seconds": 6.0,
+      "steps": [
+        {
+          "tool": "graphlore_surprises",
+          "args": {
+            "scope": "-tests",
+            "limit": 10
+          },
+          "plugin": true,
+          "result": "81 surprising links · 4 shared state(s) with no call path: orders (table), status (property), cart:changed (event), PRICE_CACHE (variable)",
+          "error": false
+        }
+      ],
+      "answer": "Graphlore found four pieces of shared state (18 pairs in all) with no call path between the code that touches them:\n- **orders table (strongest):** writers are OrderRepository.save and set_status (Python) and SetLabel (Go, worker/store/orders.go). Readers are OrderRepository.get and Paid (Go). The Go worker and the Python API share the table directly.\n- **Order.status (api/models.py):** ship() in api/services/fulfillment.py writes it. order_row() in api/legacy/csv_export.py and .save() read it, so a change to ship() can silently change the CSV export.\n- **cart:changed event (web):** Cart.add, remove and clear emit it. mountCartBadge is the only listener, so the badge depends on the event name and not on any call.\n- **PRICE_CACHE (api/cache.py):** catalog.change_price and pricing.unit_price both write it with no call path. This is the cache that sits next to apply_discount."
+    }
+  ]
+}

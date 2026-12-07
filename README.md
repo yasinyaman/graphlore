@@ -17,6 +17,30 @@ builds the graph with its own extractor (Rust and tree-sitter, 14 languages)
 and joins every node to its real `start..end` source span (Python via `ast`,
 other languages via tree-sitter).
 
+[![graphlore in Claude Code: three questions about a sample application, answered from its graph](https://raw.githubusercontent.com/yasinyaman/graphlore/master/docs/demo/graphlore-claude-code.gif)](https://github.com/yasinyaman/graphlore/blob/master/docs/demo/graphlore-claude-code.mp4)
+
+*One minute of Claude Code with the graphlore plugin, on the
+[sample application](https://github.com/yasinyaman/graphlore/blob/master/examples/storefront/README.md):
+the replay of a recorded session
+([as a sharper video](https://github.com/yasinyaman/graphlore/blob/master/docs/demo/graphlore-claude-code.mp4)).
+The questions, the tool calls and the answers are the session's own; the waits
+are shortened, and [`docs/demo`](https://github.com/yasinyaman/graphlore/tree/master/docs/demo)
+has the transcript it is drawn from.*
+
+1. **"Use graphlore: if I change `apply_discount`, what breaks outside the
+   Python API?"** Claude builds the graph, calls `graphlore_impact` and follows
+   the change out of Python: through the route `POST /api/v1/orders/quote` to
+   `requestQuote()` in the TypeScript client, and to the sections of the
+   documentation that would go stale.
+2. **"What is the path from a click on Pay in the browser to a row in the
+   orders table?"** `graphlore_locate` and `graphlore_impact` give the chain:
+   `CheckoutPage.submit` → `submitOrder` → `POST /api/v1/orders` →
+   `create_order` → `place_order` → `OrderRepository.save`.
+3. **"Which code shares state without calling each other?"**
+   `graphlore_surprises` names four: the `orders` table the Python API writes
+   and the Go worker reads, the `cart:changed` event, `PRICE_CACHE` and
+   `Order.status`.
+
 - **Find code by what it does.** `graphlore_locate("where are failed requests retried?")`
   returns the enclosing symbol, its neighborhood and similar-but-unconnected
   code in one call: 244 tokens for one question on httpx, against about
@@ -224,6 +248,49 @@ onboarding to unfamiliar code, tracing how a feature works end to end, finding
 what a change would break, and reviewing structure (cycles, layering, dead or
 duplicated code).
 
+### How do I use graphlore with Claude Code?
+
+Install the plugin with `/plugin install graphlore --marketplace yasinyaman/graphlore`
+(it needs [`uv`](https://docs.astral.sh/uv/)). It adds the MCP server with all
+33 tools, graphlore's native engine, an exploration skill
+(`/graphlore:graphlore-explore`) and hooks that say when a search has its
+answer in the graph or the graph is behind the code. Then ask in your own
+words; the assistant builds the graph on the first question. For one exact
+name Claude may still reach for grep, which finds the name and not what
+depends on it several hops out: say "use graphlore" when you want that answer.
+The video at the top of this page is such a session.
+
+### What can I ask an assistant that has graphlore?
+
+Questions that need the whole repository at once:
+
+- "What breaks if I change `X`?": `graphlore_impact`
+- "Where are failed requests retried?": `graphlore_locate`
+- "How does a click on Pay reach the database?": `graphlore_path`
+- "Which endpoints does nothing in this repository call?": `graphlore_routes`
+- "Which code shares state without calling each other?": `graphlore_surprises`
+- "Are there import cycles, or dead code?": `graphlore_cycles`,
+  `graphlore_unreferenced`
+- "Which tests reach this function?": `graphlore_tests_for`
+
+The last five are in the `full` toolset, which the plugins set.
+→ [A tour of such questions, with each reply](https://github.com/yasinyaman/graphlore/blob/master/examples/storefront/TOUR.md)
+
+### Which AI coding assistants does graphlore work with?
+
+Any client that speaks the Model Context Protocol. It installs as a plugin in
+Claude Code, OpenAI Codex CLI, GitHub Copilot CLI and Google Gemini CLI, and
+`graphlore setup` writes the configuration for Claude Code, Claude Desktop,
+Codex CLI, Gemini CLI, Cursor, VS Code (GitHub Copilot), Kimi Code CLI, Zed,
+Windsurf and Cline.
+→ [MCP clients](https://github.com/yasinyaman/graphlore/blob/master/docs/clients.md)
+
+### Is graphlore free and open source?
+
+Yes. It is MIT-licensed, installed from PyPI (`pip install graphlore`) or as a
+plugin, and needs no account and no API key. Its engine, in Rust, is in the
+same repository and comes as a prebuilt wheel.
+
 ### How is it different from Graphify's own MCP server?
 
 graphlore began as an MCP server over the graph the
@@ -354,7 +421,11 @@ own. The old `GRAPHIFY_*` environment variables are no longer read.
 ## Documentation
 
 These pages are also a website, with the sample application's graph to look at:
-[yasinyaman.github.io/graphlore](https://yasinyaman.github.io/graphlore/).
+[yasinyaman.github.io/graphlore](https://yasinyaman.github.io/graphlore/). For
+a language model, [llms.txt](https://yasinyaman.github.io/graphlore/llms.txt)
+lists the pages with their Markdown sources and
+[llms-full.txt](https://yasinyaman.github.io/graphlore/llms-full.txt) is their
+text in one file.
 
 - [Sample application](https://github.com/yasinyaman/graphlore/blob/master/examples/storefront/README.md): a shop in three languages and a [tour](https://github.com/yasinyaman/graphlore/blob/master/examples/storefront/TOUR.md) of what graphlore answers about it
 - [Tool reference](https://github.com/yasinyaman/graphlore/blob/master/docs/tools.md): all 33 tools, resources, prompts, what a result carries

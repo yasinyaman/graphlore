@@ -1,0 +1,310 @@
+<!doctype html>
+<!--
+The README's video, as a page that draws any moment of it: `seek(t)` puts the
+page in the state of second `t`, and docs/demo/render.mjs screenshots it frame
+by frame. The page has no clock of its own, so a render is the same every time.
+
+What it shows is docs/demo/session.json (a recorded Claude Code session, made by
+docs/demo/session.py) and three screenshots of the graph.html of that session's
+build; render.mjs hands both in as `window.SESSION` and `window.SHOTS`. What is
+written here is the presentation only: the cards, the captions and which words
+of an answer are marked (SCENES below, by turn).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>graphlore in Claude Code</title>
+<style>
+:root {
+  /* the viewer's dark palette (src/graphlore/viewer.html) */
+  --bg: #131518; --panel: #1b1e22; --ink: #e7e8ea; --muted: #9aa1a9; --line: #2c3036;
+  --accent: #7ba6ff; --warn: #e0a04a; --bad: #f0778a; --good: #5fcf9c; --brand: #2563d9;
+  --mono: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  --sans: "Inter", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); }
+#stage { position: relative; width: 1280px; height: 800px; overflow: hidden; background: var(--bg);
+  color: var(--ink); font-family: var(--sans); }
+
+.card { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 22px; text-align: center; padding-bottom: 30px; }
+.brand { display: flex; align-items: center; gap: 22px; font-size: 84px; font-weight: 700;
+  letter-spacing: -2px; }
+.brand svg { width: 84px; height: 84px; }
+.tagline { font-size: 33px; font-weight: 500; }
+.sub { font-size: 20px; color: var(--muted); }
+.install { font: 500 23px var(--mono); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 12px; padding: 16px 26px; margin-top: 8px; }
+.install .slash { color: var(--accent); }
+.facts { font-size: 22px; color: var(--ink); }
+.facts span { color: var(--muted); padding: 0 10px; }
+
+#window { position: absolute; left: 28px; top: 22px; width: 1224px; height: 664px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .45); }
+#bar { height: 38px; display: flex; align-items: center; padding: 0 16px; gap: 9px;
+  border-bottom: 1px solid var(--line); font: 500 14px var(--sans); color: var(--muted); }
+#bar i { width: 12px; height: 12px; border-radius: 50%; background: #3a3f47; }
+#wintitle { margin-left: 10px; flex: 1; }
+#chapter { font: 500 13px var(--mono); }
+#term { position: absolute; left: 0; right: 0; top: 38px; bottom: 0; padding: 14px 22px;
+  overflow: hidden; font: 400 19px/27px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+#shots { position: absolute; left: 0; right: 0; top: 38px; bottom: 0; background: var(--bg); }
+#shots img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+  object-position: left top; }
+
+.ask { color: var(--ink); font-weight: 700; padding-left: 2ch; text-indent: -2ch; }
+.ask .sign { color: var(--accent); }
+.cursor { display: inline-block; width: 1ch; height: 21px; margin-bottom: -4px; background: var(--ink); }
+.gap { height: 13px; }
+.call { padding-left: 2ch; text-indent: -2ch; }
+.call .dot { color: var(--muted); }
+.call.ok .dot { color: var(--good); }
+.call.err .dot { color: var(--bad); }
+.call .tool { font-weight: 700; }
+.call .args { color: var(--muted); }
+.out { padding-left: 5ch; text-indent: -3ch; color: var(--muted); }
+.out.err { color: var(--bad); }
+.say { padding-left: 2ch; text-indent: -2ch; }
+.say.more { text-indent: 0; }
+.say b { font-weight: 700; }
+.say .path { color: var(--accent); }
+.say mark { background: transparent; color: inherit; border-radius: 3px; }
+.lit .say mark { background: rgba(224, 160, 74, .26); box-shadow: 0 0 0 2px rgba(224, 160, 74, .26); }
+.done { color: var(--muted); }
+
+#caption { position: absolute; left: 30px; right: 30px; top: 700px; height: 60px; display: flex;
+  align-items: center; justify-content: center; font-size: 26px; font-weight: 600; text-align: center; }
+#note { position: absolute; left: 0; right: 0; top: 760px; text-align: center; font-size: 14px;
+  color: var(--muted); }
+#progress { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--brand); }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="card" id="title">
+    <div class="brand">
+      <svg viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#2563d9"/><g stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M10 21 16 10M16 10l7 9M10 21l13-2"/></g><g fill="#fff"><circle cx="16" cy="10" r="3.2"/><circle cx="10" cy="21" r="3.2"/><circle cx="23" cy="19" r="3.2"/></g></svg>
+      graphlore
+    </div>
+    <div class="tagline">The knowledge graph of your codebase, in Claude Code</div>
+    <div class="sub">A recorded session on a sample shop: a Python API, a TypeScript client, a Go worker</div>
+  </div>
+
+  <div id="window">
+    <div id="bar"><i></i><i></i><i></i><span id="wintitle"></span><span id="chapter"></span></div>
+    <div id="term"></div>
+    <div id="shots"></div>
+  </div>
+  <div id="caption"></div>
+  <div id="note"></div>
+
+  <div class="card" id="end">
+    <div class="brand">
+      <svg viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#2563d9"/><g stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M10 21 16 10M16 10l7 9M10 21l13-2"/></g><g fill="#fff"><circle cx="16" cy="10" r="3.2"/><circle cx="10" cy="21" r="3.2"/><circle cx="23" cy="19" r="3.2"/></g></svg>
+      graphlore
+    </div>
+    <div class="install"><span class="slash">/plugin</span> install graphlore --marketplace yasinyaman/graphlore</div>
+    <div class="facts">33 tools<span>·</span>14 languages<span>·</span>runs locally, no API key</div>
+    <div class="sub">github.com/yasinyaman/graphlore</div>
+  </div>
+  <div id="progress"></div>
+</div>
+
+<script>
+"use strict";
+// The presentation of each turn of session.json: the caption under the window
+// and the words of the answer that are marked once it is all there. A phrase
+// the answer does not hold marks nothing.
+const SCENES = [
+  { caption: "A change in Python, followed through an HTTP route into TypeScript",
+    mark: ["requestQuote() at web/src/api/client.ts:46 calls the quote route",
+           "breaks the TypeScript UI"] },
+  { caption: "From a click in the browser to a row in the database",
+    mark: ["submitOrder (web/src/api/client.ts:53) sends POST /api/v1/orders",
+           "OrderRepository.save (api/repositories/orders.py:15) writes the orders row"] },
+  { caption: "Coupling no call graph shows: a table, an event, a cache",
+    mark: ["The Go worker and the Python API share the table directly",
+           "the badge depends on the event name and not on any call"] },
+];
+const VIEWS = ["Map: the communities", "Impact of apply_discount()", "Path: .submit() → .save()"];
+const VIEW_CAPTION = "That build also wrote graph.html: the same graph in one offline page";
+const NOTE = "Replay of a real Claude Code session with the graphlore plugin · waits shortened";
+
+// seconds
+const TITLE = 3.6, END = 4.6, FADE = 0.35, TYPE_CPS = 40, WORDS_PS = 34;
+const BEFORE_CALLS = 0.5, RUNNING = 0.8, AFTER_CALL = 0.4, BEFORE_ANSWER = 0.45, HOLD = 5.2;
+const VIEW = 3.1, CROSS = 0.4;
+
+const $ = id => document.getElementById(id);
+const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+function argText(args) {
+  return Object.entries(args).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join(", ");
+}
+
+// An answer as lines of HTML: **bold**, the marked phrases, file:line as a path.
+function answerLines(text, marks) {
+  return text.split("\n").map(line => {
+    let h = esc(line).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+    for (const phrase of marks) h = h.replace(esc(phrase), m => `<mark>${m}</mark>`);
+    return h.replace(/[\w./-]+\.(?:py|ts|go|md|html)(?::\d+)?/g, m => `<span class="path">${m}</span>`);
+  });
+}
+
+// The first `count` characters of an element's text, the markup kept.
+function clip(node, count) {
+  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+  const texts = [];
+  while (walker.nextNode()) texts.push(walker.currentNode);
+  for (const text of texts) {
+    if (count >= text.data.length) { count -= text.data.length; continue; }
+    text.data = text.data.slice(0, Math.max(count, 0));
+    count = 0;
+  }
+  return node;
+}
+
+// -- the timeline: every scene with its start and end -------------------------
+let scenes = [], total = 0;
+function plan(session) {
+  scenes = [{ kind: "title", start: 0, end: TITLE }];
+  let at = TITLE;
+  session.turns.forEach((turn, index) => {
+    const scene = { kind: "turn", index, turn, start: at, look: SCENES[index] || { caption: "", mark: [] } };
+    let t = 0.5;
+    scene.typeFrom = t;
+    t += turn.question.length / TYPE_CPS;
+    scene.typeTo = t;
+    t += BEFORE_CALLS;
+    scene.calls = turn.steps.map(step => {
+      const call = { step, from: t, to: t + (step.error ? RUNNING * 0.7 : RUNNING) };
+      t = call.to + AFTER_CALL;
+      return call;
+    });
+    t += BEFORE_ANSWER;
+    scene.lines = answerLines(turn.answer, scene.look.mark);
+    scene.words = turn.answer.split(/\s+/).length;
+    scene.sayFrom = t;
+    t += scene.words / WORDS_PS;
+    scene.sayTo = t;
+    scene.litAt = t + 0.5;
+    t += HOLD;
+    scene.end = at = at + t;
+    scenes.push(scene);
+  });
+  scenes.push({ kind: "viewer", start: at, end: at + VIEW * VIEWS.length });
+  at += VIEW * VIEWS.length;
+  scenes.push({ kind: "end", start: at, end: at + END });
+  total = at + END;
+  window.DURATION = total;
+  // The two frames render.mjs keeps as pictures: the first answer, all there and
+  // marked (the video's poster), and the last card (the link preview).
+  const first = scenes.find(s => s.kind === "turn");
+  window.MOMENTS = { poster: first ? first.start + first.litAt + 0.6 : 0, card: total - 1 };
+}
+
+// -- drawing one moment ---------------------------------------------------------
+function fade(t, scene) {     // 0..1: in at the scene's start, out at its end
+  const first = scene.start === 0, last = scene.end === total;
+  const up = first ? 1 : Math.min(1, (t - scene.start) / FADE);
+  const down = last ? 1 : Math.min(1, (scene.end - t) / FADE);
+  return Math.max(0, Math.min(up, down));
+}
+
+function drawTurn(scene, t) {
+  const term = $("term"), turn = scene.turn;
+  term.textContent = "";
+  const add = (cls, html) => {
+    const row = document.createElement("div");
+    row.className = cls;
+    row.innerHTML = html;
+    term.appendChild(row);
+    return row;
+  };
+  const typed = Math.max(0, Math.min(1, (t - scene.typeFrom) / (scene.typeTo - scene.typeFrom)));
+  const shown = turn.question.slice(0, Math.round(typed * turn.question.length));
+  const blink = t < scene.typeTo + BEFORE_CALLS && (typed < 1 || Math.floor(t * 2.5) % 2 === 0);
+  add("ask", `<span class="sign">&gt;</span> ${esc(shown)}${blink ? '<span class="cursor"></span>' : ""}`);
+  if (t < scene.typeTo + BEFORE_CALLS) return;
+  add("gap", "");
+  for (const call of scene.calls) {
+    if (t < call.from) break;
+    const done = t >= call.to, step = call.step;
+    add(`call ${done ? (step.error ? "err" : "ok") : ""}`,
+        `<span class="dot">●</span> <span class="tool">${esc(step.tool)}</span>` +
+        `<span class="args">(${esc(argText(step.args))})</span>`);
+    const dots = ".".repeat(1 + Math.floor((t - call.from) * 5) % 3);
+    add(`out ${done && step.error ? "err" : ""}`, `⎿  ${done ? esc(step.result || "") : "running" + dots}`);
+  }
+  if (t < scene.sayFrom) return;
+  add("gap", "");
+  const part = Math.min(1, (t - scene.sayFrom) / (scene.sayTo - scene.sayFrom));
+  // whole words only: the count of characters up to the word the answer has reached
+  const want = Math.round(part * scene.words);
+  let chars = 0, seen = 0;
+  const flat = turn.answer.replace(/\*\*/g, "");
+  for (const m of flat.matchAll(/\S+\s*/g)) {
+    if (seen++ >= want) break;
+    chars = m.index + m[0].length;
+  }
+  term.classList.toggle("lit", t >= scene.litAt);
+  let left = part >= 1 ? Infinity : chars;
+  scene.lines.forEach((html, at) => {
+    if (left <= 0) return;
+    const row = add(at ? "say more" : "say", (at ? "" : '<span class="dot">●</span> ') + html);
+    const length = row.textContent.length - (at ? 0 : 2);
+    if (left < length) clip(row, left + (at ? 0 : 2));
+    left -= length + 1;       // and the line break
+  });
+  if (part >= 1 && t >= scene.sayTo + 0.3) {
+    const calls = turn.steps.length;
+    add("gap", "");
+    add("done", `✻ ${turn.seconds}s · ${calls} tool call${calls === 1 ? "" : "s"} · ${esc(turn.model || "")}`);
+  }
+  term.scrollTop = term.scrollHeight;
+}
+
+function seek(t) {
+  t = Math.max(0, Math.min(total - 1e-6, t));
+  const scene = scenes.find(s => t >= s.start && t < s.end) || scenes[scenes.length - 1];
+  const alpha = fade(t, scene);
+  const inWindow = scene.kind === "turn" || scene.kind === "viewer";
+  $("title").style.opacity = scene.kind === "title" ? alpha : 0;
+  $("end").style.opacity = scene.kind === "end" ? alpha : 0;
+  for (const id of ["window", "caption", "note"]) $(id).style.opacity = inWindow ? alpha : 0;
+  $("term").style.visibility = scene.kind === "turn" ? "visible" : "hidden";
+  $("shots").style.visibility = scene.kind === "viewer" ? "visible" : "hidden";
+  $("note").textContent = NOTE;
+  if (scene.kind === "turn") {
+    $("wintitle").textContent = "claude · ~/storefront";
+    $("chapter").textContent = `${scene.index + 1} / ${window.SESSION.turns.length}`;
+    $("caption").textContent = scene.look.caption;
+    drawTurn(scene, t - scene.start);
+  } else if (scene.kind === "viewer") {
+    const local = t - scene.start, at = Math.min(VIEWS.length - 1, Math.floor(local / VIEW));
+    const into = local - at * VIEW;
+    $("wintitle").textContent = "storefront/graphlore-out/graph.html";
+    $("chapter").textContent = VIEWS[at];
+    $("caption").textContent = VIEW_CAPTION;
+    // one image per view, each over the ones before it
+    [...$("shots").children].forEach((img, index) => {
+      img.style.opacity = index < at ? 1 : index > at ? 0 : at === 0 ? 1 : Math.min(1, into / CROSS);
+    });
+  }
+  $("progress").style.width = (100 * t / total).toFixed(3) + "%";
+}
+
+for (const shot of window.SHOTS || []) {
+  const img = document.createElement("img");
+  img.alt = "";
+  img.src = shot;
+  $("shots").appendChild(img);
+}
+plan(window.SESSION || { turns: [] });
+window.seek = seek;
+seek(0);
+</script>
+</body>
+</html>
