@@ -156,8 +156,8 @@ Links from the README into the repository are absolute (`https://github.com/yasi
 
 The repository root is itself a plugin, in three formats, and its own marketplace:
 
-- **Claude Code:** `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` (`"source": "./"`; Codex and Copilot CLI read that marketplace file too). Its hooks are `hooks/hooks.json`; the manifest has no `hooks` key, which would run each hook twice. They run `python3 -m graphlore.hooks` with `PYTHONPATH=${CLAUDE_PLUGIN_ROOT}/src`.
-- **Agent Plugins 1.0** (Codex, Copilot CLI, Cursor): `plugin.json` at the root (a closed schema), `mcp.json` and `skills/`.
+- **Claude Code:** `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` (`"source": "./"`; Codex, Copilot CLI and omp read that marketplace file too). Its hooks are `hooks/hooks.json`; the manifest has no `hooks` key, which would run each hook twice. They run `python3 -m graphlore.hooks` with `PYTHONPATH=${CLAUDE_PLUGIN_ROOT}/src`.
+- **Agent Plugins 1.0** (Codex, Copilot CLI, omp, Cursor): `plugin.json` at the root (a closed schema), `mcp.json` and `skills/`.
 - **Gemini CLI:** `gemini-extension.json` with `.gemini-extension/GRAPHLORE.md` as its context file (`agents_md.render` of the full toolset). Without `contextFileName` Gemini would load the root `GEMINI.md`, this repository's own guide, into every user's session.
 
 Consequences:

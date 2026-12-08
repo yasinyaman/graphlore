@@ -42,6 +42,7 @@ Back to the [README](../README.md) · [Tools](tools.md) ·
 | Zed | — | `~/.config/zed/settings.json` | `context_servers` | — | yes | — |
 | Windsurf | — | `~/.codeium/windsurf/mcp_config.json` | `mcpServers` | 100 in all | yes | — |
 | Cline | — | `~/.cline/data/settings/cline_mcp_settings.json` (CLI) | `mcpServers` | — | — | — |
+| omp | `.omp/mcp.json` | `~/.omp/agent/mcp.json` | `mcpServers` | all, each by the first line of its description | yes, as slash commands | yes, up to 4,000 characters |
 
 "—": not documented by the client. Where a client caps the tools of all its
 servers together (Cursor, Windsurf, Copilot), keep the `lean` toolset.
@@ -59,6 +60,7 @@ server and the `graphlore-explore` skill in one step, with no config to write
 | OpenAI Codex CLI | [Agent Plugins 1.0](https://github.com/agentplugins/agent-plugins-spec) (`plugin.json`, `mcp.json`, `skills/`), listed by `.claude-plugin/marketplace.json` | `codex plugin marketplace add yasinyaman/graphlore`, then `codex plugin add graphlore@graphlore` |
 | GitHub Copilot CLI | Agent Plugins 1.0, listed by `.claude-plugin/marketplace.json` | `copilot plugin marketplace add yasinyaman/graphlore`, then `copilot plugin install graphlore@graphlore` |
 | Google Gemini CLI | `gemini-extension.json`, `skills/`, `.gemini-extension/GRAPHLORE.md` | `gemini extensions install https://github.com/yasinyaman/graphlore` |
+| omp | Agent Plugins 1.0, listed by `.claude-plugin/marketplace.json` | `omp plugin marketplace add yasinyaman/graphlore`, then `omp plugin install graphlore@graphlore` |
 | Cursor | Agent Plugins 1.0, by Cursor's documentation | not tried |
 | Kimi Code CLI | its own `kimi.plugin.json`, which graphlore does not ship | `graphlore setup kimi` |
 
@@ -69,10 +71,16 @@ in the installed copy, and Gemini connects to it.
 Codex and Copilot start it in the plugin's directory and name no project, so
 graphlore takes the client's first workspace root, or asks the agent to call
 `graphlore_project` with the repository's path (`GRAPHLORE_PROJECT_FROM_CLIENT`);
-Gemini names the workspace itself. Copilot warns that a direct install (a path
-or URL) is deprecated: install through the marketplace. The Gemini extension
-gallery lists a public repository with the `gemini-cli-extension` topic and a
-`gemini-extension.json` at its root, crawled once a day after a tag.
+Gemini names the workspace itself. omp 19.4.9 was checked the same way
+(December 2026): it installs the plugin, offers the skill as
+`/skill:graphlore-explore`, starts the server of `mcp.json` in the plugin's
+directory under the name `graphlore:graphlore`, and answers `roots/list`, so
+graphlore read the project the session was started in. It runs no command
+hooks, so the plugin's two hooks do nothing there. Copilot warns that a direct
+install (a path or URL) is deprecated: install through the marketplace. The
+Gemini extension gallery lists a public repository with the
+`gemini-cli-extension` topic and a `gemini-extension.json` at its root,
+crawled once a day after a tag.
 
 ## Telling the agent to use graphlore
 
@@ -82,7 +90,7 @@ agent does read is a project instructions file, so graphlore writes its usage
 guide there:
 
 ```bash
-graphlore agents-md --write AGENTS.md            # Codex, Cursor, Kimi, Copilot, Zed, Cline
+graphlore agents-md --write AGENTS.md            # Codex, Cursor, Kimi, Copilot, Zed, Cline, omp
 ```
 
 ```bash
@@ -265,6 +273,64 @@ environment, so add `GRAPHLORE_PROJECT_DIR` to the entry); the extension's
 file opens from its MCP panel (Configure MCP Servers). Cline reads `AGENTS.md`.
 Source: [docs.cline.bot/mcp](https://docs.cline.bot/mcp/mcp-overview).
 
+## omp
+
+[omp](https://omp.sh/) (oh-my-pi) keeps `.omp/mcp.json` in the project and
+`~/.omp/agent/mcp.json` for every project (a named profile:
+`~/.omp/profiles/<name>/agent/mcp.json`), key `mcpServers`, fields `command`,
+`args`, `env`, `cwd`, `type` (`stdio` is the default), `enabled`, `timeout`
+and `instructions`. omp starts a stdio server in the project directory, so the
+project file says `"GRAPHLORE_PROJECT_DIR": "."` and holds no absolute path.
+Inside a session,
+
+```text
+/mcp add graphlore --scope project -- uvx --from 'graphlore[engine,treesitter]' graphlore
+```
+
+writes the same entry without `env`: the command has no option for the
+environment, and graphlore reads the directory it is started in when nothing
+names one. `/mcp reload` reads an edited file again and `/mcp test graphlore`
+connects and lists the tools.
+
+omp names the tools `mcp__graphlore_<tool>` with graphlore's own leading
+`graphlore_` dropped (`graphlore_overview` is `mcp__graphlore_overview`; a
+name over 64 characters is cut), shows the model the first line of a
+description until it looks the tool up, adds the server's instructions to its
+system prompt up to 4,000 characters, turns MCP prompts into slash commands
+(`/graphlore:onboard`) and answers `roots/list` with the project directory.
+Every MCP tool is a write to its approvals, whatever the tool's annotations
+say. A tool call may run 10 minutes by default (`timeout`, in milliseconds).
+A reply is the tool's text followed by its `structuredContent` as a JSON
+block, unless the text is that JSON already (`as_json=True`).
+
+omp also reads the project files of other clients, `.omp/mcp.json` first:
+`.claude/mcp.json`, `.codex/config.toml`, `opencode.json` and the root
+`.mcp.json`, with `${VAR:-default}` resolved, so a repository set up with
+`graphlore setup claude-code` needs nothing more. It reads `AGENTS.md` and
+`CLAUDE.md`; where one directory holds several, the first of
+`.omp/AGENTS.md`, `.claude/CLAUDE.md`, `.agents/AGENTS.md`, `AGENTS.md`,
+`CLAUDE.md` is loaded and the others are skipped, and its subagents get
+`CLAUDE.md` and `RULES.md`, not `AGENTS.md`. Headless: `omp -p "<prompt>"`
+(`--mode json` for JSONL events).
+
+omp 19.4.9 was checked with what `graphlore setup omp --write` writes
+(December 2026): `/mcp test graphlore` connects and lists the 12 `lean`
+tools, the four prompts are listed by `/mcp prompts` and the two resources by
+`/mcp resources`. That version gives its model the tools as commands of its
+shell tool, under "MCP Tool Commands" in the system prompt: each line names
+graphlore's own tool name, the command (`mcp__graphlore_overview`) and the
+first line of the description, and `<command> --help` prints the rest. In a
+session driven by a scripted model, `mcp__graphlore_build` built the graph of
+the project omp was started in and `mcp__graphlore_overview` read it. omp
+found `.omp/mcp.json` when started in the directory that holds `.omp/`, not
+in one below it, and it started the server of a root `.mcp.json` written for
+Claude Code (`${CLAUDE_PROJECT_DIR:-.}` became `.`) without naming it in
+`/mcp list`.
+Source: [omp.sh/docs/mcp](https://omp.sh/docs/mcp),
+[mcp-authoring](https://omp.sh/docs/mcp-authoring),
+[context-files](https://omp.sh/docs/context-files),
+[plugins](https://omp.sh/docs/plugins).
+
 ## Remote clients
 
 claude.ai's custom connectors and ChatGPT's connectors reach graphlore over
@@ -287,4 +353,4 @@ characters (~10k tokens): under Claude Code's warning, Codex's usual limit and
 Gemini CLI's truncation. Tests hold each of these.
 
 Client formats change between releases; each section names the page it was
-read from (November 2026).
+read from (November 2026; omp's in December 2026).
