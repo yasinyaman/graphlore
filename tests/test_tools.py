@@ -3952,6 +3952,10 @@ def test_package_apis_lists_the_standard_library_after_the_dependencies(tmp_path
     assert server._stdlib_package("java.util", ["A.java"])
     assert not server._stdlib_package("kotlin.test", ["A.kt"])
     assert not server._stdlib_package("System.Text", ["A.cs"])
+    # a `.h` is C++'s header as well as C's (cpr's `<filesystem>` in a `.h`)
+    assert server._stdlib_package("filesystem", ["cpr/session.h"])
+    assert server._stdlib_package("stdio.h", ["a.h"])
+    assert not server._stdlib_package("filesystem", ["a.c"])
 
 
 def test_package_apis_requires_graph(empty_project):
@@ -9670,13 +9674,17 @@ def test_package_api_readers_of_eight_more_languages():
 
 def test_package_apis_leaves_out_what_the_project_declares(tmp_path, monkeypatch):
     # retrofit's own `retrofit2.*` packages, guzzle's namespaces, ureq's crate
-    # and hiredis's own headers used to be listed as external packages
+    # and hiredis's own headers used to be listed as external packages; so
+    # were the file a PHP `require` names and, under an empty name, a class
+    # of PHP's global namespace (monolog's `use DateTimeImmutable;`)
     files = {
         "src/main/java/app/Svc.java": "package app.svc;\nimport app.model.User;\n"
                                       "import okhttp3.Call;\nclass Svc {}\n",
         "src/main/java/app/User.java": "package app.model;\nclass User {}\n",
         "src/Client.php": "<?php\nnamespace GuzzleHttp;\nuse GuzzleHttp\\Handler\\Proxy;\n"
-                          "use GuzzleHttp\\Promise\\Create;\nclass Client {}\n",
+                          "use GuzzleHttp\\Promise\\Create;\nuse DateTimeImmutable;\n"
+                          "require __DIR__ . '/../vendor/autoload.php';\n"
+                          "require_once 'routes/console.php';\nclass Client {}\n",
         "src/Handler/Proxy.php": "<?php\nnamespace GuzzleHttp\\Handler;\nclass Proxy {}\n",
         "Cargo.toml": "[package]\nname = \"my-crate\"\n",
         "src/lib.rs": "use my_crate::Agent;\nuse serde::Serialize;\n",

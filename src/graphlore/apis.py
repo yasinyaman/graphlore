@@ -296,9 +296,11 @@ def _stdlib_in(package: str, ext: str) -> bool:
         return "." not in package.split("/")[0]
     if ext == ".rs":
         return package in _RUST_STD
-    if ext in (".c", ".h"):
+    if ext == ".c":
         return package in _C_HEADERS
-    if ext in (".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx"):
+    if ext in (".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx"):
+        # a `.h` is a C++ header as often as a C one, and no C header has a
+        # C++ one's name: those have no extension
         return package in _C_HEADERS or package in _CPP_HEADERS
     if ext == ".java":
         return _under(package, "java")
@@ -315,7 +317,7 @@ def _stdlib_in(package: str, ext: str) -> bool:
     # C#: the System namespaces are the framework's and NuGet packages' alike,
     # and the name does not tell them apart. Ruby: what ships with it moves
     # between default and bundled gems from one release to the next. PHP: what it
-    # ships with is in the global namespace, which no `use` names. None is marked.
+    # ships with is in the global namespace, which is no package. None is marked.
     return False
 
 

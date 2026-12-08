@@ -198,6 +198,17 @@ published.
     No audit repository has one; a test holds the rule.
 
   `graph.html`'s packages read the same rule.
+- **`graphlore_package_apis` listed a PHP file path and an empty name as
+  packages, and a C++ standard header of a `.h` file as a dependency**
+  (the first is native engine 0.5.84). `require __DIR__ .
+  '/../vendor/autoload.php'` and `require 'routes/console.php'` were the
+  packages `/../vendor/autoload.php` and `routes/console.php` (laravel), and
+  a class of the global namespace (`use DateTimeImmutable;`, 42 files of
+  monolog) was a package with no name. A `require` or `include` names a file
+  and the global namespace is no package: neither is listed, and the import
+  edges of the graph are as they were. `<filesystem>` included by a `.h`
+  (cpr) was not marked `stdlib`, because a `.h` was read against C's headers
+  alone; it is read against C++'s too, whose names no C header has.
 - **Freshness is read against what the build read, not against HEAD alone.**
   The engine builds from the working tree, and the graph recorded only its
   commit: right after `graphlore_build(update=True)` on an edited file the

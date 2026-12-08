@@ -145,6 +145,11 @@ pub fn from_facts(facts: &FileFacts) -> ApiUses {
                 }
             }
             Lang::Php => {
+                // `require 'routes/web.php'` names a file, and a name of the
+                // global namespace (`use DateTimeImmutable;`) has no package.
+                if import.form == ImportForm::Module || module.trim_matches('\\').is_empty() {
+                    continue;
+                }
                 if import.names.is_empty() {
                     out.dotted(module, import.form == ImportForm::Wildcard, "\\");
                 }
@@ -246,5 +251,16 @@ mod tests {
         let scala = read("import x.Y, p.q.{Z}", "a.scala");
         assert!(scala.packages.contains("x"));
         assert!(scala.paths["p.q"].contains("p.q.Z"));
+    }
+
+    #[test]
+    fn a_php_file_path_and_a_global_name_are_no_package() {
+        let php = read(
+            "<?php\nuse Monolog\\Logger;\nuse Psr\\Log\\{LoggerInterface as L};\nuse DateTimeImmutable;\nuse function strlen;\nrequire __DIR__.'/../vendor/autoload.php';\nrequire_once 'routes/console.php';\ninclude 'x.php';\n",
+            "a.php",
+        );
+        assert_eq!(php.packages, BTreeSet::from(["Monolog".into(), "Psr\\Log".into()]));
+        assert!(php.paths["Monolog"].contains("Monolog\\Logger"));
+        assert!(php.symbols["Psr\\Log"].contains("LoggerInterface"));
     }
 }
