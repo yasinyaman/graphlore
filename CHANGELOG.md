@@ -151,21 +151,34 @@ published.
   of the project, beside the importer and not above it, is a dependency that
   module requires and stays listed. A `go.mod` under a vendored directory,
   `node_modules` or the output directory is another project's and is not
-  read. The same gap, on graphlore's own repository:
+  read. The same gap in the other languages, on graphlore's own repository
+  and on the 45 audit repositories (four of them change: ripgrep,
+  fastapi-template, click and httpx):
   - **Rust:** `graphlore_engine`, the crate of `engine/Cargo.toml`, was
-    listed for the engine's own tests and examples. The `Cargo.toml` at or
-    above every Rust file is read, not the root's alone, and only its
-    `[package]` and `[lib]` name a crate: the name of a `[[bin]]`, a test, an
-    example or a bench is a target no file imports (`[[example]] name =
-    "axum"` no longer hides the `axum` dependency).
-  - **Python:** `api` was listed for `examples/storefront/api/tests/`, which
-    import their own package by its name. A file inside a package that is not
-    under the root or `src/` has that package as its own (the highest
-    directory of the unbroken `__init__.py` chain above it), when an import of
-    it in that file names a module the package has (`from api.models import
-    …` with an `api/models.py`). Without one the name stays listed:
-    `plugins/redis/client.py` importing `redis` means the dependency. So does
-    the same name imported from a file outside the package.
+    listed for the engine's own tests and examples, and ripgrep's eight
+    workspace crates (`grep_regex`, `globset`, `ignore`, …) for each other.
+    The `Cargo.toml` at or above every Rust file is read, not the root's
+    alone, and only its `[package]` and `[lib]` name a crate: the name of a
+    `[[bin]]`, a test, an example or a bench is a target no file imports
+    (`[[example]] name = "axum"` no longer hides the `axum` dependency).
+  - **Python:** only the packages and modules under the root or `src/` were
+    the project's. `api` was listed for `examples/storefront/api/tests/`,
+    `app` for fastapi-template's `backend/tests/` and `backend/app/alembic/`,
+    and eight scripts of `benchmarks/` for each other (`import conformance`).
+    Anywhere else, a module or package of that name in a directory at or
+    above the importing file is the project's own, on the evidence that the
+    file takes of it a name it has: one the module binds at its top level,
+    or for a package a module of it (`from api.models import …` with an
+    `api/models.py`). Without that the name stays listed: a bare `import
+    api`; `plugins/redis/client.py` or `utils/redis.py` importing `redis`,
+    which mean the dependency; a name a module takes by an absolute import of
+    its own name (`from redis import Redis` in `redis.py`). A file in a
+    vendored directory has no package of its own.
+  - **Ruby and Swift:** a gem or a Swift package below the root is read as
+    the root's is: the gemspec names and `lib/` entries of each directory at
+    or above a Ruby file that has a gemspec, the targets and `Sources/`
+    directories of each `Package.swift` at or above a Swift file. No audit
+    repository has one; a test holds the rule.
 
   `graph.html`'s packages read the same rule.
 - **Freshness is read against what the build read, not against HEAD alone.**

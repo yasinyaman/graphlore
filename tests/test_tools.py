@@ -9707,7 +9707,7 @@ def _js_workspace(tmp_path, monkeypatch, files):
     for rel, text in files.items():
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text(text, encoding="utf-8")
-        if not rel.endswith((".json", "go.mod", "Cargo.toml")):
+        if not rel.endswith((".json", "go.mod", "Cargo.toml", ".gemspec", "Package.swift")):
             nodes.append({"id": rel, "label": rel.rsplit("/", 1)[-1], "source_file": rel,
                           "source_location": "L1"})
     _write_graph(tmp_path, {"nodes": nodes, "edges": []})
@@ -9937,20 +9937,36 @@ def test_package_apis_leaves_out_a_crate_declared_below_the_root(tmp_path, monke
     assert server._FirstParty(listed).crates == {"my_core", "my_engine"}
 
 
-def test_package_apis_leaves_out_a_python_file_s_own_package_below_the_root(
+def test_package_apis_leaves_out_a_python_module_at_or_above_the_importing_file(
         tmp_path, monkeypatch):
     # graphlore's own repository: `examples/storefront/api/tests/` imports
-    # `api.models`, and `api` was listed as an external package
+    # `api.models` and the scripts of `benchmarks/` import each other;
+    # fastapi-template: `backend/tests/` imports `app`, the package beside it.
+    # Each was listed as an external package.
     files = {
-        "examples/shop/api/__init__.py": "", "examples/shop/api/models.py": "",
+        "examples/shop/api/__init__.py": "from api.models import Order\n",
+        "examples/shop/api/models.py": "class Order: ...\n",
         "examples/shop/api/tests/__init__.py": "",
         "examples/shop/api/tests/test_x.py": "from api.models import Order\n"
                                              "import requests\n",
-        # beside the package, not in it: what `api` means there is not known
+        # the package beside the file's own
+        "examples/shop/tests/__init__.py": "",
+        "examples/shop/tests/test_y.py": "from api import models\n",
+        # a bare import takes no name the package could be known by
         "examples/shop/run.py": "import api\n",
+        # no `api` at or above this one
         "scripts/tool.py": "from api.models import Order\n",
-        # a package named after the dependency its files use: no module of it
-        # is named, so the import is the dependency's
+        # scripts beside each other, and one below them
+        "bench/conformance.py": "CASES = []\n\n\ndef run(): ...\n",
+        "bench/open_cases.py": "import conformance\nfrom conformance import CASES\n"
+                               "conformance.run()\n",
+        "bench/deep/more.py": "from conformance import run\n",
+        # a module named after the dependency it wraps: its own `client` is the
+        # project's, the `Redis` it takes from the dependency is not
+        "utils/redis.py": "import redis\nfrom redis import Redis\nclient = Redis()\n",
+        "utils/jobs.py": "from redis import client\n",
+        "utils/cache.py": "from redis import Redis\n",
+        # a package named after the dependency its files use
         "plugins/redis/__init__.py": "",
         "plugins/redis/client.py": "import redis\nfrom redis import Redis\n"
                                    "pool = redis.ConnectionPool()\n",
@@ -9959,22 +9975,78 @@ def test_package_apis_leaves_out_a_python_file_s_own_package_below_the_root(
     }
     listed = _js_workspace(tmp_path, monkeypatch, files)
     data = json.loads(server.graphlore_package_apis(as_json=True))
-    assert data["first_party_skipped"] == ["api"]
+    assert data["first_party_skipped"] == ["api", "conformance", "redis"]
     by_pkg = {p["package"]: p for p in data["packages"]}
     assert set(by_pkg) == {"api", "requests", "redis"}
     assert by_pkg["redis"]["symbols"] == ["ConnectionPool", "Redis"]
-    one = json.loads(server.graphlore_package_apis(package="api", as_json=True))
-    assert one["files"] == ["examples/shop/run.py", "scripts/tool.py"]
+
+    def files_of(package):
+        return json.loads(server.graphlore_package_apis(package=package, as_json=True))["files"]
+
+    assert files_of("api") == ["examples/shop/run.py", "scripts/tool.py"]
+    assert files_of("redis") == ["plugins/redis/client.py", "utils/cache.py", "utils/redis.py"]
     first_party = server._FirstParty(listed)
     own = "examples/shop/api/tests/test_x.py"
     assert first_party.internal("api", own, ["api.models.Order"])
     assert first_party.internal("api", own, ["api.tests"])          # a subpackage
+    assert first_party.internal("api", "examples/shop/api/__init__.py", ["api.models.Order"])
     assert not first_party.internal("api", own, ["api.Missing"])
     assert not first_party.internal("api", own)                     # a bare `import api`
+    # a name the package takes by an absolute import of its own name is not
+    # told from a wrapped dependency's, and is not evidence
+    assert not first_party.internal("api", own, ["api.Order"])
+    # a module does not name itself
     assert not first_party.internal("tests", own, ["tests.test_x"])
+    assert not first_party.internal("redis", "utils/redis.py", ["redis.client"])
     # a vendored package is not the project's, to its own files either
     assert not first_party.internal(
         "requests", "third_party/requests/api.py", ["requests.adapters.X"])
+
+
+def test_python_names_a_module_binds_at_its_top_level():
+    binds = server._py_bound_names(
+        b"import os, numpy as np\nfrom .models import Order as O\nfrom pkg.sub import Kept\n"
+        b"from pkg import Wrapped\nimport pkg.deep\nX: int = 1\nA, (B, C) = 1, (2, 3)\n"
+        b"try:\n    import fast\nexcept ImportError:\n    fast = None\n"
+        b"if True:\n    def f(): inner = 1\nelse:\n    class K: attr = 1\n",
+        "x/pkg/__init__.py")
+    # (`pkg.sub` is the package's own name too: what it gives is left out)
+    assert binds == {"os", "np", "O", "X", "A", "B", "C", "fast", "f", "K"}
+    assert "*" in server._py_bound_names(b"from .core import *\n", "x/pkg.py")
+    assert server._py_bound_names(b"def broken(:\n", "x/pkg.py") == frozenset()
+
+
+def test_package_apis_reads_a_gem_and_a_swift_package_below_the_root(tmp_path, monkeypatch):
+    # only the root's gemspec, `lib/`, `Package.swift` and `Sources/` were read
+    files = {
+        "gems/billing/billing.gemspec": "Gem::Specification.new do |s|\n"
+                                        "  s.name = 'billing-core'\nend\n",
+        "gems/billing/lib/billing.rb": "require 'billing/invoice'\nrequire 'faraday'\n",
+        "gems/billing/lib/billing/invoice.rb": "",
+        "gems/billing/lib/billing_support.rb": "",
+        "app/main.rb": "require 'billing'\nrequire 'billing_support'\n"
+                       "require 'billing-core'\nrequire 'json'\n",
+        # a `lib/` with no gemspec beside it names nothing
+        "tools/lib/helper.rb": "", "tools/run.rb": "require 'helper'\n",
+        "vendor/faraday/faraday.gemspec": "Gem::Specification.new { |s| s.name = 'faraday' }\n",
+        "vendor/faraday/lib/faraday.rb": "",
+        "ios/Package.swift": 'let package = Package(name: "Shop", targets: [\n'
+                             '  .target(name: "ShopKit"),\n'
+                             '  .testTarget(name: "ShopKitTests",\n'
+                             '              dependencies: ["ShopKit"]),\n])\n',
+        "ios/Sources/ShopKit/Cart.swift": "import Foundation\n",
+        "ios/Sources/ShopUI/View.swift": "import ShopKit\nimport Alamofire\n",
+        "ios/Tests/ShopKitTests/CartTests.swift": "import XCTest\nimport ShopUI\n",
+    }
+    listed = _js_workspace(tmp_path, monkeypatch, files)
+    first_party = server._FirstParty(listed)
+    assert first_party.ruby == {"billing-core", "billing", "billing_support"}
+    assert first_party.swift == {"ShopKit", "ShopKitTests", "ShopUI"}
+    data = json.loads(server.graphlore_package_apis(as_json=True))
+    assert data["first_party_skipped"] == [
+        "ShopKit", "ShopUI", "billing", "billing-core", "billing_support"]
+    assert {p["package"] for p in data["packages"]} == {
+        "faraday", "json", "helper", "Foundation", "Alamofire", "XCTest"}
 
 
 def _routes_of(rel, source):

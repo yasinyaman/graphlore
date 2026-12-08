@@ -98,6 +98,7 @@ Usage:
 
 from __future__ import annotations
 
+import ast
 import functools
 import hashlib
 import importlib.util
@@ -268,6 +269,7 @@ from .spans import (  # noqa: F401
     _SPAN_CACHE,
     _SPAN_CACHE_MAX,
     _TS_PARSERS,
+    _cached_file_analysis,
     _enclosing_spans,
     _is_test_node,
     _is_ts_symbol,
@@ -8020,15 +8022,19 @@ def _dirs_above(files: Iterable[str], exts: tuple[str, ...]) -> list[str]:
     return sorted(dirs)
 
 
+def _foreign_dir(rel_dir: str) -> bool:
+    """A directory whose manifests are another project's: under
+    ``node_modules``, the output directory or a vendored directory."""
+    return ("node_modules" in rel_dir.split("/") or _in_out_dir(rel_dir)
+            or _vendored_by_path(posixpath.join(rel_dir, "x")))
+
+
 def _own_manifest(rel_dir: str, name: str) -> str | None:
     """The text of a manifest in one directory of the project, None when there
-    is none to read. One under ``node_modules``, the output directory or a
-    vendored directory is another project's and is never read."""
-    rel = posixpath.join(rel_dir, name)
-    if ("node_modules" in rel_dir.split("/") or _in_out_dir(rel_dir)
-            or _vendored_by_path(rel)):
+    is none to read. One in a ``_foreign_dir`` is never read."""
+    if _foreign_dir(rel_dir):
         return None
-    full = _resolve_in_project(rel)
+    full = _resolve_in_project(posixpath.join(rel_dir, name))
     try:
         if full is None or not full.is_file():
             return None
@@ -8059,6 +8065,46 @@ def _cargo_crate_names(text: str) -> set[str]:
             if m:
                 names.add(m.group(1).replace("-", "_"))
     return names
+
+
+# path of a Python file -> (mtime, the names it binds at its top level)
+_PY_BINDS_CACHE: dict[str, tuple[float, frozenset[str] | None]] = {}
+
+
+def _py_bound_names(src: bytes, rel: str) -> frozenset[str]:
+    """The names a Python module binds at its top level (``*`` with a star
+    import): what ``from module import name`` can mean. A name it takes from
+    an absolute import of its own name is left out: ``redis.py`` with ``from
+    redis import Redis`` wraps the dependency and does not define ``Redis``.
+    Empty for a source that does not parse."""
+    own = posixpath.basename(rel)[:-3]
+    if own == "__init__":
+        own = posixpath.basename(posixpath.dirname(rel))
+    try:
+        tree = ast.parse(src)
+    except (SyntaxError, ValueError, RecursionError):
+        return frozenset()
+    names: set[str] = set()
+    todo: list[ast.AST] = list(tree.body)
+    while todo:
+        node = todo.pop()
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            names.add(node.name)
+        elif isinstance(node, ast.Import):
+            names.update(a.asname or a.name.split(".")[0] for a in node.names
+                         if a.name.split(".")[0] != own)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level or (node.module or "").split(".")[0] != own:
+                names.update(a.asname or a.name for a in node.names)
+        elif isinstance(node, ast.Assign | ast.AnnAssign | ast.AugAssign):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for t in targets:
+                names.update(n.id for n in ast.walk(t) if isinstance(n, ast.Name))
+        else:
+            # `if TYPE_CHECKING:`, `try: … except ImportError:` and their like
+            for field in ("body", "orelse", "finalbody", "handlers", "cases"):
+                todo.extend(getattr(node, field, None) or ())
+    return frozenset(names)
 
 
 # `package a.b;` / `namespace A.B;` / `namespace A\B;` at the start of a line.
@@ -8092,12 +8138,14 @@ class _FirstParty:
     """What, among the packages a file imports, is the project itself.
 
     Per language: Python's top-level packages under the root or ``src/``, and
-    for a file inside a package anywhere else, that package by its own name
-    (``api`` for ``examples/shop/api/tests/test_x.py``: the highest directory
-    of the unbroken ``__init__.py`` chain above the file) when an import of it
-    in that file names a module the package has (``from api.models import
-    Order`` with an ``api/models.py``; without one, ``plugins/redis/client.py``
-    importing ``redis`` means the dependency and stays listed); for Go, an import
+    anywhere else a module or package of that name in a directory at or above
+    the importing file (``api`` for ``examples/shop/api/tests/test_x.py`` and
+    for ``examples/shop/tests/test_y.py``; ``conformance`` for a script beside
+    ``conformance.py``) when an import of it in that file names something the
+    module has: a name it binds, or for a package a module of it (``from
+    api.models import Order`` with an ``api/models.py``; without that,
+    ``plugins/redis/client.py`` importing ``redis`` means the dependency and
+    stays listed, as does a bare ``import api``); for Go, an import
     path under the module path of a ``go.mod`` at or above the importing file
     (``worker/go.mod``'s module for the files under ``worker/``, each
     repository's own in a workspace; another module of the project, beside
@@ -8107,13 +8155,17 @@ class _FirstParty:
     declare (an import is first-party when its package is one of them — a prefix
     would make ``GuzzleHttp\\Promise`` part of guzzle); Rust crate names from
     the ``[package]`` and ``[lib]`` of each ``Cargo.toml`` at or above a Rust
-    file of the graph; Ruby gemspec names and ``lib/`` entries; Swift targets of
-    ``Package.swift`` and ``Sources/`` directories; C/C++ directories that hold
+    file of the graph; Ruby gemspec names and ``lib/`` entries (the root's, and
+    those of each directory at or above a Ruby file that has a gemspec); Swift
+    targets of ``Package.swift`` and ``Sources/`` directories (the root's, and
+    those of each directory at or above a Swift file that has a
+    ``Package.swift``); C/C++ directories that hold
     headers (``include/cpr``, ``cpr/``); for JavaScript / TypeScript the ``name``
     of each ``package.json`` at or above a JS/TS file of the graph (the root's
     and each workspace package's: ``zod`` for ``zod/v4/core``, whichever package
     of the workspace imports it). Such a manifest (``package.json``, ``go.mod``,
-    a ``Cargo.toml`` found above a file) is never read under ``node_modules``,
+    a ``Cargo.toml``, gemspec or ``Package.swift`` found above a file) is never
+    read under ``node_modules``,
     the output directory or a vendored directory, and a
     package with no JS/TS file in the graph is not seen. One exception keeps a
     real dependency listed: where the nearest ``package.json`` that lists the
@@ -8160,9 +8212,12 @@ class _FirstParty:
             text = _own_manifest(d, "Cargo.toml")
             if text is not None:
                 self.crates.update(_cargo_crate_names(text))
-        # directory -> the directory of the top-level Python package its files
-        # are in ("": none)
-        self.py_packages: dict[str, str] = {}
+        for d in _dirs_above(files, (".rb",)):
+            self._gem(d)
+        for d in _dirs_above(files, (".swift",)):
+            self._swift_package(d)
+        # project-relative path -> whether it is a file
+        self.is_file: dict[str, bool] = {}
         for f in files:
             if f.rsplit("/", 1)[-1] in ("Cargo.toml", "Package.swift") or f.endswith(".gemspec"):
                 self._manifest(f)
@@ -8249,44 +8304,80 @@ class _FirstParty:
                 return False
             d = posixpath.dirname(d)
 
-    def _py_package(self, rel_dir: str) -> str:
-        """The directory of the top-level package the Python files of a
-        directory are in: the highest of the unbroken ``__init__.py`` chain
-        from it ("" for a directory that is no package, or a vendored one)."""
-        top = self.py_packages.get(rel_dir)
-        if top is None:
-            top, d = "", rel_dir
-            while d and not _vendored_by_path(d + "/__init__.py"):
-                full = _resolve_in_project(d + "/__init__.py")
-                try:
-                    if full is None or not full.is_file():
-                        break
-                except OSError:
-                    break
-                top, d = d, posixpath.dirname(d)
-            self.py_packages[rel_dir] = top
-        return top
+    def _gem(self, rel_dir: str) -> None:
+        """A gem below the root: the names of the gemspecs of one directory,
+        and the entries of the ``lib/`` beside them."""
+        full = _resolve_in_project(rel_dir) if rel_dir and not _foreign_dir(rel_dir) else None
+        try:
+            specs = sorted(full.glob("*.gemspec")) if full is not None else []
+            for spec in specs:
+                self.ruby.update(_GEMSPEC_NAME.findall(
+                    spec.read_text(encoding="utf-8", errors="replace")))
+            if specs and full is not None and (full / "lib").is_dir():
+                self.ruby.update(p.stem for p in (full / "lib").iterdir())
+        except OSError:
+            pass
+
+    def _swift_package(self, rel_dir: str) -> None:
+        """A Swift package below the root: the targets of one directory's
+        ``Package.swift``, and the directories of the ``Sources/`` beside it."""
+        text = _own_manifest(rel_dir, "Package.swift") if rel_dir else None
+        if text is None:
+            return
+        self.swift.update(_SWIFT_TARGET.findall(text))
+        sources = _resolve_in_project(posixpath.join(rel_dir, "Sources"))
+        try:
+            if sources is not None and sources.is_dir():
+                self.swift.update(p.name for p in sources.iterdir() if p.is_dir())
+        except OSError:
+            pass
+
+    def _is_file(self, rel: str) -> bool:
+        known = self.is_file.get(rel)
+        if known is None:
+            full = _resolve_in_project(rel)
+            try:
+                known = full is not None and full.is_file()
+            except OSError:
+                known = False
+            self.is_file[rel] = known
+        return known
+
+    def _py_has(self, module: str, names: set[str], importer: str) -> bool:
+        """Whether a Python module of the project (``x/pkg.py`` or
+        ``x/pkg/__init__.py``) has one of the names ``importer`` takes of it:
+        a name it binds, or for a package a module of it."""
+        if not self._is_file(module):
+            return False
+        if module.endswith("/__init__.py"):
+            package = posixpath.dirname(module)
+            for name in names:
+                for rel in (f"{package}/{name}.py", f"{package}/{name}/__init__.py"):
+                    if rel != importer and self._is_file(rel):
+                        return True
+        if module == importer:     # `redis.py` importing `redis` means another one
+            return False
+        binds = _cached_file_analysis(_PY_BINDS_CACHE, module, _py_bound_names, lambda: None)
+        return binds is not None and ("*" in binds or not names.isdisjoint(binds))
 
     def _py_internal(self, pkg: str, file: str, paths: Iterable[str]) -> bool:
         if pkg in self.prefixes:
             return True
-        # the file's own package by its name, when one import of it names a
-        # module that package has: a directory called `redis` whose files
-        # import the dependency of that name has no `redis/Redis.py`
-        top = self._py_package(posixpath.dirname(file))
-        if not top or posixpath.basename(top) != pkg:
+        if _vendored_by_path(file):
             return False
-        for path in paths:
-            parts = path.split(".")
-            if len(parts) < 2 or parts[0] != pkg:
-                continue
-            for rel in (f"{top}/{parts[1]}.py", f"{top}/{parts[1]}/__init__.py"):
-                full = _resolve_in_project(rel)
-                try:
-                    if full is not None and full.is_file():
-                        return True
-                except OSError:
-                    pass
+        # Elsewhere: a module or package of that name in a directory at or
+        # above the file (its own directory leads a script's path, the
+        # directory that holds its package a module's), on the evidence that
+        # the file takes of it a name it has. A directory called `redis` whose
+        # files import the dependency of that name defines no `Redis`.
+        names = {parts[1] for parts in (path.split(".") for path in paths)
+                 if len(parts) > 1 and parts[0] == pkg}
+        d = posixpath.dirname(file)
+        while d and names:
+            if (self._py_has(f"{d}/{pkg}.py", names, file)
+                    or self._py_has(f"{d}/{pkg}/__init__.py", names, file)):
+                return True
+            d = posixpath.dirname(d)
         return False
 
     def _js_internal(self, pkg: str, file: str) -> bool:
