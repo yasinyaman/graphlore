@@ -137,6 +137,37 @@ published.
   `results-conformance.json`: 3182 of 3591.
 
 ### Fixed
+- **`graphlore_package_apis` no longer lists a project's own Go packages,
+  crates and Python packages as external when their manifest is not at the
+  root.** On `examples/storefront` the second and third external packages
+  were `example.com/storefront/worker/store` and `…/fulfillment`: packages of
+  the sample's own Go module, imported by the module path that
+  `worker/go.mod` gives. Only a `go.mod` at the project's root was read. The
+  `go.mod` of every directory at or above a Go file of the graph is read now,
+  and an import is the project's own (`first_party_skipped`) when its path is
+  under the module path of a `go.mod` at or above the importing file: each
+  file is judged against the module it is in and the ones that module is
+  nested in, so each repository of a workspace keeps its own. Another module
+  of the project, beside the importer and not above it, is a dependency that
+  module requires and stays listed. A `go.mod` under a vendored directory,
+  `node_modules` or the output directory is another project's and is not
+  read. The same gap, on graphlore's own repository:
+  - **Rust:** `graphlore_engine`, the crate of `engine/Cargo.toml`, was
+    listed for the engine's own tests and examples. The `Cargo.toml` at or
+    above every Rust file is read, not the root's alone, and only its
+    `[package]` and `[lib]` name a crate: the name of a `[[bin]]`, a test, an
+    example or a bench is a target no file imports (`[[example]] name =
+    "axum"` no longer hides the `axum` dependency).
+  - **Python:** `api` was listed for `examples/storefront/api/tests/`, which
+    import their own package by its name. A file inside a package that is not
+    under the root or `src/` has that package as its own (the highest
+    directory of the unbroken `__init__.py` chain above it), when an import of
+    it in that file names a module the package has (`from api.models import
+    …` with an `api/models.py`). Without one the name stays listed:
+    `plugins/redis/client.py` importing `redis` means the dependency. So does
+    the same name imported from a file outside the package.
+
+  `graph.html`'s packages read the same rule.
 - **Freshness is read against what the build read, not against HEAD alone.**
   The engine builds from the working tree, and the graph recorded only its
   commit: right after `graphlore_build(update=True)` on an edited file the

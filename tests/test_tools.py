@@ -9707,7 +9707,7 @@ def _js_workspace(tmp_path, monkeypatch, files):
     for rel, text in files.items():
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text(text, encoding="utf-8")
-        if not rel.endswith(".json"):
+        if not rel.endswith((".json", "go.mod", "Cargo.toml")):
             nodes.append({"id": rel, "label": rel.rsplit("/", 1)[-1], "source_file": rel,
                           "source_location": "L1"})
     _write_graph(tmp_path, {"nodes": nodes, "edges": []})
@@ -9821,6 +9821,160 @@ def test_first_party_js_names_come_from_manifests_inside_the_project(tmp_path, m
     # to a Python one
     assert first_party.internal("utils", "app/tool.py")
     assert not first_party.internal("utils", "app/main.ts")
+
+
+_GO_MODULES = {
+    # no go.mod at the root: each module is a directory of the project, as in a
+    # workspace of repositories
+    "worker/go.mod": "module example.com/shop/worker\n\ngo 1.22\n",
+    "worker/main.go": 'package main\n\nimport (\n\t"net/http"\n\n'
+                      '\t"example.com/shop/worker/store"\n\t"github.com/lib/pq"\n)\n\n'
+                      'func main() { store.Open(); http.ListenAndServe(":0", nil); pq.Array(1) }\n',
+    "worker/store/orders.go": 'package store\n\nimport "database/sql"\n\n'
+                              "func Open() *sql.DB { return nil }\n",
+    # a module nested in another: the outer one's packages are its own too
+    "worker/cmd/tool/go.mod": 'module "example.com/shop/worker/cmd/tool" // the CLI\n',
+    "worker/cmd/tool/main.go": 'package main\n\nimport (\n'
+                               '\t"example.com/shop/worker/cmd/tool/flags"\n'
+                               '\t"example.com/shop/worker/store"\n)\n\n'
+                               "func main() { flags.Parse(); store.Open() }\n",
+    # the module beside it requires the worker's as a dependency
+    "tools/go.mod": "module example.com/shop/tools\n",
+    "tools/gen.go": 'package main\n\nimport "example.com/shop/worker/store"\n\n'
+                    "func main() { store.Open() }\n",
+    # a fork with the same module path: its own packages, to its own files
+    "fork/go.mod": "module example.com/shop/worker\n",
+    "fork/main.go": 'package main\n\nimport "example.com/shop/worker/store"\n\n'
+                    "func main() { store.Open() }\n",
+    # a vendored module names nothing of the project
+    "third_party/pq/go.mod": "module github.com/lib/pq\n",
+    "third_party/pq/array.go": 'package pq\n\nimport "github.com/lib/pq/oid"\n\n'
+                               "func Array(x int) int { return oid.T + x }\n",
+}
+
+
+def test_package_apis_leaves_out_a_go_module_s_own_packages(tmp_path, monkeypatch):
+    # examples/storefront: `worker/go.mod` is not at the project's root, and the
+    # worker's own `example.com/storefront/worker/store` was the second external
+    # package of the sample
+    listed = _js_workspace(tmp_path, monkeypatch, _GO_MODULES)
+    data = json.loads(server.graphlore_package_apis(as_json=True))
+    assert data["first_party_skipped"] == [
+        "example.com/shop/worker/cmd/tool/flags", "example.com/shop/worker/store"]
+    by_pkg = {p["package"]: p for p in data["packages"]}
+    assert set(by_pkg) == {
+        "github.com/lib/pq", "net/http", "database/sql", "example.com/shop/worker/store"}
+    assert by_pkg["github.com/lib/pq"]["symbols"] == ["Array"]
+    assert by_pkg["net/http"]["stdlib"] and by_pkg["database/sql"]["stdlib"]
+    # another module of the project is what `tools` requires: listed for it alone
+    one = json.loads(server.graphlore_package_apis(
+        package="example.com/shop/worker/store", as_json=True))
+    assert one["files"] == ["tools/gen.go"]
+    own = json.loads(server.graphlore_package_apis(
+        package="example.com/shop/worker/cmd/tool/flags", as_json=True))
+    assert own["code"] == "first_party"
+    assert "first-party (skipped): example.com/shop/worker/cmd/tool/flags" in (
+        server.graphlore_package_apis())
+    # the vendored copy's go.mod is not read: its packages stay another project's
+    wide = json.loads(server.graphlore_package_apis(as_json=True, scope="+vendored"))
+    assert "github.com/lib/pq/oid" in {p["package"] for p in wide["packages"]}
+    assert "github.com/lib/pq/oid" not in wide["first_party_skipped"]
+
+    first_party = server._FirstParty(listed)
+    assert first_party.go_modules == {
+        "worker": "example.com/shop/worker", "tools": "example.com/shop/tools",
+        "worker/cmd/tool": "example.com/shop/worker/cmd/tool",     # quoted, with a comment
+        "fork": "example.com/shop/worker"}
+    store = "example.com/shop/worker/store"
+    assert first_party.internal(store, "worker/main.go")
+    assert first_party.internal(store, "worker/cmd/tool/main.go")   # the module above it
+    assert first_party.internal(store, "fork/main.go")
+    assert not first_party.internal(store, "tools/gen.go")
+    assert first_party.internal("example.com/shop/worker", "worker/store/orders.go")
+    assert not first_party.internal("example.com/shop/workers/x", "worker/main.go")
+    assert not first_party.internal("github.com/lib/pq/oid", "third_party/pq/array.go")
+    # a Go module path names nothing to a Python file
+    assert not first_party.internal(store, "worker/tool.py")
+
+
+def test_a_go_mod_at_the_root_still_covers_every_file_under_it(tmp_path, monkeypatch):
+    files = {"go.mod": "module example.com/app\n\ngo 1.22\n", "main.go": "",
+             "internal/db/db.go": "", "app/__init__.py": "", "app/x.py": ""}
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    (tmp_path.parent / "go.mod").write_text("module example.com/outside\n", encoding="utf-8")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    first_party = server._FirstParty(sorted(f for f in files if f != "go.mod"))
+    assert first_party.go_modules == {"": "example.com/app"}
+    assert first_party.internal("example.com/app/internal/db", "main.go")
+    assert first_party.internal("example.com/app", "internal/db/db.go")
+    assert not first_party.internal("example.com/outside/x", "main.go")
+    # the Python package beside it is a Python file's own, not a Go file's
+    assert first_party.internal("app", "app/x.py")
+    assert not first_party.internal("app", "main.go")
+
+
+def test_package_apis_leaves_out_a_crate_declared_below_the_root(tmp_path, monkeypatch):
+    # graphlore's own repository: `engine/Cargo.toml` names `graphlore_engine`,
+    # which the engine's tests import, and no Cargo.toml is at the root
+    files = {
+        "engine/Cargo.toml": '[package]\nname = "my-engine"\nversion = "0.1.0"\n\n'
+                             '[lib]\nname = "my_core"   # the library\n\n'
+                             '[[example]]\nname = "axum"\n\n[dependencies]\nserde = "1"\n',
+        "engine/src/lib.rs": "pub fn run() {}\n",
+        "engine/tests/it.rs": "use my_core::run;\nuse my_engine::Agent;\n"
+                              "use serde::Serialize;\nuse axum::Router;\n",
+        # `cargo vendor`: another project's crate
+        "vendor/serde/Cargo.toml": '[package]\nname = "serde"\n',
+        "vendor/serde/src/lib.rs": "pub trait Serialize {}\n",
+    }
+    listed = _js_workspace(tmp_path, monkeypatch, files)
+    data = json.loads(server.graphlore_package_apis(as_json=True))
+    assert data["first_party_skipped"] == ["my_core", "my_engine"]
+    # an example's name is a target, not a crate a file can import
+    assert {p["package"] for p in data["packages"]} == {"serde", "axum"}
+    assert server._FirstParty(listed).crates == {"my_core", "my_engine"}
+
+
+def test_package_apis_leaves_out_a_python_file_s_own_package_below_the_root(
+        tmp_path, monkeypatch):
+    # graphlore's own repository: `examples/storefront/api/tests/` imports
+    # `api.models`, and `api` was listed as an external package
+    files = {
+        "examples/shop/api/__init__.py": "", "examples/shop/api/models.py": "",
+        "examples/shop/api/tests/__init__.py": "",
+        "examples/shop/api/tests/test_x.py": "from api.models import Order\n"
+                                             "import requests\n",
+        # beside the package, not in it: what `api` means there is not known
+        "examples/shop/run.py": "import api\n",
+        "scripts/tool.py": "from api.models import Order\n",
+        # a package named after the dependency its files use: no module of it
+        # is named, so the import is the dependency's
+        "plugins/redis/__init__.py": "",
+        "plugins/redis/client.py": "import redis\nfrom redis import Redis\n"
+                                   "pool = redis.ConnectionPool()\n",
+        "third_party/requests/__init__.py": "", "third_party/requests/adapters.py": "",
+        "third_party/requests/api.py": "from requests.adapters import X\n",
+    }
+    listed = _js_workspace(tmp_path, monkeypatch, files)
+    data = json.loads(server.graphlore_package_apis(as_json=True))
+    assert data["first_party_skipped"] == ["api"]
+    by_pkg = {p["package"]: p for p in data["packages"]}
+    assert set(by_pkg) == {"api", "requests", "redis"}
+    assert by_pkg["redis"]["symbols"] == ["ConnectionPool", "Redis"]
+    one = json.loads(server.graphlore_package_apis(package="api", as_json=True))
+    assert one["files"] == ["examples/shop/run.py", "scripts/tool.py"]
+    first_party = server._FirstParty(listed)
+    own = "examples/shop/api/tests/test_x.py"
+    assert first_party.internal("api", own, ["api.models.Order"])
+    assert first_party.internal("api", own, ["api.tests"])          # a subpackage
+    assert not first_party.internal("api", own, ["api.Missing"])
+    assert not first_party.internal("api", own)                     # a bare `import api`
+    assert not first_party.internal("tests", own, ["tests.test_x"])
+    # a vendored package is not the project's, to its own files either
+    assert not first_party.internal(
+        "requests", "third_party/requests/api.py", ["requests.adapters.X"])
 
 
 def _routes_of(rel, source):

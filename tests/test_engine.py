@@ -720,6 +720,30 @@ def test_the_storefront_tour_finds_what_it_says(tmp_path):
         line for line in written.splitlines() if line.startswith("## ")]
 
 
+def test_package_apis_leave_out_the_storefront_worker_s_own_go_packages(tmp_path, monkeypatch):
+    """The sample's Go worker imports its own packages by their module path,
+    which `worker/go.mod` gives and no `go.mod` at the root: they are the
+    project's, and what it really depends on is still listed."""
+    root = tmp_path / "storefront"
+    shutil.copytree(FIXTURES.parent.parent / "examples" / "storefront", root,
+                    ignore=shutil.ignore_patterns("graphlore-out"))
+    monkeypatch.setattr(server.config, "PROJECT_DIR", root)
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "native")
+    server._GRAPH_CACHE.clear()
+    server._API_CACHE.clear()
+    assert server.graphlore_build(".").startswith("native engine")
+    data = json.loads(server.graphlore_package_apis(limit=1000, as_json=True))
+    listed = {p["package"]: p for p in data["packages"]}
+    own = {"example.com/storefront/worker/store", "example.com/storefront/worker/fulfillment"}
+    assert not [p for p in listed if p.startswith("example.com/")]
+    assert own | {"api"} == set(data["first_party_skipped"])
+    assert {"fastapi", "pytest", "net/http", "database/sql", "sqlite3"} <= set(listed)
+    assert listed["net/http"]["stdlib"] and "stdlib" not in listed["fastapi"]
+    refused = json.loads(server.graphlore_package_apis(
+        package="example.com/storefront/worker/store", as_json=True))
+    assert refused["code"] == "first_party"
+
+
 def test_package_apis_read_a_rust_file_with_its_crates_default_features(tmp_path, monkeypatch):
     """A Rust file's imports under `#[cfg(feature = …)]` count when its crate's
     `default` turns the feature on, as a build reads them, and not otherwise."""
