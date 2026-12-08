@@ -181,6 +181,78 @@ published.
   `results-conformance.json`: 3182 of 3591.
 
 ### Fixed
+- **`graphlore_package_apis` no longer lists a project's own Go packages,
+  crates and Python packages as external when their manifest is not at the
+  root.** On `examples/storefront` the second and third external packages
+  were `example.com/storefront/worker/store` and `…/fulfillment`: packages of
+  the sample's own Go module, imported by the module path that
+  `worker/go.mod` gives. Only a `go.mod` at the project's root was read. The
+  `go.mod` of every directory at or above a Go file of the graph is read now,
+  and an import is the project's own (`first_party_skipped`) when its path is
+  under the module path of a `go.mod` at or above the importing file: each
+  file is judged against the module it is in and the ones that module is
+  nested in, so each repository of a workspace keeps its own. Another module
+  of the project, beside the importer and not above it, is a dependency that
+  module requires and stays listed. A `go.mod` under a vendored directory,
+  `node_modules` or the output directory is another project's and is not
+  read. The same gap in the other languages, on graphlore's own repository
+  and on the 45 audit repositories (fourteen of them change, by the
+  project's own names and no other):
+  - **Rust:** `graphlore_engine`, the crate of `engine/Cargo.toml`, was
+    listed for the engine's own tests and examples, and ripgrep's eight
+    workspace crates (`grep_regex`, `globset`, `ignore`, …) for each other.
+    The `Cargo.toml` at or above every Rust file is read, not the root's
+    alone, and only its `[package]` and `[lib]` name a crate: the name of a
+    `[[bin]]`, a test, an example or a bench is a target no file imports
+    (`[[example]] name = "axum"` no longer hides the `axum` dependency).
+  - **Python:** only the packages and modules under the root or `src/` were
+    the project's. `api` was listed for `examples/storefront/api/tests/`,
+    `app` for fastapi-template's `backend/tests/` and `backend/app/alembic/`,
+    and eight scripts of `benchmarks/` for each other (`import conformance`).
+    Anywhere else, a module or package of that name in a directory at or
+    above the importing file is the project's own, on the evidence that the
+    file takes of it a name it has: one the module binds at its top level,
+    or for a package a module of it (`from api.models import …` with an
+    `api/models.py`). Without that the name stays listed: a bare `import
+    api`; `plugins/redis/client.py` or `utils/redis.py` importing `redis`,
+    which mean the dependency; a name a module takes by an absolute import of
+    its own name (`from redis import Redis` in `redis.py`). A file in a
+    vendored directory has no package of its own.
+  - **Java, Kotlin, Scala and C#:** an import of a member of the project's
+    own type was listed as a package of that type's name: `retrofit2.Utils`
+    for `import static retrofit2.Utils.checkNotNull`,
+    `com.squareup.kotlinpoet.KModifier` for an enum entry, a nested class, a
+    `Companion`'s member, `SpecUtil` for Scala's `import SpecUtil._` (eight
+    audit repositories: retrofit, gson, kotlinpoet, clikt, scopt and three
+    more). An import is the project's own when it names a type one of its
+    files declares in a package it declares, or a member under one; in Scala
+    the path may start at the importing file's own package. A package under a
+    declared one that no such type opens stays listed, as before.
+  - **Ruby:** thor's 34 specs listed `helper` (`require "helper"`, its
+    `spec/helper.rb`) and rails-realworld's tests `test_helper`: for a file
+    under a `spec/` or `test/` directory, a file or directory of that
+    directory is the project's own, as a test run puts it on the load path.
+    `thor.gemspec` listed `thor`: a `.gemspec` and a `.rake` file are Ruby
+    files of the graph and are judged as one. A vendored gem's gemspec, a
+    file of the graph too, no longer makes that gem the project's own.
+  - **Ruby and Swift, below the root:** a gem or a Swift package there is
+    read as the root's is: the gemspec names and `lib/` entries of each
+    directory at or above a Ruby file that has a gemspec, the targets and
+    `Sources/` directories of each `Package.swift` at or above a Swift file.
+    No audit repository has one; a test holds the rule.
+
+  `graph.html`'s packages read the same rule.
+- **`graphlore_package_apis` listed a PHP file path and an empty name as
+  packages, and a C++ standard header of a `.h` file as a dependency**
+  (the first is native engine 0.5.84). `require __DIR__ .
+  '/../vendor/autoload.php'` and `require 'routes/console.php'` were the
+  packages `/../vendor/autoload.php` and `routes/console.php` (laravel), and
+  a class of the global namespace (`use DateTimeImmutable;`, 42 files of
+  monolog) was a package with no name. A `require` or `include` names a file
+  and the global namespace is no package: neither is listed, and the import
+  edges of the graph are as they were. `<filesystem>` included by a `.h`
+  (cpr) was not marked `stdlib`, because a `.h` was read against C's headers
+  alone; it is read against C++'s too, whose names no C header has.
 - **Freshness is read against what the build read, not against HEAD alone.**
   The engine builds from the working tree, and the graph recorded only its
   commit: right after `graphlore_build(update=True)` on an edited file the

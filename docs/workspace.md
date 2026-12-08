@@ -82,6 +82,11 @@ or a directory that is not there is left out.
   workspace-wide, where duplication across repositories shows).
 - **`graphlore_overview`** lists the nodes and edges of each repository and
   the edges between them by relation (`http_calls`, imports).
+- **`graphlore_package_apis`** leaves out what each repository's own files
+  import of it: a Go import under the module path of a `go.mod` at or above
+  the importing file, a crate of any `Cargo.toml`, a `package.json`'s `name`.
+  A Go module of another repository is a dependency of the one that imports
+  it, and is listed.
 - **`graphlore_freshness`** answers for each repository against the commit it
   was built at, with the lists put together (paths lead with the repository)
   and the strongest action of any. Answers that flag their own changed files,

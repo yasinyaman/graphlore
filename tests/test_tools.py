@@ -3952,6 +3952,10 @@ def test_package_apis_lists_the_standard_library_after_the_dependencies(tmp_path
     assert server._stdlib_package("java.util", ["A.java"])
     assert not server._stdlib_package("kotlin.test", ["A.kt"])
     assert not server._stdlib_package("System.Text", ["A.cs"])
+    # a `.h` is C++'s header as well as C's (cpr's `<filesystem>` in a `.h`)
+    assert server._stdlib_package("filesystem", ["cpr/session.h"])
+    assert server._stdlib_package("stdio.h", ["a.h"])
+    assert not server._stdlib_package("filesystem", ["a.c"])
 
 
 def test_package_apis_requires_graph(empty_project):
@@ -9670,13 +9674,17 @@ def test_package_api_readers_of_eight_more_languages():
 
 def test_package_apis_leaves_out_what_the_project_declares(tmp_path, monkeypatch):
     # retrofit's own `retrofit2.*` packages, guzzle's namespaces, ureq's crate
-    # and hiredis's own headers used to be listed as external packages
+    # and hiredis's own headers used to be listed as external packages; so
+    # were the file a PHP `require` names and, under an empty name, a class
+    # of PHP's global namespace (monolog's `use DateTimeImmutable;`)
     files = {
         "src/main/java/app/Svc.java": "package app.svc;\nimport app.model.User;\n"
                                       "import okhttp3.Call;\nclass Svc {}\n",
         "src/main/java/app/User.java": "package app.model;\nclass User {}\n",
         "src/Client.php": "<?php\nnamespace GuzzleHttp;\nuse GuzzleHttp\\Handler\\Proxy;\n"
-                          "use GuzzleHttp\\Promise\\Create;\nclass Client {}\n",
+                          "use GuzzleHttp\\Promise\\Create;\nuse DateTimeImmutable;\n"
+                          "require __DIR__ . '/../vendor/autoload.php';\n"
+                          "require_once 'routes/console.php';\nclass Client {}\n",
         "src/Handler/Proxy.php": "<?php\nnamespace GuzzleHttp\\Handler;\nclass Proxy {}\n",
         "Cargo.toml": "[package]\nname = \"my-crate\"\n",
         "src/lib.rs": "use my_crate::Agent;\nuse serde::Serialize;\n",
@@ -9700,6 +9708,56 @@ def test_package_apis_leaves_out_what_the_project_declares(tmp_path, monkeypatch
         <= set(data["first_party_skipped"])
 
 
+def test_package_apis_leaves_out_the_members_of_a_type_the_project_declares(
+        tmp_path, monkeypatch):
+    # retrofit: `import static retrofit2.Utils.checkNotNull` listed `retrofit2.Utils`;
+    # kotlinpoet: an enum entry listed `com.squareup.kotlinpoet.KModifier`;
+    # scopt: `import SpecUtil._` listed `SpecUtil`. Eight audit repositories.
+    files = {
+        "lib/src/main/java/shop/Utils.java": "package shop;\nfinal class Utils {\n"
+                                             "  static class Inner {}\n}\n",
+        "lib/src/main/java/shop/Cart.java": "package shop;\n"
+                                            "import static shop.Utils.checkNotNull;\n"
+                                            "import shop.Utils.Inner;\n"
+                                            "import static shop.Missing.thing;\n"
+                                            "import static org.junit.Assert.assertEquals;\n"
+                                            "class Cart {}\n",
+        "lib/src/main/kotlin/shop/poet/KModifier.kt": "package shop.poet\n\n"
+                                                      "enum class KModifier { PUBLIC }\n"
+                                                      "class Spec { companion object }\n",
+        "lib/src/main/kotlin/shop/poet/Use.kt": "package shop.poet\n"
+                                                "import shop.poet.KModifier.PUBLIC\n"
+                                                "import shop.poet.Spec.Companion.builder\n"
+                                                "import okio.Path.Companion.toPath\n",
+        "lib/src/test/scala/shoptest/SpecUtil.scala": "package shoptest\n\n"
+                                                      "object SpecUtil { val x = 1 }\n",
+        "lib/src/test/scala/shoptest/ASpec.scala": "package shoptest\n\nimport SpecUtil._\n"
+                                                   "import Other._\nimport shoptest.SpecUtil.x\n",
+        "src/Features/Create.cs": "namespace Shop.Features;\npublic class Create {\n"
+                                  "  public record Command(string Name);\n}\n",
+        "src/Startup.cs": "namespace Shop;\nusing Shop.Features.Create;\n"
+                          "using Newtonsoft.Json.Linq;\n",
+        # PHP has no nested type: a namespace under a declared one is a package
+        "src/Client.php": "<?php\nnamespace Guzzle;\nclass Promise {}\n",
+        "src/Use.php": "<?php\nnamespace Guzzle;\nuse Guzzle\\Promise\\Create;\n",
+    }
+    listed = _js_workspace(tmp_path, monkeypatch, files)
+    data = json.loads(server.graphlore_package_apis(as_json=True))
+    assert data["first_party_skipped"] == [
+        "Shop.Features.Create", "SpecUtil", "shop.Utils", "shop.poet.KModifier",
+        "shop.poet.Spec.Companion", "shoptest.SpecUtil"]
+    assert {p["package"] for p in data["packages"]} == {
+        "shop.Missing", "org.junit.Assert", "okio.Path.Companion", "Other",
+        "Newtonsoft.Json.Linq", "Guzzle\\Promise"}
+    first_party = server._FirstParty(listed)
+    assert first_party.declared_types >= {
+        "shop.Utils", "shop.poet.KModifier", "shop.poet.Spec", "shoptest.SpecUtil",
+        "Shop.Features.Create"}
+    # a Scala path may start at the importing file's own package, no other's
+    assert first_party.internal("SpecUtil", "lib/src/test/scala/shoptest/ASpec.scala")
+    assert not first_party.internal("SpecUtil", "lib/src/main/java/shop/Cart.java")
+
+
 def _js_workspace(tmp_path, monkeypatch, files):
     """Write ``files`` and a graph with a node per source file: a manifest has
     no node in a real graph either."""
@@ -9707,7 +9765,7 @@ def _js_workspace(tmp_path, monkeypatch, files):
     for rel, text in files.items():
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text(text, encoding="utf-8")
-        if not rel.endswith(".json"):
+        if not rel.endswith((".json", "go.mod", "Cargo.toml", "Package.swift")):
             nodes.append({"id": rel, "label": rel.rsplit("/", 1)[-1], "source_file": rel,
                           "source_location": "L1"})
     _write_graph(tmp_path, {"nodes": nodes, "edges": []})
@@ -9821,6 +9879,249 @@ def test_first_party_js_names_come_from_manifests_inside_the_project(tmp_path, m
     # to a Python one
     assert first_party.internal("utils", "app/tool.py")
     assert not first_party.internal("utils", "app/main.ts")
+
+
+_GO_MODULES = {
+    # no go.mod at the root: each module is a directory of the project, as in a
+    # workspace of repositories
+    "worker/go.mod": "module example.com/shop/worker\n\ngo 1.22\n",
+    "worker/main.go": 'package main\n\nimport (\n\t"net/http"\n\n'
+                      '\t"example.com/shop/worker/store"\n\t"github.com/lib/pq"\n)\n\n'
+                      'func main() { store.Open(); http.ListenAndServe(":0", nil); pq.Array(1) }\n',
+    "worker/store/orders.go": 'package store\n\nimport "database/sql"\n\n'
+                              "func Open() *sql.DB { return nil }\n",
+    # a module nested in another: the outer one's packages are its own too
+    "worker/cmd/tool/go.mod": 'module "example.com/shop/worker/cmd/tool" // the CLI\n',
+    "worker/cmd/tool/main.go": 'package main\n\nimport (\n'
+                               '\t"example.com/shop/worker/cmd/tool/flags"\n'
+                               '\t"example.com/shop/worker/store"\n)\n\n'
+                               "func main() { flags.Parse(); store.Open() }\n",
+    # the module beside it requires the worker's as a dependency
+    "tools/go.mod": "module example.com/shop/tools\n",
+    "tools/gen.go": 'package main\n\nimport "example.com/shop/worker/store"\n\n'
+                    "func main() { store.Open() }\n",
+    # a fork with the same module path: its own packages, to its own files
+    "fork/go.mod": "module example.com/shop/worker\n",
+    "fork/main.go": 'package main\n\nimport "example.com/shop/worker/store"\n\n'
+                    "func main() { store.Open() }\n",
+    # a vendored module names nothing of the project
+    "third_party/pq/go.mod": "module github.com/lib/pq\n",
+    "third_party/pq/array.go": 'package pq\n\nimport "github.com/lib/pq/oid"\n\n'
+                               "func Array(x int) int { return oid.T + x }\n",
+}
+
+
+def test_package_apis_leaves_out_a_go_module_s_own_packages(tmp_path, monkeypatch):
+    # examples/storefront: `worker/go.mod` is not at the project's root, and the
+    # worker's own `example.com/storefront/worker/store` was the second external
+    # package of the sample
+    listed = _js_workspace(tmp_path, monkeypatch, _GO_MODULES)
+    data = json.loads(server.graphlore_package_apis(as_json=True))
+    assert data["first_party_skipped"] == [
+        "example.com/shop/worker/cmd/tool/flags", "example.com/shop/worker/store"]
+    by_pkg = {p["package"]: p for p in data["packages"]}
+    assert set(by_pkg) == {
+        "github.com/lib/pq", "net/http", "database/sql", "example.com/shop/worker/store"}
+    assert by_pkg["github.com/lib/pq"]["symbols"] == ["Array"]
+    assert by_pkg["net/http"]["stdlib"] and by_pkg["database/sql"]["stdlib"]
+    # another module of the project is what `tools` requires: listed for it alone
+    one = json.loads(server.graphlore_package_apis(
+        package="example.com/shop/worker/store", as_json=True))
+    assert one["files"] == ["tools/gen.go"]
+    own = json.loads(server.graphlore_package_apis(
+        package="example.com/shop/worker/cmd/tool/flags", as_json=True))
+    assert own["code"] == "first_party"
+    assert "first-party (skipped): example.com/shop/worker/cmd/tool/flags" in (
+        server.graphlore_package_apis())
+    # the vendored copy's go.mod is not read: its packages stay another project's
+    wide = json.loads(server.graphlore_package_apis(as_json=True, scope="+vendored"))
+    assert "github.com/lib/pq/oid" in {p["package"] for p in wide["packages"]}
+    assert "github.com/lib/pq/oid" not in wide["first_party_skipped"]
+
+    first_party = server._FirstParty(listed)
+    assert first_party.go_modules == {
+        "worker": "example.com/shop/worker", "tools": "example.com/shop/tools",
+        "worker/cmd/tool": "example.com/shop/worker/cmd/tool",     # quoted, with a comment
+        "fork": "example.com/shop/worker"}
+    store = "example.com/shop/worker/store"
+    assert first_party.internal(store, "worker/main.go")
+    assert first_party.internal(store, "worker/cmd/tool/main.go")   # the module above it
+    assert first_party.internal(store, "fork/main.go")
+    assert not first_party.internal(store, "tools/gen.go")
+    assert first_party.internal("example.com/shop/worker", "worker/store/orders.go")
+    assert not first_party.internal("example.com/shop/workers/x", "worker/main.go")
+    assert not first_party.internal("github.com/lib/pq/oid", "third_party/pq/array.go")
+    # a Go module path names nothing to a Python file
+    assert not first_party.internal(store, "worker/tool.py")
+
+
+def test_a_go_mod_at_the_root_still_covers_every_file_under_it(tmp_path, monkeypatch):
+    files = {"go.mod": "module example.com/app\n\ngo 1.22\n", "main.go": "",
+             "internal/db/db.go": "", "app/__init__.py": "", "app/x.py": ""}
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    (tmp_path.parent / "go.mod").write_text("module example.com/outside\n", encoding="utf-8")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    first_party = server._FirstParty(sorted(f for f in files if f != "go.mod"))
+    assert first_party.go_modules == {"": "example.com/app"}
+    assert first_party.internal("example.com/app/internal/db", "main.go")
+    assert first_party.internal("example.com/app", "internal/db/db.go")
+    assert not first_party.internal("example.com/outside/x", "main.go")
+    # the Python package beside it is a Python file's own, not a Go file's
+    assert first_party.internal("app", "app/x.py")
+    assert not first_party.internal("app", "main.go")
+
+
+def test_package_apis_leaves_out_a_crate_declared_below_the_root(tmp_path, monkeypatch):
+    # graphlore's own repository: `engine/Cargo.toml` names `graphlore_engine`,
+    # which the engine's tests import, and no Cargo.toml is at the root
+    files = {
+        "engine/Cargo.toml": '[package]\nname = "my-engine"\nversion = "0.1.0"\n\n'
+                             '[lib]\nname = "my_core"   # the library\n\n'
+                             '[[example]]\nname = "axum"\n\n[dependencies]\nserde = "1"\n',
+        "engine/src/lib.rs": "pub fn run() {}\n",
+        "engine/tests/it.rs": "use my_core::run;\nuse my_engine::Agent;\n"
+                              "use serde::Serialize;\nuse axum::Router;\n",
+        # `cargo vendor`: another project's crate
+        "vendor/serde/Cargo.toml": '[package]\nname = "serde"\n',
+        "vendor/serde/src/lib.rs": "pub trait Serialize {}\n",
+    }
+    listed = _js_workspace(tmp_path, monkeypatch, files)
+    data = json.loads(server.graphlore_package_apis(as_json=True))
+    assert data["first_party_skipped"] == ["my_core", "my_engine"]
+    # an example's name is a target, not a crate a file can import
+    assert {p["package"] for p in data["packages"]} == {"serde", "axum"}
+    assert server._FirstParty(listed).crates == {"my_core", "my_engine"}
+
+
+def test_package_apis_leaves_out_a_python_module_at_or_above_the_importing_file(
+        tmp_path, monkeypatch):
+    # graphlore's own repository: `examples/storefront/api/tests/` imports
+    # `api.models` and the scripts of `benchmarks/` import each other;
+    # fastapi-template: `backend/tests/` imports `app`, the package beside it.
+    # Each was listed as an external package.
+    files = {
+        "examples/shop/api/__init__.py": "from api.models import Order\n",
+        "examples/shop/api/models.py": "class Order: ...\n",
+        "examples/shop/api/tests/__init__.py": "",
+        "examples/shop/api/tests/test_x.py": "from api.models import Order\n"
+                                             "import requests\n",
+        # the package beside the file's own
+        "examples/shop/tests/__init__.py": "",
+        "examples/shop/tests/test_y.py": "from api import models\n",
+        # a bare import takes no name the package could be known by
+        "examples/shop/run.py": "import api\n",
+        # no `api` at or above this one
+        "scripts/tool.py": "from api.models import Order\n",
+        # scripts beside each other, and one below them
+        "bench/conformance.py": "CASES = []\n\n\ndef run(): ...\n",
+        "bench/open_cases.py": "import conformance\nfrom conformance import CASES\n"
+                               "conformance.run()\n",
+        "bench/deep/more.py": "from conformance import run\n",
+        # a module named after the dependency it wraps: its own `client` is the
+        # project's, the `Redis` it takes from the dependency is not
+        "utils/redis.py": "import redis\nfrom redis import Redis\nclient = Redis()\n",
+        "utils/jobs.py": "from redis import client\n",
+        "utils/cache.py": "from redis import Redis\n",
+        # a package named after the dependency its files use
+        "plugins/redis/__init__.py": "",
+        "plugins/redis/client.py": "import redis\nfrom redis import Redis\n"
+                                   "pool = redis.ConnectionPool()\n",
+        "third_party/requests/__init__.py": "", "third_party/requests/adapters.py": "",
+        "third_party/requests/api.py": "from requests.adapters import X\n",
+    }
+    listed = _js_workspace(tmp_path, monkeypatch, files)
+    data = json.loads(server.graphlore_package_apis(as_json=True))
+    assert data["first_party_skipped"] == ["api", "conformance", "redis"]
+    by_pkg = {p["package"]: p for p in data["packages"]}
+    assert set(by_pkg) == {"api", "requests", "redis"}
+    assert by_pkg["redis"]["symbols"] == ["ConnectionPool", "Redis"]
+
+    def files_of(package):
+        return json.loads(server.graphlore_package_apis(package=package, as_json=True))["files"]
+
+    assert files_of("api") == ["examples/shop/run.py", "scripts/tool.py"]
+    assert files_of("redis") == ["plugins/redis/client.py", "utils/cache.py", "utils/redis.py"]
+    first_party = server._FirstParty(listed)
+    own = "examples/shop/api/tests/test_x.py"
+    assert first_party.internal("api", own, ["api.models.Order"])
+    assert first_party.internal("api", own, ["api.tests"])          # a subpackage
+    assert first_party.internal("api", "examples/shop/api/__init__.py", ["api.models.Order"])
+    assert not first_party.internal("api", own, ["api.Missing"])
+    assert not first_party.internal("api", own)                     # a bare `import api`
+    # a name the package takes by an absolute import of its own name is not
+    # told from a wrapped dependency's, and is not evidence
+    assert not first_party.internal("api", own, ["api.Order"])
+    # a module does not name itself
+    assert not first_party.internal("tests", own, ["tests.test_x"])
+    assert not first_party.internal("redis", "utils/redis.py", ["redis.client"])
+    # a vendored package is not the project's, to its own files either
+    assert not first_party.internal(
+        "requests", "third_party/requests/api.py", ["requests.adapters.X"])
+
+
+def test_python_names_a_module_binds_at_its_top_level():
+    binds = server._py_bound_names(
+        b"import os, numpy as np\nfrom .models import Order as O\nfrom pkg.sub import Kept\n"
+        b"from pkg import Wrapped\nimport pkg.deep\nX: int = 1\nA, (B, C) = 1, (2, 3)\n"
+        b"try:\n    import fast\nexcept ImportError:\n    fast = None\n"
+        b"if True:\n    def f(): inner = 1\nelse:\n    class K: attr = 1\n",
+        "x/pkg/__init__.py")
+    # (`pkg.sub` is the package's own name too: what it gives is left out)
+    assert binds == {"os", "np", "O", "X", "A", "B", "C", "fast", "f", "K"}
+    assert "*" in server._py_bound_names(b"from .core import *\n", "x/pkg.py")
+    assert server._py_bound_names(b"def broken(:\n", "x/pkg.py") == frozenset()
+
+
+def test_package_apis_reads_a_gem_and_a_swift_package_below_the_root(tmp_path, monkeypatch):
+    # only the root's gemspec, `lib/`, `Package.swift` and `Sources/` were read
+    files = {
+        # (a gemspec is a Ruby file of the graph: thor's listed `thor` for its own)
+        "gems/billing/billing.gemspec": "require 'billing/version'\n"
+                                        "Gem::Specification.new do |s|\n"
+                                        "  s.name = 'billing-core'\nend\n",
+        # what a spec requires of its `spec/` directory (thor: 34 files' `helper`)
+        "gems/billing/spec/spec_helper.rb": "require 'rspec'\nrequire 'spec_helper'\n",
+        "gems/billing/spec/support/fake.rb": "",
+        "gems/billing/spec/models/invoice_spec.rb": "require 'spec_helper'\n"
+                                                    "require 'support/fake'\n",
+        "gems/billing/lib/billing.rb": "require 'billing/invoice'\nrequire 'faraday'\n",
+        "gems/billing/lib/billing/invoice.rb": "",
+        "gems/billing/lib/billing_support.rb": "",
+        "app/main.rb": "require 'billing'\nrequire 'billing_support'\n"
+                       "require 'billing-core'\nrequire 'json'\nrequire 'support/x'\n",
+        # a `lib/` with no gemspec beside it names nothing
+        "tools/lib/helper.rb": "", "tools/run.rb": "require 'helper'\n",
+        "vendor/faraday/faraday.gemspec": "Gem::Specification.new { |s| s.name = 'faraday' }\n",
+        "vendor/faraday/lib/faraday.rb": "",
+        "ios/Package.swift": 'let package = Package(name: "Shop", targets: [\n'
+                             '  .target(name: "ShopKit"),\n'
+                             '  .testTarget(name: "ShopKitTests",\n'
+                             '              dependencies: ["ShopKit"]),\n])\n',
+        "ios/Sources/ShopKit/Cart.swift": "import Foundation\n",
+        "ios/Sources/ShopUI/View.swift": "import ShopKit\nimport Alamofire\n",
+        "ios/Tests/ShopKitTests/CartTests.swift": "import XCTest\nimport ShopUI\n",
+    }
+    listed = _js_workspace(tmp_path, monkeypatch, files)
+    first_party = server._FirstParty(listed)
+    assert first_party.ruby == {"billing-core", "billing", "billing_support"}
+    assert first_party.swift == {"ShopKit", "ShopKitTests", "ShopUI"}
+    data = json.loads(server.graphlore_package_apis(as_json=True))
+    assert data["first_party_skipped"] == [
+        "ShopKit", "ShopUI", "billing", "billing-core", "billing_support", "spec_helper",
+        "support"]
+    by_pkg = {p["package"]: p for p in data["packages"]}
+    assert set(by_pkg) == {"faraday", "json", "helper", "rspec", "spec_helper", "support",
+                           "Foundation", "Alamofire", "XCTest"}
+
+    def files_of(package):
+        return json.loads(server.graphlore_package_apis(package=package, as_json=True))["files"]
+
+    # outside the `spec/` directory its files are no one's, and a file does
+    # not require itself
+    assert files_of("support") == ["app/main.rb"]
+    assert files_of("spec_helper") == ["gems/billing/spec/spec_helper.rb"]
 
 
 def _routes_of(rel, source):

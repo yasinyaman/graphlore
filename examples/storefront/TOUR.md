@@ -1,6 +1,6 @@
 # Storefront tour
 
-What graphlore answers about the [Storefront sample application](README.md): a FastAPI backend, a TypeScript web client and a Go worker that share one HTTP API, one database and one environment. Each reply below is a graphlore tool's own, cut to its first lines where long. Written by `python examples/storefront/tour.py --markdown examples/storefront/TOUR.md` with graphlore 0.10.0 and its native engine 0.5.83; the script fails when a reply stops containing what its step claims.
+What graphlore answers about the [Storefront sample application](README.md): a FastAPI backend, a TypeScript web client and a Go worker that share one HTTP API, one database and one environment. Each reply below is a graphlore tool's own, cut to its first lines where long. Written by `python examples/storefront/tour.py --markdown examples/storefront/TOUR.md` with graphlore 0.10.1 and its native engine 0.5.84; the script fails when a reply stops containing what its step claims.
 
 ## 0. Build the graph
 
@@ -9,13 +9,14 @@ graphlore_build()
 ```
 
 ```text
-native engine 0.5.83: 225 nodes, 658 edges from 41 source files (3 languages) and 1 document
+native engine 0.5.84: 225 nodes, 659 edges from 41 source files (3 languages) and 1 document
   python 27 files, 86 definitions · typescript 9 files, 39 definitions · go 5 files, 19 definitions
-  resolved: go 63 edges (1 inferred), 31 unresolved · javascript/typescript 118 edges (18 inferred), 74 unresolved · python 295 edges (28 inferred), 139 unresolved
+  resolved: go 63 edges (1 inferred), 31 unresolved · javascript/typescript 118 edges (18 inferred), 74 unresolved · python 296 edges (28 inferred), 139 unresolved
+    unresolved: a call or a type name that no definition of the project answers; most are a library's or a builtin's
   documents: 7 headings, 13 links to the definition a name of code in them means
   shared state: 40 variable/fields, 86 reads, 19 writes; resources: env 2, event 1, table 2 (2 more touched in one place only, not shown)
   implicit coupling: 18 pairs of definitions share state, 18 with no call path between them
-  communities: 10 (largest 43 nodes, modularity 0.7078)
+  communities: 10 (largest 43 nodes, modularity 0.7077)
 Built by graphlore's native engine: this graph has files, definitions with their spans, containment, document headings and the code they name, the imports, calls, bases and type references it could resolve from the source, and communities by its own weighting (edge kind, confidence and directory). update=True parses only the files that changed.
 ```
 
@@ -30,7 +31,7 @@ graphlore_overview()
 ```
 
 ```text
-225 nodes, 658 edges, 10 communities, no surprise flags (graphlore_surprises computes candidates).
+225 nodes, 659 edges, 10 communities, no surprise flags (graphlore_surprises computes candidates).
 
 Top 8 god nodes:
   Order (api/models.py:L29) — degree 25
@@ -48,7 +49,7 @@ Left out of analysis: 24 external node(s) (scope="+external" or "all" to include
 
 Suggested next steps: graphlore_locate("<natural-language question>"); graphlore_subgraph("Order (api/models.py:L29)"); graphlore_communities(); graphlore_surprises()
 
-Server: graphlore 0.10.0
+Server: graphlore 0.10.1
 ```
 
 The size of the graph, the definitions everything hangs off and where to go next, before a single file is opened.
@@ -66,7 +67,7 @@ graphlore_locate('where is the discount code applied to the cart total')
 ```text
 Query: 'where is the discount code applied to the cart total'
 Seed: quote() [quote]  (api/services/pricing.py:31)
-Structure: 49 nodes, 69 edges (TRUNCATED at budget: 0 direct neighbor(s) of the seed not shown; raise budget_tokens or call graphlore_subgraph on the seed)
+Structure: 45 nodes, 66 edges (TRUNCATED at budget: 0 direct neighbor(s) of the seed not shown; raise budget_tokens or call graphlore_subgraph on the seed)
 
 Seed calls into — the implementation may live here:
   currency()  (api/config.py:10)
@@ -108,25 +109,25 @@ graphlore_impact('apply_discount', hops=6, budget_tokens=2500, scope='-tests')
   pricing.py  (distance 1)  [contains]  api/services/pricing.py:L21
   quote()  (distance 1)  [calls]  api/services/pricing.py:L34
   Pricing  (distance 1)  [documents, inferred]  docs/architecture.md:L12
-  checkout.py  (distance 2 via pricing.py)  [imports_from]  api/services/checkout.py:L6
-  orders.py (api/routes/orders.py:L1)  (distance 2 via pricing.py)  [imports_from]  api/routes/orders.py:L5
   place_order()  (distance 2 via quote())  [calls]  api/services/checkout.py:L17
   quote_cart()  (distance 2 via quote())  [calls]  api/routes/orders.py:L16
   API (docs/architecture.md:L5)  (distance 2 via Pricing)  [contains]  docs/architecture.md:L10
-  app.py  (distance 3 via orders.py (api/routes/orders.py:L1))  [imports_from]  api/app.py:L4
-  notifications.py  (distance 3 via checkout.py)  [imports_from]  api/services/notifications.py:L27
-  inventory.py  (distance 3 via checkout.py)  [imports_from]  api/services/inventory.py:L4
+  checkout.py  (distance 3 via place_order())  [contains]  api/services/checkout.py:L13
+  orders.py (api/routes/orders.py:L1)  (distance 3 via quote_cart())  [contains]  api/routes/orders.py:L15
   create_order()  (distance 3 via place_order())  [calls]  api/routes/orders.py:L22
   Checkout  (distance 3 via place_order())  [documents, inferred]  docs/architecture.md:L17
   Storefront architecture  (distance 3 via API (docs/architecture.md:L5))  [contains]  docs/architecture.md:L5
   POST /api/v1/orders/quote  (distance 3 via quote_cart())  [handles]  api/routes/orders.py:L15
-  fulfillment.py  (distance 4 via notifications.py)  [imports_from]  api/services/fulfillment.py:L4
+  app.py  (distance 4 via orders.py (api/routes/orders.py:L1))  [imports_from]  api/app.py:L4
+  notifications.py  (distance 4 via checkout.py)  [imports_from]  api/services/notifications.py:L27
+  inventory.py  (distance 4 via checkout.py)  [imports_from]  api/services/inventory.py:L4
   requestQuote()  (distance 4 via POST /api/v1/orders/quote)  [http_calls]  web/src/api/client.ts:L46
   POST /api/v1/orders  (distance 4 via create_order())  [handles]  api/routes/orders.py:L20
   architecture.md  (distance 4 via Storefront architecture)  [contains]  docs/architecture.md:L1
   client.ts  (distance 5 via requestQuote())  [contains]  web/src/api/client.ts:L45
   checkout.ts  (distance 5 via requestQuote())  [imports]  web/src/pages/checkout.ts:L1
   .refreshQuote()  (distance 5 via requestQuote())  [calls]  web/src/pages/checkout.ts:L17
+  fulfillment.py  (distance 5 via notifications.py)  [imports_from]  api/services/fulfillment.py:L4
   submitOrder()  (distance 5 via POST /api/v1/orders)  [http_calls]  web/src/api/client.ts:L54
   Web  (distance 5 via requestQuote())  [documents, inferred]  docs/architecture.md:L27
   CheckoutPage  (distance 6 via .refreshQuote())  [method]  web/src/pages/checkout.ts:L16
@@ -137,7 +138,7 @@ graphlore_impact('apply_discount', hops=6, budget_tokens=2500, scope='-tests')
   start()  (distance 6 via .refreshQuote())  [calls, inferred]  web/src/main.ts:L14
   orderStatus.ts  (distance 6 via client.ts)  [imports_from]  web/src/pages/orderStatus.ts:L1
   .setDiscountCode()  (distance 6 via .refreshQuote())  [calls]  web/src/pages/checkout.ts:L13
-Chokepoints (every path to the start from these many of the 32 walked runs through them): quote() (20), place_order() (5), quote_cart() (4), create_order() (3), checkout.py (3), +4 more
+Chokepoints (every path to the start from these many of the 32 walked runs through them): quote() (26), place_order() (9), quote_cart() (4), create_order() (3), checkout.py (3), +4 more
 … (2 more lines)
 ```
 
@@ -230,7 +231,7 @@ graphlore_impact('change_price', shared_state=True, scope='-tests')
   unit_price()  (distance 1)  [couples_with]  api/services/pricing.py:L13
   put_price()  (distance 1)  [calls]  api/routes/catalog.py:L24
   pricing.py  (distance 2 via unit_price())  [contains]  api/services/pricing.py:L10
-  catalog.py (api/routes/catalog.py:L1)  (distance 2 via catalog.py (api/services/catalog.py:L1))  [imports_from]  api/routes/catalog.py:L4
+  catalog.py (api/routes/catalog.py:L1)  (distance 2 via put_price())  [contains]  api/routes/catalog.py:L23
   subtotal()  (distance 2 via unit_price())  [calls]  api/services/pricing.py:L18
   cache.py  (distance 2 via PRICE_CACHE)  [contains]  api/cache.py:L4
   PUT /api/v1/products/{sku}/price  (distance 2 via put_price())  [handles]  api/routes/catalog.py:L23
@@ -240,14 +241,14 @@ graphlore_impact('change_price', shared_state=True, scope='-tests')
   quote()  (distance 3 via subtotal())  [calls]  api/services/pricing.py:L33
   Pricing  (distance 3 via subtotal())  [documents, inferred]  docs/architecture.md:L12
 (Within hops=3 this is everything; hops=4 would add 5 node(s).)
-Chokepoints (every path to the start from these many of the 14 walked runs through them): unit_price() (3), pricing.py (2), subtotal() (2)
+Chokepoints (every path to the start from these many of the 14 walked runs through them): unit_price() (3), put_price() (2), pricing.py (2), subtotal() (2)
 
 Left out of scope: 7 test node(s) (scope="+tests" or "all" to include).
 ```
 
 With `shared_state=True` the walk goes through the variable to its other writer, `unit_price`, and from there to every quote.
 
-**Cost:** 453 tokens, one call. By hand: the 8 file(s) the reply names, 1,865 tokens (4.1×).
+**Cost:** 449 tokens, one call. By hand: the 8 file(s) the reply names, 1,865 tokens (4.2×).
 
 ## 8. One setting, two programs
 
@@ -508,7 +509,7 @@ Tokens are the server's own estimate (characters / 3.5) on both sides. *By hand*
 | 4 | From a click to the database | 43 | 1,910 | 44× |
 | 5 | Every endpoint, its handler and who calls it | 308 | 1,338 | 4.3× |
 | 6 | Coupling no call graph shows | 668 | 7,131 | 11× |
-| 7 | Follow a change through shared state | 453 | 1,865 | 4.1× |
+| 7 | Follow a change through shared state | 449 | 1,865 | 4.2× |
 | 8 | One setting, two programs | 22 | | |
 | 9 | Import cycles, and when they bite | 221 | 7,131 | 32× |
 | 10 | Architecture rules, checked | 96 | 2,976 | 31× |
@@ -516,7 +517,7 @@ Tokens are the server's own estimate (characters / 3.5) on both sides. *By hand*
 | 12 | Copies | 461 | 7,131 | 15× |
 | 13 | Which tests to run | 88 | 715 | 8.1× |
 | 14 | Read only the code that matters | 134 | 437 | 3.3× |
-| | **The 12 compared** | **3,967** | **43,088** | **11×** |
+| | **The 12 compared** | **3,963** | **43,088** | **11×** |
 
 This application is 36 small files, so the ratios are small too: by hand grows with the repository, a reply stays under its budget. On httpx `graphlore_locate` averages 235 tokens against 61,836 for grep and read ([benchmark](../../docs/benchmark.md)), and agents were measured on 16 checked questions in [benchmark-agents](../../docs/benchmark-agents.md).
 
