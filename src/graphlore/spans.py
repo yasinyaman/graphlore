@@ -83,7 +83,10 @@ def _cached_file_analysis(
     # Resolved at call time (not a frozen default) so tests can shrink the bound.
     limit = _SPAN_CACHE_MAX if cache_max is None else cache_max
     if key not in cache and len(cache) >= limit:
-        cache.pop(next(iter(cache)), None)  # FIFO: drop the oldest entry
+        try:
+            cache.pop(next(iter(cache)), None)  # FIFO: drop the oldest entry
+        except (StopIteration, RuntimeError):
+            pass  # another thread changed the cache meanwhile: it is evicted next time
     cache[key] = (mtime, result)
     return result
 

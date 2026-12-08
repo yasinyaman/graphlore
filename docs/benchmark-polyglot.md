@@ -9,15 +9,16 @@ what answers wrongly and what stays silent.
 Back to the [README](../README.md) · [Benchmark](benchmark.md) ·
 [Tool reference](tools.md) · [Concepts](concepts.md)
 
-Measured 2026-12-04 with graphlore 0.9.0, graphlore-engine
-0.5.82 (built from the same commit; that development version was released as
-0.5.83, with the C++ work of graphlore 0.10.0 on top),
-tree-sitter-language-pack 1.25.2 and Python
-3.13.18, with the search a default install has (the built-in index, no
-`[embed]` extra, no semble). Results:
+Measured 2026-12-08 with graphlore 0.10.1 and the cheaper `graph.html`
+analysis that follows it (the changelog's `[Unreleased]`), graphlore-engine
+0.5.83 as published, tree-sitter-language-pack 1.25.0 and Python 3.13.18,
+with the search a default install has (the built-in index, no `[embed]`
+extra, no semble). Results:
 [`benchmarks/results-polyglot.json`](../benchmarks/results-polyglot.json).
-What graphlore 0.10.0 changed after this run is said where it applies: routes
-are read in Scala, Swift, C and C++ now, and two of the findings are fixed.
+The tool matrix is the same, cell for cell, as the first run on the native
+engine's graphs (2026-12-04, graphlore 0.9.0, engine 0.5.82); the span and
+skeleton counts below are that run's, and what changed since is said where
+it applies.
 
 ## In short
 
@@ -29,14 +30,14 @@ are read in Scala, Swift, C and C++ now, and two of the findings are fixed.
   per language and repository), every skeleton header carries its symbol's
   name (19,498 symbols), and freshness and diff tell a comment from a
   rename in every language.
-- **39 findings are left** (a finding is one problem in one repository,
+- **35 findings are left** (a finding is one problem in one repository,
   tool and language), 32 of them the note that a graph has nodes with no
-  edge. The others are [listed below](#findings): one reply over the size
-  limit, one library of test helpers no rule names as test code, four test
-  objects listed as unreferenced code, two builds that take over 5 s, and
-  two mistakes of the audit itself.
-- Package APIs are read in all fourteen languages; routes in eleven in this
-  run, covering the common frameworks of each, with `graphlore_routes` saying
+  edge. The others are [listed below](#findings): four test objects listed
+  as unreferenced code and two mistakes of the audit itself. A reply over the
+  size limit, a library of test helpers no rule named as test code and two
+  slow builds of the first run are gone.
+- Package APIs are read in all fourteen languages; routes in eleven in the
+  first run, covering the common frameworks of each, with `graphlore_routes` saying
   so where it read none (Scala, Swift, C, C++). Since 0.10.0 those four are
   read too (cask and http4s, Vapor, CivetWeb, Ulfius, Mongoose and libonion,
   cpp-httplib, Crow and Drogon): routes in all fourteen.
@@ -266,16 +267,19 @@ times the check fired.
 
 | Finding | Severity / kind | Count | Where |
 |---|---|--:|---|
-| `REPLY-TOO-LARGE` — a reply over 35 KB with default-sized arguments (some 25,000 tokens and up) | medium / bug | 1 | zod |
-| `TEST-PATH-MISSED` — files that contain tests are not recognised as test files | medium / gap | 2 | swift-argument-parser, zod |
+| `TEST-PATH-MISSED` — files that contain tests are not recognised as test files | medium / gap | 1 | zod |
 | `UNREFERENCED-LISTS-A-TEST` — lists a test the runner collects as dead code | medium / bug | 5 | guzzle, scopt |
-| `SLOW` — took over 5000 ms | low / perf | 2 | retrofit, zod |
 | `GRAPH-ORPHAN-NODES` — the graph the extractor built has orphan_nodes | info / upstream | 32 | 32 repositories |
 
-22 findings are in the first set (20 of them the orphan-node note) and
-17 in the second (12). Tool status over the 45 repositories × 33 tools:
-1,430 ok, 55 empty, 0 errors, 0 crashes. The run takes 197 s of tool
-time.
+21 findings are in the first set (20 of them the orphan-node note) and
+14 in the second (12). Tool status over the 45 repositories × 33 tools:
+1,430 ok, 55 empty, 0 errors, 0 crashes. The run takes 229 s of tool
+time (197 s on 2026-12-04: the difference is the `graph.html` analysis a
+build has written since 0.10.0, below).
+
+Gone since the first run: `REPLY-TOO-LARGE` on zod's `graphlore_package_apis`,
+`TEST-PATH-MISSED` on swift-argument-parser, and `SLOW` on retrofit's and
+zod's builds, whose limit is now the build's own (below).
 
 - **`REPLY-TOO-LARGE`**: `graphlore_package_apis(limit=1)` in zod's own
   repository was 47 KB. The one package it lists is `zod` itself, which 235 of
@@ -293,18 +297,28 @@ time.
   `Sources/ArgumentParserTestHelpers/`, a library of test helpers no path rule
   names; and zod's `packages/bench/memory/`, where `.describe()` is zod's own
   method and the audit's marker for a test (the audit's mistake). The first is
-  fixed since the run (0.10.0): a path part or file name ending in
-  `TestHelpers`, `TestHelper`, `TestSupport`, `TestUtils` or `TestUtil` is
-  test code, and a rerun on 2026-12-06 with engine 0.5.83 no longer reports
-  swift-argument-parser.
+  fixed (0.10.0): a path part or file name ending in `TestHelpers`,
+  `TestHelper`, `TestSupport`, `TestUtils` or `TestUtil` is test code, and
+  the 2026-12-08 run no longer reports swift-argument-parser.
 - **`UNREFERENCED-LISTS-A-TEST`**: scopt's four test objects
   (`MonadicParserSpecJVM`, `ImmutableParserSpec`, …), which the test framework
   finds by their base type (`extends verify.BasicTestSuite`). The fifth is
   the audit's mistake: guzzle's `UtilsTest.noBodyProvider()` is a static
   method nothing in the repository names, and the audit takes every method
   of a test class for a collected test.
-- **`SLOW`**: a call over 5 s: `graphlore_build` from nothing of retrofit
-  (8.7 s) and of zod (5.1 s).
+- **`SLOW`**: a call over 5 s, or a `graphlore_build` from nothing over
+  15 s. Since 0.10.0 a build also writes `graph.html`, whose analysis runs
+  the whole-graph tools once (`benchmarks/viz_cost.py` times it per section):
+  at 0.10.1 that made builds 2.5× the time of 2026-12-04 (153 s against 62 s
+  over the 45, zod 18.8 s, ripgrep 12.2 s where the engine alone takes
+  2.4 s), and ten builds crossed 5 s. Half of it was the page's package
+  section reading every file's package uses one after another; the engine
+  reads a file with the interpreter's lock released, so they are read several
+  at once now, as `graphlore_package_apis` reads them (114 s over the 45; zod
+  11.0 s, retrofit 10.2 s, of which the engine takes 6.8 s). What is left
+  warms the per-file caches the tools read next, and a build from nothing
+  scales with the repository, so the build is held to 15 s and the tools an
+  agent asks to 5 s (`SLOW_MS_FOR` in the script).
 - **`GRAPH-ORPHAN-NODES`** is a note, not a defect: a definition nothing uses
   and that uses nothing has no edge.
 
