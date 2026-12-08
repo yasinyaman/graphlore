@@ -549,7 +549,7 @@ extra): it re-syncs the graph on structural source changes, ignores cosmetic
 edits and non-source churn (VCS internals, virtualenvs, its own output), and
 debounces via `GRAPHLORE_WATCH_DEBOUNCE`.
 
-## Search bridge (built-in index or semble)
+## Search bridge
 
 `graphlore_locate` joins code search to the graph in one call. The graph gives
 **structure** (how code connects); search gives **retrieval** (which code is
@@ -569,8 +569,7 @@ reply says what did:
 
 | Setting | Backend |
 |---|---|
-| unset / `auto` (default), `builtin` | the built-in index, whether or not semble is installed |
-| `semble` | [semble](https://github.com/MinishLab/semble) only; without the extra, `graphlore_locate` returns an install hint |
+| unset / `auto` (default), `builtin` | the built-in index |
 | `module.path:Factory` | your own backend implementing `search` / `find_related`; a failure is an error, never answered by another backend |
 
 ### The built-in index
@@ -642,29 +641,24 @@ build or query does not show: reading definitions dominates the build, and a
 query takes 0.3–2.5 ms either way. Spans stay with `spans.py`'s reader, which
 on those repositories is as fast as the engine's.
 
-### semble
+### The first call downloads a model
 
-With the `[semble]` extra and `GRAPHLORE_SEMANTIC_BACKEND=semble`, semble
-answers: static embeddings plus BM25 and its own reranking. It is not the
-default (until graphlore 0.7 it was, when installed): on semble's own query set
-it ranks a little better (NDCG@10 0.852 against the built-in index's 0.814,
-[benchmark](benchmark.md#search-quality-built-in-index-and-semble)), but its
-hits join to the graph through a chunk of lines rather than a definition, and
-its first call cannot answer without the network. **The first call downloads a model.** semble, like
-the built-in dense tier, fetches `minishlab/potion-code-16M-v2` from the Hugging
-Face Hub on first use and caches it; later calls need no network. To fetch it
-ahead of time:
+With `[embed]`, the dense tier fetches `minishlab/potion-code-16M-v2` from the
+Hugging Face Hub on first use and caches it; later calls need no network. To
+fetch it ahead of time:
 
 ```bash
 python -c "from model2vec import StaticModel; StaticModel.from_pretrained('minishlab/potion-code-16M-v2')"
 ```
 
 For a machine without network access, copy `~/.cache/huggingface` over from one
-that has run the command, or point `SEMBLE_MODEL_NAME` (semble) /
-`GRAPHLORE_EMBED_MODEL` (built-in) at a local copy of the model. With
-`GRAPHLORE_OFFLINE=1` and no cached model, the built-in index answers with BM25
-alone. graphlore also pairs well with running semble's own MCP server
-alongside it.
+that has run the command, or point `GRAPHLORE_EMBED_MODEL` at a local copy of
+the model. With `GRAPHLORE_OFFLINE=1` and no cached model, the built-in index
+answers with BM25 alone.
+
+graphlore had a semble backend (`GRAPHLORE_SEMANTIC_BACKEND=semble` and the
+`[semble]` extra) until it was removed; the setting now answers with an error
+that says so. semble's own MCP server can still run alongside graphlore.
 
 The chunk→node join and the freshness cosmetic-vs-structural check work
 **across languages**: Python uses the stdlib `ast`, and every other language

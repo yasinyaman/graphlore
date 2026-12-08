@@ -189,8 +189,8 @@ python benchmarks/scale.py /path/to/kubernetes --out /tmp/scale-out --touch pkg/
 ## Search quality: built-in index and semble
 
 `graphlore_locate` runs on graphlore's own index
-([how it works](concepts.md#the-built-in-index)), or on semble when
-`GRAPHLORE_SEMANTIC_BACKEND=semble` asks for it. This section measures the
+([how it works](concepts.md#the-built-in-index)); semble, a separate code
+search, is the reference it is measured against. This section measures the
 search alone — which chunks come back for a query — on the query set semble
 publishes for its own benchmark: 1,251 queries over 63 repositories in 19
 languages (703 semantic, 344 architecture, 204 symbol), with the files that
@@ -267,7 +267,7 @@ clones and 0.7% of the unrelated pairs; on the BM25 tier's tf-idf cosine, 0.5
 keeps 86% of the clones and 0.3% of the unrelated pairs. Those are the
 duplication scan's default floors on the built-in index.
 
-Reproduce (a venv with `graphlore[treesitter,embed]` and `semble==0.7.3`):
+Reproduce (a venv with `graphlore[treesitter,embed]` and, installed on its own, `semble==0.7.3`):
 
 ```bash
 python benchmarks/search.py --setup --root /tmp/searchbench          # semble's labels and the 63 pinned repositories (1.4 GB)

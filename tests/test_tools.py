@@ -1568,7 +1568,7 @@ def test_locate_enriches_seed_with_qualname(tmp_path, monkeypatch):
     })
     server._GRAPH_CACHE.clear()
     fake = _FakeIndex(search_hits=[_FakeHit("m.py", 9)], related_hits=[])
-    monkeypatch.setattr(server, "_semble_index", lambda: fake)
+    _use_fake_backend(monkeypatch, lambda: fake)
     data = json.loads(server.graphlore_locate("status error", as_json=True))
     assert data["seed"]["node"] == "is_error"
     assert data["seed"]["qualname"] == "Cattr.is_error"   # span-recovered FQN
@@ -1596,27 +1596,26 @@ def test_locate_seed_qualname_names_resolved_node_not_inner_closure(tmp_path, mo
     _write_graph(tmp_path, {"nodes": _SPAN_NODES, "edges": []})
     server._GRAPH_CACHE.clear()
     fake = _FakeIndex(search_hits=[_FakeHit("m.py", 23)], related_hits=[])
-    monkeypatch.setattr(server, "_semble_index", lambda: fake)
+    _use_fake_backend(monkeypatch, lambda: fake)
     data = json.loads(server.graphlore_locate("inner", as_json=True))
     assert data["seed"]["node"] == "b"
     assert "qualname" not in data["seed"]           # NOT 'b.inner'
 
 
 def test_locate_seed_qualname_suppressed_and_module_top_safe(tmp_path, monkeypatch):
-    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "semble")  # the fake stands in for semble
     _span_project(tmp_path, monkeypatch)
     _write_graph(tmp_path, {"nodes": _SPAN_NODES, "edges": []})
     server._GRAPH_CACHE.clear()
     # hit inside top-level def a() (line 17): FQN 'a' == label 'a' -> no qualname key
-    monkeypatch.setattr(
-        server, "_semble_index",
+    _use_fake_backend(
+        monkeypatch,
         lambda: _FakeIndex(search_hits=[_FakeHit("m.py", 17)], related_hits=[]),
     )
     data = json.loads(server.graphlore_locate("alpha", as_json=True))
     assert data["seed"]["node"] == "a" and "qualname" not in data["seed"]
     # module-top hit (line 1, no enclosing symbol): qualname None, key omitted, no crash
-    monkeypatch.setattr(
-        server, "_semble_index",
+    _use_fake_backend(
+        monkeypatch,
         lambda: _FakeIndex(search_hits=[_FakeHit("m.py", 1)], related_hits=[]),
     )
     data2 = json.loads(server.graphlore_locate("imports", as_json=True))
@@ -1699,8 +1698,15 @@ class _FakeHit:
         self.chunk = _FakeChunk(file_path, start_line, end_line)
 
 
+def _use_fake_backend(monkeypatch, make):
+    """Answer every search with ``make()``: a custom GRAPHLORE_SEMANTIC_BACKEND whose
+    loader is replaced, so a fake index stands in with no module to import."""
+    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "fake_backend:Index")
+    monkeypatch.setattr(server, "_load_custom_semantic_index", lambda spec: make())
+
+
 class _FakeIndex:
-    """Stand-in for semble's SembleIndex so the bridge is testable without semble."""
+    """Stand-in for a search backend, so the bridge is testable without a real index."""
 
     def __init__(self, search_hits, related_hits):
         self._search = search_hits
@@ -1714,7 +1720,6 @@ class _FakeIndex:
 
 
 def test_locate_cross_check_flags_hidden_link(tmp_path, monkeypatch):
-    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "semble")  # the fake stands in for semble
     # A--B connected; C is semantically similar (find_related) but structurally disconnected.
     _write_graph(tmp_path, {
         "nodes": [
@@ -1729,7 +1734,7 @@ def test_locate_cross_check_flags_hidden_link(tmp_path, monkeypatch):
         search_hits=[_FakeHit("a.py", 1)],
         related_hits=[_FakeHit("b.py", 1), _FakeHit("c.py", 1)],
     )
-    monkeypatch.setattr(server, "_semble_index", lambda: fake)
+    _use_fake_backend(monkeypatch, lambda: fake)
 
     data = json.loads(server.graphlore_locate("anything", as_json=True))
     assert data["seed"]["node"] == "A"
@@ -1742,15 +1747,22 @@ def test_locate_cross_check_flags_hidden_link(tmp_path, monkeypatch):
     assert "C" in hidden and "B" not in hidden  # the emergent signal
 
 
-def test_locate_without_semble_degrades(project, monkeypatch):
-    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "semble")  # semble only, no fallback
-    monkeypatch.setattr(server, "_semble_index", lambda: None)
+def test_locate_without_a_backend_degrades(project, monkeypatch):
+    _use_fake_backend(monkeypatch, lambda: None)  # a custom backend, no fallback
     out = server.graphlore_locate("anything")
-    assert "semble" in out and "pip install" in out
+    assert "failed to load" in out and "fake_backend:Index" in out
+
+
+def test_the_removed_semble_backend_is_named_in_the_error(project, monkeypatch):
+    # an upgrade that still sets GRAPHLORE_SEMANTIC_BACKEND=semble is told why,
+    # not sent to check a spec it never wrote
+    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "semble")
+    out = server.graphlore_locate("anything")
+    assert "no longer has" in out and "Unset the variable" in out
+    assert "graphlore_locate" not in server._effective_lean_tools()
 
 
 def test_duplication_scan_flags_distant_cousins(tmp_path, monkeypatch):
-    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "semble")  # the fake stands in for semble
     # A--B connected; C is semantically related to A but structurally unreachable.
     _write_graph(tmp_path, {
         "nodes": [
@@ -1769,7 +1781,7 @@ def test_duplication_scan_flags_distant_cousins(tmp_path, monkeypatch):
         def find_related(self, hit, top_k=8):
             return [_FakeHit("b.py", 1), _FakeHit("c.py", 1)]
 
-    monkeypatch.setattr(server, "_semble_index", lambda: _QueryIndex())
+    _use_fake_backend(monkeypatch, lambda: _QueryIndex())
     data = json.loads(server.graphlore_duplication_scan(min_distance=2, as_json=True))
     assert data["seeds_scanned"] == 1
     pairs = {frozenset((p["a"], p["b"])): p for p in data["pairs"]}
@@ -1778,11 +1790,10 @@ def test_duplication_scan_flags_distant_cousins(tmp_path, monkeypatch):
     assert pairs[frozenset(("A", "C"))]["distance"] == ">6"
 
 
-def test_duplication_scan_without_semble_degrades(project, monkeypatch):
-    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "semble")
-    monkeypatch.setattr(server, "_semble_index", lambda: None)
+def test_duplication_scan_without_a_backend_degrades(project, monkeypatch):
+    _use_fake_backend(monkeypatch, lambda: None)
     out = server.graphlore_duplication_scan()
-    assert "semble" in out and "pip install" in out
+    assert "failed to load" in out and "Semantic tier not run" in out
 
 
 # --- graphlore_diff: structural changeset between refs --------------------------
@@ -1834,17 +1845,12 @@ def test_diff_handles_delete_and_pure_rename(tmp_path, monkeypatch):
 
 # --- pluggable semantic backend (#6) -------------------------------------------
 
-def test_semantic_index_defaults_to_the_builtin_one_even_with_semble(tmp_path, monkeypatch):
+def test_semantic_index_defaults_to_the_builtin_one(tmp_path, monkeypatch):
     monkeypatch.delenv("GRAPHIFY_SEMANTIC_BACKEND", raising=False)
     monkeypatch.delenv("GRAPHLORE_SEMANTIC_BACKEND", raising=False)
     _search_project(tmp_path)
     _builtin(tmp_path, monkeypatch)
-    sentinel = object()
-    monkeypatch.setattr(server, "_semble_index", lambda: sentinel)
-    # semble is opt-in: installed or not, the default never asks it
     assert isinstance(server._semantic_index(), server._CodeIndex)
-    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "semble")
-    assert server._semantic_index() is sentinel
 
 
 def test_semantic_index_loads_custom_backend(monkeypatch, tmp_path):
@@ -1875,15 +1881,9 @@ def test_semantic_index_bad_spec_degrades(monkeypatch):
 
 
 def test_custom_backend_keeps_locate_in_lean(monkeypatch):
-    # even without semble installed, an IMPORTABLE custom backend keeps locate in
-    # lean — while a typo'd spec (unimportable module, or no colon) must NOT
-    # advertise a locate tool whose every call could only error.
-    import importlib.util
-    real = importlib.util.find_spec
-    monkeypatch.setattr(
-        importlib.util, "find_spec",
-        lambda name: None if name == "semble" else real(name),
-    )
+    # an IMPORTABLE custom backend keeps locate in lean — while a typo'd spec
+    # (unimportable module, or no colon) must NOT advertise a locate tool whose
+    # every call could only error.
     monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "json:JSONDecoder")
     assert "graphlore_locate" in server._effective_lean_tools()
     monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "no_such_module:Index")
@@ -2285,15 +2285,13 @@ def test_surprises_ignores_uncommunitied_target(tmp_path, monkeypatch):
 
 
 def test_locate_no_semantic_matches(project, monkeypatch):
-    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "semble")  # the fake stands in for semble
-    monkeypatch.setattr(server, "_semble_index", lambda: _FakeIndex([], []))
+    _use_fake_backend(monkeypatch, lambda: _FakeIndex([], []))
     assert "No semantic matches" in server.graphlore_locate("nothing here")
 
 
 def test_locate_seed_not_in_graph(project, monkeypatch):
-    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "semble")  # the fake stands in for semble
     fake = _FakeIndex(search_hits=[_FakeHit("not_in_graph.py", 1)], related_hits=[])
-    monkeypatch.setattr(server, "_semble_index", lambda: fake)
+    _use_fake_backend(monkeypatch, lambda: fake)
     data = json.loads(server.graphlore_locate("x", as_json=True))
     assert data["seed"] is None
     assert "note" in data and data["semantic_hits"]
@@ -2332,7 +2330,6 @@ def test_validate_with_label_fallback_ids(tmp_path, monkeypatch):
 
 
 def test_locate_hidden_links_ordered_nearest_first(tmp_path, monkeypatch):
-    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "semble")  # the fake stands in for semble
     # seed A (hops=2); B reachable at dist 3, C at dist 4, D unreachable.
     # hidden order must be nearest reachable first, unreachable last: B, C, D.
     _write_graph(tmp_path, {
@@ -2354,7 +2351,7 @@ def test_locate_hidden_links_ordered_nearest_first(tmp_path, monkeypatch):
         search_hits=[_FakeHit("A.py", 1)],
         related_hits=[_FakeHit("C.py", 1), _FakeHit("D.py", 1), _FakeHit("B.py", 1)],
     )
-    monkeypatch.setattr(server, "_semble_index", lambda: fake)
+    _use_fake_backend(monkeypatch, lambda: fake)
     data = json.loads(server.graphlore_locate("x", hops=2, related_k=10, as_json=True))
     hidden = [c for c in data["semantic_cousins"] if not c["linked"]]
     assert [c["node"] for c in hidden] == ["B", "C", "D"]
@@ -2776,26 +2773,26 @@ def test_apply_toolset_full_is_noop(monkeypatch):
     assert len(server.mcp._tool_manager.list_tools()) == before
 
 
-def test_effective_lean_tools_gates_locate_on_semble(monkeypatch):
+def test_effective_lean_tools_gates_locate_on_the_backend(monkeypatch):
     import importlib.util as iu
-    monkeypatch.setattr(iu, "find_spec", lambda name: None if name == "semble" else object())
-    # by default the built-in index backs locate: it stays without semble
+    monkeypatch.setattr(iu, "find_spec", lambda name: None if name == "absent" else object())
+    # by default the built-in index backs locate: it stays
     monkeypatch.delenv("GRAPHLORE_SEMANTIC_BACKEND", raising=False)
     monkeypatch.delenv("GRAPHIFY_SEMANTIC_BACKEND", raising=False)
     assert "graphlore_locate" in server._effective_lean_tools()
     monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "builtin")
     assert "graphlore_locate" in server._effective_lean_tools()
-    # semble asked for but absent -> graphlore_locate is dropped from lean
-    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "semble")
+    # a custom backend whose module is absent -> graphlore_locate is dropped from lean
+    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "absent:Index")
     assert "graphlore_locate" not in server._effective_lean_tools()
-    # semble present -> it stays
+    # its module present -> it stays
     monkeypatch.setattr(iu, "find_spec", lambda name: object())
     assert "graphlore_locate" in server._effective_lean_tools()
 
 
 def test_lean_set_supports_documented_flow():
     # the lean core must let you resolve a node to source and search by name
-    # without the optional semble extra
+    # without a search backend
     assert {"graphlore_node_details", "graphlore_search", "graphlore_subgraph"} <= server.LEAN_TOOLS
 
 
@@ -2821,23 +2818,24 @@ def test_toolsets_dict_covers_documented_values():
     assert server.TOOLSETS["locate"] == server.LOCATE_TOOLS
 
 
-def test_locate_toolset_with_semble(monkeypatch):
+def test_locate_toolset_with_a_custom_backend(monkeypatch):
     import importlib.util as iu
     monkeypatch.setattr(iu, "find_spec", lambda name: object())
+    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "present:Index")
     monkeypatch.setattr(server, "TOOLSET", "locate")
     assert server._effective_toolset_tools() == set(server.LOCATE_TOOLS)
 
 
-def test_locate_toolset_falls_back_to_lean_without_semble(monkeypatch, capsys):
+def test_locate_toolset_falls_back_to_lean_without_a_backend(monkeypatch, capsys):
     import importlib.util as iu
-    monkeypatch.setattr(iu, "find_spec", lambda name: None if name == "semble" else object())
+    monkeypatch.setattr(iu, "find_spec", lambda name: None if name == "absent" else object())
     monkeypatch.delenv("GRAPHIFY_SEMANTIC_BACKEND", raising=False)
     monkeypatch.setattr(server, "TOOLSET", "locate")
     # the default backend is always there: no fallback
     monkeypatch.delenv("GRAPHLORE_SEMANTIC_BACKEND", raising=False)
     assert server._effective_toolset_tools() == set(server.LOCATE_TOOLS)
     assert "falling back" not in capsys.readouterr().err
-    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "semble")
+    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "absent:Index")
     assert server._effective_toolset_tools() == server._effective_lean_tools()
     assert "falling back" in capsys.readouterr().err
 
@@ -6598,7 +6596,6 @@ class _ScoredHit(_FakeHit):
 
 
 def test_duplication_scan_compares_definitions_and_reports_scores(tmp_path, monkeypatch):
-    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "semble")  # the fake stands in for semble
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     body = "".join(f"    x{i} = {i}\n" for i in range(8))
     (tmp_path / "a.py").write_text(
@@ -6653,7 +6650,7 @@ def test_duplication_scan_compares_definitions_and_reports_scores(tmp_path, monk
                 _ScoredHit("test_a.py", 1, 10, score=0.95),  # its own test
             ]
 
-    monkeypatch.setattr(server, "_semble_index", lambda: _Index())
+    _use_fake_backend(monkeypatch, lambda: _Index())
     data = json.loads(server.graphlore_duplication_scan(as_json=True))
     assert data["seeded_by"] == "definition size"
     assert queries[0].startswith("def load_rows():")  # searched by its source, not its label
@@ -6676,10 +6673,6 @@ def test_duplication_scan_compares_definitions_and_reports_scores(tmp_path, monk
 
 
 def test_semantic_tools_say_the_first_call_downloads_a_model(project, monkeypatch):
-    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "semble")
-    monkeypatch.setattr(server, "_semble_index", lambda: None)
-    out = server.graphlore_duplication_scan()
-    assert "Hugging Face" in out and "graphlore_same_names" in out
     for tool in (server.graphlore_locate, server.graphlore_duplication_scan):
         assert "download" in tool.__doc__ and "Hugging Face" in tool.__doc__
     assert "from_pretrained" in server.graphlore_locate.__doc__
@@ -7197,10 +7190,7 @@ def _quote_project(tmp_path):
 
 def test_duplication_scan_reports_identical_bodies_without_a_model(tmp_path, monkeypatch):
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
-    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "semble")
-    monkeypatch.setattr(server, "_semble_index", lambda: None)
-    # what an earlier test's semble left behind is not this one's state
-    monkeypatch.setattr(server, "_SEMBLE_LOAD_ERROR", "")
+    _use_fake_backend(monkeypatch, lambda: None)
     _quote_project(tmp_path)
     data = json.loads(server.graphlore_duplication_scan(as_json=True))
     # one group: docstring, comment, layout and the function's own name aside.
@@ -7214,15 +7204,14 @@ def test_duplication_scan_reports_identical_bodies_without_a_model(tmp_path, mon
     text = server.graphlore_duplication_scan()
     # an ambiguous label is not given a location the row already prints
     assert "[3 copies, 1 line(s)] _quote() (pkg/a.py:1), _quote() (pkg/b.py:1)" in text
-    assert "Semantic tier not run" in text and "pip install" in text
+    assert "Semantic tier not run" in text and "failed to load" in text
 
     with_tests = json.loads(server.graphlore_duplication_scan(include_tests=True, as_json=True))
     assert with_tests["identical_bodies"][0]["copies"] == 4
     assert server._body_fingerprints("pkg/d.py").keys() == {6}  # only the non-trivial body
 
 
-def test_duplication_scan_drops_low_scores_on_semble_by_default(tmp_path, monkeypatch):
-    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "semble")  # the fake stands in for semble
+def test_duplication_scan_drops_low_scores_under_min_score(tmp_path, monkeypatch):
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     _write_graph(tmp_path, {
         "nodes": [
@@ -7240,22 +7229,19 @@ def test_duplication_scan_drops_low_scores_on_semble_by_default(tmp_path, monkey
         def find_related(self, hit, top_k=8):
             return [_ScoredHit("b.py", 1, score=0.92), _ScoredHit("c.py", 1, score=0.55)]
 
-    monkeypatch.setattr(server, "_semble_index", lambda: _Index())
-    data = json.loads(server.graphlore_duplication_scan(as_json=True))
+    _use_fake_backend(monkeypatch, lambda: _Index())
+    data = json.loads(server.graphlore_duplication_scan(min_score=0.7, as_json=True))
     # both namesakes seed a scan (the stub answers either with the same chunk)
     assert data["score_floor"] == 0.7 and data["skipped"] == {"below_min_score": 2}
     # the location is printed once: the label carries none of its own
     assert data["pairs"][0]["a"] == "Settings" and data["pairs"][0]["a_site"] == "a.py:1"
-    text = server.graphlore_duplication_scan()
+    text = server.graphlore_duplication_scan(min_score=0.7)
     assert "0.92  Settings (a.py:1)  ~  Settings (b.py:1)" in text
     assert "usually code with the same role" in text and "min_score=0" in text
-    everything = json.loads(server.graphlore_duplication_scan(min_score=0, as_json=True))
-    assert [p["score"] for p in everything["pairs"]] == [0.92, 0.55, 0.55]
     # a custom backend's scale is unknown: no default floor there
-    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "custom.mod:Factory")
-    monkeypatch.setattr(server, "_load_custom_semantic_index", lambda spec: _Index())
-    custom = json.loads(server.graphlore_duplication_scan(as_json=True))
-    assert custom["score_floor"] == 0.0 and len(custom["pairs"]) == 3
+    everything = json.loads(server.graphlore_duplication_scan(as_json=True))
+    assert everything["score_floor"] == 0.0
+    assert [p["score"] for p in everything["pairs"]] == [0.92, 0.55, 0.55]
 
 
 def test_display_labels_name_carries_no_location(tmp_path, monkeypatch):
@@ -7610,7 +7596,6 @@ def test_validate_reports_what_the_graph_does_not_carry(tmp_path, monkeypatch):
 
 
 def test_locate_lists_the_other_top_hits_under_the_seed(tmp_path, monkeypatch):
-    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "semble")  # the fake stands in for semble
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     _write_graph(tmp_path, {
         "nodes": [
@@ -7628,7 +7613,7 @@ def test_locate_lists_the_other_top_hits_under_the_seed(tmp_path, monkeypatch):
                      _FakeHit("graph.py", 1), _FakeHit("server.py", 1)],
         related_hits=[],
     )
-    monkeypatch.setattr(server, "_semble_index", lambda: fake)
+    _use_fake_backend(monkeypatch, lambda: fake)
     data = json.loads(server.graphlore_locate("where are cycles detected?", top_k=4,
                                               as_json=True))
     assert data["seed"]["node"] == "graphlore_cycles()"
@@ -7642,7 +7627,6 @@ def test_locate_lists_the_other_top_hits_under_the_seed(tmp_path, monkeypatch):
 
 
 def test_locate_seeds_the_code_when_a_test_is_the_best_hit(tmp_path, monkeypatch):
-    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "semble")  # the fake stands in for semble
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
 
     def node(nid, label, file, line=1):
@@ -7667,7 +7651,7 @@ def test_locate_seeds_the_code_when_a_test_is_the_best_hit(tmp_path, monkeypatch
         search_hits=[_FakeHit("tests/test_models.py", 4), _FakeHit("models.py", 3)],
         related_hits=[],
     )
-    monkeypatch.setattr(server, "_semble_index", lambda: fake)
+    _use_fake_backend(monkeypatch, lambda: fake)
     data = json.loads(server.graphlore_locate("how is the body decoded", as_json=True))
     # the test said the words; the code is the seed, and the reply says so
     assert data["seed"]["node"] == "decode()"
@@ -7846,7 +7830,6 @@ def test_js_module_calls_and_the_tests_that_reach_them(tmp_path, monkeypatch):
 def test_identical_bodies_in_other_languages(tmp_path, monkeypatch):
     _skip_without_treesitter()
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
-    monkeypatch.setattr(server, "_semble_index", lambda: None)
     body = "return '\"' + identifier.replace(/\"/g, '\"\"') + '\"' + suffix(identifier, 1);"
     _write(tmp_path, "a.js", "function quote(identifier) {\n  // one\n  " + body + "\n}\n")
     _write(tmp_path, "b.ts",
@@ -7877,7 +7860,6 @@ def test_identical_bodies_in_other_languages(tmp_path, monkeypatch):
 
 
 def test_locate_skips_file_headers_and_names_what_the_seed_calls(tmp_path, monkeypatch):
-    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "semble")  # the fake stands in for semble
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     _write(tmp_path, "pkg/__init__.py", "")
     _write(tmp_path, "pkg/graph.py",
@@ -7942,7 +7924,7 @@ def test_locate_skips_file_headers_and_names_what_the_seed_calls(tmp_path, monke
                      _FakeHit("pkg/apis.py", 5, 6)],       # a real definition
         related_hits=[],
     )
-    monkeypatch.setattr(server, "_semble_index", lambda: fake)
+    _use_fake_backend(monkeypatch, lambda: fake)
     data = json.loads(server.graphlore_locate("where are cycles detected?", as_json=True))
     assert data["seed"]["node"] == "graphlore_cycles()"
     # the header hit is counted, not listed; the other hit is named by its definition
@@ -8576,7 +8558,7 @@ def _toolset_surfaces():
     return {
         "full": every,
         "lean": lean,
-        "lean, no semble": lean - {"graphlore_locate"},
+        "lean, no backend": lean - {"graphlore_locate"},
         "locate": set(server.LOCATE_TOOLS),
     }
 
@@ -8702,7 +8684,6 @@ def test_scope_payload_summarizes_vendored_files(tmp_path, monkeypatch):
 
 
 def test_locate_lists_each_cousin_once(tmp_path, monkeypatch):
-    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "semble")  # the fake stands in for semble
     _write_graph(tmp_path, {
         "nodes": [{"id": x, "label": x, "source_file": f"{x.lower()}.py",
                    "source_location": "L1"} for x in "ABCD"],
@@ -8714,7 +8695,7 @@ def test_locate_lists_each_cousin_once(tmp_path, monkeypatch):
         search_hits=[_FakeHit("a.py", 1)],
         related_hits=[_FakeHit("b.py", 1), _FakeHit("c.py", 1), _FakeHit("d.py", 1)],
     )
-    monkeypatch.setattr(server, "_semble_index", lambda: fake)
+    _use_fake_backend(monkeypatch, lambda: fake)
     data = json.loads(server.graphlore_locate("anything", as_json=True))
     assert "hidden_links" not in data
     nodes = [c["node"] for c in data["semantic_cousins"]]
@@ -9144,7 +9125,6 @@ def test_node_type_falls_back_to_file_type(tmp_path, monkeypatch):
 
 
 def test_locate_clamps_a_top_k_the_backend_would_refuse(tmp_path, monkeypatch):
-    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "semble")  # the fake stands in for semble
     _write_graph(tmp_path, {
         "nodes": [{"id": "A", "label": "A", "source_file": "a.py", "source_location": "L1"}],
         "edges": [],
@@ -9152,7 +9132,7 @@ def test_locate_clamps_a_top_k_the_backend_would_refuse(tmp_path, monkeypatch):
     server._GRAPH_CACHE.clear()
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
 
-    class _StrictIndex(_FakeIndex):  # semble raises ValueError for k < 1
+    class _StrictIndex(_FakeIndex):  # a backend may raise ValueError for k < 1
         def search(self, query, top_k=3):
             if top_k < 1:
                 raise ValueError("k should be >= 1")
@@ -9164,32 +9144,9 @@ def test_locate_clamps_a_top_k_the_backend_would_refuse(tmp_path, monkeypatch):
             return super().find_related(hit, top_k)
 
     fake = _StrictIndex(search_hits=[_FakeHit("a.py", 1)], related_hits=[])
-    monkeypatch.setattr(server, "_semble_index", lambda: fake)
+    _use_fake_backend(monkeypatch, lambda: fake)
     data = json.loads(server.graphlore_locate("anything", top_k=0, related_k=0, as_json=True))
     assert data["seed"]["node"] == "A"
-
-
-def test_semble_that_fails_to_load_is_not_reported_as_missing(project, monkeypatch):
-    # installed, but the embedding model could not be downloaded: the reply used
-    # to say "pip install graphlore[semble]"
-    import importlib.machinery
-    import sys
-    import types
-
-    class _Broken:
-        @staticmethod
-        def from_path(path):
-            raise OSError("403 Forbidden for huggingface.co")
-
-    fake = types.ModuleType("semble")
-    fake.SembleIndex = _Broken
-    fake.__spec__ = importlib.machinery.ModuleSpec("semble", None)
-    monkeypatch.setitem(sys.modules, "semble", fake)
-    monkeypatch.delenv("GRAPHLORE_OFFLINE", raising=False)
-    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "semble")
-    error = json.loads(server.graphlore_locate("anything", as_json=True))["error"]
-    assert "semble is installed but could not build its index" in error
-    assert "403 Forbidden" in error and "needs the optional" not in error
 
 
 def test_extractors_say_which_source_files_they_did_not_read(tmp_path, monkeypatch):
@@ -10895,8 +10852,7 @@ def test_the_model_load_time_limit_is_a_setting_and_a_failure_is_kept(monkeypatc
 def test_locate_on_the_builtin_index(tmp_path, monkeypatch):
     _search_project(tmp_path)
     _builtin(tmp_path, monkeypatch)
-    monkeypatch.delenv("GRAPHLORE_SEMANTIC_BACKEND")  # the default, without semble
-    monkeypatch.setattr(server, "_semble_index", lambda: None)
+    monkeypatch.delenv("GRAPHLORE_SEMANTIC_BACKEND")  # the default
     data = json.loads(server.graphlore_locate("apply_discount", as_json=True))
     assert data["seed"]["node"] == ".apply_discount()" and data["seed"]["line"] == 15
     assert data["backend"]["name"] == "builtin" and data["backend"]["tiers"] == ["bm25"]
@@ -10933,45 +10889,26 @@ def test_duplication_scan_on_the_builtin_index(tmp_path, monkeypatch):
 
 
 def test_semantic_backend_dispatch(tmp_path, monkeypatch):
-    import importlib.machinery
-    import sys
-    import types
     _search_project(tmp_path)
     _builtin(tmp_path, monkeypatch)
-    real_semble_index = server._semble_index
     sentinel = object()
-    monkeypatch.setattr(server, "_semble_index", lambda: sentinel)
-    monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "semble")
-    assert server._semantic_backend() == (sentinel, "semble", "")
+    _use_fake_backend(monkeypatch, lambda: sentinel)
+    assert server._semantic_backend() == (sentinel, "custom", "")
     for value in ("", "auto", "builtin"):
         monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", value)
         b = server._semantic_backend()
         assert b.name == "builtin" and isinstance(b.index, server._CodeIndex) and not b.note
     # a custom spec that fails is an error, never answered by another backend
+    monkeypatch.setattr(server, "_load_custom_semantic_index", lambda spec: None)
     monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "no_such_module:Nope")
     assert server._semantic_backend() == (None, "custom", "")
     assert "failed to load" in json.loads(server.graphlore_locate("x", as_json=True))["error"]
-
-    # a semble that cannot build its index: asked for, it is an error that says
-    # why; the default never touches it
-    class _Broken:
-        @staticmethod
-        def from_path(path):
-            raise OSError("403 Forbidden for huggingface.co")
-
-    fake = types.ModuleType("semble")
-    fake.SembleIndex = _Broken
-    fake.__spec__ = importlib.machinery.ModuleSpec("semble", None)
-    monkeypatch.setitem(sys.modules, "semble", fake)
-    monkeypatch.setattr(server, "_semble_index", real_semble_index)
+    # semble is no longer a backend: the name is a spec that loads nothing
     monkeypatch.setenv("GRAPHLORE_SEMANTIC_BACKEND", "semble")
-    assert "403 Forbidden" in json.loads(
-        server.graphlore_locate("apply_discount", as_json=True))["error"]
+    assert server._semantic_backend() == (None, "custom", "")
     monkeypatch.delenv("GRAPHLORE_SEMANTIC_BACKEND")
-    monkeypatch.setattr(server, "_SEMBLE_LOAD_ERROR", "")
     data = json.loads(server.graphlore_locate("apply_discount", as_json=True))
     assert data["backend"]["name"] == "builtin" and not data["backend"].get("note")
-    assert server._SEMBLE_LOAD_ERROR == ""  # semble was not asked
 
 
 # --- graph algorithms: most certain path, PageRank, betweenness, dominators,

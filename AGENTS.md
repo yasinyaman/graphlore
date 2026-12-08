@@ -83,7 +83,7 @@ A `LanguageNotFoundError: Download error` means the failures are environmental; 
 
 `graphlore_build` runs the native engine in a child process (`engine.build` / `engine.cluster`, an argv list with no shell), after `engine.refusal` says it can. `query`, `path` and `explain` are graph.json tools, and community naming is sampling or `graphlore_set_labels` only. **graph.json analysis** tools read the graph directly and must keep working with no optional extras installed.
 
-Optional dependencies (`semble`, `model2vec`/`numpy` for `[embed]`, `tree-sitter`, `tiktoken`, `watchdog`, `uvicorn`, `graphlore_engine`) are imported lazily inside functions and degrade to a fallback or an install hint; nothing may raise `ImportError` at module import.
+Optional dependencies (`model2vec`/`numpy` for `[embed]`, `tree-sitter`, `tiktoken`, `watchdog`, `uvicorn`, `graphlore_engine`) are imported lazily inside functions and degrade to a fallback or an install hint; nothing may raise `ImportError` at module import.
 
 ## Conventions that span files
 

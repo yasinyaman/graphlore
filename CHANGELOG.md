@@ -338,6 +338,17 @@ published.
   Python the builtin is the call written with no receiver. On click, six such
   reads are gone.
 
+### Removed
+- **The semble backend and the `[semble]` extra.** graphlore's own index has
+  been the default since 0.7 and the plugins stopped installing semble; it was
+  reached only with `GRAPHLORE_SEMANTIC_BACKEND=semble`. That setting now
+  answers `graphlore_locate` and `graphlore_duplication_scan` with an error
+  that says the backend is gone and to unset the variable (or name a
+  `module.path:Factory` backend), and the `lean` toolset leaves
+  `graphlore_locate` out under it, as for any backend that does not resolve.
+  `graphlore[all]` no longer installs semble. `benchmarks/search.py` still
+  measures the built-in index against semble, installed on its own.
+
 ## [0.10.1] - 2026-12-07
 
 ### Added

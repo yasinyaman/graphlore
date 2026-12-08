@@ -50,7 +50,6 @@ dependencies = [
 # Kept empty so `graphlore[engine]` still installs: the native engine is a
 # dependency of graphlore itself now.
 engine = []
-semble = ["semble>=0.3"]
 # The dense tier of the built-in search (GRAPHLORE_SEMANTIC_BACKEND unset or
 # builtin): static code embeddings, fused with its always-on BM25 tier. The first
 # use downloads the model (minishlab/potion-code-16M-v2) from the Hugging Face Hub.
@@ -72,7 +71,7 @@ tiktoken = ["tiktoken>=0.7"]
 # source changes. Off by default so the stdio server stays light.
 watch = ["watchdog>=4.0"]
 all = [
-    "semble>=0.3", "model2vec>=0.10", "numpy>=1.24",
+    "model2vec>=0.10", "numpy>=1.24",
     "tree-sitter>=0.23,<1.0", "tree-sitter-language-pack>=1.11,<1.27",
     "tiktoken>=0.7", "watchdog>=4.0", "pyjwt[crypto]>=2.8",
 ]
@@ -118,7 +117,7 @@ pythonpath = ["src"]
 [tool.mypy]
 # Non-strict first baseline: type-check the package and catch real type errors
 # without demanding exhaustive annotations. ignore_missing_imports covers the
-# third-party deps that ship no stubs (mcp, semble, tree-sitter). The MCP tool
+# third-party deps that ship no stubs (mcp, tree-sitter). The MCP tool
 # signatures are fully typed — FastMCP derives each tool's JSON schema from them.
 python_version = "3.11"
 files = ["src/graphlore"]

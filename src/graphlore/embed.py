@@ -1,7 +1,6 @@
 """The optional dense tier of the built-in search: static embeddings.
 
-A model2vec static model (``minishlab/potion-code-16M-v2`` by default, the one
-semble 0.7 uses, so the Hugging Face cache is shared) turns each chunk into a
+A model2vec static model (``minishlab/potion-code-16M-v2`` by default) turns each chunk into a
 vector; similarity is a dot product of L2-normalised rows. Everything here is
 optional: ``model2vec`` and ``numpy`` come from the ``[embed]`` extra and are
 imported inside functions, and every failure — the extra missing, the model not

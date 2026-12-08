@@ -1624,7 +1624,6 @@ def main(argv: list[str] | None = None) -> None:
             "versions": {"graphlore": s.__version__,
                          "graphlore_engine": ver("graphlore-engine"),
                          "tree_sitter_language_pack": ver("tree-sitter-language-pack"),
-                         "semble": ver("semble"),
                          "python": ".".join(map(str, sys.version_info[:3]))},
             "repos": [{"key": r["key"], "langs": r["langs"], "url": r["url"], "sha": r["sha"],
                        **audit.metrics.get(r["key"], {})} for r in repos],

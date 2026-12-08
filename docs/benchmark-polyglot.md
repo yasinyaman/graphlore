@@ -12,7 +12,7 @@ Back to the [README](../README.md) · [Benchmark](benchmark.md) ·
 Measured 2026-12-08 with graphlore 0.10.1 and what follows it (the
 changelog's `[Unreleased]`), graphlore-engine 0.5.84 built from the same
 commit, tree-sitter-language-pack 1.25.2 and Python 3.13.18, with the search
-a default install has (the built-in index, no `[embed]` extra, no semble).
+a default install has (the built-in index, no `[embed]` extra).
 Results:
 [`benchmarks/results-polyglot.json`](../benchmarks/results-polyglot.json).
 The tool matrix is the same, cell for cell, as the first run on the native
@@ -395,6 +395,6 @@ its macros — is in
 ### About the environment the audit ran in
 
 The audit ran with the built-in search's BM25 tier. Its dense tier
-(`[embed]`) and semble download a model from Hugging Face on first use;
+(`[embed]`) downloads a model from Hugging Face on first use;
 behind a proxy that allows only `huggingface.co`, `HF_HUB_DISABLE_XET=1` falls
 back to a plain download (served from `us.aws.cdn.hf.co`).
