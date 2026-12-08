@@ -51,7 +51,8 @@ constructors, overloads by conversion rank).
   the network. Each definition node carries its span (`region_start` with its
   doc comments and decorators, `end_line`, `source_location` as `L13-L15`),
   `kind`, `qualname` and `language`; Rust `#[cfg(test)]` / `#[test]` items are
-  marked `test`. Properties (C#, Swift, Kotlin, TS/JS class fields) and
+  marked `test`, and a C/C++ prototype or a method declared in its class
+  `declaration`. Properties (C#, Swift, Kotlin, TS/JS class fields) and
   module-level constants (TS/JS `const`, Rust `const` / `static`) are nodes too,
   with `kind: property` / `constant`.
 - **Containment.** `contains` from a file or an enclosing definition, `method`

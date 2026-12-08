@@ -212,6 +212,11 @@ pub fn assemble(files: &[FileFacts]) -> Assembled {
             if d.is_test {
                 node.insert("test".into(), json!(true));
             }
+            // (a C/C++ prototype, or a method declared in its class: its body
+            // is another node's, the one a use of its name resolves to)
+            if d.decl_only {
+                node.insert("declaration".into(), json!(true));
+            }
             nodes.push(Value::Object(node));
 
             let (source, relation) = match parent {
