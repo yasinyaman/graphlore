@@ -24,6 +24,8 @@ from __future__ import annotations
 
 import ast
 import json
+import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .spans import _cached_file_analysis, _resolve_in_project
@@ -36,6 +38,8 @@ _API_CACHE: dict[str, tuple[float, ApiUses]] = {}
 _API_CACHE_MAX = 4096
 # (a Rust file's uses read with its crate's Cargo features on, per feature set)
 _API_CACHE_FEATURES: dict[tuple[str, ...], dict[str, tuple[float, ApiUses]]] = {}
+# Files of the engine's languages read at once (`_api_uses_for_files`), at most.
+_API_READERS = 8
 # Cargo.toml path -> (mtime, the features a plain build turns on)
 _CARGO_FEATURES: dict[str, tuple[float, bool, tuple[str, ...]]] = {}
 
@@ -215,3 +219,21 @@ def _api_uses_for_file(file_path: str) -> ApiUses:
         _API_CACHE_FEATURES.setdefault(features, {}), file_path,
         lambda src, rel: api_uses_for_source(src, rel, features), _empty, _API_CACHE_MAX,
     )
+
+
+def _api_uses_for_files(files: list[str]) -> list[ApiUses]:
+    """``_api_uses_for_file`` of each file, in the order given.
+
+    The engine reads a file with the interpreter's lock released, so the files
+    of its languages are read several at once (``_API_READERS``, at most one a
+    core): on a first read that is most of what graphlore_package_apis and
+    graph.html's packages take. Python files are read here by ``ast``, which
+    holds the lock, one after another. Each result goes through the same
+    per-file cache either way."""
+    native = [f for f in files if not str(f).lower().endswith(".py")]
+    workers = min(len(native), os.cpu_count() or 1, _API_READERS)
+    if workers < 2:
+        return [_api_uses_for_file(f) for f in files]
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="graphlore-apis") as pool:
+        read = dict(zip(native, pool.map(_api_uses_for_file, native), strict=True))
+    return [read[f] if f in read else _api_uses_for_file(f) for f in files]

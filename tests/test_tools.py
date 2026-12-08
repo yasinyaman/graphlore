@@ -3908,6 +3908,54 @@ def test_api_uses_native_js_go_java(tmp_path, monkeypatch):
     assert "java.util" in packages and "java.util" not in symbols  # wildcard
 
 
+def test_api_uses_for_files_reads_several_at_once_in_the_order_given(tmp_path, monkeypatch):
+    # graphlore_package_apis and graph.html's packages read every file of the
+    # scope. The engine reads a file with the interpreter's lock released, so
+    # the files of its languages are read on several threads; Python's go
+    # through ast one after another. Each answer is its file's own, where the
+    # file was in the list, and goes through the per-file cache.
+    import threading
+
+    from graphlore import apis
+
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    server._API_CACHE.clear()
+    files = []
+    for i in range(12):
+        (tmp_path / f"m{i}.js").write_text(f"import x{i} from 'pkg{i}';\nx{i}.run();\n")
+        (tmp_path / f"p{i}.py").write_text(f"import lib{i}\nlib{i}.go()\n")
+        files += [f"m{i}.js", f"p{i}.py"]
+    files += ["missing.go", "../outside.js"]
+    threads: set[str] = set()
+    one = apis._api_uses_for_file
+
+    def seen(path):
+        threads.add(threading.current_thread().name)
+        return one(path)
+
+    monkeypatch.setattr(apis.os, "cpu_count", lambda: 4)
+    monkeypatch.setattr(apis, "_api_uses_for_file", seen)
+    got = apis._api_uses_for_files(files)
+    assert len(got) == len(files)
+    for f, (packages, symbols, _paths) in zip(files, got, strict=True):
+        i = f[1:].split(".")[0]
+        if f.endswith(".py"):
+            assert packages == {f"lib{i}"} and symbols[f"lib{i}"] == {"go"}
+        elif f.endswith(".js") and f.startswith("m"):
+            assert packages == {f"pkg{i}"}, f
+        else:
+            assert (packages, symbols) == (set(), {})      # missing, or outside the project
+    assert any(name.startswith("graphlore-apis") for name in threads)
+    assert threading.current_thread().name in threads       # the Python files, here
+    cached = dict(server._API_CACHE)
+    assert apis._api_uses_for_files(files) == got and dict(server._API_CACHE) == cached
+    # one core, or one file of the engine's languages: no thread is started
+    threads.clear()
+    monkeypatch.setattr(apis.os, "cpu_count", lambda: 1)
+    assert apis._api_uses_for_files(files) == got
+    assert threads == {threading.current_thread().name}
+
+
 def test_api_uses_for_source_public_contract():
     # the stable public seam for external consumers (e.g. kapsam): importable from
     # the package root, accepts bytes or str, dispatches on the rel extension

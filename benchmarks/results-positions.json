@@ -144,7 +144,7 @@
   },
   "type_definition.declarator": {
    "example": "cJSON.h:132  typedef int cJSON_bool;",
-   "read": 17,
+   "read": 0,
    "seen": 103
   },
   "type_definition.type": {
@@ -431,8 +431,8 @@
  },
  "java": {
   "annotation_type_element_declaration.type": {
-   "example": "src/main/java/org/example/realworldapi/infrastructure/web/security/annotation/Secured.java:14  Role[] value() default {};",
-   "read": 0,
+   "example": "",
+   "read": 1,
    "seen": 1
   },
   "array_creation_expression.type": {
@@ -529,7 +529,7 @@
  "kotlin": {
   "annotation.-": {
    "example": "interop/kotlin-metadata/src/test/kotlin/com/squareup/kotlinpoet/metadata/specs/KotlinPoetMetadataSpecsTest.kt:2000  input2: @TypeAnnotation (@TypeAnnotation Int) -> @TypeAnnotation String,",
-   "read": 44,
+   "read": 56,
    "seen": 57
   },
   "as_expression.-": {
@@ -539,8 +539,8 @@
   },
   "call_suffix.-": {
    "example": "",
-   "read": 112,
-   "seen": 112
+   "read": 114,
+   "seen": 114
   },
   "callable_reference.-": {
    "example": "",
@@ -564,13 +564,13 @@
   },
   "class_parameter.-": {
    "example": "",
-   "read": 186,
-   "seen": 186
+   "read": 192,
+   "seen": 192
   },
   "constructor_invocation.-": {
    "example": "interop/kotlin-metadata/src/test/kotlin/com/squareup/kotlinpoet/metadata/specs/FacadeFile.kt:17  @file:FileAnnotation(\"file annotations!\")",
-   "read": 135,
-   "seen": 136
+   "read": 138,
+   "seen": 139
   },
   "delegation_specifier.-": {
    "example": "",
@@ -584,8 +584,8 @@
   },
   "function_declaration.-": {
    "example": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/sources/ValueSource.kt:86  fun envvarKey(): (Context, Option) -> String = { context, option ->",
-   "read": 676,
-   "seen": 680
+   "read": 677,
+   "seen": 681
   },
   "object_declaration.-": {
    "example": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/completion/BashCompletionGenerator.kt:7  internal object BashCompletionGenerator {",
@@ -594,8 +594,8 @@
   },
   "parameter.-": {
    "example": "",
-   "read": 675,
-   "seen": 675
+   "read": 747,
+   "seen": 747
   },
   "receiver_type.-": {
    "example": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/command/CoreChainedCliktCommand.kt:74  fun <T> CoreChainedCliktCommand<T>.parse(argv: List<String>, initial: T): T {",
@@ -603,8 +603,8 @@
    "seen": 308
   },
   "this_expression.-": {
-   "example": "clikt/src/commonMain/kotlin/com/github/ajalt/clikt/core/BaseCliktCommand.kt:355  append(\"<${this@BaseCliktCommand.classSimpleName()} name=$commandName\")",
-   "read": 0,
+   "example": "interop/kotlin-metadata/src/test/kotlin/com/squareup/kotlinpoet/metadata/specs/MultiClassInspectorTest.kt:105  val classInspector = classInspectorType.create(this@MultiClassInspectorTest)",
+   "read": 2,
    "seen": 7
   },
   "type_alias.-": {
@@ -619,8 +619,8 @@
   },
   "variable_declaration.-": {
    "example": "",
-   "read": 181,
-   "seen": 181
+   "read": 192,
+   "seen": 192
   }
  },
  "php": {
@@ -1023,8 +1023,8 @@
   },
   "infer_type.-": {
    "example": "",
-   "read": 19,
-   "seen": 19
+   "read": 8,
+   "seen": 8
   },
   "mapped_type_clause.alias": {
    "example": "",

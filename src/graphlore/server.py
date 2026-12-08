@@ -144,6 +144,7 @@ from .apis import (  # noqa: F401  (re-exported for the tools + tests)
     _API_CACHE,
     _API_CACHE_MAX,
     _api_uses_for_file,
+    _api_uses_for_files,
     _api_uses_python,
 )
 from .graph import (  # noqa: F401  (re-exported for the tools + tests)
@@ -7973,8 +7974,7 @@ def _package_uses(view: ScopeView, nodes: list[dict]) -> _PackageUses:
     files = sorted({_norm_relpath(_node_file(n)) for n in view.nodes} - {""})
     first_party = _FirstParty(sorted({_norm_relpath(_node_file(n)) for n in nodes} - {""}))
     uses = _PackageUses(files, {}, {}, {}, {}, set(), {})
-    for f in files:
-        packages, symbols, paths = _api_uses_for_file(f)
+    for f, (packages, symbols, paths) in zip(files, _api_uses_for_files(files), strict=True):
         for pkg in packages:
             if first_party.internal(pkg, f):
                 uses.skipped.add(pkg)

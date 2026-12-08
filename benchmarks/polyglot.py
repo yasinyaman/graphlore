@@ -226,6 +226,11 @@ COUNT_KEYS = frozenset({
 STATUS_RANK = {"skipped": 0, "ok": 1, "empty": 2, "degraded": 3, "error": 4, "crash": 5}
 SEVERITY_RANK = {"high": 0, "medium": 1, "low": 2, "info": 3}
 SLOW_MS = 5000
+# graphlore_build from nothing reads every file and then writes graph.html,
+# whose analysis runs the whole-graph tools once (benchmarks/viz_cost.py): it
+# scales with the repository, and the engine alone takes 6.8 s on retrofit.
+# 5 s is for the tools an agent calls to ask something; a build has this limit.
+SLOW_MS_FOR = {"build": 15000}
 # what a client keeps of a reply: Claude Code warns at 10k tokens, Codex's usual
 # limit is 12k, Gemini CLI truncates at 40,000 characters (docs/clients.md)
 MAX_REPLY_CHARS = 35_000
@@ -373,8 +378,9 @@ class Audit:
         ms = (time.perf_counter() - t0) * 1000
         prev = self.timings[self.repo].get(tool, 0.0)
         self.timings[self.repo][tool] = max(prev, round(ms, 1))
-        if ms > SLOW_MS:
-            self.finding("SLOW", "low", "perf", tool, f"took over {SLOW_MS} ms",
+        limit = SLOW_MS_FOR.get(tool, SLOW_MS)
+        if ms > limit:
+            self.finding("SLOW", "low", "perf", tool, f"took over {limit} ms",
                          {"args": shown, "ms": round(ms)})
         if buf.getvalue().strip():
             self.finding("STDOUT-WRITE", "high", "bug", tool,
