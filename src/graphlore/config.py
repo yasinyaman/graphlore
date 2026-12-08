@@ -27,6 +27,12 @@ def _truthy(value: str | None) -> bool:
     return (value or "").strip().lower() in ("1", "true", "yes", "on")
 
 
+def viz_page() -> bool:
+    """``GRAPHLORE_VIZ=0``: no graph.html after a build, a ``cluster_only`` run or
+    a prune (read per call; on by default)."""
+    return (env("VIZ", "1") or "1").strip().lower() not in ("0", "false", "no", "off")
+
+
 def offline() -> bool:
     """``GRAPHLORE_OFFLINE=1``: refuse every path graphlore knows reaches the network
     (read per call, so tests and a restarted watcher see the current value)."""

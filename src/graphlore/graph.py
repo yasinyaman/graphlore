@@ -266,6 +266,7 @@ def _shared_state(
     nodes: list[dict], edges: list[dict], labels: Any = None,
     call_edges: list[dict] | None = None,
     coupled: Callable[[str, str], tuple[int, float] | None] | None = None,
+    named: int | None = None,
 ) -> list[dict]:
     """Variables, fields and resources that code in one file writes and code in
     another file reads or writes: implicit coupling, strongest first.
@@ -281,7 +282,11 @@ def _shared_state(
     touching files sit in different top-level directories, +1 when they are in
     different communities, +2 when the files of a hidden pair change together.
     Test code is left out (a test setting a global is how tests work) unless
-    the state itself is test code.
+    the state itself is test code. With `named`, the state of only the first
+    `named` rows is named, the rest keep node ids and the order of their
+    scores alone, and every row keeps its writers, readers and pairs as node
+    ids, for the caller to name the ones it lists (an ambiguous name is
+    qualified by reading its file: a caller that lists a few asks for no more).
     """
     byid = {_node_id(n): n for n in nodes}
     name = (lambda i: labels.get(i, i)) if labels is not None else (
@@ -355,7 +360,7 @@ def _shared_state(
                 cc = (coupled(file_of[w], file_of[o])
                       if coupled is not None and file_of[w] != file_of[o] else None)
                 pairs.append({
-                    "writer": name(w), "other": name(o),
+                    "writer": w, "other": o,
                     "effect": "both write it" if o in ws else "the other reads what it writes",
                     "call_path": path,
                     "co_change": {"commits": cc[0], "degree": round(cc[1], 2)} if cc else None,
@@ -384,11 +389,11 @@ def _shared_state(
         if len(pairs) > len(row_pairs):
             extra["pairs_left_out"] = len(pairs) - len(row_pairs)
         out.append({
-            "state": name(sid),
+            "state": sid,
             "kind": str(state.get("kind") or state.get("resource") or _node_type(state) or ""),
             "file": _node_file(state) or None,
-            "writers": [name(i) for i in ws_kept],
-            "readers": [name(i) for i in rs_kept],
+            "writers": ws_kept,
+            "readers": rs_kept,
             "files": len(files),
             "score": score,
             "strength": "strong" if score >= 5 else "medium" if score >= 3 else "weak",
@@ -398,7 +403,28 @@ def _shared_state(
             "co_changing_pairs": len(co_hidden),
             **extra,
         })
-    out.sort(key=lambda r: (-r["score"], -r["files"], -len(r["writers"]), r["state"]))
+    def rank(r: dict) -> tuple[int, int, int]:
+        return -r["score"], -r["files"], -len(r["writers"])
+
+    out.sort(key=rank)
+    # the rows that can be among the first `named`: the ties of the last one too
+    listed = len(out) if named is None else min(max(0, named), len(out))
+    cut = 0
+    if listed:
+        last = rank(out[listed - 1])
+        cut = listed
+        while cut < len(out) and rank(out[cut]) == last:
+            cut += 1
+    head = out[:cut]
+    for r in head:
+        r["state"] = name(r["state"])
+    head.sort(key=lambda r: (*rank(r), r["state"]))
+    out[:cut] = head
+    for r in out if named is None else ():
+        r["writers"] = [name(i) for i in r["writers"]]
+        r["readers"] = [name(i) for i in r["readers"]]
+        for p in r["pairs"]:
+            p["writer"], p["other"] = name(p["writer"]), name(p["other"])
     return out
 
 

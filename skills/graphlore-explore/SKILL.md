@@ -45,7 +45,9 @@ page for the user: the graph, what the analysis tools find in all of it
 identical bodies, rankings, cycles, bridges, layer violations when the project
 has a `.graphlore-layers.json`, routes, shared state, packages, health) and a
 node's neighbourhood, impact, tests and paths. Point the user to it when a picture helps; its buttons copy
-tool calls back to you, and the tools remain your way in.
+tool calls back to you, and the tools remain your way in. The page is most of a
+large build's time: `graphlore_build(update=True, viz=False)` skips it when you
+only need the graph (`GRAPHLORE_VIZ=0` skips it for every build).
 
 ## Preconditions: make sure the graph exists and is fresh
 

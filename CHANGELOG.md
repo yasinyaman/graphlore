@@ -13,6 +13,12 @@ native engine 0.5.84; graphlore keeps reading 0.5.83 until that one is
 published.
 
 ### Added
+- **graph.html is optional.** `graphlore_build(viz=False)` builds without
+  it, and `GRAPHLORE_VIZ=0` turns it off for every build, `cluster_only` run
+  and `graphlore_prune` (on by default, as before). The reply says the page
+  was not written, and whether the graph.html there shows an earlier build;
+  `graphlore_set_labels(regenerate=True)` still writes the page it is asked
+  to. On nginx the page's analysis is 20 of a full build's 30 seconds.
 - **`graphlore report`: the whole repository as one audit document**
   (`audit_report.py`, [docs/report.md](docs/report.md)). Where `graphlore
   review` reports on a commit range, this reads the codebase: a summary
@@ -97,6 +103,18 @@ published.
   does not run (the plugin's command hooks).
 
 ### Changed
+- **graph.html costs a build less.** On nginx (15,020 nodes, 100,182 edges)
+  the page's analysis took most of a build: a full build is 30 s where it
+  was 37 s, and an update that finds nothing changed 3 s where it was 17 s.
+  An update whose engine parsed and removed no file
+  (`incremental.parsed` / `removed` = 0) keeps the analysis of the build
+  before it when the graph's bytes, the history's HEAD and the SCIP files
+  are the same too, and asks only its freshness again (`_VIZ_BUILT`,
+  `_viz_inputs`). `graphlore_surprises` names only the shared state it lists
+  (`_shared_state(named=)`: an ambiguous name is qualified by reading its
+  file, and listing 10 rows on nginx asked for 4,365 names); the
+  identical-bodies scan reads each file once and asks a node's type once
+  (8.4 s to 4.5 s on nginx). Every answer is the same, byte for byte.
 - **The first line of every tool description is a whole sentence**, at most
   100 characters. omp lists a tool to its model by that line alone, and the
   lines of `graphlore_explain` and `graphlore_set_labels` broke off in the
@@ -181,6 +199,21 @@ published.
   `results-conformance.json`: 3182 of 3591.
 
 ### Fixed
+- **A C prototype with a macro word between its type and its name is a
+  prototype, not a call** (native engine 0.5.84 and `spans.py`, the same
+  rule). `static void ngx_libc_cdecl ngx_regex_free(void *p, void *data);`
+  was read as a declaration missing its `;` and a call of `ngx_regex_free`
+  made at file level: no node for the prototype, and a `calls` edge from the
+  file. The macro word (`ngx_cdecl`, `ngx_inline`, `WINAPI`, in capitals or
+  not) is blanked when the header is words and pointers and its parentheses
+  declare parameters before a `;` or `{`, on the name's line as on the line
+  above it; the type stays the type. A `/* … */` comment on a line of a
+  `#define` that goes on (`+ 1 /* space */ \`) no longer ends the macro and
+  lets its body swallow the declaration after it. On nginx the seven
+  prototypes this hid are found and their seven file-level calls are gone;
+  `spans.py`, which had no twin of the engine's header rule, gives the
+  engine's spans on all but 2 of the 419 files of the C / C++ audit
+  repositories (23 differed).
 - **A C/C++ function with a prototype is its definition, by name and in the
   review tools** (native engine 0.5.84 marks the prototype). On nginx, 3,147
   function names have a prototype (in a header, or `static` at the top of

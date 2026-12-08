@@ -243,7 +243,8 @@ whose resolution read something that changed (`graphlore-resolved.bin` beside
 it); the graph is the one a full build writes, and the nodes of deleted files
 go, `cluster_only` detects the communities of the graph
 on disk again, `code_only` skips the document headings, and every build writes
-`graph.html` beside graph.json. The build runs in a child process bounded by
+`graph.html` beside graph.json unless `viz=False` or `GRAPHLORE_VIZ=0` (its
+analysis is most of a large build's time: on nginx 20 of 30 seconds). The build runs in a child process bounded by
 `GRAPHLORE_TIMEOUT`.
 
 How far its name resolution goes is written down rule by rule:
@@ -283,6 +284,7 @@ checked against the compilers, and the roadmap.
 | `GRAPHLORE_HOOKS` | on | `0`: `graphlore hook` (the Claude Code plugin's hooks, `graphlore setup claude-code --with-hooks`) says nothing. See [Claude Code](clients.md#claude-code) |
 | `GRAPHLORE_SEARCH_KERNEL` | _(auto)_ | `python` forces the built-in index's reference kernel even when the native engine's (graphlore-engine 0.5.80 or later) is installed |
 | `GRAPHLORE_SCIP` | `auto` | SCIP index files to check the graph against ([concepts](concepts.md#a-compilers-answer-scip-indexes)): `auto` reads `index.scip` at the project root or in the output directory, `off` none, or a comma-separated list of paths inside the project (one per Go module: [Go and C#](concepts.md#go-and-c)) |
+| `GRAPHLORE_VIZ` | on | `0`: no `graph.html` after a build, `cluster_only` or `graphlore_prune` (`graphlore_build(viz=False)` for one build); `graphlore_set_labels(regenerate=True)` still writes the page it is asked to |
 | `GRAPHLORE_WATCH` | `0` | Filesystem watcher: auto re-sync on structural changes (`[watch]` extra) |
 | `GRAPHLORE_WATCH_DEBOUNCE` | `2.0` | Watcher debounce window (seconds) |
 | `GRAPHLORE_OFFLINE` | `0` | Refuse every path graphlore knows reaches the network (see [What reaches the network](#what-reaches-the-network-and-when)) |

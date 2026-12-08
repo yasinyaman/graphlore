@@ -378,10 +378,12 @@ def _ts_bound_function(node: Any,
     ``res.send = …`` (left+right, named by the member assigned to). ``None`` for
     non-function bindings or a function that already has its own name (handled by
     the normal path). ``fields`` (from `_ts_fields`) only speeds up the lookups."""
+    value = _ts_field(node, "value", fields)
+    if value is None and _ts_field(node, "right", fields) is None:
+        return None  # (no value is bound: most nodes, asked first)
     name = (_ts_field(node, "name", fields)
             or _ts_field(node, "key", fields)
             or _ts_field(node, "property", fields))
-    value = _ts_field(node, "value", fields)
     if name is None and value is None:
         left = _ts_field(node, "left", fields)
         if left is not None and left.type == "member_expression":
@@ -851,6 +853,156 @@ def _blank_annotation_macros(src: bytes) -> bytes:
     return bytes(out) if out is not None else src
 
 
+# A declaration's header (words and pointers only) and the name after it, on
+# its line or at the start of the next: `static void ngx_libc_cdecl f(`,
+# `u_char * ngx_cdecl` / `ngx_sprintf(`.
+_DECLARATOR_HEADER = re.compile(
+    rb"(?m)^([ \t]*[A-Za-z_][A-Za-z0-9_ \t*]*?)(?:[ \t*]|\r?\n)([A-Za-z_][A-Za-z0-9_]*)[ \t]*\(")
+# Words of a declaration's header that are no type.
+_DECL_QUALIFIERS = frozenset(
+    b"static extern inline const volatile register restrict _Noreturn __inline __inline__ "
+    b"__forceinline _Thread_local thread_local constexpr consteval constinit virtual "
+    b"explicit friend mutable".split())
+_DECL_PRIMITIVES = frozenset(
+    b"void char short int long float double signed unsigned bool _Bool wchar_t char8_t "
+    b"char16_t char32_t".split())
+_DECL_TAGS = frozenset((b"struct", b"union", b"enum", b"class"))
+_DECL_WORD = re.compile(rb"[A-Za-z_][A-Za-z0-9_]*|\*")
+
+
+def _declarator_junk(header: bytes) -> list[tuple[int, int]] | None:
+    """The words of a declaration's header that are neither its type nor a
+    qualifier, as (start, end) in `header`; None when it is no declaration."""
+    words = [(m.group(), m.start(), m.end()) for m in _DECL_WORD.finditer(header)]
+    typed = False      # a primitive or a `struct X` is the type
+    candidates: list[tuple[int, int, bool]] = []  # (start, end, after a pointer)
+    star = False
+    i = 0
+    while i < len(words):
+        w, a, b = words[i]
+        if w == b"*":
+            if not (typed or candidates):
+                return None
+            star = True
+        elif w in _DECL_TAGS:
+            if i + 1 == len(words) or words[i + 1][0] == b"*":
+                return None
+            typed, i = True, i + 1
+        elif w in _DECL_PRIMITIVES:
+            typed = True
+        elif w in _NOT_DECLARATOR and w not in _DECL_QUALIFIERS:
+            return None
+        elif w not in _DECL_QUALIFIERS:
+            candidates.append((a, b, star))
+        i += 1
+    if typed:
+        junk = [(a, b) for a, b, _ in candidates]
+    else:
+        # the type is the last word no pointer comes before
+        before = [c for c in candidates if not c[2]]
+        if not before:
+            return None
+        junk = [(a, b) for a, b, _ in candidates if (a, b, False) != before[-1]]
+    return junk if 0 < len(junk) <= 2 else None
+
+
+def _declares_parameters(src: bytes, open_at: int) -> bool:
+    """Whether the `(` at `open_at` opens a parameter list: its arguments are
+    none, `void`, `...` or declare a name, and a `;` or `{` comes after."""
+    depth, i, end = 0, open_at, min(len(src), open_at + _LOOKBACK)
+    while i < end:
+        c = src[i:i + 1]
+        if c == b"(":
+            depth += 1
+        elif c == b")":
+            depth -= 1
+            if not depth:
+                break
+        elif c in b";{}":
+            return False
+        i += 1
+    else:
+        return False
+    args = src[open_at + 1:i].strip()
+    if args not in (b"", b"void") and b"..." not in args and not _PARAM_DECL.search(args):
+        return False
+    rest = src[i + 1:i + 1 + _LOOKBACK].lstrip()
+    return rest[:1] in (b";", b"{")
+
+
+def _blank_declarator_macros(src: bytes) -> bytes:
+    """C, C++: `static void ngx_libc_cdecl f(void *p);` and `u_char * ngx_cdecl`
+    above `ngx_sprintf(…) {` with the macro word blanked.
+
+    A calling-convention, export or inline macro between a declaration's type
+    and its name (nginx's `ngx_cdecl`, `ngx_inline`; `WINAPI`) is not always
+    in capitals, and before preprocessing the grammar cannot read it: the
+    header becomes a declaration of its own and a prototype a call, or its
+    error recovery swallows the functions after it. A header counts when it
+    is words and pointers only, on the name's line or the line above, not a
+    preprocessor line or its continuation, and its parentheses declare
+    parameters (none, `void`, `...` or a typed name) before a `;` or `{`.
+    Its type is its primitive words or `struct X`, else the last word no
+    pointer comes before; the qualifiers (`static`, `const`, …) stay; each
+    other word, at most two, becomes spaces. The engine's
+    `parse::blank_declarator_macros` is the same rule.
+    """
+    if b"(" not in src:
+        return src
+    out: bytearray | None = None
+    for m in _DECLARATOR_HEADER.finditer(src):
+        name = m.group(2)
+        if name in _NOT_DECLARATOR or name in _DECL_PRIMITIVES:
+            continue
+        start = m.start(1)
+        prev = src[max(0, start - 3):start]
+        prev = prev[:-2] if prev.endswith(b"\r\n") else prev[:-1]
+        if prev.endswith(b"\\"):
+            continue  # (a line of a `#define`)
+        header = src[start:m.start(2)]
+        junk = _declarator_junk(header)
+        if not junk or not _declares_parameters(src, m.end() - 1):
+            continue
+        if out is None:
+            out = bytearray(src)
+        for a, b in junk:
+            out[start + a:start + b] = b" " * (b - a)
+    return bytes(out) if out is not None else src
+
+
+def _blank_define_comments(src: bytes) -> bytes:
+    """C, C++: a `/* … */` comment on a line of a `#define` that goes on (ends
+    with `\\`) blanked: the grammar ends the macro at the comment, and the rest
+    of its body is read as code that swallows the declaration after it
+    (nginx's `+ 1 /* space */ \\`). Each byte of the comment becomes a space;
+    a comment that spans lines, or a line with a quote, is left as it is.
+    The engine's `parse::blank_define_comments` is the same rule.
+    """
+    if b"/*" not in src or b"#" not in src:
+        return src
+    out: bytearray | None = None
+    directive = False
+    pos = 0
+    for line in src.splitlines(keepends=True):
+        body = line.rstrip(b"\r\n")
+        if not directive and body.lstrip(b" \t").startswith(b"#"):
+            directive = True
+        goes_on = directive and body.endswith(b"\\")
+        if goes_on and b"/*" in body and b'"' not in body and b"'" not in body:
+            i = body.find(b"/*")
+            while i >= 0:
+                j = body.find(b"*/", i + 2)
+                if j < 0:
+                    break
+                if out is None:
+                    out = bytearray(src)
+                out[pos + i:pos + j + 2] = b" " * (j + 2 - i)
+                i = body.find(b"/*", j + 2)
+        directive = goes_on
+        pos += len(line)
+    return bytes(out) if out is not None else src
+
+
 def _blank_duplicate_branches(src: bytes) -> bytes:
     """C, C++: an ``#if`` … ``#elif``/``#else`` … ``#endif`` whose every branch
     leaves the same number of braces open (not none) is one piece of code
@@ -967,7 +1119,10 @@ def _spans_treesitter(src: bytes, rel: str) -> list[tuple[int, int, int, str]]:
         if lang in ("c", "cpp"):
             # (and `class EXPORT_MACRO Name {` without the macro)
             # (and `int n GUARDED_BY(mu);` without the macro)
-            parsed = _blank_duplicate_branches(_blank_annotation_macros(_blank_class_macros(src)))
+            # (and `static void ngx_libc_cdecl f(void *p);` without the macro word,
+            # and a `#define` with a comment inside read to its end)
+            parsed = _blank_duplicate_branches(_blank_declarator_macros(
+                _blank_annotation_macros(_blank_class_macros(_blank_define_comments(src)))))
         elif lang == "csharp":
             # (C#: an `#if` in the middle of an expression is parsed once)
             parsed = _blank_expression_branches(src)
