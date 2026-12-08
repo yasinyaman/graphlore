@@ -44,8 +44,8 @@ next to a current version number, means the session predates the update.
 ## Plugins for other clients
 
 The repository root is also an [Agent Plugins 1.0](https://github.com/agentplugins/agent-plugins-spec)
-plugin (`plugin.json`, `mcp.json`, `skills/`), which Codex and Copilot CLI
-install, and a Gemini CLI extension (`gemini-extension.json`); the commands are
+plugin (`plugin.json`, `mcp.json`, `skills/`), which Codex, Copilot CLI and
+omp install, and a Gemini CLI extension (`gemini-extension.json`); the commands are
 in [clients](clients.md#install-as-a-plugin). Each starts the server as the
 Claude Code plugin does, with `uvx` from its own copy and the same extras and
 toolset, so the same requirements hold: `uv` installed, a first start that

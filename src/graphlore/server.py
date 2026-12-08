@@ -3180,12 +3180,12 @@ _EXPLAIN_NEIGHBOURS = 30
 
 @_tool(annotations=ToolAnnotations(title="Explain node", read_only_hint=True))
 def graphlore_explain(node: str, as_json: bool = False, limit: int = _EXPLAIN_NEIGHBOURS) -> str:
-    """Return everything the graph knows about a node: its metadata (what
-    graphlore_node_details gives) and its connections, by relation.
+    """Everything the graph knows about a node: its metadata and its connections.
 
-    ``node`` may be an id, a label or a bare name; a name several nodes share
-    resolves like everywhere else in graphlore, and the reply says which node
-    was used.
+    The metadata is what graphlore_node_details gives; the connections are
+    listed by relation. ``node`` may be an id, a label or a bare name; a name
+    several nodes share resolves like everywhere else in graphlore, and the
+    reply says which node was used.
 
     Args:
         node: The node: an id, a label or a bare name.
@@ -4340,8 +4340,7 @@ def graphlore_set_labels(
     names: Annotated[dict[str, str] | str, _JSON_OBJECT_ARG], regenerate: bool = True,
     as_json: bool = False,
 ) -> str:
-    """Persist assistant-provided community names — the sampling-free way to name
-    communities in clients without MCP sampling.
+    """Save community names the assistant chose: naming without MCP sampling.
 
     The calling assistant is already an LLM in the loop: it names the communities
     itself (e.g. from graphlore_communities members) and pushes them here. Names are

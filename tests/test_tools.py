@@ -10825,6 +10825,13 @@ def test_every_parameter_has_a_description_and_descriptions_stay_short():
         assert len(json.dumps(t.input_schema).encode()) < 5000, t.name
         # Gemini CLI names a tool mcp_<server>_<tool>, at most 63 characters
         assert len(f"mcp_graphlore_{t.name}") <= 63, t.name
+        # omp cuts a name over 64 characters; the plugin's server is
+        # `graphlore:graphlore` there, and its tools mcp__graphlore_graphlore_<tool>
+        assert len(f"mcp__graphlore_graphlore_{t.name}") <= 64, t.name
+        # omp lists a tool by the first line of its description (the rest is
+        # behind `--help`): that line is a whole sentence
+        first = (t.description or "").splitlines()[0]
+        assert first.rstrip().endswith((".", "?", ")")) and len(first) <= 100, (t.name, first)
     total = sum(len(json.dumps({"name": t.name, "description": t.description,
                                 "inputSchema": t.input_schema})) for t in tools)
     # what the full surface costs a client's context (~12k tokens); a new tool
@@ -10984,6 +10991,32 @@ def test_setup_write_merges_codex_toml(tmp_path):
     assert data["mcp_servers"]["graphlore"]["command"] == "graphlore"
     assert data["mcp_servers"]["graphlore"]["env"] == {"GRAPHLORE_PROJECT_DIR": str(tmp_path)}
     assert data["profiles"]["p"]["model"] == "m" and data["model"] == "o4"
+
+
+def test_setup_omp_writes_a_project_file_that_names_no_absolute_path(tmp_path, capsys):
+    """omp (omp.sh/docs/mcp): `.omp/mcp.json` in the project, `mcpServers`, and a
+    stdio server started in the project directory, so the file says "."."""
+    from graphlore import cli, clients
+    omp = clients.CLIENTS["omp"]
+    assert clients.target(omp, tmp_path) == tmp_path / ".omp" / "mcp.json"
+    assert clients.target(omp, tmp_path, user=True).parts[-3:] == (".omp", "agent", "mcp.json")
+    assert cli.main(["setup", "omp", "--project", str(tmp_path), "--write",
+                     "--with-agents-md", "--toolset", "full"]) == 0
+    assert "AGENTS.md" in capsys.readouterr().out
+    entry = json.loads((tmp_path / ".omp" / "mcp.json").read_text(encoding="utf-8"))[
+        "mcpServers"]["graphlore"]
+    assert entry == {"type": "stdio", "command": "graphlore", "args": [],
+                     "env": {"GRAPHLORE_PROJECT_DIR": ".", "GRAPHLORE_TOOLSET": "full"}}
+    assert str(tmp_path) not in (tmp_path / ".omp" / "mcp.json").read_text(encoding="utf-8")
+    # the user's file serves one project by its path, as every client's does
+    cfg = clients.server_config(tmp_path, "lean")
+    assert clients._entry(omp, cfg, user=True)["env"] == {"GRAPHLORE_PROJECT_DIR": str(tmp_path)}
+    # its own command is a slash command of a session, quoted as a shell would
+    text = clients.render(omp, clients.server_config(tmp_path, "lean", "uvx"), tmp_path)
+    assert "/mcp add graphlore --scope project -- uvx --from " \
+        "'graphlore[engine,treesitter]' graphlore" in text
+    assert _rendered_body(omp, text)["mcpServers"]["graphlore"]["env"] == {
+        "GRAPHLORE_PROJECT_DIR": "."}
 
 
 def test_agents_md_names_only_the_toolset_s_tools_and_merges_between_markers():

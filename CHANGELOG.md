@@ -81,8 +81,26 @@ published.
   a library's), and `id_collisions`, which read as collisions left in the
   graph while `graphlore_overview` counted none, is `ids_suffixed`: the ids
   that got a suffix to stay unique.
+- **`graphlore setup omp`**: [omp](https://omp.sh/) (oh-my-pi) is a client
+  `setup` knows. It writes `.omp/mcp.json` in the project (`--user`:
+  `~/.omp/agent/mcp.json`), key `mcpServers`, with
+  `"GRAPHLORE_PROJECT_DIR": "."`, since omp starts a stdio server in the
+  project directory: the file travels with the repository and names no
+  absolute path. It prints omp's own `/mcp add graphlore --scope project --
+  <command>`, typed inside a session, and `--with-agents-md` writes the guide
+  to `AGENTS.md`, which omp reads. The repository installs in omp as a plugin
+  as it is (`omp plugin marketplace add yasinyaman/graphlore`, then `omp
+  plugin install graphlore@graphlore`): omp reads the Agent Plugins manifest
+  Codex and Copilot CLI read. Both ways were run in omp 19.4.9, down to a
+  session that builds a graph and reads it; `docs/clients.md` has what omp
+  does with tool names, descriptions, prompts and instructions, and what it
+  does not run (the plugin's command hooks).
 
 ### Changed
+- **The first line of every tool description is a whole sentence**, at most
+  100 characters. omp lists a tool to its model by that line alone, and the
+  lines of `graphlore_explain` and `graphlore_set_labels` broke off in the
+  middle of one. A test holds it.
 - **`graphlore_impact` no longer lists what only imports the file.** For a
   function, the walk went up to its file and then to every file importing
   that file: 13 of 27 rows for one command handler were importers of its
