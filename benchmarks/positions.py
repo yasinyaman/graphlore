@@ -95,6 +95,7 @@ DECIDED: dict[str, str] = {
     "swift: parameter.external_name": "a parameter's external label",
     "swift: modifiers.-[member]": "the arguments of an attribute (`@available(*, deprecated, message: …)`)",
     "php: argument.name": "a named argument's label names the parameter it is for",
+    "python: keyword_argument.name": "a keyword argument's name names the parameter it is for",
     "rust: macro_invocation.macro": "a macro is no function of the project, whatever its name",
     "rust: macro_invocation.macro[member]": "a macro named through its crate (`log::debug!`)",
     "cpp: field_initializer.-": "a constructor setting its own fields couples nothing (the state rule)",
@@ -140,6 +141,11 @@ def position(leaf: Any, lang: str) -> tuple[str, Any] | None:
             # a declaration's own name, a type parameter being declared
             if field == "name" or node.type in ("type_parameter", "type_parameters", "type_parameter_list",
                                                 "type_parameter_declaration", "constrained_type_parameter"):
+                return None
+            # (TypeScript `infer A` declares A for its conditional type; the
+            # grammar gives the name no field. What follows `extends` is a use.)
+            if node.type == "infer_type" and node.named_child(0) is not None \
+                    and node.named_child(0).id == child.id:
                 return None
             # (a Go method's receiver is a parameter list of its own)
             up = node.parent
@@ -259,7 +265,7 @@ VALUE_BUILDERS = {
 DECLARES = ("_declaration", "_definition", "_declarator", "_item", "_spec", "_signature",
             "parameter", "method", "function", "class", "module", "singleton_method", "enum_variant",
             "enum_entry", "enum_case", "pair_pattern")
-SKIP_ABOVE = ("import", "use_declaration", "using_directive", "package", "include", "comment",
+SKIP_ABOVE = ("import", "use_declaration", "using_directive", "using_declaration", "package", "include", "comment",
               "preproc", "decorator", "annotation", "attribute_item", "attribute_list",
               "use_as_clause", "extern_crate")
 
@@ -293,6 +299,10 @@ def value_position(leaf: Any) -> tuple[str, Any] | None:
                 and node.parent.type == "keyed_element" and node.parent.named_children \
                 and node.parent.named_children[0].id == node.id:
             return "keyed_element.key", node
+        # (where this grammar gave up there is no place: what a name is in an
+        # ERROR node is its recovery's guess, and the engine parses with its own)
+        if node.type == "ERROR":
+            return None
         key = f"{node.type}.{field or '-'}"
         return (key + "[member]" if member else key), node
     return None
@@ -330,6 +340,10 @@ def measure_values(lang: str, src: bytes, rel: str, facts: dict[str, Any], own: 
         if node.type not in VALUE_LEAVES:
             continue
         name = node.text.decode("utf-8", "replace").lstrip("$@")
+        # (C++ `~X`: the grammar gives the name without its tilde, the engine
+        # names the destructor with it, in its definition and in a call of it)
+        if node.parent is not None and node.parent.type == "destructor_name":
+            name = "~" + name
         if name not in own or name in local or name in PRELUDE.get(lang, ()):
             continue
         # (a PHP `$x` written alone is a local: only `$this->x` is a member)
@@ -456,7 +470,10 @@ def main() -> int:
                  f"{row['read']}/{row['seen']} in the baseline"
                  for lang, rows in before.items() if lang in out
                  for key, row in rows.items()
-                 if key in out[lang] and row["seen"] and out[lang][key]["seen"]
+                 # (a place left out on purpose is read only by accident: a
+                 # use of the same name on its line. It is not compared.)
+                 if f"{lang}: {key}" not in DECIDED
+                 and key in out[lang] and row["seen"] and out[lang][key]["seen"]
                  and out[lang][key]["read"] / out[lang][key]["seen"] < row["read"] / row["seen"] - 0.02]
         print(f"\nagainst the baseline: {len(worse)} places read less")
         for line in worse:

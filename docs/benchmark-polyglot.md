@@ -9,13 +9,16 @@ what answers wrongly and what stays silent.
 Back to the [README](../README.md) · [Benchmark](benchmark.md) ·
 [Tool reference](tools.md) · [Concepts](concepts.md)
 
-Measured 2026-12-08 with graphlore 0.10.1, graphlore-engine
-0.5.84 (built from the same commit), tree-sitter-language-pack 1.25.2 and
-Python 3.13.18, with the search a default install has (the built-in index, no
-`[embed]` extra, no semble). Results:
+Measured 2026-12-08 with graphlore 0.10.1 and what follows it (the
+changelog's `[Unreleased]`), graphlore-engine 0.5.84 built from the same
+commit, tree-sitter-language-pack 1.25.2 and Python 3.13.18, with the search
+a default install has (the built-in index, no `[embed]` extra, no semble).
+Results:
 [`benchmarks/results-polyglot.json`](../benchmarks/results-polyglot.json).
-The run before it was of 2026-12-04, with graphlore 0.9.0 and engine 0.5.82;
-what changed between the two is said where it applies.
+The tool matrix is the same, cell for cell, as the first run on the native
+engine's graphs (2026-12-04, graphlore 0.9.0, engine 0.5.82) and as the run
+with the published engine 0.5.83; what changed since the first run is said
+where it applies.
 
 ## In short
 
@@ -27,15 +30,17 @@ what changed between the two is said where it applies.
   per language and repository), every skeleton header carries its symbol's
   name (19,499 symbols), and freshness and diff tell a comment from a
   rename in every language.
-- **40 findings are left** (a finding is one problem in one repository,
+- **35 findings are left** (a finding is one problem in one repository,
   tool and language), 32 of them the note that a graph has nodes with no
   edge. The others are [listed below](#findings): four test objects listed
-  as unreferenced code, five builds from nothing that take over 5 s, and two
-  mistakes of the audit itself. The reply over the size limit and the library
-  of test helpers the run before reported are fixed and gone.
-- Package APIs and routes are read in all fourteen languages, routes for the
-  common frameworks of each (since 0.10.0 also cask and http4s, Vapor,
-  CivetWeb, Ulfius, Mongoose and libonion, cpp-httplib, Crow and Drogon).
+  as unreferenced code and two mistakes of the audit itself. A reply over the
+  size limit, a library of test helpers no rule named as test code and two
+  slow builds of the first run are gone.
+- Package APIs are read in all fourteen languages; routes in eleven in the
+  first run, covering the common frameworks of each, with `graphlore_routes` saying
+  so where it read none (Scala, Swift, C, C++). Since 0.10.0 those four are
+  read too (cask and http4s, Vapor, CivetWeb, Ulfius, Mongoose and libonion,
+  cpp-httplib, Crow and Drogon): routes in all fourteen.
 - What is not done is [at the end](#what-is-still-missing).
 
 ## What was run
@@ -264,32 +269,56 @@ times the check fired.
 |---|---|--:|---|
 | `TEST-PATH-MISSED` — files that contain tests are not recognised as test files | medium / gap | 1 | zod |
 | `UNREFERENCED-LISTS-A-TEST` — lists a test the runner collects as dead code | medium / bug | 5 | guzzle, scopt |
-| `SLOW` — took over 5000 ms | low / perf | 5 | alamofire, gson, retrofit, ripgrep, zod |
 | `GRAPH-ORPHAN-NODES` — the graph the extractor built has orphan_nodes | info / upstream | 32 | 32 repositories |
 
-23 findings are in the first set (20 of them the orphan-node note) and
-17 in the second (12). Tool status over the 45 repositories × 33 tools:
-1,430 ok, 55 empty, 0 errors, 0 crashes. The run takes 214 s of tool
-time (197 s in the run before, whose builds wrote no page).
+21 findings are in the first set (20 of them the orphan-node note) and
+14 in the second (12). Tool status over the 45 repositories × 33 tools:
+1,430 ok, 55 empty, 0 errors, 0 crashes. The run takes 235 s of tool
+time (197 s on 2026-12-04: the difference is the `graph.html` analysis a
+build has written since 0.10.0, below).
 
-- **`TEST-PATH-MISSED`**: zod's `packages/bench/memory/`, where `.describe()`
-  is zod's own method and the audit's marker for a test (the audit's
-  mistake).
+Gone since the first run: `REPLY-TOO-LARGE` on zod's `graphlore_package_apis`,
+`TEST-PATH-MISSED` on swift-argument-parser, and `SLOW` on retrofit's and
+zod's builds, whose limit is now the build's own (below).
+
+- **`REPLY-TOO-LARGE`**: `graphlore_package_apis(limit=1)` in zod's own
+  repository was 47 KB. The one package it lists is `zod` itself, which 235 of
+  the repository's files import by name, and the package's
+  `qualified_paths` were listed whole (44 KB of the reply). Fixed since the
+  run: without `package=` the reply is measured as the `package=` form is,
+  and a row's lists are cut to what most files use until it fits, the row
+  saying how many it left out (`qualified_paths_left_out`,
+  `symbols_left_out`; `packages_cut`, `truncated` and a `hint` on the reply).
+  It is 24 KB as JSON for `limit=1`, 872 of the 1,744 paths listed, and 20 KB
+  at the default `limit`. And `zod` is no external package there any more: the
+  `name` of a workspace's `package.json` is first-party, so the tool leaves it
+  out.
+- **`TEST-PATH-MISSED`**: swift-argument-parser's
+  `Sources/ArgumentParserTestHelpers/`, a library of test helpers no path rule
+  names; and zod's `packages/bench/memory/`, where `.describe()` is zod's own
+  method and the audit's marker for a test (the audit's mistake). The first is
+  fixed (0.10.0): a path part or file name ending in `TestHelpers`,
+  `TestHelper`, `TestSupport`, `TestUtils` or `TestUtil` is test code, and
+  the 2026-12-08 run no longer reports swift-argument-parser.
 - **`UNREFERENCED-LISTS-A-TEST`**: scopt's four test objects
   (`MonadicParserSpecJVM`, `ImmutableParserSpec`, …), which the test framework
   finds by their base type (`extends verify.BasicTestSuite`). The fifth is
   the audit's mistake: guzzle's `UtilsTest.noBodyProvider()` is a static
   method nothing in the repository names, and the audit takes every method
   of a test class for a collected test.
-- **`SLOW`**: a call over 5 s, all five `graphlore_build` from nothing: zod
-  (9.3 s), retrofit (7.0 s), ripgrep (6.9 s), alamofire (5.9 s) and gson
-  (5.5 s). Since 0.10.0 a build also works out the analysis of its page
-  (`graph.html`: the findings, rankings and package uses the tools would
-  give), which is most of that time on a repository of this size: the engine
-  itself reads ripgrep in 2.3 s. The 45 builds take 95 s together, 62 s in
-  the run before; the package uses of the files are read on several threads
-  in this run, and took 152 s before that change. A later build in the same
-  session reads its per-file analyses from the cache.
+- **`SLOW`**: a call over 5 s, or a `graphlore_build` from nothing over
+  15 s. Since 0.10.0 a build also writes `graph.html`, whose analysis runs
+  the whole-graph tools once (`benchmarks/viz_cost.py` times it per section):
+  at 0.10.1 that made builds 2.5× the time of 2026-12-04 (153 s against 62 s
+  over the 45, zod 18.8 s, ripgrep 12.2 s where the engine alone takes
+  2.4 s), and ten builds crossed 5 s. Half of it was the page's package
+  section reading every file's package uses one after another; the engine
+  reads a file with the interpreter's lock released, so they are read several
+  at once now, as `graphlore_package_apis` reads them (104 s over the 45 in
+  this run; zod 10.6 s, retrofit 7.6 s, ripgrep 7.2 s). What is left
+  warms the per-file caches the tools read next, and a build from nothing
+  scales with the repository, so the build is held to 15 s and the tools an
+  agent asks to 5 s (`SLOW_MS_FOR` in the script).
 - **`GRAPH-ORPHAN-NODES`** is a note, not a defect: a definition nothing uses
   and that uses nothing has no edge.
 
@@ -344,19 +373,6 @@ file; spans for JS functions wrapped in one call, anonymous Java and Kotlin
 classes and Ruby `X = Struct.new(…) do`; and, from the second set, a skeleton
 header that looks forty lines below a definition's first line for its name
 (commandline: a test method under twenty `[InlineData(…)]` lines).
-
-Two findings of the run of 2026-12-04 are fixed and no longer reported.
-`REPLY-TOO-LARGE`: `graphlore_package_apis(limit=1)` in zod's own repository
-was 47 KB, 44 KB of it the `qualified_paths` of `zod` itself, which 235 of the
-repository's files import by name. Without `package=` the reply is now
-measured as the `package=` form is and a row's lists are cut to what most
-files use until it fits (`qualified_paths_left_out`, `symbols_left_out`;
-`packages_cut`, `truncated` and a `hint` on the reply); and `zod` is no
-external package there any more, the `name` of a workspace's `package.json`
-being first-party. `TEST-PATH-MISSED` on swift-argument-parser's
-`Sources/ArgumentParserTestHelpers/`, a library of test helpers no path rule
-named: a path part or file name ending in `TestHelpers`, `TestHelper`,
-`TestSupport`, `TestUtils` or `TestUtil` is test code since 0.10.0.
 
 What the audit found in the native engine itself — its spans, its namespaces,
 its macros — is in

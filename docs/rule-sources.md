@@ -393,6 +393,31 @@ from 0.5.81 to 0.5.82 and the others gain 5. `--baseline
 benchmarks/results-positions-values.json` lists 19 places read less, 15 of
 them Rust's; the file is left as it is for the same reason.
 
+Both baselines measured again with the published engine 0.5.83 (2026-12-08):
+types 99.5% of 31,019 names, values 98.0% of 158,765, the places of
+`DECIDED` left out. Before that, `--baseline` listed 2 places of types and 15
+of values read less. The engine the old files were measured with (0.5.82,
+built from `a71c88c`) gives both files back exactly, place for place, on
+today's clones, so the repositories had not moved: 0.5.83 reads otherwise,
+and name by name only six places lost a read, each by a rule written on
+purpose since then. In the other eleven the names that were read are still
+read; only names around them left the count.
+
+- C `typedef struct S S;`: the tag is spelled `struct S` now (its own
+  namespace), so the typedef's name is no longer matched by the tag's use on
+  its line. The place was already in `DECIDED`; the comparison now skips
+  what `DECIDED` names, as the report does.
+- TypeScript `infer A` declares `A` (`0ffe7ae`, NameResolver's
+  KindInferType); the measure took the name for a type written there, and
+  leaves it out now. What follows `extends` in `infer A extends B` is still
+  a place.
+- Python `f(b=2)`: `b` names a parameter, not a value (`af7aa92`); added to
+  `DECIDED`, as PHP's named argument is.
+- C++ `~X`: the engine names a destructor with its tilde, the grammar's
+  name has none; the measure adds it. A `using ns::X;` is an import line
+  (`SKIP_ABOVE`), and a name inside an `ERROR` node of the measure's grammar
+  has no place (cpr's `multiperform.cpp`, which the engine's grammar parses).
+
 
 ### Phase 2: C#
 

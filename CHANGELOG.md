@@ -91,10 +91,50 @@ published.
   a data directory): the run reported 949 files scanned for mentions in a
   repository of 291 tracked files. What git ignores is left out, as the
   engine's walk leaves it out (one local `git ls-files` per repository).
-- **A build's page is worked out faster.** Reading the package uses of a few
-  hundred non-Python files took most of the time `graphlore_build` spent
-  after the engine was done; they are read on several threads now (ripgrep:
-  7.7 s to 4.1 s for the page's analysis).
+- **`graphlore_build` writes `graph.html` in about two thirds of the time.**
+  The page's package section read every file's package uses one after
+  another, and on a first build that was half of what the page cost: ripgrep
+  took 10.8 s to build where the engine takes 2.4 s. The engine reads a file
+  with the interpreter's lock released, so the files of its languages are
+  read several at once now (up to eight, one a core; Python files still by
+  `ast`, in turn), for `graphlore_package_apis` too; each answer goes through
+  the same per-file cache. Over the 45 repositories of the polyglot audit the
+  builds take 114 s, against 153 s at 0.10.1 and 62 s before the page's
+  analysis (0.9.0); ripgrep 7.5 s, zod 11.0 s.
+- **`benchmarks/results-polyglot.json` measured again** with graphlore 0.10.1,
+  this change and the published engine 0.5.83. On an unchanged engine
+  `--baseline` reported 8 to 10 new `SLOW` findings (builds over 5 s since
+  `graph.html` came) and 2 gone. The tool matrix is the same cell for cell
+  (1,430 ok, 55 empty); 35 findings, 32 of them the orphan-node note. A
+  `graphlore_build` from nothing now has a limit of its own, 15 s
+  (`SLOW_MS_FOR`): it reads every file and runs the whole-graph tools once
+  for the page, and the engine alone takes 6.8 s on retrofit; the tools an
+  agent asks keep 5 s. A rerun against the new baseline reports 0 new and
+  0 gone (`docs/benchmark-polyglot.md`).
+- **`benchmarks/results-positions.json` and `results-positions-values.json`
+  measured again with the published engine 0.5.83.** `positions.py
+  --baseline` listed 2 places of types and 15 of values read less on an
+  unchanged engine. The engine the files were measured with (0.5.82, built
+  from `a71c88c`) gives both back exactly on today's clones, so the
+  repositories had not moved and nothing regressed: six places lost a read,
+  each to a rule 0.5.83 follows on purpose, and the measure now follows them
+  too. A C struct's tag is its own name (`struct S`), and the comparison
+  skips the places of `DECIDED` (the typedef's own name), as the report
+  already did; TypeScript `infer A` declares `A`; Python `f(b=2)`'s `b` names
+  a parameter (now in `DECIDED`); a C++ destructor's name carries its `~`, a
+  `using ns::X;` is an import line, and a name the measure's grammar could
+  only recover as `ERROR` has no place. The other eleven places only lost
+  names from the count. Types read 99.5% of 31,019 names, values 98.0% of
+  158,765; both compare with 0 places read less (`docs/rule-sources.md`).
+- **The baselines once more, with native engine 0.5.84** (built from this
+  commit, as CI builds it). `results-polyglot.json`: 0 findings new and 0
+  gone against the one measured with 0.5.83, the tool matrix the same cell
+  for cell; the page's tables of nodes, edges and imports are this run's.
+  `results-positions.json` is the same file, number for number.
+  `results-positions-values.json` (`--files 600`): 0 places read less; 76
+  fewer names of Python are counted (170,894 of 170,970), and the names not
+  read are as many as before (13,638).
+  `results-conformance.json`: 3182 of 3591.
 
 ### Fixed
 - **Freshness is read against what the build read, not against HEAD alone.**

@@ -1022,9 +1022,9 @@
    "seen": 27
   },
   "infer_type.-": {
-   "example": "packages/zod/src/v4/classic/deep-partial.ts:60  : T extends schemas.ZodPipe<infer A, infer B>",
+   "example": "",
    "read": 8,
-   "seen": 19
+   "seen": 8
   },
   "mapped_type_clause.alias": {
    "example": "",

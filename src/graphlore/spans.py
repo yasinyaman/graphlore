@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import ast
 import re
-import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -29,8 +28,6 @@ _SPAN_CACHE: dict[str, tuple[float, list[tuple[int, int, int, str]]]] = {}
 # switches, generated files, multiple projects) it would otherwise grow for the
 # life of the process, retaining entries for deleted/renamed files.
 _SPAN_CACHE_MAX = 4096
-# The eviction and the insert of `_cached_file_analysis` are one step.
-_CACHE_LOCK = threading.Lock()
 
 
 def _resolve_in_project(file_path: object) -> Path | None:
@@ -85,11 +82,12 @@ def _cached_file_analysis(
         result = compute(src, _norm_relpath(file_path))
     # Resolved at call time (not a frozen default) so tests can shrink the bound.
     limit = _SPAN_CACHE_MAX if cache_max is None else cache_max
-    # (several threads may fill one cache: `apis.warm_api_uses`)
-    with _CACHE_LOCK:
-        if key not in cache and len(cache) >= limit:
+    if key not in cache and len(cache) >= limit:
+        try:
             cache.pop(next(iter(cache)), None)  # FIFO: drop the oldest entry
-        cache[key] = (mtime, result)
+        except (StopIteration, RuntimeError):
+            pass  # another thread changed the cache meanwhile: it is evicted next time
+    cache[key] = (mtime, result)
     return result
 
 
