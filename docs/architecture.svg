@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 990" width="900" height="990" role="img" aria-labelledby="t d">
+<title id="t">graphlore architecture</title>
+<desc id="d">A build: the native engine, written in Rust, reads the project's source files and writes graphlore-out/graph.json. A tool call: an MCP client calls server.py, whose analysis modules load that graph, join each node to its span in the source and answer in one reply under a token budget.</desc>
+<defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1f2328"/></marker><marker id="tail" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10 0L0 5L10 10z" fill="#1f2328"/></marker></defs>
+<rect x="0.5" y="0.5" width="899" height="989" rx="12" fill="#ffffff" stroke="#d1d9e0" stroke-width="1"/>
+<text x="30" y="38" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" fill="#1f2328" font-weight="600" text-anchor="start">graphlore: how it is put together</text>
+<text x="870" y="38" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#59636e" font-weight="400" text-anchor="end">a tool call runs top to bottom and back; a build runs along the bottom row</text>
+<rect x="30" y="58" width="530" height="62" rx="8" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1"/>
+<text x="46" y="84" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" fill="#1f2328" font-weight="600" text-anchor="start">An AI coding assistant</text>
+<text x="46" y="104" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#59636e" font-weight="400" text-anchor="start">Claude Code, Codex, Cursor, Gemini CLI, Copilot and any other MCP client</text>
+<rect x="580" y="58" width="290" height="62" rx="8" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1"/>
+<text x="596" y="84" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" fill="#1f2328" font-weight="600" text-anchor="start">A terminal or a CI job</text>
+<text x="596" y="104" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#59636e" font-weight="400" text-anchor="start">a pull request reviewed with no model</text>
+<line x1="180" y1="122" x2="180" y2="170" stroke="#1f2328" stroke-width="1.5" marker-end="url(#head)" marker-start="url(#tail)"/>
+<text x="192" y="143" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">MCP over stdio or HTTP: a tool call goes down, one reply</text>
+<text x="192" y="158" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">under a token budget comes back, file:line on every row</text>
+<line x1="780" y1="122" x2="780" y2="170" stroke="#1f2328" stroke-width="1.5" marker-end="url(#head)"/>
+<text x="770" y="150" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="end">the graphlore command</text>
+<rect x="30" y="172" width="840" height="482" rx="8" fill="#f0f6ff" stroke="#0969da" stroke-width="1.5"/>
+<text x="46" y="199" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" fill="#0550ae" font-weight="700" text-anchor="start">graphlore</text>
+<text x="126" y="199" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#59636e" font-weight="400" text-anchor="start">the Python package: pure Python, so the plugins build it from source</text>
+<text x="46" y="224" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" fill="#0550ae" font-weight="700" text-anchor="start">THE SURFACE</text>
+<rect x="46" y="234" width="807" height="46" rx="6" fill="#ffffff" stroke="#d1d9e0" stroke-width="1"/>
+<text x="56" y="253" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">server.py</text>
+<text x="56" y="270" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">33 MCP tools (12 in the default set), resources and prompts, over stdio or HTTP</text>
+<rect x="46" y="290" width="261" height="46" rx="6" fill="#ffffff" stroke="#d1d9e0" stroke-width="1"/>
+<text x="56" y="309" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">cli.py</text>
+<text x="56" y="326" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">graphlore setup, review, hook</text>
+<rect x="319" y="290" width="261" height="46" rx="6" fill="#ffffff" stroke="#d1d9e0" stroke-width="1"/>
+<text x="329" y="309" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">change_review.py</text>
+<text x="329" y="326" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">the report of a commit range</text>
+<rect x="592" y="290" width="261" height="46" rx="6" fill="#ffffff" stroke="#d1d9e0" stroke-width="1"/>
+<text x="602" y="309" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">hooks.py</text>
+<text x="602" y="326" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">hooks for Claude Code and Codex</text>
+<rect x="46" y="346" width="261" height="46" rx="6" fill="#ffffff" stroke="#d1d9e0" stroke-width="1"/>
+<text x="56" y="365" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">oauth.py</text>
+<text x="56" y="382" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">OAuth for the HTTP transport</text>
+<rect x="319" y="346" width="261" height="46" rx="6" fill="#ffffff" stroke="#d1d9e0" stroke-width="1"/>
+<text x="329" y="365" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">clients.py · agents_md.py</text>
+<text x="329" y="382" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">client setup, the guide for agents</text>
+<rect x="592" y="346" width="261" height="46" rx="6" fill="#ffffff" stroke="#d1d9e0" stroke-width="1"/>
+<text x="602" y="365" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">config.py</text>
+<text x="602" y="382" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">settings, the project folder</text>
+<text x="46" y="414" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" fill="#0550ae" font-weight="700" text-anchor="start">THE ANALYSIS: PLAIN PYTHON OVER THE GRAPH, NO MCP IN IT</text>
+<rect x="46" y="424" width="261" height="46" rx="6" fill="#ffffff" stroke="#d1d9e0" stroke-width="1"/>
+<text x="56" y="443" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">graph.py</text>
+<text x="56" y="460" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">graph.json, adjacency, shared state</text>
+<rect x="319" y="424" width="261" height="46" rx="6" fill="#ffffff" stroke="#d1d9e0" stroke-width="1"/>
+<text x="329" y="443" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">algorithms.py</text>
+<text x="329" y="460" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">PageRank, dominators, bridges</text>
+<rect x="592" y="424" width="261" height="46" rx="6" fill="#ffffff" stroke="#d1d9e0" stroke-width="1"/>
+<text x="602" y="443" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">spans.py</text>
+<text x="602" y="460" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">the real start..end span of a node</text>
+<rect x="46" y="480" width="261" height="46" rx="6" fill="#ffffff" stroke="#d1d9e0" stroke-width="1"/>
+<text x="56" y="499" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">scope.py</text>
+<text x="56" y="516" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">what an analysis leaves out</text>
+<rect x="319" y="480" width="261" height="46" rx="6" fill="#ffffff" stroke="#d1d9e0" stroke-width="1"/>
+<text x="329" y="499" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">imports.py</text>
+<text x="329" y="516" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">when an import runs</text>
+<rect x="592" y="480" width="261" height="46" rx="6" fill="#ffffff" stroke="#d1d9e0" stroke-width="1"/>
+<text x="602" y="499" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">apis.py · routes.py</text>
+<text x="602" y="516" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">package APIs, HTTP routes</text>
+<rect x="46" y="536" width="261" height="46" rx="6" fill="#ffffff" stroke="#d1d9e0" stroke-width="1"/>
+<text x="56" y="555" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">review.py</text>
+<text x="56" y="572" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">unreferenced code, same names, layers</text>
+<rect x="319" y="536" width="261" height="46" rx="6" fill="#ffffff" stroke="#d1d9e0" stroke-width="1"/>
+<text x="329" y="555" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">history.py</text>
+<text x="329" y="572" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">files that change together</text>
+<rect x="592" y="536" width="261" height="46" rx="6" fill="#ffffff" stroke="#d1d9e0" stroke-width="1"/>
+<text x="602" y="555" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">search.py · embed.py</text>
+<text x="602" y="572" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">code search, a dense tier if installed</text>
+<rect x="46" y="592" width="261" height="46" rx="6" fill="#ffffff" stroke="#d1d9e0" stroke-width="1"/>
+<text x="56" y="611" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">scip.py · resolve.py</text>
+<text x="56" y="628" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">edges a compiler's index confirms</text>
+<rect x="319" y="592" width="261" height="46" rx="6" fill="#ffffff" stroke="#d1d9e0" stroke-width="1"/>
+<text x="329" y="611" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">engine.py</text>
+<text x="329" y="628" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">runs a build in a child process</text>
+<rect x="592" y="592" width="261" height="46" rx="6" fill="#ffffff" stroke="#d1d9e0" stroke-width="1"/>
+<text x="602" y="611" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">viz.py</text>
+<text x="602" y="628" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">graph.html, the offline view</text>
+<line x1="80" y1="720" x2="80" y2="658" stroke="#1f2328" stroke-width="1.5" marker-end="url(#head)"/>
+<text x="92" y="684" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">spans read from the source,</text>
+<text x="92" y="699" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">one git log, a SCIP index if any</text>
+<line x1="449" y1="656" x2="449" y2="718" stroke="#1f2328" stroke-width="1.5" marker-end="url(#head)"/>
+<text x="461" y="684" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">starts a build, or an update</text>
+<text x="461" y="699" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">of the files that changed</text>
+<line x1="745" y1="656" x2="745" y2="718" stroke="#1f2328" stroke-width="1.5" marker-end="url(#head)"/>
+<text x="735" y="684" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="end">writes</text>
+<text x="735" y="699" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="end">graph.html</text>
+<line x1="850" y1="720" x2="850" y2="658" stroke="#1f2328" stroke-width="1.5" marker-end="url(#head)"/>
+<text x="840" y="684" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="end">loads</text>
+<text x="840" y="699" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="end">graph.json</text>
+<rect x="30" y="722" width="200" height="222" rx="8" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1"/>
+<text x="46" y="749" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" fill="#1f2328" font-weight="600" text-anchor="start">Your project</text>
+<text x="46" y="780" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#1f2328" font-weight="600" text-anchor="start">source files</text>
+<text x="46" y="796" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">14 languages</text>
+<text x="46" y="822" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#1f2328" font-weight="600" text-anchor="start">documents</text>
+<text x="46" y="838" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">Markdown, reStructuredText</text>
+<text x="46" y="864" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#1f2328" font-weight="600" text-anchor="start">.git</text>
+<text x="46" y="880" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">its history</text>
+<text x="46" y="906" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#1f2328" font-weight="600" text-anchor="start">index.scip</text>
+<text x="46" y="922" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">optional: a compiler's index</text>
+<rect x="270" y="722" width="400" height="222" rx="8" fill="#fff5ec" stroke="#bc4c00" stroke-width="1.5"/>
+<text x="286" y="749" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" fill="#953800" font-weight="700" text-anchor="start">graphlore-engine</text>
+<text x="420" y="749" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#59636e" font-weight="400" text-anchor="start">Rust, a wheel of its own, no network</text>
+<rect x="286" y="766" width="178" height="46" rx="6" fill="#ffffff" stroke="#f0c9a6" stroke-width="1"/>
+<text x="296" y="785" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">1  walk</text>
+<text x="296" y="802" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">tracked files, .gitignore</text>
+<rect x="476" y="766" width="178" height="46" rx="6" fill="#ffffff" stroke="#f0c9a6" stroke-width="1"/>
+<text x="486" y="785" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">2  parse</text>
+<text x="486" y="802" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">tree-sitter, in parallel</text>
+<line x1="465" y1="789" x2="475" y2="789" stroke="#953800" stroke-width="1.5"/>
+<rect x="286" y="824" width="178" height="46" rx="6" fill="#ffffff" stroke="#f0c9a6" stroke-width="1"/>
+<text x="296" y="843" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">3  facts</text>
+<text x="296" y="860" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">definitions and uses, cached</text>
+<rect x="476" y="824" width="178" height="46" rx="6" fill="#ffffff" stroke="#f0c9a6" stroke-width="1"/>
+<text x="486" y="843" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">4  resolve</text>
+<text x="486" y="860" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">calls, imports, types</text>
+<line x1="465" y1="847" x2="475" y2="847" stroke="#953800" stroke-width="1.5"/>
+<rect x="286" y="882" width="178" height="46" rx="6" fill="#ffffff" stroke="#f0c9a6" stroke-width="1"/>
+<text x="296" y="901" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">5  state, routes</text>
+<text x="296" y="918" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">shared state, HTTP, headings</text>
+<rect x="476" y="882" width="178" height="46" rx="6" fill="#ffffff" stroke="#f0c9a6" stroke-width="1"/>
+<text x="486" y="901" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">6  communities</text>
+<text x="486" y="918" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">stable across rebuilds</text>
+<line x1="465" y1="905" x2="475" y2="905" stroke="#953800" stroke-width="1.5"/>
+<rect x="710" y="722" width="160" height="222" rx="8" fill="#eefbf1" stroke="#1a7f37" stroke-width="1.5"/>
+<text x="726" y="749" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="13.5" fill="#116329" font-weight="700" text-anchor="start">graphlore-out/</text>
+<text x="726" y="780" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#1f2328" font-weight="600" text-anchor="start">graph.json</text>
+<text x="726" y="796" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">the graph</text>
+<text x="726" y="822" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#1f2328" font-weight="600" text-anchor="start">cache/</text>
+<text x="726" y="838" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">the facts of each file</text>
+<text x="726" y="864" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#1f2328" font-weight="600" text-anchor="start">graph.html</text>
+<text x="726" y="880" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">the offline view</text>
+<line x1="232" y1="833" x2="266" y2="833" stroke="#1f2328" stroke-width="1.5" marker-end="url(#head)"/>
+<text x="249" y="823" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="middle">reads</text>
+<line x1="672" y1="833" x2="706" y2="833" stroke="#1f2328" stroke-width="1.5" marker-end="url(#head)"/>
+<text x="689" y="823" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="middle">writes</text>
+<text x="30" y="968" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">Every module of the Python package is named in this picture; docs/internals.md says what each one holds.</text>
+</svg>

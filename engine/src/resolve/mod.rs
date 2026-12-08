@@ -3949,12 +3949,16 @@ impl<'a> Project<'a> {
     /// nearest type of the first that every other is (a class's nearest
     /// supertype first, breadth first).
     fn lub_of(&self, f: usize, d: Option<usize>, branches: &[Vec<String>]) -> Option<DefRef> {
-        let types: Vec<DefRef> = branches
-            .iter()
-            .map(|b| {
-                self.type_of_path(f, d, b, false).filter(|t| self.def(*t).kind.is_class_like())
-            })
-            .collect::<Option<_>>()?;
+        let typed = branches.iter().map(|b| {
+            self.type_of_path(f, d, b, false).filter(|t| self.def(*t).kind.is_class_like())
+        });
+        // (Python `cache or Cache()`, `a if c else b`: nothing types an
+        // operand that is a plain parameter, and it rules nothing out)
+        let types: Vec<DefRef> = if self.family[f] == Some(Family::Python) {
+            typed.flatten().collect()
+        } else {
+            typed.collect::<Option<_>>()?
+        };
         let (first, others) = types.split_first()?;
         let mut queue = std::collections::VecDeque::from([*first]);
         let mut seen = vec![*first];
@@ -4933,6 +4937,16 @@ impl<'a> Project<'a> {
         let declared = self.files.decl(r.0).decl_refs().find(|x| {
             x.from_def == Some(r.1) && x.kind == RefKind::Type && x.context == "return_type"
         });
+        // (Python `-> Any`: the annotation says the result can be anything,
+        // not what it is; what the body returns still does)
+        let declared = declared.filter(|rt| {
+            !(self.family[r.0] == Some(Family::Python)
+                && rt.path.last().is_some_and(|s| s == "Any")
+                && matches!(
+                    rt.path.first().and_then(|h| self.resolve_name(r.0, self.def(r).parent, h)),
+                    Some(Target::Ext(_, _))
+                ))
+        });
         let Some(rt) = declared else {
             let mut found: Option<DefRef> = None;
             for path in &self.def(r).returns {
@@ -5140,10 +5154,16 @@ impl<'a> Project<'a> {
     /// `x.m` where `x` is a TypeScript parameter written as a union (`x: Repo
     /// | Other`) or an intersection (`p: Named & Aged`) and no condition
     /// narrows it there: the member `m` of each of its types that has one
-    /// (the compiler's union and intersection properties).
-    fn ts_union_members(&self, f: usize, d: Option<usize>, path: &[String]) -> Vec<DefRef> {
+    /// (the compiler's union and intersection properties). A Python
+    /// parameter written `x: A | B`, `Union[A, B]` likewise: a value of a
+    /// union is of one of its members, so `x.m` is the `m` of each that has
+    /// one, whichever is written first.
+    fn union_members(&self, f: usize, d: Option<usize>, path: &[String]) -> Vec<DefRef> {
         if path.len() != 2
-            || !matches!(self.files.decl(f).lang(), Some(Lang::TypeScript | Lang::Tsx))
+            || !matches!(
+                self.files.decl(f).lang(),
+                Some(Lang::TypeScript | Lang::Tsx | Lang::Python)
+            )
         {
             return Vec::new();
         }
@@ -5377,13 +5397,22 @@ impl<'a> Project<'a> {
             .or_else(|| self.accessed(f, x, l))
             .or_else(|| self.ts_instance_property(f, x, &l.path));
         let Some(t) = t else {
+            // (Python `x: Kind = raw()`: where the value says nothing, the
+            // name is what it is declared, and no guess is made beside it)
+            if let Some(written) = &l.annotated {
+                return self
+                    .type_of_path(f, Some(x), written, true)
+                    .filter(|t| self.is_type_like(*t))
+                    .map(|t| (t, Confidence::Extracted));
+            }
             // a value the walk cannot type, unless it is of a
             // library's type: the same
             let external = l.declared
                 || matches!(
                     l.path.first().and_then(|h| self.resolve_name(f, Some(x), h)),
                     Some(Target::Ext(_, _))
-                );
+                )
+                || self.gives_library_value(f, x, &l.path);
             if external {
                 return None;
             }
@@ -5420,6 +5449,21 @@ impl<'a> Project<'a> {
             Confidence::Inferred
         };
         Some((t, conf))
+    }
+
+    /// Whether the value of `path` comes out of a library: it starts with a
+    /// call of a project function whose written result type is a library's
+    /// (`def build_parser() -> argparse.ArgumentParser`, then
+    /// `build_parser().parse_args()`). What is asked of such a value is the
+    /// library's, never a project type that happens to have the names.
+    fn gives_library_value(&self, f: usize, x: usize, path: &[String]) -> bool {
+        if path.get(1).map(String::as_str) != Some(crate::refs::UNKNOWN) {
+            return false;
+        }
+        let Some(Target::Def(r)) = self.resolve_name(f, Some(x), &path[0]) else {
+            return false;
+        };
+        self.def(r).kind.is_callable() && self.library_typed(r)
     }
 
     /// What a pytest fixture named `name` returns, for a parameter of that
@@ -5463,6 +5507,26 @@ impl<'a> Project<'a> {
             }
         }
         let (_, fixture) = best?;
+        // a fixture that yields is declared as the iterator of what its
+        // tests are given (`-> Iterator[Server]`, `Generator[Server, None,
+        // None]`): the value is the element
+        if let (Some(ret), Some(elem)) =
+            (self.return_path(fixture), self.def(fixture).elem.as_ref())
+        {
+            const YIELDS: &[&str] = &[
+                "Iterator",
+                "Iterable",
+                "Generator",
+                "AsyncIterator",
+                "AsyncIterable",
+                "AsyncGenerator",
+            ];
+            if ret.last().is_some_and(|n| YIELDS.contains(&n.as_str())) {
+                return self
+                    .type_of_path(fixture.0, self.def(fixture).parent, elem, true)
+                    .filter(|t| self.is_type_like(*t));
+            }
+        }
         self.return_type(fixture).map(|(t, _)| t)
     }
 
@@ -7286,6 +7350,10 @@ impl<'a> Project<'a> {
         } else {
             None
         };
+        // (Python `-> Any`, `x: Any`: anything, so nothing a library defines)
+        let written = written.filter(|p| {
+            !(self.family[x.0] == Some(Family::Python) && p.last().is_some_and(|s| s == "Any"))
+        });
         let Some(head) = written.and_then(|p| p.first()) else { return false };
         match self.resolve_name(x.0, def.parent, head) {
             Some(Target::Ext(..)) => true,
@@ -7339,7 +7407,18 @@ impl<'a> Project<'a> {
                 // call is of the local, whatever its type says)
                 let two_kinds =
                     matches!(self.files.decl(f).lang(), Some(Lang::Java | Lang::Kotlin));
+                // (Python `check = None` beside `def check(…):` in one
+                // function: a `def` binds the name as an assignment does, 4.2.1,
+                // so the name can be that function wherever it is used)
+                let own_def = self.family[f] == Some(Family::Python)
+                    && self.children[f]
+                        .get(&x)
+                        .and_then(|m| m.get(name))
+                        .into_iter()
+                        .flatten()
+                        .any(|&c| defs[c].kind.is_callable() || defs[c].kind.is_class_like());
                 return l.assigned
+                    || own_def
                     || before
                     || (called
                         && ((l.declared && two_kinds)
@@ -16528,6 +16607,125 @@ impl<'a> Project<'a> {
         !contested || self.same_parameters(m, base)
     }
 
+    /// Python: `(a Protocol's method, the method a class of the Protocol's
+    /// shape has for it)`. A class need not name a `typing.Protocol` to be
+    /// one (PEP 544): it is one when it has every member the Protocol
+    /// declares, and a call through the Protocol reaches its method. The
+    /// evidence asked for is the whole shape: every member by name, and each
+    /// method with the Protocol's parameters, by name and in order (what is
+    /// written after them has a default or takes the rest). A class that
+    /// names the Protocol as a base is `dispatch_pairs`'; another Protocol
+    /// declares, it does not implement.
+    fn protocol_pairs(&self) -> Vec<(DefRef, DefRef)> {
+        const DEPTH: usize = 6;
+        // (`Protocol`, `typing.Protocol`, and with its type parameters,
+        // `Protocol[T]`, which the reader gives an index segment)
+        let is_protocol = |c: DefRef| {
+            let outer = self.def(c).parent;
+            self.files.decl(c.0).decl_refs().any(|r| {
+                let path = match r.path.split_last() {
+                    Some((last, rest)) if last.starts_with('[') => rest,
+                    _ => &r.path[..],
+                };
+                r.from_def == Some(c.1)
+                    && r.kind == RefKind::Inherits
+                    && path.last().is_some_and(|n| n == "Protocol")
+                    && !matches!(
+                        self.resolve_path(c.0, outer, path, true),
+                        Some((Target::Def(_), _))
+                    )
+            })
+        };
+        let mut out: Vec<(DefRef, DefRef)> = Vec::new();
+        for (f, facts) in self.files.iter().enumerate() {
+            if self.family[f] != Some(Family::Python) {
+                continue;
+            }
+            for (ci, c) in facts.defs.iter().enumerate() {
+                let p = (f, ci);
+                if !c.kind.is_class_like() || !is_protocol(p) {
+                    continue;
+                }
+                let mut members: Vec<DefRef> = self.children[f]
+                    .get(&ci)
+                    .into_iter()
+                    .flat_map(|m| m.values().flatten().map(|&d| (f, d)))
+                    .filter(|&m| {
+                        let d = self.def(m);
+                        (d.kind.is_callable() || d.kind.is_state())
+                            && !matches!(d.name.as_str(), "__init__" | "__new__")
+                    })
+                    .collect();
+                members.sort_unstable();
+                members.dedup();
+                let methods: Vec<DefRef> =
+                    members.iter().copied().filter(|&m| self.def(m).kind.is_callable()).collect();
+                let Some(&first) = methods.first() else { continue };
+                let mut owners: Vec<DefRef> = self
+                    .by_name
+                    .get(&self.def(first).name)
+                    .into_iter()
+                    .flatten()
+                    .filter(|k| self.family[k.0] == Some(Family::Python))
+                    .filter_map(|k| self.def(*k).parent.map(|x| (k.0, x)))
+                    .filter(|&o| o != p && self.def(o).kind.is_class_like())
+                    .collect();
+                owners.sort_unstable();
+                owners.dedup();
+                for owner in owners {
+                    if is_protocol(owner) || self.derives_from(owner, p, DEPTH) {
+                        continue;
+                    }
+                    let shape: Option<Vec<(DefRef, DefRef)>> = members
+                        .iter()
+                        .map(|&m| {
+                            let d = self.def(m);
+                            let found = self
+                                .class_member(owner, &d.name, DEPTH)
+                                .filter(|x| self.family[x.0] == Some(Family::Python));
+                            if d.kind.is_callable() {
+                                found
+                                    .filter(|&x| {
+                                        self.def(x).kind.is_callable()
+                                            && self.takes_the_parameters_of(x, m)
+                                    })
+                                    .map(|x| (m, x))
+                            } else {
+                                // an attribute: a member of the name, or a
+                                // field the class's methods assign
+                                (found.is_some() || self.field_of(owner, &d.name).is_some())
+                                    .then_some((m, m))
+                            }
+                        })
+                        .collect();
+                    for (m, x) in shape.into_iter().flatten() {
+                        if m != x {
+                            out.push((m, x));
+                        }
+                    }
+                }
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// Whether class `c` has `base` among its bases, `depth` levels up.
+    fn derives_from(&self, c: DefRef, base: DefRef, depth: usize) -> bool {
+        depth > 0
+            && self.bases(c).into_iter().any(|b| b == base || self.derives_from(b, base, depth - 1))
+    }
+
+    /// Whether `m` is written with the parameters of `of`, by name and in
+    /// order, and what it writes after them need not be given.
+    fn takes_the_parameters_of(&self, m: DefRef, of: DefRef) -> bool {
+        let (x, y) = (&self.def(m).plist, &self.def(of).plist);
+        x.len() >= y.len()
+            && x.iter().zip(y).all(|(p, q)| p.name == q.name)
+            && x[y.len()..].iter().all(|p| p.optional || p.variadic)
+    }
+
     /// `(base method, the method written for it)`: a type's method of the
     /// name of a method its base, interface, trait or mixin declares. A call
     /// of the base's method is a call of whichever of these the object has,
@@ -17351,10 +17549,11 @@ fn resolve_file(
         };
         // (TypeScript `x: Repo | Other`: `x.find()` is each type's find)
         let mut union_rest: Vec<DefRef> = Vec::new();
-        let found = if fam == Family::Ecma
+        // (Python `x: Repo | Other`, `Union[Repo, Other]`: the same)
+        let found = if matches!(fam, Family::Ecma | Family::Python)
             && matches!(r.kind, RefKind::Call | RefKind::Attr | RefKind::Read | RefKind::Write)
         {
-            let members = p.ts_union_members(f, scope_def, &r.path);
+            let members = p.union_members(f, scope_def, &r.path);
             match members.split_first() {
                 Some((first, rest)) => {
                     union_rest = rest.to_vec();
@@ -18191,6 +18390,15 @@ fn resolve_file(
                             continue;
                         }
                         if tk.is_callable() {
+                            // (Python `merge(self.cookies, other)`: a
+                            // property read is its value, not a method
+                            // handed over; the member read says so)
+                            if p.family[f] == Some(Family::Python)
+                                && r.path.len() > 1
+                                && p.is_property(t)
+                            {
+                                continue;
+                            }
                             // Ruby has no bare function values: a method
                             // named as an argument is called there
                             if p.family[f] == Some(Family::Ruby) {
@@ -18842,6 +19050,23 @@ pub fn resolve(
                     file: m.0,
                     line: p.def(m).def_line,
                     context: "override",
+                    runs: None,
+                });
+            }
+        }
+        // Python: a class of a Protocol's shape is what a call through the
+        // Protocol reaches, though it names no base (PEP 544)
+        for (base, m) in p.protocol_pairs() {
+            let (Some(from), Some(to)) = (p.node_id(base), p.node_id(m)) else { continue };
+            if from != to {
+                edges.push(EdgeOut {
+                    source: from.to_string(),
+                    target: to.to_string(),
+                    relation: "dispatches_to",
+                    confidence: Confidence::Inferred,
+                    file: m.0,
+                    line: p.def(m).def_line,
+                    context: "protocol",
                     runs: None,
                 });
             }

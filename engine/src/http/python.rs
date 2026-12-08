@@ -4,7 +4,9 @@
 //! Django `path()` / `re_path()` / `url()` in a file importing django. Beyond
 //! it: `APIRouter(prefix=…)` and `Blueprint(url_prefix=…)` routers, and
 //! `include_router(…, prefix=…)` / `register_blueprint(…, url_prefix=…)` mounts,
-//! which resolution joins across files.
+//! which resolution joins across files. Starlette's route table, in a file
+//! importing starlette: `Route("/x", endpoint, methods=[…])`, its path under
+//! the `Mount("/api", routes=[…])` calls it is written in.
 
 use crate::parse::Fields;
 use crate::parse::Kinds;
@@ -13,9 +15,10 @@ use tree_sitter::Node;
 use std::collections::HashSet;
 
 use super::{
-    path_expr, CallFact, ClientBase, Handler, HttpFacts, MountFact, Mounted, PathExpr, RouteFact,
-    RouterFact,
+    join_path, path_expr, CallFact, ClientBase, Handler, HttpFacts, MountFact, Mounted, PathExpr,
+    RouteFact, RouterFact,
 };
+use crate::facts::DefKind;
 use crate::facts::FileFacts;
 use crate::generic::{kids, line, text};
 use crate::refs::{innermost, path_of, string_value};
@@ -69,6 +72,7 @@ pub fn read(root: Node, src: &[u8], facts: &FileFacts) -> HttpFacts {
     let has = |m: &str| imported.iter().any(|i| i == m);
     let verb_framework = VERB_FRAMEWORKS.iter().find(|m| has(m)).copied();
     let django = has("django");
+    let starlette = has("starlette");
     let mut calls: Vec<Node> = Vec::new();
     let mut decorated: Vec<Node> = Vec::new();
     let mut stack = vec![root];
@@ -83,6 +87,9 @@ pub fn read(root: Node, src: &[u8], facts: &FileFacts) -> HttpFacts {
     let defs = &facts.defs;
     let home = |b: usize| innermost(defs, &[b])[0];
     clients(src, facts, &calls, &mut out);
+    if starlette {
+        starlette_routes(root, src, facts, &mut out);
+    }
     // decorators: @router.get("/x"), @app.route("/x", methods=[...])
     if let Some(fw) = verb_framework {
         for d in decorated {
@@ -207,6 +214,79 @@ pub fn read(root: Node, src: &[u8], facts: &FileFacts) -> HttpFacts {
         }
     }
     out
+}
+
+/// A call's first argument, or the keyword argument `key` in its place.
+fn first_or<'t>(call: Node<'t>, src: &[u8], key: &str) -> Option<Node<'t>> {
+    positional(call).first().copied().or_else(|| keyword(call, src, key))
+}
+
+/// Starlette's route table: `Route(path, endpoint, methods=[…])`, its path
+/// joined to those of the `Mount(path, routes=[…])` calls around it. With no
+/// `methods`, a function is reached by GET and a class (an `HTTPEndpoint`)
+/// by every method: `Route.__init__` of `starlette/routing.py`. A path that
+/// is no literal is not a route here, and nor is one under such a mount.
+fn starlette_routes(root: Node, src: &[u8], facts: &FileFacts, out: &mut HttpFacts) {
+    let defs = &facts.defs;
+    let named = |call: Node, want: &str| {
+        call.by_field("function")
+            .and_then(|f| path_of(f, src))
+            .is_some_and(|p| p.last().is_some_and(|l| l == want))
+    };
+    // (node, the prefix of the mounts around it; None under a mount whose
+    // path the source does not write)
+    let mut stack: Vec<(Node, Option<String>)> = vec![(root, Some(String::new()))];
+    while let Some((n, prefix)) = stack.pop() {
+        let mut inner = prefix.clone();
+        if n.kind_str() == "call" {
+            if named(n, "Mount") {
+                let own = first_or(n, src, "path").and_then(|a| literal(a, src));
+                inner = match (&prefix, own) {
+                    (Some(p), Some(own)) => Some(join_path(&[p, &own])),
+                    _ => None,
+                };
+            } else if named(n, "Route") {
+                let pattern = first_or(n, src, "path").and_then(|a| literal(a, src));
+                let endpoint =
+                    positional(n).get(1).copied().or_else(|| keyword(n, src, "endpoint"));
+                if let (Some(p), Some(pattern), Some(endpoint)) = (&prefix, pattern, endpoint) {
+                    let target = path_of(endpoint, src).filter(|hp| !hp.iter().any(|s| s == "()"));
+                    let declared: Vec<String> = keyword(n, src, "methods")
+                        .map(|v| {
+                            kids(v)
+                                .into_iter()
+                                .filter_map(|e| literal(e, src))
+                                .map(|m| m.to_uppercase())
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let class = target.as_ref().is_some_and(|hp| {
+                        hp.len() == 1
+                            && defs.iter().any(|d| d.kind == DefKind::Class && d.name == hp[0])
+                    });
+                    let methods = match declared.is_empty() {
+                        false => declared,
+                        true if class => vec!["ANY".into()],
+                        true => vec!["GET".into()],
+                    };
+                    let from_def = innermost(defs, &[n.start_byte()])[0];
+                    for m in methods {
+                        out.routes.push(RouteFact {
+                            line: line(n),
+                            framework: "starlette".into(),
+                            method: m,
+                            path: PathExpr::lit(join_path(&[p, &pattern])),
+                            router: None,
+                            handler: target.clone().map_or(Handler::Inline, Handler::Path),
+                            from_def,
+                            needs_server_import: false,
+                        });
+                    }
+                }
+            }
+        }
+        stack.extend(kids(n).into_iter().map(|c| (c, inner.clone())));
+    }
 }
 
 /// Requests through an HTTP client module or an object one made.

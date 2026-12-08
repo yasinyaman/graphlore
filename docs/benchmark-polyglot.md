@@ -9,16 +9,16 @@ what answers wrongly and what stays silent.
 Back to the [README](../README.md) · [Benchmark](benchmark.md) ·
 [Tool reference](tools.md) · [Concepts](concepts.md)
 
-Measured 2026-12-08 with graphlore 0.10.1 and the cheaper `graph.html`
-analysis that follows it (the changelog's `[Unreleased]`), graphlore-engine
-0.5.83 as published, tree-sitter-language-pack 1.25.0 and Python 3.13.18,
-with the search a default install has (the built-in index, no `[embed]`
-extra, no semble). Results:
+Measured 2026-12-08 with graphlore 0.10.1 and what follows it (the
+changelog's `[Unreleased]`), graphlore-engine 0.5.84 built from the same
+commit, tree-sitter-language-pack 1.25.2 and Python 3.13.18, with the search
+a default install has (the built-in index, no `[embed]` extra, no semble).
+Results:
 [`benchmarks/results-polyglot.json`](../benchmarks/results-polyglot.json).
 The tool matrix is the same, cell for cell, as the first run on the native
-engine's graphs (2026-12-04, graphlore 0.9.0, engine 0.5.82); the span and
-skeleton counts below are that run's, and what changed since is said where
-it applies.
+engine's graphs (2026-12-04, graphlore 0.9.0, engine 0.5.82) and as the run
+with the published engine 0.5.83; what changed since the first run is said
+where it applies.
 
 ## In short
 
@@ -28,7 +28,7 @@ it applies.
   break, `impact` on a node nothing depends on).
 - **Every definition fetched has its own span** (3,701 of 3,701, up to 60
   per language and repository), every skeleton header carries its symbol's
-  name (19,498 symbols), and freshness and diff tell a comment from a
+  name (19,499 symbols), and freshness and diff tell a comment from a
   rename in every language.
 - **35 findings are left** (a finding is one problem in one repository,
   tool and language), 32 of them the note that a graph has nodes with no
@@ -92,33 +92,33 @@ endpoints.
 
 | Language | Repository | Commit | Nodes | Edges | Definitions |
 |---|---|---|--:|--:|--:|
-| Python | [encode/httpx](https://github.com/encode/httpx) | `b5addb64f0` | 2,149 | 8,504 | 1,280 |
-| Python + TSX | [fastapi/full-stack-fastapi-template](https://github.com/fastapi/full-stack-fastapi-template) | `aabb901269` | 1,423 | 4,883 | 777 |
+| Python | [encode/httpx](https://github.com/encode/httpx) | `b5addb64f0` | 2,149 | 8,636 | 1,280 |
+| Python + TSX | [fastapi/full-stack-fastapi-template](https://github.com/fastapi/full-stack-fastapi-template) | `aabb901269` | 1,424 | 4,923 | 777 |
 | JavaScript | [expressjs/express](https://github.com/expressjs/express) | `43fca52d28` | 1,091 | 2,304 | 343 |
-| JavaScript | [madhums/node-express-mongoose-demo](https://github.com/madhums/node-express-mongoose-demo) | `8a134ab5de` | 822 | 1,395 | 662 |
-| TypeScript | [sindresorhus/got](https://github.com/sindresorhus/got) | `6b5aafc1cd` | 3,026 | 8,223 | 1,785 |
-| TypeScript | [lujakob/nestjs-realworld-example-app](https://github.com/lujakob/nestjs-realworld-example-app) | `c1c2cc4e44` | 518 | 1,459 | 247 |
+| JavaScript | [madhums/node-express-mongoose-demo](https://github.com/madhums/node-express-mongoose-demo) | `8a134ab5de` | 822 | 1,404 | 662 |
+| TypeScript | [sindresorhus/got](https://github.com/sindresorhus/got) | `6b5aafc1cd` | 3,025 | 8,269 | 1,785 |
+| TypeScript | [lujakob/nestjs-realworld-example-app](https://github.com/lujakob/nestjs-realworld-example-app) | `c1c2cc4e44` | 518 | 1,448 | 247 |
 | Go | [go-resty/resty](https://github.com/go-resty/resty) | `716987e2b6` | 2,158 | 12,620 | 1,378 |
 | Go | [go-chi/chi](https://github.com/go-chi/chi) | `c64ed7d663` | 1,210 | 4,378 | 526 |
-| Go | [gin-gonic/examples](https://github.com/gin-gonic/examples) | `2661f002ee` | 861 | 1,788 | 419 |
-| Java | [square/retrofit](https://github.com/square/retrofit) | `7b6300dda7` | 8,112 | 29,675 | 6,383 |
-| Java | [spring-projects/spring-petclinic](https://github.com/spring-projects/spring-petclinic) | `500158f732` | 645 | 1,955 | 248 |
-| Kotlin | [square/kotlinpoet](https://github.com/square/kotlinpoet) | `5a120729f7` | 4,040 | 20,826 | 2,419 |
-| Scala | [com-lihaoyi/requests-scala](https://github.com/com-lihaoyi/requests-scala) | `e3619c19ef` | 318 | 599 | 161 |
-| C# | [restsharp/RestSharp](https://github.com/restsharp/RestSharp) | `466e5f8782` | 4,080 | 13,445 | 1,827 |
-| Rust | [algesten/ureq](https://github.com/algesten/ureq) | `51bb001154` | 1,808 | 6,579 | 1,187 |
-| Swift | [Alamofire/Alamofire](https://github.com/Alamofire/Alamofire) | `dea4bab917` | 6,034 | 23,308 | 3,984 |
-| C | [redis/hiredis](https://github.com/redis/hiredis) | `5bb7f030f6` | 1,589 | 6,520 | 1,121 |
-| C++ | [libcpr/cpr](https://github.com/libcpr/cpr) | `34e18e3f70` | 3,038 | 15,807 | 2,435 |
+| Go | [gin-gonic/examples](https://github.com/gin-gonic/examples) | `2661f002ee` | 861 | 1,789 | 419 |
+| Java | [square/retrofit](https://github.com/square/retrofit) | `7b6300dda7` | 8,164 | 29,967 | 6,384 |
+| Java | [spring-projects/spring-petclinic](https://github.com/spring-projects/spring-petclinic) | `500158f732` | 645 | 1,954 | 248 |
+| Kotlin | [square/kotlinpoet](https://github.com/square/kotlinpoet) | `5a120729f7` | 4,043 | 21,230 | 2,426 |
+| Scala | [com-lihaoyi/requests-scala](https://github.com/com-lihaoyi/requests-scala) | `e3619c19ef` | 318 | 633 | 161 |
+| C# | [restsharp/RestSharp](https://github.com/restsharp/RestSharp) | `466e5f8782` | 4,080 | 13,591 | 1,827 |
+| Rust | [algesten/ureq](https://github.com/algesten/ureq) | `51bb001154` | 1,838 | 6,784 | 1,209 |
+| Swift | [Alamofire/Alamofire](https://github.com/Alamofire/Alamofire) | `dea4bab917` | 6,034 | 24,023 | 3,972 |
+| C | [redis/hiredis](https://github.com/redis/hiredis) | `5bb7f030f6` | 1,589 | 6,759 | 1,067 |
+| C++ | [libcpr/cpr](https://github.com/libcpr/cpr) | `34e18e3f70` | 3,039 | 17,744 | 2,304 |
 | Ruby | [lostisland/faraday](https://github.com/lostisland/faraday) | `565a149d40` | 1,420 | 3,006 | 930 |
 | PHP | [guzzle/guzzle](https://github.com/guzzle/guzzle) | `f8aca40edf` | 4,430 | 18,696 | 3,291 |
-| Kotlin | [gothinkster/kotlin-spring-realworld-example-app](https://github.com/gothinkster/kotlin-spring-realworld-example-app) | `848c29e3ab` | 395 | 991 | 121 |
-| Kotlin | [Rudge/kotlin-ktor-realworld-example-app](https://github.com/Rudge/kotlin-ktor-realworld-example-app) | `b9e9dec0ec` | 391 | 1,060 | 133 |
-| Java | [diegocamara/realworld-api-quarkus](https://github.com/diegocamara/realworld-api-quarkus) | `d4fe769be9` | 1,251 | 4,646 | 587 |
-| C# | [gothinkster/aspnetcore-realworld-example-app](https://github.com/gothinkster/aspnetcore-realworld-example-app) | `6fe67a5389` | 734 | 2,918 | 357 |
-| C# | [davidfowl/TodoApi](https://github.com/davidfowl/TodoApi) | `307a1eadbb` | 3,179 | 9,379 | 2,091 |
+| Kotlin | [gothinkster/kotlin-spring-realworld-example-app](https://github.com/gothinkster/kotlin-spring-realworld-example-app) | `848c29e3ab` | 395 | 1,014 | 121 |
+| Kotlin | [Rudge/kotlin-ktor-realworld-example-app](https://github.com/Rudge/kotlin-ktor-realworld-example-app) | `b9e9dec0ec` | 392 | 1,085 | 133 |
+| Java | [diegocamara/realworld-api-quarkus](https://github.com/diegocamara/realworld-api-quarkus) | `d4fe769be9` | 1,257 | 4,661 | 587 |
+| C# | [gothinkster/aspnetcore-realworld-example-app](https://github.com/gothinkster/aspnetcore-realworld-example-app) | `6fe67a5389` | 734 | 2,916 | 357 |
+| C# | [davidfowl/TodoApi](https://github.com/davidfowl/TodoApi) | `307a1eadbb` | 3,179 | 9,433 | 2,091 |
 | Rust | [launchbadge/realworld-axum-sqlx](https://github.com/launchbadge/realworld-axum-sqlx) | `f1b2565477` | 254 | 685 | 84 |
-| Rust | [fairingrey/actix-realworld-example-app](https://github.com/fairingrey/actix-realworld-example-app) | `8348aedd51` | 432 | 1,215 | 178 |
+| Rust | [fairingrey/actix-realworld-example-app](https://github.com/fairingrey/actix-realworld-example-app) | `8348aedd51` | 438 | 1,290 | 178 |
 | Ruby | [sklise/sinatra-warden-example](https://github.com/sklise/sinatra-warden-example) | `f38454974f` | 33 | 36 | 5 |
 | Ruby | [gothinkster/rails-realworld-example-app](https://github.com/gothinkster/rails-realworld-example-app) | `a2ae4fff78` | 186 | 211 | 83 |
 | PHP | [alexeymezenin/laravel-realworld-example-app](https://github.com/alexeymezenin/laravel-realworld-example-app) | `1f482bfe92` | 375 | 636 | 162 |
@@ -130,22 +130,22 @@ application, at commits pinned on 2026-11-20.
 
 | Language | Repository | Commit | Nodes | Edges | Definitions |
 |---|---|---|--:|--:|--:|
-| Python | [pallets/click](https://github.com/pallets/click) | `08b803cf32` | 3,218 | 11,661 | 2,116 |
-| JavaScript | [tj/commander.js](https://github.com/tj/commander.js) | `a5a7dc084d` | 1,381 | 4,475 | 600 |
-| TypeScript | [colinhacks/zod](https://github.com/colinhacks/zod) | `e32e08836e` | 8,492 | 28,481 | 5,317 |
+| Python | [pallets/click](https://github.com/pallets/click) | `08b803cf32` | 3,212 | 11,767 | 2,116 |
+| JavaScript | [tj/commander.js](https://github.com/tj/commander.js) | `a5a7dc084d` | 1,381 | 4,488 | 600 |
+| TypeScript | [colinhacks/zod](https://github.com/colinhacks/zod) | `e32e08836e` | 8,500 | 24,586 | 5,317 |
 | Go | [spf13/cobra](https://github.com/spf13/cobra) | `adbc881390` | 1,054 | 4,819 | 621 |
-| Java | [google/gson](https://github.com/google/gson) | `e5f02ab6c2` | 6,635 | 33,141 | 4,720 |
-| Kotlin | [ajalt/clikt](https://github.com/ajalt/clikt) | `2abee8970c` | 3,506 | 11,481 | 1,880 |
-| Scala | [scopt/scopt](https://github.com/scopt/scopt) | `270222e9ba` | 717 | 1,795 | 472 |
-| C# | [commandlineparser/commandline](https://github.com/commandlineparser/commandline) | `1e3607b97a` | 2,350 | 10,601 | 1,270 |
-| Rust | [BurntSushi/ripgrep](https://github.com/BurntSushi/ripgrep) | `48242a714b` | 4,795 | 17,737 | 3,398 |
-| Swift | [apple/swift-argument-parser](https://github.com/apple/swift-argument-parser) | `d7b6cebecb` | 4,740 | 11,936 | 2,131 |
-| C | [DaveGamble/cJSON](https://github.com/DaveGamble/cJSON) | `6d9f2443ab` | 3,134 | 8,195 | 2,347 |
-| C++ | [google/leveldb](https://github.com/google/leveldb) | `29465588d3` | 3,717 | 16,321 | 2,683 |
+| Java | [google/gson](https://github.com/google/gson) | `e5f02ab6c2` | 6,654 | 33,082 | 4,720 |
+| Kotlin | [ajalt/clikt](https://github.com/ajalt/clikt) | `2abee8970c` | 3,516 | 12,298 | 1,886 |
+| Scala | [scopt/scopt](https://github.com/scopt/scopt) | `270222e9ba` | 717 | 1,882 | 472 |
+| C# | [commandlineparser/commandline](https://github.com/commandlineparser/commandline) | `1e3607b97a` | 2,350 | 10,638 | 1,270 |
+| Rust | [BurntSushi/ripgrep](https://github.com/BurntSushi/ripgrep) | `48242a714b` | 4,797 | 17,756 | 3,400 |
+| Swift | [apple/swift-argument-parser](https://github.com/apple/swift-argument-parser) | `d7b6cebecb` | 4,739 | 12,568 | 2,104 |
+| C | [DaveGamble/cJSON](https://github.com/DaveGamble/cJSON) | `6d9f2443ab` | 3,135 | 8,282 | 2,309 |
+| C++ | [google/leveldb](https://github.com/google/leveldb) | `29465588d3` | 3,715 | 17,737 | 2,609 |
 | Ruby | [rails/thor](https://github.com/rails/thor) | `cb11e8e87b` | 968 | 2,177 | 696 |
 | PHP | [Seldaek/monolog](https://github.com/Seldaek/monolog) | `6d4cf3a119` | 2,814 | 9,687 | 1,929 |
 
-104,062 nodes, 381,364 edges and 65,654 definitions in all.
+104,192 nodes, 385,002 edges and 65,356 definitions in all.
 
 ## What works in each language
 
@@ -162,14 +162,14 @@ name.
 | TSX | 125 / 125 (100%) | 103 | correct (3 files edited) |
 | Go | 240 / 240 (100%) | 1,090 | correct (4 files edited) |
 | Java | 266 / 266 (100%) | 1,619 | correct (4 files edited) |
-| Kotlin | 302 / 302 (100%) | 1,220 | correct (7 files edited) |
+| Kotlin | 302 / 302 (100%) | 1,228 | correct (7 files edited) |
 | Scala | 120 / 120 (100%) | 384 | correct (2 files edited) |
 | C# | 240 / 240 (100%) | 561 | correct (4 files edited) |
 | Rust | 240 / 240 (100%) | 1,945 | correct (4 files edited) |
 | Swift | 120 / 120 (100%) | 1,087 | correct (2 files edited) |
 | C | 137 / 137 (100%) | 975 | correct (2 files edited) |
 | C++ | 125 / 125 (100%) | 936 | correct (3 files edited) |
-| C / C++ headers | 300 / 300 (100%) | 2,017 | correct (4 files edited) |
+| C / C++ headers | 300 / 300 (100%) | 2,010 | correct (4 files edited) |
 | Ruby | 247 / 247 (100%) | 324 | correct (5 files edited) |
 | PHP | 240 / 240 (100%) | 1,702 | correct (4 files edited) |
 
@@ -187,23 +187,23 @@ source files:
 |---|--:|---|---|---|
 | Python | 944 | 880 module-level, 34 type-checking, 30 deferred | 175 of 196 files | read |
 | JavaScript | 578 | 578 module-level | 340 of 441 files | read |
-| TypeScript | 2,718 | 2,042 module-level, 676 type-checking | 454 of 655 files | read |
+| TypeScript | 2,401 | 1,733 module-level, 668 type-checking | 454 of 655 files | read |
 | TSX | 646 | 632 module-level, 14 type-checking | 94 of 106 files | read |
 | Go | 697 | 697 module-level | 222 of 225 files | read |
 | Java | 2,236 | 2,236 module-level | 730 of 799 files | read |
-| Kotlin | 1,290 | 1,290 module-level | 317 of 369 files | read |
-| Scala | 8 | 8 module-level | 32 of 43 files | not read, and says so |
+| Kotlin | 1,325 | 1,325 module-level | 317 of 369 files | read |
+| Scala | 8 | 8 module-level | 32 of 43 files | read |
 | C# | 611 | 611 module-level | 421 of 593 files | read |
-| Rust | 929 | 913 module-level, 16 deferred | 158 of 190 files | read |
-| Swift | 446 | 446 module-level | 210 of 272 files | not read, and says so |
-| C | 250 | 250 module-level | 76 of 102 files | not read, and says so |
-| C++ | 612 | 612 module-level | 114 of 151 files | not read, and says so |
-| C / C++ headers | 276 | 276 module-level | 119 of 166 files | not read, and says so |
+| Rust | 944 | 919 module-level, 25 deferred | 158 of 190 files | read |
+| Swift | 445 | 445 module-level | 210 of 272 files | read |
+| C | 250 | 250 module-level | 76 of 102 files | read |
+| C++ | 612 | 612 module-level | 114 of 151 files | read |
+| C / C++ headers | 276 | 276 module-level | 119 of 166 files | read |
 | Ruby | 103 | 102 module-level, 1 deferred | 96 of 230 files | read |
 | PHP | 952 | 948 module-level, 4 deferred | 440 of 511 files | read |
 
-(The routes column is this run's. Since 0.10.0 Scala, Swift, C and C++ files
-are read for routes as well and are no longer counted in `not_read`.)
+(Scala, Swift, C and C++ files are read for routes since 0.10.0; the run
+before this one counted them in `not_read`.)
 
 Routes, on the applications picked for them. "Idiom hits" is the oracle's count
 of route registrations in non-test source — a regex, which counts a Rails
@@ -252,7 +252,7 @@ see them. A file "holds tests" when it contains the language's test marker
 | Scala | 14 | 14 | 0 |
 | C# | 127 | 127 | 0 |
 | Rust | 76 | 76 | 0 |
-| Swift | 94 | 92 | 2 |
+| Swift | 94 | 94 | 0 |
 | C++ | 36 | 36 | 0 |
 | Ruby | 73 | 73 | 0 |
 | PHP | 89 | 89 | 0 |
@@ -273,7 +273,7 @@ times the check fired.
 
 21 findings are in the first set (20 of them the orphan-node note) and
 14 in the second (12). Tool status over the 45 repositories × 33 tools:
-1,430 ok, 55 empty, 0 errors, 0 crashes. The run takes 229 s of tool
+1,430 ok, 55 empty, 0 errors, 0 crashes. The run takes 235 s of tool
 time (197 s on 2026-12-04: the difference is the `graph.html` analysis a
 build has written since 0.10.0, below).
 
@@ -314,8 +314,8 @@ zod's builds, whose limit is now the build's own (below).
   2.4 s), and ten builds crossed 5 s. Half of it was the page's package
   section reading every file's package uses one after another; the engine
   reads a file with the interpreter's lock released, so they are read several
-  at once now, as `graphlore_package_apis` reads them (114 s over the 45; zod
-  11.0 s, retrofit 10.2 s, of which the engine takes 6.8 s). What is left
+  at once now, as `graphlore_package_apis` reads them (104 s over the 45 in
+  this run; zod 10.6 s, retrofit 7.6 s, ripgrep 7.2 s). What is left
   warms the per-file caches the tools read next, and a build from nothing
   scales with the repository, so the build is held to 15 s and the tools an
   agent asks to 5 s (`SLOW_MS_FOR` in the script).

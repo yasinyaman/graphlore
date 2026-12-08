@@ -2872,6 +2872,110 @@ case("python", "field-typed-by-its-parameter", "`self.request = request` in `__i
      [("Compat.add", "writes", "Request.headers")], [("Compat.add", "writes", "Response.headers")],
      source=PY + " 3.2 (an instance attribute is created by assignment; its value is the parameter's)")
 
+# Python, from a run of every tool on a service of 158 files and a check of its
+# answers against the source (engine 0.5.83): the calls that had no edge, and the
+# reads and writes that had one they should not.
+case("python", "or-value-is-either-operand", "`self.cache = cache or Cache()`: the value is one of the two operands; the one nothing types rules nothing out",
+     PY, {"a.py": "class Cache:\n    def get_many(self, keys):\n        return keys\n\n\n"
+          "class Reader:\n    def __init__(self, cache=None):\n        self.cache = cache or Cache()\n\n    def read(self):\n        return self.cache.get_many([])\n"},
+     [("Reader.read", "calls", "Cache.get_many")],
+     source=PY + " 6.11 'Boolean operations' (`x or y` evaluates x; if x is true, its value is returned; otherwise, y is evaluated and the resulting value is returned)")
+case("python", "conditional-value-is-either-branch", "`a if c else make()`: the value is one of the two branches",
+     PY, {"a.py": "class Cache:\n    def get_many(self, keys):\n        return keys\n\n\ndef make():\n    return Cache()\n\n\n"
+          "class Reader:\n    def __init__(self, cache=None):\n        self.cache = cache if cache is not None else make()\n\n    def read(self):\n        return self.cache.get_many([])\n"},
+     [("Reader.read", "calls", "Cache.get_many")],
+     source=PY + " 6.13 'Conditional expressions' (`x if C else y`: if C is true, x is evaluated and its value is returned; otherwise, y is evaluated and its value is returned)")
+case("python", "any-return-says-nothing", "a result annotated `-> Any` is whatever the body returns: the annotation names no type",
+     PY, {"a.py": "from typing import Any\n\n\nclass Cache:\n    def put_many(self, keys):\n        return None\n\n\n"
+          "def make() -> Any:\n    return Cache()\n\n\ndef run():\n    r = make()\n    return r.put_many([])\n"},
+     [("run", "calls", "Cache.put_many")],
+     source="typing specification, 'Special types in annotations', `Any` (Any represents an unknown static type: every type is assignable to it and it to every type)")
+case("python", "bound-method-handed-over", "`cache.get_many` passed as an argument is the bound method, handed over to be called: an indirect call, as a function's name is",
+     PY, {"a.py": "class Cache:\n    def get_many(self, keys):\n        return keys\n\n\ndef in_thread(fn, *args):\n    return fn(*args)\n\n\n"
+          "def run(cache: Cache):\n    return in_thread(cache.get_many, [])\n"},
+     [("run", "indirect_call", "Cache.get_many")],
+     source=PY + " 3.2 'Instance methods' (an instance method object is created when a function attribute of a class is retrieved via one of its instances; calling it calls the function)")
+case("python", "property-read-is-not-handed-over", "`merge(self.items, other)` where `items` is a `@property` passes what the property gives: a reference, never an indirect call",
+     PY, {"a.py": "def merge(a, b):\n    return a\n\n\nclass Box:\n    @property\n    def items(self):\n        return []\n\n    def keep(self):\n        return merge(self.items, [])\n"},
+     [("Box.keep", "references", "Box.items")], [("Box.keep", "indirect_call", "Box.items")],
+     source="The Python Standard Library, built-in functions, `property` (the attribute's value is what the getter returns: reading it calls the getter)")
+case("python", "def-beside-a-local-of-its-name", "`check = None` and then `def check(...)` under an `if`: the name is the function wherever the `def` ran, never unknown for the `None`",
+     PY, {"a.py": "def in_thread(fn):\n    return fn()\n\n\ndef run(flag):\n    check = None\n    if flag:\n        def check():\n            return 1\n    return in_thread(check)\n"},
+     [("run", "indirect_call", "run.check")],
+     source=PY + " 8.7 'Function definitions' (a function definition binds the function name in the current local namespace to a function object)")
+case("python", "library-value-is-not-guessed-by-its-attributes", "what a library gives (`parser.parse_args()`) is the library's: a project class that happens to have the attributes read from it is not its type",
+     PY, {"a.py": "import argparse\n\n\nclass Job:\n    cache_dir: str = \"\"\n    data: str = \"\"\n\n\ndef use(job: Job):\n    return job.cache_dir + job.data\n\n\n"
+          "def build_parser() -> argparse.ArgumentParser:\n    return argparse.ArgumentParser()\n\n\n"
+          "def main():\n    e = build_parser().parse_args([])\n    e.cache_dir = \"x\"\n    return e.cache_dir + e.data\n"},
+     [("use", "reads", "Job.cache_dir")],
+     [("main", "reads", "Job.cache_dir"), ("main", "writes", "Job.cache_dir"), ("main", "reads", "Job.data")],
+     source="The Python Standard Library, argparse, 'The parse_args() method' (it returns the populated namespace: an `argparse.Namespace`)")
+case("python", "method-named-open-is-not-the-builtin", "`log.open(\"w\")` is the method of whatever `log` is: its first argument is not a path, and no file is touched by that name",
+     PY, {"a.py": "from pathlib import Path\n\n\ndef write(log: Path):\n    with log.open(\"w\") as fh:\n        fh.write(\"x\")\n\n\n"
+          "def write_again(log: Path):\n    with log.open(\"w\") as fh:\n        fh.write(\"y\")\n"},
+     [], [("write", "writes", "file:w"), ("write_again", "writes", "file:w"),
+          ("write", "reads", "file:w"), ("write_again", "reads", "file:w")],
+     source="The Python Standard Library, pathlib, `Path.open(mode='r', ...)` (the path is the object; the first argument is the mode)")
+
+# Python, from the same engine compared with the published one on the audit's
+# repositories (click writes `import typing as t` and `types.ParamType[t.Any]`):
+# a type written through a module is a `subscript` in the grammar, which reads
+# only `Name[...]` as a generic type.
+case("python", "generic-type-through-its-module", "`models.Box[int]` is the class Box of the module, as `Box[int]` is: the name subscripted is the type and the rest its arguments, for a parameter, a field and a result",
+     PY, {"models.py": "import typing as t\n\nT = t.TypeVar(\"T\")\n\n\nclass Box(t.Generic[T]):\n    def open(self):\n        return 1\n",
+          "a.py": "import typing as t\n\nimport models\n\n\ndef run(b: models.Box[t.Any]):\n    return b.open()\n\n\n"
+                  "class Holder:\n    def __init__(self, b):\n        self.b: models.Box[int] = b\n\n    def use(self):\n        return self.b.open()\n\n\n"
+                  "def make() -> models.Box[int]:\n    return build()\n\n\ndef result():\n    return make().open()\n"},
+     [("run", "calls", "Box.open"), ("Holder.use", "calls", "Box.open"), ("result", "calls", "Box.open")],
+     source="typing specification, 'Generics' (a generic class is parameterized by subscription, `Mapping[str, int]`); " + PY + " 6.3.2 'Subscriptions' (the primary subscripted is any expression, so `module.Class[args]`)")
+case("python", "container-through-typing-module-is-not-its-element", "`xs: t.List[Item]` is a list: what is called on `xs` is the list's, and an element of it is an Item, as with `List[Item]`",
+     PY, {"a.py": "import typing as t\n\n\nclass Item:\n    def go(self):\n        return 1\n\n    def count(self, x):\n        return 0\n\n\n"
+                  "def run(xs: t.List[Item], by: t.Dict[str, Item]):\n    for x in xs:\n        x.go()\n    return xs.count(1), by.count(2)\n"},
+     [("run", "calls", "Item.go")], [("run", "calls", "Item.count")],
+     source="typing specification, 'Generics' (`list[int]` is a list whose elements are int: the type is the container's)")
+case("python", "typing-qualifiers-are-their-argument", "`Annotated[Foo, ...]` is Foo with notes, and `Final[Foo]` says how the name is bound: the type is the first argument, with the names imported or through `typing`",
+     PY, {"a.py": "import typing as t\nfrom typing import Annotated, Final\n\n\nclass Foo:\n    def go(self):\n        return 1\n\n\n"
+                  "def a(x: Annotated[Foo, \"note\"]):\n    return x.go()\n\n\ndef b(x: t.Annotated[Foo, \"note\"]):\n    return x.go()\n\n\n"
+                  "class Holder:\n    def __init__(self):\n        self.one: Final[Foo] = make()\n        self.two: t.Final[Foo] = make()\n\n"
+                  "    def use(self):\n        return self.one.go()\n\n    def again(self):\n        return self.two.go()\n"},
+     [("a", "calls", "Foo.go"), ("b", "calls", "Foo.go"), ("Holder.use", "calls", "Foo.go"), ("Holder.again", "calls", "Foo.go")],
+     source="typing specification, 'Type qualifiers' (`Annotated[T, x]`: T with metadata, a type checker treats it as T; `Final[T]`: a name of type T that is not rebound)")
+case("python", "union-with-none-is-optional", "`Union[Foo, None]` is `Optional[Foo]`: a Foo for a parameter, a field and a result; of `Union[A, B]` a member is the one type that has it",
+     PY, {"a.py": "import typing as t\nfrom typing import Union\n\n\nclass Foo:\n    def go(self):\n        return 1\n\n\nclass Other:\n    def stop(self):\n        return 2\n\n\n"
+                  "def a(x: Union[Foo, None]):\n    return x.go()\n\n\ndef make() -> Union[Foo, None]:\n    return build()\n\n\ndef b():\n    return make().go()\n\n\n"
+                  "def make_too() -> t.Union[Foo, None]:\n    return build()\n\n\ndef c():\n    return make_too().go()\n\n\n"
+                  "def d(x: Union[Foo, Other]):\n    return x.stop()\n"},
+     [("a", "calls", "Foo.go"), ("b", "calls", "Foo.go"), ("c", "calls", "Foo.go"), ("d", "calls", "Other.stop")],
+     source="typing specification, 'Union types' (`Optional[T]` is `Union[T, None]`; a value of a union is of one of its members)")
+case("python", "yield-fixture-gives-what-it-yields", "a fixture written as a generator is declared by what it iterates (`-> Iterator[Server]`): the test's parameter is the Server it yields, not the iterator",
+     PY, {"app.py": "class Server:\n    def url(self):\n        return \"http://x\"\n",
+          "tests/conftest.py": "import typing\nfrom collections.abc import Generator\n\nimport pytest\n\nfrom app import Server\n\n\n"
+                               "@pytest.fixture\ndef server() -> typing.Iterator[Server]:\n    yield make()\n\n\n"
+                               "@pytest.fixture\ndef other() -> Generator[Server, None, None]:\n    yield make()\n",
+          "tests/test_app.py": "def test_one(server):\n    assert server.url()\n\n\ndef test_two(other):\n    assert other.url()\n"},
+     [("test_one", "calls", "Server.url"), ("test_two", "calls", "Server.url")],
+     source="pytest documentation, 'How to use fixtures', 'Teardown/Cleanup: yield fixtures' (the yielded object is what the test is handed); typing specification, 'Generics' (`Iterator[T]`, `Generator[YieldType, SendType, ReturnType]`)")
+case("python", "attribute-declared-with-a-value", "`self.kind: Kind = pick(x)` declares the attribute a Kind for every method of the class: a member read on it is Kind's, whatever the value's own type has of that name",
+     PY, {"a.py": "class Kind:\n    name: str\n\n    def show(self):\n        return 1\n\n\nclass Text(Kind):\n    name = \"text\"\n\n\n"
+                  "def pick(x) -> Text:\n    return Text()\n\n\n"
+                  "class Param:\n    def __init__(self, x):\n        self.kind: Kind = pick(x)\n\n"
+                  "    def label(self):\n        return self.kind.name\n\n    def show(self):\n        return self.kind.show()\n"},
+     [("Param.label", "reads", "Kind.name"), ("Param.show", "calls", "Kind.show")], [("Param.label", "reads", "Text.name")],
+     source="PEP 526, 'Global and local variable annotations' and 'Class and instance variable annotations' (`self.x: T = value` in `__init__` declares the instance variable's type); typing specification, 'Type narrowing' (an assignment narrows the name where it is made, not the attribute in another method)")
+case("python", "annotated-local-where-the-value-says-nothing", "`k: Kind = raw.pick()` declares the local a Kind: where nothing types the value, a member called on it is Kind's",
+     PY, {"a.py": "class Kind:\n    def show(self):\n        return 1\n\n\nclass Other:\n    def show(self):\n        return 2\n\n\n"
+                  "def run(raw):\n    k: Kind = raw.pick()\n    return k.show()\n\n\ndef index(raw):\n    k: Kind = raw[0]\n    return k.show()\n"},
+     [("run", "calls", "Kind.show"), ("index", "calls", "Kind.show")], [("run", "calls", "Other.show"), ("index", "calls", "Other.show")],
+     source="PEP 526, 'Global and local variable annotations' (`x: T = value` declares x a T); typing specification, 'Type narrowing' (a value of unknown type narrows nothing: the name keeps its declared type)")
+case("python", "protocol-is-satisfied-by-shape", "a class that has every member of a `Protocol`, each method with its parameters, is one without naming it: a call through the Protocol reaches its method; a class that lacks a member or takes other parameters is none",
+     PY, {"ports.py": "from typing import Protocol\n\n\nclass Index(Protocol):\n    def search(self, vector, k):\n        ...\n\n    def add(self, ids):\n        ...\n",
+          "a.py": "from ports import Index\n\n\nclass Flat:\n    def search(self, vector, k=10):\n        return []\n\n    def add(self, ids):\n        pass\n\n\n"
+                  "class Text:\n    def search(self, query, k):\n        return []\n\n    def add(self, ids):\n        pass\n\n\n"
+                  "class Half:\n    def search(self, vector, k):\n        return []\n\n\ndef run(index: Index, v):\n    return index.search(v, 5)\n"},
+     [("run", "calls", "Index.search"), ("Index.search", "dispatches_to", "Flat.search"), ("Index.add", "dispatches_to", "Flat.add")],
+     [("Index.search", "dispatches_to", "Text.search"), ("Index.search", "dispatches_to", "Half.search"), ("run", "calls", "Flat.search")],
+     source="PEP 544, 'Protocols: Structural subtyping' ('Explicitly declaring implementation' is optional; a class is a subtype of a protocol when it has all its members with compatible signatures); typing specification, 'Protocols'")
+
 # Go, from go/types on chi, cobra, gin-examples and resty (benchmarks/oracle_go.py,
 # engine 0.5.80): the uses it binds that the graph had no edge for.
 case("go", "element-of-a-named-slice-type", "an element of a named slice type (`type byName []*Command`) is of the element type: `c[i].Name()` is Command's",

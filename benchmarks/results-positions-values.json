@@ -1785,13 +1785,13 @@
  "python": {
   "argument_list.-": {
    "example": "",
-   "read": 496,
-   "seen": 496
+   "read": 495,
+   "seen": 495
   },
   "argument_list.-[member]": {
    "example": "",
-   "read": 311,
-   "seen": 311
+   "read": 305,
+   "seen": 305
   },
   "assert_statement.-": {
    "example": "",
@@ -1810,8 +1810,8 @@
   },
   "assignment.left[member]": {
    "example": "",
-   "read": 80,
-   "seen": 80
+   "read": 67,
+   "seen": 67
   },
   "assignment.right": {
    "example": "src/click/termui.py:34  visible_prompt_func: t.Callable[[str], str] = input",
@@ -1835,8 +1835,8 @@
   },
   "binary_operator.left[member]": {
    "example": "",
-   "read": 14,
-   "seen": 14
+   "read": 13,
+   "seen": 13
   },
   "binary_operator.right[member]": {
    "example": "",
@@ -1855,8 +1855,8 @@
   },
   "boolean_operator.left[member]": {
    "example": "",
-   "read": 17,
-   "seen": 17
+   "read": 16,
+   "seen": 16
   },
   "boolean_operator.right": {
    "example": "",
@@ -1865,8 +1865,8 @@
   },
   "boolean_operator.right[member]": {
    "example": "",
-   "read": 9,
-   "seen": 9
+   "read": 8,
+   "seen": 8
   },
   "call.function": {
    "example": "",
@@ -1875,8 +1875,8 @@
   },
   "call.function[member]": {
    "example": "",
-   "read": 3275,
-   "seen": 3275
+   "read": 3255,
+   "seen": 3255
   },
   "comparison_operator.-": {
    "example": "",
@@ -1885,8 +1885,8 @@
   },
   "comparison_operator.-[member]": {
    "example": "tests/test_commands.py:599  assert \"sub help (DEPRECATED: REASON)\" in runner.invoke(cli, [\"--help\"]).output",
-   "read": 1062,
-   "seen": 1064
+   "read": 1053,
+   "seen": 1055
   },
   "conditional_expression.-": {
    "example": "",
@@ -1905,13 +1905,13 @@
   },
   "elif_clause.condition[member]": {
    "example": "",
-   "read": 2,
-   "seen": 2
+   "read": 1,
+   "seen": 1
   },
   "expression_list.-[member]": {
    "example": "",
-   "read": 7,
-   "seen": 7
+   "read": 5,
+   "seen": 5
   },
   "for_in_clause.right": {
    "example": "",
@@ -1920,13 +1920,13 @@
   },
   "for_in_clause.right[member]": {
    "example": "",
-   "read": 32,
-   "seen": 32
+   "read": 31,
+   "seen": 31
   },
   "for_statement.left": {
    "example": "",
-   "read": 5,
-   "seen": 5
+   "read": 4,
+   "seen": 4
   },
   "for_statement.right[member]": {
    "example": "",
@@ -1940,13 +1940,13 @@
   },
   "if_statement.condition[member]": {
    "example": "",
-   "read": 28,
-   "seen": 28
+   "read": 23,
+   "seen": 23
   },
   "interpolation.expression": {
    "example": "",
-   "read": 63,
-   "seen": 63
+   "read": 62,
+   "seen": 62
   },
   "interpolation.expression[member]": {
    "example": "",
@@ -1965,8 +1965,8 @@
   },
   "keyword_argument.value[member]": {
    "example": "",
-   "read": 141,
-   "seen": 141
+   "read": 140,
+   "seen": 140
   },
   "lambda.body": {
    "example": "tests/test_basic.py:975  cli = click.Command(\"cli\", params=[param], callback=lambda a: a)",
@@ -2010,8 +2010,8 @@
   },
   "not_operator.argument[member]": {
    "example": "tests/test_custom_classes.py:44  assert not runner.invoke(first).exception",
-   "read": 176,
-   "seen": 177
+   "read": 169,
+   "seen": 170
   },
   "pair.value": {
    "example": "",
@@ -2038,11 +2038,6 @@
    "read": 1,
    "seen": 1
   },
-  "subscript.subscript": {
-   "example": "",
-   "read": 1,
-   "seen": 1
-  },
   "subscript.subscript[member]": {
    "example": "",
    "read": 2,
@@ -2055,8 +2050,8 @@
   },
   "subscript.value[member]": {
    "example": "tests/test_context.py:147  click.get_current_context().meta[LANG_KEY] = value",
-   "read": 53,
-   "seen": 54
+   "read": 49,
+   "seen": 50
   },
   "tuple.-": {
    "example": "",

@@ -1,6 +1,6 @@
 {
- "passed": 3166,
- "total": 3575,
+ "passed": 3182,
+ "total": 3591,
  "cases": [
   {
    "id": "python/module-function",
@@ -4066,6 +4066,102 @@
   },
   {
    "id": "python/field-typed-by-its-parameter",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/or-value-is-either-operand",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/conditional-value-is-either-branch",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/any-return-says-nothing",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/bound-method-handed-over",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/property-read-is-not-handed-over",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/def-beside-a-local-of-its-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/library-value-is-not-guessed-by-its-attributes",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/method-named-open-is-not-the-builtin",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/generic-type-through-its-module",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/container-through-typing-module-is-not-its-element",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/typing-qualifiers-are-their-argument",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/union-with-none-is-optional",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/yield-fixture-gives-what-it-yields",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/attribute-declared-with-a-value",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/annotated-local-where-the-value-says-nothing",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/protocol-is-satisfied-by-shape",
    "ok": true,
    "missing": [],
    "unwanted": []

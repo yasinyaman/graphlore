@@ -599,7 +599,11 @@ fn call(n: Node, src: &[u8], lang: Lang, out: &mut Vec<ResourceUse>) {
         }
     }
     for (langs, suffix, mode_at) in OPENS {
-        if langs_match(langs, lang) && ends_with(&path, suffix) && path.len() <= 2 {
+        // (Python `log.open("w")` is a method of whatever `log` is, a
+        // `pathlib.Path` as a rule, and its first argument the mode: only
+        // the builtin and the modules' own `open` take a path there)
+        let whole = lang != Lang::Python || path.len() == suffix.split('.').count();
+        if langs_match(langs, lang) && ends_with(&path, suffix) && path.len() <= 2 && whole {
             if let Some(key) = first.clone().filter(|k| is_path(k)) {
                 let mode = args.get(*mode_at).map(|m| text(*m, src)).unwrap_or_default();
                 let write = mode.contains(['w', 'a', 'x', '+'])

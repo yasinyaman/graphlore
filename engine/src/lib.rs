@@ -337,7 +337,7 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
     if !root.is_dir() {
         return Err(format!("not a directory: {}", root.display()));
     }
-    let found = walk::discover(
+    let mut found = walk::discover(
         &root,
         &opts.out_dir_name,
         opts.documents,
@@ -407,6 +407,9 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
     let (too_large, n) = report::sample(found.too_large);
     report.too_large = too_large;
     report.too_large_count = n;
+    let (hidden, n) = report::sample(std::mem::take(&mut found.hidden));
+    report.hidden_skipped = hidden;
+    report.hidden_skipped_count = n;
     report.vendored_skipped_count = found.vendored_skipped.iter().map(|(_, n)| n).sum();
     report.vendored_skipped = found.vendored_skipped.into_iter().map(|(d, _)| d).collect();
 

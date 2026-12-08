@@ -114,6 +114,8 @@ DECIDED: dict[str, str] = {
     "cpp: type_definition.declarator": "the name a `typedef` declares",
     "c/c++ header: type_definition.declarator": "the name a `typedef` declares",
     "c/c++ header: variadic_type_parameter_declaration.-": "a template parameter being declared",
+    "typescript: infer_type.-": "`infer A` declares the type variable A; it is not a use of a type of that name",
+    "tsx: infer_type.-": "`infer A` declares a type variable (see typescript)",
 }
 
 

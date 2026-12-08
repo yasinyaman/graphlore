@@ -389,6 +389,10 @@ _IMPORT_RELATIONS = frozenset({
 _CALL_RELATIONS = frozenset({"calls", "indirect_call"})
 # A method -> each method written for it (an override, a trait impl's).
 _DISPATCH_RELATIONS = frozenset({"dispatches_to"})
+# The ones the graph works out from an `inherits` edge or from a Protocol's
+# shape, the declaration first: where a call of it may land, not a dependency
+# of the base on what overrides it (that one runs the other way).
+_DERIVED_DISPATCH_CONTEXTS = frozenset({"override", "protocol"})
 # Parent -> member. graphify >= 0.9 also writes `defines` (a class's field, a
 # script's function) and `case_of` (an enum's case).
 _CONTAINMENT_RELATIONS = frozenset({"contains", "method", "defines", "case_of"})
@@ -642,6 +646,14 @@ def _file_import_edges(
     return out
 
 
+def _derived_dispatch(e: dict) -> bool:
+    """A ``dispatches_to`` edge from a method to one written for it (an
+    override, a class of a Protocol's shape): derived from the class's base or
+    shape, and pointing from the declaration, so no dependency of its own."""
+    return (_edge_rel(e).strip().lower() in _DISPATCH_RELATIONS
+            and e.get("context") in _DERIVED_DISPATCH_CONTEXTS)
+
+
 def _computed_surprises(
     nodes: list[dict], edges: list[dict], import_kind: ImportKind | None = None,
     reaches: Callable[[str, str], bool | None] | None = None,
@@ -720,7 +732,7 @@ def _computed_surprises(
     pair_edges: dict[tuple[str, str], int] = {}
     for e in edges:
         rel = _rel(e)
-        if rel in _NON_DEPENDENCY_RELATIONS:
+        if rel in _NON_DEPENDENCY_RELATIONS or _derived_dispatch(e):
             continue
         sid, tid = _edge_ends(e)
         nu, nv = byid.get(sid), byid.get(tid)
@@ -742,6 +754,12 @@ def _computed_surprises(
         rel = _rel(e)
         if rel in _SURPRISE_STRUCTURAL_RELS:
             skipped["structural"] = skipped.get("structural", 0) + 1
+            continue
+        if _derived_dispatch(e):
+            # a base method to its override in a test file read as production
+            # code depending on a test, on top of every list; the `inherits`
+            # edge it is derived from is scored, from the side that depends
+            skipped["derived_dispatch"] = skipped.get("derived_dispatch", 0) + 1
             continue
         sid, tid = _edge_ends(e)
         nu, nv = byid.get(sid), byid.get(tid)
