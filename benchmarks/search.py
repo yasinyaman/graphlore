@@ -7,7 +7,7 @@ in 19 languages, written and checked by an LLM) through:
 
   bm25     graphlore's built-in index, lexical tier only (no extra needed)
   hybrid   the built-in index with its dense tier (the [embed] extra)
-  semble   semble itself (the [semble] extra), as the reference
+  semble   semble itself (installed on its own: pip install semble), as the reference
 
 and scores them exactly as semble's ``benchmarks/run_benchmark.py`` does: the
 top 10 chunks per query, a target counts at the rank of the first chunk that
@@ -20,7 +20,7 @@ The annotations and repositories are fetched at a pinned semble release
 (``--semble-ref``), never vendored here, and the fetch is refused under
 GRAPHLORE_OFFLINE.
 
-Setup (a venv with graphlore[treesitter,embed] and semble==0.7.3):
+Setup (a venv with graphlore[treesitter,embed] and, installed on its own, semble==0.7.3):
 
   python benchmarks/search.py --setup --root /tmp/searchbench
   python benchmarks/search.py --setup --root /tmp/searchbench --repos flask,axios,gin

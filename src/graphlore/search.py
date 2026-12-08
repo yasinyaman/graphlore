@@ -1,7 +1,7 @@
 """graphlore's built-in code search: definition-aligned chunks, BM25F, and an
 optional dense tier.
 
-The answer to "where is the code that does X" without the semble extra. Two tiers:
+The answer to "where is the code that does X". Two tiers:
 
 - **lexical, always on, stdlib only**: an identifier-aware tokenizer
   (``getUserName``, ``get_user_name`` and ``GetUserName`` share a term; their parts
@@ -14,7 +14,7 @@ The answer to "where is the code that does X" without the semble extra. Two tier
   rank. When the extra or the model is missing the index answers lexically and
   ``info()`` says why.
 
-What semble does not have: chunks are the span engine's definitions (one per
+Chunks are the span engine's definitions (one per
 function, method or class, a container holding only its own lines), so every hit
 joins to its graph node exactly; module-level code between definitions becomes
 low-weight ``module`` chunks; files the span engine cannot read (another language

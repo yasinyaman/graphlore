@@ -5,7 +5,6 @@
     "graphlore": "0.10.1",
     "graphlore_engine": "0.5.83",
     "tree_sitter_language_pack": "1.25.0",
-    "semble": null,
     "python": "3.13.18"
   },
   "repos": [

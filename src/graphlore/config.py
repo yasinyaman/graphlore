@@ -33,8 +33,8 @@ def offline() -> bool:
     return _truthy(env("OFFLINE", ""))
 
 
-# The Hugging Face libraries behind the embedding models (semble's, and the
-# built-in search's dense tier) read these before any download.
+# The Hugging Face libraries behind the built-in search's dense tier read these
+# before any download.
 HF_OFFLINE_ENV = {"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"}
 
 

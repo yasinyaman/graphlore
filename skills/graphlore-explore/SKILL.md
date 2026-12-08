@@ -71,11 +71,11 @@ seed calls in other files — where the implementation lives when the seed is a 
 wrapper — and "Also matched" lists the other top hits by definition. Works
 in the 14 languages the engine builds (Python, JavaScript, TypeScript, Go,
 Java, Kotlin, Scala, C#, Rust, Swift, C, C++, Ruby, PHP), with no extra
-installed: it runs on graphlore's built-in index (semble only when
-`GRAPHLORE_SEMANTIC_BACKEND=semble`; `backend` in the reply says which). The built-in index without the `[embed]`
+installed: it runs on graphlore's built-in index (`backend` in the reply says
+which search answered). The built-in index without the `[embed]`
 extra is BM25 only (`mode: "bm25"`): phrase the query in the words the code would
 use (`retry backoff timeout`, a function name) rather than a paraphrase. With
-`[embed]` or semble, the first call downloads an embedding model from the Hugging
+`[embed]`, the first call downloads an embedding model from the Hugging
 Face Hub (cached afterwards) — expect it to be slow once; on a machine without
 network access the built-in index answers with BM25 until the model is fetched.
 

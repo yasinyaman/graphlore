@@ -22,8 +22,8 @@ graph.json analysis tools:
                           inferred steps, then fewest steps)
   - graphlore_explain    : a node's metadata and its connections by relation
   - graphlore_locate     : code search (built-in BM25 [+ embeddings with [embed]], or
-                          semble) -> enclosing node -> token-budgeted subgraph +
-                          hidden links
+                          a custom backend) -> enclosing node -> token-budgeted
+                          subgraph + hidden links
   - graphlore_duplication_scan: repo-wide duplication audit — identical bodies
                           (exact), then hidden links (similar, unconnected code)
   - graphlore_god_nodes  : the most central nodes (degree, PageRank or betweenness)
@@ -99,7 +99,6 @@ Usage:
 from __future__ import annotations
 
 import functools
-import importlib.util
 import inspect
 import json
 import os
@@ -1008,7 +1007,7 @@ def _files_of(nodes: list[dict], ids: Iterable[str]) -> list[str]:
 
 class SemanticIndex(Protocol):
     """Pluggable search backend (graphlore's built-in index, :class:`search.CodeIndex`,
-    by default; semble when ``GRAPHLORE_SEMANTIC_BACKEND=semble``).
+    by default).
 
     Implement this and point ``GRAPHLORE_SEMANTIC_BACKEND`` at ``your.module:Factory``
     to swap in a stronger backend — local sentence-transformers, an OpenAI-compatible
@@ -1021,28 +1020,6 @@ class SemanticIndex(Protocol):
     def search(self, query: str, top_k: int = 3) -> list: ...
 
     def find_related(self, hit: Any, top_k: int = 8) -> list: ...
-
-
-# Why the last SembleIndex.from_path failed ("" when it loaded): quoted in the
-# error so a failed model download is not reported as a missing install.
-_SEMBLE_LOAD_ERROR = ""
-
-
-def _semble_index() -> Any:
-    """Return a semble index for config.PROJECT_DIR, or None if the optional dep is absent."""
-    _export_offline_env()  # before the import: huggingface_hub reads it at import time
-    global _SEMBLE_LOAD_ERROR
-    try:
-        from semble import SembleIndex
-    except ImportError:
-        return None
-    try:
-        index = SembleIndex.from_path(str(config.PROJECT_DIR))
-    except Exception as exc:  # noqa: BLE001 - corrupt/incompatible on-disk index degrades to "no index"
-        _SEMBLE_LOAD_ERROR = f"{type(exc).__name__}: {str(exc).strip()[:200]}"
-        return None
-    _SEMBLE_LOAD_ERROR = ""
-    return index
 
 
 def _load_custom_semantic_index(spec: str) -> Any:
@@ -1087,7 +1064,7 @@ def _builtin_index(nodes: list[dict] | None = None, edges: list[dict] | None = N
 
 class _Backend(NamedTuple):
     """The search backend that answers a call: ``index`` (None when it could not
-    load), ``name`` (``builtin`` / ``semble`` / ``custom``) and a ``note`` graphlore
+    load), ``name`` (``builtin`` / ``custom``) and a ``note`` graphlore
     adds to the reply."""
 
     index: Any
@@ -1101,23 +1078,17 @@ def _semantic_backend(
     """The active search backend, dispatched by ``GRAPHLORE_SEMANTIC_BACKEND``.
 
     - unset / ``auto``: the built-in index (BM25, plus static embeddings with the
-      ``[embed]`` extra), whether or not semble is installed.
-    - ``semble``: semble only, the one way to use it. Not network-free on first
-      use: semble downloads its embedding model from the Hugging Face Hub once
-      (``_MODEL_DOWNLOAD_NOTE``).
+      ``[embed]`` extra).
     - ``builtin``: the built-in index only.
     - anything else: a ``module.path:Factory`` spec implementing
       :class:`SemanticIndex`; a failure is reported, never answered by another backend.
 
-    ``nodes`` / ``edges`` feed the built-in index's graph overlay. The semble path
-    stays a separate ``_semble_index`` call so tests can stub it directly.
+    ``nodes`` / ``edges`` feed the built-in index's graph overlay.
     """
     spec = config.env("SEMANTIC_BACKEND", "").strip()
     low = spec.lower()
     if low in ("", "auto", "builtin"):
         return _Backend(_builtin_index(nodes, edges), "builtin")
-    if low == "semble":
-        return _Backend(_semble_index(), "semble")
     return _Backend(_load_custom_semantic_index(spec), "custom")
 
 
@@ -1154,34 +1125,19 @@ def _backend_line(payload: dict[str, Any]) -> str:
             line = "Search: built-in, BM25 only" + (f" — no dense tier: {why}" if why else "")
         if payload.get("truncated"):
             line += f". {payload.get('hint')}"
-    elif name == "custom":
-        line = f"Search: custom backend {payload.get('spec')}"
     else:
-        line = "Search: semble"
+        line = f"Search: custom backend {payload.get('spec')}"
     if payload.get("note"):
         line += f"\n{payload['note']}"
     return line
 
 
-# Appended to the semble-missing error so the first-run cost is known before
-# the install, and quoted in the locate / duplication_scan descriptions.
-_MODEL_DOWNLOAD_NOTE = (
-    "With the semble backend the first call downloads semble's embedding "
-    "model from the Hugging Face Hub (minishlab/potion-code-16M-v2 as of semble 0.7) "
-    "and caches it; later calls need no network. To fetch it ahead of time: "
-    "python -c \"from model2vec import StaticModel; "
-    "StaticModel.from_pretrained('minishlab/potion-code-16M-v2')\" — then copy "
-    "~/.cache/huggingface to a machine without network access, or set "
-    "SEMBLE_MODEL_NAME to a local copy of the model."
-)
-
-
 def _no_semantic_index_error(tool: str) -> str:
     """Why the active backend has no index, with the right fix for the config.
 
-    With a custom GRAPHLORE_SEMANTIC_BACKEND configured, the failure is that spec —
-    telling the user to install semble would misdiagnose it (semble may even be
-    installed but deliberately bypassed).
+    With a custom GRAPHLORE_SEMANTIC_BACKEND configured, the failure is that spec.
+    ``semble``, a backend graphlore no longer has, gets its own line so an upgrade
+    does not read as a typo.
     """
     backend = config.env("SEMANTIC_BACKEND", "").strip()
     low = backend.lower()
@@ -1196,28 +1152,16 @@ def _no_semantic_index_error(tool: str) -> str:
             f"{config.PROJECT_DIR}. Check GRAPHLORE_PROJECT_DIR (graphlore_project "
             "shows it)."
         )
-    if low != "semble":
+    if low == "semble":
         return (
-            f"ERROR: {tool}: semantic backend '{backend}' failed to load. Check the "
-            "GRAPHLORE_SEMANTIC_BACKEND 'module.path:Factory' spec (or unset it to use "
-            "the default, the built-in search)."
-        )
-    if config.offline() and importlib.util.find_spec("semble") is not None:
-        return (
-            f"ERROR: {tool}: semble is installed but could not load its index with "
-            "GRAPHLORE_OFFLINE set — most likely its embedding model is not in the "
-            "local Hugging Face cache. " + _MODEL_DOWNLOAD_NOTE
-        )
-    if _SEMBLE_LOAD_ERROR and importlib.util.find_spec("semble") is not None:
-        return (
-            f"ERROR: {tool}: semble is installed but could not build its index "
-            f"({_SEMBLE_LOAD_ERROR}) — most likely its embedding model could not be "
-            "downloaded. " + _MODEL_DOWNLOAD_NOTE
+            f"ERROR: {tool}: GRAPHLORE_SEMANTIC_BACKEND=semble names a backend graphlore "
+            "no longer has. Unset the variable to use the built-in "
+            "search, or point it at a 'module.path:Factory' spec."
         )
     return (
-        f"ERROR: {tool}: GRAPHLORE_SEMANTIC_BACKEND=semble needs the optional 'semble' "
-        "extra. Install with: pip install 'graphlore[semble]', or unset the variable to "
-        "use the built-in search. " + _MODEL_DOWNLOAD_NOTE
+        f"ERROR: {tool}: semantic backend '{backend}' failed to load. Check the "
+        "GRAPHLORE_SEMANTIC_BACKEND 'module.path:Factory' spec (or unset it to use "
+        "the default, the built-in search)."
     )
 
 
@@ -5003,7 +4947,7 @@ def graphlore_locate(
     connected: duplication or hidden coupling). ``calls_into`` lists what the seed
     calls in other files, ``also_matched`` the other top hits by definition.
     ``backend`` says which search answered: the built-in index (BM25; [embed]
-    adds embeddings), or semble if set. A first call may download
+    adds embeddings), or a custom backend if set. A first call may download
     minishlab/potion-code-16M-v2 from the Hugging Face Hub once (prefetch:
     ``StaticModel.from_pretrained`` of model2vec); offline with no cached model it
     answers with BM25 alone, and says so. Use for: code described by what it
@@ -5277,11 +5221,7 @@ _DUP_MIN_LINES = 5
 # Two definitions whose line counts differ by more than this factor are not the
 # same shape, however similar an embedding finds their vocabulary.
 _DUP_MAX_SIZE_RATIO = 3.0
-# Default score floor on the semble backend. One observation, not a calibration:
-# on a 774-file repository every pair between 0.49 and 0.64 was two classes with
-# the same role and no shared code. A custom backend's scale is unknown, so the
-# floor applies to semble only.
-_SEMBLE_SCORE_FLOOR = 0.7
+# A custom backend's scale is unknown, so it has no default floor.
 # Default floors on the built-in index, by tier: embedding cosine on the hybrid
 # index, tf-idf cosine on the BM25-only one. Set with `benchmarks/search.py
 # --calibrate` (19 repositories, 719 definitions, each against a near-clone — a
@@ -5295,8 +5235,6 @@ _BUILTIN_LEXICAL_SCORE_FLOOR = 0.5
 
 def _score_floor(backend: _Backend) -> tuple[float, str]:
     """(default score floor, what the score is) for the backend's find_related."""
-    if backend.name == "semble":
-        return _SEMBLE_SCORE_FLOOR, "embedding similarity (semble)"
     if backend.name == "builtin" and isinstance(backend.index, _CodeIndex):
         if backend.index.mode() == "hybrid":
             return _BUILTIN_DENSE_SCORE_FLOOR, "embedding cosine"
@@ -5338,8 +5276,8 @@ def graphlore_duplication_scan(
     are of the same kind and size but far apart in the graph (>= min_distance
     hops), best ``score`` first, with ``score_kind``; pairs under the default
     floor (0.7 embeddings, 0.5 tf-idf) are left out. Tier 2 costs one search per
-    seed (``node_budget``). It runs on the built-in index (semble when
-    GRAPHLORE_SEMANTIC_BACKEND=semble); the first embedding run may download
+    seed (``node_budget``). It runs on the built-in index (or a custom
+    GRAPHLORE_SEMANTIC_BACKEND); the first embedding run may download
     minishlab/potion-code-16M-v2 from the Hugging Face Hub once (see
     graphlore_locate). For names shared across modules, see graphlore_same_names.
 
@@ -8770,7 +8708,7 @@ def _semantic_backend_available() -> bool:
     """Whether graphlore_locate has a working backend.
 
     The default (unset / ``auto``) and ``builtin`` always do: the built-in index
-    needs no extra. ``semble`` needs the extra. A custom GRAPHLORE_SEMANTIC_BACKEND
+    needs no extra. A custom GRAPHLORE_SEMANTIC_BACKEND
     is only "available" when its ``module.path:Factory`` spec is well-formed and the
     module resolves — a typo'd spec must NOT advertise a locate surface whose every
     call can only error.
@@ -8780,22 +8718,20 @@ def _semantic_backend_available() -> bool:
     backend = config.env("SEMANTIC_BACKEND", "").strip()
     if backend.lower() in ("", "auto", "builtin"):
         return True
-    if backend.lower() != "semble":
-        if ":" not in backend:
-            return False
-        mod_name = backend.partition(":")[0]
-        try:
-            return importlib.util.find_spec(mod_name) is not None
-        except (ImportError, ValueError):
-            return False
-    return importlib.util.find_spec("semble") is not None
+    if ":" not in backend:
+        return False
+    mod_name = backend.partition(":")[0]
+    try:
+        return importlib.util.find_spec(mod_name) is not None
+    except (ImportError, ValueError):
+        return False
 
 
 def _effective_lean_tools() -> set[str]:
     """LEAN_TOOLS minus tools whose backend is unavailable.
 
     graphlore_locate always has the built-in index, unless GRAPHLORE_SEMANTIC_BACKEND
-    names semble without the extra, or a custom backend that does not resolve: then
+    names a custom backend that does not resolve: then
     it could only return an error, so it's dropped from the lean surface rather than
     advertised as a core tool.
     """
@@ -8833,9 +8769,8 @@ def _effective_toolset_tools() -> set[str] | None:
     if name == "locate" and not _semantic_backend_available():
         print(
             "graphlore: GRAPHLORE_TOOLSET=locate needs a search backend, and "
-            "GRAPHLORE_SEMANTIC_BACKEND names one that is not available (semble without "
-            "the [semble] extra, or a custom spec that does not resolve); falling back "
-            "to the lean toolset.",
+            "GRAPHLORE_SEMANTIC_BACKEND names one that is not available (a custom spec "
+            "that does not resolve); falling back to the lean toolset.",
             file=sys.stderr,
             flush=True,
         )

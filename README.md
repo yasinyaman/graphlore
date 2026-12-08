@@ -136,8 +136,7 @@ Each client's file, key and limits (tool caps, output truncation, prompts):
 [docs/clients.md](https://github.com/yasinyaman/graphlore/blob/master/docs/clients.md).
 
 Optional extras, installed as `graphlore[extra]`: `embed` (static code
-embeddings for the built-in search behind `graphlore_locate`), `semble` (semble
-as that search instead, with `GRAPHLORE_SEMANTIC_BACKEND=semble`), `treesitter` (spans for non-Python
+embeddings for the built-in search behind `graphlore_locate`), `treesitter` (spans for non-Python
 languages; without it the native engine's compiled-in grammars give them), `tiktoken` (exact token
 counts), `watch` (re-sync on file changes).
 
@@ -184,7 +183,7 @@ helps a model pick the right tool.
 | Tool | What it answers |
 |---|---|
 | `graphlore_overview` | Call first: size, most connected nodes, communities, suggested next steps |
-| `graphlore_locate` | A question or a name → the enclosing symbol, its subgraph and hidden links (built-in search; better with `[embed]` or `[semble]`) |
+| `graphlore_locate` | A question or a name → the enclosing symbol, its subgraph and hidden links (built-in search; better with `[embed]`) |
 | `graphlore_search` | Which nodes match this name or id |
 | `graphlore_neighbors` | The direct neighbors of a node |
 | `graphlore_subgraph` | The neighborhood around a node, under a token budget |
@@ -336,7 +335,7 @@ names.
 ### Does it need an API key or send my code anywhere?
 
 The analysis tools read local files and need no key. A few paths can reach the
-network: the first embedding search (`[embed]` or `[semble]`) downloads a model, the first use
+network: the first embedding search (`[embed]`) downloads a model, the first use
 of a language downloads its tree-sitter grammar (the native engine's grammars
 are compiled in and download nothing, and a build reads local files only), and
 OAuth on the HTTP transport fetches the provider's keys.
@@ -360,16 +359,14 @@ Both say which files they did not read.
 [What was measured in each language](https://github.com/yasinyaman/graphlore/blob/master/docs/benchmark-polyglot.md),
 on 45 real repositories.
 
-### Does graphlore_locate need semble or an embedding model?
+### Does graphlore_locate need an embedding model?
 
 No. graphlore has its own search index: one chunk per function, method or
 class, ranked with identifier-aware BM25, so `graphlore_locate` works in a
 default install and every hit lands on its graph node. The `[embed]` extra adds
-static code embeddings, which match a question to code that uses other words;
-semble answers instead only when asked for (the `[semble]` extra and
-`GRAPHLORE_SEMANTIC_BACKEND=semble`). Each reply's `backend` field says which
-search answered.
-→ [The search bridge](https://github.com/yasinyaman/graphlore/blob/master/docs/concepts.md#search-bridge-built-in-index-or-semble)
+static code embeddings, which match a question to code that uses other words.
+Each reply's `backend` field says which search answered.
+→ [The search bridge](https://github.com/yasinyaman/graphlore/blob/master/docs/concepts.md#search-bridge)
 
 ### Why do I see only 12 tools?
 

@@ -1,6 +1,6 @@
 """Code-analysis engine: per-file symbol spans + chunk→node join + structural diff.
 
-Resolves a semble chunk ``(file, line[..end])`` to the graph node whose *real* line
+Resolves a search chunk ``(file, line[..end])`` to the graph node whose *real* line
 range contains it — Python via the stdlib ``ast`` (decorator-aware), every other
 language via an optional tree-sitter backend with automatic language detection. Also
 provides the comment-stripped structural comparison behind cosmetic-vs-structural
@@ -20,7 +20,7 @@ from .graph import _is_test_path, _node_file, _node_line
 # Per-file span index, keyed by absolute path -> (mtime, spans). A span is
 # ``(region_start, end_line, def_line, qualname)`` for each def/class:
 # ``region_start`` absorbs decorator / doc-comment / attribute lines, ``def_line``
-# is where the graph node's ``source_location`` points. Used to resolve a semble
+# is where the graph node's ``source_location`` points. Used to resolve a search
 # chunk to its *containing* symbol by a real line range instead of graphify's single
 # point.
 _SPAN_CACHE: dict[str, tuple[float, list[tuple[int, int, int, str]]]] = {}
@@ -1223,7 +1223,7 @@ def _spans_for_file(file_path: str) -> list[tuple[int, int, int, str]]:
 def _enclosing_spans(
     file_path: str, line: int, end_line: int
 ) -> list[tuple[int, int, int, str]]:
-    """Spans enclosing a semble chunk, most-specific first.
+    """Spans enclosing a search chunk, most-specific first.
 
     If a symbol's real range contains the chunk *start*, return those
     innermost-first (decorator-aware true containment). Otherwise the chunk
@@ -1297,7 +1297,7 @@ def _nodes_by_file(nodes: list[dict]) -> dict[str, list[dict]]:
 def _node_for_location(
     nodes: list[dict], file_path: str, line: int, end_line: int | None = None
 ) -> dict | None:
-    """Map a semble chunk ``(file_path, line[..end_line])`` to its graph node.
+    """Map a search chunk ``(file_path, line[..end_line])`` to its graph node.
 
     Resolution order:
       1. **Span containment** (source available): find the most specific def/class
