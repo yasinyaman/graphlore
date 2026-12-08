@@ -11839,6 +11839,202 @@ def test_review_markdown_quotes_repository_names_as_code():
     assert "No structural change" in change_review.render_markdown(report)
 
 
+# --- graphlore report (audit_report.py) -----------------------------------------
+
+_HOSTILE = "<script>alert(1)</script> `x` [y](http://e.example) @someone"
+
+
+def _report_repo(tmp_path, monkeypatch, built="HEAD"):
+    """A review repository whose head has a runtime import cycle, three
+    functions nothing refers to, and a community named with what a page or a
+    Markdown comment must not take as markup."""
+    orphans = "".join(f"\n\ndef orphan_{i}():\n    return {i}\n" for i in range(3))
+    _review_repo(
+        tmp_path, monkeypatch,
+        {"pkg/core.py": ("from pkg import api\n\n\ndef helper(x):\n    return x + 1\n\n\n"
+                         "def compute(x):\n    return helper(x) * 2\n"),
+         "pkg/api.py": ("from pkg.core import compute\n\n\ndef handle(x):\n    return compute(x)\n"
+                        + orphans)},
+        extra_nodes=[{"id": f"orphan_{i}", "label": f"orphan_{i}()", "source_file": "pkg/api.py",
+                      "source_location": f"L{8 + 4 * i}", "file_type": "code"}
+                     for i in range(3)],
+        extra_edges=[{"source": "core", "target": "api", "relation": "imports_from",
+                      "source_file": "pkg/core.py", "source_location": "L1"},
+                     *({"source": "api", "target": f"orphan_{i}", "relation": "contains"}
+                       for i in range(3))],
+        built=built)
+    path = tmp_path / "graphlore-out" / "graph.json"
+    graph = json.loads(path.read_text())
+    for n in graph["nodes"]:
+        n["source_location"] = {"helper": "L4", "compute": "L8"}.get(n["id"], n["source_location"])
+        n["language"] = "python"
+        n["community"] = 1 if n["source_file"].startswith("tests/") else 0
+        n["community_name"] = "tests" if n["community"] else _HOSTILE
+    path.write_text(json.dumps(graph))
+    server._GRAPH_CACHE.clear()
+
+
+def test_report_is_a_register_of_what_the_tools_find(tmp_path, monkeypatch):
+    """`graphlore report` joins the whole-graph tools into one register: each
+    finding a count with its evidence and the tool that gives it again, in the
+    order of a fixed table, with no number standing for risk; and it says what
+    it found none of, what it could not check, and what a code graph does not
+    cover."""
+    from graphlore import audit_report
+
+    _report_repo(tmp_path, monkeypatch)
+    r = audit_report.analyze(build=False)
+    assert r["schema"] == audit_report.SCHEMA and r["notes"] == []
+    assert len(r["commit"]) == 12 and r["dirty_worktree"] is False
+    assert r["summary"]["languages"][0]["language"] == "python"
+
+    found = {f["kind"]: f for f in r["findings"]}
+    assert found["runtime_import_cycle"]["severity"] == "high"
+    assert found["runtime_import_cycle"]["count"] == 1
+    assert "pkg/core.py" in found["runtime_import_cycle"]["evidence"][0]
+    # the three orphans, and the two functions the fixture's graph has no caller for
+    assert found["unreferenced"]["severity"] == "low" and found["unreferenced"]["count"] == 5
+    assert {x["node"] for x in r["dead_code"]["rows"]} == {
+        "orphan_0()", "orphan_1()", "orphan_2()", "handle()", "tidy()"}
+    assert any("orphan_0()" in e and "pkg/api.py:L8" in e
+               for e in found["unreferenced"]["evidence"])
+    # most severe first; every row has its evidence and a tool that exists
+    order = [audit_report.SEVERITIES.index(f["severity"]) for f in r["findings"]]
+    assert order == sorted(order) and r["findings"][0]["kind"] == "runtime_import_cycle"
+    tools = server._registered_tool_names()
+    assert all(f["evidence"] and f["tool"] in tools for f in r["findings"])
+    assert {x.tool for x in audit_report.RULES} <= tools
+    assert r["severity_counts"] == {
+        s: sum(1 for f in r["findings"] if f["severity"] == s) for s in audit_report.SEVERITIES}
+    # a place in the register is a kind's, written down; nothing is scored
+    assert [x["kind"] for x in r["ranking_rule"]] == [x.kind for x in audit_report.RULES]
+    assert "score" not in json.dumps(r)
+
+    # "none found" is said of what was looked for alone
+    assert "Call cycles" in r["clear"]
+    unchecked = {x["title"]: x["why"] for x in r["not_checked"]}
+    assert ".graphlore-layers.json" in unchecked["Layer rule violations"]   # no rules stated
+    assert "commit(s)" in unchecked["Files that change together with no link"]  # two commits
+    assert "skipped" in r["layers"] and not set(unchecked) & set(r["clear"])
+    assert {x["area"] for x in r["not_covered"]} >= {"Security", "Licences and ownership"}
+
+    # with the project's rules, a broken one is in the register, and above the rest
+    (tmp_path / ".graphlore-layers.json").write_text(json.dumps(
+        {"pkg/core.py": [], "pkg/api.py": ["pkg/core.py"]}))
+    r = audit_report.analyze(build=False)
+    layer = next(f for f in r["findings"] if f["kind"] == "layer_violation")
+    assert layer["severity"] == "high"
+    assert layer["evidence"] == ["pkg/core.py:L1 imports pkg/api.py"]
+    assert "Layer rule violations" not in {x["title"] for x in r["not_checked"]}
+
+    for text in (audit_report.render_markdown(r), audit_report.render_html(r)):
+        assert "Risk register" in text and "What this report does not cover" in text
+        assert "Not checked: files that change together" in text
+
+
+def test_report_says_what_each_cut_list_left_out(tmp_path, monkeypatch):
+    from graphlore import audit_report
+
+    _report_repo(tmp_path, monkeypatch)
+    r = audit_report.analyze(build=False, top=1)
+    dead = r["dead_code"]
+    assert (dead["total"], dead["listed"], len(dead["rows"])) == (5, 1, 1)
+    # the register counts them all; only the list is cut
+    assert next(f for f in r["findings"] if f["kind"] == "unreferenced")["count"] == 5
+    md = audit_report.render_markdown(r)
+    assert "4 more definitions not listed; `graphlore_unreferenced` lists them all." in md
+    for part in (r["architecture"]["communities"], r["architecture"]["core"], r["cycles"]):
+        assert part["listed"] == len(part["rows"]) <= 1 <= part["total"]
+
+
+def test_report_never_lets_repository_text_become_markup(tmp_path, monkeypatch):
+    """A name from the repository (here a community's, and the title) reaches
+    the page escaped and inside no attribute, and the Markdown as a code span;
+    the page has no script, asks for nothing and says so in its policy."""
+    from graphlore import audit_report, viz
+
+    _report_repo(tmp_path, monkeypatch)
+    r = audit_report.analyze(build=False)
+    assert r["architecture"]["communities"]["rows"][0]["name"] == _HOSTILE
+    assert r["content_trust"] == server._CONTENT_TRUST and r["untrusted_fields"]
+
+    page = audit_report.render_html(r, title='<img src=x onerror=alert(1)> "t"')
+    assert "<script" not in page.lower() and "<img" not in page and "onerror=alert(1)>" not in page
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page
+    assert "<title>&lt;img src=x onerror=alert(1)&gt; &quot;t&quot;</title>" in page
+    assert ("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; "
+            "style-src 'unsafe-inline'\">") in page
+    assert viz.GENERATOR in page
+    # nothing to fetch: no address but the hostile name's own, which is text
+    assert page.count("http") == page.count("http-equiv") + page.count("http://e.example")
+    assert " href=" not in page and " src=" not in page.replace("img src=x", "")
+
+    md = audit_report.render_markdown(r, title="[t](http://e.example) <b>")
+    assert md.startswith("# \\[t\\](http://e.example) \\<b\\>\n")
+    assert "`<script>alert(1)</script> ˋxˋ [y](http://e.example) @someone`" in md
+    assert _HOSTILE not in md
+
+
+def test_report_is_the_same_for_the_same_commit(tmp_path, monkeypatch):
+    from graphlore import audit_report
+
+    _report_repo(tmp_path, monkeypatch)
+    first = audit_report.analyze(build=False)
+    server._GRAPH_CACHE.clear()
+    server._SPAN_CACHE.clear()
+    second = audit_report.analyze(build=False)
+    for fmt in audit_report.FORMATS:
+        assert audit_report.render(first, fmt) == audit_report.render(second, fmt)
+    assert json.loads(audit_report.render(first, "json")) == first
+
+
+def test_report_command_writes_each_format_and_refuses_what_it_cannot_report(
+        tmp_path, monkeypatch, capsys):
+    from graphlore import audit_report, cli, viz
+
+    monkeypatch.setenv("GRAPHLORE_PROJECT_DIR", str(tmp_path))
+    _report_repo(tmp_path, monkeypatch)
+    project = ["--project", str(tmp_path), "--no-build"]
+    # html is written beside the graph, and its path printed
+    assert cli.main(["report", *project]) == 0
+    page = tmp_path / "graphlore-out" / "report.html"
+    assert str(page) in capsys.readouterr().out and viz.is_ours(page)
+    assert "<h1>Architecture audit: " in page.read_text(encoding="utf-8")
+    # markdown and json go to stdout, or to the file named
+    assert cli.main(["report", *project, "--format", "markdown", "--title", "Shop"]) == 0
+    assert capsys.readouterr().out.startswith("# Shop\n")
+    out = tmp_path / "audit.json"
+    assert cli.main(["report", *project, "--format", "json", "--output", str(out),
+                     "--top", "2"]) == 0
+    assert capsys.readouterr().out == ""
+    data = json.loads(out.read_text(encoding="utf-8"))
+    assert data["schema"] == 1 and data["dead_code"]["listed"] == 2
+    assert cli.main(["report", *project, "--format", "html", "--output", "-"]) == 0
+    assert capsys.readouterr().out.startswith("<!doctype html>")
+    # a scope narrows what every tool reads; one that is no scope is refused
+    assert audit_report.analyze(build=False, scope="tests/")["dead_code"]["total"] == 0
+    assert cli.main(["report", *project, "--scope", "+nonsense"]) == 2
+    assert "unknown scope flag" in capsys.readouterr().err
+
+    # the graph is a commit behind, and --no-build says not to build it
+    server._GRAPH_CACHE.clear()
+    graph_file = tmp_path / "graphlore-out" / "graph.json"
+    graph = json.loads(graph_file.read_text())
+    graph["built_at_commit"] = "0" * 40
+    graph_file.write_text(json.dumps(graph))
+    assert cli.main(["report", *project]) == 2
+    assert "not built at the commit checked out (it is at 0000000000)" in capsys.readouterr().err
+    # it would be built, where it cannot be: graphify is no extractor now
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "graphify")
+    assert audit_report.run() == 2
+    assert "cannot be built here" in capsys.readouterr().err
+    monkeypatch.delenv("GRAPHLORE_ENGINE")
+    graph_file.unlink()
+    server._GRAPH_CACHE.clear()
+    assert audit_report.run(build=False) == 2
+    assert "there is no graph" in capsys.readouterr().err
+
+
 # --- agent hooks (hooks.py) ------------------------------------------------------
 
 def _hook_project(tmp_path, monkeypatch, nodes=None):
@@ -12202,6 +12398,22 @@ def test_review_of_one_repository_of_a_workspace(tmp_path, monkeypatch):
         change_review.analyze(build=False, repo="nope")
     with pytest.raises(change_review.ReviewError, match="--repo"):
         change_review.analyze(build=False)
+
+
+def test_report_of_a_workspace_names_each_repository_and_its_commit(tmp_path, monkeypatch):
+    """A workspace folder is no repository: the report reads its graph as it
+    is, gives each repository the commit it was built at, and leads every path
+    with the repository."""
+    from graphlore import audit_report
+
+    git = _workspace(tmp_path, monkeypatch)
+    r = audit_report.analyze(build=False)
+    assert r["commit"] == "" and r["dirty_worktree"] is False
+    assert r["summary"]["repositories"] == [
+        {"repository": repo, "commit": git(repo, "rev-parse", "HEAD")[:12]}
+        for repo in ("svc-a", "svc-b")]
+    md = audit_report.render_markdown(r)
+    assert "A workspace of 2 repositories: `svc-a at " in md and not md.count("Commit `")
 
 
 # --- SCIP: a compiler-grade index checks the graph ---------------------------------

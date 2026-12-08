@@ -8,6 +8,9 @@ the same report every time, on a laptop or in CI.
 
 Back to the [README](../README.md) · [Tools](tools.md) · [Concepts](concepts.md)
 
+For the whole repository instead of one change, [`graphlore report`](report.md)
+writes the audit as one document.
+
 ## On the command line
 
 ```bash

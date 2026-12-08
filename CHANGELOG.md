@@ -13,6 +13,32 @@ native engine 0.5.84; graphlore keeps reading 0.5.83 until that one is
 published.
 
 ### Added
+- **`graphlore report`: the whole repository as one audit document**
+  (`audit_report.py`, [docs/report.md](docs/report.md)). Where `graphlore
+  review` reports on a commit range, this reads the codebase: a summary
+  (files, definitions, languages, communities, routes), a **risk register**
+  of what the graph's tools found (runtime import cycles, layer violations,
+  state shared with no call path, cut points, call and deferred cycles,
+  identical bodies, unreferenced definitions, same-named symbols, routes
+  nothing in the graph requests), then each part in full: architecture,
+  cycles, layer rules, hidden coupling, single points of connection, the API
+  and package inventory, unreferenced and duplicated code. `--format html`
+  (the default, `graphlore-out/report.html`) is one self-contained page with
+  no script, a Content Security Policy that allows no request and a print
+  style sheet, so the browser's print gives the PDF; `markdown` and `json`
+  go to stdout or `--output`. `--top`, `--scope`, `--title`, `--no-build`.
+  Each finding is an observation: a count, its first evidence (`file:line`)
+  and the tool that gives it again. Its place in the register comes from a
+  fixed table by kind, which the report prints; nothing is scored and no
+  model is asked. "None found" is said only of what was looked for: with no
+  `.graphlore-layers.json`, a history too short to show what changes
+  together, or a graph with no client of any route, the kind is listed as
+  not checked, with why. The report ends with what a code graph does not
+  cover (security, infrastructure, delivery, whether the tests pass, runtime
+  behaviour, licences, people), so it is not taken for a full technical
+  review. Deterministic: nothing in it is the time it was made. The JSON
+  (`schema: 1`) is the contract for what is written on top of it. No new
+  dependency, no new tool: the MCP surface stays at 33.
 - **The architecture as a picture** (`docs/architecture.svg`, in the README
   and `docs/internals.md`): who calls graphlore, the modules of the Python
   package, the native engine's steps and what a build reads and writes. A
