@@ -626,6 +626,57 @@ def test_review_builds_the_graph_at_the_head_commit(tmp_path, monkeypatch):
     assert {"compute()", "handle()"} <= deps
 
 
+def test_report_builds_the_graph_it_lacks_and_reads_the_sample_application(tmp_path, monkeypatch):
+    """With no graph, `graphlore report` builds one with the native engine, then
+    reads the whole repository off it: on the storefront sample, the import
+    cycle, the broken layer rule, the table two services share with no call
+    between them, and the routes nothing in the graph requests."""
+    from graphlore import audit_report
+
+    sample = Path(__file__).resolve().parent.parent / "examples" / "storefront"
+    for name in ("api", "web", "worker", "docs", ".graphlore-layers.json", ".gitignore"):
+        source = sample / name
+        if source.is_dir():
+            shutil.copytree(source, tmp_path / name,
+                            ignore=shutil.ignore_patterns("__pycache__"))
+        else:
+            shutil.copy(source, tmp_path / name)
+    for args in (("init", "-q"), ("config", "user.email", "t@example.com"),
+                 ("config", "user.name", "Test"), ("add", "."), ("commit", "-qm", "base")):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "native")
+    monkeypatch.setenv("GRAPHLORE_OFFLINE", "1")
+    server._GRAPH_CACHE.clear()
+    server._SPAN_CACHE.clear()
+
+    out = tmp_path / "audit.json"
+    assert audit_report.run(fmt="json", output=str(out)) == 0
+    r = json.loads(out.read_text(encoding="utf-8"))
+    assert _graph(tmp_path)["built_at_commit"].startswith(r["commit"])
+    assert not (tmp_path / "graphlore-out" / "graph.html").exists()   # a report reads no page
+    assert r["notes"] == []
+    assert [x["language"] for x in r["summary"]["languages"]] == ["python", "typescript", "go"]
+
+    found = {f["kind"]: f for f in r["findings"]}
+    assert [f["severity"] for f in r["findings"]][:2] == ["high", "high"]
+    assert found["runtime_import_cycle"]["count"] == 1
+    assert found["layer_violation"]["evidence"][0].startswith("api/routes/health.py:L6 imports ")
+    assert any(e.startswith("table orders: ") for e in found["hidden_shared_state"]["evidence"])
+    assert found["unrequested_route"]["count"] == 2
+    assert {(x["method"], x["pattern"]) for x in r["apis"]["unrequested"]["rows"]} == {
+        ("PUT", "/api/v1/products/{sku}/price"), ("GET", "/healthz")}
+    assert r["apis"]["routes"]["total"] == 8 and r["apis"]["routes"]["clients_in_graph"]
+    # one commit of history says nothing of what changes together, and the report says so
+    assert {x["title"] for x in r["not_checked"]} == {
+        "Shared state that changes together unseen", "Files that change together with no link"}
+    assert r["health"]["compiler_index"] == {}
+
+    page = audit_report.render_html(r)
+    assert "No compiler index (SCIP) of the project was read" in page
+    assert "<script" not in page
+
+
 def test_a_workspace_of_two_repositories_builds_as_one_graph(tmp_path, monkeypatch):
     """A folder of git repositories: each repository's commit in the header, a
     request to a host the workspace file gives a repository linked to its route,
