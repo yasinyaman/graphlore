@@ -1,6 +1,6 @@
 # Storefront tour
 
-What graphlore answers about the [Storefront sample application](README.md): a FastAPI backend, a TypeScript web client and a Go worker that share one HTTP API, one database and one environment. Each reply below is a graphlore tool's own, cut to its first lines where long. Written by `python examples/storefront/tour.py --markdown examples/storefront/TOUR.md` with graphlore 0.10.1 and its native engine 0.5.84; the script fails when a reply stops containing what its step claims.
+What graphlore answers about the [Storefront sample application](README.md): a FastAPI backend, a TypeScript web client and a Go worker that share one HTTP API, one database and one environment. Each reply below is a graphlore tool's own, cut to its first lines where long. Written by `python examples/storefront/tour.py --markdown examples/storefront/TOUR.md` with graphlore 0.11.0 and its native engine 0.5.84; the script fails when a reply stops containing what its step claims.
 
 ## 0. Build the graph
 
@@ -49,7 +49,7 @@ Left out of analysis: 24 external node(s) (scope="+external" or "all" to include
 
 Suggested next steps: graphlore_locate("<natural-language question>"); graphlore_subgraph("Order (api/models.py:L29)"); graphlore_communities(); graphlore_surprises()
 
-Server: graphlore 0.10.1
+Server: graphlore 0.11.0
 ```
 
 The size of the graph, the definitions everything hangs off and where to go next, before a single file is opened.

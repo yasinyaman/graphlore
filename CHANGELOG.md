@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-08
+
 What a real-world run found: every tool on a Python service of 158 files, each
 answer checked against the source, and then that engine compared edge by edge
 with the published one on the 45 audit repositories. The engine changes are
