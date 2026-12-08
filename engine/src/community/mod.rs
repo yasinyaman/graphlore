@@ -112,6 +112,8 @@ struct NodeInfo {
     external: bool,
     is_file: bool,
     test: bool,
+    /// The line of its definition, 0 when the graph gives none.
+    line: usize,
 }
 
 /// The previous graph's communities, read from the graph.json a build replaces.
@@ -370,6 +372,12 @@ fn info(n: &Value, test_file: &mut HashMap<String, bool>) -> NodeInfo {
         label: s("label"),
         test: n.get("test").and_then(Value::as_bool).unwrap_or(false) || in_test_file,
         is_file: n.get("kind").and_then(Value::as_str) == Some("file"),
+        line: s("source_location")
+            .trim_start_matches('L')
+            .split(|c: char| !c.is_ascii_digit())
+            .next()
+            .and_then(|d| d.parse().ok())
+            .unwrap_or(0),
         file,
         external,
     }
@@ -418,7 +426,7 @@ pub fn detect<L: crate::graph::links::LinkSource + ?Sized>(
         // (a document naming code describes it: it is no part of it)
         let derived = rel == crate::coupling::RELATION
             || rel == crate::docs::link::RELATION
-            || (rel == "dispatches_to" && e.context() == Some("override"));
+            || (rel == "dispatches_to" && matches!(e.context(), Some("override" | "protocol")));
         if derived {
             continue;
         }
@@ -541,12 +549,16 @@ pub fn detect<L: crate::graph::links::LinkSource + ?Sized>(
     let mut header_sigs = Map::new();
     let mut names: HashMap<i64, String> = HashMap::new();
     let mut members_of: HashMap<i64, HashSet<&str>> = HashMap::new();
+    let mut hubs: HashMap<i64, usize> = HashMap::new();
     for (g, &id) in groups.iter().zip(&ids) {
         let sig = signature(g.iter().map(|&v| infos[v].id.as_str()));
         header_sigs.insert(id.to_string(), json!(sig));
-        names.insert(id, name_of(g, &infos, &degree));
+        let (name, hub) = name_of(g, &infos, &degree);
+        names.insert(id, name);
+        hubs.insert(id, hub);
         members_of.insert(id, g.iter().map(|&v| infos[v].id.as_str()).collect());
     }
+    tell_apart(&mut names, &hubs, &infos);
     let mut renamed = 0;
     let labels = saved.map(|saved| {
         let mut kept = BTreeMap::new();
@@ -1117,26 +1129,24 @@ fn signature<'a>(ids: impl Iterator<Item = &'a str>) -> String {
 
 /// The member with the most edges names the community; with most of the members
 /// in one directory, the directory comes first (`httpx/_transports: HTTPTransport`).
-fn name_of(g: &[usize], infos: &[NodeInfo], degree: &[usize]) -> String {
-    let hub = g
-        .iter()
-        .copied()
-        .min_by(|&a, &b| {
-            (infos[a].external, std::cmp::Reverse(degree[a]), &infos[a].id).cmp(&(
-                infos[b].external,
-                std::cmp::Reverse(degree[b]),
-                &infos[b].id,
-            ))
-        })
-        .expect("a community has members");
-    let x = &infos[hub];
-    let mut name = x.label.trim().trim_start_matches('.').to_string();
-    if let Some(stripped) = name.strip_suffix("()") {
-        name = stripped.to_string();
-    }
-    if name.is_empty() {
-        name = x.id.clone();
-    }
+/// A file is the most connected member of whatever imports it: it names the
+/// community only when it holds most of it, the most connected definition
+/// otherwise (`crates/cli/src: lib.rs` named 92 nodes of which lib.rs held 8).
+/// Returns the name and the member it is taken from.
+fn name_of(g: &[usize], infos: &[NodeInfo], degree: &[usize]) -> (String, usize) {
+    let most_connected = |only_definitions: bool| {
+        g.iter()
+            .copied()
+            .filter(|&v| !only_definitions || !(infos[v].is_file || infos[v].external))
+            .min_by(|&a, &b| {
+                (infos[a].external, std::cmp::Reverse(degree[a]), &infos[a].id).cmp(&(
+                    infos[b].external,
+                    std::cmp::Reverse(degree[b]),
+                    &infos[b].id,
+                ))
+            })
+    };
+    let mut hub = most_connected(false).expect("a community has members");
     let mut dirs: BTreeMap<&str, usize> = BTreeMap::new();
     let mut placed = 0;
     for &v in g {
@@ -1145,13 +1155,63 @@ fn name_of(g: &[usize], infos: &[NodeInfo], degree: &[usize]) -> String {
             *dirs.entry(parent(&infos[v].file)).or_default() += 1;
         }
     }
+    if infos[hub].is_file {
+        let held = g.iter().filter(|&&v| infos[v].file == infos[hub].file).count();
+        if held as f64 <= DIR_NAME_SHARE * placed as f64 {
+            hub = most_connected(true).unwrap_or(hub);
+        }
+    }
+    let x = &infos[hub];
+    let mut name = x.label.trim().trim_start_matches('.').to_string();
+    if let Some(stripped) = name.strip_suffix("()") {
+        name = stripped.to_string();
+    }
+    if name.is_empty() {
+        name = x.id.clone();
+    }
     let top_dir = dirs.iter().max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0)));
     if let Some((dir, &count)) = top_dir {
         if !dir.is_empty() && g.len() > 1 && count as f64 > DIR_NAME_SHARE * placed as f64 {
-            return format!("{dir}: {name}");
+            return (format!("{dir}: {name}"), hub);
         }
     }
-    name
+    (name, hub)
+}
+
+/// Two communities with one name are told apart by where the member that names
+/// each is written: a file by its whole path, a definition by its file's name
+/// (`tests/client: Transport (test_auth.py)`), and by its line as well when the
+/// file is the same (`tests: cmd (test_arguments.py:120)`). What is still the
+/// same after that stays so.
+fn tell_apart(names: &mut HashMap<i64, String>, hubs: &HashMap<i64, usize>, infos: &[NodeInfo]) {
+    let shared = |names: &HashMap<i64, String>| -> Vec<i64> {
+        let mut count: HashMap<&str, usize> = HashMap::new();
+        for name in names.values() {
+            *count.entry(name.as_str()).or_default() += 1;
+        }
+        names.iter().filter(|(_, name)| count[name.as_str()] > 1).map(|(&id, _)| id).collect()
+    };
+    let mut by_file: HashSet<i64> = HashSet::new();
+    for id in shared(names) {
+        let x = &infos[hubs[&id]];
+        if x.file.is_empty() {
+            continue;
+        }
+        let name = if x.is_file {
+            x.file.clone()
+        } else {
+            by_file.insert(id);
+            format!("{} ({})", names[&id], x.file.rsplit('/').next().unwrap_or(&x.file))
+        };
+        names.insert(id, name);
+    }
+    for id in shared(names) {
+        let x = &infos[hubs[&id]];
+        if by_file.contains(&id) && x.line > 0 {
+            let name = format!("{}:{})", names[&id].trim_end_matches(')'), x.line);
+            names.insert(id, name);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1209,6 +1269,82 @@ mod tests {
 
     fn comm(nodes: &[Value], id: &str) -> i64 {
         nodes.iter().find(|n| n["id"] == id).unwrap()["community"].as_i64().unwrap()
+    }
+
+    fn member(id: &str, file: &str, is_file: bool) -> NodeInfo {
+        NodeInfo {
+            id: id.into(),
+            label: id.into(),
+            file: file.into(),
+            external: file.is_empty(),
+            is_file,
+            test: false,
+            line: 0,
+        }
+    }
+
+    #[test]
+    fn a_file_names_a_community_only_when_it_holds_most_of_it() {
+        // lib.rs is what every member imports, and holds one of the five
+        let infos = vec![
+            member("lib.rs", "src/lib.rs", true),
+            member("run", "src/a.rs", false),
+            member("walk", "src/a.rs", false),
+            member("parse", "src/b.rs", false),
+            member("std", "", false),
+        ];
+        let degree = [9, 3, 2, 1, 12];
+        let (name, hub) = name_of(&[0, 1, 2, 3, 4], &infos, &degree);
+        assert_eq!((name.as_str(), hub), ("src: run", 1));
+        // holding most of it, it names it
+        let infos = vec![
+            member("lib.rs", "src/lib.rs", true),
+            member("run", "src/lib.rs", false),
+            member("walk", "src/lib.rs", false),
+            member("parse", "src/b.rs", false),
+        ];
+        assert_eq!(name_of(&[0, 1, 2, 3], &infos, &degree).0, "src: lib.rs");
+        // with nothing else to name it after, a file still does
+        let infos = vec![member("a.md", "docs/a.md", true), member("b.md", "docs/x/b.md", true)];
+        assert_eq!(name_of(&[0, 1], &infos, &degree).0, "a.md");
+    }
+
+    #[test]
+    fn communities_with_one_name_are_told_apart_by_the_file() {
+        let infos = vec![
+            member("Transport", "tests/test_auth.py", false),
+            member("Transport", "tests/test_proxy.py", false),
+            member("README.md", "crates/a/README.md", true),
+            member("README.md", "crates/b/README.md", true),
+            member("Client", "src/client.py", false),
+        ];
+        let mut names: HashMap<i64, String> = [
+            (0, "tests: Transport"),
+            (1, "tests: Transport"),
+            (2, "README.md"),
+            (3, "README.md"),
+            (4, "src: Client"),
+        ]
+        .into_iter()
+        .map(|(id, name)| (id, name.to_string()))
+        .collect();
+        let hubs: HashMap<i64, usize> = (0..5).map(|k| (k as i64, k)).collect();
+        tell_apart(&mut names, &hubs, &infos);
+        assert_eq!(names[&0], "tests: Transport (test_auth.py)");
+        assert_eq!(names[&1], "tests: Transport (test_proxy.py)");
+        assert_eq!(names[&2], "crates/a/README.md");
+        assert_eq!(names[&3], "crates/b/README.md");
+        assert_eq!(names[&4], "src: Client");
+        // in one file, the line as well
+        let mut infos =
+            vec![member("cmd", "tests/test_a.py", false), member("cmd", "tests/test_a.py", false)];
+        infos[0].line = 12;
+        infos[1].line = 40;
+        let mut twice: HashMap<i64, String> =
+            [(0, "tests: cmd".to_string()), (1, "tests: cmd".to_string())].into();
+        tell_apart(&mut twice, &hubs, &infos);
+        assert_eq!(twice[&0], "tests: cmd (test_a.py:12)");
+        assert_eq!(twice[&1], "tests: cmd (test_a.py:40)");
     }
 
     #[test]

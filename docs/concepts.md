@@ -623,7 +623,11 @@ hash under `GRAPHLORE_CACHE_DIR` (default `~/.cache/graphlore`, never inside the
 project), so a restart or an edit re-embeds only the definitions whose text
 changed. Hidden directories, dependency and build trees, vendored or minified
 files, files over 1 MB and binaries are skipped, and `backend.skipped` counts
-them; past 20,000 files or 200,000 chunks the index stops and says so.
+them; past 20,000 files or 200,000 chunks the index stops and says so. What
+git ignores is not searched either (one local `git ls-files` per repository):
+the graph was not built from it, and a virtual environment or a data
+directory beside the code would otherwise answer first. The same holds for
+the text `graphlore_unreferenced` reads for mentions.
 
 How it compares with semble, on semble's own query set (NDCG@10, index time,
 query latency): [benchmark](benchmark.md#search-quality-built-in-index-and-semble).
@@ -797,7 +801,14 @@ The Leiden clustering is keyless, and so is naming what it found.
 1. **Derived** (`auto`, the default, or `derived`) — no model anywhere. A
    native graph carries the engine's own name on every node
    (`community_name`): the member with the most edges, after the directory
-   most members share (`httpx/_transports: HTTPTransport`). For a graph
+   most members share (`httpx/_transports: HTTPTransport`). A file is the
+   most connected member of whatever imports it, so it names a community
+   only when it holds most of it (more than 60% of the members with a
+   file); otherwise the most connected definition does. Two communities
+   that would share a name are told apart by where the member that names
+   each is written: a file by its whole path, a definition by its file's
+   name, and by its line too when the file is the same
+   (`tests/client: Transport (test_auth.py)`). For a graph
    whose nodes carry no such name graphlore applies the same rule itself;
    `tests/test_engine.py` holds the two to the same names. Free, the same on every call, and it needs no
    session, so it works over stateless HTTP too.

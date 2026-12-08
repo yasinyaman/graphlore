@@ -231,6 +231,11 @@ def render_report(report: dict[str, Any], verbose: bool = False, update: bool = 
         if rows:
             lines.append("  resolved: " + " · ".join(rows if verbose else rows[:8])
                          + ("" if verbose or len(rows) <= 8 else f" · +{len(rows) - 8} more"))
+            if any(r.get("unresolved") for r in resolution.values()):
+                # (the count was read as a number of defects: it is mostly the
+                # standard library's and the dependencies' names)
+                lines.append("    unresolved: a call or a type name that no definition of the "
+                             "project answers; most are a library's or a builtin's")
     if report.get("documents"):
         line = f"  documents: {_plural(report.get('headings', 0), 'heading')}"
         if "doc_links" in report:
@@ -310,6 +315,13 @@ def render_report(report: dict[str, Any], verbose: bool = False, update: bool = 
         count = _plural(report.get("vendored_skipped_count", 0), "source file")
         lines.append(f"  Go vendor/ left out: {count} in {', '.join(dirs)}{more} "
                      "(GRAPHLORE_VENDOR=1 reads them)")
+    hidden = report.get("hidden_skipped") or []
+    if hidden:
+        shown = hidden if verbose else hidden[:3]
+        count = report.get("hidden_skipped_count") or len(hidden)
+        more = f", +{count - len(shown)} more" if count > len(shown) else ""
+        lines.append(f"  not read, under a hidden path: {_plural(count, 'tracked file')} "
+                     f"({', '.join(shown)}{more})")
     if report.get("non_utf8_paths"):
         skipped = _plural(report["non_utf8_paths"], "file")
         lines.append(f"  skipped {skipped} whose name is not UTF-8")

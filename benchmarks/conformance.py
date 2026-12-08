@@ -2962,6 +2962,19 @@ case("python", "attribute-declared-with-a-value", "`self.kind: Kind = pick(x)` d
                   "    def label(self):\n        return self.kind.name\n\n    def show(self):\n        return self.kind.show()\n"},
      [("Param.label", "reads", "Kind.name"), ("Param.show", "calls", "Kind.show")], [("Param.label", "reads", "Text.name")],
      source="PEP 526, 'Global and local variable annotations' and 'Class and instance variable annotations' (`self.x: T = value` in `__init__` declares the instance variable's type); typing specification, 'Type narrowing' (an assignment narrows the name where it is made, not the attribute in another method)")
+case("python", "annotated-local-where-the-value-says-nothing", "`k: Kind = raw.pick()` declares the local a Kind: where nothing types the value, a member called on it is Kind's",
+     PY, {"a.py": "class Kind:\n    def show(self):\n        return 1\n\n\nclass Other:\n    def show(self):\n        return 2\n\n\n"
+                  "def run(raw):\n    k: Kind = raw.pick()\n    return k.show()\n\n\ndef index(raw):\n    k: Kind = raw[0]\n    return k.show()\n"},
+     [("run", "calls", "Kind.show"), ("index", "calls", "Kind.show")], [("run", "calls", "Other.show"), ("index", "calls", "Other.show")],
+     source="PEP 526, 'Global and local variable annotations' (`x: T = value` declares x a T); typing specification, 'Type narrowing' (a value of unknown type narrows nothing: the name keeps its declared type)")
+case("python", "protocol-is-satisfied-by-shape", "a class that has every member of a `Protocol`, each method with its parameters, is one without naming it: a call through the Protocol reaches its method; a class that lacks a member or takes other parameters is none",
+     PY, {"ports.py": "from typing import Protocol\n\n\nclass Index(Protocol):\n    def search(self, vector, k):\n        ...\n\n    def add(self, ids):\n        ...\n",
+          "a.py": "from ports import Index\n\n\nclass Flat:\n    def search(self, vector, k=10):\n        return []\n\n    def add(self, ids):\n        pass\n\n\n"
+                  "class Text:\n    def search(self, query, k):\n        return []\n\n    def add(self, ids):\n        pass\n\n\n"
+                  "class Half:\n    def search(self, vector, k):\n        return []\n\n\ndef run(index: Index, v):\n    return index.search(v, 5)\n"},
+     [("run", "calls", "Index.search"), ("Index.search", "dispatches_to", "Flat.search"), ("Index.add", "dispatches_to", "Flat.add")],
+     [("Index.search", "dispatches_to", "Text.search"), ("Index.search", "dispatches_to", "Half.search"), ("run", "calls", "Flat.search")],
+     source="PEP 544, 'Protocols: Structural subtyping' ('Explicitly declaring implementation' is optional; a class is a subtype of a protocol when it has all its members with compatible signatures); typing specification, 'Protocols'")
 
 # Go, from go/types on chi, cobra, gin-examples and resty (benchmarks/oracle_go.py,
 # engine 0.5.80): the uses it binds that the graph had no edge for.

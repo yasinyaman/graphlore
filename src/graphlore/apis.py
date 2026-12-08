@@ -24,6 +24,10 @@ from __future__ import annotations
 
 import ast
 import json
+import os
+import sys
+from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .spans import _cached_file_analysis, _resolve_in_project
@@ -215,3 +219,104 @@ def _api_uses_for_file(file_path: str) -> ApiUses:
         _API_CACHE_FEATURES.setdefault(features, {}), file_path,
         lambda src, rel: api_uses_for_source(src, rel, features), _empty, _API_CACHE_MAX,
     )
+
+
+def _warm_api_uses(files: list[str]) -> None:
+    """Read the uses of many files at once, into ``_api_uses_for_file``'s cache.
+
+    The native engine reads a file outside the interpreter's lock, so the files
+    it reads (every language but Python) go to several cores; on a repository
+    of a few hundred files that was most of what ``graphlore_package_apis`` and
+    the page of a build waited for. The answers are still asked one by one,
+    in order, by the caller."""
+    native = [f for f in files if not f.endswith((".py", ".pyi"))]
+    workers = min(8, os.cpu_count() or 1)
+    if workers < 2 or len(native) < 8:
+        return
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        list(pool.map(_api_uses_for_file, native))
+
+
+# What a language ships with, told by the package's name: a rule per language,
+# each from the language's own definition of its standard library. The tool that
+# lists packages is read before a dependency upgrade, and these are upgraded
+# with the toolchain, not with a manifest.
+_NODE_BUILTINS = frozenset(
+    "assert async_hooks buffer child_process cluster console constants crypto dgram "
+    "diagnostics_channel dns domain events fs http http2 https inspector module net os "
+    "path perf_hooks process punycode querystring readline repl stream string_decoder "
+    "sys timers tls trace_events tty url util v8 vm wasi worker_threads zlib".split())
+_RUST_STD = frozenset({"std", "core", "alloc", "proc_macro", "test"})
+_C_HEADERS = frozenset(
+    "assert.h complex.h ctype.h errno.h fenv.h float.h inttypes.h iso646.h limits.h "
+    "locale.h math.h setjmp.h signal.h stdalign.h stdarg.h stdatomic.h stdbit.h stdbool.h "
+    "stdckdint.h stddef.h stdint.h stdio.h stdlib.h stdnoreturn.h string.h tgmath.h "
+    "threads.h time.h uchar.h wchar.h wctype.h".split())
+_CPP_HEADERS = frozenset(
+    "algorithm any array atomic barrier bit bitset charconv chrono codecvt compare complex "
+    "concepts condition_variable coroutine deque exception execution expected filesystem "
+    "flat_map flat_set format forward_list fstream functional future generator "
+    "initializer_list iomanip ios iosfwd iostream istream iterator latch limits list locale "
+    "map mdspan memory memory_resource mutex new numbers numeric optional ostream print "
+    "queue random ranges ratio regex scoped_allocator semaphore set shared_mutex "
+    "source_location span spanstream sstream stack stacktrace stdexcept stdfloat stop_token "
+    "streambuf string string_view strstream syncstream system_error thread tuple "
+    "type_traits typeindex typeinfo unordered_map unordered_set utility valarray variant "
+    "vector version cassert cctype cerrno cfenv cfloat cinttypes climits clocale cmath "
+    "csetjmp csignal cstdarg cstddef cstdint cstdio cstdlib cstring ctime cuchar cwchar "
+    "cwctype".split())
+_SWIFT_TOOLCHAIN = frozenset({
+    "Swift", "Foundation", "FoundationNetworking", "FoundationXML", "FoundationEssentials",
+    "Dispatch", "XCTest", "Darwin", "Glibc", "Musl", "WinSDK", "CRT", "ucrt", "Android",
+    "Bionic"})
+_SCALA_LIBRARY = ("scala.collection", "scala.concurrent", "scala.math", "scala.io",
+                  "scala.sys", "scala.annotation")
+
+
+def _under(package: str, *roots: str) -> bool:
+    return any(package == r or package.startswith(r + ".") for r in roots)
+
+
+def _stdlib_in(package: str, ext: str) -> bool:
+    """Whether ``package``, imported by a file of this extension, is part of
+    what the file's language ships with."""
+    if ext in (".py", ".pyi"):
+        # the modules of the Python that runs graphlore: one removed or added
+        # between versions is read as that interpreter has it
+        return package.split(".")[0] in sys.stdlib_module_names
+    if ext in (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"):
+        return package.startswith("node:") or package in _NODE_BUILTINS
+    if ext == ".go":
+        # go/build: an import path whose first element has no dot is the
+        # standard library's (a module path is a host name first)
+        return "." not in package.split("/")[0]
+    if ext == ".rs":
+        return package in _RUST_STD
+    if ext in (".c", ".h"):
+        return package in _C_HEADERS
+    if ext in (".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx"):
+        return package in _C_HEADERS or package in _CPP_HEADERS
+    if ext == ".java":
+        return _under(package, "java")
+    if ext in (".kt", ".kts"):
+        # kotlin.test is a dependency of its own
+        return _under(package, "java") or (
+            _under(package, "kotlin") and not _under(package, "kotlin.test"))
+    if ext == ".scala":
+        # scala.xml, scala.util.parsing and scala.swing left the library
+        return package == "scala" or _under(package, "java", *_SCALA_LIBRARY) or (
+            _under(package, "scala.util") and not _under(package, "scala.util.parsing"))
+    if ext == ".swift":
+        return package in _SWIFT_TOOLCHAIN
+    # C#: the System namespaces are the framework's and NuGet packages' alike,
+    # and the name does not tell them apart. Ruby: what ships with it moves
+    # between default and bundled gems from one release to the next. PHP: what it
+    # ships with is in the global namespace, which no `use` names. None is marked.
+    return False
+
+
+def _stdlib_package(package: str, files: Iterable[str]) -> bool:
+    """Whether every file that uses ``package`` gets it from its language's
+    standard library (``json`` of a Python file, ``net/http`` of a Go file)."""
+    exts = {os.path.splitext(f)[1].lower() for f in files}
+    return bool(exts) and all(_stdlib_in(package, e) for e in exts)

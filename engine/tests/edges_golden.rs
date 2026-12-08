@@ -10953,11 +10953,12 @@ fn python_types_written_through_a_module_and_typing_forms() {
 /// A fixture written as a generator is declared by what it iterates: the
 /// test is handed what it yields. And `self.kind: Kind = pick(x)` declares
 /// the attribute for every method, whatever the value's own type is; a local
-/// so written is the declaration where its value cannot be typed.
+/// so written is its value's type where that is known (the narrowing an
+/// assignment does) and the declaration where it is not.
 #[test]
 fn python_yield_fixtures_and_attributes_declared_with_a_value() {
     let got = quals("py-yield-fixture", &[
-        ("app.py", "class Server:\n    def url(self):\n        return \"http://x\"\n\n\nclass Kind:\n    name: str\n\n    def show(self):\n        return 1\n\n\nclass Text(Kind):\n    name = \"text\"\n\n    def show(self):\n        return 2\n\n\ndef pick(x) -> Text:\n    return Text()\n\n\nclass Param:\n    def __init__(self, x):\n        self.kind: Kind = pick(x)\n\n    def label(self):\n        return self.kind.show()\n\n\ndef local(raw):\n    k: Kind = raw[0]\n    return k.show()\n"),
+        ("app.py", "class Server:\n    def url(self):\n        return \"http://x\"\n\n\nclass Kind:\n    name: str\n\n    def show(self):\n        return 1\n\n\nclass Text(Kind):\n    name = \"text\"\n\n    def show(self):\n        return 2\n\n\ndef pick(x) -> Text:\n    return Text()\n\n\nclass Param:\n    def __init__(self, x):\n        self.kind: Kind = pick(x)\n\n    def label(self):\n        return self.kind.show()\n\n\ndef local(raw):\n    k: Kind = raw[0]\n    return k.show()\n\n\ndef from_a_call(raw):\n    k: Kind = raw.pick()\n    return k.show()\n\n\ndef narrowed():\n    k: Kind = Text()\n    return k.show()\n"),
         ("tests/conftest.py", "import typing\nfrom collections.abc import Generator\n\nimport pytest\n\nfrom app import Server\n\n\n@pytest.fixture\ndef server() -> typing.Iterator[Server]:\n    yield make()\n\n\n@pytest.fixture\ndef other() -> Generator[Server, None, None]:\n    yield make()\n"),
         ("tests/test_app.py", "def test_one(server):\n    assert server.url()\n\n\ndef test_two(other):\n    assert other.url()\n"),
     ]);
@@ -10968,8 +10969,49 @@ fn python_yield_fixtures_and_attributes_declared_with_a_value() {
             ("test_two", "calls", "Server.url"),
             ("Param.label", "calls", "Kind.show"),
             ("local", "calls", "Kind.show"),
+            // the value is a call nothing types: the declaration
+            ("from_a_call", "calls", "Kind.show"),
+            // the value is typed: what the assignment narrows the name to
+            ("narrowed", "calls", "Text.show"),
         ],
     );
     // the declared type's method, not the value's
     lacks(&got, &[("Param.label", "calls", "Text.show")]);
+}
+
+/// A class of a Protocol's shape is what a call through the Protocol reaches
+/// (PEP 544): every member by name, each method with the Protocol's
+/// parameters. A class that lacks a member, or takes other parameters, is
+/// none; one that names the Protocol as a base is an override as before.
+#[test]
+fn python_protocol_dispatches_to_the_classes_of_its_shape() {
+    let got = quals("py-protocol-shape", &[
+        ("ports.py", "import typing as t\nfrom typing import Protocol\n\n\nclass VectorIndex(Protocol):\n    dim: int\n\n    def search(self, vector, k: int):\n        ...\n\n    def add(self, ids, vectors):\n        ...\n\n\nT = t.TypeVar(\"T\")\n\n\nclass Closer(t.Protocol[T]):\n    def close(self):\n        ...\n"),
+        ("stores.py", "from ports import VectorIndex\n\n\nclass NumpyIndex:\n    def __init__(self, dim):\n        self.dim = dim\n\n    def search(self, vector, k: int = 10, exact=False):\n        return []\n\n    def add(self, ids, vectors):\n        pass\n\n    def close(self):\n        pass\n\n\nclass Retriever:\n    dim = 3\n\n    def search(self, query, k):\n        return []\n\n    def add(self, ids, vectors):\n        pass\n\n\nclass Half:\n    dim = 3\n\n    def search(self, vector, k):\n        return []\n\n\nclass NoDim:\n    def search(self, vector, k):\n        return []\n\n    def add(self, ids, vectors):\n        pass\n\n\nclass Named(VectorIndex):\n    dim = 3\n\n    def search(self, vector, k):\n        return []\n\n    def add(self, ids, vectors):\n        pass\n"),
+        ("dense.py", "from ports import VectorIndex\n\n\ndef run(index: VectorIndex, v):\n    return index.search(v, 5)\n"),
+    ]);
+    has(
+        &got,
+        &[
+            ("run", "calls", "VectorIndex.search"),
+            ("VectorIndex.search", "dispatches_to", "NumpyIndex.search"),
+            ("VectorIndex.add", "dispatches_to", "NumpyIndex.add"),
+            // written through `t.Protocol[T]`
+            ("Closer.close", "dispatches_to", "NumpyIndex.close"),
+            // the class that names it: an override
+            ("VectorIndex.search", "dispatches_to", "Named.search"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            // other parameters
+            ("VectorIndex.search", "dispatches_to", "Retriever.search"),
+            ("VectorIndex.add", "dispatches_to", "Retriever.add"),
+            // no `add`
+            ("VectorIndex.search", "dispatches_to", "Half.search"),
+            // no `dim`
+            ("VectorIndex.search", "dispatches_to", "NoDim.search"),
+        ],
+    );
 }

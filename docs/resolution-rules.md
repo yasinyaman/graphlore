@@ -25,7 +25,7 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-07 with graphlore-engine 0.5.84: **3180 of 3589 rules hold**
+Measured 2026-12-08 with graphlore-engine 0.5.84: **3182 of 3591 rules hold**
 (356 of the first 406 with 0.5.45); the 409 that do not are the open cases of
 six sweeps (a language's specification and its compiler read section by
 section): 152 of Scala's, 65 of Ruby's, 59 of PHP's, 56 of Swift's, 54 of
@@ -161,7 +161,7 @@ holds all 296 Rust cases). Python holds 52 of 52 with
 scip-python, C 17 of 17 and C++ 46 of 46 with scip-clang, PHP 37 of 37 with
 scip-php, Scala 37 of 37 and Kotlin 55 of 55 through SemanticDB and
 scip-java — 1382 of the 1443 cases the thirteen languages had then (the
-list has 3589 now). Ruby's `module-method-is-no-bare-call` held only there at the time;
+list has 3591 now). Ruby's `module-method-is-no-bare-call` held only there at the time;
 since engine 0.5.81 a bare Ruby call never guesses a module's method, and the
 engine holds it alone.
 Nine of the Java cases came from what scip-java contradicted on gson
@@ -172,11 +172,11 @@ Nine of the Java cases came from what scip-java contradicted on gson
 ## The rules
 
 
-### python (191 of 191)
+### python (193 of 193)
 
 The Python Language Reference, 'Naming and binding' (4.2) and 'The import system'.
 
-Found by: the specification 36, a compiler 21, comparison 0, the grammar 1, the language's own tools 8, a sweep of them 125. With the place it was read in the language's own tools: 153.
+Found by: the specification 36, a compiler 23, comparison 0, the grammar 1, the language's own tools 8, a sweep of them 125. With the place it was read in the language's own tools: 155.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -246,6 +246,8 @@ Found by: the specification 36, a compiler 21, comparison 0, the grammar 1, the 
 | `Union[Foo, None]` is `Optional[Foo]`: a Foo for a parameter, a field and a result; of `Union[A, B]` a member is the one type that has it | `union-with-none-is-optional` | – | yes |
 | a fixture written as a generator is declared by what it iterates (`-> Iterator[Server]`): the test's parameter is the Server it yields, not the iterator | `yield-fixture-gives-what-it-yields` | – | yes |
 | `self.kind: Kind = pick(x)` declares the attribute a Kind for every method of the class: a member read on it is Kind's, whatever the value's own type has of that name | `attribute-declared-with-a-value` | – | yes |
+| `k: Kind = raw.pick()` declares the local a Kind: where nothing types the value, a member called on it is Kind's | `annotated-local-where-the-value-says-nothing` | – | yes |
+| a class that has every member of a `Protocol`, each method with its parameters, is one without naming it: a call through the Protocol reaches its method; a class that lacks a member or takes other parameters is none | `protocol-is-satisfied-by-shape` | – | yes |
 | a function or class definition binds its name in the block it is written in, hiding an outer one | `nested-function-hides-module-function` | – | yes |
 | with `nonlocal helper` an assignment in the inner function rebinds the outer function's name, so a call of helper there is the outer one; without it the assignment makes helper local | `nonlocal-keeps-the-outer-name` | – | yes |
 | a `global` in the nearest enclosing scope that binds the name makes the inner function's free name the module's, not an outer function's | `global-in-middle-scope-makes-free-names-global` | – | yes |
@@ -3889,4 +3891,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `static::X` inside A reads A's constant X; a subclass that redefines X is not the static reading | `php-static-constant-in-declaring-class` | – | yes |
 | braced namespace blocks in one file are separate namespaces for class and function lookup | `php-braced-namespace-blocks` | – | **no**: no a.php:make@8 -calls-> a.php:Repo@7; run -calls-> a.php:make@8; run -calls-> a.php:Repo.find@7 |
 
-3180 of 3589 rules hold
+3182 of 3591 rules hold

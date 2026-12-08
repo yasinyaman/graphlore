@@ -146,6 +146,8 @@ from .apis import (  # noqa: F401  (re-exported for the tools + tests)
     _API_CACHE_MAX,
     _api_uses_for_file,
     _api_uses_python,
+    _stdlib_package,
+    _warm_api_uses,
 )
 from .graph import (  # noqa: F401  (re-exported for the tools + tests)
     _CALL_RELATIONS,
@@ -170,6 +172,7 @@ from .graph import (  # noqa: F401  (re-exported for the tools + tests)
     _computed_surprises,
     _count_tokens,
     _cycle_path,
+    _derived_dispatch,
     _directed_adjacency,
     _directed_edge_adjacency,
     _edge_ends,
@@ -2790,6 +2793,11 @@ def _build_native(
         return _err(report, False)
     _write_build_state(target, state)
     text = engine.render_report(report, verbose, update=update)
+    # the engine's `id_collisions` are the ids it gave a suffix to keep them
+    # apart: none is left in the graph, which is what graphlore_overview counts
+    # under that name
+    if "id_collisions" in report:
+        report["ids_suffixed"] = report.pop("id_collisions")
     notes = _build_notes(path)
     written = target / config.OUT_DIR_NAME / "graph.json"
     if viz_page and written.is_file():
@@ -3925,8 +3933,13 @@ def graphlore_communities(limit: int = 30, members: int = 15, as_json: bool = Fa
     ordered = sorted(comms.items(), key=lambda kv: -len(kv[1]))
     items: list[dict[str, Any]] = []
     cut = len(ordered) > limit
+    # what the code uses of a library (`re`, `json`, `typing`) is the most
+    # connected member of many communities and says nothing of what one holds:
+    # the project's own members come first
+    outside = {_node_id(n) for n in nodes if n.get("type") in ("external", "resource")}
     for c, ids in ordered[:limit]:
-        ranked = sorted(ids, key=lambda i: -len(adj.get(i, ())))  # stable: graph order
+        # stable: graph order
+        ranked = sorted(ids, key=lambda i: (i in outside, -len(adj.get(i, ()))))
         item: dict[str, Any] = {
             "id": c, "size": len(ids),
             "members": [labels.get(i, i) for i in ranked[:members]],
@@ -4018,39 +4031,39 @@ def _derived_community_names(
     """Names for communities without asking any model: the build's own.
 
     A native graph carries the engine's ``community_name`` on every node; this
-    returns it. Otherwise (a graphify graph) it applies the same rule as the
-    engine: the member with the most edges names the community (internal nodes
-    before external ones, ties by id), and when most of the members sit in one
-    directory the directory comes first (``httpx/_transports: HTTPTransport``).
-    Deterministic for a given graph.json, free, and needs no session.
+    returns it. Otherwise it applies the same rule as the engine
+    (``engine/src/community/mod.rs``, ``name_of`` and ``tell_apart``): the
+    member with the most edges names the community (internal nodes before
+    external ones, ties by id), a file only when it holds most of it; when most
+    of the members sit in one directory the directory comes first
+    (``httpx/_transports: HTTPTransport``); and two communities with one name are
+    told apart by where the member that names each is written. Deterministic
+    for a given graph.json, free, and needs no session.
     """
-    wanted = set(cids)
     members: dict[Any, list[dict]] = {}
     for n in nodes:
         c = n.get("community", n.get("cluster"))
-        if c in wanted:
+        if c is not None:
             members.setdefault(c, []).append(n)
     names: dict[Any, str] = {}
-    degree: dict[str, int] | None = None
-    for cid in cids:
-        group = members.get(cid) or []
+    hubs: dict[Any, dict] = {}
+    degree = _naming_degrees(nodes, edges) if any(
+        not str(n.get("community_name") or "").strip() for n in nodes
+        if n.get("community", n.get("cluster")) is not None) else {}
+
+    def rank(n: dict) -> tuple[bool, int, str]:
+        return (n.get("type") in ("external", "resource"),
+                -degree.get(str(_node_id(n)), 0), str(_node_id(n)))
+
+    # every community is named, the ones not asked for too: a name is told
+    # apart from all the others'
+    for cid, group in members.items():
         given = next((str(n["community_name"]).strip() for n in group
                       if str(n.get("community_name") or "").strip()), "")
         if given:
             names[cid] = given
             continue
-        if not group:
-            names[cid] = f"Community {cid}"
-            continue
-        if degree is None:
-            degree = _naming_degrees(nodes, edges)
-        deg = degree
-        hub = min(group, key=lambda n: (n.get("type") in ("external", "resource"),
-                                        -deg.get(str(_node_id(n)), 0), str(_node_id(n))))
-        name = str(hub.get("label") or "").strip().lstrip(".")
-        if name.endswith("()"):
-            name = name[:-2]
-        name = name or str(_node_id(hub))
+        hub = min(group, key=rank)
         dirs: dict[str, int] = {}
         placed = 0
         for n in group:
@@ -4059,12 +4072,40 @@ def _derived_community_names(
                 placed += 1
                 d = f.rsplit("/", 1)[0] if "/" in f else ""
                 dirs[d] = dirs.get(d, 0) + 1
+        if hub.get("kind") == "file":
+            held = sum(1 for n in group
+                       if str(n.get("source_file") or "") == str(hub.get("source_file") or ""))
+            if held <= _DIR_NAME_SHARE * placed:
+                hub = min((n for n in group if n.get("kind") != "file"
+                           and n.get("type") not in ("external", "resource")),
+                          key=rank, default=hub)
+        name = str(hub.get("label") or "").strip().lstrip(".")
+        if name.endswith("()"):
+            name = name[:-2]
+        name = name or str(_node_id(hub))
         if dirs:
             top, count = min(dirs.items(), key=lambda kv: (-kv[1], kv[0]))
             if top and len(group) > 1 and count > _DIR_NAME_SHARE * placed:
                 name = f"{top}: {name}"
         names[cid] = name
-    return names
+        hubs[cid] = hub
+    shared = Counter(names[cid] for cid in hubs)
+    by_file = set()
+    for cid, hub in hubs.items():
+        f = str(hub.get("source_file") or "")
+        if shared[names[cid]] > 1 and f:
+            if hub.get("kind") == "file":
+                names[cid] = f
+            else:
+                names[cid] = f"{names[cid]} ({f.rsplit('/', 1)[-1]})"
+                by_file.add(cid)
+    # in one file as well: the line of each
+    shared = Counter(names[cid] for cid in hubs)
+    for cid in by_file:
+        line = _node_line(hubs[cid])
+        if shared[names[cid]] > 1 and line:
+            names[cid] = f"{names[cid][:-1]}:{line})"
+    return {cid: names.get(cid, f"Community {cid}") for cid in cids}
 
 
 def _naming_degrees(nodes: list[dict], edges: list[dict]) -> dict[str, int]:
@@ -4078,8 +4119,7 @@ def _naming_degrees(nodes: list[dict], edges: list[dict]) -> dict[str, int]:
         if a == b or a not in known or b not in known:
             continue
         rel = _edge_rel(e)
-        if (rel in _COUPLING_RELATIONS or rel in _DOCUMENT_RELATIONS
-                or (rel == "dispatches_to" and e.get("context") == "override")):
+        if rel in _COUPLING_RELATIONS or rel in _DOCUMENT_RELATIONS or _derived_dispatch(e):
             continue
         degree[a] = degree.get(a, 0) + 1
         degree[b] = degree.get(b, 0) + 1
@@ -4760,9 +4800,11 @@ def graphlore_impact(
         direction: "dependents" | "dependencies" | "both".
         hops: How many dependency hops to walk out.
         budget_tokens: Approximate cap on the reply; rows past it are counted.
-        relations: Edges that may be walked: "all", presets "code" / "calls" /
+        relations: Edges that may be walked: presets "code" / "calls" /
             "imports" / "types" / "state" / "http", or relation names
-            ("calls,inherits"); a class's members stay reachable.
+            ("calls,inherits"); a class's members stay reachable. Empty walks
+            all but the imports of the file or class that holds the node
+            (counted in ``holder_importers_skipped``); "all" walks those too.
         scope: Part of the graph to walk: path prefixes / globs, "!pattern",
             "-tests", "-external", "-vendored". Empty leaves nothing out.
         strict: True -> walk only EXTRACTED edges (proof, not leads).
@@ -4818,15 +4860,36 @@ def graphlore_impact(
     state_skip = frozenset() if walk_state else _STATE_RELATIONS | _COUPLING_RELATIONS
     skip = skip | state_skip
     edge_ok = _is_extracted_edge if strict else None
+    # A file that imports the file a function is written in depends on that
+    # file: whether it uses the function is what a call or a reference of the
+    # function says, and those are walked. So the import of what holds the
+    # start (its class, its file) is not followed from below; the count of the
+    # importers left out is reported. Asked for (relations="all", or by
+    # name), it is walked.
+    holders: set[str] = set()
+    if not relations.strip() and direction != "dependencies":
+        climb = [sid]
+        while climb:
+            for up, e in reverse.get(climb.pop(), []):
+                if _rel(e) in _CONTAINMENT_RELATIONS and up != sid and up not in holders:
+                    holders.add(up)
+                    climb.append(up)
+
+    def up_ok(e: dict) -> bool:
+        if edge_ok is not None and not edge_ok(e):
+            return False
+        return not (_rel(e) in _IMPORT_RELATIONS and str(_edge_ends(e)[1]) in holders)
+
+    rev_ok = up_ok if holders else edge_ok
     if direction == "dependents":
-        recs = _hop_records(reverse, sid, hops, rel_filter, seeds, skip, edge_ok)
-        beyond_hops = _beyond_hops(reverse, recs, hops, rel_filter, skip, edge_ok)
+        recs = _hop_records(reverse, sid, hops, rel_filter, seeds, skip, rev_ok)
+        beyond_hops = _beyond_hops(reverse, recs, hops, rel_filter, skip, rev_ok)
     elif direction == "dependencies":
         recs = _hop_records(forward, sid, hops, rel_filter, seeds, skip, edge_ok)
         beyond_hops = _beyond_hops(forward, recs, hops, rel_filter, skip, edge_ok)
     else:
-        recs = dict(_hop_records(reverse, sid, hops, rel_filter, seeds, skip, edge_ok))
-        beyond_hops = _beyond_hops(reverse, recs, hops, rel_filter, skip, edge_ok)
+        recs = dict(_hop_records(reverse, sid, hops, rel_filter, seeds, skip, rev_ok))
+        beyond_hops = _beyond_hops(reverse, recs, hops, rel_filter, skip, rev_ok)
         both = _hop_records(forward, sid, hops, rel_filter, seeds, skip, edge_ok)
         beyond_hops += _beyond_hops(forward, both, hops, rel_filter, skip, edge_ok)
         for nid, r in both.items():
@@ -4867,6 +4930,14 @@ def graphlore_impact(
                     )
         state_skipped = len(touched)
 
+    # The importers of what holds the start that the walk did not list.
+    holder_importers = len({
+        up for h in holders if h in recs and recs[h][0] < hops
+        for up, e in reverse.get(h, [])
+        if _rel(e) in _IMPORT_RELATIONS and up not in recs
+        and (edge_ok is None or edge_ok(e))
+    })
+
     hits: list[tuple[str, int, str, dict]] = []
     for nid, (d, via, edge) in recs.items():
         # edge is None for the start node and for seeded members: scaffolding,
@@ -4880,7 +4951,7 @@ def graphlore_impact(
     if direction != "both":
         chokepoints = _impact_chokepoints(
             reverse if direction == "dependents" else forward, recs, sid, seeds,
-            rel_filter, skip, edge_ok)
+            rel_filter, skip, rev_ok if direction == "dependents" else edge_ok)
     def _in_test(nid: str) -> bool:
         n = byid.get(nid)
         return n is not None and _is_test_node(n)
@@ -4952,6 +5023,7 @@ def graphlore_impact(
         "impacted": impacted,
         "rationale_nodes_skipped": rationale_skipped,
         "state_nodes_skipped": state_skipped,
+        "holder_importers_skipped": holder_importers,
         "shared_state": shared_state,
         "truncated": truncated,
         "dropped": dropped,
@@ -4977,7 +5049,10 @@ def graphlore_impact(
          "shown. " if truncated else "")
         + (f"hops={hops + 1} would add {beyond_hops} node(s). " if beyond_hops else "")
         + (f"shared_state=True follows the {state_skipped} variable(s)/field(s) "
-           "passed by to the code that reads or writes them." if state_skipped else "")
+           "passed by to the code that reads or writes them. " if state_skipped else "")
+        + (f"{holder_importers} file(s) import the file or class that holds "
+           f"{_node_label(start)} without naming it: run graphlore_impact on that holder, "
+           "or pass relations='all', to list them." if holder_importers else "")
     ).strip()
     if hint:
         payload["hint"] = hint
@@ -4989,6 +5064,12 @@ def graphlore_impact(
         rationale_note += (
             f"\n({state_skipped} variable(s)/field(s) read or written along the way not "
             "followed; shared_state=True follows them to the code they couple.)"
+        )
+    if holder_importers:
+        rationale_note += (
+            f"\n({holder_importers} file(s) import the file or class that holds "
+            f"{_node_label(start)} without naming it: not listed, an import of the holder "
+            "says nothing of this node. graphlore_impact on the holder lists them.)"
         )
     if resolved_rows:
         rationale_note += (
@@ -5246,6 +5327,14 @@ def graphlore_tests_for(
     return _fmt(payload, as_json, _with_note("\n".join(lines), view))
 
 
+# what holds a definition, what its file imports and the documents that name
+# it: around a seed these lead to everything else in the file, not to what the
+# seed does
+_LOCATE_WALKED_LAST = _CONTAINMENT_RELATIONS | _IMPORT_RELATIONS | _DOCUMENT_RELATIONS
+# a question that asks for the tests themselves
+_LOCATE_ASKS_TESTS = re.compile(r"\b(tests?|tested|testing|spec|specs|fixture|fixtures)\b", re.I)
+
+
 @_tool(annotations=ToolAnnotations(title="Locate + structural context", read_only_hint=True))
 def graphlore_locate(
     query: str,
@@ -5317,13 +5406,32 @@ def graphlore_locate(
 
     semantic_hits: list[dict[str, Any]] = []
     hit_ids: list[str | None] = []
+    hit_nodes: list[dict | None] = []
     for h in hits:
         fp, sl, el = _loc(h)
         n = _node_for_location(nodes, fp, sl, el)
+        hit_nodes.append(n)
         hit_ids.append(_node_id(n) if n else None)
         semantic_hits.append(
             {"file": fp, "lines": f"{sl}-{el}", "node": _node_label(n) if n else None}
         )
+
+    # A test says a behaviour's name more often than the code that has it
+    # (`test_decode_error_with_request` for "how is the body decoded"): when the
+    # best hit is test code and the question does not ask for a test, the seed
+    # is the best hit in the code itself, and the reply says which it passed.
+    first = 0
+    if hit_nodes[0] is not None and _is_test_node(hit_nodes[0]) \
+            and not _LOCATE_ASKS_TESTS.search(query):
+        first = next((k for k, n in enumerate(hit_nodes) if n is not None
+                      and not _is_test_node(n) and not _is_file_hub_node(n)), 0)
+    if first:
+        hits = [hits[first], *hits[:first], *hits[first + 1:]]
+        hit_ids = [hit_ids[first], *hit_ids[:first], *hit_ids[first + 1:]]
+        ordered_hits = [semantic_hits[first], *semantic_hits[:first],
+                        *semantic_hits[first + 1:]]
+    else:
+        ordered_hits = semantic_hits
 
     fp0, sl0, el0 = _loc(hits[0])
     seed = _node_for_location(nodes, fp0, sl0, el0)
@@ -5344,8 +5452,14 @@ def graphlore_locate(
     adj = _adjacency(edges)
     seed_id = _node_id(seed)
     byid_all = {_node_id(n): n for n in nodes}
+    # The file that holds the seed leads to everything else in it, and to what
+    # the file imports: a budget spent there is one not spent on what the seed
+    # calls and what calls it. Those edges are walked last, tests after the code.
+    tests = _test_node_ids(nodes)
     visited, sub_edges, truncated, tokens = _bfs_subgraph(
         adj, labels, seed_id, hops, budget_tokens, edge_set=_edge_set(edges),
+        order=lambda x: (x[1] in _LOCATE_WALKED_LAST, x[0] in tests,
+                         -len(adj.get(x[0], ())), x[0]),
         edge_flags=_edge_flags(edges),
     )
     dist_cap = max(hops, 4)
@@ -5404,7 +5518,7 @@ def graphlore_locate(
     also_matched: list[dict[str, Any]] = []
     header_hits = 0
     listed = {seed_id}
-    for h, hid, hit in zip(hits[1:], hit_ids[1:], semantic_hits[1:], strict=False):
+    for h, hid, hit in zip(hits[1:], hit_ids[1:], ordered_hits[1:], strict=False):
         fp, sl, el = _loc(h)
         rel_file = _norm_relpath(fp)
         spans = _spans_for_file(rel_file)
@@ -5456,6 +5570,10 @@ def graphlore_locate(
     }
     if seed_qual and seed_qual != _node_label(seed):
         seed_obj["qualname"] = seed_qual  # span-recovered FQN, e.g. Client._send_single_request
+    if first:
+        # its place among semantic_hits, which stay in the search's order
+        seed_obj["hit"] = first + 1
+        seed_obj["test_hits_passed"] = first
     drift = _build_drift()
     seed_obj["file_changed_since_build"] = _file_changed(drift, seed_file) if seed_file else None
     answer_files = [str(seed_file or "")]
@@ -5489,7 +5607,10 @@ def graphlore_locate(
         f"Query: {query!r}",
         f"Seed: {_node_label(seed)}"
         + (f" [{seed_qual}]" if seed_qual and seed_qual != _node_label(seed) else "")
-        + f"  ({seed_file}:{_node_line(seed)})",
+        + f"  ({seed_file}:{_node_line(seed)})"
+        + (f" — hit {first + 1}: "
+           + ("the one above it is" if first == 1 else f"the {first} above it are")
+           + " test code, listed below" if first else ""),
         f"Structure: {len(visited)} nodes, {len(sub_edges)} edges"
         + (f" (TRUNCATED at budget: {len(left_out)} direct neighbor(s) of the seed "
            "not shown; raise budget_tokens"
@@ -7346,7 +7467,9 @@ def graphlore_cycles(
     ``calls``: functions calling each other in a loop, often deliberate.
     ``other``: loops through references, bases or other relations. Each group has
     its ``nodes`` and one concrete ``path``; plain recursion is listed apart in
-    ``self_loops``. Vendored and minified files are left out by default.
+    ``self_loops``, and an override calling the method it overrides is no loop
+    (``overrides_calling_base``). Vendored and minified files are left out by
+    default.
 
     Args:
         max_cycles: Cap on groups returned per kind (largest first).
@@ -7379,6 +7502,7 @@ def graphlore_cycles(
     counts: dict[str, int | None] = {"imports": None, "calls": None, "other": None}
     truncated = False
     implicit = 0
+    calling_up = 0
 
     def _collect(name: str, forward: Any, show: Any, skip: set[frozenset[str]]) -> None:
         nonlocal truncated
@@ -7428,9 +7552,16 @@ def graphlore_cycles(
         # over the dependency edges (imports are judged between modules, above),
         # minus the groups that ARE a call cycle.
         any_forward: dict[str, list[tuple[str, str]]] = {}
+        called = {_edge_ends(e) for e in edges if _rel(e) in _CALL_RELATIONS}
         for e in edges:
             rel = _rel(e)
             src, dst = _edge_ends(e)
+            if _derived_dispatch(e) and (dst, src) in called:
+                # an override calling what it overrides: `super()`, or a wrapper
+                # handing the call to what it wraps. The edge back is derived
+                # from the base, so the pair is no loop of the code's.
+                calling_up += 1
+                continue
             if src != dst and rel not in _CYCLE_IGNORED_RELATIONS \
                     and rel not in _IMPORT_RELATIONS:
                 any_forward.setdefault(src, []).append((dst, rel))
@@ -7457,6 +7588,7 @@ def graphlore_cycles(
         "self_loop_count": len(self_loop_ids),
         "self_loops": self_loop_labels,
         "implicit_package_imports_ignored": implicit,
+        "overrides_calling_base": calling_up,
         "truncated": truncated,
         "scope": view.payload(),
     }
@@ -7525,6 +7657,11 @@ def graphlore_cycles(
             f"({implicit} import(s) of a module's own package __init__ ignored for "
             "import cycles.)"
         )
+    if calling_up:
+        lines.append(
+            f"({calling_up} override(s) call the method they override, by super() or by "
+            "handing the call to what they wrap: not counted as loops.)"
+        )
     if self_loop_ids:
         head = self_loop_labels[:20]
         more = f" (+{len(self_loop_ids) - len(head)} more)" if len(self_loop_ids) > 20 else ""
@@ -7534,7 +7671,8 @@ def graphlore_cycles(
         )
     if not total and not self_loop_ids and kind == "all":
         lines = ["No dependency cycles found (the directed graph is acyclic): "
-                 "no import cycles between modules, no call cycles, no others."]
+                 "no import cycles between modules, no call cycles, no others."] + [
+                     ln for ln in lines if ln.startswith("(") and "override(s)" in ln]
     return _fmt(payload, as_json, _with_note("\n".join(lines), view))
 
 
@@ -8236,6 +8374,7 @@ def _package_uses(view: ScopeView, nodes: list[dict]) -> _PackageUses:
     files = sorted({_norm_relpath(_node_file(n)) for n in view.nodes} - {""})
     first_party = _FirstParty(sorted({_norm_relpath(_node_file(n)) for n in nodes} - {""}))
     uses = _PackageUses(files, {}, {}, {}, {}, set(), {})
+    _warm_api_uses(files)
     for f in files:
         packages, symbols, paths = _api_uses_for_file(f)
         for pkg in packages:
@@ -8262,7 +8401,8 @@ def graphlore_package_apis(
     with ``qualified_paths`` (``numpy.linalg.norm``) for a version-diff check.
     Use it before a dependency upgrade: a breaking change matters only if it
     touches a symbol listed here. First-party packages are left out
-    (``first_party_skipped``). A lower bound: dynamic imports, getattr and
+    (``first_party_skipped``); what the language ships with comes last
+    (``stdlib``). A lower bound: dynamic imports, getattr and
     ``import *`` are invisible; files in a language with no reader are counted in
     ``not_read``. Python is read with ast; the native engine reads every other
     supported language from the same facts as its code graph. With a SCIP index,
@@ -8408,7 +8548,12 @@ def graphlore_package_apis(
             knobs[knob] = max(floors[knob], knobs[knob] // 2)
         return with_precise(payload, text)
 
-    ranked = uses.ranked()
+    # What a language ships with is upgraded with its toolchain, not with a
+    # manifest: those packages come after the ones a dependency upgrade is
+    # about, each row saying which it is (in a Python project the eight most
+    # used packages were `typing`, `os`, `re` and five more of their kind).
+    stdlib = {p for p in pkg_files if _stdlib_package(p, pkg_files[p])}
+    ranked = sorted(uses.ranked(), key=lambda p: p in stdlib)
     shown = ranked[:max(0, limit)]
     not_read = _not_read(files, _API_EXTS)
     # A package used all over a repository (zod's own name in its workspace:
@@ -8435,6 +8580,8 @@ def graphlore_package_apis(
                 "symbols": sorted(syms[:names]),
                 "qualified_paths": sorted(qual[:paths]),
             }
+            if p in stdlib:
+                row["stdlib"] = True
             if len(syms) > names or len(qual) > paths:
                 cut += 1
                 row["symbols_left_out"] = max(0, len(syms) - names)
@@ -8445,6 +8592,7 @@ def graphlore_package_apis(
             "packages": rows,
             "first_party_skipped": sorted(skipped),
             "total": len(ranked),
+            "stdlib_packages": len(stdlib),
             "truncated": len(ranked) > len(shown) or bool(cut),
             "note": _API_SURFACE_NOTE,
             "scope": view.payload(),
@@ -8487,7 +8635,9 @@ def graphlore_package_apis(
     lines = [
         f"External API surface across {len(files)} graph file(s) ({_API_SURFACE_NOTE}):"
     ]
-    for p in shown:
+    for at, p in enumerate(shown):
+        if p in stdlib and (at == 0 or shown[at - 1] not in stdlib):
+            lines.append("standard library (what the language ships with):")
         syms = sorted(pkg_syms.get(p, ()))
         if syms:
             head = ", ".join(syms[:8]) + (f" (+{len(syms) - 8} more)" if len(syms) > 8 else "")
@@ -8498,7 +8648,10 @@ def graphlore_package_apis(
                 "(surface unknown)"
             )
     if len(ranked) > len(shown):
-        lines.append(f"  … +{len(ranked) - len(shown)} more package(s); raise `limit`.")
+        left = sum(1 for p in ranked[len(shown):] if p in stdlib)
+        lines.append(f"  … +{len(ranked) - len(shown)} more package(s)"
+                     + (f", {left} of them the standard library's" if left else "")
+                     + "; raise `limit`.")
     if payload.get("packages_cut"):
         lines.append(f"  … the symbol and path lists of {payload['packages_cut']} package(s) "
                      "are cut to fit the reply: pass package= for one, or narrow with "

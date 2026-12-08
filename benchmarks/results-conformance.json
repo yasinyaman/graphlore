@@ -1,6 +1,6 @@
 {
- "passed": 3180,
- "total": 3589,
+ "passed": 3182,
+ "total": 3591,
  "cases": [
   {
    "id": "python/module-function",
@@ -4150,6 +4150,18 @@
   },
   {
    "id": "python/attribute-declared-with-a-value",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/annotated-local-where-the-value-says-nothing",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/protocol-is-satisfied-by-shape",
    "ok": true,
    "missing": [],
    "unwanted": []

@@ -109,3 +109,36 @@ fn a_go_vendor_directory_is_left_out_unless_asked() {
     assert!(report.vendored_skipped.is_empty());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn tracked_files_under_a_hidden_path_are_named_not_read() {
+    let dir = std::env::temp_dir().join(format!("graphlore-hidden-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join(".github")).unwrap();
+    std::fs::create_dir_all(dir.join(".tools")).unwrap();
+    std::fs::create_dir_all(dir.join("scripts")).unwrap();
+    std::fs::write(dir.join("a.py"), "def a():\n    return 1\n").unwrap();
+    std::fs::write(dir.join(".github/pull_request_template.md"), "# Checklist\n").unwrap();
+    std::fs::write(dir.join(".github/ci.yml"), "on: push\n").unwrap();
+    std::fs::write(dir.join(".tools/gen.py"), "def gen():\n    return 1\n").unwrap();
+    std::fs::write(dir.join("scripts/run.sh"), "echo hi\n").unwrap();
+    if !(git(&dir, &["init", "-q"])
+        && git(&dir, &["add", "-A"])
+        && git(&dir, &["commit", "-q", "-m", "x"]))
+    {
+        return; // no git on this machine: what is tracked is unknown
+    }
+    let (g, report) = build_graph(&BuildOptions::new(&dir)).unwrap();
+    // not read, as before
+    assert!(g["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|n| !n["source_file"].as_str().unwrap_or("").starts_with('.')));
+    // a document and a source file; a workflow's YAML is configuration
+    assert_eq!(report.hidden_skipped, [".github/pull_request_template.md", ".tools/gen.py"]);
+    assert_eq!(report.hidden_skipped_count, 2);
+    // a shell script is a language with no module
+    assert_eq!(report.not_read.get(".sh"), Some(&1));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

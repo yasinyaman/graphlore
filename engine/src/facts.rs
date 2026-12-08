@@ -561,6 +561,12 @@ pub struct Local {
     /// Written as the variable's type (parameter, field, `Foo x`), not
     /// guessed from what it is assigned.
     pub declared: bool,
+    /// Python: the type an annotated assignment writes beside a value the
+    /// walk types (`x: Kind = pick()`): `path` is the value, which is what
+    /// the name is narrowed to, and this what the name is where the value
+    /// says nothing.
+    #[serde(default)]
+    pub annotated: Option<Vec<String>>,
     /// A field of a type (`this.x` / `self.x`), not a local variable.
     pub field: bool,
     /// From a plain assignment where assigning declares nothing (`service =

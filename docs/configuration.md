@@ -249,7 +249,7 @@ on disk again, `code_only` skips the document headings, and every build writes
 
 How far its name resolution goes is written down rule by rule:
 [resolution-rules.md](resolution-rules.md) lists each language's rules with
-whether the engine follows them (3,166 of 3,575 cases hold),
+whether the engine follows them (3,182 of 3,591 cases hold),
 [open-cases.md](open-cases.md) the ones that do not, and
 [native-engine.md](native-engine.md) what it extracts, how its edges are
 checked against the compilers, and the roadmap.

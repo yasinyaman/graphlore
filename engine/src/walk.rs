@@ -14,7 +14,7 @@ use crate::lang::{self, Lang};
 /// silently dropped.
 const KNOWN_UNREAD: &[&str] = &[
     "m", "mm", "lua", "zig", "ex", "exs", "dart", "erl", "hs", "ml", "clj", "pl", "r", "jl", "vue",
-    "svelte",
+    "svelte", "sh", "bash", "zsh", "fish", "ps1", "sql", "groovy", "elm", "nim", "sol",
 ];
 /// Directory names never walked into, whatever the ignore files say.
 const SKIP_DIRS: &[&str] = &["node_modules", "__pycache__", ".git", ".hg", ".svn"];
@@ -71,6 +71,9 @@ pub struct WalkResult {
     /// Go `vendor/` directories left out (`go_vendor_dir`), root-relative,
     /// with the number of source files in each.
     pub vendored_skipped: Vec<(String, usize)>,
+    /// The source files and documents git tracks under a hidden path
+    /// (`.github/pull_request_template.md`): not read, and said so.
+    pub hidden: Vec<String>,
 }
 
 /// A Go module's `vendor/` directory, written by `go mod vendor`: copies of
@@ -116,6 +119,8 @@ fn tracked_but_ignored(
     repo: &str,
     out_dir: &str,
     seen: &std::collections::HashSet<String>,
+    documents: bool,
+    hidden: &mut Vec<String>,
 ) -> Vec<String> {
     let at = if repo.is_empty() { root.to_path_buf() } else { root.join(repo) };
     let listed = std::process::Command::new("git")
@@ -158,11 +163,19 @@ fn tracked_but_ignored(
         }
         let parts: Vec<&str> = rel.split('/').collect();
         let dirs = &parts[..parts.len() - 1];
-        if parts.iter().any(|p| p.starts_with('.'))
-            || dirs
-                .iter()
-                .any(|d| *d == out_dir || *d == crate::LEGACY_OUT_DIR_NAME || SKIP_DIRS.contains(d))
-        {
+        let never =
+            |d: &&str| *d == out_dir || *d == crate::LEGACY_OUT_DIR_NAME || SKIP_DIRS.contains(d);
+        if parts.iter().any(|p| p.starts_with('.')) {
+            // (said in the report: a tracked source file or document the
+            // build does not read is not left out in silence)
+            if !dirs.iter().any(never)
+                && (lang::detect(rel, None).is_some() || (documents && docs::detect(rel).is_some()))
+            {
+                hidden.push(rel.to_string());
+            }
+            continue;
+        }
+        if dirs.iter().any(never) {
             continue;
         }
         if ignores.iter().any(|g| {
@@ -400,7 +413,9 @@ pub fn discover(
     let mut repos = vec![String::new()];
     repos.extend(result.repos.iter().cloned());
     for repo in &repos {
-        for rel in tracked_but_ignored(root, repo, out_dir_name, &seen) {
+        let more =
+            tracked_but_ignored(root, repo, out_dir_name, &seen, documents, &mut result.hidden);
+        for rel in more {
             if skipped_rel.iter().any(|d| rel.starts_with(d.as_str())) {
                 continue;
             }
@@ -449,6 +464,7 @@ pub fn discover(
     result.files.sort_by(|a, b| a.rel.cmp(&b.rel));
     result.manifests.sort();
     result.too_large.sort();
+    result.hidden.sort();
     result
 }
 

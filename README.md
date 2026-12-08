@@ -221,9 +221,9 @@ What is measured, on real code and with graphlore's own engine:
 - **Every tool on 45 repositories in 14 languages**
   ([the audit](https://github.com/yasinyaman/graphlore/blob/master/docs/benchmark-polyglot.md)):
   what works in each language, what does not, and what is still open.
-- **The engine's name resolution against each language's own rules**: 3,575
+- **The engine's name resolution against each language's own rules**: 3,591
   small projects, one per rule of scoping, imports, member lookup and
-  overloads, read out of each language's specification and compiler; 3,166
+  overloads, read out of each language's specification and compiler; 3,182
   hold
   ([the checklist](https://github.com/yasinyaman/graphlore/blob/master/docs/resolution-rules.md)),
   and the 409 open ones are listed with what each needs

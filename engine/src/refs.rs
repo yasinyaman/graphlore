@@ -4211,6 +4211,7 @@ fn bind_closure_params(closures: &[ClosureScope], refs: &mut [RefFact], locals: 
         }
         for (name, path, declared) in params {
             locals.push(Local {
+                annotated: None,
                 cpp_type: None,
                 name: format!("{name}@{start}"),
                 path: path.clone(),
@@ -7876,6 +7877,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             written
                         };
                         locals.push(Local {
+                            annotated: None,
                             cpp_type: None,
                             name,
                             path,
@@ -7947,6 +7949,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             {
                                 for name in ecma_pattern_names(c, src) {
                                     locals.push(Local {
+                                        annotated: None,
                                         cpp_type: None,
                                         name,
                                         path: Vec::new(),
@@ -7987,6 +7990,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                     });
                                 if name != "self" && name != "cls" && !replaced {
                                     locals.push(Local {
+                                        annotated: None,
                                         cpp_type: None,
                                         name,
                                         path: Vec::new(),
@@ -8033,6 +8037,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                     .map(|x| text(x, src));
                                 if let Some(name) = name {
                                     locals.push(Local {
+                                        annotated: None,
                                         cpp_type: None,
                                         name,
                                         path: Vec::new(),
@@ -8087,6 +8092,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                 java_primitive_type(c, src).or_else(|| java_primitive_array(c, src))
                             });
                         locals.push(Local {
+                            annotated: None,
                             cpp_type: None,
                             sealed: own.is_some_and(|c| written_sealed(c, src)),
                             keyed: own.is_some_and(|c| written_keyed(c, src)),
@@ -8155,6 +8161,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             for (name, path, declared, _) in found {
                                 let own = declared.then(|| param_node(x, &name, src)).flatten();
                                 locals.push(Local {
+                                    annotated: None,
                                     cpp_type: None,
                                     sealed: own.is_some_and(|c| written_sealed(c, src)),
                                     keyed: own.is_some_and(|c| written_keyed(c, src)),
@@ -8963,6 +8970,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             // `for (x in xs)`, `for x in xs`, `for _, x := range xs`
             for (name, of) in loop_variable(n, src, &anc) {
                 locals.push(Local {
+                    annotated: None,
                     cpp_type: None,
                     name,
                     path: of,
@@ -9080,6 +9088,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             Vec::new()
                         };
                         locals.push(Local {
+                            annotated: None,
                             cpp_type: None,
                             name: name.clone(),
                             path: std::mem::take(&mut path),
@@ -9109,6 +9118,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             // `for (Pet pet : pets)`, `o is Pet p`, `if let Some(p) = e`
             for (name, path, declared, range) in bound_by_pattern(n, src, &anc) {
                 locals.push(Local {
+                    annotated: None,
                     cpp_type: None,
                     name,
                     path,
@@ -9175,6 +9185,12 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     }
                 }
                 locals.push(Local {
+                    annotated: (facts.lang == Some(crate::lang::Lang::Python)
+                        && !declared
+                        && !field
+                        && n.kind_str() == "assignment")
+                        .then(|| n.by_field("type").and_then(|t| first_type(t, src)))
+                        .flatten(),
                     cpp_type: if matches!(
                         facts.lang,
                         Some(crate::lang::Lang::C | crate::lang::Lang::Cpp)
@@ -9812,6 +9828,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 if let Some(path) = first_type(ty, src) {
                     push(&mut refs, ty, RefKind::Type, path.clone(), "variable_type", None);
                     locals.push(Local {
+                        annotated: None,
                         cpp_type: None,
                         name: text(name, src),
                         path,
@@ -10731,6 +10748,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     }
                 }
                 locals.push(Local {
+                    annotated: None,
                     cpp_type: None,
                     name,
                     path: ty,

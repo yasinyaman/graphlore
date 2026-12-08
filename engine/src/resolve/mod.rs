@@ -5397,6 +5397,14 @@ impl<'a> Project<'a> {
             .or_else(|| self.accessed(f, x, l))
             .or_else(|| self.ts_instance_property(f, x, &l.path));
         let Some(t) = t else {
+            // (Python `x: Kind = raw()`: where the value says nothing, the
+            // name is what it is declared, and no guess is made beside it)
+            if let Some(written) = &l.annotated {
+                return self
+                    .type_of_path(f, Some(x), written, true)
+                    .filter(|t| self.is_type_like(*t))
+                    .map(|t| (t, Confidence::Extracted));
+            }
             // a value the walk cannot type, unless it is of a
             // library's type: the same
             let external = l.declared
@@ -16599,6 +16607,125 @@ impl<'a> Project<'a> {
         !contested || self.same_parameters(m, base)
     }
 
+    /// Python: `(a Protocol's method, the method a class of the Protocol's
+    /// shape has for it)`. A class need not name a `typing.Protocol` to be
+    /// one (PEP 544): it is one when it has every member the Protocol
+    /// declares, and a call through the Protocol reaches its method. The
+    /// evidence asked for is the whole shape: every member by name, and each
+    /// method with the Protocol's parameters, by name and in order (what is
+    /// written after them has a default or takes the rest). A class that
+    /// names the Protocol as a base is `dispatch_pairs`'; another Protocol
+    /// declares, it does not implement.
+    fn protocol_pairs(&self) -> Vec<(DefRef, DefRef)> {
+        const DEPTH: usize = 6;
+        // (`Protocol`, `typing.Protocol`, and with its type parameters,
+        // `Protocol[T]`, which the reader gives an index segment)
+        let is_protocol = |c: DefRef| {
+            let outer = self.def(c).parent;
+            self.files.decl(c.0).decl_refs().any(|r| {
+                let path = match r.path.split_last() {
+                    Some((last, rest)) if last.starts_with('[') => rest,
+                    _ => &r.path[..],
+                };
+                r.from_def == Some(c.1)
+                    && r.kind == RefKind::Inherits
+                    && path.last().is_some_and(|n| n == "Protocol")
+                    && !matches!(
+                        self.resolve_path(c.0, outer, path, true),
+                        Some((Target::Def(_), _))
+                    )
+            })
+        };
+        let mut out: Vec<(DefRef, DefRef)> = Vec::new();
+        for (f, facts) in self.files.iter().enumerate() {
+            if self.family[f] != Some(Family::Python) {
+                continue;
+            }
+            for (ci, c) in facts.defs.iter().enumerate() {
+                let p = (f, ci);
+                if !c.kind.is_class_like() || !is_protocol(p) {
+                    continue;
+                }
+                let mut members: Vec<DefRef> = self.children[f]
+                    .get(&ci)
+                    .into_iter()
+                    .flat_map(|m| m.values().flatten().map(|&d| (f, d)))
+                    .filter(|&m| {
+                        let d = self.def(m);
+                        (d.kind.is_callable() || d.kind.is_state())
+                            && !matches!(d.name.as_str(), "__init__" | "__new__")
+                    })
+                    .collect();
+                members.sort_unstable();
+                members.dedup();
+                let methods: Vec<DefRef> =
+                    members.iter().copied().filter(|&m| self.def(m).kind.is_callable()).collect();
+                let Some(&first) = methods.first() else { continue };
+                let mut owners: Vec<DefRef> = self
+                    .by_name
+                    .get(&self.def(first).name)
+                    .into_iter()
+                    .flatten()
+                    .filter(|k| self.family[k.0] == Some(Family::Python))
+                    .filter_map(|k| self.def(*k).parent.map(|x| (k.0, x)))
+                    .filter(|&o| o != p && self.def(o).kind.is_class_like())
+                    .collect();
+                owners.sort_unstable();
+                owners.dedup();
+                for owner in owners {
+                    if is_protocol(owner) || self.derives_from(owner, p, DEPTH) {
+                        continue;
+                    }
+                    let shape: Option<Vec<(DefRef, DefRef)>> = members
+                        .iter()
+                        .map(|&m| {
+                            let d = self.def(m);
+                            let found = self
+                                .class_member(owner, &d.name, DEPTH)
+                                .filter(|x| self.family[x.0] == Some(Family::Python));
+                            if d.kind.is_callable() {
+                                found
+                                    .filter(|&x| {
+                                        self.def(x).kind.is_callable()
+                                            && self.takes_the_parameters_of(x, m)
+                                    })
+                                    .map(|x| (m, x))
+                            } else {
+                                // an attribute: a member of the name, or a
+                                // field the class's methods assign
+                                (found.is_some() || self.field_of(owner, &d.name).is_some())
+                                    .then_some((m, m))
+                            }
+                        })
+                        .collect();
+                    for (m, x) in shape.into_iter().flatten() {
+                        if m != x {
+                            out.push((m, x));
+                        }
+                    }
+                }
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// Whether class `c` has `base` among its bases, `depth` levels up.
+    fn derives_from(&self, c: DefRef, base: DefRef, depth: usize) -> bool {
+        depth > 0
+            && self.bases(c).into_iter().any(|b| b == base || self.derives_from(b, base, depth - 1))
+    }
+
+    /// Whether `m` is written with the parameters of `of`, by name and in
+    /// order, and what it writes after them need not be given.
+    fn takes_the_parameters_of(&self, m: DefRef, of: DefRef) -> bool {
+        let (x, y) = (&self.def(m).plist, &self.def(of).plist);
+        x.len() >= y.len()
+            && x.iter().zip(y).all(|(p, q)| p.name == q.name)
+            && x[y.len()..].iter().all(|p| p.optional || p.variadic)
+    }
+
     /// `(base method, the method written for it)`: a type's method of the
     /// name of a method its base, interface, trait or mixin declares. A call
     /// of the base's method is a call of whichever of these the object has,
@@ -18923,6 +19050,23 @@ pub fn resolve(
                     file: m.0,
                     line: p.def(m).def_line,
                     context: "override",
+                    runs: None,
+                });
+            }
+        }
+        // Python: a class of a Protocol's shape is what a call through the
+        // Protocol reaches, though it names no base (PEP 544)
+        for (base, m) in p.protocol_pairs() {
+            let (Some(from), Some(to)) = (p.node_id(base), p.node_id(m)) else { continue };
+            if from != to {
+                edges.push(EdgeOut {
+                    source: from.to_string(),
+                    target: to.to_string(),
+                    relation: "dispatches_to",
+                    confidence: Confidence::Inferred,
+                    file: m.0,
+                    line: p.def(m).def_line,
+                    context: "protocol",
                     runs: None,
                 });
             }
