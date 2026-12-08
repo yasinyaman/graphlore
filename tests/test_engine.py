@@ -101,6 +101,59 @@ def test_native_build_records_the_commit_freshness_reads(native):
     assert "svc_store_save" in ids and "svc_store_kind" not in ids
 
 
+def test_an_update_that_changes_nothing_keeps_the_page_s_analysis(native, monkeypatch):
+    """graph.html's analysis is worked out again after an update only when it read
+    a file: one that parsed and removed none has the previous build's, with
+    its freshness asked again."""
+    server._VIZ_ANALYSIS.clear()
+    server._VIZ_BUILT.clear()
+    ran: list[str] = []
+    real = server._viz_cycles
+    monkeypatch.setattr(server, "_VIZ_SECTIONS", [
+        ("cycles", lambda ctx: (ran.append("cycles"), real(ctx))),
+        ("freshness", lambda ctx: (ran.append("freshness"), server._viz_freshness(ctx)))])
+    server.graphlore_build(".")
+    assert ran == ["cycles", "freshness"]
+    page = native / "graphlore-out" / "graph.html"
+    first = page.read_text(encoding="utf-8")
+    ran.clear()
+    asked = []
+    monkeypatch.setattr(server, "_viz_freshness",
+                        lambda ctx: (asked.append(1), ctx.out.update(freshness={"as_of": 1})))
+    out = server.graphlore_build(".", update=True)
+    assert "graph.html written" in out
+    assert ran == [] and asked == [1]       # (the freshness of the moment, asked again)
+    second = page.read_text(encoding="utf-8")
+    assert second != first and '"as_of":1' in second
+    assert '"cycles":' in second
+    # a file read again: the analysis is worked out again
+    (native / "svc" / "store.py").write_text(
+        "def load(item_id: int):\n    return None\n\n\ndef save():\n    pass\n",
+        encoding="utf-8")
+    server.graphlore_build(".", update=True)
+    assert ran == ["cycles", "freshness"]
+
+
+def test_graph_html_is_written_unless_asked_not_to(native, monkeypatch):
+    """viz=False builds without graph.html, GRAPHLORE_VIZ=0 for every build; the
+    reply says so, and that the page there is an earlier build's."""
+    page = native / "graphlore-out" / "graph.html"
+    out = server.graphlore_build(".", viz=False)
+    assert "graph.html not written (viz=False)." in out and not page.exists()
+    assert (native / "graphlore-out" / "graph.json").is_file()
+    server.graphlore_build(".")
+    before = page.stat().st_mtime_ns
+    monkeypatch.setenv("GRAPHLORE_VIZ", "0")
+    out = server.graphlore_build(".", update=True)
+    assert "graph.html not written (GRAPHLORE_VIZ=0). The graph.html there shows an " \
+        "earlier build." in out
+    out = server.graphlore_build(".", cluster_only=True)
+    assert "graph.html not written (GRAPHLORE_VIZ=0)" in out
+    assert page.stat().st_mtime_ns == before
+    monkeypatch.setenv("GRAPHLORE_VIZ", "1")
+    assert "graph.html written" in server.graphlore_build(".", update=True)
+
+
 def test_native_code_only_skips_documents(native):
     server.graphlore_build(".", code_only=True)
     graph = _graph(native)

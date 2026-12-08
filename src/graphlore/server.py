@@ -2115,6 +2115,7 @@ def graphlore_build(
     cluster_only: bool = False,
     code_only: bool = False,
     verbose: bool = False,
+    viz: bool = True,
 ) -> str:
     """Build or update the knowledge graph of a folder (writes graphlore-out/).
 
@@ -2122,7 +2123,7 @@ def graphlore_build(
     active project leaves it where this server does not look, and the reply names
     the graphlore_project call that switches to it. graphlore's native engine
     builds it (14 languages, all local, no LLM key), and writes a graph.html view
-    beside graph.json. The reply is the build's counts and what was left out.
+    beside graph.json unless asked not to. The reply is the build's counts and what was left out.
     Use for: a missing or stale graph. Not for: a question about the code (the
     other tools read the graph built here).
 
@@ -2132,6 +2133,7 @@ def graphlore_build(
         cluster_only: True -> detect communities again, without re-reading files.
         code_only: True -> code only: Markdown / reStructuredText headings are not read.
         verbose: True -> every language, file and phase in the reply, not a summary.
+        viz: False -> no graph.html (GRAPHLORE_VIZ=0 turns it off for every build).
     """
     err = _path_escapes_project(path)
     if err:
@@ -2140,8 +2142,9 @@ def graphlore_build(
     if refusal:
         return _err(refusal, False, code="engine")
     if cluster_only:
-        return _cluster_native(path, note="")
-    return _build_native(path, code_only=code_only, verbose=verbose, note="", update=update)
+        return _cluster_native(path, note="", viz_page=viz)
+    return _build_native(path, code_only=code_only, verbose=verbose, note="", update=update,
+                         viz_page=viz)
 
 
 def _build_target(path: str) -> Path:
@@ -2182,9 +2185,20 @@ def _build_notes(path: str) -> list[str]:
     return notes
 
 
-def _write_viz(gp: Path) -> str:
+def _viz_not_written(gp: Path, by_setting: bool) -> str:
+    """The note of a build that writes no graph.html: why, and whether the page
+    there is an earlier build's."""
+    why = "GRAPHLORE_VIZ=0" if by_setting else "viz=False"
+    note = f"graph.html not written ({why})."
+    if viz.is_ours(gp.with_name("graph.html")):
+        note += " The graph.html there shows an earlier build."
+    return note
+
+
+def _write_viz(gp: Path, built: bool | None = None) -> str:
     """Write graphlore's graph.html beside the graph.json at ``gp``; the note the
-    reply carries."""
+    reply carries. ``built``: after a build, True when it was an update that
+    parsed and removed no file (its analysis may be the previous build's)."""
     try:
         graph = json.loads(gp.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
@@ -2192,7 +2206,7 @@ def _write_viz(gp: Path) -> str:
     if not isinstance(graph, dict):
         return "graph.html not written: graph.json is not a graph."
     nodes, _ = _nodes_edges(graph)
-    analysis, note = (None, "") if len(nodes) > viz.MAX_NODES else _viz_analysis(gp)
+    analysis, note = (None, "") if len(nodes) > viz.MAX_NODES else _viz_analysis(gp, built)
     written = viz.write(graph, gp.with_name("graph.html"),
                         f"{gp.parent.parent.name} — graphlore", _read_labels(gp.parent),
                         analysis, _viz_source(gp.parent.parent, graph))
@@ -2231,6 +2245,9 @@ def _viz_source(project: Path, graph: dict) -> dict[str, str] | None:
 # The findings graph.html shows, worked out once per graph.json (path, mtime):
 # graphlore_set_labels rewrites the page without changing the graph.
 _VIZ_ANALYSIS: dict[str, tuple[float, dict[str, Any]]] = {}
+# The analysis the last build of each graph.json had, with what it was worked
+# out from (`_viz_inputs`): an update that changed nothing has the same.
+_VIZ_BUILT: dict[str, tuple[tuple[Any, ...], dict[str, Any]]] = {}
 # Rows of one kind of finding the page lists, in the tool's own order; of a
 # ranking; of routes; and the files listed of one package.
 VIZ_ROWS = 200
@@ -2675,11 +2692,28 @@ _VIZ_SECTIONS: list[tuple[str, Callable[[_VizCtx], None]]] = [
 _VIZ_TIMINGS: dict[str, float] = {}
 
 
-def _viz_analysis(gp: Path) -> tuple[dict[str, Any] | None, str]:
+def _viz_inputs(gp: Path) -> tuple[Any, ...]:
+    """What the page's analysis is worked out from beyond the source files: the
+    graph's bytes, the history's HEAD (each repository's in a workspace) and
+    the project's SCIP files."""
+    from . import scip
+
+    digest = hashlib.sha256(gp.read_bytes()).hexdigest()
+    index = tuple((str(f), f.stat().st_size, f.stat().st_mtime_ns)
+                  for f in scip.index_files(config.PROJECT_DIR))
+    return digest, history().head, index
+
+
+def _viz_analysis(gp: Path, built: bool | None = None) -> tuple[dict[str, Any] | None, str]:
     """What graphlore's tools find in the graph at ``gp``, for graph.html: the
     tools' own answers, with each node they name given as its position in
     graph.json. Only for the active project's graph, which is the one the
-    tools read; the note says why when there is none."""
+    tools read; the note says why when there is none.
+
+    ``built``: called after a build (True: an update that parsed and removed
+    no file). Such an update has the analysis of the build before it when the
+    graph's bytes, HEAD and SCIP files are the same too, with its freshness
+    asked again: the sources are the ones that analysis read."""
     try:
         same = gp.resolve() == _graph_path().resolve()
         mtime = gp.stat().st_mtime
@@ -2696,6 +2730,21 @@ def _viz_analysis(gp: Path) -> tuple[dict[str, Any] | None, str]:
         return None, ""
     nodes, edges = _nodes_edges(graph)
     ctx = _VizCtx(nodes, edges)
+    inputs: tuple[Any, ...] | None = None
+    if built is not None:
+        try:
+            inputs = _viz_inputs(gp)
+        except OSError:
+            inputs = None
+    before = _VIZ_BUILT.get(str(gp))
+    if built and inputs is not None and before is not None and before[0] == inputs:
+        # (what is of the moment the page is written is asked again)
+        ctx.out = {**before[1], "notes": [
+            n for n in before[1].get("notes", []) if not n.startswith("graphlore_freshness:")]}
+        ctx.out.pop("freshness", None)
+        _viz_freshness(ctx)
+        _VIZ_ANALYSIS[str(gp)] = (mtime, ctx.out)
+        return ctx.out, _viz_note(ctx.out)
     _VIZ_TIMINGS.clear()
     for name, section in _VIZ_SECTIONS:
         started = time.monotonic()
@@ -2708,6 +2757,8 @@ def _viz_analysis(gp: Path) -> tuple[dict[str, Any] | None, str]:
     if not out["skipped"]:
         del out["skipped"]
     _VIZ_ANALYSIS[str(gp)] = (mtime, out)
+    if inputs is not None:
+        _VIZ_BUILT[str(gp)] = (inputs, out)
     return out, _viz_note(out)
 
 
@@ -2746,8 +2797,13 @@ def _build_native(
         report["ids_suffixed"] = report.pop("id_collisions")
     notes = _build_notes(path)
     written = target / config.OUT_DIR_NAME / "graph.json"
-    if viz_page and written.is_file():
-        notes.append(_write_viz(written))
+    if written.is_file() and not (viz_page and config.viz_page()):
+        notes.append(_viz_not_written(written, viz_page))
+    elif written.is_file():
+        inc = report.get("incremental")
+        unchanged = (update and isinstance(inc, dict) and inc.get("parsed") == 0
+                     and inc.get("removed") == 0)
+        notes.append(_write_viz(written, built=unchanged))
     if code_only:
         notes.append("code_only=True: Markdown / reStructuredText headings were not read.")
     if note:
@@ -2770,8 +2826,10 @@ def _cluster_native(path: str, *, note: str, viz_page: bool = True) -> str:
         return _err(report, False)
     _keep_build_state(gp.parent)
     text = "native engine: " + engine.render_communities(report)
-    if viz_page:
+    if viz_page and config.viz_page():
         text += "\n\n" + _write_viz(gp)
+    else:
+        text += "\n\n" + _viz_not_written(gp, viz_page)
     if note:
         text += "\n\n" + note
     return _fmt({"output": text, "engine": "native", "communities": report}, False, text)
@@ -3693,29 +3751,32 @@ def graphlore_surprises(limit: int = 10, as_json: bool = False, scope: str = "")
     has_state = any(_rel(e) in _STATE_RELATIONS for e in all_edges)
     call_edges = _resolved(all_nodes, all_edges).edges if has_state else all_edges
     shared = _shared_state(shared_view.nodes, shared_view.edges, labels,
-                           call_edges=call_edges, coupled=coupled)
-    shared_rows = shared[:max(0, limit)]
+                           call_edges=call_edges, coupled=coupled, named=max(0, limit))
     co_change = _hidden_co_change(all_nodes, all_edges, view, hist) if hist.usable else []
     co_rows = co_change[:max(0, limit)]
 
     def capped(r: dict[str, Any]) -> dict[str, Any]:
         """A row with its writers and readers cut to _STATE_NAMES_LISTED (a
-        variable everything reads would fill a reply on its own); the totals
-        say how many there are."""
+        variable everything reads would fill a reply on its own) and named;
+        the totals say how many there are."""
         out = dict(r)
         for key in ("writers", "readers"):
-            names = r.get(key) or []
-            if len(names) > _STATE_NAMES_LISTED:
-                out[key] = names[:_STATE_NAMES_LISTED]
-                out[f"{key}_total"] = len(names)
+            ids = r.get(key) or []
+            out[key] = [labels.get(i, i) for i in ids[:_STATE_NAMES_LISTED]]
+            if len(ids) > _STATE_NAMES_LISTED:
+                out[f"{key}_total"] = len(ids)
         pairs = r.get("pairs") or []
+        out["pairs"] = [{**p, "writer": labels.get(p["writer"], p["writer"]),
+                         "other": labels.get(p["other"], p["other"])}
+                        for p in pairs[:_STATE_PAIRS_LISTED]]
         if len(pairs) > _STATE_PAIRS_LISTED:
-            out["pairs"] = pairs[:_STATE_PAIRS_LISTED]
             out["pairs_left_out"] = r.get("pairs_left_out", 0) + len(pairs) - _STATE_PAIRS_LISTED
         return out
 
+    shared_rows = [capped(r) for r in shared[:max(0, limit)]]
+
     def with_shared(payload: dict[str, Any], text: list[str]) -> None:
-        payload["shared_state"] = [capped(r) for r in shared_rows]
+        payload["shared_state"] = shared_rows
         payload["shared_state_total"] = len(shared)
         if len(shared) > len(shared_rows):
             payload["truncated"] = True
@@ -7240,7 +7301,7 @@ def graphlore_prune(dry_run: bool = True, as_json: bool = False) -> str:
 
     lines.append(f"\ngraph.json rewritten: {gp}")
     if viz.is_ours(gp.with_name("graph.html")):
-        lines.append(_write_viz(gp))
+        lines.append(_write_viz(gp) if config.viz_page() else _viz_not_written(gp, True))
     lines.append("Run graphlore_freshness to confirm the deletions no longer force a rebuild.")
     return _fmt(payload, as_json, "\n".join(lines))
 

@@ -413,6 +413,47 @@ fn c_a_declarator_macro_does_not_swallow_the_functions_after_it() {
 }
 
 #[test]
+fn c_a_macro_word_on_a_prototype_s_line_is_no_call() {
+    // nginx's ngx_regex.c and ngx_json_parse.c: the macro word stands between
+    // the type and the name on one line; the prototypes are declarations,
+    // never calls made at file level, and the type stays the type.
+    let src = "static void ngx_libc_cdecl ngx_regex_free(void *p, void *data);\nstatic ngx_inline ngx_json_state_e ngx_json_after_value(ngx_json_ctx_t *ctx);\nu_char * ngx_cdecl ngx_sprintf(u_char *buf, const char *fmt, ...);\nstatic void ngx_libc_cdecl\nngx_regex_free(void *p, void *data)\n{\n    return;\n}\n";
+    assert_eq!(
+        quals("ngx_regex.c", src),
+        set(&["ngx_regex_free", "ngx_json_after_value", "ngx_sprintf"])
+    );
+    assert_eq!(span("ngx_regex.c", src, "ngx_json_after_value"), (2, 2, 2));
+    let facts = file_facts(src.as_bytes(), "ngx_regex.c");
+    assert!(!facts.parse.has_error);
+    assert!(!facts
+        .refs
+        .iter()
+        .any(|r| r.from_def.is_none() && r.path.last().is_some_and(|n| n.starts_with("ngx_"))));
+    let blanked = graphlore_engine::parse::blank_declarator_macros(src.as_bytes()).unwrap();
+    let line2 = String::from_utf8(blanked).unwrap().lines().nth(1).unwrap().to_owned();
+    assert_eq!(
+        line2,
+        "static            ngx_json_state_e ngx_json_after_value(ngx_json_ctx_t *ctx);"
+    );
+}
+
+#[test]
+fn c_words_before_a_call_or_a_constructor_stay() {
+    // a call, a statement and a C++ member are no header with a macro word
+    let src = "void f(void)\n{\n    return g(x);\n}\nclass A {\n    explicit A(int n);\n    Foo bar(int n);\n};\n";
+    assert!(graphlore_engine::parse::blank_declarator_macros(src.as_bytes()).is_none());
+}
+
+#[test]
+fn c_a_comment_inside_a_define_does_not_end_it() {
+    // nginx's ngx_syslog.c: `+ 1 /* space */ \` inside a #define; the
+    // prototype after the macro is a declaration, not swallowed by its body
+    let src = "#define MAX_STR                 \\\n    MAX_ERROR + 1 /* space */   \\\n    + 32 /* tag */ + 2 /* colon */\n\n\nstatic char *parse_args(conf_t *cf, peer_t *peer);\nstatic int init_peer(peer_t *peer);\n";
+    assert_eq!(quals("ngx_syslog.c", src), set(&["parse_args", "init_peer"]));
+    assert_eq!(span("ngx_syslog.c", src, "parse_args"), (6, 6, 6));
+}
+
+#[test]
 fn c_a_preprocessor_branch_inside_parameters_keeps_the_function() {
     // nginx's ngx_ssl_parse_time: the directive lines go, the first branch
     // (`const`) stays; declarations in the body are locals, never file state.

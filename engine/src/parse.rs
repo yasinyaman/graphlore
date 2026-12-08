@@ -353,6 +353,10 @@ fn prepare(lang: Lang, src: &[u8]) -> Cow<'_, [u8]> {
     // (C, C++: `class EXPORT_MACRO Name {` is read without the macro)
     let mut out = Cow::Borrowed(src);
     if matches!(lang, Lang::C | Lang::Cpp) {
+        // (a `#define` with a comment inside is read to its end)
+        if let Some(b) = blank_define_comments(&out) {
+            out = Cow::Owned(b);
+        }
         if let Some(b) = blank_class_macros(&out) {
             out = Cow::Owned(b);
         }
@@ -360,8 +364,9 @@ fn prepare(lang: Lang, src: &[u8]) -> Cow<'_, [u8]> {
         if let Some(b) = blank_annotation_macros(&out) {
             out = Cow::Owned(b);
         }
-        // (`u_char * ngx_cdecl` above a function name: a calling-convention
-        // macro the grammar cannot read before preprocessing)
+        // (`static void ngx_libc_cdecl f(void *p);`, `u_char * ngx_cdecl` above
+        // a function name: a calling-convention macro the grammar cannot read
+        // before preprocessing)
         if let Some(b) = blank_declarator_macros(&out) {
             out = Cow::Owned(b);
         }
@@ -556,69 +561,233 @@ pub fn blank_class_macros(src: &[u8]) -> Option<Vec<u8>> {
     out
 }
 
-/// C, C++: `u_char * ngx_cdecl` on the line above `ngx_sprintf(…)`. A calling-
-/// convention or export macro between a function's return type and its name is
-/// not necessarily in capitals. Left in, the grammar reads an expression and
-/// its error recovery can swallow several following definitions. Blank just
-/// the extra identifier, keeping every byte and line in place. Requiring a
-/// separate type word (and either whitespace or a pointer before the macro)
-/// leaves the usual `static ngx_int_t\nngx_epoll_init(…)` header untouched.
+/// C, C++: `static void ngx_libc_cdecl f(void *p);` and `u_char * ngx_cdecl`
+/// above `ngx_sprintf(…) {` with the macro word blanked. A calling-convention,
+/// export or inline macro between a declaration's type and its name (nginx's
+/// `ngx_cdecl`, `ngx_inline`; `WINAPI`) is not always in capitals, and before
+/// preprocessing the grammar cannot read it: the header becomes a declaration
+/// of its own and a prototype a call, or its error recovery swallows the
+/// functions after it. A header counts when it is words and pointers only, on
+/// the name's line or the line above, not a preprocessor line or its
+/// continuation, and its parentheses declare parameters (none, `void`, `...`
+/// or a typed name) before a `;` or `{`. Its type is its primitive words or
+/// `struct X`, else the last word no pointer comes before; the qualifiers
+/// (`static`, `const`, …) stay; each other word, at most two, becomes spaces,
+/// keeping every byte and line in place. `spans.py`'s
+/// `_blank_declarator_macros` is the same rule.
 pub fn blank_declarator_macros(src: &[u8]) -> Option<Vec<u8>> {
     static PATTERN: std::sync::OnceLock<regex::bytes::Regex> = std::sync::OnceLock::new();
-    // A simple header line followed by a function name. The header is checked
-    // as words below: regex backtracking must not turn `static ngx_int_t` into
-    // a type `static` plus a macro `ngx_int_t`.
+    if !src.contains(&b'(') {
+        return None;
+    }
     let pattern = PATTERN.get_or_init(|| {
-        regex::bytes::Regex::new(r"(?m)^([^\n;{}()]*?)\r?\n[A-Za-z_][A-Za-z0-9_]*[ \t]*\(")
-            .expect("a valid pattern")
+        regex::bytes::Regex::new(
+            r"(?m)^([ \t]*[A-Za-z_][A-Za-z0-9_ \t*]*?)(?:[ \t*]|\r?\n)([A-Za-z_][A-Za-z0-9_]*)[ \t]*\(",
+        )
+        .expect("a valid pattern")
     });
-    const MODIFIERS: &[&str] = &[
-        "static", "extern", "inline", "const", "volatile", "register", "typedef", "struct",
-        "union", "enum",
-    ];
-    const WORDS: &[&str] = &[
-        "static", "extern", "inline", "const", "volatile", "register", "typedef", "struct",
-        "union", "enum", "unsigned", "signed", "long", "short", "int", "char", "void", "float",
-        "double", "auto", "bool", "_Bool",
-    ];
     let mut out: Option<Vec<u8>> = None;
     for found in pattern.captures_iter(src) {
-        let Some(header) = found.get(1) else { continue };
-        let bytes = header.as_bytes();
-        let mut end = bytes.len();
-        while end > 0 && bytes[end - 1].is_ascii_whitespace() {
-            end -= 1;
-        }
-        let mut start = end;
-        while start > 0 && (bytes[start - 1].is_ascii_alphanumeric() || bytes[start - 1] == b'_') {
-            start -= 1;
-        }
-        if start == end || !(bytes[start].is_ascii_alphabetic() || bytes[start] == b'_') {
+        let (Some(head), Some(name), Some(all)) = (found.get(1), found.get(2), found.get(0)) else {
+            continue;
+        };
+        if is_word(NOT_DECLARATOR, name.as_bytes()) || is_word(DECL_PRIMITIVES, name.as_bytes()) {
             continue;
         }
-        let name = &bytes[start..end];
-        if WORDS.iter().any(|w| w.as_bytes() == name) {
-            continue;
+        let start = head.start();
+        let prev = &src[..start];
+        let prev = prev.strip_suffix(b"\r\n").or_else(|| prev.strip_suffix(b"\n")).unwrap_or(prev);
+        if prev.last() == Some(&b'\\') {
+            continue; // (a line of a `#define`)
         }
-        let prefix = &bytes[..start];
-        if !prefix.last().is_some_and(|b| b.is_ascii_whitespace() || *b == b'*')
-            || prefix.iter().any(|b| matches!(b, b'#' | b'/' | b'=' | b'\'' | b'"'))
-        {
-            continue;
-        }
-        let has_type = prefix
-            .split(|b| !b.is_ascii_alphanumeric() && *b != b'_')
-            .filter(|w| !w.is_empty())
-            .any(|w| !MODIFIERS.iter().any(|m| m.as_bytes() == w));
-        if !has_type {
+        let header = &src[start..name.start()];
+        let Some(junk) = declarator_junk(header) else { continue };
+        if !declares_parameters(src, all.end() - 1) {
             continue;
         }
         let buf = out.get_or_insert_with(|| src.to_vec());
-        for b in &mut buf[header.start() + start..header.start() + end] {
-            *b = b' ';
+        for (a, b) in junk {
+            for byte in &mut buf[start + a..start + b] {
+                *byte = b' ';
+            }
         }
     }
     out
+}
+
+/// Words of a declaration's header that are no type.
+const DECL_QUALIFIERS: &[&str] = &[
+    "static",
+    "extern",
+    "inline",
+    "const",
+    "volatile",
+    "register",
+    "restrict",
+    "_Noreturn",
+    "__inline",
+    "__inline__",
+    "__forceinline",
+    "_Thread_local",
+    "thread_local",
+    "constexpr",
+    "consteval",
+    "constinit",
+    "virtual",
+    "explicit",
+    "friend",
+    "mutable",
+];
+const DECL_PRIMITIVES: &[&str] = &[
+    "void", "char", "short", "int", "long", "float", "double", "signed", "unsigned", "bool",
+    "_Bool", "wchar_t", "char8_t", "char16_t", "char32_t",
+];
+const DECL_TAGS: &[&str] = &["struct", "union", "enum", "class"];
+
+fn is_word(words: &[&str], w: &[u8]) -> bool {
+    words.iter().any(|x| x.as_bytes() == w)
+}
+
+/// The words of a declaration's header that are neither its type nor a
+/// qualifier, as (start, end) in `header`; `None` when it is no declaration
+/// or has none.
+fn declarator_junk(header: &[u8]) -> Option<Vec<(usize, usize)>> {
+    let mut words: Vec<(usize, usize)> = Vec::new();
+    let mut i = 0;
+    while i < header.len() {
+        let c = header[i];
+        if c == b'*' {
+            words.push((i, i + 1));
+            i += 1;
+        } else if c.is_ascii_alphabetic() || c == b'_' {
+            let a = i;
+            while i < header.len() && (header[i].is_ascii_alphanumeric() || header[i] == b'_') {
+                i += 1;
+            }
+            words.push((a, i));
+        } else {
+            i += 1;
+        }
+    }
+    let mut typed = false;
+    let mut star = false;
+    let mut candidates: Vec<(usize, usize, bool)> = Vec::new();
+    let mut i = 0;
+    while i < words.len() {
+        let (a, b) = words[i];
+        let w = &header[a..b];
+        if w == b"*" {
+            if !typed && candidates.is_empty() {
+                return None;
+            }
+            star = true;
+        } else if is_word(DECL_TAGS, w) {
+            if i + 1 == words.len() || &header[words[i + 1].0..words[i + 1].1] == b"*" {
+                return None;
+            }
+            typed = true;
+            i += 1;
+        } else if is_word(DECL_PRIMITIVES, w) {
+            typed = true;
+        } else if is_word(NOT_DECLARATOR, w) && !is_word(DECL_QUALIFIERS, w) {
+            return None;
+        } else if !is_word(DECL_QUALIFIERS, w) {
+            candidates.push((a, b, star));
+        }
+        i += 1;
+    }
+    let junk: Vec<(usize, usize)> = if typed {
+        candidates.iter().map(|&(a, b, _)| (a, b)).collect()
+    } else {
+        // the type is the last word no pointer comes before
+        let ty = candidates.iter().rev().find(|c| !c.2)?;
+        let ty = (ty.0, ty.1);
+        candidates.iter().map(|&(a, b, _)| (a, b)).filter(|&c| c != ty).collect()
+    };
+    (!junk.is_empty() && junk.len() <= 2).then_some(junk)
+}
+
+/// Whether the `(` at `open` opens a parameter list: its arguments are none,
+/// `void`, `...` or declare a name, and a `;` or `{` comes after.
+fn declares_parameters(src: &[u8], open: usize) -> bool {
+    static PARAM: std::sync::OnceLock<regex::bytes::Regex> = std::sync::OnceLock::new();
+    let param = PARAM.get_or_init(|| {
+        regex::bytes::Regex::new(r"[A-Za-z_][A-Za-z0-9_]*[ \t*&]+[A-Za-z_]")
+            .expect("a valid pattern")
+    });
+    let end = src.len().min(open + LOOKBACK);
+    let mut depth = 0usize;
+    let mut close = None;
+    for (i, &c) in src.iter().enumerate().take(end).skip(open) {
+        match c {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(i);
+                    break;
+                }
+            }
+            b';' | b'{' | b'}' => return false,
+            _ => {}
+        }
+    }
+    let Some(close) = close else { return false };
+    let args = src[open + 1..close].trim_ascii();
+    if !(args.is_empty() || args == b"void" || contains(args, b"...") || param.is_match(args)) {
+        return false;
+    }
+    let rest = &src[close + 1..src.len().min(close + 1 + LOOKBACK)];
+    matches!(rest.trim_ascii_start().first(), Some(b';' | b'{'))
+}
+
+fn contains(hay: &[u8], needle: &[u8]) -> bool {
+    hay.windows(needle.len()).any(|w| w == needle)
+}
+
+/// C, C++: a `/* … */` comment on a line of a `#define` that goes on (ends
+/// with `\`) blanked: the grammar ends the macro at the comment, and the rest
+/// of its body is read as code that swallows the declaration after it
+/// (nginx's `+ 1 /* space */ \`). Each byte of the comment becomes a space; a
+/// comment that spans lines, or a line with a quote, is left as it is.
+/// `spans.py`'s `_blank_define_comments` is the same rule.
+pub fn blank_define_comments(src: &[u8]) -> Option<Vec<u8>> {
+    if !contains(src, b"/*") || !src.contains(&b'#') {
+        return None;
+    }
+    let mut out: Option<Vec<u8>> = None;
+    let mut directive = false;
+    let mut pos = 0;
+    for line in src.split_inclusive(|&b| b == b'\n') {
+        let mut body = line;
+        while let [rest @ .., b'\r' | b'\n'] = body {
+            body = rest;
+        }
+        if !directive && body.trim_ascii_start().first() == Some(&b'#') {
+            directive = true;
+        }
+        let goes_on = directive && body.last() == Some(&b'\\');
+        if goes_on && contains(body, b"/*") && !body.iter().any(|b| matches!(b, b'"' | b'\'')) {
+            let mut i = 0;
+            while let Some(o) = find(&body[i..], b"/*") {
+                let a = i + o;
+                let Some(c) = find(&body[a + 2..], b"*/") else { break };
+                let b = a + 2 + c + 2;
+                let buf = out.get_or_insert_with(|| src.to_vec());
+                for byte in &mut buf[pos + a..pos + b] {
+                    *byte = b' ';
+                }
+                i = b;
+            }
+        }
+        directive = goes_on;
+        pos += line.len();
+    }
+    out
+}
+
+fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).position(|w| w == needle)
 }
 
 /// Words a declarator name is never: what stands before a call statement

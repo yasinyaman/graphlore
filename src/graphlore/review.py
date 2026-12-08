@@ -42,6 +42,7 @@ from .spans import (
     _span_of_definition,
     _spans_for_file,
     _ts_bound_function,
+    _ts_fields,
     _ts_parser_for,
     _ts_skeleton,
 )
@@ -937,8 +938,21 @@ def _python_bodies(src: bytes) -> dict[int, tuple[str, int]]:
     return out
 
 
+# {node type: whether it is a function by its own name}, across grammars
+_TS_FUNCTION_TYPES: dict[str, bool] = {}
+
+
+def _ts_function_type(node_type: str) -> bool:
+    hit = _TS_FUNCTION_TYPES.get(node_type)
+    if hit is None:
+        t = node_type.lower()
+        hit = _is_ts_symbol(node_type) and any(h in t for h in _TS_FUNCTION_HINTS)
+        _TS_FUNCTION_TYPES[node_type] = hit
+    return hit
+
+
 def _treesitter_bodies(src: bytes, rel: str) -> dict[int, tuple[str, int]]:
-    parser, _lang = _ts_parser_for(rel, src)
+    parser, lang = _ts_parser_for(rel, src)
     if parser is None:
         return {}
     try:
@@ -958,14 +972,14 @@ def _treesitter_bodies(src: bytes, rel: str) -> dict[int, tuple[str, int]]:
             _digest(repr(skeleton)), body.end_point[0] - body.start_point[0] + 1
         )
 
+    fields = _ts_fields(lang or "", parser.language)
+
     def walk(node: Any) -> None:
         for child in node.named_children:
-            bound = _ts_bound_function(child)
+            bound = _ts_bound_function(child, fields)
             if bound is not None:
                 record(bound[1])
-            elif _is_ts_symbol(child.type) and any(
-                h in child.type.lower() for h in _TS_FUNCTION_HINTS
-            ):
+            elif _ts_function_type(child.type):
                 record(child)
             walk(child)
 
@@ -1003,6 +1017,7 @@ def _identical_bodies(
     """
     defs = _Definitions(all_nodes, all_edges)
     groups: dict[str, list[dict[str, Any]]] = {}
+    per_file: dict[str, dict[int, tuple[str, int]]] = {}  # (each file read once)
     for n in scoped_nodes:
         nid = _node_id(n)
         if defs.kind.get(nid) not in ("function", "method"):
@@ -1010,7 +1025,10 @@ def _identical_bodies(
         file, line = _node_file(n), _int_line(n)
         if not include_tests and _is_test_path(file):
             continue
-        fp = _body_fingerprints(file).get(line)
+        bodies = per_file.get(file)
+        if bodies is None:
+            bodies = per_file[file] = _body_fingerprints(file)
+        fp = bodies.get(line)
         if fp is None:
             continue
         groups.setdefault(fp[0], []).append(

@@ -1232,6 +1232,52 @@ def test_cpp_macro_between_class_and_its_name_is_blanked():
         assert blank(keep) is keep
 
 
+def test_c_macro_word_between_a_type_and_its_name_is_blanked():
+    """`static void ngx_libc_cdecl f(void *p);` is read without the macro word:
+    the parser takes the prototype for a call made at file level otherwise."""
+    from graphlore.spans import _blank_declarator_macros as blank
+    from graphlore.spans import _spans_treesitter
+
+    src = (b"static void ngx_libc_cdecl ngx_regex_free(void *p, void *data);\n"
+           b"static ngx_inline ngx_json_state_e after_value(ngx_json_ctx_t *ctx);\n"
+           b"u_char * ngx_cdecl ngx_sprintf(u_char *buf, const char *fmt, ...);\n"
+           b"int CJSON_CDECL\nmain(void)\n{\n    return 0;\n}\n")
+    out = blank(src)
+    assert len(out) == len(src) and out.count(b"\n") == src.count(b"\n")
+    for gone in (b"ngx_libc_cdecl", b"ngx_inline", b"ngx_cdecl", b"CJSON_CDECL"):
+        assert gone not in out
+    # the type stays the type, the qualifiers stay
+    assert b"static            ngx_json_state_e after_value(" in out
+    names = {(line, name) for line, _end, _start, name in _spans_treesitter(src, "a.c")}
+    assert {(1, "ngx_regex_free"), (2, "after_value"), (3, "ngx_sprintf"), (4, "main")} <= names
+    # a call, a statement, a plain header, a C++ member, a `#define` line: untouched
+    for keep in (b"void f(void)\n{\n    return g(x);\n    else h(y);\n}\n",
+                 b"static ngx_int_t\nngx_epoll_init(ngx_cycle_t *cycle)\n{\n}\n",
+                 b"class A {\n    explicit A(int n);\n    Foo bar(int n);\n};\n",
+                 b"#define F(x) \\\n    int a b(int x);\n",
+                 b"/* see\n the help of bar(x) */\n"):
+        assert blank(keep) is keep
+
+
+def test_c_a_comment_inside_a_define_does_not_end_it():
+    """A `/* */` comment on a `#define` line that goes on is blanked: the grammar
+    ends the macro at the comment and swallows the declaration after it."""
+    from graphlore.spans import _blank_define_comments as blank
+    from graphlore.spans import _spans_treesitter
+
+    src = (b"#define MAX_STR        \\\n    MAX_ERROR + 1 /* space */   \\\n"
+           b"    + 32 /* tag */ + 2 /* colon */\n\n\n"
+           b"static char *parse_args(conf_t *cf, peer_t *peer);\n"
+           b"static int init_peer(peer_t *p);\n")
+    out = blank(src)
+    assert len(out) == len(src) and b"/* space */" not in out
+    assert b"/* tag */" in out  # (the macro's last line ends it anyway)
+    assert [s[3] for s in _spans_treesitter(src, "a.c")] == ["parse_args", "init_peer"]
+    for keep in (b"int a; /* x */ \\\n", b"#define S \"/* x */\" \\\n  1\n",
+                 b"#define A 1 /* one */\n"):
+        assert blank(keep) is keep
+
+
 def test_csharp_branches_inside_an_expression_are_blanked():
     """A C# `#if` that opens in the middle of an expression is read once: the
     first branch stays, the rest and the directives are blanked in place."""
