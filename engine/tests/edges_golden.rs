@@ -10871,3 +10871,147 @@ void run(Session& s, const Text& t, Text& u, Payload p, Dog* d) {
         assert!(!got.contains(&never), "unexpected {never:?}");
     }
 }
+
+/// What a real repository showed missing or wrong (a Python service read
+/// with every tool, the report in CHANGELOG 0.5.84): a value that is one of
+/// two expressions, a result annotated `Any`, a bound method handed over, a
+/// `def` beside a local of its name, and a library's value that a project
+/// type happens to answer for.
+#[test]
+fn python_either_values_any_results_and_bound_methods() {
+    let got = edges("py-either", &[
+        ("app/__init__.py", ""),
+        ("app/cache.py", "class Cache:\n    def get_many(self, keys):\n        return keys\n\n    def put_many(self, keys):\n        return None\n"),
+        ("app/job.py", "class Job:\n    cache_dir: str = \"\"\n    data: str = \"\"\n\n\ndef run(job: Job):\n    return job.cache_dir + job.data\n"),
+        ("app/use.py", "import argparse\nfrom typing import Any\n\nfrom app.cache import Cache\n\n\ndef make():\n    return Cache()\n\n\ndef make_any() -> Any:\n    return Cache()\n\n\nclass Either:\n    def __init__(self, cache=None):\n        self.cache = cache or Cache()\n\n    def read_either(self):\n        return self.cache.get_many([])\n\n\nclass Conditional:\n    def __init__(self, cache=None):\n        self.cache = cache if cache is not None else make()\n\n    def read_conditional(self):\n        return self.cache.get_many([])\n\n\ndef local_any():\n    r = make_any()\n    return r.put_many([])\n\n\ndef in_thread(fn, *args):\n    return fn(*args)\n\n\ndef handed(cache: Cache):\n    return in_thread(cache.get_many, [])\n\n\ndef guarded(flag):\n    check = None\n    if flag:\n        def check(x):\n            return x\n    return in_thread(check)\n\n\ndef build_parser() -> argparse.ArgumentParser:\n    return argparse.ArgumentParser()\n\n\ndef main():\n    e = build_parser().parse_args([])\n    print(e.cache_dir)\n    e.cache_dir = \"x\"\n    return e.data\n"),
+        ("app/box.py", "def merge(a, b):\n    return a\n\n\nclass Box:\n    @property\n    def items(self):\n        return []\n\n    def keep(self):\n        return merge(self.items, [])\n"),
+    ]);
+    has(
+        &got,
+        &[
+            // a property read as an argument is its value, as before
+            (".keep()", "references", ".items()"),
+            // `cache or Cache()`: the operand nothing types rules nothing out
+            (".read_either()", "calls", ".get_many()"),
+            // `a if c else make()`: one of the two
+            (".read_conditional()", "calls", ".get_many()"),
+            // `-> Any` says nothing of what the body returns
+            ("local_any()", "calls", ".put_many()"),
+            // a bound method handed over is called there, as a function is
+            ("handed()", "indirect_call", ".get_many()"),
+            // `def check` binds the name `check = None` bound
+            ("guarded()", "indirect_call", "check()"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            // what `parse_args` gives is argparse's: Job has the names, no more
+            ("main()", "reads", "cache_dir"),
+            ("main()", "writes", "cache_dir"),
+            ("main()", "reads", "data"),
+            (".keep()", "indirect_call", ".items()"),
+        ],
+    );
+}
+
+/// A type written through a module (`models.Box[int]`, `t.List[Item]`) is a
+/// subscript in the grammar: read as `Box[int]` is, the name subscripted the
+/// type and the rest its arguments. typing's qualifiers are their argument,
+/// `Union[T, None]` is `Optional[T]`, and a member of a union parameter is
+/// the member of each of its types that has one.
+#[test]
+fn python_types_written_through_a_module_and_typing_forms() {
+    let got = edges("py-typing-forms", &[
+        ("app/__init__.py", ""),
+        ("app/models.py", "import typing as t\n\nT = t.TypeVar(\"T\")\n\n\nclass Box(t.Generic[T]):\n    def open_box(self):\n        return 1\n\n\nclass Item:\n    def go(self):\n        return 1\n\n    def count(self, x):\n        return 0\n\n\nclass Other:\n    def stop(self):\n        return 2\n"),
+        ("app/use.py", "import typing as t\nfrom typing import Annotated, Final, Union\n\nfrom app import models\nfrom app.models import Item, Other\n\n\ndef by_module(b: models.Box[t.Any]):\n    return b.open_box()\n\n\nclass Holder:\n    def __init__(self, b):\n        self.b: models.Box[int] = b\n        self.one: Final[Item] = b\n        self.two: t.Final[Item] = b\n\n    def field_by_module(self):\n        return self.b.open_box()\n\n    def final_bare(self):\n        return self.one.go()\n\n    def final_dotted(self):\n        return self.two.go()\n\n\ndef make() -> models.Box[int]:\n    return build()\n\n\ndef result_by_module():\n    return make().open_box()\n\n\ndef opt() -> t.Optional[Item]:\n    return build()\n\n\ndef result_optional():\n    return opt().go()\n\n\ndef container(xs: t.List[Item]):\n    for x in xs:\n        x.go()\n    return xs.count(1)\n\n\ndef annotated(x: Annotated[Item, \"note\"], y: t.Annotated[Item, \"note\"]):\n    return x.go(), y.go()\n\n\ndef legacy_optional(x: Union[Item, None]):\n    return x.go()\n\n\ndef union_bare(x: Union[Item, Other]):\n    return x.stop()\n\n\ndef union_dotted(x: t.Union[Other, Item]):\n    return x.stop()\n\n\ndef union_bar(x: Item | Other):\n    return x.go()\n"),
+    ]);
+    has(
+        &got,
+        &[
+            ("by_module()", "calls", ".open_box()"),
+            (".field_by_module()", "calls", ".open_box()"),
+            ("result_by_module()", "calls", ".open_box()"),
+            ("result_optional()", "calls", ".go()"),
+            // an element of the list is an Item
+            ("container()", "calls", ".go()"),
+            (".final_bare()", "calls", ".go()"),
+            (".final_dotted()", "calls", ".go()"),
+            ("annotated()", "calls", ".go()"),
+            ("legacy_optional()", "calls", ".go()"),
+            // whichever member of the union is written first
+            ("union_bare()", "calls", ".stop()"),
+            ("union_dotted()", "calls", ".stop()"),
+            ("union_bar()", "calls", ".go()"),
+        ],
+    );
+    // the list is no Item: `xs.count` is the list's own
+    lacks(&got, &[("container()", "calls", ".count()")]);
+}
+
+/// A fixture written as a generator is declared by what it iterates: the
+/// test is handed what it yields. And `self.kind: Kind = pick(x)` declares
+/// the attribute for every method, whatever the value's own type is; a local
+/// so written is its value's type where that is known (the narrowing an
+/// assignment does) and the declaration where it is not.
+#[test]
+fn python_yield_fixtures_and_attributes_declared_with_a_value() {
+    let got = quals("py-yield-fixture", &[
+        ("app.py", "class Server:\n    def url(self):\n        return \"http://x\"\n\n\nclass Kind:\n    name: str\n\n    def show(self):\n        return 1\n\n\nclass Text(Kind):\n    name = \"text\"\n\n    def show(self):\n        return 2\n\n\ndef pick(x) -> Text:\n    return Text()\n\n\nclass Param:\n    def __init__(self, x):\n        self.kind: Kind = pick(x)\n\n    def label(self):\n        return self.kind.show()\n\n\ndef local(raw):\n    k: Kind = raw[0]\n    return k.show()\n\n\ndef from_a_call(raw):\n    k: Kind = raw.pick()\n    return k.show()\n\n\ndef narrowed():\n    k: Kind = Text()\n    return k.show()\n"),
+        ("tests/conftest.py", "import typing\nfrom collections.abc import Generator\n\nimport pytest\n\nfrom app import Server\n\n\n@pytest.fixture\ndef server() -> typing.Iterator[Server]:\n    yield make()\n\n\n@pytest.fixture\ndef other() -> Generator[Server, None, None]:\n    yield make()\n"),
+        ("tests/test_app.py", "def test_one(server):\n    assert server.url()\n\n\ndef test_two(other):\n    assert other.url()\n"),
+    ]);
+    has(
+        &got,
+        &[
+            ("test_one", "calls", "Server.url"),
+            ("test_two", "calls", "Server.url"),
+            ("Param.label", "calls", "Kind.show"),
+            ("local", "calls", "Kind.show"),
+            // the value is a call nothing types: the declaration
+            ("from_a_call", "calls", "Kind.show"),
+            // the value is typed: what the assignment narrows the name to
+            ("narrowed", "calls", "Text.show"),
+        ],
+    );
+    // the declared type's method, not the value's
+    lacks(&got, &[("Param.label", "calls", "Text.show")]);
+}
+
+/// A class of a Protocol's shape is what a call through the Protocol reaches
+/// (PEP 544): every member by name, each method with the Protocol's
+/// parameters. A class that lacks a member, or takes other parameters, is
+/// none; one that names the Protocol as a base is an override as before.
+#[test]
+fn python_protocol_dispatches_to_the_classes_of_its_shape() {
+    let got = quals("py-protocol-shape", &[
+        ("ports.py", "import typing as t\nfrom typing import Protocol\n\n\nclass VectorIndex(Protocol):\n    dim: int\n\n    def search(self, vector, k: int):\n        ...\n\n    def add(self, ids, vectors):\n        ...\n\n\nT = t.TypeVar(\"T\")\n\n\nclass Closer(t.Protocol[T]):\n    def close(self):\n        ...\n"),
+        ("stores.py", "from ports import VectorIndex\n\n\nclass NumpyIndex:\n    def __init__(self, dim):\n        self.dim = dim\n\n    def search(self, vector, k: int = 10, exact=False):\n        return []\n\n    def add(self, ids, vectors):\n        pass\n\n    def close(self):\n        pass\n\n\nclass Retriever:\n    dim = 3\n\n    def search(self, query, k):\n        return []\n\n    def add(self, ids, vectors):\n        pass\n\n\nclass Half:\n    dim = 3\n\n    def search(self, vector, k):\n        return []\n\n\nclass NoDim:\n    def search(self, vector, k):\n        return []\n\n    def add(self, ids, vectors):\n        pass\n\n\nclass Named(VectorIndex):\n    dim = 3\n\n    def search(self, vector, k):\n        return []\n\n    def add(self, ids, vectors):\n        pass\n"),
+        ("dense.py", "from ports import VectorIndex\n\n\ndef run(index: VectorIndex, v):\n    return index.search(v, 5)\n"),
+    ]);
+    has(
+        &got,
+        &[
+            ("run", "calls", "VectorIndex.search"),
+            ("VectorIndex.search", "dispatches_to", "NumpyIndex.search"),
+            ("VectorIndex.add", "dispatches_to", "NumpyIndex.add"),
+            // written through `t.Protocol[T]`
+            ("Closer.close", "dispatches_to", "NumpyIndex.close"),
+            // the class that names it: an override
+            ("VectorIndex.search", "dispatches_to", "Named.search"),
+        ],
+    );
+    lacks(
+        &got,
+        &[
+            // other parameters
+            ("VectorIndex.search", "dispatches_to", "Retriever.search"),
+            ("VectorIndex.add", "dispatches_to", "Retriever.add"),
+            // no `add`
+            ("VectorIndex.search", "dispatches_to", "Half.search"),
+            // no `dim`
+            ("VectorIndex.search", "dispatches_to", "NoDim.search"),
+        ],
+    );
+}

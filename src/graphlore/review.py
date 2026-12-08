@@ -30,6 +30,7 @@ from .graph import (
     _node_line,
     _rel,
 )
+from .history import _git_ignored
 from .imports import ImportChecker
 from .scope import _clean_pattern, _path_matches, _vendored_by_path
 from .spans import (
@@ -229,6 +230,10 @@ def _class_bases(text: str) -> list[str]:
     if not m:
         return []
     rest = m.group(2).strip()
+    if not rest.startswith("("):
+        # `class Model:  # binds the tools found so far, each turn` names no base:
+        # a comment after the header is not a list of them
+        rest = re.split(r"#|//|/\*", rest, maxsplit=1)[0].strip()
     raw: list[str] = []
     if rest.startswith("("):
         depth, cur = 0, ""
@@ -255,7 +260,7 @@ def _class_bases(text: str) -> list[str]:
     for r in raw:
         name = re.split(r"[\[<(]", r.strip())[0].strip().split()[-1:] or [""]
         last = name[0].rsplit(".", 1)[-1]
-        if last and _IDENT.fullmatch(last):
+        if last and last != "pass" and _IDENT.fullmatch(last):  # `class X: pass`
             out.append(last)
     return out
 
@@ -294,7 +299,8 @@ def _hook_base(
     A base outside the project (a framework class such as ``ast.NodeVisitor``)
     may: its code is not here to read. A base inside the project does only if it
     defines or mentions a method of that name, or one of ITS bases may. Marker
-    and data bases (``ABC``, ``Protocol``, ``BaseModel``, exceptions) never do.
+    and data bases (``ABC``, ``Protocol``, ``BaseModel``, exceptions) never do,
+    but for the names the base keeps for itself (pydantic's ``model_*``).
     """
     # Memoized per call (``defs`` is): a popular base (Django's ``TestCase``,
     # ``Model``) is asked about once per method of every subclass, and the same
@@ -310,6 +316,11 @@ def _hook_base_uncached(
 ) -> str | None:
     for base in bases:
         if _is_non_hook_base(base):
+            # (but pydantic keeps the `model_` names for its own API: a
+            # subclass that writes one, `model_post_init`, `model_json_schema`,
+            # replaces what the library calls)
+            if base == "BaseModel" and name.startswith("model_"):
+                return base
             continue
         project = defs.classes_named(base)
         if not project:
@@ -494,16 +505,21 @@ def _count_mentions(
     root = config.PROJECT_DIR.resolve()
     scanned = 0
     capped = False
+    # what git ignores is no part of the code (a data directory, a build's
+    # output): the graph was not built from it either
+    ignored_dirs, ignored_files = _git_ignored(root)
     for dirpath, dirnames, filenames in os.walk(root):
+        here = os.path.relpath(dirpath, root).replace(os.sep, "/")
+        prefix = "" if here == "." else here + "/"
         dirnames[:] = [
             d for d in dirnames
             if not d.startswith(".") and d not in _MENTION_SKIP_DIRS
-            and d not in config.out_dir_names()
+            and d not in config.out_dir_names() and prefix + d not in ignored_dirs
         ]
         for name in filenames:
             full = os.path.join(dirpath, name)
-            rel = os.path.relpath(full, root).replace(os.sep, "/")
-            if _vendored_by_path(rel) or os.path.islink(full):
+            rel = prefix + name
+            if rel in ignored_files or _vendored_by_path(rel) or os.path.islink(full):
                 continue  # a link may point outside the project: never follow it
             try:
                 if os.path.getsize(full) > _MENTION_MAX_BYTES:

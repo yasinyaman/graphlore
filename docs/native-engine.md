@@ -14,7 +14,7 @@ Where it stands, in numbers that are measured:
   C#, Rust, Swift, C, C++, Ruby and PHP, each with definitions and spans,
   resolved imports, calls, bases and type references, shared state, and HTTP
   routes and requests.
-- **3,166 of 3,575 name-resolution cases hold.** Each language's binding rules
+- **3,182 of 3,591 name-resolution cases hold.** Each language's binding rules
   are read out of its specification and its compiler, one small project per
   rule ([resolution-rules.md](resolution-rules.md)); the 409 that do not hold
   are listed with what each needs ([open-cases.md](open-cases.md)).
@@ -872,6 +872,17 @@ interface is satisfied by shape, and an embedded type's method of the same
 name is hidden, not dispatched to. Community detection does not read these
 edges either: the type's `inherits` / `implements` edge already weighs them.
 
+A Python `Protocol` is satisfied by shape too (PEP 544), and there the engine
+does write the edge, as a guess with its evidence: a class that does not
+derive from the Protocol and has **every** member it declares, each method
+taking the Protocol's parameters by name and in order (more of them only if
+optional), gets a `dispatches_to` edge from each of the Protocol's methods to
+its own (`context: protocol`, `INFERRED`). A class with one of two methods, or
+without the attribute the Protocol declares, gets none; neither does another
+Protocol. Without it a call through a parameter typed with the Protocol ended
+at the Protocol's `...` body, and the two classes that answer it had no
+caller.
+
 | | ureq | realworld-axum-sqlx | graphlore |
 |---|--:|--:|--:|
 | `dispatches_to` edges | 136 | 1 | 83 |
@@ -935,7 +946,7 @@ ends and links them. Each language module reads its frameworks' routes
 
 | | routes | requests |
 |---|---|---|
-| Python | FastAPI, Flask, Sanic, Quart, Litestar, Django | `requests`, `httpx`, `aiohttp` (and clients with a `base_url`) |
+| Python | FastAPI, Flask, Sanic, Quart, Litestar, Django, Starlette (`Route` / `Mount` tables) | `requests`, `httpx`, `aiohttp` (and clients with a `base_url`) |
 | JS / TS | Express, Fastify, Koa, Restify, Polka, NestJS | `fetch`, axios (and `axios.create({ baseURL })`), generated SDKs (`client.get({ url })`), jQuery, Angular `HttpClient`, `EventSource`, supertest |
 | Java / Kotlin | Spring, JAX-RS, Ktor | Feign, `@FeignClient` / `@HttpExchange` / `@RegisterRestClient` interfaces, Retrofit, `RestTemplate`, `WebClient` / `RestClient`, MockMvc, RestAssured, the Ktor client |
 | C# | ASP.NET Core controllers, minimal APIs | `HttpClient` |

@@ -94,6 +94,30 @@ fn fastapi_prefixes_across_files() {
     assert!(r.get("prefix_unresolved").is_none());
 }
 
+/// Starlette's route table (`Route.__init__` of `starlette/routing.py`): the
+/// methods written, else GET for a function and every method for a class
+/// (an `HTTPEndpoint`); each path under the `Mount` calls it is written in.
+#[test]
+fn starlette_route_table_and_mounts() {
+    let (got, _) = routes(
+        "starlette",
+        &[(
+            "svc/rest.py",
+            "from starlette.applications import Starlette\nfrom starlette.endpoints import HTTPEndpoint\nfrom starlette.routing import Mount, Route\n\n\nclass Items(HTTPEndpoint):\n    async def get(self, request):\n        return None\n\n\ndef rest_routes(retriever):\n    async def search(request):\n        return retriever\n\n    async def health(request):\n        return None\n\n    return [\n        Route(\"/v1/search\", search, methods=[\"POST\"]),\n        Route(\"/health\", endpoint=health),\n        Mount(\"/admin\", routes=[Route(\"/items\", Items)]),\n        Route(prefix() + \"/x\", health),\n    ]\n\n\ndef prefix():\n    return \"/p\"\n\n\napp = Starlette(routes=rest_routes(None))\n",
+        )],
+    );
+    has(
+        &got,
+        &[
+            ("POST /v1/search", "search()"),
+            ("GET /health", "health()"),
+            ("ANY /admin/items", "Items"),
+        ],
+    );
+    // a path the source does not write is no route
+    assert_eq!(got.len(), 3, "{got:#?}");
+}
+
 #[test]
 fn flask_blueprint_and_django() {
     let (got, _) = routes(

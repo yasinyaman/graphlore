@@ -790,6 +790,19 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
             let first = kids(n).into_iter().find(|c| c.kind_str() == "statements")?;
             path_of(*kids(first).last()?, src)
         }
+        // Python `a or b`: a when it is true, else b; `a if c else b`: one of
+        // the two (6.11, 6.13). The value is of the type they share
+        // (`[lub]`), an operand nothing types left out by the resolver.
+        "boolean_operator"
+            if crate::parse::current() == Some(crate::lang::Lang::Python)
+                && n.by_field("operator").is_some_and(|op| text(op, src) == "or") =>
+        {
+            lub_path([n.by_field("left"), n.by_field("right")], src)
+        }
+        "conditional_expression" if crate::parse::current() == Some(crate::lang::Lang::Python) => {
+            let ks: Vec<Node> = kids(n).into_iter().filter(|c| !is_comment(c)).collect();
+            lub_path([ks.first().copied(), ks.last().copied()], src)
+        }
         // Python `await load()`: an `async def`'s annotation is the result
         // already (the coroutine is no wrapper the source writes)
         "await" if crate::parse::current() == Some(crate::lang::Lang::Python) => {
@@ -1126,6 +1139,22 @@ fn alias_types(t: Node, src: &[u8], hidden: &[String], out: &mut Vec<(Vec<String
     }
 }
 
+/// A Python subscript that names a generic type in a type position
+/// (`types.ParamType[int]`, `t.Dict[str, Item]`): what is subscripted, a
+/// name or a dotted one, and the arguments written.
+fn python_generic_subscript(n: Node) -> Option<(Node, Vec<Node>)> {
+    if n.kind_str() != "subscript" || crate::parse::current() != Some(crate::lang::Lang::Python) {
+        return None;
+    }
+    let value =
+        n.by_field("value").filter(|v| matches!(v.kind_str(), "identifier" | "attribute"))?;
+    let args = kids(n)
+        .into_iter()
+        .filter(|c| c.is_named() && c.id() != value.id() && !is_comment(c))
+        .collect();
+    Some((value, args))
+}
+
 fn types_in(
     n: Node,
     src: &[u8],
@@ -1235,6 +1264,21 @@ fn types_in(
                 ) {
                     stack.extend(kids(c).into_iter().map(|a| (a, "generic_arg")));
                 }
+            }
+            continue;
+        }
+        // Python `types.ParamType[t.Any]`, `t.List[Item]`: a generic type
+        // named through a module parses as a subscript (the grammar's
+        // `generic_type` takes one identifier). The type is what is
+        // subscripted, and the rest its arguments, as in `ParamType[Any]`.
+        if let Some((value, args)) = python_generic_subscript(node) {
+            let written = path_of(value, src);
+            let literal = written.as_ref().and_then(|p| p.last()).is_some_and(|l| l == "Literal");
+            if let Some(p) = written {
+                out.push((p, ctx));
+            }
+            if !literal {
+                stack.extend(args.into_iter().map(|a| (a, "generic_arg")));
             }
             continue;
         }
@@ -1578,8 +1622,42 @@ fn language_wrapper(name: &str, n: Node) -> bool {
     match name {
         "Result" => n.language().name() == Some("rust"),
         "Task" | "ValueTask" => n.language().name() == Some("c_sharp"),
+        // Python's typing: `Annotated[T, …]` is T with notes, `Final[T]` and
+        // `ClassVar[T]` say how the name is bound, `NotRequired[T]` and
+        // `ReadOnly[T]` how a key is; `Union[T, None]` is `Optional[T]`
+        "Annotated" | "Final" | "ClassVar" | "NotRequired" | "ReadOnly" => {
+            n.language().name() == Some("python")
+        }
+        "Union" => n.language().name() == Some("python") && python_union_of_one(n),
         _ => false,
     }
+}
+
+/// Whether the Python `Union[…]` a type position writes has one member
+/// besides `None`: the legacy spelling of `Optional[T]`.
+fn python_union_of_one(n: Node) -> bool {
+    let mut stack = vec![(n, 0)];
+    while let Some((x, depth)) = stack.pop() {
+        let args: Option<Vec<Node>> = if x.kind_str() == "generic_type" {
+            kids(x)
+                .into_iter()
+                .find(|c| c.kind_str() == "type_parameter")
+                .map(|a| kids(a).into_iter().filter(|c| c.is_named()).collect())
+        } else {
+            python_generic_subscript(x).map(|(_, args)| args)
+        };
+        if let Some(args) = args {
+            let none = |a: &Node| {
+                let a = if a.kind_str() == "type" { kids(*a).into_iter().next() } else { Some(*a) };
+                a.is_some_and(|a| a.kind_str() == "none")
+            };
+            return args.iter().filter(|a| !none(a)).count() == 1;
+        }
+        if depth < 2 && x.kind_str() == "type" {
+            stack.extend(kids(x).into_iter().map(|c| (c, depth + 1)));
+        }
+    }
+    false
 }
 
 /// Wrappers of Rust's standard library: elsewhere the name is a type like
@@ -1607,7 +1685,13 @@ fn is_wrapper(name: &str, n: Node) -> bool {
 /// Whether the type a position writes is a wrapper's (`Option<Foo>`,
 /// `Promise<Foo>`), not a tuple or a union with one in it.
 fn wrapper_named(t: Node, src: &[u8]) -> bool {
-    path_of(t, src).and_then(|p| p.last().cloned()).is_some_and(|name| is_wrapper(&name, t))
+    // (Python `-> t.Optional[Foo]`: the wrapper named through its module)
+    let inner = if t.kind_str() == "type" { kids(t).into_iter().next().unwrap_or(t) } else { t };
+    let written = match python_generic_subscript(inner) {
+        Some((value, _)) => path_of(value, src),
+        None => path_of(t, src),
+    };
+    written.and_then(|p| p.last().cloned()).is_some_and(|name| is_wrapper(&name, t))
 }
 
 /// Whether a type position is a wrapper that holds its value closed, or one
@@ -1647,6 +1731,24 @@ fn union_alts(param: Node, src: &[u8]) -> Vec<Vec<String>> {
                 union = true;
                 let mut args: Vec<Node> =
                     kids(n).into_iter().skip(1).filter(|c| c.is_named()).collect();
+                args.reverse();
+                stack.extend(args);
+            }
+            // (`Union[A, B]` with the name imported: the grammar's own
+            // generic type, its arguments in a `type_parameter`)
+            "generic_type"
+                if kids(n).first().is_some_and(|v| {
+                    v.kind_str() == "identifier"
+                        && matches!(text(*v, src).as_str(), "Union" | "Optional")
+                }) =>
+            {
+                union = true;
+                let mut args: Vec<Node> = kids(n)
+                    .into_iter()
+                    .filter(|c| c.kind_str() == "type_parameter")
+                    .flat_map(kids)
+                    .filter(|c| c.is_named())
+                    .collect();
                 args.reverse();
                 stack.extend(args);
             }
@@ -1987,6 +2089,12 @@ fn value_type(v: Node, src: &[u8]) -> Option<Vec<String>> {
                 v.kind_str(),
                 "list_comprehension" | "set_comprehension" | "generator_expression"
             ) {
+                return path_of(v, src).filter(|p| p.first().is_some_and(|s| s != UNKNOWN));
+            }
+            // Python `cache or Cache()`, `a if c else b`: one of the two
+            if crate::parse::current() == Some(crate::lang::Lang::Python)
+                && matches!(v.kind_str(), "boolean_operator" | "conditional_expression")
+            {
                 return path_of(v, src).filter(|p| p.first().is_some_and(|s| s != UNKNOWN));
             }
             // (a member read with no call is what the member holds: `req :=
@@ -2403,6 +2511,27 @@ fn kotlin_branch_values(n: Node, src: &[u8]) -> Option<Vec<String>> {
         }
         _ => None,
     }
+}
+
+/// The path of a value that is one of two expressions: the one path they
+/// both have, the path of the only one that has any, else a `[lub]` of the two.
+fn lub_path(branches: [Option<Node>; 2], src: &[u8]) -> Option<Vec<String>> {
+    let mut paths: Vec<Vec<String>> = Vec::new();
+    for b in branches.into_iter().flatten() {
+        if let Some(p) = path_of(b, src).filter(|p| p.first().is_some_and(|h| h != UNKNOWN)) {
+            if !paths.contains(&p) {
+                paths.push(p);
+            }
+        }
+    }
+    let second = paths.pop()?;
+    let Some(first) = paths.pop() else { return Some(second) };
+    let mut out = vec![LUB.to_string()];
+    out.extend(first);
+    out.push(LUB_OR.into());
+    out.extend(second);
+    out.push(LUB_END.into());
+    Some(out)
 }
 
 /// A Kotlin value whose branches give different types: the path of their
@@ -4082,6 +4211,7 @@ fn bind_closure_params(closures: &[ClosureScope], refs: &mut [RefFact], locals: 
         }
         for (name, path, declared) in params {
             locals.push(Local {
+                annotated: None,
                 cpp_type: None,
                 name: format!("{name}@{start}"),
                 path: path.clone(),
@@ -6261,12 +6391,26 @@ fn locals_of(n: Node, src: &[u8], in_params: bool) -> Vec<(String, Vec<String>, 
             {
                 return python_unpacking(l, r, src);
             }
+            // (Python `self.repo: Repo = make()`: the attribute is declared a
+            // Repo for every method of the class, whatever the value is; a
+            // local so written is its value where the walk types it, which is
+            // the narrowing an assignment does, and the declaration where it
+            // cannot, PEP 526)
+            let written = n
+                .by_field("type")
+                .filter(|_| crate::parse::current() == Some(crate::lang::Lang::Python))
+                .and_then(|t| first_type(t, src));
+            if let (Some(t), Some(f)) = (&written, is_self_member(l, src)) {
+                out.push((f, t.clone(), true, true));
+                return out;
+            }
             let Some(ty) = value_type(r, src) else {
                 // assigned something the walk cannot type: still a local that
                 // shadows outer names
                 if matches!(l.kind_str(), "identifier" | "variable_name") {
                     if let Some(name) = bound_name(l, src) {
-                        out.push((name, Vec::new(), false, false));
+                        let declared = written.is_some();
+                        out.push((name, written.unwrap_or_default(), declared, false));
                     }
                 }
                 return out;
@@ -7733,6 +7877,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             written
                         };
                         locals.push(Local {
+                            annotated: None,
                             cpp_type: None,
                             name,
                             path,
@@ -7804,6 +7949,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             {
                                 for name in ecma_pattern_names(c, src) {
                                     locals.push(Local {
+                                        annotated: None,
                                         cpp_type: None,
                                         name,
                                         path: Vec::new(),
@@ -7844,6 +7990,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                     });
                                 if name != "self" && name != "cls" && !replaced {
                                     locals.push(Local {
+                                        annotated: None,
                                         cpp_type: None,
                                         name,
                                         path: Vec::new(),
@@ -7890,6 +8037,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                     .map(|x| text(x, src));
                                 if let Some(name) = name {
                                     locals.push(Local {
+                                        annotated: None,
                                         cpp_type: None,
                                         name,
                                         path: Vec::new(),
@@ -7944,6 +8092,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                 java_primitive_type(c, src).or_else(|| java_primitive_array(c, src))
                             });
                         locals.push(Local {
+                            annotated: None,
                             cpp_type: None,
                             sealed: own.is_some_and(|c| written_sealed(c, src)),
                             keyed: own.is_some_and(|c| written_keyed(c, src)),
@@ -8012,6 +8161,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             for (name, path, declared, _) in found {
                                 let own = declared.then(|| param_node(x, &name, src)).flatten();
                                 locals.push(Local {
+                                    annotated: None,
                                     cpp_type: None,
                                     sealed: own.is_some_and(|c| written_sealed(c, src)),
                                     keyed: own.is_some_and(|c| written_keyed(c, src)),
@@ -8820,6 +8970,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             // `for (x in xs)`, `for x in xs`, `for _, x := range xs`
             for (name, of) in loop_variable(n, src, &anc) {
                 locals.push(Local {
+                    annotated: None,
                     cpp_type: None,
                     name,
                     path: of,
@@ -8937,6 +9088,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             Vec::new()
                         };
                         locals.push(Local {
+                            annotated: None,
                             cpp_type: None,
                             name: name.clone(),
                             path: std::mem::take(&mut path),
@@ -8966,6 +9118,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             // `for (Pet pet : pets)`, `o is Pet p`, `if let Some(p) = e`
             for (name, path, declared, range) in bound_by_pattern(n, src, &anc) {
                 locals.push(Local {
+                    annotated: None,
                     cpp_type: None,
                     name,
                     path,
@@ -9032,6 +9185,12 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     }
                 }
                 locals.push(Local {
+                    annotated: (facts.lang == Some(crate::lang::Lang::Python)
+                        && !declared
+                        && !field
+                        && n.kind_str() == "assignment")
+                        .then(|| n.by_field("type").and_then(|t| first_type(t, src)))
+                        .flatten(),
                     cpp_type: if matches!(
                         facts.lang,
                         Some(crate::lang::Lang::C | crate::lang::Lang::Cpp)
@@ -9669,6 +9828,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 if let Some(path) = first_type(ty, src) {
                     push(&mut refs, ty, RefKind::Type, path.clone(), "variable_type", None);
                     locals.push(Local {
+                        annotated: None,
                         cpp_type: None,
                         name: text(name, src),
                         path,
@@ -9843,6 +10003,17 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             if crate::parse::current() == Some(crate::lang::Lang::Go) =>
                         {
                             if let Some(p) = path_of(a, src) {
+                                push(&mut refs, a, RefKind::Indirect, p, "argument", None);
+                            }
+                        }
+                        // Python `to_thread(retriever.search, q)`, `map(str.strip,
+                        // xs)`: a bound method handed over, as a bare function is
+                        "attribute"
+                            if crate::parse::current() == Some(crate::lang::Lang::Python) =>
+                        {
+                            if let Some(p) =
+                                path_of(a, src).filter(|p| !p.iter().any(|s| s == "()"))
+                            {
                                 push(&mut refs, a, RefKind::Indirect, p, "argument", None);
                             }
                         }
@@ -10577,6 +10748,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     }
                 }
                 locals.push(Local {
+                    annotated: None,
                     cpp_type: None,
                     name,
                     path: ty,
@@ -12721,6 +12893,11 @@ fn generic_args<'t>(t: Node<'t>, src: &[u8]) -> Option<(String, Vec<Node<'t>>)> 
         if let Some(args) = args {
             let name = path_of(n, src).and_then(|p| p.last().cloned())?;
             let given = kids(args).into_iter().filter(|c| !is_comment(c)).collect();
+            return Some((name, given));
+        }
+        // (Python `t.List[Item]`: the same, written through a module)
+        if let Some((value, given)) = python_generic_subscript(n) {
+            let name = path_of(value, src).and_then(|p| p.last().cloned())?;
             return Some((name, given));
         }
         if depth < 3

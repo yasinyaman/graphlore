@@ -1073,6 +1073,16 @@ def test_engine_render_report_lists_what_was_left_out():
         f"l{i}": {"files": i, "definitions": 1, "parse_errors": 0} for i in range(1, 11)})
     assert "+2 more" in server.engine.render_report(many)
     assert "+2 more" not in server.engine.render_report(many, verbose=True)
+    # tracked files under a hidden path are not read, and the reply names them
+    hidden = dict(_NATIVE_REPORT, hidden_skipped=[".github/a.md", ".github/b.md", ".x/c.py"],
+                  hidden_skipped_count=5)
+    assert ("not read, under a hidden path: 5 tracked files "
+            "(.github/a.md, .github/b.md, .x/c.py, +2 more)") in server.engine.render_report(hidden)
+    # a count of unresolved names says what it counts
+    loose = dict(_NATIVE_REPORT, resolution={"python": {"edges": {"calls": 4}, "inferred": 1,
+                                                         "unresolved": 9}})
+    assert "unresolved: a call or a type name that no definition" in \
+        server.engine.render_report(loose)
     # what an update reused, and an update that found no cache
     inc = dict(_NATIVE_REPORT, incremental={"cache": True, "parsed": 2, "reused": 30,
                                             "removed": 1})
@@ -2195,6 +2205,53 @@ def test_derived_community_names_follow_the_engine_rule():
     assert names[1] == "main"           # no directory holds more than 60%
     assert names[2] == "z: Named by the engine"   # the build's own name wins
     assert names[3] == "Community 3"    # nothing to name it after
+
+    # A file is the most connected member of whatever imports it: it names the
+    # community only when it holds most of it. And two communities with one
+    # name are told apart by where the member that names each is written.
+    nodes = [
+        {"id": "lib", "label": "lib.py", "kind": "file", "source_file": "src/lib.py",
+         "community": 0},
+        {"id": "run", "label": "run()", "source_file": "src/a.py", "community": 0},
+        {"id": "walk", "label": "walk()", "source_file": "src/a.py", "community": 0},
+        {"id": "p", "label": "parse()", "source_file": "src/b.py", "community": 0},
+        {"id": "run2", "label": "run()", "source_file": "src/c.py", "community": 1},
+        {"id": "q", "label": "q()", "source_file": "src/c.py", "community": 1},
+        {"id": "r", "label": "r()", "source_file": "src/c.py", "community": 1},
+    ]
+    edges = [
+        {"source": "run", "target": "lib", "relation": "imports"},
+        {"source": "walk", "target": "lib", "relation": "imports"},
+        {"source": "p", "target": "lib", "relation": "imports"},
+        {"source": "run", "target": "walk", "relation": "calls"},
+        {"source": "run", "target": "p", "relation": "calls"},
+        {"source": "run2", "target": "q", "relation": "calls"},
+        {"source": "run2", "target": "r", "relation": "calls"},
+    ]
+    names = server._derived_community_names(nodes, edges, [0, 1])
+    assert names == {0: "src: run (a.py)", 1: "src: run (c.py)"}
+
+
+def test_communities_list_the_project_s_own_members_first(tmp_path, monkeypatch):
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    _write_graph(tmp_path, {
+        "nodes": [
+            {"id": "re", "label": "re", "type": "external", "community": 0},
+            {"id": "a", "label": "a()", "source_file": "a.py", "community": 0},
+            {"id": "b", "label": "b()", "source_file": "a.py", "community": 0},
+            {"id": "c", "label": "c()", "source_file": "a.py", "community": 0},
+        ],
+        "links": [
+            {"source": "a", "target": "re", "relation": "imports"},
+            {"source": "b", "target": "re", "relation": "imports"},
+            {"source": "c", "target": "re", "relation": "imports"},
+            {"source": "a", "target": "b", "relation": "calls"},
+        ],
+    })
+    data = json.loads(server.graphlore_communities(as_json=True))
+    # `re` has the most edges and says the least about what the community holds
+    assert data["communities"][0]["members"][-1] == "re"
+    assert data["communities"][0]["members"][0] in ("a()", "b()")
 
 
 def test_label_communities_placeholder(project):
@@ -3862,6 +3919,39 @@ def test_package_apis_respects_limit_and_truncates(tmp_path, monkeypatch):
     assert len(data["packages"]) == 1 and data["truncated"] is True
 
 
+def test_package_apis_lists_the_standard_library_after_the_dependencies(tmp_path, monkeypatch):
+    # three files use `os`, one uses `requests`: the question the list answers is a
+    # dependency upgrade, and `os` is upgraded with the interpreter
+    for name in ("a", "b", "c"):
+        (tmp_path / f"{name}.py").write_text("import os\nimport typing\n", encoding="utf-8")
+    (tmp_path / "d.py").write_text("import requests\nimport os.path\n", encoding="utf-8")
+    _write_graph(tmp_path, {
+        "nodes": [{"id": n, "label": n, "file": f"{n}.py", "line": 1} for n in "abcd"],
+        "edges": [],
+    })
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    server._API_CACHE.clear()
+    server._GRAPH_CACHE.clear()
+    data = json.loads(server.graphlore_package_apis(as_json=True))
+    assert [(r["package"], r.get("stdlib", False)) for r in data["packages"]] == [
+        ("requests", False), ("os", True), ("typing", True)]
+    assert data["stdlib_packages"] == 2
+    text = server.graphlore_package_apis()
+    assert text.index("requests") < text.index("standard library") < text.index("  os ")
+    # a cut says what kind the rest is
+    assert "2 of them the standard library's" in server.graphlore_package_apis(limit=1)
+    # the rule is the language's: the same name is no standard library elsewhere
+    assert server._stdlib_package("net/http", ["main.go"])
+    assert not server._stdlib_package("github.com/spf13/cobra", ["main.go"])
+    assert server._stdlib_package("node:fs", ["a.ts"]) and server._stdlib_package("fs", ["a.js"])
+    assert not server._stdlib_package("fs", ["a.js", "b.rb"])
+    assert server._stdlib_package("std", ["lib.rs"])
+    assert not server._stdlib_package("serde", ["lib.rs"])
+    assert server._stdlib_package("java.util", ["A.java"])
+    assert not server._stdlib_package("kotlin.test", ["A.kt"])
+    assert not server._stdlib_package("System.Text", ["A.cs"])
+
+
 def test_package_apis_requires_graph(empty_project):
     assert "ERROR" in server.graphlore_package_apis()
 
@@ -4956,7 +5046,9 @@ def test_the_viewer_reads_a_raw_graph_as_python_does():
              | server.viz._INHERITANCE | server._DOCUMENT_RELATIONS
              | {"dispatches_to", "references"})
     assert set().union(*map(set, got["groups"].values())) == every
-    # and it walks impact as graphlore_impact does by default
+    # and it walks impact as graphlore_impact does by default (the page's
+    # impactOf reads the structure and import groups by their place)
+    assert server.viz.GROUPS[:2] == ("structure", "imports")
     assert set(got["never"]) == set(server._IMPACT_SKIPPED_RELATIONS)
     assert set(got["from_state"]) == set(server._STATE_RELATIONS | server._COUPLING_RELATIONS)
 
@@ -7528,6 +7620,49 @@ def test_locate_lists_the_other_top_hits_under_the_seed(tmp_path, monkeypatch):
     text = server.graphlore_locate("where are cycles detected?", top_k=4)
     assert "Also matched — the answer may live here too:" in text
     assert text.index("_find_cycles()  (graph.py:1-1)") < text.index("[test]")
+
+
+def test_locate_seeds_the_code_when_a_test_is_the_best_hit(tmp_path, monkeypatch):
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+
+    def node(nid, label, file, line=1):
+        return {"id": nid, "label": label, "source_file": file, "source_location": f"L{line}"}
+
+    _write_graph(tmp_path, {
+        "nodes": [
+            node("m", "models.py", "models.py"), node("d", "decode()", "models.py", 3),
+            node("o", "other()", "models.py", 9), node("i", "codecs.py", "codecs.py"),
+            node("c", "chunk()", "codecs.py", 2),
+            node("t", "test_decode()", "tests/test_models.py", 4),
+        ],
+        "links": [
+            {"source": "m", "target": "d", "relation": "contains"},
+            {"source": "m", "target": "o", "relation": "contains"},
+            {"source": "m", "target": "i", "relation": "imports_from"},
+            {"source": "d", "target": "c", "relation": "calls"},
+            {"source": "t", "target": "d", "relation": "calls"},
+        ],
+    })
+    fake = _FakeIndex(
+        search_hits=[_FakeHit("tests/test_models.py", 4), _FakeHit("models.py", 3)],
+        related_hits=[],
+    )
+    _use_fake_backend(monkeypatch, lambda: fake)
+    data = json.loads(server.graphlore_locate("how is the body decoded", as_json=True))
+    # the test said the words; the code is the seed, and the reply says so
+    assert data["seed"]["node"] == "decode()"
+    assert data["seed"]["hit"] == 2 and data["seed"]["test_hits_passed"] == 1
+    assert [h["file"] for h in data["semantic_hits"]] == ["tests/test_models.py", "models.py"]
+    assert [(h["node"], h["test"]) for h in data["also_matched"]] == [("test_decode()", True)]
+    text = server.graphlore_locate("how is the body decoded")
+    assert "hit 2: the one above it is test code" in text
+    # what the seed calls and what calls it come before its file and the file's imports
+    relations = [e["relation"] for e in data["structure"]["edges"]]
+    assert relations.index("calls") < relations.index("contains")
+    assert relations.index("contains") < relations.index("imports_from")
+    # asked for a test, the test is the seed
+    asked = json.loads(server.graphlore_locate("which test covers decoding", as_json=True))
+    assert asked["seed"]["node"] == "test_decode()" and "hit" not in asked["seed"]
 
 
 # --- JS / TS: imports and module calls read with tree-sitter -----------------
@@ -10627,6 +10762,13 @@ def test_every_parameter_has_a_description_and_descriptions_stay_short():
         assert len(json.dumps(t.input_schema).encode()) < 5000, t.name
         # Gemini CLI names a tool mcp_<server>_<tool>, at most 63 characters
         assert len(f"mcp_graphlore_{t.name}") <= 63, t.name
+        # omp cuts a name over 64 characters; the plugin's server is
+        # `graphlore:graphlore` there, and its tools mcp__graphlore_graphlore_<tool>
+        assert len(f"mcp__graphlore_graphlore_{t.name}") <= 64, t.name
+        # omp lists a tool by the first line of its description (the rest is
+        # behind `--help`): that line is a whole sentence
+        first = (t.description or "").splitlines()[0]
+        assert first.rstrip().endswith((".", "?", ")")) and len(first) <= 100, (t.name, first)
     total = sum(len(json.dumps({"name": t.name, "description": t.description,
                                 "inputSchema": t.input_schema})) for t in tools)
     # what the full surface costs a client's context (~12k tokens); a new tool
@@ -10786,6 +10928,32 @@ def test_setup_write_merges_codex_toml(tmp_path):
     assert data["mcp_servers"]["graphlore"]["command"] == "graphlore"
     assert data["mcp_servers"]["graphlore"]["env"] == {"GRAPHLORE_PROJECT_DIR": str(tmp_path)}
     assert data["profiles"]["p"]["model"] == "m" and data["model"] == "o4"
+
+
+def test_setup_omp_writes_a_project_file_that_names_no_absolute_path(tmp_path, capsys):
+    """omp (omp.sh/docs/mcp): `.omp/mcp.json` in the project, `mcpServers`, and a
+    stdio server started in the project directory, so the file says "."."""
+    from graphlore import cli, clients
+    omp = clients.CLIENTS["omp"]
+    assert clients.target(omp, tmp_path) == tmp_path / ".omp" / "mcp.json"
+    assert clients.target(omp, tmp_path, user=True).parts[-3:] == (".omp", "agent", "mcp.json")
+    assert cli.main(["setup", "omp", "--project", str(tmp_path), "--write",
+                     "--with-agents-md", "--toolset", "full"]) == 0
+    assert "AGENTS.md" in capsys.readouterr().out
+    entry = json.loads((tmp_path / ".omp" / "mcp.json").read_text(encoding="utf-8"))[
+        "mcpServers"]["graphlore"]
+    assert entry == {"type": "stdio", "command": "graphlore", "args": [],
+                     "env": {"GRAPHLORE_PROJECT_DIR": ".", "GRAPHLORE_TOOLSET": "full"}}
+    assert str(tmp_path) not in (tmp_path / ".omp" / "mcp.json").read_text(encoding="utf-8")
+    # the user's file serves one project by its path, as every client's does
+    cfg = clients.server_config(tmp_path, "lean")
+    assert clients._entry(omp, cfg, user=True)["env"] == {"GRAPHLORE_PROJECT_DIR": str(tmp_path)}
+    # its own command is a slash command of a session, quoted as a shell would
+    text = clients.render(omp, clients.server_config(tmp_path, "lean", "uvx"), tmp_path)
+    assert "/mcp add graphlore --scope project -- uvx --from " \
+        "'graphlore[engine,treesitter]' graphlore" in text
+    assert _rendered_body(omp, text)["mcpServers"]["graphlore"]["env"] == {
+        "GRAPHLORE_PROJECT_DIR": "."}
 
 
 def test_agents_md_names_only_the_toolset_s_tools_and_merges_between_markers():
@@ -11641,6 +11809,202 @@ def test_review_markdown_quotes_repository_names_as_code():
     assert "No structural change" in change_review.render_markdown(report)
 
 
+# --- graphlore report (audit_report.py) -----------------------------------------
+
+_HOSTILE = "<script>alert(1)</script> `x` [y](http://e.example) @someone"
+
+
+def _report_repo(tmp_path, monkeypatch, built="HEAD"):
+    """A review repository whose head has a runtime import cycle, three
+    functions nothing refers to, and a community named with what a page or a
+    Markdown comment must not take as markup."""
+    orphans = "".join(f"\n\ndef orphan_{i}():\n    return {i}\n" for i in range(3))
+    _review_repo(
+        tmp_path, monkeypatch,
+        {"pkg/core.py": ("from pkg import api\n\n\ndef helper(x):\n    return x + 1\n\n\n"
+                         "def compute(x):\n    return helper(x) * 2\n"),
+         "pkg/api.py": ("from pkg.core import compute\n\n\ndef handle(x):\n    return compute(x)\n"
+                        + orphans)},
+        extra_nodes=[{"id": f"orphan_{i}", "label": f"orphan_{i}()", "source_file": "pkg/api.py",
+                      "source_location": f"L{8 + 4 * i}", "file_type": "code"}
+                     for i in range(3)],
+        extra_edges=[{"source": "core", "target": "api", "relation": "imports_from",
+                      "source_file": "pkg/core.py", "source_location": "L1"},
+                     *({"source": "api", "target": f"orphan_{i}", "relation": "contains"}
+                       for i in range(3))],
+        built=built)
+    path = tmp_path / "graphlore-out" / "graph.json"
+    graph = json.loads(path.read_text())
+    for n in graph["nodes"]:
+        n["source_location"] = {"helper": "L4", "compute": "L8"}.get(n["id"], n["source_location"])
+        n["language"] = "python"
+        n["community"] = 1 if n["source_file"].startswith("tests/") else 0
+        n["community_name"] = "tests" if n["community"] else _HOSTILE
+    path.write_text(json.dumps(graph))
+    server._GRAPH_CACHE.clear()
+
+
+def test_report_is_a_register_of_what_the_tools_find(tmp_path, monkeypatch):
+    """`graphlore report` joins the whole-graph tools into one register: each
+    finding a count with its evidence and the tool that gives it again, in the
+    order of a fixed table, with no number standing for risk; and it says what
+    it found none of, what it could not check, and what a code graph does not
+    cover."""
+    from graphlore import audit_report
+
+    _report_repo(tmp_path, monkeypatch)
+    r = audit_report.analyze(build=False)
+    assert r["schema"] == audit_report.SCHEMA and r["notes"] == []
+    assert len(r["commit"]) == 12 and r["dirty_worktree"] is False
+    assert r["summary"]["languages"][0]["language"] == "python"
+
+    found = {f["kind"]: f for f in r["findings"]}
+    assert found["runtime_import_cycle"]["severity"] == "high"
+    assert found["runtime_import_cycle"]["count"] == 1
+    assert "pkg/core.py" in found["runtime_import_cycle"]["evidence"][0]
+    # the three orphans, and the two functions the fixture's graph has no caller for
+    assert found["unreferenced"]["severity"] == "low" and found["unreferenced"]["count"] == 5
+    assert {x["node"] for x in r["dead_code"]["rows"]} == {
+        "orphan_0()", "orphan_1()", "orphan_2()", "handle()", "tidy()"}
+    assert any("orphan_0()" in e and "pkg/api.py:L8" in e
+               for e in found["unreferenced"]["evidence"])
+    # most severe first; every row has its evidence and a tool that exists
+    order = [audit_report.SEVERITIES.index(f["severity"]) for f in r["findings"]]
+    assert order == sorted(order) and r["findings"][0]["kind"] == "runtime_import_cycle"
+    tools = server._registered_tool_names()
+    assert all(f["evidence"] and f["tool"] in tools for f in r["findings"])
+    assert {x.tool for x in audit_report.RULES} <= tools
+    assert r["severity_counts"] == {
+        s: sum(1 for f in r["findings"] if f["severity"] == s) for s in audit_report.SEVERITIES}
+    # a place in the register is a kind's, written down; nothing is scored
+    assert [x["kind"] for x in r["ranking_rule"]] == [x.kind for x in audit_report.RULES]
+    assert "score" not in json.dumps(r)
+
+    # "none found" is said of what was looked for alone
+    assert "Call cycles" in r["clear"]
+    unchecked = {x["title"]: x["why"] for x in r["not_checked"]}
+    assert ".graphlore-layers.json" in unchecked["Layer rule violations"]   # no rules stated
+    assert "commit(s)" in unchecked["Files that change together with no link"]  # two commits
+    assert "skipped" in r["layers"] and not set(unchecked) & set(r["clear"])
+    assert {x["area"] for x in r["not_covered"]} >= {"Security", "Licences and ownership"}
+
+    # with the project's rules, a broken one is in the register, and above the rest
+    (tmp_path / ".graphlore-layers.json").write_text(json.dumps(
+        {"pkg/core.py": [], "pkg/api.py": ["pkg/core.py"]}))
+    r = audit_report.analyze(build=False)
+    layer = next(f for f in r["findings"] if f["kind"] == "layer_violation")
+    assert layer["severity"] == "high"
+    assert layer["evidence"] == ["pkg/core.py:L1 imports pkg/api.py"]
+    assert "Layer rule violations" not in {x["title"] for x in r["not_checked"]}
+
+    for text in (audit_report.render_markdown(r), audit_report.render_html(r)):
+        assert "Risk register" in text and "What this report does not cover" in text
+        assert "Not checked: files that change together" in text
+
+
+def test_report_says_what_each_cut_list_left_out(tmp_path, monkeypatch):
+    from graphlore import audit_report
+
+    _report_repo(tmp_path, monkeypatch)
+    r = audit_report.analyze(build=False, top=1)
+    dead = r["dead_code"]
+    assert (dead["total"], dead["listed"], len(dead["rows"])) == (5, 1, 1)
+    # the register counts them all; only the list is cut
+    assert next(f for f in r["findings"] if f["kind"] == "unreferenced")["count"] == 5
+    md = audit_report.render_markdown(r)
+    assert "4 more definitions not listed; `graphlore_unreferenced` lists them all." in md
+    for part in (r["architecture"]["communities"], r["architecture"]["core"], r["cycles"]):
+        assert part["listed"] == len(part["rows"]) <= 1 <= part["total"]
+
+
+def test_report_never_lets_repository_text_become_markup(tmp_path, monkeypatch):
+    """A name from the repository (here a community's, and the title) reaches
+    the page escaped and inside no attribute, and the Markdown as a code span;
+    the page has no script, asks for nothing and says so in its policy."""
+    from graphlore import audit_report, viz
+
+    _report_repo(tmp_path, monkeypatch)
+    r = audit_report.analyze(build=False)
+    assert r["architecture"]["communities"]["rows"][0]["name"] == _HOSTILE
+    assert r["content_trust"] == server._CONTENT_TRUST and r["untrusted_fields"]
+
+    page = audit_report.render_html(r, title='<img src=x onerror=alert(1)> "t"')
+    assert "<script" not in page.lower() and "<img" not in page and "onerror=alert(1)>" not in page
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page
+    assert "<title>&lt;img src=x onerror=alert(1)&gt; &quot;t&quot;</title>" in page
+    assert ("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; "
+            "style-src 'unsafe-inline'\">") in page
+    assert viz.GENERATOR in page
+    # nothing to fetch: no address but the hostile name's own, which is text
+    assert page.count("http") == page.count("http-equiv") + page.count("http://e.example")
+    assert " href=" not in page and " src=" not in page.replace("img src=x", "")
+
+    md = audit_report.render_markdown(r, title="[t](http://e.example) <b>")
+    assert md.startswith("# \\[t\\](http://e.example) \\<b\\>\n")
+    assert "`<script>alert(1)</script> ˋxˋ [y](http://e.example) @someone`" in md
+    assert _HOSTILE not in md
+
+
+def test_report_is_the_same_for_the_same_commit(tmp_path, monkeypatch):
+    from graphlore import audit_report
+
+    _report_repo(tmp_path, monkeypatch)
+    first = audit_report.analyze(build=False)
+    server._GRAPH_CACHE.clear()
+    server._SPAN_CACHE.clear()
+    second = audit_report.analyze(build=False)
+    for fmt in audit_report.FORMATS:
+        assert audit_report.render(first, fmt) == audit_report.render(second, fmt)
+    assert json.loads(audit_report.render(first, "json")) == first
+
+
+def test_report_command_writes_each_format_and_refuses_what_it_cannot_report(
+        tmp_path, monkeypatch, capsys):
+    from graphlore import audit_report, cli, viz
+
+    monkeypatch.setenv("GRAPHLORE_PROJECT_DIR", str(tmp_path))
+    _report_repo(tmp_path, monkeypatch)
+    project = ["--project", str(tmp_path), "--no-build"]
+    # html is written beside the graph, and its path printed
+    assert cli.main(["report", *project]) == 0
+    page = tmp_path / "graphlore-out" / "report.html"
+    assert str(page) in capsys.readouterr().out and viz.is_ours(page)
+    assert "<h1>Architecture audit: " in page.read_text(encoding="utf-8")
+    # markdown and json go to stdout, or to the file named
+    assert cli.main(["report", *project, "--format", "markdown", "--title", "Shop"]) == 0
+    assert capsys.readouterr().out.startswith("# Shop\n")
+    out = tmp_path / "audit.json"
+    assert cli.main(["report", *project, "--format", "json", "--output", str(out),
+                     "--top", "2"]) == 0
+    assert capsys.readouterr().out == ""
+    data = json.loads(out.read_text(encoding="utf-8"))
+    assert data["schema"] == 1 and data["dead_code"]["listed"] == 2
+    assert cli.main(["report", *project, "--format", "html", "--output", "-"]) == 0
+    assert capsys.readouterr().out.startswith("<!doctype html>")
+    # a scope narrows what every tool reads; one that is no scope is refused
+    assert audit_report.analyze(build=False, scope="tests/")["dead_code"]["total"] == 0
+    assert cli.main(["report", *project, "--scope", "+nonsense"]) == 2
+    assert "unknown scope flag" in capsys.readouterr().err
+
+    # the graph is a commit behind, and --no-build says not to build it
+    server._GRAPH_CACHE.clear()
+    graph_file = tmp_path / "graphlore-out" / "graph.json"
+    graph = json.loads(graph_file.read_text())
+    graph["built_at_commit"] = "0" * 40
+    graph_file.write_text(json.dumps(graph))
+    assert cli.main(["report", *project]) == 2
+    assert "not built at the commit checked out (it is at 0000000000)" in capsys.readouterr().err
+    # it would be built, where it cannot be: graphify is no extractor now
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "graphify")
+    assert audit_report.run() == 2
+    assert "cannot be built here" in capsys.readouterr().err
+    monkeypatch.delenv("GRAPHLORE_ENGINE")
+    graph_file.unlink()
+    server._GRAPH_CACHE.clear()
+    assert audit_report.run(build=False) == 2
+    assert "there is no graph" in capsys.readouterr().err
+
+
 # --- agent hooks (hooks.py) ------------------------------------------------------
 
 def _hook_project(tmp_path, monkeypatch, nodes=None):
@@ -12004,6 +12368,22 @@ def test_review_of_one_repository_of_a_workspace(tmp_path, monkeypatch):
         change_review.analyze(build=False, repo="nope")
     with pytest.raises(change_review.ReviewError, match="--repo"):
         change_review.analyze(build=False)
+
+
+def test_report_of_a_workspace_names_each_repository_and_its_commit(tmp_path, monkeypatch):
+    """A workspace folder is no repository: the report reads its graph as it
+    is, gives each repository the commit it was built at, and leads every path
+    with the repository."""
+    from graphlore import audit_report
+
+    git = _workspace(tmp_path, monkeypatch)
+    r = audit_report.analyze(build=False)
+    assert r["commit"] == "" and r["dirty_worktree"] is False
+    assert r["summary"]["repositories"] == [
+        {"repository": repo, "commit": git(repo, "rev-parse", "HEAD")[:12]}
+        for repo in ("svc-a", "svc-b")]
+    md = audit_report.render_markdown(r)
+    assert "A workspace of 2 repositories: `svc-a at " in md and not md.count("Commit `")
 
 
 # --- SCIP: a compiler-grade index checks the graph ---------------------------------
@@ -12743,6 +13123,33 @@ def test_scip_matches_a_symbol_by_its_descriptors():
     assert scip.descriptor("local 3") == ""
 
 
+def test_the_architecture_picture_names_every_module():
+    """docs/architecture.svg, which the README and docs/internals.md show, is
+    true to the code: it names every module of the package and the tool counts,
+    and it is a picture alone (no style sheet, no script), which is what reads
+    the same on GitHub, on PyPI and on the website."""
+    import asyncio
+    import xml.etree.ElementTree as ET
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    picture = ET.parse(root / "docs" / "architecture.svg").getroot()
+    tags = {el.tag.rsplit("}", 1)[-1] for el in picture.iter()}
+    assert not tags & {"style", "script", "foreignObject", "image"}, tags
+    assert all("style" not in el.attrib for el in picture.iter())
+    said = " ".join("".join(el.itertext()) for el in picture.iter() if el.tag.endswith("}text"))
+
+    for module in sorted((root / "src" / "graphlore").glob("*.py")):
+        if not module.name.startswith("__"):
+            assert module.name in said.split(), module.name
+    tools = asyncio.run(server.mcp.list_tools())
+    assert f"{len(tools)} MCP tools ({len(server.LEAN_TOOLS)} in the default set)" in said
+
+    shown = "https://raw.githubusercontent.com/yasinyaman/graphlore/master/docs/architecture.svg"
+    assert shown in (root / "README.md").read_text(encoding="utf-8")
+    assert "](architecture.svg)" in (root / "docs" / "internals.md").read_text(encoding="utf-8")
+
+
 def test_the_website_builds_from_the_readme_and_the_docs(tmp_path):
     """website/build.py renders README.md and docs/ as the site GitHub Pages
     serves: every link and anchor between its pages leads somewhere, the
@@ -12858,3 +13265,348 @@ def test_the_website_builds_from_the_readme_and_the_docs(tmp_path):
     site.link("docs/no-such-page.md", "README.md")
     site.link("docs/tools.md#no-such-heading", "README.md")
     assert len(site.problems) == before + 2
+
+
+# --- what a real-world run on a Python service found -------------------------
+
+def test_freshness_reads_the_graph_against_what_the_build_read(tmp_path, monkeypatch):
+    """A build reads the working tree. With its record (`build_state.json`) an
+    uncommitted file that is as the build read it is in the graph, and one that
+    went back to the commit is not, although nothing is pending any more."""
+    _require_git()
+    (tmp_path / "m.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+    git = _git_init(tmp_path)
+    git("add", "m.py")
+    git("commit", "-m", "init")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    # edited and a new file in a new directory, then built
+    (tmp_path / "m.py").write_text(
+        "def f():\n    return 1\n\n\ndef probe():\n    return f()\n", encoding="utf-8")
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "new.py").write_text("def g():\n    return 2\n", encoding="utf-8")
+    state = server._pending_state(tmp_path)
+    assert state is not None and set(state["files"]) == {"m.py", "pkg/new.py"}
+    _write_graph(tmp_path, {
+        "nodes": [{"id": "m_probe", "label": "probe()", "source_file": "m.py",
+                   "source_location": "L5"}],
+        "links": [], "built_at_commit": _head(tmp_path)})
+    server._write_build_state(tmp_path, state)
+    server._GRAPH_CACHE.clear()
+
+    data = json.loads(server.graphlore_freshness(as_json=True))
+    assert data["recommended_action"] == "fresh" and data["stale"] is False
+    assert data["in_graph_changes"] == ["m.py", "pkg/new.py"]
+    assert data["structural_changes"] == []
+    assert "uncommitted file(s) are in the graph" in server.graphlore_freshness()
+    assert server._build_drift().changed == frozenset()
+
+    # changed again after the build: not what the graph holds
+    (tmp_path / "pkg" / "new.py").write_text("def g():\n    return 3\n", encoding="utf-8")
+    data = json.loads(server.graphlore_freshness(as_json=True))
+    assert data["recommended_action"] == "update"
+    assert data["structural_changes"] == ["pkg/new.py"]
+    assert data["in_graph_changes"] == ["m.py"]
+    assert server._build_drift().changed == frozenset({"pkg/new.py"})
+
+    # put back, both of them: the tree is clean and the graph still has probe()
+    git("checkout", "--", "m.py")
+    (tmp_path / "pkg" / "new.py").unlink()
+    data = json.loads(server.graphlore_freshness(as_json=True))
+    assert data["stale"] is True and data["recommended_action"] == "update"
+    assert data["structural_changes"] == ["m.py", "pkg/new.py"]
+    assert data["uncommitted_or_untracked_files"] == []
+    assert "no longer in the working tree" in data["reason"]
+    assert server._build_drift().changed == frozenset({"m.py", "pkg/new.py"})
+
+
+def test_the_build_record_is_of_one_build(tmp_path, monkeypatch):
+    """A record older than graph.json, or of another commit, says nothing of the
+    graph; one that graphlore kept across a rewrite of graph.json still does."""
+    import os
+    _require_git()
+    (tmp_path / "m.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+    git = _git_init(tmp_path)
+    git("add", "m.py")
+    git("commit", "-m", "init")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    head = _head(tmp_path)
+    (tmp_path / "m.py").write_text("def f():\n    return 2\n", encoding="utf-8")
+    _write_graph(tmp_path, {"nodes": [], "links": [], "built_at_commit": head})
+    out = tmp_path / "graphlore-out"
+    server._write_build_state(tmp_path, server._pending_state(tmp_path))
+    server._GRAPH_CACHE.clear()
+    assert set(server._built_files("", head) or {}) == {"m.py"}
+    assert server._built_files("", "0" * 40) is None           # another commit
+    assert server._built_files("", None) is None
+
+    # graph.json written by something else after the record: the record is stale
+    later = (out / server._BUILD_STATE_FILE).stat().st_mtime + 30
+    os.utime(out / "graph.json", (later, later))
+    assert server._built_files("", head) is None
+    data = json.loads(server.graphlore_freshness(as_json=True))
+    assert data["recommended_action"] == "update" and data["in_graph_changes"] == []
+    # ... unless graphlore rewrote the graph from itself and kept the record
+    os.utime(out / server._BUILD_STATE_FILE, (later + 30, later + 30))
+    assert set(server._built_files("", head) or {}) == {"m.py"}
+
+    # nothing to say of a build (no git, too many files): the old record goes
+    server._write_build_state(tmp_path, None)
+    assert not (out / server._BUILD_STATE_FILE).exists()
+    monkeypatch.setattr(server, "_BUILD_STATE_CAP", 0)
+    assert server._pending_state(tmp_path) is None
+    # a file that is not there, and one too large to hash
+    assert server._content_stamp(tmp_path / "ghost.py")[0] == server._GONE
+    monkeypatch.setattr(server, "_BUILD_STATE_MAX_BYTES", 1)
+    stamp = server._content_stamp(tmp_path / "m.py")
+    assert stamp[0] == server._UNTOLD and not server._same_as_built(tmp_path / "m.py", stamp)
+
+
+def _scoped_names_graph(tmp_path, monkeypatch):
+    """Two classes with a method of one name, a script's function of that name,
+    and a method only one of the classes has."""
+    def node(nid, label, file, line, qual):
+        return {"id": nid, "label": label, "source_file": file,
+                "source_location": f"L{line}", "qualname": qual}
+    _write_graph(tmp_path, {
+        "nodes": [
+            node("scripts_run_pick", "pick()", "scripts/run.py", 3, "pick"),
+            node("src_retriever_retriever", "Retriever", "src/app/retriever.py", 1, "Retriever"),
+            node("src_retriever_retriever_pick", ".pick()", "src/app/retriever.py", 4,
+                 "Retriever.pick"),
+            node("src_cache_embeddingcache", "EmbeddingCache", "src/app/cache.py", 1,
+                 "EmbeddingCache"),
+            node("src_cache_embeddingcache_key", "._key()", "src/app/cache.py", 3,
+                 "EmbeddingCache._key"),
+            node("src_cache_scorecache", "ScoreCache", "src/app/cache.py", 9, "ScoreCache"),
+            node("tests_test_retriever_test_pick", "test_pick()", "tests/test_retriever.py", 2,
+                 "test_pick"),
+        ],
+        "links": [
+            {"source": "src_retriever_retriever", "target": "src_retriever_retriever_pick",
+             "relation": "method"},
+            {"source": "tests_test_retriever_test_pick", "target": "src_retriever_retriever_pick",
+             "relation": "calls"},
+            {"source": "tests_test_retriever_test_pick", "target": "src_retriever_retriever",
+             "relation": "references"},
+            {"source": "src_retriever_retriever_pick", "target": "src_cache_embeddingcache_key",
+             "relation": "calls"},
+        ],
+    })
+    server._GRAPH_CACHE.clear()
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    return server._load_graph()["nodes"]
+
+
+def test_a_qualified_name_means_the_definition_in_that_scope(tmp_path, monkeypatch):
+    nodes = _scoped_names_graph(tmp_path, monkeypatch)
+
+    def pick(key):
+        p = server._pick_node(nodes, key)
+        return server._node_id(p.node), p.how, p.total
+
+    # the method of the class, never the script's function of the same name
+    assert pick("Retriever.pick") == ("src_retriever_retriever_pick", "name", 1)
+    assert pick("Retriever.pick()") == ("src_retriever_retriever_pick", "name", 1)
+    assert pick("retriever.Retriever.pick")[0] == "src_retriever_retriever_pick"
+    assert pick("app.retriever.Retriever.pick")[0] == "src_retriever_retriever_pick"
+    # the bare name still means all of them, a definition first
+    assert pick("pick")[2] == 2
+    # a class that has no such method: the other class's is used, and said
+    assert pick("ScoreCache._key") == ("src_cache_embeddingcache_key", "unqualified", 1)
+    picked = server._pick_node(nodes, "ScoreCache._key")
+    payload, text = server._matched("ScoreCache._key", picked)
+    assert payload is not None and payload["by"] == "unqualified"
+    assert text.startswith("No '_key' is defined in 'ScoreCache'; matched 1 by the name '_key'")
+    assert server._matched("Retriever.pick", server._pick_node(nodes, "Retriever.pick")) == (
+        None, "")
+    data = json.loads(server.graphlore_node_details("ScoreCache._key", as_json=True))
+    assert data["matched"]["by"] == "unqualified"
+    assert "matched" not in json.loads(
+        server.graphlore_node_details("Retriever.pick", as_json=True))
+
+
+def test_a_scope_never_leaves_out_the_node_asked_about(tmp_path, monkeypatch):
+    """`scope` says which neighbours to show. One that excludes the file of the
+    node itself answered with nothing at all."""
+    _scoped_names_graph(tmp_path, monkeypatch)
+    data = json.loads(server.graphlore_neighbors(
+        "Retriever", scope="!src/app/retriever.py", as_json=True))
+    # its own method is in the excluded file: a neighbour the scope leaves out
+    assert [(nb["node"], nb["relation"]) for nb in data["neighbors"]] == [
+        ("test_pick()", "references")]
+    assert data["scope"]["left_out"]["filtered_nodes"] == 1
+
+    # impact walks from the class through what it contains: its methods stay
+    data = json.loads(server.graphlore_impact(
+        "Retriever", relations="calls", scope="!src/app/retriever.py", as_json=True))
+    assert [(r["node"], r["relation"]) for r in data["impacted"]] == [("test_pick()", "calls")]
+    data = json.loads(server.graphlore_tests_for(
+        "Retriever", scope="!src/app/retriever.py", as_json=True))
+    assert [t["test"] for t in data["direct"]] == ["test_pick()"]
+    # and with no scope nothing changes
+    data = json.loads(server.graphlore_neighbors("Retriever", as_json=True))
+    assert {nb["node"] for nb in data["neighbors"]} == {".pick()", "test_pick()"}
+
+
+def test_class_bases_stop_at_a_comment():
+    from graphlore import review
+    assert review._class_bases("class Far:  # far from the others\n") == []
+    assert review._class_bases("class Far(Base):  # far (see Near)\n") == ["Base"]
+    assert review._class_bases("class Far extends Base { // far (Near)\n") == ["Base"]
+    assert review._class_bases("class Far: pass\n") == []
+
+
+def test_impact_does_not_list_what_only_imports_the_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+
+    def code(nid, label, file, line=1):
+        return {"id": nid, "label": label, "source_file": file,
+                "source_location": f"L{line}", "file_type": "code"}
+
+    _write_graph(tmp_path, {
+        "nodes": [
+            code("a", "a.py", "a.py"), code("f", "f()", "a.py", 1), code("g", "g()", "a.py", 5),
+            code("b", "b.py", "b.py"), code("bu", "use_g()", "b.py", 3),
+            code("c", "c.py", "c.py"), code("cu", "use_f()", "c.py", 3),
+        ],
+        "links": [
+            {"source": "a", "target": "f", "relation": "contains"},
+            {"source": "a", "target": "g", "relation": "contains"},
+            {"source": "b", "target": "bu", "relation": "contains"},
+            {"source": "c", "target": "cu", "relation": "contains"},
+            {"source": "b", "target": "a", "relation": "imports_from"},
+            {"source": "c", "target": "a", "relation": "imports_from"},
+            {"source": "bu", "target": "g", "relation": "calls"},
+            {"source": "cu", "target": "f", "relation": "calls"},
+        ],
+    })
+    data = json.loads(server.graphlore_impact("f", hops=3, as_json=True))
+    listed = {r["node"] for r in data["impacted"]}
+    # its caller, the caller's file and its own file: b.py imports a.py for g()
+    assert {"use_f()", "c.py", "a.py"} <= listed
+    assert "b.py" not in listed and "use_g()" not in listed
+    assert data["holder_importers_skipped"] == 1 and "import the file" in data["hint"]
+    text = server.graphlore_impact("f", hops=3)
+    assert "1 file(s) import the file or class that holds f()" in text
+    # asked for, the imports of the holder are walked
+    everything = json.loads(server.graphlore_impact("f", hops=3, relations="all", as_json=True))
+    assert "b.py" in {r["node"] for r in everything["impacted"]}
+    assert everything["holder_importers_skipped"] == 0
+    # a file's own importers are its dependents
+    of_file = json.loads(server.graphlore_impact("a.py", hops=1, as_json=True))
+    assert {"b.py", "c.py"} <= {r["node"] for r in of_file["impacted"]}
+
+
+def test_an_override_is_no_surprise_and_its_super_call_no_cycle(tmp_path, monkeypatch):
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+
+    def code(nid, label, file, line=1):
+        return {"id": nid, "label": label, "source_file": file,
+                "source_location": f"L{line}", "file_type": "code", "community": 0}
+
+    def graph(extra=()):
+        out = tmp_path / "graphlore-out"
+        out.mkdir(exist_ok=True)
+        (out / "graph.json").write_text(json.dumps({
+            "nodes": [
+                code("s", "Store", "src/app/store.py"),
+                code("sl", ".load()", "src/app/store.py", 2),
+                code("f", "FakeStore", "tests/test_store.py"),
+                code("fl", ".load()", "tests/test_store.py", 2),
+                code("u", "use()", "src/app/use.py"),
+            ],
+            "links": [
+                {"source": "s", "target": "sl", "relation": "method"},
+                {"source": "f", "target": "fl", "relation": "method"},
+                {"source": "f", "target": "s", "relation": "inherits"},
+                {"source": "sl", "target": "fl", "relation": "dispatches_to",
+                 "context": "override", "confidence": "EXTRACTED"},
+                {"source": "u", "target": "sl", "relation": "calls"},
+                *extra,
+            ],
+        }), encoding="utf-8")
+        server._GRAPH_CACHE.clear()
+
+    # the override calls what it overrides: super(), not a loop
+    graph([{"source": "fl", "target": "sl", "relation": "calls"}])
+    cycles = json.loads(server.graphlore_cycles(as_json=True))
+    assert cycles["other_cycle_count"] == 0 and cycles["overrides_calling_base"] == 1
+    assert "1 override(s) call the method they override" in server.graphlore_cycles()
+    # the base's method to a test's override is not production code using a test
+    surprises = json.loads(server.graphlore_surprises(as_json=True))
+    assert all(r["relation"] != "dispatches_to" for r in surprises["surprises"])
+    assert surprises["diagnostics"]["skipped"]["derived_dispatch"] == 1
+
+    # a loop that goes on through the override is still one
+    graph([{"source": "fl", "target": "u", "relation": "calls"}])
+    cycles = json.loads(server.graphlore_cycles(as_json=True))
+    assert cycles["other_cycle_count"] == 1 and cycles["overrides_calling_base"] == 0
+
+
+def test_unreferenced_notes_a_pydantic_model_hook(tmp_path, monkeypatch):
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    _write(tmp_path, "m.py",
+           "from pydantic import BaseModel\n"            # 1
+           "\n"
+           "\n"
+           "class Args(BaseModel):\n"                    # 4
+           "    @classmethod\n"
+           "    def model_json_schema(cls):\n"           # 6
+           "        return {}\n"
+           "\n"
+           "    def label(self):\n"                      # 9
+           "        return 1\n")
+
+    def fn(nid, label, line):
+        return {"id": nid, "label": label, "source_file": "m.py",
+                "source_location": f"L{line}", "file_type": "code"}
+
+    _write_graph(tmp_path, {
+        "nodes": [
+            {"id": "f", "label": "m.py", "source_file": "m.py", "file_type": "code"},
+            fn("args", "Args", 4), fn("schema", ".model_json_schema()", 6),
+            fn("label", ".label()", 9),
+        ],
+        "links": [
+            {"source": "f", "target": "args", "relation": "contains"},
+            {"source": "args", "target": "schema", "relation": "method"},
+            {"source": "args", "target": "label", "relation": "method"},
+        ],
+    })
+    data = json.loads(server.graphlore_unreferenced(include_mentioned=True, as_json=True))
+    notes = {r["node"]: r.get("note", "") for r in data["unreferenced"]}
+    # pydantic calls a model's `model_*` methods: the subclass's replaces the library's
+    assert "subclass of BaseModel: may override a hook" in notes[".model_json_schema()"]
+    # a data class calls nothing else of its subclass
+    assert "hook" not in notes[".label()"]
+
+
+def test_routes_python_starlette_route_table():
+    src = (
+        "from starlette.applications import Starlette\n"
+        "from starlette.endpoints import HTTPEndpoint\n"
+        "from starlette.routing import Mount, Route\n"
+        "\n"
+        "async def search(request): ...\n"
+        "async def health(request): ...\n"
+        "\n"
+        "class Items(HTTPEndpoint):\n"
+        "    async def get(self, request): ...\n"
+        "\n"
+        "def build(prefix):\n"
+        "    return Starlette(routes=[\n"
+        "        Route('/v1/search', search, methods=['POST']),\n"
+        "        Route('/health', endpoint=health),\n"
+        "        Mount('/admin', routes=[Route('/items', Items)]),\n"
+        "        Route(prefix + '/x', health),\n"
+        "    ])\n"
+    )
+    rows = server._routes_python(src.encode())
+    assert [(r["method"], r["pattern"], r["handler"], r["line"]) for r in rows] == [
+        ("POST", "/v1/search", "search", 13),
+        ("GET", "/health", "health", 14),      # a function with no methods= answers GET
+        ("ANY", "/admin/items", "Items", 15),  # a class answers what it defines
+    ]
+    assert {r["framework"] for r in rows} == {"starlette"}
+    # `Route` of a file that imports no starlette is somebody else's
+    assert server._routes_python(b"from x import Route\nr = [Route('/a', f)]\n") == []

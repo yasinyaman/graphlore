@@ -245,7 +245,9 @@ many): list its members with `graphlore_skeleton` and fetch the one you need.
 - **Before a refactor** → `graphlore_impact("<node>")` — the reverse-dependency
   **blast radius**, ordered by hop distance: what breaks if this changes, and its
   `chokepoints`, the dependents everything further out reaches it through — then
-  `graphlore_tests_for("<node>")` for the tests to run afterwards.
+  `graphlore_tests_for("<node>")` for the tests to run afterwards. A file that
+  only imports the node's file does not name the node: it is counted in
+  `holder_importers_skipped`, not listed (`relations="all"` lists it).
   `graphlore_impact("<node>", shared_state=True)` adds the code it
   affects without a call: what reads the variables, fields, environment
   variables, files or tables it writes (`state_nodes_skipped` says when that

@@ -93,6 +93,9 @@ or a directory that is not there is left out.
 - **`graphlore review --repo api`** reviews one repository's commit range;
   the dependents and the tests it lists are the whole workspace graph's, so a
   change in `api` shows the code in `web` that calls it.
+- **`graphlore report`** is one [report](report.md) over all of them, with
+  each repository's commit in its summary and every path leading with the
+  repository.
 - **The hooks** (`graphlore setup claude-code --with-hooks`) say after a git
   command which repository's HEAD left the commit it was built at: the one the
   command ran in, or each of them.

@@ -8,6 +8,9 @@ the same report every time, on a laptop or in CI.
 
 Back to the [README](../README.md) · [Tools](tools.md) · [Concepts](concepts.md)
 
+For the whole repository instead of one change, [`graphlore report`](report.md)
+writes the audit as one document.
+
 ## On the command line
 
 ```bash
@@ -50,7 +53,7 @@ graphlore review --base HEAD~3 --format json --output review.json
 |---|---|
 | Files | `graphlore_diff`'s changeset: added, removed, renamed and structurally modified files. Cosmetic-only files (comments, formatting) are counted and left out |
 | Changed | Each changed line of a source file (`git diff -U0`), blank lines left out, given to the innermost definition around it; a line no definition holds is the file's top level. A definition deleted from a file shows as a change to what held it. Documents and configuration files are listed with the files only |
-| What depends on it | One walk from all changed definitions over the graph's edges plus the ones a SCIP index of the project adds, as `graphlore_impact` walks: nearest first, production code before tests, the most connected first; the first 60 rows, the rest counted. Shared state, docstrings and documents (a heading naming the code) are not walked; containment is walked, so the files importing a changed file are reached, but the file or class holding a changed definition is not listed |
+| What depends on it | One walk from all changed definitions over the graph's edges plus the ones a SCIP index of the project adds, as `graphlore_impact(relations="all")` walks: nearest first, production code before tests, the most connected first; the first 60 rows, the rest counted. Shared state, docstrings and documents (a heading naming the code) are not walked; containment is walked, so the files importing a changed file are reached, but the file or class holding a changed definition is not listed |
 | Removed | The definitions the base had and the head has not, by qualified name, read from both commits' sources with the span engine; a rename shows as the old name removed. The first 40, the rest counted |
 | Tests | `graphlore_tests_for` on each changed production function, method or type (the first 40; a variable, constant or field is read, not called, and is not looked up): tests that call it, or call something that calls it; and the ones no test reaches |
 | Import cycles | The cycle groups (files that import each other, directly or through others) that hold a changed file, each with when its imports run (runtime, deferred, type-only). A group is `introduced` when the change wrote an import that lies on one of its loops: an import between two of its files, of a kind the group's tier counts (module-level for `runtime`), with every such import from the one file to the other on a changed line, and not already a loop of a more serious tier (that group says so). The loop shown is then one through that import, with where it is written (`sites` in the JSON); otherwise it is a loop that was already there. A group the base already had is `introduced` as well when the change closes another loop in it |

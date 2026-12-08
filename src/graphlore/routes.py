@@ -13,7 +13,10 @@ Recognized idioms (v1):
     which also picks the label), so a registry-style ``@hooks.post("event")``
     in a framework-free file never fabricates a route; Django ``path()`` /
     ``re_path()`` / ``url()`` calls — only in files that import django, which
-    kills false positives from local functions named ``path``.
+    kills false positives from local functions named ``path``; Starlette's
+    route table ``Route("/x", endpoint, methods=[...])`` in files that import
+    starlette, each path under the ``Mount("/api", routes=[...])`` calls it is
+    written in.
   * **JS/TS** (tree-sitter): Express/Koa-router style ``app.get('/x', h)`` and
     ``router.route('/x').get(h)`` — in files that import/require a server
     framework (express/fastify/koa-router/…, which also picks the label), or,
@@ -195,6 +198,63 @@ def _routes_python(src: bytes) -> list[RouteRow]:
             except Exception:
                 handler = "<unknown>"
             rows.append(_row("django", "ANY", node.args[0].value, handler, node.lineno))
+    if "starlette" in imported:
+        rows += _starlette_routes(tree)
+    return rows
+
+
+def _starlette_routes(tree: ast.AST) -> list[RouteRow]:
+    """Starlette's route table: ``Route(path, endpoint, methods=[...])``, its path
+    joined to those of the ``Mount(path, routes=[...])`` calls around it. With no
+    ``methods``, a function is reached by GET and a class (an ``HTTPEndpoint``) by
+    every method: ``Route.__init__`` of ``starlette/routing.py``. A path that is no
+    literal is not a route here, and nor is one under such a mount."""
+    rows: list[RouteRow] = []
+    classes = {n.name for n in ast.walk(tree) if isinstance(n, ast.ClassDef)}
+
+    def named(call: ast.Call, want: str) -> bool:
+        f = call.func
+        return (f.id if isinstance(f, ast.Name) else
+                f.attr if isinstance(f, ast.Attribute) else "") == want
+
+    def first(call: ast.Call, key: str) -> ast.expr | None:
+        if call.args and not isinstance(call.args[0], ast.Starred):
+            return call.args[0]
+        return next((kw.value for kw in call.keywords if kw.arg == key), None)
+
+    def literal(node: ast.expr | None) -> str | None:
+        return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) \
+            else None
+
+    # (node, the prefix of the mounts around it; None under a mount whose path
+    # the source does not write)
+    stack: list[tuple[ast.AST, str | None]] = [(tree, "")]
+    while stack:
+        node, prefix = stack.pop()
+        inner = prefix
+        if isinstance(node, ast.Call) and named(node, "Mount"):
+            own = literal(first(node, "path"))
+            inner = _join_path(prefix, own) if prefix is not None and own is not None else None
+        elif isinstance(node, ast.Call) and named(node, "Route"):
+            pattern = literal(first(node, "path"))
+            endpoint = node.args[1] if len(node.args) > 1 else next(
+                (kw.value for kw in node.keywords if kw.arg == "endpoint"), None)
+            if prefix is not None and pattern is not None and endpoint is not None:
+                try:
+                    handler = ast.unparse(endpoint)
+                except Exception:
+                    handler = "<unknown>"
+                declared = next((
+                    [e.value.upper() for e in kw.value.elts
+                     if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+                    for kw in node.keywords
+                    if kw.arg == "methods" and isinstance(kw.value, ast.List | ast.Tuple | ast.Set)
+                ), [])
+                methods = declared or (["ANY"] if handler in classes else ["GET"])
+                rows += [_row("starlette", m, _join_path(prefix, pattern), handler, node.lineno)
+                         for m in methods]
+        stack.extend((child, inner) for child in ast.iter_child_nodes(node))
+    rows.sort(key=lambda r: (r["line"], r["method"]))
     return rows
 
 

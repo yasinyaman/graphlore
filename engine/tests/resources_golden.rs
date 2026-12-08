@@ -98,6 +98,17 @@ fn python_env_files_and_tables() {
     assert!(!got.iter().any(|(_, _, t)| t == "table:own" || t == "table:recent"), "{got:#?}");
     // a file the project holds is its own node
     let _ = g;
+    // `log.open("w")` is a method of `log` (a `pathlib.Path`) and "w" its
+    // mode: no file named `w`. The builtin's first argument is the path.
+    let (got, _) = uses(
+        "open",
+        &[(
+            "a.py",
+            "def a(log):\n    with log.open(\"w\") as f:\n        f.write(\"x\")\n\n\ndef b(log):\n    with log.open(\"w\") as f:\n        f.write(\"y\")\n\n\ndef c():\n    return open(\"out.txt\", \"w\")\n\n\ndef d():\n    return open(\"out.txt\")\n",
+        )],
+    );
+    assert!(!got.iter().any(|(_, _, t)| t == "file:w"), "{got:#?}");
+    has(&got, &[("c()", "writes", "file:out.txt"), ("d()", "reads", "file:out.txt")]);
 }
 
 #[test]

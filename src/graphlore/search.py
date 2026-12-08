@@ -56,6 +56,7 @@ from .graph import (
     _node_line,
     _rel,
 )
+from .history import _git_ignored
 from .review import _CODE_EXTS, _MENTION_SKIP_DIRS
 from .scope import _minified_by_content, _vendored_by_path
 from .spans import _norm_relpath, _resolve_in_project, _spans_for_file
@@ -508,17 +509,21 @@ class CodeIndex:
         root = Path(self.root)
         found: dict[str, tuple[int, int]] = {}
         self.capped = False
+        # (what git ignores is not searched: the graph was not built from it)
+        ignored_dirs, ignored_files = _git_ignored(root)
         for dirpath, dirnames, filenames in os.walk(root):
+            here = os.path.relpath(dirpath, root).replace(os.sep, "/")
+            prefix = "" if here == "." else here + "/"
             dirnames[:] = sorted(
                 d for d in dirnames
                 if not d.startswith(".") and d not in _MENTION_SKIP_DIRS
-                and d not in config.out_dir_names()
+                and d not in config.out_dir_names() and prefix + d not in ignored_dirs
             )
             for name in sorted(filenames):
                 if os.path.splitext(name)[1].lower() not in _SEARCH_EXTS:
                     continue
                 full = os.path.join(dirpath, name)
-                if os.path.islink(full):
+                if prefix + name in ignored_files or os.path.islink(full):
                     continue  # a link may point outside the project: never follow it
                 try:
                     st = os.stat(full)

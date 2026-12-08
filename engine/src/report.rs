@@ -53,6 +53,10 @@ pub struct BuildReport {
     /// source files in them.
     pub vendored_skipped: Vec<String>,
     pub vendored_skipped_count: usize,
+    /// Source files and documents git tracks under a hidden path (a name
+    /// that starts with a dot): the walk never enters one.
+    pub hidden_skipped: Vec<String>,
+    pub hidden_skipped_count: usize,
     pub unreadable: Vec<String>,
     pub unreadable_count: usize,
     pub timed_out: Vec<String>,

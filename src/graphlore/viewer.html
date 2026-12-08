@@ -579,9 +579,12 @@ function visibleCommunities(data, shown) {
 // impact:begin
 // What depends on node `start` within `hops`, as graphlore_impact walks it by
 // default: every edge backwards (the containment around the node too) but a
-// docstring's, and the readers and writers of state only from a state node.
-// `data` is the page's data (viz.page_data); `inward` (node -> the edges into
-// it) may be given. Returns a Map from node to its distance.
+// docstring's, the readers and writers of state only from a state node, and
+// no import of what holds the start (its class, its file): a file that only
+// imports that names it, not the start. `data` is the page's data
+// (viz.page_data), a relation's group its place in viz.GROUPS (0 structure,
+// 1 imports); `inward` (node -> the edges into it) may be given. Returns a
+// Map from node to its distance.
 function impactOf(data, start, hops, inward) {
   const n = data.nodes.length, edges = data.edges;
   if (!inward) {
@@ -589,6 +592,14 @@ function impactOf(data, start, hops, inward) {
     for (let j = 0; j < edges.length / 4; j++) inward[edges[4 * j + 1]].push(j);
   }
   const fromState = (data.nodes[start][6] & 4) !== 0;
+  const holders = new Set();
+  for (const up = [start]; up.length;) {
+    for (const j of inward[up.pop()]) {
+      const v = edges[4 * j];
+      if (data.rels[edges[4 * j + 2]][1] !== 0 || v === start || holders.has(v)) continue;
+      holders.add(v); up.push(v);
+    }
+  }
   const dist = new Map([[start, 0]]);
   let frontier = [start];
   for (let h = 0; h < hops && frontier.length; h++) {
@@ -596,6 +607,7 @@ function impactOf(data, start, hops, inward) {
     for (const u of frontier) for (const j of inward[u]) {
       const walk = data.rels[edges[4 * j + 2]][2];
       if (walk === 0 || (walk === 2 && !fromState)) continue;
+      if (data.rels[edges[4 * j + 2]][1] === 1 && holders.has(u)) continue;
       const v = edges[4 * j];
       if (dist.has(v)) continue;
       dist.set(v, h + 1); next.push(v);

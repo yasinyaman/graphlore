@@ -54,6 +54,11 @@ has the transcript it is drawn from.*
   [GitHub Action](https://github.com/yasinyaman/graphlore/blob/master/docs/review.md))
   lists the definitions a change touches, what depends on them, the tests that
   reach them and the import cycles it brings in.
+- **Hand over an audit of the whole repository.** `graphlore report` writes
+  [one document](https://github.com/yasinyaman/graphlore/blob/master/docs/report.md)
+  (HTML that prints to PDF, Markdown or JSON): a register of what the graph's
+  tools found, each with its evidence and the tool that gives it again, and
+  what a code graph does not cover.
 - **Know how far to trust an answer.** Results say how a name was matched, what
   a budget cut left out, and which files changed since the graph was built.
 - **Local by default.** The analysis tools read local files and need no API
@@ -81,8 +86,8 @@ server, graphlore's native engine and an exploration skill, with nothing to conf
 On Claude Code older than 2.1.275, run `/plugin marketplace add yasinyaman/graphlore`
 and then `/plugin install graphlore@graphlore`.
 
-**Codex, GitHub Copilot CLI and Gemini CLI plugins** (also need `uv`): the same
-repository installs there as a plugin, with the server and the skill.
+**Codex, GitHub Copilot CLI, Gemini CLI and omp plugins** (also need `uv`): the
+same repository installs there as a plugin, with the server and the skill.
 
 ```bash
 codex plugin marketplace add yasinyaman/graphlore && codex plugin add graphlore@graphlore
@@ -94,6 +99,10 @@ copilot plugin marketplace add yasinyaman/graphlore && copilot plugin install gr
 
 ```bash
 gemini extensions install https://github.com/yasinyaman/graphlore
+```
+
+```bash
+omp plugin marketplace add yasinyaman/graphlore && omp plugin install graphlore@graphlore
 ```
 
 The other clients and what each plugin carries are in
@@ -118,8 +127,8 @@ graphlore setup codex --write --with-agents-md
 
 `graphlore clients` lists the clients it knows: Claude Code, Claude Desktop,
 OpenAI Codex CLI, Google Gemini CLI, Cursor, VS Code (GitHub Copilot), Kimi
-Code CLI, Zed, Windsurf and Cline. Without `--write` it prints the block and
-where it goes. For any other MCP client the block is:
+Code CLI, Zed, Windsurf, Cline and omp. Without `--write` it prints the block
+and where it goes. For any other MCP client the block is:
 
 ```json
 {
@@ -206,6 +215,21 @@ plugin runs on `full`.
 (all 33 tools, resources, prompts) ·
 [choosing a toolset](https://github.com/yasinyaman/graphlore/blob/master/docs/configuration.md#which-toolset)
 
+## Architecture
+
+![graphlore's architecture: an MCP client calls server.py, whose analysis modules load graphlore-out/graph.json and read the source; the native engine, in Rust, reads the project and writes that graph](https://raw.githubusercontent.com/yasinyaman/graphlore/master/docs/architecture.svg)
+
+Two paths. **A build** is the bottom row: the native engine (`graphlore-engine`,
+Rust, a wheel of its own) walks the project, parses 14 languages with
+tree-sitter, resolves calls, imports and types, and writes
+`graphlore-out/graph.json`. graphlore starts it in a child process, and an
+update parses only the files that changed. **A tool call** is the vertical
+path: `server.py` loads that graph, the analysis modules work on it, each node
+is joined to its real span in the source, and one reply goes back under a token
+budget. graphlore itself is pure Python; the engine never reaches the network.
+[`docs/internals.md`](https://github.com/yasinyaman/graphlore/blob/master/docs/internals.md#architecture)
+says what each module holds.
+
 ## Benchmark
 
 What is measured, on real code and with graphlore's own engine:
@@ -220,9 +244,9 @@ What is measured, on real code and with graphlore's own engine:
 - **Every tool on 45 repositories in 14 languages**
   ([the audit](https://github.com/yasinyaman/graphlore/blob/master/docs/benchmark-polyglot.md)):
   what works in each language, what does not, and what is still open.
-- **The engine's name resolution against each language's own rules**: 3,575
+- **The engine's name resolution against each language's own rules**: 3,591
   small projects, one per rule of scoping, imports, member lookup and
-  overloads, read out of each language's specification and compiler; 3,166
+  overloads, read out of each language's specification and compiler; 3,182
   hold
   ([the checklist](https://github.com/yasinyaman/graphlore/blob/master/docs/resolution-rules.md)),
   and the 409 open ones are listed with what each needs
@@ -278,10 +302,10 @@ The last five are in the `full` toolset, which the plugins set.
 ### Which AI coding assistants does graphlore work with?
 
 Any client that speaks the Model Context Protocol. It installs as a plugin in
-Claude Code, OpenAI Codex CLI, GitHub Copilot CLI and Google Gemini CLI, and
+Claude Code, OpenAI Codex CLI, GitHub Copilot CLI, Google Gemini CLI and omp, and
 `graphlore setup` writes the configuration for Claude Code, Claude Desktop,
 Codex CLI, Gemini CLI, Cursor, VS Code (GitHub Copilot), Kimi Code CLI, Zed,
-Windsurf and Cline.
+Windsurf, Cline and omp.
 → [MCP clients](https://github.com/yasinyaman/graphlore/blob/master/docs/clients.md)
 
 ### Is graphlore free and open source?
@@ -426,10 +450,11 @@ text in one file.
 
 - [Sample application](https://github.com/yasinyaman/graphlore/blob/master/examples/storefront/README.md): a shop in three languages and a [tour](https://github.com/yasinyaman/graphlore/blob/master/examples/storefront/TOUR.md) of what graphlore answers about it
 - [Tool reference](https://github.com/yasinyaman/graphlore/blob/master/docs/tools.md): all 33 tools, resources, prompts, what a result carries
-- [MCP clients](https://github.com/yasinyaman/graphlore/blob/master/docs/clients.md): setting up Codex, Gemini CLI, Cursor, Copilot, Kimi, Zed, Windsurf, Cline and Claude, and what each one shows the model
+- [MCP clients](https://github.com/yasinyaman/graphlore/blob/master/docs/clients.md): setting up Codex, Gemini CLI, Cursor, Copilot, Kimi, Zed, Windsurf, Cline, omp and Claude, and what each one shows the model
 - [How graphlore works](https://github.com/yasinyaman/graphlore/blob/master/docs/concepts.md): resolved edges, import checks, analysis scope, freshness, the search bridge, naming communities
 - [Configuration](https://github.com/yasinyaman/graphlore/blob/master/docs/configuration.md): toolsets, HTTP transport and security, offline mode, environment variables
 - [Reviewing a change](https://github.com/yasinyaman/graphlore/blob/master/docs/review.md): `graphlore review` and the GitHub Action, what the report holds
+- [The audit report](https://github.com/yasinyaman/graphlore/blob/master/docs/report.md): `graphlore report`, the whole repository as one document; how its register is ordered, its JSON
 - [Workspaces](https://github.com/yasinyaman/graphlore/blob/master/docs/workspace.md): several repositories built and read as one graph
 - [Benchmark](https://github.com/yasinyaman/graphlore/blob/master/docs/benchmark.md): method, cross-language results, caveats
 - [Comparison](https://github.com/yasinyaman/graphlore/blob/master/docs/comparison.md): graphlore beside language servers, code search and other code-graph MCP servers, with sources

@@ -131,6 +131,30 @@ def _git(args: list[str], cwd: Path, timeout: int = 30) -> str | None:
     return proc.stdout if proc.returncode == 0 else None
 
 
+def _git_ignored(root: Path) -> tuple[frozenset[str], frozenset[str]]:
+    """What git ignores under ``root``, project-relative: (directories, files).
+
+    The tools that walk the tree themselves (the built-in search, the scan for
+    mentions) leave these out, as the native engine's walk does: a data
+    directory or a build's output is no part of the code, and a file git
+    tracks is read whatever ``.gitignore`` says. One local ``git ls-files`` per
+    repository (each of a workspace's); both empty where there is no git, so
+    the walk reads what it read before."""
+    dirs: set[str] = set()
+    files: set[str] = set()
+    for repo in config.workspace_repos(root) or [""]:
+        out = _git(
+            ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"],
+            root / repo if repo else root, timeout=20,
+        )
+        for path in (out or "").split("\0"):
+            if not path:
+                continue
+            rel = f"{repo}/{path}" if repo else path
+            (dirs if rel.endswith("/") else files).add(rel.rstrip("/"))
+    return frozenset(dirs), frozenset(files)
+
+
 _Counts = tuple[int, int, dict[str, int], dict[tuple[str, str], int]]
 
 

@@ -6,7 +6,135 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+What a real-world run found: every tool on a Python service of 158 files, each
+answer checked against the source, and then that engine compared edge by edge
+with the published one on the 45 audit repositories. The engine changes are
+native engine 0.5.84; graphlore keeps reading 0.5.83 until that one is
+published.
+
+### Added
+- **`graphlore report`: the whole repository as one audit document**
+  (`audit_report.py`, [docs/report.md](docs/report.md)). Where `graphlore
+  review` reports on a commit range, this reads the codebase: a summary
+  (files, definitions, languages, communities, routes), a **risk register**
+  of what the graph's tools found (runtime import cycles, layer violations,
+  state shared with no call path, cut points, call and deferred cycles,
+  identical bodies, unreferenced definitions, same-named symbols, routes
+  nothing in the graph requests), then each part in full: architecture,
+  cycles, layer rules, hidden coupling, single points of connection, the API
+  and package inventory, unreferenced and duplicated code. `--format html`
+  (the default, `graphlore-out/report.html`) is one self-contained page with
+  no script, a Content Security Policy that allows no request and a print
+  style sheet, so the browser's print gives the PDF; `markdown` and `json`
+  go to stdout or `--output`. `--top`, `--scope`, `--title`, `--no-build`.
+  Each finding is an observation: a count, its first evidence (`file:line`)
+  and the tool that gives it again. Its place in the register comes from a
+  fixed table by kind, which the report prints; nothing is scored and no
+  model is asked. "None found" is said only of what was looked for: with no
+  `.graphlore-layers.json`, a history too short to show what changes
+  together, or a graph with no client of any route, the kind is listed as
+  not checked, with why. The report ends with what a code graph does not
+  cover (security, infrastructure, delivery, whether the tests pass, runtime
+  behaviour, licences, people), so it is not taken for a full technical
+  review. Deterministic: nothing in it is the time it was made. The JSON
+  (`schema: 1`) is the contract for what is written on top of it. No new
+  dependency, no new tool: the MCP surface stays at 33.
+- **The architecture as a picture** (`docs/architecture.svg`, in the README
+  and `docs/internals.md`): who calls graphlore, the modules of the Python
+  package, the native engine's steps and what a build reads and writes. A
+  test holds that it names every module and the tool counts.
+- **`graphlore_routes` reads Starlette's route table.** `Route("/v1/search",
+  search, methods=["POST"])` in a file that imports `starlette` is a route to
+  its endpoint, under the prefix of each `Mount("/api", routes=[…])` it is
+  written in. With no `methods` a function answers `GET` and an endpoint class
+  `ANY`, as Starlette's own `Route` decides; a path that is not a string
+  literal is no route. A service whose nine routes are such a table had none
+  listed. The source reader (`routes.py`) and the engine's (`http/python.rs`)
+  hold the same rule.
+- **`graphlore_freshness` reports `in_graph_changes`**: the uncommitted files
+  the graph was built from and that are unchanged since (see Fixed).
+- **A Python `Protocol`'s methods lead to the classes that have its shape**
+  (native engine 0.5.84). A call through a parameter typed with a Protocol
+  ended at the Protocol's `...` body, and the classes that answer it had no
+  caller. A class that does not derive from the Protocol and has every member
+  it declares, each method taking the Protocol's parameters by name and in
+  order, now gets a `dispatches_to` edge from each of the Protocol's methods
+  (`context: protocol`, `INFERRED`: PEP 544's structural match, with the whole
+  shape as the evidence). A class with some of the members gets none.
+  Communities do not read these edges.
+- **`graphlore_package_apis` tells the standard library from the
+  dependencies.** In a Python project the eight packages most files use were
+  `typing`, `os`, `re` and five more of their kind, before any dependency a
+  version upgrade is about. A package the language ships with is now listed
+  after the others and marked `stdlib: true` (`stdlib_packages` counts them):
+  the running Python's standard modules, Node's builtins, a Go import path
+  with no dot in its first element, `std` / `core` / `alloc`, the C and C++
+  standard headers, `java.*`, `kotlin.*`, the Scala library, the Swift
+  toolchain's modules. C#, Ruby and PHP are not marked: there the name does
+  not tell the framework's from a package's.
+- **A build says what it did not read and what its numbers count.** Tracked
+  source files and documents under a hidden path (`.github/…`) were skipped
+  without a word: `hidden_skipped` names them. `not_read` counts more
+  languages the engine has no grammar for (shell, PowerShell, SQL, Groovy,
+  Elm, Nim, Solidity). The `unresolved` count is explained where it is
+  printed (calls and type names no definition of the project answers, mostly
+  a library's), and `id_collisions`, which read as collisions left in the
+  graph while `graphlore_overview` counted none, is `ids_suffixed`: the ids
+  that got a suffix to stay unique.
+- **`graphlore setup omp`**: [omp](https://omp.sh/) (oh-my-pi) is a client
+  `setup` knows. It writes `.omp/mcp.json` in the project (`--user`:
+  `~/.omp/agent/mcp.json`), key `mcpServers`, with
+  `"GRAPHLORE_PROJECT_DIR": "."`, since omp starts a stdio server in the
+  project directory: the file travels with the repository and names no
+  absolute path. It prints omp's own `/mcp add graphlore --scope project --
+  <command>`, typed inside a session, and `--with-agents-md` writes the guide
+  to `AGENTS.md`, which omp reads. The repository installs in omp as a plugin
+  as it is (`omp plugin marketplace add yasinyaman/graphlore`, then `omp
+  plugin install graphlore@graphlore`): omp reads the Agent Plugins manifest
+  Codex and Copilot CLI read. Both ways were run in omp 19.4.9, down to a
+  session that builds a graph and reads it; `docs/clients.md` has what omp
+  does with tool names, descriptions, prompts and instructions, and what it
+  does not run (the plugin's command hooks).
+
 ### Changed
+- **The first line of every tool description is a whole sentence**, at most
+  100 characters. omp lists a tool to its model by that line alone, and the
+  lines of `graphlore_explain` and `graphlore_set_labels` broke off in the
+  middle of one. A test holds it.
+- **`graphlore_impact` no longer lists what only imports the file.** For a
+  function, the walk went up to its file and then to every file importing
+  that file: 13 of 27 rows for one command handler were importers of its
+  module that never name it. With no `relations`, an import edge into what
+  holds the start node (its file, its class) is not walked; those importers
+  are counted in `holder_importers_skipped`, and `relations="all"` or
+  `graphlore_impact` on the holder lists them.
+- **An override is neither a cycle nor a surprise.** A `dispatches_to` edge
+  from a method to its override is derived from the class's base and points
+  from the declaration. `graphlore_cycles` listed every test subclass that
+  calls `super()` as a loop of two: such a pair is dropped and counted in
+  `overrides_calling_base`. `graphlore_surprises` ranked a base's method "using"
+  a test's override first, as production code depending on a test: these
+  edges are not scored (`diagnostics.skipped.derived_dispatch`).
+- **`graphlore_locate` seeds the code, not the test that names it.** When the
+  best hit is test code and the question does not ask for a test, the seed is
+  the best hit in the code itself (`seed.hit`, `seed.test_hits_passed`; the
+  tests stay under `also_matched`). The subgraph walks what the seed calls
+  and what calls it before its file, the file's imports and the documents
+  that name it, which used to fill the budget.
+- **Community names** (native engine 0.5.84, and the same rule in
+  `graphlore_label_communities`). A file is the most connected member of
+  whatever imports it and named communities it held 4% of
+  (`…/internal/bind: GsonBuilder.java`): a file now names a community only
+  when it holds most of it, the most connected definition otherwise. Two
+  communities with one name are told apart by the file of the member that
+  names each, and by its line when the file is the same
+  (`tests/client: Transport (test_auth.py)`). `graphlore_communities` lists a
+  community's own members before the external names it uses (`re`, `json`).
+- **The built-in search and the scan for mentions follow `.gitignore`.** Both
+  walk the tree themselves and read what git ignores (a virtual environment,
+  a data directory): the run reported 949 files scanned for mentions in a
+  repository of 291 tracked files. What git ignores is left out, as the
+  engine's walk leaves it out (one local `git ls-files` per repository).
 - **`graphlore_build` writes `graph.html` in about two thirds of the time.**
   The page's package section read every file's package uses one after
   another, and on a first build that was half of what the page cost: ripgrep
@@ -42,6 +170,101 @@ All notable changes to this project are documented here. The format is based on
   only recover as `ERROR` has no place. The other eleven places only lost
   names from the count. Types read 99.5% of 31,019 names, values 98.0% of
   158,765; both compare with 0 places read less (`docs/rule-sources.md`).
+- **The baselines once more, with native engine 0.5.84** (built from this
+  commit, as CI builds it). `results-polyglot.json`: 0 findings new and 0
+  gone against the one measured with 0.5.83, the tool matrix the same cell
+  for cell; the page's tables of nodes, edges and imports are this run's.
+  `results-positions.json` is the same file, number for number.
+  `results-positions-values.json` (`--files 600`): 0 places read less; 76
+  fewer names of Python are counted (170,894 of 170,970), and the names not
+  read are as many as before (13,638).
+  `results-conformance.json`: 3182 of 3591.
+
+### Fixed
+- **Freshness is read against what the build read, not against HEAD alone.**
+  The engine builds from the working tree, and the graph recorded only its
+  commit: right after `graphlore_build(update=True)` on an edited file the
+  graph was reported stale, and after the edit was put back (`git checkout --
+  file`) it was reported fresh while it still held the removed function.
+  `graphlore_build` now writes `graphlore-out/build_state.json`: each file
+  that was modified, staged or untracked when it ran, with a hash of its
+  content. A pending file that is as the build read it is in the graph
+  (`in_graph_changes`, `fresh`); one changed again is a structural change; one
+  put back to the commit makes the graph stale with a reason that says so, and
+  `build_drift` / `file_changed_since_build` follow the same reading. A graph
+  written by anything else is read against its commit, as before. The files of
+  an untracked directory are now listed one by one.
+- **A qualified name means the definition in that scope.** `Retriever.pick`
+  resolved to a script's top-level `pick()` (a definition of the same last
+  name, listed first), and `ScoreCache._key`, which does not exist, silently
+  to `EmbeddingCache._key`. Every tool that takes a node name now keeps, for a
+  dotted name, only the nodes written in that scope (`Retriever.pick`,
+  `retriever.Retriever.pick`, `app.retriever.Retriever.pick`). When that scope
+  has no such name, the nodes of the last name alone are used and the reply
+  always says so: `matched.by: "unqualified"`, "No '_key' is defined in
+  'ScoreCache'; matched 1 by the name '_key' alone, using …".
+- **A `scope` never leaves out the node asked about.** `graphlore_neighbors`,
+  `graphlore_impact`, `graphlore_subgraph`, `graphlore_tests_for` and
+  `graphlore_path` with a scope that excludes the file of the node itself
+  (`scope="!src/app/retriever.py"` on a class of that file) answered with no
+  edge at all. The scope now says which neighbours to show; the node, and for
+  the walks of several hops what it contains, stay.
+- **`graphlore_unreferenced` read a comment as a class's bases.** `class Far:
+  # far from the others` gave the note "method of a subclass of far" on every
+  method. The header is read up to its comment.
+- **Python calls that had no edge** (native engine 0.5.84; 8 conformance
+  cases, 3182 of 3591 hold with the ones below). A field or local assigned `cache or Cache()` or
+  `a if c else make()` has the type of the branch that has one, so
+  `self.cache.get_many()` is a call of `Cache.get_many` (INFERRED, as every
+  type the engine works out from two branches). A result annotated `-> Any`
+  is whatever the body returns. A bound method passed as an argument
+  (`to_thread(retriever.search, q)`, `runner.invoke(pkg.main)`) is an
+  `indirect_call`, as a bare function name is; a `@property` read as an
+  argument stays a reference. `check = None` followed by a `def check(…)`
+  under an `if` no longer hides the function.
+- **A Python type written through its module was read as its argument**
+  (native engine 0.5.84; 6 conformance cases). The grammar reads only
+  `Name[args]` as a generic type, so `types.ParamType[t.Any]` was typed `Any`,
+  `t.Optional[Foo]` worked only by that accident and `xs: t.List[Item]` made
+  `xs` an Item. The name subscripted is now the type and the rest its
+  arguments, however the name is written. With it: `Annotated[T, …]`,
+  `Final[T]`, `ClassVar[T]`, `NotRequired[T]` and `ReadOnly[T]` are T;
+  `Union[T, None]` is `Optional[T]`; a member read on a parameter typed
+  `Union[A, B]` or `A | B` is the one member type that has it; a pytest
+  fixture declared `-> Iterator[T]` or `Generator[T, None, None]` hands the
+  test the T it yields; and `self.kind: Kind = pick(x)` declares the attribute
+  a Kind for every method (EXTRACTED), where the value's own type had been
+  guessed.
+- **An annotated local whose value says nothing** (native engine 0.5.84; one
+  conformance case). `x: Foo = make()` where `make` is a library's or has no
+  annotation left `x` untyped, the annotation unread. The value's type is
+  kept when there is one (a checker narrows to it); otherwise the written
+  type is the local's.
+- **`graphlore_unreferenced` notes a pydantic hook.** A `model_*` method of a
+  class deriving from `BaseModel` (`model_json_schema`, `model_post_init`)
+  overrides one pydantic calls by name: it gets the note an override of an
+  external base gets.
+- **The whole change against the published engine, on the 45 audit
+  repositories:** 43 graphs have the same nodes and edges, every node in the
+  same community (every repository of the 13 other languages, and the FastAPI
+  template); what differs in them is the name of 613 of the 5,808
+  communities, by the naming rule above. httpx has 127 edges more
+  and 12 fewer (11 references that became indirect calls and one wrong
+  `uses`); click has 58 more and 17 fewer (eight such references, six false
+  file reads, three `uses` of a container's element type). Every added call,
+  read and indirect call was checked against its source line.
+- **Reads and writes guessed onto a class that only shares attribute names**
+  (native engine 0.5.84). `e = build_parser().parse_args()` is an
+  `argparse.Namespace`: `e.cache_dir` was read as the field `cache_dir` of a
+  project dataclass that has the same names, which then coupled the command
+  line to that class (`couples_with`, a surprising link). A value that comes
+  out of a call whose written result is a library type is the library's, and
+  gets no structural guess.
+- **`log.open("w")` recorded a file named `w`** (native engine 0.5.84). The
+  builtin `open(path)` was matched by its last name, so the mode of
+  `Path.open` became a shared file resource between unrelated functions. In
+  Python the builtin is the call written with no receiver. On click, six such
+  reads are gone.
 
 ### Removed
 - **The semble backend and the `[semble]` extra.** graphlore's own index has

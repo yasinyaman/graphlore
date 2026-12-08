@@ -108,6 +108,17 @@ CLIENTS: dict[str, Client] = {c.name: c for c in (
            note="That is the Cline CLI's file; the extension's opens from its MCP panel "
                 "(Configure MCP Servers). cline mcp add sets no environment: add "
                 "GRAPHLORE_PROJECT_DIR to the entry."),
+    Client("omp", "omp (oh-my-pi)", "json", "mcpServers", ".omp/mcp.json",
+           "~/.omp/agent/mcp.json",
+           # typed in a session, not in a shell; it has no option for the environment
+           add_command="/mcp add graphlore --scope project -- {command}",
+           # omp starts a stdio server in the project directory, and writes
+           # "type": "stdio" itself
+           project_dir_value=".", stdio_type=True,
+           note="/mcp add is typed inside an omp session and sets no environment: omp "
+                "starts the server in the project directory, which graphlore reads by "
+                "default. /mcp reload after editing the file; /mcp test graphlore checks "
+                "the connection. Start omp in the directory that holds .omp/."),
 )}
 
 
