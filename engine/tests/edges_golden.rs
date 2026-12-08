@@ -1930,6 +1930,47 @@ fn c_an_extern_variable_declares_the_definition_elsewhere() {
 }
 
 #[test]
+fn c_a_prototype_is_a_declaration_node_and_calls_reach_the_definition() {
+    // a header prototype, a `static` prototype at the top of its file and a
+    // C++ method declared in its class are nodes marked `declaration`; the
+    // definitions are not, and a call of the name reaches the definition
+    let files: &[(&str, &str)] = &[
+        ("twice.h", "int twice(int x);\n"),
+        ("twice.c", "#include \"twice.h\"\nstatic int helper(int x);\n\nint twice(int x) {\n    return helper(x) * 2;\n}\n\nstatic int helper(int x) {\n    return x;\n}\n"),
+        ("main.c", "#include \"twice.h\"\nint main(void) {\n    return twice(1);\n}\n"),
+        ("box.hpp", "class Box {\npublic:\n    int size() const;\n};\n"),
+        ("box.cpp", "#include \"box.hpp\"\nint Box::size() const {\n    return 1;\n}\n"),
+    ];
+    let dir = project("cdecl", files);
+    let (g, _) = build_graph(&BuildOptions::new(&dir)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let nodes = g["nodes"].as_array().unwrap();
+    let declared: BTreeSet<String> = nodes
+        .iter()
+        .filter(|n| n["declaration"] == true)
+        .map(|n| n["id"].as_str().unwrap().to_string())
+        .collect();
+    let want: BTreeSet<String> = ["twice_h_twice", "twice_c_helper", "box_hpp_box_size"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    assert_eq!(declared, want, "{nodes:#?}");
+    // the key is written only where it is true
+    assert!(nodes.iter().all(|n| n.get("declaration").is_none_or(|v| v == true)));
+    let calls: BTreeSet<(String, String)> = g["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["relation"] == "calls")
+        .map(|e| (e["source"].as_str().unwrap().into(), e["target"].as_str().unwrap().into()))
+        .collect();
+    for (s, t) in [("main_main", "twice_c_twice"), ("twice_c_twice", "twice_c_helper_2")] {
+        assert!(calls.contains(&(s.into(), t.into())), "missing {s} -calls-> {t} in {calls:#?}");
+    }
+    assert!(calls.iter().all(|(_, t)| !declared.contains(t)), "{calls:#?}");
+}
+
+#[test]
 fn c_a_function_put_in_a_slot_is_what_the_slot_dispatches_to() {
     // a struct of function pointers is an interface; what an initializer
     // (by name or by position, data fields counted) or an assignment puts

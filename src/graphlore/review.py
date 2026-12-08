@@ -19,8 +19,10 @@ from .graph import (
     _IMPORT_RELATIONS,
     _NON_DEPENDENCY_RELATIONS,
     _bare_name,
+    _declared_definitions,
     _edge_ends,
     _file_import_edges,
+    _has_definition,
     _is_file_hub_node,
     _is_test_path,
     _lang_family,
@@ -108,6 +110,12 @@ class _Definitions:
             k = self._kind(n, nid in has_methods, nid in contained)
             if k:
                 self.kind[nid] = k
+        # C/C++ prototypes whose definition is a node too: one function, judged
+        # by its definition, which is what a use of the name resolves to
+        defined = _declared_definitions(nodes)
+        self.declared: set[str] = {
+            nid for nid in self.kind if _has_definition(self.byid[nid], defined)
+        }
 
     @staticmethod
     def _kind(n: dict, has_methods: bool, contained: bool) -> str:
@@ -634,7 +642,7 @@ def _unreferenced(
     for n in scoped_nodes:
         nid = _node_id(n)
         kind = defs.kind.get(nid)
-        if not kind:
+        if not kind or nid in defs.declared:
             continue
         # Ruby `success?` / `save!` / `body=` are written `success?`, `body = x`:
         # the identifier a caller types is the name without the suffix
@@ -717,6 +725,7 @@ def _unreferenced(
     # (`obj.name`, `mod.name`) can never mean the file's own module-level symbol,
     # and is how a method is called: it still counts.
     defined_in: dict[str, dict[str, list[int]]] = {}
+    declared_at: set[tuple[str, int]] = set()  # (file, line) of a declaration with its definition
     for other in defs.kind:
         on = defs.byid[other]
         bare = _bare_name(_node_label(on)).rstrip("?!=")
@@ -724,6 +733,8 @@ def _unreferenced(
             defined_in.setdefault(bare, {}).setdefault(_node_file(on), []).append(
                 _int_line(on)
             )
+            if other in defs.declared:
+                declared_at.add((_node_file(on), _int_line(on)))
     items: list[dict[str, Any]] = []
     homes_sorted: dict[str, list[tuple[str, str, int]]] = {}
     has_referencing_files: dict[str, bool] = {}
@@ -766,7 +777,7 @@ def _unreferenced(
             )
         namesakes = []
         for where_at, f, ln in everywhere:
-            if (f, ln) != (file, line):
+            if (f, ln) != (file, line) and (f, ln) not in declared_at:
                 namesakes.append(where_at)
                 if len(namesakes) == 5:
                     break
@@ -853,7 +864,8 @@ def _same_named(
     for n in scoped_nodes:
         nid = _node_id(n)
         kind = defs.kind.get(nid)
-        if kind not in kinds or not defs.is_top_level(nid) or _is_nested_definition(n):
+        if kind not in kinds or nid in defs.declared or not defs.is_top_level(nid) \
+                or _is_nested_definition(n):
             continue
         name = _bare_name(_node_label(n))
         if not name or name in _CONVENTIONAL_NAMES or (

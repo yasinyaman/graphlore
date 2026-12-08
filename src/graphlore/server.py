@@ -186,6 +186,7 @@ from .graph import (  # noqa: F401  (re-exported for the tools + tests)
     _graph_path,
     _hop_distances,
     _hop_records,
+    _is_declaration,
     _is_external_node,
     _is_file_hub_node,
     _is_resource_node,
@@ -1835,7 +1836,9 @@ def _pick_node(nodes: list[dict], key: str) -> _Picked:
                 if _is_file_hub_node(n) and _norm_relpath(_node_file(n)) == rel]
         how = "path"
     if same:
-        ranked = sorted(same, key=lambda n: not _is_code_definition(n))  # stable
+        # stable: a source definition first, and a C/C++ prototype after the
+        # definitions of its name (a use of the name resolves to the definition)
+        ranked = sorted(same, key=lambda n: (not _is_code_definition(n), _is_declaration(n)))
         want = dotted.removesuffix("()").strip(".")
         if "." not in want or how == "path":
             pass

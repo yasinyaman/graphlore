@@ -795,6 +795,33 @@ def test_package_apis_leave_out_the_storefront_worker_s_own_go_packages(tmp_path
     assert refused["code"] == "first_party"
 
 
+def test_a_c_prototype_is_judged_by_its_definition(tmp_path, monkeypatch):
+    """nginx: a function with a prototype in its header resolved to the
+    prototype by name (no edge but `contains`), and the prototype was listed as
+    unreferenced and as a second definition of its name."""
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "twice.h").write_text("int twice(int x);\nint orphan(void);\n", encoding="utf-8")
+    (root / "twice.c").write_text(
+        "#include \"twice.h\"\nstatic int helper(int x);\n\n"
+        "int twice(int x) {\n    return helper(x) * 2;\n}\n\n"
+        "static int helper(int x) {\n    return x;\n}\n", encoding="utf-8")
+    (root / "main.c").write_text(
+        "#include \"twice.h\"\nint run(void) {\n    return twice(1);\n}\n", encoding="utf-8")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", root)
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "native")
+    server._GRAPH_CACHE.clear()
+    assert server.graphlore_build(".").startswith("native engine")
+    declared = {n["id"] for n in _graph(root)["nodes"] if n.get("declaration")}
+    assert declared == {"twice_h_twice", "twice_h_orphan", "twice_c_helper"}
+    impact = json.loads(server.graphlore_impact("twice", as_json=True))
+    assert impact["matched"]["using"] == "twice_c_twice"
+    assert "run()" in {r["node"] for r in impact["impacted"]}
+    rows = json.loads(server.graphlore_unreferenced(as_json=True))["unreferenced"]
+    assert {(r["node"], r["file"]) for r in rows} == {("run()", "main.c"), ("orphan()", "twice.h")}
+    assert json.loads(server.graphlore_same_names(as_json=True))["names"] == []
+
+
 def test_package_apis_read_a_rust_file_with_its_crates_default_features(tmp_path, monkeypatch):
     """A Rust file's imports under `#[cfg(feature = …)]` count when its crate's
     `default` turns the feature on, as a build reads them, and not otherwise."""
