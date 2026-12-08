@@ -54,6 +54,11 @@ has the transcript it is drawn from.*
   [GitHub Action](https://github.com/yasinyaman/graphlore/blob/master/docs/review.md))
   lists the definitions a change touches, what depends on them, the tests that
   reach them and the import cycles it brings in.
+- **Hand over an audit of the whole repository.** `graphlore report` writes
+  [one document](https://github.com/yasinyaman/graphlore/blob/master/docs/report.md)
+  (HTML that prints to PDF, Markdown or JSON): a register of what the graph's
+  tools found, each with its evidence and the tool that gives it again, and
+  what a code graph does not cover.
 - **Know how far to trust an answer.** Results say how a name was matched, what
   a budget cut left out, and which files changed since the graph was built.
 - **Local by default.** The analysis tools read local files and need no API
@@ -452,6 +457,7 @@ text in one file.
 - [How graphlore works](https://github.com/yasinyaman/graphlore/blob/master/docs/concepts.md): resolved edges, import checks, analysis scope, freshness, the search bridge, naming communities
 - [Configuration](https://github.com/yasinyaman/graphlore/blob/master/docs/configuration.md): toolsets, HTTP transport and security, offline mode, environment variables
 - [Reviewing a change](https://github.com/yasinyaman/graphlore/blob/master/docs/review.md): `graphlore review` and the GitHub Action, what the report holds
+- [The audit report](https://github.com/yasinyaman/graphlore/blob/master/docs/report.md): `graphlore report`, the whole repository as one document; how its register is ordered, its JSON
 - [Workspaces](https://github.com/yasinyaman/graphlore/blob/master/docs/workspace.md): several repositories built and read as one graph
 - [Benchmark](https://github.com/yasinyaman/graphlore/blob/master/docs/benchmark.md): method, cross-language results, caveats
 - [Comparison](https://github.com/yasinyaman/graphlore/blob/master/docs/comparison.md): graphlore beside language servers, code search and other code-graph MCP servers, with sources

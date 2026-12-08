@@ -10,7 +10,14 @@ so. The subcommands are for setting a client up:
 - ``graphlore agents-md`` prints, or merges into a file, the usage guide for
   agents that read AGENTS.md / GEMINI.md and the like (``agents_md.py``).
 
-The server module is imported only to run the server or to name its tools.
+and two read the code graph with no client at all:
+
+- ``graphlore review`` reports on a commit range (``change_review.py``);
+- ``graphlore report`` writes the whole repository's audit as one document
+  (``audit_report.py``).
+
+The server module is imported only to run the server, to name its tools, or by
+those two.
 """
 from __future__ import annotations
 
@@ -97,19 +104,34 @@ def _cmd_agents_md(args: argparse.Namespace) -> int:
     return 0
 
 
+def _use_project(project: str) -> None:
+    """Make ``--project`` the directory the tools read, before they are loaded."""
+    if not project:
+        return
+    import os
+
+    os.environ["GRAPHLORE_PROJECT_DIR"] = str(Path(project).resolve())
+    from . import config
+
+    config.PROJECT_DIR = Path(project).resolve()
+
+
 def _cmd_review(args: argparse.Namespace) -> int:
-    if args.project:
-        import os
+    _use_project(args.project)
+    from . import change_review
 
-        os.environ["GRAPHLORE_PROJECT_DIR"] = str(Path(args.project).resolve())
-    from . import change_review, config
-
-    if args.project:
-        config.PROJECT_DIR = Path(args.project).resolve()
     fail_on = tuple(x.strip() for x in args.fail_on.split(",") if x.strip())
     return change_review.run(args.base, args.head, fmt=args.format, fail_on=fail_on,
                              build=not args.no_build, hops=args.hops, output=args.output,
                              repo=args.repo)
+
+
+def _cmd_report(args: argparse.Namespace) -> int:
+    _use_project(args.project)
+    from . import audit_report
+
+    return audit_report.run(fmt=args.format, output=args.output, build=not args.no_build,
+                            top=args.top, scope=args.scope, title=args.title)
 
 
 def _cmd_hook(args: argparse.Namespace) -> int:
@@ -122,7 +144,8 @@ def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="graphlore",
         description="With no arguments: run the graphlore MCP server (stdio). "
-                    "The subcommands set an MCP client up for it, or review a change.")
+                    "The subcommands set an MCP client up for it, review a change, or "
+                    "write the repository's audit report.")
     sub = p.add_subparsers(dest="cmd")
     s = sub.add_parser("setup", help="the MCP config block for a client, printed or merged")
     s.add_argument("client", help="see `graphlore clients`")
@@ -170,6 +193,31 @@ def _parser() -> argparse.ArgumentParser:
                    help="refuse instead of building the graph when it is not at the head commit")
     r.add_argument("--output", default="", help="write the report to this file")
     r.set_defaults(fn=_cmd_review)
+    a = sub.add_parser("report", help="the whole repository as one audit document",
+                       description="A deterministic report of the repository, read off the "
+                                   "code graph: what it is made of, a register of what the "
+                                   "graph's tools found (cycles, layer violations, state "
+                                   "shared with no call path, cut points, unreferenced and "
+                                   "duplicated code), its routes and packages, and what a "
+                                   "code graph does not cover. Observations with their "
+                                   "evidence, no model. Exit 0 written, 2 no report possible.")
+    a.add_argument("--project", default="", help="the project directory (default: here)")
+    a.add_argument("--format", default="html", choices=("html", "markdown", "json"),
+                   help="html (default): one self-contained page that prints to PDF from "
+                        "the browser; markdown; json, the report's data")
+    a.add_argument("--output", default="",
+                   help="write the report to this file ('-': stdout). Default: "
+                        "graphlore-out/report.html for html, stdout otherwise")
+    a.add_argument("--top", type=int, default=15,
+                   help="rows each list shows; every list says how many there are")
+    a.add_argument("--scope", default="",
+                   help="the analysis scope the tools take: path prefixes or globs, "
+                        "+tests, +vendored, +external")
+    a.add_argument("--title", default="", help="the document's title")
+    a.add_argument("--no-build", action="store_true",
+                   help="refuse instead of building the graph when it is missing or not "
+                        "at the commit checked out")
+    a.set_defaults(fn=_cmd_report)
     h = sub.add_parser("hook", help="a Claude Code or Codex command hook: the call's JSON on "
                                     "stdin, a note on stdout "
                                     "(`graphlore setup claude-code|codex --with-hooks`)")
