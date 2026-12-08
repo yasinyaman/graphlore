@@ -9757,7 +9757,7 @@ def _js_workspace(tmp_path, monkeypatch, files):
     for rel, text in files.items():
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text(text, encoding="utf-8")
-        if not rel.endswith((".json", "go.mod", "Cargo.toml", ".gemspec", "Package.swift")):
+        if not rel.endswith((".json", "go.mod", "Cargo.toml", "Package.swift")):
             nodes.append({"id": rel, "label": rel.rsplit("/", 1)[-1], "source_file": rel,
                           "source_location": "L1"})
     _write_graph(tmp_path, {"nodes": nodes, "edges": []})
@@ -10069,13 +10069,20 @@ def test_python_names_a_module_binds_at_its_top_level():
 def test_package_apis_reads_a_gem_and_a_swift_package_below_the_root(tmp_path, monkeypatch):
     # only the root's gemspec, `lib/`, `Package.swift` and `Sources/` were read
     files = {
-        "gems/billing/billing.gemspec": "Gem::Specification.new do |s|\n"
+        # (a gemspec is a Ruby file of the graph: thor's listed `thor` for its own)
+        "gems/billing/billing.gemspec": "require 'billing/version'\n"
+                                        "Gem::Specification.new do |s|\n"
                                         "  s.name = 'billing-core'\nend\n",
+        # what a spec requires of its `spec/` directory (thor: 34 files' `helper`)
+        "gems/billing/spec/spec_helper.rb": "require 'rspec'\nrequire 'spec_helper'\n",
+        "gems/billing/spec/support/fake.rb": "",
+        "gems/billing/spec/models/invoice_spec.rb": "require 'spec_helper'\n"
+                                                    "require 'support/fake'\n",
         "gems/billing/lib/billing.rb": "require 'billing/invoice'\nrequire 'faraday'\n",
         "gems/billing/lib/billing/invoice.rb": "",
         "gems/billing/lib/billing_support.rb": "",
         "app/main.rb": "require 'billing'\nrequire 'billing_support'\n"
-                       "require 'billing-core'\nrequire 'json'\n",
+                       "require 'billing-core'\nrequire 'json'\nrequire 'support/x'\n",
         # a `lib/` with no gemspec beside it names nothing
         "tools/lib/helper.rb": "", "tools/run.rb": "require 'helper'\n",
         "vendor/faraday/faraday.gemspec": "Gem::Specification.new { |s| s.name = 'faraday' }\n",
@@ -10094,9 +10101,19 @@ def test_package_apis_reads_a_gem_and_a_swift_package_below_the_root(tmp_path, m
     assert first_party.swift == {"ShopKit", "ShopKitTests", "ShopUI"}
     data = json.loads(server.graphlore_package_apis(as_json=True))
     assert data["first_party_skipped"] == [
-        "ShopKit", "ShopUI", "billing", "billing-core", "billing_support"]
-    assert {p["package"] for p in data["packages"]} == {
-        "faraday", "json", "helper", "Foundation", "Alamofire", "XCTest"}
+        "ShopKit", "ShopUI", "billing", "billing-core", "billing_support", "spec_helper",
+        "support"]
+    by_pkg = {p["package"]: p for p in data["packages"]}
+    assert set(by_pkg) == {"faraday", "json", "helper", "rspec", "spec_helper", "support",
+                           "Foundation", "Alamofire", "XCTest"}
+
+    def files_of(package):
+        return json.loads(server.graphlore_package_apis(package=package, as_json=True))["files"]
+
+    # outside the `spec/` directory its files are no one's, and a file does
+    # not require itself
+    assert files_of("support") == ["app/main.rb"]
+    assert files_of("spec_helper") == ["gems/billing/spec/spec_helper.rb"]
 
 
 def _routes_of(rel, source):

@@ -152,8 +152,8 @@ published.
   module requires and stays listed. A `go.mod` under a vendored directory,
   `node_modules` or the output directory is another project's and is not
   read. The same gap in the other languages, on graphlore's own repository
-  and on the 45 audit repositories (twelve of them change, by the project's
-  own names and no other):
+  and on the 45 audit repositories (fourteen of them change, by the
+  project's own names and no other):
   - **Rust:** `graphlore_engine`, the crate of `engine/Cargo.toml`, was
     listed for the engine's own tests and examples, and ripgrep's eight
     workspace crates (`grep_regex`, `globset`, `ignore`, …) for each other.
@@ -184,11 +184,18 @@ published.
     files declares in a package it declares, or a member under one; in Scala
     the path may start at the importing file's own package. A package under a
     declared one that no such type opens stays listed, as before.
-  - **Ruby and Swift:** a gem or a Swift package below the root is read as
-    the root's is: the gemspec names and `lib/` entries of each directory at
-    or above a Ruby file that has a gemspec, the targets and `Sources/`
-    directories of each `Package.swift` at or above a Swift file. No audit
-    repository has one; a test holds the rule.
+  - **Ruby:** thor's 34 specs listed `helper` (`require "helper"`, its
+    `spec/helper.rb`) and rails-realworld's tests `test_helper`: for a file
+    under a `spec/` or `test/` directory, a file or directory of that
+    directory is the project's own, as a test run puts it on the load path.
+    `thor.gemspec` listed `thor`: a `.gemspec` and a `.rake` file are Ruby
+    files of the graph and are judged as one. A vendored gem's gemspec, a
+    file of the graph too, no longer makes that gem the project's own.
+  - **Ruby and Swift, below the root:** a gem or a Swift package there is
+    read as the root's is: the gemspec names and `lib/` entries of each
+    directory at or above a Ruby file that has a gemspec, the targets and
+    `Sources/` directories of each `Package.swift` at or above a Swift file.
+    No audit repository has one; a test holds the rule.
 
   `graph.html`'s packages read the same rule.
 - **Freshness is read against what the build read, not against HEAD alone.**

@@ -8127,6 +8127,10 @@ _PLATFORM_ROOTS = frozenset({
     "System", "Microsoft", "java", "javax", "jakarta", "kotlin", "kotlinx", "scala",
     "android", "androidx",
 })
+# The files the engine reads as Ruby, and the directories a test run puts on
+# the load path for the files under them (`require 'spec_helper'`).
+_RUBY_EXTS = (".rb", ".rake", ".gemspec")
+_RUBY_TEST_DIRS = frozenset({"spec", "test"})
 _SWIFT_TARGET = re.compile(
     r"\.(?:target|executableTarget|library|testTarget)\s*\(\s*name:\s*\"([^\"]+)\"")
 _GEMSPEC_NAME = re.compile(r"\.name\s*=\s*['\"]([\w.-]+)['\"]")
@@ -8164,7 +8168,9 @@ class _FirstParty:
     ``com.squareup.kotlinpoet.KModifier`` for an enum entry); Rust crate names from
     the ``[package]`` and ``[lib]`` of each ``Cargo.toml`` at or above a Rust
     file of the graph; Ruby gemspec names and ``lib/`` entries (the root's, and
-    those of each directory at or above a Ruby file that has a gemspec); Swift
+    those of each directory at or above a Ruby file that has a gemspec), and
+    for a file under a ``spec/`` or ``test/`` directory a file or directory of
+    that directory (``require 'spec_helper'``); Swift
     targets of ``Package.swift`` and ``Sources/`` directories (the root's, and
     those of each directory at or above a Swift file that has a
     ``Package.swift``); C/C++ directories that hold
@@ -8230,15 +8236,17 @@ class _FirstParty:
             text = _own_manifest(d, "Cargo.toml")
             if text is not None:
                 self.crates.update(_cargo_crate_names(text))
-        for d in _dirs_above(files, (".rb",)):
+        for d in _dirs_above(files, _RUBY_EXTS):
             self._gem(d)
         for d in _dirs_above(files, (".swift",)):
             self._swift_package(d)
-        # project-relative path -> whether it is a file
+        # project-relative path -> whether it is a file (`path/`: a directory)
         self.is_file: dict[str, bool] = {}
         for f in files:
             if f.rsplit("/", 1)[-1] in ("Cargo.toml", "Package.swift") or f.endswith(".gemspec"):
-                self._manifest(f)
+                # (a vendored gem's gemspec is a file of the graph too)
+                if not _foreign_dir(posixpath.dirname(f)):
+                    self._manifest(f)
             elif f.endswith((".h", ".hpp", ".hxx", ".hh")):
                 self.c_headers.add(f.rsplit("/", 1)[-1])
                 if "/" not in f:
@@ -8353,6 +8361,23 @@ class _FirstParty:
         except OSError:
             pass
 
+    def _ruby_internal(self, pkg: str, file: str) -> bool:
+        if pkg in self.ruby:
+            return True
+        # a test run leads the load path with the `spec/` or `test/` directory
+        # the file is under: `require 'spec_helper'`, `require 'support/x'`
+        parts = file.split("/")
+        if _vendored_by_path(file):
+            return False
+        for i, part in enumerate(parts[:-1]):
+            if part in _RUBY_TEST_DIRS:
+                base = "/".join(parts[:i + 1])
+                if f"{base}/{pkg}.rb" != file and (
+                        self._is_file(f"{base}/{pkg}.rb")
+                        or self._is_file(f"{base}/{pkg}", directory=True)):
+                    return True
+        return False
+
     def _swift_package(self, rel_dir: str) -> None:
         """A Swift package below the root: the targets of one directory's
         ``Package.swift``, and the directories of the ``Sources/`` beside it."""
@@ -8367,15 +8392,17 @@ class _FirstParty:
         except OSError:
             pass
 
-    def _is_file(self, rel: str) -> bool:
-        known = self.is_file.get(rel)
+    def _is_file(self, rel: str, directory: bool = False) -> bool:
+        """Whether a path of the project is a file (or, asked so, a directory)."""
+        key = rel + "/" if directory else rel
+        known = self.is_file.get(key)
         if known is None:
             full = _resolve_in_project(rel)
             try:
-                known = full is not None and full.is_file()
+                known = full is not None and (full.is_dir() if directory else full.is_file())
             except OSError:
                 known = False
-            self.is_file[rel] = known
+            self.is_file[key] = known
         return known
 
     def _py_has(self, module: str, names: set[str], importer: str) -> bool:
@@ -8444,8 +8471,8 @@ class _FirstParty:
             return self._js_internal(pkg, file)
         if ext == ".rs":
             return pkg in self.crates
-        if ext == ".rb":
-            return pkg in self.ruby
+        if ext in _RUBY_EXTS:
+            return self._ruby_internal(pkg, file)
         if ext == ".swift":
             return pkg in self.swift
         if ext in (".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hxx", ".m", ".mm"):
