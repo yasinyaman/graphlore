@@ -8116,6 +8116,11 @@ _DECLARED_PACKAGE = {
     ".cs": re.compile(r"^\s*namespace\s+([\w.]+)", re.M),
     ".php": re.compile(r"^\s*namespace\s+([\w\\]+)\s*[;{]", re.M),
 }
+# A type one of those files declares, by its keyword: `import a.b.Type.Member`
+# and `import static a.b.Type.member` name a member of it, not a package.
+# (PHP has no nested type to import.)
+_DECLARED_TYPE = re.compile(
+    r"\b(?:class|interface|enum|record|object|trait|struct)\s+([A-Z]\w*)")
 # Namespaces a repository may declare (a polyfill of `System.Index`) that still
 # name the platform: their imports stay external.
 _PLATFORM_ROOTS = frozenset({
@@ -8153,7 +8158,10 @@ class _FirstParty:
     listed);
     the packages and namespaces the repository's own JVM, .NET and PHP files
     declare (an import is first-party when its package is one of them — a prefix
-    would make ``GuzzleHttp\\Promise`` part of guzzle); Rust crate names from
+    would make ``GuzzleHttp\\Promise`` part of guzzle — or, for JVM and .NET,
+    when it names a member of a type one of those files declares in such a
+    package: ``retrofit2.Utils`` for ``import static retrofit2.Utils.checkNotNull``,
+    ``com.squareup.kotlinpoet.KModifier`` for an enum entry); Rust crate names from
     the ``[package]`` and ``[lib]`` of each ``Cargo.toml`` at or above a Rust
     file of the graph; Ruby gemspec names and ``lib/`` entries (the root's, and
     those of each directory at or above a Ruby file that has a gemspec); Swift
@@ -8177,9 +8185,13 @@ class _FirstParty:
     def __init__(self, files: list[str]) -> None:
         self.prefixes = _first_party_prefixes()
         self.declared: set[str] = set()
+        # `package.Type` of the types those files declare, and each file's packages
+        self.declared_types: set[str] = set()
+        self.file_packages: dict[str, list[str]] = {}
         root = config.PROJECT_DIR
         for f in files:
-            rx = _DECLARED_PACKAGE.get(f[f.rfind("."):].lower() if "." in f else "")
+            ext = f[f.rfind("."):].lower() if "." in f else ""
+            rx = _DECLARED_PACKAGE.get(ext)
             if rx is None:
                 continue
             full = _resolve_in_project(f)
@@ -8189,10 +8201,16 @@ class _FirstParty:
                 head = full.read_text(encoding="utf-8", errors="replace")[:20000]
             except OSError:
                 continue
+            own = []
             for m in rx.finditer(head):
                 name = m.group(1).strip("\\")
                 if re.split(r"[.\\]", name)[0] not in _PLATFORM_ROOTS:
                     self.declared.add(name)
+                    own.append(name)
+            if own and ext != ".php":
+                self.file_packages[f] = own
+                types = set(_DECLARED_TYPE.findall(head))
+                self.declared_types.update(f"{pkg}.{t}" for pkg in own for t in types)
         self.crates: set[str] = set()
         self.c_dirs: set[str] = set()
         self.c_headers: set[str] = set()  # `<hiredis.h>` when hiredis.h is the project's
@@ -8304,6 +8322,23 @@ class _FirstParty:
                 return False
             d = posixpath.dirname(d)
 
+    def _declared_type(self, pkg: str, file: str, ext: str) -> bool:
+        """Whether an import names a member of a type the project declares:
+        ``a.b.Type`` or ``a.b.Type.Companion`` with ``a.b`` one of its packages
+        and ``Type`` declared in a file of that package. In Scala the path may
+        start at the importing file's own package (``import SpecUtil._``)."""
+        if not self.declared_types:
+            return False
+        starts = [""]
+        if ext == ".scala":
+            starts += [p + "." for p in self.file_packages.get(file, ())]
+        for start in starts:
+            parts = (start + pkg).split(".")
+            if any(".".join(parts[:i]) in self.declared_types
+                   for i in range(2, len(parts) + 1)):
+                return True
+        return False
+
     def _gem(self, rel_dir: str) -> None:
         """A gem below the root: the names of the gemspecs of one directory,
         and the entries of the ``lib/`` beside them."""
@@ -8404,7 +8439,7 @@ class _FirstParty:
         ``paths``: the qualified paths the file writes of it."""
         ext = file[file.rfind("."):].lower() if "." in file else ""
         if ext in _DECLARED_PACKAGE:
-            return pkg in self.declared
+            return pkg in self.declared or self._declared_type(pkg, file, ext)
         if file.lower().endswith(_JS_EXTS):
             return self._js_internal(pkg, file)
         if ext == ".rs":

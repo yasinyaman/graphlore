@@ -9700,6 +9700,56 @@ def test_package_apis_leaves_out_what_the_project_declares(tmp_path, monkeypatch
         <= set(data["first_party_skipped"])
 
 
+def test_package_apis_leaves_out_the_members_of_a_type_the_project_declares(
+        tmp_path, monkeypatch):
+    # retrofit: `import static retrofit2.Utils.checkNotNull` listed `retrofit2.Utils`;
+    # kotlinpoet: an enum entry listed `com.squareup.kotlinpoet.KModifier`;
+    # scopt: `import SpecUtil._` listed `SpecUtil`. Eight audit repositories.
+    files = {
+        "lib/src/main/java/shop/Utils.java": "package shop;\nfinal class Utils {\n"
+                                             "  static class Inner {}\n}\n",
+        "lib/src/main/java/shop/Cart.java": "package shop;\n"
+                                            "import static shop.Utils.checkNotNull;\n"
+                                            "import shop.Utils.Inner;\n"
+                                            "import static shop.Missing.thing;\n"
+                                            "import static org.junit.Assert.assertEquals;\n"
+                                            "class Cart {}\n",
+        "lib/src/main/kotlin/shop/poet/KModifier.kt": "package shop.poet\n\n"
+                                                      "enum class KModifier { PUBLIC }\n"
+                                                      "class Spec { companion object }\n",
+        "lib/src/main/kotlin/shop/poet/Use.kt": "package shop.poet\n"
+                                                "import shop.poet.KModifier.PUBLIC\n"
+                                                "import shop.poet.Spec.Companion.builder\n"
+                                                "import okio.Path.Companion.toPath\n",
+        "lib/src/test/scala/shoptest/SpecUtil.scala": "package shoptest\n\n"
+                                                      "object SpecUtil { val x = 1 }\n",
+        "lib/src/test/scala/shoptest/ASpec.scala": "package shoptest\n\nimport SpecUtil._\n"
+                                                   "import Other._\nimport shoptest.SpecUtil.x\n",
+        "src/Features/Create.cs": "namespace Shop.Features;\npublic class Create {\n"
+                                  "  public record Command(string Name);\n}\n",
+        "src/Startup.cs": "namespace Shop;\nusing Shop.Features.Create;\n"
+                          "using Newtonsoft.Json.Linq;\n",
+        # PHP has no nested type: a namespace under a declared one is a package
+        "src/Client.php": "<?php\nnamespace Guzzle;\nclass Promise {}\n",
+        "src/Use.php": "<?php\nnamespace Guzzle;\nuse Guzzle\\Promise\\Create;\n",
+    }
+    listed = _js_workspace(tmp_path, monkeypatch, files)
+    data = json.loads(server.graphlore_package_apis(as_json=True))
+    assert data["first_party_skipped"] == [
+        "Shop.Features.Create", "SpecUtil", "shop.Utils", "shop.poet.KModifier",
+        "shop.poet.Spec.Companion", "shoptest.SpecUtil"]
+    assert {p["package"] for p in data["packages"]} == {
+        "shop.Missing", "org.junit.Assert", "okio.Path.Companion", "Other",
+        "Newtonsoft.Json.Linq", "Guzzle\\Promise"}
+    first_party = server._FirstParty(listed)
+    assert first_party.declared_types >= {
+        "shop.Utils", "shop.poet.KModifier", "shop.poet.Spec", "shoptest.SpecUtil",
+        "Shop.Features.Create"}
+    # a Scala path may start at the importing file's own package, no other's
+    assert first_party.internal("SpecUtil", "lib/src/test/scala/shoptest/ASpec.scala")
+    assert not first_party.internal("SpecUtil", "lib/src/main/java/shop/Cart.java")
+
+
 def _js_workspace(tmp_path, monkeypatch, files):
     """Write ``files`` and a graph with a node per source file: a manifest has
     no node in a real graph either."""

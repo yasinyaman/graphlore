@@ -152,8 +152,8 @@ published.
   module requires and stays listed. A `go.mod` under a vendored directory,
   `node_modules` or the output directory is another project's and is not
   read. The same gap in the other languages, on graphlore's own repository
-  and on the 45 audit repositories (four of them change: ripgrep,
-  fastapi-template, click and httpx):
+  and on the 45 audit repositories (twelve of them change, by the project's
+  own names and no other):
   - **Rust:** `graphlore_engine`, the crate of `engine/Cargo.toml`, was
     listed for the engine's own tests and examples, and ripgrep's eight
     workspace crates (`grep_regex`, `globset`, `ignore`, …) for each other.
@@ -174,6 +174,16 @@ published.
     which mean the dependency; a name a module takes by an absolute import of
     its own name (`from redis import Redis` in `redis.py`). A file in a
     vendored directory has no package of its own.
+  - **Java, Kotlin, Scala and C#:** an import of a member of the project's
+    own type was listed as a package of that type's name: `retrofit2.Utils`
+    for `import static retrofit2.Utils.checkNotNull`,
+    `com.squareup.kotlinpoet.KModifier` for an enum entry, a nested class, a
+    `Companion`'s member, `SpecUtil` for Scala's `import SpecUtil._` (eight
+    audit repositories: retrofit, gson, kotlinpoet, clikt, scopt and three
+    more). An import is the project's own when it names a type one of its
+    files declares in a package it declares, or a member under one; in Scala
+    the path may start at the importing file's own package. A package under a
+    declared one that no such type opens stays listed, as before.
   - **Ruby and Swift:** a gem or a Swift package below the root is read as
     the root's is: the gemspec names and `lib/` entries of each directory at
     or above a Ruby file that has a gemspec, the targets and `Sources/`
