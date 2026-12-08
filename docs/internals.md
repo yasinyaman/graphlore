@@ -80,6 +80,10 @@ A `LanguageNotFoundError: Download error` means the grammars are unavailable and
 
 ## Architecture
 
+![graphlore's architecture: an MCP client calls server.py, whose analysis modules load graphlore-out/graph.json and read the source; the native engine, in Rust, reads the project and writes that graph](architecture.svg)
+
+The picture is `docs/architecture.svg`, which the README shows too: written with presentation attributes only (no `<style>`, no script, a background of its own), so it reads the same on GitHub in either theme, on PyPI and on the website. It names every module of `src/graphlore/` and the tool counts, and `test_the_architecture_picture_names_every_module` holds that: a new module or a changed count is a change to the picture.
+
 `src/graphlore/` is layered bottom → top; each module imports only from earlier entries in this list (plus one sideways import: `routes.py` uses `_strip_quotes` from `apis.py`):
 
 - `agents_md.py` — the usage guide for agents that read a project file (AGENTS.md, GEMINI.md, Copilot's instructions) rather than the server's instructions or prompts: `render(tools)` names only the toolset's tools, between `<!-- graphlore:begin -->` / `<!-- graphlore:end -->`; `merge` replaces only that part of a file. Imports nothing from graphlore.

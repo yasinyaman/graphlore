@@ -207,6 +207,21 @@ plugin runs on `full`.
 (all 33 tools, resources, prompts) ·
 [choosing a toolset](https://github.com/yasinyaman/graphlore/blob/master/docs/configuration.md#which-toolset)
 
+## Architecture
+
+![graphlore's architecture: an MCP client calls server.py, whose analysis modules load graphlore-out/graph.json and read the source; the native engine, in Rust, reads the project and writes that graph](https://raw.githubusercontent.com/yasinyaman/graphlore/master/docs/architecture.svg)
+
+Two paths. **A build** is the bottom row: the native engine (`graphlore-engine`,
+Rust, a wheel of its own) walks the project, parses 14 languages with
+tree-sitter, resolves calls, imports and types, and writes
+`graphlore-out/graph.json`. graphlore starts it in a child process, and an
+update parses only the files that changed. **A tool call** is the vertical
+path: `server.py` loads that graph, the analysis modules work on it, each node
+is joined to its real span in the source, and one reply goes back under a token
+budget. graphlore itself is pure Python; the engine never reaches the network.
+[`docs/internals.md`](https://github.com/yasinyaman/graphlore/blob/master/docs/internals.md#architecture)
+says what each module holds.
+
 ## Benchmark
 
 What is measured, on real code and with graphlore's own engine:

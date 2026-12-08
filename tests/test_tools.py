@@ -12893,6 +12893,33 @@ def test_scip_matches_a_symbol_by_its_descriptors():
     assert scip.descriptor("local 3") == ""
 
 
+def test_the_architecture_picture_names_every_module():
+    """docs/architecture.svg, which the README and docs/internals.md show, is
+    true to the code: it names every module of the package and the tool counts,
+    and it is a picture alone (no style sheet, no script), which is what reads
+    the same on GitHub, on PyPI and on the website."""
+    import asyncio
+    import xml.etree.ElementTree as ET
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    picture = ET.parse(root / "docs" / "architecture.svg").getroot()
+    tags = {el.tag.rsplit("}", 1)[-1] for el in picture.iter()}
+    assert not tags & {"style", "script", "foreignObject", "image"}, tags
+    assert all("style" not in el.attrib for el in picture.iter())
+    said = " ".join("".join(el.itertext()) for el in picture.iter() if el.tag.endswith("}text"))
+
+    for module in sorted((root / "src" / "graphlore").glob("*.py")):
+        if not module.name.startswith("__"):
+            assert module.name in said.split(), module.name
+    tools = asyncio.run(server.mcp.list_tools())
+    assert f"{len(tools)} MCP tools ({len(server.LEAN_TOOLS)} in the default set)" in said
+
+    shown = "https://raw.githubusercontent.com/yasinyaman/graphlore/master/docs/architecture.svg"
+    assert shown in (root / "README.md").read_text(encoding="utf-8")
+    assert "](architecture.svg)" in (root / "docs" / "internals.md").read_text(encoding="utf-8")
+
+
 def test_the_website_builds_from_the_readme_and_the_docs(tmp_path):
     """website/build.py renders README.md and docs/ as the site GitHub Pages
     serves: every link and anchor between its pages leads somewhere, the

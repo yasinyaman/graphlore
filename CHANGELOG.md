@@ -13,6 +13,10 @@ native engine 0.5.84; graphlore keeps reading 0.5.83 until that one is
 published.
 
 ### Added
+- **The architecture as a picture** (`docs/architecture.svg`, in the README
+  and `docs/internals.md`): who calls graphlore, the modules of the Python
+  package, the native engine's steps and what a build reads and writes. A
+  test holds that it names every module and the tool counts.
 - **`graphlore_routes` reads Starlette's route table.** `Route("/v1/search",
   search, methods=["POST"])` in a file that imports `starlette` is a route to
   its endpoint, under the prefix of each `Mount("/api", routes=[…])` it is
