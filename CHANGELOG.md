@@ -214,6 +214,32 @@ published.
   `spans.py`, which had no twin of the engine's header rule, gives the
   engine's spans on all but 2 of the 419 files of the C / C++ audit
   repositories (23 differed).
+- **A C/C++ function with a prototype is its definition, by name and in the
+  review tools** (native engine 0.5.84 marks the prototype). On nginx, 3,147
+  function names have a prototype (in a header, or `static` at the top of
+  their file) and a definition; the prototype's node has no edge but
+  `contains`, since a call reaches the definition. For 2,381 of them a bare
+  name picked a node with fewer callers than another of its name, mostly the
+  prototype: `graphlore_impact("ngx_http_process_request")`
+  found 1 dependent instead of 19, and `graphlore_path` from
+  `ngx_http_wait_request_handler` took a 4-step walk through shared types where
+  two calls join them. The engine now writes `declaration: true` on a
+  prototype's node and on a method declared in its class (`Def::decl_only`; an
+  extra key, schema unchanged), and graphlore reads it:
+  - **Name resolution** (`_pick_node`, every tool that takes a node name)
+    puts a declaration after the definitions of its name; the prototype stays
+    in `matched.others`. On nginx the picked node now has the most callers of
+    its name for all but 25 of the 3,147; those 25 have one definition per
+    platform under `#if`, where the engine leaves a call on the prototype.
+  - **`graphlore_unreferenced`** no longer lists a prototype whose definition
+    is in the graph, nor gives it as an `also_defined` copy: 129 candidates on
+    nginx were 70, and `git grep` finds a call or an assignment of none of
+    those 70 (it found one for 18 of the 129, each listed by its prototype). A prototype with no
+    definition in the project is still judged alone.
+  - **`graphlore_same_names`** no longer takes a prototype and its definition
+    for two symbols of one name: 1,018 names on nginx were 30 (types written
+    once per platform header).
+  A graph an earlier engine built has no mark and reads as before.
 - **`graphlore_package_apis` no longer lists a project's own Go packages,
   crates and Python packages as external when their manifest is not at the
   root.** On `examples/storefront` the second and third external packages

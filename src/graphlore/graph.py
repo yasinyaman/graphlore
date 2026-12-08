@@ -170,6 +170,33 @@ def _node_type(n: dict) -> str:
     return "" if v is None else str(v)
 
 
+def _is_declaration(n: dict) -> bool:
+    """A C/C++ prototype, or a method declared in its class: a node whose body is
+    another node's, the one a use of its name resolves to. The native engine
+    marks it ``declaration`` (0.5.84 on); a graph an earlier engine built has no
+    such mark, and every node reads as a definition there."""
+    return n.get("declaration") is True
+
+
+def _declared_definitions(nodes: list[dict]) -> set[tuple[str, str]]:
+    """(language family, qualname) of every code node that is no declaration:
+    a declaration of one of these has its definition in the graph."""
+    out: set[tuple[str, str]] = set()
+    for n in nodes:
+        qual = n.get("qualname")
+        if qual and not _is_declaration(n):
+            out.add((_lang_family(_node_file(n)) or "", str(qual)))
+    return out
+
+
+def _has_definition(n: dict, defined: set[tuple[str, str]]) -> bool:
+    """A declaration whose definition (same language family and qualname) is a
+    node of the graph: the two are one function, and the definition stands for it."""
+    qual = n.get("qualname")
+    return (_is_declaration(n) and bool(qual)
+            and ((_lang_family(_node_file(n)) or ""), str(qual)) in defined)
+
+
 def _bare_name(label: str) -> str:
     """``.dump()`` -> ``dump``, ``helper()`` -> ``helper``, ``TableSchema`` -> itself.
 

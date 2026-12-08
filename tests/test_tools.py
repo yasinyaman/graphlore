@@ -10404,6 +10404,102 @@ def test_fetch_cuts_one_huge_definition_and_points_at_its_members(tmp_path, monk
     assert whole["fetched"][0]["lines"] == "1-401"
 
 
+def _c_prototype_project(tmp_path, monkeypatch, marked=True):
+    """A C project whose functions have a prototype and a definition: the
+    header's `twice` and `unused`, the `static helper` declared at the top of
+    its file, and `orphan`, declared and never defined. ``marked``: the
+    prototypes carry the native engine's `declaration` mark."""
+    files = {
+        "twice.h": "int twice(int x);\nint unused(void);\nint orphan(void);\n",
+        "twice.c": ("#include \"twice.h\"\nstatic int helper(int x);\n\n"
+                    "int twice(int x) {\n    return helper(x) * 2;\n}\n\n"
+                    "static int helper(int x) {\n    return x;\n}\n\n"
+                    "int unused(void) {\n    return 0;\n}\n"),
+        "main.c": "#include \"twice.h\"\nint main(void) {\n    return twice(1);\n}\n",
+        "other.c": "int unused(void) {\n    return 1;\n}\n",
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    mark = {"declaration": True} if marked else {}
+
+    def node(nid, label, file, lines, **extra):
+        start, _, end = lines.partition("-")
+        return {"id": nid, "label": label, "source_file": file, "file_type": "code",
+                "source_location": f"L{start}" + (f"-L{end}" if end else ""),
+                "kind": "function", "qualname": label[:-2], "language": "c",
+                "_callable": True, **extra}
+
+    nodes = [
+        {"id": "h", "label": "twice.h", "source_file": "twice.h", "file_type": "code"},
+        {"id": "c", "label": "twice.c", "source_file": "twice.c", "file_type": "code"},
+        {"id": "m", "label": "main.c", "source_file": "main.c", "file_type": "code"},
+        {"id": "o", "label": "other.c", "source_file": "other.c", "file_type": "code"},
+        node("h_twice", "twice()", "twice.h", "1", **mark),
+        node("h_unused", "unused()", "twice.h", "2", **mark),
+        node("h_orphan", "orphan()", "twice.h", "3", **mark),
+        node("c_helper", "helper()", "twice.c", "2", **mark),
+        node("c_twice", "twice()", "twice.c", "4-6"),
+        node("c_helper_2", "helper()", "twice.c", "8-10"),
+        node("c_unused", "unused()", "twice.c", "12-14"),
+        node("main", "main()", "main.c", "2-4"),
+        node("o_unused", "unused()", "other.c", "1-3"),
+    ]
+    contains = [("h", "h_twice"), ("h", "h_unused"), ("h", "h_orphan"), ("c", "c_helper"),
+                ("c", "c_twice"), ("c", "c_helper_2"), ("c", "c_unused"), ("m", "main"),
+                ("o", "o_unused")]
+    _write_graph(tmp_path, {"nodes": nodes, "links": [
+        *({"source": a, "target": b, "relation": "contains"} for a, b in contains),
+        {"source": "c", "target": "h", "relation": "imports_from"},
+        {"source": "m", "target": "h", "relation": "imports_from"},
+        # a use of the name resolves to the definition, never to the prototype
+        {"source": "main", "target": "c_twice", "relation": "calls", "confidence": "EXTRACTED"},
+        {"source": "c_twice", "target": "c_helper_2", "relation": "calls",
+         "confidence": "EXTRACTED"},
+    ]})
+    server._GRAPH_CACHE.clear()
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+
+
+def test_a_bare_name_means_the_definition_and_not_its_prototype(tmp_path, monkeypatch):
+    # nginx: `ngx_http_process_request` has a prototype in ngx_http.h and its
+    # definition in ngx_http_request.c; the prototype has no edge but `contains`
+    _c_prototype_project(tmp_path, monkeypatch)
+    impact = json.loads(server.graphlore_impact("twice", as_json=True))
+    assert impact["matched"]["using"] == "c_twice"
+    assert [o["id"] for o in impact["matched"]["others"]] == ["h_twice"]
+    assert "main()" in {r["node"] for r in impact["impacted"]}
+    path = json.loads(server.graphlore_path("main", "helper", as_json=True))
+    assert path["direction"] == "forward" and path["hops"] == 2
+    assert "twice.c:L8" in path["to"]
+    # a graph an engine before 0.5.84 built has no mark: as before, the first
+    # node of the name in the graph's order
+    old = tmp_path / "old"
+    old.mkdir()
+    _c_prototype_project(old, monkeypatch, marked=False)
+    impact = json.loads(server.graphlore_impact("twice", as_json=True))
+    assert impact["matched"]["using"] == "h_twice"
+
+
+def test_unreferenced_and_same_names_judge_a_prototype_by_its_definition(
+    tmp_path, monkeypatch,
+):
+    _c_prototype_project(tmp_path, monkeypatch)
+    rows = json.loads(server.graphlore_unreferenced(as_json=True))["unreferenced"]
+    got = {(r["node"], r["file"]) for r in rows}
+    # the prototypes of `twice` and `helper` are not dead: their definitions are
+    # called. `orphan` has no definition here, so its prototype is judged alone
+    assert {("unused()", "twice.c"), ("unused()", "other.c"), ("orphan()", "twice.h")} <= got
+    assert {r["node"] for r in rows if r["file"] == "twice.h"} == {"orphan()"}
+    assert "helper()" not in {r["node"] for r in rows}
+    unused = next(r for r in rows if r["file"] == "twice.c")
+    # the header's prototype is the same function, not another of its name
+    assert unused["also_defined"] == ["other.c:1"]
+    groups = json.loads(server.graphlore_same_names(as_json=True))["names"]
+    # `twice` (header + .c) is one function; `unused` is defined twice for real
+    assert [(g["name"], sorted(d["file"] for d in g["definitions"])) for g in groups] == [
+        ("unused", ["other.c", "twice.c"])]
+
+
 def test_same_names_counts_the_definitions_past_the_first(tmp_path, monkeypatch):
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     monkeypatch.setattr(server, "_SAME_NAME_DEFS", 3)
