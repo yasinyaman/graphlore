@@ -24,6 +24,7 @@ Run:
   python benchmarks/polyglot.py --root /tmp/polyglot --only go,rust --tools routes,fetch
   python benchmarks/polyglot.py --root /tmp/polyglot --baseline benchmarks/results-polyglot.json
   python benchmarks/polyglot.py --root /tmp/polyglot --set 2      # only the second 14 repositories
+  python benchmarks/polyglot.py --root /tmp/polyglot --set 3      # the five large ones (hours)
   python benchmarks/polyglot.py --root /tmp/polyglot --rebuild    # build every graph again first
 
 A graph is built when it is missing or another version of the engine built it.
@@ -188,6 +189,23 @@ REPOS: list[dict[str, Any]] = [
      "sha": "cb11e8e87b3cfe6bc9f6d4b092897f0dfda2476d", "set": 2},
     {"key": "monolog", "langs": ["php"], "url": "https://github.com/Seldaek/monolog",
      "sha": "6d4cf3a1199b8fa9e38fdb540569579354242fc7", "set": 2},
+    # The third set (`"set": 3`, `--set 3`): one large, popular codebase for
+    # each of the five most used languages, none of them a framework or a
+    # framework's sample application: a library, a bundler, an editor, a
+    # search server and a compiler, tens of thousands of files each. A build
+    # and a run take hours, so a run without `--set` leaves them out and the
+    # 45-repository baseline stays what it is.
+    {"key": "pandas", "langs": ["python"], "url": "https://github.com/pandas-dev/pandas",
+     "sha": "a611fb997c57448d0b1dae099c4b7a61b63b90fa", "apis": True, "set": 3},
+    {"key": "webpack", "langs": ["javascript"], "url": "https://github.com/webpack/webpack",
+     "sha": "98d1a7ffe91ae6762b26112c1646ebf6fd561c31", "apis": True, "set": 3},
+    {"key": "vscode", "langs": ["typescript", "tsx"], "url": "https://github.com/microsoft/vscode",
+     "sha": "ba9236a7e3646e366f2535a2137269593527f8ca", "apis": True, "set": 3},
+    {"key": "elasticsearch", "langs": ["java"],
+     "url": "https://github.com/elastic/elasticsearch",
+     "sha": "2543e11e2f2c2560ee5e8fcba7aedef44959d0a3", "apis": True, "set": 3},
+    {"key": "roslyn", "langs": ["csharp"], "url": "https://github.com/dotnet/roslyn",
+     "sha": "35d5b700cdc779842247428184bb831879faddbe", "apis": True, "set": 3},
 ]
 
 # Extension -> the language name used in the report.
@@ -1559,8 +1577,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--root", default="/tmp/polyglot", help="where the clones live")
     parser.add_argument("--setup", action="store_true", help="clone and build, then exit")
     parser.add_argument("--only", default="", help="comma-separated repo keys or languages")
-    parser.add_argument("--set", type=int, choices=(1, 2), default=None, dest="repo_set",
-                        help="1: the first 31 repositories; 2: the second 14 (default: both)")
+    parser.add_argument("--set", type=int, choices=(1, 2, 3), default=None, dest="repo_set",
+                        help="1: the first 31 repositories; 2: the second 14; 3: the five "
+                             "large ones (default: 1 and 2)")
     parser.add_argument("--tools", default="", help="comma-separated tool names to run")
     parser.add_argument("--sample", type=int, default=60,
                         help="definitions fetched per extension and repo")
@@ -1584,6 +1603,8 @@ def main(argv: list[str] | None = None) -> None:
     repos = [r for r in REPOS if not only or r["key"] in only or only & set(r["langs"])]
     if opts.repo_set:
         repos = [r for r in repos if r.get("set", 1) == opts.repo_set]
+    else:  # the large ones only when asked for, by set or by name
+        repos = [r for r in repos if r.get("set", 1) != 3 or r["key"] in only]
     root = Path(opts.root)
     if opts.setup:
         setup(root, repos)
