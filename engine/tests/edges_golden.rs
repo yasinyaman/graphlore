@@ -11056,3 +11056,37 @@ fn python_protocol_dispatches_to_the_classes_of_its_shape() {
         ],
     );
 }
+
+/// Two locals that name each other (`let a = b; let b = a;`) name no
+/// collection: the walk that follows an alias to its element stops the second
+/// time round instead of recursing until the stack runs out, which killed the
+/// whole build (webpack's sources did), and an alias that ends somewhere is
+/// still followed.
+#[test]
+fn alias_cycle_ends() {
+    let got = edges("alias-cycle-ts", &[(
+        "a.ts",
+        "class Item {\n  run(): void {}\n}\n\nexport function f(xs: Item[]): void {\n  const ys = xs;\n  for (const x of ys) {\n    x.run();\n  }\n  let a = b;\n  let b = a;\n  for (const y of a) {\n    y.go();\n  }\n}\n",
+    )]);
+    has(&got, &[("f()", "calls", ".run()")]);
+    let got = edges("alias-cycle-py", &[(
+        "a.py",
+        "class Item:\n    def run(self):\n        pass\n\n\ndef f(xs: list[Item]):\n    ys = xs\n    for x in ys:\n        x.run()\n    a = b\n    b = a\n    for y in a:\n        y.go()\n",
+    )]);
+    has(&got, &[("f()", "calls", ".run()")]);
+    // every language whose reader writes the alias: the build ends
+    for (name, file, src) in [
+        ("js", "a.js", "function f() {\n  var a = b, b = a;\n  a[0].run();\n}\n"),
+        ("go", "a.go", "package p\n\nfunc f() {\n\ta := b\n\tb := a\n\tfor _, x := range a {\n\t\tx.Run()\n\t}\n}\n"),
+        ("rs", "a.rs", "fn f() {\n    let a = b;\n    let b = a;\n    for x in a {\n        x.run();\n    }\n}\n"),
+        ("rb", "a.rb", "def f\n  a = b\n  b = a\n  a.each { |x| x.run }\nend\n"),
+        ("swift", "a.swift", "func f() {\n    let a = b\n    let b = a\n    for x in a {\n        x.run()\n    }\n}\n"),
+        ("java", "A.java", "class A {\n  void f() {\n    var a = b;\n    var b = a;\n    for (var x : a) {\n      x.run();\n    }\n  }\n}\n"),
+        ("kt", "a.kt", "fun f() {\n    val a = b\n    val b = a\n    for (x in a) {\n        x.run()\n    }\n}\n"),
+        ("php", "a.php", "<?php\nfunction f() {\n  $a = $b;\n  $b = $a;\n  foreach ($a as $x) {\n    $x->run();\n  }\n}\n"),
+        ("cs", "a.cs", "class C {\n  void F() {\n    var a = b;\n    var b = a;\n    foreach (var x in a) {\n      x.Run();\n    }\n  }\n}\n"),
+        ("scala", "a.scala", "object O {\n  def f(): Unit = {\n    val a = b\n    val b = a\n    for (x <- a) x.run()\n  }\n}\n"),
+    ] {
+        edges(&format!("alias-cycle-{name}"), &[(file, src)]);
+    }
+}

@@ -5706,9 +5706,16 @@ impl<'a> Project<'a> {
                         [of, mark] if mark == crate::refs::OPENED
                             && self.local_sealed(f, Some(x), of));
                     if alias && !opened_optional {
-                        return self
-                            .elem_of_as(f, Some(x), &l.path, how)
-                            .map(|(t, _)| (t, Confidence::Inferred));
+                        // (`let a = b; let b = a;`: two names for each other
+                        // name no collection; the second time round a local
+                        // is not followed again, as in `local_type_at`)
+                        if !self.typing.borrow_mut().insert((f, li)) {
+                            self.cut.set(true);
+                            return None;
+                        }
+                        let found = self.elem_of_as(f, Some(x), &l.path, how);
+                        self.typing.borrow_mut().remove(&(f, li));
+                        return found.map(|(t, _)| (t, Confidence::Inferred));
                     }
                     // Rust `value[index]`: the receiver's `Index` impl names
                     // the result through its associated `Output` type.
