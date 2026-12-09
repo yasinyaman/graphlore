@@ -11090,3 +11090,31 @@ fn alias_cycle_ends() {
         edges(&format!("alias-cycle-{name}"), &[(file, src)]);
     }
 }
+
+/// A call whose argument is a long chain of one operator (`G(x + x + … + x)`)
+/// is read once per operand: asked again for each question it answers, a
+/// chain of n operands was read 3^n times, and one of roslyn's C# test
+/// sources never finished. Forty operands build in a blink and still give
+/// the call.
+#[test]
+fn long_operator_chain_argument_is_read_once() {
+    let sum = vec!["x"; 40].join(" + ");
+    let started = std::time::Instant::now();
+    let got = edges(
+        "long-chain-cs",
+        &[(
+            "a.cs",
+            &format!(
+                "class C {{\n  void G(int v) {{}}\n  void F(int x) {{\n    G({sum});\n  }}\n}}\n"
+            ),
+        )],
+    );
+    has(&got, &[(".F()", "calls", ".G()")]);
+    let concat = vec!["\"a\""; 40].join(" + ");
+    let got = edges("long-chain-ts", &[(
+        "a.ts",
+        &format!("function g(s: string): void {{}}\n\nexport function f(): void {{\n  g({concat});\n}}\n"),
+    )]);
+    has(&got, &[("f()", "calls", "g()")]);
+    assert!(started.elapsed().as_secs() < 30, "took {:?}", started.elapsed());
+}

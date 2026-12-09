@@ -18,6 +18,13 @@ All notable changes to this project are documented here. The format is based on
   stops, and the result is marked cut so that it is not kept. An alias that
   ends somewhere (`const ys = xs; for (const x of ys)`) is followed as
   before. Found by the third set of `benchmarks/polyglot.py` (below).
+- **A call whose argument is a long chain of one operator took exponential
+  time** (native engine 0.5.85). `G(x + x + … + x)`: to say what kind of
+  value the argument is (a string, a number), each operand was read again
+  for every question asked of it, so a chain of n operands was read 3^n
+  times. Eighteen operands in a six-line C# file took 286 seconds, and roslyn
+  did not finish in an hour. Each operand is now read once: the same file
+  takes 59 ms, and the answers are the same.
 
 ### Added
 - **A third set of audit repositories: five large codebases**

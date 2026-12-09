@@ -3597,13 +3597,18 @@ fn arg_kind(v: Node, src: &[u8]) -> crate::facts::Arg {
             .find(|c| !c.is_named())
             .map(|c| c.kind_str().to_string())
             .unwrap_or_default();
-        let has = |want: Arg| ks.iter().any(|c| arg_kind(*c, src) == want);
         if matches!(
             op.as_str(),
             "==" | "!=" | "<" | ">" | "<=" | ">=" | "&&" | "||" | "===" | "!=="
         ) {
-            Arg::Bool
-        } else if has(Arg::Str) {
+            return Arg::Bool;
+        }
+        // each operand once: asked again for every question, a chain of n
+        // (`a + b + c + …`) was read 3^n times (a C# test source of roslyn's
+        // never finished)
+        let kinds: Vec<Arg> = ks.iter().map(|c| arg_kind(*c, src)).collect();
+        let has = |want: Arg| kinds.contains(&want);
+        if has(Arg::Str) {
             Arg::Str
         } else if matches!(op.as_str(), "+" | "-")
             && matches!(
