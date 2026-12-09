@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+- **Two locals that name each other crashed the whole build** (native
+  engine 0.5.85). `let a = b; let b = a;` and then `for (const x of a)`:
+  following an alias to the collection it names called itself with the
+  other name, and back, until the resolving thread's stack ran out, and the
+  segfault took the build with it, so no graph was written. Five lines did it
+  in Python, JavaScript, TypeScript, Go, Rust, Ruby, Swift and Java; webpack's
+  sources did it on a real repository. The alias step now goes through the
+  set of locals being typed, as typing a local does: the second time round it
+  stops, and the result is marked cut so that it is not kept. An alias that
+  ends somewhere (`const ys = xs; for (const x of ys)`) is followed as
+  before. Found by the third set of `benchmarks/polyglot.py` (below).
+
+### Added
+- **A third set of audit repositories: five large codebases**
+  (`benchmarks/polyglot.py --set 3`). One large, popular codebase for each of
+  the five most used languages, none of them a framework or its sample
+  application: pandas (Python), webpack (JavaScript), vscode (TypeScript),
+  elasticsearch (Java) and roslyn (C#), pinned to a commit. A build and a run
+  take hours, so a run without `--set` stays the 45 repositories; `--only`
+  names one of them as well.
+
 ## [0.11.0] - 2026-12-08
 
 What a real-world run found: every tool on a Python service of 158 files, each
