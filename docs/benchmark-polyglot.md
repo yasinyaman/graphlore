@@ -459,7 +459,9 @@ in an hour (18 operands: 286 s, now 59 ms).
 **Still open**, reported and not fixed:
 
 - **Building takes the memory**: vscode holds 8.2 GB before resolution
-  starts, the facts and the nodes as JSON values (see above).
+  starts, the facts and the nodes as JSON values (see above), and
+  elasticsearch (34,938 Java files) 12.8 GB: it still does not build under a
+  14 GB address limit, out of memory while resolution builds its indexes.
 - **Replies over the size limit** (REPLY-TOO-LARGE): `cycles` with
   `max_cycles=5` (111 KB on vscode, 140 KB on roslyn), `skeleton` of roslyn's `ErrorCode` enum with
   `budget_tokens=60` (61 KB), `duplication_scan` with `node_budget=0`
