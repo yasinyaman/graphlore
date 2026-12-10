@@ -553,6 +553,32 @@ def test_community_resource(project):
     assert "AsyncClient" in md
 
 
+def test_graph_resource_names_a_graph_too_large_to_serve(project, monkeypatch):
+    monkeypatch.setattr(server, "_GRAPH_RESOURCE_MAX_BYTES", 10)
+    raw = json.loads(server.graph_json())
+    assert raw["code"] == "too_large" and raw["bytes"] > 10
+    assert raw["path"].endswith("graph.json") and "graphlore_query" in raw["hint"]
+
+
+def test_community_resource_lists_a_large_community_in_part(tmp_path, monkeypatch):
+    ids = [f"m{i:03d}" for i in range(500)]
+    _write_graph(tmp_path, {
+        "nodes": [{"id": x, "label": x, "community": 3} for x in ids]
+        + [{"id": f"o{i}", "label": f"o{i}", "community": 4} for i in range(80)],
+        "edges": [{"source": a, "target": b, "type": "calls"}
+                  for a, b in zip(ids, ids[1:], strict=False)]
+        + [{"source": ids[0], "target": f"o{i}", "type": "calls"} for i in range(80)],
+    })
+    server._GRAPH_CACHE.clear()
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    md = server.community("3")
+    assert "# Community 3 — 500 nodes" in md and "## Internal edges (499)" in md
+    assert "showing 200 of 500 members" in md
+    assert "showing 200 of 499 internal edges" in md
+    assert "showing 50 of 80 boundary edges" in md
+    assert "m199" in md and "- m200\n" not in md
+
+
 def test_community_resource_unknown(project):
     assert "No community" in server.community("999")
 
@@ -3659,6 +3685,38 @@ def test_cycles_reports_self_loop(tmp_path, monkeypatch):
     assert data["cycle_count"] == 0
 
 
+def test_cycles_fit_a_huge_cycle_and_many_self_loops_into_the_reply(tmp_path, monkeypatch):
+    # one call cycle through 300 long names, 300 recursive functions and 40
+    # small cycles: each list is cut, and the reply says so
+    long = [f"pkg.module_{i:03d}.SomeRatherLongClassName.method_name_{i:03d}" for i in range(300)]
+    rec = [f"pkg.recursive.function_with_a_long_name_{i:03d}" for i in range(300)]
+    pairs = [(f"p{i}a" + "x" * 80, f"p{i}b" + "x" * 80) for i in range(40)]
+    ids = long + rec + [x for p in pairs for x in p]
+    edges = [{"source": a, "target": b, "type": "calls"}
+             for a, b in zip(long, long[1:] + long[:1], strict=True)]
+    edges += [{"source": r, "target": r, "type": "calls"} for r in rec]
+    edges += [{"source": a, "target": b, "type": "calls"} for a, b in pairs]
+    edges += [{"source": b, "target": a, "type": "calls"} for a, b in pairs]
+    _write_graph(tmp_path, {"nodes": [{"id": x, "label": x} for x in ids], "edges": edges})
+    server._GRAPH_CACHE.clear()
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    for max_cycles in (5, 20, 41):
+        out = server.graphlore_cycles(as_json=True, max_cycles=max_cycles)
+        data = json.loads(out)
+        assert len(out) <= server._REPLY_CHARS * max(max_cycles, 20) // 20
+        assert data["truncated"] and data["hint"]
+        assert data["self_loop_count"] == 300
+        assert data["self_loops_left_out"] == 300 - len(data["self_loops"]) > 0
+        assert data["call_cycle_count"] == 41
+        assert data["cycles_left_out"] == 41 - len(data["cycles"])
+        big = data["cycles"][0]
+        assert big["size"] == 300 and big["path_length"] == 301
+        assert len(big["nodes"]) == len(big["path"]) == data["listed_per_cycle"]
+        text = server.graphlore_cycles(max_cycles=max_cycles)
+        assert len(text) <= server._REPLY_CHARS * max(max_cycles, 20) // 20
+        assert "→ …" in text and "more)" in text
+
+
 def test_cycles_acyclic_fixture(project):
     data = json.loads(server.graphlore_cycles(as_json=True))
     assert data["cycle_count"] == 0
@@ -3717,6 +3775,31 @@ def test_skeleton_node_limits_to_symbol_subtree(tmp_path, monkeypatch):
     data = json.loads(server.graphlore_skeleton(node="A", as_json=True))
     quals = {sym["qualname"] for s in data["sections"] for sym in s["symbols"]}
     assert quals == {"A", "A.m"}  # class B and B.n excluded
+
+
+def test_skeleton_of_one_huge_class_fits_the_reply(tmp_path, monkeypatch):
+    # node= is one target, shown whatever budget_tokens says: a class of 400
+    # long methods is cut by symbol, in the JSON form too, and says so
+    sig = ("(self, argument_one: int, argument_two: str = 'default', *args: object, "
+           "**kwargs: object) -> dict[str, int]:\n        return {}\n")
+    src = "class Big:\n" + "".join(f"    def method_{i:03d}{sig}" for i in range(400))
+    (tmp_path / "big.py").write_text(src, encoding="utf-8")
+    _write_graph(tmp_path, {
+        "nodes": [{"id": "Big", "label": "Big", "source_file": "big.py", "line": 1}],
+        "edges": [],
+    })
+    server._SPAN_CACHE.clear()
+    server._GRAPH_CACHE.clear()
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    out = server.graphlore_skeleton(node="Big", budget_tokens=60, as_json=True)
+    data = json.loads(out)
+    assert len(out) <= server._REPLY_CHARS
+    section = data["sections"][0]
+    assert section["symbols"][0]["qualname"] == "Big"
+    assert section["symbols_left_out"] == 401 - len(section["symbols"]) > 0
+    assert data["truncated"] and data["hint"]
+    text = server.graphlore_skeleton(node="Big", budget_tokens=60)
+    assert len(text) <= server._REPLY_CHARS and "cut short" in text
 
 
 def test_skeleton_community_spans_member_files(tmp_path, monkeypatch):
@@ -7280,6 +7363,39 @@ def test_duplication_scan_reports_identical_bodies_without_a_model(tmp_path, mon
     assert server._body_fingerprints("pkg/d.py").keys() == {6}  # only the non-trivial body
 
 
+def test_duplication_scan_lists_a_body_copied_many_times_in_part(tmp_path, monkeypatch):
+    # a body in 60 files and 40 more groups: each group lists its first
+    # copies, the tier fits the reply, and the cut is said
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    _use_fake_backend(monkeypatch, lambda: None)
+    body = "    return '\"' + identifier.replace('\"', '\"\"') + '\"'\n"
+    nodes = []
+    for i in range(60):
+        rel = f"pkg/generated/module_with_a_long_name_{i:03d}.py"
+        _write(tmp_path, rel, f"def quote_identifier_{i:03d}(identifier):\n" + body)
+        nodes.append({"id": f"q{i}", "label": f"quote_identifier_{i:03d}()",
+                      "source_file": rel, "source_location": "L1", "file_type": "code"})
+    for g in range(40):
+        other = f"    return identifier.strip().lower() + '{g:03d}' * {g + 2}\n"
+        for k in range(2):
+            rel = f"pkg/other/group_{g:03d}_copy_{k}.py"
+            _write(tmp_path, rel, f"def normalise_{g:03d}_{k}(identifier):\n" + other)
+            nodes.append({"id": f"o{g}_{k}", "label": f"normalise_{g:03d}_{k}()",
+                          "source_file": rel, "source_location": "L1", "file_type": "code"})
+    _write_graph(tmp_path, {"nodes": nodes, "links": []})
+    out = server.graphlore_duplication_scan(as_json=True)
+    data = json.loads(out)
+    assert len(out) <= server._REPLY_CHARS
+    assert data["identical_group_count"] == 41
+    big = data["identical_bodies"][0]
+    assert big["copies"] == 60
+    assert big["definitions_left_out"] == 60 - len(big["definitions"]) > 0
+    assert data["truncated"] and "copies counts them all" in data["hint"]
+    text = server.graphlore_duplication_scan()
+    assert len(text) <= server._REPLY_CHARS
+    assert "[60 copies, 1 line(s)]" in text and ", +" in text.splitlines()[1]
+
+
 def test_duplication_scan_drops_low_scores_under_min_score(tmp_path, monkeypatch):
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     _write_graph(tmp_path, {
@@ -8746,10 +8862,19 @@ def test_scope_payload_summarizes_vendored_files(tmp_path, monkeypatch):
     assert len(left["vendored_files"]) == 3
     assert left["vendored_dirs"] == [{"dir": "web/vendor/carbon", "files": 20},
                                      {"dir": "web/lib", "files": 5}]
-    # the full list lives in graphlore_validate
-    full = json.loads(server.graphlore_validate(as_json=True))["vendored_files"]
-    assert len(full) == 25
+    # graphlore_validate lists them, up to vendored_limit
+    full = json.loads(server.graphlore_validate(as_json=True))
+    assert len(full["vendored_files"]) == full["vendored_file_count"] == 25
+    assert not full["truncated"] and "hint" not in full
+    assert full["vendored_dirs"] == left["vendored_dirs"]
     assert "25 vendored/minified file(s)" in server.graphlore_validate()
+    cut = json.loads(server.graphlore_validate(as_json=True, vendored_limit=5))
+    assert cut["vendored_files"] == full["vendored_files"][:5]
+    assert cut["vendored_file_count"] == 25 and cut["truncated"]
+    assert cut["hint"] == "vendored_limit=25 lists every vendored file."
+    assert "vendored_limit=25 lists them all" in server.graphlore_validate(vendored_limit=5)
+    assert len(json.loads(server.graphlore_validate(
+        as_json=True, vendored_limit=1000))["vendored_files"]) == 25
 
 
 def test_locate_lists_each_cousin_once(tmp_path, monkeypatch):
@@ -12558,6 +12683,37 @@ def test_hook_says_once_when_a_commit_or_an_edit_leaves_the_graph_behind(tmp_pat
     assert "source files changed" in _hook("post", edit)
     assert _hook("post", edit) == ""
     assert _hook("post", {**edit, "tool_input": {"file_path": str(proj / "README.md")}}) == ""
+
+
+def test_hook_leaves_a_graph_too_large_to_read_alone(tmp_path, monkeypatch):
+    from graphlore import hooks
+
+    proj, git = _hook_project(tmp_path, monkeypatch)
+    grep = {"tool_name": "Grep", "cwd": str(proj), "tool_input": {"pattern": "compute"}}
+    monkeypatch.setattr(hooks, "_INDEX_MAX_BYTES", 10)
+    read = []
+    real = hooks._build_index
+    monkeypatch.setattr(hooks, "_build_index", lambda gp: read.append(gp) or real(gp))
+    monkeypatch.setenv("GRAPHLORE_CACHE_DIR", "off")
+    assert _hook("pre", grep) == "" and not read
+    (proj / "a.py").write_text("def compute():\n    return 2\n")
+    git("commit", "-qam", "two")
+    bash = {"tool_name": "Bash", "cwd": str(proj),
+            "tool_input": {"command": "git commit -am 'two'"}}
+    assert _hook("post", bash) == "" and not read
+    # a call that cannot leave the graph behind never reads it, whatever its size
+    monkeypatch.setattr(hooks, "_INDEX_MAX_BYTES", 1 << 40)
+    for call in ({**bash, "tool_input": {"command": "ls"}},
+                 {"tool_name": "Read", "cwd": str(proj), "tool_input": {}},
+                 {"tool_name": "Edit", "cwd": str(proj),
+                  "tool_input": {"file_path": str(proj / "README.md")}}):
+        assert _hook("post", call) == ""
+    assert not read
+    # an index made while the graph was small is used whatever its size now
+    monkeypatch.setenv("GRAPHLORE_CACHE_DIR", str(tmp_path / "cache"))
+    assert "defines compute" in _hook("pre", grep) and len(read) == 1
+    monkeypatch.setattr(hooks, "_INDEX_MAX_BYTES", 10)
+    assert "defines compute" in _hook("pre", grep) and len(read) == 1
 
 
 def test_hook_runs_without_the_server_and_quickly(tmp_path, monkeypatch):

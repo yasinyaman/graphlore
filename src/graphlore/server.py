@@ -68,8 +68,8 @@ Community naming:
 
 Resources:
   - graphlore://report          : the graph's report (overview + surprises)
-  - graphlore://graph           : graph.json
-  - graphlore://community/{id}  : per-community wiki
+  - graphlore://graph           : graph.json (up to 16 MiB; a larger one is named)
+  - graphlore://community/{id}  : per-community wiki (the first 200 members and edges)
 
 Prompts:
   - onboard      : orient an assistant to the codebase
@@ -549,6 +549,16 @@ def _cut_hint(payload: dict[str, Any], hint: str) -> None:
     payload that reports ``truncated``, next to the count it already carries."""
     if payload.get("truncated") and "hint" not in payload:
         payload["hint"] = hint
+
+
+# What a tool that fits its reply to a budget aims at, in characters, by default:
+# about 9,000 tokens, in either form of the reply.
+_REPLY_CHARS = 30_000
+
+
+def _reply_chars(payload: Any, text: str) -> int:
+    """The size of a reply in its larger form: the text, or the JSON payload."""
+    return max(len(text), len(json.dumps(payload, ensure_ascii=False)))
 
 
 def _err(message: str, as_json: bool, **extra: Any) -> str:
@@ -5750,28 +5760,58 @@ def graphlore_duplication_scan(
 
     # Tier 1: identical bodies. Exact, model-free, every size.
     groups = _identical_bodies(view.nodes, all_nodes, all_edges, include_tests)
-    identical = [
-        {
-            "copies": g["copies"], "lines": g["lines"],
-            "definitions": [
-                {"node": labels.name(d["id"], d["id"]), "site": f"{d['file']}:{d['line']}"}
-                for d in g["definitions"]
-            ],
-        }
-        for g in groups[:max(0, max_pairs)]
-    ]
-    identical_lines: list[str] = []
-    if identical:
-        identical_lines.append(
-            f"Identical bodies (exact; whitespace, comments and docstrings aside) — "
-            f"{len(groups)} group(s)"
-            + (f", showing {len(identical)}" if len(groups) > len(identical) else "") + ":"
-        )
-        for g in identical:
-            copies = ", ".join(f"{d['node']} ({d['site']})" for d in g["definitions"])
-            identical_lines.append(f"  [{g['copies']} copies, {g['lines']} line(s)] {copies}")
-    else:
-        identical_lines.append("Identical bodies (exact): none.")
+
+    def _tier1(shown: int, listed: int) -> tuple[list[dict[str, Any]], list[str]]:
+        identical = []
+        for g in groups[:shown]:
+            row: dict[str, Any] = {
+                "copies": g["copies"], "lines": g["lines"],
+                "definitions": [
+                    {"node": labels.name(d["id"], d["id"]),
+                     "site": f"{d['file']}:{d['line']}"}
+                    for d in g["definitions"][:listed]
+                ],
+            }
+            if len(g["definitions"]) > listed:
+                row["definitions_left_out"] = len(g["definitions"]) - listed
+            identical.append(row)
+        lines: list[str] = []
+        if identical:
+            lines.append(
+                f"Identical bodies (exact; whitespace, comments and docstrings aside) — "
+                f"{len(groups)} group(s)"
+                + (f", showing {len(identical)}" if len(groups) > len(identical) else "")
+                + ":"
+            )
+            for g in identical:
+                copies = ", ".join(f"{d['node']} ({d['site']})" for d in g["definitions"])
+                more = g.get("definitions_left_out")
+                lines.append(f"  [{g['copies']} copies, {g['lines']} line(s)] {copies}"
+                             + (f", +{more} more" if more else ""))
+        else:
+            lines.append("Identical bodies (exact): none.")
+        return identical, lines
+
+    # A body copied hundreds of times (generated code, a vendored helper) made
+    # this tier alone a book: each group lists its first copies, and the tier
+    # is measured, in both forms, and cut until it fits half of the reply.
+    tier1_budget = _REPLY_CHARS // 2 * max(max_pairs, 40) // 40
+    knobs = {"listed": _LEFT_OUT_LISTED, "shown": max(0, max_pairs)}
+    floors = {"listed": 3, "shown": min(1, max(0, max_pairs))}
+    while True:
+        identical, identical_lines = _tier1(**knobs)
+        if _reply_chars(identical, "\n".join(identical_lines)) <= tier1_budget:
+            break
+        knob = next((k for k in knobs if knobs[k] > floors[k]), None)
+        if knob is None:
+            break
+        knobs[knob] = max(floors[knob], knobs[knob] // 2)
+    copies_cut = any("definitions_left_out" in g for g in identical)
+    cut_hint = (
+        "Raise max_pairs for the rest of the pair_count pairs and the "
+        "identical_group_count groups."
+        + (" A group lists its first copies; copies counts them all." if copies_cut else "")
+    )
 
     backend = _semantic_backend(all_nodes, all_edges)
     index = backend.index
@@ -5789,8 +5829,10 @@ def graphlore_duplication_scan(
             "seeds_scanned": 0,
             "pair_count": 0,
             "pairs": [],
+            "truncated": len(groups) > len(identical) or copies_cut,
             "scope": view.payload(),
         }
+        _cut_hint(payload, cut_hint)
         text = "\n".join(identical_lines) + "\n\nSemantic tier not run: " + why
         return _fmt(payload, as_json, _with_note(text, view))
     default_floor, score_kind = _score_floor(backend)
@@ -5933,14 +5975,10 @@ def graphlore_duplication_scan(
         "pair_count": len(ranked),
         "pairs": shown,
         "skipped": dict(skipped),
-        "truncated": len(ranked) > len(shown) or len(groups) > len(identical),
+        "truncated": len(ranked) > len(shown) or len(groups) > len(identical) or copies_cut,
         "scope": view.payload(),
     }
-    _cut_hint(
-        payload,
-        "Raise max_pairs for the rest of the pair_count pairs and the "
-        "identical_group_count groups.",
-    )
+    _cut_hint(payload, cut_hint)
     skip_note = ""
     if skipped:
         skip_note = "\nLeft out: " + ", ".join(
@@ -6595,49 +6633,71 @@ def graphlore_skeleton(
             section["symbols_left_out"] = cut
         sections.append(section)
 
-    payload: dict[str, Any] = {
-        "scope": file or node or f"community {community}",
-        "sections": sections,
-        "truncated": truncated,
-        "approx_tokens": running,
-    }
-    if truncated:
-        payload["files_left_out"] = left_out[:_LEFT_OUT_LISTED]
-        payload["files_left_out_count"] = len(left_out)
-        payload["hint"] = (
-            "Raise budget_tokens, or call again with file= for a file left out, or "
-            "node= for one symbol of a file cut short."
-        )
-    if node and matched:
-        payload["matched"] = matched
-    payload["content_trust"] = _CONTENT_TRUST
-    payload["untrusted_fields"] = ["sections[].symbols[].header"]
-    if not sections:
-        return _fmt(
-            payload, as_json, "No signatures found (no parseable defs/classes in scope)."
-        )
-    parts: list[str] = []
-    for section in sections:
-        parts.append(f"# {section['file']}")
-        parts += [sym["header"] for sym in section["symbols"]]
-    parts = [_frame_repo_text("\n".join(parts))]
-    for section in sections:
-        if section.get("symbols_left_out"):
+    def render() -> tuple[dict[str, Any], str]:
+        payload: dict[str, Any] = {
+            "scope": file or node or f"community {community}",
+            "sections": sections,
+            "truncated": truncated,
+            "approx_tokens": running,
+        }
+        if truncated:
+            payload["files_left_out"] = left_out[:_LEFT_OUT_LISTED]
+            payload["files_left_out_count"] = len(left_out)
+            payload["hint"] = (
+                "Raise budget_tokens, or call again with file= for a file left out, or "
+                "node= for one symbol of a file cut short."
+            )
+        if node and matched:
+            payload["matched"] = matched
+        payload["content_trust"] = _CONTENT_TRUST
+        payload["untrusted_fields"] = ["sections[].symbols[].header"]
+        if not sections:
+            return payload, "No signatures found (no parseable defs/classes in scope)."
+        parts: list[str] = []
+        for section in sections:
+            parts.append(f"# {section['file']}")
+            parts += [sym["header"] for sym in section["symbols"]]
+        parts = [_frame_repo_text("\n".join(parts))]
+        for section in sections:
+            if section.get("symbols_left_out"):
+                parts.append(
+                    f"\n… {section['file']} cut short: {section['symbols_left_out']} more "
+                    "symbol(s) not shown. Call again with node= for one of them, or raise "
+                    "budget_tokens.")
+        if left_out:
+            listed = ", ".join(left_out[:_LEFT_OUT_LISTED])
+            more = len(left_out) - _LEFT_OUT_LISTED
             parts.append(
-                f"\n… {section['file']} cut short: {section['symbols_left_out']} more "
-                "symbol(s) not shown. Call again with node= for one of them, or raise "
-                "budget_tokens.")
-    if left_out:
-        listed = ", ".join(left_out[:_LEFT_OUT_LISTED])
-        more = len(left_out) - _LEFT_OUT_LISTED
-        parts.append(
-            f"\n… TRUNCATED at budget: {len(left_out)} file(s) left out: {listed}"
-            + (f", +{more} more" if more > 0 else "")
-            + ". Raise budget_tokens, or call again with file= for one of them."
-        )
-    if node and matched:
-        parts.append(matched_text)
-    return _fmt(payload, as_json, "\n".join(parts))
+                f"\n… TRUNCATED at budget: {len(left_out)} file(s) left out: {listed}"
+                + (f", +{more} more" if more > 0 else "")
+                + ". Raise budget_tokens, or call again with file= for one of them."
+            )
+        if node and matched:
+            parts.append(matched_text)
+        return payload, "\n".join(parts)
+
+    # The token count above is of the headers alone: the JSON form wraps each
+    # symbol in an object, and one class of hundreds of methods (node=) was
+    # 61 KB whatever budget_tokens said. The reply is measured, in both forms,
+    # and symbols are dropped from the end until it fits; the first file keeps one.
+    limit = max(_REPLY_CHARS, budget_tokens * 4)
+    payload, text = render()
+    while _reply_chars(payload, text) > limit:
+        last = sections[-1]
+        if len(last["symbols"]) > 1:
+            keep = len(last["symbols"]) // 2
+            last["symbols_left_out"] = (
+                last.get("symbols_left_out", 0) + len(last["symbols"]) - keep)
+            last["symbols"] = last["symbols"][:keep]
+        elif len(sections) > 1:
+            left_out.insert(0, sections.pop()["file"])
+        else:
+            break
+        truncated = True
+        running = _count_tokens(
+            "\n".join(sym["header"] for sec in sections for sym in sec["symbols"]))
+        payload, text = render()
+    return _fmt(payload, as_json, text)
 
 
 def _ast_equivalent(path: str, ref: str, cwd: Path | None = None) -> bool | None:
@@ -7310,7 +7370,9 @@ def graphlore_prune(dry_run: bool = True, as_json: bool = False) -> str:
 
 
 @_tool(annotations=ToolAnnotations(title="Validate graph", read_only_hint=True))
-def graphlore_validate(limit: int = 15, as_json: bool = False, scope: str = "") -> str:
+def graphlore_validate(
+    limit: int = 15, as_json: bool = False, scope: str = "", vendored_limit: int = 50
+) -> str:
     """Lint graph.json for structural problems (read-only).
 
     Reports edges whose endpoints aren't in the node set (dangling), duplicate
@@ -7321,12 +7383,15 @@ def graphlore_validate(limit: int = 15, as_json: bool = False, scope: str = "") 
     self-loops are counted apart as ``recursive_calls`` and are not issues. Vendored
     and minified files are left out by default (their bundled code is full of
     self-loops that say nothing about this graph); the result says how many nodes
-    that was.
+    that was, and lists them: the directories holding them (``vendored_dirs``)
+    and the first ``vendored_limit`` files.
 
     Args:
         limit: Cap on the examples listed per issue kind.
         scope: Which part of the graph to lint (see graphlore_god_nodes): path
             prefixes / globs, ``!pattern``, ``-tests``, ``+vendored``, ``all``.
+        vendored_limit: Cap on the vendored/minified files listed; their count
+            and directories are always given.
     """
     graph = _load_graph()
     if isinstance(graph, str):
@@ -7391,11 +7456,20 @@ def graphlore_validate(limit: int = 15, as_json: bool = False, scope: str = "") 
         },
         "scope": view.payload(),
     }
-    # The one place the full vendored/minified list is returned: every other
-    # scoped result carries only a count and a few examples.
+    # The one place the vendored/minified files are listed: every other scoped
+    # result carries only a count and a few examples. A bundled dependency tree
+    # is thousands of files (webpack: a 40 KB list), so they are listed up to
+    # vendored_limit, with the directories that hold them.
     default_view = _scoped(all_nodes, all_edges)
     vendored = default_view.vendored_files if not isinstance(default_view, str) else []
-    payload["vendored_files"] = vendored
+    listed = vendored[:max(0, vendored_limit)]
+    payload["vendored_file_count"] = len(vendored)
+    payload["vendored_files"] = listed
+    payload["vendored_dirs"] = (
+        default_view.vendored_dirs(_LEFT_OUT_LISTED)
+        if not isinstance(default_view, str) else [])
+    payload["truncated"] = len(listed) < len(vendored)
+    _cut_hint(payload, f"vendored_limit={len(vendored)} lists every vendored file.")
     recursion_note = (
         f"\n{len(recursive)} function(s) call themselves (recursion — not an issue)."
         if recursive else ""
@@ -7403,7 +7477,10 @@ def graphlore_validate(limit: int = 15, as_json: bool = False, scope: str = "") 
     if vendored:
         recursion_note += (
             f"\n{len(vendored)} vendored/minified file(s), left out of the analysis "
-            "tools by default (as_json=True lists them all): "
+            f"tools by default (as_json=True lists {len(listed)} of them"
+            + (f"; vendored_limit={len(vendored)} lists them all" if payload["truncated"]
+               else "")
+            + "): "
             + ", ".join(vendored[:3])
             + (f", +{len(vendored) - 3} more" if len(vendored) > 3 else "") + "."
         )
@@ -7503,24 +7580,23 @@ def graphlore_cycles(
 
     found: dict[str, list[dict[str, Any]]] = {}
     counts: dict[str, int | None] = {"imports": None, "calls": None, "other": None}
-    truncated = False
     implicit = 0
     calling_up = 0
+    shown_cap = max(0, max_cycles)
 
     def _collect(name: str, forward: Any, show: Any, skip: set[frozenset[str]]) -> None:
-        nonlocal truncated
         groups = [c for c in _find_cycles(forward)[0] if frozenset(c) not in skip]
         counts[name] = len(groups)
-        truncated = truncated or len(groups) > max_cycles
-        found[name] = [
-            {
+        found[name] = []
+        for c in groups[:shown_cap]:
+            path = _cycle_path(forward, c)
+            found[name].append({
                 "kind": name, "size": len(c),
-                # `size` counts them all; one concrete loop is `path`
-                "nodes": [show(n) for n in c][:_CYCLE_NODES_LISTED],
-                "path": [show(n) for n in _cycle_path(forward, c)],
-            }
-            for c in groups[:max(0, max_cycles)]
-        ]
+                # `size` and `path_length` count them all; the lists are cut below
+                "nodes": [show(n) for n in c[:_CYCLE_NODES_LISTED]],
+                "path": [show(n) for n in path[:_CYCLE_NODES_LISTED]],
+                "path_length": len(path),
+            })
 
     def _label(nid: str) -> str:
         return labels.get(nid, nid)
@@ -7538,14 +7614,15 @@ def graphlore_cycles(
         for tier in _IMPORT_TIER_TITLES:
             groups = [g for g in tiered if g["tier"] == tier]
             tier_counts[tier] = len(groups)
-            truncated = truncated or len(groups) > max_cycles
             found["imports"] += [
                 {
                     "kind": "imports", "import_kind": tier, "size": len(g["nodes"]),
-                    "nodes": g["nodes"][:_CYCLE_NODES_LISTED], "path": g["path"],
-                    "hops": g["hops"],
+                    "nodes": g["nodes"][:_CYCLE_NODES_LISTED],
+                    "path": g["path"][:_CYCLE_NODES_LISTED],
+                    "hops": g["hops"][:_CYCLE_NODES_LISTED - 1],
+                    "path_length": len(g["path"]),
                 }
-                for g in groups[:max(0, max_cycles)]
+                for g in groups[:shown_cap]
             ]
     call_forward = _relation_adjacency(edges, _CALL_RELATIONS)
     if "calls" in wanted:
@@ -7576,107 +7653,165 @@ def graphlore_cycles(
         {s for e in edges for s, t in [_edge_ends(e)] if s == t}
     )
     self_loop_labels = [_label(n) for n in self_loop_ids]
-    cycles = [c for name in wanted for c in found.get(name, [])]
     total = sum(v for v in counts.values() if v)
-    payload = {
-        "kind": kind,
-        "cycle_count": total,
-        "import_cycle_count": counts["imports"],
-        "runtime_import_cycle_count": tier_counts["runtime"],
-        "deferred_import_cycle_count": tier_counts["deferred"],
-        "type_only_import_cycle_count": tier_counts["type-only"],
-        "call_cycle_count": counts["calls"],
-        "other_cycle_count": counts["other"],
-        "cycles": cycles,
-        "self_loop_count": len(self_loop_ids),
-        "self_loops": self_loop_labels,
-        "implicit_package_imports_ignored": implicit,
-        "overrides_calling_base": calling_up,
-        "truncated": truncated,
-        "scope": view.payload(),
-    }
-    _cut_hint(
-        payload,
-        "Raise max_cycles (it caps each kind), or ask for one kind with kind=; "
-        "the *_cycle_count fields hold the totals.",
-    )
 
     titles = {
         "calls": ("Call cycles (functions calling each other)", "node(s)"),
         "other": ("Other dependency cycles (references / inherits / uses ...)", "node(s)"),
     }
-    lines: list[str] = []
-    if "imports" in wanted and not counts["imports"]:
-        lines.append("Import cycles between modules: none.")
-    elif "imports" in wanted:
-        assumed = False
-        for tier, title in _IMPORT_TIER_TITLES.items():
-            n = tier_counts[tier] or 0
-            shown = [c for c in found["imports"] if c["import_kind"] == tier]
-            if not n:
-                if tier == "runtime":
-                    lines.append("Runtime import cycles between modules: none.")
+
+    def _cut(c: dict[str, Any], listed: int) -> dict[str, Any]:
+        out = dict(c, nodes=c["nodes"][:listed], path=c["path"][:listed])
+        if "hops" in c:
+            out["hops"] = c["hops"][:max(0, len(out["path"]) - 1)]
+        return out
+
+    def _loop_text(c: dict[str, Any]) -> str:
+        if "hops" in c:
+            loop = c["path"][0] if c["path"] else ""
+            for hop, nxt in zip(c["hops"], c["path"][1:], strict=False):
+                loop += _IMPORT_HOP_ARROWS.get(hop, " → ") + nxt
+        else:
+            loop = " → ".join(c["path"])
+        return loop + (" → …" if c["path_length"] > len(c["path"]) else "")
+
+    def build(listed: int, per_kind: int) -> tuple[dict[str, Any], str]:
+        shown: dict[str, list[dict[str, Any]]] = {}
+        for name, groups in found.items():
+            if name == "imports":
+                shown[name] = [
+                    _cut(c, listed) for tier in _IMPORT_TIER_TITLES
+                    for c in [g for g in groups if g["import_kind"] == tier][:per_kind]
+                ]
+            else:
+                shown[name] = [_cut(c, listed) for c in groups[:per_kind]]
+        cycles = [c for name in wanted for c in shown.get(name, [])]
+        lists_cut = any(
+            c["size"] > len(c["nodes"]) or c["path_length"] > len(c["path"]) for c in cycles)
+        self_shown = self_loop_labels[:listed]
+        left_out = total - len(cycles)
+        payload = {
+            "kind": kind,
+            "cycle_count": total,
+            "import_cycle_count": counts["imports"],
+            "runtime_import_cycle_count": tier_counts["runtime"],
+            "deferred_import_cycle_count": tier_counts["deferred"],
+            "type_only_import_cycle_count": tier_counts["type-only"],
+            "call_cycle_count": counts["calls"],
+            "other_cycle_count": counts["other"],
+            "cycles": cycles,
+            "cycles_left_out": left_out,
+            "self_loop_count": len(self_loop_ids),
+            "self_loops": self_shown,
+            "self_loops_left_out": len(self_loop_ids) - len(self_shown),
+            "implicit_package_imports_ignored": implicit,
+            "overrides_calling_base": calling_up,
+            "truncated": bool(left_out or lists_cut or len(self_shown) < len(self_loop_ids)),
+            "scope": view.payload(),
+        }
+        if lists_cut:
+            payload["listed_per_cycle"] = listed
+        hint = ("Raise max_cycles (it caps each kind), or ask for one kind with kind=; "
+                "the *_cycle_count fields hold the totals.")
+        if lists_cut:
+            hint += (f" Each cycle lists its first {listed} members and steps (size "
+                     "and path_length count them all)"
+                     + _tool_hint("graphlore_subgraph",
+                                  "; graphlore_subgraph on a member shows its part")
+                     + ".")
+        _cut_hint(payload, hint)
+
+        lines: list[str] = []
+        if "imports" in wanted and not counts["imports"]:
+            lines.append("Import cycles between modules: none.")
+        elif "imports" in wanted:
+            assumed = False
+            for tier, title in _IMPORT_TIER_TITLES.items():
+                n = tier_counts[tier] or 0
+                listed_here = [c for c in shown["imports"] if c["import_kind"] == tier]
+                if not n:
+                    if tier == "runtime":
+                        lines.append("Runtime import cycles between modules: none.")
+                    continue
+                suffix = f", showing the {len(listed_here)} largest" \
+                    if n > len(listed_here) else ""
+                lines.append(f"{title}: {n}{suffix}")
+                for c in listed_here:
+                    loop = _loop_text(c)
+                    assumed = assumed or (tier == "runtime" and "unclassified" in c["hops"])
+                    if c["size"] + 1 == c["path_length"] and c["path_length"] == len(c["path"]):
+                        lines.append(f"  [{c['size']} module(s)] {loop}")
+                    else:
+                        members = ", ".join(c["nodes"][:12]) + (" …" if c["size"] > 12 else "")
+                        lines.append(f"  [{c['size']} module(s)] {members}")
+                        lines.append(f"      one loop: {loop}")
+            if assumed:
+                lines.append(
+                    "(Some imports above could not be read from the source — a language "
+                    "graphlore does not read, or the file is missing — and are assumed to "
+                    "run at import time.)"
+                )
+        for name in wanted:
+            if name == "imports":
                 continue
-            suffix = f", showing the {len(shown)} largest" if n > len(shown) else ""
+            title, unit = titles[name]
+            n = counts[name] or 0
+            if not n:
+                lines.append(f"{title}: none.")
+                continue
+            listed_here = shown[name]
+            suffix = f", showing the {len(listed_here)} largest" if n > len(listed_here) else ""
             lines.append(f"{title}: {n}{suffix}")
-            for c in shown:
-                loop = c["path"][0] if c["path"] else ""
-                for hop, nxt in zip(c["hops"], c["path"][1:], strict=False):
-                    loop += _IMPORT_HOP_ARROWS.get(hop, " → ") + nxt
-                assumed = assumed or (tier == "runtime" and "unclassified" in c["hops"])
-                if c["size"] + 1 == len(c["path"]):
-                    lines.append(f"  [{c['size']} module(s)] {loop}")
+            for c in listed_here:
+                loop = _loop_text(c)
+                if c["size"] + 1 == c["path_length"] and c["path_length"] == len(c["path"]):
+                    lines.append(f"  [{c['size']} {unit}] {loop}")
                 else:
                     members = ", ".join(c["nodes"][:12]) + (" …" if c["size"] > 12 else "")
-                    lines.append(f"  [{c['size']} module(s)] {members}")
+                    lines.append(f"  [{c['size']} {unit}] {members}")
                     lines.append(f"      one loop: {loop}")
-        if assumed:
+        if "imports" in wanted and implicit:
             lines.append(
-                "(Some imports above could not be read from the source — a language "
-                "graphlore does not read, or the file is missing — and are assumed to "
-                "run at import time.)"
+                f"({implicit} import(s) of a module's own package __init__ ignored for "
+                "import cycles.)"
             )
-    for name in wanted:
-        if name == "imports":
-            continue
-        title, unit = titles[name]
-        n = counts[name] or 0
-        if not n:
-            lines.append(f"{title}: none.")
-            continue
-        shown = found[name]
-        suffix = f", showing the {len(shown)} largest" if n > len(shown) else ""
-        lines.append(f"{title}: {n}{suffix}")
-        for c in shown:
-            loop = " → ".join(c["path"])
-            if c["size"] + 1 == len(c["path"]):
-                lines.append(f"  [{c['size']} {unit}] {loop}")
-            else:
-                members = ", ".join(c["nodes"][:12]) + (" …" if c["size"] > 12 else "")
-                lines.append(f"  [{c['size']} {unit}] {members}")
-                lines.append(f"      one loop: {loop}")
-    if "imports" in wanted and implicit:
-        lines.append(
-            f"({implicit} import(s) of a module's own package __init__ ignored for "
-            "import cycles.)"
-        )
-    if calling_up:
-        lines.append(
-            f"({calling_up} override(s) call the method they override, by super() or by "
-            "handing the call to what they wrap: not counted as loops.)"
-        )
-    if self_loop_ids:
-        head = self_loop_labels[:20]
-        more = f" (+{len(self_loop_ids) - len(head)} more)" if len(self_loop_ids) > 20 else ""
-        lines.append(
-            f"\n{len(self_loop_ids)} self-loop(s) (a node referring to itself — recursion, "
-            "not a cycle): " + ", ".join(head) + more
-        )
-    if not total and not self_loop_ids and kind == "all":
-        lines = ["No dependency cycles found (the directed graph is acyclic): "
-                 "no import cycles between modules, no call cycles, no others."] + [
-                     ln for ln in lines if ln.startswith("(") and "override(s)" in ln]
-    return _fmt(payload, as_json, _with_note("\n".join(lines), view))
+        if calling_up:
+            lines.append(
+                f"({calling_up} override(s) call the method they override, by super() or by "
+                "handing the call to what they wrap: not counted as loops.)"
+            )
+        if self_loop_ids:
+            head = self_shown[:20]
+            more = f" (+{len(self_loop_ids) - len(head)} more)" \
+                if len(self_loop_ids) > len(head) else ""
+            lines.append(
+                f"\n{len(self_loop_ids)} self-loop(s) (a node referring to itself — "
+                "recursion, not a cycle): " + ", ".join(head) + more
+            )
+        if not total and not self_loop_ids and kind == "all":
+            lines = ["No dependency cycles found (the directed graph is acyclic): "
+                     "no import cycles between modules, no call cycles, no others."] + [
+                         ln for ln in lines if ln.startswith("(") and "override(s)" in ln]
+        if payload["truncated"] and lists_cut:
+            lines.append(f"… {payload['hint']}")
+        return payload, _with_note("\n".join(lines), view)
+
+    # A cycle of thousands of modules, a few hundred groups or thousands of
+    # self-loops made the reply a book whatever max_cycles said: it is measured,
+    # in both forms, and cut until it fits — each cycle's lists first, then how
+    # many groups of each kind are shown. Twelve members stay, what the text shows.
+    budget = _REPLY_CHARS * max(max_cycles, 20) // 20
+    knobs = {"listed": _CYCLE_NODES_LISTED, "per_kind": shown_cap}
+    floors = {"listed": 12, "per_kind": min(1, shown_cap)}
+    while True:
+        payload, text = build(**knobs)
+        if _reply_chars(payload, text) <= budget:
+            break
+        knob = next((k for k in knobs if knobs[k] > floors[k]), None)
+        if knob is None:
+            break
+        knobs[knob] = max(floors[knob], knobs[knob] // 2)
+    return _fmt(payload, as_json, text)
 
 
 @_tool(annotations=ToolAnnotations(title="Unreferenced code", read_only_hint=True))
@@ -8529,7 +8664,7 @@ _API_SURFACE_NOTE = (
 # What `graphlore_package_apis(package=...)` answers in at the default `limit`
 # (both the text and the JSON payload): under the 35,000 characters a client
 # keeps, with room for the scope note and the protocol's wrapping.
-_APIS_REPLY_CHARS = 30_000
+_APIS_REPLY_CHARS = _REPLY_CHARS
 
 
 _PRECISE_SIGNATURE_CHARS = 160
@@ -8813,7 +8948,7 @@ def graphlore_package_apis(
         floors = {"cap": 3, "listed": 0, "wide": floor, "named": floor}
         while True:
             payload, text = build(**knobs)
-            if max(len(text), len(json.dumps(payload, ensure_ascii=False))) <= budget:
+            if _reply_chars(payload, text) <= budget:
                 break
             knob = next((k for k in knobs if knobs[k] > floors[k]), None)
             if knob is None:
@@ -9200,18 +9335,39 @@ def report() -> str:
     )
 
 
+# Past this size graph.json is not served as one resource: a 1.4 GB graph read
+# into one string took 8 GB and failed (roslyn). The tools read it in parts.
+_GRAPH_RESOURCE_MAX_BYTES = 16 * 1024 * 1024
+
+# What the community resource lists of its members and internal edges, and of
+# its boundary edges; the rest are counted.
+_COMMUNITY_LISTED = 200
+_COMMUNITY_BOUNDARY_LISTED = 50
+
+
 @mcp.resource("graphlore://graph")
 def graph_json() -> str:
-    """graph.json — the persistent, queryable graph (raw JSON)."""
+    """graph.json — the persistent, queryable graph (raw JSON), up to 16 MiB."""
     gp = _graph_path()
     if not gp.exists():
         return f"graph.json missing ({gp}). Run graphlore_build first."
+    size = gp.stat().st_size
+    if size > _GRAPH_RESOURCE_MAX_BYTES:
+        return json.dumps({
+            "error": f"graph.json is {size:,} bytes, too large to serve as one resource "
+                     f"(the limit is {_GRAPH_RESOURCE_MAX_BYTES:,}).",
+            "code": "too_large",
+            "path": str(gp),
+            "bytes": size,
+            "hint": "Read it with the tools (graphlore_overview, graphlore_query, "
+                    "graphlore_subgraph), or open the file.",
+        })
     return gp.read_text(encoding="utf-8")
 
 
 @mcp.resource("graphlore://community/{community_id}")
 def community(community_id: str) -> str:
-    """Per-community wiki: every node in one Leiden community, with its edges."""
+    """Per-community wiki: the nodes of one Leiden community, with their edges."""
     graph = _load_graph()
     if isinstance(graph, str):
         return graph  # resource: always plain text, no as_json param
@@ -9232,20 +9388,28 @@ def community(community_id: str) -> str:
             internal.append(e)
         elif s in member_ids or t in member_ids:
             boundary.append(e)
+    more = _tool_hint(
+        "graphlore_subgraph", "; graphlore_subgraph on a member shows its neighbourhood")
+
+    def edge_rows(rows: list[dict], cap: int, what: str) -> list[str]:
+        out = []
+        for e in rows[:cap]:
+            s, t = _edge_ends(e)
+            out.append(f"- {labels.get(s, s)} —{_edge_rel(e)}→ {labels.get(t, t)}")
+        if len(rows) > cap:
+            out.append(f"- … showing {cap} of {len(rows)} {what}{more}")
+        return out
+
     lines = [f"# Community {community_id} — {len(members)} nodes\n", "## Members"]
-    for n in members:
+    for n in members[:_COMMUNITY_LISTED]:
         ty = f" ({_node_type(n)})" if _node_type(n) else ""
         lines.append(f"- {_node_label(n)}{ty}")
+    if len(members) > _COMMUNITY_LISTED:
+        lines.append(f"- … showing {_COMMUNITY_LISTED} of {len(members)} members{more}")
     lines.append(f"\n## Internal edges ({len(internal)})")
-    for e in internal:
-        s, t = _edge_ends(e)
-        lines.append(f"- {labels.get(s, s)} —{_edge_rel(e)}→ {labels.get(t, t)}")
+    lines += edge_rows(internal, _COMMUNITY_LISTED, "internal edges")
     lines.append(f"\n## Boundary edges to other communities ({len(boundary)})")
-    for e in boundary[:50]:
-        s, t = _edge_ends(e)
-        lines.append(f"- {labels.get(s, s)} —{_edge_rel(e)}→ {labels.get(t, t)}")
-    if len(boundary) > 50:
-        lines.append(f"- … showing 50 of {len(boundary)} boundary edges")
+    lines += edge_rows(boundary, _COMMUNITY_BOUNDARY_LISTED, "boundary edges")
     return "\n".join(lines)
 
 

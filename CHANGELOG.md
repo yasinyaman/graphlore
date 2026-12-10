@@ -7,6 +7,29 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Fixed
+- **Four replies and a resource grew without bound on a large repository.**
+  The third audit set measured them: `graphlore_cycles` 140 KB on vscode with
+  `max_cycles=5` (a cycle's `path` and `hops` were not cut, `self_loops` held
+  every recursive function, and `kind="all"` showed up to five times
+  `max_cycles` groups); `graphlore_skeleton` 61 KB for one class with
+  `budget_tokens=60` (the first file is always shown, and its JSON form wraps
+  each symbol in an object the token count did not see);
+  `graphlore_duplication_scan` 44 KB (each identical-body group listed every
+  copy); `graphlore_validate` 40 KB on webpack (below). Each now measures its
+  reply in both forms and cuts until it fits about 30,000 characters (more
+  when `max_cycles`, `budget_tokens` or `max_pairs` ask for more), and says
+  what it cut: `cycles_left_out`, `self_loops_left_out`, `path_length` and
+  `listed_per_cycle`; `symbols_left_out`; `definitions_left_out`; each with
+  `truncated` and a `hint`. `graphlore://graph` read graph.json into one
+  string whatever its size, and failed with a MemoryError on roslyn's 1.4 GB:
+  past 16 MiB it answers with the file's path and size (`code: "too_large"`).
+  `graphlore://community/{id}` lists the first 200 members and internal
+  edges, each list with its count.
+- **A hook read a large graph.json on every tool call it could not use.**
+  `graphlore hook post` loaded the graph's name index before looking at the
+  call; it now decides from the call first (a git command that moves HEAD, an
+  edit of a source file), and a hook does not read a graph.json over 256 MiB
+  unless its index is already cached.
 - **Two locals that name each other crashed the whole build** (native
   engine 0.5.85). `let a = b; let b = a;` and then `for (const x of a)`:
   following an alias to the collection it names called itself with the
@@ -27,6 +50,12 @@ All notable changes to this project are documented here. The format is based on
   takes 59 ms, and the answers are the same.
 
 ### Changed
+- **`graphlore_validate` lists the vendored files up to `vendored_limit`**
+  (50), with their count (`vendored_file_count`) and the directories holding
+  them (`vendored_dirs`); `truncated` and a `hint` say when the list was cut.
+  It was the one reply that listed every vendored file, and a bundled
+  dependency tree made it 40 KB on webpack. `vendored_limit` set to the count
+  lists them all.
 - **graph.json is read by the native engine, a piece at a time** (native
   engine 0.5.85, `graphlore_engine.load_json`). Read whole as one string,
   a graph with a single character outside ASCII is held at four bytes a
