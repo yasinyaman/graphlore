@@ -63,6 +63,20 @@ All notable changes to this project are documented here. The format is based on
   times. Eighteen operands in a six-line C# file took 286 seconds, and roslyn
   did not finish in an hour. Each operand is now read once: the same file
   takes 59 ms, and the answers are the same.
+- **A long expression crashed the build, and took quadratic time before it
+  did** (native engine 0.5.85). `a + b + … + z` is one node per link, nested
+  as deep as the chain is long. The reference reader asked each node for
+  its parent (which tree-sitter finds by walking down from the root), for the
+  nearest block and the nearest C# `checked` among all its ancestors, for the
+  function around it (C++), and for what the whole chain below it is (C#'s
+  operator uses), and C/C++ copied each left operand's text: 8,000 terms took
+  24 s in C# and 16 s in C++. Each answer is now carried down the walk or
+  kept for the file, and the same file takes 0.2 s and 0.1 s. Deeper, the
+  recursion down the chain overflowed a reading thread's 2 MiB stack from
+  about 3,000 terms, and the crash ended the whole build with no graph
+  written: files are now read on threads with a 64 MiB stack (only what is
+  used is memory), and 50,000 terms read in a second. The answers are the
+  same (the 47 audit graphs byte for byte).
 
 ### Changed
 - **A build's reply says how much memory it took.** The engine measured its

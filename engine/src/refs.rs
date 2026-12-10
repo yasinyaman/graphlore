@@ -3428,8 +3428,60 @@ fn argument_list(n: Node) -> Option<(Option<Node>, usize)> {
 }
 
 /// What a value is, as an argument: a literal's kind, or the path the
-/// resolver can type.
+/// resolver can type. An operator expression's answer is kept while its file
+/// is read (`ARG_MEMO`).
 fn arg_kind(v: Node, src: &[u8]) -> crate::facts::Arg {
+    if !is_operator_expression(v) {
+        return arg_kind_of(v, src);
+    }
+    let known =
+        |n: &Node| ARG_MEMO.with(|m| m.borrow().as_ref().and_then(|m| m.get(&n.id()).cloned()));
+    if let Some(hit) = known(&v) {
+        return hit;
+    }
+    // (asked outside `read_at`: a memo for this question only)
+    let _own = ARG_MEMO.with(|m| m.borrow().is_none()).then(ArgMemo::start);
+    // the operator expressions under this one, each after those it is made
+    // of, walked with a stack of our own: worked out in that order, each
+    // finds its operands in the memo, so the recursion stays one link deep
+    // (20,000 links overflowed the thread's stack)
+    let mut order: Vec<Node> = Vec::new();
+    let mut todo: Vec<(Node, bool)> = vec![(v, false)];
+    while let Some((n, after)) = todo.pop() {
+        if after {
+            order.push(n);
+            continue;
+        }
+        todo.push((n, true));
+        for c in kids(n) {
+            if is_operator_expression(c) && known(&c).is_none() {
+                todo.push((c, false));
+            }
+        }
+    }
+    let mut last = crate::facts::Arg::Unknown;
+    for n in order {
+        last = arg_kind_of(n, src);
+        let kind = last.clone();
+        ARG_MEMO.with(|m| {
+            if let Some(m) = m.borrow_mut().as_mut() {
+                m.insert(n.id(), kind);
+            }
+        });
+    }
+    last
+}
+
+/// The operator expressions `arg_kind` keeps (`ARG_MEMO`).
+fn is_operator_expression(n: Node) -> bool {
+    matches!(
+        n.kind_str(),
+        "binary_expression" | "additive_expression" | "multiplicative_expression"
+    )
+}
+
+/// `arg_kind`, worked out.
+fn arg_kind_of(v: Node, src: &[u8]) -> crate::facts::Arg {
     use crate::facts::Arg;
     let k = v.kind_str();
     // Swift `.post`, `.status(301)`
@@ -5355,25 +5407,18 @@ fn cpp_pointer_names(scope: Node, src: &[u8]) -> std::collections::HashSet<Strin
 }
 
 /// C++: whether an operator's operand is a name declared as a pointer or an
-/// array in the function around it (or a pointer field of the file).
+/// array in the function around it, `func` (or a pointer field of the file).
 fn cpp_operand_is_pointer(
     operand: &[String],
-    anc: &[Node],
+    func: Option<Node>,
     root: Node,
     src: &[u8],
     cache: &mut HashMap<usize, std::collections::HashSet<String>>,
 ) -> bool {
     let Some(name) = operand.last() else { return false };
-    let func = anc
-        .iter()
-        .rev()
-        .find(|a| matches!(a.kind_str(), "function_definition" | "lambda_expression"));
     if operand.len() == 1 {
         if let Some(func) = func {
-            if cache
-                .entry(func.id())
-                .or_insert_with(|| cpp_pointer_names(*func, src))
-                .contains(name)
+            if cache.entry(func.id()).or_insert_with(|| cpp_pointer_names(func, src)).contains(name)
             {
                 return true;
             }
@@ -6982,6 +7027,35 @@ pub fn read(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFact
     read_at(m, root, src, facts, 0);
 }
 
+thread_local! {
+    /// `arg_kind` of the operator expressions of the tree being read, by node
+    /// id. A chain `a + b + … + z` is a binary node per link, each asking what
+    /// its left side is, which asks the link below: read again at every link
+    /// (C#'s user-defined operator uses ask each operand of each link), 4,000
+    /// terms took 18 s. Only while `read_at` reads one tree (`ArgMemo`): node
+    /// ids are another tree's afterwards, and a Rust macro's arguments, parsed
+    /// into a tree of their own, have a memo of their own.
+    static ARG_MEMO: std::cell::RefCell<Option<HashMap<usize, crate::facts::Arg>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// `ARG_MEMO` for one tree: a new one when made, the outer tree's again once
+/// dropped (none at the top, a panic in the reader included).
+struct ArgMemo(Option<HashMap<usize, crate::facts::Arg>>);
+
+impl ArgMemo {
+    fn start() -> Self {
+        ArgMemo(ARG_MEMO.with(|m| m.borrow_mut().replace(HashMap::new())))
+    }
+}
+
+impl Drop for ArgMemo {
+    fn drop(&mut self) {
+        let outer = self.0.take();
+        ARG_MEMO.with(|m| *m.borrow_mut() = outer);
+    }
+}
+
 /// `read`, `depth` macros deep (a Rust macro's arguments are read again as
 /// expressions: `macro_refs`).
 /// Rust `impl<S: Sink> Core<S> { … }`: the bound is written on the `impl`,
@@ -7095,6 +7169,7 @@ fn give_impl_params(imp: Node, params: &[(String, Option<Vec<String>>)], defs: &
 }
 
 fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts, depth: usize) {
+    let _memo = ArgMemo::start();
     let rust = facts.lang == Some(crate::lang::Lang::Rust);
     let js_strict_file = facts.lang == Some(crate::lang::Lang::JavaScript) && js_strict(root, src);
     // Rust macro invocations, for the calls in their arguments
@@ -7182,6 +7257,14 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
     // `(node, depth)`; `anc` holds the ancestors of the node being visited
     let mut stack = vec![(root, 0usize)];
     let mut anc: Vec<Node> = Vec::new();
+    // per ancestor: where in `anc` the nearest one that holds locals
+    // (`holds_locals`) is, and whether the nearest C# `checked` /
+    // `unchecked` around is `checked`: carried down the walk, never looked
+    // for again at every node (a chain of 8,000 `+` was quadratic)
+    let mut in_force: Vec<Option<usize>> = Vec::new();
+    let mut checks: Vec<bool> = Vec::new();
+    // (and where the nearest C++ function or lambda around is)
+    let mut functions: Vec<Option<usize>> = Vec::new();
     // closures that are no definitions: (start, end, the names they bind)
     let mut closures: Vec<ClosureScope> = Vec::new();
     // a closure called where it is written as a declaration's value: its
@@ -7236,6 +7319,11 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         stamped = locals.len();
         py_after = 0;
         anc.truncate(depth);
+        in_force.truncate(depth);
+        checks.truncate(depth);
+        functions.truncate(depth);
+        // (the nearest function or lambda around this node, never itself)
+        let function = functions.last().copied().flatten().map(|i| anc[i]);
         until = 0;
         scope = 0;
         // (the declaration the node is, or is the name of)
@@ -7267,27 +7355,16 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 || (n.kind_str() == "for_in_statement"
                     && n.by_field("kind").is_some_and(|k| text(k, src) == "var")));
         if scoped && !hoisted {
-            // (what a definition's own node declares, its parameters, is its)
-            let around = std::iter::once(&n).chain(anc.iter().rev());
+            // (what a definition's own node declares, its parameters, is its;
+            // the nearest block among the ancestors is carried down the walk,
+            // `in_force`: looked for anew at every node, a chain of 8,000 `+`
+            // was quadratic)
+            let around = if holds_locals(&n, facts.lang, &by_node, &facts.defs) {
+                Some(n)
+            } else {
+                in_force.last().copied().flatten().map(|i| anc[i])
+            };
             (scope, until) = around
-                .into_iter()
-                .find(|a| {
-                    // (Go `for x := …; …; … { … }`: the clause declares for
-                    // the whole statement, body included)
-                    let clause = go && matches!(a.kind_str(), "for_clause" | "range_clause");
-                    // (Kotlin `when (val r = …) { … }`: r is the `when`'s)
-                    let when = facts.lang == Some(crate::lang::Lang::Kotlin)
-                        && a.kind_str() == "when_expression";
-                    // A declaration misread as a callable is no scope: the
-                    // variable it declares belongs to the block around it.
-                    let definition = by_node.get(&a.id()).is_some_and(|&d| !facts.defs[d].misread);
-                    !clause
-                        && (is_scope(a.kind_str())
-                            || definition
-                            || when
-                            || (go && GO_STATEMENT_BLOCKS.contains(&a.kind_str()))
-                            || (cpp && CPP_STATEMENT_BLOCKS.contains(&a.kind_str())))
-                })
                 // (the block's start only where a statement's init declares:
                 // a function's parameters and its body are one block)
                 .map_or((0, 0), |a| {
@@ -9352,9 +9429,11 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 if matches!(side.kind_str(), "this" | "null" | "nullptr")
                     || (side.kind_str() == "pointer_expression"
                         && side.by_field("operator").is_some_and(|o| text(o, src) == "&"))
-                    || matches!(text(side, src).as_str(), "this" | "nullptr" | "NULL")
+                    // (the bytes, not a copy: the left side of `a + b + …`
+                    // is the rest of the chain)
+                    || matches!(&src[side.byte_range()], b"this" | b"nullptr" | b"NULL")
                     || path.as_ref().is_some_and(|p| {
-                        cpp_operand_is_pointer(p, &anc, root, src, &mut cpp_pointers)
+                        cpp_operand_is_pointer(p, function, root, src, &mut cpp_pointers)
                     })
                 {
                     builtin = true;
@@ -9437,7 +9516,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 if let Some(mut path) = path_of(operand, src)
                     .filter(|_| !pointer_given)
                     .filter(|p| !p.iter().any(|s| s == UNKNOWN))
-                    .filter(|p| !cpp_operand_is_pointer(p, &anc, root, src, &mut cpp_pointers))
+                    .filter(|p| !cpp_operand_is_pointer(p, function, root, src, &mut cpp_pointers))
                 {
                     path.push(name);
                     let kind = match other {
@@ -9545,7 +9624,9 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         // first; `a && b` is `operator false` and `operator &`, a condition
         // `operator true`, a cast or a declaration a conversion operator)
         if facts.lang == Some(crate::lang::Lang::CSharp) {
-            for (operands, name, args) in csharp_operator_uses(n, src, &anc) {
+            for (operands, name, args) in
+                csharp_operator_uses(n, src, checks.last().copied().unwrap_or(false))
+            {
                 let count = u8::try_from(args.len()).ok();
                 let hints: Vec<crate::facts::ArgFact> = args
                     .iter()
@@ -9578,7 +9659,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         // the receiver's type, picked by the arguments, the standard's
         // 12.8.12.4; kept only where it resolves to one)
         if facts.lang == Some(crate::lang::Lang::CSharp) {
-            if let Some((mut path, list, uses)) = csharp_indexer(n, src) {
+            if let Some((mut path, list, uses)) = csharp_indexer(n, anc.last().copied(), src) {
                 let first = kids(list).into_iter().find(|c| !is_comment(c));
                 let value = first.and_then(|a| kids(a).into_iter().next().or(Some(a)));
                 let from_end = value.is_some_and(|v| {
@@ -9868,7 +9949,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             for (kind, path, context) in extra {
                 push(&mut refs, n, kind, path, context, None);
             }
-        } else if n.parent().is_some_and(|p| p.kind_str() == "decorator") {
+        } else if anc.last().is_some_and(|p| p.kind_str() == "decorator") {
             // the decorator expression itself is the definition's decorator
             // reference, not a call of the enclosing scope
         } else if let Some((name, of)) = implicit_member_value(n, src, &anc) {
@@ -10063,7 +10144,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         if csharp
             && matches!(n.kind_str(), "implicit_type" | "identifier")
             && text(n, src) == "var"
-            && n.parent().is_some_and(|p| {
+            && anc.last().is_some_and(|p| {
                 matches!(p.kind_str(), "local_variable_declaration" | "variable_declaration")
             })
             && facts.defs.iter().any(|d| d.kind.is_class_like() && d.name == "var")
@@ -10095,8 +10176,8 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         // C# `Action<string> a = Handle` / `Func<int> f = r.Size`: a method
         // group converted to the delegate type written on its declaration.
         if csharp && matches!(n.kind_str(), "identifier" | "member_access_expression") {
-            let target = csharp_method_group_target(n, src);
-            let event = n.parent().is_some_and(|p| {
+            let target = csharp_method_group_target(n, anc.last().copied(), src);
+            let event = anc.last().copied().is_some_and(|p| {
                 p.kind_str() == "assignment_expression"
                     && p.by_field("right").is_some_and(|right| right.id() == n.id())
                     && {
@@ -10781,6 +10862,22 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         }
         let mut cursor = n.walk();
         let children: Vec<Node> = n.children(&mut cursor).filter(|c| c.is_named()).collect();
+        in_force.push(if holds_locals(&n, facts.lang, &by_node, &facts.defs) {
+            Some(anc.len())
+        } else {
+            in_force.last().copied().flatten()
+        });
+        checks.push(match n.kind_str() {
+            "checked_expression" | "checked_statement" => {
+                n.child(0).is_some_and(|c| c.kind_str() == "checked")
+            }
+            _ => checks.last().copied().unwrap_or(false),
+        });
+        functions.push(if matches!(n.kind_str(), "function_definition" | "lambda_expression") {
+            Some(anc.len())
+        } else {
+            functions.last().copied().flatten()
+        });
         anc.push(n);
         stack.extend(children.into_iter().rev().map(|c| (c, depth + 1)));
     }
@@ -14100,8 +14197,10 @@ pub fn csharp_delegate_params(name: &str, args: &[Vec<String>]) -> Option<Vec<Ve
 /// written too, so `int` and `string` overloads remain distinguishable.
 type DelegateTarget = (Vec<Vec<String>>, Option<Vec<String>>);
 
-fn csharp_method_group_target(n: Node, src: &[u8]) -> Option<DelegateTarget> {
-    let ty = match n.parent() {
+/// `up` is `n`'s parent, from the walk's ancestors (`parent()` walks down from
+/// the root, and this is asked for every identifier).
+fn csharp_method_group_target(n: Node, up: Option<Node>, src: &[u8]) -> Option<DelegateTarget> {
+    let ty = match up {
         Some(declarator) if declarator.kind_str() == "variable_declarator" => {
             // (the value, never the name the declarator declares)
             if declarator.by_field("value").is_some_and(|v| v.id() != n.id())
@@ -14313,11 +14412,12 @@ pub const INDEXER: &str = "this[]";
 /// arguments, and how it is used (`indexer` read, `indexer=` written, both
 /// for `+=` and `++`, `indexer{}` named by an object initializer). An access
 /// of a receiver the reader cannot name is none.
+/// `up` is `n`'s parent, from the walk's ancestors (asked for every node).
 fn csharp_indexer<'t>(
     n: Node<'t>,
+    up: Option<Node<'t>>,
     src: &[u8],
 ) -> Option<(Vec<String>, Node<'t>, Vec<crate::facts::Context>)> {
-    let up = n.parent();
     let (path, list) = match n.kind_str() {
         "element_access_expression" => {
             let list = n.by_field("subscript")?;
@@ -14514,7 +14614,7 @@ fn csharp_query<'t>(n: Node<'t>, src: &[u8]) -> (Vec<ClosureScope>, Vec<Vec<Stri
 fn csharp_operator_uses<'t>(
     n: Node<'t>,
     src: &[u8],
-    anc: &[Node<'t>],
+    checked: bool,
 ) -> Vec<(Vec<Option<Vec<String>>>, String, Vec<Node<'t>>)> {
     let pathed = |x: Node| path_of(x, src);
     // (an operand the reader can name: no literal, no call's result)
@@ -14527,12 +14627,7 @@ fn csharp_operator_uses<'t>(
                 | "element_access_expression"
         )
     };
-    // the nearest `checked` / `unchecked` around
-    let checked = anc
-        .iter()
-        .rev()
-        .find(|a| matches!(a.kind_str(), "checked_expression" | "checked_statement"))
-        .is_some_and(|a| a.child(0).is_some_and(|c| c.kind_str() == "checked"));
+    // (`checked`: the nearest `checked` / `unchecked` around is `checked`)
     let mut out = Vec::new();
     match n.kind_str() {
         "binary_expression" => {
@@ -15983,6 +16078,30 @@ const GO_STATEMENT_BLOCKS: &[&str] =
 /// C++ gives an `if` or `switch` statement one scope around its initializer,
 /// condition and substatements ([stmt.if], [stmt.switch], [basic.scope.block]).
 const CPP_STATEMENT_BLOCKS: &[&str] = &["if_statement", "switch_statement"];
+
+/// Whether a local declared under `a` is in force until `a` ends: a block, a
+/// body, a loop, a definition (unless the grammar misread a variable as one),
+/// Go's and C++'s statements that declare in their head, Kotlin's `when`;
+/// never Go's `for` clause, which declares for the whole statement.
+fn holds_locals(
+    a: &Node,
+    lang: Option<crate::lang::Lang>,
+    by_node: &HashMap<usize, usize>,
+    defs: &[crate::facts::Def],
+) -> bool {
+    use crate::lang::Lang;
+    let (go, cpp) = (lang == Some(Lang::Go), lang == Some(Lang::Cpp));
+    let k = a.kind_str();
+    let clause = go && matches!(k, "for_clause" | "range_clause");
+    let when = lang == Some(Lang::Kotlin) && k == "when_expression";
+    let definition = by_node.get(&a.id()).is_some_and(|&d| !defs[d].misread);
+    !clause
+        && (is_scope(k)
+            || definition
+            || when
+            || (go && GO_STATEMENT_BLOCKS.contains(&k))
+            || (cpp && CPP_STATEMENT_BLOCKS.contains(&k)))
+}
 
 pub(crate) fn is_scope(kind: &str) -> bool {
     kind.ends_with("block")

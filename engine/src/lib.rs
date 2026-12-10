@@ -145,6 +145,10 @@ fn features_of(c: &walk::Candidate, crates: &[(String, Vec<String>)]) -> Vec<Str
         .unwrap_or_default()
 }
 
+/// The stack of a thread that reads files (`build`): 64 MiB, for an
+/// expression nested tens of thousands deep (generated code).
+const READ_STACK_BYTES: usize = 64 << 20;
+
 fn read_all(
     files: &[walk::Candidate],
     timeout: Option<Duration>,
@@ -373,14 +377,17 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
     };
     lap("cache_load", &mut phases);
     let crates = rust_features(&found.manifests);
-    let reads = match opts.threads {
-        Some(n) => rayon::ThreadPoolBuilder::new()
-            .num_threads(n.max(1))
-            .build()
-            .map_err(|e| e.to_string())?
-            .install(|| read_all(&found.files, opts.parse_timeout, cached.as_ref(), &crates)),
-        None => read_all(&found.files, opts.parse_timeout, cached.as_ref(), &crates),
-    };
+    // Files are read on threads of their own, with a larger stack: a few of
+    // the readers walk a tree by recursion, and rayon's default thread stack
+    // (2 MiB) overflowed at an expression nested about 3,000 deep, which ended
+    // the whole build. Only what is used of the stack is ever memory.
+    let readers = rayon::ThreadPoolBuilder::new()
+        .num_threads(opts.threads.map_or(0, |n| n.max(1)))
+        .stack_size(READ_STACK_BYTES)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let reads =
+        readers.install(|| read_all(&found.files, opts.parse_timeout, cached.as_ref(), &crates));
 
     let mut reads = reads;
     lap("parse", &mut phases);
@@ -394,7 +401,9 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
             .collect();
         eprintln!("parse steps (summed over threads): {}", steps.join(", "));
     }
-    let reread = reread_shadowed(&mut reads, &found.files, opts.parse_timeout, &crates);
+    let reread =
+        readers.install(|| reread_shadowed(&mut reads, &found.files, opts.parse_timeout, &crates));
+    drop(readers);
     lap("reread", &mut phases);
     let mut report = BuildReport {
         engine: "graphlore",
