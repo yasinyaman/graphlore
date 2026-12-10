@@ -88,6 +88,26 @@ pub(crate) fn heap_mb() -> Option<u64> {
     }
 }
 
+/// Hands the heap glibc holds free back to the system (`malloc_trim(0)`:
+/// every arena's free pages, not only the top of the main one). glibc keeps
+/// what a thread freed in that thread's arena, and the reader threads' arenas
+/// are no use to the thread that resolves: without this, what parsing and
+/// the facts read again let go stays resident to the end of the build. Not a
+/// measurement: called where a build has just let go of much. Nothing on
+/// other targets.
+pub(crate) fn trim() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        extern "C" {
+            fn malloc_trim(pad: usize) -> std::os::raw::c_int;
+        }
+        // SAFETY: malloc_trim takes a padding and touches only free memory
+        unsafe {
+            malloc_trim(0);
+        }
+    }
+}
+
 /// The process's address space and its peak, in MB: `VmSize` and `VmPeak`
 /// (what `prlimit --as` limits, and more than is resident).
 pub(crate) fn address_mb() -> Option<[u64; 2]> {

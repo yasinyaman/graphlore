@@ -19398,6 +19398,8 @@ pub fn resolve(
             }
         }
     }
+    // (the indexes and every file's results, let go: handed back)
+    crate::measure::trim();
     // one edge per (source, target, relation): the first site, the earliest
     // time an import runs, the surest confidence
     // (by a hash of the three, the kept edges' own strings deciding a match:

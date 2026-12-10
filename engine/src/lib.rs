@@ -231,41 +231,37 @@ fn reread_shadowed(
     }
     // what to read again: a file whose names differ from those its facts
     // were read with (a cached file read with names it no longer sees is
-    // read again with none)
-    let mut again_with: Vec<(usize, Vec<String>)> = Vec::new();
-    for (i, r) in reads.iter().enumerate() {
-        let Read::Facts(_, _, _, shadowed, _) = r else { continue };
-        // (and, of a Rust file, the features its crate turns on)
-        let mut names: Vec<String> = plan.remove(&i).into_iter().flatten().collect();
-        names.extend(features_of(&files[i], crates));
-        names.sort();
-        names.dedup();
-        if names != *shadowed {
-            again_with.push((i, names));
-        }
-    }
-    let count = again_with.len();
-    let again: Vec<(usize, Option<FileFacts>, Vec<String>)> = again_with
-        .into_par_iter()
-        .map(|(i, names)| {
-            let c = &files[i];
-            let walk::FileKind::Code(lang) = c.kind else { return (i, None, names) };
-            let Ok(src) = std::fs::read(&c.abs) else { return (i, None, names) };
-            let lang = lang::detect(&c.rel, Some(&src)).unwrap_or(lang);
-            let set: HashSet<String> = names.iter().cloned().collect();
-            let facts = parse::with_shadowed(std::sync::Arc::new(set), || {
-                parse::file_facts(&c.rel, &src, Some(lang), None, timeout)
-            });
-            (i, Some(facts), names)
+    // read again with none), with the names; fixed before any is read
+    let again_with: Vec<Option<Vec<String>>> = reads
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            let Read::Facts(_, _, _, shadowed, _) = r else { return None };
+            // (and, of a Rust file, the features its crate turns on)
+            let mut names: Vec<String> = plan.remove(&i).into_iter().flatten().collect();
+            names.extend(features_of(&files[i], crates));
+            names.sort();
+            names.dedup();
+            (names != *shadowed).then_some(names)
         })
         .collect();
-    for (i, facts, names) in again {
-        if let (Some(facts), Read::Facts(old, _, _, shadowed, hash)) = (facts, &mut reads[i]) {
-            *old = facts;
-            *shadowed = names;
-            *hash = None;
-        }
-    }
+    let count = again_with.iter().flatten().count();
+    // each read again on a reader's thread and put in its place there: the
+    // facts it replaces are let go as the new ones come, not all at the end
+    reads.par_iter_mut().zip(again_with).enumerate().for_each(|(i, (r, names))| {
+        let Some(names) = names else { return };
+        let Read::Facts(old, _, _, shadowed, hash) = r else { return };
+        let c = &files[i];
+        let walk::FileKind::Code(lang) = c.kind else { return };
+        let Ok(src) = std::fs::read(&c.abs) else { return };
+        let lang = lang::detect(&c.rel, Some(&src)).unwrap_or(lang);
+        let set: HashSet<String> = names.iter().cloned().collect();
+        *old = parse::with_shadowed(std::sync::Arc::new(set), || {
+            parse::file_facts(&c.rel, &src, Some(lang), None, timeout)
+        });
+        *shadowed = names;
+        *hash = None;
+    });
     count
 }
 
@@ -414,6 +410,9 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
         readers.install(|| reread_shadowed(&mut reads, &found.files, opts.parse_timeout, &crates))
     };
     drop(readers);
+    // (what the readers' threads freed is in their arenas, of no use to the
+    // threads that come after: handed back)
+    measure::trim();
     lap("reread", &mut phases);
     let mut report = BuildReport {
         engine: "graphlore",
@@ -489,6 +488,7 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
         report.incremental.removed = c.removed(&found);
     }
     drop(cached);
+    measure::trim();
     (report.unreadable, report.unreadable_count) = report::sample(unreadable);
     (report.timed_out, report.timed_out_count) = report::sample(timed_out);
     not_recovered.sort_by(|a, b| {
@@ -634,6 +634,8 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
         drop(stamps);
         drop(content);
     }
+    // (the facts, the largest part of the build's memory, are let go)
+    measure::trim();
     // the resolver's edges stay typed to the end (`graph::links`)
     let mut links = graph::links::Links {
         head: std::mem::take(&mut assembled.links),
@@ -931,7 +933,11 @@ fn write_labels(
 
 /// Build and write the graph; the report says what was read and left out.
 pub fn build(opts: &BuildOptions) -> Result<BuildReport, String> {
-    build_inner(opts, false).map(|(_, r)| r)
+    let built = build_inner(opts, false).map(|(_, r)| r);
+    // (the build's memory, all let go, handed back: the process that asked
+    // for the build goes on without it)
+    measure::trim();
+    built
 }
 
 /// Detect the communities of the graph.json at `path` again and rewrite it, as

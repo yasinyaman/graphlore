@@ -79,6 +79,17 @@ All notable changes to this project are documented here. The format is based on
   same (the 47 audit graphs byte for byte).
 
 ### Changed
+- **A large build gives back what it frees** (native engine). glibc keeps
+  what a thread freed in that thread's arena, of no use to the threads that
+  come after: what the reading threads let go stayed resident to the end of
+  the build, and so did the facts once they were let go. A file read again
+  with the names other files define now replaces its first facts on the
+  reading thread as it is read, not all of them at the end, and the build
+  hands the free heap back to the system (`malloc_trim`) after reading,
+  after resolution and once the facts are let go. With one resolve worker,
+  roslyn's peak goes from 11.9 to 9.1 GB and vscode's from 10.6 to 10.1 GB;
+  a process that asked for a build no longer holds its memory after it.
+  The graph is the same, byte for byte.
 - **A build's reply says how much memory it took.** The engine measured its
   resident and peak memory after every phase and no reply showed it: the
   reply has a `peak memory: N MB` line on Linux, and `verbose=True` the

@@ -555,9 +555,11 @@ builds with another allocator, nothing else changed:
 | jemalloc (`LD_PRELOAD`) | 9,760 MB, 284 s | 8,969 MB, 480 s |
 
 One arena saves what jemalloc does on roslyn and costs parsing 2.7 times
-its time (the threads queue on its lock). Whether jemalloc is worth a
-dependency is measured again once the engine hands back what it frees
-(below).
+its time (the threads queue on its lock). The engine now hands the free heap
+back itself (`malloc_trim` where it has let go of much, and the facts a file
+read again replaced on the thread that read it): with glibc, vscode peaks at
+10,063 MB and roslyn at 9,098 MB, within 0.3 GB of jemalloc, which is
+therefore not taken as a dependency.
 
 ## What is still missing
 
