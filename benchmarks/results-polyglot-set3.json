@@ -106,10 +106,10 @@
       "identical_groups": 84,
       "test_paths": {
         ".py": {
-          "marker=0,path=0": 393,
-          "marker=1,path=0": 2,
+          "marker=0,path=0": 394,
           "marker=1,path=1": 946,
-          "marker=0,path=1": 213
+          "marker=0,path=1": 213,
+          "marker=1,path=0": 1
         },
         ".cpp": {
           "marker=0,path=0": 5
@@ -325,16 +325,14 @@
       "identical_groups": 114,
       "test_paths": {
         ".ts": {
-          "marker=0,path=0": 15,
-          "marker=0,path=1": 141,
-          "marker=1,path=1": 30,
-          "marker=1,path=0": 1
+          "marker=0,path=0": 16,
+          "marker=0,path=1": 142,
+          "marker=1,path=1": 29
         },
         ".js": {
-          "marker=0,path=0": 1408,
-          "marker=1,path=0": 8,
-          "marker=1,path=1": 4724,
-          "marker=0,path=1": 28747
+          "marker=0,path=0": 1416,
+          "marker=1,path=1": 4710,
+          "marker=0,path=1": 28761
         },
         ".tsx": {
           "marker=1,path=1": 1,
@@ -466,8 +464,8 @@
       ],
       "url": "https://github.com/microsoft/vscode",
       "sha": "ba9236a7e3646e366f2535a2137269593527f8ca",
-      "nodes": 502702,
-      "edges": 2442006,
+      "nodes": 502705,
+      "edges": 2442009,
       "definitions": {
         "class": 47962,
         "function": 112973,
@@ -670,10 +668,9 @@
       "identical_groups": 3861,
       "test_paths": {
         ".ts": {
-          "marker=0,path=0": 11150,
-          "marker=1,path=1": 4234,
-          "marker=1,path=0": 27,
-          "marker=0,path=1": 945
+          "marker=0,path=0": 11177,
+          "marker=1,path=1": 4224,
+          "marker=0,path=1": 955
         },
         ".js": {
           "marker=0,path=0": 41,
@@ -849,8 +846,8 @@
       },
       "routes": {
         ".ts": {
-          "idiom_hits": 9,
-          "rows": 0
+          "idiom_hits": 3,
+          "rows": 3
         },
         ".js": {
           "idiom_hits": 0,
@@ -889,7 +886,9 @@
           "rows": 0
         }
       },
-      "route_frameworks": {},
+      "route_frameworks": {
+        "express": 3
+      },
       "relations": {
         "calls": 558430,
         "references": 416696,
@@ -910,6 +909,7 @@
         "couples_with": 3751,
         "documents": 2687,
         "dynamic_import": 486,
+        "handles": 3,
         "mixes_in": 2
       },
       "locate": {
@@ -926,7 +926,7 @@
       "url": "https://github.com/dotnet/roslyn",
       "sha": "35d5b700cdc779842247428184bb831879faddbe",
       "nodes": 386613,
-      "edges": 2439915,
+      "edges": 2440000,
       "definitions": {
         "function": 7641,
         "class": 37538,
@@ -951,13 +951,13 @@
         }
       },
       "unreferenced": {
-        "examined": 231104,
-        "no_graph_reference": 107461,
-        "mentioned_elsewhere": 24971,
-        "unreferenced_count": 5456,
+        "examined": 230970,
+        "no_graph_reference": 107418,
+        "mentioned_elsewhere": 24968,
+        "unreferenced_count": 5445,
         "registered_by_decorator": {
-          "Fact": 48932,
-          "WorkItemAttribute": 12945,
+          "Fact": 48906,
+          "WorkItemAttribute": 12944,
           "Theory": 5083,
           "CompilerTraitAttribute": 2304,
           "CombinatorialData": 1607,
@@ -965,7 +965,7 @@
           "WpfFactAttribute": 1398,
           "Trait": 509,
           "IdeFactAttribute": 468,
-          "MemberData": 263,
+          "MemberData": 262,
           "ClrOnlyFactAttribute": 259,
           "Export": 193,
           "ConditionalTheoryAttribute": 163,
@@ -1071,7 +1071,6 @@
           "ComEventInterface": 1,
           "IDispatchConstant": 1,
           "AllInheritMultipleAttribute": 1,
-          "CallerMemberName": 1,
           "DisableUserExperience": 1,
           "ExportNewDocumentFormattingProviderAttribute": 1,
           "ExportQuickInfoProviderAttribute": 1,
@@ -1096,17 +1095,17 @@
         },
         "rows_in_test_files": 40
       },
-      "same_names": 953,
-      "identical_groups": 1661,
+      "same_names": 941,
+      "identical_groups": 1606,
       "test_paths": {
         ".py": {
           "marker=0,path=0": 1
         },
         ".cs": {
-          "marker=0,path=1": 3105,
-          "marker=0,path=0": 12521,
-          "marker=1,path=1": 2683,
-          "marker=1,path=0": 9
+          "marker=0,path=1": 3246,
+          "marker=0,path=0": 12380,
+          "marker=1,path=1": 2686,
+          "marker=1,path=0": 6
         }
       },
       "imports": {
@@ -1148,12 +1147,12 @@
         "defines": 57035,
         "writes": 42045,
         "dispatches_to": 26461,
-        "couples_with": 19790,
+        "couples_with": 19884,
         "indirect_call": 13100,
         "case_of": 12097,
         "inherits": 11391,
         "implements": 5338,
-        "documents": 282,
+        "documents": 273,
         "imports_from": 2
       },
       "locate": {
@@ -1462,7 +1461,7 @@
       "layers": "ok",
       "duplication_scan": "ok",
       "package_apis": "ok",
-      "routes": "empty",
+      "routes": "ok",
       "locate": "ok",
       "query": "ok",
       "explain": "ok",
@@ -1503,128 +1502,128 @@
   },
   "timings_ms": {
     "pandas": {
-      "overview": 586.0,
-      "god_nodes": 818.9,
-      "bridges": 4349.6,
-      "surprises": 3648.7,
-      "communities": 2617.9,
-      "search": 225.6,
-      "project": 11.7,
-      "neighbors": 2300.2,
-      "subgraph": 166.3,
-      "impact": 2764.3,
-      "tests_for": 351.3,
-      "node_details": 137.9,
-      "skeleton": 1017.5,
-      "fetch": 62.9,
-      "validate": 1998.3,
-      "cycles": 1945.1,
-      "unreferenced": 6250.3,
-      "same_names": 3693.1,
-      "layers": 130.1,
-      "duplication_scan": 18440.9,
-      "package_apis": 1449.0,
-      "routes": 247.5,
-      "locate": 558.3,
-      "query": 149.4,
-      "explain": 42.0,
-      "path": 260.9,
-      "diff": 452.0,
-      "freshness": 917.0,
-      "prune": 3868.5,
-      "set_labels": 10.9,
-      "build": 70580.8
+      "overview": 733.3,
+      "god_nodes": 812.1,
+      "bridges": 4902.3,
+      "surprises": 2919.9,
+      "communities": 2936.7,
+      "search": 297.1,
+      "project": 10.9,
+      "neighbors": 2504.2,
+      "subgraph": 192.8,
+      "impact": 4643.5,
+      "tests_for": 1000.2,
+      "node_details": 205.3,
+      "skeleton": 1117.6,
+      "fetch": 72.4,
+      "validate": 2551.6,
+      "cycles": 3013.3,
+      "unreferenced": 6366.9,
+      "same_names": 2436.3,
+      "layers": 312.6,
+      "duplication_scan": 15940.4,
+      "package_apis": 380.4,
+      "routes": 216.0,
+      "locate": 460.9,
+      "query": 146.8,
+      "explain": 49.3,
+      "path": 1127.6,
+      "diff": 538.0,
+      "freshness": 1259.9,
+      "prune": 2051.9,
+      "set_labels": 14.9,
+      "build": 73486.8
     },
     "webpack": {
-      "overview": 4986.7,
-      "god_nodes": 2734.2,
-      "bridges": 5982.0,
-      "surprises": 7498.1,
-      "communities": 6283.5,
-      "search": 464.9,
-      "project": 60.1,
-      "neighbors": 1126.1,
-      "subgraph": 587.0,
-      "impact": 2332.0,
-      "tests_for": 846.2,
-      "node_details": 1369.4,
-      "skeleton": 17168.0,
-      "fetch": 859.4,
-      "validate": 12175.8,
-      "cycles": 2016.5,
-      "unreferenced": 19245.9,
-      "same_names": 20463.0,
-      "layers": 477.4,
-      "duplication_scan": 51609.8,
-      "package_apis": 56732.8,
-      "routes": 550.9,
-      "locate": 3198.5,
-      "query": 1902.9,
-      "explain": 8.6,
-      "path": 468.6,
-      "diff": 3190.7,
-      "freshness": 3970.9,
-      "prune": 18345.0,
-      "set_labels": 103.6,
-      "build": 146059.7
+      "overview": 5913.9,
+      "god_nodes": 3187.2,
+      "bridges": 5816.4,
+      "surprises": 4523.7,
+      "communities": 5188.6,
+      "search": 510.7,
+      "project": 73.1,
+      "neighbors": 797.2,
+      "subgraph": 572.6,
+      "impact": 2679.1,
+      "tests_for": 895.8,
+      "node_details": 470.7,
+      "skeleton": 19530.4,
+      "fetch": 736.4,
+      "validate": 10456.4,
+      "cycles": 2605.2,
+      "unreferenced": 12396.4,
+      "same_names": 11112.6,
+      "layers": 819.2,
+      "duplication_scan": 31581.0,
+      "package_apis": 19367.5,
+      "routes": 617.7,
+      "locate": 2983.7,
+      "query": 1762.0,
+      "explain": 9.2,
+      "path": 1683.9,
+      "diff": 2973.4,
+      "freshness": 3528.3,
+      "prune": 8799.5,
+      "set_labels": 129.2,
+      "build": 123873.7
     },
     "vscode": {
-      "overview": 5536.8,
-      "god_nodes": 11410.1,
-      "bridges": 77522.2,
-      "surprises": 47360.8,
-      "communities": 1344.0,
-      "search": 2598.1,
-      "project": 20.1,
-      "neighbors": 16976.8,
-      "subgraph": 616.7,
-      "impact": 84655.3,
-      "tests_for": 7996.9,
-      "node_details": 2400.3,
-      "skeleton": 16793.0,
-      "fetch": 576.7,
-      "validate": 9143.7,
-      "cycles": 26579.5,
-      "unreferenced": 201095.7,
-      "same_names": 248356.5,
-      "layers": 2526.6,
-      "duplication_scan": 409821.3,
-      "package_apis": 98027.1,
-      "routes": 1852.9,
-      "locate": 2963.9,
-      "query": 1501.4,
-      "explain": 140.5,
-      "path": 10157.7,
-      "diff": 6.7
+      "overview": 6085.5,
+      "god_nodes": 12089.5,
+      "bridges": 75956.5,
+      "surprises": 27678.5,
+      "communities": 638.1,
+      "search": 2705.3,
+      "project": 18.0,
+      "neighbors": 9797.9,
+      "subgraph": 478.2,
+      "impact": 19582.2,
+      "tests_for": 3906.0,
+      "node_details": 1833.9,
+      "skeleton": 14018.1,
+      "fetch": 364.6,
+      "validate": 5346.1,
+      "cycles": 17265.2,
+      "unreferenced": 70054.3,
+      "same_names": 106885.7,
+      "layers": 4543.5,
+      "duplication_scan": 175133.5,
+      "package_apis": 2121.4,
+      "routes": 2074.9,
+      "locate": 2324.3,
+      "query": 1309.3,
+      "explain": 143.4,
+      "path": 3258.7,
+      "diff": 8.9
     },
     "roslyn": {
-      "overview": 4423.8,
-      "god_nodes": 7443.5,
-      "bridges": 38695.7,
-      "surprises": 43960.4,
-      "communities": 1943.1,
-      "search": 1831.6,
-      "project": 29.2,
-      "neighbors": 14852.6,
-      "subgraph": 480.0,
-      "impact": 68976.8,
-      "tests_for": 13029.8,
-      "node_details": 2413.4,
-      "skeleton": 38180.6,
-      "fetch": 376.2,
-      "validate": 9191.8,
-      "cycles": 18787.6,
-      "unreferenced": 170095.0,
-      "same_names": 143384.1,
-      "layers": 1176.3,
-      "duplication_scan": 392701.6,
-      "package_apis": 77295.3,
-      "routes": 1895.8,
-      "locate": 5580.8,
-      "query": 1849.5,
-      "explain": 10.6,
-      "path": 8086.5,
-      "diff": 6.6
+      "overview": 6542.2,
+      "god_nodes": 8651.4,
+      "bridges": 44688.9,
+      "surprises": 34815.7,
+      "communities": 2168.1,
+      "search": 2809.9,
+      "project": 22.1,
+      "neighbors": 12888.4,
+      "subgraph": 531.9,
+      "impact": 27533.3,
+      "tests_for": 17095.6,
+      "node_details": 7655.7,
+      "skeleton": 40800.3,
+      "fetch": 392.3,
+      "validate": 6279.2,
+      "cycles": 20487.3,
+      "unreferenced": 82259.4,
+      "same_names": 25774.0,
+      "layers": 2392.4,
+      "duplication_scan": 173245.1,
+      "package_apis": 4793.0,
+      "routes": 1975.6,
+      "locate": 4674.6,
+      "query": 1453.2,
+      "explain": 13.5,
+      "path": 3028.3,
+      "diff": 8.3
     }
   },
   "findings": [
@@ -1639,10 +1638,9 @@
       "count": 1,
       "samples": [
         {
-          "files": 2,
+          "files": 1,
           "of": 1554,
           "examples": [
-            "asv_bench/benchmarks/plotting.py",
             "pandas/util/_test_decorators.py"
           ]
         }
@@ -1656,18 +1654,11 @@
       "repo": "pandas",
       "lang": "",
       "summary": "took over 5000 ms",
-      "count": 2,
+      "count": 1,
       "samples": [
         {
           "args": {},
-          "ms": 6250
-        },
-        {
-          "args": {
-            "count_test_references": false,
-            "scope": "-tests"
-          },
-          "ms": 5364
+          "ms": 6367
         }
       ]
     },
@@ -1686,7 +1677,7 @@
             "node_budget": 8,
             "max_pairs": 5
           },
-          "ms": 18441
+          "ms": 15940
         }
       ]
     },
@@ -1705,7 +1696,7 @@
             "path": ".",
             "code_only": true
           },
-          "ms": 70581
+          "ms": 73487
         }
       ]
     },
@@ -1723,78 +1714,18 @@
       ]
     },
     {
-      "id": "REPLY-TOO-LARGE",
-      "severity": "medium",
-      "kind": "bug",
-      "tool": "validate",
+      "id": "SLOW",
+      "severity": "low",
+      "kind": "perf",
+      "tool": "overview",
       "repo": "webpack",
       "lang": "",
-      "summary": "a reply over 35 KB with default-sized arguments (some 25,000 tokens and up)",
-      "count": 5,
+      "summary": "took over 5000 ms",
+      "count": 1,
       "samples": [
         {
           "args": {},
-          "kb": 40
-        },
-        {
-          "args": {
-            "scope": "all",
-            "limit": 1
-          },
-          "kb": 38
-        },
-        {
-          "args": {
-            "limit": 0
-          },
-          "kb": 38
-        },
-        {
-          "args": {
-            "limit": -1
-          },
-          "kb": 38
-        }
-      ]
-    },
-    {
-      "id": "TEST-PATH-MISSED",
-      "severity": "medium",
-      "kind": "gap",
-      "tool": "tests_for",
-      "repo": "webpack",
-      "lang": ".ts",
-      "summary": "files that contain tests are not recognised as test files",
-      "count": 1,
-      "samples": [
-        {
-          "files": 1,
-          "of": 187,
-          "examples": [
-            "types.d.ts"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "TEST-PATH-MISSED",
-      "severity": "medium",
-      "kind": "gap",
-      "tool": "tests_for",
-      "repo": "webpack",
-      "lang": ".js",
-      "summary": "files that contain tests are not recognised as test files",
-      "count": 1,
-      "samples": [
-        {
-          "files": 8,
-          "of": 34887,
-          "examples": [
-            "lib/css/syntax-parser.js",
-            "lib/css/syntax-printer.js",
-            "lib/html/syntax-printer.js",
-            "lib/index.js"
-          ]
+          "ms": 5914
         }
       ]
     },
@@ -1812,23 +1743,7 @@
           "args": {
             "level": "node"
           },
-          "ms": 5982
-        }
-      ]
-    },
-    {
-      "id": "SLOW",
-      "severity": "low",
-      "kind": "perf",
-      "tool": "surprises",
-      "repo": "webpack",
-      "lang": "",
-      "summary": "took over 5000 ms",
-      "count": 1,
-      "samples": [
-        {
-          "args": {},
-          "ms": 7498
+          "ms": 5816
         }
       ]
     },
@@ -1847,7 +1762,7 @@
             "file": "types.d.ts",
             "budget_tokens": 1000000
           },
-          "ms": 17168
+          "ms": 19530
         }
       ]
     },
@@ -1863,27 +1778,27 @@
       "samples": [
         {
           "args": {},
-          "ms": 16683
+          "ms": 12396
         },
         {
           "args": {
             "include_mentioned": true,
             "limit": 1
           },
-          "ms": 17680
+          "ms": 8974
         },
         {
           "args": {
             "count_test_references": false,
             "scope": "-tests"
           },
-          "ms": 14515
+          "ms": 9512
         },
         {
           "args": {
             "limit": 0
           },
-          "ms": 19246
+          "ms": 10161
         }
       ]
     },
@@ -1899,7 +1814,7 @@
       "samples": [
         {
           "args": {},
-          "ms": 14163
+          "ms": 11064
         },
         {
           "args": {
@@ -1907,19 +1822,19 @@
             "scope": "+tests",
             "limit": 1
           },
-          "ms": 20463
+          "ms": 11113
         },
         {
           "args": {
             "limit": 0
           },
-          "ms": 10706
+          "ms": 5990
         },
         {
           "args": {
             "limit": -1
           },
-          "ms": 9471
+          "ms": 6841
         }
       ]
     },
@@ -1931,20 +1846,14 @@
       "repo": "webpack",
       "lang": "",
       "summary": "took over 5000 ms",
-      "count": 2,
+      "count": 1,
       "samples": [
         {
           "args": {
             "node_budget": 8,
             "max_pairs": 5
           },
-          "ms": 51610
-        },
-        {
-          "args": {
-            "node_budget": 0
-          },
-          "ms": 15134
+          "ms": 31581
         }
       ]
     },
@@ -1956,31 +1865,13 @@
       "repo": "webpack",
       "lang": "",
       "summary": "took over 5000 ms",
-      "count": 6,
+      "count": 1,
       "samples": [
         {
           "args": {
             "limit": 1000000
           },
-          "ms": 56733
-        },
-        {
-          "args": {
-            "package": "x"
-          },
-          "ms": 53254
-        },
-        {
-          "args": {
-            "limit": 1
-          },
-          "ms": 52422
-        },
-        {
-          "args": {
-            "limit": 0
-          },
-          "ms": 52737
+          "ms": 19367
         }
       ]
     },
@@ -1998,19 +1889,19 @@
           "args": {
             "dry_run": true
           },
-          "ms": 12579
+          "ms": 5905
         },
         {
           "args": {
             "dry_run": false
           },
-          "ms": 18345
+          "ms": 8800
         },
         {
           "args": {
             "dry_run": true
           },
-          "ms": 13617
+          "ms": 5232
         }
       ]
     },
@@ -2028,7 +1919,7 @@
           "args": {
             "scope": "all"
           },
-          "ms": 12176
+          "ms": 10456
         }
       ]
     },
@@ -2044,7 +1935,7 @@
       "samples": [
         {
           "args": {},
-          "ms": 6284
+          "ms": 5189
         }
       ]
     },
@@ -2063,7 +1954,7 @@
             "path": ".",
             "code_only": true
           },
-          "ms": 146060
+          "ms": 123874
         }
       ]
     },
@@ -2081,84 +1972,6 @@
       ]
     },
     {
-      "id": "REPLY-TOO-LARGE",
-      "severity": "medium",
-      "kind": "bug",
-      "tool": "cycles",
-      "repo": "vscode",
-      "lang": "",
-      "summary": "a reply over 35 KB with default-sized arguments (some 25,000 tokens and up)",
-      "count": 6,
-      "samples": [
-        {
-          "args": {
-            "kind": "all",
-            "max_cycles": 5
-          },
-          "kb": 111
-        },
-        {
-          "args": {
-            "kind": "imports",
-            "max_cycles": 5
-          },
-          "kb": 43
-        },
-        {
-          "args": {
-            "kind": "calls",
-            "max_cycles": 5
-          },
-          "kb": 64
-        },
-        {
-          "args": {
-            "kind": "other",
-            "max_cycles": 5
-          },
-          "kb": 65
-        }
-      ]
-    },
-    {
-      "id": "ROUTES-SILENT-EMPTY",
-      "severity": "medium",
-      "kind": "gap",
-      "tool": "routes",
-      "repo": "vscode",
-      "lang": ".ts",
-      "summary": "the source registers routes in an idiom the extractor does not read; the reply lists none",
-      "count": 1,
-      "samples": [
-        {
-          "idiom_hits": 9,
-          "rows": 0
-        }
-      ]
-    },
-    {
-      "id": "TEST-PATH-MISSED",
-      "severity": "medium",
-      "kind": "gap",
-      "tool": "tests_for",
-      "repo": "vscode",
-      "lang": ".ts",
-      "summary": "files that contain tests are not recognised as test files",
-      "count": 1,
-      "samples": [
-        {
-          "files": 27,
-          "of": 16356,
-          "examples": [
-            "build/azure-pipelines/darwin/codesign.ts",
-            "build/next/mobile.ts",
-            "extensions/copilot/src/extension/chatSessions/copilotcli/vscode-node/tools/closeDiff.ts",
-            "extensions/copilot/src/extension/chatSessions/copilotcli/vscode-node/tools/getDiagnostics.ts"
-          ]
-        }
-      ]
-    },
-    {
       "id": "SLOW",
       "severity": "low",
       "kind": "perf",
@@ -2170,7 +1983,7 @@
       "samples": [
         {
           "args": {},
-          "ms": 5537
+          "ms": 6086
         }
       ]
     },
@@ -2188,13 +2001,13 @@
           "args": {
             "rank": "pagerank"
           },
-          "ms": 10957
+          "ms": 9479
         },
         {
           "args": {
             "rank": "betweenness"
           },
-          "ms": 11410
+          "ms": 12089
         }
       ]
     },
@@ -2212,19 +2025,19 @@
           "args": {
             "level": "file"
           },
-          "ms": 7363
+          "ms": 8428
         },
         {
           "args": {
             "level": "directory"
           },
-          "ms": 10592
+          "ms": 11401
         },
         {
           "args": {
             "level": "node"
           },
-          "ms": 77522
+          "ms": 75957
         }
       ]
     },
@@ -2240,25 +2053,25 @@
       "samples": [
         {
           "args": {},
-          "ms": 47361
+          "ms": 27678
         },
         {
           "args": {
             "limit": 1
           },
-          "ms": 40144
+          "ms": 21950
         },
         {
           "args": {
             "limit": 0
           },
-          "ms": 40904
+          "ms": 26535
         },
         {
           "args": {
             "limit": -1
           },
-          "ms": 36234
+          "ms": 23904
         }
       ]
     },
@@ -2276,13 +2089,13 @@
           "args": {
             "node": "src_vs_nls_localize"
           },
-          "ms": 16977
+          "ms": 9798
         },
         {
           "args": {
             "node": "src_vs_base_common_uri_uri"
           },
-          "ms": 14168
+          "ms": 5409
         }
       ]
     },
@@ -2303,7 +2116,7 @@
             "hops": 1,
             "budget_tokens": 1000000000
           },
-          "ms": 19631
+          "ms": 14404
         },
         {
           "args": {
@@ -2311,7 +2124,7 @@
             "hops": 3,
             "budget_tokens": 40
           },
-          "ms": 43051
+          "ms": 19582
         },
         {
           "args": {
@@ -2319,26 +2132,7 @@
             "hops": 3,
             "budget_tokens": 40
           },
-          "ms": 84655
-        }
-      ]
-    },
-    {
-      "id": "SLOW",
-      "severity": "low",
-      "kind": "perf",
-      "tool": "tests_for",
-      "repo": "vscode",
-      "lang": "",
-      "summary": "took over 5000 ms",
-      "count": 1,
-      "samples": [
-        {
-          "args": {
-            "node": "src_vs_nls_localize",
-            "limit": 200
-          },
-          "ms": 7997
+          "ms": 13503
         }
       ]
     },
@@ -2357,14 +2151,14 @@
             "file": "src/vs/platform/agentHost/test/node/copilotAgent.test.ts",
             "budget_tokens": 1000000
           },
-          "ms": 16793
+          "ms": 14018
         },
         {
           "args": {
             "file": "src/vs/sessions/contrib/sessions/test/browser/sessionsList.test.ts",
             "budget_tokens": 1000000
           },
-          "ms": 7054
+          "ms": 5390
         }
       ]
     },
@@ -2376,30 +2170,17 @@
       "repo": "vscode",
       "lang": "",
       "summary": "took over 5000 ms",
-      "count": 4,
+      "count": 2,
       "samples": [
         {
           "args": {},
-          "ms": 9144
-        },
-        {
-          "args": {
-            "scope": "all",
-            "limit": 1
-          },
-          "ms": 6134
+          "ms": 5346
         },
         {
           "args": {
             "limit": 0
           },
-          "ms": 5809
-        },
-        {
-          "args": {
-            "limit": -1
-          },
-          "ms": 5397
+          "ms": 5336
         }
       ]
     },
@@ -2418,27 +2199,27 @@
             "kind": "all",
             "max_cycles": 5
           },
-          "ms": 26579
+          "ms": 16523
         },
         {
           "args": {
             "kind": "calls",
             "max_cycles": 5
           },
-          "ms": 9941
+          "ms": 8046
         },
         {
           "args": {
             "kind": "other",
             "max_cycles": 5
           },
-          "ms": 8791
+          "ms": 6917
         },
         {
           "args": {
             "max_cycles": 1
           },
-          "ms": 23051
+          "ms": 17265
         }
       ]
     },
@@ -2454,27 +2235,27 @@
       "samples": [
         {
           "args": {},
-          "ms": 201096
+          "ms": 70054
         },
         {
           "args": {
             "include_mentioned": true,
             "limit": 1
           },
-          "ms": 199835
+          "ms": 31272
         },
         {
           "args": {
             "count_test_references": false,
             "scope": "-tests"
           },
-          "ms": 133237
+          "ms": 56526
         },
         {
           "args": {
             "limit": 0
           },
-          "ms": 196204
+          "ms": 68359
         }
       ]
     },
@@ -2490,7 +2271,7 @@
       "samples": [
         {
           "args": {},
-          "ms": 71890
+          "ms": 22465
         },
         {
           "args": {
@@ -2498,19 +2279,19 @@
             "scope": "+tests",
             "limit": 1
           },
-          "ms": 248356
+          "ms": 106886
         },
         {
           "args": {
             "limit": 0
           },
-          "ms": 83831
+          "ms": 11115
         },
         {
           "args": {
             "limit": -1
           },
-          "ms": 85977
+          "ms": 20238
         }
       ]
     },
@@ -2529,68 +2310,13 @@
             "node_budget": 8,
             "max_pairs": 5
           },
-          "ms": 409821
+          "ms": 175134
         },
         {
           "args": {
             "node_budget": 0
           },
-          "ms": 301939
-        }
-      ]
-    },
-    {
-      "id": "SLOW",
-      "severity": "low",
-      "kind": "perf",
-      "tool": "package_apis",
-      "repo": "vscode",
-      "lang": "",
-      "summary": "took over 5000 ms",
-      "count": 6,
-      "samples": [
-        {
-          "args": {
-            "limit": 1000000
-          },
-          "ms": 95264
-        },
-        {
-          "args": {
-            "package": "vscode"
-          },
-          "ms": 98027
-        },
-        {
-          "args": {
-            "limit": 1
-          },
-          "ms": 83787
-        },
-        {
-          "args": {
-            "limit": 0
-          },
-          "ms": 83393
-        }
-      ]
-    },
-    {
-      "id": "SLOW",
-      "severity": "low",
-      "kind": "perf",
-      "tool": "path",
-      "repo": "vscode",
-      "lang": "",
-      "summary": "took over 5000 ms",
-      "count": 1,
-      "samples": [
-        {
-          "args": {
-            "node_a": "build_agent_sdk_common_getagentmeta",
-            "node_b": "build_agent_sdk_common_getagentdir"
-          },
-          "ms": 10158
+          "ms": 26980
         }
       ]
     },
@@ -2608,95 +2334,6 @@
       ]
     },
     {
-      "id": "CRASH",
-      "severity": "high",
-      "kind": "bug",
-      "tool": "protocol",
-      "repo": "roslyn",
-      "lang": "",
-      "summary": "ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)",
-      "count": 1,
-      "samples": [
-        "      +------------------------------------"
-      ]
-    },
-    {
-      "id": "REPLY-TOO-LARGE",
-      "severity": "medium",
-      "kind": "bug",
-      "tool": "skeleton",
-      "repo": "roslyn",
-      "lang": "",
-      "summary": "a reply over 35 KB with default-sized arguments (some 25,000 tokens and up)",
-      "count": 1,
-      "samples": [
-        {
-          "args": {
-            "node": "src_compilers_csharp_portable_errors_errorcode_errorcode",
-            "budget_tokens": 60
-          },
-          "kb": 61
-        }
-      ]
-    },
-    {
-      "id": "REPLY-TOO-LARGE",
-      "severity": "medium",
-      "kind": "bug",
-      "tool": "cycles",
-      "repo": "roslyn",
-      "lang": "",
-      "summary": "a reply over 35 KB with default-sized arguments (some 25,000 tokens and up)",
-      "count": 5,
-      "samples": [
-        {
-          "args": {
-            "kind": "all",
-            "max_cycles": 5
-          },
-          "kb": 140
-        },
-        {
-          "args": {
-            "kind": "calls",
-            "max_cycles": 5
-          },
-          "kb": 119
-        },
-        {
-          "args": {
-            "kind": "other",
-            "max_cycles": 5
-          },
-          "kb": 124
-        },
-        {
-          "args": {
-            "max_cycles": 1
-          },
-          "kb": 115
-        }
-      ]
-    },
-    {
-      "id": "REPLY-TOO-LARGE",
-      "severity": "medium",
-      "kind": "bug",
-      "tool": "duplication_scan",
-      "repo": "roslyn",
-      "lang": "",
-      "summary": "a reply over 35 KB with default-sized arguments (some 25,000 tokens and up)",
-      "count": 1,
-      "samples": [
-        {
-          "args": {
-            "node_budget": 0
-          },
-          "kb": 44
-        }
-      ]
-    },
-    {
       "id": "TEST-PATH-MISSED",
       "severity": "medium",
       "kind": "gap",
@@ -2707,14 +2344,30 @@
       "count": 1,
       "samples": [
         {
-          "files": 9,
+          "files": 6,
           "of": 18318,
           "examples": [
-            "src/EditorFeatures/CSharpTest2/EmbeddedLanguages/RegularExpressions/CSharpRegexParserTests_RealWorld.cs",
-            "src/Features/DiagnosticsTestUtilities/Diagnostics/AbstractDiagnosticProviderBasedUserDiagnosticTest_NoEditor.cs",
             "src/RoslynSdk/Samples/CSharp/APISamples/Compilations.cs",
-            "src/RoslynSdk/Samples/CSharp/APISamples/FAQ.cs"
+            "src/RoslynSdk/Samples/CSharp/APISamples/FAQ.cs",
+            "src/RoslynSdk/Samples/CSharp/APISamples/Parsing.cs",
+            "src/RoslynSdk/Samples/CSharp/APISamples/SymbolsAndSemantics.cs"
           ]
+        }
+      ]
+    },
+    {
+      "id": "SLOW",
+      "severity": "low",
+      "kind": "perf",
+      "tool": "overview",
+      "repo": "roslyn",
+      "lang": "",
+      "summary": "took over 5000 ms",
+      "count": 1,
+      "samples": [
+        {
+          "args": {},
+          "ms": 6542
         }
       ]
     },
@@ -2732,13 +2385,13 @@
           "args": {
             "rank": "pagerank"
           },
-          "ms": 7443
+          "ms": 8651
         },
         {
           "args": {
             "rank": "betweenness"
           },
-          "ms": 7152
+          "ms": 6843
         }
       ]
     },
@@ -2756,19 +2409,19 @@
           "args": {
             "level": "file"
           },
-          "ms": 5411
+          "ms": 10036
         },
         {
           "args": {
             "level": "directory"
           },
-          "ms": 6675
+          "ms": 9798
         },
         {
           "args": {
             "level": "node"
           },
-          "ms": 38696
+          "ms": 44689
         }
       ]
     },
@@ -2784,25 +2437,25 @@
       "samples": [
         {
           "args": {},
-          "ms": 43557
+          "ms": 34816
         },
         {
           "args": {
             "limit": 1
           },
-          "ms": 41860
+          "ms": 33868
         },
         {
           "args": {
             "limit": 0
           },
-          "ms": 41985
+          "ms": 32748
         },
         {
           "args": {
             "limit": -1
           },
-          "ms": 43960
+          "ms": 32983
         }
       ]
     },
@@ -2814,25 +2467,19 @@
       "repo": "roslyn",
       "lang": "",
       "summary": "took over 5000 ms",
-      "count": 3,
+      "count": 2,
       "samples": [
         {
           "args": {
             "node": "src_compilers_csharp_portable_boundtree_boundnode_source_name"
           },
-          "ms": 6958
+          "ms": 11326
         },
         {
           "args": {
             "node": "src_compilers_csharp_portable_errors_errorcode_errorcode"
           },
-          "ms": 14853
-        },
-        {
-          "args": {
-            "node": "src_expressionevaluator_core_source_resultprovider_systemhelpers_debug_assert"
-          },
-          "ms": 5414
+          "ms": 12888
         }
       ]
     },
@@ -2853,7 +2500,7 @@
             "hops": 1,
             "budget_tokens": 1000000000
           },
-          "ms": 15067
+          "ms": 14584
         },
         {
           "args": {
@@ -2861,7 +2508,7 @@
             "hops": 3,
             "budget_tokens": 40
           },
-          "ms": 8025
+          "ms": 9981
         },
         {
           "args": {
@@ -2869,7 +2516,7 @@
             "hops": 3,
             "budget_tokens": 40
           },
-          "ms": 10325
+          "ms": 11208
         },
         {
           "args": {
@@ -2877,7 +2524,7 @@
             "hops": 3,
             "budget_tokens": 40
           },
-          "ms": 68977
+          "ms": 27533
         }
       ]
     },
@@ -2896,7 +2543,25 @@
             "node": "src_compilers_csharp_portable_boundtree_boundnode_source_name",
             "limit": 200
           },
-          "ms": 13030
+          "ms": 17096
+        }
+      ]
+    },
+    {
+      "id": "SLOW",
+      "severity": "low",
+      "kind": "perf",
+      "tool": "node_details",
+      "repo": "roslyn",
+      "lang": "",
+      "summary": "took over 5000 ms",
+      "count": 1,
+      "samples": [
+        {
+          "args": {
+            "node": "src_compilers_csharp_portable_boundtree_boundnode_source_name"
+          },
+          "ms": 7656
         }
       ]
     },
@@ -2915,28 +2580,28 @@
             "file": "src/Compilers/VisualBasic/Test/Semantic/Binding/T_1247520.cs",
             "budget_tokens": 1000000
           },
-          "ms": 37611
+          "ms": 38736
         },
         {
           "args": {
             "file": "src/Compilers/CSharp/Portable/Generated/CSharpSyntaxGenerator/CSharpSyntaxGenerator.SourceGenerator/Syntax.xml.Internal.Generated.cs",
             "budget_tokens": 1000000
           },
-          "ms": 38181
+          "ms": 40800
         },
         {
           "args": {
             "file": "src/Compilers/CSharp/Portable/Generated/CSharpSyntaxGenerator/CSharpSyntaxGenerator.SourceGenerator/Syntax.xml.Syntax.Generated.cs",
             "budget_tokens": 1000000
           },
-          "ms": 15533
+          "ms": 16079
         },
         {
           "args": {
             "file": "src/Compilers/CSharp/Portable/Generated/BoundNodes.xml.Generated.cs",
             "budget_tokens": 1000000
           },
-          "ms": 10596
+          "ms": 11374
         }
       ]
     },
@@ -2948,11 +2613,30 @@
       "repo": "roslyn",
       "lang": "",
       "summary": "took over 5000 ms",
-      "count": 1,
+      "count": 4,
       "samples": [
         {
           "args": {},
-          "ms": 9192
+          "ms": 6124
+        },
+        {
+          "args": {
+            "scope": "all",
+            "limit": 1
+          },
+          "ms": 5613
+        },
+        {
+          "args": {
+            "limit": 0
+          },
+          "ms": 5260
+        },
+        {
+          "args": {
+            "limit": -1
+          },
+          "ms": 6279
         }
       ]
     },
@@ -2971,26 +2655,26 @@
             "kind": "all",
             "max_cycles": 5
           },
-          "ms": 18788
+          "ms": 20487
         },
         {
           "args": {
             "kind": "other",
             "max_cycles": 5
           },
-          "ms": 14273
+          "ms": 16652
         },
         {
           "args": {
             "max_cycles": 1
           },
-          "ms": 10954
+          "ms": 14139
         },
         {
           "args": {
             "max_cycles": 0
           },
-          "ms": 10330
+          "ms": 14245
         }
       ]
     },
@@ -3006,27 +2690,27 @@
       "samples": [
         {
           "args": {},
-          "ms": 143645
+          "ms": 82259
         },
         {
           "args": {
             "include_mentioned": true,
             "limit": 1
           },
-          "ms": 145474
+          "ms": 40489
         },
         {
           "args": {
             "count_test_references": false,
             "scope": "-tests"
           },
-          "ms": 73932
+          "ms": 59476
         },
         {
           "args": {
             "limit": 0
           },
-          "ms": 157948
+          "ms": 59129
         }
       ]
     },
@@ -3042,7 +2726,7 @@
       "samples": [
         {
           "args": {},
-          "ms": 61719
+          "ms": 22687
         },
         {
           "args": {
@@ -3050,19 +2734,19 @@
             "scope": "+tests",
             "limit": 1
           },
-          "ms": 143384
+          "ms": 25774
         },
         {
           "args": {
             "limit": 0
           },
-          "ms": 66805
+          "ms": 17667
         },
         {
           "args": {
             "limit": -1
           },
-          "ms": 64144
+          "ms": 19295
         }
       ]
     },
@@ -3081,86 +2765,13 @@
             "node_budget": 8,
             "max_pairs": 5
           },
-          "ms": 392702
+          "ms": 173245
         },
         {
           "args": {
             "node_budget": 0
           },
-          "ms": 258328
-        }
-      ]
-    },
-    {
-      "id": "SLOW",
-      "severity": "low",
-      "kind": "perf",
-      "tool": "package_apis",
-      "repo": "roslyn",
-      "lang": "",
-      "summary": "took over 5000 ms",
-      "count": 6,
-      "samples": [
-        {
-          "args": {
-            "limit": 1000000
-          },
-          "ms": 74808
-        },
-        {
-          "args": {
-            "package": "System"
-          },
-          "ms": 77295
-        },
-        {
-          "args": {
-            "limit": 1
-          },
-          "ms": 76371
-        },
-        {
-          "args": {
-            "limit": 0
-          },
-          "ms": 76591
-        }
-      ]
-    },
-    {
-      "id": "SLOW",
-      "severity": "low",
-      "kind": "perf",
-      "tool": "locate",
-      "repo": "roslyn",
-      "lang": "",
-      "summary": "took over 5000 ms",
-      "count": 1,
-      "samples": [
-        {
-          "args": {
-            "query": "name"
-          },
-          "ms": 5581
-        }
-      ]
-    },
-    {
-      "id": "SLOW",
-      "severity": "low",
-      "kind": "perf",
-      "tool": "path",
-      "repo": "roslyn",
-      "lang": "",
-      "summary": "took over 5000 ms",
-      "count": 1,
-      "samples": [
-        {
-          "args": {
-            "node_a": "eng_common_cross_install_debs_download_deb_files_parallel",
-            "node_b": "eng_common_cross_install_debs_download_file"
-          },
-          "ms": 8086
+          "ms": 40727
         }
       ]
     },
