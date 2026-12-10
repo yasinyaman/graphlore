@@ -676,7 +676,8 @@ ImportKind = Callable[[str, str, dict], str]
 
 
 def _file_import_edges(
-    nodes: list[dict], edges: list[dict], kind_of: ImportKind | None = None
+    nodes: list[dict], edges: list[dict], kind_of: ImportKind | None = None,
+    table: list[tuple[str, str, str]] | None = None,
 ) -> list[tuple[str, str, dict, dict, str]]:
     """Import edges lifted to file level:
     ``(source file, target file, edge, target node, import kind)``.
@@ -687,13 +688,13 @@ def _file_import_edges(
     within one file are dropped. With ``kind_of`` (an
     :class:`graphlore.imports.ImportChecker`'s ``kind``) each edge carries when
     its import runs; without it every edge is ``IMPORT_UNCLASSIFIED``.
+    ``table`` is ``_edge_table(edges)``, when the caller has it.
     """
     byid = {_node_id(n): n for n in nodes}
     out: list[tuple[str, str, dict, dict, str]] = []
-    for e in edges:
-        if _rel(e) not in _IMPORT_RELATIONS:
+    for e, (sid, tid, rel) in zip(edges, table or _edge_table(edges), strict=True):
+        if rel not in _IMPORT_RELATIONS:
             continue
-        sid, tid = _edge_ends(e)
         src, dst = byid.get(sid), byid.get(tid)
         if src is None or dst is None:
             continue
@@ -723,6 +724,22 @@ def _derived_dispatch(e: dict) -> bool:
             and e.get("context") in _DERIVED_DISPATCH_CONTEXTS)
 
 
+def _edge_table(edges: list[dict]) -> list[tuple[str, str, str]]:
+    """``(source, target, _rel(e))`` of each edge, in order: the accessors read
+    once, for an analysis that walks the edges several times. One relation
+    name is one string object, however many edges carry it."""
+    rels: dict[str, str] = {}
+    out = []
+    for e in edges:
+        raw = _edge_rel(e)
+        rel = rels.get(raw)
+        if rel is None:
+            rel = rels[raw] = raw.strip().lower()
+        s, t = _edge_ends(e)
+        out.append((s, t, rel))
+    return out
+
+
 def _computed_surprises(
     nodes: list[dict], edges: list[dict], import_kind: ImportKind | None = None,
     reaches: Callable[[str, str], bool | None] | None = None,
@@ -740,9 +757,39 @@ def _computed_surprises(
     record: False means none of its import statements can mean that file.
     """
     byid = {_node_id(n): n for n in nodes}
+    # Each edge's ends and relation, each node's file and each file's facts are
+    # read once: the passes below walk millions of edges on a large repository
+    # (vscode: 152 s, most of it in the accessors and _is_test_path).
+    table = _edge_table(edges)
+    file_of = {nid: _node_file(n) for nid, n in byid.items()}
+    test_file: dict[str, bool] = {}
+    top_of: dict[str, str] = {}
+    hub: dict[str, bool] = {}
+    diverge: dict[tuple[str, str], tuple[str, str]] = {}
+
+    def _test(f: str) -> bool:
+        got = test_file.get(f)
+        if got is None:
+            got = test_file[f] = _is_test_path(f)
+        return got
+
+    def _top(f: str) -> str:
+        got = top_of.get(f)
+        if got is None:
+            got = top_of[f] = _top_dir(f)
+        return got
+
+    def _pair(fu: str, fv: str) -> tuple[str, str]:
+        got = diverge.get((fu, fv))
+        if got is None:
+            got = diverge[(fu, fv)] = _diverging(fu, fv)
+        return got
+
+    def _derived(e: dict, rel: str) -> bool:
+        return rel in _DISPATCH_RELATIONS and e.get("context") in _DERIVED_DISPATCH_CONTEXTS
+
     degree: dict[str, int] = {}
-    for e in edges:
-        s, t = _edge_ends(e)
+    for s, t, _ in table:
         degree[s] = degree.get(s, 0) + 1
         degree[t] = degree.get(t, 0) + 1
     comm = {nid: n.get("community", n.get("cluster")) for nid, n in byid.items()}
@@ -757,12 +804,10 @@ def _computed_surprises(
     # edges (or with a single directory) simply leaves the two checks off.
     file_imports: dict[str, set[str]] = {}
     has_imports: set[str] = set()
-    for e in edges:
-        if _rel(e) in _IMPORT_RELATIONS:
-            src = byid.get(_edge_ends(e)[0])
-            if src is not None and _node_file(src):
-                has_imports.add(_node_file(src))
-    for sf, tf, _e, _dst, _kind in _file_import_edges(nodes, edges, import_kind):
+    for s, _t, rel in table:
+        if rel in _IMPORT_RELATIONS and file_of.get(s):
+            has_imports.add(file_of[s])
+    for sf, tf, _e, _dst, _kind in _file_import_edges(nodes, edges, import_kind, table):
         file_imports.setdefault(sf, set()).add(tf)
 
     def _imported(fu: str, fv: str) -> bool:
@@ -799,50 +844,52 @@ def _computed_surprises(
     # ...and how many edges join each pair of directories. One edge between two
     # parts of a codebase is a lead; dozens are a dependency someone designed.
     pair_edges: dict[tuple[str, str], int] = {}
-    for e in edges:
-        rel = _rel(e)
-        if rel in _NON_DEPENDENCY_RELATIONS or _derived_dispatch(e):
+    for e, (sid, tid, rel) in zip(edges, table, strict=True):
+        if rel in _NON_DEPENDENCY_RELATIONS or _derived(e, rel):
             continue
-        sid, tid = _edge_ends(e)
-        nu, nv = byid.get(sid), byid.get(tid)
-        if nu is None or nv is None:
+        fu, fv = file_of.get(sid), file_of.get(tid)
+        if fu is None or fv is None:
             continue
-        fu, fv = _node_file(nu), _node_file(nv)
-        if not (fu and fv) or fu == fv or _is_test_path(fu) or _name_guess(e, rel, fu, fv):
+        if not (fu and fv) or fu == fv or _test(fu) or _name_guess(e, rel, fu, fv):
             continue
         file_dependents.setdefault(fv, set()).add(fu)
-        pair_edges[_diverging(fu, fv)] = pair_edges.get(_diverging(fu, fv), 0) + 1
-        if _top_dir(fu) != _top_dir(fv):
-            dependents_of.setdefault(_top_dir(fv), set()).add(_top_dir(fu))
+        pair = _pair(fu, fv)
+        pair_edges[pair] = pair_edges.get(pair, 0) + 1
+        if _top(fu) != _top(fv):
+            dependents_of.setdefault(_top(fv), set()).add(_top(fu))
 
     skipped: dict[str, int] = {}
     confidences: set[str] = set()
     scored: list[dict] = []
 
-    for e in edges:
-        rel = _rel(e)
+    for e, (sid, tid, rel) in zip(edges, table, strict=True):
         if rel in _SURPRISE_STRUCTURAL_RELS:
             skipped["structural"] = skipped.get("structural", 0) + 1
             continue
-        if _derived_dispatch(e):
+        if _derived(e, rel):
             # a base method to its override in a test file read as production
             # code depending on a test, on top of every list; the `inherits`
             # edge it is derived from is scored, from the side that depends
             skipped["derived_dispatch"] = skipped.get("derived_dispatch", 0) + 1
             continue
-        sid, tid = _edge_ends(e)
         nu, nv = byid.get(sid), byid.get(tid)
         if nu is None or nv is None:
             skipped["dangling"] = skipped.get("dangling", 0) + 1
             continue
-        fu, fv = _node_file(nu), _node_file(nv)
+        fu, fv = file_of[sid], file_of[tid]
         if not fu or not fv:
             skipped["no_source_file"] = skipped.get("no_source_file", 0) + 1
             continue
         if fu == fv:
             skipped["same_file"] = skipped.get("same_file", 0) + 1
             continue
-        if _is_file_hub_node(nu) or _is_file_hub_node(nv):
+        hub_u = hub.get(sid)
+        if hub_u is None:
+            hub_u = hub[sid] = _is_file_hub_node(nu)
+        hub_v = hub.get(tid)
+        if hub_v is None:
+            hub_v = hub[tid] = _is_file_hub_node(nv)
+        if hub_u or hub_v:
             skipped["file_hub"] = skipped.get("file_hub", 0) + 1
             continue
 
@@ -864,16 +911,16 @@ def _computed_surprises(
         # Test code using anything — the source under test, or shared fakes and
         # fixtures in another test directory — is routine. (Non-test code that
         # depends on test code is not, and keeps its bonuses.)
-        from_test = _is_test_path(fu)
+        from_test = _test(fu)
         # A directory nothing depends on (bench/, demo/, examples/), or a script
         # nothing depends on (docker/smoke/make_catalog.py), using a directory
         # that several others depend on is what it is there for.
-        top_u, top_v = _top_dir(fu), _top_dir(fv)
+        top_u, top_v = _top(fu), _top(fv)
         consumer_edge = (
             top_u != top_v and len(dependents_of.get(top_v, ())) >= 2
             and (not dependents_of.get(top_u) or not file_dependents.get(fu))
         )
-        pair = _diverging(fu, fv)
+        pair = _pair(fu, fv)
         established = pair_edges.get(pair, 0) >= _ESTABLISHED_PAIR_EDGES
         suppress = resolver_noise or from_test or consumer_edge or established
         # An inferred edge into a module the source file imports is resolved by
@@ -1609,10 +1656,19 @@ def _tiered_import_cycles(forward: _Adj) -> list[dict[str, Any]]:
 
 
 def _hop_distances(
-    adj: dict[str, list[tuple[str, str]]], start_id: str, max_hops: int
+    adj: dict[str, list[tuple[str, str]]], start_id: str, max_hops: int,
+    targets: Iterable[str] | None = None,
 ) -> dict[str, int]:
-    """Shortest hop distance from start_id to each node reachable within max_hops."""
+    """Shortest hop distance from start_id to each node reachable within max_hops.
+
+    With ``targets`` the walk stops once every target has its distance: the reply
+    then holds those (and whatever was reached on the way), each still exact,
+    since a breadth-first walk reaches a node first by a shortest path.
+    """
     dist = {start_id: 0}
+    left = None if targets is None else set(targets) - {start_id}
+    if left is not None and not left:
+        return dist
     frontier = deque([(start_id, 0)])
     while frontier:
         cur, d = frontier.popleft()
@@ -1622,6 +1678,10 @@ def _hop_distances(
             if nb not in dist:
                 dist[nb] = d + 1
                 frontier.append((nb, d + 1))
+                if left is not None:
+                    left.discard(nb)
+                    if not left:
+                        return dist
     return dist
 
 

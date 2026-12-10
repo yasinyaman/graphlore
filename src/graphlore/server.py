@@ -5759,7 +5759,8 @@ def graphlore_duplication_scan(
     labels = _display_labels(all_nodes)
 
     # Tier 1: identical bodies. Exact, model-free, every size.
-    groups = _identical_bodies(view.nodes, all_nodes, all_edges, include_tests)
+    defs = _Definitions(all_nodes, all_edges)
+    groups = _identical_bodies(view.nodes, all_nodes, all_edges, include_tests, defs)
 
     def _tier1(shown: int, listed: int) -> tuple[list[dict[str, Any]], list[str]]:
         identical = []
@@ -5841,7 +5842,6 @@ def graphlore_duplication_scan(
     backend_info = _backend_payload(backend)
     adj = _adjacency(all_edges)
     in_scope = {_node_id(n) for n in view.nodes}
-    defs = _Definitions(all_nodes, all_edges)
 
     # Seeds: definitions, largest body first. A graph whose schema carries no
     # recognizable definitions falls back to the most connected file-backed nodes.
@@ -5907,8 +5907,10 @@ def graphlore_duplication_scan(
             unanchored += 1
             continue
         scanned += 1
-        distmap = _hop_distances(adj, sid, dist_cap)
         seed_len = span[1] - span[0] + 1 if span else 0
+        # What passes the filters below, in order; the walk for their distances
+        # then stops once it has reached them all.
+        found: list[tuple[str, dict, float | None]] = []
         for r in index.find_related(anchor, top_k=max(1, related_k)):
             c = r.chunk
             cn = _node_for_location(
@@ -5939,6 +5941,11 @@ def graphlore_duplication_scan(
             if score is not None and score < min_score:
                 skipped["below_min_score"] += 1
                 continue
+            found.append((cid, cn, score))
+        if not found:
+            continue
+        distmap = _hop_distances(adj, sid, dist_cap, targets=[c for c, _, _ in found])
+        for cid, cn, score in found:
             d = distmap.get(cid)
             if d is not None and d < min_distance:
                 continue  # structurally close -> a real link, not a hidden one

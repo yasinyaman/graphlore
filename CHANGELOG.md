@@ -96,6 +96,25 @@ All notable changes to this project are documented here. The format is based on
   (175 s), and `graphlore_same_names` after it 33 s (68 s). The process holds
   no more for it: 4.18 GB after three of those tools with either bound.
 
+- **Four whole-graph tools are faster on a large repository, with the same
+  answers** (checked byte for byte on vscode, webpack, pandas and eight of the
+  45 audit repositories). On vscode, first call / second call:
+  `graphlore_surprises` 34 / 28 s (46 / 42 s): its passes over the edges read
+  each edge's ends and relation once, and each file's test check and each
+  pair of top directories once; `graphlore_unreferenced` 162 / 45 s
+  (202 / 116 s): the mention count of the project's text keeps its last
+  answer and reads no file again until one is added, removed or changed
+  (size and modification time), and each name's mentions outside a file are
+  summed once, not per candidate; `graphlore_duplication_scan` 368 / 66 s
+  (497 / 152 s): the definitions are indexed once, not twice, and the walk for
+  a pair's distance stops once it has reached every candidate.
+  `graphlore_package_apis` on webpack 35 / 3 s (55 / 30 s), and on vscode a
+  second call 1.1 s (10 s): a file in the
+  cache is looked up on the calling thread (on the reading threads each
+  lookup's stat queued every thread on the interpreter's lock again), and a
+  path is checked to be inside the project by its real path as a string, not
+  by `pathlib`'s `resolve()` and `relative_to`, which were a third of the call.
+
 ### Added
 - **A third set of audit repositories: five large codebases**
   (`benchmarks/polyglot.py --set 3`). One large, popular codebase for each of

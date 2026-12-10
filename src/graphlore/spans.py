@@ -9,6 +9,7 @@ freshness. Reads the project root from :mod:`graphlore.config`.
 from __future__ import annotations
 
 import ast
+import os
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -46,11 +47,30 @@ def _resolve_in_project(file_path: object) -> Path | None:
     if not rel:
         return None
     try:
-        full = (config.PROJECT_DIR / rel).resolve()
-        full.relative_to(config.PROJECT_DIR.resolve())
+        root = _project_root()
+        full = os.path.realpath(os.path.join(config.PROJECT_DIR, rel))
     except (ValueError, OSError):
         return None
-    return full
+    # what Path.relative_to checked, as strings: every per-file tool asks this
+    # of every file, and pathlib's comparison was half of package_apis' time
+    inside = os.path.normcase(full)
+    if inside != root and not inside.startswith(
+            root if root.endswith(os.sep) else root + os.sep):
+        return None
+    return Path(full)
+
+
+# config.PROJECT_DIR as it was, resolved: (the value read, its real path).
+_PROJECT_ROOT: tuple[str, str] = ("", "")
+
+
+def _project_root() -> str:
+    """``config.PROJECT_DIR``'s real path, case-normalized, resolved once per value."""
+    global _PROJECT_ROOT
+    key = str(config.PROJECT_DIR)
+    if _PROJECT_ROOT[0] != key:
+        _PROJECT_ROOT = (key, os.path.normcase(os.path.realpath(key)))
+    return _PROJECT_ROOT[1]
 
 
 def _cached_file_analysis(
@@ -67,24 +87,52 @@ def _cached_file_analysis(
     ``empty()`` on a read failure) with bounded-FIFO eviction so a long-lived
     process with file churn doesn't retain entries for deleted files forever.
     The bound grows to twice the loaded graph's files (`graph._LOADED_FILES`).
+    ``_file_cache_probe`` and ``_file_cache_store`` are its two halves, for a
+    caller that computes the misses elsewhere (``apis._api_uses_for_files``).
     """
-    full = _resolve_in_project(file_path)
-    if full is None:
+    probe = _file_cache_probe(cache, file_path)
+    if probe is None:
         return empty()
-    try:
-        mtime = full.stat().st_mtime
-    except OSError:
-        return empty()
-    key = str(full)
-    cached = cache.get(key)
-    if cached is not None and cached[0] == mtime:
-        return cached[1]
+    key, mtime, full, hit = probe
+    if hit is not _MISS:
+        return hit
     try:
         src = full.read_bytes()
     except OSError:
         result = empty()
     else:
         result = compute(src, _norm_relpath(file_path))
+    _file_cache_store(cache, key, mtime, result, cache_max)
+    return result
+
+
+# What _file_cache_probe answers for a file with no fresh entry.
+_MISS: Any = object()
+
+
+def _file_cache_probe(
+    cache: dict[str, tuple[float, Any]], file_path: object
+) -> tuple[str, float, Path, Any] | None:
+    """``(key, mtime, path, cached result or _MISS)`` of a project file, None for
+    a path outside the project or one that cannot be stat'ed."""
+    full = _resolve_in_project(file_path)
+    if full is None:
+        return None
+    try:
+        mtime = full.stat().st_mtime
+    except OSError:
+        return None
+    key = str(full)
+    cached = cache.get(key)
+    if cached is not None and cached[0] == mtime:
+        return key, mtime, full, cached[1]
+    return key, mtime, full, _MISS
+
+
+def _file_cache_store(
+    cache: dict[str, tuple[float, Any]], key: str, mtime: float, result: Any,
+    cache_max: int | None = None,
+) -> None:
     # Resolved at call time (not a frozen default) so tests can shrink the bound.
     limit = max(_SPAN_CACHE_MAX if cache_max is None else cache_max,
                 2 * graph_mod._LOADED_FILES)
@@ -94,7 +142,6 @@ def _cached_file_analysis(
         except (StopIteration, RuntimeError):
             pass  # another thread changed the cache meanwhile: it is evicted next time
     cache[key] = (mtime, result)
-    return result
 
 
 def _norm_relpath(p: object) -> str:

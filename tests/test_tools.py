@@ -4158,6 +4158,7 @@ def test_api_uses_for_files_reads_several_at_once_in_the_order_given(tmp_path, m
     # the files of its languages are read on several threads; Python's go
     # through ast one after another. Each answer is its file's own, where the
     # file was in the list, and goes through the per-file cache.
+    import os
     import threading
 
     from graphlore import apis
@@ -4171,14 +4172,14 @@ def test_api_uses_for_files_reads_several_at_once_in_the_order_given(tmp_path, m
         files += [f"m{i}.js", f"p{i}.py"]
     files += ["missing.go", "../outside.js"]
     threads: set[str] = set()
-    one = apis._api_uses_for_file
+    one = apis.api_uses_for_source
 
-    def seen(path):
+    def seen(src, rel, features=()):
         threads.add(threading.current_thread().name)
-        return one(path)
+        return one(src, rel, features)
 
     monkeypatch.setattr(apis.os, "cpu_count", lambda: 4)
-    monkeypatch.setattr(apis, "_api_uses_for_file", seen)
+    monkeypatch.setattr(apis, "api_uses_for_source", seen)
     got = apis._api_uses_for_files(files)
     assert len(got) == len(files)
     for f, (packages, symbols, _paths) in zip(files, got, strict=True):
@@ -4192,11 +4193,23 @@ def test_api_uses_for_files_reads_several_at_once_in_the_order_given(tmp_path, m
     assert any(name.startswith("graphlore-apis") for name in threads)
     assert threading.current_thread().name in threads       # the Python files, here
     cached = dict(server._API_CACHE)
+    assert len(cached) == 24
+    # a second call is served from the cache, on this thread: nothing is read
+    threads.clear()
     assert apis._api_uses_for_files(files) == got and dict(server._API_CACHE) == cached
+    assert threads == set()
+    # a changed file is read again, and the rest still come from the cache
+    (tmp_path / "m3.js").write_text("import y from 'other';\ny.run();\n")
+    os.utime(tmp_path / "m3.js", ns=(1, 1))
+    again = apis._api_uses_for_files(files)
+    assert again[files.index("m3.js")][0] == {"other"}
+    assert [g for f, g in zip(files, again, strict=True) if f != "m3.js"] == [
+        g for f, g in zip(files, got, strict=True) if f != "m3.js"]
     # one core, or one file of the engine's languages: no thread is started
+    server._API_CACHE.clear()
     threads.clear()
     monkeypatch.setattr(apis.os, "cpu_count", lambda: 1)
-    assert apis._api_uses_for_files(files) == got
+    assert apis._api_uses_for_files(files) == again
     assert threads == {threading.current_thread().name}
 
 
@@ -4828,6 +4841,22 @@ def test_hop_records_matches_hop_distances_unfiltered():
         k: v for k, v in dist.items() if k in recs
     }
     assert recs["B"][2]["relation"] == "calls"  # discovery edge is recorded
+
+
+def test_hop_distances_to_targets_stop_early_and_stay_exact():
+    """duplication_scan asks only for its candidates' distances: the walk stops
+    once it has them, and each is the distance the full walk gives."""
+    edges = [{"source": f"n{i}", "target": f"n{i + 1}", "relation": "calls"}
+             for i in range(9)] + [{"source": "n0", "target": "n5", "relation": "calls"}]
+    adj = graph_mod._adjacency(edges)
+    full = graph_mod._hop_distances(adj, "n0", 6)
+    some = graph_mod._hop_distances(adj, "n0", 6, targets=["n5", "n2"])
+    assert some["n5"] == full["n5"] == 1 and some["n2"] == full["n2"] == 2
+    assert len(some) < len(full)
+    assert all(full[k] == v for k, v in some.items())
+    # a target out of reach: the walk goes to the cap, as without targets
+    assert graph_mod._hop_distances(adj, "n0", 6, targets=["zz"]) == full
+    assert graph_mod._hop_distances(adj, "n0", 6, targets=["n0"]) == {"n0": 0}
 
 
 def test_computed_surprises_scores_and_skips():
@@ -6546,6 +6575,32 @@ def test_unreferenced_applies_three_filters(tmp_path, monkeypatch):
 
     text = server.graphlore_unreferenced()
     assert "@command ×1" in text and "pkg/app.py:24" in text
+
+
+def test_unreferenced_counts_mentions_again_when_a_file_changes(tmp_path, monkeypatch):
+    # the mention count is kept while the tree is unchanged, and only then
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    _dead_code_project(tmp_path)
+
+    def dead() -> int:
+        data = json.loads(server.graphlore_unreferenced(include_mentioned=True, as_json=True))
+        return next(r for r in data["unreferenced"] if r["node"] == "_dead()")["mentions"]
+
+    from graphlore import review
+
+    assert dead() == 0
+    read = []
+    real_open = open
+    monkeypatch.setattr("builtins.open", lambda f, *a, **k: read.append(f) or real_open(f, *a, **k))
+    assert dead() == 0 and not [f for f in read if str(f).startswith(str(tmp_path))]
+    monkeypatch.setattr("builtins.open", real_open)
+    (tmp_path / "notes.md").write_text("call _dead() from the cron job\n")
+    assert dead() == 1                                   # a new file
+    (tmp_path / "notes.md").write_text("call _dead() twice: _dead()\n")
+    assert dead() == 2                                   # a changed one
+    (tmp_path / "notes.md").unlink()
+    assert dead() == 0                                   # a removed one
+    assert review._MENTION_CACHE["key"][0] == str(tmp_path.resolve())
 
 
 def test_unreferenced_can_discount_test_references(tmp_path, monkeypatch):
@@ -10926,6 +10981,29 @@ def test_builtin_search_stays_in_the_project(tmp_path, monkeypatch):
     idx = search.index_for_project(nodes, edges)
     assert set(idx.files) == {"a.py"}
     assert idx.search("leaked_secret", 3) == []
+
+
+def test_paths_resolve_inside_the_project_only(tmp_path, monkeypatch):
+    from graphlore import spans
+
+    root = tmp_path / "proj"
+    _write(root, "pkg/a.py", "x = 1\n")
+    _write(tmp_path / "proj2", "b.py", "y = 2\n")          # shares the name as a prefix
+    _write(tmp_path / "outside", "secret.py", "z = 3\n")
+    (root / "link.py").symlink_to(tmp_path / "outside" / "secret.py")
+    (root / "inner.py").symlink_to(root / "pkg" / "a.py")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", root)
+    resolve = spans._resolve_in_project
+    assert resolve("pkg/a.py") == (root / "pkg" / "a.py").resolve()
+    assert resolve("./pkg/../pkg/a.py") == (root / "pkg" / "a.py").resolve()
+    assert resolve("inner.py") == (root / "pkg" / "a.py").resolve()   # a link that stays in
+    for escape in ("../proj2/b.py", "../outside/secret.py", "link.py",
+                   str(tmp_path / "outside" / "secret.py"), "", None):
+        assert resolve(escape) is None, escape
+    # another project is resolved against its own root
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path / "proj2")
+    assert resolve("b.py") == (tmp_path / "proj2" / "b.py").resolve()
+    assert resolve("../proj/pkg/a.py") is None
 
 
 def test_builtin_search_caps_and_windows_are_reported(tmp_path, monkeypatch):

@@ -494,6 +494,13 @@ def _decorators(
     return out
 
 
+# The last mention count, with what it was counted from: the project, the names
+# and every file read with its size and modification time. A second call on an
+# unchanged tree (the same tool again, another scope of it) walks the tree and
+# reads no file.
+_MENTION_CACHE: dict[str, Any] = {}
+
+
 def _count_mentions(
     names: set[str],
 ) -> tuple[dict[str, Counter[str]], dict[str, Counter[str]], int, bool]:
@@ -517,6 +524,8 @@ def _count_mentions(
     # what git ignores is no part of the code (a data directory, a build's
     # output): the graph was not built from it either
     ignored_dirs, ignored_files = _git_ignored(root)
+    files: list[tuple[str, str]] = []
+    stamp: list[tuple[str, int, int]] = []
     for dirpath, dirnames, filenames in os.walk(root):
         here = os.path.relpath(dirpath, root).replace(os.sep, "/")
         prefix = "" if here == "." else here + "/"
@@ -531,27 +540,38 @@ def _count_mentions(
             if rel in ignored_files or _vendored_by_path(rel) or os.path.islink(full):
                 continue  # a link may point outside the project: never follow it
             try:
-                if os.path.getsize(full) > _MENTION_MAX_BYTES:
-                    continue
-                with open(full, "rb") as fh:
-                    raw = fh.read()
+                st = os.stat(full)
             except OSError:
                 continue
-            if b"\0" in raw[:2048]:
-                continue  # binary
-            if scanned >= _MENTION_MAX_FILES:
-                capped = True
-                break
-            scanned += 1
-            for m in _MENTION.finditer(raw.decode("utf-8", "replace")):
-                tok = m.group(2)
-                if tok in names:
-                    counts.setdefault(tok, Counter())[rel] += 1
-                    if m.group(1):
-                        attrs.setdefault(tok, Counter())[rel] += 1
-        if capped:
+            if st.st_size > _MENTION_MAX_BYTES:
+                continue
+            files.append((rel, full))
+            stamp.append((rel, st.st_size, st.st_mtime_ns))
+    key = (str(root), frozenset(names))
+    if _MENTION_CACHE.get("key") == key and _MENTION_CACHE.get("stamp") == stamp:
+        return _MENTION_CACHE["result"]
+    for rel, full in files:
+        try:
+            with open(full, "rb") as fh:
+                raw = fh.read()
+        except OSError:
+            continue
+        if b"\0" in raw[:2048]:
+            continue  # binary
+        if scanned >= _MENTION_MAX_FILES:
+            capped = True
             break
-    return counts, attrs, scanned, capped
+        scanned += 1
+        for m in _MENTION.finditer(raw.decode("utf-8", "replace")):
+            tok = m.group(2)
+            if tok in names:
+                counts.setdefault(tok, Counter())[rel] += 1
+                if m.group(1):
+                    attrs.setdefault(tok, Counter())[rel] += 1
+    result = (counts, attrs, scanned, capped)
+    _MENTION_CACHE.clear()
+    _MENTION_CACHE.update(key=key, stamp=stamp, result=result)
+    return result
 
 
 def _is_test_definition(name: str, file: str) -> bool:
@@ -736,6 +756,37 @@ def _unreferenced(
             )
             if other in defs.declared:
                 declared_at.add((_node_file(on), _int_line(on)))
+    # What each file's mentions of a name count for a candidate defined in
+    # another file, and their sum, once per name: a name defined in hundreds of
+    # files is mentioned in thousands, and was summed again for each candidate
+    # (vscode: 123 million steps). A file that defines the name counts only its
+    # attribute accesses (above).
+    elsewhere: dict[str, tuple[dict[str, int], int]] = {}
+
+    def _elsewhere(name: str) -> tuple[dict[str, int], int]:
+        got = elsewhere.get(name)
+        if got is None:
+            homes = defined_in.get(name, {})
+            attrs_here = per_file_attrs.get(name)
+            each = {
+                where: ((attrs_here[where] if attrs_here else 0) if where in homes else count)
+                for where, count in per_file.get(name, {}).items()
+            }
+            got = elsewhere[name] = (each, sum(each.values()))
+        return got
+
+    attr_total: dict[str, int] = {}
+
+    def _attrs_outside(m: str, file: str) -> int:
+        """Attribute accesses of ``m`` outside ``file``."""
+        got = per_file_attrs.get(m)
+        if not got:
+            return 0
+        total = attr_total.get(m)
+        if total is None:
+            total = attr_total[m] = sum(got.values())
+        return total - got.get(file, 0)
+
     items: list[dict[str, Any]] = []
     homes_sorted: dict[str, list[tuple[str, str, int]]] = {}
     has_referencing_files: dict[str, bool] = {}
@@ -747,22 +798,19 @@ def _unreferenced(
             body = "\n".join(lines.get(file)[span[0] - 1:span[1]])
             own = max(1, sum(1 for tok in _IDENT.findall(body) if tok == name))
         homes = defined_in.get(name, {})
-        mentions = 0
-        for where, count in per_file.get(name, {}).items():
-            if where == file:
-                # its own body, and the `def` line of any namesake next to it
-                count -= own + max(0, len(homes.get(file, ())) - 1)
-            elif where in homes:
-                attrs_here = per_file_attrs.get(name)
-                count = attrs_here[where] if attrs_here else 0
-            mentions += max(0, count)
+        each, mentions = _elsewhere(name)
+        mentioned = per_file.get(name)
+        here = mentioned.get(file) if mentioned else None
+        if here is not None:
+            # its own body, and the `def` line of any namesake next to it
+            mentions += max(0, here - own - max(0, len(homes.get(file, ())) - 1)) - each[file]
         via = [
             m for m in members_of.get(nid, ())
             if m not in graph_names  # a name the graph knows can mean that other symbol
-            and any(f != file and c for f, c in (per_file_attrs.get(m) or {}).items())
+            and _attrs_outside(m, file) > 0
         ]
         if via and not mentions:
-            mentions = sum(c for m in via for f, c in per_file_attrs[m].items() if f != file)
+            mentions = sum(_attrs_outside(m, file) for m in via)
         item: dict[str, Any] = {
             "id": nid, "name": name, "kind": kind, "file": file, "line": line or None,
             "mentions": mentions,
@@ -1020,14 +1068,15 @@ def _body_fingerprints(file: str) -> dict[int, tuple[str, int]]:
 
 def _identical_bodies(
     scoped_nodes: list[dict], all_nodes: list[dict], all_edges: list[dict],
-    include_tests: bool = False,
+    include_tests: bool = False, defs: _Definitions | None = None,
 ) -> list[dict[str, Any]]:
     """Functions and methods whose normalized bodies are identical, as groups.
 
     Exact and model-free, and it covers every size the semantic tier's
     largest-first seeding never reaches: small helpers are what gets copied.
+    ``defs`` is ``_Definitions(all_nodes, all_edges)``, when the caller has it.
     """
-    defs = _Definitions(all_nodes, all_edges)
+    defs = defs or _Definitions(all_nodes, all_edges)
     groups: dict[str, list[dict[str, Any]]] = {}
     per_file: dict[str, dict[int, tuple[str, int]]] = {}  # (each file read once)
     for n in scoped_nodes:
