@@ -497,6 +497,7 @@ in an hour (18 operands: 286 s, now 59 ms).
   starts, the facts and the nodes as JSON values (see above), and
   elasticsearch (34,938 Java files) 12.8 GB: it still does not build under a
   14 GB address limit, out of memory while resolution builds its indexes.
+  Where it goes is measured below.
 - **Slow tools** on the two largest, still over the 5 s an agent's call is
   held to: on vscode `duplication_scan` 175 s, `same_names` 106 s,
   `bridges` 75 s, `unreferenced` 70 s on a cold cache; most of it is the
@@ -509,6 +510,54 @@ in an hour (18 operands: 286 s, now 59 ms).
   audits with the same code paths, one was that much slower throughout (the
   same tools measured back to back, with either graph.json reader, agree to
   a few seconds).
+
+### Where a build's memory goes
+
+Measured with one resolve worker, no cache and `GRAPHLORE_TRACE_STATS=1`
+(`docs/internals.md`, "Measuring a build's memory"), MB; "heap" is what glibc
+has handed out and not had back, "resident" what the process holds.
+elasticsearch was taken one step at a time with `GRAPHLORE_STOP_AFTER`: to
+`assemble`, then from the facts cache it left to `indexes`.
+
+| | vscode | roslyn | elasticsearch |
+|---|---:|---:|---:|
+| files | 17,277 | 18,683 | 38,665 |
+| the facts, serialized (the cache's bytes) | 1,019 | 863 | 1,572 |
+| the facts read back from the cache, resident | 3,730 | 3,005 | 5,638 |
+| after parsing: heap | 5,518 | 4,454 | 8,761 |
+| … of it, the facts' vectors' spare room | 1,583 | 1,345 | 2,744 |
+| after reading files again: resident | 5,744 | 7,199 | 9,118 |
+| … of it, free in the reading threads' arenas | 227 | 2,744 | 357 |
+| references (`RefFact`, 256 B in place) | 5.06 M, 1,237 | 4.77 M, 1,163 | 8.84 M, 2,159 |
+| definitions (`Def`, 1,032 B in place) | 0.63 M, 620 | 0.38 M, 376 | 0.66 M, 648 |
+| locals (`Local`, 368 B in place) | 1.31 M, 459 | 0.75 M, 262 | 1.49 M, 522 |
+| argument hints (`ArgFact`, 80 B in place) | 2.69 M, 205 | 2.44 M, 186 | 4.45 M, 340 |
+| assembling: heap added (nodes and containment links as JSON) | 2,501 | 1,997 | 3,747 |
+| the resolver's indexes: heap added | 594 | 449 | 987 |
+| its main loop: heap added | 1,350 | 1,823 | |
+| its edges, given → one per (source, target, relation) | 3.18 M → 1.95 M | 3.26 M → 2.05 M | |
+| peak | 10,555 | 11,816 | over 12,871 |
+| once the facts are let go: resident, heap | 10,116, 3,119 | 11,423, 2,755 | |
+
+Two things stand out. The facts take a third more than their contents: a
+vector grows by doubling and is never cut back (1.3 to 2.7 GB of spare
+room), and every fact carries the fields one language uses (of `RefFact`'s
+18 fields, 8 to 10 are set in under 1% of references, of `Def`'s 76, 46 to
+49). And glibc keeps what a thread freed in that thread's arena: on roslyn,
+whose files are read again by the thousand, 2.7 GB the reading threads let go
+stays resident to the end, as do 7 GB once the facts are gone. The same
+builds with another allocator, nothing else changed:
+
+| | vscode: peak, time | roslyn: peak, time |
+|---|---:|---:|
+| glibc | 10,561 MB, 310 s | 11,914 MB, 481 s |
+| `MALLOC_ARENA_MAX=1` | 10,006 MB, 476 s | 8,923 MB, 737 s |
+| jemalloc (`LD_PRELOAD`) | 9,760 MB, 284 s | 8,969 MB, 480 s |
+
+One arena saves what jemalloc does on roslyn and costs parsing 2.7 times
+its time (the threads queue on its lock). Whether jemalloc is worth a
+dependency is measured again once the engine hands back what it frees
+(below).
 
 ## What is still missing
 
