@@ -79,6 +79,12 @@ All notable changes to this project are documented here. The format is based on
   same (the 47 audit graphs byte for byte).
 
 ### Changed
+- **A file's facts are kept at their size** (native engine). A vector of
+  facts grows by doubling and was never cut back: 1.3 to 2.7 GB of a large
+  build was room no fact used. Each file's facts are cut to their contents on
+  the thread that read them. With one resolve worker vscode's peak goes from
+  10.1 to 8.6 GB and roslyn's from 9.1 to 8.0 GB; the facts and the graph
+  are the same.
 - **A large build gives back what it frees** (native engine). glibc keeps
   what a thread freed in that thread's arena, of no use to the threads that
   come after: what the reading threads let go stayed resident to the end of

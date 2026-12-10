@@ -174,7 +174,7 @@ fn read_all(
                 return Read::Facts(e.facts, stamp, true, e.shadowed, Some(e.facts_hash));
             }
             let names = features_of(c, crates);
-            let facts = match c.kind {
+            let mut facts = match c.kind {
                 walk::FileKind::Code(lang) => {
                     let lang = lang::detect(&c.rel, Some(&src)).unwrap_or(lang);
                     let read = || parse::file_facts(&c.rel, &src, Some(lang), None, timeout);
@@ -189,6 +189,7 @@ fn read_all(
                     parse::file_facts(&c.rel, &src, None, Some(kind), timeout)
                 }
             };
+            facts.shrink();
             Read::Facts(facts, stamp, false, names, None)
         })
         .collect()
@@ -259,6 +260,7 @@ fn reread_shadowed(
         *old = parse::with_shadowed(std::sync::Arc::new(set), || {
             parse::file_facts(&c.rel, &src, Some(lang), None, timeout)
         });
+        old.shrink();
         *shadowed = names;
         *hash = None;
     });
@@ -1022,6 +1024,24 @@ pub fn languages() -> Vec<(&'static str, Vec<&'static str>)> {
 
 #[cfg(test)]
 mod memory_tests {
+    /// Cutting the facts' vectors back to their contents changes nothing
+    /// they say: the cache's bytes are the same, and no room is left over.
+    #[test]
+    fn shrunk_facts_say_what_they_said() {
+        let src = b"class A {\n  void f(int a, String b) { g(a); h(b, a); int x = 1; int y = x; }\n  void g(int a) {}\n  void h(String s, int n) { f(n, s); }\n}\n";
+        let mut facts =
+            super::parse::file_facts("A.java", src, Some(super::Lang::Java), None, None);
+        assert!(!facts.refs.is_empty() && !facts.locals.is_empty());
+        let before = super::cache::facts_hash(&facts);
+        let bytes = bincode::serialize(&facts).unwrap();
+        facts.shrink();
+        assert_eq!(super::cache::facts_hash(&facts), before);
+        assert_eq!(bincode::serialize(&facts).unwrap(), bytes);
+        assert_eq!(facts.refs.capacity(), facts.refs.len());
+        assert_eq!(facts.locals.capacity(), facts.locals.len());
+        assert_eq!(facts.defs.capacity(), facts.defs.len());
+    }
+
     /// A control group's file pages, v1's hierarchical counters first.
     #[test]
     fn the_page_cache_is_read_from_the_groups_stat() {

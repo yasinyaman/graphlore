@@ -1006,6 +1006,119 @@ impl FileFacts {
             parse: ParseStatus::default(),
         }
     }
+
+    /// Gives back the room the facts' vectors grew into and do not use (a
+    /// vector doubles as it grows and is never cut back: a third of a large
+    /// build's facts). What the facts say is unchanged; a build calls it on
+    /// the thread that read the file, before the facts are kept.
+    pub fn shrink(&mut self) {
+        let FileFacts {
+            path: _,
+            lang: _,
+            is_document: _,
+            lines: _,
+            package: _,
+            defs,
+            headings,
+            doc_mentions,
+            test_regions,
+            imports,
+            local_modules,
+            module_paths,
+            exports,
+            ns_aliases,
+            inline_namespaces,
+            forwards,
+            class_inner_scopes,
+            decorator_spans,
+            header_spans,
+            py_globals,
+            refs,
+            locals,
+            attrs,
+            spec_includes,
+            shared_examples,
+            example_includes,
+            slots,
+            models,
+            orm_tables,
+            callbacks,
+            runtime_props,
+            request_props,
+            request_aliases,
+            receivers,
+            resources,
+            http,
+            parse,
+        } = self;
+        for d in defs.iter_mut() {
+            for p in d.plist.iter_mut() {
+                p.ty.shrink_to_fit();
+                p.alts.shrink_to_fit();
+            }
+            d.plist.shrink_to_fit();
+            d.attrs.shrink_to_fit();
+            d.type_params.shrink_to_fit();
+            d.returns.shrink_to_fit();
+            d.targs.shrink_to_fit();
+            d.returned_parts.shrink_to_fit();
+            d.returned_members.shrink_to_fit();
+        }
+        for r in refs.iter_mut() {
+            r.path.shrink_to_fit();
+            r.hints.shrink_to_fit();
+            r.path_targs.shrink_to_fit();
+            r.delegate_params.shrink_to_fit();
+        }
+        for l in locals.iter_mut() {
+            l.path.shrink_to_fit();
+            l.tuple.shrink_to_fit();
+            l.targs.shrink_to_fit();
+            l.targ_elems.shrink_to_fit();
+            l.value_args.shrink_to_fit();
+        }
+        for i in imports.iter_mut() {
+            i.names.shrink_to_fit();
+            i.within.shrink_to_fit();
+        }
+        defs.shrink_to_fit();
+        headings.shrink_to_fit();
+        doc_mentions.shrink_to_fit();
+        test_regions.shrink_to_fit();
+        imports.shrink_to_fit();
+        local_modules.shrink_to_fit();
+        module_paths.shrink_to_fit();
+        exports.shrink_to_fit();
+        ns_aliases.shrink_to_fit();
+        inline_namespaces.shrink_to_fit();
+        forwards.shrink_to_fit();
+        class_inner_scopes.shrink_to_fit();
+        decorator_spans.shrink_to_fit();
+        header_spans.shrink_to_fit();
+        py_globals.shrink_to_fit();
+        refs.shrink_to_fit();
+        locals.shrink_to_fit();
+        attrs.shrink_to_fit();
+        spec_includes.shrink_to_fit();
+        shared_examples.shrink_to_fit();
+        example_includes.shrink_to_fit();
+        slots.shrink_to_fit();
+        models.shrink_to_fit();
+        orm_tables.shrink_to_fit();
+        callbacks.shrink_to_fit();
+        runtime_props.shrink_to_fit();
+        request_props.shrink_to_fit();
+        request_aliases.shrink_to_fit();
+        receivers.shrink_to_fit();
+        resources.shrink_to_fit();
+        http.routes.shrink_to_fit();
+        http.routers.shrink_to_fit();
+        http.mounts.shrink_to_fit();
+        http.prefixes.shrink_to_fit();
+        http.calls.shrink_to_fit();
+        http.bases.shrink_to_fit();
+        parse.not_recovered.shrink_to_fit();
+    }
 }
 
 /// Lines as tree-sitter and Python's `splitlines` see a file ending in a newline:
