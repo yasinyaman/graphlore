@@ -758,7 +758,9 @@ pub(crate) fn memory_mb() -> Option<[u64; 2]> {
 /// The memory the process can still take, in MB: the system's
 /// `MemAvailable`, or less when its control group's limit leaves less
 /// (cgroup v2 `memory.max` less `memory.current`, v1 `limit_in_bytes` less
-/// `usage_in_bytes`). Linux only; None elsewhere.
+/// `usage_in_bytes`, the files' pages in either taken back out: the group's
+/// usage counts the page cache, which the kernel reclaims before it kills).
+/// Linux only; None elsewhere.
 pub(crate) fn available_mb() -> Option<u64> {
     let meminfo = std::fs::read_to_string("/proc/meminfo").ok()?;
     let system: u64 = meminfo.lines().find_map(|l| {
@@ -788,7 +790,7 @@ pub(crate) fn available_mb() -> Option<u64> {
             // ("max", or v1's near 2^63: no limit)
             if let (Some(l), Some(u)) = (read(&base.join(limit)), read(&base.join(usage))) {
                 if l < 1 << 60 {
-                    let free = l.saturating_sub(u) / (1 << 20);
+                    let free = l.saturating_sub(u.saturating_sub(page_cache(&base))) / (1 << 20);
                     room = Some(room.map_or(free, |r| r.min(free)));
                 }
                 break;
@@ -796,6 +798,21 @@ pub(crate) fn available_mb() -> Option<u64> {
         }
     }
     Some(room.map_or(system / 1024, |r| r.min(system / 1024)))
+}
+
+/// The bytes of file pages a control group's usage counts (`memory.stat`:
+/// `active_file` and `inactive_file`, v1's hierarchical `total_` ones when
+/// it has them).
+fn page_cache(group: &std::path::Path) -> u64 {
+    let stat = std::fs::read_to_string(group.join("memory.stat")).unwrap_or_default();
+    let field = |name: &str| {
+        stat.lines().find_map(|l| {
+            let (key, value) = l.split_once(' ')?;
+            (key == name).then(|| value.trim().parse::<u64>().ok()).flatten()
+        })
+    };
+    let pages = |name: &str| field(&format!("total_{name}")).or_else(|| field(name)).unwrap_or(0);
+    pages("active_file") + pages("inactive_file")
 }
 
 /// The output directory a build writes into by default, beside the sources.
@@ -923,4 +940,28 @@ pub fn definition_spans(src: &[u8], rel: &str) -> Vec<(u32, u32, u32, String)> {
 /// `(language, extensions)` for every language a module reads.
 pub fn languages() -> Vec<(&'static str, Vec<&'static str>)> {
     lang::SPECS.iter().map(|s| (s.name, s.extensions.to_vec())).collect()
+}
+
+#[cfg(test)]
+mod memory_tests {
+    /// A control group's file pages, v1's hierarchical counters first.
+    #[test]
+    fn the_page_cache_is_read_from_the_groups_stat() {
+        let dir = std::env::temp_dir().join(format!("graphlore-cgroup-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let stat = dir.join("memory.stat");
+        // cgroup v2
+        std::fs::write(&stat, "anon 900\nfile 300\nactive_file 100\ninactive_file 200\n").unwrap();
+        assert_eq!(super::page_cache(&dir), 300);
+        // cgroup v1: the group's own, then the hierarchy's
+        std::fs::write(
+            &stat,
+            "cache 50\nactive_file 10\ninactive_file 20\ntotal_active_file 1000\ntotal_inactive_file 2000\n",
+        )
+        .unwrap();
+        assert_eq!(super::page_cache(&dir), 3000);
+        std::fs::remove_file(&stat).unwrap();
+        assert_eq!(super::page_cache(&dir), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

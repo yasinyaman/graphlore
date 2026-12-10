@@ -101,7 +101,8 @@ All notable changes to this project are documented here. The format is based on
   each builds a set of indexes, and a large repository on a machine of many
   cores and little memory was killed. The engine now measures what its own
   set took and reads what the process can still take (`MemAvailable`, or a
-  control group's limit, v2 or v1), keeps room for the rest of resolution and
+  control group's limit, v2 or v1, less what the group holds besides the page
+  cache, which the kernel reclaims first), keeps room for the rest of resolution and
   starts no more workers than fit, never fewer than one. The reply says when
   memory took the number down (`resolve_workers`, `resolve_workers_wanted`);
   `GRAPHLORE_RESOLVE_THREADS` still sets it outright. Linux only; elsewhere
