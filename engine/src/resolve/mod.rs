@@ -2109,11 +2109,16 @@ impl<'a> Project<'a> {
             augments: Named::new("augments", tr()),
         };
         p.index();
+        rss("indexes: names");
         p.index_locals();
+        rss("indexes: locals");
         p.index_scans();
+        rss("indexes: scans");
         p.modsys = modules::ModuleSystems::build(&p);
         p.index_augments();
+        rss("indexes: modules");
         *p.scopes.raw_mut() = (0..files.len()).map(|f| p.scope_of(f)).collect();
+        rss("indexes: scopes");
         // the files a file's imported names live in (`use A\B\C`, `import a.b.C`)
         for f in 0..files.len() {
             let mut more = Vec::new();
@@ -17002,19 +17007,10 @@ fn resolve_order(n: usize) -> Vec<usize> {
     order
 }
 
-/// Resident memory now, in MB, on stderr with `what` (a measurement:
-/// `GRAPHLORE_TRACE_STATS=1`; Linux only).
+/// Resident memory now, on stderr with `what` (a measurement:
+/// `GRAPHLORE_TRACE_STATS=1`; `crate::measure`).
 fn rss(what: &str) {
-    if !std::env::var("GRAPHLORE_TRACE_STATS").is_ok_and(|v| v == "1") {
-        return;
-    }
-    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    let kb = status
-        .lines()
-        .find_map(|l| l.strip_prefix("VmRSS:"))
-        .and_then(|v| v.trim().trim_end_matches("kB").trim().parse::<u64>().ok())
-        .unwrap_or(0);
-    eprintln!("rss {what}: {} MB", kb / 1024);
+    crate::measure::rss(what);
 }
 
 /// Sizes of what each file's resolution read, on stderr (a measurement).
@@ -18785,6 +18781,9 @@ pub struct Resolution {
     /// when the memory left took that down (`resolve_workers`).
     pub workers: usize,
     pub workers_wanted: Option<usize>,
+    /// `GRAPHLORE_STOP_AFTER=indexes` ended it once the indexes were built
+    /// (a measurement: nothing else is given).
+    pub stopped: bool,
 }
 
 /// Every edge the files' facts prove, plus the external nodes they point at.
@@ -18816,6 +18815,21 @@ pub fn resolve(
         let before = crate::memory_mb();
         let p = Project::new(root, files, asm, manifests, repos);
         rss("indexes");
+        if crate::measure::stops_at(crate::measure::Stop::Indexes) {
+            timings.push(("resolve.index", started.elapsed().as_millis()));
+            return Resolution {
+                nodes: Vec::new(),
+                links: crate::graph::links::Resolved { edges: Vec::new(), paths: Vec::new() },
+                stats,
+                unresolved: Vec::new(),
+                phases: timings,
+                cache_written: None,
+                reused: 0,
+                workers: 0,
+                workers_wanted: None,
+                stopped: true,
+            };
+        }
         // what a set of indexes takes, and what is left for more of them
         let set_memory = match (before, crate::memory_mb(), crate::available_mb()) {
             (Some([was, _]), Some([now, _]), Some(left)) => Some((now.saturating_sub(was), left)),
@@ -19030,6 +19044,23 @@ pub fn resolve(
             }
         }
         rss("main loop");
+        crate::measure::tables(&[
+            crate::measure::table("used_on", p.used_on.borrow().len()),
+            crate::measure::table("bases_memo", p.bases_memo.borrow().len()),
+            crate::measure::table("used", p.used.borrow().len()),
+            crate::measure::table("structural", p.structural.borrow().len()),
+            crate::measure::table("local_types", p.local_types.borrow().len()),
+            crate::measure::table("call_targets", p.call_targets.borrow().len()),
+            crate::measure::table("recv_types", p.recv_types.borrow().len()),
+            crate::measure::table(
+                "edges in files",
+                per_file.iter().map(|o| o.edges.len()).sum::<usize>(),
+            ),
+            crate::measure::table(
+                "frame files",
+                per_file.iter().map(|o| o.frame.files.len()).sum::<usize>(),
+            ),
+        ]);
         // the passes after the main loop start from no file's cached work
         // and no reference's state: which file was resolved last differs
         // between an update and a full build
@@ -19101,6 +19132,7 @@ pub fn resolve(
             }
         }
         timings.push(("resolve.main", started.elapsed().as_millis()));
+        rss("edges put together");
         // a name read as a value says nothing more where the same definition
         // already calls, builds or extends what it names (`new Foo()`, `class
         // A < B`)
@@ -19370,6 +19402,8 @@ pub fn resolve(
     // time an import runs, the surest confidence
     // (by a hash of the three, the kept edges' own strings deciding a match:
     // no key copied)
+    rss("edges given");
+    let given = edges.len();
     let mut seen: HashMap<u64, Vec<usize>> = HashMap::new();
     let mut kept: Vec<EdgeOut> = Vec::new();
     for e in edges {
@@ -19398,6 +19432,12 @@ pub fn resolve(
             }
         }
     }
+    rss("edges kept");
+    crate::measure::edges(
+        given,
+        kept.len(),
+        kept.iter().map(|e| e.source.len() + e.target.len()).sum(),
+    );
     for e in &kept {
         let fam = files[e.file].lang.map(Family::of).map(|f| f.name()).unwrap_or("?");
         let st = stats.entry(fam.to_string()).or_default();
@@ -19489,6 +19529,7 @@ pub fn resolve(
             runs: e.runs.map(Runs::as_str),
         })
         .collect();
+    rss("edges typed");
     let links = crate::graph::links::Resolved {
         edges,
         paths: files.iter().map(|f| f.path.clone()).collect(),
@@ -19508,6 +19549,7 @@ pub fn resolve(
         reused,
         workers: used_workers,
         workers_wanted: wanted_workers,
+        stopped: false,
     }
 }
 

@@ -183,6 +183,15 @@ All notable changes to this project are documented here. The format is based on
   and roslyn (elasticsearch does not build in 15 GB); the results are
   `benchmarks/results-polyglot-set3.json`, what they found
   `docs/benchmark-polyglot.md`, "The third set".
+- **Measuring a build's memory a step at a time** (native engine). The
+  report gives the address space after each phase (`address_mb`, beside the
+  resident `memory_mb`) and how many files were read again (`reread`).
+  `GRAPHLORE_TRACE_STATS=1` adds the heap in use after each phase and each
+  part of the resolver's indexes, what the facts hold per kind and how often
+  each field is set, and the resolver's tables and edges.
+  `GRAPHLORE_STOP_AFTER=parse|reread|assemble|indexes` ends a build after that
+  step with its report and no graph, the facts cache written first, so a
+  repository too large to build is measured one step at a time.
 
 ## [0.11.0] - 2026-12-08
 

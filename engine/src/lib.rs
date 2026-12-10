@@ -25,6 +25,7 @@ pub mod generic;
 pub mod graph;
 pub mod http;
 pub mod lang;
+pub(crate) mod measure;
 pub mod parse;
 pub mod refs;
 pub mod report;
@@ -353,11 +354,16 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
     );
     let mut phase = Instant::now();
     let mut memory: BTreeMap<&'static str, [u64; 2]> = BTreeMap::new();
+    let mut address: BTreeMap<&'static str, [u64; 2]> = BTreeMap::new();
     let mut lap = |name: &'static str, phases: &mut Vec<(&'static str, u128)>| {
         phases.push((name, phase.elapsed().as_millis()));
         if let Some(m) = memory_mb() {
             memory.insert(name, m);
         }
+        if let Some(m) = measure::address_mb() {
+            address.insert(name, m);
+        }
+        measure::rss(name);
         phase = Instant::now();
     };
     let mut phases: Vec<(&'static str, u128)> = Vec::new();
@@ -401,8 +407,12 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
             .collect();
         eprintln!("parse steps (summed over threads): {}", steps.join(", "));
     }
-    let reread =
-        readers.install(|| reread_shadowed(&mut reads, &found.files, opts.parse_timeout, &crates));
+    // (`GRAPHLORE_STOP_AFTER=parse`: the facts as the first reading left them)
+    let reread = if measure::stops_at(measure::Stop::Parse) {
+        0
+    } else {
+        readers.install(|| reread_shadowed(&mut reads, &found.files, opts.parse_timeout, &crates))
+    };
     drop(readers);
     lap("reread", &mut phases);
     let mut report = BuildReport {
@@ -485,9 +495,28 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
         (&a.language, &a.path, a.line, &a.name).cmp(&(&b.language, &b.path, b.line, &b.name))
     });
     report.not_recovered = not_recovered;
+    measure::facts(&facts, "after reread");
+    report.reread = reread;
+    if let Some(step) = measure::stop_after().filter(|s| *s <= measure::Stop::Reread) {
+        if step == measure::Stop::Reread {
+            let content = facts_hashes(&facts, &known_hashes);
+            let path = cache_path.as_deref().filter(|_| opts.out.is_some());
+            report.incremental.cache_written =
+                path.is_some_and(|p| store_facts(p, cache_key, facts, stamps, shadows, content));
+        }
+        return Ok(stopped(report, step, phases, memory, address, started));
+    }
 
     let mut assembled = graph::assemble::assemble(&facts);
     lap("assemble", &mut phases);
+    measure::assembled(&assembled);
+    if measure::stops_at(measure::Stop::Assemble) {
+        let content = facts_hashes(&facts, &known_hashes);
+        let path = cache_path.as_deref().filter(|_| opts.out.is_some());
+        report.incremental.cache_written =
+            path.is_some_and(|p| store_facts(p, cache_key, facts, stamps, shadows, content));
+        return Ok(stopped(report, measure::Stop::Assemble, phases, memory, address, started));
+    }
     // the language version each file's project states, per language
     let declared = versions::read(&root, &found.manifests);
     let mut language_versions: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
@@ -533,11 +562,7 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
     lap("resolve_cache_load", &mut phases);
     // what other files read of each: its facts (`cache::facts_hash`; the
     // cache's, for a file it gave unchanged)
-    let content: Vec<u64> = facts
-        .par_iter()
-        .zip(&known_hashes)
-        .map(|(f, known)| known.unwrap_or_else(|| cache::facts_hash(f)))
-        .collect();
+    let content = facts_hashes(&facts, &known_hashes);
     lap("facts_hash", &mut phases);
     let resolve::Resolution {
         nodes: ext_nodes,
@@ -549,6 +574,7 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
         reused: resolve_reused,
         workers: resolve_workers,
         workers_wanted: resolve_workers_wanted,
+        stopped: resolve_stopped,
     } = resolve::resolve(
         &root,
         &facts,
@@ -565,6 +591,12 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
     );
     lap("resolve", &mut phases);
     phases.extend(resolve_phases);
+    if resolve_stopped {
+        let path = cache_path.as_deref().filter(|_| opts.out.is_some());
+        report.incremental.cache_written =
+            path.is_some_and(|p| store_facts(p, cache_key, facts, stamps, shadows, content));
+        return Ok(stopped(report, measure::Stop::Indexes, phases, memory, address, started));
+    }
     drop(previous_resolution);
     report.incremental.resolve_reused = resolve_reused;
     report.resolve_workers = resolve_workers;
@@ -593,20 +625,8 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
         && report.incremental.removed == 0
         && reread == 0;
     if let (Some(path), true, false) = (&cache_path, opts.out.is_some(), same_cache) {
-        let entries: Vec<cache::Entry> = facts
-            .into_iter()
-            .zip(stamps)
-            .zip(shadows)
-            .zip(content)
-            .map(|(((facts, stamp), shadowed), facts_hash)| cache::Entry {
-                stamp,
-                facts,
-                shadowed,
-                facts_hash,
-            })
-            .collect();
-        // a cache that cannot be written costs the next update its speed, nothing else
-        report.incremental.cache_written = cache::store(path, cache_key, entries).is_ok();
+        report.incremental.cache_written =
+            store_facts(path, cache_key, facts, stamps, shadows, content);
         lap("cache", &mut phases);
     } else {
         report.incremental.cache_kept = same_cache;
@@ -731,6 +751,7 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
     }
     report.phases_ms = phases.into_iter().collect();
     report.memory_mb = memory;
+    report.address_mb = address;
     report.elapsed_ms = started.elapsed().as_millis();
     let graph = if want_graph {
         top.insert("links".into(), Value::Array(links.into_values()));
@@ -739,6 +760,57 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
         Value::Null
     };
     Ok((graph, report))
+}
+
+/// Each file's facts hash (`cache::facts_hash`), the cache's where it had one.
+fn facts_hashes(facts: &[FileFacts], known: &[Option<u64>]) -> Vec<u64> {
+    facts
+        .par_iter()
+        .zip(known)
+        .map(|(f, known)| known.unwrap_or_else(|| cache::facts_hash(f)))
+        .collect()
+}
+
+/// The facts cache, written from the facts themselves; whether it was (a
+/// cache that cannot be written costs the next update its speed, nothing else).
+fn store_facts(
+    path: &std::path::Path,
+    key: cache::Key,
+    facts: Vec<FileFacts>,
+    stamps: Vec<cache::Stamp>,
+    shadows: Vec<Vec<String>>,
+    content: Vec<u64>,
+) -> bool {
+    let entries: Vec<cache::Entry> = facts
+        .into_iter()
+        .zip(stamps)
+        .zip(shadows)
+        .zip(content)
+        .map(|(((facts, stamp), shadowed), facts_hash)| cache::Entry {
+            stamp,
+            facts,
+            shadowed,
+            facts_hash,
+        })
+        .collect();
+    cache::store(path, key, entries).is_ok()
+}
+
+/// The report of a build `GRAPHLORE_STOP_AFTER` ended (a measurement).
+fn stopped(
+    mut report: BuildReport,
+    step: measure::Stop,
+    phases: Vec<(&'static str, u128)>,
+    memory: BTreeMap<&'static str, [u64; 2]>,
+    address: BTreeMap<&'static str, [u64; 2]>,
+    started: Instant,
+) -> (Value, BuildReport) {
+    report.stopped_after = Some(step.name());
+    report.phases_ms = phases.into_iter().collect();
+    report.memory_mb = memory;
+    report.address_mb = address;
+    report.elapsed_ms = started.elapsed().as_millis();
+    (Value::Null, report)
 }
 
 /// The process's resident memory and its peak so far, in MB: `VmRSS` and
