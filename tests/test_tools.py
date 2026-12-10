@@ -1715,6 +1715,7 @@ def test_span_cache_is_bounded(tmp_path, monkeypatch):
     # the per-file span cache must not grow without bound (long-lived HTTP + churn)
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     monkeypatch.setattr(spans, "_SPAN_CACHE_MAX", 8)
+    monkeypatch.setattr(spans.graph_mod, "_LOADED_FILES", 0)
     server._SPAN_CACHE.clear()
     for i in range(20):
         f = tmp_path / f"mod_{i}.py"
@@ -1722,6 +1723,28 @@ def test_span_cache_is_bounded(tmp_path, monkeypatch):
         server._spans_for_file(f"mod_{i}.py")
     assert len(server._SPAN_CACHE) <= 8
 
+
+
+def test_per_file_caches_hold_every_file_of_a_large_graph(tmp_path, monkeypatch):
+    """A repository larger than the fixed bound keeps its files cached: the
+    bound is twice the loaded graph's files, so the next tool that reads them
+    all parses none again."""
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setattr(spans, "_SPAN_CACHE_MAX", 8)
+    monkeypatch.setattr(spans.graph_mod, "_LOADED_FILES", 0)
+    out = tmp_path / "graphlore-out"
+    out.mkdir()
+    nodes = [{"id": f"mod_{i}", "label": f"mod_{i}.py", "source_file": f"mod_{i}.py"}
+             for i in range(20)]
+    (out / "graph.json").write_text(json.dumps({"nodes": nodes, "links": []}), encoding="utf-8")
+    server._GRAPH_CACHE.clear()
+    assert not isinstance(server._load_graph(), str)
+    assert spans.graph_mod._LOADED_FILES == 20
+    server._SPAN_CACHE.clear()
+    for i in range(20):
+        (tmp_path / f"mod_{i}.py").write_text(f"def fn_{i}():\n    return {i}\n", encoding="utf-8")
+        server._spans_for_file(f"mod_{i}.py")
+    assert len(server._SPAN_CACHE) == 20                 # none evicted under a bound of 40
 
 def test_bfs_subgraph_helper():
     adj = {"A": [("B", "calls")], "B": [("A", "calls"), ("C", "calls")], "C": [("B", "calls")]}

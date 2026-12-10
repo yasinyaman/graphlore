@@ -56,6 +56,17 @@ All notable changes to this project are documented here. The format is based on
   now added left to right on both sides: Python 3.12's `sum` compensates, and
   could stop the walk a round apart from 3.11's.
 
+- **The per-file caches hold every file of a large repository.** The
+  spans, package APIs, routes and function bodies of each file were kept for
+  4,096 files, first in first out: on vscode's 16,505 a tool that reads them
+  all evicted the first before reaching the last, so every tool, and every
+  call of one, parsed the repository again. The bound is now twice the files
+  of the graph loaded last, or 4,096 if that is more. On vscode,
+  `graphlore_package_apis` called a second time takes 10 s (108 s),
+  `graphlore_duplication_scan` 126 s (409 s), `graphlore_unreferenced` 95 s
+  (175 s), and `graphlore_same_names` after it 33 s (68 s). The process holds
+  no more for it: 4.18 GB after three of those tools with either bound.
+
 ### Added
 - **A third set of audit repositories: five large codebases**
   (`benchmarks/polyglot.py --set 3`). One large, popular codebase for each of
@@ -63,7 +74,10 @@ All notable changes to this project are documented here. The format is based on
   application: pandas (Python), webpack (JavaScript), vscode (TypeScript),
   elasticsearch (Java) and roslyn (C#), pinned to a commit. A build and a run
   take hours, so a run without `--set` stays the 45 repositories; `--only`
-  names one of them as well.
+  names one of them as well. Every tool answers on pandas, webpack, vscode
+  and roslyn (elasticsearch does not build in 15 GB); the results are
+  `benchmarks/results-polyglot-set3.json`, what they found
+  `docs/benchmark-polyglot.md`, "The third set".
 
 ## [0.11.0] - 2026-12-08
 

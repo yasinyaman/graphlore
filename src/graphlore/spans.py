@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from . import config, engine
+from . import graph as graph_mod
 from .graph import _is_test_path, _node_file, _node_line
 
 # Per-file span index, keyed by absolute path -> (mtime, spans). A span is
@@ -26,7 +27,10 @@ from .graph import _is_test_path, _node_file, _node_line
 _SPAN_CACHE: dict[str, tuple[float, list[tuple[int, int, int, str]]]] = {}
 # Bound _SPAN_CACHE: under a long-lived HTTP transport with file churn (branch
 # switches, generated files, multiple projects) it would otherwise grow for the
-# life of the process, retaining entries for deleted/renamed files.
+# life of the process, retaining entries for deleted/renamed files. The bound
+# of every per-file cache is this or twice the files of the graph loaded last,
+# whichever is larger: under a fixed 4,096 a repository of 17,000 files was
+# parsed again by every tool that reads them all (each result is small).
 _SPAN_CACHE_MAX = 4096
 
 
@@ -62,6 +66,7 @@ def _cached_file_analysis(
     else read bytes and call ``compute(src, rel)`` — caching the result (or
     ``empty()`` on a read failure) with bounded-FIFO eviction so a long-lived
     process with file churn doesn't retain entries for deleted files forever.
+    The bound grows to twice the loaded graph's files (`graph._LOADED_FILES`).
     """
     full = _resolve_in_project(file_path)
     if full is None:
@@ -81,7 +86,8 @@ def _cached_file_analysis(
     else:
         result = compute(src, _norm_relpath(file_path))
     # Resolved at call time (not a frozen default) so tests can shrink the bound.
-    limit = _SPAN_CACHE_MAX if cache_max is None else cache_max
+    limit = max(_SPAN_CACHE_MAX if cache_max is None else cache_max,
+                2 * graph_mod._LOADED_FILES)
     if key not in cache and len(cache) >= limit:
         try:
             cache.pop(next(iter(cache)), None)  # FIFO: drop the oldest entry

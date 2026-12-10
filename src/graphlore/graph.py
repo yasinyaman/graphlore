@@ -33,6 +33,10 @@ _GRAPH_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 # like the other id-keyed caches.
 _GRAPH_META: dict[int, tuple[list, dict[str, Any]]] = {}
 _GRAPH_META_MAX = 8
+# How many source files the graph loaded last names: the per-file caches
+# (spans.py's `_cached_file_analysis`) hold twice that, so that a tool reading
+# every file of a large repository finds them still cached for the next tool.
+_LOADED_FILES = 0
 
 
 def _load_graph() -> dict[str, Any] | str:
@@ -61,6 +65,7 @@ def _load_graph() -> dict[str, Any] | str:
             return f"ERROR: graph.json must be a JSON object, not {type(data).__name__}"
         _GRAPH_CACHE[key] = (mtime, data)
         _remember_meta(data)
+        _count_files(data)
         return data
     except json.JSONDecodeError as e:
         return f"ERROR: failed to parse graph.json: {e}"
@@ -68,6 +73,13 @@ def _load_graph() -> dict[str, Any] | str:
         # stat/read can fail mid-rebuild (file swapped between exists() and stat)
         # or on undecodable bytes; both are "graph unavailable", not a crash.
         return f"ERROR: failed to read graph.json: {e}"
+
+
+def _count_files(data: dict[str, Any]) -> None:
+    global _LOADED_FILES
+    nodes = data.get("nodes") or data.get("vertices")
+    if isinstance(nodes, list):
+        _LOADED_FILES = len({f for n in nodes if isinstance(n, dict) and (f := _node_file(n))})
 
 
 def _remember_meta(data: dict[str, Any]) -> None:
