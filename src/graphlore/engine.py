@@ -354,6 +354,12 @@ def render_report(report: dict[str, Any], verbose: bool = False, update: bool = 
                 order.index(kv[0]) if kv[0] in order else len(order), kv[0]))
             lines.append("  memory after each phase (resident / peak MB): "
                          + ", ".join(f"{k} {r} / {p}" for k, (r, p) in by_phase))
+    wanted, workers = report.get("resolve_workers_wanted"), report.get("resolve_workers")
+    if isinstance(wanted, int) and isinstance(workers, int):
+        lines.append(f"  resolved with {_plural(workers, 'worker')} of {wanted}: the memory left "
+                     "held no more (GRAPHLORE_RESOLVE_THREADS sets the number)")
+    elif verbose and isinstance(workers, int) and workers:
+        lines.append(f"  resolved with {_plural(workers, 'worker')}")
     if verbose and report.get("id_collisions"):
         lines.append(f"  {report['id_collisions']} node id(s) suffixed _2, _3… to stay unique")
     has = isinstance(communities, dict) and bool(communities.get("count"))

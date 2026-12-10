@@ -77,6 +77,11 @@ pub struct BuildReport {
     /// in MB (Linux only: read from /proc/self/status; empty elsewhere).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub memory_mb: BTreeMap<&'static str, [u64; 2]>,
+    /// How many workers resolved the files' references, and how many the
+    /// cores and files allowed when the memory left took that down.
+    pub resolve_workers: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resolve_workers_wanted: Option<usize>,
     pub max_file_bytes: u64,
     pub elapsed_ms: u128,
 }

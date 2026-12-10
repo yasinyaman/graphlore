@@ -96,6 +96,16 @@ All notable changes to this project are documented here. The format is based on
   (native engine). Each worker built the project's indexes again, and the
   set built before them sat idle: the calling thread is now a worker too,
   with that set (0.6 GB on vscode).
+- **The resolve workers are no more than the memory left holds** (native
+  engine). Their number was the cores, one per thousand files to resolve;
+  each builds a set of indexes, and a large repository on a machine of many
+  cores and little memory was killed. The engine now measures what its own
+  set took and reads what the process can still take (`MemAvailable`, or a
+  control group's limit, v2 or v1), keeps room for the rest of resolution and
+  starts no more workers than fit, never fewer than one. The reply says when
+  memory took the number down (`resolve_workers`, `resolve_workers_wanted`);
+  `GRAPHLORE_RESOLVE_THREADS` still sets it outright. Linux only; elsewhere
+  nothing changes.
 - **`graphlore_validate` lists the vendored files up to `vendored_limit`**
   (50), with their count (`vendored_file_count`) and the directories holding
   them (`vendored_dirs`); `truncated` and a `hint` say when the list was cut.

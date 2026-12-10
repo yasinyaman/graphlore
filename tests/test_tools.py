@@ -1109,6 +1109,13 @@ def test_engine_render_report_lists_what_was_left_out():
     assert ("memory after each phase (resident / peak MB): walk 20 / 20, parse 600 / 610, "
             "resolve 900 / 1400") in server.engine.render_report(mem, verbose=True)
     assert "peak memory" not in server.engine.render_report(dict(_NATIVE_REPORT, memory_mb={}))
+    # the resolve workers memory took down, always; their number in detail
+    cut = dict(_NATIVE_REPORT, resolve_workers=2, resolve_workers_wanted=8)
+    assert ("resolved with 2 workers of 8: the memory left held no more"
+            in server.engine.render_report(cut))
+    full = dict(_NATIVE_REPORT, resolve_workers=4)
+    assert "resolved with" not in server.engine.render_report(full)
+    assert "resolved with 4 workers" in server.engine.render_report(full, verbose=True)
     many = dict(_NATIVE_REPORT, languages={
         f"l{i}": {"files": i, "definitions": 1, "parse_errors": 0} for i in range(1, 11)})
     assert "+2 more" in server.engine.render_report(many)

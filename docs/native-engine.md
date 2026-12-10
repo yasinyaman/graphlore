@@ -746,8 +746,12 @@ the files are shared out among workers, each with a project of its own,
 taking the largest first; the results go back to their files' places and are
 put together in file order, so the graph is the same byte for byte with any
 number of workers. A worker builds the indexes again before it starts (on
-kubernetes 3 s and 0.7 GB each), so there is one per thousand files to
-resolve: an update that resolves a few hundred files has one
+kubernetes 3 s and 0.7 GB each; the calling thread is a worker with the set
+built before them), so there is one per thousand files to resolve, and no
+more than the memory left holds: the engine measures its own set, reads what
+the process can still take (`MemAvailable`, or a control group's limit) and
+keeps room for the rest of resolution; the reply says when that took the
+number down. An update that resolves a few hundred files has one
 (`GRAPHLORE_RESOLVE_THREADS` sets the number, `GRAPHLORE_RESOLVE_TIMES=1`
 prints each worker's time and every file over half a second).
 A build's reply gives its peak memory (Linux), and with `verbose=True` the

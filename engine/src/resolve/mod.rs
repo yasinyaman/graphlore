@@ -18727,16 +18727,40 @@ type UsedNotes = HashMap<(usize, usize), HashSet<usize>>;
 /// counts reads per site (it reads one project's counters), else
 /// `GRAPHLORE_RESOLVE_THREADS`, else rayon's number of threads and no more
 /// than one per `FILES_PER_WORKER` files to resolve (a worker builds the
-/// indexes again first).
-fn resolve_workers(measuring: bool, to_resolve: usize) -> usize {
+/// indexes again first), and no more than the memory left holds
+/// (`workers_for_memory`; `memory`: what one set of indexes took, and what
+/// the process can still take, in MB). With them, how many the cores and
+/// files allowed when memory took that down.
+fn resolve_workers(
+    measuring: bool,
+    to_resolve: usize,
+    memory: Option<(u64, u64)>,
+) -> (usize, Option<usize>) {
     if measuring {
-        return 1;
+        return (1, None);
     }
     // (asked for by number: that many, whatever the files, for a check)
     if let Some(n) = std::env::var("GRAPHLORE_RESOLVE_THREADS").ok().and_then(|v| v.parse().ok()) {
-        return std::cmp::max(n, 1);
+        return (std::cmp::max(n, 1), None);
     }
-    rayon::current_num_threads().min(to_resolve / FILES_PER_WORKER).max(1)
+    let wanted = rayon::current_num_threads().min(to_resolve / FILES_PER_WORKER).max(1);
+    let Some((set_mb, available_mb)) = memory else { return (wanted, None) };
+    let workers = workers_for_memory(wanted, set_mb, available_mb);
+    (workers, (workers < wanted).then_some(wanted))
+}
+
+/// What resolution holds beside the workers' indexes, in sets of indexes:
+/// each file's edges, the cache, the passes after the main loop (on vscode
+/// 2.7 GB past its 0.6 GB set, with one worker).
+const RESERVE_SETS: u64 = 5;
+
+/// The workers that fit: the calling thread's is the set already built, each
+/// other worker builds one of `set_mb`, and `RESERVE_SETS` of it are kept for
+/// the rest of resolution. Never fewer than one, never more than `wanted`.
+fn workers_for_memory(wanted: usize, set_mb: u64, available_mb: u64) -> usize {
+    let set_mb = set_mb.max(1);
+    let room = available_mb.saturating_sub(set_mb * RESERVE_SETS) / set_mb;
+    wanted.min(usize::try_from(room).unwrap_or(usize::MAX).saturating_add(1)).max(1)
 }
 
 const FILES_PER_WORKER: usize = 1000;
@@ -18757,6 +18781,10 @@ pub struct Resolution {
     /// from the last one.
     pub cache_written: Option<bool>,
     pub reused: usize,
+    /// How many workers resolved, and how many the cores and files allowed
+    /// when the memory left took that down (`resolve_workers`).
+    pub workers: usize,
+    pub workers_wanted: Option<usize>,
 }
 
 /// Every edge the files' facts prove, plus the external nodes they point at.
@@ -18774,6 +18802,7 @@ pub fn resolve(
     let mut timings: Vec<(&'static str, u128)> = Vec::new();
     let mut edges: Vec<EdgeOut> = Vec::new();
     let mut cache_written: Option<bool> = None;
+    let (used_workers, wanted_workers);
     let mut reused = 0;
     // calls left without an edge whose name is one definition of the project
     let mut left: Vec<Value> = Vec::new();
@@ -18784,8 +18813,14 @@ pub fn resolve(
     {
         rss("before the indexes");
         let worker_manifests = manifests.clone();
+        let before = crate::memory_mb();
         let p = Project::new(root, files, asm, manifests, repos);
         rss("indexes");
+        // what a set of indexes takes, and what is left for more of them
+        let set_memory = match (before, crate::memory_mb(), crate::available_mb()) {
+            (Some([was, _]), Some([now, _]), Some(left)) => Some((now.saturating_sub(was), left)),
+            _ => None,
+        };
         // what can be taken from the last build: a file whose reads are all
         // as they were (`reuse.rs`); never when the calls left unresolved
         // are asked for, which the cache does not keep
@@ -18838,7 +18873,9 @@ pub fn resolve(
         // (a worker builds the indexes again: worth it for many files only)
         let to_resolve =
             (0..files.len()).filter(|&f| p.family[f].is_some() && (verify || !reuse_ok[f])).count();
-        let workers = resolve_workers(stats_on || watch.is_some(), to_resolve);
+        let (workers, workers_wanted) =
+            resolve_workers(stats_on || watch.is_some(), to_resolve, set_memory);
+        (used_workers, wanted_workers) = (workers, workers_wanted);
         let timing = std::env::var("GRAPHLORE_RESOLVE_TIMES").is_ok_and(|v| v == "1");
         let runs: Vec<(usize, FileRun)> = if workers <= 1 {
             order
@@ -18905,7 +18942,10 @@ pub fn resolve(
                         })
                     })
                     .collect();
-                handles.into_iter().map(|h| h.join().expect("a resolution worker")).collect()
+                // (what it notes is in the main project already)
+                let mut done = vec![(work(&p), UsedNotes::default())];
+                done.extend(handles.into_iter().map(|h| h.join().expect("a resolution worker")));
+                done
             });
             let mut all = Vec::new();
             let mut used = p.used.borrow_mut();
@@ -19458,7 +19498,17 @@ pub fn resolve(
     for i in (1..timings.len()).rev() {
         timings[i].1 -= timings[i - 1].1;
     }
-    Resolution { nodes, links, stats, unresolved: left, phases: timings, cache_written, reused }
+    Resolution {
+        nodes,
+        links,
+        stats,
+        unresolved: left,
+        phases: timings,
+        cache_written,
+        reused,
+        workers: used_workers,
+        workers_wanted: wanted_workers,
+    }
 }
 
 /// ORM methods that read rows of a model's table, and that write them.
@@ -19989,5 +20039,21 @@ mod tests {
         assert_eq!(codec.serialize(&back.files).unwrap(), codec.serialize(&owned.files).unwrap());
         assert_eq!((back.key, &back.prints, &back.decl), (5, &prints, &decl));
         assert_eq!(back.keys, keys);
+    }
+
+    /// The workers that fit in the memory left: the calling thread's set is
+    /// built, each other worker's is one more, and the reserve is kept.
+    #[test]
+    fn the_workers_are_as_many_as_the_memory_left_holds() {
+        // room for the reserve (5 sets of 600) and 3 more sets: 4 workers
+        assert_eq!(workers_for_memory(8, 600, 600 * (RESERVE_SETS + 3)), 4);
+        // no fewer than one, whatever is left
+        assert_eq!(workers_for_memory(8, 600, 0), 1);
+        assert_eq!(workers_for_memory(8, 600, 600 * RESERVE_SETS - 1), 1);
+        // no more than the cores and files allow
+        assert_eq!(workers_for_memory(4, 600, 1 << 40), 4);
+        // a set measured as nothing is not a division by zero
+        assert_eq!(workers_for_memory(4, 0, 1000), 4);
+        assert_eq!(workers_for_memory(1, 600, 1 << 40), 1);
     }
 }

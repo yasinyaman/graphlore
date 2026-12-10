@@ -547,6 +547,8 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
         phases: resolve_phases,
         cache_written: resolve_cache_written,
         reused: resolve_reused,
+        workers: resolve_workers,
+        workers_wanted: resolve_workers_wanted,
     } = resolve::resolve(
         &root,
         &facts,
@@ -565,6 +567,8 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
     phases.extend(resolve_phases);
     drop(previous_resolution);
     report.incremental.resolve_reused = resolve_reused;
+    report.resolve_workers = resolve_workers;
+    report.resolve_workers_wanted = resolve_workers_wanted;
     // (the resolver writes its cache itself, from its results as they are)
     report.incremental.resolve_cache_written = resolve_cache_written == Some(true);
     // (every file's resolution reused: the cache on disk is this build's)
@@ -739,7 +743,7 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
 
 /// The process's resident memory and its peak so far, in MB: `VmRSS` and
 /// `VmHWM` of /proc/self/status (Linux; None elsewhere).
-fn memory_mb() -> Option<[u64; 2]> {
+pub(crate) fn memory_mb() -> Option<[u64; 2]> {
     let status = std::fs::read_to_string("/proc/self/status").ok()?;
     let field = |name: &str| {
         status.lines().find_map(|l| {
@@ -749,6 +753,49 @@ fn memory_mb() -> Option<[u64; 2]> {
         })
     };
     Some([field("VmRSS:")?, field("VmHWM:")?])
+}
+
+/// The memory the process can still take, in MB: the system's
+/// `MemAvailable`, or less when its control group's limit leaves less
+/// (cgroup v2 `memory.max` less `memory.current`, v1 `limit_in_bytes` less
+/// `usage_in_bytes`). Linux only; None elsewhere.
+pub(crate) fn available_mb() -> Option<u64> {
+    let meminfo = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let system: u64 = meminfo.lines().find_map(|l| {
+        l.strip_prefix("MemAvailable:")?.trim().trim_end_matches("kB").trim().parse().ok()
+    })?;
+    let read = |p: &std::path::Path| -> Option<u64> {
+        std::fs::read_to_string(p).ok()?.trim().parse().ok()
+    };
+    // (the group this process is in, then the root of the mount)
+    let own = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
+    let mut room: Option<u64> = None;
+    for line in own.lines() {
+        let mut parts = line.splitn(3, ':');
+        let (Some(_), Some(controllers), Some(path)) = (parts.next(), parts.next(), parts.next())
+        else {
+            continue;
+        };
+        let path = path.trim_start_matches('/');
+        let (dir, limit, usage) = if controllers.is_empty() {
+            ("/sys/fs/cgroup", "memory.max", "memory.current")
+        } else if controllers.split(',').any(|c| c == "memory") {
+            ("/sys/fs/cgroup/memory", "memory.limit_in_bytes", "memory.usage_in_bytes")
+        } else {
+            continue;
+        };
+        for base in [std::path::Path::new(dir).join(path), std::path::PathBuf::from(dir)] {
+            // ("max", or v1's near 2^63: no limit)
+            if let (Some(l), Some(u)) = (read(&base.join(limit)), read(&base.join(usage))) {
+                if l < 1 << 60 {
+                    let free = l.saturating_sub(u) / (1 << 20);
+                    room = Some(room.map_or(free, |r| r.min(free)));
+                }
+                break;
+            }
+        }
+    }
+    Some(room.map_or(system / 1024, |r| r.min(system / 1024)))
 }
 
 /// The output directory a build writes into by default, beside the sources.
