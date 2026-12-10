@@ -79,6 +79,11 @@ All notable changes to this project are documented here. The format is based on
   same (the 47 audit graphs byte for byte).
 
 ### Changed
+- **The resolver's table of local names borrows them** (native engine). It
+  kept two copies of every local's name and an entry per name for the
+  shadowed ones, most of them emptied again; it now keeps, per definition,
+  its locals sorted by name, borrowed from the facts, and a shadow list only
+  for a name bound twice. A lookup no longer makes a string either.
 - **A file's facts are kept at their size** (native engine). A vector of
   facts grows by doubling and was never cut back: 1.3 to 2.7 GB of a large
   build was room no fact used. Each file's facts are cut to their contents on

@@ -1825,10 +1825,10 @@ pub struct Project<'a> {
     ext_index: RefCell<HashMap<(&'static str, String), usize>>,
     bases_memo: KeptMemo<DefRef, Vec<DefRef>>,
     /// `(file, definition, name)` -> typed local / parameter.
-    locals: FileKeyed<(usize, usize, String), usize>,
+    locals: FileKeyed<(usize, usize), Vec<(&'a str, usize)>>,
     /// The locals of one name in one definition, in the order they are
     /// declared, where there are several (Rust `let r = a(); let r = b();`).
-    shadows: FileKeyed<(usize, usize, String), Vec<usize>>,
+    shadows: FileKeyed<(usize, usize), Shadows<'a>>,
     /// type -> field name -> the field's local (its declared or assigned type).
     fields: Named<DefRef, HashMap<String, (usize, usize)>>,
     depth: RefCell<usize>,
@@ -2665,10 +2665,13 @@ impl<'a> Project<'a> {
     }
 
     fn index_locals(&mut self) {
-        let mut locals = HashMap::new();
-        let mut shadows: HashMap<(usize, usize, String), Vec<usize>> = HashMap::new();
+        // per definition, its locals' names (borrowed from the facts: none
+        // copied) sorted, each with the local the index names; a list of
+        // shadows only for a name declared more than once
+        let files: &'a [FileFacts] = self.files.raw();
+        let mut by_def: HashMap<(usize, usize), Vec<(&'a str, usize)>> = HashMap::new();
         let mut fields: HashMap<DefRef, HashMap<String, (usize, usize)>> = HashMap::new();
-        for (fi, f) in self.files.iter().enumerate() {
+        for (fi, f) in files.iter().enumerate() {
             for (li, l) in f.locals.iter().enumerate() {
                 let Some(d) = l.from_def else { continue };
                 if l.field {
@@ -2676,17 +2679,33 @@ impl<'a> Project<'a> {
                         fields.entry(c).or_default().entry(l.name.clone()).or_insert((fi, li));
                     }
                 } else {
-                    // (of several, the first is the one the index names)
-                    locals.entry((fi, d, l.name.clone())).or_insert(li);
-                    shadows.entry((fi, d, l.name.clone())).or_default().push(li);
+                    by_def.entry((fi, d)).or_default().push((l.name.as_str(), li));
                 }
             }
         }
-        shadows.retain(|_, v| v.len() > 1);
-        for (key, v) in shadows.iter_mut() {
-            v.sort_by_key(|&li| (self.local_at(key.0, li).byte, li));
-            // (the one the index names is the first declared)
-            locals.insert(key.clone(), v[0]);
+        let mut locals: HashMap<(usize, usize), Vec<(&'a str, usize)>> = HashMap::new();
+        let mut shadows: HashMap<(usize, usize), Shadows<'a>> = HashMap::new();
+        for (key, mut all) in by_def {
+            // (by name, each name's locals in the order they were read)
+            all.sort_by(|a, b| a.0.cmp(b.0).then(a.1.cmp(&b.1)));
+            let mut names: Vec<(&'a str, usize)> = Vec::new();
+            let mut twice: Shadows<'a> = Vec::new();
+            for group in all.chunk_by(|a, b| a.0 == b.0) {
+                let name = group[0].0;
+                if group.len() == 1 {
+                    names.push((name, group[0].1));
+                    continue;
+                }
+                let mut v: Vec<usize> = group.iter().map(|&(_, li)| li).collect();
+                v.sort_by_key(|&li| (self.local_at(key.0, li).byte, li));
+                // (the one the index names is the first declared)
+                names.push((name, v[0]));
+                twice.push((name, v));
+            }
+            if !twice.is_empty() {
+                shadows.insert(key, twice);
+            }
+            locals.insert(key, names);
         }
         *self.shadows.raw_mut() = shadows;
         *self.locals.raw_mut() = locals;
@@ -3760,7 +3779,7 @@ impl<'a> Project<'a> {
         let mut local = None;
         let mut cur = d;
         while let Some(x) = cur {
-            if let Some(&li) = self.local_index(&(f, x, recv.clone())) {
+            if let Some(&li) = self.local_index(&(f, x, &recv[..])) {
                 local = Some(li);
                 break;
             }
@@ -5065,7 +5084,7 @@ impl<'a> Project<'a> {
         let defs = &self.files.decl(f).defs();
         let mut cur = d;
         while let Some(x) = cur {
-            if let Some(&li) = self.local_index(&(f, x, name.to_string())) {
+            if let Some(&li) = self.local_index(&(f, x, name)) {
                 let mut li = self.local_in_force(f, x, name, li);
                 // a redeclaration's own value names the declaration before
                 // it (`let agent = agent.clone();`)
@@ -5176,11 +5195,10 @@ impl<'a> Project<'a> {
         let defs = self.files.decl(f).defs();
         let mut cur = d;
         while let Some(x) = cur {
-            if let Some(&li) = self.local_index(&(f, x, name.clone())) {
+            if let Some(&li) = self.local_index(&(f, x, &name[..])) {
                 let li = self.local_in_force(f, x, name, li);
-                let first = self
-                    .shadow_list(&(f, x, name.clone()))
-                    .is_none_or(|all| all.first() == Some(&li));
+                let first =
+                    self.shadow_list(&(f, x, &name[..])).is_none_or(|all| all.first() == Some(&li));
                 let Some(p) = defs[x].plist.iter().find(|p| p.name == *name) else {
                     return Vec::new();
                 };
@@ -5208,7 +5226,7 @@ impl<'a> Project<'a> {
 
     /// The declaration of the name before local `li` in the definition.
     fn declared_before(&self, f: usize, x: usize, name: &str, li: usize) -> Option<usize> {
-        let all = self.shadow_list(&(f, x, name.to_string()))?;
+        let all = self.shadow_list(&(f, x, name))?;
         let at = all.iter().position(|&i| i == li)?;
         at.checked_sub(1).map(|i| all[i])
     }
@@ -5275,7 +5293,7 @@ impl<'a> Project<'a> {
         if self.shadows.is_empty() {
             return li;
         }
-        let Some(all) = self.shadow_list(&(f, x, name.to_string())) else { return li };
+        let Some(all) = self.shadow_list(&(f, x, name)) else { return li };
         let Some((_, at)) = (*self.site.borrow()).filter(|(sf, _)| *sf == f) else {
             return li;
         };
@@ -5317,7 +5335,7 @@ impl<'a> Project<'a> {
         let defs = &self.files.decl(f).defs();
         let mut cur = d;
         while let Some(x) = cur {
-            if let Some(&li) = self.local_index(&(f, x, name.to_string())) {
+            if let Some(&li) = self.local_index(&(f, x, name)) {
                 return self.first_declared(f, x, name, li) > byte;
             }
             cur = defs[x].parent;
@@ -5326,7 +5344,7 @@ impl<'a> Project<'a> {
     }
 
     fn first_declared(&self, f: usize, x: usize, name: &str, li: usize) -> usize {
-        match self.shadow_list(&(f, x, name.to_string())) {
+        match self.shadow_list(&(f, x, name)) {
             Some(all) => self.local_at(f, all[0]).byte,
             None => self.local_at(f, li).byte,
         }
@@ -5348,7 +5366,7 @@ impl<'a> Project<'a> {
         let defs = &self.files.decl(f).defs();
         let mut cur = Some(x);
         while let Some(y) = cur {
-            if let Some(&other) = self.local_index(&(f, y, head.clone())) {
+            if let Some(&other) = self.local_index(&(f, y, &head[..])) {
                 return other != li && self.local_at(f, other).declared;
             }
             cur = defs[y].parent;
@@ -5632,7 +5650,7 @@ impl<'a> Project<'a> {
             let defs = &self.files.decl(f).defs();
             let mut cur = d;
             while let Some(x) = cur {
-                if let Some(&li) = self.local_index(&(f, x, name.clone())) {
+                if let Some(&li) = self.local_index(&(f, x, &name[..])) {
                     let l = &self.local_at(f, li);
                     // a parameter's is on the definition's parameter list
                     let param = defs[x].plist.iter().find(|p| p.name == *name);
@@ -6430,7 +6448,7 @@ impl<'a> Project<'a> {
         let defs = &self.files.decl(f).defs();
         let mut cur = d;
         while let Some(x) = cur {
-            if let Some(&li) = self.local_index(&(f, x, name.to_string())) {
+            if let Some(&li) = self.local_index(&(f, x, name)) {
                 return self.local_at(f, li).path.is_empty();
             }
             cur = defs[x].parent;
@@ -7122,7 +7140,7 @@ impl<'a> Project<'a> {
         let defs = &self.files.decl(f).defs();
         let mut cur = d;
         while let Some(x) = cur {
-            if let Some(&li) = self.local_index(&(f, x, name.to_string())) {
+            if let Some(&li) = self.local_index(&(f, x, name)) {
                 return Some(&self.local_at(f, li).path);
             }
             cur = defs[x].parent;
@@ -7135,7 +7153,7 @@ impl<'a> Project<'a> {
         let defs = &self.files.decl(f).defs();
         let mut cur = d;
         while let Some(x) = cur {
-            if let Some(&li) = self.local_index(&(f, x, name.to_string())) {
+            if let Some(&li) = self.local_index(&(f, x, name)) {
                 let li = self.local_in_force(f, x, name, li);
                 return Some(self.local_at(f, li).path.clone());
             }
@@ -7150,7 +7168,7 @@ impl<'a> Project<'a> {
         let defs = &self.files.decl(f).defs();
         let mut cur = d;
         while let Some(x) = cur {
-            if let Some(&li) = self.local_index(&(f, x, name.to_string())) {
+            if let Some(&li) = self.local_index(&(f, x, name)) {
                 return self.local_at(f, li).written_head.as_deref();
             }
             cur = defs[x].parent;
@@ -7188,7 +7206,7 @@ impl<'a> Project<'a> {
                         let (b, s) = written.split_once('|')?;
                         return Some((b.to_string(), s.to_string(), false));
                     }
-                    if let Some(&li) = self.local_index(&(f, x, p[0].clone())) {
+                    if let Some(&li) = self.local_index(&(f, x, &p[0][..])) {
                         let written = self.local_at(f, li).cpp_type.clone()?;
                         let (b, s) = written.split_once('|')?;
                         return Some((b.to_string(), s.to_string(), false));
@@ -7253,7 +7271,7 @@ impl<'a> Project<'a> {
         let defs = &self.files.decl(f).defs();
         let mut cur = d;
         while let Some(x) = cur {
-            if let Some(&li) = self.local_index(&(f, x, name.to_string())) {
+            if let Some(&li) = self.local_index(&(f, x, name)) {
                 let l = &self.local_at(f, li);
                 let head = l.path.first().map(String::as_str).unwrap_or("");
                 if head.is_empty() || matches!(head, "self" | "super" | "()") {
@@ -7273,7 +7291,7 @@ impl<'a> Project<'a> {
         let defs = &self.files.decl(f).defs();
         let mut cur = d;
         while let Some(x) = cur {
-            if let Some(&li) = self.local_index(&(f, x, name.to_string())) {
+            if let Some(&li) = self.local_index(&(f, x, name)) {
                 let l = &self.local_at(f, li);
                 // (PHP `new \\ReflectionProperty(…)`: the global namespace's
                 // `\\` is no part of the name)
@@ -7308,7 +7326,7 @@ impl<'a> Project<'a> {
             let mut cur = d;
             let mut local = None;
             while let Some(x) = cur {
-                if let Some(&li) = self.local_index(&(f, x, name.clone())) {
+                if let Some(&li) = self.local_index(&(f, x, &name[..])) {
                     local = Some(self.local_in_force(f, x, name, li));
                     break;
                 }
@@ -7389,7 +7407,7 @@ impl<'a> Project<'a> {
         let defs = &self.files.decl(f).defs();
         let mut cur = d;
         while let Some(x) = cur {
-            if let Some(&li) = self.local_index(&(f, x, name.to_string())) {
+            if let Some(&li) = self.local_index(&(f, x, name)) {
                 let l = &self.local_at(f, li);
                 // (a use written before the local is declared is no use of
                 // it: `stream(…)` above `val stream = response.body()`)
@@ -7585,7 +7603,7 @@ impl<'a> Project<'a> {
                         .collect::<String>();
                     return (!written.is_empty()).then_some(written);
                 }
-                if let Some(&li) = self.local_index(&(f, x, name.clone())) {
+                if let Some(&li) = self.local_index(&(f, x, &name[..])) {
                     let l = self.local_at(f, self.local_in_force(f, x, name, li));
                     if l.declared && !l.targs.is_empty() {
                         let base = l.path.last()?;
@@ -7652,7 +7670,7 @@ impl<'a> Project<'a> {
         let mut cur = d;
         let mut elem = None;
         while let Some(x) = cur {
-            if let Some(&li) = self.local_index(&(f, x, name.clone())) {
+            if let Some(&li) = self.local_index(&(f, x, &name[..])) {
                 let li = self.local_in_force(f, x, name, li);
                 elem = self.local_at(f, li).elem.clone();
                 break;
@@ -7692,7 +7710,7 @@ impl<'a> Project<'a> {
         let defs = &self.files.decl(f).defs();
         let mut cur = d;
         while let Some(x) = cur {
-            if let Some(&li) = self.local_index(&(f, x, name.clone())) {
+            if let Some(&li) = self.local_index(&(f, x, &name[..])) {
                 let l = &self.local_at(f, li);
                 // the whole value, or a part of its chain (`tls::Config::builder()`
                 // in `let tls = tls::Config::builder().build()`)
@@ -7758,7 +7776,7 @@ impl<'a> Project<'a> {
         let defs = &self.files.decl(f).defs();
         let mut cur = d;
         while let Some(x) = cur {
-            if let Some(&li) = self.local_index(&(f, x, name.to_string())) {
+            if let Some(&li) = self.local_index(&(f, x, name)) {
                 let l = self.local_at(f, self.local_in_force(f, x, name, li));
                 return l.declared && !l.assigned;
             }
@@ -7772,7 +7790,7 @@ impl<'a> Project<'a> {
         let defs = &self.files.decl(f).defs();
         let mut cur = d;
         while let Some(x) = cur {
-            if let Some(&li) = self.local_index(&(f, x, name.to_string())) {
+            if let Some(&li) = self.local_index(&(f, x, name)) {
                 return self.local_at(f, li).assigned;
             }
             cur = defs[x].parent;
@@ -7788,7 +7806,7 @@ impl<'a> Project<'a> {
         // = 5 } return count` names the outer `count`)
         let at = (*self.site.borrow()).filter(|(sf, _)| *sf == f).map(|(_, at)| at);
         while let Some(x) = cur {
-            let key = (f, x, name.to_string());
+            let key = (f, x, name);
             if let Some(&li) = self.local_index(&key) {
                 let all = self.shadow_list(&key);
                 let mut each = all.into_iter().flatten().copied().chain(std::iter::once(li));
@@ -8015,9 +8033,11 @@ impl<'a> Project<'a> {
 
     /// The local of a name in definition `k.1` of file `k.0` (`locals`).
     #[track_caller]
-    fn local_index(&self, k: &(usize, usize, String)) -> Option<&usize> {
-        let li = self.locals.get_as(k, self.decl_scope(k.0, k.1))?;
-        if self.kotlin_parameter_out_of_sight(k.0, k.1, &k.2) {
+    fn local_index(&self, k: &(usize, usize, &str)) -> Option<&usize> {
+        let names = self.locals.get_as(&(k.0, k.1), self.decl_scope(k.0, k.1))?;
+        let at = names.binary_search_by(|(n, _)| (*n).cmp(k.2)).ok()?;
+        let li = &names[at].1;
+        if self.kotlin_parameter_out_of_sight(k.0, k.1, k.2) {
             return None;
         }
         Some(li)
@@ -8113,8 +8133,10 @@ impl<'a> Project<'a> {
 
     /// The locals of one name in one definition, where there are several.
     #[track_caller]
-    fn shadow_list(&self, k: &(usize, usize, String)) -> Option<&Vec<usize>> {
-        self.shadows.get_as(k, self.decl_scope(k.0, k.1))
+    fn shadow_list(&self, k: &(usize, usize, &str)) -> Option<&Vec<usize>> {
+        let names = self.shadows.get_as(&(k.0, k.1), self.decl_scope(k.0, k.1))?;
+        let at = names.binary_search_by(|(n, _)| (*n).cmp(k.2)).ok()?;
+        Some(&names[at].1)
     }
 
     #[track_caller]
@@ -8230,8 +8252,8 @@ impl<'a> Project<'a> {
         let qual = if fam == Some(Family::C)
             && d.parent.is_some_and(|x| {
                 self.def((r.0, x)).kind.is_callable()
-                    && self.local_index(&(r.0, x, d.name.clone())).is_none()
-                    && self.local_index(&(r.0, r.1, d.name.clone())).is_none()
+                    && self.local_index(&(r.0, x, &d.name[..])).is_none()
+                    && self.local_index(&(r.0, r.1, &d.name[..])).is_none()
             }) {
             &d.name
         } else {
@@ -10816,7 +10838,7 @@ impl<'a> Project<'a> {
                 declared = bare(&p.written);
                 break;
             }
-            if let Some(&li) = self.local_index(&(f, x, name.to_string())) {
+            if let Some(&li) = self.local_index(&(f, x, name)) {
                 let l = self.local_at(f, self.local_in_force(f, x, name, li));
                 if l.declared {
                     declared = l.path.last().cloned();
@@ -13309,7 +13331,7 @@ impl<'a> Project<'a> {
         let mut cur = d;
         let (x, li) = loop {
             let x = cur?;
-            if let Some(&li) = self.local_index(&(f, x, name.to_string())) {
+            if let Some(&li) = self.local_index(&(f, x, name)) {
                 break (x, li);
             }
             cur = defs[x].parent;
@@ -13519,7 +13541,7 @@ impl<'a> Project<'a> {
         let defs = &self.files.decl(f).defs();
         let mut cur = d;
         while let Some(x) = cur {
-            if let Some(&li) = self.local_index(&(f, x, name.to_string())) {
+            if let Some(&li) = self.local_index(&(f, x, name)) {
                 let l = &self.local_at(f, li);
                 return (!l.targs.is_empty()).then_some((&l.targs[..], &l.targ_elems[..], x));
             }
@@ -13557,7 +13579,7 @@ impl<'a> Project<'a> {
         let mut cur = d;
         let (x, li) = loop {
             let x = cur?;
-            if let Some(&li) = self.local_index(&(f, x, head.clone())) {
+            if let Some(&li) = self.local_index(&(f, x, &head[..])) {
                 break (x, li);
             }
             cur = defs[x].parent;
@@ -14180,7 +14202,7 @@ impl<'a> Project<'a> {
         let defs = &self.files.decl(f).defs();
         let mut cur = d;
         while let Some(x) = cur {
-            if let Some(&li) = self.local_index(&(f, x, name.to_string())) {
+            if let Some(&li) = self.local_index(&(f, x, name)) {
                 let l = &self.local_at(f, li);
                 if l.declared || l.sealed {
                     return l.sealed;
@@ -14236,7 +14258,7 @@ impl<'a> Project<'a> {
         let defs = &self.files.decl(f).defs();
         let mut cur = d;
         while let Some(x) = cur {
-            if let Some(&li) = self.local_index(&(f, x, name.to_string())) {
+            if let Some(&li) = self.local_index(&(f, x, name)) {
                 let l = &self.local_at(f, li);
                 let key = l.key.clone().or_else(|| {
                     defs[x].plist.iter().find(|p| p.name == *name).and_then(|p| p.key.clone())
@@ -14256,7 +14278,7 @@ impl<'a> Project<'a> {
         let mut cur = d;
         let (x, li) = loop {
             let x = cur?;
-            if let Some(&li) = self.local_index(&(f, x, name.to_string())) {
+            if let Some(&li) = self.local_index(&(f, x, name)) {
                 break (x, li);
             }
             cur = defs[x].parent;
@@ -14277,7 +14299,7 @@ impl<'a> Project<'a> {
         let mut cur = d;
         let (x, li) = loop {
             let x = cur?;
-            if let Some(&li) = self.local_index(&(f, x, name.to_string())) {
+            if let Some(&li) = self.local_index(&(f, x, name)) {
                 break (x, li);
             }
             cur = defs[x].parent;
@@ -14313,7 +14335,7 @@ impl<'a> Project<'a> {
         let defs = &self.files.decl(f).defs();
         let mut cur = d;
         while let Some(x) = cur {
-            if let Some(&li) = self.local_index(&(f, x, name.to_string())) {
+            if let Some(&li) = self.local_index(&(f, x, name)) {
                 return self.local_at(f, li).keyed
                     || defs[x].plist.iter().any(|p| p.name == *name && p.keyed);
             }
@@ -16042,7 +16064,7 @@ impl<'a> Project<'a> {
         let defs = &self.files.decl(f).defs();
         let mut cur = d;
         while let Some(x) = cur {
-            if let Some(&li) = self.local_index(&(f, x, name.to_string())) {
+            if let Some(&li) = self.local_index(&(f, x, name)) {
                 let l = &self.local_at(f, li);
                 return l.path.last().filter(|_| l.declared).cloned();
             }
@@ -16057,7 +16079,7 @@ impl<'a> Project<'a> {
         let defs = &self.files.decl(f).defs();
         let mut cur = d;
         while let Some(x) = cur {
-            if let Some(&li) = self.local_index(&(f, x, name.to_string())) {
+            if let Some(&li) = self.local_index(&(f, x, name)) {
                 return match self.local_at(f, li).path.as_slice() {
                     [one] => Some(one.clone()),
                     _ => None,
@@ -16960,6 +16982,10 @@ impl<'a> Project<'a> {
         (format!("ext_{}_{}", base.eco, slug(&label)), label, base.eco)
     }
 }
+
+/// A definition's local names declared more than once, sorted, each with
+/// its locals in the order they are declared (`index_locals`).
+type Shadows<'a> = Vec<(&'a str, Vec<usize>)>;
 
 struct EdgeOut {
     source: String,

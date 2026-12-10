@@ -698,12 +698,6 @@ impl FileOf for (usize, usize) {
     }
 }
 
-impl FileOf for (usize, usize, String) {
-    fn file_of(&self) -> usize {
-        self.0
-    }
-}
-
 /// A table keyed by file (a file's locals, a type's fields): a lookup is a
 /// read of that file.
 pub struct FileKeyed<K, V> {
