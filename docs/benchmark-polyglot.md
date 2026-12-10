@@ -426,13 +426,40 @@ in an hour (18 operands: 286 s, now 59 ms).
   same_names 68 / 66 s → 33 / 22 s, duplication_scan 491 / 409 s →
   316 / 126 s, package_apis 110 / 108 s → 100 / 10 s, and the process holds
   no more for it (4.18 GB after three of them, with either bound).
+- **Building took the memory**: vscode and roslyn built only with one
+  resolve worker (four ran out). The engine's reply now gives its peak, and
+  each phase's with `verbose=True`; measured with one worker and no cache
+  (resident MB after each phase, vscode's resolution from
+  `GRAPHLORE_TRACE_STATS=1`):
+
+  | Phase | webpack | vscode | roslyn |
+  |---|---:|---:|---:|
+  | parse | 818 | 5,386 | 4,263 |
+  | assemble | 1,834 | 8,224 | 9,175 |
+  | resolve: its indexes | | 8,838 | 9,655 |
+  | resolve: the main loop | | 10,127 | |
+  | resolve: the cache's copy of every edge | | 11,094 | |
+  | peak, before | 2,209 | 11,522 | over 12 GB of address space |
+  | peak, after | | 10,554 | 11,911 |
+
+  Most of it is what parsing and assembling hold (the facts, and the nodes as
+  JSON values), a deeper change left for its own round. Three cheaper ones
+  are made: the resolution cache is written from the resolver's results
+  instead of a copy of them (967 MB of vscode's peak); the calling thread is
+  a resolve worker with the indexes it built, so W workers build W − 1 sets
+  more (0.6 GB each on vscode); and the engine starts no more workers than
+  the memory left holds, measured on its own set and read from the system
+  and the control group, with the page cache taken out. With the default
+  workers it now chooses three of four on both: vscode 273 s at 11.4 GB
+  (330 s with one), roslyn 340 s at 12.7 GB (504 s with one), in a container
+  limited to 14.3 GB. A long expression no longer crashes a build (engine
+  0.5.85's reader recursed on its own stack): 50,000 terms in one C#
+  expression are read in 1.2 s.
 
 **Still open**, reported and not fixed:
 
-- **Building takes the memory**: vscode and roslyn build only with one
-  resolve worker, at about 13 GB (four workers ran out); elasticsearch does
-  not build in 15 GB even so. The number of workers does not look at the
-  memory there is.
+- **Building takes the memory**: vscode holds 8.2 GB before resolution
+  starts, the facts and the nodes as JSON values (see above).
 - **Replies over the size limit** (REPLY-TOO-LARGE): `cycles` with
   `max_cycles=5` (111 KB on vscode, 140 KB on roslyn), `skeleton` of roslyn's `ErrorCode` enum with
   `budget_tokens=60` (61 KB), `duplication_scan` with `node_budget=0`
