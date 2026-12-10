@@ -79,6 +79,12 @@ All notable changes to this project are documented here. The format is based on
   same (the 47 audit graphs byte for byte).
 
 ### Changed
+- **Containment edges stay typed until they are written** (native engine).
+  The assembler's `contains`, `method`, `case_of` and `defines` edges were
+  JSON objects, about 1 KB each; they are now typed, as the resolver's edges
+  are, and written with the same keys in the same order. With one resolve
+  worker vscode's peak goes from 8.4 to 7.4 GB and roslyn's from 7.8 to
+  7.1 GB. A new test holds the bytes of a small graph, key order included.
 - **The resolver's table of local names borrows them** (native engine). It
   kept two copies of every local's name and an entry per name for the
   shadowed ones, most of them emptied again; it now keeps, per definition,

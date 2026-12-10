@@ -1,7 +1,8 @@
-//! The graph's edges while it is built. Most of them are the resolver's, and
-//! a JSON object per edge costs about ten times the edge (`serde_json` keeps
-//! each object's keys in order: on kubernetes, 2.4 million edges took 4 GB as
-//! objects). So the resolver's edges stay typed (`TypedEdge`) through coupling,
+//! The graph's edges while it is built. Most of them are the resolver's and
+//! the assembler's, and a JSON object per edge costs about ten times the edge
+//! (`serde_json` keeps each object's keys in order: on kubernetes, 2.4 million
+//! edges took 4 GB as objects). So the resolver's edges (`TypedEdge`) and the
+//! assembler's containment (`Contain`) stay typed through coupling,
 //! communities and the write, and the readers see every edge through `Link`.
 //! graph.json is written with the same keys in the same order either way.
 
@@ -23,6 +24,19 @@ pub struct TypedEdge {
     pub line: u32,
     pub context: &'static str,
     pub runs: Option<&'static str>,
+}
+
+/// A containment edge of the assembler's (`contains`, `method`, `case_of`,
+/// `defines`), as graph.json writes it: `source`, `target`, `relation`,
+/// `confidence` (`EXTRACTED`), `confidence_score` and `weight` (1.0),
+/// `source_file`, `source_location` (`L<line>`); no `context`.
+pub struct Contain {
+    pub source: String,
+    pub target: String,
+    pub relation: &'static str,
+    /// An index into the files' paths (`Resolved::paths`).
+    pub file: u32,
+    pub line: u32,
 }
 
 /// The resolver's edges, with the paths their `file` indexes.
@@ -47,6 +61,7 @@ impl Resolved {
 pub enum Link<'a> {
     Json(&'a Value),
     Typed(&'a TypedEdge, &'a [String]),
+    Contain(&'a Contain, &'a [String]),
 }
 
 impl<'a> Link<'a> {
@@ -58,6 +73,7 @@ impl<'a> Link<'a> {
         match self {
             Link::Json(v) => Self::text(v, "source"),
             Link::Typed(e, _) => &e.source,
+            Link::Contain(e, _) => &e.source,
         }
     }
 
@@ -65,6 +81,7 @@ impl<'a> Link<'a> {
         match self {
             Link::Json(v) => Self::text(v, "target"),
             Link::Typed(e, _) => &e.target,
+            Link::Contain(e, _) => &e.target,
         }
     }
 
@@ -72,6 +89,7 @@ impl<'a> Link<'a> {
         match self {
             Link::Json(v) => Self::text(v, "relation"),
             Link::Typed(e, _) => e.relation,
+            Link::Contain(e, _) => e.relation,
         }
     }
 
@@ -79,6 +97,7 @@ impl<'a> Link<'a> {
         match self {
             Link::Json(v) => Self::text(v, "confidence"),
             Link::Typed(e, _) => e.confidence,
+            Link::Contain(..) => "EXTRACTED",
         }
     }
 
@@ -86,6 +105,7 @@ impl<'a> Link<'a> {
         match self {
             Link::Json(v) => v.get("context").and_then(Value::as_str),
             Link::Typed(e, _) => Some(e.context),
+            Link::Contain(..) => None,
         }
     }
 
@@ -94,6 +114,7 @@ impl<'a> Link<'a> {
         match self {
             Link::Json(v) => v.get("source_file").cloned().unwrap_or(Value::Null),
             Link::Typed(e, paths) => Value::String(paths[e.file].clone()),
+            Link::Contain(e, paths) => Value::String(paths[e.file as usize].clone()),
         }
     }
 
@@ -102,6 +123,7 @@ impl<'a> Link<'a> {
         match self {
             Link::Json(v) => v.get("source_location").cloned().unwrap_or(Value::Null),
             Link::Typed(e, _) => Value::String(format!("L{}", e.line)),
+            Link::Contain(e, _) => Value::String(format!("L{}", e.line)),
         }
     }
 }
@@ -125,10 +147,11 @@ impl LinkSource for Vec<Value> {
 }
 
 /// The edges of a build, in graph.json's order: `head` (the assembler's
-/// containment), the resolver's, then `tail` (documents, coupling).
+/// containment, whose `file` indexes the resolver's `paths`), the
+/// resolver's, then `tail` (documents, coupling).
 #[derive(Default)]
 pub struct Links {
-    pub head: Vec<Value>,
+    pub head: Vec<Contain>,
     pub resolved: Resolved,
     pub tail: Vec<Value>,
 }
@@ -144,8 +167,21 @@ impl Links {
 
     /// Every edge as a link object, in order.
     pub fn into_values(self) -> Vec<Value> {
-        let Links { mut head, resolved, tail } = self;
-        head.reserve(resolved.len() + tail.len());
+        let Links { head: contained, resolved, tail } = self;
+        let mut head = Vec::with_capacity(contained.len() + resolved.len() + tail.len());
+        for e in &contained {
+            head.push(json!({
+                "source": e.source,
+                "target": e.target,
+                "relation": e.relation,
+                "confidence": "EXTRACTED",
+                "confidence_score": 1.0,
+                "weight": 1.0,
+                "source_file": resolved.paths[e.file as usize],
+                "source_location": format!("L{}", e.line),
+            }));
+        }
+        drop(contained);
         for e in &resolved.edges {
             let mut v = json!({
                 "source": e.source,
@@ -174,10 +210,28 @@ impl LinkSource for Links {
         Box::new(
             self.head
                 .iter()
-                .map(Link::Json)
+                .map(move |e| Link::Contain(e, paths))
                 .chain(self.resolved.edges.iter().map(move |e| Link::Typed(e, paths)))
                 .chain(self.tail.iter().map(Link::Json)),
         )
+    }
+}
+
+struct ContainOut<'a>(&'a Contain, &'a [String]);
+
+impl Serialize for ContainOut<'_> {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let ContainOut(e, paths) = self;
+        let mut m = s.serialize_map(Some(8))?;
+        m.serialize_entry("source", &e.source)?;
+        m.serialize_entry("target", &e.target)?;
+        m.serialize_entry("relation", e.relation)?;
+        m.serialize_entry("confidence", "EXTRACTED")?;
+        m.serialize_entry("confidence_score", &1.0f64)?;
+        m.serialize_entry("weight", &1.0f64)?;
+        m.serialize_entry("source_file", &paths[e.file as usize])?;
+        m.serialize_entry("source_location", &format_args!("L{}", e.line))?;
+        m.end()
     }
 }
 
@@ -206,8 +260,8 @@ impl Serialize for TypedOut<'_> {
 impl Serialize for Links {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let mut seq = s.serialize_seq(Some(self.len()))?;
-        for v in &self.head {
-            seq.serialize_element(v)?;
+        for e in &self.head {
+            seq.serialize_element(&ContainOut(e, &self.resolved.paths))?;
         }
         for e in &self.resolved.edges {
             seq.serialize_element(&TypedOut(e, &self.resolved.paths))?;

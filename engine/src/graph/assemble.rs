@@ -6,18 +6,18 @@
 use serde_json::{json, Map, Value};
 
 use super::ids::{file_slugs, slug, IdAllocator};
+use super::links::Contain;
 use crate::facts::{Def, DefKind, FileFacts};
 
 pub struct Assembled {
     pub nodes: Vec<Value>,
-    pub links: Vec<Value>,
+    /// The containment edges, their `file` the index of the file in `files`.
+    pub links: Vec<Contain>,
     pub id_collisions: usize,
     /// The hub node id of each file, in `files` order.
     pub hubs: Vec<String>,
     /// The node id of each definition (`None` when it is no node), per file.
     pub def_ids: Vec<Vec<Option<String>>>,
-    /// The definition each definition hangs off (see `resolve_parents`), per file.
-    pub parents: Vec<Vec<Option<usize>>>,
     /// The node id of each heading (`FileFacts::headings` order), per file;
     /// empty for a source file.
     pub headings: Vec<Vec<String>>,
@@ -48,6 +48,17 @@ pub fn link(source: &str, target: &str, relation: &str, file: &str, line: u32) -
         "source_file": file,
         "source_location": format!("L{line}"),
     })
+}
+
+/// A containment edge; its `file` is the file's index in the facts.
+fn contain(
+    source: String,
+    target: &str,
+    relation: &'static str,
+    file: usize,
+    line: u32,
+) -> Contain {
+    Contain { source, target: target.to_string(), relation, file: file as u32, line }
 }
 
 /// The definition a def hangs off, among those that become nodes: its nearest
@@ -99,9 +110,8 @@ pub fn assemble(files: &[FileFacts]) -> Assembled {
 
     let mut hubs = Vec::with_capacity(files.len());
     let mut all_def_ids = Vec::with_capacity(files.len());
-    let mut all_parents = Vec::with_capacity(files.len());
     let mut all_headings = Vec::with_capacity(files.len());
-    for (facts, file_slug) in files.iter().zip(&slugs) {
+    for (fi, (facts, file_slug)) in files.iter().zip(&slugs).enumerate() {
         let rel = facts.path.as_str();
         let hub = ids.claim(file_slug.clone());
         hubs.push(hub.clone());
@@ -144,12 +154,11 @@ pub fn assemble(files: &[FileFacts]) -> Assembled {
                     "level": h.level,
                     "end_line": h.end_line,
                 }));
-                links.push(link(&parent, &id, "contains", rel, h.line));
+                links.push(contain(parent, &id, "contains", fi, h.line));
                 these.push(id.clone());
                 heading_ids.push((h.level, id));
             }
             all_def_ids.push(Vec::new());
-            all_parents.push(Vec::new());
             all_headings.push(these);
             continue;
         }
@@ -157,7 +166,6 @@ pub fn assemble(files: &[FileFacts]) -> Assembled {
 
         let Some(lang) = facts.lang else {
             all_def_ids.push(vec![None; facts.defs.len()]);
-            all_parents.push(vec![None; facts.defs.len()]);
             continue;
         };
         let module = lang.module();
@@ -241,12 +249,11 @@ pub fn assemble(files: &[FileFacts]) -> Assembled {
                     (hub.clone(), if kind == DefKind::EnumMember { "case_of" } else { "contains" })
                 }
             };
-            links.push(link(&source, &id, relation, rel, d.def_line));
+            links.push(contain(source, &id, relation, fi, d.def_line));
             node_ids[i] = Some(id);
             chains[i] = chain;
         }
         all_def_ids.push(node_ids);
-        all_parents.push(parents);
     }
     Assembled {
         nodes,
@@ -254,7 +261,6 @@ pub fn assemble(files: &[FileFacts]) -> Assembled {
         id_collisions: ids.collisions,
         hubs,
         def_ids: all_def_ids,
-        parents: all_parents,
         headings: all_headings,
         ids,
     }

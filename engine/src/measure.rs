@@ -272,9 +272,9 @@ pub(crate) fn assembled(asm: &crate::graph::assemble::Assembled) {
     let ids: usize = asm.hubs.iter().map(String::len).sum::<usize>()
         + asm.def_ids.iter().flatten().flatten().map(String::len).sum::<usize>();
     let named = asm.hubs.len() + asm.def_ids.iter().flatten().flatten().count();
-    let link_bytes: usize = asm.links.iter().map(|l| l.to_string().len()).sum();
+    let link_bytes: usize = asm.links.iter().map(|l| l.source.len() + l.target.len()).sum();
     eprintln!(
-        "assembled: {} nodes, {} containment links ({} as text), {named} ids of files and definitions ({} of text, {:.0} B each)",
+        "assembled: {} nodes, {} containment links ({} of ids), {named} ids of files and definitions ({} of text, {:.0} B each)",
         asm.nodes.len(),
         asm.links.len(),
         mb(link_bytes),
