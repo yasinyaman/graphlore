@@ -195,10 +195,11 @@ REPOS: list[dict[str, Any]] = [
     # search server and a compiler, tens of thousands of files each. A build
     # and a run take hours, so a run without `--set` leaves them out and the
     # 45-repository baseline stays what it is. On a 15 GB machine: vscode and
-    # roslyn build only with one resolve worker (GRAPHLORE_RESOLVE_THREADS=1,
-    # about 13 GB at the peak) and are audited with `--skip-mutating` (no
-    # second build); elasticsearch's build does not fit at all, and is left
-    # for a larger machine (docs/benchmark-polyglot.md, "The third set").
+    # roslyn build with as many resolve workers as the memory left holds
+    # (three of four, 11.4 and 12.7 GB at the peak) and are audited with
+    # `--skip-mutating` (no second build); elasticsearch's build does not fit
+    # at all (12.8 GB before resolution), and is left for a larger machine
+    # (docs/benchmark-polyglot.md, "The third set").
     {"key": "pandas", "langs": ["python"], "url": "https://github.com/pandas-dev/pandas",
      "sha": "a611fb997c57448d0b1dae099c4b7a61b63b90fa", "apis": True, "set": 3},
     {"key": "webpack", "langs": ["javascript"], "url": "https://github.com/webpack/webpack",
