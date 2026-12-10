@@ -750,6 +750,9 @@ kubernetes 3 s and 0.7 GB each), so there is one per thousand files to
 resolve: an update that resolves a few hundred files has one
 (`GRAPHLORE_RESOLVE_THREADS` sets the number, `GRAPHLORE_RESOLVE_TIMES=1`
 prints each worker's time and every file over half a second).
+A build's reply gives its peak memory (Linux), and with `verbose=True` the
+resident and peak memory after each phase; a build the system killed for
+memory says so and points here.
 `GRAPHLORE_TRACE_STATS=1` prints the time each step of reading a file took,
 summed over the threads; on kubernetes most of it is the walk of the
 references (`refs::read`), then the definitions and tree-sitter itself.

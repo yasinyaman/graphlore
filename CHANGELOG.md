@@ -65,6 +65,13 @@ All notable changes to this project are documented here. The format is based on
   takes 59 ms, and the answers are the same.
 
 ### Changed
+- **A build's reply says how much memory it took.** The engine measured its
+  resident and peak memory after every phase and no reply showed it: the
+  reply has a `peak memory: N MB` line on Linux, and `verbose=True` the
+  memory after each phase beside the time each took. A build the system
+  killed with no word of its own (exit -9 or 137, the out-of-memory killer's)
+  said only its exit code; it now says it most likely ran out of memory and
+  that `GRAPHLORE_RESOLVE_THREADS=1` needs the least.
 - **`graphlore_validate` lists the vendored files up to `vendored_limit`**
   (50), with their count (`vendored_file_count`) and the directories holding
   them (`vendored_dirs`); `truncated` and a `hint` say when the list was cut.

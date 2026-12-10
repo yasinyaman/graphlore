@@ -1050,6 +1050,12 @@ def test_engine_build_runs_the_engine_in_a_child_process(tmp_path, monkeypatch):
          "ERROR: not a directory"),
         (lambda *a, **k: _FakeProc(stderr="Segmentation fault", returncode=-11),
          "ERROR (native engine, exit -11)"),
+        # killed with no word of its own: most likely out of memory, and the
+        # reply says what needs less
+        (lambda *a, **k: _FakeProc(returncode=-9), "GRAPHLORE_RESOLVE_THREADS=1"),
+        (lambda *a, **k: _FakeProc(returncode=137), "killed (exit 137)"),
+        (lambda *a, **k: _FakeProc(stderr="ERROR: it said why", returncode=-9),
+         "ERROR: it said why"),
         (lambda *a, **k: _FakeProc(stdout="not json"), "report is not JSON"),
         (lambda *a, **k: _FakeProc(stdout="[1]"), "not a JSON object"),
         (lambda *a, **k: _FakeProc(stdout=json.dumps({"schema_version": 99})),
@@ -1095,6 +1101,14 @@ def test_engine_render_report_lists_what_was_left_out():
     other_text = server.engine.render_report(other)
     assert "python 1 file with error regions" in other_text
     assert "no unrecovered definitions" not in other_text
+    # the peak memory always, what each phase left only in detail
+    mem = dict(_NATIVE_REPORT, phases_ms={"walk": 1, "parse": 9, "resolve": 5},
+               memory_mb={"resolve": [900, 1400], "parse": [600, 610], "walk": [20, 20]})
+    assert "peak memory: 1400 MB" in server.engine.render_report(mem)
+    assert "after each phase" not in server.engine.render_report(mem)
+    assert ("memory after each phase (resident / peak MB): walk 20 / 20, parse 600 / 610, "
+            "resolve 900 / 1400") in server.engine.render_report(mem, verbose=True)
+    assert "peak memory" not in server.engine.render_report(dict(_NATIVE_REPORT, memory_mb={}))
     many = dict(_NATIVE_REPORT, languages={
         f"l{i}": {"files": i, "definitions": 1, "parse_errors": 0} for i in range(1, 11)})
     assert "+2 more" in server.engine.render_report(many)

@@ -92,6 +92,17 @@ def refusal(*, requested: str, native_found: bool) -> str:
     return ""
 
 
+# A build killed with no word of its own: on Linux that is almost always the
+# kernel's out-of-memory killer (or a container's memory limit).
+_KILLED = (
+    "ERROR: the native engine was killed (exit {code}) before it could say why, "
+    "most likely for running out of memory. A build resolves on several threads, "
+    "each with its own index of the project: GRAPHLORE_RESOLVE_THREADS=1 resolves on "
+    "one and needs the least memory. docs/native-engine.md, \"Build time\", "
+    "has what a large repository takes."
+)
+
+
 def build(
     target: Path,
     *,
@@ -132,6 +143,8 @@ def build(
         detail = (proc.stderr or proc.stdout or "").strip()
         if detail.startswith("ERROR"):
             return detail
+        if proc.returncode in (-9, 137) and not detail:  # SIGKILL, as a signal or a shell's 128+9
+            return _KILLED.format(code=proc.returncode)
         return f"ERROR (native engine, exit {proc.returncode}):\n{detail}"
     try:
         report = json.loads(proc.stdout)
@@ -328,6 +341,19 @@ def render_report(report: dict[str, Any], verbose: bool = False, update: bool = 
     phases = report.get("phases_ms")
     if verbose and isinstance(phases, dict) and phases:
         lines.append("  time per phase: " + ", ".join(f"{k} {v} ms" for k, v in phases.items()))
+    raw = report.get("memory_mb")
+    # (VmRSS and VmHWM after each phase, in MB; only Linux reports them)
+    memory: dict[str, tuple[int, int]] = {
+        str(k): (m[0], m[1]) for k, m in (raw.items() if isinstance(raw, dict) else ())
+        if isinstance(m, list | tuple) and len(m) == 2}
+    if memory:
+        lines.append(f"  peak memory: {max(p for _, p in memory.values())} MB")
+        if verbose:
+            order = list(phases) if isinstance(phases, dict) else []
+            by_phase = sorted(memory.items(), key=lambda kv: (
+                order.index(kv[0]) if kv[0] in order else len(order), kv[0]))
+            lines.append("  memory after each phase (resident / peak MB): "
+                         + ", ".join(f"{k} {r} / {p}" for k, (r, p) in by_phase))
     if verbose and report.get("id_collisions"):
         lines.append(f"  {report['id_collisions']} node id(s) suffixed _2, _3… to stay unique")
     has = isinstance(communities, dict) and bool(communities.get("count"))
