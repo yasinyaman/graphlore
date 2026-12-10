@@ -86,6 +86,12 @@ All notable changes to this project are documented here. The format is based on
   killed with no word of its own (exit -9 or 137, the out-of-memory killer's)
   said only its exit code; it now says it most likely ran out of memory and
   that `GRAPHLORE_RESOLVE_THREADS=1` needs the least.
+- **A full build holds a gigabyte less on a large repository** (native
+  engine). The resolution cache for the next update was a copy of every
+  edge's strings, made at the end of resolution and held until the build
+  wrote it: 967 MB of vscode's 11.5 GB peak. The resolver now writes the
+  cache itself, from its results as they are, before they are put together;
+  the file has the same bytes. Its time is now part of `resolve.main`.
 - **`graphlore_validate` lists the vendored files up to `vendored_limit`**
   (50), with their count (`vendored_file_count`) and the directories holding
   them (`vendored_dirs`); `truncated` and a `hint` say when the list was cut.

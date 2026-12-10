@@ -17042,14 +17042,15 @@ fn trace_stats(per_file: &[FileOut]) {
 }
 
 /// What incremental resolution is given (`reuse.rs`): the hash of each
-/// file's content, the last build's cache, and the key of what every file's
-/// resolution depends on beside what it reads. With no key, nothing is
-/// reused and no cache is made.
+/// file's content, the last build's cache, the key of what every file's
+/// resolution depends on beside what it reads, and where this build's cache
+/// is written. With no key, nothing is reused and no cache is made.
 #[derive(Default)]
 pub struct Incremental<'a> {
     pub content: &'a [u64],
     pub previous: Option<&'a reuse::Stored>,
     pub key: Option<u64>,
+    pub store: Option<&'a Path>,
 }
 
 impl FileOut {
@@ -17123,6 +17124,82 @@ impl FileOut {
             used: self.frame.used.to_vec(),
         }
     }
+
+    /// `to_stored`, borrowed: what the cache writes, without a copy of every
+    /// edge's strings (on a large repository that copy was a gigabyte of the
+    /// build's peak).
+    fn stored_view(&self) -> StoredFileView<'_> {
+        StoredFileView {
+            edges: &self.edges,
+            orm: &self.orm,
+            ext: &self.ext,
+            unresolved: self.stats.unresolved,
+            files: &self.frame.files,
+            keys: &self.frame.keys,
+            all: self.frame.all,
+            used: &self.frame.used,
+        }
+    }
+}
+
+/// A `reuse::StoredFile` borrowed from a `FileOut`: the same fields in the
+/// same order, so it serializes to the same bytes (the cache is read back as
+/// the owned structure).
+#[derive(serde::Serialize)]
+struct StoredFileView<'a> {
+    #[serde(serialize_with = "stored_edges")]
+    edges: &'a [EdgeOut],
+    #[serde(serialize_with = "stored_orm")]
+    orm: &'a [(String, String, usize, u32, bool)],
+    ext: &'a [(String, String, &'static str)],
+    unresolved: usize,
+    files: &'a [u32],
+    keys: &'a [u64],
+    all: bool,
+    used: &'a [(u32, u32, u32)],
+}
+
+/// A `reuse::Stored` borrowed from the resolution that makes it.
+#[derive(serde::Serialize)]
+struct StoredView<'a> {
+    key: u64,
+    files: Vec<Option<StoredFileView<'a>>>,
+    prints: &'a [u64],
+    decl: &'a [u64],
+    keys: &'a HashMap<u64, u64>,
+}
+
+fn stored_edges<S: serde::Serializer>(edges: &&[EdgeOut], s: S) -> Result<S::Ok, S::Error> {
+    // (a `reuse::StoredEdge`'s fields, in its order)
+    #[derive(serde::Serialize)]
+    struct Edge<'a> {
+        source: &'a str,
+        target: &'a str,
+        relation: &'static str,
+        inferred: bool,
+        file: u32,
+        line: u32,
+        context: &'static str,
+        runs: &'a Option<Runs>,
+    }
+    s.collect_seq(edges.iter().map(|e| Edge {
+        source: &e.source,
+        target: &e.target,
+        relation: e.relation,
+        inferred: e.confidence == Confidence::Inferred,
+        file: e.file as u32,
+        line: e.line,
+        context: e.context,
+        runs: &e.runs,
+    }))
+}
+
+#[allow(clippy::type_complexity)]
+fn stored_orm<S: serde::Serializer>(
+    orm: &&[(String, String, usize, u32, bool)],
+    s: S,
+) -> Result<S::Ok, S::Error> {
+    s.collect_seq(orm.iter().map(|(t, src, f, line, w)| (t, src, *f as u32, *line, *w)))
 }
 
 /// One file's resolution: what it gave, whether it was the last build's, and
@@ -18674,10 +18751,11 @@ pub struct Resolution {
     pub unresolved: Vec<Value>,
     /// Milliseconds of `resolve.index`, `resolve.main`, `resolve.post`.
     pub phases: Vec<(&'static str, u128)>,
-    /// The cache for the next update (`Incremental::key` given, and the
-    /// last one not already it), and how many files' resolution was taken
+    /// Whether the cache for the next update was written to
+    /// `Incremental::store` (`None`: none was made, with no key, or the last
+    /// one already this build's), and how many files' resolution was taken
     /// from the last one.
-    pub stored: Option<reuse::Stored>,
+    pub cache_written: Option<bool>,
     pub reused: usize,
 }
 
@@ -18695,7 +18773,7 @@ pub fn resolve(
     let started = std::time::Instant::now();
     let mut timings: Vec<(&'static str, u128)> = Vec::new();
     let mut edges: Vec<EdgeOut> = Vec::new();
-    let mut stored: Option<reuse::Stored> = None;
+    let mut cache_written: Option<bool> = None;
     let mut reused = 0;
     // calls left without an edge whose name is one definition of the project
     let mut left: Vec<Value> = Vec::new();
@@ -18945,26 +19023,32 @@ pub fn resolve(
         // prints of what they read, unchanged)
         let resolving = (0..files.len()).filter(|&f| p.family[f].is_some()).count();
         let cache_current = incremental.previous.is_some() && reused == resolving;
-        if let (Some(key), false) = (incremental.key, cache_current) {
-            let files_out: Vec<Option<reuse::StoredFile>> = per_file
+        // (written from the files' results as they are, before their edges
+        // are put together: a copy of them for the cache would be held to
+        // the end of the build)
+        if let (Some(key), Some(path), false) = (incremental.key, incremental.store, cache_current)
+        {
+            let files_out: Vec<Option<StoredFileView>> = per_file
                 .iter()
                 .enumerate()
-                .map(|(f, out)| p.family[f].map(|_| out.to_stored()))
+                .map(|(f, out)| p.family[f].map(|_| out.stored_view()))
                 .collect();
             let asked: HashSet<u64> =
                 files_out.iter().flatten().flat_map(|s| s.keys.iter().copied()).collect();
-            let keys = asked
+            let keys: HashMap<u64, u64> = asked
                 .into_iter()
                 .map(|k| (k, key_prints.get(&k).copied().unwrap_or(reuse::ABSENT)))
                 .collect();
-            stored = Some(reuse::Stored {
+            let view = StoredView {
                 key,
                 files: files_out,
-                prints: prints.clone(),
-                decl: decl_prints.clone(),
-                keys,
-            });
-            rss("cache made");
+                prints: &prints,
+                decl: &decl_prints,
+                keys: &keys,
+            };
+            // (a cache that cannot be written costs the next update its speed)
+            cache_written = Some(reuse::store(path, &view).is_ok());
+            rss("cache written");
         }
         let mut orm_uses: Vec<(String, String, usize, u32, bool)> = Vec::new();
         for (f, out) in per_file.into_iter().enumerate() {
@@ -19377,7 +19461,7 @@ pub fn resolve(
     for i in (1..timings.len()).rev() {
         timings[i].1 -= timings[i - 1].1;
     }
-    Resolution { nodes, links, stats, unresolved: left, phases: timings, stored, reused }
+    Resolution { nodes, links, stats, unresolved: left, phases: timings, cache_written, reused }
 }
 
 /// ORM methods that read rows of a model's table, and that write them.
@@ -19842,4 +19926,71 @@ fn cpp_conversion_rank(given: &(String, String, bool), param: &str) -> CppRank {
         return CppRank::Fits(if promoted { 40 } else { 30 });
     }
     CppRank::Unknown
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bincode::Options;
+
+    /// The cache written from the borrowed view has the bytes of the owned
+    /// structure, which is what an update reads back.
+    #[test]
+    fn the_cache_view_writes_the_bytes_of_the_owned_cache() {
+        let edge = |source: &str, target: &str, inferred: bool, runs: Option<Runs>| EdgeOut {
+            source: source.to_string(),
+            target: target.to_string(),
+            relation: "calls",
+            confidence: if inferred { Confidence::Inferred } else { Confidence::Extracted },
+            file: 3,
+            line: 17,
+            context: "call",
+            runs,
+        };
+        let out = FileOut {
+            edges: vec![
+                edge("a_f", "b_g", false, None),
+                edge("a_f", "ext_h", true, Some(Runs::Deferred)),
+            ],
+            left: Vec::new(),
+            orm: vec![("users".into(), "a_f".into(), 3, 9, true)],
+            ext: vec![("ext_h".into(), "h".into(), "npm")],
+            stats: ResolveStats { unresolved: 4, ..Default::default() },
+            frame: trace::Flat {
+                files: vec![1, 2].into_boxed_slice(),
+                keys: vec![7, 8, 9].into_boxed_slice(),
+                all: true,
+                used: vec![(1, 2, 3)].into_boxed_slice(),
+            },
+        };
+        let empty = FileOut::default();
+        let keys: HashMap<u64, u64> = [(7, 70), (8, 80), (9, reuse::ABSENT)].into();
+        let (prints, decl) = (vec![11, 12, 13], vec![21, 22, 23]);
+        let owned = reuse::Stored {
+            key: 5,
+            files: vec![Some(out.to_stored()), None, Some(empty.to_stored())],
+            prints: prints.clone(),
+            decl: decl.clone(),
+            keys: keys.clone(),
+        };
+        let view = StoredView {
+            key: 5,
+            files: vec![Some(out.stored_view()), None, Some(empty.stored_view())],
+            prints: &prints,
+            decl: &decl,
+            keys: &keys,
+        };
+        let codec = bincode::DefaultOptions::new().with_fixint_encoding();
+        assert_eq!(codec.serialize(&view).unwrap(), codec.serialize(&owned).unwrap());
+        // and through the file an update reads
+        let dir = std::env::temp_dir().join(format!("graphlore-view-{}", std::process::id()));
+        let path = dir.join(reuse::FILE);
+        reuse::store(&path, &view).unwrap();
+        let back = reuse::load(&path, 5).expect("the cache reads back");
+        let _ = std::fs::remove_dir_all(&dir);
+        // (a map read back has an order of its own)
+        assert_eq!(codec.serialize(&back.files).unwrap(), codec.serialize(&owned.files).unwrap());
+        assert_eq!((back.key, &back.prints, &back.decl), (5, &prints, &decl));
+        assert_eq!(back.keys, keys);
+    }
 }

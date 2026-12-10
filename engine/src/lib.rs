@@ -545,7 +545,7 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
         stats: resolution,
         unresolved,
         phases: resolve_phases,
-        stored: resolved_store,
+        cache_written: resolve_cache_written,
         reused: resolve_reused,
     } = resolve::resolve(
         &root,
@@ -558,19 +558,18 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
             content: &content,
             previous: previous_resolution.as_ref(),
             key: resolve_key,
+            store: resolved_path.as_deref(),
         },
     );
     lap("resolve", &mut phases);
     phases.extend(resolve_phases);
     drop(previous_resolution);
     report.incremental.resolve_reused = resolve_reused;
-    if let (Some(path), Some(store)) = (&resolved_path, &resolved_store) {
-        // (a cache that cannot be written costs the next update its speed)
-        report.incremental.resolve_cache_written = resolve::reuse::store(path, store).is_ok();
-    }
+    // (the resolver writes its cache itself, from its results as they are)
+    report.incremental.resolve_cache_written = resolve_cache_written == Some(true);
     // (every file's resolution reused: the cache on disk is this build's)
-    report.incremental.resolve_cache_kept = resolve_key.is_some() && resolved_store.is_none();
-    drop(resolved_store);
+    report.incremental.resolve_cache_kept =
+        resolve_key.is_some() && resolve_cache_written.is_none();
     if let Some(path) = &opts.unresolved {
         let text = serde_json::to_string(&unresolved).map_err(|e| e.to_string())?;
         std::fs::write(path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
