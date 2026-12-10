@@ -92,6 +92,10 @@ All notable changes to this project are documented here. The format is based on
   wrote it: 967 MB of vscode's 11.5 GB peak. The resolver now writes the
   cache itself, from its results as they are, before they are put together;
   the file has the same bytes. Its time is now part of `resolve.main`.
+- **A build with several resolve workers builds one set of indexes fewer**
+  (native engine). Each worker built the project's indexes again, and the
+  set built before them sat idle: the calling thread is now a worker too,
+  with that set (0.6 GB on vscode).
 - **`graphlore_validate` lists the vendored files up to `vendored_limit`**
   (50), with their count (`vendored_file_count`) and the directories holding
   them (`vendored_dirs`); `truncated` and a `hint` say when the list was cut.

@@ -18854,47 +18854,44 @@ pub fn resolve(
         } else {
             // each worker resolves with a project of its own (the per-file
             // state is the worker's), taking the next file as it is done;
-            // the results go back to their files' places
+            // the results go back to their files' places. The calling thread
+            // is one of them, with the project built above: a set of indexes
+            // fewer (one is most of a gigabyte on a large repository).
             let next = std::sync::atomic::AtomicUsize::new(0);
             let shared: &Assembled = &*asm;
             // the largest files first, so that none is left for last while
             // the other workers wait (where they go back to is by file)
             let mut order = order.clone();
             order.sort_by_key(|&f| std::cmp::Reverse(files[f].refs.len()));
+            let work = |wp: &Project| {
+                let mut mine = Vec::new();
+                loop {
+                    let n = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(&f) = order.get(n) else { break };
+                    let at = std::time::Instant::now();
+                    let run = resolve_file(wp, files, f, &reuse_ok, verify, diagnose, &incremental);
+                    if timing && at.elapsed().as_millis() >= 500 {
+                        eprintln!(
+                            "resolve worker: {} took {} ms ({} references)",
+                            files[f].path,
+                            at.elapsed().as_millis(),
+                            files[f].refs.len()
+                        );
+                    }
+                    mine.push((f, run));
+                }
+                mine
+            };
             let done: Vec<(Vec<(usize, FileRun)>, UsedNotes)> = std::thread::scope(|scope| {
-                let handles: Vec<_> = (0..workers)
+                let handles: Vec<_> = (1..workers)
                     .map(|_| {
-                        let (next, order, reuse_ok, incremental) =
-                            (&next, &order, &reuse_ok, &incremental);
+                        let work = &work;
                         let manifests = worker_manifests.clone();
                         scope.spawn(move || {
                             let began = std::time::Instant::now();
                             let wp = Project::new(root, files, shared, manifests, repos);
                             let built = began.elapsed();
-                            let mut mine = Vec::new();
-                            loop {
-                                let n = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                                let Some(&f) = order.get(n) else { break };
-                                let at = std::time::Instant::now();
-                                let run = resolve_file(
-                                    &wp,
-                                    files,
-                                    f,
-                                    reuse_ok,
-                                    verify,
-                                    diagnose,
-                                    incremental,
-                                );
-                                if timing && at.elapsed().as_millis() >= 500 {
-                                    eprintln!(
-                                        "resolve worker: {} took {} ms ({} references)",
-                                        files[f].path,
-                                        at.elapsed().as_millis(),
-                                        files[f].refs.len()
-                                    );
-                                }
-                                mine.push((f, run));
-                            }
+                            let mine = work(&wp);
                             let used = std::mem::take(&mut *wp.used.borrow_mut());
                             if timing {
                                 eprintln!(
