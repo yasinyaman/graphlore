@@ -4331,6 +4331,27 @@ def test_routes_js_express_and_negatives(tmp_path, monkeypatch):
     assert not any(r.get("needs_server_import") for r in rows)
 
 
+def test_routes_js_registered_in_a_class_method(tmp_path, monkeypatch):
+    # vscode's in-process MCP server registers its routes in a class's start()
+    _skip_without_treesitter()
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    server._ROUTES_CACHE.clear()
+    server._TS_PARSERS.clear()
+    (tmp_path / "server.ts").write_text(
+        "import type * as express from 'express';\n"
+        "export class InProcHttpServer {\n"
+        "  async start(): Promise<void> {\n"
+        "    const app = (await import('express')).default();\n"
+        "    app.post('/mcp', (req, res) => this.handle(req, res));\n"
+        "    app.get('/mcp', handleGet);\n"
+        "    this.client.get('/status', () => 1);\n"   # a field's request: no route
+        "  }\n"
+        "}\n"
+    )
+    rows = server._routes_for_file("server.ts")
+    assert {(r["method"], r["pattern"]) for r in rows} == {("POST", "/mcp"), ("GET", "/mcp")}
+
+
 def test_express_routes_in_a_file_that_imports_no_framework(tmp_path, monkeypatch):
     # express-mongoose-demo: every route is in config/routes.js, which receives
     # `app` as a parameter and imports nothing — 0 of 26 routes were found
@@ -9146,7 +9167,21 @@ def test_test_paths_of_gradle_dotnet_and_ruby():
     assert is_test("Sources/ArgumentParserTestHelpers/TestHelpers.swift")  # test support
     assert is_test("Sources/NetworkTestSupport/Stub.swift")
     assert is_test("src/fooTestUtils.ts")
+    # roslyn: a second test project, a .NET project named Test.*, test utilities,
+    # one class's tests split in parts
+    assert is_test("src/EditorFeatures/CSharpTest2/Recommendations/AbstractKeyword.cs")
+    assert is_test("src/VisualStudio/Core/Test.Next/Services/Host.cs")
+    assert is_test("src/RoslynAnalyzers/Test.Utilities/Verifier.cs")
+    assert is_test("src/Workspaces/CoreTestUtilities/Fakes/Stub.cs")
+    assert is_test("src/Features/DiagnosticsTestUtilities/Diagnostics/Base.cs")
+    assert is_test("src/x/ServiceHubServicesTests_ExtensionMessageHandler.cs")
     # production names that only look close
+    assert not is_test("src/Contest2/Entry.cs")
+    assert not is_test("src/attestation2/verify.go")
+    assert not is_test("src/components/TestimonialCard.tsx")
+    assert not is_test("src/Testing.Next/Host.cs")
+    assert not is_test("src/Latest_Version/Host.cs")
+    assert not is_test("src/Test.cs")
     assert not is_test("kotlinpoet/src/jvmMain/kotlin/com/squareup/TypeSpec.kt")
     assert not is_test("src/main/java/app/Latest.java")
     assert not is_test("src/main/java/app/Contest.java")

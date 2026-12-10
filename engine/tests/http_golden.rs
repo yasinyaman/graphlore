@@ -178,6 +178,29 @@ fn express_mounts_and_nest_global_prefix() {
     );
 }
 
+#[test]
+fn express_routes_registered_in_a_class_method() {
+    // vscode's in-process MCP server: express loaded in a method, its routes
+    // registered there; a request through a field of the class is no route
+    let (got, g) = routes(
+        "express-class",
+        &[(
+            "src/inProcHttpServer.ts",
+            "import type * as express from 'express';\n\nexport class InProcHttpServer {\n  private client: any;\n\n  async start(): Promise<void> {\n    const app = (await import('express')).default();\n    app.post('/mcp', (req, res) => this.handle(req, res));\n    app.get('/mcp', handleGet);\n    app.delete('/mcp', handleDelete);\n    this.client.get('/status', () => 1);\n  }\n}\n\nfunction handleGet(req: express.Request, res: express.Response) {}\nfunction handleDelete(req: express.Request, res: express.Response) {}\n",
+        )],
+    );
+    has(&got, &[("GET /mcp", "handleGet()"), ("DELETE /mcp", "handleDelete()")]);
+    let labels: BTreeSet<&str> = g["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| n["type"] == "route")
+        .filter_map(|n| n["label"].as_str())
+        .collect();
+    assert!(labels.contains("POST /mcp"), "{labels:#?}");
+    assert!(!labels.iter().any(|l| l.contains("/status")), "{labels:#?}");
+}
+
 /// `(source label, route label, confidence)` of every `http_calls` edge.
 fn calls(g: &Value) -> BTreeSet<(String, String, String)> {
     let label = |id: &str| {

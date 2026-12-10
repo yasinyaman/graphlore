@@ -259,10 +259,15 @@ MAX_REPLY_CHARS = 35_000
 
 # --- per-language oracles: crude on purpose, they only have to disagree loudly ---
 TEST_MARKERS = {
-    ".py": r"^(import pytest|from pytest|import unittest|from unittest)",
-    ".js": r"\b(describe|it|test)\s*\(\s*['\"`]",
-    ".ts": r"\b(describe|it|test)\s*\(\s*['\"`]|^import test from 'ava'",
-    ".tsx": r"\b(describe|it|test)\s*\(\s*['\"`]",
+    # pytest or unittest's own test classes: `from unittest import mock` alone
+    # is how a benchmark or a script fakes a call (pandas' asv_bench)
+    ".py": r"^(import pytest|from pytest|import unittest\s*$|from unittest import .*\bTestCase\b"
+           r"|class \w+\([\w.]*TestCase\))",
+    # a call that starts a statement: `regex.test(\`…\`)`, zod's `.describe('…')`
+    # and `it (\`…\`)` in a comment are no test (vscode's 27, webpack's 8)
+    ".js": r"^\s*(describe|it|test)(\.\w+)?\s*\(\s*['\"`]",
+    ".ts": r"^\s*(describe|it|test)(\.\w+)?\s*\(\s*['\"`]|^import test from 'ava'",
+    ".tsx": r"^\s*(describe|it|test)(\.\w+)?\s*\(\s*['\"`]",
     ".go": r"^func (Test|Benchmark|Example|Fuzz)\w*\(",
     ".java": r"@(Test|ParameterizedTest)\b",
     ".kt": r"@(Test|ParameterizedTest)\b",
@@ -287,8 +292,10 @@ IMPORT_LINES = {
 }
 ROUTE_IDIOMS = {
     ".py": r"@\w+\.(get|post|put|delete|patch|route)\(|\bpath\(\s*['\"]",
-    ".js": r"\b\w+\.(get|post|put|delete|patch|all)\(\s*['\"`]/",
-    ".ts": r"@(Get|Post|Put|Delete|Patch)\(|\b\w+\.(get|post|put|delete|patch)\(\s*['\"`]/",
+    # not after `@`: a Python decorator quoted in a string (vscode's cookbook)
+    ".js": r"(?<!@)\b\w+\.(get|post|put|delete|patch|all)\(\s*['\"`]/",
+    ".ts": r"@(Get|Post|Put|Delete|Patch)\(|(?<!@)\b\w+\.(get|post|put|delete|patch)\(\s*"
+           r"['\"`]/",
     ".go": r"\.(GET|POST|PUT|DELETE|PATCH|Get|Post|Put|Delete|Patch|HandleFunc)\(\s*\"/",
     ".java": r"@(Get|Post|Put|Delete|Patch|Request)Mapping\b",
     ".kt": r"@(Get|Post|Put|Delete|Patch|Request)Mapping\b|\b(get|post|put|delete)\(\s*\"/",

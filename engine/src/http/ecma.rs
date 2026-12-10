@@ -99,7 +99,8 @@ struct Ctx<'a> {
     label: &'static str,
     /// Names bound to a client module or to an object one made.
     clients: HashSet<String>,
-    /// Inside a class body: requests only (`routes.py` reads no route there).
+    /// Inside a class body, outside its methods: requests only. A method's
+    /// body is read as a function's (`app.get('/x', h)` in a `start()`).
     in_class: bool,
     out: HttpFacts,
 }
@@ -545,7 +546,10 @@ impl Ctx<'_> {
             ) {
                 inner.extend(parameters(child, self.src));
             }
+            let method = k == "method_definition" && self.in_class;
+            self.in_class &= !method;
             self.walk(child, &inner);
+            self.in_class |= method;
             pending.clear();
         }
     }

@@ -88,8 +88,11 @@ fn top(path: &str) -> &str {
 pub fn is_test_path(path: &str) -> bool {
     static NAME: OnceLock<Regex> = OnceLock::new();
     let name = NAME.get_or_init(|| {
-        Regex::new(r"[a-z0-9.](?:Tests?|TestCase|TestHelpers?|TestSupport|TestUtils?)(?:$|\.)")
-            .unwrap()
+        Regex::new(concat!(
+            r"[a-z0-9.](?:Tests?\d*|TestCase|TestHelpers?|TestSupport|TestUtil(?:s|ities)?)",
+            r"(?:$|\.|_[A-Z])|^Tests?(?:\d+$|\.)"
+        ))
+        .unwrap()
     });
     const DIRS: [&str; 7] = ["test", "tests", "spec", "specs", "__tests__", "testing", "e2e"];
     let parts: Vec<&str> = path.split('/').collect();
@@ -1508,6 +1511,11 @@ mod tests {
             "Sources/ArgumentParserTestHelpers/A.swift",
             "Sources/NetTestSupport/Stub.swift",
             "src/fooTestUtils.ts",
+            "src/EditorFeatures/CSharpTest2/Recommendations/A.cs",
+            "src/VisualStudio/Core/Test.Next/Services/A.cs",
+            "src/RoslynAnalyzers/Test.Utilities/A.cs",
+            "src/Workspaces/CoreTestUtilities/A.cs",
+            "src/x/ServiceHubServicesTests_ExtensionMessageHandler.cs",
         ] {
             assert!(is_test_path(p), "{p}");
         }
@@ -1517,6 +1525,12 @@ mod tests {
             "lib/TypeSpec.kt",
             "latest/x.py",
             "App/TestHelpersView.swift",
+            "src/Contest2/A.cs",
+            "src/attestation2/a.go",
+            "src/components/TestimonialCard.tsx",
+            "src/Testing.Next/A.cs",
+            "src/Latest_Version/A.cs",
+            "src/Test.cs",
         ] {
             assert!(!is_test_path(p), "{p}");
         }

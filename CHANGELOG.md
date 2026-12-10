@@ -7,6 +7,21 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Fixed
+- **Routes registered in a class's method were not read** (native engine
+  0.5.85 and the Python reader alike). Both readers skipped every call
+  inside a class body, so an Express server wrapped in a class (vscode's
+  in-process MCP server: `app.post('/mcp', …)` in `start()`) listed no
+  route, and the audit reported its three as an idiom no reader knew. A
+  method's body is now read as a function's; the class body outside its
+  methods still is not, and a request through a field (`this.client.get(…)`)
+  is still no route. Across the 45 audit repositories and vscode, those three
+  are the only rows it adds.
+- **Test code in four more .NET shapes was read as production code**
+  (native engine 0.5.85 for communities). roslyn's second test projects
+  (`CSharpTest2`), projects named `Test.*` (`Test.Next`, `Test.Utilities`),
+  test utility projects (`CoreTestUtilities`, `Protocol.TestUtilities`) and
+  one class's tests split in parts (`ParserTests_RealWorld.cs`): 144 of
+  roslyn's files, and no file of the other 48 audit repositories.
 - **Four replies and a resource grew without bound on a large repository.**
   The third audit set measured them: `graphlore_cycles` 140 KB on vscode with
   `max_cycles=5` (a cycle's `path` and `hops` were not cut, `self_loops` held

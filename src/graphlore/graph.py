@@ -579,9 +579,15 @@ _TEST_DIR_PARTS = frozenset({"test", "tests", "spec", "specs", "__tests__", "tes
 # A camelCase or dotted name that ends in Test(s): Gradle source sets
 # (`jvmTest`, `androidTest`), .NET projects (`Foo.Tests`, `Foo.Tests.Xml`) and the
 # file convention of the JVM, .NET, PHP and Swift (`OwnerControllerTests`), and
-# a module of what tests share (`ArgumentParserTestHelpers`, `FooTestSupport`).
-# `Spec` is left out: it is a production suffix too (`TypeSpec`, `FunSpec`).
-_TEST_NAME = re.compile(r"[a-z0-9.](?:Tests?|TestCase|TestHelpers?|TestSupport|TestUtils?)(?:$|\.)")
+# a module of what tests share (`ArgumentParserTestHelpers`, `FooTestSupport`,
+# `CoreTestUtilities`). A number after it is a second project of the kind
+# (roslyn's `CSharpTest2`), and `_` with a capital a part of one class's tests
+# (`ParserTests_RealWorld`); a .NET project may start with it (`Test.Next`,
+# `Test.Utilities`). `Spec` is left out: it is a production suffix too
+# (`TypeSpec`, `FunSpec`).
+_TEST_NAME = re.compile(
+    r"[a-z0-9.](?:Tests?\d*|TestCase|TestHelpers?|TestSupport|TestUtil(?:s|ities)?)"
+    r"(?:$|\.|_[A-Z])|^Tests?(?:\d+$|\.)")
 
 
 def _lang_family(path: str) -> str | None:
