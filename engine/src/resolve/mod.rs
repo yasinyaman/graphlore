@@ -18750,8 +18750,8 @@ fn resolve_workers(
 }
 
 /// What resolution holds beside the workers' indexes, in sets of indexes:
-/// each file's edges, the cache, the passes after the main loop (on vscode
-/// 2.7 GB past its 0.6 GB set, with one worker).
+/// each file's edges, the passes after the main loop, and a margin (with one
+/// worker, vscode 1.7 GB past its 0.6 GB set, roslyn 2.3 GB past 0.5 GB).
 const RESERVE_SETS: u64 = 5;
 
 /// The workers that fit: the calling thread's is the set already built, each
