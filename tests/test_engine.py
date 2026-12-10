@@ -946,3 +946,79 @@ def test_the_graph_is_loaded_by_the_engine_and_its_errors_stay(project, monkeypa
         gp.write_text(text, encoding="utf-8")
         server._GRAPH_CACHE.clear()
         assert server._load_graph().startswith(error)
+
+
+def _random_graphs():
+    """Seeded random directed graphs: dense and sparse, with repeated edges,
+    self-edges, nodes only ever named as a target, and ids out of sorted order."""
+    import random
+    for seed in range(30):
+        rnd = random.Random(seed)
+        n = rnd.choice([1, 2, 5, 12, 40, 120])
+        ids = [f"n{rnd.randrange(10**6)}_{i}" for i in range(n)]
+        rnd.shuffle(ids)
+        extra = [f"ext{i}" for i in range(rnd.randrange(3))]
+        succ = {}
+        for nid in ids:
+            k = rnd.choice([0, 1, 2, 3, 6]) if seed % 3 else rnd.randrange(n + 1)
+            succ[nid] = [rnd.choice(ids + extra) for _ in range(k)]
+        yield seed, ids, succ
+
+
+def _bits(scores):
+    import struct
+    return [(k, struct.pack("<d", v)) for k, v in scores.items()]
+
+
+def test_native_graph_algorithms_match_the_python_ones(monkeypatch):
+    """Each port in engine/src/algo.rs gives the Python body's answer: the same
+    keys in the same order, and floats equal bit for bit. (A root that is
+    also a key, and targets that are no key, are numbered once.)"""
+    if not hasattr(graphlore_engine, "dominators"):
+        pytest.skip("engine before 0.5.85")
+    from graphlore import algorithms
+
+    def both(fn, *args):
+        monkeypatch.setattr(algorithms, "_NATIVE", True)
+        native = fn(*args)
+        monkeypatch.setattr(algorithms, "_NATIVE", False)
+        return native, fn(*args)
+
+    fixture = json.loads((FIXTURES / "graph.json").read_text(encoding="utf-8"))
+    fixture_ids = [n["id"] for n in fixture["nodes"]]
+    fixture_succ = {nid: [] for nid in fixture_ids}
+    for e in fixture.get("links", fixture.get("edges", [])):
+        fixture_succ.setdefault(e["source"], []).append(e["target"])
+    cases = [*_random_graphs(), ("fixture", fixture_ids, fixture_succ)]
+    for name in ("pagerank", "betweenness", "dominators"):
+        assert algorithms._native(name) is not None          # the ports do run
+    for seed, ids, succ in cases:
+        nat, py = both(algorithms.pagerank, ids, succ)
+        assert _bits(nat) == _bits(py), seed
+        for samples in (0, 3):
+            nat, py = both(algorithms.betweenness, ids, succ, samples)
+            assert nat[1:] == py[1:] and _bits(nat.scores) == _bits(py.scores), seed
+        for root in ids[:3]:
+            nat, py = both(algorithms.dominators, root, succ)
+            assert list(nat.items()) == list(py.items()), seed
+
+
+def test_native_betweenness_leaves_huge_path_counts_to_python(monkeypatch):
+    """Past 2^53 shortest paths a float cannot hold the count exactly: the
+    engine says so and the Python body, with its exact integers, answers."""
+    if not hasattr(graphlore_engine, "betweenness"):
+        pytest.skip("engine before 0.5.85")
+    from graphlore import algorithms
+    # 60 diamonds in a row: 2^60 shortest paths from the first node to the last
+    ids, succ = ["s0"], {}
+    for i in range(60):
+        succ[f"s{i}"] = [f"a{i}", f"b{i}"]
+        succ[f"a{i}"] = succ[f"b{i}"] = [f"s{i + 1}"]
+        ids += [f"a{i}", f"b{i}", f"s{i + 1}"]
+    out = [[ids.index(v) for v in succ.get(nid, ())] for nid in ids]
+    assert graphlore_engine.betweenness(out, [0]) is None
+    got = algorithms.betweenness(ids, succ)
+    monkeypatch.setattr(algorithms, "_NATIVE", False)
+    assert got == algorithms.betweenness(ids, succ)
+    with pytest.raises(ValueError):
+        graphlore_engine.pagerank([[5]], 0.85, 1e-10, 10)

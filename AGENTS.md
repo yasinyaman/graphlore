@@ -64,7 +64,7 @@ A `LanguageNotFoundError: Download error` means the failures are environmental; 
 - `hooks.py` — `graphlore hook pre|post`, Claude Code's and Codex's command hooks. It runs on every tool call of an agent: it imports only `config` and the standard library (never `server`), exits 0, and is silent on any error and under `GRAPHLORE_HOOKS=0`.
 - `oauth.py` — OAuth for the HTTP transport, graphlore as a resource server. pyjwt is the `remote` extra; the key fetch is network egress. Imports only `config`.
 - `config.py` — `env(name)` reads `GRAPHLORE_<name>`; holds `PROJECT_DIR` and `OUT_DIR_NAME`.
-- `engine.py` — the native engine from the Python side: `refusal()`, `build()` / `cluster()` in a child process, `file_spans()`. It never imports `graphlore_engine` at module import.
+- `engine.py` — the native engine from the Python side: `refusal()`, `build()` / `cluster()` in a child process, `file_spans()`, `load_json()`. It never imports `graphlore_engine` at module import.
 - `graph.py` — loads `graph.json`, schema-tolerant accessors, adjacency, BFS, cycles, the relation sets, shared state, routes, token estimation. No MCP dependency.
 - `algorithms.py` — graph algorithms over plain adjacency maps (routes, PageRank, betweenness, dominators, bridges). Deterministic. Imports nothing from graphlore.
 - `history.py` — files that change together, from one local `git log`. A shallow or short history is reported, never read as "nothing changes together".
@@ -106,7 +106,7 @@ Optional dependencies (`model2vec`/`numpy` for `[embed]`, `tree-sitter`, `tiktok
 - **Node-centric tools** (impact, subgraph, neighbors, tests_for) resolve their node as above; they read `_nav_view(nodes, edges, scope, as_json)`, the resolved edge list under a scope that leaves nothing out by default; they order rows production-before-tests; and an empty result carries `_EMPTY_NOTE`. `_resolved` edges are never written back.
 - **Analysis scope:** a tool that ranks or audits the graph takes `scope: str = ""` and goes through `_scope_view(nodes, edges, scope, as_json)`. Compute on `view.nodes` / `view.edges`, label with `_display_labels(all_nodes)`, put `view.payload()` under `"scope"` and wrap the text in `_with_note(text, view)` so what was left out is always stated.
 - **Path confinement:** every path from the graph, a semantic chunk or a file/node argument is resolved through `spans._resolve_in_project`, usually via `_cached_file_analysis` or `_read_source_lines`; don't open such paths directly. Outside it on purpose: `graphlore_build`'s `path` (the opt-in `RESTRICT_PATHS`, forced on for HTTP transports), `graphlore_project` (refused under `RESTRICT_PATHS`) and the git-reported paths of freshness/diff/watch.
-- **`server.py` re-exports private helpers** from the lower modules (`# noqa: F401`) because tests reach them as `server._x`. A new helper that tests use that way needs adding to the re-export block.
+- **`server.py` re-exports private helpers** from the lower modules (`# noqa: F401`) because tests reach them as `server._x`; a new one tests reach so joins the re-export block.
 - **stdout is the protocol on stdio transport**; diagnostics (boot banner, warnings, watcher logs) go to stderr.
 - **Naming:** `graphlore_*` tools and `GRAPHLORE_*` variables belong to this project. A build writes `graphlore-out/` (`config.OUT_DIR_NAME`) and `.graphlore_labels.json` (`config.LABELS_FILE`); a walk leaves out only the output name (`config.out_dir_names()`, `server._in_out_dir`).
 
@@ -165,8 +165,8 @@ Consequences:
 - `skills/` is what every plugin ships to users. Anything added there is installed for everyone.
 - Every manifest's MCP server runs `uvx --from "graphlore[treesitter,embed] @ <its own copy>" graphlore`: renaming the console script, the package or those extras breaks the plugins. `test_plugin_manifests_stay_in_sync` holds the manifests together.
 - An Agent Plugins client names no project: `mcp.json` sets `GRAPHLORE_PROJECT_FROM_CLIENT=1` and never `GRAPHLORE_PROJECT_DIR`.
-- Users stay on a manifest's `version` until it changes, so a fix reaches plugin users only with a version bump.
-- Check manifest changes with `claude plugin validate --strict .`; it passes clean.
+- Users stay on a manifest's `version`: a fix reaches plugin users only with a version bump.
+- Check manifest changes with `claude plugin validate --strict .`.
 - Claude Code's project instructions live in `.claude/CLAUDE.md`, not at the root: a `CLAUDE.md` at a plugin root is not loaded as plugin context and makes the validator warn.
 
 ## The native engine (`engine/`)
@@ -182,7 +182,7 @@ The general rules; `docs/internals.md` has each in full. **Before changing resol
 - **Determinism:** communities (`src/community/`) visit nodes by a hash of their id, start from the previous graph's and stay put across rebuilds; their weights change only with numbers. An update and a full build write the same graph.json byte for byte (`tests/incremental.rs`, `benchmarks/incremental_check.py`), with one resolve worker or several: nothing a file's resolution gives may depend on which files its worker resolved before it.
 - **Incremental resolution** (`src/resolve/trace.rs`, `reuse.rs`): every read of another file's data goes through what records it (`Traced`, `FileKeyed`, `Named`); `.raw()` is for building the indexes and the passes after the main loop; a scan of every file is a table built in `index_scans`; a new cache is emptied per file or kept with its frame. Read the long form first; run `GRAPHLORE_REUSE_VERIFY=1` on the audit repositories after.
 - **The facts cache** (`src/cache.rs`): raise `FORMAT` when what an `Entry` holds changes; a new field of `FileFacts` must deserialize.
-- **Ports kept in step with Python**, a rule changed in one changed in the other: `src/coupling.rs` and `graph._shared_state`; `src/http/` and `routes.py` (`tests/http_golden.rs`); `src/search.rs` and `search.py`'s kernel (`tests/fixtures/search_golden.json`); `walk::workspace_repos` and `config.workspace_repos`.
+- **Ports kept in step with Python**, a rule changed in one changed in the other: `src/coupling.rs` and `graph._shared_state`; `src/http/` and `routes.py` (`tests/http_golden.rs`); `src/search.rs` and `search.py`'s kernel (`tests/fixtures/search_golden.json`); `walk::workspace_repos` and `config.workspace_repos`; `src/algo.rs` and `algorithms.py` (`tests/test_engine.py`).
 - **State and documents:** `src/state.rs`, `src/resources.rs` and `src/docs/` have a golden per rule (`tests/state_golden.rs`, `resources_golden.rs`, `docs_golden.rs`). `community::detect` skips the derived relations (`couples_with`, `documents`, override `dispatches_to`): when adding one, check that communities stay where they were.
 - **Walking:** `src/walk.rs` honours `.gitignore` for what git does not track and reads what it does. In a workspace each repository is asked for its own files (`docs/workspace.md`).
 - **Tree-sitter:** read a node's child with `parse::Fields::by_field` and its kind with `parse::Kinds::kind_str`, never `child_by_field_name` / `kind`; never climb with `parent()` in a per-node visitor (the walk passes `anc`). Grammar crates depend only on `tree-sitter-language`; Kotlin is `tree-sitter-kotlin-sg`.

@@ -6,6 +6,8 @@
 (``file_facts`` with the Cargo features ``default_features`` reads from a
 crate's ``Cargo.toml``);
 ``load_json`` reads a JSON file (a graph.json) straight into Python objects;
+``pagerank``, ``betweenness`` and ``dominators`` are graphlore's graph
+algorithms over numbered nodes;
 ``SearchKernel`` is the kernel of graphlore's built-in search (``KERNEL_ABI``).
 The tree-sitter grammars are compiled in: nothing is downloaded, nothing
 reaches the network.
@@ -16,18 +18,21 @@ from ._native import (
     SCHEMA_VERSION,
     SearchKernel,
     __version__,
+    betweenness,
     build,
     cluster,
     default_features,
     definition_spans,
+    dominators,
     file_facts,
     file_spans,
     languages,
     load_json,
+    pagerank,
 )
 
 __all__ = [
     "KERNEL_ABI", "SCHEMA_VERSION", "SearchKernel", "__version__", "build", "cluster",
     "default_features", "definition_spans", "file_facts", "file_spans", "languages",
-    "load_json",
+    "load_json", "pagerank", "betweenness", "dominators",
 ]

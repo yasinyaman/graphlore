@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use rayon::prelude::*;
 use serde_json::{json, Map, Value};
 
+pub mod algo;
 pub mod api;
 pub mod cache;
 pub mod community;

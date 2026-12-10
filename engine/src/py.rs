@@ -123,6 +123,47 @@ fn load_json(py: Python<'_>, path: PathBuf) -> PyResult<Bound<'_, PyAny>> {
     crate::pyjson::load(py, &path).map_err(PyValueError::new_err)
 }
 
+/// Every node number of `lists` and `extra` is below `lists.len()`.
+fn numbered(lists: &[Vec<u32>], extra: &[u32]) -> PyResult<()> {
+    let n = lists.len();
+    if lists.iter().flatten().chain(extra).any(|v| *v as usize >= n) {
+        return Err(PyValueError::new_err(format!("a node number is not below {n}")));
+    }
+    Ok(())
+}
+
+/// `algorithms.pagerank` over nodes `0..len(out)`.
+#[pyfunction]
+fn pagerank(
+    py: Python<'_>,
+    out: Vec<Vec<u32>>,
+    damping: f64,
+    tol: f64,
+    max_iter: usize,
+) -> PyResult<Vec<f64>> {
+    numbered(&out, &[])?;
+    Ok(py.detach(|| crate::algo::pagerank(&out, damping, tol, max_iter)))
+}
+
+/// `algorithms.betweenness`' unscaled scores, the paths counted from
+/// `sources`; None when a path count is too large for a float to hold exactly.
+#[pyfunction]
+fn betweenness(
+    py: Python<'_>,
+    out: Vec<Vec<u32>>,
+    sources: Vec<u32>,
+) -> PyResult<Option<Vec<f64>>> {
+    numbered(&out, &sources)?;
+    Ok(py.detach(|| crate::algo::betweenness(&out, &sources)))
+}
+
+/// `algorithms.dominators`: `(node, immediate dominator)` in the order first set.
+#[pyfunction]
+fn dominators(py: Python<'_>, root: u32, succ: Vec<Vec<u32>>) -> PyResult<Vec<(u32, u32)>> {
+    numbered(&succ, &[root])?;
+    Ok(py.detach(|| crate::algo::dominators(root, &succ)))
+}
+
 /// The kernel of graphlore's built-in search (`search.py`'s `_PyKernel`):
 /// the same terms and bit-identical scores, `KERNEL_ABI` its contract.
 #[pyclass(frozen, module = "graphlore_engine")]
@@ -203,5 +244,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(default_features, m)?)?;
     m.add_function(wrap_pyfunction!(languages, m)?)?;
     m.add_function(wrap_pyfunction!(load_json, m)?)?;
+    m.add_function(wrap_pyfunction!(pagerank, m)?)?;
+    m.add_function(wrap_pyfunction!(betweenness, m)?)?;
+    m.add_function(wrap_pyfunction!(dominators, m)?)?;
     Ok(())
 }

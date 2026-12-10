@@ -40,6 +40,22 @@ All notable changes to this project are documented here. The format is based on
   the engine, or on a file it cannot read, graph.json is read as before, with
   the same errors.
 
+- **PageRank, betweenness and dominators run in the native engine**
+  (native engine 0.5.85, `engine/src/algo.rs`). Each is a port of
+  `algorithms.py` that keeps Python's order of operations, so the answers are
+  the same to the bit: the same keys in the same order, and equal floats
+  (held on 30 seeded random graphs). Betweenness counts its sources in
+  parallel and adds them in order. `graphlore_god_nodes(rank="pagerank")`
+  takes 1.7 s on webpack (6.9 s) and 7.9 s on vscode (29.6 s);
+  `rank="betweenness"` 2.1 s (17.1 s) and 9.4 s (57.5 s); the dominators
+  behind `graphlore_impact`'s chokepoints 3.5 s on vscode's whole graph
+  (7.3 s). Bridges and cycles make one pass over the edges, which handing
+  the graph to the engine costs again: they were ported, measured no faster,
+  and stay in Python. Without the engine the Python bodies answer, as
+  before. PageRank's convergence sum is
+  now added left to right on both sides: Python 3.12's `sum` compensates, and
+  could stop the walk a round apart from 3.11's.
+
 ### Added
 - **A third set of audit repositories: five large codebases**
   (`benchmarks/polyglot.py --set 3`). One large, popular codebase for each of
