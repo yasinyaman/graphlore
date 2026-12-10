@@ -915,9 +915,14 @@ def check_review(a: Audit, sub: Subject) -> None:
         if cyc and "error" not in cyc:
             for c in cyc.get("cycles", []):
                 path = c.get("path") or []
-                if path and path[0] != path[-1]:
+                # (a path cut to fit the reply says so: `path_length` counts it all)
+                whole = c.get("path_length", len(path)) <= len(path)
+                if path and whole and path[0] != path[-1]:
                     a.finding("CYCLE-NOT-CLOSED", "medium", "bug", "cycles",
                               "a cycle path does not return to its start", path[:4])
+                if not whole and not cyc.get("truncated"):
+                    a.finding("CYCLE-CUT-SILENT", "medium", "bug", "cycles",
+                              "a cycle path is cut and the reply does not say so", path[:4])
     a.call("cycles", max_cycles=1)
     un = a.call("unreferenced")
     if un and "error" not in un:
