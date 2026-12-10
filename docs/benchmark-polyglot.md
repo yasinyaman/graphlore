@@ -41,6 +41,9 @@ where it applies.
   so where it read none (Scala, Swift, C, C++). Since 0.10.0 those four are
   read too (cask and http4s, Vapor, CivetWeb, Ulfius, Mongoose and libonion,
   cpp-httplib, Crow and Drogon): routes in all fourteen.
+- Five large codebases (pandas, webpack, vscode, roslyn; elasticsearch does
+  not build in 15 GB) are [a third set](#the-third-set-five-large-codebases):
+  every tool answers on the four, and what they found is fixed or listed.
 - What is not done is [at the end](#what-is-still-missing).
 
 ## What was run
@@ -377,6 +380,77 @@ header that looks forty lines below a definition's first line for its name
 What the audit found in the native engine itself — its spans, its namespaces,
 its macros — is in
 [native-engine.md](native-engine.md#the-polyglot-audit-on-native-graphs).
+
+## The third set: five large codebases
+
+The 45 repositories are small to medium. The third set
+(`benchmarks/polyglot.py --set 3`) is one large, popular codebase for each
+of the five most used languages, none a framework: pandas (Python), webpack
+(JavaScript), vscode (TypeScript), elasticsearch (Java) and roslyn (C#),
+each pinned to a commit. Measured 2026-12-10 on a 4-core machine with
+15 GB of memory, graphlore 0.11.0 and what follows it, graphlore-engine
+0.5.85 built from the same commit. Results:
+[`benchmarks/results-polyglot-set3.json`](../benchmarks/results-polyglot-set3.json).
+
+| Repository | Nodes | Edges | graph.json | Build | Tools' own time |
+|---|---:|---:|---:|---:|---:|
+| pandas | 52,118 | 266,946 | 105 MB | 36 s | 130 s |
+| webpack | 243,890 | 294,133 | 230 MB | 78 s | 393 s |
+| vscode | 502,702 | 2,442,006 | 1.23 GB | 233 s, one resolve worker | 1,288 s |
+| roslyn | 386,613 | 2,439,915 | 1.39 GB | 597 s, one resolve worker | 1,067 s |
+| elasticsearch | — | — | — | out of memory | — |
+
+**No tool fails** on the four that build: every one of the 33 answers on
+each, the only empty answers `routes` (none of the four serves HTTP) and one
+sampled `impact`. vscode and roslyn were audited with `--skip-mutating`
+(no second build), under a 12 GB address limit.
+
+**What the set found in the engine, fixed before the run** (engine 0.5.85,
+the changelog has both): two locals naming each other
+(`let a = b; let b = a;`) sent the resolver round the pair until its stack
+ran out, and webpack's build died of it; and an argument that is a long
+chain of one operator was read 3^n times, so roslyn's build did not finish
+in an hour (18 operands: 286 s, now 59 ms).
+
+**What it found in graphlore, fixed:**
+
+- graph.json was read as one string: roslyn's peaked at 8.2 GB and took
+  the audit's container with it. The engine now reads it a piece at a time
+  (1.35 GB at the peak, 1.28 GB held).
+- PageRank, betweenness and dominators run in the engine, equal to the bit:
+  on vscode `god_nodes` went from 52.9 s to 11.4 s in the audit.
+- The per-file caches (spans, package APIs, routes, function bodies) held
+  4,096 files, so on vscode's 16,505 every tool that reads all of them
+  parsed them all again. Their bound is now twice the graph's files. The
+  same four tools, each called twice: unreferenced 167 / 175 s → 172 / 95 s,
+  same_names 68 / 66 s → 33 / 22 s, duplication_scan 491 / 409 s →
+  316 / 126 s, package_apis 110 / 108 s → 100 / 10 s, and the process holds
+  no more for it (4.18 GB after three of them, with either bound).
+
+**Still open**, reported and not fixed:
+
+- **Building takes the memory**: vscode and roslyn build only with one
+  resolve worker, at about 13 GB (four workers ran out); elasticsearch does
+  not build in 15 GB even so. The number of workers does not look at the
+  memory there is.
+- **Replies over the size limit** (REPLY-TOO-LARGE): `cycles` with
+  `max_cycles=5` (111 KB on vscode, 140 KB on roslyn), `skeleton` of roslyn's `ErrorCode` enum with
+  `budget_tokens=60` (61 KB), `duplication_scan` with `node_budget=0`
+  (44 KB), and `validate`'s full list of vendored files (40 KB on webpack).
+- **The `graphlore://graph` resource** reads graph.json whole and returns it:
+  1.4 GB of text, which ran out of memory under the 12 GB limit (the
+  CRASH of roslyn's protocol check).
+- **Slow tools** on the two largest: duplication_scan, unreferenced,
+  package_apis and surprises take one to seven minutes on a cold cache; the
+  span engine's parse is most of it (the engine's spans were measured as a
+  replacement and are no faster: [native-engine.md](native-engine.md#graphjson-and-the-graph-algorithms)).
+- **Test files no rule names**: 27 of vscode's 16,356 TypeScript files, 9
+  of roslyn's 18,318 C# files, 8 of webpack's JavaScript.
+- **vscode's routes**: an idiom the route reader does not know (9 hits).
+- Run-to-run noise on vscode is 20–30% per tool on this machine: of two
+  audits with the same code paths, one was that much slower throughout (the
+  same tools measured back to back, with either graph.json reader, agree to
+  a few seconds).
 
 ## What is still missing
 
