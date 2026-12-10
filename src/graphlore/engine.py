@@ -335,6 +335,31 @@ def render_report(report: dict[str, Any], verbose: bool = False, update: bool = 
     return "\n".join(lines)
 
 
+def load_json(path: Path) -> Any | None:
+    """A JSON file read by the native engine straight into Python objects, or
+    None when the engine is not installed, predates it (0.5.85) or cannot read
+    the file, which the caller then reads itself.
+
+    ``json.loads(path.read_text())`` holds the whole file as one string first:
+    a single character outside ASCII makes CPython store every character of it
+    in four bytes, so a 1.4 GB graph.json peaked at 8.2 GB while loading, where
+    this reads it a piece at a time and makes one object of a string met again
+    (1.35 GB at the peak, 1.28 GB held after, against 2.9). The objects are the ones
+    ``json.loads`` gives, keys in file order and the last of a repeated key
+    kept; an integer beyond 64 bits reads as a float, which no graph holds."""
+    try:
+        import graphlore_engine
+    except ImportError:
+        return None
+    read = getattr(graphlore_engine, "load_json", None)
+    if read is None:
+        return None
+    try:
+        return read(str(path))
+    except Exception:  # noqa: BLE001 - the caller's own read says what is wrong
+        return None
+
+
 def file_spans(src: bytes, rel: str) -> list[tuple[int, int, int, str]] | None:
     """The native engine's ``(region_start, end_line, def_line, qualname)`` spans
     of one file, or None when the engine is not installed or cannot read it."""

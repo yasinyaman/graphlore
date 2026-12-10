@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
-from . import config
+from . import config, engine
 
 
 def _out_dir() -> Path:
@@ -49,7 +49,11 @@ def _load_graph() -> dict[str, Any] | str:
         cached = _GRAPH_CACHE.get(key)
         if cached is not None and cached[0] == mtime:
             return cached[1]
-        data = json.loads(gp.read_text(encoding="utf-8"))
+        # the native engine reads it a piece at a time (engine.load_json);
+        # without it, or on a file it cannot read, the whole text is parsed
+        data = engine.load_json(gp)
+        if data is None:
+            data = json.loads(gp.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             # Callers guard errors with isinstance(graph, str), so any valid-JSON
             # non-object (a top-level array/string/number) must become an error

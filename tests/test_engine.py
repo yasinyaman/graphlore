@@ -900,3 +900,49 @@ def test_package_apis_read_a_rust_file_with_its_crates_default_features(tmp_path
     os.utime(cargo, (stat.st_atime, stat.st_mtime + 5))
     packages, _symbols, _paths = apis._api_uses_for_file("src/lib.rs")
     assert "serde_json" not in packages
+
+
+def test_load_json_reads_what_json_loads_reads(tmp_path):
+    """graph.json read by the engine a piece at a time is the object
+    `json.loads` makes of it: key order, a repeated key, numbers, escapes."""
+    if not hasattr(graphlore_engine, "load_json"):
+        pytest.skip("engine before 0.5.85")
+    texts = [
+        (FIXTURES / "graph.json").read_text(encoding="utf-8"),
+        '{"b": 1, "a": [1, -2, 2.5, 0.1, 1e-07, 1e300, 5e-324, 18446744073709551615,'
+        ' -9223372036854775808, 0.30000000000000004, 2.2250738585072014e-308],'
+        ' "c": {"d": null, "e": true, "f": false, "g": [], "h": {}},'
+        ' "s": "\\u015f\\u00e7 \\ud83d\\ude00 \\"q\\" \\\\ \\n", "t": "şç", "b": 3}',
+        '{"deep": ' + "[" * 100 + "]" * 100 + "}",
+    ]
+    for i, text in enumerate(texts):
+        path = tmp_path / f"{i}.json"
+        path.write_text(text, encoding="utf-8")
+        got, want = graphlore_engine.load_json(str(path)), json.loads(text)
+        assert got == want and json.dumps(got) == json.dumps(want)
+        assert server.engine.load_json(path) == want
+    for bad in ('{"a":', '{"a": 1} x', '{"a": NaN}', ""):
+        path = tmp_path / "bad.json"
+        path.write_text(bad, encoding="utf-8")
+        with pytest.raises(ValueError):
+            graphlore_engine.load_json(str(path))
+        assert server.engine.load_json(path) is None     # the caller reads it itself
+    assert server.engine.load_json(tmp_path / "missing.json") is None
+
+
+def test_the_graph_is_loaded_by_the_engine_and_its_errors_stay(project, monkeypatch):
+    if not hasattr(graphlore_engine, "load_json"):
+        pytest.skip("engine before 0.5.85")
+    gp = project / "graphlore-out" / "graph.json"
+    read = []
+    real = graphlore_engine.load_json
+    monkeypatch.setattr(graphlore_engine, "load_json", lambda p: read.append(p) or real(p))
+    server._GRAPH_CACHE.clear()
+    graph = server._load_graph()
+    assert read == [str(gp)]
+    assert graph == json.loads(gp.read_text(encoding="utf-8"))
+    for text, error in (("{not json", "ERROR: failed to parse graph.json: "),
+                        ("[1, 2]", "ERROR: graph.json must be a JSON object, not list")):
+        gp.write_text(text, encoding="utf-8")
+        server._GRAPH_CACHE.clear()
+        assert server._load_graph().startswith(error)

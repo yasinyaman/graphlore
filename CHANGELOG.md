@@ -26,6 +26,20 @@ All notable changes to this project are documented here. The format is based on
   did not finish in an hour. Each operand is now read once: the same file
   takes 59 ms, and the answers are the same.
 
+### Changed
+- **graph.json is read by the native engine, a piece at a time** (native
+  engine 0.5.85, `graphlore_engine.load_json`). Read whole as one string,
+  a graph with a single character outside ASCII is held at four bytes a
+  character before its first object is made: roslyn's 1.4 GB graph.json
+  peaked at 8.2 GB, and the tool that loaded it took the container with it.
+  The engine parses the file through a buffer into the same Python objects
+  `json.loads` makes (checked on the 49 graphs of the audit sets), and a
+  string met again (an id in every edge that names it, a relation, a path) is
+  one object: roslyn's graph now peaks at 1.35 GB and stays at 1.28 GB
+  (2.9 GB before), in 13 s (15 s); webpack's loads in 2.0 s (3.7 s). Without
+  the engine, or on a file it cannot read, graph.json is read as before, with
+  the same errors.
+
 ### Added
 - **A third set of audit repositories: five large codebases**
   (`benchmarks/polyglot.py --set 3`). One large, popular codebase for each of

@@ -5,6 +5,7 @@
 ``file_spans`` / ``definition_spans`` / ``file_facts`` read one file
 (``file_facts`` with the Cargo features ``default_features`` reads from a
 crate's ``Cargo.toml``);
+``load_json`` reads a JSON file (a graph.json) straight into Python objects;
 ``SearchKernel`` is the kernel of graphlore's built-in search (``KERNEL_ABI``).
 The tree-sitter grammars are compiled in: nothing is downloaded, nothing
 reaches the network.
@@ -22,9 +23,11 @@ from ._native import (
     file_facts,
     file_spans,
     languages,
+    load_json,
 )
 
 __all__ = [
     "KERNEL_ABI", "SCHEMA_VERSION", "SearchKernel", "__version__", "build", "cluster",
     "default_features", "definition_spans", "file_facts", "file_spans", "languages",
+    "load_json",
 ]

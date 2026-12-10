@@ -115,6 +115,14 @@ fn languages() -> Vec<(&'static str, Vec<&'static str>)> {
     crate::languages()
 }
 
+/// A JSON file read into Python objects a piece at a time (`pyjson`): what
+/// `json.loads` gives, without the whole file as one string first. Raises
+/// `ValueError` with serde's reason when it cannot read it so.
+#[pyfunction]
+fn load_json(py: Python<'_>, path: PathBuf) -> PyResult<Bound<'_, PyAny>> {
+    crate::pyjson::load(py, &path).map_err(PyValueError::new_err)
+}
+
 /// The kernel of graphlore's built-in search (`search.py`'s `_PyKernel`):
 /// the same terms and bit-identical scores, `KERNEL_ABI` its contract.
 #[pyclass(frozen, module = "graphlore_engine")]
@@ -194,5 +202,6 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(api_uses, m)?)?;
     m.add_function(wrap_pyfunction!(default_features, m)?)?;
     m.add_function(wrap_pyfunction!(languages, m)?)?;
+    m.add_function(wrap_pyfunction!(load_json, m)?)?;
     Ok(())
 }

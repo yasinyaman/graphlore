@@ -37,6 +37,8 @@ pub mod walk;
 
 #[cfg(feature = "python")]
 mod py;
+#[cfg(feature = "python")]
+mod pyjson;
 
 pub use facts::{Def, DefKind, FileFacts};
 pub use lang::Lang;
