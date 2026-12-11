@@ -179,10 +179,12 @@ from .graph import (  # noqa: F401  (re-exported for the tools + tests)
     _edge_flags,
     _edge_rel,
     _edge_set,
+    _edge_table,
     _exact_node_index,
     _file_import_edges,
     _find_cycles,
     _flag_suffix,
+    _graph_cycles,
     _graph_path,
     _hop_distances,
     _hop_records,
@@ -233,6 +235,7 @@ from .review import (  # noqa: F401  (re-exported for the tools + tests)
     _body_fingerprints,
     _class_bases,
     _Definitions,
+    _definitions,
     _identical_bodies,
     _is_test_definition,
     _layer_violations,
@@ -3761,7 +3764,7 @@ def graphlore_surprises(limit: int = 10, as_json: bool = False, scope: str = "")
     coupled = hist.coupled if hist.usable else None
     # call paths are looked for on the resolved edges (a SCIP index's included),
     # and only where there is state to share
-    has_state = any(_rel(e) in _STATE_RELATIONS for e in all_edges)
+    has_state = any(rel in _STATE_RELATIONS for _s, _t, rel in _edge_table(all_edges))
     call_edges = _resolved(all_nodes, all_edges).edges if has_state else all_edges
     shared = _shared_state(shared_view.nodes, shared_view.edges, labels,
                            call_edges=call_edges, coupled=coupled, named=max(0, limit))
@@ -3850,7 +3853,7 @@ def graphlore_surprises(limit: int = 10, as_json: bool = False, scope: str = "")
         return _fmt(payload, as_json, _with_note("\n".join(text), view))
 
     checker = ImportChecker()
-    computed, diag = _computed_surprises(nodes, edges, checker.kind, checker.reaches)
+    computed, diag = _computed_surprises(nodes, edges, checker.reaches)
     items = computed[:max(0, limit)]
     if not items:
         skipped = ", ".join(
@@ -5759,7 +5762,7 @@ def graphlore_duplication_scan(
     labels = _display_labels(all_nodes)
 
     # Tier 1: identical bodies. Exact, model-free, every size.
-    defs = _Definitions(all_nodes, all_edges)
+    defs = _definitions(all_nodes, all_edges)
     groups = _identical_bodies(view.nodes, all_nodes, all_edges, include_tests, defs)
 
     def _tier1(shown: int, listed: int) -> tuple[list[dict[str, Any]], list[str]]:
@@ -7540,6 +7543,39 @@ _IMPORT_HOP_ARROWS = {
 _CYCLE_IGNORED_RELATIONS = _NON_DEPENDENCY_RELATIONS | _STATE_RELATIONS
 
 
+# id(edges) -> (edges, (adjacency, overrides calling their base)), identity-
+# guarded like graph._ADJ_CACHE: `graphlore_cycles`' "other" kind, the same
+# for every call on one graph.
+_OTHER_CYCLES_CACHE: dict[int, tuple[list[dict], tuple[dict[str, list[tuple[str, str]]], int]]] = {}
+
+
+def _other_cycle_adjacency(edges: list[dict]) -> tuple[dict[str, list[tuple[str, str]]], int]:
+    """The dependency edges a cycle of kind "other" is looked for on (imports
+    are judged between modules), and how many derived dispatch edges were left
+    out as an override calling what it overrides."""
+    cached = _OTHER_CYCLES_CACHE.get(id(edges))
+    if cached is not None and cached[0] is edges:
+        return cached[1]
+    table = _edge_table(edges)
+    any_forward: dict[str, list[tuple[str, str]]] = {}
+    called = {(src, dst) for src, dst, rel in table if rel in _CALL_RELATIONS}
+    calling_up = 0
+    for e, (src, dst, rel) in zip(edges, table, strict=True):
+        if rel == "dispatches_to" and _derived_dispatch(e) and (dst, src) in called:
+            # an override calling what it overrides: `super()`, or a wrapper
+            # handing the call to what it wraps. The edge back is derived
+            # from the base, so the pair is no loop of the code's.
+            calling_up += 1
+            continue
+        if src != dst and rel not in _CYCLE_IGNORED_RELATIONS \
+                and rel not in _IMPORT_RELATIONS:
+            any_forward.setdefault(src, []).append((dst, rel))
+    if id(edges) not in _OTHER_CYCLES_CACHE and len(_OTHER_CYCLES_CACHE) >= 4:
+        _OTHER_CYCLES_CACHE.pop(next(iter(_OTHER_CYCLES_CACHE)), None)  # FIFO
+    _OTHER_CYCLES_CACHE[id(edges)] = (edges, (any_forward, calling_up))
+    return any_forward, calling_up
+
+
 @_tool(annotations=ToolAnnotations(title="Dependency cycles", read_only_hint=True))
 def graphlore_cycles(
     max_cycles: int = 20, as_json: bool = False, kind: str = "all", scope: str = ""
@@ -7592,7 +7628,7 @@ def graphlore_cycles(
     shown_cap = max(0, max_cycles)
 
     def _collect(name: str, forward: Any, show: Any, skip: set[frozenset[str]]) -> None:
-        groups = [c for c in _find_cycles(forward)[0] if frozenset(c) not in skip]
+        groups = [c for c in _graph_cycles(forward)[0] if frozenset(c) not in skip]
         counts[name] = len(groups)
         found[name] = []
         for c in groups[:shown_cap]:
@@ -7638,26 +7674,13 @@ def graphlore_cycles(
         # Every node-level cycle a call cycle does not already account for: SCCs
         # over the dependency edges (imports are judged between modules, above),
         # minus the groups that ARE a call cycle.
-        any_forward: dict[str, list[tuple[str, str]]] = {}
-        called = {_edge_ends(e) for e in edges if _rel(e) in _CALL_RELATIONS}
-        for e in edges:
-            rel = _rel(e)
-            src, dst = _edge_ends(e)
-            if _derived_dispatch(e) and (dst, src) in called:
-                # an override calling what it overrides: `super()`, or a wrapper
-                # handing the call to what it wraps. The edge back is derived
-                # from the base, so the pair is no loop of the code's.
-                calling_up += 1
-                continue
-            if src != dst and rel not in _CYCLE_IGNORED_RELATIONS \
-                    and rel not in _IMPORT_RELATIONS:
-                any_forward.setdefault(src, []).append((dst, rel))
-        call_groups = {frozenset(c) for c in _find_cycles(call_forward)[0]}
+        any_forward, calling_up = _other_cycle_adjacency(edges)
+        call_groups = {frozenset(c) for c in _graph_cycles(call_forward)[0]}
         _collect("other", any_forward, _label, call_groups)
 
     # Node-level, so beside the point when only module import cycles were asked for.
     self_loop_ids = [] if kind == "imports" else sorted(
-        {s for e in edges for s, t in [_edge_ends(e)] if s == t}
+        {s for s, t, _rel_name in _edge_table(edges) if s == t}
     )
     self_loop_labels = [_label(n) for n in self_loop_ids]
     total = sum(v for v in counts.values() if v)

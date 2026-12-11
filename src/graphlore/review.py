@@ -8,6 +8,7 @@ function, a name mentioned in a template or a config file), the files under
 from __future__ import annotations
 
 import ast
+import copy
 import hashlib
 import os
 import re
@@ -85,6 +86,9 @@ class _Definitions:
 
     def __init__(self, nodes: list[dict], edges: list[dict]) -> None:
         self.byid: dict[str, dict] = {_node_id(n): n for n in nodes}
+        self._edges = edges
+        # tables built on first use and shared by every copy `_definitions` hands out
+        self._shared: dict[str, Any] = {}
         self.parent: dict[str, str] = {}
         self.members: dict[str, list[str]] = {}
         self.incoming: dict[str, list[tuple[str, dict]]] = {}
@@ -161,6 +165,39 @@ class _Definitions:
             self._member_names[nid] = got
         return got
 
+    def outgoing(self) -> dict[str, list[tuple[str, dict]]]:
+        """Each node's edges out: ``{source: [(target, edge)]}``, every relation."""
+        got = self._shared.get("outgoing")
+        if got is None:
+            got = {}
+            for e in self._edges:
+                s, t = _edge_ends(e)
+                got.setdefault(s, []).append((t, e))
+            self._shared["outgoing"] = got
+        return got
+
+    def bare_names(self) -> set[str]:
+        """The bare names of the graph's definitions."""
+        got = self._shared.get("bare_names")
+        if got is None:
+            got = self._shared["bare_names"] = {
+                _bare_name(_node_label(self.byid[d])) for d in self.kind}
+        return got
+
+    def graph_bases(self) -> dict[str, list[str]]:
+        """Class id -> the bare names of the bases its inheritance edges record."""
+        got = self._shared.get("graph_bases")
+        if got is None:
+            got = {}
+            for e in self._edges:
+                if _rel(e) in _INHERITANCE_RELATIONS:
+                    src, dst = _edge_ends(e)
+                    base = self.byid.get(dst)
+                    got.setdefault(src, []).append(
+                        _bare_name(_node_label(base)) if base else dst)
+            self._shared["graph_bases"] = got
+        return got
+
     def is_top_level(self, nid: str) -> bool:
         """Defined directly in a file (not a method, not nested in a function)."""
         parent = self.byid.get(self.parent.get(nid, ""))
@@ -180,6 +217,35 @@ class _Definitions:
                 if f and f != own:
                     out.add(f)
         return out
+
+
+# (id(nodes), id(edges)) -> (nodes, edges, their _Definitions): what a graph's
+# definitions are is the same for every call on it, and took 20 s on vscode.
+# Identity-guarded like graph._ADJ_CACHE.
+_DEFS_CACHE: dict[tuple[int, int], tuple[list[dict], list[dict], _Definitions]] = {}
+_DEFS_CACHE_MAX = 4
+
+
+def _definitions(nodes: list[dict], edges: list[dict]) -> _Definitions:
+    """``_Definitions(nodes, edges)``, built once per graph.
+
+    Each call gets its own copy, sharing the graph's tables but with an empty
+    ``hooks``: what `_hook_base` finds is read from the source, so it is
+    remembered for one call only.
+    """
+    key = (id(nodes), id(edges))
+    cached = _DEFS_CACHE.get(key)
+    if cached is not None and cached[0] is nodes and cached[1] is edges:
+        defs = cached[2]
+    else:
+        defs = _Definitions(nodes, edges)
+        defs.classes_named("")  # built here, shared by every copy
+        if key not in _DEFS_CACHE and len(_DEFS_CACHE) >= _DEFS_CACHE_MAX:
+            _DEFS_CACHE.pop(next(iter(_DEFS_CACHE)), None)  # FIFO
+        _DEFS_CACHE[key] = (nodes, edges, defs)
+    mine = copy.copy(defs)
+    mine.hooks = {}
+    return mine
 
 
 # ---------------------------------------------------------------------------
@@ -636,8 +702,8 @@ def _is_anonymous_class(n: dict, lines: _SourceLines) -> bool:
         return False
     src = text[line - 1]
     label = _node_label(n).split("<", 1)[0]
-    return bool(label) and (f"new {label}" in src or bool(
-        re.search(rf"\bobject\s*:\s*{re.escape(label)}\b", src)))
+    return bool(label) and (f"new {label}" in src or ("object" in src and bool(
+        re.search(rf"\bobject\s*:\s*{re.escape(label)}\b", src))))
 
 
 def _unreferenced(
@@ -651,11 +717,8 @@ def _unreferenced(
     References are counted over the WHOLE graph, whatever the scope: the scope
     picks which definitions to examine, not who may refer to them.
     """
-    defs = _Definitions(all_nodes, all_edges)
-    edges_out: dict[str, list[tuple[str, dict]]] = {}
-    for e in all_edges:
-        s, t = _edge_ends(e)
-        edges_out.setdefault(s, []).append((t, e))
+    defs = _definitions(all_nodes, all_edges)
+    edges_out = defs.outgoing()
 
     examined = 0
     no_graph_ref: list[tuple[str, dict, str, str]] = []  # (id, node, kind, bare name)
@@ -716,7 +779,7 @@ def _unreferenced(
     # methods are called on the extended type (`client.BuildUri(...)`) and the
     # class is never named. Its members come from the span engine, since the
     # graph may not see them (C# 14 `extension(...)` blocks).
-    graph_names = {_bare_name(_node_label(defs.byid[d])) for d in defs.kind}
+    graph_names = defs.bare_names()
     members_of: dict[str, list[str]] = {}
     for nid, n, kind, _name in remaining:
         if kind != "class":
@@ -731,14 +794,7 @@ def _unreferenced(
         })
     member_names = {m for ms in members_of.values() for m in ms}
     per_file, per_file_attrs, files_scanned, capped = _count_mentions(names | member_names)
-    graph_bases: dict[str, list[str]] = {}  # class id -> base names the graph recorded
-    for e in all_edges:
-        if _rel(e) in _INHERITANCE_RELATIONS:
-            src, dst = _edge_ends(e)
-            base = defs.byid.get(dst)
-            graph_bases.setdefault(src, []).append(
-                _bare_name(_node_label(base)) if base else dst
-            )
+    graph_bases = defs.graph_bases()  # class id -> base names the graph recorded
     # Where each candidate name is defined (any kind). In a file that has its OWN
     # symbol of that name, the `def` line and every bare use (`name(...)`,
     # `x: name`) belong to that symbol: a candidate has no incoming import edge,
@@ -867,15 +923,14 @@ def _unreferenced(
 _CONVENTIONAL_NAMES = frozenset({"main", "setup", "teardown"})
 
 
-def _is_nested_definition(n: dict) -> bool:
+def _is_nested_definition(n: dict, lines: _SourceLines) -> bool:
     """Written inside another function or class, by the source's own nesting.
 
     The graph's containment is not enough: graphify sometimes hangs a closure
     directly on its file. The span engine's qualified name does not lie.
     """
-    line = _int_line(n)
-    span = next((sp for sp in _spans_for_file(_node_file(n)) if sp[2] == line), None)
-    return span is not None and "." in span[3]
+    at = lines.spans_at(_node_file(n), _int_line(n))
+    return bool(at) and "." in at[0][3]
 
 
 def _used_in_own_file(nid: str, n: dict, defs: _Definitions, lines: _SourceLines) -> bool:
@@ -907,14 +962,14 @@ def _same_named(
     Python function and a JavaScript function of the same name are not copies of
     each other.
     """
-    defs = _Definitions(all_nodes, all_edges)
+    defs = _definitions(all_nodes, all_edges)
     lines = _SourceLines()
     groups: dict[tuple[str, str], list[tuple[str, dict, str]]] = {}
     for n in scoped_nodes:
         nid = _node_id(n)
         kind = defs.kind.get(nid)
         if kind not in kinds or nid in defs.declared or not defs.is_top_level(nid) \
-                or _is_nested_definition(n):
+                or _is_nested_definition(n, lines):
             continue
         name = _bare_name(_node_label(n))
         if not name or name in _CONVENTIONAL_NAMES or (
@@ -1076,7 +1131,7 @@ def _identical_bodies(
     largest-first seeding never reaches: small helpers are what gets copied.
     ``defs`` is ``_Definitions(all_nodes, all_edges)``, when the caller has it.
     """
-    defs = defs or _Definitions(all_nodes, all_edges)
+    defs = defs or _definitions(all_nodes, all_edges)
     groups: dict[str, list[dict[str, Any]]] = {}
     per_file: dict[str, dict[int, tuple[str, int]]] = {}  # (each file read once)
     for n in scoped_nodes:

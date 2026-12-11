@@ -269,7 +269,8 @@ def test_shared_state_takes_the_call_path_the_engine_listed():
     (row,) = server._shared_state(*server._nodes_edges(graph))
     assert row["pairs"][0]["call_path"] is None and row["hidden_pairs"] == 1
     # a pair the cut list leaves out, and a list that is not one: looked for here
-    graph["links"].append({"source": "get", "target": "put", "relation": "calls"})
+    # (a new list: the edge tables are kept per list, as _load_graph hands it out)
+    graph["links"] = [*graph["links"], {"source": "get", "target": "put", "relation": "calls"}]
     for listed in ([], "nonsense", [["put"]]):
         cache["coupling"]["listed"] = listed
         (row,) = server._shared_state(*server._nodes_edges(graph))
@@ -8959,11 +8960,11 @@ def test_surprises_judge_a_file_whose_imports_the_graph_did_not_record(tmp_path,
         {"source": "serve", "target": "rows", "relation": "calls", "confidence": "INFERRED"},
     ]
     checker = server.ImportChecker()
-    items, diag = graph_mod._computed_surprises(nodes, edges, checker.kind, checker.reaches)
+    items, diag = graph_mod._computed_surprises(nodes, edges, checker.reaches)
     assert diag["skipped"]["inferred_unimported"] == 1
     assert "outcome()" not in {i["from"] for i in items}
     # without the source check the guess survived (the 0.5.0 behaviour)
-    items, _diag = graph_mod._computed_surprises(nodes, edges, checker.kind)
+    items, _diag = graph_mod._computed_surprises(nodes, edges)
     assert "outcome()" in {i["from"] for i in items}
     # a file the checker cannot read is not judged either way
     assert checker.reaches("domain/olap/missing.py", "application/olap/views.py") is None

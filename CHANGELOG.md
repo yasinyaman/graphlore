@@ -85,6 +85,15 @@ All notable changes to this project are documented here. The format is based on
   same (the 47 audit graphs byte for byte).
 
 ### Changed
+- **The analysis tools build what is the same for every call once per
+  graph**: each edge's ends and relation, the adjacencies, the cycles of a
+  relation, the import edges between files, the call paths of shared state,
+  the project's definitions. On vscode a second call of `graphlore_surprises`
+  takes 1.0 s (was 16.6), `graphlore_cycles` 1.9 s (was 12.1),
+  `graphlore_same_names` 5.4 s (was 12.1) and `graphlore_unreferenced` 9.1 s
+  (was 28.1). What the source says (when an import runs, which file an
+  import can mean) is still read on every call; a surprise is reused only
+  while the source answers as it did.
 - **elasticsearch builds on a 15 GB machine** (native engine), the result
   of the memory entries below: 34,938 Java files, 5.1 million edges, in
   196 s at 9.0 GB with four resolve workers, where it ran out before
