@@ -650,6 +650,13 @@ share) and the overlay's pass over 713,479 nodes. A first draft of the
 engine's overlay found a key's earlier postings by a scan, and took 29 s
 there; it keeps their places now (2.6 s).
 
+In the sequence of 16 calls the replies are the same on all nine.
+`duplication_scan`, which builds the index when no call before it has, now
+takes 16.3 s on vscode (35.9 in round 3), 15.8 s on roslyn (41.3) and 24.8 s
+on elasticsearch (61.9) as a first call, and 3.0, 3.7 and 5.9 s as a second
+(7.7, 9.6 and 16.9 on the round-3 run): its searches of the index per seed
+are the engine's now.
+
 A call's first time depends on what the calls before it built (`god_nodes`
 after `tests_for` builds a scope view the earlier ones did not). The six
 small repositories (httpx, express, gin-examples, retrofit, guzzle, zod)
