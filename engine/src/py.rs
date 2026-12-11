@@ -68,6 +68,13 @@ fn definition_spans(py: Python<'_>, src: &[u8], rel: &str) -> Vec<(u32, u32, u32
     py.detach(|| crate::definition_spans(&src, rel))
 }
 
+/// `(def line, digest, body lines)` per function body of one file.
+#[pyfunction]
+fn body_fingerprints(py: Python<'_>, src: &[u8], rel: &str) -> Vec<(u32, String, u32)> {
+    let src = src.to_vec();
+    py.detach(|| crate::body_fingerprints(&src, rel))
+}
+
 /// Everything the engine reads from one file, as a JSON string. `features`:
 /// the Cargo features of a Rust file's crate that are on
 /// (`default_features`); none, every feature off.
@@ -239,6 +246,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(cluster, m)?)?;
     m.add_function(wrap_pyfunction!(file_spans, m)?)?;
     m.add_function(wrap_pyfunction!(definition_spans, m)?)?;
+    m.add_function(wrap_pyfunction!(body_fingerprints, m)?)?;
     m.add_function(wrap_pyfunction!(file_facts, m)?)?;
     m.add_function(wrap_pyfunction!(api_uses, m)?)?;
     m.add_function(wrap_pyfunction!(default_features, m)?)?;

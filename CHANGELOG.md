@@ -94,6 +94,29 @@ All notable changes to this project are documented here. The format is based on
   (was 28.1). What the source says (when an import runs, which file an
   import can mean) is still read on every call; a surprise is reused only
   while the source answers as it did.
+- **A file's definition spans are read from the graph** when the native
+  engine's graph names it and it has not changed since the build, instead of
+  parsing it again. The engine marks the nodes that are no span (`"span":
+  false`) and lists on the file's hub the spans it has no node for
+  (`unlisted_spans`: a namespace, a Rust `mod`), so every language is read
+  so; a Rust file with a `#[cfg(feature …)]` item is still parsed. Labels of
+  shared names, the search index and every tool that reads a definition's
+  lines no longer parse thousands of files on a large repository: on vscode
+  17,275 of its 17,277 files are read from the graph, in 1.1 s where parsing
+  them took 58 s, and the spans are the same, file by file, there and on the
+  45 audit repositories. The graph must come from the installed engine's own
+  version.
+- **`graphlore_duplication_scan` reads the bodies' fingerprints from the
+  graph** (native engine): a build writes them on each file's hub (`bodies`,
+  the port of graphlore's own rule in `engine/src/bodies.rs`, held to
+  `tests/fixtures/body_golden.json`), and a file changed since is read by the
+  engine's `body_fingerprints`. Python files are still read with `ast`. The
+  engine's grammars replace tree-sitter-language-pack's for this, whose
+  JavaScript and C++ grammars are other versions: on vscode a compiled `.js`
+  copy of a `.ts` function is now found as one group (8 groups more, none
+  lost; the 45 audit repositories: 4 more on nestjs-realworld, the rest the
+  same). graph.json grows 1.5 % on vscode and 0.8 % on roslyn; the facts
+  cache is written again once (`cache::FORMAT` 45).
 - **elasticsearch builds on a 15 GB machine** (native engine), the result
   of the memory entries below: 34,938 Java files, 5.1 million edges, in
   196 s at 9.0 GB with four resolve workers, where it ran out before

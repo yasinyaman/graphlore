@@ -1425,7 +1425,126 @@ def _spans_for_file(file_path: str) -> list[tuple[int, int, int, str]]:
         spans.sort(key=lambda s: s[0])
         return spans
 
-    return _cached_file_analysis(_SPAN_CACHE, file_path, compute, list)
+    probe = _file_cache_probe(_SPAN_CACHE, file_path)
+    if probe is None:
+        return []
+    key, mtime, full, hit = probe
+    if hit is not _MISS:
+        return hit
+    rel = _norm_relpath(file_path)
+    src: bytes | None = None
+    if rel.lower().endswith(".rs"):
+        # the build reads a Rust file with its crate's default features on and
+        # leaves out an item they turn off; the parse here keeps every one
+        try:
+            src = full.read_bytes()
+        except OSError:
+            src = b""
+    spans = None if src is not None and _RUST_CFG_FEATURE.search(src) \
+        else _graph_spans(rel, mtime)
+    if spans is None:
+        try:
+            spans = compute(src if src is not None else full.read_bytes(), rel)
+        except OSError:
+            spans = []
+    _file_cache_store(_SPAN_CACHE, key, mtime, spans)
+    return spans
+
+
+# `#[cfg(feature = …)]` / `#[cfg(not(feature = …))]`, however written
+_RUST_CFG_FEATURE = re.compile(rb"#\s*\[\s*cfg\s*\(\s*(?:not\s*\(\s*)?feature\b")
+# id(nodes) -> (nodes, {relpath: spans}), identity-guarded like graph._ADJ_CACHE
+_GRAPH_SPANS: dict[int, tuple[list, dict[str, list[tuple[int, int, int, str]]]]] = {}
+_GRAPH_SPANS_MAX = 4
+
+
+def _fresh_graph_nodes(mtime: float, mark: str) -> list | None:
+    """The loaded graph's nodes, when what they say of a file whose ``mtime``
+    is given is what reading the file says: a graph that carries ``mark`` in
+    its header, written by the installed native engine's own version (the
+    rule the reading here runs), already loaded for the current project and
+    unchanged on disk since, and the file no newer than graph.json. Else None,
+    and the file is read."""
+    gp = graph_mod._graph_path()
+    cached = graph_mod._GRAPH_CACHE.get(str(gp))
+    if cached is None:
+        return None
+    gmtime, data = cached
+    if mtime > gmtime:
+        return None
+    meta = data.get("graph")
+    if not isinstance(meta, dict) or meta.get("engine") != "graphlore" \
+            or meta.get(mark) is not True:
+        return None
+    try:
+        if gp.stat().st_mtime != gmtime:
+            return None  # rebuilt since it was loaded
+    except OSError:
+        return None
+    try:
+        import graphlore_engine
+    except ImportError:
+        return None
+    if meta.get("engine_version") != getattr(graphlore_engine, "__version__", None):
+        return None
+    nodes = data.get("nodes") or data.get("vertices")
+    return nodes if isinstance(nodes, list) else None
+
+
+def _graph_spans(rel: str, mtime: float) -> list[tuple[int, int, int, str]] | None:
+    """A file's spans as the loaded graph holds them, or None to parse it.
+
+    From a graph that marks its spans (`span_marks`: a definition node that is
+    no span says `span: false`, a file's hub lists the spans that are no node
+    in `unlisted_spans`) and is fresh for the file (`_fresh_graph_nodes`). The
+    answer is the parse's; only no file is parsed.
+    """
+    nodes = _fresh_graph_nodes(mtime, "span_marks")
+    return None if nodes is None else _graph_span_table(nodes).get(rel)
+
+
+def _graph_span_table(nodes: list) -> dict[str, list[tuple[int, int, int, str]]]:
+    """``{relpath: spans}`` of every file the graph names: its definition
+    nodes that are spans, in the graph's order (the source's), with the
+    spans its hub lists put in their places, sorted as the parse sorts them."""
+    entry = _GRAPH_SPANS.get(id(nodes))
+    if entry is not None and entry[0] is nodes:
+        return entry[1]
+    table: dict[str, list[tuple[int, int, int, str]]] = {}
+    unlisted: dict[str, list] = {}
+    unreadable: set[str] = set()
+    for n in nodes:
+        if not isinstance(n, dict):
+            continue
+        f = _norm_relpath(_node_file(n))
+        if not f:
+            continue
+        spans = table.setdefault(f, [])
+        extra = n.get("unlisted_spans")
+        if extra is not None:
+            unlisted[f] = extra
+        rs, end = n.get("region_start"), n.get("end_line")
+        if rs is None or end is None or n.get("span") is False:
+            continue
+        try:
+            spans.append((int(rs), int(end), int(_node_line(n)), str(n.get("qualname") or "")))
+        except (TypeError, ValueError):
+            unreadable.add(f)  # never half a file's spans: it is parsed
+    for f, extra in unlisted.items():
+        spans = table[f]
+        try:
+            for at, rs, end, line, qual in sorted(extra, key=lambda u: int(u[0])):
+                spans.insert(int(at), (int(rs), int(end), int(line), str(qual)))
+        except (TypeError, ValueError):
+            unreadable.add(f)
+    for f in unreadable:
+        table.pop(f, None)
+    for spans in table.values():
+        spans.sort(key=lambda s: s[0])
+    if id(nodes) not in _GRAPH_SPANS and len(_GRAPH_SPANS) >= _GRAPH_SPANS_MAX:
+        _GRAPH_SPANS.pop(next(iter(_GRAPH_SPANS)), None)
+    _GRAPH_SPANS[id(nodes)] = (nodes, table)
+    return table
 
 
 def _enclosing_spans(

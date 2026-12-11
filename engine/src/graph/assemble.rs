@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use super::ids::{file_slugs, slug, IdAllocator};
 use super::links::Contain;
-use super::nodes::{AnyNode, Node};
+use super::nodes::{AnyNode, Node, Unlisted};
 use crate::facts::{Def, DefKind, FileFacts};
 
 pub struct Assembled {
@@ -112,6 +112,7 @@ pub fn assemble(files: &[FileFacts]) -> Assembled {
         let rel = facts.path.as_str();
         let hub = ids.claim(file_slug.clone());
         hubs.push(hub.clone());
+        let hub_at = nodes.len();
         let source: Arc<str> = Arc::from(rel);
         nodes.push(AnyNode::Typed(Node::file(
             hub.clone(),
@@ -164,6 +165,29 @@ pub fn assemble(files: &[FileFacts]) -> Assembled {
                     && !(d.decl_only && d.kind.is_state())
             })
             .collect();
+        // what `definition_spans` gives: a node says whether it is one, and
+        // the file's hub lists the ones that are no node, in their place
+        let spanned = |d: &Def| !d.extra && !d.block && !d.unspanned;
+        let mut unlisted = Vec::new();
+        let mut at = 0u32;
+        for (i, d) in defs.iter().enumerate() {
+            if !spanned(d) {
+                continue;
+            }
+            if !emitted[i] {
+                unlisted.push(Unlisted {
+                    index: at,
+                    region_start: d.region_start,
+                    end_line: d.end_line,
+                    def_line: d.def_line,
+                    qualname: d.qualname.as_str().into(),
+                });
+            }
+            at += 1;
+        }
+        if let AnyNode::Typed(n) = &mut nodes[hub_at] {
+            n.set_extras(unlisted, facts.bodies.clone());
+        }
         let parents = resolve_parents(defs, &emitted);
         let mut node_ids: Vec<Option<Arc<str>>> = vec![None; defs.len()];
         let mut chains: Vec<Vec<String>> = vec![Vec::new(); defs.len()];
@@ -196,7 +220,7 @@ pub fn assemble(files: &[FileFacts]) -> Assembled {
                 &d.qualname,
                 lang,
                 d.region_start,
-                (d.is_test, d.decl_only),
+                (d.is_test, d.decl_only, spanned(d)),
             )));
 
             let (source, relation) = match parent {

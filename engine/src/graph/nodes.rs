@@ -32,7 +32,7 @@ pub struct Node {
 }
 
 enum Shape {
-    File { document: bool, lang: Option<Lang> },
+    File { document: bool, lang: Option<Lang>, extras: Option<Box<FileExtras>> },
     Heading { level: u32 },
     Def(Box<DefNode>),
 }
@@ -44,6 +44,34 @@ struct DefNode {
     region_start: u32,
     test: bool,
     declaration: bool,
+    /// One of the file's definition spans (`definition_spans`): a property
+    /// or a constant found by the reference walk is a node and no span.
+    span: bool,
+}
+
+/// What a source file's hub says of the file beyond its name: the spans that
+/// are no node and the fingerprints of its functions' bodies.
+pub struct FileExtras {
+    pub unlisted: Vec<Unlisted>,
+    pub bodies: Vec<(u32, [u8; 20], u32)>,
+}
+
+/// A definition span of a file that is no node (a namespace, a Rust `mod`, a
+/// Swift extension): its place among the file's spans in source order, then
+/// `(region_start, end_line, def_line, qualname)`. With the nodes that are
+/// spans, it gives the file's `definition_spans` without a parse.
+pub struct Unlisted {
+    pub index: u32,
+    pub region_start: u32,
+    pub end_line: u32,
+    pub def_line: u32,
+    pub qualname: Box<str>,
+}
+
+impl Serialize for Unlisted {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        (self.index, self.region_start, self.end_line, self.def_line, &*self.qualname).serialize(s)
+    }
 }
 
 impl Node {
@@ -62,7 +90,7 @@ impl Node {
             source_file,
             line: 1,
             end: lines.max(1),
-            shape: Shape::File { document, lang },
+            shape: Shape::File { document, lang, extras: None },
             coupling: None,
             community: None,
         }
@@ -98,7 +126,7 @@ impl Node {
         qualname: &str,
         lang: Lang,
         region_start: u32,
-        (test, declaration): (bool, bool),
+        (test, declaration, span): (bool, bool, bool),
     ) -> Node {
         Node {
             id,
@@ -113,9 +141,19 @@ impl Node {
                 region_start,
                 test,
                 declaration,
+                span,
             })),
             coupling: None,
             community: None,
+        }
+    }
+
+    /// A file hub's spans that are no node and its bodies' fingerprints;
+    /// nothing on another node.
+    pub fn set_extras(&mut self, unlisted: Vec<Unlisted>, bodies: Vec<(u32, [u8; 20], u32)>) {
+        if let Shape::File { extras, .. } = &mut self.shape {
+            *extras = (!unlisted.is_empty() || !bodies.is_empty())
+                .then(|| Box::new(FileExtras { unlisted, bodies }));
         }
     }
 
@@ -152,12 +190,25 @@ impl Serialize for Node {
         m.serialize_entry("source_location", &location(self.line, self.end))?;
         m.serialize_entry("kind", self.kind())?;
         match &self.shape {
-            Shape::File { document, lang } => {
+            Shape::File { document, lang, extras } => {
                 if let Some(lang) = lang {
                     m.serialize_entry("language", lang.name())?;
                 }
                 if *document {
                     m.serialize_entry("node_kind", "page")?;
+                }
+                if let Some(x) = extras {
+                    if !x.unlisted.is_empty() {
+                        m.serialize_entry("unlisted_spans", &x.unlisted)?;
+                    }
+                    if !x.bodies.is_empty() {
+                        let bodies: Vec<(u32, String, u32)> = x
+                            .bodies
+                            .iter()
+                            .map(|(line, d, n)| (*line, crate::bodies::hex(d), *n))
+                            .collect();
+                        m.serialize_entry("bodies", &bodies)?;
+                    }
                 }
             }
             Shape::Heading { level } => {
@@ -181,6 +232,9 @@ impl Serialize for Node {
                 }
                 if d.declaration {
                     m.serialize_entry("declaration", &true)?;
+                }
+                if !d.span {
+                    m.serialize_entry("span", &false)?;
                 }
             }
         }
@@ -355,7 +409,7 @@ mod tests {
             "a.F",
             Lang::Python,
             2,
-            (true, false),
+            (true, false, true),
         ));
         def.set_coupling(json!({"pairs": 1}));
         def.set_community(4, &Arc::from("a"));

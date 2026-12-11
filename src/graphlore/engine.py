@@ -392,6 +392,24 @@ def load_json(path: Path) -> Any | None:
         return None
 
 
+def body_fingerprints(src: bytes, rel: str) -> dict[int, tuple[str, int]] | None:
+    """The native engine's ``{def line: (digest, body lines)}`` of one file's
+    function bodies, the ones a graph's file hub lists under ``bodies``; None
+    when the engine is not installed, has no ``body_fingerprints`` or cannot
+    read it."""
+    try:
+        import graphlore_engine
+    except ImportError:
+        return None
+    read = getattr(graphlore_engine, "body_fingerprints", None)
+    if read is None:
+        return None
+    try:
+        return {int(line): (str(digest), int(lines)) for line, digest, lines in read(src, rel)}
+    except Exception:  # noqa: BLE001 - a backend that fails reads as "not read"
+        return None
+
+
 def file_spans(src: bytes, rel: str) -> list[tuple[int, int, int, str]] | None:
     """The native engine's ``(region_start, end_line, def_line, qualname)`` spans
     of one file, or None when the engine is not installed or cannot read it."""

@@ -15,7 +15,7 @@ import re
 from collections import Counter
 from typing import Any
 
-from . import config
+from . import config, engine
 from .graph import (
     _IMPORT_RELATIONS,
     _NON_DEPENDENCY_RELATIONS,
@@ -37,7 +37,10 @@ from .history import _git_ignored
 from .imports import ImportChecker
 from .scope import _clean_pattern, _path_matches, _vendored_by_path
 from .spans import (
-    _cached_file_analysis,
+    _MISS,
+    _file_cache_probe,
+    _file_cache_store,
+    _fresh_graph_nodes,
     _is_test_node,
     _is_ts_symbol,
     _norm_relpath,
@@ -1116,9 +1119,58 @@ def _body_fingerprints(file: str) -> dict[int, tuple[str, int]]:
     def compute(src: bytes, rel: str) -> dict[int, tuple[str, int]]:
         if rel.lower().endswith((".py", ".pyi")):
             return _python_bodies(src)
-        return _treesitter_bodies(src, rel)
+        # the engine's grammars first: the digests then match the ones the
+        # graph lists for the files that have not changed
+        got = engine.body_fingerprints(src, rel)
+        return got if got is not None else _treesitter_bodies(src, rel)
 
-    return _cached_file_analysis(_BODY_CACHE, file, compute, dict)
+    probe = _file_cache_probe(_BODY_CACHE, file)
+    if probe is None:
+        return {}
+    key, mtime, full, hit = probe
+    if hit is not _MISS:
+        return hit
+    rel = _norm_relpath(file)
+    got = None if rel.lower().endswith((".py", ".pyi")) else _graph_bodies(rel, mtime)
+    if got is None:
+        try:
+            got = compute(full.read_bytes(), rel)
+        except OSError:
+            got = {}
+    _file_cache_store(_BODY_CACHE, key, mtime, got)
+    return got
+
+
+# id(nodes) -> (nodes, {relpath: {line: (digest, body lines)}}), identity-guarded
+# like graph._ADJ_CACHE
+_GRAPH_BODIES: dict[int, tuple[list, dict[str, dict[int, tuple[str, int]]]]] = {}
+
+
+def _graph_bodies(rel: str, mtime: float) -> dict[int, tuple[str, int]] | None:
+    """A file's bodies as the graph's hub of it lists them (`bodies`, written
+    by the native engine's port of `_treesitter_bodies`), when the graph is
+    fresh for the file (`spans._fresh_graph_nodes`) and the engine read it as
+    a language; else None, and the file is read."""
+    nodes = _fresh_graph_nodes(mtime, "body_digests")
+    if nodes is None:
+        return None
+    entry = _GRAPH_BODIES.get(id(nodes))
+    if entry is None or entry[0] is not nodes:
+        table: dict[str, dict[int, tuple[str, int]]] = {}
+        for n in nodes:
+            # a source file's hub (a document's has no language)
+            if not isinstance(n, dict) or n.get("kind") != "file" or not n.get("language"):
+                continue
+            try:
+                table[_norm_relpath(_node_file(n))] = {
+                    int(line): (str(digest), int(lines))
+                    for line, digest, lines in n.get("bodies") or ()}
+            except (TypeError, ValueError):
+                continue  # unreadable: the file is read
+        if len(_GRAPH_BODIES) >= 4:
+            _GRAPH_BODIES.pop(next(iter(_GRAPH_BODIES)), None)
+        _GRAPH_BODIES[id(nodes)] = entry = (nodes, table)
+    return entry[1].get(rel)
 
 
 def _identical_bodies(

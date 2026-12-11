@@ -1827,6 +1827,11 @@ pub struct FileFacts {
     /// Web routes, routers, mounts and global prefixes the file declares.
     #[serde(default)]
     pub http: crate::http::HttpFacts,
+    /// Each function whose body is long enough to compare: the line it
+    /// starts on, the SHA-1 of its body's skeleton and the body's lines
+    /// (`bodies::bodies`). None for Python, whose bodies are `ast`'s.
+    #[serde(default)]
+    pub bodies: Vec<(u32, [u8; 20], u32)>,
     pub parse: ParseStatus,
 }
 
@@ -1869,6 +1874,7 @@ impl FileFacts {
             receivers: Vec::new(),
             resources: Vec::new(),
             http: Default::default(),
+            bodies: Vec::new(),
             parse: ParseStatus::default(),
         }
     }
@@ -1915,6 +1921,7 @@ impl FileFacts {
             receivers,
             resources,
             http,
+            bodies,
             parse,
         } = self;
         for d in defs.iter_mut() {
@@ -1941,6 +1948,7 @@ impl FileFacts {
             i.within.shrink_to_fit();
         }
         defs.shrink_to_fit();
+        bodies.shrink_to_fit();
         headings.shrink_to_fit();
         doc_mentions.shrink_to_fit();
         test_regions.shrink_to_fit();

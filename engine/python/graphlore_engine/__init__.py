@@ -2,7 +2,8 @@
 
 ``build`` walks a project and writes a graphify-compatible ``graph.json``;
 ``cluster`` detects its communities again;
-``file_spans`` / ``definition_spans`` / ``file_facts`` read one file
+``file_spans`` / ``definition_spans`` / ``body_fingerprints`` / ``file_facts``
+read one file
 (``file_facts`` with the Cargo features ``default_features`` reads from a
 crate's ``Cargo.toml``);
 ``load_json`` reads a JSON file (a graph.json) straight into Python objects;
@@ -19,6 +20,7 @@ from ._native import (
     SearchKernel,
     __version__,
     betweenness,
+    body_fingerprints,
     build,
     cluster,
     default_features,
@@ -32,7 +34,8 @@ from ._native import (
 )
 
 __all__ = [
-    "KERNEL_ABI", "SCHEMA_VERSION", "SearchKernel", "__version__", "build", "cluster",
+    "KERNEL_ABI", "SCHEMA_VERSION", "SearchKernel", "__version__", "body_fingerprints",
+    "build", "cluster",
     "default_features", "definition_spans", "file_facts", "file_spans", "languages",
     "load_json", "pagerank", "betweenness", "dominators",
 ]

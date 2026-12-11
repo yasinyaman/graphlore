@@ -16,6 +16,7 @@ use serde_json::{json, Map, Value};
 
 pub mod algo;
 pub mod api;
+pub mod bodies;
 pub mod cache;
 pub mod community;
 pub mod coupling;
@@ -719,6 +720,14 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
             "engine": "graphlore",
             "engine_version": VERSION,
             "schema_version": SCHEMA_VERSION,
+            // a definition node says whether it is a span (`span: false`
+            // when not) and a file hub lists its spans that are no node
+            // (`unlisted_spans`): a reader has the spans without a parse
+            "span_marks": true,
+            // a source file's hub lists its functions' bodies' fingerprints
+            // (`bodies`, Python's own read by `ast`): what an identical body
+            // is found by without reading the file
+            "body_digests": true,
             "languages": languages,
             "language_versions": language_versions,
             "documents": report.documents,
@@ -1024,6 +1033,15 @@ pub fn definition_spans(src: &[u8], rel: &str) -> Vec<(u32, u32, u32, String)> {
         .into_iter()
         .filter(|d| !d.extra && !d.block && !d.unspanned)
         .map(|d| (d.region_start, d.end_line, d.def_line, d.qualname))
+        .collect()
+}
+
+/// `review._treesitter_bodies`'s answer for one file, the hub's `bodies`:
+/// `(def line, sha1 of the body's skeleton in hex, body lines)`, by line.
+pub fn body_fingerprints(src: &[u8], rel: &str) -> Vec<(u32, String, u32)> {
+    parse::bodies_for_source(rel, src, Some(DEFAULT_PARSE_TIMEOUT))
+        .into_iter()
+        .map(|(line, digest, lines)| (line, bodies::hex(&digest), lines))
         .collect()
 }
 

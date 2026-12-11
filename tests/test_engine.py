@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from graphlore import server, spans
+from graphlore import engine, server, spans
 
 graphlore_engine = pytest.importorskip("graphlore_engine")
 
@@ -330,6 +330,101 @@ def test_native_python_spans_match_ast():
     src = (b"import functools\n\n# not part of f\n@functools.cache\ndef f():\n"
            b"    return 1\n    # trailing\n\nclass A:\n    def m(self):\n        pass\n")
     assert graphlore_engine.file_spans(src, "m.py") == spans._spans_python(src)
+
+
+def test_spans_are_read_from_the_graph_until_a_file_changes(native, monkeypatch):
+    assert server.graphlore_build(".").startswith("native engine")
+    assert not isinstance(server._load_graph(), str)
+    files = sorted({server._node_file(n) for n in _graph(native)["nodes"] if server._node_file(n)})
+    read: set[str] = set()
+    real = spans._graph_spans
+
+    def spy(rel, mtime):
+        got = real(rel, mtime)
+        if got is not None:
+            read.add(rel)
+        return got
+
+    monkeypatch.setattr(spans, "_graph_spans", spy)
+    server._SPAN_CACHE.clear()
+    from_graph = {f: spans._spans_for_file(f) for f in files}
+    assert {Path(f).suffix for f in read} >= {".py", ".ts", ".php", ".rb", ".rs"}
+    monkeypatch.setattr(spans, "_graph_spans", lambda *a: None)
+    server._SPAN_CACHE.clear()
+    assert {f: spans._spans_for_file(f) for f in files} == from_graph
+
+    # a file written after the build is parsed; so is every file of a graph
+    # another engine version wrote
+    monkeypatch.setattr(spans, "_graph_spans", spy)
+    server._SPAN_CACHE.clear()
+    some = sorted(read)[0]
+    full = native / some
+    later = (native / "graphlore-out" / "graph.json").stat().st_mtime + 5
+    os.utime(full, (later, later))
+    read.clear()
+    spans._spans_for_file(some)
+    assert some not in read
+    server._SPAN_CACHE.clear()
+    monkeypatch.setattr(graphlore_engine, "__version__", "0.0.0")
+    assert all(real(f, 0.0) is None for f in files)
+
+
+def test_bodies_meet_the_golden_contract():
+    """`tests/fixtures/body_golden.json`, the contract `engine/tests/bodies_golden.rs`
+    holds the engine to: the same answers from Python, and from Python's own
+    tree-sitter for the samples its grammars read alike."""
+    from graphlore import review
+    golden = json.loads((FIXTURES / "body_golden.json").read_text(encoding="utf-8"))
+    assert golden["min_tokens"] == review._BODY_MIN_TOKENS
+    for case in golden["cases"]:
+        src, rel = case["source"].encode(), case["rel"]
+        want = {line: (digest, lines) for line, digest, lines in case["bodies"]}
+        assert engine.body_fingerprints(src, rel) == want, rel
+        if case["tree_sitter_agrees"] and review._ts_parser_for(rel, src)[0] is not None:
+            assert review._treesitter_bodies(src, rel) == want, rel
+
+
+def test_bodies_are_read_from_the_graph_until_a_file_changes(native, monkeypatch):
+    from graphlore import review
+    assert server.graphlore_build(".").startswith("native engine")
+    graph = server._load_graph()
+    assert not isinstance(graph, str) and graph["graph"].get("body_digests") is True
+    hubs = [n for n in graph["nodes"] if n.get("kind") == "file" and n.get("language")]
+    files = sorted(server._node_file(n) for n in hubs
+                   if not server._node_file(n).endswith((".py", ".pyi")))
+    read: set[str] = set()
+    real = review._graph_bodies
+
+    def spy(rel, mtime):
+        got = real(rel, mtime)
+        if got is not None:
+            read.add(rel)
+        return got
+
+    monkeypatch.setattr(review, "_graph_bodies", spy)
+    review._BODY_CACHE.clear()
+    from_graph = {f: review._body_fingerprints(f) for f in files}
+    assert set(read) == set(files) and any(from_graph.values())
+    # what the graph lists is what the engine reads from the file
+    assert from_graph == {f: engine.body_fingerprints((native / f).read_bytes(), f)
+                          for f in files}
+    # Python files are read by `ast`, never from the graph
+    py = next(server._node_file(n) for n in hubs if server._node_file(n).endswith(".py"))
+    read.clear()
+    review._body_fingerprints(py)
+    assert not read
+
+    # a file written after the build is read again; so is every file of a
+    # graph another engine version wrote
+    review._BODY_CACHE.clear()
+    some = files[0]
+    later = (native / "graphlore-out" / "graph.json").stat().st_mtime + 5
+    os.utime(native / some, (later, later))
+    read.clear()
+    assert review._body_fingerprints(some) == from_graph[some]
+    assert some not in read
+    monkeypatch.setattr(graphlore_engine, "__version__", "0.0.0")
+    assert all(real(f, 0.0) is None for f in files)
 
 
 def test_native_cli_reports_and_fails_cleanly(native, tmp_path):
