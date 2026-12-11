@@ -241,6 +241,7 @@ from .review import (  # noqa: F401  (re-exported for the tools + tests)
     _layer_violations,
     _normalize_rules,
     _same_named,
+    _SourceLines,
     _span_for,
     _unreferenced,
 )
@@ -5699,10 +5700,12 @@ def _score_floor(backend: _Backend) -> tuple[float, str]:
     return 0.0, "backend score"
 
 
-def _span_len(n: dict) -> int:
-    """Line count of a node's definition (0 when the span engine can't read it)."""
+def _span_len(n: dict, lines: _SourceLines | None = None) -> int:
+    """Line count of a node's definition (0 when the span engine can't read it).
+    ``lines``: the call's own index of each file's spans, for a caller that
+    asks of every definition (a file's path is resolved once, not per node)."""
     try:
-        span = _span_for(_node_file(n), int(_node_line(n)))
+        span = _span_for(_node_file(n), int(_node_line(n)), lines)
     except (TypeError, ValueError):
         return 0
     return span[1] - span[0] + 1 if span else 0
@@ -5845,8 +5848,9 @@ def graphlore_duplication_scan(
 
     # Seeds: definitions, largest body first. A graph whose schema carries no
     # recognizable definitions falls back to the most connected file-backed nodes.
+    span_index = _SourceLines()
     sized = [
-        (n, _span_len(n)) for n in view.nodes if _node_id(n) in defs.kind
+        (n, _span_len(n, span_index)) for n in view.nodes if _node_id(n) in defs.kind
     ]
     by_shape = bool(sized)
     if by_shape:
@@ -5879,7 +5883,7 @@ def graphlore_duplication_scan(
             sline = int(_node_line(seed))
         except (TypeError, ValueError):
             sline = 0
-        span = _span_for(sfile, sline)
+        span = _span_for(sfile, sline, span_index)
         # Anchor the seed to the chunk holding its OWN source. The built-in index
         # has one chunk per definition and hands it over directly; otherwise search
         # with the head of its body and take the hit that overlaps its span
@@ -5926,7 +5930,7 @@ def graphlore_duplication_scan(
                 if ckind is None or _family(ckind) != _family(defs.kind.get(sid)):
                     skipped["different_kind"] += 1
                     continue
-                other_len = _span_len(cn)
+                other_len = _span_len(cn, span_index)
                 if seed_len and other_len and (
                     max(seed_len, other_len) / min(seed_len, other_len) > _DUP_MAX_SIZE_RATIO
                 ):
