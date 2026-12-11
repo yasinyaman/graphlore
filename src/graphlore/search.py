@@ -30,6 +30,16 @@ with the same two methods, which replaces it when installed; every logarithm is
 computed here, so the port does only additions, multiplications and divisions
 and returns bit-identical scores (``tests/fixtures/search_golden.json``).
 
+The index's term statistics sit in a store: :class:`_PyStore` (the reference,
+Python dicts) or the engine's ``SearchStore`` (``engine/src/search_index.rs``,
+asked for by name), which reads, cuts and counts a batch of files in parallel
+and holds the postings in flat arrays. Python keeps every rule around it: the
+walk and its skips, each file's spans, the queries, the re-ranking and the log
+tables the store reads (``set_logs``). Its BM25F and overlay scores are the
+reference's to the bit; ``related`` sums in a set's order there, so its scores
+agree to four places. A path or a name the engine cannot hold (not UTF-8, a
+negative line) sends the index back to the reference.
+
 Depends on config, graph, spans, scope, review (the walk's skip lists) and embed.
 """
 from __future__ import annotations
@@ -38,6 +48,7 @@ import heapq
 import math
 import os
 import re
+import sys
 import threading
 from collections import Counter
 from collections.abc import Callable, Iterable
@@ -51,9 +62,7 @@ from .graph import (
     _edge_table,
     _is_test_path,
     _node_file,
-    _node_id,
-    _node_label,
-    _node_line,
+    _node_rows,
 )
 from .history import _git_ignored
 from .review import _CODE_EXTS, _MENTION_SKIP_DIRS
@@ -69,6 +78,8 @@ _SEARCH_EXTS = _CODE_EXTS | frozenset({
 _SEARCH_MAX_FILE_BYTES = 1_000_000
 _SEARCH_MAX_FILES = 20_000
 _SEARCH_MAX_CHUNKS = 200_000
+# Changed files are handed to the store this many at a time.
+_ADD_BATCH = 1000
 # Files without spans, and long runs of module-level code, are cut into windows.
 _WINDOW_LINES = 40
 # Fewer non-blank uncovered lines than this between definitions are not a chunk.
@@ -411,33 +422,40 @@ class Hit:
     score: float
 
 
-def _windows(
-    rel: str, lines: list[str], lo: int, hi: int, kind: str
-) -> list[tuple[Chunk, str]]:
+# a chunk as `_chunk_source` cuts it: (start, end, def_line, qualname, kind, text)
+_Cut = tuple[int, int, int, str, str, str]
+
+
+def _windows(lines: list[str], lo: int, hi: int, kind: str) -> list[_Cut]:
     out = []
     start = lo
     while start <= hi:
         end = min(hi, start + _WINDOW_LINES - 1)
         body = lines[start - 1:end]
         if sum(1 for ln in body if ln.strip()) >= (1 if kind == "window" else _GAP_MIN_LINES):
-            out.append((Chunk(rel, start, end, 0, "", kind), "\n".join(body)))
+            out.append((start, end, 0, "", kind, "\n".join(body)))
         start = end + 1
     return out
 
 
-def _chunk_file(rel: str, src: bytes) -> tuple[list[tuple[Chunk, str]], bool]:
-    """(chunks with their indexed text, whether the span engine read the file)."""
+def _chunk_source(
+    src: bytes, file_spans: list[tuple[int, int, int, str]]
+) -> tuple[list[_Cut], bool]:
+    """A file's chunks from its bytes and its spans ``(region_start, end,
+    def_line, qualname)``, and whether the spans were used (else: windows).
+    ``engine/src/search.rs``'s ``chunk_file`` is its port
+    (``tests/fixtures/search_golden.json``, ``chunk_file``)."""
     text = src.decode("utf-8", "replace")
     lines = text.splitlines()
     n = len(lines)
     if n == 0:
         return [], False
     spans = [
-        (rs, min(end, n), dl, q) for rs, end, dl, q in _spans_for_file(rel)
+        (rs, min(end, n), dl, q) for rs, end, dl, q in file_spans
         if 1 <= rs <= n and rs <= end
     ]
     if not spans:
-        return _windows(rel, lines, 1, n, "window"), False
+        return _windows(lines, 1, n, "window"), False
     order = sorted(set(spans), key=lambda s: (s[0], -s[1], s[2], s[3]))
     children: list[list[tuple[int, int]]] = [[] for _ in order]
     top: list[tuple[int, int]] = []
@@ -450,7 +468,7 @@ def _chunk_file(rel: str, src: bytes) -> tuple[list[tuple[Chunk, str]], bool]:
         else:
             top.append((rs, end))
         stack.append(i)
-    out: list[tuple[Chunk, str]] = []
+    out: list[_Cut] = []
     for i, (rs, end, dl, qual) in enumerate(order):
         own: list[int] = []
         cur = rs
@@ -460,7 +478,7 @@ def _chunk_file(rel: str, src: bytes) -> tuple[list[tuple[Chunk, str]], bool]:
             cur = max(cur, cend + 1)
         own.extend(range(cur, end + 1))
         body = "\n".join(lines[ln - 1] for ln in own)
-        out.append((Chunk(rel, rs, end, dl, qual, "definition"), body))
+        out.append((rs, end, dl, qual, "definition", body))
     # Module-level code between the top-level definitions.
     covered = bytearray(n + 2)
     for rs, end in top:
@@ -474,8 +492,14 @@ def _chunk_file(rel: str, src: bytes) -> tuple[list[tuple[Chunk, str]], bool]:
         run_start = ln
         while ln <= n and not covered[ln]:
             ln += 1
-        out.extend(_windows(rel, lines, run_start, ln - 1, "module"))
+        out.extend(_windows(lines, run_start, ln - 1, "module"))
     return out, True
+
+
+def _chunk_file(rel: str, src: bytes) -> tuple[list[tuple[Chunk, str]], bool]:
+    """(chunks with their indexed text, whether the span engine read the file)."""
+    cuts, spans = _chunk_source(src, _spans_for_file(rel))
+    return [(Chunk(rel, s, e, dl, q, k), text) for s, e, dl, q, k, text in cuts], spans
 
 
 # ---------------------------------------------------------------------------
@@ -487,13 +511,6 @@ class _FileEntry(NamedTuple):
     cids: tuple[int, ...]
     skipped: str  # "" when indexed, else why not (vendored / oversize / binary / capped)
     spans: bool
-
-
-class _Overlay(NamedTuple):
-    nodes: list[dict]
-    postings: dict[str, dict[tuple[str, int], int]]
-    lengths: dict[tuple[str, int], int]
-    avg: float
 
 
 def _tf_fields(
@@ -508,6 +525,225 @@ def _idf(n: int, df: int) -> float:
     return math.log(1.0 + (n - df + 0.5) / (df + 0.5))
 
 
+# One step of a refresh for the store: a file's chunks removed, then, given a
+# path, the file read and indexed with its spans.
+_Op = tuple[str, "str | None", list[tuple[int, int, int, str]]]
+# What became of it: (status, spans used, [(id, start, end, def_line, qualname,
+# kind, text or None)]); status is removed / unreadable / binary / capped / indexed.
+_Outcome = tuple[str, bool, list[tuple[int, int, int, int, str, str, "str | None"]]]
+
+
+class _PyStore:
+    """The index's term statistics: each chunk's terms, the postings of each
+    term, the lengths, and the graph's overlay. The reference;
+    ``engine/src/search_index.rs`` (``graphlore_engine.SearchStore``) is its port,
+    held to ``tests/fixtures/search_golden.json`` (``store``)."""
+
+    name = "python"
+
+    def __init__(self) -> None:
+        self.fwd: dict[int, dict[str, tuple[int, int, int]]] = {}
+        self.lengths: dict[int, tuple[int, int, int]] = {}
+        self.postings: dict[str, dict[int, tuple[int, int, int]]] = {}
+        self.totals = [0, 0, 0]
+        self.order: dict[int, tuple[str, int, int]] = {}
+        self.files: dict[str, tuple[int, ...]] = {}
+        self.next_id = 0
+        self.ov_postings: dict[str, dict[int, int]] = {}
+        self.ov_lengths: dict[int, int] = {}
+        self.ov_avg = 1.0
+
+    def count(self) -> int:
+        return len(self.lengths)
+
+    def remove_file(self, rel: str) -> None:
+        for cid in self.files.pop(rel, ()):
+            for term in self.fwd.pop(cid, {}):
+                plist = self.postings.get(term)
+                if plist is not None:
+                    plist.pop(cid, None)
+                    if not plist:
+                        del self.postings[term]
+            ln, lp, lb = self.lengths.pop(cid, (0, 0, 0))
+            self.totals[0] -= ln
+            self.totals[1] -= lp
+            self.totals[2] -= lb
+            self.order.pop(cid, None)
+
+    def add_files(self, ops: list[_Op], cap: int, texts: bool) -> list[_Outcome]:
+        out: list[_Outcome] = []
+        for rel, path, spans in ops:
+            self.remove_file(rel)
+            if path is None:
+                out.append(("removed", False, []))
+                continue
+            try:
+                src = Path(path).read_bytes()
+            except OSError:
+                out.append(("unreadable", False, []))
+                continue
+            if b"\0" in src[:2048]:
+                out.append(("binary", False, []))
+                continue
+            if self.count() >= cap:
+                out.append(("capped", False, []))
+                continue
+            cuts, used = _chunk_source(src, spans)
+            terms = _kernel().file_fields(rel, [(c[3], c[5]) for c in cuts])
+            chunks = []
+            postings = self.postings
+            for (start, end, dl, qual, kind, text), (fields, lens) in zip(cuts, terms, strict=True):
+                cid = self.next_id
+                self.next_id += 1
+                self.fwd[cid] = fields
+                for term, tfs in fields.items():
+                    plist = postings.get(term)
+                    if plist is None:
+                        postings[term] = {cid: tfs}
+                    else:
+                        plist[cid] = tfs
+                self.lengths[cid] = lens
+                self.totals[0] += lens[0]
+                self.totals[1] += lens[1]
+                self.totals[2] += lens[2]
+                self.order[cid] = (rel, start, end)
+                chunks.append((cid, start, end, dl, qual, kind, text if texts else None))
+            self.files[rel] = tuple(c[0] for c in chunks)
+            out.append(("indexed", used, chunks))
+        return out
+
+    def avg(self) -> tuple[float, float, float]:
+        n = max(1, self.count())
+        return tuple(max(1.0, t / n) for t in self.totals)  # type: ignore[return-value]
+
+    def df(self, terms: list[str]) -> list[int]:
+        return [len(self.postings.get(t, ())) for t in terms]
+
+    def has_term(self, term: str) -> bool:
+        return term in self.postings
+
+    def terms_of(self, cid: int) -> list[tuple[str, tuple[int, int, int]]]:
+        return list(self.fwd.get(cid, {}).items())
+
+    def bm25f(self, terms: list[str], params: list[float]) -> list[tuple[int, float, int]]:
+        n = self.count()
+        plist = [
+            (_idf(n, len(self.postings[t])), self.postings[t]) for t in terms if t in self.postings
+        ]
+        raw = _kernel().bm25f(plist, self.lengths, self.avg(), tuple(params))
+        return [(cid, s, m) for cid, (s, m) in raw.items()]
+
+    def _tfidf(self, cid: int) -> dict[str, float]:
+        n = self.count()
+        out = {}
+        # The body only: a renamed copy is still a copy.
+        for t, (_tn, _tp, tb) in self.fwd[cid].items():
+            if tb:
+                out[t] = (1.0 + math.log(tb)) * _idf(n, len(self.postings[t]))
+        return out
+
+    def related(
+        self, cid: int, top_k: int, heavy_n: int, candidates: int, compensated: bool,
+    ) -> list[tuple[int, float]]:
+        """The chunks most like ``cid`` by the cosine of their bodies' tf-idf,
+        best first, never one overlapping it in its own file. (``compensated``
+        is for the port: Python's own ``sum`` is what it is.)"""
+        if cid not in self.fwd:
+            return []
+        vec = self._tfidf(cid)
+        if not vec:
+            return []
+        me = self.order[cid]
+        norm = math.sqrt(sum(w * w for w in vec.values()))
+        heavy = sorted(vec, key=lambda t: (-vec[t], t))[:heavy_n]
+        partial: dict[int, float] = {}
+        for t in heavy:
+            for other in self.postings[t]:
+                if other != cid:
+                    partial[other] = partial.get(other, 0.0) + vec[t]
+        cands = sorted(partial, key=lambda c: (-partial[c], self.order[c]))[:candidates]
+        scored = []
+        for other in cands:
+            f, s, e = self.order[other]
+            if f == me[0] and s <= me[2] and e >= me[1]:
+                continue  # overlaps the chunk in its own file
+            ov = self._tfidf(other)
+            onorm = math.sqrt(sum(w * w for w in ov.values()))
+            if not onorm:
+                continue
+            dot = sum(w * ov[t] for t, w in vec.items() if t in ov)
+            scored.append((min(1.0, dot / (norm * onorm)), other))
+        scored.sort(key=lambda x: (-x[0], self.order[x[1]]))
+        return [(o, sc) for sc, o in scored[:top_k]]
+
+    def set_overlay(self, entries: list[tuple[int, str]]) -> tuple[int, int]:
+        """BM25 documents of the graph's nodes, ``(key, text)`` each, keys
+        numbered by the caller. Returns (keys with a term, largest df)."""
+        kernel = _kernel()
+        postings: dict[str, dict[int, int]] = {}
+        lengths: dict[int, int] = {}
+        for key, text in entries:
+            terms = kernel.tokenize(text)
+            if not terms:
+                continue
+            lengths[key] = lengths.get(key, 0) + len(terms)
+            for t, c in Counter(terms).items():
+                plist = postings.setdefault(t, {})
+                plist[key] = plist.get(key, 0) + c
+        self.ov_postings, self.ov_lengths = postings, lengths
+        self.ov_avg = max(1.0, sum(lengths.values()) / max(1, len(lengths)))
+        return len(lengths), max((len(p) for p in postings.values()), default=0)
+
+    def overlay_scores(self, terms: list[str], k1: float) -> list[tuple[int, float]]:
+        n = len(self.ov_lengths)
+        out: dict[int, float] = {}
+        for t in terms:
+            plist = self.ov_postings.get(t)
+            if not plist:
+                continue
+            idf = _idf(n, len(plist))
+            for key, tf in plist.items():
+                norm = tf / (1.0 - 0.5 + 0.5 * self.ov_lengths[key] / self.ov_avg)
+                out[key] = out.get(key, 0.0) + idf * norm / (k1 + norm)
+        return list(out.items())
+
+
+def _engine_module() -> Any | None:
+    """``graphlore_engine`` when it imports, else None."""
+    try:
+        import graphlore_engine
+    except Exception:  # noqa: BLE001 - no engine is no accelerator
+        return None
+    return graphlore_engine
+
+
+def _new_store() -> Any:
+    """The engine's store when installed and of this ABI (an engine older than
+    it has none), else the reference. ``GRAPHLORE_SEARCH_KERNEL=python`` forces
+    the reference."""
+    if (config.env("SEARCH_KERNEL", "") or "").strip().lower() != "python":
+        mod = _engine_module()
+        native = getattr(mod, "SearchStore", None)
+        if native is not None and getattr(mod, "KERNEL_ABI", None) == _KERNEL_ABI:
+            try:
+                return native()
+            except Exception:  # noqa: BLE001 - a broken accelerator is no accelerator
+                pass
+    return _PyStore()
+
+
+def _utf8(terms: list[str]) -> list[str]:
+    """The terms the engine's store can hold (a lone surrogate is not UTF-8)."""
+    out = []
+    for t in terms:
+        try:
+            t.encode("utf-8")
+        except UnicodeEncodeError:
+            continue
+        out.append(t)
+    return out
+
+
 class CodeIndex:
     """The built-in index of one project. Satisfies ``SemanticIndex``
     (``search`` / ``find_related``), plus ``hit_for_span`` and ``info``."""
@@ -518,15 +754,14 @@ class CodeIndex:
         self.lock = threading.RLock()
         self.files: dict[str, _FileEntry] = {}
         self.chunks: dict[int, Chunk] = {}
-        self.fwd: dict[int, dict[str, tuple[int, int, int]]] = {}
-        self.lengths: dict[int, tuple[int, int, int]] = {}
-        self.postings: dict[str, dict[int, tuple[int, int, int]]] = {}
-        self.totals = [0, 0, 0]
+        # the terms and their statistics: the engine's store, or the reference
+        self.store: Any = _new_store()
         self.by_def: dict[tuple[str, int], list[int]] = {}
-        self.next_id = 0
         self.version = 0
         self.capped = False
-        self.overlay: _Overlay | None = None
+        # the graph whose overlay the store holds, and the (file, line) of each key
+        self.overlay_nodes: list[dict] | None = None
+        self.overlay_keys: list[tuple[str, int]] = []
         self.dense: embed.VectorStore | None = None
         self.dense_reason = (
             "" if spec != "off" else "the dense tier is off (GRAPHLORE_EMBED_MODEL=off)"
@@ -586,21 +821,13 @@ class CodeIndex:
                 found[rel] = (st.st_mtime_ns, st.st_size)
         return found
 
-    def _remove(self, rel: str) -> None:
+    def _forget(self, rel: str) -> None:
+        """The file's chunks leave this index's own tables (the store's are
+        removed by the store)."""
         entry = self.files.pop(rel, None)
         if entry is None:
             return
         for cid in entry.cids:
-            for term in self.fwd.pop(cid, {}):
-                plist = self.postings.get(term)
-                if plist is not None:
-                    plist.pop(cid, None)
-                    if not plist:
-                        del self.postings[term]
-            ln, lp, lb = self.lengths.pop(cid, (0, 0, 0))
-            self.totals[0] -= ln
-            self.totals[1] -= lp
-            self.totals[2] -= lb
             chunk = self.chunks.pop(cid)
             if chunk.def_line:
                 ids = self.by_def.get((chunk.file_path, chunk.def_line))
@@ -610,79 +837,125 @@ class CodeIndex:
                         del self.by_def[(chunk.file_path, chunk.def_line)]
             self.ekeys.pop(cid, None)
 
-    def _add(self, rel: str, stamp: tuple[int, int], pending: list[tuple[int, bytes, str]]) -> None:
-        def skip(why: str) -> None:
-            self.files[rel] = _FileEntry(stamp, (), why, False)
-
+    def _skip_reason(self, rel: str, stamp: tuple[int, int]) -> tuple[str, Path | None]:
+        """Why a file is not read ("" when it is), and its confined path."""
         if stamp[1] > _SEARCH_MAX_FILE_BYTES:
-            return skip("oversize")
+            return "oversize", None
         if _vendored_by_path(rel) or _minified_by_content(rel):
-            return skip("vendored")
+            return "vendored", None
         full = _resolve_in_project(rel)
         if full is None:
-            return skip("outside")
-        try:
-            src = full.read_bytes()
-        except OSError:
-            return skip("unreadable")
-        if b"\0" in src[:2048]:
-            return skip("binary")
-        if len(self.chunks) >= _SEARCH_MAX_CHUNKS:
-            self.capped = True
-            return skip("capped")
-        chunks, spans = _chunk_file(rel, src)
-        terms = _kernel().file_fields(rel, [(chunk.qualname, body) for chunk, body in chunks])
-        cids = []
-        for (chunk, body), (fields, lens) in zip(chunks, terms, strict=True):
-            cid = self.next_id
-            self.next_id += 1
-            self.fwd[cid] = fields
-            postings = self.postings
-            for term, tfs in fields.items():
-                plist = postings.get(term)
-                if plist is None:
-                    postings[term] = {cid: tfs}
-                else:
-                    plist[cid] = tfs
-            self.lengths[cid] = lens
-            self.totals[0] += lens[0]
-            self.totals[1] += lens[1]
-            self.totals[2] += lens[2]
-            self.chunks[cid] = chunk
-            if chunk.def_line:
-                self.by_def.setdefault((rel, chunk.def_line), []).append(cid)
-            if self.spec != "off":
-                etext = f"{rel} {chunk.qualname}\n{body}"
-                key = embed.text_key(self.spec, etext)
-                self.ekeys[cid] = key
-                pending.append((cid, key, etext))
-            cids.append(cid)
-        self.files[rel] = _FileEntry(stamp, tuple(cids), "", spans)
+            return "outside", None
+        return "", full
 
     def refresh(self, nodes: list[dict] | None = None, edges: list[dict] | None = None) -> None:
         """Bring the index in line with the files on disk (and the graph overlay
         in line with ``nodes``): only changed files are re-read."""
         with self.lock:
-            graph_files = {_node_file(n) for n in nodes} if nodes else set()
-            found = self._walk(sorted(f for f in graph_files if f))
-            changed = False
-            for rel in [r for r in self.files if r not in found]:
-                self._remove(rel)
-                changed = True
-            pending: list[tuple[int, bytes, str]] = []
-            for rel in sorted(found):
-                stamp = found[rel]
-                entry = self.files.get(rel)
-                if entry is not None and entry.stamp == stamp and entry.skipped != "capped":
-                    continue
-                self._remove(rel)
-                self._add(rel, stamp, pending)
-                changed = True
-            if changed:
-                self.version += 1
-            self._refresh_dense(pending)
-            if nodes is not None and (self.overlay is None or self.overlay.nodes is not nodes):
-                self.overlay = _build_overlay(nodes, edges or [])
+            try:
+                self._refresh(nodes, edges)
+            except (UnicodeEncodeError, OverflowError):
+                # a path or a name the engine's store cannot hold (a lone
+                # surrogate, a negative line): the reference holds anything, so start again there
+                if isinstance(self.store, _PyStore):
+                    raise
+                self.files, self.chunks, self.by_def, self.ekeys = {}, {}, {}, {}
+                self.store = _PyStore()
+                self.overlay_nodes, self.overlay_keys = None, []
+                self._refresh(nodes, edges)
+
+    def _refresh(self, nodes: list[dict] | None, edges: list[dict] | None) -> None:
+        graph_files = {_node_file(n) for n in nodes} if nodes else set()
+        found = self._walk(sorted(f for f in graph_files if f))
+        changed = False
+        for rel in [r for r in self.files if r not in found]:
+            self._forget(rel)
+            self.store.remove_file(rel)
+            changed = True
+        todo = [
+            rel for rel in sorted(found)
+            if not (
+                (entry := self.files.get(rel)) is not None
+                and entry.stamp == found[rel] and entry.skipped != "capped"
+            )
+        ]
+        pending: list[tuple[int, bytes, str]] = []
+        for at in range(0, len(todo), _ADD_BATCH):
+            self._add_batch(todo[at:at + _ADD_BATCH], found, pending)
+            changed = True
+        if changed:
+            self.version += 1
+            self._set_logs()
+        self._refresh_dense(pending)
+        if nodes is not None and self.overlay_nodes is not nodes:
+            self._set_overlay(nodes, edges or [])
+
+    def _add_batch(
+        self, rels: list[str], found: dict[str, tuple[int, int]],
+        pending: list[tuple[int, bytes, str]],
+    ) -> None:
+        """Remove and add again one batch of changed files, in their order.
+
+        A file is given its spans only when it may be added: from the moment the
+        index holds ``_SEARCH_MAX_CHUNKS`` chunks the files after it are capped,
+        unless one before them in the batch frees chunks."""
+        full_at_start = self.store.count() >= _SEARCH_MAX_CHUNKS
+        may_free = False
+        ops: list[_Op] = []
+        skipped: dict[str, str] = {}
+        for rel in rels:
+            entry = self.files.get(rel)
+            may_free = may_free or bool(entry and entry.cids)
+            self._forget(rel)
+            why, full = self._skip_reason(rel, found[rel])
+            if why:
+                skipped[rel] = why
+                ops.append((rel, None, []))
+            elif full_at_start and not may_free:
+                ops.append((rel, str(full), []))  # capped, or unreadable / binary
+            else:
+                spans = [s for s in _spans_for_file(rel) if 1 <= s[0] <= s[1]]
+                ops.append((rel, str(full), spans))
+        dense = self.spec != "off"
+        for (rel, _path, _spans), (status, used, chunks) in zip(
+            ops, self.store.add_files(ops, _SEARCH_MAX_CHUNKS, dense), strict=True,
+        ):
+            stamp = found[rel]
+            if status != "indexed":
+                if status == "capped":
+                    self.capped = True
+                why = skipped.get(rel, status)
+                self.files[rel] = _FileEntry(stamp, (), why, False)
+                continue
+            cids = []
+            for cid, start, end, dl, qual, kind, text in chunks:
+                chunk = Chunk(rel, start, end, dl, qual, kind)
+                self.chunks[cid] = chunk
+                if dl:
+                    self.by_def.setdefault((rel, dl), []).append(cid)
+                if dense:
+                    etext = f"{rel} {qual}\n{text}"
+                    key = embed.text_key(self.spec, etext)
+                    self.ekeys[cid] = key
+                    pending.append((cid, key, etext))
+                cids.append(cid)
+            self.files[rel] = _FileEntry(stamp, tuple(cids), "", used)
+
+    def _set_logs(self) -> None:
+        """The engine's store computes no logarithm: its tables are made here."""
+        if isinstance(self.store, _PyStore):
+            return
+        n, max_df, max_tf = self.store.log_needs()
+        idf = [_idf(n, df) for df in range(max_df + 1)]
+        log_tf = [0.0] + [1.0 + math.log(tb) for tb in range(1, max_tf + 1)]
+        self.store.set_logs(idf, log_tf)
+
+    def _set_overlay(self, nodes: list[dict], edges: list[dict]) -> None:
+        keys, entries = _overlay_entries(nodes, edges)
+        n, max_df = self.store.set_overlay(entries)
+        if not isinstance(self.store, _PyStore):
+            self.store.set_overlay_logs([_idf(n, df) for df in range(max_df + 1)])
+        self.overlay_nodes, self.overlay_keys = nodes, keys
 
     def _refresh_dense(self, pending: list[tuple[int, bytes, str]]) -> None:
         self.last_embedded = 0
@@ -774,37 +1047,31 @@ class CodeIndex:
         c = self.chunks[cid]
         return (c.file_path, c.start_line, c.end_line)
 
-    def _avg(self) -> tuple[float, float, float]:
-        n = max(1, len(self.chunks))
-        return tuple(max(1.0, t / n) for t in self.totals)  # type: ignore[return-value]
-
     def _lexical(self, query: str, kind: str, overlay_weight: float) -> dict[int, float]:
         terms = _query_terms(query, kind)
+        # (a term the engine's store cannot hold is in no chunk it holds)
+        held = terms if isinstance(self.store, _PyStore) else _utf8(terms)
         if kind == "code":
+            df = dict(zip(held, self.store.df(held), strict=True))
             terms = sorted(
-                (t for t in terms if t in self.postings),
-                key=lambda t: (len(self.postings[t]), t),
+                (t for t in terms if df.get(t)), key=lambda t: (df[t], t),
             )[:_QUERY_MAX_TERMS]
-        n = len(self.chunks)
-        plist = [
-            (_idf(n, len(self.postings[t])), self.postings[t]) for t in terms if t in self.postings
-        ]
-        raw = _kernel().bm25f(
-            plist, self.lengths, self._avg(),
-            (_K1, _W_NAME, _W_PATH, _W_BODY, _B_NAME, _B_PATH, _B_BODY),
+            held = terms
+        raw = self.store.bm25f(
+            held, [_K1, _W_NAME, _W_PATH, _W_BODY, _B_NAME, _B_PATH, _B_BODY],
         )
         nterms = max(1, len(terms))
         scores: dict[int, float] = {}
-        for cid, (s, matched) in raw.items():
+        for cid, s, matched in raw:
             chunk = self.chunks[cid]
             if chunk.kind == "module":
                 s *= _MODULE_WEIGHT
             if kind == "natural":
                 s *= 0.5 + 0.5 * matched / nterms
             scores[cid] = s
-        if overlay_weight and self.overlay is not None:
-            for key, s in _overlay_scores(self.overlay, terms).items():
-                for cid in self.by_def.get(key, ()):
+        if overlay_weight and self.overlay_nodes is not None:
+            for k, s in self.store.overlay_scores(held, _K1):
+                for cid in self.by_def.get(self.overlay_keys[k], ()):
                     scores[cid] = scores.get(cid, 0.0) + overlay_weight * s
         if kind == "symbol":
             for cid, boost in self._exact(query, scores).items():
@@ -982,41 +1249,13 @@ class CodeIndex:
                     if len(out) >= top_k:
                         break
                 return out
-            return self._related_lexical(cid, top_k, far)
+            return self._related_lexical(cid, top_k)
 
-    def _tfidf(self, cid: int) -> dict[str, float]:
-        n = len(self.chunks)
-        out = {}
-        # The body only: a renamed copy is still a copy.
-        for t, (_tn, _tp, tb) in self.fwd[cid].items():
-            if tb:
-                out[t] = (1.0 + math.log(tb)) * _idf(n, len(self.postings[t]))
-        return out
-
-    def _related_lexical(self, cid: int, top_k: int, far: Any) -> list[Hit]:
-        vec = self._tfidf(cid)
-        if not vec:
-            return []
-        norm = math.sqrt(sum(w * w for w in vec.values()))
-        heavy = sorted(vec, key=lambda t: (-vec[t], t))[:_RELATED_TERMS]
-        partial: dict[int, float] = {}
-        for t in heavy:
-            for other in self.postings[t]:
-                if other != cid:
-                    partial[other] = partial.get(other, 0.0) + vec[t]
-        cands = sorted(partial, key=lambda c: (-partial[c], self._order(c)))[:_RELATED_CANDIDATES]
-        scored = []
-        for other in cands:
-            if not far(self.chunks[other]):
-                continue
-            ov = self._tfidf(other)
-            onorm = math.sqrt(sum(w * w for w in ov.values()))
-            if not onorm:
-                continue
-            dot = sum(w * ov[t] for t, w in vec.items() if t in ov)
-            scored.append((min(1.0, dot / (norm * onorm)), other))
-        scored.sort(key=lambda x: (-x[0], self._order(x[1])))
-        return [Hit(self.chunks[o], round(s, 4)) for s, o in scored[:top_k]]
+    def _related_lexical(self, cid: int, top_k: int) -> list[Hit]:
+        got = self.store.related(
+            cid, top_k, _RELATED_TERMS, _RELATED_CANDIDATES, sys.version_info >= (3, 12),
+        )
+        return [Hit(self.chunks[o], round(s, 4)) for o, s in got]
 
     # -- reporting ---------------------------------------------------------
 
@@ -1047,10 +1286,22 @@ class CodeIndex:
             return out
 
 
-def _build_overlay(nodes: list[dict], edges: list[dict]) -> _Overlay:
-    """BM25 documents keyed by (file, line) of each code node: its docstring and
-    the names of what it calls and what calls it."""
-    labels = {_node_id(n): _node_label(n) for n in nodes}
+def _overlay_entries(
+    nodes: list[dict], edges: list[dict],
+) -> tuple[list[tuple[str, int]], list[tuple[int, str]]]:
+    """The overlay's documents: per code node, its docstring and the names of
+    what it calls and what calls it, keyed by its (file, line). Returns the keys
+    in the order first met and the documents as (key index, text)."""
+    labels: dict[str, str] = {}
+    rows: list[tuple[str, str, Any, dict]] = []
+    rels: dict[str, str] = {}
+    for n, (nid, label, file, line) in zip(nodes, _node_rows(nodes), strict=True):
+        labels[nid] = label
+        rel = rels.get(file)
+        if rel is None:
+            rel = rels[file] = _norm_relpath(file)
+        if rel:
+            rows.append((nid, rel, line, n))
     callees: dict[str, list[str]] = {}
     callers: dict[str, list[str]] = {}
     for s, t, rel in _edge_table(edges):  # read once per graph, shared with the tools
@@ -1059,46 +1310,26 @@ def _build_overlay(nodes: list[dict], edges: list[dict]) -> _Overlay:
         if s in labels and t in labels:
             callees.setdefault(s, []).append(labels[t])
             callers.setdefault(t, []).append(labels[s])
-    kernel = _kernel()
-    postings: dict[str, dict[tuple[str, int], int]] = {}
-    lengths: dict[tuple[str, int], int] = {}
-    for n in nodes:
-        rel = _norm_relpath(_node_file(n))
+    at: dict[tuple[str, int], int] = {}
+    entries: list[tuple[int, str]] = []
+    for nid, rel, raw_line, n in rows:
         try:
-            line = int(_node_line(n))
+            line = int(raw_line)
         except (TypeError, ValueError):
             continue
-        if not rel:
-            continue
-        nid = _node_id(n)
         doc = n.get("doc") or n.get("docstring") or n.get("summary") or n.get("description") or ""
         words = [str(doc)]
         words += callees.get(nid, [])[:_OVERLAY_NEIGHBOURS]
         words += callers.get(nid, [])[:_OVERLAY_NEIGHBOURS]
-        terms = kernel.tokenize(" ".join(words))
-        if not terms:
-            continue
+        text = " ".join(words)
+        if not text:
+            continue  # no term, no document
         key = (rel, line)
-        lengths[key] = lengths.get(key, 0) + len(terms)
-        for t, c in Counter(terms).items():
-            plist = postings.setdefault(t, {})
-            plist[key] = plist.get(key, 0) + c
-    avg = max(1.0, sum(lengths.values()) / max(1, len(lengths)))
-    return _Overlay(nodes, postings, lengths, avg)
-
-
-def _overlay_scores(ov: _Overlay, terms: list[str]) -> dict[tuple[str, int], float]:
-    n = len(ov.lengths)
-    out: dict[tuple[str, int], float] = {}
-    for t in terms:
-        plist = ov.postings.get(t)
-        if not plist:
-            continue
-        idf = _idf(n, len(plist))
-        for key, tf in plist.items():
-            norm = tf / (1.0 - 0.5 + 0.5 * ov.lengths[key] / ov.avg)
-            out[key] = out.get(key, 0.0) + idf * norm / (_K1 + norm)
-    return out
+        k = at.get(key)
+        if k is None:
+            k = at[key] = len(at)
+        entries.append((k, text))
+    return list(at), entries
 
 
 # ---------------------------------------------------------------------------

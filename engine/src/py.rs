@@ -274,10 +274,161 @@ impl SearchKernel {
     }
 }
 
+/// `search.py`'s `_chunk_file` from the file's bytes and graphlore's spans for
+/// it: `([(start, end, def_line, qualname, kind, text)], whether the spans were
+/// used)`.
+#[pyfunction]
+#[allow(clippy::type_complexity)]
+fn chunk_file(
+    py: Python<'_>,
+    src: Vec<u8>,
+    spans: Vec<(u32, u32, u32, String)>,
+) -> (Vec<(u32, u32, u32, String, &'static str, String)>, bool) {
+    let (chunks, used) = py.detach(|| crate::search::chunk_file(&src, &spans));
+    let out = chunks
+        .into_iter()
+        .map(|c| (c.start, c.end, c.def_line, c.qualname, c.kind.as_str(), c.text))
+        .collect();
+    (out, used)
+}
+
+/// One chunk handed back by `SearchStore.add_files`: `(id, start, end,
+/// def_line, qualname, kind, text or None)`.
+type StoredChunk = (u32, u32, u32, u32, String, &'static str, Option<String>);
+
+/// The term statistics of graphlore's built-in search (`search.py`'s
+/// `_PyStore`), held in the engine: see `search_index.rs`.
+#[pyclass(module = "graphlore_engine")]
+struct SearchStore {
+    store: crate::search_index::Store,
+}
+
+#[pymethods]
+impl SearchStore {
+    #[new]
+    fn new() -> Self {
+        SearchStore { store: crate::search_index::Store::new() }
+    }
+
+    #[getter]
+    fn name(&self) -> &'static str {
+        "engine"
+    }
+
+    fn count(&self) -> usize {
+        self.store.count()
+    }
+
+    fn remove_file(&mut self, rel: &str) {
+        self.store.remove_file(rel);
+    }
+
+    /// `ops`: `[(rel, path or None, spans)]` in order; returns per step
+    /// `(status, spans used, chunks)`, the status one of `removed`,
+    /// `unreadable`, `binary`, `capped`, `indexed`.
+    #[allow(clippy::type_complexity)]
+    fn add_files(
+        &mut self,
+        py: Python<'_>,
+        ops: Vec<(String, Option<PathBuf>, Vec<(u32, u32, u32, String)>)>,
+        cap: usize,
+        texts: bool,
+    ) -> Vec<(&'static str, bool, Vec<StoredChunk>)> {
+        use crate::search_index::{Op, Outcome};
+        let ops: Vec<Op> =
+            ops.into_iter().map(|(rel, path, spans)| Op { rel, path, spans }).collect();
+        let store = &mut self.store;
+        let got = py.detach(|| store.add_files(&ops, cap, texts));
+        got.into_iter()
+            .map(|o| match o {
+                Outcome::Removed => ("removed", false, Vec::new()),
+                Outcome::Unreadable => ("unreadable", false, Vec::new()),
+                Outcome::Binary => ("binary", false, Vec::new()),
+                Outcome::Capped => ("capped", false, Vec::new()),
+                Outcome::Indexed { spans, chunks } => (
+                    "indexed",
+                    spans,
+                    chunks
+                        .into_iter()
+                        .map(|(cid, c)| {
+                            let text = texts.then_some(c.text);
+                            (cid, c.start, c.end, c.def_line, c.qualname, c.kind.as_str(), text)
+                        })
+                        .collect(),
+                ),
+            })
+            .collect()
+    }
+
+    fn log_needs(&self) -> (usize, usize, u32) {
+        self.store.log_needs()
+    }
+
+    fn set_logs(&mut self, idf: Vec<f64>, log_tf: Vec<f64>) {
+        self.store.set_logs(idf, log_tf);
+    }
+
+    fn df(&self, terms: Vec<String>) -> Vec<usize> {
+        terms.iter().map(|t| self.store.df(t)).collect()
+    }
+
+    fn has_term(&self, term: &str) -> bool {
+        self.store.has_term(term)
+    }
+
+    fn terms_of(&self, cid: u32) -> Vec<(String, (u32, u32, u32))> {
+        self.store
+            .terms_of(cid)
+            .into_iter()
+            .map(|(t, [a, b, c])| (t.to_string(), (a, b, c)))
+            .collect()
+    }
+
+    fn bm25f(
+        &self,
+        py: Python<'_>,
+        terms: Vec<String>,
+        params: Vec<f64>,
+    ) -> PyResult<Vec<(u32, f64, u32)>> {
+        let p = crate::search::Params::from_slice(&params)
+            .ok_or_else(|| PyValueError::new_err("bm25f takes 7 parameters"))?;
+        let store = &self.store;
+        Ok(py.detach(|| store.bm25f(&terms, &p)))
+    }
+
+    fn related(
+        &self,
+        py: Python<'_>,
+        cid: u32,
+        top_k: usize,
+        heavy: usize,
+        candidates: usize,
+        compensated: bool,
+    ) -> Vec<(u32, f64)> {
+        let store = &self.store;
+        py.detach(|| store.related(cid, top_k, heavy, candidates, compensated))
+    }
+
+    fn set_overlay(&mut self, py: Python<'_>, entries: Vec<(u32, String)>) -> (usize, usize) {
+        let store = &mut self.store;
+        py.detach(|| store.set_overlay(&entries))
+    }
+
+    fn set_overlay_logs(&mut self, idf: Vec<f64>) {
+        self.store.set_overlay_logs(idf);
+    }
+
+    fn overlay_scores(&self, terms: Vec<String>, k1: f64) -> Vec<(u32, f64)> {
+        self.store.overlay_scores(&terms, k1)
+    }
+}
+
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("KERNEL_ABI", crate::search::KERNEL_ABI)?;
     m.add_class::<SearchKernel>()?;
+    m.add_class::<SearchStore>()?;
+    m.add_function(wrap_pyfunction!(chunk_file, m)?)?;
     m.add("__version__", crate::VERSION)?;
     m.add("SCHEMA_VERSION", crate::SCHEMA_VERSION)?;
     m.add_function(wrap_pyfunction!(build, m)?)?;

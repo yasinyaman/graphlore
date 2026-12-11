@@ -35,6 +35,7 @@ pub mod resolve;
 pub mod resources;
 pub mod search;
 mod search_digits;
+pub mod search_index;
 pub mod state;
 pub mod versions;
 pub mod walk;

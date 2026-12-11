@@ -1153,3 +1153,88 @@ def test_native_betweenness_leaves_huge_path_counts_to_python(monkeypatch):
     assert got == algorithms.betweenness(ids, succ)
     with pytest.raises(ValueError):
         graphlore_engine.pagerank([[5]], 0.85, 1e-10, 10)
+
+
+_STORE_QUERIES = [
+    "acquire", "Fixed.acquire", "cart total", "how is an item added to the cart",
+    "push pop stack", "create dto", "handler for the order request", "store",
+    "fn acquire(&self) -> i32", "def handle(request):", "readme",
+]
+
+
+def _index_answers(idx, search):
+    """Everything a reader of the index sees: hits with their scores, the
+    related chunks to four places, the hit of each chunk's span and info()."""
+    def row(h):
+        c = h.chunk
+        return (c.file_path, c.start_line, c.end_line, c.def_line, c.qualname, c.kind)
+    out = {"info": {k: v for k, v in idx.info().items() if k != "kernel"},
+           "chunks": sorted(row(search.Hit(c, 0.0)) for c in idx.chunks.values())}
+    for q in _STORE_QUERIES:
+        out[q] = [(row(h), h.score) for h in idx.search(q, top_k=10)]
+    for c in sorted(idx.chunks.values(), key=lambda c: (c.file_path, c.start_line, c.end_line)):
+        hit = idx.hit_for_span(c.file_path, c.start_line, c.end_line)
+        out[("span", row(search.Hit(c, 0.0)))] = hit and row(hit)
+        out[("related", row(search.Hit(c, 0.0)))] = [
+            (row(h), round(h.score, 4)) for h in idx.find_related(search.Hit(c, 0.0), top_k=5)]
+    return out
+
+
+def _both_indexes(root, monkeypatch, nodes, edges):
+    from graphlore import search
+    monkeypatch.setenv("GRAPHLORE_SEARCH_KERNEL", "python")
+    ref = search.CodeIndex(str(root), "off")
+    ref.refresh(nodes, edges)
+    monkeypatch.delenv("GRAPHLORE_SEARCH_KERNEL")
+    eng = search.CodeIndex(str(root), "off")
+    eng.refresh(nodes, edges)
+    assert isinstance(ref.store, search._PyStore)
+    assert type(eng.store).__name__ == "SearchStore"
+    return ref, eng
+
+
+@pytest.mark.parametrize("cap", [None, 9])
+def test_the_engines_search_store_answers_as_the_reference(native, monkeypatch, cap):
+    """The index built on the engine's store answers every query, related
+    chunk and span as the one on `_PyStore`, also after a file changes, and
+    with a cap that stops the index part way (and batches of two files)."""
+    from graphlore import search
+    assert server.graphlore_build(".").startswith("native engine ")
+    if cap is not None:
+        monkeypatch.setattr(search, "_SEARCH_MAX_CHUNKS", cap)
+        monkeypatch.setattr(search, "_ADD_BATCH", 2)
+    graph = server._load_graph()
+    nodes, edges = server._nodes_edges(graph)
+    ref, eng = _both_indexes(native, monkeypatch, nodes, edges)
+    assert _index_answers(ref, search) == _index_answers(eng, search)
+    assert bool(ref.capped) == (cap is not None)
+
+    cart = native / "lib" / "shop" / "cart.rb"
+    cart.write_text(cart.read_text(encoding="utf-8")
+                    + "\nclass Basket\n  def total_with_tax(rate)\n    total * rate\n  end\nend\n",
+                    encoding="utf-8")
+    (native / "svc" / "store.py").unlink()
+    for idx in (ref, eng):
+        idx.refresh(nodes, edges)
+    assert _index_answers(ref, search) == _index_answers(eng, search)
+
+
+def test_a_path_that_is_not_utf8_leaves_the_index_to_the_reference(native, monkeypatch):
+    """The engine's store holds UTF-8 only: a file name with a byte that is not
+    (read with surrogateescape) sends the whole index back to `_PyStore`."""
+    from graphlore import search
+    assert server.graphlore_build(".").startswith("native engine ")
+    os.makedirs(os.fsencode(native / "svc"), exist_ok=True)
+    with open(os.fsencode(native / "svc") + b"/odd\xff.py", "wb") as f:
+        f.write(b"def odd_helper(x):\n    return x * 2\n")
+    graph = server._load_graph()
+    nodes, edges = server._nodes_edges(graph)
+    monkeypatch.setenv("GRAPHLORE_SEARCH_KERNEL", "python")
+    ref = search.CodeIndex(str(native), "off")
+    ref.refresh(nodes, edges)
+    monkeypatch.delenv("GRAPHLORE_SEARCH_KERNEL")
+    eng = search.CodeIndex(str(native), "off")
+    eng.refresh(nodes, edges)
+    assert isinstance(eng.store, search._PyStore)
+    assert any("\udcff" in c.file_path for c in eng.chunks.values())
+    assert _index_answers(ref, search) == _index_answers(eng, search)

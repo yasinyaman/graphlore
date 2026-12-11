@@ -117,3 +117,33 @@ fn a_files_terms_are_counted_as_python_counts_them() {
         .collect();
     assert_eq!(got, want);
 }
+
+#[test]
+fn a_file_is_cut_into_chunks_as_python_cuts_it() {
+    use graphlore_engine::search::chunk_file;
+    let g = golden();
+    for case in g["chunk_file"].as_array().unwrap() {
+        let hex = case["src_hex"].as_str().unwrap();
+        let src: Vec<u8> = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        let u = |v: &Value| v.as_u64().unwrap() as u32;
+        let spans: Vec<(u32, u32, u32, String)> = case["spans"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| (u(&s[0]), u(&s[1]), u(&s[2]), s[3].as_str().unwrap().into()))
+            .collect();
+        let (got, used) = chunk_file(&src, &spans);
+        let got: Vec<Value> = got
+            .into_iter()
+            .map(|c| {
+                serde_json::json!([c.start, c.end, c.def_line, c.qualname, c.kind.as_str(), c.text])
+            })
+            .collect();
+        let why = case["case"].as_str().unwrap();
+        assert_eq!(Value::Array(got), case["chunks"], "{why}");
+        assert_eq!(Value::Bool(used), case["spans_used"], "{why}");
+    }
+}

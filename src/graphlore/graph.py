@@ -225,6 +225,45 @@ def _node_file(n: dict) -> str:
     return "" if v is None else str(v)
 
 
+def _node_rows(nodes: list[dict]) -> Iterator[tuple[str, str, str, Any]]:
+    """``(_node_id(n), _node_label(n), _node_file(n), _node_line(n))`` of each
+    node, in order: the accessors inlined for the keys every graph graphlore
+    builds uses (`id`, `label`, `source_file`, `source_location`), the other
+    spellings asked as they would be, and each `source_location` read once.
+    A pass over a million nodes is most of what building the search overlay
+    took."""
+    lines: dict[Any, Any] = {}
+    for n in nodes:
+        get = n.get
+        i = get("id")
+        if i is None or i == "":
+            i = _first_present(n, ("name", "label"))
+        lab = get("label")
+        if lab is None or lab == "":
+            lab = _first_present(n, ("name", "id"))
+        f = get("file")
+        if f is None or f == "":
+            f = get("path")
+            if f is None or f == "":
+                f = get("source_file")
+                if f == "":
+                    f = None
+        if "line" in n or "lineno" in n or "start_line" in n:
+            line = _node_line(n)
+        else:
+            loc = get("source_location")
+            try:
+                line = lines[loc]
+            except KeyError:
+                line = lines[loc] = _node_line({"source_location": loc})
+            except TypeError:  # unhashable: read as it is
+                line = _node_line(n)
+        yield ("?" if i is None else i if type(i) is str else str(i),
+               "?" if lab is None else lab if type(lab) is str else str(lab),
+               "" if f is None else f if type(f) is str else str(f),
+               line)
+
+
 def _edge_ends(e: dict) -> tuple[str, str]:
     s = _first_present(e, ("source", "from", "src"))
     t = _first_present(e, ("target", "to", "dst"))

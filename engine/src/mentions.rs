@@ -35,7 +35,7 @@ fn ident_part(b: u8) -> bool {
 
 /// Python's `str.isspace`: what `\s` matches in a `str` pattern. Not Unicode's
 /// White_Space, which leaves out the four separators U+001C to U+001F.
-fn is_space(c: char) -> bool {
+pub(crate) fn is_space(c: char) -> bool {
     matches!(
         c,
         '\t'..='\r'

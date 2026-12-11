@@ -11119,6 +11119,100 @@ def test_builtin_search_kernel_matches_the_golden_contract():
         search._B_NAME, search._B_PATH, search._B_BODY)
 
 
+def test_builtin_search_chunks_match_the_golden_contract():
+    """How a file is cut: the reference and, when installed, the engine's port."""
+    from pathlib import Path
+
+    from graphlore import search
+    fixture = Path(__file__).parent / "fixtures" / "search_golden.json"
+    cases = json.loads(fixture.read_text(encoding="utf-8"))["chunk_file"]
+    cutters = [search._chunk_source]
+    native = getattr(search._engine_module(), "chunk_file", None)
+    if native is not None:
+        cutters.append(native)
+    for cut in cutters:
+        for case in cases:
+            spans = [tuple(s) for s in case["spans"]]
+            chunks, used = cut(bytes.fromhex(case["src_hex"]), spans)
+            assert [list(c) for c in chunks] == case["chunks"], case["case"]
+            assert used == case["spans_used"], case["case"]
+
+
+def test_builtin_search_store_matches_the_golden_contract(tmp_path):
+    """The index's store: the reference and, when installed, the engine's
+    port. Chunk ids, outcomes and terms the same; BM25F and overlay scores to
+    the bit; related chunks to four places. The engine's store takes its
+    logarithms from Python, from the golden's tables here."""
+    from pathlib import Path
+
+    from graphlore import search
+    fixture = Path(__file__).parent / "fixtures" / "search_golden.json"
+    g = json.loads(fixture.read_text(encoding="utf-8"))["store"]
+    for rel, text in g["files"].items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_bytes(text.encode())
+    stores = [search._PyStore()]
+    native = getattr(search._engine_module(), "SearchStore", None)
+    if native is not None:
+        stores.append(native())
+    for store in stores:
+        outcomes = []
+        for kind, what, cap in g["steps"]:
+            if kind == "remove":
+                store.remove_file(what)
+                outcomes.append(["remove", what])
+                continue
+            if kind == "skip":
+                ops = [(what, None, [])]
+            else:
+                ops = [(r, str(tmp_path / r), [tuple(s) for s in g["spans"][r]]) for r in what]
+            got = store.add_files(ops, 1000 if cap is None else cap, False)
+            outcomes.append([[st, used, [list(c[:6]) for c in ch]] for st, used, ch in got])
+        assert outcomes == g["outcomes"]
+        assert store.count() == g["count"]
+        for cid, want in g["terms"].items():
+            got_terms = sorted([t, list(v)] for t, v in store.terms_of(int(cid)))
+            assert got_terms == want, cid
+        if not isinstance(store, search._PyStore):
+            store.set_logs([float.fromhex(x) for x in g["idf"]],
+                           [float.fromhex(x) for x in g["log_tf"]])
+        for q in g["bm25f"]:
+            got_scores = [[c, s.hex(), m] for c, s, m in store.bm25f(q["terms"], g["params"])]
+            assert got_scores == q["expected"], q["terms"]
+        for r in g["related"]:
+            got_related = [[o, round(s, 4)] for o, s in store.related(r["cid"], 5, 32, 200, True)]
+            assert got_related == r["expected"], r["cid"]
+        ov = g["overlay"]
+        keys, _max_df = store.set_overlay([tuple(e) for e in ov["entries"]])
+        assert keys == ov["keys"]
+        if not isinstance(store, search._PyStore):
+            store.set_overlay_logs([float.fromhex(x) for x in ov["idf"]])
+        for q in ov["scores"]:
+            scores = store.overlay_scores(q["terms"], g["params"][0])
+            got_overlay = [[k, s.hex()] for k, s in scores]
+            assert got_overlay == q["expected"], q["terms"]
+
+
+def test_node_rows_read_what_the_accessors_read():
+    """`_node_rows` inlines the four accessors: every schema spelling, falsy
+    values, a range and an unhashable location read as the accessors read them."""
+    from graphlore import graph
+    nodes = [
+        {"id": "a", "label": "f()", "source_file": "a.py", "source_location": "L12"},
+        {"id": "b", "label": "g()", "source_file": "a.py", "source_location": "L12-L20"},
+        {"id": 0, "name": "zero", "file": "./b.py", "line": 0},
+        {"name": "n", "path": "c.py", "lineno": "7", "source_location": "L3"},
+        {"label": "only-label", "source_file": "", "file": "", "start_line": 9},
+        {"id": "", "label": "", "name": "", "source_location": "l44x"},
+        {"id": "c", "source_location": ["L1"]},
+        {"id": "d", "label": 5, "source_file": 3, "source_location": None},
+        {},
+    ]
+    want = [(graph._node_id(n), graph._node_label(n), graph._node_file(n), graph._node_line(n))
+            for n in nodes]
+    assert list(graph._node_rows(nodes)) == want
+
+
 def test_builtin_search_kernel_takes_any_str():
     """A str with a lone surrogate (a file read with surrogateescape) is not
     UTF-8: the engine's kernel leaves it to the reference, never fails."""
@@ -11144,7 +11238,8 @@ def test_builtin_search_chunks_are_definitions_that_join_exactly(tmp_path, monke
         assert int(server._node_line(node)) == c.def_line
     # a container indexes its own lines, not its methods'
     cid = next(k for k, c in idx.chunks.items() if c.qualname == "Invoice")
-    assert "currency" in idx.fwd[cid] and "discount" not in idx.fwd[cid]
+    own = dict(idx.store.terms_of(cid))
+    assert "currency" in own and "discount" not in own
     # module code before the first definition is one low-weight chunk
     assert [c.kind for c in chunks if c.start_line == 1] == ["module"]
     info = idx.info()
@@ -11191,7 +11286,7 @@ def test_builtin_search_refreshes_only_changed_files(tmp_path, monkeypatch):
     assert idx2 is idx and idx.version == version + 1
     assert idx.files["app/shipping.py"].cids == ship_cids  # not re-read
     assert idx.search("grand_total", 1)[0].chunk.qualname == "Invoice.grand_total"
-    assert "totalamount" not in idx.postings
+    assert not idx.store.has_term("totalamount")
     # incremental ranks exactly like cold
     queries = ["retry", "shipping weight", "grand_total", "discount percent"]
     warm = [[(h.chunk, h.score) for h in idx.search(q, 5)] for q in queries]
