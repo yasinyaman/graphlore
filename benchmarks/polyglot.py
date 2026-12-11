@@ -1470,11 +1470,7 @@ def build_native(root: Path, repos: list[dict[str, Any]], rebuild: bool) -> None
         if out.exists() and not rebuild:
             # a graph another version of the engine built is not what is being
             # audited: rebuild it rather than read it as this engine's
-            try:
-                built_by = json.loads(out.read_text(encoding="utf-8")).get(
-                    "graph", {}).get("engine_version")
-            except (OSError, ValueError):
-                built_by = None
+            built_by = _built_by(out)
             if built_by == getattr(graphlore_engine, "__version__", built_by):
                 continue
             print(f"native {repo['key']}: graph built by engine {built_by}, rebuilding")
@@ -1483,6 +1479,25 @@ def build_native(root: Path, repos: list[dict[str, Any]], rebuild: bool) -> None
                                                 out_dir_name=NATIVE_OUT))
         print(f"native {repo['key']}: {rep['nodes']} nodes, {rep['edges']} edges, "
               f"{rep['elapsed_ms']} ms")
+
+
+def _built_by(out: Path) -> str | None:
+    """The engine version a graph.json names, read from the head of the file:
+    the engine writes it first, and the whole file can be gigabytes
+    (elasticsearch's 3 GB, which ``json.loads`` held as more than 13)."""
+    try:
+        with out.open("rb") as fh:
+            head = fh.read(4096).decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    m = re.search(r'"engine_version"\s*:\s*"([^"]*)"', head)
+    return m.group(1) if m else None
+
+
+def _digest(path: Path) -> str:
+    """The file's sha256, read a piece at a time (a graph.json can be gigabytes)."""
+    with path.open("rb") as fh:
+        return hashlib.file_digest(fh, "sha256").hexdigest()
 
 
 def audit_repo(a: Audit, repo: dict[str, Any], root: Path, opts: argparse.Namespace) -> None:
@@ -1501,7 +1516,7 @@ def audit_repo(a: Audit, repo: dict[str, Any], root: Path, opts: argparse.Namesp
         "definitions_by_ext": {ext: len(ids) for ext, ids in sub.by_ext.items()},
     })
     graph_file = repo_dir / s.config.OUT_DIR_NAME / "graph.json"
-    before = (hashlib.sha256(graph_file.read_bytes()).hexdigest(),
+    before = (_digest(graph_file),
               _git(repo_dir, "status", "--porcelain"))
     want = set(opts.tools.split(",")) if opts.tools else None
 
@@ -1525,7 +1540,7 @@ def audit_repo(a: Audit, repo: dict[str, Any], root: Path, opts: argparse.Namesp
     if want is None:
         check_hostile(a, sub)
         check_protocol(a, sub)
-    after = (hashlib.sha256(graph_file.read_bytes()).hexdigest(),
+    after = (_digest(graph_file),
              _git(repo_dir, "status", "--porcelain"))
     if before != after:
         a.finding("READ-ONLY-WROTE", "high", "bug", "(battery)",
