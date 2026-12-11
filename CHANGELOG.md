@@ -79,6 +79,10 @@ All notable changes to this project are documented here. The format is based on
   same (the 47 audit graphs byte for byte).
 
 ### Changed
+- **A node's id is kept once** (native engine). It was copied into the
+  node, the table of ids taken and every edge that named it; they now share
+  one. With one resolve worker vscode's peak goes from 6.4 to 5.6 GB and
+  roslyn's from 6.3 to 5.3 GB.
 - **The graph's nodes stay typed until they are written** (native engine).
   A file, a heading and a definition were JSON objects, about 2.5 KB each;
   they are now typed and written with the same keys in the same order

@@ -269,8 +269,8 @@ pub(crate) fn assembled(asm: &crate::graph::assemble::Assembled) {
     if !on() {
         return;
     }
-    let ids: usize = asm.hubs.iter().map(String::len).sum::<usize>()
-        + asm.def_ids.iter().flatten().flatten().map(String::len).sum::<usize>();
+    let ids: usize = asm.hubs.iter().map(|id| id.len()).sum::<usize>()
+        + asm.def_ids.iter().flatten().flatten().map(|id| id.len()).sum::<usize>();
     let named = asm.hubs.len() + asm.def_ids.iter().flatten().flatten().count();
     let link_bytes: usize = asm.links.iter().map(|l| l.source.len() + l.target.len()).sum();
     eprintln!(

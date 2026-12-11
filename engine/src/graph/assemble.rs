@@ -20,12 +20,12 @@ pub struct Assembled {
     pub links: Vec<Contain>,
     pub id_collisions: usize,
     /// The hub node id of each file, in `files` order.
-    pub hubs: Vec<String>,
+    pub hubs: Vec<Arc<str>>,
     /// The node id of each definition (`None` when it is no node), per file.
-    pub def_ids: Vec<Vec<Option<String>>>,
+    pub def_ids: Vec<Vec<Option<Arc<str>>>>,
     /// The node id of each heading (`FileFacts::headings` order), per file;
     /// empty for a source file.
-    pub headings: Vec<Vec<String>>,
+    pub headings: Vec<Vec<Arc<str>>>,
     /// The ids handed out, so that the nodes added later stay unique.
     pub ids: IdAllocator,
 }
@@ -49,13 +49,13 @@ pub fn link(source: &str, target: &str, relation: &str, file: &str, line: u32) -
 
 /// A containment edge; its `file` is the file's index in the facts.
 fn contain(
-    source: String,
-    target: &str,
+    source: Arc<str>,
+    target: &Arc<str>,
     relation: &'static str,
     file: usize,
     line: u32,
 ) -> Contain {
-    Contain { source, target: target.to_string(), relation, file: file as u32, line }
+    Contain { source, target: target.clone(), relation, file: file as u32, line }
 }
 
 /// The definition a def hangs off, among those that become nodes: its nearest
@@ -123,7 +123,7 @@ pub fn assemble(files: &[FileFacts]) -> Assembled {
         )));
 
         if facts.is_document {
-            let mut heading_ids: Vec<(u32, String)> = Vec::new(); // open (level, id)
+            let mut heading_ids: Vec<(u32, Arc<str>)> = Vec::new(); // open (level, id)
             let mut these = Vec::with_capacity(facts.headings.len());
             for h in &facts.headings {
                 while heading_ids.last().is_some_and(|(lvl, _)| *lvl >= h.level) {
@@ -165,7 +165,7 @@ pub fn assemble(files: &[FileFacts]) -> Assembled {
             })
             .collect();
         let parents = resolve_parents(defs, &emitted);
-        let mut node_ids: Vec<Option<String>> = vec![None; defs.len()];
+        let mut node_ids: Vec<Option<Arc<str>>> = vec![None; defs.len()];
         let mut chains: Vec<Vec<String>> = vec![Vec::new(); defs.len()];
 
         for (i, d) in defs.iter().enumerate() {

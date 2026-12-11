@@ -18,12 +18,13 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use serde_json::{json, Value};
 
 use crate::facts::{Def, DefKind, FileFacts, ImportForm, ReceiverOf, RefFact, RefKind, Runs};
 use crate::graph::assemble::Assembled;
-use crate::graph::ids::slug;
+use crate::graph::ids::{slug, IdAllocator};
 use crate::lang::Lang;
 use crate::resources::ResourceKind;
 
@@ -1796,8 +1797,10 @@ pub struct Project<'a> {
     /// project is one repository).
     pub repo: Vec<String>,
     repos: Vec<String>,
-    hubs: Traced<&'a [String]>,
-    def_ids: Traced<&'a [Vec<Option<String>>]>,
+    hubs: Traced<&'a [Arc<str>]>,
+    def_ids: Traced<&'a [Vec<Option<Arc<str>>>]>,
+    /// The ids handed out, to share the one a node holds (`shared`).
+    ids: &'a IdAllocator,
     /// Per file: top-level definitions (no definition encloses them, or only
     /// namespaces) by bare name.
     top: Traced<Vec<HashMap<String, Vec<usize>>>>,
@@ -2046,6 +2049,7 @@ impl<'a> Project<'a> {
                 })
                 .collect(),
             repos: repos.to_vec(),
+            ids: &asm.ids,
             hubs: Traced::new_decl(&asm.hubs, tr()),
             def_ids: Traced::new_decl(&asm.def_ids, tr()),
             top: Traced::new_decl(Vec::new(), tr()),
@@ -8142,6 +8146,11 @@ impl<'a> Project<'a> {
     #[track_caller]
     pub fn def(&self, r: DefRef) -> &Def {
         &self.files.decl(r.0).defs()[r.1]
+    }
+
+    /// The id as its node holds it (an external name's: a new one).
+    fn shared(&self, id: &str) -> Arc<str> {
+        self.ids.shared(id)
     }
 
     fn node_id(&self, r: DefRef) -> Option<&str> {
@@ -16525,7 +16534,7 @@ impl<'a> Project<'a> {
                     return id.to_string();
                 }
             }
-            return self.hubs[f].clone();
+            return self.hubs[f].to_string();
         }
         let defs = &self.files.decl(f).defs();
         let mut cur = r.from_def;
@@ -16586,7 +16595,7 @@ impl<'a> Project<'a> {
             }
             cur = defs[x].parent;
         }
-        self.hubs[f].clone()
+        self.hubs[f].to_string()
     }
 
     /// Whether `m` can be what a call of `base` runs: a method, written for
@@ -17152,13 +17161,14 @@ pub struct Incremental<'a> {
 }
 
 impl FileOut {
-    fn from_stored(s: &reuse::StoredFile) -> FileOut {
+    /// A file's stored resolution, its ids those `ids` holds where it has them.
+    fn from_stored(s: &reuse::StoredFile, ids: &IdAllocator) -> FileOut {
         let edges = s
             .edges
             .iter()
             .map(|e| EdgeOut {
-                source: e.source.clone(),
-                target: e.target.clone(),
+                source: ids.shared(&e.source),
+                target: ids.shared(&e.target),
                 relation: e.relation,
                 confidence: if e.inferred { Confidence::Inferred } else { Confidence::Extracted },
                 file: e.file as usize,
@@ -17199,8 +17209,8 @@ impl FileOut {
                 .edges
                 .iter()
                 .map(|e| reuse::StoredEdge {
-                    source: e.source.clone(),
-                    target: e.target.clone(),
+                    source: e.source.to_string(),
+                    target: e.target.to_string(),
                     relation: e.relation,
                     inferred: e.confidence == Confidence::Inferred,
                     file: e.file as u32,
@@ -17339,7 +17349,7 @@ fn resolve_file(
     p.trace.current.set(f as u32);
     if reuse_ok[f] && !verify {
         if let Some(Some(stored)) = incremental.previous.map(|s| &s.files[f]) {
-            run.out = FileOut::from_stored(stored);
+            run.out = FileOut::from_stored(stored, p.ids);
             // (the import uses it noted, which the imports' edges read)
             let mut used = p.used.borrow_mut();
             for &(a, b, c) in &stored.used {
@@ -17841,8 +17851,8 @@ fn resolve_file(
                 if p.def(c).kind.is_class_like() {
                     if let Some(id) = p.node_id(c).filter(|id| *id != src) {
                         out.edges.push(EdgeOut {
-                            source: src.clone(),
-                            target: id.to_string(),
+                            source: p.shared(&src),
+                            target: p.shared(id),
                             relation: "references",
                             confidence: Confidence::Extracted,
                             file: f,
@@ -17859,8 +17869,8 @@ fn resolve_file(
             if matches!(&found, Some((Target::Def(_), _))) {
                 if let Some(id) = p.node_id(op).filter(|id| *id != src) {
                     out.edges.push(EdgeOut {
-                        source: src.clone(),
-                        target: id.to_string(),
+                        source: p.shared(&src),
+                        target: p.shared(id),
                         relation: "calls",
                         confidence: Confidence::Extracted,
                         file: f,
@@ -17967,8 +17977,8 @@ fn resolve_file(
                 };
                 if let Some(id) = one.and_then(|k| p.node_id(*k)).filter(|id| *id != src) {
                     out.edges.push(EdgeOut {
-                        source: src.clone(),
-                        target: id.to_string(),
+                        source: p.shared(&src),
+                        target: p.shared(id),
                         relation: "calls",
                         confidence: Confidence::Extracted,
                         file: f,
@@ -17998,8 +18008,8 @@ fn resolve_file(
                     Some(a) => {
                         if let Some(id) = p.node_id(t).filter(|id| *id != src) {
                             out.edges.push(EdgeOut {
-                                source: src.clone(),
-                                target: id.to_string(),
+                                source: p.shared(&src),
+                                target: p.shared(id),
                                 relation: "references",
                                 confidence: conf,
                                 file: f,
@@ -18304,8 +18314,8 @@ fn resolve_file(
                     && id != src
                 {
                     out.edges.push(EdgeOut {
-                        source: src.clone(),
-                        target: id.to_string(),
+                        source: p.shared(&src),
+                        target: p.shared(id),
                         relation: "references",
                         confidence: conf,
                         file: f,
@@ -18549,8 +18559,8 @@ fn resolve_file(
                             if let Some(mid) = p.node_id(m) {
                                 if mid != src {
                                     out.edges.push(EdgeOut {
-                                        source: src.clone(),
-                                        target: mid.to_string(),
+                                        source: p.shared(&src),
+                                        target: p.shared(mid),
                                         relation: "calls",
                                         confidence: Confidence::Extracted,
                                         file: f,
@@ -18643,8 +18653,8 @@ fn resolve_file(
                             if let Some(id) = p.node_id(t) {
                                 if id != src {
                                     out.edges.push(EdgeOut {
-                                        source: src,
-                                        target: id.to_string(),
+                                        source: p.shared(&src),
+                                        target: p.shared(id),
                                         relation: "references",
                                         confidence: conf,
                                         file: f,
@@ -18712,8 +18722,8 @@ fn resolve_file(
         let picked = one.and_then(|c| p.node_id(*c));
         if let Some(id) = picked.filter(|id| *id != src) {
             out.edges.push(EdgeOut {
-                source: src.clone(),
-                target: id.to_string(),
+                source: p.shared(&src),
+                target: p.shared(id),
                 relation: "calls",
                 confidence: if sure { conf } else { Confidence::Inferred },
                 file: f,
@@ -18728,8 +18738,8 @@ fn resolve_file(
                 let Some(id) = p.node_id(*other) else { continue };
                 if id != target {
                     out.edges.push(EdgeOut {
-                        source: src.clone(),
-                        target: id.to_string(),
+                        source: p.shared(&src),
+                        target: p.shared(id),
                         relation,
                         confidence: Confidence::Inferred,
                         file: f,
@@ -18751,8 +18761,8 @@ fn resolve_file(
             continue;
         }
         out.edges.push(EdgeOut {
-            source: src,
-            target,
+            source: p.shared(&src),
+            target: p.shared(&target),
             relation,
             confidence: conf,
             file: f,
@@ -19255,14 +19265,14 @@ pub fn resolve(
                                 | "embeds"
                         )
                     })
-                    .map(|e| (e.source.as_str(), e.target.as_str()))
+                    .map(|e| (&*e.source, &*e.target))
                     .collect();
                 edges
                     .iter()
                     .map(|e| {
                         !(e.context == "value"
                             && e.relation == "references"
-                            && stronger.contains(&(e.source.as_str(), e.target.as_str())))
+                            && stronger.contains(&(&*e.source, &*e.target)))
                     })
                     .collect()
             };
@@ -19291,8 +19301,8 @@ pub fn resolve(
                     one.push(
                         &mut edges,
                         EdgeOut {
-                            source: from.to_string(),
-                            target: to.to_string(),
+                            source: p.shared(from),
+                            target: p.shared(to),
                             relation: "dispatches_to",
                             confidence: Confidence::Extracted,
                             file: f,
@@ -19314,8 +19324,8 @@ pub fn resolve(
                 one.push(
                     &mut edges,
                     EdgeOut {
-                        source: from.to_string(),
-                        target: to.to_string(),
+                        source: p.shared(from),
+                        target: p.shared(to),
                         relation: "dispatches_to",
                         confidence: Confidence::Extracted,
                         file: m.0,
@@ -19334,8 +19344,8 @@ pub fn resolve(
                 one.push(
                     &mut edges,
                     EdgeOut {
-                        source: from.to_string(),
-                        target: to.to_string(),
+                        source: p.shared(from),
+                        target: p.shared(to),
                         relation: "dispatches_to",
                         confidence: Confidence::Inferred,
                         file: m.0,
@@ -19397,7 +19407,7 @@ pub fn resolve(
             }
             let target = if kind == ResourceKind::File {
                 let k = key.trim_start_matches("./");
-                by_path.get(k).map(|&i| p.hubs[i].clone())
+                by_path.get(k).map(|&i| p.hubs[i].to_string())
             } else {
                 None
             };
@@ -19406,11 +19416,12 @@ pub fn resolve(
                 resource_nodes.push((id.clone(), key.clone(), kind));
                 id
             });
+            let target = p.shared(&target);
             for (src, f, line, write, context, certain) in uses {
                 one.push(
                     &mut edges,
                     EdgeOut {
-                        source: src,
+                        source: p.shared(&src),
                         target: target.clone(),
                         relation: if write { "writes" } else { "reads" },
                         confidence: if certain {
@@ -19432,8 +19443,8 @@ pub fn resolve(
             one.push(
                 &mut edges,
                 EdgeOut {
-                    source: r.id.clone(),
-                    target: h.clone(),
+                    source: p.shared(&r.id),
+                    target: p.shared(h),
                     relation: "handles",
                     confidence: Confidence::Extracted,
                     file: r.file,
@@ -19449,8 +19460,8 @@ pub fn resolve(
             one.push(
                 &mut edges,
                 EdgeOut {
-                    source: l.source,
-                    target: l.target,
+                    source: p.shared(&l.source),
+                    target: p.shared(&l.target),
                     relation: "http_calls",
                     confidence: l.confidence,
                     file: l.file,
@@ -19519,7 +19530,7 @@ pub fn resolve(
                         &mut edges,
                         EdgeOut {
                             source: p.hubs[f].clone(),
-                            target: id,
+                            target: p.shared(&id),
                             relation,
                             confidence: Confidence::Extracted,
                             file: f,
@@ -19550,18 +19561,18 @@ pub fn resolve(
     }
     // external ids are claimed last; one that a project node already holds
     // gets a suffix, and its edges follow
-    let mut renamed: HashMap<String, String> = HashMap::new();
+    let mut renamed: HashMap<String, Arc<str>> = HashMap::new();
     resource_nodes.sort();
     resource_nodes.dedup();
     let mut nodes: Vec<Value> = resource_nodes
         .into_iter()
         .map(|(id, key, kind)| {
             let claimed = asm.ids.claim(id.clone());
-            if claimed != id {
+            if *claimed != *id {
                 renamed.insert(id, claimed.clone());
             }
             json!({
-                "id": claimed,
+                "id": &*claimed,
                 "label": key,
                 "norm_label": key.to_lowercase(),
                 "file_type": "concept",
@@ -19576,12 +19587,11 @@ pub fn resolve(
         .into_iter()
         .map(|(id, label, eco)| {
             let claimed = asm.ids.claim(id.clone());
-            if claimed != id {
+            if *claimed != *id {
                 renamed.insert(id, claimed.clone());
             }
-            let id = claimed;
             json!({
-                "id": id,
+                "id": &*claimed,
                 "label": label,
                 "norm_label": label.to_lowercase(),
                 "file_type": "concept",
@@ -19595,11 +19605,11 @@ pub fn resolve(
     nodes.extend(ext);
     for r in route_nodes {
         let claimed = asm.ids.claim(r.id.clone());
-        if claimed != r.id {
+        if *claimed != *r.id {
             renamed.insert(r.id.clone(), claimed.clone());
         }
         let mut v = json!({
-            "id": claimed,
+            "id": &*claimed,
             "label": r.label,
             "norm_label": r.label.to_lowercase(),
             "file_type": "route",
@@ -19616,16 +19626,15 @@ pub fn resolve(
         }
         nodes.push(v);
     }
-    // (in place: the ids a project node already held)
-    if !renamed.is_empty() {
-        for e in edges.iter_mut() {
-            if let Some(id) = renamed.get(&e.source) {
-                e.source = id.clone();
-            }
-            if let Some(id) = renamed.get(&e.target) {
-                e.target = id.clone();
-            }
-        }
+    // (in place: the ids a project node already held, and every id as the
+    // allocator holds it, so that an external name's edges share one)
+    for e in edges.iter_mut() {
+        let shared = |id: &Arc<str>| match renamed.get(&**id) {
+            Some(to) => to.clone(),
+            None => asm.ids.shared(id),
+        };
+        e.source = shared(&e.source);
+        e.target = shared(&e.target);
     }
     edges.shrink_to_fit();
     rss("edges typed");
@@ -20126,8 +20135,8 @@ mod tests {
     #[test]
     fn the_cache_view_writes_the_bytes_of_the_owned_cache() {
         let edge = |source: &str, target: &str, inferred: bool, runs: Option<Runs>| EdgeOut {
-            source: source.to_string(),
-            target: target.to_string(),
+            source: Arc::from(source),
+            target: Arc::from(target),
             relation: "calls",
             confidence: if inferred { Confidence::Inferred } else { Confidence::Extracted },
             file: 3,

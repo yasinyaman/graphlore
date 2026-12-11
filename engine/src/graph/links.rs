@@ -6,6 +6,8 @@
 //! communities and the write, and the readers see every edge through `Link`.
 //! graph.json is written with the same keys in the same order either way.
 
+use std::sync::Arc;
+
 use serde::ser::{Serialize, SerializeMap, SerializeSeq, Serializer};
 use serde_json::{json, Map, Value};
 
@@ -17,8 +19,9 @@ use crate::resolve::Confidence;
 /// `weight` (1.0), `source_file`, `source_location` (`L<line>`), `context`,
 /// then `runs` for an import.
 pub struct TypedEdge {
-    pub source: String,
-    pub target: String,
+    /// The ids, shared with their nodes where the assembler made them.
+    pub source: Arc<str>,
+    pub target: Arc<str>,
     pub relation: &'static str,
     pub confidence: Confidence,
     /// An index into `Resolved::paths`.
@@ -33,8 +36,8 @@ pub struct TypedEdge {
 /// `confidence` (`EXTRACTED`), `confidence_score` and `weight` (1.0),
 /// `source_file`, `source_location` (`L<line>`); no `context`.
 pub struct Contain {
-    pub source: String,
-    pub target: String,
+    pub source: Arc<str>,
+    pub target: Arc<str>,
     pub relation: &'static str,
     /// An index into the files' paths (`Resolved::paths`).
     pub file: u32,
@@ -173,8 +176,8 @@ impl Links {
         let mut head = Vec::with_capacity(contained.len() + resolved.len() + tail.len());
         for e in &contained {
             head.push(json!({
-                "source": e.source,
-                "target": e.target,
+                "source": &*e.source,
+                "target": &*e.target,
                 "relation": e.relation,
                 "confidence": "EXTRACTED",
                 "confidence_score": 1.0,
@@ -186,8 +189,8 @@ impl Links {
         drop(contained);
         for e in &resolved.edges {
             let mut v = json!({
-                "source": e.source,
-                "target": e.target,
+                "source": &*e.source,
+                "target": &*e.target,
                 "relation": e.relation,
                 "confidence": e.confidence.label(),
                 "confidence_score": e.confidence.score(),
@@ -225,8 +228,8 @@ impl Serialize for ContainOut<'_> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let ContainOut(e, paths) = self;
         let mut m = s.serialize_map(Some(8))?;
-        m.serialize_entry("source", &e.source)?;
-        m.serialize_entry("target", &e.target)?;
+        m.serialize_entry("source", &*e.source)?;
+        m.serialize_entry("target", &*e.target)?;
         m.serialize_entry("relation", e.relation)?;
         m.serialize_entry("confidence", "EXTRACTED")?;
         m.serialize_entry("confidence_score", &1.0f64)?;
@@ -243,8 +246,8 @@ impl Serialize for TypedOut<'_> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let TypedOut(e, paths) = self;
         let mut m = s.serialize_map(Some(if e.runs.is_some() { 10 } else { 9 }))?;
-        m.serialize_entry("source", &e.source)?;
-        m.serialize_entry("target", &e.target)?;
+        m.serialize_entry("source", &*e.source)?;
+        m.serialize_entry("target", &*e.target)?;
         m.serialize_entry("relation", e.relation)?;
         m.serialize_entry("confidence", e.confidence.label())?;
         m.serialize_entry("confidence_score", &e.confidence.score())?;

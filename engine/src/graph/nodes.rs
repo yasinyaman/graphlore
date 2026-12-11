@@ -19,7 +19,7 @@ use crate::lang::Lang;
 /// A node of the assembler's: a file's hub, a document's heading or a
 /// definition.
 pub struct Node {
-    pub id: String,
+    pub id: Arc<str>,
     label: Box<str>,
     /// Shared by the nodes of one file.
     source_file: Arc<str>,
@@ -49,7 +49,7 @@ struct DefNode {
 impl Node {
     /// A file's hub: `label` its path's last part, `lines` its length.
     pub fn file(
-        id: String,
+        id: Arc<str>,
         label: &str,
         source_file: Arc<str>,
         lines: u32,
@@ -69,7 +69,7 @@ impl Node {
     }
 
     pub fn heading(
-        id: String,
+        id: Arc<str>,
         label: &str,
         source_file: Arc<str>,
         line: u32,
@@ -90,7 +90,7 @@ impl Node {
 
     #[allow(clippy::too_many_arguments)]
     pub fn def(
-        id: String,
+        id: Arc<str>,
         label: String,
         source_file: Arc<str>,
         (line, end): (u32, u32),
@@ -140,7 +140,7 @@ pub fn location(line: u32, end: u32) -> String {
 impl Serialize for Node {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let mut m = s.serialize_map(None)?;
-        m.serialize_entry("id", &self.id)?;
+        m.serialize_entry("id", &*self.id)?;
         m.serialize_entry("label", &*self.label)?;
         m.serialize_entry("norm_label", &self.label.to_lowercase())?;
         let file_type = match &self.shape {
