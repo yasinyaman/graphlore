@@ -3407,10 +3407,9 @@ def _dependency_succ(ids: Iterable[str], edges: list[dict]) -> dict[str, list[st
     direction rank and shortest paths flow in."""
     keep = set(ids)
     succ: dict[str, list[str]] = {nid: [] for nid in keep}
-    for e in edges:
-        if _rel(e) in _NON_DEPENDENCY_RELATIONS:
+    for s, t, rel in _edge_table(edges):
+        if rel in _NON_DEPENDENCY_RELATIONS:
             continue
-        s, t = _edge_ends(e)
         if s in keep and t in keep and s != t:
             succ[s].append(t)
     return succ
@@ -3558,11 +3557,9 @@ def _bridge_graph(
         nb.setdefault(b, set()).add(a)
         weight[(a, b) if a < b else (b, a)] += 1
 
-    for e in view.edges:
-        rel = _rel(e)
+    for s, t, rel in _edge_table(view.edges):
         if rel in _NON_DEPENDENCY_RELATIONS or (level != "node" and rel in _IMPORT_RELATIONS):
             continue
-        s, t = _edge_ends(e)
         if s in byid and t in byid:
             join(unit(byid[s]), unit(byid[t]))
     if level != "node":

@@ -94,6 +94,15 @@ All notable changes to this project are documented here. The format is based on
   (was 28.1). What the source says (when an import runs, which file an
   import can mean) is still read on every call; a surprise is reused only
   while the source answers as it did.
+- **The first call of a whole-graph tool reads each edge once**: the
+  tables of edges, the adjacencies, a scope's edges and the project's
+  definitions read an edge's ends and relation in one pass with the usual
+  keys inlined (`graph._edge_rows`), and `graphlore_unreferenced` counts a
+  name's mentions per file in C (`_count_mentions`, 22 s to 10 s on vscode).
+  On vscode, in a fresh process, the first call of `graphlore_surprises`
+  takes 18.8 s (was 23.8), `graphlore_unreferenced` 33.9 s (was 43.1),
+  `graphlore_same_names` 12.2 s (was 14.2), `graphlore_cycles` 10.3 s (was
+  12.1); the replies are the same.
 - **A file's definition spans are read from the graph** when the native
   engine's graph names it and it has not changed since the build, instead of
   parsing it again. The engine marks the nodes that are no span (`"span":

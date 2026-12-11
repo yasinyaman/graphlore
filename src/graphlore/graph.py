@@ -11,7 +11,7 @@ import functools
 import json
 import re
 from collections import deque
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -791,16 +791,45 @@ def _edge_table(edges: list[dict]) -> list[tuple[str, str, str]]:
     return out
 
 
+def _remember_edge_table(edges: list[dict], table: list[tuple[str, str, str]]) -> None:
+    """Keep ``table`` as ``edges``' `_edge_table`, for a caller that filtered
+    a list and its table together (a `ScopeView`'s edges)."""
+    if id(edges) not in _EDGE_TABLE_CACHE and len(_EDGE_TABLE_CACHE) >= _ADJ_CACHE_MAX:
+        _EDGE_TABLE_CACHE.pop(next(iter(_EDGE_TABLE_CACHE)), None)  # FIFO
+    _EDGE_TABLE_CACHE[id(edges)] = (edges, table)
+
+
+def _edge_rows(edges: list[dict]) -> Iterator[tuple[str, str, str]]:
+    """``(*_edge_ends(e), _edge_rel(e))`` of each edge, in order: the two
+    accessors inlined for the keys every graph graphlore builds uses
+    (`source`, `target`, `relation`), the other spellings asked through
+    `_first_present` as they would be. One pass over millions of edges is
+    most of what the first call of a whole-graph tool takes."""
+    for e in edges:
+        get = e.get
+        s = get("source")
+        if s is None or s == "":
+            s = _first_present(e, ("from", "src"))
+        t = get("target")
+        if t is None or t == "":
+            t = _first_present(e, ("to", "dst"))
+        raw = get("relation")
+        if raw is None or raw == "":
+            raw = _first_present(e, ("label", "type"))
+        yield ("?" if s is None else s if type(s) is str else str(s),
+               "?" if t is None else t if type(t) is str else str(t),
+               raw if type(raw) is str else "->" if raw is None else str(raw))
+
+
 def _build_edge_table(edges: list[dict]) -> list[tuple[str, str, str]]:
     rels: dict[str, str] = {}
-    out = []
-    for e in edges:
-        raw = _edge_rel(e)
+    out: list[tuple[str, str, str]] = []
+    append = out.append
+    for s, t, raw in _edge_rows(edges):
         rel = rels.get(raw)
         if rel is None:
             rel = rels[raw] = raw.strip().lower()
-        s, t = _edge_ends(e)
-        out.append((s, t, rel))
+        append((s, t, rel))
     return out
 
 
@@ -1233,9 +1262,7 @@ _Adj = dict[str, list[tuple[str, str]]]
 def _build_adjacency(edges: list[dict]) -> _Adj:
     """Undirected adjacency: node -> list of (neighbor, relation)."""
     adj: dict[str, list[tuple[str, str]]] = {}
-    for e in edges:
-        s, t = _edge_ends(e)
-        rel = _edge_rel(e)
+    for s, t, rel in _edge_rows(edges):
         adj.setdefault(s, []).append((t, rel))
         adj.setdefault(t, []).append((s, rel))
     return adj
@@ -1315,7 +1342,7 @@ def _edge_set(edges: list[dict]) -> set[tuple[str, str, str]]:
     cached = _EDGE_SET_CACHE.get(id(edges))
     if cached is not None and cached[0] is edges:
         return cached[1]
-    es = {(*_edge_ends(e), _edge_rel(e)) for e in edges}
+    es = set(_edge_rows(edges))
     if id(edges) not in _EDGE_SET_CACHE and len(_EDGE_SET_CACHE) >= _ADJ_CACHE_MAX:
         _EDGE_SET_CACHE.pop(next(iter(_EDGE_SET_CACHE)), None)  # FIFO
     _EDGE_SET_CACHE[id(edges)] = (edges, es)
@@ -1822,8 +1849,7 @@ def _build_directed_edge_adjacency(edges: list[dict]) -> tuple[_EAdj, _EAdj]:
     """(forward, reverse) directed adjacency carrying each traversed edge."""
     forward: _EAdj = {}
     reverse: _EAdj = {}
-    for e in edges:
-        s, t = _edge_ends(e)
+    for e, (s, t, _rel) in zip(edges, _edge_table(edges), strict=True):
         forward.setdefault(s, []).append((t, e))
         reverse.setdefault(t, []).append((s, e))
     return forward, reverse

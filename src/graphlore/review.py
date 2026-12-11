@@ -21,7 +21,7 @@ from .graph import (
     _NON_DEPENDENCY_RELATIONS,
     _bare_name,
     _declared_definitions,
-    _edge_ends,
+    _edge_table,
     _file_import_edges,
     _has_definition,
     _is_file_hub_node,
@@ -67,8 +67,10 @@ _DECORATOR_LINE = re.compile(r"^\s*(?:@\s*|#\s*\[\s*|\[\s*)([A-Za-z_][\w.:]*)")
 # How far below the first line of a definition its name may sit: Java, C#, Swift
 # and Kotlin count the annotations as part of the declaration.
 _DECORATOR_REACH = 12
-# An identifier, and whether it is reached as an attribute (`obj.name`).
-_MENTION = re.compile(r"(\.\s*)?([A-Za-z_$][A-Za-z0-9_$]*)")
+# An identifier, and one reached as an attribute (`obj.name`): two scans,
+# which `findall` counts faster than one with an optional group
+_IDENTIFIER = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*")
+_ATTRIBUTE = re.compile(r"\.\s*([A-Za-z_$][A-Za-z0-9_$]*)")
 
 
 def _int_line(n: dict) -> int:
@@ -97,9 +99,7 @@ class _Definitions:
         self.incoming: dict[str, list[tuple[str, dict]]] = {}
         has_methods: set[str] = set()
         contained: set[str] = set()
-        for e in edges:
-            s, t = _edge_ends(e)
-            rel = _rel(e)
+        for e, (s, t, rel) in zip(edges, _edge_table(edges), strict=True):
             if rel == "method":
                 has_methods.add(s)
                 self.parent.setdefault(t, s)
@@ -173,8 +173,7 @@ class _Definitions:
         got = self._shared.get("outgoing")
         if got is None:
             got = {}
-            for e in self._edges:
-                s, t = _edge_ends(e)
+            for e, (s, t, _rel_name) in zip(self._edges, _edge_table(self._edges), strict=True):
                 got.setdefault(s, []).append((t, e))
             self._shared["outgoing"] = got
         return got
@@ -192,9 +191,8 @@ class _Definitions:
         got = self._shared.get("graph_bases")
         if got is None:
             got = {}
-            for e in self._edges:
-                if _rel(e) in _INHERITANCE_RELATIONS:
-                    src, dst = _edge_ends(e)
+            for src, dst, rel in _edge_table(self._edges):
+                if rel in _INHERITANCE_RELATIONS:
                     base = self.byid.get(dst)
                     got.setdefault(src, []).append(
                         _bare_name(_node_label(base)) if base else dst)
@@ -631,12 +629,21 @@ def _count_mentions(
             capped = True
             break
         scanned += 1
-        for m in _MENTION.finditer(raw.decode("utf-8", "replace")):
-            tok = m.group(2)
+        # every identifier, and those after a dot, counted in C per file;
+        # then only the names asked about kept, in the order they first occur
+        text = raw.decode("utf-8", "replace")
+        for tok, n in Counter(_IDENTIFIER.findall(text)).items():
             if tok in names:
-                counts.setdefault(tok, Counter())[rel] += 1
-                if m.group(1):
-                    attrs.setdefault(tok, Counter())[rel] += 1
+                hit = counts.get(tok)
+                if hit is None:
+                    hit = counts[tok] = Counter()
+                hit[rel] += n
+        for tok, n in Counter(_ATTRIBUTE.findall(text)).items():
+            if tok in names:
+                hit = attrs.get(tok)
+                if hit is None:
+                    hit = attrs[tok] = Counter()
+                hit[rel] += n
     result = (counts, attrs, scanned, capped)
     _MENTION_CACHE.clear()
     _MENTION_CACHE.update(key=key, stamp=stamp, result=result)
