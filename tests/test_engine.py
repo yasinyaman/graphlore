@@ -384,6 +384,42 @@ def test_bodies_meet_the_golden_contract():
             assert review._treesitter_bodies(src, rel) == want, rel
 
 
+def test_mentions_meet_the_golden_contract(tmp_path, monkeypatch):
+    """`tests/fixtures/mention_golden.json`, the contract `engine/tests/mentions_golden.rs`
+    holds the engine to: Python's scan gives its answers, and `_count_mentions`
+    counts the same with the engine and without it, on those samples and on
+    text made of what the two patterns turn on, under the file cap and past it."""
+    import random
+
+    from graphlore import review
+    golden = json.loads((FIXTURES / "mention_golden.json").read_text(encoding="utf-8"))
+    names = set(golden["names"])
+    raws = [bytes.fromhex(c["hex"]) for c in golden["cases"]]
+    want = [None if c["mentions"] is None else
+            ([tuple(p) for p in c["mentions"][0]], [tuple(p) for p in c["mentions"][1]])
+            for c in golden["cases"]]
+    assert [review._file_mentions(raw, names) for raw in raws] == want
+    pieces = [b".", b" ", b"\t", b"\x1c", b"\xc2\xa0", b"\xe3\x80\x80", b"\xe2\x80\x8b",
+              b"\xff", b"\xc2", b"\0", b"9", b"$", b"_", *(n.encode() for n in sorted(names))]
+    rng = random.Random(7)
+    raws += [b"".join(rng.choice(pieces) for _ in range(rng.randrange(1, 60))) for _ in range(400)]
+    for i, raw in enumerate(raws):
+        (tmp_path / f"{i:03}.txt").write_bytes(raw)
+    monkeypatch.setattr(review.config, "PROJECT_DIR", tmp_path)
+    listing = review._mention_listing()
+    real = review.engine.count_mentions
+    for cap in (100_000, 50):
+        monkeypatch.setattr(review, "_MENTION_MAX_FILES", cap)
+        got = []
+        for count in (real, lambda *a: None):
+            monkeypatch.setattr(review.engine, "count_mentions", count)
+            review._MENTION_CACHE.clear()
+            counts, attrs, scanned, capped = review._count_mentions(names, listing)
+            got.append(([(k, list(v.items())) for k, v in counts.items()],
+                         [(k, list(v.items())) for k, v in attrs.items()], scanned, capped))
+        assert got[0] == got[1] and got[0][3] == (cap == 50)
+
+
 def test_bodies_are_read_from_the_graph_until_a_file_changes(native, monkeypatch):
     from graphlore import review
     assert server.graphlore_build(".").startswith("native engine")

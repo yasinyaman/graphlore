@@ -75,6 +75,23 @@ fn body_fingerprints(py: Python<'_>, src: &[u8], rel: &str) -> Vec<(u32, String,
     py.detach(|| crate::body_fingerprints(&src, rel))
 }
 
+/// The names of `names` that the files of `paths` mention, as
+/// `review._count_mentions` counts them: `(identifiers, those written after a
+/// dot, files read, stopped at max_files)`, each a list of `(name, [(index
+/// into paths, count)])`. The files are read in parallel.
+#[pyfunction]
+#[allow(clippy::type_complexity)]
+fn count_mentions(
+    py: Python<'_>,
+    paths: Vec<PathBuf>,
+    names: Vec<String>,
+    max_files: usize,
+) -> (crate::mentions::Tally, crate::mentions::Tally, u32, bool) {
+    let names: crate::mentions::Names = names.into_iter().collect();
+    let got = py.detach(|| crate::mentions::count_mentions(&paths, &names, max_files));
+    (got.identifiers, got.attributes, got.scanned, got.capped)
+}
+
 /// Everything the engine reads from one file, as a JSON string. `features`:
 /// the Cargo features of a Rust file's crate that are on
 /// (`default_features`); none, every feature off.
@@ -247,6 +264,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(file_spans, m)?)?;
     m.add_function(wrap_pyfunction!(definition_spans, m)?)?;
     m.add_function(wrap_pyfunction!(body_fingerprints, m)?)?;
+    m.add_function(wrap_pyfunction!(count_mentions, m)?)?;
     m.add_function(wrap_pyfunction!(file_facts, m)?)?;
     m.add_function(wrap_pyfunction!(api_uses, m)?)?;
     m.add_function(wrap_pyfunction!(default_features, m)?)?;

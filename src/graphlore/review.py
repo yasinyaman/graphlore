@@ -590,6 +590,35 @@ def _decorators(
 _MENTION_CACHE: dict[str, Any] = {}
 
 
+# `(name, count)` in the order each name first occurs in a file
+_Mentions = list[tuple[str, int]]
+
+
+def _file_mentions(
+    raw: bytes, names: set[str] | frozenset[str],
+) -> tuple[_Mentions, _Mentions] | None:
+    """(identifiers, those written after a dot) of one file's text that are in
+    ``names``, each as ``(name, count)`` in the order it first occurs; None for
+    a binary file. `graphlore_engine.count_mentions` gives the same answers."""
+    if b"\0" in raw[:2048]:
+        return None  # binary
+    # every identifier, and those after a dot, counted in C; then only the
+    # names asked about kept, in the order they first occur
+    text = raw.decode("utf-8", "replace")
+    return ([(tok, n) for tok, n in Counter(_IDENTIFIER.findall(text)).items() if tok in names],
+            [(tok, n) for tok, n in Counter(_ATTRIBUTE.findall(text)).items() if tok in names])
+
+
+def _read_mentions(full: str, names: set[str]) -> tuple[_Mentions, _Mentions] | None:
+    """`_file_mentions` of the file at ``full``; None when it cannot be read."""
+    try:
+        with open(full, "rb") as fh:
+            raw = fh.read()
+    except OSError:
+        return None
+    return _file_mentions(raw, names)
+
+
 def _mention_listing() -> tuple[str, list[tuple[str, str]], list[tuple[str, int, int]]]:
     """(the project root, the text files `_count_mentions` reads as (path,
     full path), and each one's (path, size, modification time))."""
@@ -648,33 +677,30 @@ def _count_mentions(
     key = (root, frozenset(names))
     if _MENTION_CACHE.get("key") == key and _MENTION_CACHE.get("stamp") == stamp:
         return _MENTION_CACHE["result"]
-    for rel, full in files:
-        try:
-            with open(full, "rb") as fh:
-                raw = fh.read()
-        except OSError:
-            continue
-        if b"\0" in raw[:2048]:
-            continue  # binary
-        if scanned >= _MENTION_MAX_FILES:
-            capped = True
-            break
-        scanned += 1
-        # every identifier, and those after a dot, counted in C per file;
-        # then only the names asked about kept, in the order they first occur
-        text = raw.decode("utf-8", "replace")
-        for tok, n in Counter(_IDENTIFIER.findall(text)).items():
-            if tok in names:
-                hit = counts.get(tok)
-                if hit is None:
-                    hit = counts[tok] = Counter()
-                hit[rel] += n
-        for tok, n in Counter(_ATTRIBUTE.findall(text)).items():
-            if tok in names:
-                hit = attrs.get(tok)
-                if hit is None:
-                    hit = attrs[tok] = Counter()
-                hit[rel] += n
+    # the native engine reads the files in parallel, with the same answers
+    # (tests/fixtures/mention_golden.json); without it, each is read here
+    native = engine.count_mentions([full for _rel, full in files], names, _MENTION_MAX_FILES)
+    if native is not None:
+        ids, ats, scanned, capped = native
+        rels = [rel for rel, _full in files]
+        for into, tally in ((counts, ids), (attrs, ats)):
+            for tok, hits in tally:
+                into[tok] = Counter({rels[i]: n for i, n in hits})
+    else:
+        for rel, full in files:
+            got = _read_mentions(full, names)
+            if got is None:
+                continue  # unreadable, or binary
+            if scanned >= _MENTION_MAX_FILES:
+                capped = True
+                break
+            scanned += 1
+            for into, pairs in ((counts, got[0]), (attrs, got[1])):
+                for tok, n in pairs:
+                    hit = into.get(tok)
+                    if hit is None:
+                        hit = into[tok] = Counter()
+                    hit[rel] += n
     result = (counts, attrs, scanned, capped)
     _MENTION_CACHE.clear()
     _MENTION_CACHE.update(key=key, stamp=stamp, result=result)

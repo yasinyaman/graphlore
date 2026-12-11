@@ -27,6 +27,7 @@ pub mod graph;
 pub mod http;
 pub mod lang;
 pub(crate) mod measure;
+pub mod mentions;
 pub mod parse;
 pub mod refs;
 pub mod report;

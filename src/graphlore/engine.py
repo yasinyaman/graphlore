@@ -410,6 +410,30 @@ def body_fingerprints(src: bytes, rel: str) -> dict[int, tuple[str, int]] | None
         return None
 
 
+# per name, (index into the paths, count) of each file that mentions it
+MentionTally = list[tuple[str, list[tuple[int, int]]]]
+
+
+def count_mentions(
+    paths: list[str], names: set[str], max_files: int,
+) -> tuple[MentionTally, MentionTally, int, bool] | None:
+    """The native engine's ``review._count_mentions`` of the files of ``paths``,
+    read in parallel: (identifiers, those written after a dot, files read,
+    stopped at ``max_files``). None when the engine is not installed, has no
+    ``count_mentions`` or fails."""
+    try:
+        import graphlore_engine
+    except ImportError:
+        return None
+    count = getattr(graphlore_engine, "count_mentions", None)
+    if count is None:
+        return None
+    try:
+        return count(paths, sorted(names), max_files)  # type: ignore[no-any-return]
+    except Exception:  # noqa: BLE001 - a backend that fails reads as "not read"
+        return None
+
+
 def file_spans(src: bytes, rel: str) -> list[tuple[int, int, int, str]] | None:
     """The native engine's ``(region_start, end_line, def_line, qualname)`` spans
     of one file, or None when the engine is not installed or cannot read it."""
