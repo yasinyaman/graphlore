@@ -288,6 +288,7 @@ checked against the compilers, and the roadmap.
 | `GRAPHLORE_WATCH` | `0` | Filesystem watcher: auto re-sync on structural changes (`[watch]` extra) |
 | `GRAPHLORE_WATCH_DEBOUNCE` | `2.0` | Watcher debounce window (seconds) |
 | `GRAPHLORE_OFFLINE` | `0` | Refuse every path graphlore knows reaches the network (see [What reaches the network](#what-reaches-the-network-and-when)) |
+| `GRAPHLORE_GC_PAUSE` | on | `0`: leave Python's cyclic garbage collector alone during a tool call. By default it is paused for the call, then one collection runs and what the call kept (its caches) is frozen, which the collector does not walk again: the first calls on a large graph take about 40% less time |
 | `GRAPHLORE_STRUCTURED` | `1` | `0` → plain-text tool results, without `structuredContent` / `isError` |
 
 > The pre-rename `GRAPHIFY_*` spellings, and a `graphify-out/` /

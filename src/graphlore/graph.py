@@ -5,11 +5,14 @@ location from :mod:`graphlore.config`.
 """
 from __future__ import annotations
 
+import contextlib
 import copy
 import difflib
 import functools
+import gc
 import json
 import re
+import threading
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
@@ -66,6 +69,7 @@ def _load_graph() -> dict[str, Any] | str:
             # string here — not leak through and AttributeError inside every tool.
             return f"ERROR: graph.json must be a JSON object, not {type(data).__name__}"
         _GRAPH_CACHE[key] = (mtime, data)
+        _thaw()
         _remember_meta(data)
         _count_files(data)
         return data
@@ -75,6 +79,57 @@ def _load_graph() -> dict[str, Any] | str:
         # stat/read can fail mid-rebuild (file swapped between exists() and stat)
         # or on undecodable bytes; both are "graph unavailable", not a crash.
         return f"ERROR: failed to read graph.json: {e}"
+
+
+# The collector during a tool call (`_collector_paused`). A first call on a large
+# graph builds millions of small tuples and lists; each time the collector runs
+# meanwhile it walks every container still alive, the graph's millions of dicts
+# among them. Paused for the call, then one collection and `gc.freeze()` at its
+# end: what the call built and kept (the caches) moves to the permanent
+# generation, which the collector never walks again, and no deferred collection
+# lands on the next call. A frozen object that later becomes cyclic garbage is
+# never collected, so a new graph (`_load_graph`) or project thaws them all.
+_GC_LOCK = threading.Lock()
+_GC_DEPTH = 0
+_GC_WAS_ENABLED = False
+
+
+@contextlib.contextmanager
+def _collector_paused() -> Iterator[None]:
+    """Pause the cyclic collector for the block; collect and freeze at its end.
+
+    Nested and concurrent blocks (threads of the HTTP transport) share one pause:
+    the last to leave collects, freezes and turns the collector back on, and only
+    if it was on when the first entered. ``GRAPHLORE_GC_PAUSE=0`` leaves the
+    collector alone."""
+    global _GC_DEPTH, _GC_WAS_ENABLED
+    if config.env("GC_PAUSE") == "0":
+        yield
+        return
+    with _GC_LOCK:
+        if _GC_DEPTH == 0:
+            _GC_WAS_ENABLED = gc.isenabled()
+            gc.disable()
+        _GC_DEPTH += 1
+    try:
+        yield
+    finally:
+        with _GC_LOCK:
+            _GC_DEPTH -= 1
+            if _GC_DEPTH == 0:
+                try:
+                    if _GC_WAS_ENABLED:
+                        gc.collect()
+                        gc.freeze()
+                finally:
+                    if _GC_WAS_ENABLED:
+                        gc.enable()
+
+
+def _thaw() -> None:
+    """Hand what earlier calls froze back to the collector (a new graph or project):
+    the next call's collection is a full one, then it freezes again."""
+    gc.unfreeze()
 
 
 def _count_files(data: dict[str, Any]) -> None:

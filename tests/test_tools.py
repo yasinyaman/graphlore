@@ -8444,6 +8444,105 @@ def test_structured_off_switch(project, monkeypatch):
     assert res.is_error is False  # plain-string replies, as before 0.5.0
 
 
+def test_a_tool_call_pauses_the_collector_then_collects_and_freezes(project, monkeypatch):
+    import gc
+
+    seen = []
+    real = server._load_graph
+
+    def spy():
+        seen.append(gc.isenabled())
+        return real()
+
+    gc.unfreeze()
+    monkeypatch.setattr(server, "_load_graph", spy)
+    res = _call_over_mcp("graphlore_overview", {})
+    assert res.is_error is False
+    assert seen and not any(seen)  # paused while the tool ran
+    assert gc.isenabled()  # and on again after it
+    assert gc.get_freeze_count() > 0  # what it kept is frozen
+    gc.unfreeze()
+
+
+def test_collector_pause_nests_survives_errors_and_respects_a_disabled_collector(monkeypatch):
+    import gc
+
+    import pytest
+
+    from graphlore import graph as g
+
+    gc.unfreeze()
+    with g._collector_paused():
+        assert not gc.isenabled()
+        with g._collector_paused():
+            assert not gc.isenabled()
+        assert not gc.isenabled()  # the outer block still holds the pause
+    assert gc.isenabled() and gc.get_freeze_count() > 0
+
+    with pytest.raises(RuntimeError):
+        with g._collector_paused():
+            raise RuntimeError("a tool that fails")
+    assert gc.isenabled()
+
+    gc.unfreeze()
+    gc.disable()
+    try:
+        with g._collector_paused():
+            pass
+        assert not gc.isenabled()  # off before, off after: nothing frozen
+        assert gc.get_freeze_count() == 0
+    finally:
+        gc.enable()
+
+    monkeypatch.setenv("GRAPHLORE_GC_PAUSE", "0")
+    with g._collector_paused():
+        assert gc.isenabled()
+    assert gc.get_freeze_count() == 0
+
+
+def test_collector_pause_is_shared_across_threads():
+    import gc
+    import threading
+
+    from graphlore import graph as g
+
+    gc.unfreeze()
+    inside, release = threading.Event(), threading.Event()
+
+    def hold():
+        with g._collector_paused():
+            inside.set()
+            release.wait(5)
+
+    t = threading.Thread(target=hold)
+    t.start()
+    assert inside.wait(5)
+    with g._collector_paused():
+        pass
+    assert not gc.isenabled()  # the other thread is still inside its call
+    release.set()
+    t.join(5)
+    assert gc.isenabled()
+    gc.unfreeze()
+
+
+def test_a_new_graph_thaws_what_was_frozen(project):
+    import gc
+    import os
+
+    from graphlore import graph as g
+
+    assert isinstance(server._load_graph(), dict)
+    with g._collector_paused():
+        pass
+    assert gc.get_freeze_count() > 0
+    gp = g._graph_path()
+    st = gp.stat()
+    os.utime(gp, ns=(st.st_atime_ns, st.st_mtime_ns + 10_000_000_000))
+    assert isinstance(server._load_graph(), dict)  # read again: a new graph
+    assert gc.get_freeze_count() == 0
+
+
 def test_concurrent_calls_keep_payloads_apart(project):
     import asyncio
 

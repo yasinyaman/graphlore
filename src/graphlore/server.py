@@ -169,6 +169,7 @@ from .graph import (  # noqa: F401  (re-exported for the tools + tests)
     _beyond_hops,
     _bfs_subgraph,
     _close_matches,
+    _collector_paused,
     _computed_surprises,
     _count_tokens,
     _cycle_path,
@@ -215,6 +216,7 @@ from .graph import (  # noqa: F401  (re-exported for the tools + tests)
     _route,
     _shared_state,
     _substring_matches,
+    _thaw,
     _tiered_import_cycles,
     _top_dir,
     _with_written_by,
@@ -788,8 +790,11 @@ def _tool(*, annotations: ToolAnnotations) -> Callable[[_F], _F]:
                 rec = _CallRecord()
                 token = _CALL.set(rec)
                 try:
-                    out = (_project_unknown(kwargs) if _waits_for_project(fn)
-                           else fn(*args, **kwargs))
+                    if _waits_for_project(fn):
+                        out = _project_unknown(kwargs)
+                    else:
+                        with _collector_paused():
+                            out = fn(*args, **kwargs)
                 finally:
                     _CALL.reset(token)
                 return _tool_result(out, rec)
@@ -2058,6 +2063,7 @@ def graphlore_project(path: str = "", as_json: bool = False) -> str:
             return _err(f"ERROR: '{path}' is not a directory ({target}).", as_json)
         if target != previous.resolve() or config.project_pending:
             config.PROJECT_DIR = target
+            _thaw()
             switched = not config.project_pending
             config.project_pending = False
     if config.project_pending:
