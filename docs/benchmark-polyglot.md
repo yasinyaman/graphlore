@@ -508,13 +508,16 @@ in an hour (18 operands: 286 s, now 59 ms).
 
 **Still open**, reported and not fixed:
 
-- **Slow tools** on the three largest, still over the 5 s an agent's call
-  is held to: on vscode `duplication_scan` 175 s, `same_names` 106 s,
-  `bridges` 75 s, `unreferenced` 70 s on a cold cache; on elasticsearch
-  `unreferenced` 60 s, `surprises` 38 s, `same_names` 30 s, `cycles` 29 s
-  (`kind="all"`) and `duplication_scan` 123 s in all; most of it is the
-  span engine's parse of every file (the engine's spans were measured as a
-  replacement and are no faster: [native-engine.md](native-engine.md#graphjson-and-the-graph-algorithms)).
+- **Slow tools**, after the work below ("Slow tools: before and after"): a second call is
+  under 5 s for every measured tool but `bridges(level="node")` (8 s),
+  `unreferenced` (7–9 s) and `duplication_scan` (13–18 s) on vscode and
+  roslyn; a first call in a fresh process stays over 15 s for
+  `unreferenced` (34 s on vscode), `surprises` (19 s), and the two that
+  build the search index, `duplication_scan` (57 s) and `locate` (54 s).
+  Warming the shared tables in a thread after the graph loads
+  (`GRAPHLORE_WARM`) was weighed and not added: the work is a minute of
+  Python on vscode, a thread holds the GIL while it runs, and an agent's
+  first call, seconds after the server starts, would wait on it.
 - **Test files no path names**: roslyn's six `RoslynSdk/Samples/` files,
   tests only by their `.csproj`, and pandas'
   `pandas/util/_test_decorators.py`, a helper the library ships.
@@ -522,6 +525,40 @@ in an hour (18 operands: 286 s, now 59 ms).
   audits with the same code paths, one was that much slower throughout (the
   same tools measured back to back, with either graph.json reader, agree to
   a few seconds).
+
+### Slow tools: before and after
+
+Each of the eight repositories in its own process, the graph loaded, each
+call twice (first / second, seconds); "before" is `c80bec4`, "after" the
+three steps: spans and body fingerprints read from the graph (native
+engine), whole-graph tables built once per graph, each edge read once.
+The replies are the same, but for roslyn's search index (34 C# files whose
+spans are now the engine's: 63 chunks more of 200,145) and
+`duplication_scan` finding a compiled `.js` copy of a `.ts` function as one
+group.
+
+| Call | vscode before | vscode after | roslyn before | roslyn after |
+|---|---:|---:|---:|---:|
+| overview | 3.6 / 1.6 | 4.8 / 1.8 | 3.8 / 1.4 | 3.7 / 1.6 |
+| validate | 10.8 / 3.4 | 4.2 / 4.0 | 19.7 / 2.8 | 3.6 / 3.2 |
+| neighbors | 30.7 / 0.1 | 3.5 / 0.2 | 24.7 / 0.2 | 2.8 / 0.2 |
+| impact | 31.6 / 3.9 | 16.5 / 3.7 | 24.3 / 1.3 | 13.8 / 1.3 |
+| tests_for | 5.8 / 1.0 | 4.7 / 0.6 | 1.9 / 0.7 | 1.1 / 0.6 |
+| god_nodes | 4.8 / 2.0 | 8.3 / 2.1 | 6.9 / 1.6 | 6.5 / 1.6 |
+| cycles (all) | 12.8 / 12.1 | 9.2 / 1.0 | 7.6 / 10.8 | 3.9 / 0.4 |
+| bridges (file) | 4.9 / 8.9 | 2.8 / 2.8 | 4.5 / 4.5 | 2.6 / 2.8 |
+| bridges (node) | 14.7 / 12.9 | 12.5 / 8.0 | 15.9 / 7.2 | 11.2 / 7.0 |
+| surprises | 17.8 / 16.6 | 14.5 / 1.0 | 23.0 / 27.4 | 22.1 / 3.1 |
+| same_names | 23.0 / 12.1 | 18.2 / 3.2 | 22.2 / 9.3 | 14.2 / 2.3 |
+| unreferenced | 52.7 / 28.1 | 23.8 / 9.2 | 53.3 / 25.8 | 20.2 / 7.0 |
+| duplication_scan | 111.6 / 20.6 | 44.9 / 12.8 | 101.4 / 26.2 | 50.4 / 17.6 |
+
+A call's first time depends on what the calls before it built (`god_nodes`
+after `tests_for` builds a scope view the earlier ones did not). The six
+small repositories (httpx, express, gin-examples, retrofit, guzzle, zod)
+were under 2.5 s a call before and are under 1.2 s now. The cost: graph.json
+grows 1.5 % on vscode and 0.8 % on roslyn, and a vscode build took 135 s
+(133 s before), within run-to-run noise.
 
 ### Where a build's memory goes
 
