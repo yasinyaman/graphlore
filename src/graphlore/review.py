@@ -590,26 +590,10 @@ def _decorators(
 _MENTION_CACHE: dict[str, Any] = {}
 
 
-def _count_mentions(
-    names: set[str],
-) -> tuple[dict[str, Counter[str]], dict[str, Counter[str]], int, bool]:
-    """How often each name occurs as a whole identifier, per text file of the project.
-
-    Walks ``config.PROJECT_DIR`` once: templates, configs and docs count too, since
-    a function named in ``pyproject.toml`` or called from an HTML attribute is not
-    dead. Hidden directories, dependency and build trees, vendored or oversized
-    files and binaries are skipped. Returns ({name: {file: count}}, the same for
-    attribute accesses only (``obj.name``), files read, hit the file cap) — per
-    file and per form, so that a second definition of the same name and its bare
-    uses can be told apart from uses of the candidate.
-    """
-    counts: dict[str, Counter[str]] = {}
-    attrs: dict[str, Counter[str]] = {}
-    if not names:
-        return counts, attrs, 0, False
+def _mention_listing() -> tuple[str, list[tuple[str, str]], list[tuple[str, int, int]]]:
+    """(the project root, the text files `_count_mentions` reads as (path,
+    full path), and each one's (path, size, modification time))."""
     root = config.PROJECT_DIR.resolve()
-    scanned = 0
-    capped = False
     # what git ignores is no part of the code (a data directory, a build's
     # output): the graph was not built from it either
     ignored_dirs, ignored_files = _git_ignored(root)
@@ -636,7 +620,32 @@ def _count_mentions(
                 continue
             files.append((rel, full))
             stamp.append((rel, st.st_size, st.st_mtime_ns))
-    key = (str(root), frozenset(names))
+    return str(root), files, stamp
+
+
+def _count_mentions(
+    names: set[str],
+    listing: tuple[str, list[tuple[str, str]], list[tuple[str, int, int]]] | None = None,
+) -> tuple[dict[str, Counter[str]], dict[str, Counter[str]], int, bool]:
+    """How often each name occurs as a whole identifier, per text file of the project.
+
+    Walks ``config.PROJECT_DIR`` once: templates, configs and docs count too, since
+    a function named in ``pyproject.toml`` or called from an HTML attribute is not
+    dead. Hidden directories, dependency and build trees, vendored or oversized
+    files and binaries are skipped. Returns ({name: {file: count}}, the same for
+    attribute accesses only (``obj.name``), files read, hit the file cap) — per
+    file and per form, so that a second definition of the same name and its bare
+    uses can be told apart from uses of the candidate. ``listing`` is
+    `_mention_listing()`, for a caller that has walked the tree.
+    """
+    counts: dict[str, Counter[str]] = {}
+    attrs: dict[str, Counter[str]] = {}
+    if not names:
+        return counts, attrs, 0, False
+    scanned = 0
+    capped = False
+    root, files, stamp = listing if listing is not None else _mention_listing()
+    key = (root, frozenset(names))
     if _MENTION_CACHE.get("key") == key and _MENTION_CACHE.get("stamp") == stamp:
         return _MENTION_CACHE["result"]
     for rel, full in files:
@@ -747,8 +756,72 @@ def _unreferenced(
     """Definitions in ``scoped_nodes`` that nothing in the graph or the text refers to.
 
     References are counted over the WHOLE graph, whatever the scope: the scope
-    picks which definitions to examine, not who may refer to them.
+    picks which definitions to examine, not who may refer to them. Remembered
+    while the graph, the arguments and every file it reads are the same (see
+    `_unreferenced_stamp`); read the result, never change it.
     """
+    listing = _mention_listing()
+    stamp = _unreferenced_stamp(all_nodes, listing)
+    key = (id(scoped_nodes), id(all_nodes), id(all_edges), count_test_references)
+    hit = _UNREFERENCED_CACHE.get(key)
+    if (hit is not None and hit[0] is scoped_nodes and hit[1] is all_nodes
+            and hit[2] is all_edges and hit[3] == stamp):
+        return hit[4]
+    found = _unreferenced_uncached(
+        scoped_nodes, all_nodes, all_edges, count_test_references, listing)
+    if key not in _UNREFERENCED_CACHE and len(_UNREFERENCED_CACHE) >= _UNREFERENCED_CACHE_MAX:
+        _UNREFERENCED_CACHE.pop(next(iter(_UNREFERENCED_CACHE)), None)  # FIFO
+    _UNREFERENCED_CACHE[key] = (scoped_nodes, all_nodes, all_edges, stamp, found)
+    return found
+
+
+# (id(scoped nodes), id(nodes), id(edges), count_test_references) -> (the three
+# lists, the stamp it was found under, the result). Identity-guarded like
+# graph._ADJ_CACHE; the stamp says no file it read has changed since.
+_UNREFERENCED_CACHE: dict[
+    tuple[int, int, int, bool], tuple[list[dict], list[dict], list[dict], Any, dict[str, Any]]
+] = {}
+_UNREFERENCED_CACHE_MAX = 4
+# id(nodes) -> (nodes, the distinct files of its nodes, sorted)
+_GRAPH_FILES_CACHE: dict[int, tuple[list[dict], list[str]]] = {}
+
+
+def _unreferenced_stamp(
+    all_nodes: list[dict],
+    listing: tuple[str, list[tuple[str, str]], list[tuple[str, int, int]]],
+) -> tuple[str, list[tuple[str, int, int]], list[tuple[str, int, int]]]:
+    """What `_unreferenced` read, as (path, size, modification time): the text
+    files of the mention count, and the graph's own files that count leaves
+    out (oversized, vendored, under a hidden directory), whose source and spans
+    the analysis reads too. A file that cannot be read stamps (-1, -1)."""
+    root, _files, walked = listing
+    cached = _GRAPH_FILES_CACHE.get(id(all_nodes))
+    if cached is None or cached[0] is not all_nodes:
+        if len(_GRAPH_FILES_CACHE) >= _UNREFERENCED_CACHE_MAX:
+            _GRAPH_FILES_CACHE.pop(next(iter(_GRAPH_FILES_CACHE)), None)  # FIFO
+        cached = _GRAPH_FILES_CACHE[id(all_nodes)] = (
+            all_nodes, sorted({_node_file(n) for n in all_nodes} - {""}))
+    seen = {rel for rel, _size, _mtime in walked}
+    extra: list[tuple[str, int, int]] = []
+    for file in cached[1]:
+        if _norm_relpath(file) in seen:
+            continue
+        full = _resolve_in_project(file)
+        try:
+            st = os.stat(full) if full is not None else None
+        except OSError:
+            st = None
+        extra.append((file, st.st_size, st.st_mtime_ns) if st else (file, -1, -1))
+    return root, walked, extra
+
+
+def _unreferenced_uncached(
+    scoped_nodes: list[dict],
+    all_nodes: list[dict],
+    all_edges: list[dict],
+    count_test_references: bool,
+    listing: tuple[str, list[tuple[str, str]], list[tuple[str, int, int]]],
+) -> dict[str, Any]:
     defs = _definitions(all_nodes, all_edges)
     edges_out = defs.outgoing()
 
@@ -825,7 +898,8 @@ def _unreferenced(
             if len(m) >= 4 and m not in names
         })
     member_names = {m for ms in members_of.values() for m in ms}
-    per_file, per_file_attrs, files_scanned, capped = _count_mentions(names | member_names)
+    per_file, per_file_attrs, files_scanned, capped = _count_mentions(
+        names | member_names, listing)
     graph_bases = defs.graph_bases()  # class id -> base names the graph recorded
     # Where each candidate name is defined (any kind). In a file that has its OWN
     # symbol of that name, the `def` line and every bare use (`name(...)`,

@@ -6671,6 +6671,31 @@ def test_unreferenced_counts_mentions_again_when_a_file_changes(tmp_path, monkey
     assert review._MENTION_CACHE["key"][0] == str(tmp_path.resolve())
 
 
+def test_unreferenced_is_found_again_only_when_a_file_it_read_changes(tmp_path, monkeypatch):
+    # the whole result is kept while the graph and every file it read are the
+    # same, the graph's own files included where the mention walk leaves them out
+    import os
+
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    _dead_code_project(tmp_path)
+    from graphlore import review
+
+    monkeypatch.setattr(review, "_MENTION_MAX_BYTES", 1)  # the walk reads no file
+    runs = []
+    real = review._unreferenced_uncached
+    monkeypatch.setattr(review, "_unreferenced_uncached",
+                        lambda *a, **k: runs.append(1) or real(*a, **k))
+    first = server.graphlore_unreferenced(as_json=True)
+    assert server.graphlore_unreferenced(as_json=True) == first and len(runs) == 1
+    app = tmp_path / "pkg" / "app.py"
+    st = app.stat()
+    os.utime(app, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+    assert server.graphlore_unreferenced(as_json=True) == first and len(runs) == 2
+    # another argument is another result
+    server.graphlore_unreferenced(count_test_references=False, as_json=True)
+    assert len(runs) == 3
+
+
 def test_unreferenced_can_discount_test_references(tmp_path, monkeypatch):
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     _dead_code_project(tmp_path)
