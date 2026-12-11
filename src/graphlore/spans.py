@@ -1390,10 +1390,12 @@ def _test_regions(file_path: str) -> list[tuple[int, int]]:
     return _cached_file_analysis(_TEST_REGION_CACHE, file_path, _test_regions_rust, list)
 
 
-def _is_test_node(n: dict) -> bool:
+def _is_test_node(n: dict, file: str | None = None) -> bool:
     """A node that is test code: in a test file, or inside a test region of a
-    source file (a Rust `#[cfg(test)]` module or `#[test]` function)."""
-    file = _node_file(n)
+    source file (a Rust `#[cfg(test)]` module or `#[test]` function).
+    ``file`` is its `_node_file`, for a caller that has read it."""
+    if file is None:
+        file = _node_file(n)
     if not file:
         return False
     if _is_test_path(file):

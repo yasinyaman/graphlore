@@ -189,6 +189,7 @@ from .graph import (  # noqa: F401  (re-exported for the tools + tests)
     _graph_path,
     _hop_distances,
     _hop_records,
+    _import_cycles,
     _is_declaration,
     _is_external_node,
     _is_file_hub_node,
@@ -7713,8 +7714,7 @@ def graphlore_cycles(
         # Each import edge is read back from the importing file: one the source
         # contradicts is dropped, the rest say when they run, and that decides
         # whether a cycle can fail at start-up or only exists on paper.
-        module_forward, implicit = _module_import_adjacency(nodes, edges, checker.kind)
-        tiered = _tiered_import_cycles(module_forward)
+        tiered, implicit = _import_cycles(nodes, edges, checker.kind)
         counts["imports"] = len(tiered)
         found["imports"] = []
         for tier in _IMPORT_TIER_TITLES:

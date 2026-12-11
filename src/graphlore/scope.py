@@ -284,7 +284,9 @@ def _build_view(
 ) -> ScopeView:
     view = ScopeView(nodes=nodes, edges=edges, scope=scope,
                      keep_tests=tests, keep_vendored=vendored)
-    vendored_cache: dict[str, bool] = {}
+    # What a path says is asked once per file, and a node's file read once: a
+    # large graph has thirty nodes to a file.
+    of_file: dict[str, tuple[str, bool]] = {}  # file -> (its path, vendored)
     vendored_files: set[str] = set()
     dropped: set[str] = set()
     kept: list[dict] = []
@@ -292,18 +294,20 @@ def _build_view(
         if keep and _node_id(n) in keep:
             kept.append(n)  # the node the caller asked about, whatever the scope
             continue
-        rel = _norm_relpath(_node_file(n))
+        file = _node_file(n)
+        known = of_file.get(file)
+        if known is None:
+            rel = _norm_relpath(file)
+            known = of_file[file] = (
+                rel, bool(rel) and not vendored and _is_vendored_file(rel))
+        rel, is_v = known
         reason = ""
-        if rel and not vendored:
-            is_v = vendored_cache.get(rel)
-            if is_v is None:
-                is_v = vendored_cache[rel] = _is_vendored_file(rel)
-            if is_v:
-                reason = "vendored"
-                vendored_files.add(rel)
-        if not reason and not external and _is_external_node(n):
+        if is_v:
+            reason = "vendored"
+            vendored_files.add(rel)
+        if not reason and not external and _is_external_node(n, file):
             reason = "external"
-        if not reason and not tests and rel and _is_test_node(n):
+        if not reason and not tests and rel and _is_test_node(n, file):
             reason = "tests"
         if not reason and (scope.include or scope.exclude):
             if scope.include and not (rel and any(_path_matches(p, rel) for p in scope.include)):

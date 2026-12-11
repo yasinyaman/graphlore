@@ -553,8 +553,9 @@ def _rel(e: dict) -> str:
     return _edge_rel(e).strip().lower()
 
 
-def _is_external_node(n: dict) -> bool:
-    """A node standing for code outside the repository.
+def _is_external_node(n: dict, file: str | None = None) -> bool:
+    """A node standing for code outside the repository (``file``: its
+    `_node_file`, for a caller that has read it).
 
     Either explicitly marked (graphify >= 0.9: ``type: "external"`` on imported
     packages such as ``json``/``pytest``), or carrying a source-file key that is
@@ -565,7 +566,7 @@ def _is_external_node(n: dict) -> bool:
     """
     if n.get("external") is True or str(n.get("type", "")).lower() == "external":
         return True
-    if _node_file(n):
+    if _node_file(n) if file is None else file:
         return False
     return any(k in n for k in _FILE_KEYS)
 
@@ -1672,11 +1673,16 @@ def _module_import_adjacency(
     its submodules, so that edge can never be the reason an import fails. An
     import of a *symbol* defined in ``__init__.py`` is kept.
     """
+    return _module_adjacency_of(_file_import_edges(nodes, edges, kind_of))
+
+
+def _module_adjacency_of(rows: list[tuple[str, str, dict, dict, str]]) -> tuple[_Adj, int]:
+    """`_module_import_adjacency` of `_file_import_edges`' rows."""
     rank = {IMPORT_MODULE_LEVEL: 0, IMPORT_UNCLASSIFIED: 1, IMPORT_DEFERRED: 2,
             IMPORT_TYPE_CHECKING: 3}
     best: dict[tuple[str, str], str] = {}
     implicit = 0
-    for sf, tf, _e, dst, kind in _file_import_edges(nodes, edges, kind_of):
+    for sf, tf, _e, dst, kind in rows:
         if _is_file_hub_node(dst) and _is_package_entry_of(tf, sf):
             implicit += 1
             continue
@@ -1687,6 +1693,36 @@ def _module_import_adjacency(
     for (sf, tf), kind in best.items():
         forward.setdefault(sf, []).append((tf, kind))
     return forward, implicit
+
+
+# (id(nodes), id(edges)) -> (nodes, edges, the kind of each lifted import edge,
+# the cycles, implicit-package edges ignored), identity-guarded like _ADJ_CACHE.
+_IMPORT_CYCLES_CACHE: dict[
+    tuple[int, int], tuple[list[dict], list[dict], list[str], list[dict[str, Any]], int]
+] = {}
+
+
+def _import_cycles(
+    nodes: list[dict], edges: list[dict], kind_of: ImportKind | None = None
+) -> tuple[list[dict[str, Any]], int]:
+    """(`_tiered_import_cycles` of the graph's modules, implicit-package edges
+    ignored), remembered per graph. When each import runs is asked again on
+    every call, since it is read from the source; the adjacency and its cycles
+    are built again only when an answer differs. Read the result, never
+    change it."""
+    rows = _file_import_edges(nodes, edges, kind_of)
+    kinds = [row[4] for row in rows]
+    key = (id(nodes), id(edges))
+    cached = _IMPORT_CYCLES_CACHE.get(key)
+    if (cached is not None and cached[0] is nodes and cached[1] is edges
+            and cached[2] == kinds):
+        return cached[3], cached[4]
+    forward, implicit = _module_adjacency_of(rows)
+    tiered = _tiered_import_cycles(forward)
+    if key not in _IMPORT_CYCLES_CACHE and len(_IMPORT_CYCLES_CACHE) >= _ADJ_CACHE_MAX:
+        _IMPORT_CYCLES_CACHE.pop(next(iter(_IMPORT_CYCLES_CACHE)), None)  # FIFO
+    _IMPORT_CYCLES_CACHE[key] = (nodes, edges, kinds, tiered, implicit)
+    return tiered, implicit
 
 
 def _shortest_path(forward: _Adj, members: set[str], src: str, dst: str) -> list[str]:
