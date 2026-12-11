@@ -13,8 +13,9 @@ Where it stands, in numbers that are measured:
 - **14 languages**: Python, JavaScript, TypeScript, Go, Java, Kotlin, Scala,
   C#, Rust, Swift, C, C++, Ruby and PHP, each with definitions and spans,
   resolved imports, calls, bases and type references, shared state, and HTTP
-  routes and requests.
-- **3,182 of 3,591 name-resolution cases hold.** Each language's binding rules
+  routes and requests. A Vue component (`.vue`) is read as its `<script>`, in
+  JavaScript or TypeScript.
+- **3,189 of 3,598 name-resolution cases hold.** Each language's binding rules
   are read out of its specification and its compiler, one small project per
   rule ([resolution-rules.md](resolution-rules.md)); the 409 that do not hold
   are listed with what each needs ([open-cases.md](open-cases.md)).

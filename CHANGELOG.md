@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+- **Vue single-file components are read** (native engine 0.5.84). A `.vue`
+  file is its `<script>` blocks, in the language their `lang` names
+  (JavaScript, TypeScript or TSX), read at the file's own lines with the
+  template and styles blanked: its functions, methods, imports and calls are
+  in the graph, `./Alert.vue` imports resolve, and its HTTP requests link to
+  the server's handlers. graphlore's own readers (spans, routes, import
+  checks, review) parse it the same way. The template's expressions
+  (`@click="load"`) are not read.
+- **A request URL held in a local `const`** (`const path = '/books';
+  axios.get(path)`) is followed in JavaScript and TypeScript, so the request
+  reaches its handler. A `let`, or a parameter of the same name, is not
+  followed.
+- `benchmarks/competitors/`: graphlore beside six other code-graph tools on
+  the same 15 repositories: indexing time and memory, what each tries to
+  reach with no network, call-graph accuracy against SCIP, front-end to
+  back-end links and "who calls X?".
+
+### Fixed
+- **A function under parentheses or a cast is a function**
+  (`export const make = ((n) => n + 1) as Make`, `… satisfies T`): it was
+  read as a constant, so calls to it had no `calls` edge. On zustand the call
+  graph's F1 against scip-typescript goes from 0.790 to 0.964.
+
 ## [0.11.0] - 2026-12-08
 
 What a real-world run found: every tool on a Python service of 158 files, each

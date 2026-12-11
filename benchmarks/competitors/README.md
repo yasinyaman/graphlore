@@ -159,6 +159,16 @@ A caller counts as named when its enclosing function appears in the reply. The e
 
 codebase-memory-mcp's `trace_path` answered "0 callers" for 8 targets whose calls its graph does hold (its call-graph F1 is 0.83–0.96 on these repositories). The low score is that lookup by bare name, not its index.
 
+## Since this measurement
+
+The tables above are graphlore-engine 0.5.83, as published. The two gaps they show were closed in the engine the same day (CHANGELOG, `[Unreleased]`; [engine-rules.md, section 62](../../docs/engine-rules.md#s62)). The same harness on a build of `engine/` gives:
+
+- **zustand:** F1 0.790 → **0.964**, cross-file recall 0.29 → 1.00 (precision 0.985, recall 0.944). A function under parentheses and `as T` is now the function it holds. The other eleven repositories score exactly as in the table.
+- **flask-vue-crud:** `.vue` files are read as their `<script>` (34 edges touch them), and the five requests of its two components reach their Flask handlers (`.getBooks()` → `GET /books`, `.removeBook()` → `DELETE /books/<book_id>`, …). Two changes made that: the components are read, and a URL held in a local `const` (`const path = 'http://localhost:5001/books'; axios.get(path)`) is followed. The template's own expressions (`@click="…"`) are still not read.
+- fastapi-template and nextjs-fastapi-template link as before (23 and 3).
+
+The "who calls X?" run was not repeated.
+
 ## Running it
 
 ```bash

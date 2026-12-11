@@ -170,6 +170,74 @@ _TS_FIELDS: dict[str, dict[str, int | None]] = {}
 _TS_ANON_CLASS_TYPES = frozenset({"object_creation_expression", "object_literal", "assignment"})
 
 
+def _is_vue(rel: str) -> bool:
+    return rel.lower().endswith(".vue")
+
+
+_VUE_SCRIPT_OPEN = re.compile(rb"(?im)^[ \t]*<script(?=[\s>/])")
+_VUE_SCRIPT_CLOSE = re.compile(rb"(?i)</script")
+_VUE_LANG = re.compile(rb"""(?i)(?:^|\s)lang\s*=\s*["']?([A-Za-z]+)""")
+
+
+def _vue_scripts(src: bytes) -> list[tuple[int, int, str | None]]:
+    """The contents of a Vue component's ``<script>`` blocks as byte ranges, with
+    each block's ``lang`` (``ts``, ``tsx``, …; None when it names none). A block is
+    a ``<script`` tag that begins a line (after spaces or tabs), as the component's
+    top-level blocks are written, to the next ``</script``; a tag that closes itself
+    (``<script src="x.js" />``) holds nothing. `parse::vue_scripts` is the same rule."""
+    out: list[tuple[int, int, str | None]] = []
+    at = 0
+    while (m := _VUE_SCRIPT_OPEN.search(src, at)) is not None:
+        # the end of the opening tag: its first `>` outside a quoted value
+        quote, close = None, None
+        for k in range(m.end(), len(src)):
+            b = src[k]
+            if quote is not None:
+                if b == quote:
+                    quote = None
+            elif b in (0x22, 0x27):
+                quote = b
+            elif b == 0x3E:
+                close = k
+                break
+        if close is None:
+            break
+        attrs = src[m.end():close]
+        lm = _VUE_LANG.search(attrs)
+        lang = lm.group(1).decode("ascii").lower() if lm else None
+        if attrs.endswith(b"/"):
+            at = close + 1
+            continue
+        body = close + 1
+        end_m = _VUE_SCRIPT_CLOSE.search(src, body)
+        end = end_m.start() if end_m else len(src)
+        out.append((body, end, lang))
+        at = end
+    return out
+
+
+def _blank_vue_template(src: bytes) -> bytes:
+    """A Vue component as its script: every byte outside its ``<script>`` blocks
+    blanked to a space (line breaks kept), so lines and offsets are the file's own.
+    `parse::blank_vue_template` is the same rule."""
+    out = bytearray(b if b in (0x0A, 0x0D) else 0x20 for b in src)
+    for a, b, _ in _vue_scripts(src):
+        out[a:b] = src[a:b]
+    return bytes(out)
+
+
+def _vue_lang(src: bytes) -> str:
+    """The grammar a Vue component's script is read with (`Ecma::refine`)."""
+    lang = next((lang for _, _, lang in _vue_scripts(src) if lang), None)
+    return {"ts": "typescript", "tsx": "tsx"}.get(lang or "", "javascript")
+
+
+def _ts_source(rel: str, src: bytes) -> bytes:
+    """The source a tree-sitter grammar is given for a file: a Vue component's
+    script with the rest blanked, anything else as it is."""
+    return _blank_vue_template(src) if _is_vue(rel) else src
+
+
 def _ts_parser_for(rel: str, src: bytes | None = None) -> tuple[Any, str | None]:
     """(parser, language) for a path via the optional tree-sitter backend.
 
@@ -187,10 +255,14 @@ def _ts_parser_for(rel: str, src: bytes | None = None) -> tuple[Any, str | None]
         from tree_sitter_language_pack import detect_language_from_path, get_language
     except Exception:
         return None, None
-    try:
-        lang = detect_language_from_path(rel)
-    except Exception:
-        lang = None
+    if _is_vue(rel):
+        # a Vue component is parsed as its `<script>` (`_ts_source`)
+        lang = _vue_lang(src or b"")
+    else:
+        try:
+            lang = detect_language_from_path(rel)
+        except Exception:
+            lang = None
     if not lang:
         return None, None
     if lang == "c" and src is not None and _CPP_HEADER_MARK.search(src):
@@ -368,6 +440,23 @@ def _ts_receiver_type(recv: Any) -> str | None:
     return None
 
 
+# Expressions whose value is the value they hold: `(f)`, `f as T`, `f satisfies T`, `f!`.
+_TS_TRANSPARENT_VALUES = frozenset({
+    "parenthesized_expression", "as_expression", "satisfies_expression", "non_null_expression",
+})
+
+
+def _ts_transparent_value(value: Any) -> Any:
+    """The value an expression holds when its own value is that value:
+    ``((s) => …) as Make`` is the arrow function."""
+    while value.type in _TS_TRANSPARENT_VALUES:
+        inner = next((c for c in value.named_children if c.type != "comment"), None)
+        if inner is None:
+            break
+        value = inner
+    return value
+
+
 def _ts_bound_function(node: Any,
                        fields: dict[str, int | None] | None = None) -> tuple[str, Any] | None:
     """An *anonymous* function bound to a name, so the binding name becomes the
@@ -391,6 +480,7 @@ def _ts_bound_function(node: Any,
         name, value = left, _ts_field(node, "right", fields)
     if name is None or value is None or not name.type.endswith("identifier"):
         return None
+    value = _ts_transparent_value(value)
     if value.type == "call_expression":
         value = _ts_wrapped_function(value)
         if value is None:
@@ -1115,7 +1205,8 @@ def _spans_treesitter(src: bytes, rel: str) -> list[tuple[int, int, int, str]]:
         return engine.file_spans(src, rel) or []
     try:
         # (C, C++: an `#if` written once per configuration is parsed once)
-        parsed = src
+        # (a Vue component: its `<script>`)
+        parsed = _ts_source(rel, src)
         if lang in ("c", "cpp"):
             # (and `class EXPORT_MACRO Name {` without the macro)
             # (and `int n GUARDED_BY(mu);` without the macro)
@@ -1567,8 +1658,8 @@ def _structurally_equal(rel: str, old_src: Any, new_src: Any) -> bool | None:
         return None
 
     try:
-        a = _ts_skeleton(parser.parse(_b(old_src)).root_node)
-        b = _ts_skeleton(parser.parse(_b(new_src)).root_node)
+        a = _ts_skeleton(parser.parse(_ts_source(rel, _b(old_src))).root_node)
+        b = _ts_skeleton(parser.parse(_ts_source(rel, _b(new_src))).root_node)
     except Exception:
         return None
     if a is None or b is None:

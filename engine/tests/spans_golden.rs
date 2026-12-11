@@ -607,3 +607,24 @@ fn annotated_definitions_start_on_their_own_line() {
         assert_eq!(span(rel, src, inner), want_inner, "{rel} {inner}");
     }
 }
+
+#[test]
+fn ecma_function_values_under_casts_and_vue_scripts() {
+    // `((n) => …) as T`, `… satisfies T`, `(() => 1)`: the function they hold
+    let src = "type Make = (n: number) => number\nexport const make = ((n: number) =>\n  n + 1) as Make\n\
+        const other = ((n: number) => n) satisfies Make\nconst plain = (() => 1)\n\
+        export const VALUE = (1) as number\n";
+    let got = quals("m.ts", src);
+    has_all(&got, &["make", "other", "plain"]);
+    assert!(!got.contains("VALUE"), "{got:?}");
+    assert_eq!(span("m.ts", src, "make"), (2, 3, 2));
+    // a Vue component is its `<script>`, read at the file's own lines
+    let vue = "<template>\n  <p>{{ n }}</p>\n</template>\n\n<script setup lang=\"ts\">\n\
+        const load = (n: number): number => n\nfunction run() {\n  return load(1)\n}\n</script>\n\n\
+        <style>\np { color: red; }\n</style>\n";
+    assert_eq!(quals("C.vue", vue), set(&["load", "run"]));
+    assert_eq!(span("C.vue", vue, "run"), (7, 9, 7));
+    // `<script>` not at the start of a line is no block: nothing is read
+    assert!(quals("D.vue", "<template><p>x <script>function f() {}</script></p></template>\n")
+        .is_empty());
+}

@@ -551,7 +551,7 @@ _PACKAGE_ENTRY_STEMS = frozenset({"__init__", "index", "mod"})
 _LANG_FAMILY = {
     ".py": "python", ".pyi": "python",
     ".js": "js", ".jsx": "js", ".mjs": "js", ".cjs": "js",
-    ".ts": "js", ".tsx": "js", ".mts": "js", ".cts": "js",
+    ".ts": "js", ".tsx": "js", ".mts": "js", ".cts": "js", ".vue": "js",
     ".go": "go", ".rs": "rust",
     ".java": "jvm", ".kt": "jvm", ".kts": "jvm", ".scala": "jvm",
     ".rb": "ruby", ".php": "php", ".cs": "dotnet", ".swift": "swift",

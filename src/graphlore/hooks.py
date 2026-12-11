@@ -48,7 +48,7 @@ _SOURCE_SUFFIXES = frozenset({
     ".py", ".pyi", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts",
     ".go", ".java", ".kt", ".kts", ".rs", ".c", ".h", ".cc", ".cpp", ".hpp",
     ".cxx", ".hxx", ".cs", ".rb", ".php", ".swift", ".scala", ".m", ".mm",
-    ".lua", ".zig", ".ex", ".exs",
+    ".lua", ".zig", ".ex", ".exs", ".vue",
 })
 _GIT_CHANGERS = re.compile(
     r"\bgit\s+(?:commit|merge|rebase|pull|checkout|switch|reset|cherry-pick|am)\b")

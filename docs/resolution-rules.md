@@ -25,7 +25,7 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-08 with graphlore-engine 0.5.84: **3182 of 3591 rules hold**
+Measured 2026-12-11 with graphlore-engine 0.5.84: **3189 of 3598 rules hold**
 (356 of the first 406 with 0.5.45); the 409 that do not are the open cases of
 six sweeps (a language's specification and its compiler read section by
 section): 152 of Scala's, 65 of Ruby's, 59 of PHP's, 56 of Swift's, 54 of
@@ -161,7 +161,7 @@ holds all 296 Rust cases). Python holds 52 of 52 with
 scip-python, C 17 of 17 and C++ 46 of 46 with scip-clang, PHP 37 of 37 with
 scip-php, Scala 37 of 37 and Kotlin 55 of 55 through SemanticDB and
 scip-java — 1382 of the 1443 cases the thirteen languages had then (the
-list has 3591 now). Ruby's `module-method-is-no-bare-call` held only there at the time;
+list has 3598 now). Ruby's `module-method-is-no-bare-call` held only there at the time;
 since engine 0.5.81 a bare Ruby call never guesses a module's method, and the
 engine holds it alone.
 Nine of the Java cases came from what scip-java contradicted on gson
@@ -374,11 +374,11 @@ Found by: the specification 36, a compiler 23, comparison 0, the grammar 1, the 
 | the class named by a dotted class pattern is the class of the imported module, not a same-named class elsewhere | `python-class-pattern-dotted-class` | 3.10– | yes |
 | the call after `yield from` is bound by the ordinary name resolution: the imported function | `python-yield-from-call-binds-import` | – | yes |
 
-### javascript (173 of 196)
+### javascript (176 of 199)
 
 ECMAScript Language Specification, 'Executable Code and Execution Contexts' (scopes), 'Modules'.
 
-Found by: the specification 29, a compiler 0, comparison 0, the grammar 0, the language's own tools 2, a sweep of them 165. With the place it was read in the language's own tools: 167.
+Found by: the specification 29, a compiler 1, comparison 2, the grammar 0, the language's own tools 2, a sweep of them 165. With the place it was read in the language's own tools: 170.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -578,12 +578,15 @@ Found by: the specification 29, a compiler 0, comparison 0, the grammar 0, the l
 | `require('./lib')` is the file lib/package.json `main` names, not lib/index.js | `pkg-cjs-package-main` | – | yes |
 | `main: "src/entry"` is src/entry.js | `pkg-cjs-package-main-no-extension` | – | yes |
 | a directory's missing `main` file falls back to its own index.js | `js-main-missing-falls-back-to-index` | – | yes |
+| a `const` assigned a parenthesized arrow function is that function | `parenthesized-arrow-const` | – | yes |
+| a Vue component's `<script>` is a module: its methods call what it imports | `vue-script-module` | – | yes |
+| an import of a `.vue` file names that component's module | `vue-component-import` | – | yes |
 
-### typescript (234 of 234)
+### typescript (238 of 238)
 
 TypeScript Handbook, 'Modules', 'Classes', 'Generics' (types are the compiler's, tsc).
 
-Found by: the specification 30, a compiler 21, comparison 0, the grammar 2, the language's own tools 7, a sweep of them 174. With the place it was read in the language's own tools: 183.
+Found by: the specification 30, a compiler 24, comparison 1, the grammar 2, the language's own tools 7, a sweep of them 174. With the place it was read in the language's own tools: 187.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -821,6 +824,10 @@ Found by: the specification 30, a compiler 21, comparison 0, the grammar 2, the 
 | a?.m() calls the member m of the type of a with undefined removed | `ts-optional-chain-call-resolves-member` | – | yes |
 | NS.f() is the namespace's f, not the top-level f of the same name | `ts-namespace-qualified-call-is-member-not-global` | – | yes |
 | `g()` after `import { f as g }` is the module's f, never the file's own f | `import-specifier-alias` | – | yes |
+| a `const` assigned an arrow function under `as T` is that function, and importable by its name | `cast-arrow-const` | – | yes |
+| a `const` assigned an arrow function under `satisfies T` is that function | `satisfies-arrow-const` | – | yes |
+| a parenthesized generic arrow function under `as T` is that function, and its body's calls are its own | `cast-generic-arrow-const` | – | yes |
+| a `<script setup lang="ts">` is read as TypeScript | `vue-script-setup-lang-ts` | – | yes |
 
 ### go (318 of 318)
 
@@ -3891,4 +3898,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `static::X` inside A reads A's constant X; a subclass that redefines X is not the static reading | `php-static-constant-in-declaring-class` | – | yes |
 | braced namespace blocks in one file are separate namespaces for class and function lookup | `php-braced-namespace-blocks` | – | **no**: no a.php:make@8 -calls-> a.php:Repo@7; run -calls-> a.php:make@8; run -calls-> a.php:Repo.find@7 |
 
-3182 of 3591 rules hold
+3189 of 3598 rules hold
