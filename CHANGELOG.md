@@ -79,6 +79,11 @@ All notable changes to this project are documented here. The format is based on
   same (the 47 audit graphs byte for byte).
 
 ### Changed
+- **A local's seldom-set fields are kept apart** (native engine), as a
+  use's are: ten fields of a local variable (a call's result, a tuple's
+  parts, type arguments, a C++ type and others) sit in a box most locals do
+  not have, and the cache keeps its bytes. With one resolve worker
+  vscode's peak goes from 4.9 to 4.6 GB and roslyn's from 4.7 to 4.6 GB.
 - **A use's seldom-set fields are kept apart** (native engine). Six fields
   of every use read from the source (the owner it was reached from, implicit
   receivers, a path's type arguments, delegates) are set on few of them; they

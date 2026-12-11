@@ -5027,8 +5027,8 @@ fn rust_array_receivers_find_the_matching_slice_impl() {
     let facts = graphlore_engine::file_facts(source.as_bytes(), "src/lib.rs");
     let arrays: Vec<_> = facts.locals.iter().filter(|l| l.name == "a").collect();
     assert_eq!(arrays.len(), 2, "{arrays:?}");
-    assert_eq!(arrays[0].elem, Some(vec!["Item".into()]));
-    assert_eq!(arrays[1].elem, Some(vec!["i32".into()]));
+    assert_eq!(arrays[0].rare().elem, Some(vec!["Item".into()]));
+    assert_eq!(arrays[1].rare().elem, Some(vec!["i32".into()]));
     assert!(arrays.iter().all(|l| l.path.is_empty()));
     let owners: Vec<_> =
         facts.defs.iter().filter(|d| d.name == "total").map(|d| d.owner.clone()).collect();
@@ -5096,7 +5096,7 @@ fn rust_tuple_expressions_type_their_numbered_fields() {
     let source = "pub struct A;\nimpl A { pub fn go(&self) -> i32 { 1 } }\npub struct B;\nimpl B { pub fn go(&self) -> i32 { 2 } }\npub fn pair() -> (A, B) { (A, B) }\npub fn literal() -> i32 { let t = (B, A); t.1.go() }\npub fn destructured() -> i32 { let (x, _y) = (B, A); x.go() }\npub fn first() -> i32 { let p = pair(); p.0.go() }\npub fn second() -> i32 { pair().1.go() }\n";
     let facts = graphlore_engine::file_facts(source.as_bytes(), "src/lib.rs");
     let tuple = facts.locals.iter().find(|l| l.name == "t").expect("tuple local");
-    assert_eq!(tuple.tuple, [vec![String::from("B")], vec![String::from("A")]]);
+    assert_eq!(tuple.rare().tuple, [vec![String::from("B")], vec![String::from("A")]]);
 
     let calls = call_ids(
         "rust-tuple-expression-fields",
@@ -5249,7 +5249,7 @@ fn rust_closure_call_has_its_expression_bodys_type() {
     let facts = graphlore_engine::file_facts(source.as_bytes(), "src/lib.rs");
     let local = facts.locals.iter().find(|l| l.name == "make").expect("closure local");
     assert!(local.path.is_empty());
-    assert_eq!(local.call_result, Some(vec![String::from("Config")]));
+    assert_eq!(local.rare().call_result, Some(vec![String::from("Config")]));
 
     let calls = call_ids(
         "rust-closure-result",

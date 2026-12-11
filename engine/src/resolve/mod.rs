@@ -3794,7 +3794,7 @@ impl<'a> Project<'a> {
             if !l.declared {
                 return None;
             }
-            (l.path.last()?.clone(), l.targs.clone())
+            (l.path.last()?.clone(), l.rare().targs.clone())
         } else {
             let p = self.state_of(f, d, std::slice::from_ref(recv))?;
             let def = self.def(p);
@@ -5426,7 +5426,7 @@ impl<'a> Project<'a> {
         let Some(t) = t else {
             // (Python `x: Kind = raw()`: where the value says nothing, the
             // name is what it is declared, and no guess is made beside it)
-            if let Some(written) = &l.annotated {
+            if let Some(written) = &l.rare().annotated {
                 return self
                     .type_of_path(f, Some(x), written, true)
                     .filter(|t| self.is_type_like(*t))
@@ -5563,7 +5563,7 @@ impl<'a> Project<'a> {
     /// returns its own type parameter — or is not the project's, and is not
     /// named like something that wraps what it is given (`listOf<Foo>()`).
     fn given_result(&self, f: usize, d: usize, l: &crate::facts::Local) -> Option<DefRef> {
-        let given = l.given.as_ref()?;
+        let given = l.rare().given.as_ref()?;
         let name = l.path.last()?;
         let before = self.recv.replace(None);
         let callee = self.resolve_path(f, Some(d), &l.path, true);
@@ -5658,7 +5658,7 @@ impl<'a> Project<'a> {
                     let l = &self.local_at(f, li);
                     // a parameter's is on the definition's parameter list
                     let param = defs[x].plist.iter().find(|p| p.name == *name);
-                    let elem = l.elem.clone().or_else(|| param.and_then(|p| p.elem.clone()));
+                    let elem = l.rare().elem.clone().or_else(|| param.and_then(|p| p.elem.clone()));
                     let keyed = l.keyed || param.is_some_and(|p| p.keyed);
                     // Go `S ~[]E`: the parameter's core type supplies the
                     // element, in the scope where the constraint is written.
@@ -5707,7 +5707,8 @@ impl<'a> Project<'a> {
                     if let Some(e) = elem {
                         // (the first of a map's pair is its key)
                         if how == crate::refs::KEY && keyed {
-                            let key = l.key.clone().or_else(|| param.and_then(|p| p.key.clone()));
+                            let key =
+                                l.rare().key.clone().or_else(|| param.and_then(|p| p.key.clone()));
                             return key.and_then(|k| typed(f, Some(x), &k));
                         }
                         let fits = match how {
@@ -7173,7 +7174,7 @@ impl<'a> Project<'a> {
         let mut cur = d;
         while let Some(x) = cur {
             if let Some(&li) = self.local_index(&(f, x, name)) {
-                return self.local_at(f, li).written_head.as_deref();
+                return self.local_at(f, li).rare().written_head.as_deref();
             }
             cur = defs[x].parent;
         }
@@ -7211,7 +7212,7 @@ impl<'a> Project<'a> {
                         return Some((b.to_string(), s.to_string(), false));
                     }
                     if let Some(&li) = self.local_index(&(f, x, &p[0][..])) {
-                        let written = self.local_at(f, li).cpp_type.clone()?;
+                        let written = self.local_at(f, li).rare().cpp_type.clone()?;
                         let (b, s) = written.split_once('|')?;
                         return Some((b.to_string(), s.to_string(), false));
                     }
@@ -7609,9 +7610,10 @@ impl<'a> Project<'a> {
                 }
                 if let Some(&li) = self.local_index(&(f, x, &name[..])) {
                     let l = self.local_at(f, self.local_in_force(f, x, name, li));
-                    if l.declared && !l.targs.is_empty() {
+                    if l.declared && !l.rare().targs.is_empty() {
                         let base = l.path.last()?;
                         let args = l
+                            .rare()
                             .targs
                             .iter()
                             .filter_map(|arg| arg.last().cloned())
@@ -7676,7 +7678,7 @@ impl<'a> Project<'a> {
         while let Some(x) = cur {
             if let Some(&li) = self.local_index(&(f, x, &name[..])) {
                 let li = self.local_in_force(f, x, name, li);
-                elem = self.local_at(f, li).elem.clone();
+                elem = self.local_at(f, li).rare().elem.clone();
                 break;
             }
             cur = defs[x].parent;
@@ -9787,7 +9789,7 @@ impl<'a> Project<'a> {
     /// of the same name wins the ordinary lookup (`Result<T>` beside namespace
     /// `Result`; C# §7.8.1). Unparameterized paths keep that ordinary lookup.
     fn csharp_local_type_at_arity(&self, f: usize, l: &crate::facts::Local) -> Option<DefRef> {
-        let arity = l.targs.len().max(l.targ_elems.len());
+        let arity = l.rare().targs.len().max(l.rare().targ_elems.len());
         if self.family[f] != Some(Family::CSharp) || !l.declared || arity == 0 {
             return None;
         }
@@ -13553,7 +13555,11 @@ impl<'a> Project<'a> {
         while let Some(x) = cur {
             if let Some(&li) = self.local_index(&(f, x, name)) {
                 let l = &self.local_at(f, li);
-                return (!l.targs.is_empty()).then_some((&l.targs[..], &l.targ_elems[..], x));
+                return (!l.rare().targs.is_empty()).then_some((
+                    &l.rare().targs[..],
+                    &l.rare().targ_elems[..],
+                    x,
+                ));
             }
             cur = defs[x].parent;
         }
@@ -13595,7 +13601,7 @@ impl<'a> Project<'a> {
             cur = defs[x].parent;
         };
         let l = &self.local_at(f, li);
-        if let Some(part) = part.and_then(|part| l.tuple.get(part)) {
+        if let Some(part) = part.and_then(|part| l.rare().tuple.get(part)) {
             let mut whole = part.clone();
             whole.extend(rest.iter().skip(consumed).cloned());
             return Some(whole);
@@ -14270,7 +14276,7 @@ impl<'a> Project<'a> {
         while let Some(x) = cur {
             if let Some(&li) = self.local_index(&(f, x, name)) {
                 let l = &self.local_at(f, li);
-                let key = l.key.clone().or_else(|| {
+                let key = l.rare().key.clone().or_else(|| {
                     defs[x].plist.iter().find(|p| p.name == *name).and_then(|p| p.key.clone())
                 })?;
                 return self
@@ -14293,7 +14299,7 @@ impl<'a> Project<'a> {
             }
             cur = defs[x].parent;
         };
-        let path = self.local_at(f, li).call_result.as_ref()?;
+        let path = self.local_at(f, li).rare().call_result.as_ref()?;
         let target = self.type_of_path(f, Some(x), path, true)?;
         if self.def(target).kind.is_callable() {
             self.return_type(target).map(|(t, _)| t)

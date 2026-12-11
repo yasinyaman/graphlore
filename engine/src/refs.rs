@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use tree_sitter::Node;
 
 use crate::facts::{
-    Def, FileFacts, Implicit, ImportFact, ImportForm, Local, RefFact, RefKind, Runs,
+    Def, FileFacts, Implicit, ImportFact, ImportForm, Local, LocalRare, RefFact, RefKind, Runs,
 };
 use crate::generic::{kids, line, text};
 use crate::lang::LanguageModule;
@@ -4268,29 +4268,20 @@ fn bind_closure_params(closures: &[ClosureScope], refs: &mut [RefFact], locals: 
         }
         for (name, path, declared) in params {
             locals.push(Local {
-                annotated: None,
-                cpp_type: None,
                 name: format!("{name}@{start}"),
                 path: path.clone(),
-                tuple: Vec::new(),
                 declared: *declared,
                 field: false,
                 assigned: false,
-                call_result: None,
-                given: None,
-                elem: None,
                 value_args: Vec::new(),
                 sealed: false,
                 keyed: false,
-                targs: Vec::new(),
-                targ_elems: Vec::new(),
-                key: None,
-                written_head: None,
                 from_def: None,
                 byte: *start,
                 until: 0,
                 scope: 0,
                 after: 0,
+                rare: None,
             });
         }
     }
@@ -7954,29 +7945,20 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             written
                         };
                         locals.push(Local {
-                            annotated: None,
-                            cpp_type: None,
                             name,
                             path,
-                            tuple: Vec::new(),
                             declared: true,
                             field: false,
                             assigned: false,
-                            call_result: None,
-                            given: None,
-                            elem: None,
                             value_args: Vec::new(),
                             sealed: false,
                             keyed: false,
-                            targs: Vec::new(),
-                            targ_elems: Vec::new(),
-                            key: None,
-                            written_head: None,
                             from_def: Some(di),
                             byte: lam.start_byte(),
                             until: 0,
                             scope: 0,
                             after: 0,
+                            rare: None,
                         });
                     }
                 }
@@ -8026,29 +8008,20 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             {
                                 for name in ecma_pattern_names(c, src) {
                                     locals.push(Local {
-                                        annotated: None,
-                                        cpp_type: None,
                                         name,
                                         path: Vec::new(),
-                                        tuple: Vec::new(),
                                         declared: false,
                                         field: false,
                                         assigned: false,
-                                        call_result: None,
-                                        given: None,
-                                        elem: None,
                                         value_args: Vec::new(),
                                         sealed: false,
                                         keyed: false,
-                                        targs: Vec::new(),
-                                        targ_elems: Vec::new(),
-                                        key: None,
-                                        written_head: None,
                                         from_def: Some(di),
                                         byte: c.start_byte(),
                                         until: 0,
                                         scope: 0,
                                         after: 0,
+                                        rare: None,
                                     });
                                 }
                                 continue;
@@ -8067,29 +8040,20 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                     });
                                 if name != "self" && name != "cls" && !replaced {
                                     locals.push(Local {
-                                        annotated: None,
-                                        cpp_type: None,
                                         name,
                                         path: Vec::new(),
-                                        tuple: Vec::new(),
                                         declared: false,
                                         field: false,
                                         assigned: false,
-                                        call_result: None,
-                                        given: None,
-                                        elem: None,
                                         value_args: Vec::new(),
                                         sealed: false,
                                         keyed: false,
-                                        targs: Vec::new(),
-                                        targ_elems: Vec::new(),
-                                        key: None,
-                                        written_head: None,
                                         from_def: Some(di),
                                         byte: c.start_byte(),
                                         until: 0,
                                         scope: 0,
                                         after: 0,
+                                        rare: None,
                                     });
                                 }
                             } else if matches!(
@@ -8114,29 +8078,20 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                     .map(|x| text(x, src));
                                 if let Some(name) = name {
                                     locals.push(Local {
-                                        annotated: None,
-                                        cpp_type: None,
                                         name,
                                         path: Vec::new(),
-                                        tuple: Vec::new(),
                                         declared: false,
                                         field: false,
                                         assigned: false,
-                                        call_result: None,
-                                        given: None,
-                                        elem: None,
                                         value_args: Vec::new(),
                                         sealed: false,
                                         keyed: false,
-                                        targs: Vec::new(),
-                                        targ_elems: Vec::new(),
-                                        key: None,
-                                        written_head: None,
                                         from_def: Some(di),
                                         byte: c.start_byte(),
                                         until: 0,
                                         scope: 0,
                                         after: 0,
+                                        rare: None,
                                     });
                                 }
                             } else {
@@ -8169,37 +8124,42 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                 java_primitive_type(c, src).or_else(|| java_primitive_array(c, src))
                             });
                         locals.push(Local {
-                            annotated: None,
-                            cpp_type: None,
                             sealed: own.is_some_and(|c| written_sealed(c, src)),
                             keyed: own.is_some_and(|c| written_keyed(c, src)),
-                            targs: own.map(|c| written_targs(c, src)).unwrap_or_default(),
                             name,
                             path,
-                            tuple: own
-                                .and_then(|c| c.by_field("type"))
-                                .map(|t| tuple_parts(t, src).0)
-                                .unwrap_or_default(),
                             declared,
                             field,
                             assigned: false,
-                            call_result: None,
-                            given: None,
-                            elem,
                             value_args: Vec::new(),
-                            targ_elems: own.map(|c| written_targ_elems(c, src)).unwrap_or_default(),
-                            key: own.and_then(|c| written_key(c, src)),
-                            // A predefined C# parameter type has no resolvable
-                            // value path; retain what the declaration writes.
-                            written_head: (facts.lang == Some(crate::lang::Lang::CSharp))
-                                .then(|| own.and_then(|c| written_head(c, src)))
-                                .flatten()
-                                .or(java_head),
                             from_def: Some(di),
                             byte: ps.start_byte(),
                             until: 0,
                             scope: 0,
                             after: 0,
+                            rare: LocalRare {
+                                annotated: None,
+                                cpp_type: None,
+                                targs: own.map(|c| written_targs(c, src)).unwrap_or_default(),
+                                tuple: own
+                                    .and_then(|c| c.by_field("type"))
+                                    .map(|t| tuple_parts(t, src).0)
+                                    .unwrap_or_default(),
+                                call_result: None,
+                                given: None,
+                                targ_elems: own
+                                    .map(|c| written_targ_elems(c, src))
+                                    .unwrap_or_default(),
+                                key: own.and_then(|c| written_key(c, src)),
+                                // A predefined C# parameter type has no resolvable
+                                // value path; retain what the declaration writes.
+                                written_head: (facts.lang == Some(crate::lang::Lang::CSharp))
+                                    .then(|| own.and_then(|c| written_head(c, src)))
+                                    .flatten()
+                                    .or(java_head),
+                                elem,
+                            }
+                            .boxed(),
                         });
                     }
                 }
@@ -8238,31 +8198,36 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             for (name, path, declared, _) in found {
                                 let own = declared.then(|| param_node(x, &name, src)).flatten();
                                 locals.push(Local {
-                                    annotated: None,
-                                    cpp_type: None,
                                     sealed: own.is_some_and(|c| written_sealed(c, src)),
                                     keyed: own.is_some_and(|c| written_keyed(c, src)),
-                                    targs: own.map(|c| written_targs(c, src)).unwrap_or_default(),
                                     name,
                                     path,
-                                    tuple: Vec::new(),
                                     declared,
                                     field: true,
                                     assigned: false,
-                                    call_result: None,
-                                    given: None,
-                                    elem: None,
                                     value_args: Vec::new(),
-                                    targ_elems: own
-                                        .map(|c| written_targ_elems(c, src))
-                                        .unwrap_or_default(),
-                                    key: own.and_then(|c| written_key(c, src)),
-                                    written_head: None,
                                     from_def: Some(di),
                                     byte: x.start_byte(),
                                     until: 0,
                                     scope: 0,
                                     after: 0,
+                                    rare: LocalRare {
+                                        annotated: None,
+                                        cpp_type: None,
+                                        targs: own
+                                            .map(|c| written_targs(c, src))
+                                            .unwrap_or_default(),
+                                        tuple: Vec::new(),
+                                        call_result: None,
+                                        given: None,
+                                        elem: None,
+                                        targ_elems: own
+                                            .map(|c| written_targ_elems(c, src))
+                                            .unwrap_or_default(),
+                                        key: own.and_then(|c| written_key(c, src)),
+                                        written_head: None,
+                                    }
+                                    .boxed(),
                                 });
                             }
                         }
@@ -9047,29 +9012,20 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             // `for (x in xs)`, `for x in xs`, `for _, x := range xs`
             for (name, of) in loop_variable(n, src, &anc) {
                 locals.push(Local {
-                    annotated: None,
-                    cpp_type: None,
                     name,
                     path: of,
-                    tuple: Vec::new(),
                     declared: false,
                     field: false,
                     assigned: false,
-                    call_result: None,
-                    given: None,
-                    elem: None,
                     value_args: Vec::new(),
                     sealed: false,
                     keyed: false,
-                    targs: Vec::new(),
-                    targ_elems: Vec::new(),
-                    key: None,
-                    written_head: None,
                     from_def: None,
                     byte: n.start_byte(),
                     until: 0,
                     scope: 0,
                     after: 0,
+                    rare: None,
                 });
             }
         }
@@ -9165,29 +9121,20 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             Vec::new()
                         };
                         locals.push(Local {
-                            annotated: None,
-                            cpp_type: None,
                             name: name.clone(),
                             path: std::mem::take(&mut path),
-                            tuple: Vec::new(),
                             declared: false,
                             field: false,
                             assigned: plain_assignment,
-                            call_result: None,
-                            given: None,
-                            elem: None,
                             value_args: Vec::new(),
                             sealed: false,
                             keyed: false,
-                            targs: Vec::new(),
-                            targ_elems: Vec::new(),
-                            key: None,
-                            written_head: None,
                             from_def: None,
                             byte: n.start_byte(),
                             until: 0,
                             scope: 0,
                             after: 0,
+                            rare: None,
                         });
                     }
                 }
@@ -9195,29 +9142,20 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             // `for (Pet pet : pets)`, `o is Pet p`, `if let Some(p) = e`
             for (name, path, declared, range) in bound_by_pattern(n, src, &anc) {
                 locals.push(Local {
-                    annotated: None,
-                    cpp_type: None,
                     name,
                     path,
-                    tuple: Vec::new(),
                     declared,
                     field: false,
                     assigned: false,
-                    call_result: None,
-                    given: None,
-                    elem: None,
                     value_args: Vec::new(),
                     sealed: false,
                     keyed: false,
-                    targs: Vec::new(),
-                    targ_elems: Vec::new(),
-                    key: None,
-                    written_head: None,
                     from_def: None,
                     byte: range.map_or(n.start_byte(), |(lo, _)| lo),
                     until: range.map_or(0, |(_, hi)| hi),
                     scope: 0,
                     after: range.map_or(0, |(lo, _)| lo),
+                    rare: None,
                 });
             }
             let taken_apart = parts.is_some();
@@ -9261,7 +9199,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                         written = made;
                     }
                 }
-                locals.push(Local {
+                let rare = LocalRare {
                     annotated: (facts.lang == Some(crate::lang::Lang::Python)
                         && !declared
                         && !field
@@ -9282,8 +9220,6 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     } else {
                         None
                     },
-                    name,
-                    path,
                     tuple: if declared {
                         Vec::new()
                     } else if facts.lang == Some(crate::lang::Lang::CSharp) {
@@ -9291,24 +9227,17 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     } else {
                         rust_tuple_value_parts(n, src)
                     },
-                    declared,
-                    field,
-                    assigned: plain_assignment,
                     call_result: (!declared)
                         .then(|| n.by_field("value"))
                         .flatten()
                         .filter(|v| v.kind_str() == "closure_expression")
                         .and_then(|v| v.by_field("body"))
                         .and_then(|v| returned_path(v, src)),
-                    given,
                     elem: if declared {
                         written_elem(written, src)
                     } else {
                         rust_array_value_elem(n, src).or_else(|| kotlin_collection_elem(n, src))
                     },
-                    value_args,
-                    sealed: declared && written_sealed(written, src),
-                    keyed: declared && written_keyed(written, src),
                     targs: Some(written_targs(written, src))
                         .filter(|t| declared && !t.is_empty())
                         .unwrap_or_else(|| csharp_cast_targs(n, src)),
@@ -9329,11 +9258,24 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     } else {
                         None
                     },
+                    given,
+                }
+                .boxed();
+                locals.push(Local {
+                    name,
+                    path,
+                    declared,
+                    field,
+                    assigned: plain_assignment,
+                    value_args,
+                    sealed: declared && written_sealed(written, src),
+                    keyed: declared && written_keyed(written, src),
                     from_def: None,
                     byte: declared_at,
                     until: 0,
                     scope: 0,
                     after: 0,
+                    rare,
                 });
             }
         }
@@ -9909,29 +9851,32 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 if let Some(path) = first_type(ty, src) {
                     push(&mut refs, ty, RefKind::Type, path.clone(), "variable_type", None);
                     locals.push(Local {
-                        annotated: None,
-                        cpp_type: None,
                         name: text(name, src),
                         path,
-                        tuple: Vec::new(),
                         declared: true,
                         field: false,
                         assigned: false,
-                        call_result: None,
-                        given: None,
-                        elem: None,
                         value_args: Vec::new(),
                         sealed: false,
                         keyed: false,
-                        targs: Vec::new(),
-                        targ_elems: Vec::new(),
-                        key: None,
-                        written_head: Some(text(ty, src)),
                         from_def: None,
                         byte: name.end_byte(),
                         until: 0,
                         scope: 0,
                         after: 0,
+                        rare: LocalRare {
+                            annotated: None,
+                            cpp_type: None,
+                            tuple: Vec::new(),
+                            call_result: None,
+                            given: None,
+                            elem: None,
+                            targs: Vec::new(),
+                            targ_elems: Vec::new(),
+                            key: None,
+                            written_head: Some(text(ty, src)),
+                        }
+                        .boxed(),
                     });
                 }
             }
@@ -10830,29 +10775,32 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     }
                 }
                 locals.push(Local {
-                    annotated: None,
-                    cpp_type: None,
                     name,
                     path: ty,
-                    tuple: Vec::new(),
                     declared: true,
                     field: false,
                     assigned: false,
-                    call_result: None,
-                    given: None,
-                    elem: None,
                     value_args: Vec::new(),
                     sealed: false,
                     keyed: false,
-                    targs: Vec::new(),
-                    targ_elems: Vec::new(),
-                    key: None,
-                    written_head: written_head(n, src),
                     from_def: None,
                     byte: n.start_byte(),
                     until: 0,
                     scope: 0,
                     after: 0,
+                    rare: LocalRare {
+                        annotated: None,
+                        cpp_type: None,
+                        tuple: Vec::new(),
+                        call_result: None,
+                        given: None,
+                        elem: None,
+                        targs: Vec::new(),
+                        targ_elems: Vec::new(),
+                        key: None,
+                        written_head: written_head(n, src),
+                    }
+                    .boxed(),
                 });
             }
         }

@@ -545,92 +545,284 @@ pub enum RefKind {
 }
 
 /// A name with a known type: a typed parameter, a typed field, a variable
-/// assigned a construction (`x = Foo()`, `let x = Foo::new()`).
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// assigned a construction (`x = Foo()`, `let x = Foo::new()`). The fields
+/// few locals set are kept apart (`rare`); the facts are read and written as
+/// they always were, every field in its place (`LocalWire`).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(from = "LocalWire")]
 pub struct Local {
     pub name: String,
     /// The type's path, or the constructor call's (`["Foo", "new"]`).
     pub path: Vec<String>,
-    /// Rust: what a closure assigned to this local returns when called. This
-    /// is deliberately not `path`: the local holds a callable, not its result.
-    #[serde(default)]
-    pub call_result: Option<Vec<String>>,
-    /// Rust: the operand types of the tuple literal assigned to this local.
-    #[serde(default)]
-    pub tuple: Vec<Vec<String>>,
     /// Written as the variable's type (parameter, field, `Foo x`), not
     /// guessed from what it is assigned.
     pub declared: bool,
-    /// Python: the type an annotated assignment writes beside a value the
-    /// walk types (`x: Kind = pick()`): `path` is the value, which is what
-    /// the name is narrowed to, and this what the name is where the value
-    /// says nothing.
-    #[serde(default)]
-    pub annotated: Option<Vec<String>>,
     /// A field of a type (`this.x` / `self.x`), not a local variable.
     pub field: bool,
     /// From a plain assignment where assigning declares nothing (`service =
     /// retrofit.create(…)` in Java): a hint of what the assigned variable
     /// holds, not a local of its own, so it hides no outer name.
-    #[serde(default)]
     pub assigned: bool,
-    /// The element type of the collection the local is declared as (`xs:
-    /// List<Foo>`, `Foo[] xs`, `xs []Foo`): what a loop over it, a lambda
-    /// given to its `forEach`, `xs.first()` and `xs[0]` have.
-    #[serde(default)]
-    pub elem: Option<Vec<String>>,
     /// Declared as a map (`elem` is its values' type; see `Def::keyed`).
-    #[serde(default)]
     pub keyed: bool,
-    /// The type of that map's keys.
-    #[serde(default)]
-    pub key: Option<Vec<String>>,
-    /// The type arguments its declared type is written with (see
-    /// `Def::targs`): what the class's type parameters stand for here.
-    #[serde(default)]
-    pub targs: Vec<Vec<String>>,
-    /// For each of `targs`, the element type when it is a collection.
-    #[serde(default)]
-    pub targ_elems: Vec<Option<Vec<String>>>,
     /// The arguments of the call the value is, as far as the site shows
     /// (at most 4): what binds a type parameter the function returns.
-    #[serde(default)]
     pub value_args: Vec<ArgFact>,
-    /// The type the value's call is handed explicitly: its one type argument
-    /// (`mock<Foo>()`, `GetService<IFoo>()`) or a class literal among its
-    /// arguments (`create(Service::class.java)`, `typeof(Bar)`).
-    #[serde(default)]
-    pub given: Option<Vec<String>>,
     /// Declared as a wrapper that holds its value closed (`opt: Optional<Foo>`,
     /// `Arc<Mutex<Pool>>`): the path is what it holds (see `Def::sealed`).
-    #[serde(default)]
     pub sealed: bool,
-    /// The first name of the type its declaration writes, as written (see
-    /// `Def::written_head`): only the diagnostics read it.
-    #[serde(default)]
-    pub written_head: Option<String>,
-    /// C / C++: the declared type, `base|shape` (see `ParamFact::cpp_type`).
-    #[serde(default)]
-    pub cpp_type: Option<String>,
     pub from_def: Option<usize>,
     /// Where it is declared: a use written before it is no use of it, and of
     /// two of one name the one declared last before a use is meant.
-    #[serde(default)]
     pub byte: usize,
     /// Where the block it is declared in ends (0: the whole definition, or a
     /// language without block scopes): of two of one name, a use has the one
     /// whose block it is written in.
-    #[serde(default)]
     pub until: usize,
     /// Where the block `until` ends begins: two of one name in two blocks
     /// that end together (Go's `if v := a(); … {} else if v := b(); … {}`)
     /// are two. Read only while the facts are read (not in the cache).
-    #[serde(skip)]
     pub scope: usize,
     /// Where its declaration ends, for one declared with a value (0: none):
     /// inside its own value the name is still the outer one.
-    #[serde(default)]
     pub after: usize,
+    /// What few locals have (`rare()`, `rare_mut()`); none when all of it
+    /// is empty.
+    pub rare: Option<Box<LocalRare>>,
+}
+
+/// The fields of a local that few locals set.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LocalRare {
+    /// Rust: what a closure assigned to this local returns when called. This
+    /// is deliberately not `path`: the local holds a callable, not its result.
+    pub call_result: Option<Vec<String>>,
+    /// Rust: the operand types of the tuple literal assigned to this local.
+    pub tuple: Vec<Vec<String>>,
+    /// Python: the type an annotated assignment writes beside a value the
+    /// walk types (`x: Kind = pick()`): `path` is the value, which is what
+    /// the name is narrowed to, and this what the name is where the value
+    /// says nothing.
+    pub annotated: Option<Vec<String>>,
+    /// The element type of the collection the local is declared as (`xs:
+    /// List<Foo>`, `Foo[] xs`, `xs []Foo`): what a loop over it, a lambda
+    /// given to its `forEach`, `xs.first()` and `xs[0]` have.
+    pub elem: Option<Vec<String>>,
+    /// The type of that map's keys.
+    pub key: Option<Vec<String>>,
+    /// The type arguments its declared type is written with (see
+    /// `Def::targs`): what the class's type parameters stand for here.
+    pub targs: Vec<Vec<String>>,
+    /// For each of `targs`, the element type when it is a collection.
+    pub targ_elems: Vec<Option<Vec<String>>>,
+    /// The type the value's call is handed explicitly: its one type argument
+    /// (`mock<Foo>()`, `GetService<IFoo>()`) or a class literal among its
+    /// arguments (`create(Service::class.java)`, `typeof(Bar)`).
+    pub given: Option<Vec<String>>,
+    /// The first name of the type its declaration writes, as written (see
+    /// `Def::written_head`): only the diagnostics read it.
+    pub written_head: Option<String>,
+    /// C / C++: the declared type, `base|shape` (see `ParamFact::cpp_type`).
+    pub cpp_type: Option<String>,
+}
+
+static NO_LOCAL_RARE: LocalRare = LocalRare {
+    call_result: None,
+    tuple: Vec::new(),
+    annotated: None,
+    elem: None,
+    key: None,
+    targs: Vec::new(),
+    targ_elems: Vec::new(),
+    given: None,
+    written_head: None,
+    cpp_type: None,
+};
+
+impl Local {
+    /// The fields few locals set, empty where this one sets none.
+    pub fn rare(&self) -> &LocalRare {
+        self.rare.as_deref().unwrap_or(&NO_LOCAL_RARE)
+    }
+
+    /// The fields few locals set, to set one of them.
+    pub fn rare_mut(&mut self) -> &mut LocalRare {
+        self.rare.get_or_insert_with(Box::default)
+    }
+
+    /// No box for fields that are all empty (`rare_mut` makes one).
+    fn shrink_rare(&mut self) {
+        if self.rare.as_deref().is_some_and(|r| *r == NO_LOCAL_RARE) {
+            self.rare = None;
+        }
+        if let Some(r) = self.rare.as_deref_mut() {
+            r.tuple.shrink_to_fit();
+            r.targs.shrink_to_fit();
+            r.targ_elems.shrink_to_fit();
+        }
+    }
+}
+
+impl LocalRare {
+    /// A box for these fields, none when they are all empty.
+    pub fn boxed(self) -> Option<Box<LocalRare>> {
+        (self != NO_LOCAL_RARE).then(|| Box::new(self))
+    }
+}
+
+impl From<LocalWire> for Local {
+    fn from(w: LocalWire) -> Local {
+        let rare = LocalRare {
+            call_result: w.call_result,
+            tuple: w.tuple,
+            annotated: w.annotated,
+            elem: w.elem,
+            key: w.key,
+            targs: w.targs,
+            targ_elems: w.targ_elems,
+            given: w.given,
+            written_head: w.written_head,
+            cpp_type: w.cpp_type,
+        };
+        Local {
+            name: w.name,
+            path: w.path,
+            declared: w.declared,
+            field: w.field,
+            assigned: w.assigned,
+            keyed: w.keyed,
+            value_args: w.value_args,
+            sealed: w.sealed,
+            from_def: w.from_def,
+            byte: w.byte,
+            until: w.until,
+            scope: w.scope,
+            after: w.after,
+            rare: (rare != NO_LOCAL_RARE).then(|| Box::new(rare)),
+        }
+    }
+}
+
+impl Serialize for Local {
+    /// `LocalWire`'s fields, in its order (`scope` is not written).
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let rare = self.rare();
+        let mut m = s.serialize_struct("Local", 22)?;
+        m.serialize_field("name", &self.name)?;
+        m.serialize_field("path", &self.path)?;
+        m.serialize_field("call_result", &rare.call_result)?;
+        m.serialize_field("tuple", &rare.tuple)?;
+        m.serialize_field("declared", &self.declared)?;
+        m.serialize_field("annotated", &rare.annotated)?;
+        m.serialize_field("field", &self.field)?;
+        m.serialize_field("assigned", &self.assigned)?;
+        m.serialize_field("elem", &rare.elem)?;
+        m.serialize_field("keyed", &self.keyed)?;
+        m.serialize_field("key", &rare.key)?;
+        m.serialize_field("targs", &rare.targs)?;
+        m.serialize_field("targ_elems", &rare.targ_elems)?;
+        m.serialize_field("value_args", &self.value_args)?;
+        m.serialize_field("given", &rare.given)?;
+        m.serialize_field("sealed", &self.sealed)?;
+        m.serialize_field("written_head", &rare.written_head)?;
+        m.serialize_field("cpp_type", &rare.cpp_type)?;
+        m.serialize_field("from_def", &self.from_def)?;
+        m.serialize_field("byte", &self.byte)?;
+        m.serialize_field("until", &self.until)?;
+        m.serialize_field("after", &self.after)?;
+        m.end()
+    }
+}
+
+/// `Local` as the cache, `facts_hash` and the Python API read and write it:
+/// every field in this order (`Local` writes the same itself).
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
+struct LocalWire {
+    name: String,
+    /// The type's path, or the constructor call's (`["Foo", "new"]`).
+    path: Vec<String>,
+    /// Rust: what a closure assigned to this local returns when called. This
+    /// is deliberately not `path`: the local holds a callable, not its result.
+    #[serde(default)]
+    call_result: Option<Vec<String>>,
+    /// Rust: the operand types of the tuple literal assigned to this local.
+    #[serde(default)]
+    tuple: Vec<Vec<String>>,
+    /// Written as the variable's type (parameter, field, `Foo x`), not
+    /// guessed from what it is assigned.
+    declared: bool,
+    /// Python: the type an annotated assignment writes beside a value the
+    /// walk types (`x: Kind = pick()`): `path` is the value, which is what
+    /// the name is narrowed to, and this what the name is where the value
+    /// says nothing.
+    #[serde(default)]
+    annotated: Option<Vec<String>>,
+    /// A field of a type (`this.x` / `self.x`), not a local variable.
+    field: bool,
+    /// From a plain assignment where assigning declares nothing (`service =
+    /// retrofit.create(…)` in Java): a hint of what the assigned variable
+    /// holds, not a local of its own, so it hides no outer name.
+    #[serde(default)]
+    assigned: bool,
+    /// The element type of the collection the local is declared as (`xs:
+    /// List<Foo>`, `Foo[] xs`, `xs []Foo`): what a loop over it, a lambda
+    /// given to its `forEach`, `xs.first()` and `xs[0]` have.
+    #[serde(default)]
+    elem: Option<Vec<String>>,
+    /// Declared as a map (`elem` is its values' type; see `Def::keyed`).
+    #[serde(default)]
+    keyed: bool,
+    /// The type of that map's keys.
+    #[serde(default)]
+    key: Option<Vec<String>>,
+    /// The type arguments its declared type is written with (see
+    /// `Def::targs`): what the class's type parameters stand for here.
+    #[serde(default)]
+    targs: Vec<Vec<String>>,
+    /// For each of `targs`, the element type when it is a collection.
+    #[serde(default)]
+    targ_elems: Vec<Option<Vec<String>>>,
+    /// The arguments of the call the value is, as far as the site shows
+    /// (at most 4): what binds a type parameter the function returns.
+    #[serde(default)]
+    value_args: Vec<ArgFact>,
+    /// The type the value's call is handed explicitly: its one type argument
+    /// (`mock<Foo>()`, `GetService<IFoo>()`) or a class literal among its
+    /// arguments (`create(Service::class.java)`, `typeof(Bar)`).
+    #[serde(default)]
+    given: Option<Vec<String>>,
+    /// Declared as a wrapper that holds its value closed (`opt: Optional<Foo>`,
+    /// `Arc<Mutex<Pool>>`): the path is what it holds (see `Def::sealed`).
+    #[serde(default)]
+    sealed: bool,
+    /// The first name of the type its declaration writes, as written (see
+    /// `Def::written_head`): only the diagnostics read it.
+    #[serde(default)]
+    written_head: Option<String>,
+    /// C / C++: the declared type, `base|shape` (see `ParamFact::cpp_type`).
+    #[serde(default)]
+    cpp_type: Option<String>,
+    from_def: Option<usize>,
+    /// Where it is declared: a use written before it is no use of it, and of
+    /// two of one name the one declared last before a use is meant.
+    #[serde(default)]
+    byte: usize,
+    /// Where the block it is declared in ends (0: the whole definition, or a
+    /// language without block scopes): of two of one name, a use has the one
+    /// whose block it is written in.
+    #[serde(default)]
+    until: usize,
+    /// Where the block `until` ends begins: two of one name in two blocks
+    /// that end together (Go's `if v := a(); … {} else if v := b(); … {}`)
+    /// are two. Read only while the facts are read (not in the cache).
+    #[serde(skip)]
+    scope: usize,
+    /// Where its declaration ends, for one declared with a value (0: none):
+    /// inside its own value the name is still the outer one.
+    #[serde(default)]
+    after: usize,
 }
 
 /// A reference's context. An alias, not `&'static str` written out, so that
@@ -1230,9 +1422,7 @@ impl FileFacts {
         }
         for l in locals.iter_mut() {
             l.path.shrink_to_fit();
-            l.tuple.shrink_to_fit();
-            l.targs.shrink_to_fit();
-            l.targ_elems.shrink_to_fit();
+            l.shrink_rare();
             l.value_args.shrink_to_fit();
         }
         for i in imports.iter_mut() {
@@ -1337,6 +1527,32 @@ mod tests {
             assert_eq!(serde_json::to_string(&r).unwrap(), want.to_string());
             assert_eq!(codec().serialize(&r).unwrap(), codec().serialize(&wire).unwrap());
             let back: RefFact = codec().deserialize(&codec().serialize(&r).unwrap()).unwrap();
+            assert_eq!(serde_json::to_string(&back).unwrap(), want.to_string());
+        }
+    }
+
+    /// The same of a local, whose `scope` is not written.
+    #[test]
+    fn a_local_writes_what_it_was_read_from() {
+        let rare = r#"{"name":"x","path":["Foo"],"call_result":["R"],"tuple":[["A"]],
+            "declared":true,"annotated":["K"],"field":false,"assigned":true,"elem":["E"],
+            "keyed":true,"key":["S"],"targs":[["T"]],"targ_elems":[null,["U"]],
+            "value_args":[],"given":["G"],"sealed":true,"written_head":"std",
+            "cpp_type":"int|","from_def":2,"byte":9,"until":30,"after":12}"#;
+        let plain = r#"{"name":"y","path":[],"call_result":null,"tuple":[],
+            "declared":false,"annotated":null,"field":true,"assigned":false,"elem":null,
+            "keyed":false,"key":null,"targs":[],"targ_elems":[],"value_args":[],
+            "given":null,"sealed":false,"written_head":null,"cpp_type":null,
+            "from_def":null,"byte":0,"until":0,"after":0}"#;
+        let codec = || bincode::DefaultOptions::new().with_fixint_encoding();
+        for (text, boxed) in [(rare, true), (plain, false)] {
+            let l: Local = serde_json::from_str(text).unwrap();
+            assert_eq!(l.rare.is_some(), boxed);
+            let wire: LocalWire = serde_json::from_str(text).unwrap();
+            let want: serde_json::Value = serde_json::from_str(text).unwrap();
+            assert_eq!(serde_json::to_string(&l).unwrap(), want.to_string());
+            assert_eq!(codec().serialize(&l).unwrap(), codec().serialize(&wire).unwrap());
+            let back: Local = codec().deserialize(&codec().serialize(&l).unwrap()).unwrap();
             assert_eq!(serde_json::to_string(&back).unwrap(), want.to_string());
         }
     }
