@@ -757,6 +757,14 @@ prints each worker's time and every file over half a second).
 A build's reply gives its peak memory (Linux), and with `verbose=True` the
 resident and peak memory after each phase; a build the system killed for
 memory says so and points here.
+What a build holds is mostly each file's facts and the assembled graph: the
+facts are cut to their contents and keep their seldom-set fields in a box,
+nodes and edges stay typed until they are written, a node's id is kept once,
+and free heap is handed back where much was let go. On a 4-core machine with
+15 GB, elasticsearch (34,938 Java files, 5.1 million edges) builds in 196 s
+at 9.0 GB, vscode in 133 s at 5.5 GB and roslyn in 201 s at 5.3 GB, with four
+resolve workers; with one, vscode peaks at 4.2 GB where it took 10.6
+([benchmark-polyglot.md](benchmark-polyglot.md#where-a-builds-memory-goes)).
 `GRAPHLORE_TRACE_STATS=1` prints the time each step of reading a file took,
 summed over the threads; on kubernetes most of it is the walk of the
 references (`refs::read`), then the definitions and tree-sitter itself.

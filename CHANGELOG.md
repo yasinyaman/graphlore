@@ -85,6 +85,13 @@ All notable changes to this project are documented here. The format is based on
   same (the 47 audit graphs byte for byte).
 
 ### Changed
+- **elasticsearch builds on a 15 GB machine** (native engine), the result
+  of the memory entries below: 34,938 Java files, 5.1 million edges, in
+  196 s at 9.0 GB with four resolve workers, where it ran out before
+  resolution began. vscode and roslyn now build with four workers too, in
+  133 s and 201 s at 5.5 and 5.3 GB (273 s at 11.4 GB and 340 s at 12.7 GB
+  with three). The audit (`benchmarks/polyglot.py`) reads a graph's engine
+  version from the head of the file, which it read whole.
 - **A definition's seldom-set fields are kept apart** (native engine), as
   a use's and a local's are: 32 fields of a definition (its owner,
   receiver, type parameters and bounds, returned parts, type arguments and
@@ -250,8 +257,7 @@ All notable changes to this project are documented here. The format is based on
   application: pandas (Python), webpack (JavaScript), vscode (TypeScript),
   elasticsearch (Java) and roslyn (C#), pinned to a commit. A build and a run
   take hours, so a run without `--set` stays the 45 repositories; `--only`
-  names one of them as well. Every tool answers on pandas, webpack, vscode
-  and roslyn (elasticsearch does not build in 15 GB); the results are
+  names one of them as well. Every tool answers on all five; the results are
   `benchmarks/results-polyglot-set3.json`, what they found
   `docs/benchmark-polyglot.md`, "The third set".
 - **Measuring a build's memory a step at a time** (native engine). The

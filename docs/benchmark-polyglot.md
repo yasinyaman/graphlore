@@ -41,9 +41,9 @@ where it applies.
   so where it read none (Scala, Swift, C, C++). Since 0.10.0 those four are
   read too (cask and http4s, Vapor, CivetWeb, Ulfius, Mongoose and libonion,
   cpp-httplib, Crow and Drogon): routes in all fourteen.
-- Five large codebases (pandas, webpack, vscode, roslyn; elasticsearch does
-  not build in 15 GB) are [a third set](#the-third-set-five-large-codebases):
-  every tool answers on the four, and what they found is fixed or listed.
+- Five large codebases (pandas, webpack, vscode, roslyn and elasticsearch)
+  are [a third set](#the-third-set-five-large-codebases): every tool answers
+  on all five, and what they found is fixed or listed.
 - What is not done is [at the end](#what-is-still-missing).
 
 ## What was run
@@ -390,25 +390,29 @@ of the five most used languages, none a framework: pandas (Python), webpack
 each pinned to a commit. Measured 2026-12-10 on a 4-core machine with
 15 GB of memory, graphlore 0.11.0 and what follows it, graphlore-engine
 0.5.85 built from the same commit: the first run, then again with what it
-found fixed (below). Results of the second:
+found fixed (below); elasticsearch on 2026-12-11, once its build fitted in
+the machine. Results of the second:
 [`benchmarks/results-polyglot-set3.json`](../benchmarks/results-polyglot-set3.json).
 
 | Repository | Nodes | Edges | graph.json | Build | Tools' own time |
 |---|---:|---:|---:|---:|---:|
 | pandas | 52,118 | 266,946 | 105 MB | 29 s | 130 s → 133 s |
 | webpack | 243,890 | 294,133 | 230 MB | 32 s | 393 s → 286 s |
-| vscode | 502,705 | 2,442,009 | 1.23 GB | 233 s with one resolve worker → 251 s with three | 1,288 s → 566 s |
-| roslyn | 386,613 | 2,440,000 | 1.39 GB | 597 s with one → 373 s with three | 1,067 s → 533 s |
-| elasticsearch | — | — | — | out of memory | — |
+| vscode | 502,705 | 2,442,009 | 1.23 GB | 233 s with one resolve worker → 251 s with three → 133 s with four | 1,288 s → 566 s |
+| roslyn | 386,613 | 2,440,000 | 1.39 GB | 597 s with one → 373 s with three → 201 s with four | 1,067 s → 533 s |
+| elasticsearch | 713,479 | 5,102,178 | 3.07 GB | out of memory → 196 s with four | 447 s |
 
-**No tool fails** on the four that build: every one of the 33 answers on
-each, the only empty answers `routes` (none of the four serves HTTP) and one
-sampled `impact`. vscode and roslyn were audited with `--skip-mutating`
+**No tool fails**: every one of the 33 answers on each of the five, the
+only empty answers `routes` (none serves HTTP through a framework graphlore
+reads) and one sampled `impact`. vscode, roslyn and elasticsearch were
+audited with `--skip-mutating`
 (no second build), under a 12 GB address limit in the first run and 14 GB in
 the second, and built in a process of their own first: `--rebuild` builds in
 the audit's process, which keeps the build's memory after it (as the
 allocator does), and the audit that follows ran out (`graphlore_build` runs
-the engine in a child process, and is not affected).
+the engine in a child process, and is not affected). elasticsearch was
+audited under a watch on its resident memory instead (13.3 GB); the audit's
+process peaked at 12.0 GB, its 3 GB graph.json loaded in 2.7 GB.
 
 **What the set found in the engine, fixed before the run** (engine 0.5.85,
 the changelog has both): two locals naming each other
@@ -448,7 +452,7 @@ in an hour (18 operands: 286 s, now 59 ms).
   | peak, after | | 10,554 | 11,911 |
 
   Most of it is what parsing and assembling hold (the facts, and the nodes as
-  JSON values), a deeper change left for its own round. Three cheaper ones
+  JSON values), taken in its own round (the elasticsearch bullet below). Three cheaper ones
   are made: the resolution cache is written from the resolver's results
   instead of a copy of them (967 MB of vscode's peak); the calling thread is
   a resolve worker with the indexes it built, so W workers build W − 1 sets
@@ -461,6 +465,17 @@ in an hour (18 operands: 286 s, now 59 ms).
   0.5.85's reader recursed on its own stack): 50,000 terms in one C#
   expression are read in 1.2 s.
 
+- **elasticsearch did not build**: 12.8 GB held before resolution began.
+  The engine's memory was then taken a step at a time
+  ([below](#where-a-builds-memory-goes)): it builds in 196 s, four resolve
+  workers peaking at 9.0 GB, and vscode and roslyn now build with four
+  workers in 133 s and 201 s, at 5.5 and 5.3 GB (273 s at 11.4 GB and
+  340 s at 12.7 GB with three before). The audit then ran out of memory on
+  its own: it read the whole graph.json with `json.loads` to learn which
+  engine built it (13 GB for 3 GB), and now reads the first 4 KB.
+- **`package_apis` named every first-party package**: elasticsearch's
+  5,488 made a reply asked for one row 318 KB. The list is now cut first
+  when the reply does not fit (`first_party_left_out`); 21 to 29 KB.
 - **Replies over the size limit** (REPLY-TOO-LARGE): `cycles` with
   `max_cycles=5` was 111 KB on vscode and 140 KB on roslyn, `skeleton` of
   roslyn's `ErrorCode` enum 61 KB, `duplication_scan` with `node_budget=0`
@@ -493,14 +508,11 @@ in an hour (18 operands: 286 s, now 59 ms).
 
 **Still open**, reported and not fixed:
 
-- **Building takes the memory**: vscode holds 8.2 GB before resolution
-  starts, the facts and the nodes as JSON values (see above), and
-  elasticsearch (34,938 Java files) 12.8 GB: it still does not build under a
-  14 GB address limit, out of memory while resolution builds its indexes.
-  Where it goes is measured below.
-- **Slow tools** on the two largest, still over the 5 s an agent's call is
-  held to: on vscode `duplication_scan` 175 s, `same_names` 106 s,
-  `bridges` 75 s, `unreferenced` 70 s on a cold cache; most of it is the
+- **Slow tools** on the three largest, still over the 5 s an agent's call
+  is held to: on vscode `duplication_scan` 175 s, `same_names` 106 s,
+  `bridges` 75 s, `unreferenced` 70 s on a cold cache; on elasticsearch
+  `unreferenced` 60 s, `surprises` 38 s, `same_names` 30 s, `cycles` 29 s
+  (`kind="all"`) and `duplication_scan` 123 s in all; most of it is the
   span engine's parse of every file (the engine's spans were measured as a
   replacement and are no faster: [native-engine.md](native-engine.md#graphjson-and-the-graph-algorithms)).
 - **Test files no path names**: roslyn's six `RoslynSdk/Samples/` files,

@@ -194,11 +194,10 @@ REPOS: list[dict[str, Any]] = [
     # framework's sample application: a library, a bundler, an editor, a
     # search server and a compiler, tens of thousands of files each. A build
     # and a run take hours, so a run without `--set` leaves them out and the
-    # 45-repository baseline stays what it is. On a 15 GB machine: vscode and
-    # roslyn build with as many resolve workers as the memory left holds
-    # (three of four, 11.4 and 12.7 GB at the peak) and are audited with
-    # `--skip-mutating` (no second build); elasticsearch's build does not fit
-    # at all (12.8 GB before resolution), and is left for a larger machine
+    # 45-repository baseline stays what it is. On a 15 GB machine the three
+    # largest build with four resolve workers (vscode 5.5 GB at the peak,
+    # roslyn 5.3, elasticsearch 9.0) and are audited with `--skip-mutating`
+    # (no second build), each built in a process of its own first
     # (docs/benchmark-polyglot.md, "The third set").
     {"key": "pandas", "langs": ["python"], "url": "https://github.com/pandas-dev/pandas",
      "sha": "a611fb997c57448d0b1dae099c4b7a61b63b90fa", "apis": True, "set": 3},

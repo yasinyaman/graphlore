@@ -1,5 +1,5 @@
 {
-  "measured": "2026-12-10",
+  "measured": "2026-12-11",
   "engine": "native",
   "versions": {
     "graphlore": "0.11.0",
@@ -1160,6 +1160,242 @@
         "qualnames": 6,
         "in_span": 6
       }
+    },
+    {
+      "key": "elasticsearch",
+      "langs": [
+        "java"
+      ],
+      "url": "https://github.com/elastic/elasticsearch",
+      "sha": "2543e11e2f2c2560ee5e8fcba7aedef44959d0a3",
+      "nodes": 713479,
+      "edges": 5102178,
+      "definitions": {
+        "class": 64039,
+        "method": 445893,
+        "function": 3195
+      },
+      "definitions_by_ext": {
+        ".java": 512474,
+        ".h": 43,
+        ".py": 41,
+        ".mjs": 17,
+        ".cpp": 400,
+        ".js": 2
+      },
+      "span": {
+        ".cpp": {
+          "fetched": 60,
+          "spanned": 60,
+          "skeleton_files": 4,
+          "skeleton_symbols": 124
+        },
+        ".h": {
+          "fetched": 43,
+          "spanned": 43,
+          "skeleton_files": 4,
+          "skeleton_symbols": 38
+        },
+        ".java": {
+          "fetched": 60,
+          "spanned": 60,
+          "skeleton_files": 4,
+          "skeleton_symbols": 4523
+        },
+        ".js": {
+          "fetched": 2,
+          "spanned": 2,
+          "skeleton_files": 2,
+          "skeleton_symbols": 2
+        },
+        ".mjs": {
+          "fetched": 17,
+          "spanned": 17,
+          "skeleton_files": 1,
+          "skeleton_symbols": 17
+        },
+        ".py": {
+          "fetched": 41,
+          "spanned": 41,
+          "skeleton_files": 3,
+          "skeleton_symbols": 41
+        }
+      },
+      "unreferenced": {
+        "examined": 349089,
+        "no_graph_reference": 63464,
+        "mentioned_elsewhere": 50102,
+        "unreferenced_count": 7569,
+        "registered_by_decorator": {
+          "Before": 1531,
+          "After": 1135,
+          "ParametersFactory": 476,
+          "EntitlementTest": 469,
+          "BeforeClass": 390,
+          "Benchmark": 316,
+          "AfterClass": 269,
+          "Setup": 219,
+          "Test": 143,
+          "ClusterScope": 115,
+          "State": 95,
+          "SuppressForbidden": 81,
+          "Fork": 63,
+          "TearDown": 60,
+          "OperationsPerInvocation": 60,
+          "TaskAction": 60,
+          "Input": 51,
+          "Measurement": 26,
+          "Option": 25,
+          "PathSensitive": 18,
+          "Optional": 18,
+          "Threads": 16,
+          "Internal": 13,
+          "TimeoutSuite": 11,
+          "Nested": 9,
+          "OutputFile": 8,
+          "ThreadLeakFilters": 8,
+          "BenchmarkMode": 6,
+          "SuppressFileSystems": 6,
+          "FixForMultiProject": 6,
+          "SuppressLoggerChecks": 6,
+          "Inject": 5,
+          "ConverterKeys": 5,
+          "TestLogging": 5,
+          "TestIssueLogging": 5,
+          "OutputTimeUnit": 4,
+          "OutputDirectory": 4,
+          "InputDirectory": 4,
+          "InputFile": 4,
+          "ExternalEntitlement": 4,
+          "Target": 4,
+          "WithoutEntitlements": 4,
+          "StatelessCheck": 3,
+          "Classpath": 3,
+          "InputFiles": 3,
+          "SuppressCodecs": 3,
+          "CompileClasspath": 2,
+          "CacheableTransform": 2,
+          "JsonIgnore": 2,
+          "UpdateForV10": 2,
+          "Evaluator": 2,
+          "Order": 1,
+          "SupportedAnnotationTypes": 1,
+          "FileStatefulCheck": 1,
+          "CacheableTask": 1,
+          "NamedComponent": 1,
+          "Extensible": 1,
+          "Serial": 1,
+          "Offset": 1,
+          "ArrayField": 1,
+          "Function": 1,
+          "Sharable": 1,
+          "TestGroup": 1,
+          "PluginFactory": 1,
+          "AwaitsFix": 1
+        },
+        "rows_in_test_files": 2
+      },
+      "same_names": 637,
+      "identical_groups": 3029,
+      "test_paths": {
+        ".java": {
+          "marker=0,path=0": 19101,
+          "marker=0,path=1": 15729,
+          "marker=1,path=1": 89
+        },
+        ".py": {
+          "marker=0,path=0": 2,
+          "marker=0,path=1": 1
+        },
+        ".cpp": {
+          "marker=0,path=0": 36
+        },
+        ".js": {
+          "marker=0,path=0": 2
+        }
+      },
+      "imports": {
+        ".java": {
+          "module-level": 367076
+        },
+        ".cpp": {
+          "module-level": 107
+        },
+        ".h": {
+          "module-level": 7
+        }
+      },
+      "package_apis": {
+        ".java": {
+          "files": 34919,
+          "with_import_lines": 33874,
+          "extracted": 33874
+        },
+        ".py": {
+          "files": 3,
+          "with_import_lines": 3,
+          "extracted": 3
+        },
+        ".cpp": {
+          "files": 36,
+          "with_import_lines": 36,
+          "extracted": 36
+        },
+        ".h": {
+          "files": 7,
+          "with_import_lines": 4,
+          "extracted": 4
+        },
+        ".mjs": {
+          "files": 1,
+          "with_import_lines": 0,
+          "extracted": 1
+        },
+        ".js": {
+          "files": 2,
+          "with_import_lines": 0,
+          "extracted": 0
+        }
+      },
+      "routes": {
+        ".java": {
+          "idiom_hits": 0,
+          "rows": 0
+        },
+        ".py": {
+          "idiom_hits": 0,
+          "rows": 0
+        },
+        ".js": {
+          "idiom_hits": 0,
+          "rows": 0
+        }
+      },
+      "route_frameworks": {},
+      "relations": {
+        "calls": 2152286,
+        "references": 896847,
+        "imports": 589605,
+        "method": 444052,
+        "reads": 362759,
+        "uses": 233837,
+        "contains": 130864,
+        "dispatches_to": 89928,
+        "defines": 85490,
+        "inherits": 37519,
+        "writes": 30235,
+        "implements": 18669,
+        "indirect_call": 18228,
+        "case_of": 7519,
+        "couples_with": 3113,
+        "documents": 1225,
+        "imports_from": 2
+      },
+      "locate": {
+        "seeds": 6,
+        "qualnames": 6,
+        "in_span": 6
+      }
     }
   ],
   "extension_tables": {
@@ -1498,6 +1734,36 @@
       "path": "ok",
       "sampling_status": "ok",
       "label_communities": "ok"
+    },
+    "elasticsearch": {
+      "overview": "ok",
+      "god_nodes": "ok",
+      "bridges": "ok",
+      "surprises": "ok",
+      "communities": "ok",
+      "search": "ok",
+      "project": "ok",
+      "neighbors": "ok",
+      "subgraph": "ok",
+      "impact": "empty",
+      "tests_for": "ok",
+      "node_details": "ok",
+      "fetch": "ok",
+      "skeleton": "ok",
+      "validate": "ok",
+      "cycles": "ok",
+      "unreferenced": "ok",
+      "same_names": "ok",
+      "layers": "ok",
+      "duplication_scan": "ok",
+      "package_apis": "ok",
+      "routes": "empty",
+      "locate": "ok",
+      "query": "ok",
+      "explain": "ok",
+      "path": "ok",
+      "sampling_status": "ok",
+      "label_communities": "ok"
     }
   },
   "timings_ms": {
@@ -1624,6 +1890,35 @@
       "explain": 13.5,
       "path": 3028.3,
       "diff": 8.3
+    },
+    "elasticsearch": {
+      "overview": 6747.7,
+      "god_nodes": 12357.8,
+      "bridges": 50631.1,
+      "surprises": 52552.9,
+      "communities": 549.0,
+      "search": 2800.1,
+      "project": 27.2,
+      "neighbors": 7311.5,
+      "subgraph": 415.1,
+      "impact": 20825.5,
+      "tests_for": 12224.8,
+      "node_details": 2234.8,
+      "skeleton": 1547.9,
+      "fetch": 507.4,
+      "validate": 7368.3,
+      "cycles": 28659.8,
+      "unreferenced": 61244.3,
+      "same_names": 29522.0,
+      "layers": 4127.1,
+      "duplication_scan": 122698.5,
+      "package_apis": 8730.2,
+      "routes": 2764.3,
+      "locate": 4855.1,
+      "query": 1449.6,
+      "explain": 3.6,
+      "path": 4842.0,
+      "diff": 5.9
     }
   },
   "findings": [
@@ -2786,6 +3081,402 @@
       "count": 1,
       "samples": [
         73
+      ]
+    },
+    {
+      "id": "SLOW",
+      "severity": "low",
+      "kind": "perf",
+      "tool": "overview",
+      "repo": "elasticsearch",
+      "lang": "",
+      "summary": "took over 5000 ms",
+      "count": 1,
+      "samples": [
+        {
+          "args": {},
+          "ms": 6748
+        }
+      ]
+    },
+    {
+      "id": "SLOW",
+      "severity": "low",
+      "kind": "perf",
+      "tool": "god_nodes",
+      "repo": "elasticsearch",
+      "lang": "",
+      "summary": "took over 5000 ms",
+      "count": 2,
+      "samples": [
+        {
+          "args": {
+            "rank": "pagerank"
+          },
+          "ms": 12358
+        },
+        {
+          "args": {
+            "rank": "betweenness"
+          },
+          "ms": 11938
+        }
+      ]
+    },
+    {
+      "id": "SLOW",
+      "severity": "low",
+      "kind": "perf",
+      "tool": "bridges",
+      "repo": "elasticsearch",
+      "lang": "",
+      "summary": "took over 5000 ms",
+      "count": 3,
+      "samples": [
+        {
+          "args": {
+            "level": "file"
+          },
+          "ms": 10733
+        },
+        {
+          "args": {
+            "level": "directory"
+          },
+          "ms": 11665
+        },
+        {
+          "args": {
+            "level": "node"
+          },
+          "ms": 50631
+        }
+      ]
+    },
+    {
+      "id": "SLOW",
+      "severity": "low",
+      "kind": "perf",
+      "tool": "surprises",
+      "repo": "elasticsearch",
+      "lang": "",
+      "summary": "took over 5000 ms",
+      "count": 4,
+      "samples": [
+        {
+          "args": {},
+          "ms": 38318
+        },
+        {
+          "args": {
+            "limit": 1
+          },
+          "ms": 31408
+        },
+        {
+          "args": {
+            "limit": 0
+          },
+          "ms": 52553
+        },
+        {
+          "args": {
+            "limit": -1
+          },
+          "ms": 37512
+        }
+      ]
+    },
+    {
+      "id": "SLOW",
+      "severity": "low",
+      "kind": "perf",
+      "tool": "neighbors",
+      "repo": "elasticsearch",
+      "lang": "",
+      "summary": "took over 5000 ms",
+      "count": 2,
+      "samples": [
+        {
+          "args": {
+            "node": "libs_simdvec_native_src_vec_headers_vec_common_apply_indexed"
+          },
+          "ms": 7311
+        },
+        {
+          "args": {
+            "node": "server_src_main_java_org_elasticsearch_common_settings_settings_settings"
+          },
+          "ms": 6351
+        }
+      ]
+    },
+    {
+      "id": "SLOW",
+      "severity": "low",
+      "kind": "perf",
+      "tool": "impact",
+      "repo": "elasticsearch",
+      "lang": "",
+      "summary": "took over 5000 ms",
+      "count": 2,
+      "samples": [
+        {
+          "args": {
+            "node": "libs_simdvec_native_src_vec_headers_vec_common_apply_indexed",
+            "direction": "dependents",
+            "hops": 1,
+            "budget_tokens": 1000000000
+          },
+          "ms": 20273
+        },
+        {
+          "args": {
+            "node": "server_src_main_java_org_elasticsearch_common_settings_settings_settings",
+            "hops": 3,
+            "budget_tokens": 40
+          },
+          "ms": 20826
+        }
+      ]
+    },
+    {
+      "id": "SLOW",
+      "severity": "low",
+      "kind": "perf",
+      "tool": "tests_for",
+      "repo": "elasticsearch",
+      "lang": "",
+      "summary": "took over 5000 ms",
+      "count": 1,
+      "samples": [
+        {
+          "args": {
+            "node": "libs_simdvec_native_src_vec_headers_vec_common_apply_indexed",
+            "limit": 200
+          },
+          "ms": 12225
+        }
+      ]
+    },
+    {
+      "id": "SLOW",
+      "severity": "low",
+      "kind": "perf",
+      "tool": "validate",
+      "repo": "elasticsearch",
+      "lang": "",
+      "summary": "took over 5000 ms",
+      "count": 4,
+      "samples": [
+        {
+          "args": {},
+          "ms": 7368
+        },
+        {
+          "args": {
+            "scope": "all",
+            "limit": 1
+          },
+          "ms": 7047
+        },
+        {
+          "args": {
+            "limit": 0
+          },
+          "ms": 6759
+        },
+        {
+          "args": {
+            "limit": -1
+          },
+          "ms": 6018
+        }
+      ]
+    },
+    {
+      "id": "SLOW",
+      "severity": "low",
+      "kind": "perf",
+      "tool": "cycles",
+      "repo": "elasticsearch",
+      "lang": "",
+      "summary": "took over 5000 ms",
+      "count": 5,
+      "samples": [
+        {
+          "args": {
+            "kind": "all",
+            "max_cycles": 5
+          },
+          "ms": 28660
+        },
+        {
+          "args": {
+            "kind": "imports",
+            "max_cycles": 5
+          },
+          "ms": 5330
+        },
+        {
+          "args": {
+            "kind": "other",
+            "max_cycles": 5
+          },
+          "ms": 11952
+        },
+        {
+          "args": {
+            "max_cycles": 1
+          },
+          "ms": 27454
+        }
+      ]
+    },
+    {
+      "id": "SLOW",
+      "severity": "low",
+      "kind": "perf",
+      "tool": "unreferenced",
+      "repo": "elasticsearch",
+      "lang": "",
+      "summary": "took over 5000 ms",
+      "count": 5,
+      "samples": [
+        {
+          "args": {},
+          "ms": 60347
+        },
+        {
+          "args": {
+            "include_mentioned": true,
+            "limit": 1
+          },
+          "ms": 45001
+        },
+        {
+          "args": {
+            "count_test_references": false,
+            "scope": "-tests"
+          },
+          "ms": 61244
+        },
+        {
+          "args": {
+            "limit": 0
+          },
+          "ms": 48022
+        }
+      ]
+    },
+    {
+      "id": "SLOW",
+      "severity": "low",
+      "kind": "perf",
+      "tool": "same_names",
+      "repo": "elasticsearch",
+      "lang": "",
+      "summary": "took over 5000 ms",
+      "count": 4,
+      "samples": [
+        {
+          "args": {},
+          "ms": 15932
+        },
+        {
+          "args": {
+            "across_languages": true,
+            "scope": "+tests",
+            "limit": 1
+          },
+          "ms": 29522
+        },
+        {
+          "args": {
+            "limit": 0
+          },
+          "ms": 20637
+        },
+        {
+          "args": {
+            "limit": -1
+          },
+          "ms": 20372
+        }
+      ]
+    },
+    {
+      "id": "SLOW",
+      "severity": "low",
+      "kind": "perf",
+      "tool": "duplication_scan",
+      "repo": "elasticsearch",
+      "lang": "",
+      "summary": "took over 5000 ms",
+      "count": 2,
+      "samples": [
+        {
+          "args": {
+            "node_budget": 8,
+            "max_pairs": 5
+          },
+          "ms": 122698
+        },
+        {
+          "args": {
+            "node_budget": 0
+          },
+          "ms": 36041
+        }
+      ]
+    },
+    {
+      "id": "SLOW",
+      "severity": "low",
+      "kind": "perf",
+      "tool": "package_apis",
+      "repo": "elasticsearch",
+      "lang": "",
+      "summary": "took over 5000 ms",
+      "count": 6,
+      "samples": [
+        {
+          "args": {
+            "limit": 1000000
+          },
+          "ms": 8730
+        },
+        {
+          "args": {
+            "package": "org.hamcrest.Matchers"
+          },
+          "ms": 7436
+        },
+        {
+          "args": {
+            "limit": 1
+          },
+          "ms": 7705
+        },
+        {
+          "args": {
+            "limit": 0
+          },
+          "ms": 8044
+        }
+      ]
+    },
+    {
+      "id": "GRAPH-ORPHAN-NODES",
+      "severity": "info",
+      "kind": "upstream",
+      "tool": "validate",
+      "repo": "elasticsearch",
+      "lang": "",
+      "summary": "the graph the extractor built has orphan_nodes",
+      "count": 1,
+      "samples": [
+        829
       ]
     }
   ]
