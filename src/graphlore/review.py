@@ -96,10 +96,9 @@ class _Definitions:
         self._shared: dict[str, Any] = {}
         self.parent: dict[str, str] = {}
         self.members: dict[str, list[str]] = {}
-        self.incoming: dict[str, list[tuple[str, dict]]] = {}
         has_methods: set[str] = set()
         contained: set[str] = set()
-        for e, (s, t, rel) in zip(edges, _edge_table(edges), strict=True):
+        for s, t, rel in _edge_table(edges):
             if rel == "method":
                 has_methods.add(s)
                 self.parent.setdefault(t, s)
@@ -107,15 +106,21 @@ class _Definitions:
             elif rel == "contains":
                 contained.add(t)
                 self.parent.setdefault(t, s)
-            elif s != t and rel not in _NON_DEPENDENCY_RELATIONS:
-                self.incoming.setdefault(t, []).append((s, e))
         self._classes: dict[str, list[str]] | None = None
         self._member_names: dict[str, frozenset[str]] = {}
         # _hook_base's answers, per (method name, bases, depth), for this graph
         self.hooks: dict[tuple[str, tuple[str, ...], int], str | None] = {}
         self.kind: dict[str, str] = {}
+        code_file: dict[str, bool] = {}  # what a file's extension says, once per file
         for nid, n in self.byid.items():
-            k = self._kind(n, nid in has_methods, nid in contained)
+            f = _node_file(n)
+            code = code_file.get(f)
+            if code is None:
+                dot = f.rfind(".")
+                code = code_file[f] = bool(f) and dot >= 0 and f[dot:].lower() in _CODE_EXTS
+            if not code:
+                continue
+            k = self._kind(n, f, nid in has_methods, nid in contained)
             if k:
                 self.kind[nid] = k
         # C/C++ prototypes whose definition is a node too: one function, judged
@@ -125,15 +130,32 @@ class _Definitions:
             nid for nid in self.kind if _has_definition(self.byid[nid], defined)
         }
 
+    @property
+    def incoming(self) -> dict[str, list[tuple[str, dict]]]:
+        """node -> [(the node that depends on it, the edge)], in edge order:
+        every edge but containment, a self-loop and what is no dependency.
+        Built on first use: only the unreferenced-code analysis reads it."""
+        got: dict[str, list[tuple[str, dict]]] | None = self._shared.get("incoming")
+        if got is None:
+            got = self._shared["incoming"] = {}
+            skip = _NON_DEPENDENCY_RELATIONS | {"method", "contains"}
+            for e, (s, t, rel) in zip(self._edges, _edge_table(self._edges), strict=True):
+                if s != t and rel not in skip:
+                    rows = got.get(t)
+                    if rows is None:
+                        got[t] = [(s, e)]
+                    else:
+                        rows.append((s, e))
+        return got
+
     @staticmethod
-    def _kind(n: dict, has_methods: bool, contained: bool) -> str:
-        f = _node_file(n)
-        dot = f.rfind(".")
-        if not f or dot < 0 or f[dot:].lower() not in _CODE_EXTS or _is_file_hub_node(n):
+    def _kind(n: dict, file: str, has_methods: bool, contained: bool) -> str:
+        """What the definition ``n`` of the code file ``file`` is, "" for none."""
+        label = _node_label(n)
+        if _is_file_hub_node(n, file, label):
             return ""
         if str(n.get("file_type") or "code").lower() != "code":
             return ""
-        label = _node_label(n)
         # the native engine says what a node is: a variable, a field or a
         # constant is no class, however it hangs off its file
         if str(n.get("kind", "")).lower() in ("variable", "property", "constant", "heading"):

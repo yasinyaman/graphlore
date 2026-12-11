@@ -200,10 +200,15 @@ def _declared_definitions(nodes: list[dict]) -> set[tuple[str, str]]:
     """(language family, qualname) of every code node that is no declaration:
     a declaration of one of these has its definition in the graph."""
     out: set[tuple[str, str]] = set()
+    family: dict[str, str] = {}  # once per file
     for n in nodes:
         qual = n.get("qualname")
-        if qual and not _is_declaration(n):
-            out.add((_lang_family(_node_file(n)) or "", str(qual)))
+        if qual and n.get("declaration") is not True:  # _is_declaration
+            f = _node_file(n)
+            fam = family.get(f)
+            if fam is None:
+                fam = family[f] = _lang_family(f) or ""
+            out.add((fam, str(qual)))
     return out
 
 
@@ -672,16 +677,19 @@ def _dir_distance(a: str, b: str) -> tuple[int, bool]:
     return (len(da) - common) + (len(db) - common), da[:1] != db[:1]
 
 
-def _is_file_hub_node(n: dict) -> bool:
+def _is_file_hub_node(n: dict, file: str | None = None, label: str | None = None) -> bool:
     """A node standing for a whole file.
 
     Its label is the file's basename, or a trailing part of its path: graphify
     >= 0.9 labels package entry files ``pkg/__init__.py`` so they can be told apart.
+    ``file`` and ``label`` are its `_node_file` and `_node_label`, for a caller
+    that has read them.
     """
-    f = _node_file(n)
+    f = _node_file(n) if file is None else file
     if not f:
         return False
-    label = _node_label(n)
+    if label is None:
+        label = _node_label(n)
     return label == f.rsplit("/", 1)[-1] or f == label or f.endswith("/" + label)
 
 
