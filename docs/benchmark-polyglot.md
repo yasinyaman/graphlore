@@ -553,6 +553,16 @@ group.
 | unreferenced | 52.7 / 28.1 | 23.8 / 9.2 | 53.3 / 25.8 | 20.2 / 7.0 |
 | duplication_scan | 111.6 / 20.6 | 44.9 / 12.8 | 101.4 / 26.2 | 50.4 / 17.6 |
 
+elasticsearch (34,938 Java files, 713,479 nodes, 5.1 million edges; built
+again in 188 s at 9.1 GB, the tools' process at 10.4 GB) after the three
+steps, first / second: overview 7.3 / 3.0, validate 6.5 / 6.2, neighbors
+5.9 / 0.3, impact 30.9 / 3.0, tests_for 2.4 / 1.1, god_nodes 13.8 / 3.5,
+cycles 9.0 / 9.7, bridges (file) 5.9 / 5.9, bridges (node) 14.9 / 14.1,
+surprises 39.5 / 1.4, same_names 17.8 / 1.8, unreferenced 46.2 / 10.7,
+duplication_scan 56.0 / 24.2, locate 3.4 / 3.3. Its `cycles` is not cached
+across calls, by design: when each of its 367,033 import edges runs is
+asked of the source on every call.
+
 A call's first time depends on what the calls before it built (`god_nodes`
 after `tests_for` builds a scope view the earlier ones did not). The six
 small repositories (httpx, express, gin-examples, retrofit, guzzle, zod)
