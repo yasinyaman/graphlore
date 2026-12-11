@@ -1,0 +1,29 @@
+{
+ "_comment": "Pinned for a rerun. set: corpus = also in graphlore's own audits (benchmarks/polyglot.py), so graphlore's engine was tuned on it; held-out = in none of graphlore's benchmarks or tests when the comparison was made (2026-12-11); xlang = the cross-language checks. truth: the SCIP indexer that gives the ground truth, with its setup notes.",
+ "tools": {
+  "graphlore": "graphlore 0.11.0 + graphlore-engine 0.5.83",
+  "graphifyy": "0.9.129",
+  "code-review-graph": "2.4.0",
+  "repowise": "0.64.1",
+  "gitnexus": "1.6.12",
+  "@colbymchenry/codegraph": "1.6.7",
+  "codebase-memory-mcp": "0.13.0"
+ },
+ "repos": [
+  {"key": "httpx", "url": "https://github.com/encode/httpx", "sha": "b5addb64f0161ff6bfe94c124ef76f6a1fba5254", "lang": "python", "set": "corpus", "truth": "scip-python"},
+  {"key": "got", "url": "https://github.com/sindresorhus/got", "sha": "6b5aafc1cd538998728be6f45c65b0f80bae01b2", "lang": "typescript", "set": "corpus", "truth": "scip-typescript (npm install first)"},
+  {"key": "cobra", "url": "https://github.com/spf13/cobra", "sha": "adbc8813901bba65827259daa8e22ff94ec1f30e", "lang": "go", "set": "corpus", "truth": "scip-go"},
+  {"key": "ripgrep", "url": "https://github.com/BurntSushi/ripgrep", "sha": "48242a714bcd711e9f7dc0450d339e3aaf4a9c0a", "lang": "rust", "set": "corpus", "truth": "rust-analyzer scip"},
+  {"key": "gson", "url": "https://github.com/google/gson", "sha": "e5f02ab6c24567d3ca5200afc4076337746b3349", "lang": "java", "set": "corpus", "truth": "scip-java 0.12.3, module gson only (-pl gson -am), failOnWarning off in the truth copy"},
+  {"key": "marshmallow", "url": "https://github.com/marshmallow-code/marshmallow", "sha": "567dfde1763c0bf84434f0fc180e6eed4f2c6801", "lang": "python", "set": "held-out", "truth": "scip-python with pyrightconfig.json {\"extraPaths\": [\"src\"]} in the truth copy"},
+  {"key": "tomlkit", "url": "https://github.com/python-poetry/tomlkit", "sha": "cb9cb4c4a434463891592479e1c01cabe5d68e06", "lang": "python", "set": "held-out", "truth": "scip-python"},
+  {"key": "ky", "url": "https://github.com/sindresorhus/ky", "sha": "1feef4d0774c3704a5bf1e36f3c9f4e10367b72a", "lang": "typescript", "set": "held-out", "truth": "scip-typescript (npm install first)"},
+  {"key": "zustand", "url": "https://github.com/pmndrs/zustand", "sha": "e76346b36c1e29e4de747996748fda3b22cda6d9", "lang": "typescript", "set": "held-out", "truth": "scip-typescript (npm install first)"},
+  {"key": "viper", "url": "https://github.com/spf13/viper", "sha": "528f7416c4b56a4948673984b190bf8713f0c3c4", "lang": "go", "set": "held-out", "truth": "scip-go"},
+  {"key": "urfave-cli", "url": "https://github.com/urfave/cli", "sha": "a3c16c475bcdba400396a90d11a529abf500f56f", "lang": "go", "set": "held-out", "truth": "scip-go"},
+  {"key": "fd", "url": "https://github.com/sharkdp/fd", "sha": "5c8c8050820e7d52294023dacbf1b93b8be119ca", "lang": "rust", "set": "held-out", "truth": "rust-analyzer scip"},
+  {"key": "fastapi-template", "url": "https://github.com/fastapi/full-stack-fastapi-template", "sha": "aabb90126964a164e02aff39e7c385bb0598236d", "lang": "python+tsx", "set": "xlang-corpus", "truth": ""},
+  {"key": "nextjs-fastapi-template", "url": "https://github.com/vintasoftware/nextjs-fastapi-template", "sha": "62b67456e8f01760970455282282ecaa393fbd38", "lang": "python+tsx", "set": "xlang-held-out", "truth": ""},
+  {"key": "flask-vue-crud", "url": "https://github.com/testdrivenio/flask-vue-crud", "sha": "be91da59a10d07384537c2f76f4505eb344d1682", "lang": "python+vue", "set": "xlang-held-out", "truth": ""}
+ ]
+}

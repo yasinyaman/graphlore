@@ -1,0 +1,2291 @@
+{
+ "marshmallow": {
+  "is_aware": {
+   "graphlore": {
+    "chars": 150,
+    "tokens_est": 37,
+    "caller_files": 1,
+    "named": 0,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 565,
+    "tokens_est": 141,
+    "caller_files": 1,
+    "named": 0,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 974,
+    "tokens_est": 243,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 257,
+    "tokens_est": 64,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 3902,
+    "tokens_est": 975,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 527,
+    "tokens_est": 131,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 2406,
+    "tokens_est": 601,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   }
+  },
+  "store_error": {
+   "graphlore": {
+    "chars": 355,
+    "tokens_est": 88,
+    "caller_files": 2,
+    "named": 0,
+    "callers": 5,
+    "callers_named": 4,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 406,
+    "tokens_est": 101,
+    "caller_files": 2,
+    "named": 0,
+    "callers": 5,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 3873,
+    "tokens_est": 968,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 5,
+    "callers_named": 4,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 373,
+    "tokens_est": 93,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 5,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 9773,
+    "tokens_est": 2443,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 5,
+    "callers_named": 4,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 767,
+    "tokens_est": 191,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 5,
+    "callers_named": 4,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 2807,
+    "tokens_est": 701,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 5,
+    "callers_named": 4,
+    "rc": 0
+   }
+  },
+  "load": {
+   "graphlore": {
+    "chars": 8830,
+    "tokens_est": 2207,
+    "caller_files": 11,
+    "named": 2,
+    "callers": 131,
+    "callers_named": 97,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 648,
+    "tokens_est": 162,
+    "caller_files": 11,
+    "named": 0,
+    "callers": 131,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 9390,
+    "tokens_est": 2347,
+    "caller_files": 11,
+    "named": 9,
+    "callers": 131,
+    "callers_named": 13,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 1692,
+    "tokens_est": 423,
+    "caller_files": 11,
+    "named": 4,
+    "callers": 131,
+    "callers_named": 11,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 1690,
+    "tokens_est": 422,
+    "caller_files": 11,
+    "named": 0,
+    "callers": 131,
+    "callers_named": 1,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 294,
+    "tokens_est": 73,
+    "caller_files": 11,
+    "named": 1,
+    "callers": 131,
+    "callers_named": 1,
+    "rc": 3
+   },
+   "repowise": {
+    "chars": 9624,
+    "tokens_est": 2406,
+    "caller_files": 11,
+    "named": 7,
+    "callers": 131,
+    "callers_named": 2,
+    "rc": 0
+   }
+  },
+  "set_value": {
+   "graphlore": {
+    "chars": 154,
+    "tokens_est": 38,
+    "caller_files": 2,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 303,
+    "tokens_est": 75,
+    "caller_files": 2,
+    "named": 0,
+    "callers": 3,
+    "callers_named": 0,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 840,
+    "tokens_est": 210,
+    "caller_files": 2,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 1,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 345,
+    "tokens_est": 86,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 3,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 2768,
+    "tokens_est": 692,
+    "caller_files": 2,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 1,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 729,
+    "tokens_est": 182,
+    "caller_files": 2,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 1,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 5614,
+    "tokens_est": 1403,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 3,
+    "callers_named": 2,
+    "rc": 0
+   }
+  },
+  "from_dict": {
+   "graphlore": {
+    "chars": 412,
+    "tokens_est": 103,
+    "caller_files": 2,
+    "named": 0,
+    "callers": 5,
+    "callers_named": 5,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 299,
+    "tokens_est": 74,
+    "caller_files": 2,
+    "named": 0,
+    "callers": 5,
+    "callers_named": 1,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 1828,
+    "tokens_est": 457,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 5,
+    "callers_named": 5,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 428,
+    "tokens_est": 107,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 5,
+    "callers_named": 5,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 7363,
+    "tokens_est": 1840,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 5,
+    "callers_named": 4,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 775,
+    "tokens_est": 193,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 5,
+    "callers_named": 4,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 9624,
+    "tokens_est": 2406,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 5,
+    "callers_named": 4,
+    "rc": 0
+   }
+  }
+ },
+ "ky": {
+  "isObject": {
+   "graphlore": {
+    "chars": 358,
+    "tokens_est": 89,
+    "caller_files": 3,
+    "named": 3,
+    "callers": 10,
+    "callers_named": 9,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 787,
+    "tokens_est": 196,
+    "caller_files": 3,
+    "named": 0,
+    "callers": 10,
+    "callers_named": 6,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 3321,
+    "tokens_est": 830,
+    "caller_files": 3,
+    "named": 3,
+    "callers": 10,
+    "callers_named": 9,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 682,
+    "tokens_est": 170,
+    "caller_files": 3,
+    "named": 3,
+    "callers": 10,
+    "callers_named": 9,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 11882,
+    "tokens_est": 2970,
+    "caller_files": 3,
+    "named": 3,
+    "callers": 10,
+    "callers_named": 9,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 914,
+    "tokens_est": 228,
+    "caller_files": 3,
+    "named": 3,
+    "callers": 10,
+    "callers_named": 9,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 7218,
+    "tokens_est": 1804,
+    "caller_files": 3,
+    "named": 3,
+    "callers": 10,
+    "callers_named": 9,
+    "rc": 0
+   }
+  },
+  "mergeHeaderContainers": {
+   "graphlore": {
+    "chars": 227,
+    "tokens_est": 56,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 415,
+    "tokens_est": 103,
+    "caller_files": 1,
+    "named": 0,
+    "callers": 3,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 1024,
+    "tokens_est": 256,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 283,
+    "tokens_est": 70,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 2689,
+    "tokens_est": 672,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 536,
+    "tokens_est": 134,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 3208,
+    "tokens_est": 802,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   }
+  },
+  "normalizeRetryMethod": {
+   "graphlore": {
+    "chars": 310,
+    "tokens_est": 77,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 425,
+    "tokens_est": 106,
+    "caller_files": 1,
+    "named": 0,
+    "callers": 3,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 1267,
+    "tokens_est": 316,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 353,
+    "tokens_est": 88,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 3714,
+    "tokens_est": 928,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 1,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 553,
+    "tokens_est": 138,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 3609,
+    "tokens_est": 902,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   }
+  },
+  "isRequest": {
+   "graphlore": {
+    "chars": 258,
+    "tokens_est": 64,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 5,
+    "callers_named": 5,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 642,
+    "tokens_est": 160,
+    "caller_files": 2,
+    "named": 0,
+    "callers": 5,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 1145,
+    "tokens_est": 286,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 5,
+    "callers_named": 5,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 451,
+    "tokens_est": 112,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 5,
+    "callers_named": 5,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 4779,
+    "tokens_est": 1194,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 5,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 653,
+    "tokens_est": 163,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 5,
+    "callers_named": 5,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 3609,
+    "tokens_est": 902,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 5,
+    "callers_named": 5,
+    "rc": 0
+   }
+  },
+  "cloneSearchParameters": {
+   "graphlore": {
+    "chars": 196,
+    "tokens_est": 49,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 415,
+    "tokens_est": 103,
+    "caller_files": 1,
+    "named": 0,
+    "callers": 3,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 1016,
+    "tokens_est": 254,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 283,
+    "tokens_est": 70,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 2689,
+    "tokens_est": 672,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 534,
+    "tokens_est": 133,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 2807,
+    "tokens_est": 701,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   }
+  }
+ },
+ "viper": {
+  "copyAndInsensitiviseMap": {
+   "graphlore": {
+    "chars": 225,
+    "tokens_est": 56,
+    "caller_files": 1,
+    "named": 0,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 296,
+    "tokens_est": 74,
+    "caller_files": 1,
+    "named": 0,
+    "callers": 2,
+    "callers_named": 1,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 1112,
+    "tokens_est": 278,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 276,
+    "tokens_est": 69,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 5721,
+    "tokens_est": 1430,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 369,
+    "tokens_est": 92,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 2807,
+    "tokens_est": 701,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   }
+  },
+  "unmarshalReader": {
+   "graphlore": {
+    "chars": 987,
+    "tokens_est": 246,
+    "caller_files": 2,
+    "named": 0,
+    "callers": 14,
+    "callers_named": 14,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 472,
+    "tokens_est": 118,
+    "caller_files": 2,
+    "named": 0,
+    "callers": 14,
+    "callers_named": 6,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 3262,
+    "tokens_est": 815,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 14,
+    "callers_named": 8,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 788,
+    "tokens_est": 197,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 14,
+    "callers_named": 14,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 18588,
+    "tokens_est": 4647,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 14,
+    "callers_named": 14,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 1042,
+    "tokens_est": 260,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 14,
+    "callers_named": 8,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 5614,
+    "tokens_est": 1403,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 14,
+    "callers_named": 14,
+    "rc": 0
+   }
+  },
+  "newStringValue": {
+   "graphlore": {
+    "chars": 181,
+    "tokens_est": 45,
+    "caller_files": 1,
+    "named": 0,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 186,
+    "tokens_est": 46,
+    "caller_files": 1,
+    "named": 0,
+    "callers": 3,
+    "callers_named": 0,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 778,
+    "tokens_est": 194,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 241,
+    "tokens_est": 60,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 3708,
+    "tokens_est": 927,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 499,
+    "tokens_est": 124,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 2406,
+    "tokens_est": 601,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   }
+  },
+  "parseSizeInBytes": {
+   "graphlore": {
+    "chars": 201,
+    "tokens_est": 50,
+    "caller_files": 2,
+    "named": 0,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 289,
+    "tokens_est": 72,
+    "caller_files": 2,
+    "named": 0,
+    "callers": 2,
+    "callers_named": 1,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 880,
+    "tokens_est": 220,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 175,
+    "tokens_est": 43,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 2673,
+    "tokens_est": 668,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 396,
+    "tokens_est": 99,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 2807,
+    "tokens_est": 701,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   }
+  },
+  "isPathShadowedInFlatMap": {
+   "graphlore": {
+    "chars": 271,
+    "tokens_est": 67,
+    "caller_files": 1,
+    "named": 0,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 286,
+    "tokens_est": 71,
+    "caller_files": 1,
+    "named": 0,
+    "callers": 2,
+    "callers_named": 1,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 1202,
+    "tokens_est": 300,
+    "caller_files": 1,
+    "named": 0,
+    "callers": 2,
+    "callers_named": 1,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 222,
+    "tokens_est": 55,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 6820,
+    "tokens_est": 1705,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 417,
+    "tokens_est": 104,
+    "caller_files": 1,
+    "named": 0,
+    "callers": 2,
+    "callers_named": 1,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 4010,
+    "tokens_est": 1002,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   }
+  }
+ },
+ "fd": {
+  "exit": {
+   "graphlore": {
+    "chars": 132,
+    "tokens_est": 33,
+    "caller_files": 2,
+    "named": 0,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 370,
+    "tokens_est": 92,
+    "caller_files": 2,
+    "named": 0,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 790,
+    "tokens_est": 197,
+    "caller_files": 2,
+    "named": 0,
+    "callers": 2,
+    "callers_named": 0,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 152,
+    "tokens_est": 38,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 3450,
+    "tokens_est": 862,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 222,
+    "tokens_est": 55,
+    "caller_files": 2,
+    "named": 0,
+    "callers": 2,
+    "callers_named": 0,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 2406,
+    "tokens_est": 601,
+    "caller_files": 2,
+    "named": 0,
+    "callers": 2,
+    "callers_named": 0,
+    "rc": 0
+   }
+  },
+  "write_sanitized": {
+   "graphlore": {
+    "chars": 171,
+    "tokens_est": 42,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 400,
+    "tokens_est": 100,
+    "caller_files": 1,
+    "named": 0,
+    "callers": 3,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 1003,
+    "tokens_est": 250,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 211,
+    "tokens_est": 52,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 2562,
+    "tokens_est": 640,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 523,
+    "tokens_est": 130,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 2406,
+    "tokens_est": 601,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   }
+  },
+  "assert_success_and_get_normalized_output": {
+   "graphlore": {
+    "chars": 314,
+    "tokens_est": 78,
+    "caller_files": 1,
+    "named": 0,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 212,
+    "tokens_est": 53,
+    "caller_files": 1,
+    "named": 0,
+    "callers": 3,
+    "callers_named": 0,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 2313,
+    "tokens_est": 578,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 350,
+    "tokens_est": 87,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 3897,
+    "tokens_est": 974,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 540,
+    "tokens_est": 135,
+    "caller_files": 1,
+    "named": 0,
+    "callers": 3,
+    "callers_named": 1,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 2807,
+    "tokens_est": 701,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   }
+  },
+  "dirname": {
+   "graphlore": {
+    "chars": 268,
+    "tokens_est": 67,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 8,
+    "callers_named": 4,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 498,
+    "tokens_est": 124,
+    "caller_files": 1,
+    "named": 0,
+    "callers": 8,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 1164,
+    "tokens_est": 291,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 8,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 319,
+    "tokens_est": 79,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 8,
+    "callers_named": 4,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 2569,
+    "tokens_est": 642,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 8,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 474,
+    "tokens_est": 118,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 8,
+    "callers_named": 4,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 2807,
+    "tokens_est": 701,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 8,
+    "callers_named": 4,
+    "rc": 0
+   }
+  },
+  "absolute_path": {
+   "graphlore": {
+    "chars": 257,
+    "tokens_est": 64,
+    "caller_files": 2,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 1,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 641,
+    "tokens_est": 160,
+    "caller_files": 2,
+    "named": 0,
+    "callers": 3,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 568,
+    "tokens_est": 142,
+    "caller_files": 2,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 0,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 449,
+    "tokens_est": 112,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 2547,
+    "tokens_est": 636,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 753,
+    "tokens_est": 188,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 3208,
+    "tokens_est": 802,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   }
+  }
+ },
+ "tomlkit": {
+  "document": {
+   "graphlore": {
+    "chars": 1007,
+    "tokens_est": 251,
+    "caller_files": 5,
+    "named": 2,
+    "callers": 19,
+    "callers_named": 19,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 175,
+    "tokens_est": 43,
+    "caller_files": 5,
+    "named": 0,
+    "callers": 19,
+    "callers_named": 0,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 1378,
+    "tokens_est": 344,
+    "caller_files": 5,
+    "named": 2,
+    "callers": 19,
+    "callers_named": 6,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 1517,
+    "tokens_est": 379,
+    "caller_files": 5,
+    "named": 5,
+    "callers": 19,
+    "callers_named": 19,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 19200,
+    "tokens_est": 4800,
+    "caller_files": 5,
+    "named": 5,
+    "callers": 19,
+    "callers_named": 18,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 1233,
+    "tokens_est": 308,
+    "caller_files": 5,
+    "named": 3,
+    "callers": 19,
+    "callers_named": 9,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 7218,
+    "tokens_est": 1804,
+    "caller_files": 5,
+    "named": 5,
+    "callers": 19,
+    "callers_named": 18,
+    "rc": 0
+   }
+  },
+  "merge_dicts": {
+   "graphlore": {
+    "chars": 131,
+    "tokens_est": 32,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 292,
+    "tokens_est": 73,
+    "caller_files": 1,
+    "named": 0,
+    "callers": 2,
+    "callers_named": 1,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 789,
+    "tokens_est": 197,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 258,
+    "tokens_est": 64,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 2646,
+    "tokens_est": 661,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 541,
+    "tokens_est": 135,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 3208,
+    "tokens_est": 802,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   }
+  },
+  "from_raw": {
+   "graphlore": {
+    "chars": 478,
+    "tokens_est": 119,
+    "caller_files": 2,
+    "named": 0,
+    "callers": 3,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 501,
+    "tokens_est": 125,
+    "caller_files": 2,
+    "named": 0,
+    "callers": 3,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 7664,
+    "tokens_est": 1916,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 3,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 222,
+    "tokens_est": 55,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 3,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 3680,
+    "tokens_est": 920,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 3,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 945,
+    "tokens_est": 236,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 3,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 3208,
+    "tokens_est": 802,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 3,
+    "callers_named": 2,
+    "rc": 0
+   }
+  },
+  "load": {
+   "graphlore": {
+    "chars": 393,
+    "tokens_est": 98,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 8,
+    "callers_named": 8,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 171,
+    "tokens_est": 42,
+    "caller_files": 2,
+    "named": 0,
+    "callers": 8,
+    "callers_named": 0,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 1364,
+    "tokens_est": 341,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 8,
+    "callers_named": 7,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 594,
+    "tokens_est": 148,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 8,
+    "callers_named": 8,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 5870,
+    "tokens_est": 1467,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 8,
+    "callers_named": 7,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 1081,
+    "tokens_est": 270,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 8,
+    "callers_named": 8,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 4010,
+    "tokens_est": 1002,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 8,
+    "callers_named": 7,
+    "rc": 0
+   }
+  },
+  "dumps": {
+   "graphlore": {
+    "chars": 2613,
+    "tokens_est": 653,
+    "caller_files": 6,
+    "named": 3,
+    "callers": 37,
+    "callers_named": 35,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 271,
+    "tokens_est": 67,
+    "caller_files": 6,
+    "named": 0,
+    "callers": 37,
+    "callers_named": 1,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 6192,
+    "tokens_est": 1548,
+    "caller_files": 6,
+    "named": 4,
+    "callers": 37,
+    "callers_named": 28,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 1659,
+    "tokens_est": 414,
+    "caller_files": 6,
+    "named": 6,
+    "callers": 37,
+    "callers_named": 22,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 50123,
+    "tokens_est": 12530,
+    "caller_files": 6,
+    "named": 6,
+    "callers": 37,
+    "callers_named": 34,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 1859,
+    "tokens_est": 464,
+    "caller_files": 6,
+    "named": 4,
+    "callers": 37,
+    "callers_named": 9,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 12832,
+    "tokens_est": 3208,
+    "caller_files": 6,
+    "named": 6,
+    "callers": 37,
+    "callers_named": 34,
+    "rc": 0
+   }
+  }
+ },
+ "urfave-cli": {
+  "UintSlice": {
+   "graphlore": {
+    "chars": 399,
+    "tokens_est": 99,
+    "caller_files": 3,
+    "named": 0,
+    "callers": 3,
+    "callers_named": 0,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 179,
+    "tokens_est": 44,
+    "caller_files": 3,
+    "named": 0,
+    "callers": 3,
+    "callers_named": 0,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 1279,
+    "tokens_est": 319,
+    "caller_files": 3,
+    "named": 3,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 569,
+    "tokens_est": 142,
+    "caller_files": 3,
+    "named": 3,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 3972,
+    "tokens_est": 993,
+    "caller_files": 3,
+    "named": 3,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 168,
+    "tokens_est": 42,
+    "caller_files": 3,
+    "named": 0,
+    "callers": 3,
+    "callers_named": 0,
+    "rc": 3
+   },
+   "repowise": {
+    "chars": 2406,
+    "tokens_est": 601,
+    "caller_files": 3,
+    "named": 0,
+    "callers": 3,
+    "callers_named": 0,
+    "rc": 0
+   }
+  },
+  "Generic": {
+   "graphlore": {
+    "chars": 632,
+    "tokens_est": 158,
+    "caller_files": 2,
+    "named": 0,
+    "callers": 6,
+    "callers_named": 6,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 179,
+    "tokens_est": 44,
+    "caller_files": 2,
+    "named": 0,
+    "callers": 6,
+    "callers_named": 0,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 3839,
+    "tokens_est": 959,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 6,
+    "callers_named": 6,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 519,
+    "tokens_est": 129,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 6,
+    "callers_named": 6,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 16609,
+    "tokens_est": 4152,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 6,
+    "callers_named": 6,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 900,
+    "tokens_est": 225,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 6,
+    "callers_named": 6,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 4010,
+    "tokens_est": 1002,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 6,
+    "callers_named": 6,
+    "rc": 0
+   }
+  },
+  "ToFishCompletion": {
+   "graphlore": {
+    "chars": 609,
+    "tokens_est": 152,
+    "caller_files": 3,
+    "named": 0,
+    "callers": 9,
+    "callers_named": 9,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 188,
+    "tokens_est": 47,
+    "caller_files": 3,
+    "named": 0,
+    "callers": 9,
+    "callers_named": 0,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 2244,
+    "tokens_est": 561,
+    "caller_files": 3,
+    "named": 2,
+    "callers": 9,
+    "callers_named": 6,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 678,
+    "tokens_est": 169,
+    "caller_files": 3,
+    "named": 3,
+    "callers": 9,
+    "callers_named": 9,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 11263,
+    "tokens_est": 2815,
+    "caller_files": 3,
+    "named": 3,
+    "callers": 9,
+    "callers_named": 9,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 796,
+    "tokens_est": 199,
+    "caller_files": 3,
+    "named": 1,
+    "callers": 9,
+    "callers_named": 5,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 4812,
+    "tokens_est": 1203,
+    "caller_files": 3,
+    "named": 3,
+    "callers": 9,
+    "callers_named": 9,
+    "rc": 0
+   }
+  },
+  "EnvKeys": {
+   "graphlore": {
+    "chars": 398,
+    "tokens_est": 99,
+    "caller_files": 3,
+    "named": 0,
+    "callers": 4,
+    "callers_named": 4,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 400,
+    "tokens_est": 100,
+    "caller_files": 3,
+    "named": 0,
+    "callers": 4,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 2119,
+    "tokens_est": 529,
+    "caller_files": 3,
+    "named": 2,
+    "callers": 4,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 318,
+    "tokens_est": 79,
+    "caller_files": 3,
+    "named": 3,
+    "callers": 4,
+    "callers_named": 4,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 4962,
+    "tokens_est": 1240,
+    "caller_files": 3,
+    "named": 3,
+    "callers": 4,
+    "callers_named": 4,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 458,
+    "tokens_est": 114,
+    "caller_files": 3,
+    "named": 3,
+    "callers": 4,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 3208,
+    "tokens_est": 802,
+    "caller_files": 3,
+    "named": 2,
+    "callers": 4,
+    "callers_named": 4,
+    "rc": 0
+   }
+  },
+  "mapKeyValueSeparator": {
+   "graphlore": {
+    "chars": 272,
+    "tokens_est": 68,
+    "caller_files": 1,
+    "named": 0,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 486,
+    "tokens_est": 121,
+    "caller_files": 1,
+    "named": 0,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 1553,
+    "tokens_est": 388,
+    "caller_files": 1,
+    "named": 0,
+    "callers": 3,
+    "callers_named": 1,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 242,
+    "tokens_est": 60,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 3864,
+    "tokens_est": 966,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 409,
+    "tokens_est": 102,
+    "caller_files": 1,
+    "named": 1,
+    "callers": 3,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 2406,
+    "tokens_est": 601,
+    "caller_files": 1,
+    "named": 0,
+    "callers": 3,
+    "callers_named": 1,
+    "rc": 0
+   }
+  }
+ },
+ "zustand": {
+  "shallow": {
+   "graphlore": {
+    "chars": 648,
+    "tokens_est": 162,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 5,
+    "callers_named": 5,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 285,
+    "tokens_est": 71,
+    "caller_files": 2,
+    "named": 0,
+    "callers": 5,
+    "callers_named": 1,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 2066,
+    "tokens_est": 516,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 5,
+    "callers_named": 5,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 560,
+    "tokens_est": 140,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 5,
+    "callers_named": 5,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 54009,
+    "tokens_est": 13502,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 5,
+    "callers_named": 5,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 901,
+    "tokens_est": 225,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 5,
+    "callers_named": 5,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 2807,
+    "tokens_est": 701,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 5,
+    "callers_named": 5,
+    "rc": 0
+   }
+  },
+  "createJSONStorage": {
+   "graphlore": {
+    "chars": 773,
+    "tokens_est": 193,
+    "caller_files": 3,
+    "named": 3,
+    "callers": 8,
+    "callers_named": 5,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 301,
+    "tokens_est": 75,
+    "caller_files": 3,
+    "named": 0,
+    "callers": 8,
+    "callers_named": 1,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 2124,
+    "tokens_est": 531,
+    "caller_files": 3,
+    "named": 3,
+    "callers": 8,
+    "callers_named": 4,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 808,
+    "tokens_est": 202,
+    "caller_files": 3,
+    "named": 3,
+    "callers": 8,
+    "callers_named": 5,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 50083,
+    "tokens_est": 12520,
+    "caller_files": 3,
+    "named": 3,
+    "callers": 8,
+    "callers_named": 4,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 731,
+    "tokens_est": 182,
+    "caller_files": 3,
+    "named": 3,
+    "callers": 8,
+    "callers_named": 5,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 3208,
+    "tokens_est": 802,
+    "caller_files": 3,
+    "named": 3,
+    "callers": 8,
+    "callers_named": 5,
+    "rc": 0
+   }
+  },
+  "createStore": {
+   "graphlore": {
+    "chars": 561,
+    "tokens_est": 140,
+    "caller_files": 9,
+    "named": 3,
+    "callers": 14,
+    "callers_named": 3,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 813,
+    "tokens_est": 203,
+    "caller_files": 9,
+    "named": 1,
+    "callers": 14,
+    "callers_named": 1,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 1341,
+    "tokens_est": 335,
+    "caller_files": 9,
+    "named": 1,
+    "callers": 14,
+    "callers_named": 1,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 1455,
+    "tokens_est": 363,
+    "caller_files": 9,
+    "named": 9,
+    "callers": 14,
+    "callers_named": 12,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 4199,
+    "tokens_est": 1049,
+    "caller_files": 9,
+    "named": 1,
+    "callers": 14,
+    "callers_named": 1,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 1136,
+    "tokens_est": 284,
+    "caller_files": 9,
+    "named": 9,
+    "callers": 14,
+    "callers_named": 12,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 4812,
+    "tokens_est": 1203,
+    "caller_files": 9,
+    "named": 9,
+    "callers": 14,
+    "callers_named": 12,
+    "rc": 0
+   }
+  },
+  "create": {
+   "graphlore": {
+    "chars": 423,
+    "tokens_est": 105,
+    "caller_files": 9,
+    "named": 9,
+    "callers": 12,
+    "callers_named": 9,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 507,
+    "tokens_est": 126,
+    "caller_files": 9,
+    "named": 0,
+    "callers": 12,
+    "callers_named": 0,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 276,
+    "tokens_est": 69,
+    "caller_files": 9,
+    "named": 0,
+    "callers": 12,
+    "callers_named": 0,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 1696,
+    "tokens_est": 424,
+    "caller_files": 9,
+    "named": 9,
+    "callers": 12,
+    "callers_named": 9,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 300,
+    "tokens_est": 75,
+    "caller_files": 9,
+    "named": 0,
+    "callers": 12,
+    "callers_named": 0,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 1043,
+    "tokens_est": 260,
+    "caller_files": 9,
+    "named": 9,
+    "callers": 12,
+    "callers_named": 9,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 5614,
+    "tokens_est": 1403,
+    "caller_files": 9,
+    "named": 9,
+    "callers": 12,
+    "callers_named": 9,
+    "rc": 0
+   }
+  },
+  "createWithEqualityFn": {
+   "graphlore": {
+    "chars": 150,
+    "tokens_est": 37,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "codebase-memory-mcp": {
+    "chars": 185,
+    "tokens_est": 46,
+    "caller_files": 2,
+    "named": 0,
+    "callers": 2,
+    "callers_named": 0,
+    "rc": 0
+   },
+   "gitnexus": {
+    "chars": 316,
+    "tokens_est": 79,
+    "caller_files": 2,
+    "named": 0,
+    "callers": 2,
+    "callers_named": 0,
+    "rc": 0
+   },
+   "codegraph": {
+    "chars": 276,
+    "tokens_est": 69,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "code-review-graph": {
+    "chars": 725,
+    "tokens_est": 181,
+    "caller_files": 2,
+    "named": 0,
+    "callers": 2,
+    "callers_named": 0,
+    "rc": 0
+   },
+   "graphify": {
+    "chars": 413,
+    "tokens_est": 103,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   },
+   "repowise": {
+    "chars": 2807,
+    "tokens_est": 701,
+    "caller_files": 2,
+    "named": 2,
+    "callers": 2,
+    "callers_named": 2,
+    "rc": 0
+   }
+  }
+ }
+}
