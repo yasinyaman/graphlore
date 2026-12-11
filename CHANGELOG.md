@@ -104,7 +104,9 @@ All notable changes to this project are documented here. The format is based on
   lines no longer parse thousands of files on a large repository: on vscode
   17,275 of its 17,277 files are read from the graph, in 1.1 s where parsing
   them took 58 s, and the spans are the same, file by file, there and on the
-  45 audit repositories. The graph must come from the installed engine's own
+  45 audit repositories. On roslyn 34 of 18,318 C# files (C# 14 extension
+  blocks, primary constructors under attributes) now have the engine's spans,
+  whose grammar reads them otherwise than tree-sitter-language-pack's. The graph must come from the installed engine's own
   version.
 - **`graphlore_duplication_scan` reads the bodies' fingerprints from the
   graph** (native engine): a build writes them on each file's hub (`bodies`,
