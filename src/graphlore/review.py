@@ -13,6 +13,7 @@ import hashlib
 import os
 import re
 from collections import Counter
+from collections.abc import Iterable
 from typing import Any
 
 from . import config, engine
@@ -828,17 +829,22 @@ def _unreferenced_stamp(
         cached = _GRAPH_FILES_CACHE[id(all_nodes)] = (
             all_nodes, sorted({_node_file(n) for n in all_nodes} - {""}))
     seen = {rel for rel, _size, _mtime in walked}
-    extra: list[tuple[str, int, int]] = []
-    for file in cached[1]:
-        if _norm_relpath(file) in seen:
-            continue
+    return root, walked, _files_stamp(f for f in cached[1] if _norm_relpath(f) not in seen)
+
+
+def _files_stamp(files: Iterable[str]) -> list[tuple[str, int, int]]:
+    """(path, size, modification time) of each of the graph's files, read through
+    the project confinement; one that cannot be read stamps (-1, -1). A result
+    kept across calls is reused only while its files' stamp is the same."""
+    out: list[tuple[str, int, int]] = []
+    for file in files:
         full = _resolve_in_project(file)
         try:
             st = os.stat(full) if full is not None else None
         except OSError:
             st = None
-        extra.append((file, st.st_size, st.st_mtime_ns) if st else (file, -1, -1))
-    return root, walked, extra
+        out.append((file, st.st_size, st.st_mtime_ns) if st else (file, -1, -1))
+    return out
 
 
 def _unreferenced_uncached(

@@ -240,6 +240,7 @@ from .review import (  # noqa: F401  (re-exported for the tools + tests)
     _class_bases,
     _Definitions,
     _definitions,
+    _files_stamp,
     _identical_bodies,
     _is_test_definition,
     _layer_violations,
@@ -5764,6 +5765,47 @@ def _span_len(n: dict, lines: _SourceLines | None = None) -> int:
     return span[1] - span[0] + 1 if span else 0
 
 
+# graphlore_duplication_scan's parts that only the scope and include_tests
+# change: the identical-body groups and each definition's size, largest first.
+# Both read the source, so they are reused only while each file of the scope's
+# definitions has the same size and modification time.
+_DUP_BASE_CACHE: dict[tuple[int, int, int, bool], tuple[
+    list, list, list, list[str], list[tuple[str, int, int]],
+    list[dict[str, Any]], bool, list[tuple[dict, int]],
+]] = {}
+_DUP_BASE_MAX = 4
+
+
+def _duplication_base(
+    view_nodes: list[dict], all_nodes: list[dict], all_edges: list[dict],
+    include_tests: bool, defs: Any, span_index: _SourceLines,
+) -> tuple[list[dict[str, Any]], bool, list[tuple[dict, int]]]:
+    """(identical-body groups, whether the scope has definitions, the definitions
+    of at least ``_DUP_MIN_LINES`` lines with their sizes, largest first)."""
+    key = (id(view_nodes), id(all_nodes), id(all_edges), include_tests)
+    hit = _DUP_BASE_CACHE.get(key)
+    if (hit is not None and hit[0] is view_nodes and hit[1] is all_nodes
+            and hit[2] is all_edges):
+        files = hit[3]
+        stamp = _files_stamp(files)
+        if stamp == hit[4]:
+            return hit[5], hit[6], hit[7]
+    else:
+        files = sorted({_node_file(n) for n in view_nodes if _node_id(n) in defs.kind}
+                       - {""})
+        stamp = _files_stamp(files)
+    groups = _identical_bodies(view_nodes, all_nodes, all_edges, include_tests, defs)
+    sized = [(n, _span_len(n, span_index)) for n in view_nodes if _node_id(n) in defs.kind]
+    by_shape = bool(sized)
+    sized = [(n, ln) for n, ln in sized if ln == 0 or ln >= _DUP_MIN_LINES]
+    sized.sort(key=lambda x: (-x[1], _node_file(x[0]), str(_node_line(x[0]))))
+    if key not in _DUP_BASE_CACHE and len(_DUP_BASE_CACHE) >= _DUP_BASE_MAX:
+        _DUP_BASE_CACHE.pop(next(iter(_DUP_BASE_CACHE)), None)  # FIFO
+    _DUP_BASE_CACHE[key] = (view_nodes, all_nodes, all_edges, files, stamp,
+                            groups, by_shape, sized)
+    return groups, by_shape, sized
+
+
 def _site(n: dict) -> str:
     f, ln = _node_file(n), _node_line(n)
     return f"{f}:{ln}" if f and ln not in (None, "") else (f or "")
@@ -5814,9 +5856,12 @@ def graphlore_duplication_scan(
         return view
     labels = _display_labels(all_nodes)
 
-    # Tier 1: identical bodies. Exact, model-free, every size.
+    # Tier 1: identical bodies. Exact, model-free, every size. The seeds' sizes
+    # are read with them, once per scope while the files are unchanged.
     defs = _definitions(all_nodes, all_edges)
-    groups = _identical_bodies(view.nodes, all_nodes, all_edges, include_tests, defs)
+    span_index = _SourceLines()
+    groups, by_shape, sized = _duplication_base(
+        view.nodes, all_nodes, all_edges, include_tests, defs, span_index)
 
     def _tier1(shown: int, listed: int) -> tuple[list[dict[str, Any]], list[str]]:
         identical = []
@@ -5901,14 +5946,7 @@ def graphlore_duplication_scan(
 
     # Seeds: definitions, largest body first. A graph whose schema carries no
     # recognizable definitions falls back to the most connected file-backed nodes.
-    span_index = _SourceLines()
-    sized = [
-        (n, _span_len(n, span_index)) for n in view.nodes if _node_id(n) in defs.kind
-    ]
-    by_shape = bool(sized)
     if by_shape:
-        sized = [(n, ln) for n, ln in sized if ln == 0 or ln >= _DUP_MIN_LINES]
-        sized.sort(key=lambda x: (-x[1], _node_file(x[0]), str(_node_line(x[0]))))
         seeds = [n for n, _ln in sized[:max(0, node_budget)]]
     else:
         degree: Counter[str] = Counter()

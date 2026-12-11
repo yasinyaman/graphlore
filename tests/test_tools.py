@@ -7511,6 +7511,38 @@ def test_duplication_scan_reports_identical_bodies_without_a_model(tmp_path, mon
     assert server._body_fingerprints("pkg/d.py").keys() == {6}  # only the non-trivial body
 
 
+def test_duplication_scan_reuses_its_groups_until_a_file_changes(tmp_path, monkeypatch):
+    import os
+
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    _use_fake_backend(monkeypatch, lambda: None)
+    _quote_project(tmp_path)
+    graph = json.loads((tmp_path / "graphlore-out" / "graph.json").read_text())
+    # an edge: an empty edge list is a new list per call, which no cache keeps
+    graph["links"] = [{"source": "qa", "target": "dd", "relation": "calls"}]
+    (tmp_path / "graphlore-out" / "graph.json").write_text(json.dumps(graph))
+    calls = []
+    real = server._identical_bodies
+
+    def counting(*a, **kw):
+        calls.append(1)
+        return real(*a, **kw)
+
+    monkeypatch.setattr(server, "_identical_bodies", counting)
+    first = json.loads(server.graphlore_duplication_scan(as_json=True))
+    again = json.loads(server.graphlore_duplication_scan(max_pairs=10, as_json=True))
+    assert len(calls) == 1  # the second call's arguments do not change the groups
+    assert again["identical_bodies"] == first["identical_bodies"]
+
+    b = tmp_path / "pkg" / "b.py"
+    b.write_text("def _quote(identifier):\n    return identifier.upper().strip() + '?'\n")
+    st = b.stat()
+    os.utime(b, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+    changed = json.loads(server.graphlore_duplication_scan(as_json=True))
+    assert len(calls) == 2  # a file of the scope changed: read again
+    assert changed["identical_bodies"][0]["copies"] == 2
+
+
 def test_duplication_scan_lists_a_body_copied_many_times_in_part(tmp_path, monkeypatch):
     # a body in 60 files and 40 more groups: each group lists its first
     # copies, the tier fits the reply, and the cut is said

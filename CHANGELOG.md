@@ -85,16 +85,20 @@ All notable changes to this project are documented here. The format is based on
   same (the 47 audit graphs byte for byte).
 
 ### Changed
-- **First calls on a large graph take about 40% less time**: the cyclic
+- **First calls on a large graph take 20 to 40% less time**: the cyclic
   garbage collector is paused while a tool runs, then one collection runs
   and what the call kept is frozen (`gc.freeze()`), so later collections no
   longer walk the graph's millions of objects again and again. On vscode the
   first calls of the 16 audited tools take 132 s in all (was 228), the
-  second 30 s (was 37); on roslyn 134 s (was 213), and the occasional full
-  collection that made a third call slower (roslyn's `duplication_scan`
-  9.6 to 20.7 s) no longer comes. Memory is unchanged. A new graph or
+  second 30 s (was 37); on roslyn 134 s (was 213), on elasticsearch 243 s
+  (was 302), and the occasional full collection that made a third call
+  slower (roslyn's `duplication_scan` 9.6 to 20.7 s) no longer comes. Memory is unchanged. A new graph or
   project hands the frozen objects back to the collector, and
   `GRAPHLORE_GC_PAUSE=0` leaves the collector alone.
+- **A second `graphlore_duplication_scan` is shorter**: its identical-body
+  groups and the sizes it seeds with are kept per scope while no file of the
+  scope's definitions has changed (vscode 7.7 to 4.0 s, elasticsearch 15 to
+  10 s); its searches still run on every call.
 - **Second calls of the slow tools reuse what they built**: on vscode a
   second call of `graphlore_validate` takes under 0.1 s (was 4.0),
   `graphlore_bridges` 0.1 s at node level (was 8.0), `graphlore_unreferenced`

@@ -509,20 +509,20 @@ in an hour (18 operands: 286 s, now 59 ms).
 **Still open**, reported and not fixed:
 
 - **Slow tools**, after the work below ("Slow tools: before and after"): a
-  second call is under 5 s for every measured tool on vscode and roslyn but
-  `duplication_scan` (6.6–7.9 s: it reads every definition's span and body
-  again, and asks the search index once per seed); a first call stays over
-  15 s for `impact` (16 s on vscode: the directed adjacency of 2.4 million
-  edges, built in Python), `surprises` (15 s), `unreferenced` (19 s),
-  `duplication_scan` (33 s) and `locate` in a fresh process (47 s, the
-  search index). Each is Python building tables of millions of entries; what
-  is left would take the tables themselves into the engine.
+  second call is under 5 s for every measured tool on vscode, and under 8 s
+  on roslyn (`duplication_scan` 7.4 s: one search of the index per seed); a
+  first call stays over 10 s for `impact` (11 s on vscode: the directed
+  adjacency of 2.4 million edges, built in Python), `surprises` (13 s),
+  `unreferenced` (16 s), `duplication_scan` (36 s) and `locate` in a fresh
+  process (47 s, the search index). Each is Python building tables of
+  millions of entries; what is left would take the tables themselves into
+  the engine.
   Warming the shared tables in a thread after the graph loads
   (`GRAPHLORE_WARM`) was weighed and not added: the work is a minute of
   Python on vscode, a thread holds the GIL while it runs, and an agent's
-  first call, seconds after the server starts, would wait on it. Turning the
-  collector off during a call and saving the search index to disk were
-  measured and not added either (`docs/internals.md`).
+  first call, seconds after the server starts, would wait on it. Saving the
+  search index to disk was measured and not added either
+  (`docs/internals.md`).
 - **Test files no path names**: roslyn's six `RoslynSdk/Samples/` files,
   tests only by their `.csproj`, and pandas'
   `pandas/util/_test_decorators.py`, a helper the library ships.
@@ -583,6 +583,47 @@ near 11 GB on a 15 GB machine, a call's time swings with what else is held:
 6.4–6.5 s, side by side in one process, yet took 14.2 s here; the second
 `duplication_scan` takes 12.3–18.6 s after only the review tools (8.5 GB),
 12.3 s of it with the collector off.
+
+**Round 3**, the collector: Python's cyclic garbage collector is paused
+while a tool runs, then one collection runs and what the call kept is frozen
+(`gc.freeze()`), so later collections stop walking the graph's millions of
+objects. Measured on the same day with and without it (`GRAPHLORE_GC_PAUSE=0`),
+each repository in its own process, each call three times (first / second /
+third, seconds), the replies the same on all eight:
+
+| Call | vscode without | with | roslyn without | with |
+|---|---:|---:|---:|---:|
+| overview | 9.2 / 3.5 / 3.0 | 7.8 / 2.8 / 2.6 | 6.3 / 2.3 / 2.3 | 6.4 / 2.2 / 2.2 |
+| validate | 4.3 / 0.0 / 0.0 | 3.0 / 0.0 / 0.0 | 4.4 / 0.0 / 0.0 | 2.6 / 0.0 / 0.0 |
+| neighbors | 7.3 / 0.2 / 0.2 | 5.9 / 0.2 / 0.2 | 6.5 / 0.3 / 0.3 | 4.8 / 0.2 / 0.2 |
+| impact | 23.6 / 5.8 / 7.4 | 11.0 / 4.9 / 4.2 | 20.3 / 1.8 / 1.7 | 7.1 / 1.6 / 1.5 |
+| tests_for | 2.6 / 1.1 / 0.7 | 2.2 / 0.7 / 0.9 | 1.6 / 1.4 / 1.3 | 1.3 / 0.8 / 0.9 |
+| node_details | 7.8 / 0.0 / 0.0 | 2.4 / 0.0 / 0.0 | 5.8 / 0.0 / 0.0 | 2.4 / 0.0 / 0.0 |
+| god_nodes | 8.1 / 3.4 / 3.6 | 5.9 / 3.5 / 2.9 | 10.4 / 3.0 / 3.1 | 5.4 / 3.0 / 3.1 |
+| cycles (all) | 12.7 / 0.6 / 0.3 | 5.9 / 0.3 / 0.4 | 6.0 / 0.1 / 0.1 | 5.2 / 0.1 / 0.1 |
+| bridges (file) | 8.5 / 1.4 / 1.2 | 2.5 / 0.9 / 0.9 | 7.9 / 0.6 / 0.7 | 2.1 / 0.4 / 0.4 |
+| bridges (node) | 11.2 / 0.1 / 0.1 | 7.7 / 0.1 / 0.1 | 11.3 / 0.0 / 0.0 | 7.8 / 0.0 / 0.0 |
+| surprises | 28.3 / 1.6 / 1.8 | 12.9 / 1.4 / 1.4 | 33.8 / 4.6 / 9.7 | 23.2 / 5.1 / 4.3 |
+| same_names | 16.8 / 5.7 / 4.5 | 9.9 / 4.0 / 4.6 | 14.9 / 3.4 / 3.2 | 8.5 / 3.1 / 3.3 |
+| unreferenced | 30.8 / 0.5 / 0.4 | 16.1 / 0.4 / 0.4 | 32.7 / 0.5 / 0.6 | 13.4 / 0.5 / 0.4 |
+| duplication_scan | 53.9 / 10.0 / 9.5 | 35.9 / 7.7 / 8.0 | 48.4 / 10.2 / 20.7 | 41.3 / 9.6 / 9.8 |
+| **all 16 calls** | **228.0 / 36.8 / 35.6** | **131.6 / 29.6 / 28.9** | **212.9 / 30.9 / 46.2** | **134.0 / 28.7 / 28.5** |
+
+The full collection that came now and then without it (roslyn's third
+`duplication_scan`, 20.7 s; `surprises`, 9.7 s) does not come. Over 60 mixed
+calls on vscode the process held 6,394 to 6,401 MB, and its peak after a new
+graph was the same with and without the pause (8,369 MB: the old graph is
+held by the identity-keyed caches until they let it go, either way). On
+elasticsearch the first calls took 243 s in all (302 without), the second
+42 s (43), the third 41 s (62: `duplication_scan` 35.8 s without), at the
+same peak of 10.9 GB; `overview`, `neighbors` and `node_details` were 2 to
+4 s slower there, the first collection walking the whole graph once.
+
+`duplication_scan` then keeps its identical-body groups and each
+definition's size per scope while no file of the scope's definitions has
+changed: its second call is 4.0 s on vscode (7.7), 7.4 s on roslyn (9.6)
+and 10 s on elasticsearch (15 to 17), where what is left is one search of
+the index per seed.
 
 A call's first time depends on what the calls before it built (`god_nodes`
 after `tests_for` builds a scope view the earlier ones did not). The six
