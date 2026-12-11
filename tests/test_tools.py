@@ -3945,6 +3945,31 @@ def _api_project(tmp_path, monkeypatch):
     server._GRAPH_CACHE.clear()
 
 
+def test_package_apis_cuts_a_long_first_party_list_and_says_so(tmp_path, monkeypatch):
+    # elasticsearch's own packages filled 324 KB of a reply asked for one row
+    names = [f"own{i:03}" for i in range(120)]
+    for n in names:
+        (tmp_path / n).mkdir()
+        (tmp_path / n / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "app.py").write_text(
+        "".join(f"import {n}\n" for n in names) + "import requests\n", encoding="utf-8")
+    _write_graph(tmp_path, {"nodes": [{"id": "a", "label": "a", "file": "app.py", "line": 1}],
+                            "edges": []})
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setattr(server, "_APIS_REPLY_CHARS", 1_500)
+    server._API_CACHE.clear()
+    server._GRAPH_CACHE.clear()
+    data = json.loads(server.graphlore_package_apis(limit=1, as_json=True))
+    listed, left = data["first_party_skipped"], data["first_party_left_out"]
+    assert left > 0 and len(listed) + left == 120 and listed == names[:len(listed)]
+    assert data["truncated"] and "first_party_left_out" in data["hint"]
+    assert f"(+{left} more)" in server.graphlore_package_apis(limit=1)
+    # a list that fits is whole, and says nothing of a cut
+    monkeypatch.setattr(server, "_APIS_REPLY_CHARS", 1_000_000)
+    whole = json.loads(server.graphlore_package_apis(limit=1, as_json=True))
+    assert whole["first_party_skipped"] == names and "first_party_left_out" not in whole
+
+
 def test_package_apis_aggregates_across_files(tmp_path, monkeypatch):
     _api_project(tmp_path, monkeypatch)
     data = json.loads(server.graphlore_package_apis(as_json=True))

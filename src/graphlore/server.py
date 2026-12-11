@@ -8816,7 +8816,8 @@ def graphlore_package_apis(
     with ``qualified_paths`` (``numpy.linalg.norm``) for a version-diff check.
     Use it before a dependency upgrade: a breaking change matters only if it
     touches a symbol listed here. First-party packages are left out
-    (``first_party_skipped``); what the language ships with comes last
+    (``first_party_skipped``, cut to fit: ``first_party_left_out``); what the
+    language ships with comes last
     (``stdlib``). A lower bound: dynamic imports, getattr and
     ``import *`` are invisible; files in a language with no reader are counted in
     ``not_read``. Python is read with ast; the native engine reads every other
@@ -8984,7 +8985,9 @@ def graphlore_package_apis(
             sorted(counts, key=lambda q: (-counts[q], q)),
         )
 
-    def listing(paths: int, names: int) -> dict[str, Any]:
+    own_names = sorted(skipped)
+
+    def listing(own: int, paths: int, names: int) -> dict[str, Any]:
         rows: list[dict[str, Any]] = []
         cut = 0
         for p in shown:
@@ -9005,7 +9008,7 @@ def graphlore_package_apis(
         listed: dict[str, Any] = {
             "files_scanned": len(files),
             "packages": rows,
-            "first_party_skipped": sorted(skipped),
+            "first_party_skipped": own_names[:own],
             "total": len(ranked),
             "stdlib_packages": len(stdlib),
             "truncated": len(ranked) > len(shown) or bool(cut),
@@ -9015,6 +9018,13 @@ def graphlore_package_apis(
         if not_read:
             listed["not_read"] = not_read
         hints = []
+        if own < len(own_names):
+            # a monorepo's own packages by the thousand (elasticsearch: 324 KB
+            # of names) are what the surface leaves out, not what it is about
+            listed["truncated"] = True
+            listed["first_party_left_out"] = len(own_names) - own
+            hints.append(f"{len(own_names) - own} more first-party package(s) are skipped "
+                         "and not named (first_party_left_out).")
         if len(ranked) > len(shown):
             hints.append("Raise limit for the rest of the `total` packages, or pass package= "
                          "for one.")
@@ -9028,9 +9038,10 @@ def graphlore_package_apis(
         return listed
 
     budget = _APIS_REPLY_CHARS * max(limit, 20) // 20
-    knobs = {"paths": max((len(q) for _s, q in most_used.values()), default=0),
+    knobs = {"own": len(own_names),
+             "paths": max((len(q) for _s, q in most_used.values()), default=0),
              "names": max((len(s) for s, _q in most_used.values()), default=0)}
-    floors = {"paths": 10, "names": 8}
+    floors = {"own": 50, "paths": 10, "names": 8}
     while True:
         payload = listing(**knobs)
         if len(json.dumps(payload, ensure_ascii=False)) <= budget:
@@ -9072,7 +9083,9 @@ def graphlore_package_apis(
                      "are cut to fit the reply: pass package= for one, or narrow with "
                      "scope= (a directory).")
     if skipped:
-        lines.append("first-party (skipped): " + ", ".join(sorted(skipped)))
+        left = payload.get("first_party_left_out", 0)
+        lines.append("first-party (skipped): " + ", ".join(payload["first_party_skipped"])
+                     + (f" (+{left} more)" if left else ""))
     if not_read:
         lines.append(_not_read_text(not_read))
     return with_precise(payload, _with_note("\n".join(lines), view))

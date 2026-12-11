@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Fixed
+
+- **`graphlore_package_apis` named every first-party package** (found on
+  elasticsearch, the third set's Java codebase): its thousands of own
+  packages made a reply asked for one row 318 KB. The list is now cut first
+  when the reply does not fit, at least 50 named, and `first_party_left_out`
+  counts the rest.
 - **Routes registered in a class's method were not read** (native engine
   0.5.85 and the Python reader alike). Both readers skipped every call
   inside a class body, so an Express server wrapped in a class (vscode's
