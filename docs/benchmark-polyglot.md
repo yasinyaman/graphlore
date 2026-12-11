@@ -508,16 +508,21 @@ in an hour (18 operands: 286 s, now 59 ms).
 
 **Still open**, reported and not fixed:
 
-- **Slow tools**, after the work below ("Slow tools: before and after"): a second call is
-  under 5 s for every measured tool but `bridges(level="node")` (8 s),
-  `unreferenced` (7–9 s) and `duplication_scan` (13–18 s) on vscode and
-  roslyn; a first call in a fresh process stays over 15 s for
-  `unreferenced` (34 s on vscode), `surprises` (19 s), and the two that
-  build the search index, `duplication_scan` (57 s) and `locate` (54 s).
+- **Slow tools**, after the work below ("Slow tools: before and after"): a
+  second call is under 5 s for every measured tool on vscode and roslyn but
+  `duplication_scan` (6.6–7.9 s: it reads every definition's span and body
+  again, and asks the search index once per seed); a first call stays over
+  15 s for `impact` (16 s on vscode: the directed adjacency of 2.4 million
+  edges, built in Python), `surprises` (15 s), `unreferenced` (19 s),
+  `duplication_scan` (33 s) and `locate` in a fresh process (47 s, the
+  search index). Each is Python building tables of millions of entries; what
+  is left would take the tables themselves into the engine.
   Warming the shared tables in a thread after the graph loads
   (`GRAPHLORE_WARM`) was weighed and not added: the work is a minute of
   Python on vscode, a thread holds the GIL while it runs, and an agent's
-  first call, seconds after the server starts, would wait on it.
+  first call, seconds after the server starts, would wait on it. Turning the
+  collector off during a call and saving the search index to disk were
+  measured and not added either (`docs/internals.md`).
 - **Test files no path names**: roslyn's six `RoslynSdk/Samples/` files,
   tests only by their `.csproj`, and pandas'
   `pandas/util/_test_decorators.py`, a helper the library ships.
@@ -529,39 +534,55 @@ in an hour (18 operands: 286 s, now 59 ms).
 ### Slow tools: before and after
 
 Each of the eight repositories in its own process, the graph loaded, each
-call twice (first / second, seconds); "before" is `c80bec4`, "after" the
-three steps: spans and body fingerprints read from the graph (native
-engine), whole-graph tables built once per graph, each edge read once.
-The replies are the same, but for roslyn's search index (34 C# files whose
-spans are now the engine's: 63 chunks more of 200,145) and
-`duplication_scan` finding a compiled `.js` copy of a `.ts` function as one
-group.
+call twice (first / second, seconds). "Before" is `c80bec4`; "round 1" the
+three steps of the first round (spans and body fingerprints read from the
+graph, whole-graph tables built once per graph, each edge read once);
+"round 2" the second: what a call builds and no source decides kept for
+the next (validate, bridges, the import cycles, unreferenced code's whole
+result while no file it read has changed), a path's answers asked once per
+file, and the native engine counting unreferenced code's mentions and the
+search index's terms. The replies are the same in both rounds, but for
+roslyn's search index after round 1 (34 C# files whose spans are now the
+engine's: 63 chunks more of 200,145) and `duplication_scan` finding a
+compiled `.js` copy of a `.ts` function as one group.
 
-| Call | vscode before | vscode after | roslyn before | roslyn after |
-|---|---:|---:|---:|---:|
-| overview | 3.6 / 1.6 | 4.8 / 1.8 | 3.8 / 1.4 | 3.7 / 1.6 |
-| validate | 10.8 / 3.4 | 4.2 / 4.0 | 19.7 / 2.8 | 3.6 / 3.2 |
-| neighbors | 30.7 / 0.1 | 3.5 / 0.2 | 24.7 / 0.2 | 2.8 / 0.2 |
-| impact | 31.6 / 3.9 | 16.5 / 3.7 | 24.3 / 1.3 | 13.8 / 1.3 |
-| tests_for | 5.8 / 1.0 | 4.7 / 0.6 | 1.9 / 0.7 | 1.1 / 0.6 |
-| god_nodes | 4.8 / 2.0 | 8.3 / 2.1 | 6.9 / 1.6 | 6.5 / 1.6 |
-| cycles (all) | 12.8 / 12.1 | 9.2 / 1.0 | 7.6 / 10.8 | 3.9 / 0.4 |
-| bridges (file) | 4.9 / 8.9 | 2.8 / 2.8 | 4.5 / 4.5 | 2.6 / 2.8 |
-| bridges (node) | 14.7 / 12.9 | 12.5 / 8.0 | 15.9 / 7.2 | 11.2 / 7.0 |
-| surprises | 17.8 / 16.6 | 14.5 / 1.0 | 23.0 / 27.4 | 22.1 / 3.1 |
-| same_names | 23.0 / 12.1 | 18.2 / 3.2 | 22.2 / 9.3 | 14.2 / 2.3 |
-| unreferenced | 52.7 / 28.1 | 23.8 / 9.2 | 53.3 / 25.8 | 20.2 / 7.0 |
-| duplication_scan | 111.6 / 20.6 | 44.9 / 12.8 | 101.4 / 26.2 | 50.4 / 17.6 |
+| Call | vscode before | round 1 | round 2 | roslyn before | round 1 | round 2 |
+|---|---:|---:|---:|---:|---:|---:|
+| overview | 3.6 / 1.6 | 4.8 / 1.8 | 4.9 / 1.7 | 3.8 / 1.4 | 3.7 / 1.6 | 3.5 / 1.4 |
+| validate | 10.8 / 3.4 | 4.2 / 4.0 | 2.6 / 0.0 | 19.7 / 2.8 | 3.6 / 3.2 | 2.2 / 0.0 |
+| neighbors | 30.7 / 0.1 | 3.5 / 0.2 | 3.7 / 0.2 | 24.7 / 0.2 | 2.8 / 0.2 | 2.9 / 0.2 |
+| impact | 31.6 / 3.9 | 16.5 / 3.7 | 16.1 / 3.6 | 24.3 / 1.3 | 13.8 / 1.3 | 13.1 / 1.3 |
+| tests_for | 5.8 / 1.0 | 4.7 / 0.6 | 4.6 / 0.6 | 1.9 / 0.7 | 1.1 / 0.6 | 1.1 / 0.6 |
+| god_nodes | 4.8 / 2.0 | 8.3 / 2.1 | 8.7 / 2.1 | 6.9 / 1.6 | 6.5 / 1.6 | 6.9 / 1.6 |
+| cycles (all) | 12.8 / 12.1 | 9.2 / 1.0 | 8.9 / 0.3 | 7.6 / 10.8 | 3.9 / 0.4 | 3.9 / 0.1 |
+| bridges (file) | 4.9 / 8.9 | 2.8 / 2.8 | 2.0 / 0.7 | 4.5 / 4.5 | 2.6 / 2.8 | 1.5 / 0.3 |
+| bridges (node) | 14.7 / 12.9 | 12.5 / 8.0 | 10.9 / 0.1 | 15.9 / 7.2 | 11.2 / 7.0 | 9.7 / 0.0 |
+| surprises | 17.8 / 16.6 | 14.5 / 1.0 | 15.2 / 1.0 | 23.0 / 27.4 | 22.1 / 3.1 | 22.2 / 3.1 |
+| same_names | 23.0 / 12.1 | 18.2 / 3.2 | 11.8 / 3.2 | 22.2 / 9.3 | 14.2 / 2.3 | 10.0 / 2.3 |
+| unreferenced | 52.7 / 28.1 | 23.8 / 9.2 | 18.8 / 0.3 | 53.3 / 25.8 | 20.2 / 7.0 | 15.3 / 0.3 |
+| duplication_scan | 111.6 / 20.6 | 44.9 / 12.8 | 32.9 / 6.6 | 101.4 / 26.2 | 50.4 / 17.6 | 35.5 / 7.9 |
+
+In a fresh process, as the first call, `graphlore_locate` builds the search
+index: 54 s on vscode after round 1, 47 s after round 2 (tokenizing and
+counting a file's terms in the kernel took 19 s of it, 7 now).
 
 elasticsearch (34,938 Java files, 713,479 nodes, 5.1 million edges; built
-again in 188 s at 9.1 GB, the tools' process at 10.4 GB) after the three
-steps, first / second: overview 7.3 / 3.0, validate 6.5 / 6.2, neighbors
-5.9 / 0.3, impact 30.9 / 3.0, tests_for 2.4 / 1.1, god_nodes 13.8 / 3.5,
-cycles 9.0 / 9.7, bridges (file) 5.9 / 5.9, bridges (node) 14.9 / 14.1,
-surprises 39.5 / 1.4, same_names 17.8 / 1.8, unreferenced 46.2 / 10.7,
-duplication_scan 56.0 / 24.2, locate 3.4 / 3.3. Its `cycles` is not cached
-across calls, by design: when each of its 367,033 import edges runs is
-asked of the source on every call.
+again in 188 s at 9.1 GB), first / second, after round 1 → after round 2:
+overview 7.3 / 3.0 → 7.2 / 3.1, validate 6.5 / 6.2 → 4.6 / 0.0, neighbors
+5.9 / 0.3 → 5.7 / 0.3, impact 30.9 / 3.0 → 31.9 / 3.2, tests_for 2.4 / 1.1
+→ 2.5 / 1.3, god_nodes 13.8 / 3.5 → 15.1 / 3.4, cycles 9.0 / 9.7 → 9.9 /
+0.5, bridges (file) 5.9 / 5.9 → 14.2 / 1.5, bridges (node) 14.9 / 14.1 →
+16.9 / 0.1, surprises 39.5 / 1.4 → 42.3 / 1.3, same_names 17.8 / 1.8 →
+18.3 / 1.9, unreferenced 46.2 / 10.7 → 29.6 / 1.1, duplication_scan 56.0 /
+24.2 → 40.0 / 32.6, locate 3.4 / 3.3 → 3.6 / 3.4. The tools' process peaked
+at 10.4 GB after round 1 and 10.9 GB after round 2. Its `cycles` asks when
+each of its 367,033 import edges runs on every call, and builds the cycles
+again only when an answer differs. Late in the sequence, with the process
+near 11 GB on a 15 GB machine, a call's time swings with what else is held:
+`bridges (file)` builds its graph in 4.1–4.4 s where round 1's code takes
+6.4–6.5 s, side by side in one process, yet took 14.2 s here; the second
+`duplication_scan` takes 12.3–18.6 s after only the review tools (8.5 GB),
+12.3 s of it with the collector off.
 
 A call's first time depends on what the calls before it built (`god_nodes`
 after `tests_for` builds a scope view the earlier ones did not). The six

@@ -85,6 +85,27 @@ All notable changes to this project are documented here. The format is based on
   same (the 47 audit graphs byte for byte).
 
 ### Changed
+- **Second calls of the slow tools reuse what they built**: on vscode a
+  second call of `graphlore_validate` takes under 0.1 s (was 4.0),
+  `graphlore_bridges` 0.1 s at node level (was 8.0), `graphlore_unreferenced`
+  0.3 s (was 9.2), `graphlore_duplication_scan` about 6 s (was 12.8); on
+  elasticsearch `graphlore_cycles` 0.5 to 2.2 s (was 9.7). What the source
+  says is still asked on every call: the import cycles are reused while each
+  import's answer is the same, the bridges add their import edges per call,
+  and an unreferenced-code result is reused only while no file it read (the
+  text files of its mention count and the graph's own files) has changed.
+- **The first calls of the review tools are shorter**: the native engine
+  counts the mentions of `graphlore_unreferenced` in parallel
+  (`graphlore_engine.count_mentions`, with Python's answers:
+  `tests/fixtures/mention_golden.json`; 7.3 s to 1.3 s on vscode), the
+  search kernel counts a file's terms (`SearchKernel.file_fields`), and an
+  analysis scope and the project's definitions ask what a path says once per
+  file. On vscode the first call of `graphlore_unreferenced` takes 18.8 s
+  (was 23.8), `graphlore_same_names` 11.8 s (was 18.2),
+  `graphlore_duplication_scan` 32.9 s (was 44.9), and `graphlore_locate`,
+  the first call of a fresh process, 47 s (was 54). An engine from PyPI,
+  without the two functions, counts in Python as before. The replies are the
+  same (`docs/benchmark-polyglot.md`, "Slow tools: before and after").
 - **The analysis tools build what is the same for every call once per
   graph**: each edge's ends and relation, the adjacencies, the cycles of a
   relation, the import edges between files, the call paths of shared state,
