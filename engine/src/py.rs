@@ -251,6 +251,27 @@ impl SearchKernel {
         }
         Ok(out)
     }
+
+    /// `_PyKernel.file_fields`: per chunk `(qualname, text)` of the file `rel`,
+    /// `({term: (tf_name, tf_path, tf_body)}, (name, path, body lengths))`.
+    fn file_fields<'py>(
+        &self,
+        py: Python<'py>,
+        rel: &str,
+        chunks: Vec<(String, String)>,
+    ) -> PyResult<Vec<(Bound<'py, PyDict>, (u32, u32, u32))>> {
+        let rel = rel.to_string();
+        let got = py.detach(|| crate::search::file_fields(&rel, &chunks));
+        let mut out = Vec::with_capacity(got.len());
+        for (terms, [ln, lp, lb]) in got {
+            let fields = PyDict::new(py);
+            for (term, [tn, tp, tb]) in terms {
+                fields.set_item(term, (tn, tp, tb))?;
+            }
+            out.push((fields, (ln, lp, lb)));
+        }
+        Ok(out)
+    }
 }
 
 #[pymodule]

@@ -40,7 +40,7 @@ import os
 import re
 import threading
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NamedTuple, Protocol
@@ -48,13 +48,12 @@ from typing import Any, NamedTuple, Protocol
 from . import config, embed
 from .graph import (
     _CALL_RELATIONS,
-    _edge_ends,
+    _edge_table,
     _is_test_path,
     _node_file,
     _node_id,
     _node_label,
     _node_line,
-    _rel,
 )
 from .history import _git_ignored
 from .review import _CODE_EXTS, _MENTION_SKIP_DIRS
@@ -199,12 +198,32 @@ def _word_terms(word: str) -> tuple[str, ...]:
     return out
 
 
+# a chunk's ``{term: (tf_name, tf_path, tf_body)}`` and (name, path, body) lengths
+_Fields = tuple[dict[str, tuple[int, int, int]], tuple[int, int, int]]
+
+
+def _file_fields(
+    tokenize: Callable[[str], list[str]], rel: str, chunks: list[tuple[str, str]],
+) -> list[_Fields]:
+    """`_Kernel.file_fields` with ``tokenize``: the path read once for every chunk."""
+    path_terms = tokenize(rel)
+    out: list[_Fields] = []
+    for qualname, body in chunks:
+        name_terms = tokenize(qualname) if qualname else []
+        body_terms = tokenize(body)
+        out.append((_tf_fields(name_terms, path_terms, body_terms),
+                    (len(name_terms), len(path_terms), len(body_terms))))
+    return out
+
+
 class _Kernel(Protocol):
     """The two hot loops, replaceable by an accelerator with the same results."""
 
     name: str
 
     def tokenize(self, text: str) -> list[str]: ...
+
+    def file_fields(self, rel: str, chunks: list[tuple[str, str]]) -> list[_Fields]: ...
 
     def bm25f(
         self,
@@ -227,6 +246,11 @@ class _PyKernel:
         for m in _WORD.finditer(text):
             out.extend(_word_terms(m.group()))
         return out
+
+    def file_fields(self, rel: str, chunks: list[tuple[str, str]]) -> list[_Fields]:
+        """Per chunk ``(qualname, text)`` of the file ``rel``: its terms'
+        ``{term: (tf_name, tf_path, tf_body)}`` and the three lengths."""
+        return _file_fields(self.tokenize, rel, chunks)
 
     def bm25f(
         self,
@@ -264,12 +288,22 @@ class _EngineKernel:
         self._native = native
         self._py = _PyKernel()
         self.bm25f = native.bm25f
+        # (read with getattr: an engine older than it tokenizes, Python counts)
+        self._fields = getattr(native, "file_fields", None)
 
     def tokenize(self, text: str) -> list[str]:
         try:
             return self._native.tokenize(text)  # type: ignore[no-any-return]
         except UnicodeEncodeError:
             return self._py.tokenize(text)
+
+    def file_fields(self, rel: str, chunks: list[tuple[str, str]]) -> list[_Fields]:
+        if self._fields is not None:
+            try:
+                return self._fields(rel, chunks)  # type: ignore[no-any-return]
+            except UnicodeEncodeError:
+                pass
+        return _file_fields(self.tokenize, rel, chunks)
 
 
 _KERNEL: _Kernel | None = None
@@ -597,19 +631,19 @@ class CodeIndex:
             self.capped = True
             return skip("capped")
         chunks, spans = _chunk_file(rel, src)
-        kernel = _kernel()
-        path_terms = kernel.tokenize(rel)
+        terms = _kernel().file_fields(rel, [(chunk.qualname, body) for chunk, body in chunks])
         cids = []
-        for chunk, body in chunks:
+        for (chunk, body), (fields, lens) in zip(chunks, terms, strict=True):
             cid = self.next_id
             self.next_id += 1
-            name_terms = kernel.tokenize(chunk.qualname) if chunk.qualname else []
-            body_terms = kernel.tokenize(body)
-            fields = _tf_fields(name_terms, path_terms, body_terms)
             self.fwd[cid] = fields
+            postings = self.postings
             for term, tfs in fields.items():
-                self.postings.setdefault(term, {})[cid] = tfs
-            lens = (len(name_terms), len(path_terms), len(body_terms))
+                plist = postings.get(term)
+                if plist is None:
+                    postings[term] = {cid: tfs}
+                else:
+                    plist[cid] = tfs
             self.lengths[cid] = lens
             self.totals[0] += lens[0]
             self.totals[1] += lens[1]
@@ -1019,10 +1053,9 @@ def _build_overlay(nodes: list[dict], edges: list[dict]) -> _Overlay:
     labels = {_node_id(n): _node_label(n) for n in nodes}
     callees: dict[str, list[str]] = {}
     callers: dict[str, list[str]] = {}
-    for e in edges:
-        if _rel(e) not in _CALL_RELATIONS:
+    for s, t, rel in _edge_table(edges):  # read once per graph, shared with the tools
+        if rel not in _CALL_RELATIONS:
             continue
-        s, t = _edge_ends(e)
         if s in labels and t in labels:
             callees.setdefault(s, []).append(labels[t])
             callers.setdefault(t, []).append(labels[s])

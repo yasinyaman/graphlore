@@ -4,7 +4,9 @@
 
 use std::path::PathBuf;
 
-use graphlore_engine::search::{bm25f, tokenize, Params, Postings, KERNEL_ABI};
+use std::collections::BTreeMap;
+
+use graphlore_engine::search::{bm25f, file_fields, tokenize, Params, Postings, KERNEL_ABI};
 use serde_json::Value;
 
 fn golden() -> Value {
@@ -78,4 +80,40 @@ fn the_kernel_meets_the_golden_contract() {
         assert_eq!(score.to_bits(), expected.to_bits(), "chunk {cid}: {score} != {expected}");
         assert_eq!(u64::from(matched), w[1].as_u64().unwrap(), "chunk {cid}");
     }
+}
+
+/// A chunk's terms with their counts in name, path and body, and its lengths.
+type Counted = (BTreeMap<String, [u32; 3]>, [u32; 3]);
+
+#[test]
+fn a_files_terms_are_counted_as_python_counts_them() {
+    let g = golden();
+    let f = &g["file_fields"];
+    let chunks: Vec<(String, String)> = f["chunks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c[0].as_str().unwrap().into(), c[1].as_str().unwrap().into()))
+        .collect();
+    let u = |v: &Value| v.as_u64().unwrap() as u32;
+    let want: Vec<Counted> = f["expected"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            let fields = e[0]
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(t, v)| (t.clone(), [u(&v[0]), u(&v[1]), u(&v[2])]))
+                .collect();
+            (fields, [u(&e[1][0]), u(&e[1][1]), u(&e[1][2])])
+        })
+        .collect();
+    // Python's order of a chunk's terms is a set's: compared as maps
+    let got: Vec<Counted> = file_fields(f["rel"].as_str().unwrap(), &chunks)
+        .into_iter()
+        .map(|(terms, lens)| (terms.into_iter().collect(), lens))
+        .collect();
+    assert_eq!(got, want);
 }

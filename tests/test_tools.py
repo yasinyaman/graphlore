@@ -10979,6 +10979,10 @@ def test_builtin_search_kernel_matches_the_golden_contract():
             tuple(b["avg"]), tuple(b["params"]),
         )
         assert {str(c): [s.hex(), m] for c, (s, m) in out.items()} == b["expected"]
+        f = golden["file_fields"]
+        got = kernel.file_fields(f["rel"], [tuple(c) for c in f["chunks"]])
+        assert [[{t: list(v) for t, v in fields.items()}, list(lens)] for fields, lens in got] \
+            == f["expected"]
     assert tuple(b["params"]) == (
         search._K1, search._W_NAME, search._W_PATH, search._W_BODY,
         search._B_NAME, search._B_PATH, search._B_BODY)
@@ -10990,6 +10994,9 @@ def test_builtin_search_kernel_takes_any_str():
     from graphlore import search
     text = "getUser\udcffName parse_\udc80json"
     assert search._kernel().tokenize(text) == search._PyKernel().tokenize(text)
+    chunks = [("get\udcffUser", text), ("plain", "plain text")]
+    assert search._kernel().file_fields("a/\udc80b.py", chunks) == \
+        search._PyKernel().file_fields("a/\udc80b.py", chunks)
 
 
 def test_builtin_search_chunks_are_definitions_that_join_exactly(tmp_path, monkeypatch):

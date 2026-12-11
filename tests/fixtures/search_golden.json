@@ -213,5 +213,382 @@
     2
    ]
   }
+ },
+ "file_fields": {
+  "rel": "src/billing/InvoiceTotals.py",
+  "chunks": [
+   [
+    "InvoiceTotals.compute_total",
+    "def compute_total(self, items):\n    total = sum(i.price for i in items)  # invoice total\n    return total\n"
+   ],
+   [
+    "",
+    "# getUserName get_user_name GetUserName 2024 x9\n"
+   ],
+   [
+    "parse_json",
+    "import json\n\ndef parse_json(text):\n    return json.loads(text)\n"
+   ],
+   [
+    "Ünïcode.naïve",
+    "def naïve(ünï): return ünï  # straße STRASSE\n"
+   ],
+   [
+    "empty",
+    ""
+   ]
+  ],
+  "expected": [
+   [
+    {
+     "bill": [
+      0,
+      1,
+      0
+     ],
+     "comput": [
+      1,
+      0,
+      1
+     ],
+     "computetotal": [
+      1,
+      0,
+      1
+     ],
+     "def": [
+      0,
+      0,
+      1
+     ],
+     "for": [
+      0,
+      0,
+      1
+     ],
+     "in": [
+      0,
+      0,
+      1
+     ],
+     "invoic": [
+      1,
+      1,
+      1
+     ],
+     "invoicetotals": [
+      1,
+      1,
+      0
+     ],
+     "item": [
+      0,
+      0,
+      2
+     ],
+     "pric": [
+      0,
+      0,
+      1
+     ],
+     "py": [
+      0,
+      1,
+      0
+     ],
+     "return": [
+      0,
+      0,
+      1
+     ],
+     "self": [
+      0,
+      0,
+      1
+     ],
+     "src": [
+      0,
+      1,
+      0
+     ],
+     "sum": [
+      0,
+      0,
+      1
+     ],
+     "total": [
+      2,
+      1,
+      4
+     ]
+    },
+    [
+     6,
+     6,
+     16
+    ]
+   ],
+   [
+    {
+     "bill": [
+      0,
+      1,
+      0
+     ],
+     "get": [
+      0,
+      0,
+      3
+     ],
+     "getusername": [
+      0,
+      0,
+      3
+     ],
+     "invoic": [
+      0,
+      1,
+      0
+     ],
+     "invoicetotals": [
+      0,
+      1,
+      0
+     ],
+     "nam": [
+      0,
+      0,
+      3
+     ],
+     "py": [
+      0,
+      1,
+      0
+     ],
+     "src": [
+      0,
+      1,
+      0
+     ],
+     "total": [
+      0,
+      1,
+      0
+     ],
+     "user": [
+      0,
+      0,
+      3
+     ],
+     "x9": [
+      0,
+      0,
+      1
+     ]
+    },
+    [
+     0,
+     6,
+     13
+    ]
+   ],
+   [
+    {
+     "bill": [
+      0,
+      1,
+      0
+     ],
+     "def": [
+      0,
+      0,
+      1
+     ],
+     "import": [
+      0,
+      0,
+      1
+     ],
+     "invoic": [
+      0,
+      1,
+      0
+     ],
+     "invoicetotals": [
+      0,
+      1,
+      0
+     ],
+     "json": [
+      1,
+      0,
+      3
+     ],
+     "load": [
+      0,
+      0,
+      1
+     ],
+     "pars": [
+      1,
+      0,
+      1
+     ],
+     "parsejson": [
+      1,
+      0,
+      1
+     ],
+     "py": [
+      0,
+      1,
+      0
+     ],
+     "return": [
+      0,
+      0,
+      1
+     ],
+     "src": [
+      0,
+      1,
+      0
+     ],
+     "text": [
+      0,
+      0,
+      2
+     ],
+     "total": [
+      0,
+      1,
+      0
+     ]
+    },
+    [
+     3,
+     6,
+     11
+    ]
+   ],
+   [
+    {
+     "bill": [
+      0,
+      1,
+      0
+     ],
+     "def": [
+      0,
+      0,
+      1
+     ],
+     "invoic": [
+      0,
+      1,
+      0
+     ],
+     "invoicetotals": [
+      0,
+      1,
+      0
+     ],
+     "naïv": [
+      1,
+      0,
+      1
+     ],
+     "py": [
+      0,
+      1,
+      0
+     ],
+     "return": [
+      0,
+      0,
+      1
+     ],
+     "src": [
+      0,
+      1,
+      0
+     ],
+     "strass": [
+      0,
+      0,
+      1
+     ],
+     "straß": [
+      0,
+      0,
+      1
+     ],
+     "total": [
+      0,
+      1,
+      0
+     ],
+     "ünï": [
+      0,
+      0,
+      2
+     ],
+     "ünïcod": [
+      1,
+      0,
+      0
+     ]
+    },
+    [
+     2,
+     6,
+     7
+    ]
+   ],
+   [
+    {
+     "bill": [
+      0,
+      1,
+      0
+     ],
+     "empty": [
+      1,
+      0,
+      0
+     ],
+     "invoic": [
+      0,
+      1,
+      0
+     ],
+     "invoicetotals": [
+      0,
+      1,
+      0
+     ],
+     "py": [
+      0,
+      1,
+      0
+     ],
+     "src": [
+      0,
+      1,
+      0
+     ],
+     "total": [
+      0,
+      1,
+      0
+     ]
+    },
+    [
+     1,
+     6,
+     0
+    ]
+   ]
+  ]
  }
 }

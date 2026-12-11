@@ -255,6 +255,41 @@ where
     out
 }
 
+/// One chunk's terms as `search.py`'s `_tf_fields` counts them: per term, how
+/// often it occurs in the name, the path and the body, in the order a term is
+/// first met (name, then path, then body; Python's order is a set's, which no
+/// reader depends on); and the three lengths.
+pub type Fields = (Vec<(String, [u32; 3])>, [u32; 3]);
+
+fn chunk_fields(name: &[String], path: &[String], body: &[String]) -> Fields {
+    let mut at: HashMap<&str, usize, foldhash::fast::RandomState> = HashMap::default();
+    let mut out: Vec<(String, [u32; 3])> = Vec::new();
+    for (field, terms) in [name, path, body].into_iter().enumerate() {
+        for t in terms {
+            match at.get(t.as_str()) {
+                Some(&i) => out[i].1[field] += 1,
+                None => {
+                    at.insert(t.as_str(), out.len());
+                    let mut tf = [0; 3];
+                    tf[field] = 1;
+                    out.push((t.clone(), tf));
+                }
+            }
+        }
+    }
+    (out, [name.len() as u32, path.len() as u32, body.len() as u32])
+}
+
+/// `CodeIndex._add`'s terms of one file's chunks, `(qualname, text)` each:
+/// their `Fields`, the path `rel` tokenized once for all of them.
+pub fn file_fields(rel: &str, chunks: &[(String, String)]) -> Vec<Fields> {
+    let path = tokenize(rel);
+    chunks
+        .iter()
+        .map(|(name, body)| chunk_fields(&tokenize(name), &path, &tokenize(body)))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
