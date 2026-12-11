@@ -561,6 +561,30 @@ read again replaced on the thread that read it): with glibc, vscode peaks at
 10,063 MB and roslyn at 9,098 MB, within 0.3 GB of jemalloc, which is
 therefore not taken as a dependency.
 
+The rest was taken a step at a time, each step checked to write every audit
+graph byte for byte as before (one resolve worker, peak MB, and vscode's
+build time):
+
+| After | vscode | roslyn | vscode, time |
+|---|---:|---:|---:|
+| the measurements above (glibc) | 10,561 | 11,914 | 310 s |
+| handing back free heap, the facts read again replaced in place | 10,063 | 9,098 | |
+| the facts' vectors cut to their contents | 8,593 | 7,950 | |
+| the resolver's locals borrowing their names | 8,393 | 7,837 | |
+| containment edges typed until written | 7,439 | 7,115 | 298 s |
+| the resolver's edges in one array | 7,431 | 7,144 | 280 s |
+| the nodes typed until written | 6,411 | 6,287 | 251 s |
+| a node's id kept once (`Arc<str>`) | 5,607 | 5,346 | 242 s |
+| a use's seldom-set fields in a box | 4,919 | 4,743 | 220 s |
+| a local's | 4,642 | 4,612 | 219 s |
+| a definition's | 4,218 | 4,362 | 235 s |
+
+The facts cache keeps its format and its bytes throughout. Left as they
+are: the parameters' facts (`ParamFact`, 59 MB on vscode, too little for
+the change), a node's index in place of its id (about 80 MB more than the
+shared ids give, for a change through every edge), and interning names and
+paths (a much larger change).
+
 ## What is still missing
 
 1. **Routes in Play and Akka HTTP** (Scala) and in the Kotlin `router { }`
