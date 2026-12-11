@@ -277,8 +277,11 @@ impl Serialize for Links {
 
 /// graph.json's top level with its `links` kept apart: written as `top` is,
 /// `links` serialized at the place of its key.
+/// graph.json: `top`'s keys in order, its `nodes` written from `nodes` and
+/// its `links` from `links`.
 pub struct GraphOut<'a> {
     pub top: &'a Map<String, Value>,
+    pub nodes: &'a [super::nodes::AnyNode],
     pub links: &'a Links,
 }
 
@@ -288,6 +291,8 @@ impl Serialize for GraphOut<'_> {
         for (k, v) in self.top {
             if k == "links" {
                 m.serialize_entry(k, self.links)?;
+            } else if k == "nodes" {
+                m.serialize_entry(k, self.nodes)?;
             } else {
                 m.serialize_entry(k, v)?;
             }

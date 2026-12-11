@@ -79,6 +79,12 @@ All notable changes to this project are documented here. The format is based on
   same (the 47 audit graphs byte for byte).
 
 ### Changed
+- **The graph's nodes stay typed until they are written** (native engine).
+  A file, a heading and a definition were JSON objects, about 2.5 KB each;
+  they are now typed and written with the same keys in the same order
+  (external, resource and route nodes stay JSON). With one resolve worker
+  vscode's peak goes from 7.4 to 6.4 GB and roslyn's from 7.1 to 6.3 GB,
+  and assembling takes a third of the time.
 - **The resolver keeps one array of edges** (native engine). Its edges were
   held three times over at its end: every file's, those kept one per
   (source, target, relation), and the typed edges handed to the write. They

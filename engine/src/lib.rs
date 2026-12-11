@@ -613,7 +613,7 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
         std::fs::write(path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     }
     lap("resolve_cache_store", &mut phases);
-    assembled.nodes.extend(ext_nodes);
+    assembled.nodes.extend(ext_nodes.into_iter().map(graph::nodes::AnyNode::Json));
     let documented = docs::link::edges(&facts, &assembled);
     report.doc_links = documented.len();
     // what reads the facts is done: the cache keeps them, and they are let go
@@ -666,9 +666,12 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
     report.nodes = assembled.nodes.len();
     report.edges = links.len();
     for n in &assembled.nodes {
-        if matches!(n["kind"].as_str(), Some("variable" | "property" | "constant")) {
+        use graph::nodes::{AnyNode, NodeView};
+        if matches!(n.kind(), Some("variable" | "property" | "constant")) {
             report.state.state_nodes += 1;
         }
+        // (routes and resources are the resolver's nodes, objects)
+        let AnyNode::Json(n) = n else { continue };
         if n["type"] == "route" {
             report.http.routes += 1;
             let fw = n["framework"].as_str().unwrap_or("?").to_string();
@@ -723,8 +726,9 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
             "communities": communities.header,
         }),
     );
-    top.insert("nodes".into(), Value::Array(assembled.nodes));
-    // (a place for the links, which `GraphOut` writes from `links`)
+    // (places for the nodes and the links, which `GraphOut` writes from
+    // `assembled.nodes` and `links`)
+    top.insert("nodes".into(), Value::Null);
     top.insert("links".into(), Value::Null);
     top.insert("hyperedges".into(), json!([]));
     if let Some(commit) = opts.commit.as_ref().filter(|c| !c.is_empty()) {
@@ -743,9 +747,12 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
         }
     }
     if let Some(out) = &opts.out {
-        graph::write::write_atomic(out, &graph::links::GraphOut { top: &top, links: &links })?;
+        let nodes = &assembled.nodes;
+        graph::write::write_atomic(
+            out,
+            &graph::links::GraphOut { top: &top, nodes, links: &links },
+        )?;
         // (the communities just written, for the next build's `Previous`)
-        let nodes = top.get("nodes").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
         let header = top.get("graph").and_then(|g| g.get("communities")).unwrap_or(&Value::Null);
         community::Previous::store(out, nodes, header);
         lap("write", &mut phases);
@@ -758,6 +765,9 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
     report.address_mb = address;
     report.elapsed_ms = started.elapsed().as_millis();
     let graph = if want_graph {
+        let nodes = serde_json::to_value(&assembled.nodes).map_err(|e| e.to_string())?;
+        drop(assembled);
+        top.insert("nodes".into(), nodes);
         top.insert("links".into(), Value::Array(links.into_values()));
         Value::Object(top)
     } else {
