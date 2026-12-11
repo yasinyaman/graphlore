@@ -79,6 +79,13 @@ All notable changes to this project are documented here. The format is based on
   same (the 47 audit graphs byte for byte).
 
 ### Changed
+- **A definition's seldom-set fields are kept apart** (native engine), as
+  a use's and a local's are: 32 fields of a definition (its owner,
+  receiver, type parameters and bounds, returned parts, type arguments and
+  others) sit in a box most definitions do not have, and the cache keeps
+  its bytes. With one resolve worker vscode's peak goes from 4.6 to 4.2 GB
+  and roslyn's from 4.6 to 4.4 GB; the builds took 4-7% longer in that
+  measurement (vscode 235 s against 219 s, roslyn 356 s against 347 s).
 - **A local's seldom-set fields are kept apart** (native engine), as a
   use's are: ten fields of a local variable (a call's result, a tuple's
   parts, type arguments, a C++ type and others) sit in a box most locals do

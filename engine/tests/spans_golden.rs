@@ -124,7 +124,7 @@ fn go_doc_comments_receivers_and_types() {
     assert_eq!(kind("Doer"), DefKind::Interface);
     assert_eq!(kind("Get"), DefKind::Method);
     assert_eq!(
-        facts.defs.iter().find(|d| d.name == "Get").unwrap().owner.as_deref(),
+        facts.defs.iter().find(|d| d.name == "Get").unwrap().rare().owner.as_deref(),
         Some("Client")
     );
 }
@@ -224,7 +224,10 @@ fn swift_types_inits_protocols_and_extensions() {
     let ext = facts.defs.iter().find(|d| d.kind == DefKind::Extension).expect("extension");
     assert_eq!(ext.name, "OfflineRetrier");
     let reset = facts.defs.iter().find(|d| d.name == "reset").unwrap();
-    assert_eq!((reset.kind, reset.owner.as_deref()), (DefKind::Method, Some("OfflineRetrier")));
+    assert_eq!(
+        (reset.kind, reset.rare().owner.as_deref()),
+        (DefKind::Method, Some("OfflineRetrier"))
+    );
 }
 
 #[test]
@@ -376,7 +379,7 @@ fn cpp_a_gtest_test_is_named_by_its_two_names() {
     assert_eq!(quals("a_test.cc", src), set(&["Fix", "Suite.Works", "Fix.Reads", "ALPN"]));
     let facts = file_facts(src.as_bytes(), "a_test.cc");
     let reads = facts.defs.iter().find(|d| d.name == "Reads").expect("the test");
-    assert_eq!(reads.owner.as_deref(), Some("Fix"));
+    assert_eq!(reads.rare().owner.as_deref(), Some("Fix"));
     assert_eq!(reads.kind, DefKind::Method);
 }
 
@@ -581,7 +584,7 @@ fn csharp_an_extension_block_is_a_scope_of_the_class() {
     );
     let facts = file_facts(src.as_bytes(), "BodyExtensions.cs");
     let has = facts.defs.iter().find(|d| d.name == "HasFiles").expect("the member");
-    assert_eq!(has.receiver.as_deref(), Some("RestRequest"));
+    assert_eq!(has.rare().receiver.as_deref(), Some("RestRequest"));
     assert!(facts.defs[has.parent.expect("in the block")].block);
     assert!(facts.locals.iter().any(|l| l.name == "request" && l.path == ["RestRequest"]));
 }

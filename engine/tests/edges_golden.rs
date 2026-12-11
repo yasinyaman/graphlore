@@ -5031,7 +5031,7 @@ fn rust_array_receivers_find_the_matching_slice_impl() {
     assert_eq!(arrays[1].rare().elem, Some(vec!["i32".into()]));
     assert!(arrays.iter().all(|l| l.path.is_empty()));
     let owners: Vec<_> =
-        facts.defs.iter().filter(|d| d.name == "total").map(|d| d.owner.clone()).collect();
+        facts.defs.iter().filter(|d| d.name == "total").map(|d| d.rare().owner.clone()).collect();
     assert_eq!(owners, [None, Some("[Item]".into()), Some("[i32]".into()), Some("[Other]".into())]);
     let implements: Vec<_> = facts
         .refs
@@ -5121,7 +5121,7 @@ fn rust_block_items_keep_their_lexical_scope() {
     let source = "pub fn helper() -> i32 { 1 }\npub fn outer() -> i32 {\n    let a = {\n        fn helper() -> i32 { 2 }\n        helper()\n    };\n    a + helper()\n}\npub struct Item;\nimpl Item { pub fn show(&self) -> i32 { 1 } }\npub fn run() -> i32 {\n    struct Item;\n    impl Item { fn show(&self) -> i32 { 2 } }\n    let x = Item;\n    x.show()\n}\n";
     let facts = graphlore_engine::file_facts(source.as_bytes(), "src/lib.rs");
     let local = facts.defs.iter().find(|d| d.qualname == "outer.helper").expect("local item");
-    assert_eq!(local.scope_lines, Some((3, 6)));
+    assert_eq!(local.rare().scope_lines, Some((3, 6)));
     let calls = call_ids(
         "rust-block-item-scopes",
         &[
@@ -5167,7 +5167,7 @@ fn rust_block_consts_and_statics_shadow_module_items() {
     ];
     let facts = graphlore_engine::file_facts(source.as_bytes(), "src/lib.rs");
     let local_limit = facts.defs.iter().find(|d| d.qualname == "local.LIMIT").expect("local const");
-    assert_eq!(local_limit.scope_lines, Some((3, 7)));
+    assert_eq!(local_limit.rare().scope_lines, Some((3, 7)));
 
     let dir = project("rust-block-const-static", &files);
     let (graph, _) = build_graph(&BuildOptions::new(&dir)).unwrap();
@@ -5292,7 +5292,7 @@ fn rust_associated_const_is_not_a_bare_module_name() {
     let source = "pub const LIMIT: usize = 1;\n\npub struct S;\n\nimpl S {\n    pub const LIMIT: usize = 2;\n\n    pub fn own() -> usize { Self::LIMIT }\n\n    pub fn bare() -> usize { LIMIT }\n}\n";
     let facts = graphlore_engine::file_facts(source.as_bytes(), "src/lib.rs");
     let associated = facts.defs.iter().find(|d| d.qualname == "S.LIMIT").expect("associated const");
-    assert_eq!(associated.owner.as_deref(), Some("S"));
+    assert_eq!(associated.rare().owner.as_deref(), Some("S"));
 
     let dir = project(
         "rust-associated-const-scope",

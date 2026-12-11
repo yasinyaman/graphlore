@@ -55,8 +55,8 @@ fn value(p: &Project, f: usize, d: Option<usize>, e: &PathExpr) -> (String, bool
         match part {
             Part::Lit(s) => out.push_str(s),
             Part::Name(path) => match p.resolve_path(f, d, path, true) {
-                Some((Target::Def(t), _)) if p.def(t).value.is_some() => {
-                    out.push_str(p.def(t).value.as_deref().unwrap_or_default());
+                Some((Target::Def(t), _)) if p.def(t).rare().value.is_some() => {
+                    out.push_str(p.def(t).rare().value.as_deref().unwrap_or_default());
                 }
                 // unknown: written as a parameter named for it
                 _ => {

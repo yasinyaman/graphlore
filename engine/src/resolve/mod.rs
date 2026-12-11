@@ -2285,7 +2285,7 @@ impl<'a> Project<'a> {
             }
             for (di, d) in f.defs.iter().enumerate() {
                 if let Some(fam) = fam {
-                    for a in &d.attrs {
+                    for a in &d.rare().attrs {
                         self.attr_owners
                             .raw_mut()
                             .entry((fam, a.clone()))
@@ -2306,7 +2306,7 @@ impl<'a> Project<'a> {
                     .then(|| specialized(&d.name))
                     .flatten();
                 // (nor is a type an `impl` gives its trait: `type Output = …`)
-                let of_owner = d.owner.is_some()
+                let of_owner = d.rare().owner.is_some()
                     && (d.kind.is_callable()
                         || d.kind == DefKind::TypeAlias
                         || (fam == Some(Family::Rust) && d.kind.is_state()));
@@ -2381,14 +2381,14 @@ impl<'a> Project<'a> {
                 }
                 // (an RSpec `let` is a name of its block only: the scoped
                 // lookup in `resolve_name_any` is its one way in)
-                if d.scope_lines.is_none() {
+                if d.rare().scope_lines.is_none() {
                     self.by_qual
                         .raw_mut()
                         .entry(qual_key(fam, &d.qualname))
                         .or_default()
                         .push((fi, di));
                 }
-                if d.receiver.is_some() && !d.decl_only {
+                if d.rare().receiver.is_some() && !d.decl_only {
                     self.extensions.raw_mut().entry(d.name.clone()).or_default().push((fi, di));
                 }
                 if d.kind == DefKind::Namespace {
@@ -2399,7 +2399,7 @@ impl<'a> Project<'a> {
                 if let Some(fq) = self.fqn_of(fi, di) {
                     self.fqn.raw_mut().entry(fq).or_default().push((fi, di));
                 }
-                if let Some(owner) = &d.owner {
+                if let Some(owner) = &d.rare().owner {
                     // (and a Swift extension's property, a member of its type)
                     if d.kind.is_callable()
                         || (fam == Family::Rust
@@ -2625,11 +2625,11 @@ impl<'a> Project<'a> {
         }
         for (g, facts) in files.iter().enumerate() {
             for (i, x) in facts.defs.iter().enumerate() {
-                if let Some(o) = &x.object {
+                if let Some(o) = &x.rare().object {
                     let key = (o.clone(), x.name.clone());
                     self.object_members.raw_mut().entry(key).or_default().push((g, i));
                 }
-                if let Some(p) = x.created_from.as_deref() {
+                if let Some(p) = x.rare().created_from.as_deref() {
                     if p.len() >= 2 && p[p.len() - 1] == "prototype" && x.kind.is_state() {
                         let entry = self.created_from.raw_mut().entry(p[p.len() - 2].clone());
                         entry.or_default().push((g, x.name.clone()));
@@ -2828,7 +2828,7 @@ impl<'a> Project<'a> {
             if (one == "Self" || one == "self")
                 && self.family[f] == Some(Family::Rust)
                 && self.files.decl(f).defs()[x].kind.is_class_like()
-                && self.files.decl(f).defs()[x].owner.is_none()
+                && self.files.decl(f).defs()[x].rare().owner.is_none()
             {
                 return Some(((f, x), Confidence::Extracted));
             }
@@ -2870,7 +2870,7 @@ impl<'a> Project<'a> {
                         .filter(|t| *t != r && self.is_type_like(*t))
                 });
                 if let Some(t) = aliased {
-                    Some((self.specialization_for(t, &def.alias_args), conf))
+                    Some((self.specialization_for(t, &def.rare().alias_args), conf))
                 } else if k.is_class_like() || k == DefKind::TypeAlias {
                     Some((r, conf))
                 } else if k.is_callable()
@@ -2963,7 +2963,7 @@ impl<'a> Project<'a> {
     fn fit(&self, f: usize, d: Option<usize>, c: DefRef, r: &RefFact) -> Option<i32> {
         let def = self.def(c);
         if self.family[c.0] == Some(Family::CSharp)
-            && def.receiver.is_none()
+            && def.rare().receiver.is_none()
             && !r.context.starts_with("operator")
             && r.path.len() >= 2
         {
@@ -2984,7 +2984,7 @@ impl<'a> Project<'a> {
         // (called as the static method it is, `Delim(source, ",")` or
         // `Ext.Delim(source, ",")`, the receiver is its first argument)
         let static_form = self.family[c.0] == Some(Family::CSharp)
-            && def.receiver.is_some()
+            && def.rare().receiver.is_some()
             && r.kind == RefKind::Call
             && match r.path.as_slice() {
                 [_] => true,
@@ -2997,7 +2997,7 @@ impl<'a> Project<'a> {
                 }
                 [] => false,
             };
-        let plist = match (&def.receiver, self.family[c.0]) {
+        let plist = match (&def.rare().receiver, self.family[c.0]) {
             (Some(_), Some(Family::CSharp))
                 if !def.plist.is_empty() && !self.in_extension_block(c) && !static_form =>
             {
@@ -3010,7 +3010,7 @@ impl<'a> Project<'a> {
         // writes none says nothing (they may be inferred)
         if r.targs > 0
             && self.writes_type_arguments(c)
-            && def.type_params.len() != usize::from(r.targs)
+            && def.rare().type_params.len() != usize::from(r.targs)
         {
             return None;
         }
@@ -3138,11 +3138,11 @@ impl<'a> Project<'a> {
             // An inferred type argument must satisfy the method's constraints.
             // Literal kinds settle the special `struct` / `class` constraints.
             if self.family[c.0] == Some(Family::CSharp) {
-                if let Some(i) = def.type_params.iter().position(|p| p == w) {
+                if let Some(i) = def.rare().type_params.iter().position(|p| p == w) {
                     let has = |word: &str| {
-                        def.type_bounds.get(i).is_some_and(|b| {
+                        def.rare().type_bounds.get(i).is_some_and(|b| {
                             b.as_ref().is_some_and(|p| p.last().is_some_and(|n| n == word))
-                        }) || def.type_bounds_all.get(i).is_some_and(|bs| {
+                        }) || def.rare().type_bounds_all.get(i).is_some_and(|bs| {
                             bs.iter().any(|p| p.last().is_some_and(|n| n == word))
                         })
                     };
@@ -3157,7 +3157,7 @@ impl<'a> Project<'a> {
             // Kotlin `fun <T : Number> write(x: T)`: a literal fits a type
             // parameter only where every bound the library defines takes it
             if self.files.decl(c.0).lang() == Some(Lang::Kotlin) && param.ty.len() == 1 {
-                if let Some(i) = def.type_params.iter().position(|p| *p == param.ty[0]) {
+                if let Some(i) = def.rare().type_params.iter().position(|p| *p == param.ty[0]) {
                     use crate::facts::Arg;
                     let takes: &[&str] = match a.kind {
                         Arg::Str => &["CharSequence", "String", "Comparable", "Any"],
@@ -3184,7 +3184,7 @@ impl<'a> Project<'a> {
                         "Boolean",
                         "Char",
                     ];
-                    let bounds = def.type_bounds_all.get(i).cloned().unwrap_or_default();
+                    let bounds = def.rare().type_bounds_all.get(i).cloned().unwrap_or_default();
                     let out = !takes.is_empty()
                         && bounds.iter().any(|b| {
                             b.len() == 1
@@ -3331,7 +3331,7 @@ impl<'a> Project<'a> {
                     if self.family[c.0] == Some(Family::CSharp)
                         && given.as_deref().is_some_and(|g| CSHARP_PREDEFINED.contains(&g))
                         && !param.ty.is_empty()
-                        && !def.type_params.iter().any(|t| t == w)
+                        && !def.rare().type_params.iter().any(|t| t == w)
                     {
                         let to = self.type_of_path(c.0, Some(c.1), &param.ty, true).filter(|t| {
                             matches!(self.def(*t).kind, DefKind::Class | DefKind::Struct)
@@ -3389,10 +3389,10 @@ impl<'a> Project<'a> {
         let java = self.files.decl(c.0).lang() == Some(crate::lang::Lang::Java);
         // (a type parameter of the method or its class: any argument)
         let type_param = || {
-            self.def(c).type_params.iter().any(|t| t == name)
+            self.def(c).rare().type_params.iter().any(|t| t == name)
                 || self
                     .class_of(c.0, self.def(c).parent)
-                    .is_some_and(|k| self.def(k).type_params.iter().any(|t| t == name))
+                    .is_some_and(|k| self.def(k).rare().type_params.iter().any(|t| t == name))
         };
         // A C# type parameter inferred from a literal denotes that literal's
         // type: the identity conversion beats boxing it to `object`.
@@ -3400,7 +3400,7 @@ impl<'a> Project<'a> {
             && type_param()
             && matches!(arg, Arg::Str | Arg::Char | Arg::Int | Arg::Num | Arg::Bool)
             && !self.overloads(c).iter().any(|other| {
-                self.def(*other).type_params.is_empty()
+                self.def(*other).rare().type_params.is_empty()
                     && self.def(*other).plist.iter().any(|p| {
                         let w = p.written.trim().trim_end_matches('?');
                         matches!(
@@ -3609,9 +3609,9 @@ impl<'a> Project<'a> {
                                 let head = w.split('<').next().unwrap_or(w).trim();
                                 // (a type parameter of the method or its class
                                 // can be any type)
-                                let own = self.def(p).type_params.iter().any(|t| t == head)
+                                let own = self.def(p).rare().type_params.iter().any(|t| t == head)
                                     || self.class_of(p.0, self.def(p).parent).is_some_and(|k| {
-                                        self.def(k).type_params.iter().any(|t| t == head)
+                                        self.def(k).rare().type_params.iter().any(|t| t == head)
                                     });
                                 (!head.is_empty() && !own).then(|| head.to_string())
                             }
@@ -3798,7 +3798,7 @@ impl<'a> Project<'a> {
         } else {
             let p = self.state_of(f, d, std::slice::from_ref(recv))?;
             let def = self.def(p);
-            (def.declared_type.as_ref()?.last()?.clone(), def.targs.clone())
+            (def.declared_type.as_ref()?.last()?.clone(), def.rare().targs.clone())
         };
         // (a type of the project of that name is no JDK generic)
         if self.type_of_path(f, d, std::slice::from_ref(&head), true).is_some() {
@@ -3815,7 +3815,7 @@ impl<'a> Project<'a> {
         let type_param = |x: Option<usize>| {
             let mut cur = x;
             while let Some(k) = cur {
-                if defs[k].type_params.iter().any(|p| p == name) {
+                if defs[k].rare().type_params.iter().any(|p| p == name) {
                     return true;
                 }
                 cur = defs[k].parent;
@@ -4076,13 +4076,13 @@ impl<'a> Project<'a> {
     /// its file (an ES5 constructor's `prototype`, see `assigned_member`).
     fn has_prototype_members(&self, c: DefRef) -> bool {
         let name = self.def(c).name.as_str();
-        self.def(c).object.is_none()
+        self.def(c).rare().object.is_none()
             && self
                 .files
                 .decl(c.0)
                 .defs()
                 .iter()
-                .any(|x| x.kind.is_callable() && x.object.as_deref() == Some(name))
+                .any(|x| x.kind.is_callable() && x.rare().object.as_deref() == Some(name))
     }
 
     /// Whether a Python method is a `@property` (or `@cached_property`).
@@ -4125,15 +4125,15 @@ impl<'a> Project<'a> {
                 x.kind.is_callable()
                     && !x.decl_only
                     && !x.explicit_interface
-                    && x.owner == d.owner
+                    && x.rare().owner == d.rare().owner
                     && x.parent == d.parent
                     // (Kotlin: an extension and a function of the name are
                     // called on different receivers, never one for the other;
                     // a companion's member and the class's are of two scopes)
                     && (self.files.decl(m.0).lang() != Some(crate::lang::Lang::Kotlin)
-                        || (x.receiver == d.receiver
+                        || (x.rare().receiver == d.rare().receiver
                             && x.is_static == d.is_static
-                            && x.scope_lines == d.scope_lines))
+                            && x.rare().scope_lines == d.rare().scope_lines))
             })
             .collect();
         if self.family[m.0] == Some(Family::CSharp) && out.iter().any(|r| !self.def(*r).is_override)
@@ -4219,7 +4219,7 @@ impl<'a> Project<'a> {
             .copied()
             .filter(|e| {
                 self.family[e.0] == Some(Family::CSharp)
-                    && self.def(*e).receiver.as_ref().is_some_and(|t| {
+                    && self.def(*e).rare().receiver.as_ref().is_some_and(|t| {
                         let bare = t.split('<').next().unwrap_or(t);
                         names.iter().any(|n| bare.rsplit('.').next() == Some(n.as_str()))
                     })
@@ -4279,7 +4279,7 @@ impl<'a> Project<'a> {
                 .copied()
                 .filter(|e| {
                     self.family[e.0] == Some(Family::CSharp)
-                        && self.def(*e).type_params.len() == usize::from(r.targs)
+                        && self.def(*e).rare().type_params.len() == usize::from(r.targs)
                 })
                 .collect();
             if found.len() <= 4 {
@@ -4310,7 +4310,7 @@ impl<'a> Project<'a> {
                 .copied()
                 .filter(|e| {
                     self.family[e.0] == Some(Family::CSharp)
-                        && self.def(*e).receiver.as_ref().is_some_and(|t| {
+                        && self.def(*e).rare().receiver.as_ref().is_some_and(|t| {
                             let bare = t.split('<').next().unwrap_or(t);
                             names.iter().any(|n| bare.rsplit('.').next() == Some(n.as_str()))
                         })
@@ -4372,7 +4372,7 @@ impl<'a> Project<'a> {
                     return ext;
                 }
             }
-            if self.def(m).type_params.len() != usize::from(r.targs) {
+            if self.def(m).rare().type_params.len() != usize::from(r.targs) {
                 let wider = wider();
                 if !wider.is_empty() {
                     return wider;
@@ -4478,11 +4478,14 @@ impl<'a> Project<'a> {
         // generic twin of the same parameters: the plain one (C# and Java
         // prefer it; the generic one is called with its argument written)
         if r.targs == 0 && best.len() > 1 && self.writes_type_arguments(m) {
-            let plain: Vec<DefRef> =
-                best.iter().copied().filter(|c| self.def(*c).type_params.is_empty()).collect();
+            let plain: Vec<DefRef> = best
+                .iter()
+                .copied()
+                .filter(|c| self.def(*c).rare().type_params.is_empty())
+                .collect();
             let twins = !plain.is_empty()
                 && best.iter().all(|c| {
-                    self.def(*c).type_params.is_empty()
+                    self.def(*c).rare().type_params.is_empty()
                         || plain.iter().any(|p| self.same_parameters(*p, *c))
                 });
             if twins && plain.len() < best.len() {
@@ -4513,14 +4516,20 @@ impl<'a> Project<'a> {
             // spec's 'Choosing the most specific candidate')
             let opened = |c: DefRef| {
                 let d = self.def(c);
-                !d.type_params.is_empty()
+                !d.rare().type_params.is_empty()
                     && d.plist.iter().all(|p| {
                         let w = p.written.trim();
-                        d.type_params.iter().any(|t| t == w || (p.ty.len() == 1 && p.ty[0] == *t))
+                        d.rare()
+                            .type_params
+                            .iter()
+                            .any(|t| t == w || (p.ty.len() == 1 && p.ty[0] == *t))
                     })
             };
-            let plain: Vec<DefRef> =
-                best.iter().copied().filter(|c| self.def(*c).type_params.is_empty()).collect();
+            let plain: Vec<DefRef> = best
+                .iter()
+                .copied()
+                .filter(|c| self.def(*c).rare().type_params.is_empty())
+                .collect();
             if !plain.is_empty() && best.iter().all(|c| plain.contains(c) || opened(*c)) {
                 best = plain;
             }
@@ -4561,9 +4570,11 @@ impl<'a> Project<'a> {
         let out = match &scope.of {
             ReceiverOf::Value(path) => self.type_of_path_inner(f, d, path),
             ReceiverOf::Callee(path) => match self.resolve_path(f, d, path, true) {
-                Some((Target::Def(c), conf)) => self.def(c).lambda_receiver.clone().and_then(|p| {
-                    self.type_of_path(c.0, self.def(c).parent, &p, true).map(|t| (t, conf))
-                }),
+                Some((Target::Def(c), conf)) => {
+                    self.def(c).rare().lambda_receiver.clone().and_then(|p| {
+                        self.type_of_path(c.0, self.def(c).parent, &p, true).map(|t| (t, conf))
+                    })
+                }
                 _ => None,
             },
         }
@@ -4640,7 +4651,7 @@ impl<'a> Project<'a> {
         let written_for = |m: DefRef| {
             let def = self.def(m);
             def.kind.is_callable()
-                && def.receiver.as_deref().is_some_and(|w| {
+                && def.rare().receiver.as_deref().is_some_and(|w| {
                     let plain = w.split('<').next().unwrap_or(w).trim_end_matches('?').trim();
                     plain.rsplit('.').next() == Some(on_name.as_str())
                 })
@@ -4725,7 +4736,7 @@ impl<'a> Project<'a> {
                 }
                 return extension_for((f, x)).map(|m| (m, Confidence::Extracted));
             }
-            if let Some(w) = &def.receiver {
+            if let Some(w) = &def.rare().receiver {
                 let plain = w.split('<').next().unwrap_or(w).trim_end_matches('?').trim();
                 let path: Vec<String> = plain.split('.').map(str::to_string).collect();
                 let t = self
@@ -4765,12 +4776,12 @@ impl<'a> Project<'a> {
                 .then(|| r.rare().path_targs.clone())
         })?;
         let returned = self.return_path(c)?;
-        if returned.len() != 1 || !self.def(c).type_params.contains(&returned[0]) {
+        if returned.len() != 1 || !self.def(c).rare().type_params.contains(&returned[0]) {
             return None;
         }
         // (TS `make<Repo>()`: the first type argument stands for the first
         // type parameter only)
-        if ecma && self.def(c).type_params.first() != Some(&returned[0]) {
+        if ecma && self.def(c).rare().type_params.first() != Some(&returned[0]) {
             return None;
         }
         self.type_of_path(f, d, &given, true).map(|t| (t, true))
@@ -4890,7 +4901,7 @@ impl<'a> Project<'a> {
         }
         let returned = self.return_path(c)?;
         let [param] = returned.as_slice() else { return None };
-        if !self.def(c).type_params.contains(param) {
+        if !self.def(c).rare().type_params.contains(param) {
             return None;
         }
         // The outer chain reference carries no argument hints; the invocation
@@ -4947,7 +4958,7 @@ impl<'a> Project<'a> {
     fn return_type(&self, r: DefRef) -> Option<(DefRef, bool)> {
         // a tuple is no one type (Go's first result is what its callers
         // take, `v, err := f()`)
-        if !self.def(r).rets.is_empty() && self.family[r.0] != Some(Family::Go) {
+        if !self.def(r).rare().rets.is_empty() && self.family[r.0] != Some(Family::Go) {
             return None;
         }
         // `-> Option<Foo>`, `Promise<Foo>`: what the wrapper holds (whether
@@ -5538,7 +5549,7 @@ impl<'a> Project<'a> {
         // tests are given (`-> Iterator[Server]`, `Generator[Server, None,
         // None]`): the value is the element
         if let (Some(ret), Some(elem)) =
-            (self.return_path(fixture), self.def(fixture).elem.as_ref())
+            (self.return_path(fixture), self.def(fixture).rare().elem.as_ref())
         {
             const YIELDS: &[&str] = &[
                 "Iterator",
@@ -5574,7 +5585,7 @@ impl<'a> Project<'a> {
                     x.from_def == Some(c.1) && x.kind == RefKind::Type && x.context == "return_type"
                 })?;
                 // it returns its own type parameter, not something of it
-                if ret.path.len() != 1 || !self.def(c).type_params.contains(&ret.path[0]) {
+                if ret.path.len() != 1 || !self.def(c).rare().type_params.contains(&ret.path[0]) {
                     return None;
                 }
             }
@@ -5645,7 +5656,8 @@ impl<'a> Project<'a> {
                             | "uintptr"
                     )
                 });
-                if td.kind == DefKind::TypeAlias && td.elem.is_none() && !td.keyed && integer {
+                if td.kind == DefKind::TypeAlias && td.rare().elem.is_none() && !td.keyed && integer
+                {
                     return Some((t, conf));
                 }
             }
@@ -5679,7 +5691,7 @@ impl<'a> Project<'a> {
                             // the chain to the one written as a collection)
                             for _ in 0..4 {
                                 let td = self.def(t);
-                                if td.kind != DefKind::TypeAlias || td.elem.is_some() {
+                                if td.kind != DefKind::TypeAlias || td.rare().elem.is_some() {
                                     break;
                                 }
                                 let Some(under) = td.value_path.clone() else { break };
@@ -5689,15 +5701,15 @@ impl<'a> Project<'a> {
                                 }
                             }
                             let td = self.def(t);
-                            if td.kind == DefKind::TypeAlias && td.elem.is_some() {
-                                let e = td.elem.clone()?;
+                            if td.kind == DefKind::TypeAlias && td.rare().elem.is_some() {
+                                let e = td.rare().elem.clone()?;
                                 let fits = match how {
                                     crate::refs::ITERATED | crate::refs::KEY => !td.keyed,
                                     crate::refs::VALUE => td.keyed,
                                     _ => true,
                                 };
                                 if how == crate::refs::KEY && td.keyed {
-                                    let k = td.key.clone()?;
+                                    let k = td.rare().key.clone()?;
                                     return typed(t.0, td.parent, &k);
                                 }
                                 return if fits { typed(t.0, td.parent, &e) } else { None };
@@ -5804,7 +5816,7 @@ impl<'a> Project<'a> {
     /// The element type of what definition `p` is declared as or returns.
     fn elem_type_of(&self, p: DefRef) -> Option<DefRef> {
         let def = self.def(p);
-        self.type_of_path(p.0, def.parent, def.elem.as_ref()?, true)
+        self.type_of_path(p.0, def.parent, def.rare().elem.as_ref()?, true)
             .filter(|t| self.is_type_like(*t))
     }
 
@@ -5852,7 +5864,7 @@ impl<'a> Project<'a> {
             x.from_def == Some(c.1) && x.kind == RefKind::Type && x.context == "return_type"
         })?;
         let [t] = ret.path.as_slice() else { return None };
-        if !def.type_params.contains(t) {
+        if !def.rare().type_params.contains(t) {
             return None;
         }
         for (p, a) in def.plist.iter().zip(&l.value_args) {
@@ -6024,7 +6036,7 @@ impl<'a> Project<'a> {
         let defs = self.files.decl(f).defs();
         if let Some(x) = d {
             if defs[x].parent.is_none() && defs[x].kind.is_callable() {
-                if let Some(owner) = defs[x].owner.as_deref() {
+                if let Some(owner) = defs[x].rare().owner.as_deref() {
                     // An out-of-line definition's namespace comes from its
                     // declarator, not from its lexical parents.
                     enclosing.push(owner.to_string());
@@ -6334,7 +6346,7 @@ impl<'a> Project<'a> {
             return true;
         }
         self.class_of(c.0, Some(c.1))
-            .is_some_and(|o| self.def(o).self_params.contains(&ret.path[0]))
+            .is_some_and(|o| self.def(o).rare().self_params.contains(&ret.path[0]))
     }
 
     /// The member names used on each name in each definition of file `f`.
@@ -6376,7 +6388,7 @@ impl<'a> Project<'a> {
     fn answers(&self, c: DefRef, name: &str, called: bool, depth: usize) -> bool {
         let strict = called && self.family[c.0] != Some(Family::Ruby);
         self.members(c, name).iter().any(|m| !strict || self.def(*m).kind.is_callable())
-            || self.def(c).attrs.iter().any(|a| a == name)
+            || self.def(c).rare().attrs.iter().any(|a| a == name)
             || (depth > 0
                 && self.bases(c).into_iter().any(|b| self.answers(b, name, called, depth - 1)))
     }
@@ -6468,7 +6480,7 @@ impl<'a> Project<'a> {
         let mut cur = d;
         let obj = loop {
             let x = cur?;
-            if let Some(o) = &defs[x].object {
+            if let Some(o) = &defs[x].rare().object {
                 break o.clone();
             }
             cur = defs[x].parent;
@@ -6476,7 +6488,7 @@ impl<'a> Project<'a> {
         let cands: Vec<DefRef> = defs
             .iter()
             .enumerate()
-            .filter(|(_, x)| x.name == name && x.object.as_deref() == Some(obj.as_str()))
+            .filter(|(_, x)| x.name == name && x.rare().object.as_deref() == Some(obj.as_str()))
             .map(|(i, _)| (f, i))
             .collect();
         self.best(cands)
@@ -6497,7 +6509,7 @@ impl<'a> Project<'a> {
             .filter(|r| {
                 let d = self.def(*r);
                 d.kind == DefKind::Namespace
-                    && d.owner.as_deref() == Some(ns)
+                    && d.rare().owner.as_deref() == Some(ns)
                     && self.files.decl(r.0).inline_namespaces().contains(&d.start_byte)
             })
             .collect();
@@ -6566,7 +6578,7 @@ impl<'a> Project<'a> {
         // namespace
         out.retain(|m| {
             let d = self.def(*m);
-            !(d.owner.is_some() && d.kind.is_callable())
+            !(d.rare().owner.is_some() && d.kind.is_callable())
         });
         out
     }
@@ -6940,11 +6952,11 @@ impl<'a> Project<'a> {
         let t = match self.type_of_path(f, s.from_def, &s.holder, false) {
             Some(t) if self.def(t).kind.is_class_like() => t,
             _ => match self.resolve_path(f, s.from_def, &s.holder, true) {
-                Some((Target::Def(x), _)) if self.def(x).inline_body.is_some() => x,
+                Some((Target::Def(x), _)) if self.def(x).rare().inline_body.is_some() => x,
                 _ => return None,
             },
         };
-        let inline = self.def(t).inline_body;
+        let inline = self.def(t).rare().inline_body;
         // (an anonymous struct's members are the outer struct's, in its body)
         let (owner, range) = match inline {
             Some(r) => (self.def(t).parent.map(|p| (t.0, p))?, Some(r)),
@@ -6983,12 +6995,12 @@ impl<'a> Project<'a> {
         let defs = &self.files.decl(f).defs();
         let mut cur = d;
         while let Some(x) = cur {
-            if defs[x].kind.is_callable() && defs[x].object.is_none() {
+            if defs[x].kind.is_callable() && defs[x].rare().object.is_none() {
                 let ctor = defs[x].name.as_str();
                 let cands: Vec<DefRef> = defs
                     .iter()
                     .enumerate()
-                    .filter(|(_, y)| y.name == name && y.object.as_deref() == Some(ctor))
+                    .filter(|(_, y)| y.name == name && y.rare().object.as_deref() == Some(ctor))
                     .map(|(i, _)| (f, i))
                     .collect();
                 if !cands.is_empty() {
@@ -7014,7 +7026,7 @@ impl<'a> Project<'a> {
         let named = |object: &str| -> Vec<DefRef> {
             defs.iter()
                 .enumerate()
-                .filter(|(_, y)| y.name == name && y.object.as_deref() == Some(object))
+                .filter(|(_, y)| y.name == name && y.rare().object.as_deref() == Some(object))
                 .map(|(i, _)| (f, i))
                 .collect()
         };
@@ -7082,14 +7094,14 @@ impl<'a> Project<'a> {
                 return None;
             }
             let Some(Target::Def(v)) = self.resolve_name(f, d, &callee[0]) else { return None };
-            let model = self.def(v).model_name.clone()?;
+            let model = self.def(v).rare().model_name.clone()?;
             return self.model_method(&model, name);
         }
         // a document of a Mongoose model
         let path = self.local_path(f, d, head)?;
         let [model] = path.as_slice() else { return None };
         let Some(Target::Def(v)) = self.resolve_name(f, d, model) else { return None };
-        let registered = self.def(v).model_name.clone()?;
+        let registered = self.def(v).rare().model_name.clone()?;
         self.model_method(&registered, name)
     }
 
@@ -7483,7 +7495,7 @@ impl<'a> Project<'a> {
                 .and_then(|m| m.get(name))
                 .into_iter()
                 .flatten()
-                .any(|&i| defs[i].scope_lines.is_some_and(|(a, b)| a <= line && line <= b))
+                .any(|&i| defs[i].rare().scope_lines.is_some_and(|(a, b)| a <= line && line <= b))
         })
     }
 
@@ -7504,8 +7516,8 @@ impl<'a> Project<'a> {
         }
         let (x, first) = self.type_param_around(f, d, param)?;
         let def = &self.files.decl(f).defs()[x];
-        let i = def.type_params.iter().position(|p| p == param)?;
-        let mut bounds = def.type_bounds_all.get(i).cloned().unwrap_or_default();
+        let i = def.rare().type_params.iter().position(|p| p == param)?;
+        let mut bounds = def.rare().type_bounds_all.get(i).cloned().unwrap_or_default();
         if bounds.is_empty() {
             bounds.extend(first);
         }
@@ -7546,15 +7558,15 @@ impl<'a> Project<'a> {
         let mut cur = d;
         let mut last = None;
         while let Some(x) = cur {
-            if let Some(i) = defs[x].type_params.iter().position(|p| p == name) {
-                let bound = defs[x].type_bounds.get(i).cloned().flatten();
+            if let Some(i) = defs[x].rare().type_params.iter().position(|p| p == name) {
+                let bound = defs[x].rare().type_bounds.get(i).cloned().flatten();
                 // (Go: a receiver's name for the type's parameter has the
                 // type's bound)
                 let bound = bound.or_else(|| {
                     (self.family[f] == Some(Family::Go) && defs[x].kind.is_callable())
                         .then(|| self.class_of(f, Some(x)))
                         .flatten()
-                        .and_then(|c| self.def(c).type_bounds.get(i).cloned().flatten())
+                        .and_then(|c| self.def(c).rare().type_bounds.get(i).cloned().flatten())
                 });
                 return Some((x, bound));
             }
@@ -7571,15 +7583,17 @@ impl<'a> Project<'a> {
         }
         // Rust: a method of `impl<S: Sink> Core<S>` has no parent; the
         // parameters of the type it is written for are in scope in it
-        let owner = defs[last?].owner.as_deref()?;
+        let owner = defs[last?].rare().owner.as_deref()?;
         if self.family[f] != Some(Family::Rust) {
             return None;
         }
         let x = defs.iter().position(|c| {
-            c.kind.is_class_like() && c.name == owner && c.type_params.iter().any(|p| p == name)
+            c.kind.is_class_like()
+                && c.name == owner
+                && c.rare().type_params.iter().any(|p| p == name)
         })?;
-        let i = defs[x].type_params.iter().position(|p| p == name)?;
-        Some((x, defs[x].type_bounds.get(i).cloned().flatten()))
+        let i = defs[x].rare().type_params.iter().position(|p| p == name)?;
+        Some((x, defs[x].rare().type_bounds.get(i).cloned().flatten()))
     }
 
     /// The type a Rust receiver is written with. For a call result, keep the
@@ -7653,7 +7667,7 @@ impl<'a> Project<'a> {
         let defs = &self.files.decl(f).defs();
         let mut cur = d;
         while let Some(x) = cur {
-            for (subject, bound) in &defs[x].where_bounds {
+            for (subject, bound) in &defs[x].rare().where_bounds {
                 if subject != receiver {
                     continue;
                 }
@@ -7685,7 +7699,7 @@ impl<'a> Project<'a> {
         }
         let elem = elem?.last()?.clone();
         let candidates = self.by_name.get(method).into_iter().flatten().copied().filter(|m| {
-            let owner = self.def(*m).owner.as_deref().unwrap_or_default();
+            let owner = self.def(*m).rare().owner.as_deref().unwrap_or_default();
             let slice = owner.strip_prefix('[').and_then(|o| o.strip_suffix(']'));
             self.family[m.0] == Some(Family::Rust)
                 && slice == Some(elem.as_str())
@@ -7928,7 +7942,7 @@ impl<'a> Project<'a> {
                 *r != c
                     && self.family[r.0] == Some(Family::CSharp)
                     && other.kind == def.kind
-                    && other.type_params.len() == def.type_params.len()
+                    && other.rare().type_params.len() == def.rare().type_params.len()
             })
             .collect()
     }
@@ -7953,7 +7967,7 @@ impl<'a> Project<'a> {
                 *r != c
                     && self.family[r.0] == Some(Family::CSharp)
                     && other.kind.is_class_like()
-                    && other.type_params.len() != def.type_params.len()
+                    && other.rare().type_params.len() != def.rare().type_params.len()
             })
             .find_map(|r| self.class_member(r, name, 4))
     }
@@ -8310,7 +8324,7 @@ impl<'a> Project<'a> {
             // (an RSpec `let` is a name of its block only)
             .filter(|r| {
                 self.def(*r).kind != DefKind::Extension
-                    && self.def(*r).scope_lines.is_none()
+                    && self.def(*r).rare().scope_lines.is_none()
                     && !self.cpp_namespace_function_declared_after_use(*r)
             })
             .collect();
@@ -8360,7 +8374,7 @@ impl<'a> Project<'a> {
     fn members(&self, c: DefRef, name: &str) -> Vec<DefRef> {
         // a field of an anonymous struct type: the members its body declares,
         // which the struct around holds
-        if let Some((lo, hi)) = self.def(c).inline_body {
+        if let Some((lo, hi)) = self.def(c).rare().inline_body {
             let outer = self.def(c).parent;
             return self
                 .files
@@ -8931,7 +8945,7 @@ impl<'a> Project<'a> {
                 return found.or_else(|| {
                     mro.iter().find_map(|k| {
                         let def = self.def(*k);
-                        let meta = def.metaclass.as_ref()?;
+                        let meta = def.rare().metaclass.as_ref()?;
                         let m = self.type_of_path(k.0, def.parent, meta, true)?;
                         (m != c && self.def(m).kind.is_class_like())
                             .then(|| self.class_member(m, name, depth - 1))
@@ -9012,9 +9026,11 @@ impl<'a> Project<'a> {
             if self.family[m.0] != Some(Family::Rust) || !d.blanket {
                 return false;
             }
-            let Some(param) = d.owner.as_deref() else { return false };
-            let Some(i) = d.type_params.iter().position(|p| p == param) else { return false };
-            let bounds = d.type_bounds.get(i).and_then(|b| b.as_ref());
+            let Some(param) = d.rare().owner.as_deref() else { return false };
+            let Some(i) = d.rare().type_params.iter().position(|p| p == param) else {
+                return false;
+            };
+            let bounds = d.rare().type_bounds.get(i).and_then(|b| b.as_ref());
             let tr = self.rust_impl_trait(*m);
             tr.as_ref().is_some_and(|tr| self.rust_trait_in_scope(f, *m, tr))
                 && bounds.into_iter().flatten().all(|bound| {
@@ -9262,7 +9278,7 @@ impl<'a> Project<'a> {
         }
         let owner = self.def(c).name.as_str();
         let found = self.files.decl(c.0).defs().iter().enumerate().filter(|(_, d)| {
-            d.name == name && d.kind.is_callable() && d.object.as_deref() == Some(owner)
+            d.name == name && d.kind.is_callable() && d.rare().object.as_deref() == Some(owner)
         });
         self.best(found.map(|(i, _)| (c.0, i)))
     }
@@ -9298,9 +9314,9 @@ impl<'a> Project<'a> {
                     .flatten()
                     .copied()
                     .filter(|&i| {
-                        file.defs[i].scope_lines.is_some_and(|(a, b)| a <= *at && *at <= b)
+                        file.defs[i].rare().scope_lines.is_some_and(|(a, b)| a <= *at && *at <= b)
                     })
-                    .min_by_key(|&i| file.defs[i].scope_lines.map(|(a, b)| b - a));
+                    .min_by_key(|&i| file.defs[i].rare().scope_lines.map(|(a, b)| b - a));
                 match inner {
                     Some(i) if !found.contains(&(g, i)) => found.push((g, i)),
                     _ => {}
@@ -9480,7 +9496,8 @@ impl<'a> Project<'a> {
             }
             // `Repo.Companion.make()`, `Repo.Factory.make()`: the companion's
             // members are the class's
-            if self.def(*c).companion.as_deref() == Some(name) && self.members(*c, name).is_empty()
+            if self.def(*c).rare().companion.as_deref() == Some(name)
+                && self.members(*c, name).is_empty()
             {
                 return Some(Target::Def(*c));
             }
@@ -9772,7 +9789,7 @@ impl<'a> Project<'a> {
             if def.kind == DefKind::Extension {
                 return self.type_named(f, &def.name);
             }
-            if let Some(owner) = &def.owner {
+            if let Some(owner) = &def.rare().owner {
                 // (`impl<T> Holder<T>`: the type is `Holder`)
                 let plain = owner.split('<').next().unwrap_or(owner).trim();
                 let bare = plain.rsplit(['.', ':']).next().unwrap_or(plain);
@@ -9803,7 +9820,7 @@ impl<'a> Project<'a> {
             .filter(|r| {
                 self.family[r.0] == Some(Family::CSharp)
                     && self.def(*r).kind.is_class_like()
-                    && self.def(*r).type_params.len() == arity
+                    && self.def(*r).rare().type_params.len() == arity
                     && self.in_reach_by_name(f, *r)
             })
             .collect();
@@ -9992,7 +10009,7 @@ impl<'a> Project<'a> {
                 && defs[x].kind == DefKind::Namespace
                 && self.children[f].get(&x).and_then(|m| m.get(name)).is_none()
             {
-                if let Some(outer) = defs[x].owner.as_deref() {
+                if let Some(outer) = defs[x].rare().owner.as_deref() {
                     let enclosing = self
                         .by_qual
                         .get(&qual_key(fam, outer))
@@ -10013,7 +10030,7 @@ impl<'a> Project<'a> {
                         })
                         .filter(|r| {
                             let d = self.def(*r);
-                            !(d.owner.is_some() && d.kind.is_callable())
+                            !(d.rare().owner.is_some() && d.kind.is_callable())
                                 && !self.cpp_namespace_function_declared_after_use(*r)
                         });
                     if let Some(r) = self.best(enclosing) {
@@ -10042,6 +10059,7 @@ impl<'a> Project<'a> {
                                     && site.is_none_or(|at| defs[i].start_byte <= at)
                                     && item_line.is_none_or(|line| {
                                         defs[i]
+                                            .rare()
                                             .scope_lines
                                             .is_none_or(|(a, b)| a <= line && line <= b)
                                     })
@@ -10109,16 +10127,20 @@ impl<'a> Project<'a> {
                             && !self.cpp_namespace_function_declared_after_use((f, i))
                             && !defs[i].explicit_interface
                             && self.csharp_invocable((f, i))
-                            && ((fam != Family::Rust && defs[i].scope_lines.is_none())
+                            && ((fam != Family::Rust && defs[i].rare().scope_lines.is_none())
                                 || item_line.is_some_and(|line| {
-                                    defs[i].scope_lines.is_none_or(|(a, b)| a <= line && line <= b)
+                                    defs[i]
+                                        .rare()
+                                        .scope_lines
+                                        .is_none_or(|(a, b)| a <= line && line <= b)
                                 }))
                     });
                     let mut candidates: Vec<usize> = candidates.collect();
                     // (Kotlin: of a function's local functions in sight, the
                     // one of the innermost block)
                     if kotlin && callable_scope && candidates.len() > 1 {
-                        let span = |i: usize| defs[i].scope_lines.map_or(u32::MAX, |(a, b)| b - a);
+                        let span =
+                            |i: usize| defs[i].rare().scope_lines.map_or(u32::MAX, |(a, b)| b - a);
                         let inner = candidates.iter().map(|&i| span(i)).min().unwrap_or(u32::MAX);
                         candidates.retain(|&i| span(i) == inner);
                     }
@@ -10137,7 +10159,7 @@ impl<'a> Project<'a> {
                 && defs[x].parent.is_none()
                 && defs[x].kind.is_callable()
             {
-                if let Some(owner) = defs[x].owner.as_deref() {
+                if let Some(owner) = defs[x].rare().owner.as_deref() {
                     let candidates = self
                         .by_qual
                         .get(&qual_key(fam, owner))
@@ -10205,7 +10227,7 @@ impl<'a> Project<'a> {
             .into_iter()
             .flatten()
             .copied()
-            .filter(|&i| defs[i].scope_lines.is_some())
+            .filter(|&i| defs[i].rare().scope_lines.is_some())
             .collect();
         if !scoped.is_empty() {
             let at = (*self.cur.borrow())
@@ -10216,8 +10238,10 @@ impl<'a> Project<'a> {
                 scoped
                     .iter()
                     .copied()
-                    .filter(|&i| defs[i].scope_lines.is_some_and(|(a, b)| a <= line && line <= b))
-                    .min_by_key(|&i| defs[i].scope_lines.map(|(a, b)| b - a))
+                    .filter(|&i| {
+                        defs[i].rare().scope_lines.is_some_and(|(a, b)| a <= line && line <= b)
+                    })
+                    .min_by_key(|&i| defs[i].rare().scope_lines.map(|(a, b)| b - a))
             });
             if let Some(i) = inner {
                 return Some(Target::Def((f, i)));
@@ -10274,7 +10298,7 @@ impl<'a> Project<'a> {
                     .filter(|&i| {
                         let r = (f, i);
                         self.def(r).kind != DefKind::Extension
-                            && self.def(r).scope_lines.is_none()
+                            && self.def(r).rare().scope_lines.is_none()
                             && self.acceptable(&Target::Def(r))
                     })
                     .map(|i| (f, i)),
@@ -10777,7 +10801,7 @@ impl<'a> Project<'a> {
             // receiver can be asked)
             Some((Target::Def(t), Confidence::Inferred))
                 if path.len() >= 2
-                    && self.def(t).receiver.is_none()
+                    && self.def(t).rare().receiver.is_none()
                     // (nor a method a project trait gives a library's type:
                     // `impl UriExt for Uri`; one of an impl for any type,
                     // `impl<M: Matcher> Matcher for &M`, is no such method)
@@ -10797,7 +10821,7 @@ impl<'a> Project<'a> {
             Some((Target::Def(t), Confidence::Inferred))
                 if path.len() == 2
                     && self.family[f] == Some(Family::CSharp)
-                    && self.def(t).receiver.is_some()
+                    && self.def(t).rare().receiver.is_some()
                     && self.csharp_extension_cannot_take(f, d, &path[0], t) =>
             {
                 None
@@ -10808,7 +10832,7 @@ impl<'a> Project<'a> {
             Some((Target::Def(t), Confidence::Inferred))
                 if path.len() >= 2
                     && self.family[f] == Some(Family::CSharp)
-                    && self.def(t).receiver.is_some()
+                    && self.def(t).rare().receiver.is_some()
                     && current.filter(|(cf, _)| *cf == f).is_some_and(|(cf, ri)| {
                         let r = &self.files[cf].refs[ri];
                         r.path == path && self.fit(f, d, t, r).is_none()
@@ -10867,19 +10891,21 @@ impl<'a> Project<'a> {
                 self.family[r.0] == Some(Family::CSharp) && self.def(*r).kind.is_class_like()
             })
         };
-        if project_type(&declared) || self.def(t).type_params.contains(&declared) {
+        if project_type(&declared) || self.def(t).rare().type_params.contains(&declared) {
             return false;
         }
         // (a type parameter of the definition around says nothing either)
         let mut cur = d;
         while let Some(x) = cur {
-            if defs[x].type_params.contains(&declared) {
+            if defs[x].rare().type_params.contains(&declared) {
                 return false;
             }
             cur = defs[x].parent;
         }
-        let Some(written) = self.def(t).receiver.as_deref().and_then(bare) else { return false };
-        if self.def(t).type_params.contains(&written) {
+        let Some(written) = self.def(t).rare().receiver.as_deref().and_then(bare) else {
+            return false;
+        };
+        if self.def(t).rare().type_params.contains(&written) {
             return false;
         }
         if project_type(&written) {
@@ -10932,7 +10958,7 @@ impl<'a> Project<'a> {
             self.guessed.set(guessed);
             return None;
         };
-        let written = self.def(c).receiver.clone().or_else(|| self.extended_type(c));
+        let written = self.def(c).rare().receiver.clone().or_else(|| self.extended_type(c));
         let outside = written.is_some_and(|w| {
             let plain = w.split('<').next().unwrap_or(&w).trim_end_matches('?').trim();
             let bare = plain.rsplit(['.', ':']).next().unwrap_or(plain);
@@ -10952,7 +10978,7 @@ impl<'a> Project<'a> {
             self.family[r.0] != fam
                 || !x.kind.is_callable()
                 || x.decl_only
-                || x.receiver.is_some()
+                || x.rare().receiver.is_some()
                 || self.extended_type(*r).is_some()
                 // (the declaration in the trait such an impl is of:
                 // `trait UriExt { fn host_bare(&self); }`)
@@ -11041,7 +11067,7 @@ impl<'a> Project<'a> {
                 .extension_method(f, name, Some(ty))
                 .filter(|(x, c)| {
                     *c == Confidence::Extracted
-                        || matches!(x, Target::Def(e) if self.def(*e).receiver.as_deref() == Some("Any"))
+                        || matches!(x, Target::Def(e) if self.def(*e).rare().receiver.as_deref() == Some("Any"))
                 })
                 .map(|(x, _)| (x, Confidence::Extracted));
         }
@@ -11102,7 +11128,7 @@ impl<'a> Project<'a> {
                     .iter()
                     .enumerate()
                     .find(|(_, v)| {
-                        v.parent == Some(x) && v.name == *head && v.inline_body.is_some()
+                        v.parent == Some(x) && v.name == *head && v.rare().inline_body.is_some()
                     })
                     .map(|(i, _)| (f, i))
                 {
@@ -11126,7 +11152,7 @@ impl<'a> Project<'a> {
         if fam == Family::Rust && path.len() >= 2 && !bases && !*self.types_only.borrow() {
             let defs = &self.files.decl(f).defs();
             let bounded = std::iter::successors(d, |x| defs[*x].parent)
-                .any(|x| !defs[x].where_bounds.is_empty());
+                .any(|x| !defs[x].rare().where_bounds.is_empty());
             if bounded {
                 if let Some(receiver) =
                     self.rust_receiver_written_type(f, d, &path[..path.len() - 1])
@@ -11172,7 +11198,7 @@ impl<'a> Project<'a> {
                 // (a type's parameter bound by the type itself is the type it
                 // is used on, which `Binds` and `self_params` know)
                 let own = &self.files.decl(f).defs()[x];
-                let bound = bound.filter(|_| !own.self_params.iter().any(|p| p == head))?;
+                let bound = bound.filter(|_| !own.rare().self_params.iter().any(|p| p == head))?;
                 let before = self.types_only.replace(true);
                 let named = self.resolve_path_inner(
                     f,
@@ -11909,7 +11935,8 @@ impl<'a> Project<'a> {
                             .iter()
                             .enumerate()
                             .filter(|(_, x)| {
-                                x.name == rest[0] && x.object.as_deref() == Some(head.as_str())
+                                x.name == rest[0]
+                                    && x.rare().object.as_deref() == Some(head.as_str())
                             })
                             .map(|(i, _)| (f, i))
                             .collect();
@@ -12044,7 +12071,8 @@ impl<'a> Project<'a> {
                                 .iter()
                                 .enumerate()
                                 .filter(|(_, x)| {
-                                    x.name == rest[0] && x.object.as_deref() == Some(name.as_str())
+                                    x.name == rest[0]
+                                        && x.rare().object.as_deref() == Some(name.as_str())
                                 })
                                 .map(|(i, _)| (p.0, i))
                                 .collect();
@@ -12067,7 +12095,14 @@ impl<'a> Project<'a> {
             binds = match head_def {
                 Some(p) => {
                     let def = self.def(p);
-                    self.binds_for(c, &def.targs, &def.targ_elems, p.0, def.parent, None)
+                    self.binds_for(
+                        c,
+                        &def.rare().targs,
+                        &def.rare().targ_elems,
+                        p.0,
+                        def.parent,
+                        None,
+                    )
                 }
                 None => self
                     .local_targs(f, d, head)
@@ -12296,7 +12331,7 @@ impl<'a> Project<'a> {
                 if !def.kind.is_callable() {
                     return None;
                 }
-                let skip = usize::from(def.receiver.is_some());
+                let skip = usize::from(def.rare().receiver.is_some());
                 let p = def.plist.get(arg + skip).filter(|p| !p.ty.is_empty())?;
                 let ty = self
                     .type_of_path(c.0, Some(c.1), &p.ty, true)
@@ -12359,8 +12394,8 @@ impl<'a> Project<'a> {
                 let def = self.def(c);
                 // Python `case Holder(a, b):`: the attribute `__match_args__`
                 // lists at that place
-                if def.kind.is_class_like() && !def.match_args.is_empty() {
-                    let name = def.match_args.get(part)?.clone();
+                if def.kind.is_class_like() && !def.rare().match_args.is_empty() {
+                    let name = def.rare().match_args.get(part)?.clone();
                     t = Target::Def(self.field_type(c, &name, 3)?.0);
                     binds = None;
                     continue;
@@ -12376,7 +12411,7 @@ impl<'a> Project<'a> {
                 // C# `var (a, b) = p`: the out parameters of the type's
                 // `Deconstruct`
                 if def.kind.is_class_like()
-                    && def.rets.is_empty()
+                    && def.rare().rets.is_empty()
                     && self.family[c.0] == Some(Family::CSharp)
                 {
                     t = Target::Def(self.csharp_deconstructed(f, c, part)?);
@@ -12386,14 +12421,14 @@ impl<'a> Project<'a> {
                 // Rust `self.0` on `struct Script(Arc<Mutex<State>>)`; Swift
                 // `case .first(let r)`: what the case carries at that place
                 if def.kind.is_class_like()
-                    || (def.kind == DefKind::EnumMember && !def.rets.is_empty())
+                    || (def.kind == DefKind::EnumMember && !def.rare().rets.is_empty())
                 {
-                    let p = def.rets.get(part).filter(|p| !p.is_empty())?;
+                    let p = def.rare().rets.get(part).filter(|p| !p.is_empty())?;
                     let ft = self
                         .type_of_path(c.0, def.parent, p, true)
                         .filter(|t| self.def(*t).kind.is_class_like())?;
-                    sealed =
-                        def.part_sealed.get(part).copied().unwrap_or(false) && !opened_after(i + 1);
+                    sealed = def.rare().part_sealed.get(part).copied().unwrap_or(false)
+                        && !opened_after(i + 1);
                     binds = None;
                     t = Target::Def(ft);
                     continue;
@@ -12401,18 +12436,20 @@ impl<'a> Project<'a> {
                 if !def.kind.is_callable() {
                     return None;
                 }
-                let typed = match def.rets.get(part) {
+                let typed = match def.rare().rets.get(part) {
                     Some(p) if !p.is_empty() => self
                         .type_of_path(c.0, def.parent, p, true)
                         .filter(|t| self.def(*t).kind.is_class_like()),
                     // a function that declares no tuple: its result is the first
-                    _ if part == 0 && def.rets.is_empty() => self.return_type(c).map(|(r, _)| r),
+                    _ if part == 0 && def.rare().rets.is_empty() => {
+                        self.return_type(c).map(|(r, _)| r)
+                    }
                     _ => None,
                 };
                 // `return [copiedText, copy]`: a part whose type names no class
                 // is the definition of that name inside the callable
                 let named = || {
-                    let name = def.returned_parts.get(part).filter(|n| !n.is_empty())?;
+                    let name = def.rare().returned_parts.get(part).filter(|n| !n.is_empty())?;
                     let inner = self.children[c.0].get(&c.1)?.get(name)?;
                     inner.first().map(|&i| (c.0, i))
                 };
@@ -12472,6 +12509,7 @@ impl<'a> Project<'a> {
                     {
                         let given = self
                             .def(c)
+                            .rare()
                             .elem
                             .as_ref()
                             .and_then(|e| self.type_of_path(c.0, self.def(c).parent, e, true));
@@ -12524,7 +12562,7 @@ impl<'a> Project<'a> {
                         return None;
                     }
                     let declared = self.elem_type_of(c).or_else(|| {
-                        let e = self.def(c).elem.as_ref()?;
+                        let e = self.def(c).rare().elem.as_ref()?;
                         self.bound_type(binds.as_ref(), e, c, on)
                             .and_then(|(t, nested)| (!nested).then_some(t))
                     });
@@ -12763,7 +12801,7 @@ impl<'a> Project<'a> {
                 // until the following numbered field selects one of its parts.
                 if fam == Family::Rust
                     && rest.get(i + 1).and_then(|s| crate::refs::tuple_index(s)).is_some()
-                    && matches!(t, Target::Def(c) if !self.def(c).rets.is_empty())
+                    && matches!(t, Target::Def(c) if !self.def(c).rare().rets.is_empty())
                 {
                     continue;
                 }
@@ -12818,7 +12856,7 @@ impl<'a> Project<'a> {
                     if self.def(c).kind.is_callable() && (flat || collection_next(i + 1)) {
                         // (`fun all(): List<T>` on a `Response<Contact>`)
                         let elem = self.elem_type_of(c).or_else(|| {
-                            let e = self.def(c).elem.as_ref()?;
+                            let e = self.def(c).rare().elem.as_ref()?;
                             self.bound_type(binds.as_ref(), e, c, on)
                                 .and_then(|(t, nested)| (!nested).then_some(t))
                         });
@@ -12836,7 +12874,7 @@ impl<'a> Project<'a> {
                     // function returns, which names a function of its own
                     if let Some(next) = rest.get(i + 1) {
                         let def = self.def(c);
-                        let named = def.returned_members.iter().find(|(k, _)| k == next);
+                        let named = def.rare().returned_members.iter().find(|(k, _)| k == next);
                         if let Some((_, local)) = named {
                             let inner = self.children[c.0]
                                 .get(&c.1)
@@ -12890,8 +12928,8 @@ impl<'a> Project<'a> {
                             let def = self.def(c);
                             binds = self.binds_for(
                                 r,
-                                &def.targs,
-                                &def.targ_elems,
+                                &def.rare().targs,
+                                &def.rare().targ_elems,
                                 c.0,
                                 def.parent,
                                 binds.as_ref(),
@@ -13073,7 +13111,7 @@ impl<'a> Project<'a> {
                 if self.def(*p).kind.is_state() && (flat || collection_next(i + 1)) {
                     // (`items: T[]` on a `Page<User>`)
                     let elem = self.elem_type_of(*p).or_else(|| {
-                        let e = self.def(*p).elem.as_ref()?;
+                        let e = self.def(*p).rare().elem.as_ref()?;
                         self.bound_type(binds.as_ref(), e, *p, on)
                             .and_then(|(t, nested)| (!nested).then_some(t))
                     });
@@ -13102,7 +13140,7 @@ impl<'a> Project<'a> {
                     // Go `DB struct { … }`): its members are the ones its body
                     // declares, whatever a type written inside it says
                     if let Some(Target::Def(p)) = &found {
-                        if self.def(*p).inline_body.is_some() {
+                        if self.def(*p).rare().inline_body.is_some() {
                             t = Target::Def(*p);
                             continue;
                         }
@@ -13133,8 +13171,8 @@ impl<'a> Project<'a> {
                                 let def = self.def(*p);
                                 self.binds_for(
                                     ft,
-                                    &def.targs,
-                                    &def.targ_elems,
+                                    &def.rare().targs,
+                                    &def.rare().targ_elems,
                                     p.0,
                                     def.parent,
                                     binds.as_ref(),
@@ -13156,8 +13194,8 @@ impl<'a> Project<'a> {
                                 self.type_of_path(c.0, d.parent, path, true).and_then(|u| {
                                     self.binds_for(
                                         u,
-                                        &d.targs,
-                                        &d.targ_elems,
+                                        &d.rare().targs,
+                                        &d.rare().targ_elems,
                                         c.0,
                                         d.parent,
                                         binds.as_ref(),
@@ -13185,7 +13223,7 @@ impl<'a> Project<'a> {
                         }
                         // C `ac->ev.addRead`: `ev` is of an anonymous struct
                         // type, whose members the field answers for
-                        if self.def(*p).inline_body.is_some() {
+                        if self.def(*p).rare().inline_body.is_some() {
                             t = Target::Def(*p);
                             continue;
                         }
@@ -13235,11 +13273,11 @@ impl<'a> Project<'a> {
                         && !self.is_local_name(f, d, head)
                         && self.def(c).name == *head
                     {
-                        if let Some(cn) = self.def(c).companion.clone() {
+                        if let Some(cn) = self.def(c).rare().companion.clone() {
                             let on = format!("{}.{}", self.def(c).name, cn);
                             return self.extension_method(f, seg, Some(&on)).filter(|(x, _)| {
                                 matches!(x, Target::Def(e)
-                                    if self.def(*e).receiver.as_deref() == Some(on.as_str()))
+                                    if self.def(*e).rare().receiver.as_deref() == Some(on.as_str()))
                             });
                         }
                     }
@@ -13297,7 +13335,7 @@ impl<'a> Project<'a> {
                     // signature gives
                     let signed = || {
                         (self.family[c.0] == Some(Family::Ecma))
-                            .then_some(self.def(c).elem.as_ref())
+                            .then_some(self.def(c).rare().elem.as_ref())
                             .flatten()
                             .and_then(|e| self.type_of_path(c.0, self.def(c).parent, e, true))
                             .map(|x| (x, Confidence::Extracted))
@@ -13377,7 +13415,14 @@ impl<'a> Project<'a> {
             Some((Target::Def(c), _)) if self.def(c).kind.is_callable() => {
                 let def = self.def(c);
                 self.return_type(c).filter(|(r, _)| *r == ty).and_then(|(r, _)| {
-                    self.binds_for(r, &def.targs, &def.targ_elems, c.0, def.parent, at_end.as_ref())
+                    self.binds_for(
+                        r,
+                        &def.rare().targs,
+                        &def.rare().targ_elems,
+                        c.0,
+                        def.parent,
+                        at_end.as_ref(),
+                    )
                 })
             }
             _ => None,
@@ -13404,22 +13449,24 @@ impl<'a> Project<'a> {
         if !(def.kind.is_class_like()
             || (def.kind == DefKind::TypeAlias && self.family[owner.0] == Some(Family::CSharp))
             || self.ecma_object_alias(owner))
-            || def.type_params.is_empty()
-            || args.len() > def.type_params.len()
+            || def.rare().type_params.is_empty()
+            || args.len() > def.rare().type_params.len()
         {
             return None;
         }
         let written = args.len();
         let mut completed = args.to_vec();
-        for i in written..def.type_params.len() {
-            completed.push(def.type_defaults.get(i).cloned().flatten()?);
+        for i in written..def.rare().type_params.len() {
+            completed.push(def.rare().type_defaults.get(i).cloned().flatten()?);
         }
         let args = completed
             .iter()
             .enumerate()
             .map(|(i, a)| {
                 let passed = match (a.as_slice(), outer) {
-                    ([x], Some(o)) => self.def(o.owner).type_params.iter().position(|p| p == x),
+                    ([x], Some(o)) => {
+                        self.def(o.owner).rare().type_params.iter().position(|p| p == x)
+                    }
                     _ => None,
                 };
                 match (passed, outer) {
@@ -13452,7 +13499,7 @@ impl<'a> Project<'a> {
         }
         let def = self.def(start);
         let outer = b.filter(|b| b.owner == start);
-        for (base, args) in &def.base_targs {
+        for (base, args) in &def.rare().base_targs {
             let Some(bt) = self
                 .type_of_path(start.0, def.parent, base, true)
                 .filter(|t| self.def(*t).kind.is_class_like())
@@ -13492,10 +13539,10 @@ impl<'a> Project<'a> {
         // (Go `func (s *Stack[U]) Top() U`: a receiver's name for the type's
         // parameter, which the bindings answer by the type's own name)
         let renamed;
-        let name = match def.type_params.iter().position(|p| p == name) {
+        let name = match def.rare().type_params.iter().position(|p| p == name) {
             Some(i) if self.family[member.0] == Some(Family::Go) && def.kind.is_callable() => {
                 let owner = self.class_of(member.0, Some(member.1))?;
-                renamed = self.def(owner).type_params.get(i)?.clone();
+                renamed = self.def(owner).rare().type_params.get(i)?.clone();
                 &renamed
             }
             Some(_) => return None,
@@ -13513,7 +13560,7 @@ impl<'a> Project<'a> {
     /// The type type parameter `name` of `b.owner` stands for, and whether
     /// it is the element of a collection it stands for.
     fn bound_param(&self, b: &Binds, name: &str) -> Option<(DefRef, bool)> {
-        let i = self.def(b.owner).type_params.iter().position(|p| p == name)?;
+        let i = self.def(b.owner).rare().type_params.iter().position(|p| p == name)?;
         let a = &b.args[i];
         let class = |p: &[String]| {
             self.type_of_path(a.file, a.scope, p, true)
@@ -13613,14 +13660,11 @@ impl<'a> Project<'a> {
         // recorded return type. Do not resolve the receiver again: doing so
         // would record its call and perturb overload selection.
         if part.is_none() && l.path.len() == 1 {
-            let mut candidates = self
-                .by_name
-                .get(&l.path[0])
-                .into_iter()
-                .flatten()
-                .filter(|c| self.def(**c).kind.is_callable() && self.def(**c).rets.len() >= 2);
+            let mut candidates = self.by_name.get(&l.path[0]).into_iter().flatten().filter(|c| {
+                self.def(**c).kind.is_callable() && self.def(**c).rare().rets.len() >= 2
+            });
             let (Some(c), None) = (candidates.next(), candidates.next()) else { return None };
-            let named = self.def(*c).ret_names.iter().position(|n| n == segment)?;
+            let named = self.def(*c).rare().ret_names.iter().position(|n| n == segment)?;
             let mut whole = l.path.clone();
             whole.push(crate::refs::tuple_part(named));
             whole.extend(rest.iter().skip(1).cloned());
@@ -13643,7 +13687,7 @@ impl<'a> Project<'a> {
                 self.typing.borrow_mut().remove(&(f, li));
                 let n = match value {
                     Some((Target::Def(c), _)) if self.def(c).kind.is_callable() => {
-                        self.def(c).rets.len()
+                        self.def(c).rare().rets.len()
                     }
                     _ => 0,
                 };
@@ -13733,7 +13777,7 @@ impl<'a> Project<'a> {
             return None;
         }
         let def = self.def(m);
-        if def.owner_targs.is_empty() || def.owner_targs == targs {
+        if def.rare().owner_targs.is_empty() || def.rare().owner_targs == targs {
             return None;
         }
         let key = qual_key(Family::Rust, &def.qualname);
@@ -13746,7 +13790,7 @@ impl<'a> Project<'a> {
             .filter(|o| {
                 *o != m
                     && self.family[o.0] == Some(Family::Rust)
-                    && self.def(*o).owner_targs == targs
+                    && self.def(*o).rare().owner_targs == targs
             })
             .collect();
         match found.as_slice() {
@@ -13923,7 +13967,7 @@ impl<'a> Project<'a> {
             self.def(*c).kind.is_callable()
                 && self.family[c.0] == Some(fam)
                 && self.node_id(*c).is_some()
-                && !(member_call && self.def(*c).scope_lines.is_some())
+                && !(member_call && self.def(*c).rare().scope_lines.is_some())
         });
         let (c, None) = (cands.next()?, cands.next()) else { return None };
         let marker = r.path.iter().any(|s| s.starts_with('['));
@@ -14032,7 +14076,7 @@ impl<'a> Project<'a> {
         // extension written for such a type.
         // (a C# method with no type around is one a `#if` inside an
         // expression cost its class: it may be an extension all the same)
-        let extension = cd.receiver.is_some()
+        let extension = cd.rare().receiver.is_some()
             || self.extended_type(c).is_some()
             || (fam == Family::CSharp && cd.parent.is_none());
         // a name of the project between the head and the name called: the
@@ -14070,7 +14114,7 @@ impl<'a> Project<'a> {
             && cd.parent.is_some_and(|p| self.def((c.0, p)).kind.is_class_like());
         // a `let` of another block of this file: the name here is a local of
         // the block it is used in
-        let let_elsewhere = r.path.len() == 1 && c.0 == f && cd.scope_lines.is_some();
+        let let_elsewhere = r.path.len() == 1 && c.0 == f && cd.rare().scope_lines.is_some();
         let library_like = if reason == "library name"
             || reason == "local of a library type"
             || std_held
@@ -14109,7 +14153,7 @@ impl<'a> Project<'a> {
             && UNTYPED_RECEIVER_REASONS.contains(&reason.as_str())
             && cd.parent.is_some()
             // (a member extension function is the project's own)
-            && cd.receiver.is_none()
+            && cd.rare().receiver.is_none()
             && self.class_of(c.0, Some(c.1)).is_some_and(|t| self.implements_library_type(t))
         {
             // (`$request->getUri()` on an untyped parameter: the project's
@@ -14164,7 +14208,7 @@ impl<'a> Project<'a> {
             "candidate": {
                 "file": self.files.decl(c.0).path(),
                 "qualname": cd.qualname,
-                "extension": cd.receiver.is_some() || self.extended_type(c).is_some(),
+                "extension": cd.rare().receiver.is_some() || self.extended_type(c).is_some(),
                 "member": cd.parent.is_some(),
             },
             "candidate_visible": visible,
@@ -14265,7 +14309,7 @@ impl<'a> Project<'a> {
     /// returns.
     fn def_key(&self, p: DefRef) -> Option<DefRef> {
         let def = self.def(p);
-        self.type_of_path(p.0, def.parent, def.key.as_ref()?, true)
+        self.type_of_path(p.0, def.parent, def.rare().key.as_ref()?, true)
             .filter(|t| self.def(*t).kind.is_class_like())
     }
 
@@ -14724,7 +14768,7 @@ impl<'a> Project<'a> {
                 let item = self.def(*r);
                 (item.kind.is_callable() || item.kind.is_class_like())
                     && !(free && item.kind == DefKind::Method)
-                    && item.scope_lines.is_none()
+                    && item.rare().scope_lines.is_none()
             })
             // where names live in packages, a name of another package is
             // not in reach without an import (which the scopes have read),
@@ -14918,7 +14962,7 @@ impl<'a> Project<'a> {
         let param = def.plist.get(arg)?;
         let ps = crate::refs::kotlin_function_type_params(param.written.trim())?;
         let tp = match ps.get(j)?.as_slice() {
-            [one] if def.type_params.contains(one) => one.clone(),
+            [one] if def.rare().type_params.contains(one) => one.clone(),
             _ => return None,
         };
         let call_path: Vec<String> =
@@ -14949,7 +14993,7 @@ impl<'a> Project<'a> {
         }
         let kotlin = self.files.decl(c.0).lang() == Some(Lang::Kotlin);
         // (a Kotlin extension's receiver is no parameter of its list)
-        let skip = usize::from(def.receiver.is_some() && !kotlin);
+        let skip = usize::from(def.rare().receiver.is_some() && !kotlin);
         let param = def.plist.get(arg + skip)?;
         let written = param.written.trim();
         let typed = |path: &[String], file: usize, scope: Option<usize>| {
@@ -15181,7 +15225,7 @@ impl<'a> Project<'a> {
         }
         // `class Bag : IEnumerable<Item>`
         let def = self.def(c);
-        def.base_targs.iter().find_map(|(base, args)| {
+        def.rare().base_targs.iter().find_map(|(base, args)| {
             let last = base.last()?;
             if !matches!(last.as_str(), "IEnumerable" | "IAsyncEnumerable") {
                 return None;
@@ -15333,7 +15377,7 @@ impl<'a> Project<'a> {
         let value = |i: &usize| {
             defs[*i].kind.is_callable()
                 && !(c_family
-                    && (defs[*i].owner.is_some() || defs[*i].kind == DefKind::Constructor))
+                    && (defs[*i].rare().owner.is_some() || defs[*i].kind == DefKind::Constructor))
         };
         // The imported half of the name need not have a local definition:
         // `use bar::foo::{self}` beside `fn foo` still leaves the local
@@ -15776,12 +15820,15 @@ impl<'a> Project<'a> {
             let on = on.unwrap_or_default();
             seen.into_iter()
                 .filter(|r| {
-                    self.def(*r).receiver.clone().or_else(|| self.extended_type(*r)).is_some_and(
-                        |t| {
+                    self.def(*r)
+                        .rare()
+                        .receiver
+                        .clone()
+                        .or_else(|| self.extended_type(*r))
+                        .is_some_and(|t| {
                             t.eq_ignore_ascii_case(on)
                                 || matches!(t.as_str(), "object" | "System.Object")
-                        },
-                    )
+                        })
                 })
                 .collect()
         } else {
@@ -15792,7 +15839,8 @@ impl<'a> Project<'a> {
                 .iter()
                 .copied()
                 .filter(|r| {
-                    let written = self.def(*r).receiver.clone().or_else(|| self.extended_type(*r));
+                    let written =
+                        self.def(*r).rare().receiver.clone().or_else(|| self.extended_type(*r));
                     written.is_some_and(|t| {
                         t.eq_ignore_ascii_case(on)
                             // (Kotlin `fun Outer.Inner.x()`: written by its
@@ -15860,7 +15908,7 @@ impl<'a> Project<'a> {
                     && seen.iter().all(|r| {
                         r.0 == first.0
                             && self.def(*r).parent == self.def(*first).parent
-                            && self.def(*r).receiver == self.def(*first).receiver
+                            && self.def(*r).rare().receiver == self.def(*first).rare().receiver
                     }) =>
             {
                 Some((Target::Def(*first), Confidence::Inferred))
@@ -15869,7 +15917,7 @@ impl<'a> Project<'a> {
             // `actual`): the one nearest the caller
             (_, [first, ..])
                 if seen.iter().all(|r| {
-                    self.def(*r).receiver == self.def(*first).receiver
+                    self.def(*r).rare().receiver == self.def(*first).rare().receiver
                         && self.def(*r).plist.len() == self.def(*first).plist.len()
                         && self.files.decl(r.0).package() == self.files.decl(first.0).package()
                         && r.0 != first.0
@@ -15912,7 +15960,7 @@ impl<'a> Project<'a> {
             .copied()
             .filter(|r| {
                 self.family[r.0] == Some(Family::Rust)
-                    && self.def(*r).owner.as_deref().is_some_and(|written| {
+                    && self.def(*r).rare().owner.as_deref().is_some_and(|written| {
                         written.split('<').next().unwrap_or(written).rsplit(['.', ':']).next()
                             == Some(owner_name)
                     })
@@ -15943,7 +15991,7 @@ impl<'a> Project<'a> {
         if !d.trait_impl {
             return None;
         }
-        let owner = d.owner.as_deref()?;
+        let owner = d.rare().owner.as_deref()?;
         let owner = owner.split('<').next()?.rsplit(['.', ':']).next()?.trim();
         self.files
             .decl(r.0)
@@ -15963,6 +16011,7 @@ impl<'a> Project<'a> {
         let name = self.rust_impl_trait(method)?;
         let d = self.def(method);
         let owner = d
+            .rare()
             .owner
             .as_deref()
             .map(|o| o.split('<').next().unwrap_or(o).rsplit(['.', ':']).next().unwrap_or(o));
@@ -15971,7 +16020,7 @@ impl<'a> Project<'a> {
         if self.files.decl(method.0).defs().iter().enumerate().any(|(i, other)| {
             other.name == d.name
                 && other.private
-                && other.owner.as_deref().map(|o| {
+                && other.rare().owner.as_deref().map(|o| {
                     o.split('<').next().unwrap_or(o).rsplit(['.', ':']).next().unwrap_or(o)
                 }) == owner
                 && self.rust_impl_trait((method.0, i)).is_none()
@@ -16051,7 +16100,7 @@ impl<'a> Project<'a> {
         if !matches!(self.family[r.0], Some(Family::Rust | Family::Swift)) {
             return None;
         }
-        let owner = self.def(r).owner.as_deref()?;
+        let owner = self.def(r).rare().owner.as_deref()?;
         let bare = owner.split('<').next()?.rsplit(['.', ':']).next()?.trim();
         (!bare.is_empty() && self.type_named(r.0, bare).is_none()).then(|| bare.to_string())
     }
@@ -16113,7 +16162,7 @@ impl<'a> Project<'a> {
         let mut cur = d;
         let owner = loop {
             let x = cur?;
-            if let Some(o) = &defs[x].owner {
+            if let Some(o) = &defs[x].rare().owner {
                 break o.clone();
             }
             cur = defs[x].parent;
@@ -16121,7 +16170,7 @@ impl<'a> Project<'a> {
         let cands: Vec<DefRef> = defs
             .iter()
             .enumerate()
-            .filter(|(_, x)| x.name == name && x.owner.as_deref() == Some(owner.as_str()))
+            .filter(|(_, x)| x.name == name && x.rare().owner.as_deref() == Some(owner.as_str()))
             .map(|(i, _)| (f, i))
             // not the caller itself: `(**self).is_open()` in `impl Transport
             // for Box<T>` forwards to another type's method
@@ -16195,13 +16244,13 @@ impl<'a> Project<'a> {
                 // assigned to `exports` is the module's function)
                 d.kind.is_callable()
                     && (d.kind == DefKind::Method
-                        || d.owner.is_some()
-                        || d.object.as_deref().is_some_and(|o| o != "exports"))
+                        || d.rare().owner.is_some()
+                        || d.rare().object.as_deref().is_some_and(|o| o != "exports"))
                     && !d.decl_only
                     // A blanket method needs its receiver's bounds checked;
                     // `rust_blanket_member` does that for a known type.
                     && !d.blanket
-                    && d.scope_lines.is_none()
+                    && d.rare().scope_lines.is_none()
             })
             .collect();
         if cands.len() != 1 {
@@ -16289,7 +16338,7 @@ impl<'a> Project<'a> {
         }
         let (target, _) = self.resolve_path(f, r.from_def, &prefix, true)?;
         let Target::Def(t) = target else { return None };
-        self.def(t).table.clone().map(|table| (table, write))
+        self.def(t).rare().table.clone().map(|table| (table, write))
     }
 
     /// C++, in a file that includes sqlite_orm or ODB (or includes a file of
@@ -16330,7 +16379,7 @@ impl<'a> Project<'a> {
         if !td.kind.is_class_like() {
             return None;
         }
-        if let Some(table) = td.table.clone() {
+        if let Some(table) = td.rare().table.clone() {
             return Some((table, write));
         }
         let name = td.name.clone();
@@ -16386,7 +16435,7 @@ impl<'a> Project<'a> {
                 .defs()
                 .iter()
                 .find(|d| d.name == "Model" && d.parent.is_none())
-                .and_then(|d| d.table.clone())
+                .and_then(|d| d.rare().table.clone())
                 .map(|t| (t, write))
         })
     }
@@ -16411,10 +16460,10 @@ impl<'a> Project<'a> {
         let (target, _) = self.resolve_path(f, r.from_def, std::slice::from_ref(head), true)?;
         let Target::Def(q) = target else { return None };
         let qd = self.def(q);
-        let class = qd.table.as_ref()?.strip_prefix(crate::resources::SLICK_QUERY)?;
+        let class = qd.rare().table.as_ref()?.strip_prefix(crate::resources::SLICK_QUERY)?;
         let class: Vec<String> = class.split('.').map(String::from).collect();
         let t = self.type_of_path(q.0, qd.parent, &class, true)?;
-        let table = self.def(t).table.clone()?;
+        let table = self.def(t).rare().table.clone()?;
         (!table.starts_with(crate::resources::SLICK_QUERY)).then_some((table, write))
     }
 
@@ -16468,7 +16517,8 @@ impl<'a> Project<'a> {
         if td.kind != DefKind::Struct {
             return None;
         }
-        let named = self.class_member(t, "TableName", 1).and_then(|m| self.def(m).table.clone());
+        let named =
+            self.class_member(t, "TableName", 1).and_then(|m| self.def(m).rare().table.clone());
         Some((named.unwrap_or_else(|| gorm_table(&td.name)), write))
     }
 
@@ -16837,7 +16887,7 @@ impl<'a> Project<'a> {
                 }
                 impls.sort_by_key(|i| i.0);
                 for (di, d) in facts.defs.iter().enumerate() {
-                    let Some(owner) = d.owner.as_deref().map(&bare_owner) else { continue };
+                    let Some(owner) = d.rare().owner.as_deref().map(&bare_owner) else { continue };
                     // the `impl` the method is written under: the last one
                     // for its type that starts above it
                     let Some(&(_, _, b)) =
@@ -17397,7 +17447,9 @@ fn resolve_file(
             && r.from_def.is_some_and(|d| {
                 facts.defs[d].kind.is_callable()
                     && !(matches!(r.context, "parameter_type" | "return_type")
-                        && r.path.first().is_some_and(|h| facts.defs[d].type_params.contains(h)))
+                        && r.path
+                            .first()
+                            .is_some_and(|h| facts.defs[d].rare().type_params.contains(h)))
             });
         // (TS: a parameter's and the result's types are read where the
         // function is written: a type its body declares is no name there;
@@ -17406,7 +17458,7 @@ fn resolve_file(
             && matches!(r.context, "parameter_type" | "return_type")
             && r.from_def.is_some_and(|d| {
                 facts.defs[d].kind.is_callable()
-                    && !r.path.first().is_some_and(|h| facts.defs[d].type_params.contains(h))
+                    && !r.path.first().is_some_and(|h| facts.defs[d].rare().type_params.contains(h))
             });
         // (TS: what a decorator uses is read where the decorated definition
         // is written, not in it: a class's type parameters are no names in
@@ -17698,7 +17750,7 @@ fn resolve_file(
                 if facts.lang == Some(crate::lang::Lang::Kotlin)
                     && is_call
                     && r.path.len() >= 2
-                    && p.def(*t).receiver.is_some()
+                    && p.def(*t).rare().receiver.is_some()
                     && r.path.last().is_some_and(|m| p.is_local_name(f, scope_def, m)) =>
             {
                 None
@@ -17786,8 +17838,8 @@ fn resolve_file(
                     .copied()
                     .filter(|other| {
                         fam != Family::CSharp
-                            || p.def(m).receiver.is_none()
-                            || p.def(*other).receiver == p.def(m).receiver
+                            || p.def(m).rare().receiver.is_none()
+                            || p.def(*other).rare().receiver == p.def(m).rare().receiver
                     })
                     .collect();
                 // one of several that fit alike: each is a guess
@@ -17845,13 +17897,14 @@ fn resolve_file(
             {
                 // (written with no type argument: of `Maybe` and
                 // `Maybe<T>`, the one that takes none)
-                let c = if p.def(c).type_params.is_empty() {
+                let c = if p.def(c).rare().type_params.is_empty() {
                     c
                 } else {
                     p.fqn_of(c.0, c.1)
                         .and_then(|fq| {
                             p.fqn.get(&fq)?.iter().copied().find(|o| {
-                                p.def(*o).kind.is_class_like() && p.def(*o).type_params.is_empty()
+                                p.def(*o).kind.is_class_like()
+                                    && p.def(*o).rare().type_params.is_empty()
                             })
                         })
                         .unwrap_or(c)
@@ -18137,14 +18190,14 @@ fn resolve_file(
                 let class = p.def(m).parent.map(|parent| (m.0, parent));
                 let corrected = class.and_then(|c| {
                     if !p.def(c).kind.is_class_like()
-                        || p.def(c).type_params.len() == usize::from(want)
+                        || p.def(c).rare().type_params.len() == usize::from(want)
                     {
                         return Some(m);
                     }
                     let fq = p.fqn_of(c.0, c.1)?;
                     let other = p.fqn.get(&fq)?.iter().copied().find(|o| {
                         p.def(*o).kind.is_class_like()
-                            && p.def(*o).type_params.len() == usize::from(want)
+                            && p.def(*o).rare().type_params.len() == usize::from(want)
                     })?;
                     p.best(p.members(other, &p.def(m).name))
                 });
@@ -18154,11 +18207,11 @@ fn resolve_file(
                 if fam == Family::CSharp && p.def(t).kind.is_class_like() =>
             {
                 let want = usize::from(want);
-                let has = p.def(t).type_params.len();
+                let has = p.def(t).rare().type_params.len();
                 let other = || {
                     let fq = p.fqn_of(t.0, t.1)?;
                     p.fqn.get(&fq)?.iter().copied().find(|o| {
-                        p.def(*o).kind.is_class_like() && p.def(*o).type_params.len() == want
+                        p.def(*o).kind.is_class_like() && p.def(*o).rare().type_params.len() == want
                     })
                 };
                 if has == want {

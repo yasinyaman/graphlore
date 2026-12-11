@@ -74,7 +74,7 @@ pub fn resolve_parents(defs: &[Def], emitted: &[bool]) -> Vec<Option<usize>> {
         }
         let class_parent = lexical.filter(|p| defs[*p].kind.is_class_like());
         let resolved = class_parent.or_else(|| {
-            let owner = d.owner.as_deref()?;
+            let owner = d.rare().owner.as_deref()?;
             let bare = owner.rsplit(['.', ':']).next().unwrap_or(owner);
             defs.iter()
                 .enumerate()

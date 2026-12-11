@@ -15,7 +15,8 @@ use std::collections::HashMap;
 use tree_sitter::Node;
 
 use crate::facts::{
-    Def, FileFacts, Implicit, ImportFact, ImportForm, Local, LocalRare, RefFact, RefKind, Runs,
+    Def, DefRare, FileFacts, Implicit, ImportFact, ImportForm, Local, LocalRare, RefFact, RefKind,
+    Runs,
 };
 use crate::generic::{kids, line, text};
 use crate::lang::LanguageModule;
@@ -2820,20 +2821,20 @@ fn returned_path(v: Node, src: &[u8]) -> Option<Vec<String>> {
 /// `return { show, hide: close }`: the members of an object literal a
 /// function returns, each with the name its value is.
 fn note_members(def: &mut Def, v: Node, src: &[u8]) {
-    if !def.returned_members.is_empty() || v.kind_str() != "object" {
+    if !def.rare().returned_members.is_empty() || v.kind_str() != "object" {
         return;
     }
     for c in kids(v) {
         match c.kind_str() {
             "shorthand_property_identifier" => {
                 let t = text(c, src);
-                def.returned_members.push((t.clone(), t));
+                def.rare_mut().returned_members.push((t.clone(), t));
             }
             "pair" => {
                 let key = c.by_field("key").filter(|k| k.kind_str() == "property_identifier");
                 let value = c.by_field("value").filter(|x| x.kind_str() == "identifier");
                 if let (Some(k), Some(x)) = (key, value) {
-                    def.returned_members.push((text(k, src), text(x, src)));
+                    def.rare_mut().returned_members.push((text(k, src), text(x, src)));
                 }
             }
             _ => {}
@@ -2842,7 +2843,7 @@ fn note_members(def: &mut Def, v: Node, src: &[u8]) {
 }
 
 fn note_parts(def: &mut Def, v: Node, src: &[u8]) {
-    if !def.returned_parts.is_empty()
+    if !def.rare().returned_parts.is_empty()
         || !matches!(
             v.kind_str(),
             "array" | "tuple_expression" | "tuple" | "list" | "array_literal"
@@ -2869,7 +2870,7 @@ fn note_parts(def: &mut Def, v: Node, src: &[u8]) {
         })
         .collect();
     if names.len() >= 2 && names.iter().any(|n| !n.is_empty()) {
-        def.returned_parts = names;
+        def.rare_mut().returned_parts = names;
     }
 }
 
@@ -7084,17 +7085,16 @@ fn rust_impl_bounds(root: Node, src: &[u8], defs: &mut [Def]) {
             .filter(|a| !matches!(a.kind_str(), "lifetime" | "<" | ">" | ","))
             .map(|a| text(a, src))
             .collect();
-        let Some(si) = defs
-            .iter()
-            .position(|d| d.kind.is_class_like() && d.name == base && !d.type_params.is_empty())
-        else {
+        let Some(si) = defs.iter().position(|d| {
+            d.kind.is_class_like() && d.name == base && !d.rare().type_params.is_empty()
+        }) else {
             continue;
         };
         let struct_param = |pos: usize, name: &str| {
             defs.iter().any(|d| {
                 d.kind.is_class_like()
                     && d.name == base
-                    && d.type_params.get(pos).is_some_and(|p| p == name)
+                    && d.rare().type_params.get(pos).is_some_and(|p| p == name)
             })
         };
         // the impl's parameters that are not the struct's own under the same
@@ -7112,7 +7112,7 @@ fn rust_impl_bounds(root: Node, src: &[u8], defs: &mut [Def]) {
         for (pos, arg) in args.iter().enumerate() {
             let Some(i) = names.iter().position(|x| x == arg) else { continue };
             let Some(bound) = bounds.get(i).cloned().flatten() else { continue };
-            if pos >= defs[si].type_params.len() {
+            if pos >= defs[si].rare().type_params.len() {
                 continue;
             }
             found
@@ -7127,11 +7127,12 @@ fn rust_impl_bounds(root: Node, src: &[u8], defs: &mut [Def]) {
     }
     for ((si, pos), bound) in found {
         let d = &mut defs[si];
-        if d.type_bounds.len() < d.type_params.len() {
-            d.type_bounds.resize(d.type_params.len(), None);
+        if d.rare().type_bounds.len() < d.rare().type_params.len() {
+            let n = d.rare().type_params.len();
+            d.rare_mut().type_bounds.resize(n, None);
         }
-        if d.type_bounds[pos].is_none() {
-            d.type_bounds[pos] = bound;
+        if d.rare().type_bounds[pos].is_none() {
+            d.rare_mut().type_bounds[pos] = bound;
         }
     }
 }
@@ -7147,13 +7148,14 @@ fn give_impl_params(imp: Node, params: &[(String, Option<Vec<String>>)], defs: &
         if !d.kind.is_callable() || d.start_byte < lo || d.start_byte >= hi || d.block {
             continue;
         }
-        if d.type_bounds.len() < d.type_params.len() {
-            d.type_bounds.resize(d.type_params.len(), None);
+        if d.rare().type_bounds.len() < d.rare().type_params.len() {
+            let n = d.rare().type_params.len();
+            d.rare_mut().type_bounds.resize(n, None);
         }
         for (name, bound) in params {
-            if !d.type_params.iter().any(|p| p == name) {
-                d.type_params.push(name.clone());
-                d.type_bounds.push(bound.clone());
+            if !d.rare().type_params.iter().any(|p| p == name) {
+                d.rare_mut().type_params.push(name.clone());
+                d.rare_mut().type_bounds.push(bound.clone());
             }
         }
     }
@@ -7527,7 +7529,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             if !targs.is_empty() || blanket || of_trait {
                 for item in n.by_field("body").map(kids).unwrap_or_default() {
                     if let Some(&di) = by_node.get(&item.id()) {
-                        facts.defs[di].owner_targs = targs.clone();
+                        facts.defs[di].rare_mut().owner_targs = targs.clone();
                         facts.defs[di].blanket = blanket;
                         facts.defs[di].trait_impl = of_trait;
                     }
@@ -7575,10 +7577,10 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             facts.defs[di].private = m.private_def(n, src);
             facts.defs[di].is_static = m.static_def(n, src);
             if let Some(o) = m.object_of(n, src) {
-                facts.defs[di].object = Some(o);
+                facts.defs[di].rare_mut().object = Some(o);
             }
             if facts.defs[di].kind.is_callable() {
-                facts.defs[di].receiver = m.receiver_of(n, src);
+                facts.defs[di].rare_mut().receiver = m.receiver_of(n, src);
             }
             if matches!(n.kind_str(), "object_creation_expression" | "object_literal") {
                 facts.defs[di].anonymous = true;
@@ -7586,29 +7588,29 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             // Swift `case first(Repo)`: the types of what the case carries,
             // in order (what `case .first(let r)` takes apart)
             if n.kind_str() == "enum_entry" {
-                facts.defs[di].rets = swift_case_payload(n, src);
+                facts.defs[di].rare_mut().rets = swift_case_payload(n, src);
             }
             if facts.defs[di].kind.is_class_like() {
                 let name = facts.defs[di].name.clone();
-                facts.defs[di].self_params = self_params(n, src, &name);
+                facts.defs[di].rare_mut().self_params = self_params(n, src, &name);
                 // `class Response<T>`: what a declaration's type arguments bind
-                facts.defs[di].type_params = type_params(n, src);
-                facts.defs[di].type_bounds = type_params_bounds(n, src).1;
+                facts.defs[di].rare_mut().type_params = type_params(n, src);
+                facts.defs[di].rare_mut().type_bounds = type_params_bounds(n, src).1;
                 if csharp {
-                    facts.defs[di].type_bounds_all =
-                        csharp_type_bounds(n, src, &facts.defs[di].type_params);
+                    facts.defs[di].rare_mut().type_bounds_all =
+                        csharp_type_bounds(n, src, &facts.defs[di].rare().type_params);
                 } else if java {
-                    facts.defs[di].type_bounds_all =
-                        java_type_bounds(n, src, &facts.defs[di].type_params);
+                    facts.defs[di].rare_mut().type_bounds_all =
+                        java_type_bounds(n, src, &facts.defs[di].rare().type_params);
                 } else if facts.lang == Some(crate::lang::Lang::Kotlin) {
-                    facts.defs[di].type_bounds_all =
-                        kotlin_type_bounds(n, src, &facts.defs[di].type_params);
+                    facts.defs[di].rare_mut().type_bounds_all =
+                        kotlin_type_bounds(n, src, &facts.defs[di].rare().type_params);
                 }
                 if rust {
-                    facts.defs[di].type_defaults = rust_type_defaults(n, src);
+                    facts.defs[di].rare_mut().type_defaults = rust_type_defaults(n, src);
                 }
                 // `class UserRepo : Repo<User>`: what it binds its bases' to
-                facts.defs[di].base_targs = base_targs(n, src);
+                facts.defs[di].rare_mut().base_targs = base_targs(n, src);
                 // Rust `struct Script(Arc<Mutex<State>>)`: its numbered fields
                 if let Some(list) =
                     kids(n).into_iter().find(|c| c.kind_str() == "ordered_field_declaration_list")
@@ -7618,16 +7620,16 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                         .filter(|c| !is_comment(c) && !c.kind_str().contains("visibility"))
                         .filter(|c| c.kind_str() != "attribute_item")
                         .collect();
-                    facts.defs[di].rets =
+                    facts.defs[di].rare_mut().rets =
                         types.iter().map(|t| first_type(*t, src).unwrap_or_default()).collect();
-                    facts.defs[di].part_sealed =
+                    facts.defs[di].rare_mut().part_sealed =
                         types.iter().map(|t| sealed_type(*t, src)).collect();
                 }
                 // Java `record Holder(Repo repo)`: its components, in order
                 // (what a record pattern takes apart)
                 if n.kind_str() == "record_declaration" {
                     if let Some(ps) = n.by_field("parameters") {
-                        facts.defs[di].rets = kids(ps)
+                        facts.defs[di].rare_mut().rets = kids(ps)
                             .into_iter()
                             .filter(|c| c.kind_str() == "formal_parameter")
                             .map(|c| {
@@ -7649,7 +7651,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             }
             // `type Either<L, A> = …`: its parameters are names of its own
             if facts.defs[di].kind == crate::facts::DefKind::TypeAlias {
-                facts.defs[di].type_params = type_params(n, src);
+                facts.defs[di].rare_mut().type_params = type_params(n, src);
                 if n.kind_str() == "delegate_declaration" {
                     facts.defs[di].plist = param_list(n, src);
                     facts.defs[di].params = u8::try_from(facts.defs[di].plist.len()).ok();
@@ -7659,19 +7661,19 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 if n.kind_str() == "type_item"
                     && crate::parse::current() == Some(crate::lang::Lang::Rust)
                 {
-                    facts.defs[di].elem = written_elem(n, src);
+                    facts.defs[di].rare_mut().elem = written_elem(n, src);
                 }
                 // Go `type byName []*Command`, `type Header map[string][]string`:
                 // a defined collection type holds its element (and keys)
                 if matches!(n.kind_str(), "type_spec" | "type_alias")
                     && crate::parse::current() == Some(crate::lang::Lang::Go)
                 {
-                    facts.defs[di].elem = written_elem(n, src)
+                    facts.defs[di].rare_mut().elem = written_elem(n, src)
                         .or_else(|| n.by_field("type").and_then(|t| map_value(t, src)));
-                    facts.defs[di].targs = written_targs(n, src);
-                    facts.defs[di].targ_elems = written_targ_elems(n, src);
+                    facts.defs[di].rare_mut().targs = written_targs(n, src);
+                    facts.defs[di].rare_mut().targ_elems = written_targ_elems(n, src);
                     facts.defs[di].keyed = written_keyed(n, src);
-                    facts.defs[di].key = written_key(n, src);
+                    facts.defs[di].rare_mut().key = written_key(n, src);
                     // the type named on the right: an alias is that type
                     // (`type A = T`: `declared_type`); a defined type has its
                     // fields, embeddings and, of an interface, its methods
@@ -7697,33 +7699,35 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 }
             }
             if facts.defs[di].kind.is_callable() {
-                facts.defs[di].lambda_receiver = lambda_receiver(n, src);
-                facts.defs[di].type_params = type_params(n, src);
-                facts.defs[di].type_bounds = type_params_bounds(n, src).1;
+                facts.defs[di].rare_mut().lambda_receiver = lambda_receiver(n, src);
+                facts.defs[di].rare_mut().type_params = type_params(n, src);
+                facts.defs[di].rare_mut().type_bounds = type_params_bounds(n, src).1;
                 if csharp {
-                    facts.defs[di].type_bounds_all =
-                        csharp_type_bounds(n, src, &facts.defs[di].type_params);
+                    facts.defs[di].rare_mut().type_bounds_all =
+                        csharp_type_bounds(n, src, &facts.defs[di].rare().type_params);
                 } else if java {
-                    facts.defs[di].type_bounds_all =
-                        java_type_bounds(n, src, &facts.defs[di].type_params);
+                    facts.defs[di].rare_mut().type_bounds_all =
+                        java_type_bounds(n, src, &facts.defs[di].rare().type_params);
                 } else if facts.lang == Some(crate::lang::Lang::Kotlin) {
-                    facts.defs[di].type_bounds_all =
-                        kotlin_type_bounds(n, src, &facts.defs[di].type_params);
+                    facts.defs[di].rare_mut().type_bounds_all =
+                        kotlin_type_bounds(n, src, &facts.defs[di].rare().type_params);
                 }
                 // Go `func (b Box[U]) Go(u U)`: the receiver's type arguments
                 // are the method's names for the type's parameters (bounded
                 // as the type's are: `type_param_around`)
                 if n.kind_str() == "method_declaration" {
                     let named = go_receiver_type_params(n, src);
-                    facts.defs[di].type_bounds.extend(named.iter().map(|_| None));
-                    facts.defs[di].type_params.extend(named);
+                    facts.defs[di].rare_mut().type_bounds.extend(named.iter().map(|_| None));
+                    facts.defs[di].rare_mut().type_params.extend(named);
                 }
-                facts.defs[di].elem = return_elem(n, src).or_else(|| go_yield_elem(n, src));
+                facts.defs[di].rare_mut().elem =
+                    return_elem(n, src).or_else(|| go_yield_elem(n, src));
                 facts.defs[di].keyed = return_keyed(n, src);
-                facts.defs[di].key = return_key(n, src);
-                facts.defs[di].targs = return_targs(n, src);
-                facts.defs[di].targ_elems = return_targ_elems(n, src);
-                (facts.defs[di].rets, facts.defs[di].ret_names) = return_tuple(n, src);
+                facts.defs[di].rare_mut().key = return_key(n, src);
+                facts.defs[di].rare_mut().targs = return_targs(n, src);
+                facts.defs[di].rare_mut().targ_elems = return_targ_elems(n, src);
+                (facts.defs[di].rare_mut().rets, facts.defs[di].rare_mut().ret_names) =
+                    return_tuple(n, src);
                 if let Some((inner, sealed)) = return_wraps(n, src) {
                     facts.defs[di].wraps = Some(inner);
                     facts.defs[di].sealed = sealed;
@@ -7749,15 +7753,15 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 && n.kind_str() == "method_declaration"
                 && facts.defs[di].name == "TableName"
             {
-                facts.defs[di].table = go_returned_string(n, src);
+                facts.defs[di].rare_mut().table = go_returned_string(n, src);
             }
             if rust {
-                facts.defs[di].where_bounds = rust_where_bounds(n, src);
-                facts.defs[di].scope_lines = rust_item_scope(n);
+                facts.defs[di].rare_mut().where_bounds = rust_where_bounds(n, src);
+                facts.defs[di].rare_mut().scope_lines = rust_item_scope(n);
             }
             if facts.lang == Some(crate::lang::Lang::Kotlin) {
-                facts.defs[di].scope_lines = kotlin_local_scope(n);
-                facts.defs[di].companion = kotlin_companion(n, src);
+                facts.defs[di].rare_mut().scope_lines = kotlin_local_scope(n);
+                facts.defs[di].rare_mut().companion = kotlin_companion(n, src);
                 facts.defs[di].operator =
                     kids(n).into_iter().filter(|c| c.kind_str() == "modifiers").flat_map(kids).any(
                         |c| matches!(text(c, src).as_str(), "operator" | "infix" | "override"),
@@ -7782,10 +7786,10 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 found
             };
             if js_strict_file && !var {
-                facts.defs[di].scope_lines = ecma_block_scope(n);
+                facts.defs[di].rare_mut().scope_lines = ecma_block_scope(n);
             }
             if matches!(facts.lang, Some(crate::lang::Lang::TypeScript | crate::lang::Lang::Tsx)) {
-                facts.defs[di].scope_lines = ecma_block_scope(n);
+                facts.defs[di].rare_mut().scope_lines = ecma_block_scope(n);
                 facts.defs[di].global = in_declare_global(n);
                 // `type R = Repo`, `type Bear = Animal & { honey: boolean }`:
                 // the one type the alias names is what a value of it has
@@ -7818,7 +7822,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                         })
                     });
                     if let Some(t) = sig.and_then(|s| s.by_field("type")) {
-                        facts.defs[di].elem = first_type(t, src);
+                        facts.defs[di].rare_mut().elem = first_type(t, src);
                     }
                 }
                 // `isRepo(x): x is Repo`, `assertRepo(x): asserts x is Repo`:
@@ -7851,14 +7855,15 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             ) && n.kind_str() == "class"
                 && n.by_field("name").is_some()
             {
-                facts.defs[di].scope_lines = Some((
+                facts.defs[di].rare_mut().scope_lines = Some((
                     line(n),
                     line(n) + n.end_position().row as u32 - n.start_position().row as u32,
                 ));
             }
             if facts.defs[di].kind.is_class_like() {
                 let name = facts.defs[di].name.clone();
-                facts.defs[di].table = crate::resources::declared_table(n, src, facts.lang, &name);
+                facts.defs[di].rare_mut().table =
+                    crate::resources::declared_table(n, src, facts.lang, &name);
             }
             let def: &Def = &facts.defs[di];
             for (kind, path) in m.heritage_of(n, src) {
@@ -8036,7 +8041,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                         d.parent == Some(di)
                                             && d.kind.is_callable()
                                             && d.name == name
-                                            && d.scope_lines.is_none()
+                                            && d.rare().scope_lines.is_none()
                                     });
                                 if name != "self" && name != "cls" && !replaced {
                                     locals.push(Local {
@@ -9819,8 +9824,8 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 });
                 for name in found {
                     if let Some(di) = owner {
-                        if !facts.defs[di].attrs.contains(&name) {
-                            facts.defs[di].attrs.push(name.clone());
+                        if !facts.defs[di].rare().attrs.contains(&name) {
+                            facts.defs[di].rare_mut().attrs.push(name.clone());
                         }
                     }
                     if !facts.attrs.contains(&name) {
@@ -10593,7 +10598,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 by_node.get(&n.id()),
                 meta.and_then(|k| k.by_field("value")).and_then(|v| path_of(v, src)),
             ) {
-                facts.defs[di].metaclass = Some(p);
+                facts.defs[di].rare_mut().metaclass = Some(p);
             }
             // `__match_args__ = ("repo", "other")` in its body
             let listed = n.by_field("body").into_iter().flat_map(kids).find_map(|st| {
@@ -10611,7 +10616,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     .collect::<Option<Vec<String>>>()
             });
             if let (Some(&di), Some(names)) = (by_node.get(&n.id()), listed) {
-                facts.defs[di].match_args = names;
+                facts.defs[di].rare_mut().match_args = names;
             }
         }
         // Python `global x` / `nonlocal x`: an assignment to x in the function
@@ -10716,7 +10721,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                         } else {
                             first_type(t, src)
                         };
-                        d.alias_args = template_args(t, src);
+                        d.rare_mut().alias_args = template_args(t, src);
                     }
                 }
             }
@@ -16200,7 +16205,6 @@ fn add_blocks(
         let parent = open.last().map(|&(i, _)| i);
         defs.push(Def {
             const_method: false,
-            owner_targs: Vec::new(),
             blanket: false,
             private: false,
             explicit_interface: false,
@@ -16217,33 +16221,16 @@ fn add_blocks(
             def_line: first,
             end_line: last,
             parent,
-            owner: None,
             is_test: false,
-            object: None,
             extra: false,
             decl_only: false,
             container: false,
-            table: None,
-            value: None,
             value_path: None,
             declared_type: None,
             written_head: None,
-            alias_args: Vec::new(),
             wraps: None,
             keyed: false,
-            key: None,
-            returned_parts: Vec::new(),
-            returned_members: Vec::new(),
-            scope_lines: None,
-            targs: Vec::new(),
-            targ_elems: Vec::new(),
-            base_targs: Vec::new(),
-            rets: Vec::new(),
-            ret_names: Vec::new(),
-            part_sealed: Vec::new(),
             sealed: false,
-            elem: None,
-            receiver: None,
             rust_mut_self: false,
             trait_impl: false,
             anonymous: false,
@@ -16255,27 +16242,14 @@ fn add_blocks(
             computed: false,
             mutable: false,
             unspanned: false,
-            inline_body: None,
-            created_from: None,
-            metaclass: None,
-            match_args: Vec::new(),
-            companion: None,
             operator: false,
-            model_name: None,
             params: None,
             plist: Vec::new(),
             returns: Vec::new(),
-            lambda_receiver: None,
-            self_params: Vec::new(),
-            attrs: Vec::new(),
-            type_params: Vec::new(),
-            type_bounds: Vec::new(),
-            type_bounds_all: Vec::new(),
-            type_defaults: Vec::new(),
-            where_bounds: Vec::new(),
             node_id,
             start_byte: start,
             end_byte: end,
+            rare: None,
         });
         open.push((defs.len() - 1, end));
     }
@@ -16358,7 +16332,9 @@ fn add_extras(
                     defs[base..]
                         .iter()
                         .enumerate()
-                        .filter(|(_, d)| d.inline_body.is_some_and(|(lo, hi)| lo <= b && b < hi))
+                        .filter(|(_, d)| {
+                            d.rare().inline_body.is_some_and(|(lo, hi)| lo <= b && b < hi)
+                        })
                         .map(|(i, _)| base + i)
                         .next_back()
                 })
@@ -16394,7 +16370,7 @@ fn add_extras(
             let java = crate::parse::current() == Some(crate::lang::Lang::Java);
             let taken = defs[..base].iter().any(|d| {
                 d.parent == parent
-                    && d.owner.is_none()
+                    && d.rare().owner.is_none()
                     && d.name == name
                     && !(java && d.kind.is_callable())
             });
@@ -16479,7 +16455,6 @@ fn add_extras(
             && crate::parse::current() == Some(crate::lang::Lang::Kotlin);
         defs.push(Def {
             const_method: false,
-            owner_targs: Vec::new(),
             blanket: false,
             private: m.private_def(*node, src),
             explicit_interface: kids(*node)
@@ -16498,33 +16473,16 @@ fn add_extras(
             def_line,
             end_line: accessor.map_or(m.end_line(*node), |a| m.end_line(a)),
             parent,
-            owner,
             is_test: false,
-            object: None,
             extra: true,
             decl_only: *state && is_extern(*node, src),
             container: crate::state::holds_container(*node, src),
-            table: crate::resources::declared_table(*node, src, None, ""),
-            value: state_value(*node, src),
             value_path: state_value_path(*node, src),
             declared_type: if inline.is_some() { None } else { written_type(*node, src) },
             written_head: written_head(*node, src),
-            alias_args: Vec::new(),
             wraps: written_sealed(*node, src).then(|| written_type(*node, src)).flatten(),
             sealed: written_sealed(*node, src),
-            elem: written_elem(*node, src),
             keyed: written_keyed(*node, src),
-            key: written_key(*node, src),
-            returned_parts: Vec::new(),
-            returned_members: Vec::new(),
-            scope_lines,
-            targs: written_targs(*node, src),
-            targ_elems: written_targ_elems(*node, src),
-            base_targs: Vec::new(),
-            rets: Vec::new(),
-            ret_names: Vec::new(),
-            part_sealed: Vec::new(),
-            receiver: kotlin_property.then(|| m.receiver_of(*node, src)).flatten(),
             rust_mut_self: false,
             trait_impl: false,
             anonymous: false,
@@ -16539,27 +16497,48 @@ fn add_extras(
                     .into_iter()
                     .any(|c| c.kind_str() == "binding_pattern_kind" && text(c, src) == "var"),
             unspanned: false,
-            inline_body: inline,
-            created_from: kind.is_state().then(|| created_from(*node, src)).flatten(),
-            metaclass: None,
-            match_args: Vec::new(),
-            companion: None,
             operator: false,
-            model_name: kind.is_state().then(|| model_named(*node, src)).flatten(),
             params: block.map(|_| 0),
             plist: Vec::new(),
             returns,
-            lambda_receiver: None,
-            self_params: Vec::new(),
-            attrs: Vec::new(),
-            type_params: Vec::new(),
-            type_bounds: Vec::new(),
-            type_bounds_all: Vec::new(),
-            type_defaults: Vec::new(),
-            where_bounds: Vec::new(),
             node_id: node.id(),
             start_byte: node.start_byte(),
             end_byte: accessor.map_or(node.end_byte(), |a| a.end_byte()),
+            rare: DefRare {
+                owner_targs: Vec::new(),
+                owner,
+                object: None,
+                table: crate::resources::declared_table(*node, src, None, ""),
+                value: state_value(*node, src),
+                alias_args: Vec::new(),
+                elem: written_elem(*node, src),
+                key: written_key(*node, src),
+                returned_parts: Vec::new(),
+                returned_members: Vec::new(),
+                scope_lines,
+                targs: written_targs(*node, src),
+                targ_elems: written_targ_elems(*node, src),
+                base_targs: Vec::new(),
+                rets: Vec::new(),
+                ret_names: Vec::new(),
+                part_sealed: Vec::new(),
+                receiver: kotlin_property.then(|| m.receiver_of(*node, src)).flatten(),
+                inline_body: inline,
+                created_from: kind.is_state().then(|| created_from(*node, src)).flatten(),
+                metaclass: None,
+                match_args: Vec::new(),
+                companion: None,
+                model_name: kind.is_state().then(|| model_named(*node, src)).flatten(),
+                lambda_receiver: None,
+                self_params: Vec::new(),
+                attrs: Vec::new(),
+                type_params: Vec::new(),
+                type_bounds: Vec::new(),
+                type_bounds_all: Vec::new(),
+                type_defaults: Vec::new(),
+                where_bounds: Vec::new(),
+            }
+            .boxed(),
         });
     }
 }
