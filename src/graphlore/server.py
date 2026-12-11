@@ -3530,46 +3530,80 @@ def graphlore_god_nodes(
 _BRIDGE_LEVELS = ("file", "directory", "node")
 
 
-def _bridge_graph(
-    view: ScopeView, level: str, checker: ImportChecker,
-) -> tuple[dict[str, set[str]], Counter[tuple[str, str]]]:
-    """The scope's dependency edges as an undirected simple graph at ``level``:
-    ``(neighbours, how many edges of the graph join each pair)``. At file and
-    directory level an import edge goes through the ImportChecker, so one the
-    source contradicts joins nothing; an edge inside one file (or directory)
-    joins nothing either."""
-    byid = {_node_id(n): n for n in view.nodes}
+# (id(nodes), id(edges), level) -> (nodes, edges, neighbours, weights, cut
+# structure or None): what a level's bridges are read from that no source is
+# asked for, the same for every call on one scope. Identity-guarded like
+# graph._ADJ_CACHE. At "node" level that is everything, the cut structure
+# included; at file and directory level the import edges are added per call.
+_BRIDGE_CACHE: dict[
+    tuple[int, int, str],
+    tuple[list[dict], list[dict], dict[str, set[str]], Counter[tuple[str, str]], Any],
+] = {}
+_BRIDGE_CACHE_MAX = 6
 
-    def unit(n: dict) -> str:
+
+def _bridge_base(
+    view: ScopeView, level: str,
+) -> tuple[dict[str, set[str]], Counter[tuple[str, str]], Any]:
+    """The scope's dependency edges that are no import, as an undirected simple
+    graph at ``level``, and at "node" level (where an import edge is one of
+    them) its `cut_structure`. Read it, never change it."""
+    key = (id(view.nodes), id(view.edges), level)
+    hit = _BRIDGE_CACHE.get(key)
+    if hit is not None and hit[0] is view.nodes and hit[1] is view.edges:
+        return hit[2], hit[3], hit[4]
+    # each node's unit, read once: its id, its file or its file's directory
+    unit: dict[str, str] = {}
+    for n in view.nodes:
+        nid = _node_id(n)
         if level == "node":
-            return _node_id(n)
+            unit[nid] = nid
+            continue
         f = _norm_relpath(_node_file(n))
-        if not f or level == "file":
-            return f
-        return posixpath.dirname(f) or "."
-
+        unit[nid] = f if not f or level == "file" else posixpath.dirname(f) or "."
     nb: dict[str, set[str]] = {}
     weight: Counter[tuple[str, str]] = Counter()
-
-    def join(a: str, b: str) -> None:
-        if not a or not b or a == b:
-            return
-        nb.setdefault(a, set()).add(b)
-        nb.setdefault(b, set()).add(a)
-        weight[(a, b) if a < b else (b, a)] += 1
-
     for s, t, rel in _edge_table(view.edges):
         if rel in _NON_DEPENDENCY_RELATIONS or (level != "node" and rel in _IMPORT_RELATIONS):
             continue
-        if s in byid and t in byid:
-            join(unit(byid[s]), unit(byid[t]))
-    if level != "node":
-        for sf, tf, _e, _target, _kind in _file_import_edges(view.nodes, view.edges, checker.kind):
-            a, b = _norm_relpath(sf), _norm_relpath(tf)
-            if level == "directory":
-                a, b = posixpath.dirname(a) or ".", posixpath.dirname(b) or "."
-            join(a, b)
-    return nb, weight
+        a, b = unit.get(s), unit.get(t)
+        if not a or not b or a == b:
+            continue
+        nb.setdefault(a, set()).add(b)
+        nb.setdefault(b, set()).add(a)
+        weight[(a, b) if a < b else (b, a)] += 1
+    cs = cut_structure(sorted(nb), nb) if level == "node" else None
+    if key not in _BRIDGE_CACHE and len(_BRIDGE_CACHE) >= _BRIDGE_CACHE_MAX:
+        _BRIDGE_CACHE.pop(next(iter(_BRIDGE_CACHE)), None)  # FIFO
+    _BRIDGE_CACHE[key] = (view.nodes, view.edges, nb, weight, cs)
+    return nb, weight, cs
+
+
+def _bridge_graph(
+    view: ScopeView, level: str, checker: ImportChecker,
+) -> tuple[dict[str, set[str]], Counter[tuple[str, str]], Any]:
+    """The scope's dependency edges as an undirected simple graph at ``level``:
+    ``(neighbours, how many edges of the graph join each pair, its
+    cut_structure)``. At file and directory level an import edge goes through
+    the ImportChecker, so one the source contradicts joins nothing; an edge
+    inside one file (or directory) joins nothing either."""
+    base_nb, base_weight, cs = _bridge_base(view, level)
+    if level == "node":
+        return base_nb, base_weight, cs
+    # the import edges are asked of the source on every call: a copy of the
+    # rest (a set per file or directory) takes them
+    nb = {u: set(vs) for u, vs in base_nb.items()}
+    weight = Counter(base_weight)
+    for sf, tf, _e, _target, _kind in _file_import_edges(view.nodes, view.edges, checker.kind):
+        a, b = _norm_relpath(sf), _norm_relpath(tf)
+        if level == "directory":
+            a, b = posixpath.dirname(a) or ".", posixpath.dirname(b) or "."
+        if not a or not b or a == b:
+            continue
+        nb.setdefault(a, set()).add(b)
+        nb.setdefault(b, set()).add(a)
+        weight[(a, b) if a < b else (b, a)] += 1
+    return nb, weight, cut_structure(sorted(nb), nb)
 
 
 class _Bridges(NamedTuple):
@@ -3591,9 +3625,8 @@ def _bridge_rows(
 ) -> _Bridges:
     """The bridges and cut points of the scope at ``level``, as graphlore_bridges
     lists them and graph.html draws them: one reading for both."""
-    nb, weight = _bridge_graph(view, level, checker)
-    ids = sorted(nb)
-    cs = cut_structure(ids, nb)
+    nb, weight, cs = _bridge_graph(view, level, checker)
+    ids = nb
     bridges: list[tuple[dict[str, Any], tuple[str, str, str]]] = []
     for u, v, side, comp in cs.bridges:
         small = min(side, comp - side)
