@@ -215,13 +215,13 @@ pub enum Confidence {
 }
 
 impl Confidence {
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Confidence::Extracted => "EXTRACTED",
             Confidence::Inferred => "INFERRED",
         }
     }
-    fn score(self) -> f64 {
+    pub(crate) fn score(self) -> f64 {
         match self {
             Confidence::Extracted => 1.0,
             Confidence::Inferred => 0.55,
@@ -16987,15 +16987,91 @@ impl<'a> Project<'a> {
 /// its locals in the order they are declared (`index_locals`).
 type Shadows<'a> = Vec<(&'a str, Vec<usize>)>;
 
-struct EdgeOut {
-    source: String,
-    target: String,
-    relation: &'static str,
-    confidence: Confidence,
-    file: usize,
-    line: u32,
-    context: &'static str,
-    runs: Option<Runs>,
+/// An edge the resolver proves: the graph's own (`graph::links::TypedEdge`),
+/// kept as it is from a file's resolution to the write.
+use crate::graph::links::TypedEdge as EdgeOut;
+
+/// One edge per (source, target, relation), in the order they are first
+/// given: the first site, the earliest time an import runs, the surest
+/// confidence. By a hash of the three, the kept edges' own strings deciding
+/// a match (no key copied); the edges kept in place.
+#[derive(Default)]
+struct OneEach {
+    first: HashMap<u64, u32>,
+    /// For each edge kept, the next kept with the same hash (`u32::MAX`: none).
+    next: Vec<u32>,
+    given: usize,
+}
+
+impl OneEach {
+    fn hash(e: &EdgeOut) -> u64 {
+        let mut h = trace::Fnv::new();
+        h.write(e.source.as_bytes());
+        h.sep();
+        h.write(e.target.as_bytes());
+        h.sep();
+        h.write(e.relation.as_bytes());
+        h.0
+    }
+
+    /// The edge of `kept` that is `e`'s (source, target, relation), if any.
+    fn find(&self, kept: &[EdgeOut], h: u64, e: &EdgeOut) -> Option<usize> {
+        let mut at = *self.first.get(&h)?;
+        while at != u32::MAX {
+            let k = &kept[at as usize];
+            if k.relation == e.relation && k.source == e.source && k.target == e.target {
+                return Some(at as usize);
+            }
+            at = self.next[at as usize];
+        }
+        None
+    }
+
+    fn merge(k: &mut EdgeOut, e: &EdgeOut) {
+        k.confidence = k.confidence.min(e.confidence);
+        if let (Some(a), Some(b)) = (k.runs, e.runs) {
+            k.runs = Some(a.min(b));
+        }
+    }
+
+    fn kept(&mut self, h: u64, at: usize) {
+        let before = self.first.insert(h, at as u32);
+        self.next.push(before.unwrap_or(u32::MAX));
+    }
+
+    /// Keeps one of each of `edges`, in place.
+    fn all(&mut self, edges: &mut Vec<EdgeOut>) {
+        self.given += edges.len();
+        let mut w = 0;
+        for i in 0..edges.len() {
+            let h = Self::hash(&edges[i]);
+            match self.find(&edges[..w], h, &edges[i]) {
+                Some(k) => {
+                    let (kept, rest) = edges.split_at_mut(i);
+                    Self::merge(&mut kept[k], &rest[0]);
+                }
+                None => {
+                    edges.swap(w, i);
+                    self.kept(h, w);
+                    w += 1;
+                }
+            }
+        }
+        edges.truncate(w);
+    }
+
+    /// One more edge, after `all`.
+    fn push(&mut self, edges: &mut Vec<EdgeOut>, e: EdgeOut) {
+        self.given += 1;
+        let h = Self::hash(&e);
+        match self.find(edges, h, &e) {
+            Some(k) => Self::merge(&mut edges[k], &e),
+            None => {
+                self.kept(h, edges.len());
+                edges.push(e);
+            }
+        }
+    }
 }
 
 /// What resolving one file's references gives, before the files' results
@@ -18826,6 +18902,7 @@ pub fn resolve(
     let started = std::time::Instant::now();
     let mut timings: Vec<(&'static str, u128)> = Vec::new();
     let mut edges: Vec<EdgeOut> = Vec::new();
+    let mut one = OneEach::default();
     let mut cache_written: Option<bool> = None;
     let (used_workers, wanted_workers);
     let mut reused = 0;
@@ -19145,6 +19222,7 @@ pub fn resolve(
             rss("cache written");
         }
         let mut orm_uses: Vec<(String, String, usize, u32, bool)> = Vec::new();
+        edges.reserve_exact(per_file.iter().map(|o| o.edges.len()).sum());
         for (f, out) in per_file.into_iter().enumerate() {
             edges.extend(out.edges);
             left.extend(out.left);
@@ -19194,6 +19272,8 @@ pub fn resolve(
                 keep[at - 1]
             });
         }
+        one.all(&mut edges);
+        rss("edges kept");
         // C, C++: a function put in a slot of a struct is what a call through
         // the slot reaches (`dispatches_to`, an interface method to its
         // implementations)
@@ -19208,16 +19288,19 @@ pub fn resolve(
                 }
                 let (Some(from), Some(to)) = (p.node_id(slot), p.node_id(v)) else { continue };
                 if from != to {
-                    edges.push(EdgeOut {
-                        source: from.to_string(),
-                        target: to.to_string(),
-                        relation: "dispatches_to",
-                        confidence: Confidence::Extracted,
-                        file: f,
-                        line: s.line,
-                        context: "slot",
-                        runs: None,
-                    });
+                    one.push(
+                        &mut edges,
+                        EdgeOut {
+                            source: from.to_string(),
+                            target: to.to_string(),
+                            relation: "dispatches_to",
+                            confidence: Confidence::Extracted,
+                            file: f,
+                            line: s.line,
+                            context: "slot",
+                            runs: None,
+                        },
+                    );
                 }
             }
         }
@@ -19228,16 +19311,19 @@ pub fn resolve(
                 |r: DefRef| p.node_id(r).or_else(|| p.definition_of(r).and_then(|d| p.node_id(d)));
             let (Some(from), Some(to)) = (node(base), node(m)) else { continue };
             if from != to {
-                edges.push(EdgeOut {
-                    source: from.to_string(),
-                    target: to.to_string(),
-                    relation: "dispatches_to",
-                    confidence: Confidence::Extracted,
-                    file: m.0,
-                    line: p.def(m).def_line,
-                    context: "override",
-                    runs: None,
-                });
+                one.push(
+                    &mut edges,
+                    EdgeOut {
+                        source: from.to_string(),
+                        target: to.to_string(),
+                        relation: "dispatches_to",
+                        confidence: Confidence::Extracted,
+                        file: m.0,
+                        line: p.def(m).def_line,
+                        context: "override",
+                        runs: None,
+                    },
+                );
             }
         }
         // Python: a class of a Protocol's shape is what a call through the
@@ -19245,16 +19331,19 @@ pub fn resolve(
         for (base, m) in p.protocol_pairs() {
             let (Some(from), Some(to)) = (p.node_id(base), p.node_id(m)) else { continue };
             if from != to {
-                edges.push(EdgeOut {
-                    source: from.to_string(),
-                    target: to.to_string(),
-                    relation: "dispatches_to",
-                    confidence: Confidence::Inferred,
-                    file: m.0,
-                    line: p.def(m).def_line,
-                    context: "protocol",
-                    runs: None,
-                });
+                one.push(
+                    &mut edges,
+                    EdgeOut {
+                        source: from.to_string(),
+                        target: to.to_string(),
+                        relation: "dispatches_to",
+                        confidence: Confidence::Inferred,
+                        file: m.0,
+                        line: p.def(m).def_line,
+                        context: "protocol",
+                        runs: None,
+                    },
+                );
             }
         }
         // resources: one node per (kind, key) that two definitions or more
@@ -19318,45 +19407,58 @@ pub fn resolve(
                 id
             });
             for (src, f, line, write, context, certain) in uses {
-                edges.push(EdgeOut {
-                    source: src,
-                    target: target.clone(),
-                    relation: if write { "writes" } else { "reads" },
-                    confidence: if certain { Confidence::Extracted } else { Confidence::Inferred },
-                    file: f,
-                    line,
-                    context,
-                    runs: None,
-                });
+                one.push(
+                    &mut edges,
+                    EdgeOut {
+                        source: src,
+                        target: target.clone(),
+                        relation: if write { "writes" } else { "reads" },
+                        confidence: if certain {
+                            Confidence::Extracted
+                        } else {
+                            Confidence::Inferred
+                        },
+                        file: f,
+                        line,
+                        context,
+                        runs: None,
+                    },
+                );
             }
         }
         // routes, joined across files, and their handlers
         route_nodes = http::compose(&p, files);
         for (r, h) in route_nodes.iter().flat_map(|r| r.handlers.iter().map(move |h| (r, h))) {
-            edges.push(EdgeOut {
-                source: r.id.clone(),
-                target: h.clone(),
-                relation: "handles",
-                confidence: Confidence::Extracted,
-                file: r.file,
-                line: r.line,
-                context: "route",
-                runs: None,
-            });
+            one.push(
+                &mut edges,
+                EdgeOut {
+                    source: r.id.clone(),
+                    target: h.clone(),
+                    relation: "handles",
+                    confidence: Confidence::Extracted,
+                    file: r.file,
+                    line: r.line,
+                    context: "route",
+                    runs: None,
+                },
+            );
         }
         // requests, to the routes they reach
         let (links, http) = http::link_calls(&p, files, &route_nodes);
         for l in links {
-            edges.push(EdgeOut {
-                source: l.source,
-                target: l.target,
-                relation: "http_calls",
-                confidence: l.confidence,
-                file: l.file,
-                line: l.line,
-                context: "http",
-                runs: None,
-            });
+            one.push(
+                &mut edges,
+                EdgeOut {
+                    source: l.source,
+                    target: l.target,
+                    relation: "http_calls",
+                    confidence: l.confidence,
+                    file: l.file,
+                    line: l.line,
+                    context: "http",
+                    runs: None,
+                },
+            );
         }
         let st = stats.entry("http".into()).or_default();
         for (k, v) in [
@@ -19389,16 +19491,19 @@ pub fn resolve(
                         Target::Module(fs) => {
                             for g in fs {
                                 if g != f {
-                                    edges.push(EdgeOut {
-                                        source: p.hubs[f].clone(),
-                                        target: p.hubs[g].clone(),
-                                        relation,
-                                        confidence: Confidence::Extracted,
-                                        file: f,
-                                        line: imp.line,
-                                        context,
-                                        runs: Some(imp.runs),
-                                    });
+                                    one.push(
+                                        &mut edges,
+                                        EdgeOut {
+                                            source: p.hubs[f].clone(),
+                                            target: p.hubs[g].clone(),
+                                            relation,
+                                            confidence: Confidence::Extracted,
+                                            file: f,
+                                            line: imp.line,
+                                            context,
+                                            runs: Some(imp.runs),
+                                        },
+                                    );
                                 }
                             }
                             continue;
@@ -19410,63 +19515,32 @@ pub fn resolve(
                         }
                         _ => continue,
                     };
-                    edges.push(EdgeOut {
-                        source: p.hubs[f].clone(),
-                        target: id,
-                        relation,
-                        confidence: Confidence::Extracted,
-                        file: f,
-                        line: imp.line,
-                        context,
-                        runs: Some(imp.runs),
-                    });
+                    one.push(
+                        &mut edges,
+                        EdgeOut {
+                            source: p.hubs[f].clone(),
+                            target: id,
+                            relation,
+                            confidence: Confidence::Extracted,
+                            file: f,
+                            line: imp.line,
+                            context,
+                            runs: Some(imp.runs),
+                        },
+                    );
                 }
             }
         }
     }
     // (the indexes and every file's results, let go: handed back)
     crate::measure::trim();
-    // one edge per (source, target, relation): the first site, the earliest
-    // time an import runs, the surest confidence
-    // (by a hash of the three, the kept edges' own strings deciding a match:
-    // no key copied)
-    rss("edges given");
-    let given = edges.len();
-    let mut seen: HashMap<u64, Vec<usize>> = HashMap::new();
-    let mut kept: Vec<EdgeOut> = Vec::new();
-    for e in edges {
-        let mut h = trace::Fnv::new();
-        h.write(e.source.as_bytes());
-        h.sep();
-        h.write(e.target.as_bytes());
-        h.sep();
-        h.write(e.relation.as_bytes());
-        let at = seen.entry(h.0).or_default();
-        let same = at.iter().copied().find(|&i| {
-            let k = &kept[i];
-            k.relation == e.relation && k.source == e.source && k.target == e.target
-        });
-        match same {
-            Some(i) => {
-                let k = &mut kept[i];
-                k.confidence = k.confidence.min(e.confidence);
-                if let (Some(a), Some(b)) = (k.runs, e.runs) {
-                    k.runs = Some(a.min(b));
-                }
-            }
-            None => {
-                at.push(kept.len());
-                kept.push(e);
-            }
-        }
-    }
-    rss("edges kept");
     crate::measure::edges(
-        given,
-        kept.len(),
-        kept.iter().map(|e| e.source.len() + e.target.len()).sum(),
+        one.given,
+        edges.len(),
+        edges.iter().map(|e| e.source.len() + e.target.len()).sum(),
     );
-    for e in &kept {
+    drop(one);
+    for e in &edges {
         let fam = files[e.file].lang.map(Family::of).map(|f| f.name()).unwrap_or("?");
         let st = stats.entry(fam.to_string()).or_default();
         *st.edges.entry(e.relation.to_string()).or_default() += 1;
@@ -19542,21 +19616,18 @@ pub fn resolve(
         }
         nodes.push(v);
     }
-    let rename = |id: String| renamed.get(&id).cloned().unwrap_or(id);
-    let edges = kept
-        .into_iter()
-        .map(|e| crate::graph::links::TypedEdge {
-            source: rename(e.source),
-            target: rename(e.target),
-            relation: e.relation,
-            confidence: e.confidence.label(),
-            confidence_score: e.confidence.score(),
-            file: e.file,
-            line: e.line,
-            context: e.context,
-            runs: e.runs.map(Runs::as_str),
-        })
-        .collect();
+    // (in place: the ids a project node already held)
+    if !renamed.is_empty() {
+        for e in edges.iter_mut() {
+            if let Some(id) = renamed.get(&e.source) {
+                e.source = id.clone();
+            }
+            if let Some(id) = renamed.get(&e.target) {
+                e.target = id.clone();
+            }
+        }
+    }
+    edges.shrink_to_fit();
     rss("edges typed");
     let links = crate::graph::links::Resolved {
         edges,

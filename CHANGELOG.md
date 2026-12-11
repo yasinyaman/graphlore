@@ -79,6 +79,14 @@ All notable changes to this project are documented here. The format is based on
   same (the 47 audit graphs byte for byte).
 
 ### Changed
+- **The resolver keeps one array of edges** (native engine). Its edges were
+  held three times over at its end: every file's, those kept one per
+  (source, target, relation), and the typed edges handed to the write. They
+  are now gathered into one array, kept one per (source, target, relation)
+  in place, in the order they were found, and handed on as they are. The
+  peak is unchanged (it is in resolution's main loop), but the memory after
+  it is about 0.2 GB lower and vscode and roslyn build 5% faster with one
+  resolve worker.
 - **Containment edges stay typed until they are written** (native engine).
   The assembler's `contains`, `method`, `case_of` and `defines` edges were
   JSON objects, about 1 KB each; they are now typed, as the resolver's edges

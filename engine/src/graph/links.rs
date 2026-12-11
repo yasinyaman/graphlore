@@ -9,21 +9,23 @@
 use serde::ser::{Serialize, SerializeMap, SerializeSeq, Serializer};
 use serde_json::{json, Map, Value};
 
+use crate::facts::Runs;
+use crate::resolve::Confidence;
+
 /// One edge the resolver proved, as graph.json writes it: `source`, `target`,
-/// `relation`, `confidence`, `confidence_score`, `weight` (1.0),
-/// `source_file`, `source_location` (`L<line>`), `context`, then `runs` for
-/// an import.
+/// `relation`, `confidence` and `confidence_score` (of `confidence`),
+/// `weight` (1.0), `source_file`, `source_location` (`L<line>`), `context`,
+/// then `runs` for an import.
 pub struct TypedEdge {
     pub source: String,
     pub target: String,
     pub relation: &'static str,
-    pub confidence: &'static str,
-    pub confidence_score: f64,
+    pub confidence: Confidence,
     /// An index into `Resolved::paths`.
     pub file: usize,
     pub line: u32,
     pub context: &'static str,
-    pub runs: Option<&'static str>,
+    pub runs: Option<Runs>,
 }
 
 /// A containment edge of the assembler's (`contains`, `method`, `case_of`,
@@ -96,7 +98,7 @@ impl<'a> Link<'a> {
     pub fn confidence(&self) -> &'a str {
         match self {
             Link::Json(v) => Self::text(v, "confidence"),
-            Link::Typed(e, _) => e.confidence,
+            Link::Typed(e, _) => e.confidence.label(),
             Link::Contain(..) => "EXTRACTED",
         }
     }
@@ -187,15 +189,15 @@ impl Links {
                 "source": e.source,
                 "target": e.target,
                 "relation": e.relation,
-                "confidence": e.confidence,
-                "confidence_score": e.confidence_score,
+                "confidence": e.confidence.label(),
+                "confidence_score": e.confidence.score(),
                 "weight": 1.0,
                 "source_file": resolved.paths[e.file],
                 "source_location": format!("L{}", e.line),
                 "context": e.context,
             });
             if let Some(r) = e.runs {
-                v["runs"] = json!(r);
+                v["runs"] = json!(r.as_str());
             }
             head.push(v);
         }
@@ -244,14 +246,14 @@ impl Serialize for TypedOut<'_> {
         m.serialize_entry("source", &e.source)?;
         m.serialize_entry("target", &e.target)?;
         m.serialize_entry("relation", e.relation)?;
-        m.serialize_entry("confidence", e.confidence)?;
-        m.serialize_entry("confidence_score", &e.confidence_score)?;
+        m.serialize_entry("confidence", e.confidence.label())?;
+        m.serialize_entry("confidence_score", &e.confidence.score())?;
         m.serialize_entry("weight", &1.0f64)?;
         m.serialize_entry("source_file", &paths[e.file])?;
         m.serialize_entry("source_location", &format_args!("L{}", e.line))?;
         m.serialize_entry("context", e.context)?;
         if let Some(r) = e.runs {
-            m.serialize_entry("runs", r)?;
+            m.serialize_entry("runs", r.as_str())?;
         }
         m.end()
     }
