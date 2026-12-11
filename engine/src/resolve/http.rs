@@ -393,19 +393,14 @@ fn handler_id(
             path: Vec::new(),
             context: "",
             from_def: d,
-            from_owner: None,
+            rare: None,
             args: None,
             self_arg: false,
             hints: Vec::new(),
-            implicit: None,
             targs: 0,
-            path_targs: Vec::new(),
             arity: None,
-            this_of: None,
             recv: None,
             byte: 0,
-            delegate_params: Vec::new(),
-            delegate_type: None,
         };
         p.source_of(f, &r)
     };
@@ -666,19 +661,14 @@ pub(super) fn link_calls(
                     path: Vec::new(),
                     context: "",
                     from_def: c.from_def,
-                    from_owner: None,
+                    rare: None,
                     args: None,
                     self_arg: false,
                     hints: Vec::new(),
-                    implicit: None,
                     targs: 0,
-                    path_targs: Vec::new(),
                     arity: None,
-                    this_of: None,
                     recv: None,
                     byte: 0,
-                    delegate_params: Vec::new(),
-                    delegate_type: None,
                 };
                 p.source_of(f, &r)
             };

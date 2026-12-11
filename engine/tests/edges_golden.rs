@@ -5036,8 +5036,8 @@ fn rust_array_receivers_find_the_matching_slice_impl() {
     let implements: Vec<_> = facts
         .refs
         .iter()
-        .filter(|r| r.from_owner.is_some() && r.path.last().is_some_and(|p| p == "Total"))
-        .map(|r| r.from_owner.clone())
+        .filter(|r| r.rare().from_owner.is_some() && r.path.last().is_some_and(|p| p == "Total"))
+        .map(|r| r.rare().from_owner.clone())
         .collect();
     assert_eq!(implements, [Some("[Item]".into()), Some("[i32]".into()), Some("[Other]".into())]);
 

@@ -79,6 +79,13 @@ All notable changes to this project are documented here. The format is based on
   same (the 47 audit graphs byte for byte).
 
 ### Changed
+- **A use's seldom-set fields are kept apart** (native engine). Six fields
+  of every use read from the source (the owner it was reached from, implicit
+  receivers, a path's type arguments, delegates) are set on few of them; they
+  now sit in a box that most uses do not have. The facts cache, its hashes
+  and the Python API's facts keep their bytes. With one resolve worker
+  vscode's peak goes from 5.6 to 4.9 GB and roslyn's from 5.3 to 4.7 GB,
+  and both build about 8% faster.
 - **A node's id is kept once** (native engine). It was copied into the
   node, the table of ids taken and every edge that named it; they now share
   one. With one resolve worker vscode's peak goes from 6.4 to 5.6 GB and

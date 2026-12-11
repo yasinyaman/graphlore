@@ -3029,9 +3029,9 @@ impl<'a> Project<'a> {
         // A C# method group converts to the delegate whose parameter list the
         // method matches; the delegate's return type does not select an overload.
         let custom_delegate;
-        let target = if !r.delegate_params.is_empty() {
-            Some(r.delegate_params.as_slice())
-        } else if let Some(path) = &r.delegate_type {
+        let target = if !r.rare().delegate_params.is_empty() {
+            Some(r.rare().delegate_params.as_slice())
+        } else if let Some(path) = &r.rare().delegate_type {
             let alias = self.type_of_path(f, d, path, true)?;
             let def = self.def(alias);
             if def.kind != DefKind::TypeAlias {
@@ -4242,7 +4242,7 @@ impl<'a> Project<'a> {
         // Rust `RequestBuilder::<WithBody>::new()`: the `new` of the impl
         // written for those type arguments. A receiver's declared
         // `RequestBuilder<WithBody>` type selects the same way for `r.new()`.
-        if let Some(x) = self.impl_for_type_args(m, &r.path_targs) {
+        if let Some(x) = self.impl_for_type_args(m, &r.rare().path_targs) {
             return vec![x];
         }
         let path = if r.path.last().is_some_and(|p| p == "()") {
@@ -4761,8 +4761,8 @@ impl<'a> Project<'a> {
         }
         let given = self.cur.borrow().and_then(|(cf, ri)| {
             let r = &self.files[cf].refs[ri];
-            (cf == f && r.path.starts_with(path) && !r.path_targs.is_empty())
-                .then(|| r.path_targs.clone())
+            (cf == f && r.path.starts_with(path) && !r.rare().path_targs.is_empty())
+                .then(|| r.rare().path_targs.clone())
         })?;
         let returned = self.return_path(c)?;
         if returned.len() != 1 || !self.def(c).type_params.contains(&returned[0]) {
@@ -7008,7 +7008,7 @@ impl<'a> Project<'a> {
     fn this_of_member(&self, f: usize, name: &str) -> Option<(DefRef, Confidence)> {
         let of = (*self.cur.borrow())
             .filter(|(cf, _)| *cf == f)
-            .and_then(|(cf, ri)| self.files[cf].refs[ri].this_of.clone())?;
+            .and_then(|(cf, ri)| self.files[cf].refs[ri].rare().this_of.clone())?;
         let defs = &self.files.decl(f).defs();
         let named = |object: &str| -> Vec<DefRef> {
             defs.iter()
@@ -8514,8 +8514,8 @@ impl<'a> Project<'a> {
             .decl(c.0)
             .decl_refs()
             .filter(|r| {
-                let mine =
-                    r.from_def == Some(c.1) || r.from_owner.as_ref().is_some_and(|o| o == cname);
+                let mine = r.from_def == Some(c.1)
+                    || r.rare().from_owner.as_ref().is_some_and(|o| o == cname);
                 mine && matches!(
                     r.kind,
                     RefKind::Inherits | RefKind::Implements | RefKind::Base | RefKind::MixesIn
@@ -8722,7 +8722,8 @@ impl<'a> Project<'a> {
         let mut out: Vec<(DefRef, RefKind)> = Vec::new();
         let cname = &self.def(c).name;
         for r in self.files.decl(c.0).decl_refs() {
-            let mine = r.from_def == Some(c.1) || r.from_owner.as_ref().is_some_and(|o| o == cname);
+            let mine =
+                r.from_def == Some(c.1) || r.rare().from_owner.as_ref().is_some_and(|o| o == cname);
             if !mine
                 || !matches!(
                     r.kind,
@@ -13767,7 +13768,7 @@ impl<'a> Project<'a> {
         *self.cur.borrow_mut() = Some((f, ri));
         *self.args.borrow_mut() = r.args;
         *self.self_arg.borrow_mut() = r.self_arg;
-        let found = match &r.implicit {
+        let found = match &r.rare().implicit {
             Some(place) => self.implicit_member(f, d, r, place),
             None => self.resolve_path(f, d, &r.path, false),
         };
@@ -15943,7 +15944,7 @@ impl<'a> Project<'a> {
             .decl_refs()
             .filter(|reference| {
                 reference.kind == RefKind::Implements
-                    && reference.from_owner.as_deref() == Some(owner)
+                    && reference.rare().from_owner.as_deref() == Some(owner)
                     && reference.byte <= d.start_byte
             })
             .max_by_key(|reference| reference.byte)
@@ -16310,8 +16311,8 @@ impl<'a> Project<'a> {
         if !orm(f) && !self.scopes[f].imported.iter().any(|&g| g != f && orm(g)) {
             return None;
         }
-        let t = if !r.path_targs.is_empty() {
-            self.type_of_path(f, r.from_def, &r.path_targs, true)?
+        let t = if !r.rare().path_targs.is_empty() {
+            self.type_of_path(f, r.from_def, &r.rare().path_targs, true)?
         } else {
             let arg = match r.hints.first().map(|a| &a.kind) {
                 Some(crate::facts::Arg::Path(p)) => p.clone(),
@@ -16528,7 +16529,7 @@ impl<'a> Project<'a> {
     }
 
     fn source_of(&self, f: usize, r: &RefFact) -> String {
-        if let Some(owner) = &r.from_owner {
+        if let Some(owner) = &r.rare().from_owner {
             if let Some(t) = self.type_named(f, owner) {
                 if let Some(id) = self.node_id(t) {
                     return id.to_string();
@@ -16801,7 +16802,7 @@ impl<'a> Project<'a> {
                 }
                 let mut impls: Vec<(u32, &str, DefRef)> = Vec::new();
                 for r in &facts.refs {
-                    let Some(owner) = r.from_owner.as_deref() else { continue };
+                    let Some(owner) = r.rare().from_owner.as_deref() else { continue };
                     if r.kind != RefKind::Implements {
                         continue;
                     }
@@ -17478,14 +17479,14 @@ fn resolve_file(
         p.guessed.set(false);
         p.embedded_hit.set(None);
         p.cpp_operator_hit.set(None);
-        let found = if let Some(place) = &r.implicit {
+        let found = if let Some(place) = &r.rare().implicit {
             // Swift `.status(301)`: a static member of the type the
             // place it stands in asks for
             let saved = p.suspend();
             let found = p.implicit_member(f, scope_def, r, place);
             p.restore(saved);
             found
-        } else if r.from_owner.is_some() && heritage {
+        } else if r.rare().from_owner.is_some() && heritage {
             p.resolve_path(f, None, &r.path, true)
         } else if r.context == "case_label" && r.path.len() >= 2 {
             // Java `case RED:`: the constant of the selector's enum, else
@@ -17766,7 +17767,8 @@ fn resolve_file(
                 if (is_call
                     || (fam == Family::CSharp
                         && r.kind == RefKind::Indirect
-                        && (!r.delegate_params.is_empty() || r.delegate_type.is_some())))
+                        && (!r.rare().delegate_params.is_empty()
+                            || r.rare().delegate_type.is_some())))
                     && p.def(m).kind.is_callable()
                     && r.path.last().is_some_and(|s| s != "()") =>
             {
@@ -19369,19 +19371,14 @@ pub fn resolve(
                     path: Vec::new(),
                     context: "",
                     from_def: u.from_def,
-                    from_owner: None,
+                    rare: None,
                     args: None,
                     self_arg: false,
                     hints: Vec::new(),
-                    implicit: None,
                     targs: 0,
-                    path_targs: Vec::new(),
                     arity: None,
-                    this_of: None,
                     recv: None,
                     byte: u.byte,
-                    delegate_params: Vec::new(),
-                    delegate_type: None,
                 };
                 let src = p.source_of(f, &probe);
                 let entry = (src, f, u.line, u.write, u.context, u.certain);

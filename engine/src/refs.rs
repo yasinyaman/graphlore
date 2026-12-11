@@ -7223,15 +7223,12 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             path,
             context,
             from_def: def,
-            from_owner: None,
+            rare: None,
             args: None,
             self_arg: false,
             hints: Vec::new(),
-            implicit: None,
             targs: 0,
-            path_targs: Vec::new(),
             arity,
-            this_of: None,
             recv: None,
             // (Java `new Object() { … }.hi()`: the call is the method's
             // around, not the anonymous class's it starts with)
@@ -7246,8 +7243,6 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 })
                 .flatten()
                 .map_or(n.start_byte(), |x| x.start_byte()),
-            delegate_params: Vec::new(),
-            delegate_type: None,
         });
     };
     // `(span node, name node, kind, from state_defs)`
@@ -7580,7 +7575,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     let at = refs.len();
                     push(&mut refs, n, kind, path, "", None);
                     if let Some(r) = refs.get_mut(at) {
-                        r.from_owner = owner.clone();
+                        r.rare_mut().from_owner = owner.clone();
                     }
                 }
             }
@@ -9958,7 +9953,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             let at = refs.len();
             push(&mut refs, n, RefKind::Attr, vec![IMPLICIT.into(), name], "implicit", None);
             if let Some(r) = refs.get_mut(at) {
-                r.implicit = Some(of);
+                r.rare_mut().implicit = Some(of);
             }
         } else if let Some(name) = implicit_member_call(n, src) {
             // Swift `.status(301)`: a static member of the type the place asks
@@ -9969,7 +9964,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 if let Some(r) = refs.get_mut(at) {
                     r.args = arg_count(n);
                     r.hints = arg_facts(n, src);
-                    r.implicit = Some(of);
+                    r.rare_mut().implicit = Some(of);
                 }
             }
         } else if cpp
@@ -10022,22 +10017,22 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 if n.kind_str() == "call_expression"
                     && crate::parse::current() == Some(crate::lang::Lang::Rust)
                 {
-                    r.path_targs = rust_path_targs(n, src);
+                    r.rare_mut().path_targs = rust_path_targs(n, src);
                 } else if n.kind_str() == "call_expression"
                     && crate::parse::current() == Some(crate::lang::Lang::Go)
                 {
-                    r.path_targs = go_path_targs(n, src);
+                    r.rare_mut().path_targs = go_path_targs(n, src);
                 } else if n.kind_str() == "call_expression"
                     && matches!(
                         crate::parse::current(),
                         Some(crate::lang::Lang::TypeScript | crate::lang::Lang::Tsx)
                     )
                 {
-                    r.path_targs = ts_path_targs(n, src);
+                    r.rare_mut().path_targs = ts_path_targs(n, src);
                 } else if n.kind_str() == "call_expression"
                     && crate::parse::current() == Some(crate::lang::Lang::Cpp)
                 {
-                    r.path_targs = cpp_path_targs(n, src);
+                    r.rare_mut().path_targs = cpp_path_targs(n, src);
                 }
             }
             // functions handed over as values: `MockTransport(app)`,
@@ -10190,8 +10185,9 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     let at = refs.len();
                     push(&mut refs, n, RefKind::Indirect, path.clone(), "method_group", None);
                     if let Some((params, delegate)) = target {
-                        refs[at].delegate_params = params;
-                        refs[at].delegate_type = delegate;
+                        let rare = refs[at].rare_mut();
+                        rare.delegate_params = params;
+                        rare.delegate_type = delegate;
                     }
                     if event {
                         push(&mut refs, n, RefKind::Attr, path, "event_method_group", None);
@@ -10901,7 +10897,10 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
     }
     if !this_at.is_empty() {
         for r in refs.iter_mut().filter(|r| r.path.first().is_some_and(|h| h == "self")) {
-            r.this_of = this_at.get(&r.byte).cloned();
+            let this_of = this_at.get(&r.byte).cloned();
+            if this_of.is_some() || r.rare.is_some() {
+                r.rare_mut().this_of = this_of;
+            }
         }
     }
     let before_extras = facts.defs.len();
@@ -11103,14 +11102,15 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         .map(|(i, r)| (r.byte, i as u32))
         .collect();
     for r in refs.iter_mut() {
-        if let Some(Implicit::Arg { call, .. }) = &mut r.implicit {
+        let Some(rare) = r.rare.as_deref_mut() else { continue };
+        if let Some(Implicit::Arg { call, .. }) = &mut rare.implicit {
             match at.get(&(*call as usize)) {
                 Some(i) => *call = *i,
-                None => r.implicit = None,
+                None => rare.implicit = None,
             }
         }
     }
-    refs.retain(|r| r.path.first().is_none_or(|h| h != IMPLICIT) || r.implicit.is_some());
+    refs.retain(|r| r.path.first().is_none_or(|h| h != IMPLICIT) || r.rare().implicit.is_some());
     // JS / TS `const o = { repo: new Repo() }; o.repo.find()`, `this.repo`
     // in a method of the literal: the property is what is written for it
     if ecma {
@@ -12071,7 +12071,7 @@ fn macro_refs(
         .into_iter()
         .filter(|r| matches!(r.kind, RefKind::Call | RefKind::New))
         .filter(|r| r.byte >= PREFIX.len())
-        .filter(|r| r.implicit.is_none())
+        .filter(|r| r.rare().implicit.is_none())
         .map(|mut r| {
             r.path = r.path.iter().map(|s| renamed(s)).collect();
             r.byte = moved(r.byte);
@@ -16356,7 +16356,7 @@ fn add_blocks(
 
 fn assign_defs(defs: &[Def], refs: &mut [RefFact]) {
     let idx: Vec<usize> = (0..refs.len())
-        .filter(|&i| refs[i].from_def.is_none() && refs[i].from_owner.is_none())
+        .filter(|&i| refs[i].from_def.is_none() && refs[i].rare().from_owner.is_none())
         .collect();
     let bytes: Vec<usize> = idx.iter().map(|&i| refs[i].byte).collect();
     for (k, d) in homes(defs, &bytes).into_iter().enumerate() {

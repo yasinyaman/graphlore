@@ -637,8 +637,11 @@ pub struct Local {
 /// serde does not take the field as borrowed from what it deserializes.
 pub type Context = &'static str;
 
-/// A use of a name.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// A use of a name. The fields few uses set are kept apart (`rare`), so that
+/// a use costs about half of what it did; the facts are read and written as
+/// they always were, every field in its place (`RefFactWire`).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(from = "RefFactWire")]
 pub struct RefFact {
     pub line: u32,
     pub kind: RefKind,
@@ -649,57 +652,213 @@ pub struct RefFact {
     pub path: Vec<String>,
     /// `call`, `parameter_type`, `return_type`, `field`, `generic_arg`,
     /// `decorator`, `constructor`, `type`.
-    #[serde(deserialize_with = "crate::cache::static_str")]
     pub context: Context,
     /// The innermost definition the use sits in.
     pub from_def: Option<usize>,
-    /// The type a use belongs to when no definition encloses it: a Rust
-    /// `impl Trait for Type` (the use is `Type`'s).
-    pub from_owner: Option<String>,
     /// The innermost lambda with a receiver the use sits in (an index into
     /// `FileFacts::receivers`): there a bare name is the receiver's member.
-    #[serde(default)]
     pub recv: Option<u16>,
     /// How many arguments a call or construction passes, where the site
     /// shows them: what picks one of several constructors.
-    #[serde(default)]
     pub args: Option<u8>,
     /// One of those arguments is `this` / `self`.
-    #[serde(default)]
     pub self_arg: bool,
     /// What each argument is, as far as the site shows (at most 8).
-    #[serde(default)]
     pub hints: Vec<ArgFact>,
+    /// How many type arguments a call writes for what it calls
+    /// (`client.Get<User>(id)`: 1); 0 when it writes none.
+    pub targs: u8,
+    /// C#, for a type written: how many type arguments it is written with
+    /// (`RestResponse` is 0, `RestResponse<T>` 1). C# tells types of one
+    /// name apart by it.
+    pub arity: Option<u8>,
+    pub byte: usize,
+    /// What few uses have (`rare()`, `rare_mut()`); none when all of it is
+    /// empty.
+    pub rare: Option<Box<RefRare>>,
+}
+
+/// The fields of a use that few uses set.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RefRare {
+    /// The type a use belongs to when no definition encloses it: a Rust
+    /// `impl Trait for Type` (the use is `Type`'s).
+    pub from_owner: Option<String>,
+    /// Where a Swift implicit member (`.status(301)`) takes its type from.
+    pub implicit: Option<Implicit>,
+    /// Rust `Type::<A>::f()`: the last names of the type arguments written on
+    /// the type before the called name (`["A"]`).
+    pub path_targs: Vec<String>,
+    /// JS `this.x` in a function expression no definition holds: what the
+    /// function is attached to, `app` of `app[method] = function () {…}`, or
+    /// the call it is passed to, `UserSchema.path.().validate` of
+    /// `UserSchema.path('name').validate(function () {…})`.
+    pub this_of: Option<Vec<String>>,
+    /// C# method group: the parameter types of the delegate it converts to.
+    pub delegate_params: Vec<Vec<String>>,
+    /// C# method group: a project delegate type it is cast or assigned to.
+    pub delegate_type: Option<Vec<String>>,
+}
+
+static NO_RARE: RefRare = RefRare {
+    from_owner: None,
+    implicit: None,
+    path_targs: Vec::new(),
+    this_of: None,
+    delegate_params: Vec::new(),
+    delegate_type: None,
+};
+
+impl RefRare {
+    fn is_empty(&self) -> bool {
+        *self == NO_RARE
+    }
+}
+
+impl RefFact {
+    /// The fields few uses set, empty where this one sets none.
+    pub fn rare(&self) -> &RefRare {
+        self.rare.as_deref().unwrap_or(&NO_RARE)
+    }
+
+    /// The fields few uses set, to set one of them.
+    pub fn rare_mut(&mut self) -> &mut RefRare {
+        self.rare.get_or_insert_with(Box::default)
+    }
+
+    /// No box for fields that are all empty (`rare_mut` makes one).
+    fn shrink_rare(&mut self) {
+        if self.rare.as_deref().is_some_and(RefRare::is_empty) {
+            self.rare = None;
+        }
+        if let Some(r) = self.rare.as_deref_mut() {
+            r.path_targs.shrink_to_fit();
+            r.delegate_params.shrink_to_fit();
+        }
+    }
+}
+
+impl From<RefFactWire> for RefFact {
+    fn from(w: RefFactWire) -> RefFact {
+        let rare = RefRare {
+            from_owner: w.from_owner,
+            implicit: w.implicit,
+            path_targs: w.path_targs,
+            this_of: w.this_of,
+            delegate_params: w.delegate_params,
+            delegate_type: w.delegate_type,
+        };
+        RefFact {
+            line: w.line,
+            kind: w.kind,
+            path: w.path,
+            context: w.context,
+            from_def: w.from_def,
+            recv: w.recv,
+            args: w.args,
+            self_arg: w.self_arg,
+            hints: w.hints,
+            targs: w.targs,
+            arity: w.arity,
+            byte: w.byte,
+            rare: (!rare.is_empty()).then(|| Box::new(rare)),
+        }
+    }
+}
+
+impl Serialize for RefFact {
+    /// `RefFactWire`'s fields, in its order.
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let rare = self.rare();
+        let mut m = s.serialize_struct("RefFact", 18)?;
+        m.serialize_field("line", &self.line)?;
+        m.serialize_field("kind", &self.kind)?;
+        m.serialize_field("path", &self.path)?;
+        m.serialize_field("context", &self.context)?;
+        m.serialize_field("from_def", &self.from_def)?;
+        m.serialize_field("from_owner", &rare.from_owner)?;
+        m.serialize_field("recv", &self.recv)?;
+        m.serialize_field("args", &self.args)?;
+        m.serialize_field("self_arg", &self.self_arg)?;
+        m.serialize_field("hints", &self.hints)?;
+        m.serialize_field("implicit", &rare.implicit)?;
+        m.serialize_field("targs", &self.targs)?;
+        m.serialize_field("path_targs", &rare.path_targs)?;
+        m.serialize_field("arity", &self.arity)?;
+        m.serialize_field("this_of", &rare.this_of)?;
+        m.serialize_field("byte", &self.byte)?;
+        m.serialize_field("delegate_params", &rare.delegate_params)?;
+        m.serialize_field("delegate_type", &rare.delegate_type)?;
+        m.end()
+    }
+}
+
+/// `RefFact` as the cache, `facts_hash` and the Python API read and write it:
+/// every field in this order (`RefFact` writes the same itself).
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
+struct RefFactWire {
+    line: u32,
+    kind: RefKind,
+    /// The name as a path: `["g"]`, `["mod", "f"]`, `["self", "n"]`,
+    /// `["a", "b", "k"]`. `self` stands for `this`/`self`/`$this`, `super`
+    /// for `super`/`base`/`parent`; `()` marks a receiver that is the result
+    /// of a call or another expression the walk cannot name.
+    path: Vec<String>,
+    /// `call`, `parameter_type`, `return_type`, `field`, `generic_arg`,
+    /// `decorator`, `constructor`, `type`.
+    #[serde(deserialize_with = "crate::cache::static_str")]
+    context: Context,
+    /// The innermost definition the use sits in.
+    from_def: Option<usize>,
+    /// The type a use belongs to when no definition encloses it: a Rust
+    /// `impl Trait for Type` (the use is `Type`'s).
+    from_owner: Option<String>,
+    /// The innermost lambda with a receiver the use sits in (an index into
+    /// `FileFacts::receivers`): there a bare name is the receiver's member.
+    #[serde(default)]
+    recv: Option<u16>,
+    /// How many arguments a call or construction passes, where the site
+    /// shows them: what picks one of several constructors.
+    #[serde(default)]
+    args: Option<u8>,
+    /// One of those arguments is `this` / `self`.
+    #[serde(default)]
+    self_arg: bool,
+    /// What each argument is, as far as the site shows (at most 8).
+    #[serde(default)]
+    hints: Vec<ArgFact>,
     /// Where a Swift implicit member (`.status(301)`) takes its type from.
     #[serde(default)]
-    pub implicit: Option<Implicit>,
+    implicit: Option<Implicit>,
     /// How many type arguments a call writes for what it calls
     /// (`client.Get<User>(id)`: 1); 0 when it writes none.
     #[serde(default)]
-    pub targs: u8,
+    targs: u8,
     /// Rust `Type::<A>::f()`: the last names of the type arguments written on
     /// the type before the called name (`["A"]`).
     #[serde(default)]
-    pub path_targs: Vec<String>,
+    path_targs: Vec<String>,
     /// C#, for a type written: how many type arguments it is written with
     /// (`RestResponse` is 0, `RestResponse<T>` 1). C# tells types of one
     /// name apart by it.
     #[serde(default)]
-    pub arity: Option<u8>,
+    arity: Option<u8>,
     /// JS `this.x` in a function expression no definition holds: what the
     /// function is attached to, `app` of `app[method] = function () {…}`, or
     /// the call it is passed to, `UserSchema.path.().validate` of
     /// `UserSchema.path('name').validate(function () {…})`.
     #[serde(default)]
-    pub this_of: Option<Vec<String>>,
+    this_of: Option<Vec<String>>,
     #[serde(default)]
-    pub byte: usize,
+    byte: usize,
     /// C# method group: the parameter types of the delegate it converts to.
     #[serde(default)]
-    pub delegate_params: Vec<Vec<String>>,
+    delegate_params: Vec<Vec<String>>,
     /// C# method group: a project delegate type it is cast or assigned to.
     #[serde(default)]
-    pub delegate_type: Option<Vec<String>>,
+    delegate_type: Option<Vec<String>>,
 }
 
 /// What types a Swift implicit member expression (`.name(…)`, the path
@@ -1067,8 +1226,7 @@ impl FileFacts {
         for r in refs.iter_mut() {
             r.path.shrink_to_fit();
             r.hints.shrink_to_fit();
-            r.path_targs.shrink_to_fit();
-            r.delegate_params.shrink_to_fit();
+            r.shrink_rare();
         }
         for l in locals.iter_mut() {
             l.path.shrink_to_fit();
@@ -1149,4 +1307,37 @@ pub struct SlotFact {
     pub from_def: Option<usize>,
     #[serde(skip)]
     pub byte: usize,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bincode::Options;
+
+    /// A use read back writes what it was read from, its rare fields boxed
+    /// or not: the JSON and the cache's bytes (`RefFactWire` derives what
+    /// `RefFact` derived before its fields were split).
+    #[test]
+    fn a_use_writes_what_it_was_read_from() {
+        let rare = r#"{"line":3,"kind":"call","path":["a","f"],"context":"call",
+            "from_def":1,"from_owner":"[Item]","recv":2,"args":1,"self_arg":true,
+            "hints":[],"implicit":{"Typed":["E"]},"targs":1,"path_targs":["A"],
+            "arity":0,"this_of":["app"],"byte":40,"delegate_params":[["int"]],
+            "delegate_type":["D"]}"#;
+        let plain = r#"{"line":3,"kind":"read","path":["x"],"context":"",
+            "from_def":null,"from_owner":null,"recv":null,"args":null,"self_arg":false,
+            "hints":[],"implicit":null,"targs":0,"path_targs":[],"arity":null,
+            "this_of":null,"byte":7,"delegate_params":[],"delegate_type":null}"#;
+        let codec = || bincode::DefaultOptions::new().with_fixint_encoding();
+        for (text, boxed) in [(rare, true), (plain, false)] {
+            let r: RefFact = serde_json::from_str(text).unwrap();
+            assert_eq!(r.rare.is_some(), boxed);
+            let wire: RefFactWire = serde_json::from_str(text).unwrap();
+            let want: serde_json::Value = serde_json::from_str(text).unwrap();
+            assert_eq!(serde_json::to_string(&r).unwrap(), want.to_string());
+            assert_eq!(codec().serialize(&r).unwrap(), codec().serialize(&wire).unwrap());
+            let back: RefFact = codec().deserialize(&codec().serialize(&r).unwrap()).unwrap();
+            assert_eq!(serde_json::to_string(&back).unwrap(), want.to_string());
+        }
+    }
 }

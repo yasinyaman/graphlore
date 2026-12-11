@@ -210,7 +210,7 @@ pub fn print(facts: &FileFacts, content: u64) -> (u64, Ranks) {
     for x in facts.refs.iter().filter(|x| is_decl_ref(x)) {
         buf.clear();
         if x.recv.is_some()
-            || x.implicit.is_some()
+            || x.rare().implicit.is_some()
             || codec().serialize_into(&mut buf, &ranked_ref(x, &r)).is_err()
             || names_a_position(&buf)
         {
