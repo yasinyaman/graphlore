@@ -513,10 +513,10 @@ in an hour (18 operands: 286 s, now 59 ms).
   on roslyn (`duplication_scan` 7.4 s: one search of the index per seed); a
   first call stays over 10 s for `impact` (11 s on vscode: the directed
   adjacency of 2.4 million edges, built in Python), `surprises` (13 s),
-  `unreferenced` (16 s), `duplication_scan` (36 s) and `locate` in a fresh
-  process (47 s, the search index). Each is Python building tables of
-  millions of entries; what is left would take the tables themselves into
-  the engine.
+  `unreferenced` (16 s) and `duplication_scan` (36 s). Each is Python
+  building tables of millions of entries; what is left would take the
+  tables themselves into the engine, as the search index now is (below:
+  `locate` in a fresh process, 47 s in round 2, builds it in 11 s).
   Warming the shared tables in a thread after the graph loads
   (`GRAPHLORE_WARM`) was weighed and not added: the work is a minute of
   Python on vscode, a thread holds the GIL while it runs, and an agent's
@@ -624,6 +624,31 @@ definition's size per scope while no file of the scope's definitions has
 changed: its second call is 4.0 s on vscode (7.7), 7.4 s on roslyn (9.6)
 and 10 s on elasticsearch (15 to 17), where what is left is one search of
 the index per seed.
+
+**Round 4**, the search index in the engine: the index's term statistics
+(postings, each chunk's terms, lengths, the graph overlay) are held by the
+engine's `SearchStore`, which reads, cuts and counts the files in parallel;
+Python keeps the walk, the spans, the queries, the re-ranking and the
+logarithms. Each repository in a fresh process, the graph and its edge table
+loaded, the index built under the collector pause, then 30 queries (ten in
+plain words, ten symbol names, ten pieces of code) and the related code of
+20 seeds; "index" is the resident memory the build added:
+
+| | build before → after (s) | index before → after (MB) | 30 queries (s) | related, 20 seeds (s) |
+|---|---:|---:|---:|---:|
+| vscode | 26.9 → 10.7 | 1,864 → 755 | 5.3 → 2.7 | 1.23 → 0.18 |
+| roslyn | 30.5 → 10.8 | 2,142 → 1,059 | 6.4 → 3.5 | 2.31 → 0.42 |
+| elasticsearch | 39.5 → 16.3 | 2,091 → 1,309 | 7.9 → 4.8 | 1.47 → 0.28 |
+| zod | 0.65 → 0.23 | 57 → 51 | 0.09 → 0.05 | 0.21 → 0.03 |
+| retrofit | 0.47 → 0.18 | 33 → 29 | 0.08 → 0.05 | 0.08 → 0.01 |
+
+On all nine (httpx, express, gin-examples and guzzle too) every query, span
+and related chunk answered as before, the scores to the bit and related
+code's to four places. What is left of the build on elasticsearch is Python's:
+each file's spans from the graph (7 s under the profiler, a table the tools
+share) and the overlay's pass over 713,479 nodes. A first draft of the
+engine's overlay found a key's earlier postings by a scan, and took 29 s
+there; it keeps their places now (2.6 s).
 
 A call's first time depends on what the calls before it built (`god_nodes`
 after `tests_for` builds a scope view the earlier ones did not). The six

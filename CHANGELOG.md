@@ -85,6 +85,21 @@ All notable changes to this project are documented here. The format is based on
   same (the 47 audit graphs byte for byte).
 
 ### Changed
+- **The search index is built in the native engine, in under half the
+  time and with a third to 60% less memory**: the first `graphlore_locate` in a process
+  builds it in 10.7 s on vscode (was 26.9), 10.8 s on roslyn (30.5) and
+  16.3 s on elasticsearch (39.5), and it holds 755 MB on vscode (1,864),
+  1,059 MB on roslyn (2,142), 1,309 MB on elasticsearch (2,091). Its 30
+  measured queries take 2.7 s on vscode (5.3) and related code 0.18 s for
+  20 seeds (1.23). The engine's `SearchStore` reads, cuts and counts the
+  files in parallel and holds the postings in flat arrays; Python keeps
+  every rule around it (the walk and its skips, the spans, the queries, the
+  re-ranking and the logarithms), and the replies are the same: on nine
+  repositories every query, related chunk and span answered as before, the
+  scores to the bit and related code's to four places. Without the engine
+  (or an engine of 0.5.85 or earlier), or under
+  `GRAPHLORE_SEARCH_KERNEL=python`, the index is built in Python as before;
+  a file name that is not UTF-8 sends it there too.
 - **First calls on a large graph take 20 to 40% less time**: the cyclic
   garbage collector is paused while a tool runs, then one collection runs
   and what the call kept is frozen (`gc.freeze()`), so later collections no
