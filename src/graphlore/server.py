@@ -178,6 +178,7 @@ from .graph import (  # noqa: F401  (re-exported for the tools + tests)
     _edge_ends,
     _edge_flags,
     _edge_rel,
+    _edge_rows,
     _edge_set,
     _edge_table,
     _exact_node_index,
@@ -7413,6 +7414,55 @@ def graphlore_prune(dry_run: bool = True, as_json: bool = False) -> str:
     return _fmt(payload, as_json, "\n".join(lines))
 
 
+# (id(nodes), id(edges)) -> (nodes, edges, findings): the lint of one scope's
+# lists, the same for every call on them. Identity-guarded like graph._ADJ_CACHE.
+_LINT_CACHE: dict[tuple[int, int], tuple[list[dict], list[dict], tuple]] = {}
+
+
+def _graph_lint(nodes: list[dict], edges: list[dict]) -> tuple[
+    list[dict], list[tuple[str, str]], list[str], list[tuple[str, str, str]],
+    list[tuple[str, str]],
+]:
+    """What `graphlore_validate` finds in a scope, by id: the dangling edges,
+    the self-loops ``(node, relation)``, the nodes that call themselves, the
+    repeated ``(source, target, relation)`` edges and the nodes with no edge
+    ``(id, label)``, each in the graph's order. Read it, never change it."""
+    key = (id(nodes), id(edges))
+    hit = _LINT_CACHE.get(key)
+    if hit is not None and hit[0] is nodes and hit[1] is edges:
+        return hit[2]
+    node_ids = {_node_id(n) for n in nodes}
+    dangling: list[dict] = []
+    loops: list[tuple[str, str]] = []
+    recursive: list[str] = []
+    dups: list[tuple[str, str, str]] = []
+    seen: set[tuple[str, str, str]] = set()
+    degree: set[str] = set()
+    for row in _edge_rows(edges):
+        s, t, rel = row
+        degree.add(s)
+        degree.add(t)
+        if s not in node_ids or t not in node_ids:
+            dangling.append({"from": s, "to": t, "relation": rel,
+                             "missing": [x for x in (s, t) if x not in node_ids]})
+        if s == t:
+            if rel.strip().lower() in _CALL_RELATIONS:
+                recursive.append(s)
+            else:
+                loops.append((s, rel))
+        if row in seen:
+            dups.append(row)
+        else:
+            seen.add(row)
+    orphans = [(nid, _node_label(n)) for n in nodes
+               for nid in (_node_id(n),) if nid not in degree]
+    found = (dangling, loops, recursive, dups, orphans)
+    if key not in _LINT_CACHE and len(_LINT_CACHE) >= 4:
+        _LINT_CACHE.pop(next(iter(_LINT_CACHE)), None)  # FIFO
+    _LINT_CACHE[key] = (nodes, edges, found)
+    return found
+
+
 @_tool(annotations=ToolAnnotations(title="Validate graph", read_only_hint=True))
 def graphlore_validate(
     limit: int = 15, as_json: bool = False, scope: str = "", vendored_limit: int = 50
@@ -7445,43 +7495,22 @@ def graphlore_validate(
     if isinstance(view, str):
         return view
     nodes, edges = view.nodes, view.edges
-    node_ids = {_node_id(n) for n in nodes}
     labels = _display_labels(all_nodes)
-
-    dangling: list[dict] = []
-    self_loops: list[dict] = []
-    recursive: list[str] = []
-    duplicates: list[dict] = []
-    seen: set[tuple[str, str, str]] = set()
-    degree: Counter[str] = Counter()
-    for e in edges:
-        s, t = _edge_ends(e)
-        rel = _edge_rel(e)
-        degree[s] += 1
-        degree[t] += 1
-        missing = [x for x in (s, t) if x not in node_ids]
-        if missing:
-            dangling.append({"from": s, "to": t, "relation": rel, "missing": missing})
-        if s == t and _rel(e) in _CALL_RELATIONS:
-            recursive.append(labels.get(s, s))
-        elif s == t:
-            self_loops.append({"node": labels.get(s, s), "relation": rel})
-        key = (s, t, rel)
-        if key in seen:
-            duplicates.append({"from": labels.get(s, s), "to": labels.get(t, t), "relation": rel})
-        else:
-            seen.add(key)
-    orphans = [
-        labels.get(_node_id(n), _node_label(n))
-        for n in nodes
-        if degree.get(_node_id(n), 0) == 0
-    ]
+    dangling, loops, recursive_ids, dups, orphan_nodes = _graph_lint(nodes, edges)
+    # only what a reply shows is labelled: the lists can hold thousands
+    shown = max(0, limit, 8)
+    self_loops = [{"node": labels.get(s, s), "relation": rel} for s, rel in loops[:shown]]
+    recursive = [labels.get(s, s) for s in recursive_ids[:shown]]
+    duplicates = [
+        {"from": labels.get(s, s), "to": labels.get(t, t), "relation": rel}
+        for s, t, rel in dups[:shown]]
+    orphans = [labels.get(nid, label) for nid, label in orphan_nodes[:shown]]
 
     issues = {
         "dangling_edges": len(dangling),
-        "self_loops": len(self_loops),
-        "duplicate_edges": len(duplicates),
-        "orphan_nodes": len(orphans),
+        "self_loops": len(loops),
+        "duplicate_edges": len(dups),
+        "orphan_nodes": len(orphan_nodes),
     }
     total = sum(issues.values())
     payload = {
@@ -7490,7 +7519,7 @@ def graphlore_validate(
         "total_issues": total,
         "healthy": total == 0,
         "issues": issues,
-        "recursive_calls": len(recursive),
+        "recursive_calls": len(recursive_ids),
         "examples": {
             "dangling": dangling[:max(0, limit)],
             "self_loops": self_loops[:max(0, limit)],
@@ -7515,8 +7544,8 @@ def graphlore_validate(
     payload["truncated"] = len(listed) < len(vendored)
     _cut_hint(payload, f"vendored_limit={len(vendored)} lists every vendored file.")
     recursion_note = (
-        f"\n{len(recursive)} function(s) call themselves (recursion — not an issue)."
-        if recursive else ""
+        f"\n{len(recursive_ids)} function(s) call themselves (recursion — not an issue)."
+        if recursive_ids else ""
     )
     if vendored:
         recursion_note += (
@@ -7546,12 +7575,12 @@ def graphlore_validate(
                 for d in dangling[:5]
             ]
         if self_loops:
-            lines.append(f"  {len(self_loops)} self-loop(s)")
+            lines.append(f"  {len(loops)} self-loop(s)")
         if duplicates:
-            lines.append(f"  {len(duplicates)} duplicate edge(s)")
+            lines.append(f"  {len(dups)} duplicate edge(s)")
         if orphans:
             lines.append(
-                f"  {len(orphans)} orphan node(s) (degree 0), e.g.: " + ", ".join(orphans[:8])
+                f"  {len(orphan_nodes)} orphan node(s) (degree 0), e.g.: " + ", ".join(orphans[:8])
             )
         text = "\n".join(lines)
     return _fmt(payload, as_json, _with_note(text + recursion_note, view))
