@@ -188,8 +188,9 @@ prebuilt wheel) parses 14 languages with tree-sitter, resolves calls, imports
 and types, and writes `graphlore-out/graph.json`; an update parses only the
 files that changed. **A tool call** is the vertical path: `server.py` loads
 that graph, joins each node to its real span in the source, and sends one reply
-under a token budget. graphlore itself is pure Python; the engine never reaches
-the network.
+under a token budget, with the engine's search, span and graph kernels called
+in process. graphlore itself is pure Python; the engine never reaches the
+network.
 → [What each module holds](https://github.com/yasinyaman/graphlore/blob/master/docs/internals.md#architecture) ·
 [how graphlore works](https://github.com/yasinyaman/graphlore/blob/master/docs/concepts.md)
 

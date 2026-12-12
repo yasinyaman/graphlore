@@ -33,6 +33,11 @@ All notable changes to this project are documented here. The format is based on
   the config block written by hand, the commands for an older Claude Code) and
   `docs/tools.md` has "The graph in a browser" (what graph.html holds). The
   website's landing page links to the full list of questions.
+- **The architecture picture says what the engine does in a tool call**, not
+  only in a build: its search, span and graph kernels are called in process
+  (`engine.py`'s line and the arrow to `graphlore-engine`). It names omp among
+  the clients, and the audit report beside the review a terminal or a CI job
+  runs.
 
 ## [0.13.0] - 2026-12-12
 
