@@ -118,7 +118,8 @@ so a network client can't drive `graphlore_build` to extract arbitrary filesyste
 paths. HTTP binds `127.0.0.1` by default. To expose it beyond localhost, set
 `GRAPHLORE_API_KEY` — every request must then send `Authorization: Bearer <key>`
 (constant-time checked, 401 otherwise); binding a non-loopback host without a key
-prints a warning.
+prints a warning, or stops the server under  (the
+[Docker image](#docker) sets it).
 
 When bound to a loopback host, the MCP SDK auto-enables **DNS-rebinding
 protection**: only `Host: 127.0.0.1 / localhost / ::1` requests are accepted. A
@@ -178,6 +179,49 @@ discovery, asymmetric algorithms only), its `iss` is the issuer, its `aud` is
 `GRAPHLORE_AUTH_RESOURCE_URL` exactly and it has not expired. Both URLs must be
 `https` (or localhost). OAuth and `GRAPHLORE_API_KEY` exclude each other, and
 `GRAPHLORE_OFFLINE` refuses OAuth (the keys come from the provider).
+
+### Docker
+
+The `Dockerfile` at the root serves one project over streamable HTTP. It
+installs graphlore from the checkout with the `remote` extra (OAuth; `uvicorn`
+comes with `mcp`) and the native engine as its PyPI wheel, so no Rust toolchain
+enters the image, plus `git`, which the engine and the freshness tools ask. It
+runs as an unprivileged user (uid 10001), listens on `0.0.0.0:8000` and reads
+the project at `/project`. No image is published: build it yourself.
+
+```bash
+docker build -t graphlore .
+```
+
+The project can be mounted read-only: a build writes only `graphlore-out/`,
+which is mounted writable over it. Docker cannot create that mount point
+inside a read-only mount, so the folder must exist in the project first:
+
+```bash
+mkdir -p graphlore-out
+```
+
+```bash
+docker run -d -p 8000:8000 -e GRAPHLORE_API_KEY="$(openssl rand -hex 16)" \
+  -v "$PWD:/project:ro" -v graphlore-out:/project/graphlore-out graphlore
+```
+
+`graphlore-out` here is a named volume, which the image's user owns. To keep
+the graph in the project's own `graphlore-out/` instead, mount that folder and
+run as its owner: `--user "$(id -u):$(id -g)" -v
+"$PWD/graphlore-out:/project/graphlore-out"`.
+
+The image sets `GRAPHLORE_REQUIRE_AUTH=1`: on a non-loopback host with neither
+`GRAPHLORE_API_KEY` nor OAuth (`GRAPHLORE_AUTH_ISSUER` and
+`GRAPHLORE_AUTH_RESOURCE_URL`, above) the server stops at boot with exit code 2
+instead of serving anyone who reaches the port. Outside the image that case
+only prints a warning. Set `GRAPHLORE_REQUIRE_AUTH=0` only behind a proxy that
+authenticates. Every HTTP transport confines paths to `/project`
+(`GRAPHLORE_RESTRICT_PATHS`), and the other settings of this page are passed
+with `-e` (`GRAPHLORE_TOOLSET=full`, `GRAPHLORE_ALLOWED_HOSTS` behind a proxy,
+`GRAPHLORE_OFFLINE=1`). The image leaves out the `treesitter` and `embed`
+extras, which download grammars and a model on first use: spans come from the
+engine and search from its BM25 tier.
 
 ## What reaches the network, and when
 
@@ -270,6 +314,7 @@ checked against the compilers, and the roadmap.
 | `GRAPHLORE_HOST` | `127.0.0.1` | Bind host for HTTP transports |
 | `GRAPHLORE_PORT` | `8000` | Bind port for HTTP transports |
 | `GRAPHLORE_API_KEY` | _(unset)_ | Require `Authorization: Bearer <key>` on HTTP transports |
+| `GRAPHLORE_REQUIRE_AUTH` | _(unset; `1` in the Docker image)_ | Refuse to start an HTTP transport on a non-loopback host with neither `GRAPHLORE_API_KEY` nor OAuth |
 | `GRAPHLORE_AUTH_ISSUER` | _(unset)_ | OAuth on HTTP transports: the provider's issuer URL ([OAuth for remote clients](#oauth-for-remote-clients)) |
 | `GRAPHLORE_AUTH_RESOURCE_URL` | _(unset)_ | OAuth: this server's public URL, which a token's `aud` must be |
 | `GRAPHLORE_AUTH_SCOPES` | _(unset)_ | OAuth: scopes every token must carry, comma-separated |

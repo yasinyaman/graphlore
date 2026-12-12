@@ -9690,6 +9690,12 @@ def _transport_security() -> TransportSecuritySettings | None:
     )
 
 
+def _require_auth() -> bool:
+    """GRAPHLORE_REQUIRE_AUTH: refuse to serve HTTP on a non-loopback host with
+    neither GRAPHLORE_API_KEY nor OAuth (off by default; the Dockerfile sets it)."""
+    return config._truthy(config.env("REQUIRE_AUTH", ""))
+
+
 def _bearer_auth_asgi(app: Any, api_key: str) -> Any:
     """Wrap an ASGI app to require ``Authorization: Bearer <api_key>``.
 
@@ -10095,6 +10101,15 @@ def main() -> None:
                 log_level=mcp.settings.log_level.lower(),
             )
         else:
+            if HTTP_HOST not in ("127.0.0.1", "localhost", "::1") and _require_auth():
+                # the container image sets this: a server it starts on a public
+                # interface with neither a key nor OAuth would answer anyone
+                print(f"ERROR: serving HTTP on {HTTP_HOST} with no authentication, and "
+                      "GRAPHLORE_REQUIRE_AUTH is set. Set GRAPHLORE_API_KEY (or OAuth: "
+                      "GRAPHLORE_AUTH_ISSUER), bind 127.0.0.1, or set "
+                      "GRAPHLORE_REQUIRE_AUTH=0 behind a proxy that authenticates.",
+                      file=sys.stderr)
+                sys.exit(2)
             if HTTP_HOST not in ("127.0.0.1", "localhost", "::1"):
                 print(
                     f"WARNING: serving HTTP on {HTTP_HOST} without GRAPHLORE_API_KEY — "

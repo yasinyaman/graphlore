@@ -1370,6 +1370,33 @@ def test_main_http_transport_forces_containment(monkeypatch):
     assert server.RESTRICT_PATHS is True  # HTTP auto-enables path containment
 
 
+def test_main_http_refuses_a_public_host_without_auth_under_require_auth(monkeypatch, capsys):
+    """GRAPHLORE_REQUIRE_AUTH (set by the Dockerfile) turns the warning about a
+    public interface with no key into a refusal; a key, or loopback, serves."""
+    import pytest
+
+    seen = {}
+    monkeypatch.setattr(server, "TRANSPORT", "streamable-http")
+    monkeypatch.setattr(server, "HTTP_HOST", "0.0.0.0")
+    monkeypatch.setattr(server, "API_KEY", "")
+    monkeypatch.setattr(server, "RESTRICT_PATHS", False)
+    monkeypatch.setattr(server.mcp, "run", lambda **kw: seen.update(kw))
+    monkeypatch.setenv("GRAPHLORE_REQUIRE_AUTH", "1")
+    with pytest.raises(SystemExit) as e:
+        server.main()
+    assert e.value.code == 2 and not seen
+    assert "GRAPHLORE_REQUIRE_AUTH is set" in capsys.readouterr().err
+    monkeypatch.setattr(server, "HTTP_HOST", "127.0.0.1")
+    server.main()
+    assert seen.get("transport") == "streamable-http"
+    seen.clear()
+    monkeypatch.setattr(server, "HTTP_HOST", "0.0.0.0")
+    monkeypatch.setenv("GRAPHLORE_REQUIRE_AUTH", "0")
+    server.main()   # off: the warning only, as before
+    assert seen.get("transport") == "streamable-http"
+    assert "WARNING: serving HTTP on 0.0.0.0" in capsys.readouterr().err
+
+
 # --- graphlore_validate (read-only graph linter) ------------------------------
 
 def test_validate_healthy_fixture(project):

@@ -62,7 +62,7 @@ needs is in this file, in `AGENTS.md`, and in the two repositories.
 | C5 | More languages, one at a time | engine + Python | XL each | **decided 2026-12-12**: Lua, Elixir, Objective-C, Zig |
 | C6 | Semantic extraction of documents by MCP sampling | Python | XL | **decision**: do it at all (asked 2026-12-12, not answered) |
 | D1 | More clients for `graphlore setup` **(done, Unreleased: 4 of 11; the rest not reachable)** | Python | S each | no |
-| D2 | A Dockerfile for the HTTP transport | repo | S | no |
+| D2 | A Dockerfile for the HTTP transport **(done, Unreleased)** | repo | S | no |
 
 Not gaps, checked and left out on purpose (do not implement):
 
@@ -915,6 +915,24 @@ authentication settings it must be run with; an image that listens with no
 `GRAPHLORE_API_KEY` or OAuth must refuse to start on a public interface if the
 server does not already (check, and say what you found). A CI job that builds
 it is optional; do not publish an image without the owner asking.
+
+**Done.** `Dockerfile`, `.dockerignore`, a `docker` job in CI, and the
+"Docker" section of `docs/configuration.md`. Findings:
+
+- `uvicorn` is a dependency of `mcp` itself; the image adds only `remote`.
+- The server did **not** refuse a public interface without a key: it printed
+  a warning. Making it refuse everywhere would break a deployment behind an
+  authenticating proxy, so the refusal is a setting, `GRAPHLORE_REQUIRE_AUTH`,
+  that the image sets (exit code 2).
+- Docker cannot create the `graphlore-out` mount point inside a read-only
+  project mount: the folder must exist in the project first. A named volume
+  there starts out owned by the image's user (the image creates the folder);
+  a host folder needs `--user` of its owner.
+- Checked here with the image built without its `apt-get` step (Debian's
+  mirror is outside this environment's network): no key → exit 2; with a key,
+  401 without it, `graphlore_build` and `graphlore_overview` over HTTP, a
+  build `path` of `/etc` refused; both mount variants. The CI job builds the
+  Dockerfile as written.
 
 ---
 

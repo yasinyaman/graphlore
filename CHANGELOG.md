@@ -7,6 +7,15 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **A `Dockerfile` for the HTTP transport** ([docs/configuration.md](docs/configuration.md#docker)).
+  It serves one project, mounted read-only at `/project` with
+  `graphlore-out/` writable over it, on `0.0.0.0:8000` as an unprivileged
+  user; graphlore comes from the checkout with the `remote` extra and the
+  engine as its wheel, so no Rust enters the image. A new setting,
+  `GRAPHLORE_REQUIRE_AUTH`, which the image sets, stops the server at boot
+  when it would serve a non-loopback host with neither `GRAPHLORE_API_KEY`
+  nor OAuth; without it that case still only warns. CI builds the image and
+  checks both refusals; no image is published.
 - **`graphlore setup` knows OpenCode, Kilo Code, Factory Droid and Hermes
   Agent** (15 clients). OpenCode's entry is its own shape (`mcp.servers`, a
   `local` server whose `command` is one list, `environment`), Kilo Code's
