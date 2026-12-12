@@ -20,7 +20,7 @@ use crate::parse::Kinds;
 use tree_sitter::Node;
 
 use super::{LanguageModule, Step};
-use crate::facts::DefKind;
+use crate::facts::{DefKind, ImportFact, ImportForm};
 use crate::generic::{self, kids, text};
 
 pub struct ObjC;
@@ -118,8 +118,31 @@ impl LanguageModule for ObjC {
             .is_some_and(|c| c.kind_str() == "+")
     }
 
-    /// No reference is read yet: the messages (`[cart addItem:x]`) and
-    /// imports are phases of their own.
+    /// `#import "Cart.h"` / `#include <stdio.h>` as C reads them (a
+    /// `<…>` path is `system`), and `@import UIKit.UIView;`, a module named by
+    /// its dotted path (`system`: found as a framework, never as a file).
+    fn imports_of(&self, n: Node, src: &[u8]) -> Option<Vec<ImportFact>> {
+        match n.kind_str() {
+            "preproc_include" => super::c_family::CFamily.imports_of(n, src),
+            "module_import" => {
+                let path: Vec<String> = kids(n)
+                    .into_iter()
+                    .filter(|c| c.kind_str() == "identifier")
+                    .map(|c| text(c, src))
+                    .collect();
+                if path.is_empty() {
+                    return None;
+                }
+                let mut f = crate::refs::import(n, ImportForm::Module, path.join("."));
+                f.system = true;
+                Some(vec![f])
+            }
+            _ => None,
+        }
+    }
+
+    /// No reference is read yet: the messages (`[cart addItem:x]`) are a
+    /// phase of their own.
     fn refs_of(
         &self,
         _node: Node,
@@ -127,4 +150,11 @@ impl LanguageModule for ObjC {
     ) -> Option<Vec<(crate::facts::RefKind, Vec<String>, &'static str)>> {
         Some(Vec::new())
     }
+}
+
+/// Whether an Objective-C import names a module (`@import UIKit.UIView`)
+/// rather than a header (`Foundation/Foundation.h`, `stdio.h`).
+pub(crate) fn is_module_name(module: &str) -> bool {
+    const HEADERS: &[&str] = &[".h", ".hh", ".hpp", ".hxx", ".inc", ".pch", ".def"];
+    !module.contains('/') && !HEADERS.iter().any(|e| module.to_ascii_lowercase().ends_with(e))
 }

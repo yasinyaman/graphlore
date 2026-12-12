@@ -60,6 +60,15 @@ All notable changes to this project are documented here. The format is based on
   its `__call`, each only where the operand's type is known. `dofile` and
   `package.loaded[…] = M` are not followed yet
   ([docs/engine-rules.md](docs/engine-rules.md#s68)).
+- **Objective-C's `#import` and `@import` are imports** (native engine
+  0.5.87, the second phase). A header is found as C finds one, then as
+  Xcode does: `#import "Item.h"` by the end of its path, `<Fw/X.h>` of the
+  project's own framework (a directory named `Fw`) is its `X.h` wherever
+  the sources keep it. Any other framework is an external package named
+  after it: `<UIKit/UIKit.h>` and `@import UIKit.UIView;` are both `UIKit`.
+  `@import Pay;` is the project's umbrella header `Pay/Pay.h` when it has
+  one. `graphlore_package_apis` reads Objective-C files too
+  ([docs/engine-rules.md](docs/engine-rules.md#s72)).
 - **Objective-C's definitions are in the graph** (native engine 0.5.87; the
   first of the languages ordered by enterprise use, in its first phase). A
   `.m` file, and a `.h` that writes `@interface` or `@protocol`, is read as

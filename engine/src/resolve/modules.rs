@@ -1403,6 +1403,7 @@ pub fn resolve_import(p: &Project, fam: Family, f: usize, imp: &ImportFact) -> M
             Some(fs) if !imp.module.is_empty() => ModRes::Target(Target::Module(fs.clone())),
             _ => ModRes::Ext(imp.module.clone()),
         },
+        Family::C if p.files.decl(f).lang() == Some(Lang::ObjC) => objc_import(p, f, imp),
         Family::C => {
             let local = (!imp.system)
                 .then(|| normalize(&join(dir_of(importer), &imp.module)))
@@ -1438,6 +1439,54 @@ pub fn resolve_import(p: &Project, fam: Family, f: usize, imp: &ImportFact) -> M
             }
         }
     }
+}
+
+/// What an Objective-C import names. A header is found as C finds one (a
+/// quoted path from the importer's directory first, then by the end of its
+/// path, as Xcode's header maps and a framework's `include/Fw/` do); a
+/// `<Fw/X.h>` of a framework the project holds a directory of is its header
+/// `X.h` (a framework's headers are copied flat), and of any other the
+/// framework `Fw`, external (`UIKit` of `<UIKit/UIKit.h>`). `@import M.Sub;` is the umbrella header
+/// `M/M.h` when the project has it, else the framework `M`, external.
+fn objc_import(p: &Project, f: usize, imp: &ImportFact) -> ModRes {
+    let fam = Family::C;
+    if imp.system && crate::lang::objc::is_module_name(&imp.module) {
+        let top = imp.module.split('.').next().unwrap_or(&imp.module);
+        if top.is_empty() {
+            return ModRes::Missing;
+        }
+        return match by_suffix(p, f, &format!("{top}/{top}.h"), fam) {
+            Some(i) => ModRes::Target(Target::Module(vec![i])),
+            None => ModRes::Ext(top.to_string()),
+        };
+    }
+    let importer = p.files.decl(f).path().as_str();
+    let local = (!imp.system)
+        .then(|| normalize(&join(dir_of(importer), &imp.module)))
+        .flatten()
+        .and_then(|c| p.by_path.get(c.as_str()).copied());
+    if let Some(i) = local.or_else(|| by_suffix(p, f, &imp.module, fam)) {
+        return ModRes::Target(Target::Module(vec![i]));
+    }
+    if !imp.system {
+        return ModRes::Missing;
+    }
+    let Some((fw, header)) = imp.module.split_once('/') else {
+        return ModRes::Ext(imp.module.clone());
+    };
+    // (the project's own framework, a directory of its own: its headers are
+    // copied flat into `Fw.framework/Headers`, so `<Fw/X.h>` is its `X.h`
+    // wherever the sources keep it; ambiguous, it names nothing)
+    let inner = format!("/{fw}/");
+    let lead = format!("{fw}/");
+    let own = p.files.iter().any(|x| x.path.starts_with(&lead) || x.path.contains(&inner));
+    if own {
+        return match by_suffix(p, f, header, fam) {
+            Some(i) => ModRes::Target(Target::Module(vec![i])),
+            None => ModRes::Missing,
+        };
+    }
+    ModRes::Ext(fw.to_string())
 }
 
 /// The module an Elixir directive names. Its first segment is expanded

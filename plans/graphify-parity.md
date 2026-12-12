@@ -59,7 +59,7 @@ needs is in this file, in `AGENTS.md`, and in the two repositories.
 | C2 | Single-file components: Vue, Svelte, Astro **(done, Unreleased; engine 0.5.87)** | engine + Python | L | no |
 | C3 | Rationale comments and ADR / RFC citations **(done, Unreleased; engine 0.5.87)** | engine + Python | L | no |
 | C4 | SQL schema files joined to the code that reads the tables **(done, Unreleased; engine 0.5.87)** | engine + Python | L | no |
-| C5 | More languages, one at a time **(Lua and Elixir phases 1–3 done, Objective-C phase 1; Unreleased; engine 0.5.87)** | engine + Python | XL each | **decided 2026-12-12**: Lua, Elixir; **then by enterprise use (owner, 2026-12-12)**: Objective-C, Dart, Groovy, VB.NET, F#, Apex, PowerShell, Bash, Terraform/HCL, T-SQL, R, COBOL |
+| C5 | More languages, one at a time **(Lua and Elixir phases 1–3 done, Objective-C phases 1–2; Unreleased; engine 0.5.87)** | engine + Python | XL each | **decided 2026-12-12**: Lua, Elixir; **then by enterprise use (owner, 2026-12-12)**: Objective-C, Dart, Groovy, VB.NET, F#, Apex, PowerShell, Bash, Terraform/HCL, T-SQL, R, COBOL |
 | C6 | Semantic extraction of documents by MCP sampling | Python | XL | **decision**: do it at all (asked 2026-12-12, not answered) |
 | D1 | More clients for `graphlore setup` **(done, Unreleased: 4 of 11; the rest not reachable)** | Python | S each | no |
 | D2 | A Dockerfile for the HTTP transport **(done, Unreleased)** | repo | S | no |
@@ -1070,6 +1070,14 @@ section 71). Findings:
   function.
 - Not read yet: `NS_ENUM` (the grammar errs on it), `@property` accessors,
   `.mm`.
+
+**Objective-C, phase 2: done** (engine 0.5.87, section 72). `#import` is
+C's include, resolved by C's rule first; what Objective-C adds is the
+framework: `<Fw/X.h>` of the project's own framework (a directory `Fw`) is
+its `X.h` (SDWebImage's headers sit in `Core/`, reached through symlinks the
+walk does not follow), any other framework an external package named after
+it, and `@import Fw;` the umbrella `Fw/Fw.h`. Next: phase 3, messages, after
+the rule sweep (the Workflow tool, the owner's opt-in).
 
 ## C6. Semantic extraction of documents by MCP sampling (decision)
 

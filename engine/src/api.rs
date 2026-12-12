@@ -123,7 +123,16 @@ pub fn from_facts(facts: &FileFacts) -> ApiUses {
                     out.record(root, root, &[rest.to_string()], "::");
                 }
             }
-            Lang::C | Lang::Cpp => {
+            // (`@import UIKit.UIView;`: the framework `UIKit`, its module `UIView`)
+            Lang::ObjC if import.system && crate::lang::objc::is_module_name(module) => {
+                match module.split_once('.') {
+                    Some((top, rest)) => out.record(top, top, &[rest.to_string()], "."),
+                    None => {
+                        out.packages.insert(module.to_string());
+                    }
+                }
+            }
+            Lang::C | Lang::Cpp | Lang::ObjC => {
                 if !import.system {
                     continue;
                 }
@@ -257,6 +266,20 @@ mod tests {
 
     fn read(src: &str, rel: &str) -> ApiUses {
         from_facts(&crate::file_facts(src.as_bytes(), rel))
+    }
+
+    #[test]
+    fn objective_c_imports_name_their_framework() {
+        let uses = read(
+            "#import <Foundation/Foundation.h>\n#import \"Cart.h\"\n\
+             @import UIKit.UIView;\n@import AFNetworking;\n@implementation I\n@end\n",
+            "I.m",
+        );
+        assert!(uses.packages.contains("Foundation"), "{:?}", uses.packages);
+        assert!(uses.packages.contains("UIKit"), "{:?}", uses.packages);
+        assert!(uses.packages.contains("AFNetworking"), "{:?}", uses.packages);
+        // (a quoted header is the project's, no package)
+        assert!(!uses.packages.iter().any(|p| p.contains("Cart")), "{:?}", uses.packages);
     }
 
     #[test]

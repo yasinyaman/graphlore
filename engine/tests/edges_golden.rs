@@ -320,6 +320,43 @@ fn lua_require_names_a_module_on_the_package_path() {
 }
 
 #[test]
+fn objective_c_imports_find_headers_and_frameworks() {
+    // `#import "Cart.h"` is the header beside it, else the one whose path ends
+    // so; `<Kit/Kit.h>` the project's own framework header when it has one,
+    // else the framework `Kit`, external; `@import Kit;` the umbrella header
+    // `Kit/Kit.h`, else the framework; `<Kit/X.h>` of a framework the
+    // project holds a directory of is its `X.h`, wherever it is
+    let got = edges("objcimp", &[
+        ("Shop/Cart.h", "@interface Cart : NSObject\n@end\n"),
+        ("Shop/Cart.m", "#import \"Cart.h\"\n#import \"Models/Item.h\"\n#import <Foundation/Foundation.h>\n@import UIKit.UIView;\n@implementation Cart\n@end\n"),
+        ("Shop/Models/Item.h", "@interface Item : NSObject\n@end\n"),
+        ("Pay/Pay.h", "#import <Pay/Card.h>\n@protocol Paying\n@end\n"),
+        ("Pay/Card.h", "@interface Card : NSObject\n@end\n"),
+        ("Pay/Core/Token.h", "@interface Token : NSObject\n@end\n"),
+        ("App/use.m", "#import <Pay/Token.h>\n#import <Pay/None.h>\nvoid use(void) {}\n"),
+        ("App/main.m", "@import Pay;\n#import \"Item.h\"\n#import \"Gone.h\"\nint main(void) { return 0; }\n"),
+    ]);
+    has(
+        &got,
+        &[
+            ("Cart.m", "imports", "Cart.h"),
+            ("Cart.m", "imports", "Item.h"),
+            ("Cart.m", "imports", "Foundation"),
+            ("Cart.m", "imports", "UIKit"),
+            ("Pay.h", "imports", "Card.h"),
+            ("main.m", "imports", "Pay.h"),
+            ("main.m", "imports", "Item.h"),
+            // (the project's own framework `Pay`: `<Pay/Token.h>` is its
+            // `Token.h`, a header it does not have no package)
+            ("use.m", "imports", "Token.h"),
+        ],
+    );
+    assert!(!got.iter().any(|(s, _, t)| s == "use.m" && t == "Pay"), "{got:#?}");
+    // (a quoted header the project does not hold names nothing)
+    assert!(!got.iter().any(|(_, _, t)| t.contains("Gone")), "{got:#?}");
+}
+
+#[test]
 fn elixir_calls_resolve_by_module_name_and_arity() {
     // a remote call is its module's function of that arity, the module
     // expanded by the alias in force; a local call the module's own

@@ -22,7 +22,7 @@ mod go;
 mod java;
 mod kotlin;
 pub(crate) mod lua;
-mod objc;
+pub(crate) mod objc;
 mod php;
 mod python;
 mod ruby;

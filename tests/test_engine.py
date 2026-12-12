@@ -1651,3 +1651,33 @@ def test_an_elixir_directive_is_an_import_of_the_module_it_names(tmp_path, monke
     data = json.loads(server.graphlore_package_apis(as_json=True))
     assert {p["package"] for p in data["packages"]} == {"GenServer", "Ecto", "Jason"}
     assert ".ex" not in data.get("not_read", {})
+
+
+def test_an_objective_c_import_is_a_header_or_a_framework(tmp_path, monkeypatch):
+    """`#import "Cart.h"` imports the header beside it; `<Foundation/…>` and
+    `@import UIKit;` are the frameworks `Foundation` and `UIKit`; `@import Pay;`
+    the project's own umbrella header `Pay/Pay.h`, no package."""
+    files = {
+        "Shop/Cart.h": "@interface Cart : NSObject\n- (void)add;\n@end\n",
+        "Shop/Cart.m": ("#import \"Cart.h\"\n#import <Foundation/Foundation.h>\n"
+                        "@import UIKit;\n@import Pay;\n@implementation Cart\n"
+                        "- (void)add {}\n@end\n"),
+        "Pay/Pay.h": "@protocol Paying\n@end\n",
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "native")
+    server._GRAPH_CACHE.clear()
+    assert server.graphlore_build(".").startswith("native engine ")
+    g = _graph(tmp_path)
+    label = {n["id"]: n["label"] for n in g["nodes"]}
+    imports = {(label[e["source"]], label[e["target"]], e.get("runs"))
+               for e in g["links"] if e["relation"] == "imports"}
+    assert {("Cart.m", "Cart.h", "module-level"), ("Cart.m", "Foundation", "module-level"),
+            ("Cart.m", "UIKit", "module-level"), ("Cart.m", "Pay.h", "module-level")} <= imports
+
+    data = json.loads(server.graphlore_package_apis(as_json=True))
+    assert {p["package"] for p in data["packages"]} == {"Foundation", "UIKit"}
+    assert ".m" not in data.get("not_read", {})
