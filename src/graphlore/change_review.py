@@ -683,8 +683,13 @@ def render_markdown(r: dict[str, Any]) -> str:
 
 
 def run(base: str, head: str, *, fmt: str = "markdown", fail_on: tuple[str, ...] = (),
-        build: bool = True, hops: int = 3, output: str = "", repo: str = "") -> int:
-    """The CLI's entry: 0 clean, 1 a gate in ``fail_on`` failed, 2 no review."""
+        build: bool = True, hops: int = 3, output: str = "", repo: str = "",
+        post: str = "") -> int:
+    """The CLI's entry: 0 clean, 1 a gate in ``fail_on`` failed, 2 no review.
+
+    ``post`` (a forge: auto, github, gitea, gitlab) also posts the Markdown on
+    the pull or merge request, updating our earlier comment (``forge``); a
+    comment that cannot be written is a warning and changes no exit code."""
     import sys
 
     try:
@@ -698,4 +703,13 @@ def run(base: str, head: str, *, fmt: str = "markdown", fail_on: tuple[str, ...]
         Path(output).write_text(text, encoding="utf-8")
     else:
         sys.stdout.write(text)
+    if post:
+        from . import forge
+
+        try:
+            note = forge.post(render_markdown(report) if fmt == "json" else text, MARKER, post)
+            print(f"graphlore review: {note}", file=sys.stderr)
+        except forge.ForgeError as e:
+            print(f"graphlore review: warning: the review was not posted: {e}",
+                  file=sys.stderr)
     return 1 if report["failed"] else 0

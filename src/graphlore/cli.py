@@ -125,7 +125,7 @@ def _cmd_review(args: argparse.Namespace) -> int:
     fail_on = tuple(x.strip() for x in args.fail_on.split(",") if x.strip())
     return change_review.run(args.base, args.head, fmt=args.format, fail_on=fail_on,
                              build=not args.no_build, hops=args.hops, output=args.output,
-                             repo=args.repo)
+                             repo=args.repo, post=args.post)
 
 
 def _cmd_report(args: argparse.Namespace) -> int:
@@ -204,6 +204,12 @@ def _parser() -> argparse.ArgumentParser:
     r.add_argument("--no-build", action="store_true",
                    help="refuse instead of building the graph when it is not at the head commit")
     r.add_argument("--output", default="", help="write the report to this file")
+    r.add_argument("--post", nargs="?", const="auto", default="",
+                   choices=("auto", "github", "gitea", "gitlab"),
+                   help="also post the report on the pull or merge request, updating "
+                        "graphlore's earlier comment: auto (default when given) finds the "
+                        "forge from the CI's variables; the token is GRAPHLORE_FORGE_TOKEN "
+                        "(docs/review.md)")
     r.set_defaults(fn=_cmd_review)
     a = sub.add_parser("report", help="the whole repository as one audit document",
                        description="A deterministic report of the repository, read off the "

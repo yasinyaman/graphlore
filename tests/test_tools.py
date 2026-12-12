@@ -14784,3 +14784,163 @@ def test_check_writes_sarif_and_gitlab_code_quality(tmp_path, monkeypatch, capsy
     assert "graphlore check: 1 new finding(s) fail the gate" in capsys.readouterr().err
     # the same commit gives the same output
     assert gate.render_sarif(gate.analyze(build=False, fail_on="all")) == gate.render_sarif(r)
+
+
+# --- graphlore review --post: GitHub, Gitea / Forgejo, GitLab -----------------------
+
+class _FakeForge:
+    """A forge's comment API on the loopback: what it was sent, and its comments.
+    ``paging=False`` answers every page with the whole list, as a forge that
+    does not page would."""
+
+    def __init__(self, kind, paging=True, refuse=None):
+        import http.server
+        import threading
+
+        self.kind, self.paging, self.refuse = kind, paging, refuse
+        self.comments, self.calls = [], []
+        fake = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _answer(self, code, data):
+                raw = json.dumps(data).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def _handle(self):
+                from urllib.parse import parse_qs, urlsplit
+
+                parts = urlsplit(self.path)
+                length = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(length)) if length else None
+                fake.calls.append((self.command, parts.path,
+                                   {k.lower(): v for k, v in self.headers.items()}, body))
+                if fake.refuse:
+                    return self._answer(fake.refuse, {"message": "no"})
+                if self.command == "GET":
+                    q = parse_qs(parts.query)
+                    page, per = int(q.get("page", ["1"])[0]), int(q.get("per_page", ["100"])[0])
+                    rows = fake.comments if not fake.paging else \
+                        fake.comments[(page - 1) * per:page * per]
+                    return self._answer(200, rows)
+                if self.command == "POST":
+                    c = {"id": 100 + len(fake.comments), "body": body["body"]}
+                    fake.comments.append(c)
+                    return self._answer(201, c)
+                cid = int(parts.path.rsplit("/", 1)[1])
+                for c in fake.comments:
+                    if c["id"] == cid:
+                        c["body"] = body["body"]
+                        return self._answer(200, c)
+                return self._answer(404, {})
+
+            do_GET = do_POST = do_PATCH = do_PUT = _handle
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def test_review_post_writes_one_comment_on_github_and_updates_it(tmp_path):
+    from graphlore import forge
+
+    fake = _FakeForge("github")
+    try:
+        # someone else's comments first, more than a page of them
+        fake.comments += [{"id": i, "body": f"comment {i}"} for i in range(1, 131)]
+        event = tmp_path / "event.json"
+        event.write_text(json.dumps({"pull_request": {"number": 7}}))
+        env = {"GITHUB_API_URL": fake.url, "GITHUB_REPOSITORY": "acme/shop",
+               "GITHUB_EVENT_PATH": str(event), "GRAPHLORE_FORGE_TOKEN": "s3cret-token"}
+        marker = "<!-- graphlore-review -->"
+        assert forge.post(marker + "\nfirst", marker, env=env) == \
+            "review comment posted on acme/shop#7"
+        assert forge.post(marker + "\nsecond", marker, env=env) == \
+            "review comment updated on acme/shop#7"
+        ours = [c for c in fake.comments if c["body"].startswith(marker)]
+        assert [c["body"] for c in ours] == [marker + "\nsecond"]
+        methods = [(m, p) for m, p, _h, _b in fake.calls if m != "GET"]
+        assert methods == [("POST", "/repos/acme/shop/issues/7/comments"),
+                           ("PATCH", f"/repos/acme/shop/issues/comments/{ours[0]['id']}")]
+        assert all(h.get("authorization") == "token s3cret-token" for _m, _p, h, _b in fake.calls)
+        # Gitea and Forgejo: the same API under their own root, named by hand
+        gitea = {"GRAPHLORE_FORGE_API": fake.url + "/api/v1", "GRAPHLORE_FORGE_REPO": "acme/shop",
+                 "GRAPHLORE_FORGE_PR": "9", "GRAPHLORE_FORGE_TOKEN": "t"}
+        fake.paging = False   # a forge that does not page: the search still ends
+        assert forge.post(marker + "\nx", marker, "gitea", env=gitea).endswith("acme/shop#9")
+        assert fake.calls[-1][1] == "/api/v1/repos/acme/shop/issues/comments/" + str(ours[0]["id"])
+    finally:
+        fake.close()
+
+
+def test_review_post_on_gitlab_escapes_quick_actions(tmp_path):
+    from graphlore import forge
+
+    fake = _FakeForge("gitlab")
+    try:
+        env = {"GITLAB_CI": "true", "CI_API_V4_URL": fake.url + "/api/v4",
+               "CI_PROJECT_ID": "1", "CI_MERGE_REQUEST_PROJECT_ID": "42",
+               "CI_MERGE_REQUEST_IID": "3", "GRAPHLORE_FORGE_TOKEN": "glpat-x"}
+        marker = "<!-- graphlore-review -->"
+        body = marker + "\n- `a`\n/merge\n  /close\n"
+        assert forge.post(body, marker, env=env) == "review comment posted on 42!3"
+        (sent,) = [b for m, _p, _h, b in fake.calls if m == "POST"]
+        # a line GitLab would run as a quick action is text
+        assert "\n\\/merge\n  \\/close\n" in sent["body"] and sent["body"].startswith(marker)
+        assert forge.post(body, marker, env=env).startswith("review comment updated")
+        assert [(m, p) for m, p, _h, _b in fake.calls if m != "GET"][-1] == \
+            ("PUT", "/api/v4/projects/42/merge_requests/3/notes/100")
+        assert all(h.get("private-token") == "glpat-x" for _m, _p, h, _b in fake.calls)
+    finally:
+        fake.close()
+
+
+def test_review_post_refuses_what_it_should_and_never_prints_the_token(
+        tmp_path, monkeypatch, capsys):
+    import pytest
+
+    from graphlore import change_review, forge
+
+    # no token: the job token cannot write notes, and the message says so
+    with pytest.raises(forge.ForgeError, match="job token cannot write notes"):
+        forge.target("auto", {"GITLAB_CI": "true", "CI_API_V4_URL": "https://gitlab.example/api/v4",
+                              "CI_PROJECT_ID": "1", "CI_MERGE_REQUEST_IID": "2"})
+    with pytest.raises(forge.ForgeError, match="no forge found"):
+        forge.target("auto", {})
+    with pytest.raises(forge.ForgeError, match="must be https"):
+        forge.target("github", {"GITHUB_API_URL": "http://forge.example", "GITHUB_REPOSITORY": "a/b",
+                                "GRAPHLORE_FORGE_PR": "1", "GITHUB_TOKEN": "t"})
+    fake = _FakeForge("github", refuse=403)
+    try:
+        env = {"GRAPHLORE_FORGE_API": fake.url, "GRAPHLORE_FORGE_REPO": "a/b",
+               "GRAPHLORE_FORGE_PR": "1", "GRAPHLORE_FORGE_TOKEN": "s3cret-token"}
+        with pytest.raises(forge.ForgeError) as err:
+            forge.post("x", "x", "github", env=env)
+        assert "fork" in str(err.value) and "s3cret" not in str(err.value)
+
+        # through the review: a comment that cannot be written changes no exit code
+        _review_repo(tmp_path, monkeypatch, {"pkg/util.py": "def tidy(x):\n    return x + 0\n"})
+        for k, v in env.items():
+            monkeypatch.setenv(k, v)
+        assert change_review.run("HEAD~1", "HEAD", build=False, output=str(tmp_path / "r.md"),
+                                 post="github") == 0
+        err_text = capsys.readouterr().err
+        assert "warning: the review was not posted" in err_text and "s3cret" not in err_text
+        # offline, nothing is sent at all
+        before = len(fake.calls)
+        monkeypatch.setenv("GRAPHLORE_OFFLINE", "1")
+        assert change_review.run("HEAD~1", "HEAD", build=False, output=str(tmp_path / "r.md"),
+                                 post="github") == 0
+        assert "GRAPHLORE_OFFLINE=1" in capsys.readouterr().err and len(fake.calls) == before
+    finally:
+        fake.close()
