@@ -87,7 +87,9 @@ pub fn load(path: &Path, key: u64) -> Option<Stored> {
     (stored.key == key).then_some(stored)
 }
 
-pub fn store(path: &Path, stored: &Stored) -> Result<(), String> {
+/// Write a cache: a `Stored`, or the view of one the resolver writes from
+/// (`resolve::StoredView`, the same bytes).
+pub fn store<T: Serialize>(path: &Path, stored: &T) -> Result<(), String> {
     let dir = path.parent().ok_or("no cache directory")?;
     fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     let tmp = dir.join(format!("{FILE}.tmp-{}", std::process::id()));

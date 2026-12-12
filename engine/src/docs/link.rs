@@ -132,8 +132,8 @@ pub fn edges(files: &[FileFacts], assembled: &Assembled) -> Vec<Value> {
                 .zip(heading_ids)
                 .filter(|(h, _)| h.line <= m.line && m.line <= h.end_line)
                 .max_by_key(|(h, _)| (h.level, h.line))
-                .map(|(_, id)| id.as_str())
-                .unwrap_or(assembled.hubs[fi].as_str());
+                .map(|(_, id)| &**id)
+                .unwrap_or(&*assembled.hubs[fi]);
             if !seen.insert((source.to_string(), target.to_string())) {
                 continue;
             }

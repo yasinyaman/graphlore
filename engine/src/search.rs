@@ -255,6 +255,220 @@ where
     out
 }
 
+/// One chunk's terms as `search.py`'s `_tf_fields` counts them: per term, how
+/// often it occurs in the name, the path and the body, in the order a term is
+/// first met (name, then path, then body; Python's order is a set's, which no
+/// reader depends on); and the three lengths.
+pub type Fields = (Vec<(String, [u32; 3])>, [u32; 3]);
+
+fn chunk_fields(name: &[String], path: &[String], body: &[String]) -> Fields {
+    let mut at: HashMap<&str, usize, foldhash::fast::RandomState> = HashMap::default();
+    let mut out: Vec<(String, [u32; 3])> = Vec::new();
+    for (field, terms) in [name, path, body].into_iter().enumerate() {
+        for t in terms {
+            match at.get(t.as_str()) {
+                Some(&i) => out[i].1[field] += 1,
+                None => {
+                    at.insert(t.as_str(), out.len());
+                    let mut tf = [0; 3];
+                    tf[field] = 1;
+                    out.push((t.clone(), tf));
+                }
+            }
+        }
+    }
+    (out, [name.len() as u32, path.len() as u32, body.len() as u32])
+}
+
+/// `CodeIndex._add`'s terms of one file's chunks, `(qualname, text)` each:
+/// their `Fields`, the path `rel` tokenized once for all of them.
+pub fn file_fields(rel: &str, chunks: &[(String, String)]) -> Vec<Fields> {
+    let path = tokenize(rel);
+    chunks
+        .iter()
+        .map(|(name, body)| chunk_fields(&tokenize(name), &path, &tokenize(body)))
+        .collect()
+}
+
+/// `_WINDOW_LINES` and `_GAP_MIN_LINES` of `search.py`: a window's length, and
+/// how many non-blank lines a run of module-level code needs to be a chunk.
+pub const WINDOW_LINES: u32 = 40;
+pub const GAP_MIN_LINES: usize = 3;
+
+/// A chunk's kind, `Chunk.kind` in `search.py`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChunkKind {
+    Definition,
+    Module,
+    Window,
+}
+
+impl ChunkKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ChunkKind::Definition => "definition",
+            ChunkKind::Module => "module",
+            ChunkKind::Window => "window",
+        }
+    }
+}
+
+/// One chunk of a file as `_chunk_file` cuts it: its lines (the whole
+/// definition), the definition's line and qualified name, its kind, and the
+/// text indexed for it (a container's own lines only).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileChunk {
+    pub start: u32,
+    pub end: u32,
+    pub def_line: u32,
+    pub qualname: String,
+    pub kind: ChunkKind,
+    pub text: String,
+}
+
+/// `str.splitlines()`: lines without their ends, cut at `\n`, `\r`, `\r\n`,
+/// `\x0b`, `\x0c`, `\x1c` to `\x1e`, `\x85`, U+2028 and U+2029; a last end
+/// adds no empty line.
+pub fn split_lines(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    let mut it = text.char_indices().peekable();
+    while let Some((i, c)) = it.next() {
+        let end = match c {
+            '\r' => {
+                if let Some(&(_, '\n')) = it.peek() {
+                    it.next();
+                    i + 2
+                } else {
+                    i + 1
+                }
+            }
+            '\n' | '\u{0b}' | '\u{0c}' | '\u{1c}' | '\u{1d}' | '\u{1e}' | '\u{85}' | '\u{2028}'
+            | '\u{2029}' => i + c.len_utf8(),
+            _ => continue,
+        };
+        out.push(&text[start..i]);
+        start = end;
+    }
+    if start < text.len() {
+        out.push(&text[start..]);
+    }
+    out
+}
+
+/// `ln.strip()` is not empty: a character `str.isspace` does not take.
+fn has_text(line: &str) -> bool {
+    line.chars().any(|c| !crate::mentions::is_space(c))
+}
+
+/// `_windows`: lines `lo..=hi` (1-based) cut every `WINDOW_LINES` lines, a
+/// window kept when it has a non-blank line (`module`: `GAP_MIN_LINES`).
+fn windows(lines: &[&str], lo: u32, hi: u32, kind: ChunkKind, out: &mut Vec<FileChunk>) {
+    let need = if kind == ChunkKind::Window { 1 } else { GAP_MIN_LINES };
+    let mut start = lo;
+    while start <= hi {
+        let end = hi.min(start + WINDOW_LINES - 1);
+        let body = &lines[(start - 1) as usize..end as usize];
+        if body.iter().filter(|l| has_text(l)).count() >= need {
+            out.push(FileChunk {
+                start,
+                end,
+                def_line: 0,
+                qualname: String::new(),
+                kind,
+                text: body.join("\n"),
+            });
+        }
+        start = end + 1;
+    }
+}
+
+/// `search.py`'s `_chunk_file`: the chunks of a file from its bytes and the
+/// spans graphlore gives for it, `(region_start, end, def_line, qualname)`;
+/// and whether the spans were used (false: the file was cut into windows).
+/// The bytes are decoded as `decode("utf-8", "replace")` does.
+pub fn chunk_file(src: &[u8], spans: &[(u32, u32, u32, String)]) -> (Vec<FileChunk>, bool) {
+    let text = String::from_utf8_lossy(src);
+    let lines = split_lines(&text);
+    let n = lines.len() as u32;
+    let mut out = Vec::new();
+    if n == 0 {
+        return (out, false);
+    }
+    let mut order: Vec<(u32, u32, u32, &str)> = spans
+        .iter()
+        .filter(|(rs, end, _, _)| 1 <= *rs && *rs <= n && rs <= end)
+        .map(|(rs, end, dl, q)| (*rs, (*end).min(n), *dl, q.as_str()))
+        .collect();
+    if order.is_empty() {
+        windows(&lines, 1, n, ChunkKind::Window, &mut out);
+        return (out, false);
+    }
+    // sorted(set(spans), key=(start, -end, def_line, qualname))
+    order.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)).then(a.3.cmp(b.3)));
+    order.dedup();
+    let mut children: Vec<Vec<(u32, u32)>> = vec![Vec::new(); order.len()];
+    let mut top: Vec<(u32, u32)> = Vec::new();
+    let mut stack: Vec<usize> = Vec::new();
+    for (i, &(rs, end, _, _)) in order.iter().enumerate() {
+        while let Some(&last) = stack.last() {
+            if order[last].1 < rs {
+                stack.pop();
+            } else {
+                break;
+            }
+        }
+        match stack.last() {
+            Some(&last) if order[last].1 >= end => children[last].push((rs, end)),
+            _ => top.push((rs, end)),
+        }
+        stack.push(i);
+    }
+    for (i, &(rs, end, dl, qual)) in order.iter().enumerate() {
+        let mut kids = std::mem::take(&mut children[i]);
+        kids.sort_unstable();
+        let mut own: Vec<&str> = Vec::new();
+        let mut cur = rs;
+        for (crs, cend) in kids {
+            if crs > cur {
+                own.extend(&lines[(cur - 1) as usize..(crs - 1) as usize]);
+            }
+            cur = cur.max(cend + 1);
+        }
+        if cur <= end {
+            own.extend(&lines[(cur - 1) as usize..end as usize]);
+        }
+        out.push(FileChunk {
+            start: rs,
+            end,
+            def_line: dl,
+            qualname: qual.to_string(),
+            kind: ChunkKind::Definition,
+            text: own.join("\n"),
+        });
+    }
+    // module-level code between the top-level definitions
+    let mut covered = vec![false; n as usize + 2];
+    for (rs, end) in top {
+        for ln in rs..=end {
+            covered[ln as usize] = true;
+        }
+    }
+    let mut ln = 1;
+    while ln <= n {
+        if covered[ln as usize] {
+            ln += 1;
+            continue;
+        }
+        let run = ln;
+        while ln <= n && !covered[ln as usize] {
+            ln += 1;
+        }
+        windows(&lines, run, ln - 1, ChunkKind::Module, &mut out);
+    }
+    (out, true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -271,6 +485,14 @@ mod tests {
         assert_eq!(p("ABC"), ["ABC"]);
         assert_eq!(p("Äpfel"), ["Äpfel"]); // `Ä` is of the lower-case class
         assert_eq!(p("XMLHttpRequest"), ["XML", "Http", "Request"]);
+    }
+
+    #[test]
+    fn lines_split_as_python_does() {
+        assert_eq!(split_lines("a\r\nb\rc\nd\u{2028}e\u{0c}f\n"), ["a", "b", "c", "d", "e", "f"]);
+        assert_eq!(split_lines(""), Vec::<&str>::new());
+        assert_eq!(split_lines("\n\n"), ["", ""]);
+        assert_eq!(split_lines("x\u{1f}y"), ["x\u{1f}y"]); // U+001F ends no line
     }
 
     #[test]

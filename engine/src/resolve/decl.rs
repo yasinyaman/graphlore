@@ -87,11 +87,11 @@ pub fn ranks(facts: &FileFacts) -> Ranks {
     let mut bytes: Vec<u64> = Vec::new();
     for d in &facts.defs {
         lines.push(u64::from(d.def_line));
-        if let Some((a, b)) = d.scope_lines {
+        if let Some((a, b)) = d.rare().scope_lines {
             lines.extend([u64::from(a), u64::from(b)]);
         }
         bytes.extend([d.start_byte as u64, d.end_byte as u64]);
-        if let Some((a, b)) = d.inline_body {
+        if let Some((a, b)) = d.rare().inline_body {
             bytes.extend([a as u64, b as u64]);
         }
     }
@@ -151,10 +151,10 @@ fn ranked_def(d: &Def, r: &Ranks) -> Def {
     d.region_start = 0;
     d.def_line = r.line(d.def_line);
     d.end_line = 0;
-    d.scope_lines = d.scope_lines.map(|(a, b)| (r.line(a), r.line(b)));
+    d.rare_mut().scope_lines = d.rare_mut().scope_lines.map(|(a, b)| (r.line(a), r.line(b)));
     d.start_byte = r.byte(d.start_byte);
     d.end_byte = r.byte(d.end_byte);
-    d.inline_body = d.inline_body.map(|(a, b)| (r.byte(a), r.byte(b)));
+    d.rare_mut().inline_body = d.rare_mut().inline_body.map(|(a, b)| (r.byte(a), r.byte(b)));
     d
 }
 
@@ -210,7 +210,7 @@ pub fn print(facts: &FileFacts, content: u64) -> (u64, Ranks) {
     for x in facts.refs.iter().filter(|x| is_decl_ref(x)) {
         buf.clear();
         if x.recv.is_some()
-            || x.implicit.is_some()
+            || x.rare().implicit.is_some()
             || codec().serialize_into(&mut buf, &ranked_ref(x, &r)).is_err()
             || names_a_position(&buf)
         {

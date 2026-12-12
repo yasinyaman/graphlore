@@ -18,7 +18,14 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import config
-from .graph import _edge_ends, _is_external_node, _is_test_path, _node_file, _node_id
+from .graph import (
+    _edge_table,
+    _is_external_node,
+    _is_test_path,
+    _node_file,
+    _node_id,
+    _remember_edge_table,
+)
 from .spans import _cached_file_analysis, _is_test_node, _norm_relpath
 
 # Directory names that hold third-party code checked into the repository.
@@ -277,7 +284,9 @@ def _build_view(
 ) -> ScopeView:
     view = ScopeView(nodes=nodes, edges=edges, scope=scope,
                      keep_tests=tests, keep_vendored=vendored)
-    vendored_cache: dict[str, bool] = {}
+    # What a path says is asked once per file, and a node's file read once: a
+    # large graph has thirty nodes to a file.
+    of_file: dict[str, tuple[str, bool]] = {}  # file -> (its path, vendored)
     vendored_files: set[str] = set()
     dropped: set[str] = set()
     kept: list[dict] = []
@@ -285,18 +294,20 @@ def _build_view(
         if keep and _node_id(n) in keep:
             kept.append(n)  # the node the caller asked about, whatever the scope
             continue
-        rel = _norm_relpath(_node_file(n))
+        file = _node_file(n)
+        known = of_file.get(file)
+        if known is None:
+            rel = _norm_relpath(file)
+            known = of_file[file] = (
+                rel, bool(rel) and not vendored and _is_vendored_file(rel))
+        rel, is_v = known
         reason = ""
-        if rel and not vendored:
-            is_v = vendored_cache.get(rel)
-            if is_v is None:
-                is_v = vendored_cache[rel] = _is_vendored_file(rel)
-            if is_v:
-                reason = "vendored"
-                vendored_files.add(rel)
-        if not reason and not external and _is_external_node(n):
+        if is_v:
+            reason = "vendored"
+            vendored_files.add(rel)
+        if not reason and not external and _is_external_node(n, file):
             reason = "external"
-        if not reason and not tests and rel and _is_test_node(n):
+        if not reason and not tests and rel and _is_test_node(n, file):
             reason = "tests"
         if not reason and (scope.include or scope.exclude):
             if scope.include and not (rel and any(_path_matches(p, rel) for p in scope.include)):
@@ -324,10 +335,14 @@ def _build_view(
     view.nodes = kept
     # An edge survives when neither endpoint was left out. An endpoint that is no
     # node at all (a dangling edge) is kept: that is graphlore_validate's finding.
-    view.edges = [
-        e for e in edges
-        if not any(end in dropped for end in _edge_ends(e))
-    ]
+    kept_edges: list[dict] = []
+    kept_table: list[tuple[str, str, str]] = []
+    for e, row in zip(edges, _edge_table(edges), strict=True):
+        if row[0] not in dropped and row[1] not in dropped:
+            kept_edges.append(e)
+            kept_table.append(row)
+    view.edges = kept_edges
+    _remember_edge_table(kept_edges, kept_table)  # its table is this one's rows
     return view
 
 

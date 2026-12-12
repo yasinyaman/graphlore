@@ -302,7 +302,8 @@ def _tests_of(changes: list[_Change]) -> dict[str, Any]:
     for c in candidates[:_MAX_TESTED]:
         asked += 1
         nid = str(srv._node_id(c.node or {}))
-        got = json.loads(srv.graphlore_tests_for(nid, as_json=True))
+        with srv._collector_paused():  # as the server runs a tool
+            got = json.loads(srv.graphlore_tests_for(nid, as_json=True))
         found = [*got.get("direct", []), *got.get("through_one_caller", [])]
         if not found:
             untested.append(nid)
@@ -387,7 +388,8 @@ def _import_cycles(nodes: list[dict], edges: list[dict], touched: dict[str, set[
 def _layer_violations(touched: dict[str, set[int]]) -> dict[str, Any] | None:
     if not (config.PROJECT_DIR / srv._LAYERS_DEFAULT_FILE).is_file():
         return None
-    got = json.loads(srv.graphlore_layers(as_json=True, limit=10_000))
+    with srv._collector_paused():
+        got = json.loads(srv.graphlore_layers(as_json=True, limit=10_000))
     if "error" in got:
         return {"error": got["error"], "violations": []}
     found = []
@@ -455,8 +457,9 @@ def _analyze(base: str, head: str, *, build: bool, hops: int, fail_on: tuple[str
     nodes, edges = srv._nodes_edges(graph)
     labels = srv._display_labels(nodes)
 
-    diff = json.loads(srv.graphlore_diff(merge, head_sha, budget_tokens=10**7, as_json=True,
-                                         repo=repo))
+    with srv._collector_paused():
+        diff = json.loads(srv.graphlore_diff(merge, head_sha, budget_tokens=10**7,
+                                             as_json=True, repo=repo))
     if "error" in diff:
         raise ReviewError(diff["error"])
     prefix = _project_prefix()

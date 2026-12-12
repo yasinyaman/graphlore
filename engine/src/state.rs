@@ -555,19 +555,14 @@ impl State {
             path,
             context,
             from_def: None,
-            from_owner: None,
+            rare: None,
             args: None,
             self_arg: false,
             hints: Vec::new(),
-            implicit: None,
             targs: 0,
-            path_targs: Vec::new(),
             arity: None,
-            this_of: None,
             recv: None,
             byte: n.start_byte(),
-            delegate_params: Vec::new(),
-            delegate_type: None,
         });
     }
 

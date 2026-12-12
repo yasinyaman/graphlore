@@ -99,7 +99,8 @@ struct Ctx<'a> {
     label: &'static str,
     /// Names bound to a client module or to an object one made.
     clients: HashSet<String>,
-    /// Inside a class body: requests only (`routes.py` reads no route there).
+    /// Inside a class body, outside its methods: requests only. A method's
+    /// body is read as a function's (`app.get('/x', h)` in a `start()`).
     in_class: bool,
     /// The scopes the walk is in, innermost last: each name declared there,
     /// with the path a `const` gives it (`const path = '/books'`), or `None`
@@ -605,7 +606,10 @@ impl Ctx<'_> {
                 let own = if function { parameters(child, self.src) } else { HashSet::new() };
                 self.consts.push(own.into_iter().map(|p| (p, None)).collect());
             }
+            let method = k == "method_definition" && self.in_class;
+            self.in_class &= !method;
             self.walk(child, &inner);
+            self.in_class |= method;
             if scope {
                 self.consts.pop();
             }

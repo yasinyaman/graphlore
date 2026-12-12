@@ -68,6 +68,30 @@ fn definition_spans(py: Python<'_>, src: &[u8], rel: &str) -> Vec<(u32, u32, u32
     py.detach(|| crate::definition_spans(&src, rel))
 }
 
+/// `(def line, digest, body lines)` per function body of one file.
+#[pyfunction]
+fn body_fingerprints(py: Python<'_>, src: &[u8], rel: &str) -> Vec<(u32, String, u32)> {
+    let src = src.to_vec();
+    py.detach(|| crate::body_fingerprints(&src, rel))
+}
+
+/// The names of `names` that the files of `paths` mention, as
+/// `review._count_mentions` counts them: `(identifiers, those written after a
+/// dot, files read, stopped at max_files)`, each a list of `(name, [(index
+/// into paths, count)])`. The files are read in parallel.
+#[pyfunction]
+#[allow(clippy::type_complexity)]
+fn count_mentions(
+    py: Python<'_>,
+    paths: Vec<PathBuf>,
+    names: Vec<String>,
+    max_files: usize,
+) -> (crate::mentions::Tally, crate::mentions::Tally, u32, bool) {
+    let names: crate::mentions::Names = names.into_iter().collect();
+    let got = py.detach(|| crate::mentions::count_mentions(&paths, &names, max_files));
+    (got.identifiers, got.attributes, got.scanned, got.capped)
+}
+
 /// Everything the engine reads from one file, as a JSON string. `features`:
 /// the Cargo features of a Rust file's crate that are on
 /// (`default_features`); none, every feature off.
@@ -115,8 +139,60 @@ fn languages() -> Vec<(&'static str, Vec<&'static str>)> {
     crate::languages()
 }
 
+/// A JSON file read into Python objects a piece at a time (`pyjson`): what
+/// `json.loads` gives, without the whole file as one string first. Raises
+/// `ValueError` with serde's reason when it cannot read it so.
+#[pyfunction]
+fn load_json(py: Python<'_>, path: PathBuf) -> PyResult<Bound<'_, PyAny>> {
+    crate::pyjson::load(py, &path).map_err(PyValueError::new_err)
+}
+
+/// Every node number of `lists` and `extra` is below `lists.len()`.
+fn numbered(lists: &[Vec<u32>], extra: &[u32]) -> PyResult<()> {
+    let n = lists.len();
+    if lists.iter().flatten().chain(extra).any(|v| *v as usize >= n) {
+        return Err(PyValueError::new_err(format!("a node number is not below {n}")));
+    }
+    Ok(())
+}
+
+/// `algorithms.pagerank` over nodes `0..len(out)`.
+#[pyfunction]
+fn pagerank(
+    py: Python<'_>,
+    out: Vec<Vec<u32>>,
+    damping: f64,
+    tol: f64,
+    max_iter: usize,
+) -> PyResult<Vec<f64>> {
+    numbered(&out, &[])?;
+    Ok(py.detach(|| crate::algo::pagerank(&out, damping, tol, max_iter)))
+}
+
+/// `algorithms.betweenness`' unscaled scores, the paths counted from
+/// `sources`; None when a path count is too large for a float to hold exactly.
+#[pyfunction]
+fn betweenness(
+    py: Python<'_>,
+    out: Vec<Vec<u32>>,
+    sources: Vec<u32>,
+) -> PyResult<Option<Vec<f64>>> {
+    numbered(&out, &sources)?;
+    Ok(py.detach(|| crate::algo::betweenness(&out, &sources)))
+}
+
+/// `algorithms.dominators`: `(node, immediate dominator)` in the order first set.
+#[pyfunction]
+fn dominators(py: Python<'_>, root: u32, succ: Vec<Vec<u32>>) -> PyResult<Vec<(u32, u32)>> {
+    numbered(&succ, &[root])?;
+    Ok(py.detach(|| crate::algo::dominators(root, &succ)))
+}
+
 /// The kernel of graphlore's built-in search (`search.py`'s `_PyKernel`):
 /// the same terms and bit-identical scores, `KERNEL_ABI` its contract.
+/// One chunk's terms with their counts per field, and the fields' lengths.
+type ChunkFields<'py> = (Bound<'py, PyDict>, (u32, u32, u32));
+
 #[pyclass(frozen, module = "graphlore_engine")]
 struct SearchKernel;
 
@@ -178,21 +254,199 @@ impl SearchKernel {
         }
         Ok(out)
     }
+
+    /// `_PyKernel.file_fields`: per chunk `(qualname, text)` of the file `rel`,
+    /// `({term: (tf_name, tf_path, tf_body)}, (name, path, body lengths))`.
+    fn file_fields<'py>(
+        &self,
+        py: Python<'py>,
+        rel: &str,
+        chunks: Vec<(String, String)>,
+    ) -> PyResult<Vec<ChunkFields<'py>>> {
+        let rel = rel.to_string();
+        let got = py.detach(|| crate::search::file_fields(&rel, &chunks));
+        let mut out = Vec::with_capacity(got.len());
+        for (terms, [ln, lp, lb]) in got {
+            let fields = PyDict::new(py);
+            for (term, [tn, tp, tb]) in terms {
+                fields.set_item(term, (tn, tp, tb))?;
+            }
+            out.push((fields, (ln, lp, lb)));
+        }
+        Ok(out)
+    }
+}
+
+/// `search.py`'s `_chunk_file` from the file's bytes and graphlore's spans for
+/// it: `([(start, end, def_line, qualname, kind, text)], whether the spans were
+/// used)`.
+#[pyfunction]
+#[allow(clippy::type_complexity)]
+fn chunk_file(
+    py: Python<'_>,
+    src: Vec<u8>,
+    spans: Vec<(u32, u32, u32, String)>,
+) -> (Vec<(u32, u32, u32, String, &'static str, String)>, bool) {
+    let (chunks, used) = py.detach(|| crate::search::chunk_file(&src, &spans));
+    let out = chunks
+        .into_iter()
+        .map(|c| (c.start, c.end, c.def_line, c.qualname, c.kind.as_str(), c.text))
+        .collect();
+    (out, used)
+}
+
+/// One chunk handed back by `SearchStore.add_files`: `(id, start, end,
+/// def_line, qualname, kind, text or None)`.
+type StoredChunk = (u32, u32, u32, u32, String, &'static str, Option<String>);
+
+/// The term statistics of graphlore's built-in search (`search.py`'s
+/// `_PyStore`), held in the engine: see `search_index.rs`.
+#[pyclass(module = "graphlore_engine")]
+struct SearchStore {
+    store: crate::search_index::Store,
+}
+
+#[pymethods]
+impl SearchStore {
+    #[new]
+    fn new() -> Self {
+        SearchStore { store: crate::search_index::Store::new() }
+    }
+
+    #[getter]
+    fn name(&self) -> &'static str {
+        "engine"
+    }
+
+    fn count(&self) -> usize {
+        self.store.count()
+    }
+
+    fn remove_file(&mut self, rel: &str) {
+        self.store.remove_file(rel);
+    }
+
+    /// `ops`: `[(rel, path or None, spans)]` in order; returns per step
+    /// `(status, spans used, chunks)`, the status one of `removed`,
+    /// `unreadable`, `binary`, `capped`, `indexed`.
+    #[allow(clippy::type_complexity)]
+    fn add_files(
+        &mut self,
+        py: Python<'_>,
+        ops: Vec<(String, Option<PathBuf>, Vec<(u32, u32, u32, String)>)>,
+        cap: usize,
+        texts: bool,
+    ) -> Vec<(&'static str, bool, Vec<StoredChunk>)> {
+        use crate::search_index::{Op, Outcome};
+        let ops: Vec<Op> =
+            ops.into_iter().map(|(rel, path, spans)| Op { rel, path, spans }).collect();
+        let store = &mut self.store;
+        let got = py.detach(|| store.add_files(&ops, cap, texts));
+        got.into_iter()
+            .map(|o| match o {
+                Outcome::Removed => ("removed", false, Vec::new()),
+                Outcome::Unreadable => ("unreadable", false, Vec::new()),
+                Outcome::Binary => ("binary", false, Vec::new()),
+                Outcome::Capped => ("capped", false, Vec::new()),
+                Outcome::Indexed { spans, chunks } => (
+                    "indexed",
+                    spans,
+                    chunks
+                        .into_iter()
+                        .map(|(cid, c)| {
+                            let text = texts.then_some(c.text);
+                            (cid, c.start, c.end, c.def_line, c.qualname, c.kind.as_str(), text)
+                        })
+                        .collect(),
+                ),
+            })
+            .collect()
+    }
+
+    fn log_needs(&self) -> (usize, usize, u32) {
+        self.store.log_needs()
+    }
+
+    fn set_logs(&mut self, idf: Vec<f64>, log_tf: Vec<f64>) {
+        self.store.set_logs(idf, log_tf);
+    }
+
+    fn df(&self, terms: Vec<String>) -> Vec<usize> {
+        terms.iter().map(|t| self.store.df(t)).collect()
+    }
+
+    fn has_term(&self, term: &str) -> bool {
+        self.store.has_term(term)
+    }
+
+    fn terms_of(&self, cid: u32) -> Vec<(String, (u32, u32, u32))> {
+        self.store
+            .terms_of(cid)
+            .into_iter()
+            .map(|(t, [a, b, c])| (t.to_string(), (a, b, c)))
+            .collect()
+    }
+
+    fn bm25f(
+        &self,
+        py: Python<'_>,
+        terms: Vec<String>,
+        params: Vec<f64>,
+    ) -> PyResult<Vec<(u32, f64, u32)>> {
+        let p = crate::search::Params::from_slice(&params)
+            .ok_or_else(|| PyValueError::new_err("bm25f takes 7 parameters"))?;
+        let store = &self.store;
+        Ok(py.detach(|| store.bm25f(&terms, &p)))
+    }
+
+    fn related(
+        &self,
+        py: Python<'_>,
+        cid: u32,
+        top_k: usize,
+        heavy: usize,
+        candidates: usize,
+        compensated: bool,
+    ) -> Vec<(u32, f64)> {
+        let store = &self.store;
+        py.detach(|| store.related(cid, top_k, heavy, candidates, compensated))
+    }
+
+    fn set_overlay(&mut self, py: Python<'_>, entries: Vec<(u32, String)>) -> (usize, usize) {
+        let store = &mut self.store;
+        py.detach(|| store.set_overlay(&entries))
+    }
+
+    fn set_overlay_logs(&mut self, idf: Vec<f64>) {
+        self.store.set_overlay_logs(idf);
+    }
+
+    fn overlay_scores(&self, terms: Vec<String>, k1: f64) -> Vec<(u32, f64)> {
+        self.store.overlay_scores(&terms, k1)
+    }
 }
 
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("KERNEL_ABI", crate::search::KERNEL_ABI)?;
     m.add_class::<SearchKernel>()?;
+    m.add_class::<SearchStore>()?;
+    m.add_function(wrap_pyfunction!(chunk_file, m)?)?;
     m.add("__version__", crate::VERSION)?;
     m.add("SCHEMA_VERSION", crate::SCHEMA_VERSION)?;
     m.add_function(wrap_pyfunction!(build, m)?)?;
     m.add_function(wrap_pyfunction!(cluster, m)?)?;
     m.add_function(wrap_pyfunction!(file_spans, m)?)?;
     m.add_function(wrap_pyfunction!(definition_spans, m)?)?;
+    m.add_function(wrap_pyfunction!(body_fingerprints, m)?)?;
+    m.add_function(wrap_pyfunction!(count_mentions, m)?)?;
     m.add_function(wrap_pyfunction!(file_facts, m)?)?;
     m.add_function(wrap_pyfunction!(api_uses, m)?)?;
     m.add_function(wrap_pyfunction!(default_features, m)?)?;
     m.add_function(wrap_pyfunction!(languages, m)?)?;
+    m.add_function(wrap_pyfunction!(load_json, m)?)?;
+    m.add_function(wrap_pyfunction!(pagerank, m)?)?;
+    m.add_function(wrap_pyfunction!(betweenness, m)?)?;
+    m.add_function(wrap_pyfunction!(dominators, m)?)?;
     Ok(())
 }

@@ -15,7 +15,7 @@
 pub mod leiden;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use rayon::prelude::*;
@@ -23,6 +23,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
+use crate::graph::nodes::NodeView;
 use leiden::Graph;
 
 pub const RESOLUTION: f64 = 1.0;
@@ -88,8 +89,11 @@ fn top(path: &str) -> &str {
 pub fn is_test_path(path: &str) -> bool {
     static NAME: OnceLock<Regex> = OnceLock::new();
     let name = NAME.get_or_init(|| {
-        Regex::new(r"[a-z0-9.](?:Tests?|TestCase|TestHelpers?|TestSupport|TestUtils?)(?:$|\.)")
-            .unwrap()
+        Regex::new(concat!(
+            r"[a-z0-9.](?:Tests?\d*|TestCase|TestHelpers?|TestSupport|TestUtil(?:s|ities)?)",
+            r"(?:$|\.|_[A-Z])|^Tests?(?:\d+$|\.)"
+        ))
+        .unwrap()
     });
     const DIRS: [&str; 7] = ["test", "tests", "spec", "specs", "__tests__", "testing", "e2e"];
     let parts: Vec<&str> = path.split('/').collect();
@@ -243,15 +247,11 @@ impl Previous {
 
     /// Keep the communities of the graph just written at `path` beside it
     /// (`load`). A copy that cannot be written costs the next build seconds.
-    pub fn store(path: &std::path::Path, nodes: &[Value], header: &Value) {
+    pub fn store<N: NodeView>(path: &std::path::Path, nodes: &[N], header: &Value) {
         let Some((size, mtime_ns)) = stamp(path) else { return };
         let Some(out) = sidecar_path(path) else { return };
-        let community = nodes
-            .iter()
-            .filter_map(|n| {
-                Some((n.get("id")?.as_str()?.to_string(), n.get("community")?.as_i64()?))
-            })
-            .collect();
+        let community =
+            nodes.iter().filter_map(|n| Some((n.id().to_string(), n.community()?))).collect();
         let signatures = header
             .get("signatures")
             .and_then(Value::as_object)
@@ -359,33 +359,27 @@ pub struct Outcome {
     pub labels: Option<BTreeMap<String, String>>,
 }
 
-fn info(n: &Value, test_file: &mut HashMap<String, bool>) -> NodeInfo {
-    let s = |k: &str| n.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    let file = s("source_file");
+fn info<N: NodeView>(n: &N, test_file: &mut HashMap<String, bool>) -> NodeInfo {
+    let file = n.source_file().to_string();
     // an external name, or a resource (an environment variable, a table): no
     // code of the project, so it joins the community of those that use it
-    let external = matches!(n.get("type").and_then(Value::as_str), Some("external" | "resource"));
+    let external = matches!(n.node_type(), Some("external" | "resource"));
     let in_test_file =
         !file.is_empty() && *test_file.entry(file.clone()).or_insert_with_key(|f| is_test_path(f));
     NodeInfo {
-        id: s("id"),
-        label: s("label"),
-        test: n.get("test").and_then(Value::as_bool).unwrap_or(false) || in_test_file,
-        is_file: n.get("kind").and_then(Value::as_str) == Some("file"),
-        line: s("source_location")
-            .trim_start_matches('L')
-            .split(|c: char| !c.is_ascii_digit())
-            .next()
-            .and_then(|d| d.parse().ok())
-            .unwrap_or(0),
+        id: n.id().to_string(),
+        label: n.label().to_string(),
+        test: n.test() || in_test_file,
+        is_file: n.kind() == Some("file"),
+        line: n.line() as usize,
         file,
         external,
     }
 }
 
 /// Detect communities and write them on `nodes`.
-pub fn detect<L: crate::graph::links::LinkSource + ?Sized>(
-    nodes: &mut [Value],
+pub fn detect<N: NodeView, L: crate::graph::links::LinkSource + ?Sized>(
+    nodes: &mut [N],
     links: &L,
     prev: &Previous,
     saved: Option<&BTreeMap<String, String>>,
@@ -587,12 +581,12 @@ pub fn detect<L: crate::graph::links::LinkSource + ?Sized>(
             node_comm[v] = id;
         }
     }
+    // (one name per community, shared by its typed nodes)
+    let shared: HashMap<i64, Arc<str>> =
+        names.iter().map(|(&id, name)| (id, Arc::from(name.as_str()))).collect();
     for (pos, &orig) in order.iter().enumerate() {
         let id = node_comm[pos];
-        if let Some(obj) = nodes[orig].as_object_mut() {
-            obj.insert("community".into(), json!(id));
-            obj.insert("community_name".into(), json!(names[&id]));
-        }
+        nodes[orig].set_community(id, &shared[&id]);
     }
     let mut part = vec![0usize; n];
     for (c, g) in groups.iter().enumerate() {
@@ -1508,6 +1502,11 @@ mod tests {
             "Sources/ArgumentParserTestHelpers/A.swift",
             "Sources/NetTestSupport/Stub.swift",
             "src/fooTestUtils.ts",
+            "src/EditorFeatures/CSharpTest2/Recommendations/A.cs",
+            "src/VisualStudio/Core/Test.Next/Services/A.cs",
+            "src/RoslynAnalyzers/Test.Utilities/A.cs",
+            "src/Workspaces/CoreTestUtilities/A.cs",
+            "src/x/ServiceHubServicesTests_ExtensionMessageHandler.cs",
         ] {
             assert!(is_test_path(p), "{p}");
         }
@@ -1517,6 +1516,12 @@ mod tests {
             "lib/TypeSpec.kt",
             "latest/x.py",
             "App/TestHelpersView.swift",
+            "src/Contest2/A.cs",
+            "src/attestation2/a.go",
+            "src/components/TestimonialCard.tsx",
+            "src/Testing.Next/A.cs",
+            "src/Latest_Version/A.cs",
+            "src/Test.cs",
         ] {
             assert!(!is_test_path(p), "{p}");
         }

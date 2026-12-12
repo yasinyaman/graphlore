@@ -347,8 +347,8 @@ def _tfidf(idx: Any, n: int, text: str) -> dict[str, float]:
     tf: dict[str, int] = defaultdict(int)
     for t in gl_search._tokenize(text):
         tf[t] += 1
-    return {t: (1 + math.log(c)) * gl_search._idf(n, len(idx.postings.get(t, ())) or 1)
-            for t, c in tf.items()}
+    df = dict(zip(tf, idx.store.df(list(tf)), strict=True))
+    return {t: (1 + math.log(c)) * gl_search._idf(n, df[t] or 1) for t, c in tf.items()}
 
 
 def _cos(a: dict[str, float], b: dict[str, float]) -> float:

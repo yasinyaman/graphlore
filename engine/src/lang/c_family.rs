@@ -63,6 +63,11 @@ impl LanguageModule for CFamily {
     /// as a declaration of it (`Def::decl_only`, no node), so a header that
     /// uses it has the name in scope and its type.
     fn state_defs<'t>(&self, n: Node<'t>, src: &[u8]) -> Vec<(Node<'t>, Node<'t>, DefKind)> {
+        // (only a declaration or a field's can be one: asked of every node,
+        // the walk up from each below cost its depth, `parent()` included)
+        if !matches!(n.kind_str(), "declaration" | "field_declaration") {
+            return Vec::new();
+        }
         let words = |n: Node| -> Vec<String> {
             kids(n)
                 .into_iter()

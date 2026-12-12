@@ -30,7 +30,14 @@ from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from .spans import _cached_file_analysis, _resolve_in_project
+from .spans import (
+    _MISS,
+    _cached_file_analysis,
+    _file_cache_probe,
+    _file_cache_store,
+    _norm_relpath,
+    _resolve_in_project,
+)
 
 # (packages, symbols, paths): every absolutely-imported package (even with no
 # visible symbol), package -> short symbols used, package -> qualified use paths.
@@ -227,18 +234,47 @@ def _api_uses_for_files(files: list[str]) -> list[ApiUses]:
     """``_api_uses_for_file`` of each file, in the order given.
 
     The engine reads a file with the interpreter's lock released, so the files
-    of its languages are read several at once (``_API_READERS``, at most one a
-    core): on a first read that is most of what graphlore_package_apis and
-    graph.html's packages take. Python files are read here by ``ast``, which
-    holds the lock, one after another. Each result goes through the same
-    per-file cache either way."""
-    native = [f for f in files if not str(f).lower().endswith(".py")]
+    of its languages that are not cached yet are read several at once
+    (``_API_READERS``, at most one a core): on a first read that is most of what
+    graphlore_package_apis and graph.html's packages take. Everything else runs
+    on the calling thread: the cache lookups (a stat each, which in a pool
+    queued every thread on the lock again: 18 s against 2 s for webpack's 70,000
+    files) and the Python files, read by ``ast``, which holds the lock.
+    Each result goes through the same per-file cache either way."""
+    out: list[ApiUses | None] = [None] * len(files)
+    # (index, cache, key, mtime, path, relative path, features) of each miss
+    misses: list[tuple[int, dict, str, float, Path, str, tuple[str, ...]]] = []
+    for i, f in enumerate(files):
+        features = _rust_features(f)
+        cache = _API_CACHE_FEATURES.setdefault(features, {}) if features else _API_CACHE
+        probe = _file_cache_probe(cache, f)
+        if probe is None:
+            out[i] = _empty()
+            continue
+        key, mtime, full, hit = probe
+        if hit is not _MISS:
+            out[i] = hit
+            continue
+        misses.append((i, cache, key, mtime, full, _norm_relpath(f), features))
+
+    def read(miss: tuple[int, dict, str, float, Path, str, tuple[str, ...]]) -> ApiUses:
+        try:
+            src = miss[4].read_bytes()
+        except OSError:
+            return _empty()
+        return api_uses_for_source(src, miss[5], miss[6])
+
+    native = [m for m in misses if not m[5].lower().endswith(".py")]
     workers = min(len(native), os.cpu_count() or 1, _API_READERS)
-    if workers < 2:
-        return [_api_uses_for_file(f) for f in files]
-    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="graphlore-apis") as pool:
-        read = dict(zip(native, pool.map(_api_uses_for_file, native), strict=True))
-    return [read[f] if f in read else _api_uses_for_file(f) for f in files]
+    done: dict[int, ApiUses] = {}
+    if workers >= 2:
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="graphlore-apis") as pool:
+            done = dict(zip((m[0] for m in native), pool.map(read, native), strict=True))
+    for m in misses:
+        uses = done[m[0]] if m[0] in done else read(m)
+        _file_cache_store(m[1], m[2], m[3], uses, _API_CACHE_MAX)
+        out[m[0]] = uses
+    return [u if u is not None else _empty() for u in out]
 
 
 # What a language ships with, told by the package's name: a rule per language,

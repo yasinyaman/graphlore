@@ -16,7 +16,8 @@ Codex's "Hooks" page). Two small notes come from here:
 
 A hook runs on every tool call, so this module imports only ``config`` and the
 standard library (``import graphlore`` loads nothing else), reads graph.json
-once per build into an index kept under the user cache directory, and gives up
+once per build into an index kept under the user cache directory (not one past
+256 MiB, which it leaves alone), and gives up
 silently: any error, a missing graph, a git that does not answer within a
 second, ``GRAPHLORE_HOOKS=0``. It never blocks a tool call and always exits 0.
 """
@@ -63,6 +64,10 @@ _VALUE_OPTIONS = frozenset({
 # the files an apply_patch (Codex) touches
 _PATCH_FILE = re.compile(r"^\*\*\* (?:Update|Add|Delete) File: (.+)$", re.M)
 _MAX_NAMES = 200_000
+# A graph.json past this size is not read by a hook: json.loads of a 1.4 GB
+# graph takes about 8 GB and 15 s, on a tool call. An index already in the
+# cache is used whatever the size.
+_INDEX_MAX_BYTES = 256 * 1024 * 1024
 _SITES_PER_NAME = 3
 
 
@@ -163,6 +168,8 @@ def _index(project: Path) -> dict[str, Any] | None:
                 return cached
         except (OSError, ValueError):
             pass
+    if st.st_size > _INDEX_MAX_BYTES:
+        return None
     index = _build_index(gp)
     index["stamp"] = stamp
     if cache is not None:
@@ -265,6 +272,18 @@ def _once(project: Path, key: str) -> bool:
 def post_tool_use(payload: dict) -> dict[str, Any] | None:
     tool = payload.get("tool_name")
     tool_input = payload.get("tool_input") or {}
+    # what the call was decides first: the index is read only for one that can
+    # leave the graph behind
+    if tool == "Bash":
+        if not _GIT_CHANGERS.search(str(tool_input.get("command") or "")):
+            return None
+    elif tool in ("Edit", "Write", "MultiEdit", "apply_patch"):
+        paths = ([str(tool_input.get("file_path") or "")] if tool != "apply_patch"
+                 else _PATCH_FILE.findall(str(tool_input.get("command") or "")))
+        if not any(Path(p.strip()).suffix.lower() in _SOURCE_SUFFIXES for p in paths):
+            return None
+    else:
+        return None
     project = _project(payload)
     if not _graph_file(project).is_file():
         return None
@@ -274,8 +293,6 @@ def post_tool_use(payload: dict) -> dict[str, Any] | None:
     if not built and not repos:
         return None
     if tool == "Bash":
-        if not _GIT_CHANGERS.search(str(tool_input.get("command") or "")):
-            return None
         if not built:
             return _workspace_moved(project, payload, repos)
         head = _git(project, "rev-parse", "HEAD")
@@ -289,17 +306,11 @@ def post_tool_use(payload: dict) -> dict[str, Any] | None:
             "whether a full rebuild is needed)."))
     if not built:
         built = ",".join(f"{r}@{c[:10]}" for r, c in sorted(repos.items()))
-    if tool in ("Edit", "Write", "MultiEdit", "apply_patch"):
-        paths = ([str(tool_input.get("file_path") or "")] if tool != "apply_patch"
-                 else _PATCH_FILE.findall(str(tool_input.get("command") or "")))
-        if not any(Path(p.strip()).suffix.lower() in _SOURCE_SUFFIXES for p in paths):
-            return None
-        if not _once(project, f"edit:{built}"):
-            return None
-        return _context("PostToolUse", (
-            "graphlore: source files changed since the code graph was built; its answers "
-            "about them may be out of date until graphlore_build(update=True)."))
-    return None
+    if not _once(project, f"edit:{built}"):
+        return None
+    return _context("PostToolUse", (
+        "graphlore: source files changed since the code graph was built; its answers "
+        "about them may be out of date until graphlore_build(update=True)."))
 
 
 def _workspace_moved(project: Path, payload: dict, repos: dict[str, str]) -> dict | None:

@@ -4,7 +4,9 @@
 
 use std::path::PathBuf;
 
-use graphlore_engine::search::{bm25f, tokenize, Params, Postings, KERNEL_ABI};
+use std::collections::BTreeMap;
+
+use graphlore_engine::search::{bm25f, file_fields, tokenize, Params, Postings, KERNEL_ABI};
 use serde_json::Value;
 
 fn golden() -> Value {
@@ -77,5 +79,71 @@ fn the_kernel_meets_the_golden_contract() {
         let expected = from_hex(w[0].as_str().unwrap());
         assert_eq!(score.to_bits(), expected.to_bits(), "chunk {cid}: {score} != {expected}");
         assert_eq!(u64::from(matched), w[1].as_u64().unwrap(), "chunk {cid}");
+    }
+}
+
+/// A chunk's terms with their counts in name, path and body, and its lengths.
+type Counted = (BTreeMap<String, [u32; 3]>, [u32; 3]);
+
+#[test]
+fn a_files_terms_are_counted_as_python_counts_them() {
+    let g = golden();
+    let f = &g["file_fields"];
+    let chunks: Vec<(String, String)> = f["chunks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c[0].as_str().unwrap().into(), c[1].as_str().unwrap().into()))
+        .collect();
+    let u = |v: &Value| v.as_u64().unwrap() as u32;
+    let want: Vec<Counted> = f["expected"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            let fields = e[0]
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(t, v)| (t.clone(), [u(&v[0]), u(&v[1]), u(&v[2])]))
+                .collect();
+            (fields, [u(&e[1][0]), u(&e[1][1]), u(&e[1][2])])
+        })
+        .collect();
+    // Python's order of a chunk's terms is a set's: compared as maps
+    let got: Vec<Counted> = file_fields(f["rel"].as_str().unwrap(), &chunks)
+        .into_iter()
+        .map(|(terms, lens)| (terms.into_iter().collect(), lens))
+        .collect();
+    assert_eq!(got, want);
+}
+
+#[test]
+fn a_file_is_cut_into_chunks_as_python_cuts_it() {
+    use graphlore_engine::search::chunk_file;
+    let g = golden();
+    for case in g["chunk_file"].as_array().unwrap() {
+        let hex = case["src_hex"].as_str().unwrap();
+        let src: Vec<u8> = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        let u = |v: &Value| v.as_u64().unwrap() as u32;
+        let spans: Vec<(u32, u32, u32, String)> = case["spans"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| (u(&s[0]), u(&s[1]), u(&s[2]), s[3].as_str().unwrap().into()))
+            .collect();
+        let (got, used) = chunk_file(&src, &spans);
+        let got: Vec<Value> = got
+            .into_iter()
+            .map(|c| {
+                serde_json::json!([c.start, c.end, c.def_line, c.qualname, c.kind.as_str(), c.text])
+            })
+            .collect();
+        let why = case["case"].as_str().unwrap();
+        assert_eq!(Value::Array(got), case["chunks"], "{why}");
+        assert_eq!(Value::Bool(used), case["spans_used"], "{why}");
     }
 }

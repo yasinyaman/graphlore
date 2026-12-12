@@ -5027,17 +5027,17 @@ fn rust_array_receivers_find_the_matching_slice_impl() {
     let facts = graphlore_engine::file_facts(source.as_bytes(), "src/lib.rs");
     let arrays: Vec<_> = facts.locals.iter().filter(|l| l.name == "a").collect();
     assert_eq!(arrays.len(), 2, "{arrays:?}");
-    assert_eq!(arrays[0].elem, Some(vec!["Item".into()]));
-    assert_eq!(arrays[1].elem, Some(vec!["i32".into()]));
+    assert_eq!(arrays[0].rare().elem, Some(vec!["Item".into()]));
+    assert_eq!(arrays[1].rare().elem, Some(vec!["i32".into()]));
     assert!(arrays.iter().all(|l| l.path.is_empty()));
     let owners: Vec<_> =
-        facts.defs.iter().filter(|d| d.name == "total").map(|d| d.owner.clone()).collect();
+        facts.defs.iter().filter(|d| d.name == "total").map(|d| d.rare().owner.clone()).collect();
     assert_eq!(owners, [None, Some("[Item]".into()), Some("[i32]".into()), Some("[Other]".into())]);
     let implements: Vec<_> = facts
         .refs
         .iter()
-        .filter(|r| r.from_owner.is_some() && r.path.last().is_some_and(|p| p == "Total"))
-        .map(|r| r.from_owner.clone())
+        .filter(|r| r.rare().from_owner.is_some() && r.path.last().is_some_and(|p| p == "Total"))
+        .map(|r| r.rare().from_owner.clone())
         .collect();
     assert_eq!(implements, [Some("[Item]".into()), Some("[i32]".into()), Some("[Other]".into())]);
 
@@ -5096,7 +5096,7 @@ fn rust_tuple_expressions_type_their_numbered_fields() {
     let source = "pub struct A;\nimpl A { pub fn go(&self) -> i32 { 1 } }\npub struct B;\nimpl B { pub fn go(&self) -> i32 { 2 } }\npub fn pair() -> (A, B) { (A, B) }\npub fn literal() -> i32 { let t = (B, A); t.1.go() }\npub fn destructured() -> i32 { let (x, _y) = (B, A); x.go() }\npub fn first() -> i32 { let p = pair(); p.0.go() }\npub fn second() -> i32 { pair().1.go() }\n";
     let facts = graphlore_engine::file_facts(source.as_bytes(), "src/lib.rs");
     let tuple = facts.locals.iter().find(|l| l.name == "t").expect("tuple local");
-    assert_eq!(tuple.tuple, [vec![String::from("B")], vec![String::from("A")]]);
+    assert_eq!(tuple.rare().tuple, [vec![String::from("B")], vec![String::from("A")]]);
 
     let calls = call_ids(
         "rust-tuple-expression-fields",
@@ -5121,7 +5121,7 @@ fn rust_block_items_keep_their_lexical_scope() {
     let source = "pub fn helper() -> i32 { 1 }\npub fn outer() -> i32 {\n    let a = {\n        fn helper() -> i32 { 2 }\n        helper()\n    };\n    a + helper()\n}\npub struct Item;\nimpl Item { pub fn show(&self) -> i32 { 1 } }\npub fn run() -> i32 {\n    struct Item;\n    impl Item { fn show(&self) -> i32 { 2 } }\n    let x = Item;\n    x.show()\n}\n";
     let facts = graphlore_engine::file_facts(source.as_bytes(), "src/lib.rs");
     let local = facts.defs.iter().find(|d| d.qualname == "outer.helper").expect("local item");
-    assert_eq!(local.scope_lines, Some((3, 6)));
+    assert_eq!(local.rare().scope_lines, Some((3, 6)));
     let calls = call_ids(
         "rust-block-item-scopes",
         &[
@@ -5167,7 +5167,7 @@ fn rust_block_consts_and_statics_shadow_module_items() {
     ];
     let facts = graphlore_engine::file_facts(source.as_bytes(), "src/lib.rs");
     let local_limit = facts.defs.iter().find(|d| d.qualname == "local.LIMIT").expect("local const");
-    assert_eq!(local_limit.scope_lines, Some((3, 7)));
+    assert_eq!(local_limit.rare().scope_lines, Some((3, 7)));
 
     let dir = project("rust-block-const-static", &files);
     let (graph, _) = build_graph(&BuildOptions::new(&dir)).unwrap();
@@ -5249,7 +5249,7 @@ fn rust_closure_call_has_its_expression_bodys_type() {
     let facts = graphlore_engine::file_facts(source.as_bytes(), "src/lib.rs");
     let local = facts.locals.iter().find(|l| l.name == "make").expect("closure local");
     assert!(local.path.is_empty());
-    assert_eq!(local.call_result, Some(vec![String::from("Config")]));
+    assert_eq!(local.rare().call_result, Some(vec![String::from("Config")]));
 
     let calls = call_ids(
         "rust-closure-result",
@@ -5292,7 +5292,7 @@ fn rust_associated_const_is_not_a_bare_module_name() {
     let source = "pub const LIMIT: usize = 1;\n\npub struct S;\n\nimpl S {\n    pub const LIMIT: usize = 2;\n\n    pub fn own() -> usize { Self::LIMIT }\n\n    pub fn bare() -> usize { LIMIT }\n}\n";
     let facts = graphlore_engine::file_facts(source.as_bytes(), "src/lib.rs");
     let associated = facts.defs.iter().find(|d| d.qualname == "S.LIMIT").expect("associated const");
-    assert_eq!(associated.owner.as_deref(), Some("S"));
+    assert_eq!(associated.rare().owner.as_deref(), Some("S"));
 
     let dir = project(
         "rust-associated-const-scope",
@@ -11055,4 +11055,66 @@ fn python_protocol_dispatches_to_the_classes_of_its_shape() {
             ("VectorIndex.search", "dispatches_to", "NoDim.search"),
         ],
     );
+}
+
+/// Two locals that name each other (`let a = b; let b = a;`) name no
+/// collection: the walk that follows an alias to its element stops the second
+/// time round instead of recursing until the stack runs out, which killed the
+/// whole build (webpack's sources did), and an alias that ends somewhere is
+/// still followed.
+#[test]
+fn alias_cycle_ends() {
+    let got = edges("alias-cycle-ts", &[(
+        "a.ts",
+        "class Item {\n  run(): void {}\n}\n\nexport function f(xs: Item[]): void {\n  const ys = xs;\n  for (const x of ys) {\n    x.run();\n  }\n  let a = b;\n  let b = a;\n  for (const y of a) {\n    y.go();\n  }\n}\n",
+    )]);
+    has(&got, &[("f()", "calls", ".run()")]);
+    let got = edges("alias-cycle-py", &[(
+        "a.py",
+        "class Item:\n    def run(self):\n        pass\n\n\ndef f(xs: list[Item]):\n    ys = xs\n    for x in ys:\n        x.run()\n    a = b\n    b = a\n    for y in a:\n        y.go()\n",
+    )]);
+    has(&got, &[("f()", "calls", ".run()")]);
+    // every language whose reader writes the alias: the build ends
+    for (name, file, src) in [
+        ("js", "a.js", "function f() {\n  var a = b, b = a;\n  a[0].run();\n}\n"),
+        ("go", "a.go", "package p\n\nfunc f() {\n\ta := b\n\tb := a\n\tfor _, x := range a {\n\t\tx.Run()\n\t}\n}\n"),
+        ("rs", "a.rs", "fn f() {\n    let a = b;\n    let b = a;\n    for x in a {\n        x.run();\n    }\n}\n"),
+        ("rb", "a.rb", "def f\n  a = b\n  b = a\n  a.each { |x| x.run }\nend\n"),
+        ("swift", "a.swift", "func f() {\n    let a = b\n    let b = a\n    for x in a {\n        x.run()\n    }\n}\n"),
+        ("java", "A.java", "class A {\n  void f() {\n    var a = b;\n    var b = a;\n    for (var x : a) {\n      x.run();\n    }\n  }\n}\n"),
+        ("kt", "a.kt", "fun f() {\n    val a = b\n    val b = a\n    for (x in a) {\n        x.run()\n    }\n}\n"),
+        ("php", "a.php", "<?php\nfunction f() {\n  $a = $b;\n  $b = $a;\n  foreach ($a as $x) {\n    $x->run();\n  }\n}\n"),
+        ("cs", "a.cs", "class C {\n  void F() {\n    var a = b;\n    var b = a;\n    foreach (var x in a) {\n      x.Run();\n    }\n  }\n}\n"),
+        ("scala", "a.scala", "object O {\n  def f(): Unit = {\n    val a = b\n    val b = a\n    for (x <- a) x.run()\n  }\n}\n"),
+    ] {
+        edges(&format!("alias-cycle-{name}"), &[(file, src)]);
+    }
+}
+
+/// A call whose argument is a long chain of one operator (`G(x + x + … + x)`)
+/// is read once per operand: asked again for each question it answers, a
+/// chain of n operands was read 3^n times, and one of roslyn's C# test
+/// sources never finished. Forty operands build in a blink and still give
+/// the call.
+#[test]
+fn long_operator_chain_argument_is_read_once() {
+    let sum = vec!["x"; 40].join(" + ");
+    let started = std::time::Instant::now();
+    let got = edges(
+        "long-chain-cs",
+        &[(
+            "a.cs",
+            &format!(
+                "class C {{\n  void G(int v) {{}}\n  void F(int x) {{\n    G({sum});\n  }}\n}}\n"
+            ),
+        )],
+    );
+    has(&got, &[(".F()", "calls", ".G()")]);
+    let concat = vec!["\"a\""; 40].join(" + ");
+    let got = edges("long-chain-ts", &[(
+        "a.ts",
+        &format!("function g(s: string): void {{}}\n\nexport function f(): void {{\n  g({concat});\n}}\n"),
+    )]);
+    has(&got, &[("f()", "calls", "g()")]);
+    assert!(started.elapsed().as_secs() < 30, "took {:?}", started.elapsed());
 }

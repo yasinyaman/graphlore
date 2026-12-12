@@ -14,7 +14,9 @@ use std::time::{Duration, Instant};
 use rayon::prelude::*;
 use serde_json::{json, Map, Value};
 
+pub mod algo;
 pub mod api;
+pub mod bodies;
 pub mod cache;
 pub mod community;
 pub mod coupling;
@@ -24,6 +26,8 @@ pub mod generic;
 pub mod graph;
 pub mod http;
 pub mod lang;
+pub(crate) mod measure;
+pub mod mentions;
 pub mod parse;
 pub mod refs;
 pub mod report;
@@ -31,12 +35,15 @@ pub mod resolve;
 pub mod resources;
 pub mod search;
 mod search_digits;
+pub mod search_index;
 pub mod state;
 pub mod versions;
 pub mod walk;
 
 #[cfg(feature = "python")]
 mod py;
+#[cfg(feature = "python")]
+mod pyjson;
 
 pub use facts::{Def, DefKind, FileFacts};
 pub use lang::Lang;
@@ -142,6 +149,10 @@ fn features_of(c: &walk::Candidate, crates: &[(String, Vec<String>)]) -> Vec<Str
         .unwrap_or_default()
 }
 
+/// The stack of a thread that reads files (`build`): 64 MiB, for an
+/// expression nested tens of thousands deep (generated code).
+const READ_STACK_BYTES: usize = 64 << 20;
+
 fn read_all(
     files: &[walk::Candidate],
     timeout: Option<Duration>,
@@ -166,7 +177,7 @@ fn read_all(
                 return Read::Facts(e.facts, stamp, true, e.shadowed, Some(e.facts_hash));
             }
             let names = features_of(c, crates);
-            let facts = match c.kind {
+            let mut facts = match c.kind {
                 walk::FileKind::Code(lang) => {
                     let lang = lang::detect(&c.rel, Some(&src)).unwrap_or(lang);
                     let read = || parse::file_facts(&c.rel, &src, Some(lang), None, timeout);
@@ -181,6 +192,7 @@ fn read_all(
                     parse::file_facts(&c.rel, &src, None, Some(kind), timeout)
                 }
             };
+            facts.shrink();
             Read::Facts(facts, stamp, false, names, None)
         })
         .collect()
@@ -223,41 +235,38 @@ fn reread_shadowed(
     }
     // what to read again: a file whose names differ from those its facts
     // were read with (a cached file read with names it no longer sees is
-    // read again with none)
-    let mut again_with: Vec<(usize, Vec<String>)> = Vec::new();
-    for (i, r) in reads.iter().enumerate() {
-        let Read::Facts(_, _, _, shadowed, _) = r else { continue };
-        // (and, of a Rust file, the features its crate turns on)
-        let mut names: Vec<String> = plan.remove(&i).into_iter().flatten().collect();
-        names.extend(features_of(&files[i], crates));
-        names.sort();
-        names.dedup();
-        if names != *shadowed {
-            again_with.push((i, names));
-        }
-    }
-    let count = again_with.len();
-    let again: Vec<(usize, Option<FileFacts>, Vec<String>)> = again_with
-        .into_par_iter()
-        .map(|(i, names)| {
-            let c = &files[i];
-            let walk::FileKind::Code(lang) = c.kind else { return (i, None, names) };
-            let Ok(src) = std::fs::read(&c.abs) else { return (i, None, names) };
-            let lang = lang::detect(&c.rel, Some(&src)).unwrap_or(lang);
-            let set: HashSet<String> = names.iter().cloned().collect();
-            let facts = parse::with_shadowed(std::sync::Arc::new(set), || {
-                parse::file_facts(&c.rel, &src, Some(lang), None, timeout)
-            });
-            (i, Some(facts), names)
+    // read again with none), with the names; fixed before any is read
+    let again_with: Vec<Option<Vec<String>>> = reads
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            let Read::Facts(_, _, _, shadowed, _) = r else { return None };
+            // (and, of a Rust file, the features its crate turns on)
+            let mut names: Vec<String> = plan.remove(&i).into_iter().flatten().collect();
+            names.extend(features_of(&files[i], crates));
+            names.sort();
+            names.dedup();
+            (names != *shadowed).then_some(names)
         })
         .collect();
-    for (i, facts, names) in again {
-        if let (Some(facts), Read::Facts(old, _, _, shadowed, hash)) = (facts, &mut reads[i]) {
-            *old = facts;
-            *shadowed = names;
-            *hash = None;
-        }
-    }
+    let count = again_with.iter().flatten().count();
+    // each read again on a reader's thread and put in its place there: the
+    // facts it replaces are let go as the new ones come, not all at the end
+    reads.par_iter_mut().zip(again_with).enumerate().for_each(|(i, (r, names))| {
+        let Some(names) = names else { return };
+        let Read::Facts(old, _, _, shadowed, hash) = r else { return };
+        let c = &files[i];
+        let walk::FileKind::Code(lang) = c.kind else { return };
+        let Ok(src) = std::fs::read(&c.abs) else { return };
+        let lang = lang::detect(&c.rel, Some(&src)).unwrap_or(lang);
+        let set: HashSet<String> = names.iter().cloned().collect();
+        *old = parse::with_shadowed(std::sync::Arc::new(set), || {
+            parse::file_facts(&c.rel, &src, Some(lang), None, timeout)
+        });
+        old.shrink();
+        *shadowed = names;
+        *hash = None;
+    });
     count
 }
 
@@ -346,11 +355,16 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
     );
     let mut phase = Instant::now();
     let mut memory: BTreeMap<&'static str, [u64; 2]> = BTreeMap::new();
+    let mut address: BTreeMap<&'static str, [u64; 2]> = BTreeMap::new();
     let mut lap = |name: &'static str, phases: &mut Vec<(&'static str, u128)>| {
         phases.push((name, phase.elapsed().as_millis()));
         if let Some(m) = memory_mb() {
             memory.insert(name, m);
         }
+        if let Some(m) = measure::address_mb() {
+            address.insert(name, m);
+        }
+        measure::rss(name);
         phase = Instant::now();
     };
     let mut phases: Vec<(&'static str, u128)> = Vec::new();
@@ -370,14 +384,17 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
     };
     lap("cache_load", &mut phases);
     let crates = rust_features(&found.manifests);
-    let reads = match opts.threads {
-        Some(n) => rayon::ThreadPoolBuilder::new()
-            .num_threads(n.max(1))
-            .build()
-            .map_err(|e| e.to_string())?
-            .install(|| read_all(&found.files, opts.parse_timeout, cached.as_ref(), &crates)),
-        None => read_all(&found.files, opts.parse_timeout, cached.as_ref(), &crates),
-    };
+    // Files are read on threads of their own, with a larger stack: a few of
+    // the readers walk a tree by recursion, and rayon's default thread stack
+    // (2 MiB) overflowed at an expression nested about 3,000 deep, which ended
+    // the whole build. Only what is used of the stack is ever memory.
+    let readers = rayon::ThreadPoolBuilder::new()
+        .num_threads(opts.threads.map_or(0, |n| n.max(1)))
+        .stack_size(READ_STACK_BYTES)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let reads =
+        readers.install(|| read_all(&found.files, opts.parse_timeout, cached.as_ref(), &crates));
 
     let mut reads = reads;
     lap("parse", &mut phases);
@@ -391,7 +408,16 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
             .collect();
         eprintln!("parse steps (summed over threads): {}", steps.join(", "));
     }
-    let reread = reread_shadowed(&mut reads, &found.files, opts.parse_timeout, &crates);
+    // (`GRAPHLORE_STOP_AFTER=parse`: the facts as the first reading left them)
+    let reread = if measure::stops_at(measure::Stop::Parse) {
+        0
+    } else {
+        readers.install(|| reread_shadowed(&mut reads, &found.files, opts.parse_timeout, &crates))
+    };
+    drop(readers);
+    // (what the readers' threads freed is in their arenas, of no use to the
+    // threads that come after: handed back)
+    measure::trim();
     lap("reread", &mut phases);
     let mut report = BuildReport {
         engine: "graphlore",
@@ -467,15 +493,35 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
         report.incremental.removed = c.removed(&found);
     }
     drop(cached);
+    measure::trim();
     (report.unreadable, report.unreadable_count) = report::sample(unreadable);
     (report.timed_out, report.timed_out_count) = report::sample(timed_out);
     not_recovered.sort_by(|a, b| {
         (&a.language, &a.path, a.line, &a.name).cmp(&(&b.language, &b.path, b.line, &b.name))
     });
     report.not_recovered = not_recovered;
+    measure::facts(&facts, "after reread");
+    report.reread = reread;
+    if let Some(step) = measure::stop_after().filter(|s| *s <= measure::Stop::Reread) {
+        if step == measure::Stop::Reread {
+            let content = facts_hashes(&facts, &known_hashes);
+            let path = cache_path.as_deref().filter(|_| opts.out.is_some());
+            report.incremental.cache_written =
+                path.is_some_and(|p| store_facts(p, cache_key, facts, stamps, shadows, content));
+        }
+        return Ok(stopped(report, step, phases, memory, address, started));
+    }
 
     let mut assembled = graph::assemble::assemble(&facts);
     lap("assemble", &mut phases);
+    measure::assembled(&assembled);
+    if measure::stops_at(measure::Stop::Assemble) {
+        let content = facts_hashes(&facts, &known_hashes);
+        let path = cache_path.as_deref().filter(|_| opts.out.is_some());
+        report.incremental.cache_written =
+            path.is_some_and(|p| store_facts(p, cache_key, facts, stamps, shadows, content));
+        return Ok(stopped(report, measure::Stop::Assemble, phases, memory, address, started));
+    }
     // the language version each file's project states, per language
     let declared = versions::read(&root, &found.manifests);
     let mut language_versions: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
@@ -521,11 +567,7 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
     lap("resolve_cache_load", &mut phases);
     // what other files read of each: its facts (`cache::facts_hash`; the
     // cache's, for a file it gave unchanged)
-    let content: Vec<u64> = facts
-        .par_iter()
-        .zip(&known_hashes)
-        .map(|(f, known)| known.unwrap_or_else(|| cache::facts_hash(f)))
-        .collect();
+    let content = facts_hashes(&facts, &known_hashes);
     lap("facts_hash", &mut phases);
     let resolve::Resolution {
         nodes: ext_nodes,
@@ -533,8 +575,11 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
         stats: resolution,
         unresolved,
         phases: resolve_phases,
-        stored: resolved_store,
+        cache_written: resolve_cache_written,
         reused: resolve_reused,
+        workers: resolve_workers,
+        workers_wanted: resolve_workers_wanted,
+        stopped: resolve_stopped,
     } = resolve::resolve(
         &root,
         &facts,
@@ -546,25 +591,32 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
             content: &content,
             previous: previous_resolution.as_ref(),
             key: resolve_key,
+            store: resolved_path.as_deref(),
         },
     );
     lap("resolve", &mut phases);
     phases.extend(resolve_phases);
+    if resolve_stopped {
+        let path = cache_path.as_deref().filter(|_| opts.out.is_some());
+        report.incremental.cache_written =
+            path.is_some_and(|p| store_facts(p, cache_key, facts, stamps, shadows, content));
+        return Ok(stopped(report, measure::Stop::Indexes, phases, memory, address, started));
+    }
     drop(previous_resolution);
     report.incremental.resolve_reused = resolve_reused;
-    if let (Some(path), Some(store)) = (&resolved_path, &resolved_store) {
-        // (a cache that cannot be written costs the next update its speed)
-        report.incremental.resolve_cache_written = resolve::reuse::store(path, store).is_ok();
-    }
+    report.resolve_workers = resolve_workers;
+    report.resolve_workers_wanted = resolve_workers_wanted;
+    // (the resolver writes its cache itself, from its results as they are)
+    report.incremental.resolve_cache_written = resolve_cache_written == Some(true);
     // (every file's resolution reused: the cache on disk is this build's)
-    report.incremental.resolve_cache_kept = resolve_key.is_some() && resolved_store.is_none();
-    drop(resolved_store);
+    report.incremental.resolve_cache_kept =
+        resolve_key.is_some() && resolve_cache_written.is_none();
     if let Some(path) = &opts.unresolved {
         let text = serde_json::to_string(&unresolved).map_err(|e| e.to_string())?;
         std::fs::write(path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     }
     lap("resolve_cache_store", &mut phases);
-    assembled.nodes.extend(ext_nodes);
+    assembled.nodes.extend(ext_nodes.into_iter().map(graph::nodes::AnyNode::Json));
     let documented = docs::link::edges(&facts, &assembled);
     report.doc_links = documented.len();
     // what reads the facts is done: the cache keeps them, and they are let go
@@ -578,20 +630,8 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
         && report.incremental.removed == 0
         && reread == 0;
     if let (Some(path), true, false) = (&cache_path, opts.out.is_some(), same_cache) {
-        let entries: Vec<cache::Entry> = facts
-            .into_iter()
-            .zip(stamps)
-            .zip(shadows)
-            .zip(content)
-            .map(|(((facts, stamp), shadowed), facts_hash)| cache::Entry {
-                stamp,
-                facts,
-                shadowed,
-                facts_hash,
-            })
-            .collect();
-        // a cache that cannot be written costs the next update its speed, nothing else
-        report.incremental.cache_written = cache::store(path, cache_key, entries).is_ok();
+        report.incremental.cache_written =
+            store_facts(path, cache_key, facts, stamps, shadows, content);
         lap("cache", &mut phases);
     } else {
         report.incremental.cache_kept = same_cache;
@@ -599,6 +639,8 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
         drop(stamps);
         drop(content);
     }
+    // (the facts, the largest part of the build's memory, are let go)
+    measure::trim();
     // the resolver's edges stay typed to the end (`graph::links`)
     let mut links = graph::links::Links {
         head: std::mem::take(&mut assembled.links),
@@ -627,9 +669,12 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
     report.nodes = assembled.nodes.len();
     report.edges = links.len();
     for n in &assembled.nodes {
-        if matches!(n["kind"].as_str(), Some("variable" | "property" | "constant")) {
+        use graph::nodes::{AnyNode, NodeView};
+        if matches!(n.kind(), Some("variable" | "property" | "constant")) {
             report.state.state_nodes += 1;
         }
+        // (routes and resources are the resolver's nodes, objects)
+        let AnyNode::Json(n) = n else { continue };
         if n["type"] == "route" {
             report.http.routes += 1;
             let fw = n["framework"].as_str().unwrap_or("?").to_string();
@@ -677,6 +722,14 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
             "engine": "graphlore",
             "engine_version": VERSION,
             "schema_version": SCHEMA_VERSION,
+            // a definition node says whether it is a span (`span: false`
+            // when not) and a file hub lists its spans that are no node
+            // (`unlisted_spans`): a reader has the spans without a parse
+            "span_marks": true,
+            // a source file's hub lists its functions' bodies' fingerprints
+            // (`bodies`, Python's own read by `ast`): what an identical body
+            // is found by without reading the file
+            "body_digests": true,
             "languages": languages,
             "language_versions": language_versions,
             "documents": report.documents,
@@ -684,8 +737,9 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
             "communities": communities.header,
         }),
     );
-    top.insert("nodes".into(), Value::Array(assembled.nodes));
-    // (a place for the links, which `GraphOut` writes from `links`)
+    // (places for the nodes and the links, which `GraphOut` writes from
+    // `assembled.nodes` and `links`)
+    top.insert("nodes".into(), Value::Null);
     top.insert("links".into(), Value::Null);
     top.insert("hyperedges".into(), json!([]));
     if let Some(commit) = opts.commit.as_ref().filter(|c| !c.is_empty()) {
@@ -704,9 +758,12 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
         }
     }
     if let Some(out) = &opts.out {
-        graph::write::write_atomic(out, &graph::links::GraphOut { top: &top, links: &links })?;
+        let nodes = &assembled.nodes;
+        graph::write::write_atomic(
+            out,
+            &graph::links::GraphOut { top: &top, nodes, links: &links },
+        )?;
         // (the communities just written, for the next build's `Previous`)
-        let nodes = top.get("nodes").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
         let header = top.get("graph").and_then(|g| g.get("communities")).unwrap_or(&Value::Null);
         community::Previous::store(out, nodes, header);
         lap("write", &mut phases);
@@ -716,8 +773,12 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
     }
     report.phases_ms = phases.into_iter().collect();
     report.memory_mb = memory;
+    report.address_mb = address;
     report.elapsed_ms = started.elapsed().as_millis();
     let graph = if want_graph {
+        let nodes = serde_json::to_value(&assembled.nodes).map_err(|e| e.to_string())?;
+        drop(assembled);
+        top.insert("nodes".into(), nodes);
         top.insert("links".into(), Value::Array(links.into_values()));
         Value::Object(top)
     } else {
@@ -726,9 +787,60 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
     Ok((graph, report))
 }
 
+/// Each file's facts hash (`cache::facts_hash`), the cache's where it had one.
+fn facts_hashes(facts: &[FileFacts], known: &[Option<u64>]) -> Vec<u64> {
+    facts
+        .par_iter()
+        .zip(known)
+        .map(|(f, known)| known.unwrap_or_else(|| cache::facts_hash(f)))
+        .collect()
+}
+
+/// The facts cache, written from the facts themselves; whether it was (a
+/// cache that cannot be written costs the next update its speed, nothing else).
+fn store_facts(
+    path: &std::path::Path,
+    key: cache::Key,
+    facts: Vec<FileFacts>,
+    stamps: Vec<cache::Stamp>,
+    shadows: Vec<Vec<String>>,
+    content: Vec<u64>,
+) -> bool {
+    let entries: Vec<cache::Entry> = facts
+        .into_iter()
+        .zip(stamps)
+        .zip(shadows)
+        .zip(content)
+        .map(|(((facts, stamp), shadowed), facts_hash)| cache::Entry {
+            stamp,
+            facts,
+            shadowed,
+            facts_hash,
+        })
+        .collect();
+    cache::store(path, key, entries).is_ok()
+}
+
+/// The report of a build `GRAPHLORE_STOP_AFTER` ended (a measurement).
+fn stopped(
+    mut report: BuildReport,
+    step: measure::Stop,
+    phases: Vec<(&'static str, u128)>,
+    memory: BTreeMap<&'static str, [u64; 2]>,
+    address: BTreeMap<&'static str, [u64; 2]>,
+    started: Instant,
+) -> (Value, BuildReport) {
+    report.stopped_after = Some(step.name());
+    report.phases_ms = phases.into_iter().collect();
+    report.memory_mb = memory;
+    report.address_mb = address;
+    report.elapsed_ms = started.elapsed().as_millis();
+    (Value::Null, report)
+}
+
 /// The process's resident memory and its peak so far, in MB: `VmRSS` and
 /// `VmHWM` of /proc/self/status (Linux; None elsewhere).
-fn memory_mb() -> Option<[u64; 2]> {
+pub(crate) fn memory_mb() -> Option<[u64; 2]> {
     let status = std::fs::read_to_string("/proc/self/status").ok()?;
     let field = |name: &str| {
         status.lines().find_map(|l| {
@@ -738,6 +850,66 @@ fn memory_mb() -> Option<[u64; 2]> {
         })
     };
     Some([field("VmRSS:")?, field("VmHWM:")?])
+}
+
+/// The memory the process can still take, in MB: the system's
+/// `MemAvailable`, or less when its control group's limit leaves less
+/// (cgroup v2 `memory.max` less `memory.current`, v1 `limit_in_bytes` less
+/// `usage_in_bytes`, the files' pages in either taken back out: the group's
+/// usage counts the page cache, which the kernel reclaims before it kills).
+/// Linux only; None elsewhere.
+pub(crate) fn available_mb() -> Option<u64> {
+    let meminfo = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let system: u64 = meminfo.lines().find_map(|l| {
+        l.strip_prefix("MemAvailable:")?.trim().trim_end_matches("kB").trim().parse().ok()
+    })?;
+    let read = |p: &std::path::Path| -> Option<u64> {
+        std::fs::read_to_string(p).ok()?.trim().parse().ok()
+    };
+    // (the group this process is in, then the root of the mount)
+    let own = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
+    let mut room: Option<u64> = None;
+    for line in own.lines() {
+        let mut parts = line.splitn(3, ':');
+        let (Some(_), Some(controllers), Some(path)) = (parts.next(), parts.next(), parts.next())
+        else {
+            continue;
+        };
+        let path = path.trim_start_matches('/');
+        let (dir, limit, usage) = if controllers.is_empty() {
+            ("/sys/fs/cgroup", "memory.max", "memory.current")
+        } else if controllers.split(',').any(|c| c == "memory") {
+            ("/sys/fs/cgroup/memory", "memory.limit_in_bytes", "memory.usage_in_bytes")
+        } else {
+            continue;
+        };
+        for base in [std::path::Path::new(dir).join(path), std::path::PathBuf::from(dir)] {
+            // ("max", or v1's near 2^63: no limit)
+            if let (Some(l), Some(u)) = (read(&base.join(limit)), read(&base.join(usage))) {
+                if l < 1 << 60 {
+                    let free = l.saturating_sub(u.saturating_sub(page_cache(&base))) / (1 << 20);
+                    room = Some(room.map_or(free, |r| r.min(free)));
+                }
+                break;
+            }
+        }
+    }
+    Some(room.map_or(system / 1024, |r| r.min(system / 1024)))
+}
+
+/// The bytes of file pages a control group's usage counts (`memory.stat`:
+/// `active_file` and `inactive_file`, v1's hierarchical `total_` ones when
+/// it has them).
+fn page_cache(group: &std::path::Path) -> u64 {
+    let stat = std::fs::read_to_string(group.join("memory.stat")).unwrap_or_default();
+    let field = |name: &str| {
+        stat.lines().find_map(|l| {
+            let (key, value) = l.split_once(' ')?;
+            (key == name).then(|| value.trim().parse::<u64>().ok()).flatten()
+        })
+    };
+    let pages = |name: &str| field(&format!("total_{name}")).or_else(|| field(name)).unwrap_or(0);
+    pages("active_file") + pages("inactive_file")
 }
 
 /// The output directory a build writes into by default, beside the sources.
@@ -784,7 +956,11 @@ fn write_labels(
 
 /// Build and write the graph; the report says what was read and left out.
 pub fn build(opts: &BuildOptions) -> Result<BuildReport, String> {
-    build_inner(opts, false).map(|(_, r)| r)
+    let built = build_inner(opts, false).map(|(_, r)| r);
+    // (the build's memory, all let go, handed back: the process that asked
+    // for the build goes on without it)
+    measure::trim();
+    built
 }
 
 /// Detect the communities of the graph.json at `path` again and rewrite it, as
@@ -862,7 +1038,58 @@ pub fn definition_spans(src: &[u8], rel: &str) -> Vec<(u32, u32, u32, String)> {
         .collect()
 }
 
+/// `review._treesitter_bodies`'s answer for one file, the hub's `bodies`:
+/// `(def line, sha1 of the body's skeleton in hex, body lines)`, by line.
+pub fn body_fingerprints(src: &[u8], rel: &str) -> Vec<(u32, String, u32)> {
+    parse::bodies_for_source(rel, src, Some(DEFAULT_PARSE_TIMEOUT))
+        .into_iter()
+        .map(|(line, digest, lines)| (line, bodies::hex(&digest), lines))
+        .collect()
+}
+
 /// `(language, extensions)` for every language a module reads.
 pub fn languages() -> Vec<(&'static str, Vec<&'static str>)> {
     lang::SPECS.iter().map(|s| (s.name, s.extensions.to_vec())).collect()
+}
+
+#[cfg(test)]
+mod memory_tests {
+    /// Cutting the facts' vectors back to their contents changes nothing
+    /// they say: the cache's bytes are the same, and no room is left over.
+    #[test]
+    fn shrunk_facts_say_what_they_said() {
+        let src = b"class A {\n  void f(int a, String b) { g(a); h(b, a); int x = 1; int y = x; }\n  void g(int a) {}\n  void h(String s, int n) { f(n, s); }\n}\n";
+        let mut facts =
+            super::parse::file_facts("A.java", src, Some(super::Lang::Java), None, None);
+        assert!(!facts.refs.is_empty() && !facts.locals.is_empty());
+        let before = super::cache::facts_hash(&facts);
+        let bytes = bincode::serialize(&facts).unwrap();
+        facts.shrink();
+        assert_eq!(super::cache::facts_hash(&facts), before);
+        assert_eq!(bincode::serialize(&facts).unwrap(), bytes);
+        assert_eq!(facts.refs.capacity(), facts.refs.len());
+        assert_eq!(facts.locals.capacity(), facts.locals.len());
+        assert_eq!(facts.defs.capacity(), facts.defs.len());
+    }
+
+    /// A control group's file pages, v1's hierarchical counters first.
+    #[test]
+    fn the_page_cache_is_read_from_the_groups_stat() {
+        let dir = std::env::temp_dir().join(format!("graphlore-cgroup-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let stat = dir.join("memory.stat");
+        // cgroup v2
+        std::fs::write(&stat, "anon 900\nfile 300\nactive_file 100\ninactive_file 200\n").unwrap();
+        assert_eq!(super::page_cache(&dir), 300);
+        // cgroup v1: the group's own, then the hierarchy's
+        std::fs::write(
+            &stat,
+            "cache 50\nactive_file 10\ninactive_file 20\ntotal_active_file 1000\ntotal_inactive_file 2000\n",
+        )
+        .unwrap();
+        assert_eq!(super::page_cache(&dir), 3000);
+        std::fs::remove_file(&stat).unwrap();
+        assert_eq!(super::page_cache(&dir), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

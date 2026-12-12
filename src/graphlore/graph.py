@@ -5,15 +5,20 @@ location from :mod:`graphlore.config`.
 """
 from __future__ import annotations
 
+import contextlib
+import copy
 import difflib
+import functools
+import gc
 import json
 import re
+import threading
 from collections import deque
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
-from . import config
+from . import config, engine
 
 
 def _out_dir() -> Path:
@@ -33,6 +38,10 @@ _GRAPH_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 # like the other id-keyed caches.
 _GRAPH_META: dict[int, tuple[list, dict[str, Any]]] = {}
 _GRAPH_META_MAX = 8
+# How many source files the graph loaded last names: the per-file caches
+# (spans.py's `_cached_file_analysis`) hold twice that, so that a tool reading
+# every file of a large repository finds them still cached for the next tool.
+_LOADED_FILES = 0
 
 
 def _load_graph() -> dict[str, Any] | str:
@@ -49,14 +58,20 @@ def _load_graph() -> dict[str, Any] | str:
         cached = _GRAPH_CACHE.get(key)
         if cached is not None and cached[0] == mtime:
             return cached[1]
-        data = json.loads(gp.read_text(encoding="utf-8"))
+        # the native engine reads it a piece at a time (engine.load_json);
+        # without it, or on a file it cannot read, the whole text is parsed
+        data = engine.load_json(gp)
+        if data is None:
+            data = json.loads(gp.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             # Callers guard errors with isinstance(graph, str), so any valid-JSON
             # non-object (a top-level array/string/number) must become an error
             # string here — not leak through and AttributeError inside every tool.
             return f"ERROR: graph.json must be a JSON object, not {type(data).__name__}"
         _GRAPH_CACHE[key] = (mtime, data)
+        _thaw()
         _remember_meta(data)
+        _count_files(data)
         return data
     except json.JSONDecodeError as e:
         return f"ERROR: failed to parse graph.json: {e}"
@@ -64,6 +79,64 @@ def _load_graph() -> dict[str, Any] | str:
         # stat/read can fail mid-rebuild (file swapped between exists() and stat)
         # or on undecodable bytes; both are "graph unavailable", not a crash.
         return f"ERROR: failed to read graph.json: {e}"
+
+
+# The collector during a tool call (`_collector_paused`). A first call on a large
+# graph builds millions of small tuples and lists; each time the collector runs
+# meanwhile it walks every container still alive, the graph's millions of dicts
+# among them. Paused for the call, then one collection and `gc.freeze()` at its
+# end: what the call built and kept (the caches) moves to the permanent
+# generation, which the collector never walks again, and no deferred collection
+# lands on the next call. A frozen object that later becomes cyclic garbage is
+# never collected, so a new graph (`_load_graph`) or project thaws them all.
+_GC_LOCK = threading.Lock()
+_GC_DEPTH = 0
+_GC_WAS_ENABLED = False
+
+
+@contextlib.contextmanager
+def _collector_paused() -> Iterator[None]:
+    """Pause the cyclic collector for the block; collect and freeze at its end.
+
+    Nested and concurrent blocks (threads of the HTTP transport) share one pause:
+    the last to leave collects, freezes and turns the collector back on, and only
+    if it was on when the first entered. ``GRAPHLORE_GC_PAUSE=0`` leaves the
+    collector alone."""
+    global _GC_DEPTH, _GC_WAS_ENABLED
+    if config.env("GC_PAUSE") == "0":
+        yield
+        return
+    with _GC_LOCK:
+        if _GC_DEPTH == 0:
+            _GC_WAS_ENABLED = gc.isenabled()
+            gc.disable()
+        _GC_DEPTH += 1
+    try:
+        yield
+    finally:
+        with _GC_LOCK:
+            _GC_DEPTH -= 1
+            if _GC_DEPTH == 0:
+                try:
+                    if _GC_WAS_ENABLED:
+                        gc.collect()
+                        gc.freeze()
+                finally:
+                    if _GC_WAS_ENABLED:
+                        gc.enable()
+
+
+def _thaw() -> None:
+    """Hand what earlier calls froze back to the collector (a new graph or project):
+    the next call's collection is a full one, then it freezes again."""
+    gc.unfreeze()
+
+
+def _count_files(data: dict[str, Any]) -> None:
+    global _LOADED_FILES
+    nodes = data.get("nodes") or data.get("vertices")
+    if isinstance(nodes, list):
+        _LOADED_FILES = len({f for n in nodes if isinstance(n, dict) and (f := _node_file(n))})
 
 
 def _remember_meta(data: dict[str, Any]) -> None:
@@ -152,6 +225,45 @@ def _node_file(n: dict) -> str:
     return "" if v is None else str(v)
 
 
+def _node_rows(nodes: list[dict]) -> Iterator[tuple[str, str, str, Any]]:
+    """``(_node_id(n), _node_label(n), _node_file(n), _node_line(n))`` of each
+    node, in order: the accessors inlined for the keys every graph graphlore
+    builds uses (`id`, `label`, `source_file`, `source_location`), the other
+    spellings asked as they would be, and each `source_location` read once.
+    A pass over a million nodes is most of what building the search overlay
+    took."""
+    lines: dict[Any, Any] = {}
+    for n in nodes:
+        get = n.get
+        i = get("id")
+        if i is None or i == "":
+            i = _first_present(n, ("name", "label"))
+        lab = get("label")
+        if lab is None or lab == "":
+            lab = _first_present(n, ("name", "id"))
+        f = get("file")
+        if f is None or f == "":
+            f = get("path")
+            if f is None or f == "":
+                f = get("source_file")
+                if f == "":
+                    f = None
+        if "line" in n or "lineno" in n or "start_line" in n:
+            line = _node_line(n)
+        else:
+            loc = get("source_location")
+            try:
+                line = lines[loc]
+            except KeyError:
+                line = lines[loc] = _node_line({"source_location": loc})
+            except TypeError:  # unhashable: read as it is
+                line = _node_line(n)
+        yield ("?" if i is None else i if type(i) is str else str(i),
+               "?" if lab is None else lab if type(lab) is str else str(lab),
+               "" if f is None else f if type(f) is str else str(f),
+               line)
+
+
 def _edge_ends(e: dict) -> tuple[str, str]:
     s = _first_present(e, ("source", "from", "src"))
     t = _first_present(e, ("target", "to", "dst"))
@@ -182,10 +294,15 @@ def _declared_definitions(nodes: list[dict]) -> set[tuple[str, str]]:
     """(language family, qualname) of every code node that is no declaration:
     a declaration of one of these has its definition in the graph."""
     out: set[tuple[str, str]] = set()
+    family: dict[str, str] = {}  # once per file
     for n in nodes:
         qual = n.get("qualname")
-        if qual and not _is_declaration(n):
-            out.add((_lang_family(_node_file(n)) or "", str(qual)))
+        if qual and n.get("declaration") is not True:  # _is_declaration
+            f = _node_file(n)
+            fam = family.get(f)
+            if fam is None:
+                fam = family[f] = _lang_family(f) or ""
+            out.add((fam, str(qual)))
     return out
 
 
@@ -262,6 +379,26 @@ def _engine_pairs(state: dict) -> dict[frozenset[str], tuple[str, int | None]]:
     return out
 
 
+# id(edges) -> (edges, their call adjacency, each node's hop distances over it
+# as far as they were asked): the call paths of shared state, the same for
+# every call on one graph. Identity-guarded like _ADJ_CACHE.
+_CALL_REACH_CACHE: dict[int, tuple[list[dict], _Adj, dict[str, dict[str, int]]]] = {}
+
+
+def _call_reach(edges: list[dict]) -> tuple[_Adj, dict[str, dict[str, int]]]:
+    """The adjacency a call path of shared state walks (calls, dispatch and
+    HTTP), built on the first pair the graph does not answer, and the hop
+    distances found on it so far."""
+    cached = _CALL_REACH_CACHE.get(id(edges))
+    if cached is not None and cached[0] is edges:
+        return cached[1], cached[2]
+    adj = _relation_adjacency(edges, _CALL_RELATIONS | {"dispatches_to"} | _HTTP_RELATIONS)
+    if id(edges) not in _CALL_REACH_CACHE and len(_CALL_REACH_CACHE) >= _ADJ_CACHE_MAX:
+        _CALL_REACH_CACHE.pop(next(iter(_CALL_REACH_CACHE)), None)  # FIFO
+    _CALL_REACH_CACHE[id(edges)] = (edges, adj, {})
+    return adj, _CALL_REACH_CACHE[id(edges)][2]
+
+
 def _shared_state(
     nodes: list[dict], edges: list[dict], labels: Any = None,
     call_edges: list[dict] | None = None,
@@ -293,24 +430,17 @@ def _shared_state(
         lambda i: _node_label(byid[i]) if i in byid else i)
     readers: dict[str, set[str]] = {}
     writers: dict[str, set[str]] = {}
-    for e in edges:
-        rel = _rel(e)
-        if rel not in _STATE_RELATIONS:
-            continue
-        s, t = _edge_ends(e)
-        (writers if rel == "writes" else readers).setdefault(t, set()).add(s)
-    call_rels = _CALL_RELATIONS | {"dispatches_to"} | _HTTP_RELATIONS
-    adj: _Adj | None = None
-    reach: dict[str, dict[str, int]] = {}
+    for s, t, rel in _edge_table(edges):
+        if rel in _STATE_RELATIONS:
+            (writers if rel == "writes" else readers).setdefault(t, set()).add(s)
+    walked = call_edges if call_edges is not None else edges
 
     def hops(a: str, b: str) -> int | None:
-        nonlocal adj
-        if adj is None:  # built on the first pair the graph does not answer
-            adj = _relation_adjacency(
-                call_edges if call_edges is not None else edges, call_rels)
-        if a not in reach:
-            reach[a] = _hop_distances(adj, a, _CALL_PATH_HOPS)
-        return reach[a].get(b)
+        adj, reach = _call_reach(walked)
+        got = reach.get(a)
+        if got is None:
+            got = reach[a] = _hop_distances(adj, a, _CALL_PATH_HOPS)
+        return got.get(b)
 
     def call_path(w: str, o: str, known: dict[frozenset[str], Any]) -> dict | None:
         """How a call path joins the two, or None for a hidden pair."""
@@ -522,8 +652,9 @@ def _rel(e: dict) -> str:
     return _edge_rel(e).strip().lower()
 
 
-def _is_external_node(n: dict) -> bool:
-    """A node standing for code outside the repository.
+def _is_external_node(n: dict, file: str | None = None) -> bool:
+    """A node standing for code outside the repository (``file``: its
+    `_node_file`, for a caller that has read it).
 
     Either explicitly marked (graphify >= 0.9: ``type: "external"`` on imported
     packages such as ``json``/``pytest``), or carrying a source-file key that is
@@ -534,7 +665,7 @@ def _is_external_node(n: dict) -> bool:
     """
     if n.get("external") is True or str(n.get("type", "")).lower() == "external":
         return True
-    if _node_file(n):
+    if _node_file(n) if file is None else file:
         return False
     return any(k in n for k in _FILE_KEYS)
 
@@ -563,9 +694,15 @@ _TEST_DIR_PARTS = frozenset({"test", "tests", "spec", "specs", "__tests__", "tes
 # A camelCase or dotted name that ends in Test(s): Gradle source sets
 # (`jvmTest`, `androidTest`), .NET projects (`Foo.Tests`, `Foo.Tests.Xml`) and the
 # file convention of the JVM, .NET, PHP and Swift (`OwnerControllerTests`), and
-# a module of what tests share (`ArgumentParserTestHelpers`, `FooTestSupport`).
-# `Spec` is left out: it is a production suffix too (`TypeSpec`, `FunSpec`).
-_TEST_NAME = re.compile(r"[a-z0-9.](?:Tests?|TestCase|TestHelpers?|TestSupport|TestUtils?)(?:$|\.)")
+# a module of what tests share (`ArgumentParserTestHelpers`, `FooTestSupport`,
+# `CoreTestUtilities`). A number after it is a second project of the kind
+# (roslyn's `CSharpTest2`), and `_` with a capital a part of one class's tests
+# (`ParserTests_RealWorld`); a .NET project may start with it (`Test.Next`,
+# `Test.Utilities`). `Spec` is left out: it is a production suffix too
+# (`TypeSpec`, `FunSpec`).
+_TEST_NAME = re.compile(
+    r"[a-z0-9.](?:Tests?\d*|TestCase|TestHelpers?|TestSupport|TestUtil(?:s|ities)?)"
+    r"(?:$|\.|_[A-Z])|^Tests?(?:\d+$|\.)")
 
 
 def _lang_family(path: str) -> str | None:
@@ -573,7 +710,10 @@ def _lang_family(path: str) -> str | None:
     return _LANG_FAMILY.get(path[dot:].lower()) if dot > 0 else None
 
 
+@functools.lru_cache(maxsize=1 << 16)
 def _is_test_path(path: str) -> bool:
+    """A test file or a file under a test directory, by its path alone
+    (remembered: every analysis asks it of every node's file)."""
     parts = path.split("/")
     if any(p.lower() in _TEST_DIR_PARTS or _TEST_NAME.search(p) for p in parts[:-1]):
         return True
@@ -631,16 +771,19 @@ def _dir_distance(a: str, b: str) -> tuple[int, bool]:
     return (len(da) - common) + (len(db) - common), da[:1] != db[:1]
 
 
-def _is_file_hub_node(n: dict) -> bool:
+def _is_file_hub_node(n: dict, file: str | None = None, label: str | None = None) -> bool:
     """A node standing for a whole file.
 
     Its label is the file's basename, or a trailing part of its path: graphify
     >= 0.9 labels package entry files ``pkg/__init__.py`` so they can be told apart.
+    ``file`` and ``label`` are its `_node_file` and `_node_label`, for a caller
+    that has read them.
     """
-    f = _node_file(n)
+    f = _node_file(n) if file is None else file
     if not f:
         return False
-    label = _node_label(n)
+    if label is None:
+        label = _node_label(n)
     return label == f.rsplit("/", 1)[-1] or f == label or f.endswith("/" + label)
 
 
@@ -660,7 +803,7 @@ ImportKind = Callable[[str, str, dict], str]
 
 
 def _file_import_edges(
-    nodes: list[dict], edges: list[dict], kind_of: ImportKind | None = None
+    nodes: list[dict], edges: list[dict], kind_of: ImportKind | None = None,
 ) -> list[tuple[str, str, dict, dict, str]]:
     """Import edges lifted to file level:
     ``(source file, target file, edge, target node, import kind)``.
@@ -670,33 +813,59 @@ def _file_import_edges(
     Edges with an endpoint outside the repository (no source file) and imports
     within one file are dropped. With ``kind_of`` (an
     :class:`graphlore.imports.ImportChecker`'s ``kind``) each edge carries when
-    its import runs; without it every edge is ``IMPORT_UNCLASSIFIED``.
+    its import runs; without it every edge is ``IMPORT_UNCLASSIFIED``. The
+    lifting is done once per graph (`_lifted_imports`); when an import runs is
+    asked on every call, since it is read from the source.
     """
-    byid = {_node_id(n): n for n in nodes}
     out: list[tuple[str, str, dict, dict, str]] = []
-    for e in edges:
-        if _rel(e) not in _IMPORT_RELATIONS:
-            continue
-        sid, tid = _edge_ends(e)
-        src, dst = byid.get(sid), byid.get(tid)
-        if src is None or dst is None:
-            continue
-        sf, tf = _node_file(src), _node_file(dst)
-        if not (sf and tf) or sf == tf:
-            continue
+    for sf, tf, e, dst, from_function in _lifted_imports(nodes, edges):
         if kind_of is not None:
             kind = kind_of(sf, tf, e)
         else:
             # an extractor that read the statement says when it runs
             carried = e.get("runs")
             kind = carried if carried in _IMPORT_RUNS else IMPORT_UNCLASSIFIED
-        if kind == IMPORT_UNCLASSIFIED and kind_of is not None and not _is_file_hub_node(src) \
-                and _node_label(src).endswith("()"):
+        if kind == IMPORT_UNCLASSIFIED and kind_of is not None and from_function:
             # The source could not be read, but the graph recorded this import
             # on a function rather than on its file: it runs when that is called.
             kind = IMPORT_DEFERRED
         out.append((sf, tf, e, dst, kind))
     return out
+
+
+# (id(nodes), id(edges)) -> (nodes, edges, their import edges lifted to file
+# level), identity-guarded like _ADJ_CACHE.
+_LIFTED_CACHE: dict[
+    tuple[int, int], tuple[list[dict], list[dict], list[tuple[str, str, dict, dict, bool]]]
+] = {}
+
+
+def _lifted_imports(
+    nodes: list[dict], edges: list[dict]
+) -> list[tuple[str, str, dict, dict, bool]]:
+    """``(source file, target file, edge, target node, from a function)`` of
+    each import edge between two files, built once per graph."""
+    key = (id(nodes), id(edges))
+    cached = _LIFTED_CACHE.get(key)
+    if cached is not None and cached[0] is nodes and cached[1] is edges:
+        return cached[2]
+    byid = {_node_id(n): n for n in nodes}
+    rows: list[tuple[str, str, dict, dict, bool]] = []
+    for e, (sid, tid, rel) in zip(edges, _edge_table(edges), strict=True):
+        if rel not in _IMPORT_RELATIONS:
+            continue
+        src, dst = byid.get(sid), byid.get(tid)
+        if src is None or dst is None:
+            continue
+        sf, tf = _node_file(src), _node_file(dst)
+        if not (sf and tf) or sf == tf:
+            continue
+        rows.append((sf, tf, e, dst,
+                     not _is_file_hub_node(src) and _node_label(src).endswith("()")))
+    if key not in _LIFTED_CACHE and len(_LIFTED_CACHE) >= _ADJ_CACHE_MAX:
+        _LIFTED_CACHE.pop(next(iter(_LIFTED_CACHE)), None)  # FIFO
+    _LIFTED_CACHE[key] = (nodes, edges, rows)
+    return rows
 
 
 def _derived_dispatch(e: dict) -> bool:
@@ -707,8 +876,104 @@ def _derived_dispatch(e: dict) -> bool:
             and e.get("context") in _DERIVED_DISPATCH_CONTEXTS)
 
 
+# id(edges) -> (edges, their _edge_table), identity-guarded like _ADJ_CACHE.
+_EDGE_TABLE_CACHE: dict[int, tuple[list[dict], list[tuple[str, str, str]]]] = {}
+
+
+def _edge_table(edges: list[dict]) -> list[tuple[str, str, str]]:
+    """``(source, target, _rel(e))`` of each edge, in order: the accessors read
+    once per graph, for the analyses that walk its edges. One relation name is
+    one string object, however many edges carry it. Read it, never change it."""
+    cached = _EDGE_TABLE_CACHE.get(id(edges))
+    if cached is not None and cached[0] is edges:
+        return cached[1]
+    out = _build_edge_table(edges)
+    if id(edges) not in _EDGE_TABLE_CACHE and len(_EDGE_TABLE_CACHE) >= _ADJ_CACHE_MAX:
+        _EDGE_TABLE_CACHE.pop(next(iter(_EDGE_TABLE_CACHE)), None)  # FIFO
+    _EDGE_TABLE_CACHE[id(edges)] = (edges, out)
+    return out
+
+
+def _remember_edge_table(edges: list[dict], table: list[tuple[str, str, str]]) -> None:
+    """Keep ``table`` as ``edges``' `_edge_table`, for a caller that filtered
+    a list and its table together (a `ScopeView`'s edges)."""
+    if id(edges) not in _EDGE_TABLE_CACHE and len(_EDGE_TABLE_CACHE) >= _ADJ_CACHE_MAX:
+        _EDGE_TABLE_CACHE.pop(next(iter(_EDGE_TABLE_CACHE)), None)  # FIFO
+    _EDGE_TABLE_CACHE[id(edges)] = (edges, table)
+
+
+def _edge_rows(edges: list[dict]) -> Iterator[tuple[str, str, str]]:
+    """``(*_edge_ends(e), _edge_rel(e))`` of each edge, in order: the two
+    accessors inlined for the keys every graph graphlore builds uses
+    (`source`, `target`, `relation`), the other spellings asked through
+    `_first_present` as they would be. One pass over millions of edges is
+    most of what the first call of a whole-graph tool takes."""
+    for e in edges:
+        get = e.get
+        s = get("source")
+        if s is None or s == "":
+            s = _first_present(e, ("from", "src"))
+        t = get("target")
+        if t is None or t == "":
+            t = _first_present(e, ("to", "dst"))
+        raw = get("relation")
+        if raw is None or raw == "":
+            raw = _first_present(e, ("label", "type"))
+        yield ("?" if s is None else s if type(s) is str else str(s),
+               "?" if t is None else t if type(t) is str else str(t),
+               raw if type(raw) is str else "->" if raw is None else str(raw))
+
+
+def _build_edge_table(edges: list[dict]) -> list[tuple[str, str, str]]:
+    rels: dict[str, str] = {}
+    out: list[tuple[str, str, str]] = []
+    append = out.append
+    for s, t, raw in _edge_rows(edges):
+        rel = rels.get(raw)
+        if rel is None:
+            rel = rels[raw] = raw.strip().lower()
+        append((s, t, rel))
+    return out
+
+
+# (id(nodes), id(edges), whether `reaches` was given) -> (nodes, edges, items,
+# diagnostics, what `reaches` answered): a graph's surprises are the same for
+# every call that the source answers the same, and took 14 s on vscode.
+# Identity-guarded like _ADJ_CACHE.
+_SURPRISES_CACHE: dict[
+    tuple[int, int, bool],
+    tuple[list[dict], list[dict], list[dict], dict[str, Any], dict[tuple[str, str], bool | None]],
+] = {}
+_SURPRISES_CACHE_MAX = 4
+
+
 def _computed_surprises(
-    nodes: list[dict], edges: list[dict], import_kind: ImportKind | None = None,
+    nodes: list[dict], edges: list[dict],
+    reaches: Callable[[str, str], bool | None] | None = None,
+) -> tuple[list[dict], dict[str, Any]]:
+    """`_scored_surprises`, remembered per graph: a later call asks ``reaches``
+    again only what the first asked, and reuses the answer when each reply is
+    the same (the score reads nothing else of the source)."""
+    key = (id(nodes), id(edges), reaches is not None)
+    cached = _SURPRISES_CACHE.get(key)
+    if cached is not None and cached[0] is nodes and cached[1] is edges and (
+            reaches is None or all(reaches(a, b) == said for (a, b), said in cached[4].items())):
+        return list(cached[2]), copy.deepcopy(cached[3])
+    asked: dict[tuple[str, str], bool | None] = {}
+
+    def recorded(a: str, b: str) -> bool | None:
+        got = asked[(a, b)] = reaches(a, b)  # type: ignore[misc]
+        return got
+
+    items, diag = _scored_surprises(nodes, edges, recorded if reaches is not None else None)
+    if key not in _SURPRISES_CACHE and len(_SURPRISES_CACHE) >= _SURPRISES_CACHE_MAX:
+        _SURPRISES_CACHE.pop(next(iter(_SURPRISES_CACHE)), None)  # FIFO
+    _SURPRISES_CACHE[key] = (nodes, edges, items, diag, asked)
+    return list(items), copy.deepcopy(diag)
+
+
+def _scored_surprises(
+    nodes: list[dict], edges: list[dict],
     reaches: Callable[[str, str], bool | None] | None = None,
 ) -> tuple[list[dict], dict[str, Any]]:
     """Score cross-file edges for "surprisingness" when the graph carries no flag.
@@ -724,9 +989,39 @@ def _computed_surprises(
     record: False means none of its import statements can mean that file.
     """
     byid = {_node_id(n): n for n in nodes}
+    # Each edge's ends and relation, each node's file and each file's facts are
+    # read once: the passes below walk millions of edges on a large repository
+    # (vscode: 152 s, most of it in the accessors and _is_test_path).
+    table = _edge_table(edges)
+    file_of = {nid: _node_file(n) for nid, n in byid.items()}
+    test_file: dict[str, bool] = {}
+    top_of: dict[str, str] = {}
+    hub: dict[str, bool] = {}
+    diverge: dict[tuple[str, str], tuple[str, str]] = {}
+
+    def _test(f: str) -> bool:
+        got = test_file.get(f)
+        if got is None:
+            got = test_file[f] = _is_test_path(f)
+        return got
+
+    def _top(f: str) -> str:
+        got = top_of.get(f)
+        if got is None:
+            got = top_of[f] = _top_dir(f)
+        return got
+
+    def _pair(fu: str, fv: str) -> tuple[str, str]:
+        got = diverge.get((fu, fv))
+        if got is None:
+            got = diverge[(fu, fv)] = _diverging(fu, fv)
+        return got
+
+    def _derived(e: dict, rel: str) -> bool:
+        return rel in _DISPATCH_RELATIONS and e.get("context") in _DERIVED_DISPATCH_CONTEXTS
+
     degree: dict[str, int] = {}
-    for e in edges:
-        s, t = _edge_ends(e)
+    for s, t, _ in table:
         degree[s] = degree.get(s, 0) + 1
         degree[t] = degree.get(t, 0) + 1
     comm = {nid: n.get("community", n.get("cluster")) for nid, n in byid.items()}
@@ -741,12 +1036,11 @@ def _computed_surprises(
     # edges (or with a single directory) simply leaves the two checks off.
     file_imports: dict[str, set[str]] = {}
     has_imports: set[str] = set()
-    for e in edges:
-        if _rel(e) in _IMPORT_RELATIONS:
-            src = byid.get(_edge_ends(e)[0])
-            if src is not None and _node_file(src):
-                has_imports.add(_node_file(src))
-    for sf, tf, _e, _dst, _kind in _file_import_edges(nodes, edges, import_kind):
+    for s, _t, rel in table:
+        if rel in _IMPORT_RELATIONS and file_of.get(s):
+            has_imports.add(file_of[s])
+    # (when an import runs changes no score: none is asked)
+    for sf, tf, _e, _dst, _kind in _file_import_edges(nodes, edges):
         file_imports.setdefault(sf, set()).add(tf)
 
     def _imported(fu: str, fv: str) -> bool:
@@ -783,50 +1077,52 @@ def _computed_surprises(
     # ...and how many edges join each pair of directories. One edge between two
     # parts of a codebase is a lead; dozens are a dependency someone designed.
     pair_edges: dict[tuple[str, str], int] = {}
-    for e in edges:
-        rel = _rel(e)
-        if rel in _NON_DEPENDENCY_RELATIONS or _derived_dispatch(e):
+    for e, (sid, tid, rel) in zip(edges, table, strict=True):
+        if rel in _NON_DEPENDENCY_RELATIONS or _derived(e, rel):
             continue
-        sid, tid = _edge_ends(e)
-        nu, nv = byid.get(sid), byid.get(tid)
-        if nu is None or nv is None:
+        fu, fv = file_of.get(sid), file_of.get(tid)
+        if fu is None or fv is None:
             continue
-        fu, fv = _node_file(nu), _node_file(nv)
-        if not (fu and fv) or fu == fv or _is_test_path(fu) or _name_guess(e, rel, fu, fv):
+        if not (fu and fv) or fu == fv or _test(fu) or _name_guess(e, rel, fu, fv):
             continue
         file_dependents.setdefault(fv, set()).add(fu)
-        pair_edges[_diverging(fu, fv)] = pair_edges.get(_diverging(fu, fv), 0) + 1
-        if _top_dir(fu) != _top_dir(fv):
-            dependents_of.setdefault(_top_dir(fv), set()).add(_top_dir(fu))
+        pair = _pair(fu, fv)
+        pair_edges[pair] = pair_edges.get(pair, 0) + 1
+        if _top(fu) != _top(fv):
+            dependents_of.setdefault(_top(fv), set()).add(_top(fu))
 
     skipped: dict[str, int] = {}
     confidences: set[str] = set()
     scored: list[dict] = []
 
-    for e in edges:
-        rel = _rel(e)
+    for e, (sid, tid, rel) in zip(edges, table, strict=True):
         if rel in _SURPRISE_STRUCTURAL_RELS:
             skipped["structural"] = skipped.get("structural", 0) + 1
             continue
-        if _derived_dispatch(e):
+        if _derived(e, rel):
             # a base method to its override in a test file read as production
             # code depending on a test, on top of every list; the `inherits`
             # edge it is derived from is scored, from the side that depends
             skipped["derived_dispatch"] = skipped.get("derived_dispatch", 0) + 1
             continue
-        sid, tid = _edge_ends(e)
         nu, nv = byid.get(sid), byid.get(tid)
         if nu is None or nv is None:
             skipped["dangling"] = skipped.get("dangling", 0) + 1
             continue
-        fu, fv = _node_file(nu), _node_file(nv)
+        fu, fv = file_of[sid], file_of[tid]
         if not fu or not fv:
             skipped["no_source_file"] = skipped.get("no_source_file", 0) + 1
             continue
         if fu == fv:
             skipped["same_file"] = skipped.get("same_file", 0) + 1
             continue
-        if _is_file_hub_node(nu) or _is_file_hub_node(nv):
+        hub_u = hub.get(sid)
+        if hub_u is None:
+            hub_u = hub[sid] = _is_file_hub_node(nu)
+        hub_v = hub.get(tid)
+        if hub_v is None:
+            hub_v = hub[tid] = _is_file_hub_node(nv)
+        if hub_u or hub_v:
             skipped["file_hub"] = skipped.get("file_hub", 0) + 1
             continue
 
@@ -848,16 +1144,16 @@ def _computed_surprises(
         # Test code using anything — the source under test, or shared fakes and
         # fixtures in another test directory — is routine. (Non-test code that
         # depends on test code is not, and keeps its bonuses.)
-        from_test = _is_test_path(fu)
+        from_test = _test(fu)
         # A directory nothing depends on (bench/, demo/, examples/), or a script
         # nothing depends on (docker/smoke/make_catalog.py), using a directory
         # that several others depend on is what it is there for.
-        top_u, top_v = _top_dir(fu), _top_dir(fv)
+        top_u, top_v = _top(fu), _top(fv)
         consumer_edge = (
             top_u != top_v and len(dependents_of.get(top_v, ())) >= 2
             and (not dependents_of.get(top_u) or not file_dependents.get(fu))
         )
-        pair = _diverging(fu, fv)
+        pair = _pair(fu, fv)
         established = pair_edges.get(pair, 0) >= _ESTABLISHED_PAIR_EDGES
         suppress = resolver_noise or from_test or consumer_edge or established
         # An inferred edge into a module the source file imports is resolved by
@@ -1069,9 +1365,7 @@ _Adj = dict[str, list[tuple[str, str]]]
 def _build_adjacency(edges: list[dict]) -> _Adj:
     """Undirected adjacency: node -> list of (neighbor, relation)."""
     adj: dict[str, list[tuple[str, str]]] = {}
-    for e in edges:
-        s, t = _edge_ends(e)
-        rel = _edge_rel(e)
+    for s, t, rel in _edge_rows(edges):
         adj.setdefault(s, []).append((t, rel))
         adj.setdefault(t, []).append((s, rel))
     return adj
@@ -1151,7 +1445,7 @@ def _edge_set(edges: list[dict]) -> set[tuple[str, str, str]]:
     cached = _EDGE_SET_CACHE.get(id(edges))
     if cached is not None and cached[0] is edges:
         return cached[1]
-    es = {(*_edge_ends(e), _edge_rel(e)) for e in edges}
+    es = set(_edge_rows(edges))
     if id(edges) not in _EDGE_SET_CACHE and len(_EDGE_SET_CACHE) >= _ADJ_CACHE_MAX:
         _EDGE_SET_CACHE.pop(next(iter(_EDGE_SET_CACHE)), None)  # FIFO
     _EDGE_SET_CACHE[id(edges)] = (edges, es)
@@ -1427,17 +1721,43 @@ def _cycle_path(forward: _Adj, comp: list[str]) -> list[str]:
     return []
 
 
+# (id(edges), relations) -> (edges, adjacency), identity-guarded like _ADJ_CACHE.
+_REL_ADJ_CACHE: dict[tuple[int, frozenset[str]], tuple[list[dict], _Adj]] = {}
+
+
 def _relation_adjacency(edges: list[dict], relations: frozenset[str]) -> _Adj:
-    """Directed adjacency over the edges of the given relations, self-edges dropped."""
+    """Directed adjacency over the edges of the given relations, self-edges
+    dropped; built once per graph and relation set. Read it, never change it."""
+    key = (id(edges), relations)
+    cached = _REL_ADJ_CACHE.get(key)
+    if cached is not None and cached[0] is edges:
+        return cached[1]
     forward: _Adj = {}
-    for e in edges:
-        rel = _rel(e)
-        if rel not in relations:
-            continue
-        s, t = _edge_ends(e)
-        if s != t:
+    for s, t, rel in _edge_table(edges):
+        if rel in relations and s != t:
             forward.setdefault(s, []).append((t, rel))
+    if key not in _REL_ADJ_CACHE and len(_REL_ADJ_CACHE) >= _ADJ_CACHE_MAX:
+        _REL_ADJ_CACHE.pop(next(iter(_REL_ADJ_CACHE)), None)  # FIFO
+    _REL_ADJ_CACHE[key] = (edges, forward)
     return forward
+
+
+# id(forward) -> (forward, _find_cycles(forward)), for the adjacencies built
+# once per graph (`_relation_adjacency`'s); identity-guarded like _ADJ_CACHE.
+_CYCLES_CACHE: dict[int, tuple[_Adj, tuple[list[list[str]], list[str]]]] = {}
+
+
+def _graph_cycles(forward: _Adj) -> tuple[list[list[str]], list[str]]:
+    """``_find_cycles(forward)`` remembered for an adjacency that is kept: the
+    same object is the same graph. Its answer is read, never changed."""
+    cached = _CYCLES_CACHE.get(id(forward))
+    if cached is not None and cached[0] is forward:
+        return cached[1]
+    got = _find_cycles(forward)
+    if id(forward) not in _CYCLES_CACHE and len(_CYCLES_CACHE) >= 4:
+        _CYCLES_CACHE.pop(next(iter(_CYCLES_CACHE)), None)  # FIFO
+    _CYCLES_CACHE[id(forward)] = (forward, got)
+    return got
 
 
 def _module_import_adjacency(
@@ -1455,11 +1775,16 @@ def _module_import_adjacency(
     its submodules, so that edge can never be the reason an import fails. An
     import of a *symbol* defined in ``__init__.py`` is kept.
     """
+    return _module_adjacency_of(_file_import_edges(nodes, edges, kind_of))
+
+
+def _module_adjacency_of(rows: list[tuple[str, str, dict, dict, str]]) -> tuple[_Adj, int]:
+    """`_module_import_adjacency` of `_file_import_edges`' rows."""
     rank = {IMPORT_MODULE_LEVEL: 0, IMPORT_UNCLASSIFIED: 1, IMPORT_DEFERRED: 2,
             IMPORT_TYPE_CHECKING: 3}
     best: dict[tuple[str, str], str] = {}
     implicit = 0
-    for sf, tf, _e, dst, kind in _file_import_edges(nodes, edges, kind_of):
+    for sf, tf, _e, dst, kind in rows:
         if _is_file_hub_node(dst) and _is_package_entry_of(tf, sf):
             implicit += 1
             continue
@@ -1470,6 +1795,36 @@ def _module_import_adjacency(
     for (sf, tf), kind in best.items():
         forward.setdefault(sf, []).append((tf, kind))
     return forward, implicit
+
+
+# (id(nodes), id(edges)) -> (nodes, edges, the kind of each lifted import edge,
+# the cycles, implicit-package edges ignored), identity-guarded like _ADJ_CACHE.
+_IMPORT_CYCLES_CACHE: dict[
+    tuple[int, int], tuple[list[dict], list[dict], list[str], list[dict[str, Any]], int]
+] = {}
+
+
+def _import_cycles(
+    nodes: list[dict], edges: list[dict], kind_of: ImportKind | None = None
+) -> tuple[list[dict[str, Any]], int]:
+    """(`_tiered_import_cycles` of the graph's modules, implicit-package edges
+    ignored), remembered per graph. When each import runs is asked again on
+    every call, since it is read from the source; the adjacency and its cycles
+    are built again only when an answer differs. Read the result, never
+    change it."""
+    rows = _file_import_edges(nodes, edges, kind_of)
+    kinds = [row[4] for row in rows]
+    key = (id(nodes), id(edges))
+    cached = _IMPORT_CYCLES_CACHE.get(key)
+    if (cached is not None and cached[0] is nodes and cached[1] is edges
+            and cached[2] == kinds):
+        return cached[3], cached[4]
+    forward, implicit = _module_adjacency_of(rows)
+    tiered = _tiered_import_cycles(forward)
+    if key not in _IMPORT_CYCLES_CACHE and len(_IMPORT_CYCLES_CACHE) >= _ADJ_CACHE_MAX:
+        _IMPORT_CYCLES_CACHE.pop(next(iter(_IMPORT_CYCLES_CACHE)), None)  # FIFO
+    _IMPORT_CYCLES_CACHE[key] = (nodes, edges, kinds, tiered, implicit)
+    return tiered, implicit
 
 
 def _shortest_path(forward: _Adj, members: set[str], src: str, dst: str) -> list[str]:
@@ -1593,10 +1948,19 @@ def _tiered_import_cycles(forward: _Adj) -> list[dict[str, Any]]:
 
 
 def _hop_distances(
-    adj: dict[str, list[tuple[str, str]]], start_id: str, max_hops: int
+    adj: dict[str, list[tuple[str, str]]], start_id: str, max_hops: int,
+    targets: Iterable[str] | None = None,
 ) -> dict[str, int]:
-    """Shortest hop distance from start_id to each node reachable within max_hops."""
+    """Shortest hop distance from start_id to each node reachable within max_hops.
+
+    With ``targets`` the walk stops once every target has its distance: the reply
+    then holds those (and whatever was reached on the way), each still exact,
+    since a breadth-first walk reaches a node first by a shortest path.
+    """
     dist = {start_id: 0}
+    left = None if targets is None else set(targets) - {start_id}
+    if left is not None and not left:
+        return dist
     frontier = deque([(start_id, 0)])
     while frontier:
         cur, d = frontier.popleft()
@@ -1606,6 +1970,10 @@ def _hop_distances(
             if nb not in dist:
                 dist[nb] = d + 1
                 frontier.append((nb, d + 1))
+                if left is not None:
+                    left.discard(nb)
+                    if not left:
+                        return dist
     return dist
 
 
@@ -1619,8 +1987,7 @@ def _build_directed_edge_adjacency(edges: list[dict]) -> tuple[_EAdj, _EAdj]:
     """(forward, reverse) directed adjacency carrying each traversed edge."""
     forward: _EAdj = {}
     reverse: _EAdj = {}
-    for e in edges:
-        s, t = _edge_ends(e)
+    for e, (s, t, _rel) in zip(edges, _edge_table(edges), strict=True):
         forward.setdefault(s, []).append((t, e))
         reverse.setdefault(t, []).append((s, e))
     return forward, reverse

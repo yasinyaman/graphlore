@@ -92,6 +92,17 @@ def refusal(*, requested: str, native_found: bool) -> str:
     return ""
 
 
+# A build killed with no word of its own: on Linux that is almost always the
+# kernel's out-of-memory killer (or a container's memory limit).
+_KILLED = (
+    "ERROR: the native engine was killed (exit {code}) before it could say why, "
+    "most likely for running out of memory. A build resolves on several threads, "
+    "each with its own index of the project: GRAPHLORE_RESOLVE_THREADS=1 resolves on "
+    "one and needs the least memory. docs/native-engine.md, \"Build time\", "
+    "has what a large repository takes."
+)
+
+
 def build(
     target: Path,
     *,
@@ -132,6 +143,8 @@ def build(
         detail = (proc.stderr or proc.stdout or "").strip()
         if detail.startswith("ERROR"):
             return detail
+        if proc.returncode in (-9, 137) and not detail:  # SIGKILL, as a signal or a shell's 128+9
+            return _KILLED.format(code=proc.returncode)
         return f"ERROR (native engine, exit {proc.returncode}):\n{detail}"
     try:
         report = json.loads(proc.stdout)
@@ -328,11 +341,97 @@ def render_report(report: dict[str, Any], verbose: bool = False, update: bool = 
     phases = report.get("phases_ms")
     if verbose and isinstance(phases, dict) and phases:
         lines.append("  time per phase: " + ", ".join(f"{k} {v} ms" for k, v in phases.items()))
+    raw = report.get("memory_mb")
+    # (VmRSS and VmHWM after each phase, in MB; only Linux reports them)
+    memory: dict[str, tuple[int, int]] = {
+        str(k): (m[0], m[1]) for k, m in (raw.items() if isinstance(raw, dict) else ())
+        if isinstance(m, list | tuple) and len(m) == 2}
+    if memory:
+        lines.append(f"  peak memory: {max(p for _, p in memory.values())} MB")
+        if verbose:
+            order = list(phases) if isinstance(phases, dict) else []
+            by_phase = sorted(memory.items(), key=lambda kv: (
+                order.index(kv[0]) if kv[0] in order else len(order), kv[0]))
+            lines.append("  memory after each phase (resident / peak MB): "
+                         + ", ".join(f"{k} {r} / {p}" for k, (r, p) in by_phase))
+    wanted, workers = report.get("resolve_workers_wanted"), report.get("resolve_workers")
+    if isinstance(wanted, int) and isinstance(workers, int):
+        lines.append(f"  resolved with {_plural(workers, 'worker')} of {wanted}: the memory left "
+                     "held no more (GRAPHLORE_RESOLVE_THREADS sets the number)")
+    elif verbose and isinstance(workers, int) and workers:
+        lines.append(f"  resolved with {_plural(workers, 'worker')}")
     if verbose and report.get("id_collisions"):
         lines.append(f"  {report['id_collisions']} node id(s) suffixed _2, _3… to stay unique")
     has = isinstance(communities, dict) and bool(communities.get("count"))
     lines.append(NATIVE_GAPS if has or not report.get("nodes") else NATIVE_GAPS_NO_COMMUNITIES)
     return "\n".join(lines)
+
+
+def load_json(path: Path) -> Any | None:
+    """A JSON file read by the native engine straight into Python objects, or
+    None when the engine is not installed, predates it (0.5.85) or cannot read
+    the file, which the caller then reads itself.
+
+    ``json.loads(path.read_text())`` holds the whole file as one string first:
+    a single character outside ASCII makes CPython store every character of it
+    in four bytes, so a 1.4 GB graph.json peaked at 8.2 GB while loading, where
+    this reads it a piece at a time and makes one object of a string met again
+    (1.35 GB at the peak, 1.28 GB held after, against 2.9). The objects are the ones
+    ``json.loads`` gives, keys in file order and the last of a repeated key
+    kept; an integer beyond 64 bits reads as a float, which no graph holds."""
+    try:
+        import graphlore_engine
+    except ImportError:
+        return None
+    read = getattr(graphlore_engine, "load_json", None)
+    if read is None:
+        return None
+    try:
+        return read(str(path))
+    except Exception:  # noqa: BLE001 - the caller's own read says what is wrong
+        return None
+
+
+def body_fingerprints(src: bytes, rel: str) -> dict[int, tuple[str, int]] | None:
+    """The native engine's ``{def line: (digest, body lines)}`` of one file's
+    function bodies, the ones a graph's file hub lists under ``bodies``; None
+    when the engine is not installed, has no ``body_fingerprints`` or cannot
+    read it."""
+    try:
+        import graphlore_engine
+    except ImportError:
+        return None
+    read = getattr(graphlore_engine, "body_fingerprints", None)
+    if read is None:
+        return None
+    try:
+        return {int(line): (str(digest), int(lines)) for line, digest, lines in read(src, rel)}
+    except Exception:  # noqa: BLE001 - a backend that fails reads as "not read"
+        return None
+
+
+# per name, (index into the paths, count) of each file that mentions it
+MentionTally = list[tuple[str, list[tuple[int, int]]]]
+
+
+def count_mentions(
+    paths: list[str], names: set[str], max_files: int,
+) -> tuple[MentionTally, MentionTally, int, bool] | None:
+    """The native engine's ``review._count_mentions`` of the files of ``paths``,
+    read in parallel: (identifiers, those written after a dot, files read,
+    stopped at ``max_files``). None when the engine is not installed, has no
+    ``count_mentions`` or fails."""
+    try:
+        import graphlore_engine
+    except ImportError:
+        return None
+    count = getattr(graphlore_engine, "count_mentions", None)
+    if count is None:
+        return None
+    try:
+        return count(paths, sorted(names), max_files)  # type: ignore[no-any-return]
+    except Exception:  # noqa: BLE001 - a backend that fails reads as "not read"
+        return None
 
 
 def file_spans(src: bytes, rel: str) -> list[tuple[int, int, int, str]] | None:
