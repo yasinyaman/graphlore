@@ -9163,6 +9163,16 @@ class _FirstParty:
         self.ruby: set[str] = set()
         self.swift: set[str] = set()
         self.js: set[str] = set()
+        # the first segment of each `require` a Lua file of the project can
+        # answer: a `.lua` file's name, and each directory above one (the
+        # engine resolves `a.b` to a path ending `a/b.lua` or `a/b/init.lua`,
+        # from whichever root of `package.path` holds it)
+        self.lua: set[str] = set()
+        for f in files:
+            if f.lower().endswith(".lua") and not _vendored_by_path(f):
+                *dirs, name = f.split("/")
+                self.lua.update(dirs)
+                self.lua.add(name[:-4])
         # directory of a package.json -> (its name, the names it lists as
         # dependencies: True for one it fetches from elsewhere)
         self.js_manifests: dict[str, tuple[str, dict[str, bool]]] = {}
@@ -9415,6 +9425,8 @@ class _FirstParty:
             return self._ruby_internal(pkg, file)
         if ext == ".swift":
             return pkg in self.swift
+        if ext == ".lua":
+            return pkg in self.lua
         if ext in (".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hxx", ".m", ".mm"):
             return pkg in self.c_dirs or pkg in self.c_headers
         if ext == ".go":
@@ -9429,7 +9441,7 @@ _ROUTE_EXTS = frozenset({
     ".kt", ".kts", ".cs", ".rs", ".rb", ".php", ".swift", ".scala", ".cc", ".cpp", ".cxx",
     ".hpp", ".hxx", ".c", ".h", ".vue",
 })
-_API_EXTS = _ROUTE_EXTS | frozenset({".m", ".mm", ".vue", ".svelte", ".astro"})
+_API_EXTS = _ROUTE_EXTS | frozenset({".m", ".mm", ".vue", ".svelte", ".astro", ".lua"})
 
 
 def _not_read(files: Iterable[str], readable_exts: frozenset[str]) -> dict[str, int]:

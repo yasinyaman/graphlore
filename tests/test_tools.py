@@ -10131,6 +10131,7 @@ def test_extractors_say_which_source_files_they_did_not_read(tmp_path, monkeypat
     # project that has none
     _skip_without_treesitter()
     (tmp_path / "app.py").write_text("import os\n", encoding="utf-8")
+    (tmp_path / "main.zig").write_text("const std = @import(\"std\");\n", encoding="utf-8")
     (tmp_path / "main.lua").write_text("local x = require('x')\n", encoding="utf-8")
     (tmp_path / "app.c").write_text("#include <stdio.h>\n", encoding="utf-8")
 
@@ -10138,16 +10139,18 @@ def test_extractors_say_which_source_files_they_did_not_read(tmp_path, monkeypat
         return {"id": name, "label": name, "source_file": name, "source_location": "L1"}
 
     _write_graph(tmp_path, {
-        "nodes": [hub("app.py"), hub("main.lua"), hub("util.lua"), hub("app.c"),
-                  {"id": "doc", "label": "README.md", "source_file": "README.md"}],
+        "nodes": [hub("app.py"), hub("main.zig"), hub("util.zig"), hub("main.lua"),
+                  hub("app.c"), {"id": "doc", "label": "README.md", "source_file": "README.md"}],
         "edges": [],
     })
     server._GRAPH_CACHE.clear()
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
-    # Lua has no extractor of either kind; C has both (routes since CivetWeb, Ulfius, …)
-    assert json.loads(server.graphlore_package_apis(as_json=True))["not_read"] == {".lua": 2}
-    assert json.loads(server.graphlore_routes(as_json=True))["not_read"] == {".lua": 2}
-    assert "Not read — no extractor for these source files: 2 .lua." \
+    # Zig has no extractor of either kind, Lua a package reader and no route
+    # reader; C has both (routes since CivetWeb, Ulfius, …)
+    assert json.loads(server.graphlore_package_apis(as_json=True))["not_read"] == {".zig": 2}
+    assert json.loads(server.graphlore_routes(as_json=True))["not_read"] == {
+        ".zig": 2, ".lua": 1}
+    assert "Not read — no extractor for these source files: 2 .zig." \
         in server.graphlore_package_apis()
 
 

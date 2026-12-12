@@ -59,7 +59,7 @@ needs is in this file, in `AGENTS.md`, and in the two repositories.
 | C2 | Single-file components: Vue, Svelte, Astro **(done, Unreleased; engine 0.5.87)** | engine + Python | L | no |
 | C3 | Rationale comments and ADR / RFC citations **(done, Unreleased; engine 0.5.87)** | engine + Python | L | no |
 | C4 | SQL schema files joined to the code that reads the tables **(done, Unreleased; engine 0.5.87)** | engine + Python | L | no |
-| C5 | More languages, one at a time **(Lua phase 1 done, Unreleased; engine 0.5.87)** | engine + Python | XL each | **decided 2026-12-12**: Lua, Elixir, Objective-C, Zig |
+| C5 | More languages, one at a time **(Lua phases 1–2 done, Unreleased; engine 0.5.87)** | engine + Python | XL each | **decided 2026-12-12**: Lua, Elixir, Objective-C, Zig |
 | C6 | Semantic extraction of documents by MCP sampling | Python | XL | **decision**: do it at all (asked 2026-12-12, not answered) |
 | D1 | More clients for `graphlore setup` **(done, Unreleased: 4 of 11; the rest not reachable)** | Python | S each | no |
 | D2 | A Dockerfile for the HTTP transport **(done, Unreleased)** | repo | S | no |
@@ -891,6 +891,30 @@ Findings:
   Lua's definitions are read beside it. A `.lua` file is no longer in
   `not_read`, which is right only for definitions: the build report says
   `languages.lua`.
+
+**Lua, phase 2: done** (engine 0.5.87, `docs/engine-rules.md` section 66).
+Findings:
+
+- `require` is read at the `assignment_statement`, not by climbing from the
+  call: names and values pair by position (`local a, b = require("a"),
+  require("b")`), and a statement with any other value leaves each call to
+  be met alone, so nothing else in it goes unread. `parent()` is not used.
+- Resolution follows `package.searchpath` (§6.3): `a.b` is `a/b.lua` or
+  `a/b/init.lua`. `package.path` is the host's setting, not the language's,
+  so the root is the project's first, then any path ending so (`by_suffix`,
+  the Ruby rule), which covers Neovim's `lua/` and `src/` layouts.
+- `runs` needed nothing: the shared `inside_callable` makes a `require` in a
+  function `deferred`, and graphlore's `ImportChecker` takes the engine's
+  `runs` as it is.
+- `graphlore_package_apis` read Lua files through `api.rs`'s default arm,
+  which would have listed every local module as a package: Lua has its own
+  arm (the first segment) and `_FirstParty.lua` (a `.lua` file's name or a
+  directory above one), and `.lua` joins `_API_EXTS`.
+- Bound-name uses (`http.request(…)`) are not read: Lua's references carry
+  no member paths until phase 3. The alias table is filled already, so phase
+  3 gives them to `package_apis` with no further change there.
+- Phase 3 (calls, `self`, `return M` as the module's table) needs the rule
+  sweep (the Workflow tool), which waits for the owner's opt-in.
 
 ## C6. Semantic extraction of documents by MCP sampling (decision)
 

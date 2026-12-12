@@ -169,6 +169,28 @@ pub fn from_facts(facts: &FileFacts) -> ApiUses {
                 }
             }
             Lang::Swift => out.dotted(module, false, "."),
+            Lang::Lua => {
+                // `require("socket.http")`: the package is the first segment;
+                // whether it is the project's own is graphlore's to say
+                let package = module.split('.').next().unwrap_or(module);
+                if package.is_empty() {
+                    continue;
+                }
+                match module.strip_prefix(package).map(|r| r.trim_start_matches('.')) {
+                    Some(rest) if !rest.is_empty() => {
+                        out.record(package, package, &[rest.to_string()], ".")
+                    }
+                    _ => {
+                        out.packages.insert(package.to_string());
+                    }
+                }
+                for (name, _) in &import.names {
+                    out.record(package, module, std::slice::from_ref(name), ".");
+                }
+                if let Some(alias) = &import.alias {
+                    aliases.insert(alias.clone(), module.to_string());
+                }
+            }
             _ => {
                 // Java, Kotlin and Scala imports are already split into their
                 // module and imported names.
@@ -184,7 +206,7 @@ pub fn from_facts(facts: &FileFacts) -> ApiUses {
         }
     }
 
-    if matches!(lang, Lang::JavaScript | Lang::TypeScript | Lang::Tsx | Lang::Go) {
+    if matches!(lang, Lang::JavaScript | Lang::TypeScript | Lang::Tsx | Lang::Go | Lang::Lua) {
         let sep = ".";
         for reference in &facts.refs {
             let Some((head, chain)) = reference.path.split_first() else { continue };
@@ -197,7 +219,11 @@ pub fn from_facts(facts: &FileFacts) -> ApiUses {
             if chain.is_empty() {
                 continue;
             }
-            let package = if lang == Lang::Go { module.clone() } else { js_package(module) };
+            let package = match lang {
+                Lang::Go => module.clone(),
+                Lang::Lua => module.split('.').next().unwrap_or(module).to_string(),
+                _ => js_package(module),
+            };
             out.record(&package, module, &chain, sep);
         }
     }
@@ -210,6 +236,22 @@ mod tests {
 
     fn read(src: &str, rel: &str) -> ApiUses {
         from_facts(&crate::file_facts(src.as_bytes(), rel))
+    }
+
+    #[test]
+    fn lua_requires_name_their_first_segment() {
+        let lua = read(
+            "local http = require(\"socket.http\")\nlocal json = require \"cjson\"\nlocal enc = require(\"dkjson\").encode\nhttp.request(\"u\")\njson.decode(\"{}\")\n",
+            "a.lua",
+        );
+        assert_eq!(
+            lua.packages,
+            BTreeSet::from(["cjson".into(), "dkjson".into(), "socket".into()])
+        );
+        assert!(lua.paths["socket"].contains("socket.http"));
+        assert!(lua.symbols["dkjson"].contains("encode"));
+        // (a use through the bound name, `http.request(…)`, is read once
+        // Lua's references carry their paths)
     }
 
     #[test]

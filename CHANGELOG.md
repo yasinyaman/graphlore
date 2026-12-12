@@ -14,9 +14,19 @@ All notable changes to this project are documented here. The format is based on
   f()`, `local function f()`, `local f = function()`, and `function M.f()` /
   `function M:f()` as methods of `M`, named `f` (`M:f` is `M.f` with an
   implicit `self`). The spans are `spans.py`'s, and a test holds them equal.
-  Its `require`s and calls are not read yet, so a Lua file has no edge but
-  its containment; it is no longer counted in `not_read`
+  Its calls are not read yet; it is no longer counted in `not_read`
   ([docs/engine-rules.md](docs/engine-rules.md#s65)).
+- **Lua's `require` is an import** (native engine 0.5.87, the second phase).
+  `require("a.b")`, `require "a.b"` and `require [[a.b]]` import the file
+  `a/b.lua` or `a/b/init.lua`, looked for from the project's root, then as a
+  path ending so (Neovim's `lua/`, `src/`); a name the project holds no file
+  for is an external package under its first segment (`socket.http` is
+  `socket`). `local m = require("m")` binds `m` to the module, `local f =
+  require("m").f` its field; a `require` written in a function runs
+  `deferred`; a `require` of a computed name is no import.
+  `graphlore_package_apis` reads Lua files too (a first segment that is a
+  `.lua` file's name or a directory above one is the project's own)
+  ([docs/engine-rules.md](docs/engine-rules.md#s66)).
 - **A merge driver for a committed graph, and graphs built apart read as
   one.** `graphlore git-hooks install --merge-driver` registers `graphlore
   merge-driver` (in the clone's `.git/config`, and a marked block of

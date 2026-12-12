@@ -1414,8 +1414,26 @@ pub fn resolve_import(p: &Project, fam: Family, f: usize, imp: &ImportFact) -> M
                 None => ModRes::Missing,
             }
         }
-        // Lua's `require` is not read yet: no import fact reaches here.
-        Family::Lua => ModRes::Missing,
+        // `require("a.b")`: `a/b.lua` or `a/b/init.lua` on `package.path`,
+        // whose roots a project sets (`./?.lua`, `lua/`, `src/`): from the
+        // root first, then a path ending so (Lua 5.4 §6.3)
+        Family::Lua => {
+            let m = imp.module.replace('.', "/");
+            let file = format!("{m}.lua");
+            let init = format!("{m}/init.lua");
+            let cand = p
+                .by_path
+                .get(file.as_str())
+                .or_else(|| p.by_path.get(init.as_str()))
+                .copied()
+                .or_else(|| by_suffix(p, f, &file, fam))
+                .or_else(|| by_suffix(p, f, &init, fam));
+            match cand {
+                Some(i) => ModRes::Target(Target::Module(vec![i])),
+                None if m.is_empty() => ModRes::Missing,
+                None => ModRes::Ext(imp.module.split('.').next().unwrap_or(&m).to_string()),
+            }
+        }
     }
 }
 
@@ -1468,7 +1486,7 @@ pub fn bindings(
                 }
             }
             // (Scala `import lib as l`: the package by another name)
-            Family::Rust | Family::CSharp | Family::Ecma | Family::Jvm => {
+            Family::Rust | Family::CSharp | Family::Ecma | Family::Jvm | Family::Lua => {
                 if let Some(a) = &imp.alias {
                     out.push((a.clone(), Bind::T(t.clone())));
                 } else if fam == Family::Rust {

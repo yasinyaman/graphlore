@@ -1553,3 +1553,34 @@ def test_a_path_that_is_not_utf8_leaves_the_index_to_the_reference(native, monke
     assert isinstance(eng.store, search._PyStore)
     assert any("\udcff" in c.file_path for c in eng.chunks.values())
     assert _index_answers(ref, search) == _index_answers(eng, search)
+
+
+def test_a_lua_require_is_an_import_of_the_file_on_the_package_path(tmp_path, monkeypatch):
+    """`require("app.util")` imports `lua/app/util.lua`, `require "app"` its
+    `init.lua`; `require("socket.http")` is the package `socket`, which the
+    project does not hold, and its own modules are no package."""
+    files = {
+        "lua/app/util.lua": "local M = {}\nfunction M.add(a, b) return a + b end\nreturn M\n",
+        "lua/app/init.lua": "return {}\n",
+        "main.lua": ('local util = require("app.util")\nlocal app = require "app"\n'
+                     'local http = require("socket.http")\n'
+                     'local function later()\n  return require("cjson")\nend\n'),
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "native")
+    server._GRAPH_CACHE.clear()
+    assert server.graphlore_build(".").startswith("native engine ")
+    g = _graph(tmp_path)
+    label = {n["id"]: n["label"] for n in g["nodes"]}
+    imports = {(label[e["source"]], label[e["target"]], e.get("runs"))
+               for e in g["links"] if e["relation"] == "imports"}
+    assert {("main.lua", "util.lua", "module-level"), ("main.lua", "init.lua", "module-level"),
+            ("main.lua", "socket", "module-level"),
+            ("main.lua", "cjson", "deferred")} <= imports
+
+    data = json.loads(server.graphlore_package_apis(as_json=True))
+    assert {p["package"] for p in data["packages"]} == {"socket", "cjson"}
+    assert ".lua" not in data.get("not_read", {})

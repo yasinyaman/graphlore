@@ -276,6 +276,50 @@ fn kotlin_and_scala() {
 }
 
 #[test]
+fn lua_require_names_a_module_on_the_package_path() {
+    // `require("a.b")` is `a/b.lua` or `a/b/init.lua` from a root of
+    // `package.path`: the project's, or one such as `lua/`; a module the
+    // project does not hold is its first segment, external; a computed name
+    // is no import
+    let got = edges("luareq", &[
+        ("lua/app/util.lua", "local M = {}\nfunction M.add(a, b) return a + b end\nreturn M\n"),
+        ("lua/app/init.lua", "return {}\n"),
+        ("conf.lua", "return { debug = true }\n"),
+        ("src/main.lua", "local util = require(\"app.util\")\nlocal app = require \"app\"\nlocal http = require(\"socket.http\")\nlocal conf, add = require(\"conf\"), require(\"app.util\").add\nlocal name = \"x\"\nlocal dyn = require(name)\n"),
+        ("src/lazy.lua", "local function load()\n  return require(\"conf\")\nend\nreturn load\n"),
+    ]);
+    has(
+        &got,
+        &[
+            ("main.lua", "imports", "util.lua"),
+            ("main.lua", "imports", "init.lua"),
+            ("main.lua", "imports", "conf.lua"),
+            ("main.lua", "imports", "socket"),
+            ("lazy.lua", "imports", "conf.lua"),
+        ],
+    );
+    assert!(!got.iter().any(|(_, _, t)| t == "name" || t == "x"), "{got:#?}");
+    // (one written in a function runs when it is called)
+    let dir = project(
+        "luaruns",
+        &[
+            ("conf.lua", "return {}\n"),
+            ("lazy.lua", "local function load()\n  return require(\"conf\")\nend\nreturn load\n"),
+        ],
+    );
+    let (g, _) = build_graph(&BuildOptions::new(&dir)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let runs: Vec<&str> = g["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["relation"] == "imports")
+        .filter_map(|e| e["runs"].as_str())
+        .collect();
+    assert_eq!(runs, ["deferred"]);
+}
+
+#[test]
 fn imports_carry_when_they_run_and_externals_are_nodes() {
     let dir = project("runs", &[
         ("a.py", "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from b import B\n\n\ndef f():\n    import b\n    return b.g()\n"),
