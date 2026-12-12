@@ -25,11 +25,12 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-12 with graphlore-engine 0.5.87: **3273 of 3685 rules hold**
-(356 of the first 406 with 0.5.45); the 412 that do not are the open cases of
-seven sweeps (a language's specification and its compiler read section by
-section): 152 of Scala's, 65 of Ruby's, 59 of PHP's, 56 of Swift's, 54 of
-C++'s, 23 of JavaScript's and 3 of Lua's. Ten came from the Go type checker and
+Measured 2026-12-12 with graphlore-engine 0.5.87: **3274 of 3786 rules hold**
+(356 of the first 406 with 0.5.45); the 512 that do not are the open cases of
+eight sweeps (a language's specification and its compiler read section by
+section): 152 of Scala's, 100 of Elixir's (its calls are not resolved yet),
+65 of Ruby's, 59 of PHP's, 56 of Swift's, 54 of C++'s, 23 of JavaScript's and
+3 of Lua's. Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
 compilers' own test suites ([native-engine.md](native-engine.md#the-compiler-as-the-judge)):
@@ -3994,4 +3995,115 @@ Found by: the specification 0, a compiler 0, comparison 0, the grammar 0, the la
 | a method call on the value bound to require("m") reaches M:greet of m.lua, not N:greet of n.lua | `lua-require-result-method-call` | – | yes |
 | require("m").run() with no local between reaches M.run of m.lua, not N.run of n.lua | `lua-require-chained-call` | – | yes |
 
-3273 of 3685 rules hold
+### elixir (1 of 101)
+
+Elixir v1.18.4: the guides of lib/elixir/pages, Kernel and Kernel.SpecialForms, and the compiler (elixir_expand.erl, elixir_dispatch.erl, elixir_aliases.erl, elixir_import.erl).
+
+Found by: the specification 0, a compiler 0, comparison 0, the grammar 0, the language's own tools 0, a sweep of them 101. With the place it was read in the language's own tools: 101.
+
+| Rule | Case | Versions | Engine |
+|---|---|---|---|
+| `alias A.B` without :as binds the last part of the name: `Shelf` is then Store.Shelf, not a top-level Shelf | `alias-last-segment` | – | **no**: no Main.run -calls-> Store.Shelf.get |
+| `alias A.B, as: C` makes C mean A.B and hides a module that is really called C | `alias-as` | – | **no**: no Main.run -calls-> Store.Crate.get |
+| an alias set inside a function is valid in that function only | `alias-in-function-is-lexical` | – | **no**: no Main.plus -calls-> Store.Shelf.get; Main.minus -calls-> shelf.ex:Shelf.get |
+| an alias holds from where it is written: a function above it names the module the name meant before | `alias-applies-after-its-line` | – | **no**: no Main.before -calls-> shelf.ex:Shelf.get; Main.later -calls-> Store.Shelf.get |
+| an alias set inside a block (`if`) ends with the block: after it the name is the module it was before | `alias-in-block-ends-with-block` | – | **no**: no Main.run -calls-> Store.Shelf.get; Main.run -calls-> shelf.ex:Shelf.get |
+| an alias written in one clause of a function is no alias of its other clauses | `alias-in-clause-not-in-other-clause` | – | **no**: no Main.pick -calls-> Store.Shelf.get; Main.pick -calls-> shelf.ex:Shelf.get |
+| `require` is lexically scoped: its `as:` alias is valid in that function only | `require-in-function-is-lexical` | – | **no**: no Main.a -calls-> Store.Shelf.get; Main.b -calls-> shelf.ex:Shelf.get |
+| `import Mod` makes the public functions of Mod callable without the `Mod.` prefix | `import-makes-names-local` | – | **no**: no Main.run -calls-> Util.dup |
+| `import` is lexical: two functions importing different modules both call their own foo() | `import-in-function-is-lexical` | – | **no**: no Main.one -calls-> A.foo; Main.two -calls-> B.foo |
+| only public functions can be imported: a name that is a `defp` of the module is not what `import` brings in | `import-skips-private-functions` | – | **no**: no Main.run -calls-> Util.pub; Main.run -calls-> Main.hidden |
+| `except: [b: 0]` imports everything but b/0: b() is then the module's own | `import-except-leaves-a-name-local` | – | **no**: no Main.run -calls-> Util.a; Main.run -calls-> Main.b |
+| `only: [f: 1]` imports f of arity 1 only: f/2 is another function, here the module's own | `import-only-selects-by-arity` | – | **no**: no Main.one -calls-> Util.f; Main.two -calls-> Main.f |
+| an import is lexical: a module defined inside the scope sees it | `import-is-seen-by-nested-modules` | – | **no**: no Main.Inner.run -calls-> Util.dup |
+| an alias is lexical: a module defined inside the scope sees it | `alias-is-seen-by-nested-modules` | – | **no**: no Main.Inner.run -calls-> Store.Shelf.get |
+| a module defined inside another is reached by its short name there, ahead of a top-level module of that name | `nested-module-is-an-alias-in-its-parent` | – | **no**: no Main.run -calls-> Main.Shelf.get |
+| the alias a nested module makes holds from its `defmodule`: a function above it names the top-level module | `nested-module-alias-starts-at-its-definition` | – | **no**: no Main.before -calls-> shelf.ex:Shelf.get; Main.later -calls-> Main.Shelf.get |
+| the short name of a nested module means it only inside its parent: elsewhere Shelf is the top-level module | `nested-module-is-no-alias-outside-its-parent` | – | **no**: no Other.run -calls-> shelf.ex:Shelf.get |
+| `defmodule Inner.Deep` inside Main is Main.Inner.Deep and aliases Inner to Main.Inner: Inner.Deep there is the nested one | `nested-dotted-name-aliases-its-first-segment` | – | **no**: no Main.run -calls-> Main.Inner.Deep.f |
+| a module nested in Main is reached by its short name from the other modules nested in Main too | `nested-module-is-seen-by-its-siblings` | – | **no**: no Main.Client.run -calls-> Main.Shelf.get |
+| aliasing a nested module does not bring its parents into scope: after `alias Foo.Bar.Baz`, Bar is not Foo.Bar | `alias-nested-does-not-bring-parents-into-scope` | – | **no**: no Main.run -calls-> Foo.Bar.Baz.f; Main.run -calls-> bar.ex:Bar.f |
+| a module defined outside its parent is no short name there until `alias Foo.Bar`: before it, Bar is the top-level module | `moved-out-module-needs-an-alias` | – | **no**: no Foo.plain -calls-> bar.ex:Bar.f; Foo.aliased -calls-> Foo.Bar.f |
+| `alias MyApp.{Foo, Bar, Baz.Deep}` aliases each name under MyApp: Foo, Bar and Deep | `multi-alias` | – | **no**: no Main.run -calls-> MyApp.Foo.f; Main.run -calls-> MyApp.Bar.f; Main.run -calls-> MyApp.Baz.Deep.f |
+| `import Lib.{A, B}` imports each module under Lib | `multi-import` | – | **no**: no Main.run -calls-> Lib.A.fa; Main.run -calls-> Lib.B.fb |
+| an alias expands the first segment of a dotted name only: `C.Item` is Shop.Cart.Item, and `Cart.Item` is not changed by an alias of Shop.Cart | `alias-expands-first-segment-only` | – | **no**: no Main.via_c -calls-> Shop.Cart.Item.f; Main.via_o -calls-> Other.Item.f; Main.plain -calls-> cart_item.ex:Cart.Item.f |
+| a captured remote function `&Shelf.get/0` names the aliased module | `alias-in-a-capture` | – | **no**: no Main.run -references-> Store.Shelf.get |
+| a piped remote call `x \|> Shelf.put()` names the aliased module | `alias-in-a-pipe` | – | **no**: no Main.run -calls-> Store.Shelf.put |
+| `require Mod, as: Name` also sets up the alias, as `alias` does | `require-as-binds-an-alias` | – | **no**: no Main.run -calls-> Store.Shelf.get |
+| a macro called as `Name.mac(...)` through a required (aliased) module is that module's macro | `require-lets-a-macro-be-called` | – | **no**: no Main.run -calls-> Other.Macros.twice |
+| `only: :macros` imports the macros of the module and no function: f() is the module's own | `import-only-macros` | – | **no**: no Main.run -calls-> Main.f; Main.run -calls-> Util.m |
+| `only: :functions` imports the functions of the module and no macro: m() is the module's own macro | `import-only-functions` | – | **no**: no Main.run -calls-> Util.f; Main.run -calls-> Main.m |
+| `import Kernel, except: [max: 2]` makes room for another module's max/2, which the next `import` brings in | `import-except-kernel-name` | – | **no**: no Main.run -calls-> Util.max |
+| `__MODULE__.f()` is a call of the enclosing module's own f, whatever is imported | `module-macro-is-the-enclosing-module` | – | **no**: no Main.run -calls-> Main.f; Main.run -calls-> Other.g |
+| `__MODULE__.Child` is the enclosing module's Child (Main.Child), not a top-level Child | `module-macro-joins-with-a-segment` | – | **no**: no Main.run -calls-> Main.Child.f |
+| inside a nested module `__MODULE__` is the nested module, not the one around it | `module-macro-in-nested-module-is-the-nested-one` | – | **no**: no Main.Inner.run -calls-> Main.Inner.f |
+| `alias __MODULE__` aliases the enclosing module by its last segment: Cart in Shop.Cart is itself | `alias-module-macro-binds-last-segment` | – | **no**: no Shop.Cart.run -calls-> Shop.Cart.f |
+| a module `Foo.Bar` defined at the file's root nests nothing and aliases nothing: Bar inside it is the top-level Bar | `defmodule-root-dotted-name-makes-no-alias` | – | **no**: no Foo.Bar.run -calls-> bar.ex:Bar.f |
+| `defmodule Elixir.Shelf` inside Main defines the top-level Shelf, not Main.Shelf, and makes no alias | `defmodule-elixir-prefix-is-not-nested` | – | **no**: no Main.run -calls-> main.ex:Shelf.get |
+| the name of a `defmodule` at the root is expanded by the aliases in force: `defmodule M.Extra` after `alias Shop.Models, as: M` defines Shop.Models.Extra | `defmodule-name-expands-an-alias` | – | **no**: no Main.run -calls-> Shop.Models.Extra.f |
+| the original of an aliased name is still reached by `Elixir.Name` | `alias-elixir-prefix` | – | **no**: no Main.aliased -calls-> Store.Crate.get; Main.original -calls-> shelf.ex:Shelf.get |
+| a second alias of the same name replaces the first from there on | `alias-later-replaces-earlier` | – | **no**: no Main.first -calls-> A.Util.f; Main.second -calls-> B.Util.f |
+| `alias Elixir.Name` (an alias of the name to itself) removes the alias of Name | `alias-of-itself-removes-the-alias` | – | **no**: no Main.aliased -calls-> Store.Shelf.get; Main.plain -calls-> shelf.ex:Shelf.get |
+| importing the same module again erases the previous import: only the names of the last `only:` are imported | `import-again-replaces-the-previous-import` | – | **no**: no Main.run -calls-> Main.a; Main.run -calls-> Util.b |
+| `except:` after an import of the module is exclusive on it: with only [a, b] before, `except: [a: 0]` leaves b alone imported | `import-except-narrows-the-previous-import` | – | **no**: no Main.run -calls-> Main.a; Main.run -calls-> Util.b |
+| functions starting with `_` are not imported unless `only:` lists them | `import-skips-underscored-names` | – | **no**: no A.run -calls-> A._build; B.run -calls-> Util._build |
+| `only: :sigils` imports the sigil functions of the module: `~x"a"` calls its sigil_x/2 | `import-only-sigils` | – | **no**: no Main.run -calls-> Util.sigil_x |
+| `import Mod` also requires Mod: the macro of Tools.Util is callable by its full name, not the top-level Util's | `import-also-requires` | – | **no**: no Main.run -calls-> Tools.Util.f; Main.run -calls-> Tools.Util.m |
+| the module an alias names is itself expanded by the aliases in force, so `alias Models.User` after `alias Shop.Models` is Shop.Models.User | `alias-of-an-alias` | – | **no**: no Main.run -calls-> Shop.Models.User.f |
+| the module of an import is expanded by the aliases in force: `import Util` after `alias Tools.Util` is Tools.Util | `import-expands-an-alias` | – | **no**: no Main.run -calls-> Tools.Util.f |
+| a nested defmodule M.Extra is Main.M.Extra even when M is aliased to another module, and M then means Main.M | `elixir-defmodule-nested-head-ignores-alias` | – | **no**: no Main.run -calls-> Main.M.Extra.make |
+| an alias at the file root is in force in the modules that follow it | `elixir-alias-file-root-holds-for-later-modules` | – | **no**: no Main.run -calls-> Store.Shelf.get |
+| an alias inside a module body does not reach the next module of the file | `elixir-alias-in-module-does-not-leak-to-next-module` | – | **no**: no First.run -calls-> Store.Shelf.get; Second.run -calls-> shelf.ex:Shelf.get |
+| %Item{} through `alias Store.Item` is the struct of Store.Item | `elixir-alias-applies-to-struct-literal` | – | **no**: no Main.build -references-> Store.Item |
+| @behaviour Shelf through `alias Store.Shelf` implements Store.Shelf | `elixir-alias-applies-to-behaviour` | – | **no**: no Main -implements-> Store.Shelf |
+| defdelegate get(id), to: Shelf through `alias Store.Shelf` calls Store.Shelf.get | `elixir-alias-applies-to-defdelegate-target` | – | **no**: no Main.get -calls-> Store.Shelf.get |
+| two imports each give the arity they list: the call's arity picks the module | `elixir-imports-resolve-by-name-and-arity` | – | **no**: no Main.one -calls-> A.f; Main.two -calls-> B.f |
+| &helper/1 after `import Lib, only: [helper: 1]` references Lib.helper | `elixir-capture-of-imported-function` | – | **no**: no Main.run -references-> Lib.helper |
+| a local call in Main.Inner is Main.Inner's function, not Main's of the same name | `elixir-nested-module-bare-call-is-its-own` | – | **no**: no Main.Inner.run -calls-> Main.Inner.helper |
+| a defp is visible only inside its own module: an unqualified call binds to the module's own function, never to another module's private function of the same name | `private-function-is-module-local` | – | **no**: no Math.sum -calls-> Math.do_sum; Other.sum -calls-> Other.do_sum; Main.run -calls-> Math.sum |
+| f(a, b, c \\ d) is also f/2: a call with two arguments binds to it (and with one argument to the imported f/1), with a function head declaring the defaults over several clauses | `default-arguments-make-lower-arities` | – | **no**: no App.short -calls-> Helpers.pad; App.long -calls-> App.pad |
+| &f/1 is the module's own f, &Other.f/1 is Other's, &g/1 of an imported g is the importing module's source of g: each is a reference to that definition | `capture-name-arity-binds-like-a-call` | – | **no**: no App.local_capture -references-> App.f; App.remote_capture -references-> Other.f; App.imported_capture -references-> Other.g |
+| &double(&1) calls the module's own double/1 and &Other.triple(&1) calls Other's: the body of the capture binds as an ordinary call | `capture-placeholder-body-is-a-call` | – | **no**: no App.placeholder_local -calls-> App.double; App.placeholder_remote -calls-> Other.triple |
+| &+/2 captures the + that the module imports (Vec.+), not Kernel's | `capture-of-imported-operator` | – | **no**: no App.cap -references-> Vec.+ |
+| %User{} with alias Shop.User is the struct of Shop.User, %__MODULE__{} is the enclosing module's, never another module's User | `struct-literal-names-its-module` | – | **no**: no Main.run -references-> Shop.User; Shop.User.new -references-> Shop.User; Main.run -calls-> Shop.User.new |
+| defimpl Shop.Size, for: Shop.User implements Shop.Size, not the Other.Size of the same name; Size.size(x) with alias Shop.Size calls the protocol function | `defimpl-implements-the-protocol-it-names` | – | **no**: no Shop.Size.Shop.User -implements-> Shop.Size; Other.Size.Shop.User -implements-> Other.Size; Main.run -calls-> Shop.Size.size; Main.run -references-> a.ex:Shop.User |
+| @derive [Shop.Size] in a struct module refers to protocol Shop.Size (whose Any implementation it uses), not to Other.Size | `derive-names-the-protocol` | – | **no**: no Shop.Item -references-> Shop.Size; Shop.Size.Any -implements-> Shop.Size; Main.run -calls-> Shop.Size.size; Main.run -calls-> Other.Size.size |
+| total() calls the function total/0; `total` after total = 5 is the variable, and helper.(1) calls the anonymous function in the variable helper, not def helper | `bare-name-is-a-variable-not-a-call` | – | **no**: no App.call -calls-> App.total |
+| user.name is the field of the value in the variable user, never a call of Accounts.name; Accounts.name(user) is the call | `dot-without-parens-is-field-access` | – | **no**: no Main.call -calls-> Accounts.name; Main.field -calls-> Accounts.make |
+| with import Kernel, except: [+: 2] and import Vec, only: [+: 2], a + b calls Vec.+, while a - b is still Kernel's and not Vec.- | `imported-operator-replaces-the-kernel-one` | – | **no**: no App.sum -calls-> Vec.+ |
+| dbl(2) binds to the module's own macro dbl/1 and dbl(2, 3) to the imported function dbl/2 of Plain | `local-macro-and-imported-function-by-arity` | – | **no**: no App.one -calls-> Plain.dbl; App.two -calls-> App.dbl |
+| defdelegate other(x), to: Core, as: :compute delegates to Engine.Core.compute (alias Engine.Core), not to Engine.Core.other of the delegating name | `defdelegate-targets-to-module-and-as-name` | – | **no**: no Facade.other -calls-> Engine.Core.compute; Facade.compute -calls-> Engine.Core.compute; Main.run -calls-> Facade.other |
+| 5 \|> add(1) is add/2 (the module's own) and 5 \|> add() is add/1 (the imported Helpers.add) | `pipe-adds-one-to-the-arity` | – | **no**: no App.with_arg -calls-> App.add; App.without_arg -calls-> Helpers.add |
+| a defimpl Other.Size without for: inside defmodule Shop.Item is the implementation of Other.Size for Shop.Item (module Other.Size.Shop.Item), not for Any | `defimpl-inside-a-module-is-for-that-module` | – | **no**: no Other.Size.Shop.Item -implements-> Other.Size; Other.Size.Shop.Item -references-> Shop.Item; Main.run -calls-> Other.Size.size |
+| with import Helpers (f/1) and a local def f/2, f(1) calls Helpers.f and f(1, 2) calls the local App.f | `import-and-local-of-one-name-split-by-arity` | – | **no**: no App.one -calls-> Helpers.f; App.two -calls-> App.f |
+| after require Macros, Macros.twice(:ok) calls Macros.twice, not the Plain.twice function of the same name | `remote-call-of-a-required-macro` | – | **no**: no App.run -calls-> Macros.twice |
+| in Billing.Invoice, Invoice.total(1) with alias Shop.Invoice is Shop.Invoice.total while __MODULE__.total(1) is Billing.Invoice.total | `remote-receiver-expands-alias-and-module` | – | **no**: no Billing.Invoice.via_self -calls-> Billing.Invoice.total; Billing.Invoice.via_alias -calls-> Shop.Invoice.total |
+| import Mod, except: [f: 1] excludes f/1 from the imports, so f(x) calls the local definition | `elixir-import-except-local-wins` | – | **no**: no Main.run -calls-> Main.clamp; Main.run -calls-> Helpers.other |
+| import Mod, only: [...] imports just those functions; a call of an unlisted name binds to the local definition | `elixir-import-only-local-wins` | – | **no**: no Main2.run -calls-> Main2.other; Main2.run -calls-> Helpers.big |
+| a nested module's local call binds to its own function, not to a same-named function of the enclosing module | `elixir-nested-module-own-local` | – | **no**: no Outer.Inner.run -calls-> Outer.Inner.helper; Outer.run -calls-> Outer.Inner.run |
+| defimpl with for: a list implements the protocol for every listed type; Protocol.fun calls the protocol's function | `elixir-defimpl-for-list` | – | **no**: no Shape.Sq -implements-> Shape; Shape.Ci -implements-> Shape; Main.run -calls-> Shape.area |
+| A nested module is aliased by its short name in the outer module; __MODULE__ is the innermost enclosing module | `elixir-nested-module-auto-alias-and-module` | – | **no**: no Outer.run -calls-> Outer.Inner.helper; Outer.run_self -calls-> Outer.helper; Outer.Inner.go -calls-> Outer.Inner.helper; Main.run -calls-> Outer.run; Main.run -calls-> Outer.Inner.go |
+| A call written in a default argument belongs to the function and binds by the local call rules | `elixir-default-argument-expression-call` | – | **no**: no Main.run -calls-> Main.default_value |
+| defimpl inside a module with for: __MODULE__ names its module Protocol.Module and implements the protocol for the enclosing module | `elixir-defimpl-for-module-name` | – | **no**: no Describe.User -implements-> Describe; Main.run -calls-> Describe.describe |
+| Captures bind through aliases and __MODULE__ like the calls they stand for | `elixir-capture-through-alias-and-module` | – | **no**: no Main.run -references-> Mapper.Long.conv; Main.run -references-> Main.conv; Main.run -calls-> Main.conv |
+| a variable bound by `=` is called with `.()`, not the same-named function of the module | `match-var-call` | – | **no**: no Main.run -calls-> Main.pick |
+| a variable bound by a case clause's tuple pattern is called with `.()`, not the same-named function | `case-clause-var-call` | – | **no**: no Main.run -calls-> Main.fetch |
+| `^total` in a case pattern is the variable total, not a call of the function total/0 | `pin-not-call` | – | **no**: no Main.run -calls-> Main.finish |
+| a variable closed over by an fn is called with `.()`, not the same-named function of the module | `closure-var-call` | – | **no**: no Main.run -calls-> Main.make |
+| a name bound in one clause is a variable there; `total()` in another clause is a call | `case-clause-var-scope` | – | **no**: no Main.call_in_clause -calls-> Main.total |
+| a variable bound by a comprehension filter is called with `.()`, not the same-named function | `for-var-call` | – | **no**: no Main.run -calls-> Main.pick |
+| `@limit` and `@tz` (in a pattern) read module attributes; they are not calls of the functions limit/0 and tz/0 | `attr-not-call` | – | **no**: no Main.call -calls-> Main.limit |
+| `@limit 11` sets an attribute and is not a call of limit/1; each read is the attribute | `attr-set-not-call` | – | **no**: no Main.call -calls-> Main.limit |
+| `^helper` in a `for` generator pattern is the variable helper, not a call of helper/1 | `pin-generator-not-call` | – | **no**: no Main.run -calls-> Main.finish |
+| a name read after a case is the outer variable, not a call of the same-named function | `case-outer-var` | – | yes |
+| a variable bound by a `with` clause is called with `.()`, not the same-named function | `with-var-call` | – | **no**: no Main.run -calls-> Main.fetch; Main.run -calls-> Main.finish |
+| a function parameter is called with `.()`, not the same-named function of the module | `param-var-call` | – | **no**: no Main.go -calls-> Main.run |
+| `@limit` is the attribute, not a call of the imported Other.limit/0 | `attr-import-not-call` | – | **no**: no Main.call -calls-> Other.limit |
+| a bound name read without parentheses is the variable, while `total()` is a call of total/0 | `var-read-not-call` | – | **no**: no Main.call_fn -calls-> Main.total |
+| A variable bound in the case head stays bound after the case; h.(1) is a call of the variable, not of Main.h | `elixir-case-head-binding-is-a-variable` | – | **no**: no Main.run -calls-> Main.pick |
+| A variable bound in one fn clause does not reach the next clause; h(other) there calls Main.h while h.(1) in the first clause calls the variable | `elixir-fn-clause-scope` | – | **no**: no Main.multi -calls-> Main.h; Main.multi -calls-> Main.pick |
+| `^limit` in a case clause reads the variable limit, not the module's function limit/0 | `pin-in-case-clause` | – | **no**: no Pin.Main.run -calls-> Pin.Main.pick |
+| in a reduce comprehension `f.(acc)` calls the variable f, not the module's function f/1; `&step/1` references step | `for-reduce-variable-call` | – | **no**: no Red.Main.run -references-> Red.Main.step |
+
+3274 of 3786 rules hold
+against the baseline: 0 fixed, 0 broken, 101 new

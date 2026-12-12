@@ -24,6 +24,7 @@ NAMES = {
     "cpp": "C++", "scala": "Scala", "ruby": "Ruby", "php": "PHP", "swift": "Swift",
     "javascript": "JavaScript", "c": "C", "python": "Python", "typescript": "TypeScript",
     "go": "Go", "java": "Java", "kotlin": "Kotlin", "csharp": "C#", "rust": "Rust", "lua": "Lua",
+    "elixir": "Elixir",
 }
 
 # (pattern on the case id, theme, what to do), per language, first match wins
@@ -309,6 +310,32 @@ THEMES: dict[str, list[tuple[str, str, str]]] = {
          "A local (a parameter, a `for` variable, `local x`, a `local function` from its "
          "declaration on, not in its own initializer) hides the global of its name in its block "
          "only; a `function f()` statement is a global (or the visible local of that name)."),
+    ],
+    "elixir": [
+        (r"defimpl|derive|protocol|struct|behaviour|defdelegate|elixir-prefix-is-not|defmodule-name|"
+         r"nested-head",
+         "Protocols, structs and the names definitions take",
+         "`defimpl P, for: T` is the module `P.T` (each of a `for:` list, `for: __MODULE__`, and `P.M` "
+         "for a `defimpl` written in `M` with no `for:`) and implements `P`; `%M{}` and `@behaviour M` "
+         "name the module `M`, `defdelegate f, to: M, as: :g` calls `M.g`; a `defmodule` name is "
+         "expanded by the aliases in force, `Elixir.X` never nested."),
+        (r"var|pin|attr|closure|clause-scope|case-|for-|with-|match-|param-|bare-name|field-access",
+         "Variables and module attributes",
+         "A name bound by a pattern (`=`, a parameter, a `case` / `fn` / `with` / `for` clause) is a "
+         "variable of its clause: `x`, `^x` and `x.()` read it and call nothing, and `@attr` is an "
+         "attribute; only `f()` (or `f` with no variable of the name) calls the function."),
+        (r"alias|nested|module-macro|moved-out|defmodule-root",
+         "Aliases and module nesting",
+         "A call `A.f()` expands `A` through the alias in force where it is written (`alias`, `as:`, "
+         "`require ..., as:`, a module nested in one around it, `__MODULE__`), lexically: from the "
+         "directive to the end of its block, never past it; an unaliased dotted name is the module "
+         "of that full name."),
+        (r".",
+         "Local and imported calls by arity",
+         "An unqualified call `f(a, b)` is the module's own `f/2`, else the `f/2` an `import` in force "
+         "brings in (`only:` / `except:` by name and arity, `:functions` / `:macros`, never a `defp` or "
+         "a name starting with `_`); a pipe adds one to the arity, `&f/1` references `f/1`, and a "
+         "default argument makes the lower arities. A bare call is never another module's function."),
     ],
 }
 

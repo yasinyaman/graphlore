@@ -58,6 +58,14 @@ All notable changes to this project are documented here. The format is based on
   its `__call`, each only where the operand's type is known. `dofile` and
   `package.loaded[…] = M` are not followed yet
   ([docs/engine-rules.md](docs/engine-rules.md#s68)).
+- **Elixir's rules, read by the rule sweep**: 101 cases in
+  `benchmarks/conformance.py`, each compiled by `elixirc`, from every section
+  of the Elixir v1.18.4 guides, `Kernel` and `Kernel.SpecialForms`
+  (`python benchmarks/rule_inventory.py --lang elixir --sections` reads none
+  as `not read`); 32 rules the engine does not follow are listed with their
+  reason. They are open until Elixir's calls are resolved
+  ([docs/resolution-rules.md](docs/resolution-rules.md),
+  [docs/open-cases.md](docs/open-cases.md)).
 - **Elixir's `alias`, `import`, `require` and `use` are imports** (native
   engine 0.5.87, the second phase). Each names a module by its full name,
   and the import edge goes to the module that `defmodule` defines, whatever

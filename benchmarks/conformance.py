@@ -15500,6 +15500,418 @@ case('lua', 'lua-require-chained-call', 'require("m").run() with no local betwee
      source="manual 'Modules'")
 
 
+# --- Elixir, from the sweep (benchmarks/rule_inventory.py SECTIONS["elixir"]) ---
+# Each case was compiled with `elixirc --warnings-as-errors` (Elixir 1.14) and,
+# where two definitions compete, run: the definition it expects is the one the
+# program prints.
+found_by("sweep")
+EX = "Elixir v1.18.4: the guides of lib/elixir/pages, Kernel and Kernel.SpecialForms, and the compiler (elixir_expand.erl, elixir_dispatch.erl, elixir_aliases.erl, elixir_import.erl)"
+case('elixir', 'alias-last-segment', '`alias A.B` without :as binds the last part of the name: `Shelf` is then Store.Shelf, not a top-level Shelf',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'store_shelf.ex': 'defmodule Store.Shelf do\n  def get, do: IO.puts("Store.Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  alias Store.Shelf\n\n  def run, do: Shelf.get()\nend\n'},
+     [('Main.run', 'calls', 'Store.Shelf.get')], [('Main.run', 'calls', 'shelf.ex:Shelf.get')],
+     source="alias-require-and-import.md 'alias'")
+case('elixir', 'alias-as', '`alias A.B, as: C` makes C mean A.B and hides a module that is really called C',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'store_crate.ex': 'defmodule Store.Crate do\n  def get, do: IO.puts("Store.Crate.get")\nend\n', 'main.ex': 'defmodule Main do\n  alias Store.Crate, as: Shelf\n\n  def run, do: Shelf.get()\nend\n'},
+     [('Main.run', 'calls', 'Store.Crate.get')], [('Main.run', 'calls', 'shelf.ex:Shelf.get')],
+     source="alias-require-and-import.md 'alias'")
+case('elixir', 'alias-in-function-is-lexical', 'an alias set inside a function is valid in that function only',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'store_shelf.ex': 'defmodule Store.Shelf do\n  def get, do: IO.puts("Store.Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  def plus do\n    alias Store.Shelf\n    Shelf.get()\n  end\n\n  def minus, do: Shelf.get()\n\n  def run do\n    plus()\n    minus()\n  end\nend\n'},
+     [('Main.plus', 'calls', 'Store.Shelf.get'), ('Main.minus', 'calls', 'shelf.ex:Shelf.get')], [('Main.plus', 'calls', 'shelf.ex:Shelf.get'), ('Main.minus', 'calls', 'Store.Shelf.get')],
+     source="alias-require-and-import.md 'alias'")
+case('elixir', 'alias-applies-after-its-line', 'an alias holds from where it is written: a function above it names the module the name meant before',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'store_shelf.ex': 'defmodule Store.Shelf do\n  def get, do: IO.puts("Store.Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  def before, do: Shelf.get()\n\n  alias Store.Shelf\n\n  def later, do: Shelf.get()\n\n  def run do\n    before()\n    later()\n  end\nend\n'},
+     [('Main.before', 'calls', 'shelf.ex:Shelf.get'), ('Main.later', 'calls', 'Store.Shelf.get')], [('Main.before', 'calls', 'Store.Shelf.get'), ('Main.later', 'calls', 'shelf.ex:Shelf.get')],
+     source="alias-require-and-import.md 'alias'")
+case('elixir', 'alias-in-block-ends-with-block', 'an alias set inside a block (`if`) ends with the block: after it the name is the module it was before',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'store_shelf.ex': 'defmodule Store.Shelf do\n  def get, do: IO.puts("Store.Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  def run do\n    _ = if true do\n      alias Store.Shelf\n      Shelf.get()\n    end\n\n    Shelf.get()\n  end\nend\n'},
+     [('Main.run', 'calls', 'Store.Shelf.get'), ('Main.run', 'calls', 'shelf.ex:Shelf.get')], [],
+     source="alias-require-and-import.md 'alias' (lexically scoped)")
+case('elixir', 'alias-in-clause-not-in-other-clause', 'an alias written in one clause of a function is no alias of its other clauses',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'store_shelf.ex': 'defmodule Store.Shelf do\n  def get, do: IO.puts("Store.Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  def pick(:inner) do\n    alias Store.Shelf\n    Shelf.get()\n  end\n\n  def pick(:outer), do: Shelf.get()\n\n  def run do\n    pick(:inner)\n    pick(:outer)\n  end\nend\n'},
+     [('Main.pick', 'calls', 'Store.Shelf.get'), ('Main.pick', 'calls', 'shelf.ex:Shelf.get')], [],
+     source="alias-require-and-import.md 'alias' (lexically scoped)")
+case('elixir', 'require-in-function-is-lexical', '`require` is lexically scoped: its `as:` alias is valid in that function only',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'store_shelf.ex': 'defmodule Store.Shelf do\n  def get, do: IO.puts("Store.Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  def a do\n    require Store.Shelf, as: Shelf\n    Shelf.get()\n  end\n\n  def b, do: Shelf.get()\n\n  def run do\n    a()\n    b()\n  end\nend\n'},
+     [('Main.a', 'calls', 'Store.Shelf.get'), ('Main.b', 'calls', 'shelf.ex:Shelf.get')], [('Main.b', 'calls', 'Store.Shelf.get')],
+     source="alias-require-and-import.md 'require'")
+case('elixir', 'import-makes-names-local', '`import Mod` makes the public functions of Mod callable without the `Mod.` prefix',
+     EX, {'util.ex': 'defmodule Util do\n  def dup, do: IO.puts("Util.dup")\nend\n', 'other.ex': 'defmodule Other do\n  def dup, do: IO.puts("Other.dup")\nend\n', 'main.ex': 'defmodule Main do\n  import Util\n\n  def run, do: dup()\nend\n'},
+     [('Main.run', 'calls', 'Util.dup')], [('Main.run', 'calls', 'Other.dup')],
+     source="alias-require-and-import.md 'import'")
+case('elixir', 'import-in-function-is-lexical', '`import` is lexical: two functions importing different modules both call their own foo()',
+     EX, {'a.ex': 'defmodule A do\n  def foo, do: IO.puts("A.foo")\nend\n', 'b.ex': 'defmodule B do\n  def foo, do: IO.puts("B.foo")\nend\n', 'main.ex': 'defmodule Main do\n  def one do\n    import A\n    foo()\n  end\n\n  def two do\n    import B\n    foo()\n  end\n\n  def run do\n    one()\n    two()\n  end\nend\n'},
+     [('Main.one', 'calls', 'A.foo'), ('Main.two', 'calls', 'B.foo')], [('Main.one', 'calls', 'B.foo'), ('Main.two', 'calls', 'A.foo')],
+     source="alias-require-and-import.md 'import'")
+case('elixir', 'import-skips-private-functions', 'only public functions can be imported: a name that is a `defp` of the module is not what `import` brings in',
+     EX, {'util.ex': 'defmodule Util do\n  def pub, do: IO.puts("Util.pub") && hidden()\n  defp hidden, do: IO.puts("Util.hidden")\nend\n', 'main.ex': 'defmodule Main do\n  import Util\n\n  defp hidden, do: IO.puts("Main.hidden")\n\n  def run do\n    pub()\n    hidden()\n  end\nend\n'},
+     [('Main.run', 'calls', 'Util.pub'), ('Main.run', 'calls', 'Main.hidden')], [('Main.run', 'calls', 'Util.hidden')],
+     source="alias-require-and-import.md 'import'")
+case('elixir', 'import-except-leaves-a-name-local', "`except: [b: 0]` imports everything but b/0: b() is then the module's own",
+     EX, {'util.ex': 'defmodule Util do\n  def a, do: IO.puts("Util.a")\n  def b, do: IO.puts("Util.b")\nend\n', 'main.ex': 'defmodule Main do\n  import Util, except: [b: 0]\n\n  def b, do: IO.puts("Main.b")\n\n  def run do\n    a()\n    b()\n  end\nend\n'},
+     [('Main.run', 'calls', 'Util.a'), ('Main.run', 'calls', 'Main.b')], [('Main.run', 'calls', 'Util.b')],
+     source="alias-require-and-import.md 'import'")
+case('elixir', 'import-only-selects-by-arity', "`only: [f: 1]` imports f of arity 1 only: f/2 is another function, here the module's own",
+     EX, {'util.ex': 'defmodule Util do\n  def f(_a), do: IO.puts("Util.f/1")\n  def g(_a, _b), do: IO.puts("Util.g/2")\nend\n', 'main.ex': 'defmodule Main do\n  import Util, only: [f: 1]\n\n  def f(_a, _b), do: IO.puts("Main.f/2")\n\n  def one, do: f(1)\n  def two, do: f(1, 2)\n\n  def run do\n    one()\n    two()\n  end\nend\n'},
+     [('Main.one', 'calls', 'Util.f'), ('Main.two', 'calls', 'Main.f')], [('Main.one', 'calls', 'Main.f'), ('Main.two', 'calls', 'Util.f')],
+     source="alias-require-and-import.md 'import'")
+case('elixir', 'import-is-seen-by-nested-modules', 'an import is lexical: a module defined inside the scope sees it',
+     EX, {'util.ex': 'defmodule Util do\n  def dup, do: IO.puts("Util.dup")\nend\n', 'other.ex': 'defmodule Other do\n  def dup, do: IO.puts("Other.dup")\nend\n', 'main.ex': 'defmodule Main do\n  import Util\n\n  defmodule Inner do\n    def run, do: dup()\n  end\n\n  def run, do: Inner.run()\nend\n'},
+     [('Main.Inner.run', 'calls', 'Util.dup')], [('Main.Inner.run', 'calls', 'Other.dup')],
+     source="alias-require-and-import.md 'import' (lexical scope)")
+case('elixir', 'alias-is-seen-by-nested-modules', 'an alias is lexical: a module defined inside the scope sees it',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'store_shelf.ex': 'defmodule Store.Shelf do\n  def get, do: IO.puts("Store.Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  alias Store.Shelf\n\n  defmodule Inner do\n    def run, do: Shelf.get()\n  end\n\n  def run, do: Inner.run()\nend\n'},
+     [('Main.Inner.run', 'calls', 'Store.Shelf.get')], [('Main.Inner.run', 'calls', 'shelf.ex:Shelf.get')],
+     source="alias-require-and-import.md 'Module nesting' (lexical scope)")
+case('elixir', 'nested-module-is-an-alias-in-its-parent', 'a module defined inside another is reached by its short name there, ahead of a top-level module of that name',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  defmodule Shelf do\n    def get, do: IO.puts("Main.Shelf.get")\n  end\n\n  def run, do: Shelf.get()\nend\n'},
+     [('Main.run', 'calls', 'Main.Shelf.get')], [('Main.run', 'calls', 'shelf.ex:Shelf.get')],
+     source="alias-require-and-import.md 'Module nesting'")
+case('elixir', 'nested-module-alias-starts-at-its-definition', 'the alias a nested module makes holds from its `defmodule`: a function above it names the top-level module',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  def before, do: Shelf.get()\n\n  defmodule Shelf do\n    def get, do: IO.puts("Main.Shelf.get")\n  end\n\n  def later, do: Shelf.get()\n\n  def run do\n    before()\n    later()\n  end\nend\n'},
+     [('Main.before', 'calls', 'shelf.ex:Shelf.get'), ('Main.later', 'calls', 'Main.Shelf.get')], [('Main.before', 'calls', 'Main.Shelf.get'), ('Main.later', 'calls', 'shelf.ex:Shelf.get')],
+     source="alias-require-and-import.md 'Module nesting'")
+case('elixir', 'nested-module-is-no-alias-outside-its-parent', 'the short name of a nested module means it only inside its parent: elsewhere Shelf is the top-level module',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  defmodule Shelf do\n    def get, do: IO.puts("Main.Shelf.get")\n  end\nend\n', 'other.ex': 'defmodule Other do\n  def run, do: Shelf.get()\nend\n'},
+     [('Other.run', 'calls', 'shelf.ex:Shelf.get')], [('Other.run', 'calls', 'Main.Shelf.get')],
+     source="alias-require-and-import.md 'Module nesting'")
+case('elixir', 'nested-dotted-name-aliases-its-first-segment', '`defmodule Inner.Deep` inside Main is Main.Inner.Deep and aliases Inner to Main.Inner: Inner.Deep there is the nested one',
+     EX, {'inner.ex': 'defmodule Inner.Deep do\n  def f, do: IO.puts("Inner.Deep.f")\nend\n', 'main.ex': 'defmodule Main do\n  defmodule Inner.Deep do\n    def f, do: IO.puts("Main.Inner.Deep.f")\n  end\n\n  def run, do: Inner.Deep.f()\nend\n'},
+     [('Main.run', 'calls', 'Main.Inner.Deep.f')], [('Main.run', 'calls', 'inner.ex:Inner.Deep.f')],
+     source="alias-require-and-import.md 'Module nesting'")
+case('elixir', 'nested-module-is-seen-by-its-siblings', 'a module nested in Main is reached by its short name from the other modules nested in Main too',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  defmodule Shelf do\n    def get, do: IO.puts("Main.Shelf.get")\n  end\n\n  defmodule Client do\n    def run, do: Shelf.get()\n  end\n\n  def run, do: Client.run()\nend\n'},
+     [('Main.Client.run', 'calls', 'Main.Shelf.get')], [('Main.Client.run', 'calls', 'shelf.ex:Shelf.get')],
+     source="alias-require-and-import.md 'Module nesting'")
+case('elixir', 'alias-nested-does-not-bring-parents-into-scope', 'aliasing a nested module does not bring its parents into scope: after `alias Foo.Bar.Baz`, Bar is not Foo.Bar',
+     EX, {'bar.ex': 'defmodule Bar do\n  def f, do: IO.puts("Bar.f")\nend\n', 'foo.ex': 'defmodule Foo do\n  defmodule Bar do\n    def f, do: IO.puts("Foo.Bar.f")\n\n    defmodule Baz do\n      def f, do: IO.puts("Foo.Bar.Baz.f")\n    end\n  end\nend\n', 'main.ex': 'defmodule Main do\n  alias Foo.Bar.Baz\n\n  def run do\n    Baz.f()\n    Bar.f()\n  end\nend\n'},
+     [('Main.run', 'calls', 'Foo.Bar.Baz.f'), ('Main.run', 'calls', 'bar.ex:Bar.f')], [('Main.run', 'calls', 'Foo.Bar.f')],
+     source="alias-require-and-import.md 'Module nesting'")
+case('elixir', 'moved-out-module-needs-an-alias', 'a module defined outside its parent is no short name there until `alias Foo.Bar`: before it, Bar is the top-level module',
+     EX, {'foo_bar.ex': 'defmodule Foo.Bar do\n  def f, do: IO.puts("Foo.Bar.f")\nend\n', 'bar.ex': 'defmodule Bar do\n  def f, do: IO.puts("Bar.f")\nend\n', 'foo.ex': 'defmodule Foo do\n  def plain, do: Bar.f()\n\n  alias Foo.Bar\n\n  def aliased, do: Bar.f()\n\n  def run do\n    plain()\n    aliased()\n  end\nend\n'},
+     [('Foo.plain', 'calls', 'bar.ex:Bar.f'), ('Foo.aliased', 'calls', 'Foo.Bar.f')], [('Foo.plain', 'calls', 'Foo.Bar.f'), ('Foo.aliased', 'calls', 'bar.ex:Bar.f')],
+     source="alias-require-and-import.md 'Module nesting'")
+case('elixir', 'multi-alias', '`alias MyApp.{Foo, Bar, Baz.Deep}` aliases each name under MyApp: Foo, Bar and Deep',
+     EX, {'foo.ex': 'defmodule MyApp.Foo do\n  def f, do: IO.puts("MyApp.Foo.f")\nend\n', 'bar.ex': 'defmodule MyApp.Bar do\n  def f, do: IO.puts("MyApp.Bar.f")\nend\n', 'deep.ex': 'defmodule MyApp.Baz.Deep do\n  def f, do: IO.puts("MyApp.Baz.Deep.f")\nend\n', 'top_foo.ex': 'defmodule Foo do\n  def f, do: IO.puts("Foo.f")\nend\n', 'top_deep.ex': 'defmodule Deep do\n  def f, do: IO.puts("Deep.f")\nend\n', 'main.ex': 'defmodule Main do\n  alias MyApp.{Foo, Bar, Baz.Deep}\n\n  def run do\n    Foo.f()\n    Bar.f()\n    Deep.f()\n  end\nend\n'},
+     [('Main.run', 'calls', 'MyApp.Foo.f'), ('Main.run', 'calls', 'MyApp.Bar.f'), ('Main.run', 'calls', 'MyApp.Baz.Deep.f')], [('Main.run', 'calls', 'top_foo.ex:Foo.f'), ('Main.run', 'calls', 'top_deep.ex:Deep.f')],
+     source="alias-require-and-import.md 'Multi alias/import/require/use'")
+case('elixir', 'multi-import', '`import Lib.{A, B}` imports each module under Lib',
+     EX, {'a.ex': 'defmodule Lib.A do\n  def fa, do: IO.puts("Lib.A.fa")\nend\n', 'b.ex': 'defmodule Lib.B do\n  def fb, do: IO.puts("Lib.B.fb")\nend\n', 'other.ex': 'defmodule Other do\n  def fa, do: IO.puts("Other.fa")\n  def fb, do: IO.puts("Other.fb")\nend\n', 'main.ex': 'defmodule Main do\n  import Lib.{A, B}\n\n  def run do\n    fa()\n    fb()\n  end\nend\n'},
+     [('Main.run', 'calls', 'Lib.A.fa'), ('Main.run', 'calls', 'Lib.B.fb')], [('Main.run', 'calls', 'Other.fa'), ('Main.run', 'calls', 'Other.fb')],
+     source="alias-require-and-import.md 'Multi alias/import/require/use'")
+case('elixir', 'alias-expands-first-segment-only', 'an alias expands the first segment of a dotted name only: `C.Item` is Shop.Cart.Item, and `Cart.Item` is not changed by an alias of Shop.Cart',
+     EX, {'shop_cart_item.ex': 'defmodule Shop.Cart.Item do\n  def f, do: IO.puts("Shop.Cart.Item.f")\nend\n', 'cart_item.ex': 'defmodule Cart.Item do\n  def f, do: IO.puts("Cart.Item.f")\nend\n', 'other_item.ex': 'defmodule Other.Item do\n  def f, do: IO.puts("Other.Item.f")\nend\n', 'main.ex': 'defmodule Main do\n  alias Shop.Cart, as: C\n  alias Other, as: O\n\n  def via_c, do: C.Item.f()\n  def via_o, do: O.Item.f()\n  def plain, do: Cart.Item.f()\n\n  def run do\n    via_c()\n    via_o()\n    plain()\n  end\nend\n'},
+     [('Main.via_c', 'calls', 'Shop.Cart.Item.f'), ('Main.via_o', 'calls', 'Other.Item.f'), ('Main.plain', 'calls', 'cart_item.ex:Cart.Item.f')], [('Main.via_c', 'calls', 'cart_item.ex:Cart.Item.f'), ('Main.plain', 'calls', 'Shop.Cart.Item.f'), ('Main.plain', 'calls', 'Other.Item.f')],
+     source="syntax-reference.md 'Aliases'")
+case('elixir', 'alias-in-a-capture', 'a captured remote function `&Shelf.get/0` names the aliased module',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'store_shelf.ex': 'defmodule Store.Shelf do\n  def get, do: IO.puts("Store.Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  alias Store.Shelf\n\n  def run, do: (&Shelf.get/0).()\nend\n'},
+     [('Main.run', 'references', 'Store.Shelf.get')], [('Main.run', 'references', 'shelf.ex:Shelf.get')],
+     source='special_forms.ex alias/2')
+case('elixir', 'alias-in-a-pipe', 'a piped remote call `x |> Shelf.put()` names the aliased module',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def put(x), do: IO.puts("Shelf.put") && x\nend\n', 'store_shelf.ex': 'defmodule Store.Shelf do\n  def put(x), do: IO.puts("Store.Shelf.put") && x\nend\n', 'main.ex': 'defmodule Main do\n  alias Store.Shelf\n\n  def run, do: 1 |> Shelf.put()\nend\n'},
+     [('Main.run', 'calls', 'Store.Shelf.put')], [('Main.run', 'calls', 'shelf.ex:Shelf.put')],
+     source='special_forms.ex alias/2')
+case('elixir', 'require-as-binds-an-alias', '`require Mod, as: Name` also sets up the alias, as `alias` does',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'store_shelf.ex': 'defmodule Store.Shelf do\n  def get, do: IO.puts("Store.Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  require Store.Shelf, as: Shelf\n\n  def run, do: Shelf.get()\nend\n'},
+     [('Main.run', 'calls', 'Store.Shelf.get')], [('Main.run', 'calls', 'shelf.ex:Shelf.get')],
+     source='special_forms.ex require/2 (Alias shortcut)')
+case('elixir', 'require-lets-a-macro-be-called', "a macro called as `Name.mac(...)` through a required (aliased) module is that module's macro",
+     EX, {'macros.ex': 'defmodule Macros do\n  defmacro twice(x) do\n    quote do\n      IO.puts("Macros.twice")\n      unquote(x)\n    end\n  end\nend\n', 'other_macros.ex': 'defmodule Other.Macros do\n  defmacro twice(x) do\n    quote do\n      IO.puts("Other.Macros.twice")\n      unquote(x)\n    end\n  end\nend\n', 'main.ex': 'defmodule Main do\n  require Other.Macros, as: Macros\n\n  def run, do: Macros.twice(:ok)\nend\n'},
+     [('Main.run', 'calls', 'Other.Macros.twice')], [('Main.run', 'calls', 'macros.ex:Macros.twice')],
+     source='special_forms.ex require/2')
+case('elixir', 'import-only-macros', "`only: :macros` imports the macros of the module and no function: f() is the module's own",
+     EX, {'util.ex': 'defmodule Util do\n  def f, do: IO.puts("Util.f")\n  defmacro m, do: quote(do: IO.puts("Util.m"))\nend\n', 'main.ex': 'defmodule Main do\n  import Util, only: :macros\n\n  def f, do: IO.puts("Main.f")\n\n  def run do\n    f()\n    m()\n  end\nend\n'},
+     [('Main.run', 'calls', 'Main.f'), ('Main.run', 'calls', 'Util.m')], [('Main.run', 'calls', 'Util.f')],
+     source='special_forms.ex import/2 (Selector)')
+case('elixir', 'import-only-functions', "`only: :functions` imports the functions of the module and no macro: m() is the module's own macro",
+     EX, {'util.ex': 'defmodule Util do\n  def f, do: IO.puts("Util.f")\n  defmacro m, do: quote(do: IO.puts("Util.m"))\nend\n', 'main.ex': 'defmodule Main do\n  import Util, only: :functions\n\n  defmacro m, do: quote(do: IO.puts("Main.m"))\n\n  def run do\n    f()\n    m()\n  end\nend\n'},
+     [('Main.run', 'calls', 'Util.f'), ('Main.run', 'calls', 'Main.m')], [('Main.run', 'calls', 'Util.m')],
+     source='special_forms.ex import/2 (Selector)')
+case('elixir', 'import-except-kernel-name', "`import Kernel, except: [max: 2]` makes room for another module's max/2, which the next `import` brings in",
+     EX, {'util.ex': 'defmodule Util do\n  def max(_a, _b), do: IO.puts("Util.max")\nend\n', 'other.ex': 'defmodule Other do\n  def max(_a, _b), do: IO.puts("Other.max")\nend\n', 'main.ex': 'defmodule Main do\n  import Kernel, except: [max: 2]\n  import Util\n\n  def run, do: max(1, 2)\nend\n'},
+     [('Main.run', 'calls', 'Util.max')], [('Main.run', 'calls', 'Other.max')],
+     source='special_forms.ex import/2 (Lexical scope)')
+case('elixir', 'module-macro-is-the-enclosing-module', "`__MODULE__.f()` is a call of the enclosing module's own f, whatever is imported",
+     EX, {'other.ex': 'defmodule Other do\n  def f, do: IO.puts("Other.f")\n  def g, do: IO.puts("Other.g")\nend\n', 'main.ex': 'defmodule Main do\n  import Other, only: [g: 0]\n\n  def f, do: IO.puts("Main.f")\n\n  def run do\n    __MODULE__.f()\n    g()\n  end\nend\n'},
+     [('Main.run', 'calls', 'Main.f'), ('Main.run', 'calls', 'Other.g')], [('Main.run', 'calls', 'Other.f')],
+     source='special_forms.ex __MODULE__/0')
+case('elixir', 'module-macro-joins-with-a-segment', "`__MODULE__.Child` is the enclosing module's Child (Main.Child), not a top-level Child",
+     EX, {'child.ex': 'defmodule Child do\n  def f, do: IO.puts("Child.f")\nend\n', 'main.ex': 'defmodule Main do\n  defmodule Child do\n    def f, do: IO.puts("Main.Child.f")\n  end\n\n  def run, do: __MODULE__.Child.f()\nend\n'},
+     [('Main.run', 'calls', 'Main.Child.f')], [('Main.run', 'calls', 'child.ex:Child.f')],
+     source="syntax-reference.md 'The Elixir AST', elixir_expand.erl expand_aliases (head not an atom)")
+case('elixir', 'module-macro-in-nested-module-is-the-nested-one', 'inside a nested module `__MODULE__` is the nested module, not the one around it',
+     EX, {'main.ex': 'defmodule Main do\n  def f, do: IO.puts("Main.f")\n\n  defmodule Inner do\n    def f, do: IO.puts("Main.Inner.f")\n    def run, do: __MODULE__.f()\n  end\n\n  def run, do: Inner.run()\nend\n'},
+     [('Main.Inner.run', 'calls', 'Main.Inner.f')], [('Main.Inner.run', 'calls', 'Main.f')],
+     source='special_forms.ex __MODULE__/0')
+case('elixir', 'alias-module-macro-binds-last-segment', '`alias __MODULE__` aliases the enclosing module by its last segment: Cart in Shop.Cart is itself',
+     EX, {'cart.ex': 'defmodule Cart do\n  def f, do: IO.puts("Cart.f")\nend\n', 'shop_cart.ex': 'defmodule Shop.Cart do\n  alias __MODULE__\n\n  def f, do: IO.puts("Shop.Cart.f")\n\n  def run, do: Cart.f()\nend\n'},
+     [('Shop.Cart.run', 'calls', 'Shop.Cart.f')], [('Shop.Cart.run', 'calls', 'cart.ex:Cart.f')],
+     source="elixir_expand.erl expand({'__MODULE__',...}); special_forms.ex alias/2 (last part)")
+case('elixir', 'defmodule-root-dotted-name-makes-no-alias', "a module `Foo.Bar` defined at the file's root nests nothing and aliases nothing: Bar inside it is the top-level Bar",
+     EX, {'bar.ex': 'defmodule Bar do\n  def f, do: IO.puts("Bar.f")\nend\n', 'foo_bar.ex': 'defmodule Foo.Bar do\n  def f, do: IO.puts("Foo.Bar.f")\n\n  def run, do: Bar.f()\nend\n'},
+     [('Foo.Bar.run', 'calls', 'bar.ex:Bar.f')], [('Foo.Bar.run', 'calls', 'Foo.Bar.f')],
+     source='kernel.ex alias_defmodule (root)')
+case('elixir', 'defmodule-elixir-prefix-is-not-nested', '`defmodule Elixir.Shelf` inside Main defines the top-level Shelf, not Main.Shelf, and makes no alias',
+     EX, {'main_shelf.ex': 'defmodule Main.Shelf do\n  def get, do: IO.puts("Main.Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  defmodule Elixir.Shelf do\n    def get, do: IO.puts("Shelf.get")\n  end\n\n  def run, do: Shelf.get()\nend\n'},
+     [('Main.run', 'calls', 'main.ex:Shelf.get')], [('Main.run', 'calls', 'main_shelf.ex:Main.Shelf.get')],
+     source='kernel.ex alias_defmodule (Elixir.)')
+case('elixir', 'defmodule-name-expands-an-alias', 'the name of a `defmodule` at the root is expanded by the aliases in force: `defmodule M.Extra` after `alias Shop.Models, as: M` defines Shop.Models.Extra',
+     EX, {'m_extra.ex': 'defmodule M.Extra do\n  def f, do: IO.puts("M.Extra.f")\nend\n', 'models.ex': 'alias Shop.Models, as: M\n\ndefmodule M.Extra do\n  def f, do: IO.puts("Shop.Models.Extra.f")\nend\n', 'main.ex': 'defmodule Main do\n  def run, do: Shop.Models.Extra.f()\nend\n'},
+     [('Main.run', 'calls', 'Shop.Models.Extra.f')], [('Main.run', 'calls', 'm_extra.ex:M.Extra.f')],
+     source='kernel.ex defmodule/2 (expand_module_alias)')
+case('elixir', 'alias-elixir-prefix', 'the original of an aliased name is still reached by `Elixir.Name`',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'store_crate.ex': 'defmodule Store.Crate do\n  def get, do: IO.puts("Store.Crate.get")\nend\n', 'main.ex': 'defmodule Main do\n  alias Store.Crate, as: Shelf\n\n  def aliased, do: Shelf.get()\n  def original, do: Elixir.Shelf.get()\n\n  def run do\n    aliased()\n    original()\n  end\nend\n'},
+     [('Main.aliased', 'calls', 'Store.Crate.get'), ('Main.original', 'calls', 'shelf.ex:Shelf.get')], [('Main.aliased', 'calls', 'shelf.ex:Shelf.get'), ('Main.original', 'calls', 'Store.Crate.get')],
+     source='elixir_aliases.erl expand/4')
+case('elixir', 'alias-later-replaces-earlier', 'a second alias of the same name replaces the first from there on',
+     EX, {'a_util.ex': 'defmodule A.Util do\n  def f, do: IO.puts("A.Util.f")\nend\n', 'b_util.ex': 'defmodule B.Util do\n  def f, do: IO.puts("B.Util.f")\nend\n', 'main.ex': 'defmodule Main do\n  alias A.Util\n\n  def first, do: Util.f()\n\n  alias B.Util\n\n  def second, do: Util.f()\n\n  def run do\n    first()\n    second()\n  end\nend\n'},
+     [('Main.first', 'calls', 'A.Util.f'), ('Main.second', 'calls', 'B.Util.f')], [('Main.first', 'calls', 'B.Util.f'), ('Main.second', 'calls', 'A.Util.f')],
+     source='elixir_aliases.erl alias/6 (store_alias)')
+case('elixir', 'alias-of-itself-removes-the-alias', '`alias Elixir.Name` (an alias of the name to itself) removes the alias of Name',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'store_shelf.ex': 'defmodule Store.Shelf do\n  def get, do: IO.puts("Store.Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  alias Store.Shelf\n\n  def aliased, do: Shelf.get()\n\n  alias Elixir.Shelf\n\n  def plain, do: Shelf.get()\n\n  def run do\n    aliased()\n    plain()\n  end\nend\n'},
+     [('Main.aliased', 'calls', 'Store.Shelf.get'), ('Main.plain', 'calls', 'shelf.ex:Shelf.get')], [('Main.plain', 'calls', 'Store.Shelf.get')],
+     source='elixir_aliases.erl alias/6 ({ok, Ref} clause)')
+case('elixir', 'import-again-replaces-the-previous-import', 'importing the same module again erases the previous import: only the names of the last `only:` are imported',
+     EX, {'util.ex': 'defmodule Util do\n  def a, do: IO.puts("Util.a")\n  def b, do: IO.puts("Util.b")\nend\n', 'main.ex': 'defmodule Main do\n  import Util, only: [a: 0]\n  import Util, only: [b: 0]\n\n  def a, do: IO.puts("Main.a")\n\n  def run do\n    a()\n    b()\n  end\nend\n'},
+     [('Main.run', 'calls', 'Main.a'), ('Main.run', 'calls', 'Util.b')], [('Main.run', 'calls', 'Util.a')],
+     source='special_forms.ex import/2')
+case('elixir', 'import-except-narrows-the-previous-import', '`except:` after an import of the module is exclusive on it: with only [a, b] before, `except: [a: 0]` leaves b alone imported',
+     EX, {'util.ex': 'defmodule Util do\n  def a, do: IO.puts("Util.a")\n  def b, do: IO.puts("Util.b")\nend\n', 'main.ex': 'defmodule Main do\n  import Util, only: [a: 0, b: 0]\n  import Util, except: [a: 0]\n\n  def a, do: IO.puts("Main.a")\n\n  def run do\n    a()\n    b()\n  end\nend\n'},
+     [('Main.run', 'calls', 'Main.a'), ('Main.run', 'calls', 'Util.b')], [('Main.run', 'calls', 'Util.a')],
+     source='elixir_import.erl calculate_except/7')
+case('elixir', 'import-skips-underscored-names', 'functions starting with `_` are not imported unless `only:` lists them',
+     EX, {'util.ex': 'defmodule Util do\n  def _build, do: IO.puts("Util._build")\nend\n', 'a.ex': 'defmodule A do\n  import Util\n\n  def _build, do: IO.puts("A._build")\n\n  def run, do: _build()\nend\n', 'b.ex': 'defmodule B do\n  import Util, only: [_build: 0]\n\n  def run, do: _build()\nend\n', 'main.ex': 'defmodule Main do\n  def run do\n    A.run()\n    B.run()\n  end\nend\n'},
+     [('A.run', 'calls', 'A._build'), ('B.run', 'calls', 'Util._build')], [('A.run', 'calls', 'Util._build')],
+     source='elixir_import.erl calculate_except/7 (remove_underscored)')
+case('elixir', 'import-only-sigils', '`only: :sigils` imports the sigil functions of the module: `~x"a"` calls its sigil_x/2',
+     EX, {'util.ex': 'defmodule Util do\n  def sigil_x(_s, _m), do: IO.puts("Util.sigil_x")\n  def plain, do: IO.puts("Util.plain")\nend\n', 'other.ex': 'defmodule Other do\n  def sigil_x(_s, _m), do: IO.puts("Other.sigil_x")\nend\n', 'main.ex': 'defmodule Main do\n  import Util, only: :sigils\n\n  def run, do: ~x"a"\nend\n'},
+     [('Main.run', 'calls', 'Util.sigil_x')], [('Main.run', 'calls', 'Other.sigil_x')],
+     source='elixir_import.erl import_only_except/7, is_sigil/1')
+case('elixir', 'import-also-requires', "`import Mod` also requires Mod: the macro of Tools.Util is callable by its full name, not the top-level Util's",
+     EX, {'util.ex': 'defmodule Util do\n  defmacro m, do: quote(do: IO.puts("Util.m"))\nend\n', 'tools_util.ex': 'defmodule Tools.Util do\n  def f, do: IO.puts("Tools.Util.f")\n  defmacro m, do: quote(do: IO.puts("Tools.Util.m"))\nend\n', 'main.ex': 'defmodule Main do\n  import Tools.Util, only: [f: 0]\n\n  def run do\n    f()\n    Tools.Util.m()\n  end\nend\n'},
+     [('Main.run', 'calls', 'Tools.Util.f'), ('Main.run', 'calls', 'Tools.Util.m')], [('Main.run', 'calls', 'util.ex:Util.m')],
+     source='elixir_import.erl import/7')
+case('elixir', 'alias-of-an-alias', 'the module an alias names is itself expanded by the aliases in force, so `alias Models.User` after `alias Shop.Models` is Shop.Models.User',
+     EX, {'models.ex': 'defmodule Shop.Models do\n  def f, do: IO.puts("Shop.Models.f")\nend\n', 'shop_user.ex': 'defmodule Shop.Models.User do\n  def f, do: IO.puts("Shop.Models.User.f")\nend\n', 'user.ex': 'defmodule User do\n  def f, do: IO.puts("User.f")\nend\n', 'main.ex': 'defmodule Main do\n  alias Shop.Models\n  alias Models.User\n\n  def run, do: User.f()\nend\n'},
+     [('Main.run', 'calls', 'Shop.Models.User.f')], [('Main.run', 'calls', 'user.ex:User.f'), ('Main.run', 'calls', 'Shop.Models.f')],
+     source='elixir_expand.erl expand({alias,...}) (expand_without_aliases_report)')
+case('elixir', 'import-expands-an-alias', 'the module of an import is expanded by the aliases in force: `import Util` after `alias Tools.Util` is Tools.Util',
+     EX, {'util.ex': 'defmodule Util do\n  def f, do: IO.puts("Util.f")\nend\n', 'tools_util.ex': 'defmodule Tools.Util do\n  def f, do: IO.puts("Tools.Util.f")\nend\n', 'main.ex': 'defmodule Main do\n  alias Tools.Util\n  import Util\n\n  def run, do: f()\nend\n'},
+     [('Main.run', 'calls', 'Tools.Util.f')], [('Main.run', 'calls', 'util.ex:Util.f')],
+     source='elixir_expand.erl expand({import,...}) (expand_without_aliases_report)')
+case('elixir', 'elixir-defmodule-nested-head-ignores-alias', 'a nested defmodule M.Extra is Main.M.Extra even when M is aliased to another module, and M then means Main.M',
+     EX, {'models.ex': 'defmodule Models do\n  def make, do: IO.puts("Models.make")\nend\n\ndefmodule Models.Extra do\n  def make, do: IO.puts("Models.Extra.make")\nend\n', 'main.ex': 'defmodule Main do\n  alias Models, as: M\n\n  defmodule M.Extra do\n    def make, do: IO.puts("Main.M.Extra.make")\n  end\n\n  def run, do: M.Extra.make()\nend\n'},
+     [('Main.run', 'calls', 'Main.M.Extra.make')], [('Main.run', 'calls', 'Models.Extra.make')],
+     source='kernel.ex defmodule/2 (alias_defmodule, nested clause)')
+case('elixir', 'elixir-alias-file-root-holds-for-later-modules', 'an alias at the file root is in force in the modules that follow it',
+     EX, {'store.ex': 'defmodule Store.Shelf do\n  def get, do: IO.puts("Store.Shelf.get")\nend\n', 'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'main.ex': 'alias Store.Shelf\n\ndefmodule Main do\n  def run, do: Shelf.get()\nend\n'},
+     [('Main.run', 'calls', 'Store.Shelf.get')], [('Main.run', 'calls', 'shelf.ex:Shelf.get')],
+     source="alias-require-and-import.md 'alias'; elixir_expand.erl alias")
+case('elixir', 'elixir-alias-in-module-does-not-leak-to-next-module', 'an alias inside a module body does not reach the next module of the file',
+     EX, {'store.ex': 'defmodule Store.Shelf do\n  def get, do: IO.puts("Store.Shelf.get")\nend\n', 'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'main.ex': 'defmodule First do\n  alias Store.Shelf\n  def run, do: Shelf.get()\nend\n\ndefmodule Second do\n  def run, do: Shelf.get()\nend\n'},
+     [('First.run', 'calls', 'Store.Shelf.get'), ('Second.run', 'calls', 'shelf.ex:Shelf.get')], [('First.run', 'calls', 'shelf.ex:Shelf.get'), ('Second.run', 'calls', 'Store.Shelf.get')],
+     source="alias-require-and-import.md 'alias'; elixir_expand.erl alias")
+case('elixir', 'elixir-alias-applies-to-struct-literal', '%Item{} through `alias Store.Item` is the struct of Store.Item',
+     EX, {'store.ex': 'defmodule Store.Item do\n  defstruct [:id]\nend\n', 'item.ex': 'defmodule Item do\n  defstruct [:name]\nend\n', 'main.ex': 'defmodule Main do\n  alias Store.Item\n\n  def build, do: %Item{id: 1}\nend\n'},
+     [('Main.build', 'references', 'Store.Item')], [('Main.build', 'references', 'item.ex:Item')],
+     source="alias-require-and-import.md 'alias'; elixir_expand.erl '__aliases__'")
+case('elixir', 'elixir-alias-applies-to-behaviour', '@behaviour Shelf through `alias Store.Shelf` implements Store.Shelf',
+     EX, {'store.ex': 'defmodule Store.Shelf do\n  @callback get() :: any\nend\n', 'shelf.ex': 'defmodule Shelf do\n  @callback get() :: any\nend\n', 'main.ex': 'defmodule Main do\n  alias Store.Shelf\n  @behaviour Shelf\n  def get, do: :ok\nend\n'},
+     [('Main', 'implements', 'Store.Shelf')], [('Main', 'implements', 'shelf.ex:Shelf')],
+     source="alias-require-and-import.md 'alias'; elixir_expand.erl '__aliases__'")
+case('elixir', 'elixir-alias-applies-to-defdelegate-target', 'defdelegate get(id), to: Shelf through `alias Store.Shelf` calls Store.Shelf.get',
+     EX, {'store.ex': 'defmodule Store.Shelf do\n  def get(_id), do: IO.puts("Store.Shelf.get")\nend\n', 'shelf.ex': 'defmodule Shelf do\n  def get(_id), do: IO.puts("Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  alias Store.Shelf\n  defdelegate get(id), to: Shelf\nend\n'},
+     [('Main.get', 'calls', 'Store.Shelf.get')], [('Main.get', 'calls', 'shelf.ex:Shelf.get')],
+     source="special_forms.ex alias/2; elixir_expand.erl '__aliases__'")
+case('elixir', 'elixir-imports-resolve-by-name-and-arity', "two imports each give the arity they list: the call's arity picks the module",
+     EX, {'main.ex': 'defmodule A do\n  def f(_x), do: IO.puts("A.f/1")\n  def f(_x, _y), do: IO.puts("A.f/2")\nend\n\ndefmodule B do\n  def f(_x), do: IO.puts("B.f/1")\n  def f(_x, _y), do: IO.puts("B.f/2")\nend\n\ndefmodule Main do\n  import A, only: [f: 1]\n  import B, only: [f: 2]\n\n  def one, do: f(1)\n  def two, do: f(1, 2)\nend\n'},
+     [('Main.one', 'calls', 'A.f'), ('Main.two', 'calls', 'B.f')], [('Main.one', 'calls', 'B.f'), ('Main.two', 'calls', 'A.f')],
+     source="alias-require-and-import.md 'import'; elixir_import.erl import/6")
+case('elixir', 'elixir-capture-of-imported-function', '&helper/1 after `import Lib, only: [helper: 1]` references Lib.helper',
+     EX, {'main.ex': 'defmodule Lib do\n  def helper(x), do: IO.puts("Lib.helper/1 #{x}")\nend\n\ndefmodule Main do\n  def helper(x, y), do: IO.puts("Main.helper/2 #{x} #{y}")\n\n  def run do\n    import Lib, only: [helper: 1]\n    Enum.each([1], &helper/1)\n  end\nend\n'},
+     [('Main.run', 'references', 'Lib.helper')], [('Main.run', 'references', 'Main.helper')],
+     source="alias-require-and-import.md 'import'; elixir_import.erl import/6")
+case('elixir', 'elixir-nested-module-bare-call-is-its-own', "a local call in Main.Inner is Main.Inner's function, not Main's of the same name",
+     EX, {'main.ex': 'defmodule Main do\n  def helper, do: IO.puts("Main.helper")\n\n  defmodule Inner do\n    def helper, do: IO.puts("Main.Inner.helper")\n    def run, do: helper()\n  end\nend\n'},
+     [('Main.Inner.run', 'calls', 'Main.Inner.helper')], [('Main.Inner.run', 'calls', 'Main.helper')],
+     source="alias-require-and-import.md 'Module nesting'; elixir_expand.erl local call")
+case('elixir', 'private-function-is-module-local', "a defp is visible only inside its own module: an unqualified call binds to the module's own function, never to another module's private function of the same name",
+     EX, {'a.ex': 'defmodule Math do\n  def sum(a, b), do: do_sum(a, b)\n  defp do_sum(a, b) do\n    IO.puts("Math.do_sum")\n    a + b\n  end\nend\ndefmodule Other do\n  def sum(a, b), do: do_sum(a, b)\n  defp do_sum(a, b) do\n    IO.puts("Other.do_sum")\n    a * b\n  end\nend\ndefmodule Main do\n  def run, do: Math.sum(1, 2)\nend\n'},
+     [('Math.sum', 'calls', 'Math.do_sum'), ('Other.sum', 'calls', 'Other.do_sum'), ('Main.run', 'calls', 'Math.sum')], [('Math.sum', 'calls', 'Other.do_sum'), ('Other.sum', 'calls', 'Math.do_sum')],
+     source="modules-and-functions.md 'Function definition'; kernel.ex defp/2; elixir_expand.erl local call (verified: elixirc clean, Main.run prints Math.do_sum)")
+case('elixir', 'default-arguments-make-lower-arities', 'f(a, b, c \\\\ d) is also f/2: a call with two arguments binds to it (and with one argument to the imported f/1), with a function head declaring the defaults over several clauses',
+     EX, {'a.ex': 'defmodule Helpers do\n  def pad(s) do\n    IO.puts("Helpers.pad")\n    s\n  end\nend\ndefmodule App do\n  import Helpers\n  def pad(s, n, c \\\\ " ")\n  def pad(s, n, c) when n > 0 do\n    IO.puts("App.pad")\n    s <> c\n  end\n  def pad(s, _n, _c), do: s\n  def short, do: pad("a")\n  def long, do: pad("a", 2)\nend\ndefmodule Main do\n  def run do\n    App.short()\n    App.long()\n  end\nend\n'},
+     [('App.short', 'calls', 'Helpers.pad'), ('App.long', 'calls', 'App.pad')], [('App.short', 'calls', 'App.pad'), ('App.long', 'calls', 'Helpers.pad')],
+     source="modules-and-functions.md 'Default arguments'; kernel.ex def/2 'Default arguments' (verified: runs print Helpers.pad then App.pad)")
+case('elixir', 'capture-name-arity-binds-like-a-call', "&f/1 is the module's own f, &Other.f/1 is Other's, &g/1 of an imported g is the importing module's source of g: each is a reference to that definition",
+     EX, {'a.ex': 'defmodule Other do\n  def f(x) do\n    IO.puts("Other.f")\n    x\n  end\n  def g(x) do\n    IO.puts("Other.g")\n    x\n  end\n  def double(x) do\n    IO.puts("Other.double")\n    x\n  end\n  def triple(x) do\n    IO.puts("Other.triple")\n    x\n  end\nend\ndefmodule App do\n  import Other, only: [g: 1]\n  def f(x) do\n    IO.puts("App.f")\n    x\n  end\n  def double(x) do\n    IO.puts("App.double")\n    x * 2\n  end\n  def local_capture, do: Enum.map([1], &f/1)\n  def remote_capture, do: Enum.map([1], &Other.f/1)\n  def imported_capture, do: Enum.map([1], &g/1)\n  def placeholder_local, do: Enum.map([1], &double(&1))\n  def placeholder_remote, do: Enum.map([1], &Other.triple(&1))\nend\ndefmodule Main do\n  def run do\n    App.local_capture()\n    App.remote_capture()\n    App.imported_capture()\n    App.placeholder_local()\n    App.placeholder_remote()\n  end\nend\n'},
+     [('App.local_capture', 'references', 'App.f'), ('App.remote_capture', 'references', 'Other.f'), ('App.imported_capture', 'references', 'Other.g')], [('App.local_capture', 'references', 'Other.f'), ('App.remote_capture', 'references', 'App.f')],
+     source="anonymous-functions.md 'The capture operator'; special_forms.ex &/1; elixir_dispatch.erl import_function/4 (verified: App.f, Other.f, Other.g)")
+case('elixir', 'capture-placeholder-body-is-a-call', "&double(&1) calls the module's own double/1 and &Other.triple(&1) calls Other's: the body of the capture binds as an ordinary call",
+     EX, {'a.ex': 'defmodule Other do\n  def double(x) do\n    IO.puts("Other.double")\n    x\n  end\n  def triple(x) do\n    IO.puts("Other.triple")\n    x\n  end\nend\ndefmodule App do\n  def double(x) do\n    IO.puts("App.double")\n    x * 2\n  end\n  def placeholder_local, do: Enum.map([1], &double(&1))\n  def placeholder_remote, do: Enum.map([1], &Other.triple(&1))\nend\ndefmodule Main do\n  def run do\n    App.placeholder_local()\n    App.placeholder_remote()\n  end\nend\n'},
+     [('App.placeholder_local', 'calls', 'App.double'), ('App.placeholder_remote', 'calls', 'Other.triple')], [('App.placeholder_local', 'calls', 'Other.double')],
+     source="anonymous-functions.md 'The capture operator'; special_forms.ex &/1 'Anonymous functions'; elixir_expand.erl expand_fn_capture (verified: App.double, Other.triple)")
+case('elixir', 'capture-of-imported-operator', "&+/2 captures the + that the module imports (Vec.+), not Kernel's",
+     EX, {'a.ex': 'defmodule Vec do\n  def a + b do\n    IO.puts("Vec.+")\n    Kernel.+(a, b)\n  end\n  def a - b do\n    IO.puts("Vec.-")\n    Kernel.-(a, b)\n  end\nend\ndefmodule Plain do\n  def a + b do\n    IO.puts("Plain.+")\n    Kernel.+(a, b)\n  end\nend\ndefmodule App do\n  import Kernel, except: [+: 2]\n  import Vec, only: [+: 2]\n  def sum(a, b), do: a + b\n  def diff(a, b), do: a - b\n  def cap, do: Enum.reduce([1, 2], &+/2)\nend\ndefmodule Main do\n  def run do\n    App.sum(1, 2)\n    App.cap()\n  end\nend\n'},
+     [('App.cap', 'references', 'Vec.+')], [('App.cap', 'references', 'Plain.+')],
+     source="anonymous-functions.md 'The capture operator' (operators); operators.md (verified: both print Vec.+)")
+case('elixir', 'struct-literal-names-its-module', "%User{} with alias Shop.User is the struct of Shop.User, %__MODULE__{} is the enclosing module's, never another module's User",
+     EX, {'a.ex': 'defmodule Shop.User do\n  defstruct name: "shop"\n  def new, do: %__MODULE__{}\n  def rename(%__MODULE__{} = u), do: %__MODULE__{u | name: "x"}\nend\ndefmodule Other.User do\n  defstruct name: "other"\nend\ndefmodule Main do\n  alias Shop.User\n  def run do\n    u = %User{}\n    IO.inspect(u)\n    IO.inspect(User.new())\n    IO.inspect(struct(User, name: "k"))\n  end\nend\n'},
+     [('Main.run', 'references', 'Shop.User'), ('Shop.User.new', 'references', 'Shop.User'), ('Main.run', 'calls', 'Shop.User.new')], [('Main.run', 'references', 'Other.User'), ('Shop.User.new', 'references', 'Other.User')],
+     source="structs.md 'Defining structs'; kernel.ex defstruct/1 (verified: %Shop.User{} printed)")
+case('elixir', 'defimpl-implements-the-protocol-it-names', 'defimpl Shop.Size, for: Shop.User implements Shop.Size, not the Other.Size of the same name; Size.size(x) with alias Shop.Size calls the protocol function',
+     EX, {'a.ex': 'defprotocol Shop.Size do\n  def size(data)\nend\ndefprotocol Other.Size do\n  def size(data)\nend\ndefmodule Shop.User do\n  defstruct [:name]\nend\ndefimpl Shop.Size, for: Shop.User do\n  def size(_), do: (IO.puts("Shop.Size impl"); 2)\nend\ndefimpl Other.Size, for: Shop.User do\n  def size(_), do: (IO.puts("Other.Size impl"); 3)\nend\ndefmodule Main do\n  alias Shop.Size\n  def run, do: Size.size(%Shop.User{})\nend\n'},
+     [('Shop.Size.Shop.User', 'implements', 'Shop.Size'), ('Other.Size.Shop.User', 'implements', 'Other.Size'), ('Main.run', 'calls', 'Shop.Size.size'), ('Main.run', 'references', 'a.ex:Shop.User')], [('Shop.Size.Shop.User', 'implements', 'Other.Size'), ('Main.run', 'calls', 'Other.Size.size'), ('Main.run', 'calls', 'Shop.Size.Shop.User.size')],
+     source="protocols.md 'Protocols and structs'; kernel.ex defprotocol/2, defimpl/3 (verified: prints Shop.Size impl)")
+case('elixir', 'derive-names-the-protocol', '@derive [Shop.Size] in a struct module refers to protocol Shop.Size (whose Any implementation it uses), not to Other.Size',
+     EX, {'a.ex': 'defprotocol Shop.Size do\n  def size(data)\nend\ndefprotocol Other.Size do\n  def size(data)\nend\ndefimpl Shop.Size, for: Any do\n  def size(_), do: 0\nend\ndefmodule Shop.Item do\n  @derive [Shop.Size]\n  defstruct [:name]\n  defimpl Other.Size do\n    def size(_), do: 5\n  end\nend\ndefmodule Main do\n  def run do\n    IO.puts(Shop.Size.size(%Shop.Item{}))\n    IO.puts(Other.Size.size(%Shop.Item{}))\n  end\nend\n'},
+     [('Shop.Item', 'references', 'Shop.Size'), ('Shop.Size.Any', 'implements', 'Shop.Size'), ('Main.run', 'calls', 'Shop.Size.size'), ('Main.run', 'calls', 'Other.Size.size')], [('Shop.Item', 'references', 'Other.Size')],
+     source="protocols.md 'Implementing `Any`'; kernel.ex defstruct/1 'Deriving' (verified: prints 0 and 5)")
+case('elixir', 'bare-name-is-a-variable-not-a-call', 'total() calls the function total/0; `total` after total = 5 is the variable, and helper.(1) calls the anonymous function in the variable helper, not def helper',
+     EX, {'a.ex': 'defmodule App do\n  def total do\n    IO.puts("App.total")\n    1\n  end\n  def helper(x) do\n    IO.puts("App.helper")\n    x\n  end\n  def shadowed do\n    total = 5\n    total\n  end\n  def anonymous do\n    helper = fn x -> x end\n    helper.(1)\n  end\n  def call, do: total()\nend\ndefmodule Main do\n  def run do\n    App.shadowed()\n    App.anonymous()\n    App.call()\n  end\nend\n'},
+     [('App.call', 'calls', 'App.total')], [('App.shadowed', 'calls', 'App.total'), ('App.anonymous', 'calls', 'App.helper')],
+     source="syntax-reference.md 'Non-qualified calls (local calls)'; elixir_expand.erl variable/local call (verified: only App.total printed)")
+case('elixir', 'dot-without-parens-is-field-access', 'user.name is the field of the value in the variable user, never a call of Accounts.name; Accounts.name(user) is the call',
+     EX, {'a.ex': 'defmodule Accounts do\n  def name(u) do\n    IO.puts("Accounts.name")\n    u\n  end\n  def make, do: %{name: "n"}\nend\ndefmodule Main do\n  def field do\n    user = Accounts.make()\n    IO.puts(user.name)\n  end\n  def call do\n    user = Accounts.make()\n    Accounts.name(user)\n  end\nend\n'},
+     [('Main.call', 'calls', 'Accounts.name'), ('Main.field', 'calls', 'Accounts.make')], [('Main.field', 'calls', 'Accounts.name')],
+     source="syntax-reference.md 'Qualified calls (remote calls)'; elixir_expand.erl remote call (verified: field read prints n only)")
+case('elixir', 'imported-operator-replaces-the-kernel-one', "with import Kernel, except: [+: 2] and import Vec, only: [+: 2], a + b calls Vec.+, while a - b is still Kernel's and not Vec.-",
+     EX, {'a.ex': 'defmodule Vec do\n  def a + b do\n    IO.puts("Vec.+")\n    Kernel.+(a, b)\n  end\n  def a - b do\n    IO.puts("Vec.-")\n    Kernel.-(a, b)\n  end\nend\ndefmodule Plain do\n  def a + b do\n    IO.puts("Plain.+")\n    Kernel.+(a, b)\n  end\nend\ndefmodule App do\n  import Kernel, except: [+: 2]\n  import Vec, only: [+: 2]\n  def sum(a, b), do: a + b\n  def diff(a, b), do: a - b\nend\ndefmodule Main do\n  def run, do: App.sum(1, 2)\nend\n'},
+     [('App.sum', 'calls', 'Vec.+')], [('App.sum', 'calls', 'Plain.+'), ('App.diff', 'calls', 'Vec.-')],
+     source="operators.md 'General operators'; elixir_dispatch.erl dispatch_import/6 (verified: prints Vec.+)")
+case('elixir', 'local-macro-and-imported-function-by-arity', "dbl(2) binds to the module's own macro dbl/1 and dbl(2, 3) to the imported function dbl/2 of Plain",
+     EX, {'a.ex': 'defmodule Plain do\n  def dbl(x, y) do\n    IO.puts("Plain.dbl")\n    {x, y}\n  end\nend\ndefmodule App do\n  import Plain\n  defmacrop dbl(x) do\n    IO.puts("App.dbl")\n    quote do: unquote(x) * 2\n  end\n  def one, do: dbl(2, 3)\n  def two, do: dbl(2)\nend\ndefmodule Main do\n  def run do\n    App.one()\n    App.two()\n  end\nend\n'},
+     [('App.one', 'calls', 'Plain.dbl'), ('App.two', 'calls', 'App.dbl')], [('App.two', 'calls', 'Plain.dbl'), ('App.one', 'calls', 'App.dbl')],
+     source='kernel.ex defmacro/2; elixir_dispatch.erl expand_import/7; elixir_def.erl local_for/5 (verified: elixirc clean; App.dbl expanded for two, Plain.dbl printed for one)')
+case('elixir', 'defdelegate-targets-to-module-and-as-name', 'defdelegate other(x), to: Core, as: :compute delegates to Engine.Core.compute (alias Engine.Core), not to Engine.Core.other of the delegating name',
+     EX, {'a.ex': 'defmodule Engine.Core do\n  def compute(x) do\n    IO.puts("Engine.Core.compute")\n    x\n  end\n  def other(x) do\n    IO.puts("Engine.Core.other")\n    x\n  end\nend\ndefmodule Facade do\n  alias Engine.Core\n  defdelegate other(x), to: Core, as: :compute\n  defdelegate compute(x), to: Engine.Core\nend\ndefmodule Main do\n  def run do\n    Facade.other(1)\n    Facade.compute(1)\n  end\nend\n'},
+     [('Facade.other', 'calls', 'Engine.Core.compute'), ('Facade.compute', 'calls', 'Engine.Core.compute'), ('Main.run', 'calls', 'Facade.other')], [('Facade.other', 'calls', 'Engine.Core.other')],
+     source='kernel.ex defdelegate/2 (verified: both print Engine.Core.compute)')
+case('elixir', 'pipe-adds-one-to-the-arity', "5 |> add(1) is add/2 (the module's own) and 5 |> add() is add/1 (the imported Helpers.add)",
+     EX, {'a.ex': 'defmodule Helpers do\n  def add(x) do\n    IO.puts("Helpers.add")\n    x\n  end\nend\ndefmodule App do\n  import Helpers\n  def add(x, y) do\n    IO.puts("App.add")\n    x + y\n  end\n  def with_arg, do: 5 |> add(1)\n  def without_arg, do: 5 |> add()\nend\ndefmodule Main do\n  def run do\n    App.with_arg()\n    App.without_arg()\n  end\nend\n'},
+     [('App.with_arg', 'calls', 'App.add'), ('App.without_arg', 'calls', 'Helpers.add')], [('App.with_arg', 'calls', 'Helpers.add'), ('App.without_arg', 'calls', 'App.add')],
+     source='kernel.ex |>/2; Macro.pipe (verified: prints App.add then Helpers.add)')
+case('elixir', 'defimpl-inside-a-module-is-for-that-module', 'a defimpl Other.Size without for: inside defmodule Shop.Item is the implementation of Other.Size for Shop.Item (module Other.Size.Shop.Item), not for Any',
+     EX, {'a.ex': 'defprotocol Other.Size do\n  def size(data)\nend\ndefmodule Shop.Item do\n  defstruct [:name]\n  defimpl Other.Size do\n    def size(_), do: 5\n  end\nend\ndefmodule Shop.Other do\n  defstruct [:name]\nend\ndefmodule Main do\n  def run, do: IO.puts(Other.Size.size(%Shop.Item{}))\nend\n'},
+     [('Other.Size.Shop.Item', 'implements', 'Other.Size'), ('Other.Size.Shop.Item', 'references', 'Shop.Item'), ('Main.run', 'calls', 'Other.Size.size')], [('Other.Size.Shop.Item', 'references', 'Shop.Other')],
+     source='kernel.ex defimpl/3 (Protocol.__impl__ takes __CALLER__.module for for:); verified: prints 5')
+case('elixir', 'import-and-local-of-one-name-split-by-arity', 'with import Helpers (f/1) and a local def f/2, f(1) calls Helpers.f and f(1, 2) calls the local App.f',
+     EX, {'a.ex': 'defmodule Helpers do\n  def f(x) do\n    IO.puts("Helpers.f")\n    x\n  end\nend\ndefmodule App do\n  import Helpers\n  def f(x, y) do\n    IO.puts("App.f")\n    x + y\n  end\n  def one, do: f(1)\n  def two, do: f(1, 2)\nend\ndefmodule Main do\n  def run do\n    App.one()\n    App.two()\n  end\nend\n'},
+     [('App.one', 'calls', 'Helpers.f'), ('App.two', 'calls', 'App.f')], [('App.one', 'calls', 'App.f'), ('App.two', 'calls', 'Helpers.f')],
+     source='elixir_dispatch.erl dispatch_import/6, find_import_by_name_arity/4 (verified: prints Helpers.f then App.f)')
+case('elixir', 'remote-call-of-a-required-macro', 'after require Macros, Macros.twice(:ok) calls Macros.twice, not the Plain.twice function of the same name',
+     EX, {'a.ex': 'defmodule Macros do\n  defmacro twice(expr) do\n    IO.puts("Macros.twice")\n    quote do\n      unquote(expr)\n      unquote(expr)\n    end\n  end\nend\ndefmodule Plain do\n  def twice(expr) do\n    IO.puts("Plain.twice")\n    expr\n  end\nend\ndefmodule App do\n  require Macros\n  import Plain, only: []\n  def run, do: Macros.twice(:ok)\nend\ndefmodule Main do\n  def run, do: App.run()\nend\n'},
+     [('App.run', 'calls', 'Macros.twice')], [('App.run', 'calls', 'Plain.twice')],
+     source='elixir_dispatch.erl dispatch_require/7, expand_require/7 (verified: prints Macros.twice)')
+case('elixir', 'remote-receiver-expands-alias-and-module', 'in Billing.Invoice, Invoice.total(1) with alias Shop.Invoice is Shop.Invoice.total while __MODULE__.total(1) is Billing.Invoice.total',
+     EX, {'a.ex': 'defmodule Shop.Invoice do\n  def total(x) do\n    IO.puts("Shop.Invoice.total")\n    x\n  end\nend\ndefmodule Billing.Invoice do\n  alias Shop.Invoice\n  def total(x) do\n    IO.puts("Billing.Invoice.total")\n    x\n  end\n  def via_self, do: __MODULE__.total(1)\n  def via_alias, do: Invoice.total(1)\nend\ndefmodule Main do\n  def run do\n    Billing.Invoice.via_self()\n    Billing.Invoice.via_alias()\n  end\nend\n'},
+     [('Billing.Invoice.via_self', 'calls', 'Billing.Invoice.total'), ('Billing.Invoice.via_alias', 'calls', 'Shop.Invoice.total')], [('Billing.Invoice.via_self', 'calls', 'Shop.Invoice.total'), ('Billing.Invoice.via_alias', 'calls', 'Billing.Invoice.total')],
+     source='elixir_expand.erl remote call; elixir_dispatch.erl dispatch_require/7 (verified: prints Billing.Invoice.total then Shop.Invoice.total)')
+case('elixir', 'elixir-import-except-local-wins', 'import Mod, except: [f: 1] excludes f/1 from the imports, so f(x) calls the local definition',
+     EX, {'helpers.ex': 'defmodule Helpers do\n  def clamp(x), do: (IO.puts("Helpers.clamp"); x)\n  def other(x), do: (IO.puts("Helpers.other"); x)\nend\n', 'main.ex': 'defmodule Main do\n  import Helpers, except: [clamp: 1]\n  def clamp(x), do: (IO.puts("Main.clamp"); x)\n  def run(x), do: clamp(x) |> other()\nend\n'},
+     [('Main.run', 'calls', 'Main.clamp'), ('Main.run', 'calls', 'Helpers.other')], [('Main.run', 'calls', 'Helpers.clamp')],
+     source='elixir_dispatch.erl find_import/4 (import :except filter)')
+case('elixir', 'elixir-import-only-local-wins', 'import Mod, only: [...] imports just those functions; a call of an unlisted name binds to the local definition',
+     EX, {'helpers.ex': 'defmodule Helpers do\n  def other(x), do: (IO.puts("Helpers.other"); x)\n  def big(x), do: (IO.puts("Helpers.big"); x)\nend\n', 'main.ex': 'defmodule Main2 do\n  import Helpers, only: [big: 1]\n  def other(x), do: (IO.puts("Main2.other"); x)\n  def run(x), do: other(big(x))\nend\n'},
+     [('Main2.run', 'calls', 'Main2.other'), ('Main2.run', 'calls', 'Helpers.big')], [('Main2.run', 'calls', 'Helpers.other')],
+     source='elixir_dispatch.erl dispatch_import/6 (import :only filter)')
+case('elixir', 'elixir-nested-module-own-local', "a nested module's local call binds to its own function, not to a same-named function of the enclosing module",
+     EX, {'outer.ex': 'defmodule Outer do\n  def helper, do: IO.puts("Outer.helper")\n  defmodule Inner do\n    def helper, do: IO.puts("Inner.helper")\n    def run, do: helper()\n  end\n  def run, do: Inner.run()\nend\n'},
+     [('Outer.Inner.run', 'calls', 'Outer.Inner.helper'), ('Outer.run', 'calls', 'Outer.Inner.run')], [('Outer.Inner.run', 'calls', 'Outer.helper')],
+     source="syntax-reference.md 'Non-qualified calls (local calls)'; elixir_expand.erl local call")
+case('elixir', 'elixir-defimpl-for-list', "defimpl with for: a list implements the protocol for every listed type; Protocol.fun calls the protocol's function",
+     EX, {'shape.ex': 'defprotocol Shape do\n  def area(s)\nend\ndefmodule Sq do\n  defstruct [:a]\nend\ndefmodule Ci do\n  defstruct [:r]\nend\ndefimpl Shape, for: [Sq, Ci] do\n  def area(s), do: (IO.puts("impl"); s)\nend\n', 'main.ex': 'defmodule Main do\n  def run(s), do: Shape.area(s)\nend\n'},
+     [('Shape.Sq', 'implements', 'Shape'), ('Shape.Ci', 'implements', 'Shape'), ('Main.run', 'calls', 'Shape.area')], [('Main.run', 'calls', 'Shape.Sq.area')],
+     source="protocols.md 'Protocols and structs'; kernel.ex defimpl/3")
+case('elixir', 'elixir-nested-module-auto-alias-and-module', 'A nested module is aliased by its short name in the outer module; __MODULE__ is the innermost enclosing module',
+     EX, {'a.ex': 'defmodule Outer do\n  defmodule Inner do\n    def helper, do: IO.puts("Inner.helper")\n    def go, do: __MODULE__.helper()\n  end\n\n  def helper, do: IO.puts("Outer.helper")\n  def run, do: Inner.helper()\n  def run_self, do: __MODULE__.helper()\nend\n\ndefmodule Main do\n  def run do\n    Outer.run()\n    Outer.run_self()\n    Outer.Inner.go()\n  end\nend\n'},
+     [('Outer.run', 'calls', 'Outer.Inner.helper'), ('Outer.run_self', 'calls', 'Outer.helper'), ('Outer.Inner.go', 'calls', 'Outer.Inner.helper'), ('Main.run', 'calls', 'Outer.run'), ('Main.run', 'calls', 'Outer.Inner.go')], [('Outer.run', 'calls', 'Outer.helper'), ('Outer.run_self', 'calls', 'Outer.Inner.helper'), ('Outer.Inner.go', 'calls', 'Outer.helper')],
+     source="kernel.ex defmodule/2 'Nesting'; elixir_expand.erl remote call (receiver expanded through aliases and __MODULE__)")
+case('elixir', 'elixir-default-argument-expression-call', 'A call written in a default argument belongs to the function and binds by the local call rules',
+     EX, {'a.ex': 'defmodule Other do\n  def default_value, do: "Other"\nend\n\ndefmodule Main do\n  def default_value, do: "Main"\n\n  def run(x \\\\ default_value()), do: IO.puts("run " <> x)\nend\n'},
+     [('Main.run', 'calls', 'Main.default_value')], [('Main.run', 'calls', 'Other.default_value')],
+     source="modules-and-functions.md 'Default arguments'; elixir_def.erl (defaults expand in the function's environment)")
+case('elixir', 'elixir-defimpl-for-module-name', 'defimpl inside a module with for: __MODULE__ names its module Protocol.Module and implements the protocol for the enclosing module',
+     EX, {'a.ex': 'defprotocol Describe do\n  def describe(x)\nend\n\ndefmodule Account do\n  defstruct [:id]\nend\n\ndefmodule User do\n  defstruct [:name]\n\n  defimpl Describe, for: __MODULE__ do\n    def describe(u), do: "user " <> u.name\n  end\nend\n\ndefmodule Main do\n  def run, do: IO.puts(Describe.describe(%User{name: "a"}))\nend\n'},
+     [('Describe.User', 'implements', 'Describe'), ('Main.run', 'calls', 'Describe.describe')], [('Main.run', 'calls', 'Describe.User.describe'), ('Describe.User', 'references', 'Account')],
+     source='kernel.ex defimpl/3 (the impl module is named Protocol.For)')
+case('elixir', 'elixir-capture-through-alias-and-module', 'Captures bind through aliases and __MODULE__ like the calls they stand for',
+     EX, {'a.ex': 'defmodule Mapper.Long do\n  def conv(x), do: x + 1\nend\n\ndefmodule Other do\n  def conv(x), do: x + 100\nend\n\ndefmodule Main do\n  alias Mapper.Long, as: L\n\n  def conv(x), do: x * 2\n\n  def run do\n    a = Enum.map([1], &L.conv/1)\n    b = Enum.map([1], &__MODULE__.conv/1)\n    c = Enum.map([1], &conv(&1))\n    {a, b, c}\n  end\nend\n'},
+     [('Main.run', 'references', 'Mapper.Long.conv'), ('Main.run', 'references', 'Main.conv'), ('Main.run', 'calls', 'Main.conv')], [('Main.run', 'references', 'Other.conv'), ('Main.run', 'calls', 'Other.conv'), ('Main.run', 'calls', 'Mapper.Long.conv')],
+     source='special_forms.ex &/1; elixir_expand.erl remote call')
+case('elixir', 'match-var-call', 'a variable bound by `=` is called with `.()`, not the same-named function of the module',
+     EX, {'main.ex': 'defmodule Main do\n  def helper(x), do: IO.puts("Main.helper") && x\n  def pick(_x), do: fn v -> IO.puts("variable") && v end\n  def run(x) do\n    helper = pick(x)\n    helper.(x)\n  end\nend\n'},
+     [('Main.run', 'calls', 'Main.pick')], [('Main.run', 'calls', 'Main.helper')],
+     source="pattern-matching.md 'The match operator'; elixir_expand.erl variable")
+case('elixir', 'case-clause-var-call', "a variable bound by a case clause's tuple pattern is called with `.()`, not the same-named function",
+     EX, {'main.ex': 'defmodule Main do\n  def helper(x), do: IO.puts("Main.helper") && x\n  def fetch(_x), do: {:ok, fn v -> IO.puts("variable") && v end}\n  def run(x) do\n    case fetch(x) do\n      {:ok, helper} -> helper.(x)\n      :error -> :none\n    end\n  end\nend\n'},
+     [('Main.run', 'calls', 'Main.fetch')], [('Main.run', 'calls', 'Main.helper')],
+     source="pattern-matching.md 'Pattern matching'; case-cond-and-if.md 'case'")
+case('elixir', 'pin-not-call', '`^total` in a case pattern is the variable total, not a call of the function total/0',
+     EX, {'main.ex': 'defmodule Main do\n  def total, do: IO.puts("Main.total") && 1\n  def finish, do: :done\n  def run(x) do\n    total = x\n    case 3 do\n      ^total -> finish()\n      _ -> :other\n    end\n  end\nend\n'},
+     [('Main.run', 'calls', 'Main.finish')], [('Main.run', 'calls', 'Main.total')],
+     source="pattern-matching.md 'The pin operator'; elixir_expand.erl ^")
+case('elixir', 'closure-var-call', 'a variable closed over by an fn is called with `.()`, not the same-named function of the module',
+     EX, {'main.ex': 'defmodule Main do\n  def add(x), do: IO.puts("Main.add") && x\n  def make, do: fn v -> IO.puts("variable") && v end\n  def run(x) do\n    add = make()\n    double = fn a -> add.(a) end\n    double.(x)\n  end\nend\n'},
+     [('Main.run', 'calls', 'Main.make')], [('Main.run', 'calls', 'Main.add')],
+     source="anonymous-functions.md 'Closures'")
+case('elixir', 'case-clause-var-scope', 'a name bound in one clause is a variable there; `total()` in another clause is a call',
+     EX, {'main.ex': 'defmodule Main do\n  def total, do: IO.puts("Main.total") && 1\n  def read_in_clause(x) do\n    case x do\n      {:ok, total} -> total\n      _ -> 0\n    end\n  end\n  def call_in_clause(x) do\n    case x do\n      {:ok, _} -> total()\n      _ -> 0\n    end\n  end\nend\n'},
+     [('Main.call_in_clause', 'calls', 'Main.total')], [('Main.read_in_clause', 'calls', 'Main.total')],
+     source="case-cond-and-if.md 'case'")
+case('elixir', 'for-var-call', 'a variable bound by a comprehension filter is called with `.()`, not the same-named function',
+     EX, {'main.ex': 'defmodule Main do\n  def helper(x), do: IO.puts("Main.helper") && x\n  def pick(_x), do: fn v -> IO.puts("variable") && v end\n  def run(xs) do\n    for x <- xs, helper = pick(x), do: helper.(x)\n  end\nend\n'},
+     [('Main.run', 'calls', 'Main.pick')], [('Main.run', 'calls', 'Main.helper')],
+     source="comprehensions.md 'Generators and filters'; special_forms.ex for/1")
+case('elixir', 'attr-not-call', '`@limit` and `@tz` (in a pattern) read module attributes; they are not calls of the functions limit/0 and tz/0',
+     EX, {'main.ex': 'defmodule Main do\n  @tz "UTC"\n  @limit 5\n  def tz, do: IO.puts("Main.tz") && "local"\n  def limit, do: IO.puts("Main.limit") && 1\n  def shift(@tz), do: :utc\n  def shift(_), do: :other\n  def read, do: @limit\n  def call, do: limit()\nend\n'},
+     [('Main.call', 'calls', 'Main.limit')], [('Main.read', 'calls', 'Main.limit'), ('Main.shift', 'calls', 'Main.tz')],
+     source="module-attributes.md 'As temporary storage'")
+case('elixir', 'attr-set-not-call', '`@limit 11` sets an attribute and is not a call of limit/1; each read is the attribute',
+     EX, {'main.ex': 'defmodule Main do\n  def limit(x), do: IO.puts("Main.limit") && x\n  @limit 11\n  def first_data, do: @limit\n  @limit 13\n  def second_data, do: @limit\n  def call, do: limit(1)\nend\n'},
+     [('Main.call', 'calls', 'Main.limit')], [('Main.first_data', 'calls', 'Main.limit'), ('Main.second_data', 'calls', 'Main.limit'), ('Main', 'calls', 'Main.limit')],
+     source="module-attributes.md 'As compile-time constants'")
+case('elixir', 'pin-generator-not-call', '`^helper` in a `for` generator pattern is the variable helper, not a call of helper/1',
+     EX, {'main.ex': 'defmodule Main do\n  def helper(x), do: IO.puts("Main.helper") && x\n  def finish(x), do: x\n  def run(helper), do: for(^helper <- [1, 2], do: finish(helper))\nend\n'},
+     [('Main.run', 'calls', 'Main.finish')], [('Main.run', 'calls', 'Main.helper')],
+     source='special_forms.ex ^/1; elixir_expand.erl ^')
+case('elixir', 'case-outer-var', 'a name read after a case is the outer variable, not a call of the same-named function',
+     EX, {'main.ex': 'defmodule Main do\n  def total, do: IO.puts("Main.total") && 1\n  def run(lucky) do\n    total = 7\n    case lucky do\n      false -> (total = 13; IO.inspect(total))\n      true -> true\n    end\n    total\n  end\nend\n'},
+     [], [('Main.run', 'calls', 'Main.total')],
+     source="special_forms.ex case/2 'Variable handling'")
+case('elixir', 'with-var-call', 'a variable bound by a `with` clause is called with `.()`, not the same-named function',
+     EX, {'main.ex': 'defmodule Main do\n  def helper(x), do: IO.puts("Main.helper") && x\n  def fetch(_x), do: {:ok, fn v -> IO.puts("variable") && v end}\n  def finish(v), do: v\n  def run(x) do\n    with {:ok, helper} <- fetch(x),\n         done = helper.(x) do\n      finish(done)\n    end\n  end\nend\n'},
+     [('Main.run', 'calls', 'Main.fetch'), ('Main.run', 'calls', 'Main.finish')], [('Main.run', 'calls', 'Main.helper')],
+     source='special_forms.ex with/1')
+case('elixir', 'param-var-call', 'a function parameter is called with `.()`, not the same-named function of the module',
+     EX, {'main.ex': 'defmodule Main do\n  def helper(x), do: IO.puts("Main.helper") && x\n  def run(helper, x), do: helper.(x)\n  def go(x), do: run(fn v -> IO.puts("variable") && v end, x)\nend\n'},
+     [('Main.go', 'calls', 'Main.run')], [('Main.run', 'calls', 'Main.helper')],
+     source='special_forms.ex for/1 (pattern variables); elixir_expand.erl variable')
+case('elixir', 'attr-import-not-call', '`@limit` is the attribute, not a call of the imported Other.limit/0',
+     EX, {'main.ex': 'defmodule Other do\n  def limit, do: IO.puts("Other.limit") && 1\nend\n\ndefmodule Main do\n  import Other\n  @limit 5\n  def read, do: @limit\n  def call, do: limit()\nend\n'},
+     [('Main.call', 'calls', 'Other.limit')], [('Main.read', 'calls', 'Other.limit')],
+     source='kernel.ex @/1')
+case('elixir', 'var-read-not-call', 'a bound name read without parentheses is the variable, while `total()` is a call of total/0',
+     EX, {'main.ex': 'defmodule Main do\n  def total, do: IO.puts("Main.total") && 1\n  def read_var(x) do\n    total = x + 1\n    total\n  end\n  def call_fn, do: total()\nend\n'},
+     [('Main.call_fn', 'calls', 'Main.total')], [('Main.read_var', 'calls', 'Main.total')],
+     source='elixir_expand.erl expand({Name, Meta, Kind}, S, E)')
+case('elixir', 'elixir-case-head-binding-is-a-variable', 'A variable bound in the case head stays bound after the case; h.(1) is a call of the variable, not of Main.h',
+     EX, {'a.ex': 'defmodule Main do\n  def pick(x), do: fn y -> y + x end\n  def h(v), do: (IO.puts("Main.h"); v)\n  def run(x) do\n    case h = pick(x) do\n      _ -> :ok\n    end\n    h.(1)\n  end\nend\n'},
+     [('Main.run', 'calls', 'Main.pick')], [('Main.run', 'calls', 'Main.h')],
+     source='special_forms.ex case/2; elixir_expand.erl variable')
+case('elixir', 'elixir-fn-clause-scope', 'A variable bound in one fn clause does not reach the next clause; h(other) there calls Main.h while h.(1) in the first clause calls the variable',
+     EX, {'a.ex': 'defmodule Main do\n  def pick(x), do: fn y -> y + x end\n  def h(v), do: (IO.puts("Main.h"); v)\n  def multi(x) do\n    f = fn\n      {:a, h} -> h.(1)\n      other -> h(other)\n    end\n    f.({:a, pick(x)})\n  end\nend\n'},
+     [('Main.multi', 'calls', 'Main.h'), ('Main.multi', 'calls', 'Main.pick')], [],
+     source="anonymous-functions.md 'Closures'; elixir_expand.erl variable")
+case('elixir', 'pin-in-case-clause', "`^limit` in a case clause reads the variable limit, not the module's function limit/0",
+     EX, {'main.ex': 'defmodule Pin.Main do\n  def limit, do: (IO.puts("Main.limit"); 3)\n  def pick, do: 3\n  def run do\n    limit = pick()\n    case 3 do\n      ^limit -> :same\n      _ -> :other\n    end\n  end\nend\n'},
+     [('Pin.Main.run', 'calls', 'Pin.Main.pick')], [('Pin.Main.run', 'calls', 'Pin.Main.limit')],
+     source="case-cond-and-if.md 'case'; elixir_expand.erl ^")
+case('elixir', 'for-reduce-variable-call', "in a reduce comprehension `f.(acc)` calls the variable f, not the module's function f/1; `&step/1` references step",
+     EX, {'main.ex': 'defmodule Red.Main do\n  def f(x), do: (IO.puts("Main.f"); x)\n  def step(x), do: x + 1\n  def run(xs) do\n    f = &step/1\n    for x <- xs, reduce: 0 do\n      acc -> f.(acc) + x\n    end\n  end\nend\n'},
+     [('Red.Main.run', 'references', 'Red.Main.step')], [('Red.Main.run', 'calls', 'Red.Main.f')],
+     source='special_forms.ex for/1 (reduce)')
+
+
 def _run_scip(cases: list[dict[str, Any]], jobs: int) -> dict[str, dict[str, Any]]:
     def index(c: dict[str, Any]) -> tuple[str, dict[str, Any] | str]:
         tmp = tempfile.mkdtemp(prefix="conformance-")

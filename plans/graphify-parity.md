@@ -990,6 +990,17 @@ Findings:
 - Phase 3 (calls) needs the rule sweep (the Workflow tool, the owner's
   opt-in), as Lua's did.
 
+**Elixir, the sweep: done.** `rule_inventory.py` lists 71 sections of the
+Elixir v1.18.4 guides, `Kernel` and `Kernel.SpecialForms` in three groups;
+the rule-sweep Workflow read them all. 142 rules: 101 new cases in
+`conformance.py`, each compiled by `elixirc --warnings-as-errors` and agreeing
+with it (`sweep_check.py`), 32 not followed (macro expansion, run-time
+dispatch, compile errors) and 18 sections with no binding rule. The engine
+holds 1 of the 101 before phase 3; six cases whose bare-name edge also matched
+a longer name were pinned to their file. Some expected nodes are not made yet
+(a `defmodule` named through an alias or `Elixir.`, `defimpl` with no `for:`
+or a list, operator definitions): phase-1 naming defects, open cases.
+
 ## C6. Semantic extraction of documents by MCP sampling (decision)
 
 **Graphify:** with a model backend it reads documents, papers and images into
