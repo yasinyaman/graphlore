@@ -127,8 +127,9 @@ graphlore setup codex --write --with-agents-md
 
 `graphlore clients` lists the clients it knows: Claude Code, Claude Desktop,
 OpenAI Codex CLI, Google Gemini CLI, Cursor, VS Code (GitHub Copilot), Kimi
-Code CLI, Zed, Windsurf, Cline and omp. Without `--write` it prints the block
-and where it goes. For any other MCP client the block is:
+Code CLI, Zed, Windsurf, Cline, omp, OpenCode, Kilo Code, Factory Droid and
+Hermes Agent (printed only: its file is YAML). Without `--write` it prints the
+block and where it goes. For any other MCP client the block is:
 
 ```json
 {
@@ -310,7 +311,8 @@ Any client that speaks the Model Context Protocol. It installs as a plugin in
 Claude Code, OpenAI Codex CLI, GitHub Copilot CLI, Google Gemini CLI and omp, and
 `graphlore setup` writes the configuration for Claude Code, Claude Desktop,
 Codex CLI, Gemini CLI, Cursor, VS Code (GitHub Copilot), Kimi Code CLI, Zed,
-Windsurf, Cline and omp.
+Windsurf, Cline, omp, OpenCode, Kilo Code and Factory Droid, and prints it for
+Hermes Agent.
 → [MCP clients](https://github.com/yasinyaman/graphlore/blob/master/docs/clients.md)
 
 ### Is graphlore free and open source?
@@ -455,7 +457,7 @@ text in one file.
 
 - [Sample application](https://github.com/yasinyaman/graphlore/blob/master/examples/storefront/README.md): a shop in three languages and a [tour](https://github.com/yasinyaman/graphlore/blob/master/examples/storefront/TOUR.md) of what graphlore answers about it
 - [Tool reference](https://github.com/yasinyaman/graphlore/blob/master/docs/tools.md): all 33 tools, resources, prompts, what a result carries
-- [MCP clients](https://github.com/yasinyaman/graphlore/blob/master/docs/clients.md): setting up Codex, Gemini CLI, Cursor, Copilot, Kimi, Zed, Windsurf, Cline, omp and Claude, and what each one shows the model
+- [MCP clients](https://github.com/yasinyaman/graphlore/blob/master/docs/clients.md): setting up Codex, Gemini CLI, Cursor, Copilot, Kimi, Zed, Windsurf, Cline, omp, OpenCode, Kilo Code, Factory Droid, Hermes and Claude, and what each one shows the model
 - [How graphlore works](https://github.com/yasinyaman/graphlore/blob/master/docs/concepts.md): resolved edges, import checks, analysis scope, freshness, the search bridge, naming communities
 - [The command line](https://github.com/yasinyaman/graphlore/blob/master/docs/cli.md): `graphlore build`, and `def`, `callers`, `callees`, `chain`, `importers`, `tests`, `outline` for scripts and CI; `graphlore export` to GraphML, Cypher, Mermaid, a wiki or an Obsidian vault
 - [Configuration](https://github.com/yasinyaman/graphlore/blob/master/docs/configuration.md): toolsets, HTTP transport and security, offline mode, environment variables

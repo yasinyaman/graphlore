@@ -11567,10 +11567,13 @@ def test_setup_renders_a_valid_block_for_every_client(tmp_path):
     assert clients.server_config(tmp_path, "lean")["command"] == "graphlore"
     for client in clients.CLIENTS.values():
         text = clients.render(client, cfg, tmp_path)
+        if client.fmt == "yaml":
+            continue  # (no YAML parser in the standard library: its own test)
         data = _rendered_body(client, text)
-        entry = data[client.key]["graphlore"]
+        raw = clients.servers_of(data, client.key)["graphlore"]
+        entry = clients.standard(raw)
         assert entry["args"][-1] == "graphlore" and entry["env"]["GRAPHLORE_TOOLSET"] == "full"
-        assert entry.get("type", "stdio") == "stdio"
+        assert raw.get("type", "stdio") in ("stdio", "local")
         # a project file names no absolute path where the client can say "here"
         if client.project_file and client.project_dir_value:
             assert entry["env"]["GRAPHLORE_PROJECT_DIR"] == client.project_dir_value
@@ -11618,6 +11621,58 @@ def test_setup_write_merges_codex_toml(tmp_path):
     assert data["mcp_servers"]["graphlore"]["command"] == "graphlore"
     assert data["mcp_servers"]["graphlore"]["env"] == {"GRAPHLORE_PROJECT_DIR": str(tmp_path)}
     assert data["profiles"]["p"]["model"] == "m" and data["model"] == "o4"
+
+
+def test_setup_writes_opencode_kilo_and_droid_in_their_own_shapes(tmp_path):
+    """OpenCode (`mcp.servers`, a local server's command as one list, its
+    environment) and Kilo Code (`mcp`, the same shape with `enabled`), read
+    from each one's documentation; Factory Droid is the common shape."""
+    from graphlore import clients
+    cfg = clients.server_config(tmp_path, "full", "uvx")
+    opencode = clients.CLIENTS["opencode"]
+    path = tmp_path / "opencode.json"
+    path.write_text(json.dumps({"$schema": "https://opencode.ai/config.json",
+                                "mcp": {"servers": {"other": {"type": "local",
+                                                              "command": ["x"]}}}}))
+    clients.write(opencode, path, cfg)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert set(data["mcp"]["servers"]) == {"other", "graphlore"}
+    assert data["mcp"]["servers"]["graphlore"] == {
+        "type": "local", "command": ["uvx", "--from", clients.UVX_PACKAGE, "graphlore"],
+        "environment": {"GRAPHLORE_PROJECT_DIR": ".", "GRAPHLORE_TOOLSET": "full"}}
+    text = clients.render(opencode, cfg, tmp_path)
+    assert "opencode mcp add graphlore --env GRAPHLORE_PROJECT_DIR=" in text
+    kilo = clients.CLIENTS["kilo"]
+    assert clients.target(kilo, tmp_path) == tmp_path / ".kilo" / "kilo.json"
+    clients.write(kilo, tmp_path / ".kilo" / "kilo.json", cfg)
+    entry = json.loads((tmp_path / ".kilo" / "kilo.json").read_text())["mcp"]["graphlore"]
+    assert entry["type"] == "local" and entry["enabled"] is True
+    assert entry["environment"]["GRAPHLORE_PROJECT_DIR"] == str(tmp_path)
+    droid = clients.CLIENTS["droid"]
+    assert clients.target(droid, tmp_path) == tmp_path / ".factory" / "mcp.json"
+    assert "droid mcp add graphlore 'uvx --from" in clients.render(droid, cfg, tmp_path)
+
+
+def test_setup_hermes_prints_yaml_and_its_add_command_and_writes_nothing(tmp_path):
+    """Hermes keeps its servers in ~/.hermes/config.yaml under `mcp_servers`:
+    graphlore prints the block and `hermes mcp add` (its `--args` last), and
+    refuses to edit YAML."""
+    import pytest
+
+    from graphlore import clients
+    hermes = clients.CLIENTS["hermes"]
+    text = clients.render(hermes, clients.server_config(tmp_path, "lean", "uvx"), tmp_path)
+    assert ('mcp_servers:\n  graphlore:\n    command: "uvx"\n'
+            '    args: ["--from", "graphlore[engine,treesitter]", "graphlore"]\n'
+            '    env:\n      GRAPHLORE_PROJECT_DIR: ') in text
+    add = next(line for line in text.splitlines() if line.startswith("hermes mcp add"))
+    assert add.startswith("hermes mcp add graphlore --command uvx --env GRAPHLORE_PROJECT_DIR=")
+    assert add.endswith("--args --from 'graphlore[engine,treesitter]' graphlore")
+    plain = clients.render(hermes, clients.server_config(tmp_path, "lean"), tmp_path)
+    assert "--args" not in plain
+    with pytest.raises(clients.SetupError, match="does not edit YAML"):
+        clients.write(hermes, tmp_path / "config.yaml", clients.server_config(tmp_path, "lean"))
+    assert not (tmp_path / "config.yaml").exists()
 
 
 def test_setup_omp_writes_a_project_file_that_names_no_absolute_path(tmp_path, capsys):

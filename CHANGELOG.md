@@ -7,6 +7,16 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **`graphlore setup` knows OpenCode, Kilo Code, Factory Droid and Hermes
+  Agent** (15 clients). OpenCode's entry is its own shape (`mcp.servers`, a
+  `local` server whose `command` is one list, `environment`), Kilo Code's
+  the same under `mcp` with `enabled`, Droid's the common `mcpServers` in
+  `.factory/mcp.json`. Hermes keeps its servers in YAML, which graphlore
+  does not edit: `setup hermes` prints the block and `hermes mcp add`, and
+  `--write` refuses. Each format was read from the client's documentation
+  at a named commit ([docs/clients.md](docs/clients.md)); Kiro, Trae, Amp,
+  Antigravity, CodeBuddy, Devin CLI, Pi and Aider are listed there as not
+  written, with why.
 - **`graphlore_fetch` of a document heading returns its section.** A
   Markdown or reStructuredText heading came back as its one heading line;
   it is now the section it opens, its subsections included, to the line

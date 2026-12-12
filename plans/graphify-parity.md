@@ -61,7 +61,7 @@ needs is in this file, in `AGENTS.md`, and in the two repositories.
 | C4 | SQL schema files joined to the code that reads the tables **(done, Unreleased; engine 0.5.85)** | engine + Python | L | no |
 | C5 | More languages, one at a time | engine + Python | XL each | **decided 2026-12-12**: Lua, Elixir, Objective-C, Zig |
 | C6 | Semantic extraction of documents by MCP sampling | Python | XL | **decision**: do it at all (asked 2026-12-12, not answered) |
-| D1 | More clients for `graphlore setup` | Python | S each | no |
+| D1 | More clients for `graphlore setup` **(done, Unreleased: 4 of 11; the rest not reachable)** | Python | S each | no |
 | D2 | A Dockerfile for the HTTP transport | repo | S | no |
 
 Not gaps, checked and left out on purpose (do not implement):
@@ -877,6 +877,26 @@ a test of `render` and `write` for it.
 Guide files that are not `AGENTS.md` (Kiro's steering files, Antigravity's
 rules, VS Code's instruction files) go in `guide_file`, again from the
 client's page.
+
+**Done, in part.** OpenCode, Kilo Code, Factory Droid and Hermes Agent, each
+from its documentation's source in its own repository (the documentation
+sites could not be reached from here; `docs/clients.md` cites each file at the
+commit read). Findings:
+
+- OpenCode's current configuration nests servers under `mcp.servers` (1.x put
+  them under `mcp`), a local server's command is one list, its variables are
+  `environment`, and it turns a server off with `disabled`; Kilo Code keeps
+  OpenCode's shape under `mcp` with an `enabled` field. `Client` gained
+  `entry_style="local"`, `enabled_field` and a dotted `key`;
+  `clients.standard` reads either shape back.
+- Hermes keeps its servers in YAML (`~/.hermes/config.yaml`). graphlore has
+  no YAML writer and adds no dependency for one: `setup hermes` prints the
+  block and `hermes mcp add … --args …` (its `--args` must be last), and
+  `--write` refuses.
+- Not done: Kiro, Trae, Amp, Google Antigravity, CodeBuddy and Devin CLI (no
+  page reachable, no documentation source found); Pi (no MCP client in its
+  README or documentation); Aider (no MCP in its README, site unreachable).
+  `docs/clients.md` lists them under "Clients not yet written".
 
 ## D2. A Dockerfile for the HTTP transport
 

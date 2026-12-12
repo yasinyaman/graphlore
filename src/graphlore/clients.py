@@ -36,8 +36,9 @@ class SetupError(Exception):
 class Client:
     name: str
     title: str
-    fmt: str                        # "json" | "toml"
-    key: str                        # the object servers sit under ("mcpServers", …)
+    fmt: str                        # "json" | "toml" | "yaml" (rendered, never merged)
+    key: str                        # the object servers sit under ("mcpServers",
+                                    # "mcp.servers": one object inside another)
     project_file: str | None        # relative to the project
     user_file: str | None           # "~"-relative; an OS-dependent one is resolved below
     guide_file: str = "AGENTS.md"   # where its agent reads project instructions
@@ -46,6 +47,10 @@ class Client:
     stdio_type: bool = False        # entries carry "type": "stdio"
     note: str = ""
     absolute_command: bool = False  # name the launcher by its full path
+    # "standard": {command, args, env}; "local": OpenCode's and Kilo Code's
+    # {type: "local", command: [program, *args], environment}
+    entry_style: str = "standard"
+    enabled_field: bool = False     # "enabled": true, as the client's own examples write
 
 
 def _zed_settings() -> str:
@@ -119,6 +124,34 @@ CLIENTS: dict[str, Client] = {c.name: c for c in (
                 "starts the server in the project directory, which graphlore reads by "
                 "default. /mcp reload after editing the file; /mcp test graphlore checks "
                 "the connection. Start omp in the directory that holds .omp/."),
+    Client("opencode", "OpenCode", "json", "mcp.servers", "opencode.json",
+           "~/.config/opencode/opencode.json", entry_style="local",
+           add_command="opencode mcp add graphlore --env GRAPHLORE_PROJECT_DIR={project} "
+                       "-- {command}",
+           # a local server starts in the workspace (its `cwd` default)
+           project_dir_value=".",
+           note="OpenCode also reads opencode.jsonc and .opencode/opencode.json: --write "
+                "refuses a file with comments or trailing commas, so paste the block "
+                "there. opencode mcp add --global writes the user file; opencode mcp list "
+                "checks the connection."),
+    Client("kilo", "Kilo Code", "json", "mcp", ".kilo/kilo.json",
+           "~/.config/kilo/kilo.json", entry_style="local", enabled_field=True,
+           note="A project's ./kilo.json or kilo.jsonc, when it has one, is read too; the "
+                "VS Code extension edits the same files from Settings > Agent Behaviour > "
+                "MCP Servers. --write refuses a file with comments (kilo.jsonc)."),
+    Client("droid", "Factory Droid", "json", "mcpServers", ".factory/mcp.json",
+           "~/.factory/mcp.json",
+           add_command="droid mcp add graphlore {quoted_command} "
+                       "--env GRAPHLORE_PROJECT_DIR={project}",
+           note="droid mcp add writes the user file (~/.factory/mcp.json); /mcp in a "
+                "session lists, enables and disables servers."),
+    Client("hermes", "Hermes Agent", "yaml", "mcp_servers", None, "~/.hermes/config.yaml",
+           # `--args` must come last
+           add_command="hermes mcp add graphlore --command {program} "
+                       "--env GRAPHLORE_PROJECT_DIR={project}{args_option}",
+           note="graphlore does not edit YAML: --write refuses; run hermes mcp add (it "
+                "lists the tools and asks which the agent sees) or paste the block. "
+                "/reload mcp loads it into a running session."),
 )}
 
 
@@ -145,15 +178,46 @@ def server_config(
 
 
 def _entry(client: Client, cfg: dict[str, Any], user: bool) -> dict[str, Any]:
-    entry: dict[str, Any] = {}
-    if client.stdio_type:
-        entry["type"] = "stdio"
-    entry.update(cfg)
-    entry["env"] = dict(cfg["env"])
+    env = dict(cfg["env"])
     if not user and client.project_file and client.project_dir_value:
         # a project file travels with the repository: no absolute path in it
-        entry["env"]["GRAPHLORE_PROJECT_DIR"] = client.project_dir_value
+        env["GRAPHLORE_PROJECT_DIR"] = client.project_dir_value
+    entry: dict[str, Any] = {}
+    if client.entry_style == "local":
+        entry = {"type": "local", "command": [cfg["command"], *cfg["args"]],
+                 "environment": env}
+    else:
+        if client.stdio_type:
+            entry["type"] = "stdio"
+        entry.update(cfg)
+        entry["env"] = env
+    if client.enabled_field:
+        entry["enabled"] = True
     return entry
+
+
+def standard(entry: dict[str, Any]) -> dict[str, Any]:
+    """``{command, args, env}`` of an entry in any client's shape."""
+    if entry.get("type") == "local":
+        command = list(entry.get("command") or [""])
+        return {"command": command[0], "args": command[1:],
+                "env": dict(entry.get("environment") or {})}
+    return {k: entry[k] for k in ("command", "args", "env") if k in entry}
+
+
+def servers_of(data: dict[str, Any], key: str, create: bool = False) -> Any:
+    """The object ``key`` names in ``data``; a dotted key (``mcp.servers``)
+    is one object inside another. None when absent and not ``create``."""
+    at: Any = data
+    for part in key.split("."):
+        if not isinstance(at, dict):
+            return None
+        if part not in at:
+            if not create:
+                return None
+            at[part] = {}
+        at = at[part]
+    return at
 
 
 def target(client: Client, project: Path, user: bool = False) -> Path | None:
@@ -179,20 +243,39 @@ def _toml_block(entry: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _yaml_block(key: str, entry: dict[str, Any]) -> str:
+    """``key: {graphlore: entry}`` as YAML: every string a JSON string, which
+    is a YAML double-quoted scalar, and the arguments a flow sequence."""
+    lines = [f"{key}:", f"  {SERVER_NAME}:",
+             f"    command: {_toml_str(entry['command'])}",
+             "    args: [" + ", ".join(_toml_str(a) for a in entry["args"]) + "]",
+             "    env:"]
+    lines += [f"      {k}: {_toml_str(v)}" for k, v in entry["env"].items()]
+    return "\n".join(lines) + "\n"
+
+
 def render(client: Client, cfg: dict[str, Any], project: Path, user: bool = False) -> str:
     """The block to paste, where it goes, and the client's own add command."""
     entry = _entry(client, cfg, user)
     where = target(client, project, user)
     if client.fmt == "toml":
         body = _toml_block(entry)
+    elif client.fmt == "yaml":
+        body = _yaml_block(client.key, entry)
     else:
-        body = json.dumps({client.key: {SERVER_NAME: entry}}, indent=2, ensure_ascii=False)
+        block: dict[str, Any] = {SERVER_NAME: entry}
+        for part in reversed(client.key.split(".")):
+            block = {part: block}
+        body = json.dumps(block, indent=2, ensure_ascii=False)
     place = f"put this in {where}" if where else "add this to its MCP config"
     out = [f"# {client.title}: {place}", body.rstrip("\n")]
     if client.add_command:
         command = shlex.join([cfg["command"], *cfg["args"]])
+        args = shlex.join(cfg["args"])
         out.append("\n# or with its own command:\n" + client.add_command.format(
-            command=command, project=shlex.quote(cfg["env"]["GRAPHLORE_PROJECT_DIR"])))
+            command=command, quoted_command=shlex.quote(command),
+            program=shlex.quote(cfg["command"]), args_option=f" --args {args}" if args else "",
+            project=shlex.quote(cfg["env"]["GRAPHLORE_PROJECT_DIR"])))
     if client.note:
         out.append(f"\n# {client.note}")
     return "\n".join(out) + "\n"
@@ -235,6 +318,10 @@ def _merge_toml(text: str, block: str) -> str:
 def write(client: Client, path: Path, cfg: dict[str, Any], user: bool = False) -> str:
     """Merge graphlore into ``path``; a sentence saying what was done."""
     entry = _entry(client, cfg, user)
+    if client.fmt == "yaml":
+        raise SetupError(
+            f"graphlore does not edit YAML ({path}): run the command or paste the block "
+            f"`graphlore setup {client.name}` prints")
     old = path.read_text(encoding="utf-8") if path.is_file() else ""
     if client.fmt == "toml":
         new = _merge_toml(old, _toml_block(entry))
@@ -254,7 +341,7 @@ def write(client: Client, path: Path, cfg: dict[str, Any], user: bool = False) -
                 f"`graphlore setup {client.name}` by hand") from e
         if not isinstance(data, dict):
             raise SetupError(f"{path} does not hold a JSON object")
-        servers = data.setdefault(client.key, {})
+        servers = servers_of(data, client.key, create=True)
         if not isinstance(servers, dict):
             raise SetupError(f"{path}: {client.key!r} is not an object")
         servers[SERVER_NAME] = entry

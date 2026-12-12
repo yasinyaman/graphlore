@@ -43,6 +43,10 @@ Back to the [README](../README.md) · [Tools](tools.md) ·
 | Windsurf | — | `~/.codeium/windsurf/mcp_config.json` | `mcpServers` | 100 in all | yes | — |
 | Cline | — | `~/.cline/data/settings/cline_mcp_settings.json` (CLI) | `mcpServers` | — | — | — |
 | omp | `.omp/mcp.json` | `~/.omp/agent/mcp.json` | `mcpServers` | all, each by the first line of its description | yes, as slash commands | yes, up to 4,000 characters |
+| OpenCode | `opencode.json` | `~/.config/opencode/opencode.json` | `mcp.servers` | — | — | — |
+| Kilo Code | `.kilo/kilo.json` | `~/.config/kilo/kilo.json` | `mcp` | — | — | — |
+| Factory Droid | `.factory/mcp.json` | `~/.factory/mcp.json` | `mcpServers` | — | — | — |
+| Hermes Agent | — | `~/.hermes/config.yaml` (YAML: printed, never written) | `mcp_servers` | — | — | — |
 
 "—": not documented by the client. Where a client caps the tools of all its
 servers together (Cursor, Windsurf, Copilot), keep the `lean` toolset.
@@ -330,6 +334,79 @@ Source: [omp.sh/docs/mcp](https://omp.sh/docs/mcp),
 [mcp-authoring](https://omp.sh/docs/mcp-authoring),
 [context-files](https://omp.sh/docs/context-files),
 [plugins](https://omp.sh/docs/plugins).
+
+## OpenCode
+
+`opencode.json` in the project (OpenCode also reads `opencode.jsonc` and
+`.opencode/opencode.json`) or `~/.config/opencode/opencode.json`. OpenCode's
+current configuration keeps each server under `mcp.servers` (the 1.x
+configuration put it directly under `mcp`): a local server is
+`"type": "local"`, its `command` one list of the program and its arguments,
+its variables under `environment`, and a server is turned off with
+`"disabled": true`, never an `enabled` field. `graphlore setup opencode`
+writes that shape, with `"GRAPHLORE_PROJECT_DIR": "."` in the project file;
+`opencode mcp add graphlore --env GRAPHLORE_PROJECT_DIR=<dir> -- <command>`
+writes it from the command line (`--global` for the user file), and
+`opencode mcp list` shows whether it connected. `--write` refuses a file with
+comments or trailing commas (`opencode.jsonc`): paste the block there.
+OpenCode reads `AGENTS.md`.
+Source: [opencode.ai/docs/mcp-servers](https://opencode.ai/docs/mcp-servers/),
+[config](https://opencode.ai/docs/config/),
+[instructions](https://opencode.ai/docs/instructions/), read from
+`services/site/src/docs/content/` of
+[sst/opencode](https://github.com/sst/opencode) at 7dc1e4d (December 2026).
+
+## Kilo Code
+
+`.kilo/kilo.json` in the project (a `kilo.json` or `kilo.jsonc` at the root
+is read too) or `~/.config/kilo/kilo.json`, key `mcp`, each server in
+OpenCode's shape with an `enabled` field: `"type": "local"`, `command` as one
+list, `environment`, `"enabled": true`. The extension also opens the file from
+Settings → Agent Behaviour → MCP Servers. `/init` in the CLI writes
+`AGENTS.md`, which Kilo reads.
+Source: Kilo's documentation, read from its repository at f85ed2c (December
+2026): [using MCP in Kilo Code](https://github.com/Kilo-Org/kilocode/blob/f85ed2c/packages/kilo-docs/pages/automate/mcp/using-in-kilo-code.md)
+and [in the CLI](https://github.com/Kilo-Org/kilocode/blob/f85ed2c/packages/kilo-docs/pages/automate/mcp/using-in-cli.md).
+
+## Factory Droid
+
+`.factory/mcp.json` in the project or `~/.factory/mcp.json`, key
+`mcpServers`, the common shape (`type` may be left out for a stdio server).
+`droid mcp add graphlore "<command>" --env GRAPHLORE_PROJECT_DIR=<dir>` writes
+the user file; `/mcp` in a session lists the servers and their tools. Droid
+reads `AGENTS.md`.
+Source: Factory's documentation, read from its repository at ddd7d36
+(December 2026): [MCP](https://github.com/Factory-AI/factory/blob/ddd7d36/docs/cli/configuration/mcp.mdx)
+and [AGENTS.md](https://github.com/Factory-AI/factory/blob/ddd7d36/docs/cli/configuration/agents-md.mdx).
+
+## Hermes Agent
+
+`~/.hermes/config.yaml`, key `mcp_servers`, fields `command`, `args` and
+`env`. graphlore does not edit YAML: `graphlore setup hermes` prints the block
+and the command, and `--write` refuses. The command is
+
+```bash
+hermes mcp add graphlore --command uvx --env GRAPHLORE_PROJECT_DIR=/path/to/repo --args --from 'graphlore[engine,treesitter]' graphlore
+```
+
+with `--args` last, since everything after it is the server's arguments.
+Hermes reads `AGENTS.md`.
+Source: Hermes Agent's documentation, read from its repository at cc61071
+(December 2026): [MCP](https://github.com/NousResearch/hermes-agent/blob/cc61071/apps/docs/content/en/user-guide/features/mcp.md),
+[MCP config reference](https://github.com/NousResearch/hermes-agent/blob/cc61071/apps/docs/content/en/reference/mcp-config-reference.md)
+and [context files](https://github.com/NousResearch/hermes-agent/blob/cc61071/apps/docs/content/en/user-guide/features/context-files.md).
+
+## Clients not yet written
+
+A client's format is written only from its own documentation, read when the
+entry is added. These were not, and `graphlore setup` does not know them:
+
+- **Kiro, Trae, Amp, Google Antigravity, CodeBuddy, Devin CLI:** their
+  documentation pages could not be read from here, and no source of them was
+  found in a public repository. Each one's own MCP page gives the file and
+  the key.
+- **Pi:** its README and documentation describe no MCP client.
+- **Aider:** its README mentions no MCP, and its site could not be read.
 
 ## Remote clients
 
