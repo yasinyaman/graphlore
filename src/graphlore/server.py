@@ -4613,6 +4613,117 @@ def _carried_span(n: dict, line: int) -> tuple[int, int] | None:
     return None
 
 
+def _is_heading_node(n: dict) -> bool:
+    return str(n.get("kind", "")).lower() == "heading"
+
+
+def _heading_span(n: dict, line: int) -> tuple[int, int] | None:
+    """The section a document heading opens, as the build recorded it: its own
+    line to ``end_line``, the line before the next heading of the same or a
+    shallower level (the engine's ``close_sections``), subsections included."""
+    hi = n.get("end_line")
+    if _is_heading_node(n) and isinstance(hi, int) and line > 0 and hi >= line:
+        return line, hi
+    return None
+
+
+_MD_EXTS = (".md", ".markdown", ".mdx")
+_MD_ATX = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$")
+_MD_ATX_CLOSE = re.compile(r"(?:^|[ \t]+)#+[ \t]*$")
+_MD_SETEXT = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")
+_MD_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+_MD_CONTAINER = re.compile(r"^(?:[-*+]|\d{1,9}[.)])(?:\s|$)|^>")
+
+
+def _md_headings(lines: list[str]) -> list[tuple[int, int, str]]:
+    """(line, level, text) of each Markdown heading, 1-indexed: ATX (``## x``)
+    and setext (a line underlined with ``===`` or ``---``). A ``#`` inside a
+    fenced code block is no heading, and neither is front matter's ``---``."""
+    found: list[tuple[int, int, str]] = []
+    fence = ""
+    start = 0
+    if lines and lines[0].strip() == "---":  # YAML front matter
+        for i in range(1, len(lines)):
+            if lines[i].strip() in ("---", "..."):
+                start = i + 1
+                break
+    # The open paragraph: its first line (0-indexed) and its text. A setext
+    # underline makes all of it one heading, which starts on that first line.
+    para: list[str] = []
+    para_at = -1
+    for i in range(start, len(lines)):
+        ln = lines[i]
+        if fence:
+            m = _MD_FENCE.match(ln)
+            if (m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence)
+                    and not ln.strip()[len(m.group(1)):].strip()):
+                fence = ""
+            continue
+        m = _MD_FENCE.match(ln)
+        if m:
+            fence, para = m.group(1), []
+            continue
+        m = _MD_ATX.match(ln)
+        if m:
+            text = _MD_ATX_CLOSE.sub("", m.group(2) or "").strip()
+            found.append((i + 1, len(m.group(1)), text))
+            para = []
+            continue
+        m = _MD_SETEXT.match(ln)
+        # under a list item or a quote the line is a thematic break, not an underline
+        if m and para and not _MD_CONTAINER.match(para[0]):
+            found.append((para_at + 1, 1 if m.group(1)[0] == "=" else 2, " ".join(para)))
+            para = []
+            continue
+        stripped = ln.strip()
+        if not stripped:
+            para = []
+        elif para:
+            para.append(stripped)
+        elif not ln.startswith(("    ", "\t")):  # an indented line opens a code block
+            para, para_at = [stripped], i
+    return found
+
+
+def _live_section(file: str, line: int, label: str) -> tuple[int, int, str] | None:
+    """The section a Markdown heading opens in the file as it is now: ``(line,
+    end, heading text)``, the end found the way the build found it. The heading
+    is the one at ``line``; when that line holds another heading or none, the
+    heading of the same text nearest to it (an edit above moved it). None when
+    the file cannot be read, is no Markdown, or holds no heading at either."""
+    if not file.lower().endswith(_MD_EXTS):
+        return None
+    full = _resolve_in_project(file)
+    if full is None:
+        return None
+    try:
+        lines = full.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    heads = _md_headings(lines)
+    at_line = [k for k, h in enumerate(heads) if h[0] == line]
+    same = [k for k, h in enumerate(heads) if _same_heading(label, h[2])]
+    picks = (
+        [k for k in at_line if k in same]
+        or sorted(same, key=lambda k: (abs(heads[k][0] - line), heads[k][0]))[:1]
+        or at_line
+    )
+    if not picks:
+        return None
+    k = picks[0]
+    at, level, text = heads[k]
+    end = next((h[0] - 1 for h in heads[k + 1:] if h[1] <= level), len(lines))
+    return at, max(end, at), text
+
+
+def _same_heading(label: str, text: str) -> bool:
+    """Whether a heading's text in the file is still the node's label (the engine
+    keeps the inline markup of a heading, so `` `x` `` and ``x`` are one)."""
+    def norm(s: str) -> str:
+        return re.sub(r"\s+", " ", s.replace("`", "").replace("*", "")).strip().lower()
+    return norm(label) == norm(text)
+
+
 @_tool(annotations=ToolAnnotations(title="Token-budgeted subgraph", read_only_hint=True))
 def graphlore_subgraph(
     node: str, hops: int = 2, budget_tokens: int = 1500, as_json: bool = False,
@@ -6282,7 +6393,8 @@ def graphlore_fetch(
     """Hydrate graph nodes into their real source code, under one token budget.
 
     The code half of graphlore_locate / graphlore_subgraph: for each node, the
-    lines of the definition that holds it (± ``context_lines``). One budget is
+    lines of the definition that holds it (± ``context_lines``); for a document
+    heading, the section it opens with its subsections (``kind: "section"``). One budget is
     shared: nodes past it are named in ``not_fetched`` with ``truncated`` set (the
     first is always returned); a definition longer than 8,000 tokens is cut at a
     line and says so (``cut``). Names resolve like everywhere else (``matched``;
@@ -6336,8 +6448,25 @@ def graphlore_fetch(
 
         qual: str | None = None
         spanned = False
+        section = _is_heading_node(n)
+        heading_moved = False
         lo = hi = line
-        if f and line > 0:
+        if section and f and line > 0:
+            # A heading's text is the section it opens. The span the build
+            # recorded holds while the file is as built; after an edit the end
+            # is found again in the live file, the way the build found it.
+            live = (_live_section(f, line, _node_label(n)) if _file_changed(drift, f)
+                    else None)
+            recorded = _heading_span(n, line)
+            if live:
+                lo, hi, spanned = live[0], live[1], True
+                heading_moved = not _same_heading(_node_label(n), live[2])
+                qual = live[2] if heading_moved else None
+            elif recorded:
+                lo, hi, spanned = recorded[0], recorded[1], True
+                # an edited Markdown file with no heading at the line any more
+                heading_moved = bool(_file_changed(drift, f)) and f.lower().endswith(_MD_EXTS)
+        elif f and line > 0:
             own = _span_of_definition(f, line, _bare_name(_node_label(n)))
             if own:
                 region_start, end, _def_line, qual = own
@@ -6351,7 +6480,7 @@ def graphlore_fetch(
         changed = _file_changed(drift, f) if f else None
         # The span comes from the live file at the graph's line. In a file edited
         # since the build that line can land in a different symbol: say so.
-        mismatch = bool(
+        mismatch = heading_moved if section else bool(
             changed and spanned and qual
             and _bare_name(qual) != _bare_name(_node_label(n))
         )
@@ -6403,6 +6532,8 @@ def graphlore_fetch(
             "code": code, "tokens": toks, "spanned": spanned,
             **provenance,
         }
+        if section:
+            entry["kind"] = "section"
         if cut:
             entry["cut"] = cut
         fetched.append(entry)
@@ -6443,6 +6574,8 @@ def graphlore_fetch(
     parts: list[str] = []
     for it in fetched:
         head = it["qualname"] or it["node"]
+        if it.get("kind") == "section":
+            head += "  [section]"
         loc = (
             f"{it['file']}:{it['lines']}" if it.get("lines")
             else (f"{it['file']}:{it['line']}" if it.get("file") else "(no source location)")

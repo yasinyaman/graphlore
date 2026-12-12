@@ -200,6 +200,8 @@ the middle layer between the map and full code — and
 those nodes' source, token-capped. A
 definition over 8,000 tokens comes back cut (`cut` says which lines of how
 many): list its members with `graphlore_skeleton` and fetch the one you need.
+A document heading's node fetches as the section it opens, subsections
+included: read a part of a long README or design doc without opening it.
 
 ## Task recipes
 

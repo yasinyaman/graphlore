@@ -645,6 +645,35 @@ def test_native_documents_name_code_end_to_end(tmp_path, monkeypatch):
     assert "Client" not in flagged
 
 
+def test_native_heading_sections_are_found_as_fetch_finds_them(tmp_path, monkeypatch):
+    """The section a heading opens: the build's ``end_line`` and the live-file
+    rule graphlore_fetch falls back to after an edit (``_live_section``) agree,
+    on fences, setext headings, front matter and a list before a rule."""
+    doc = (
+        "---\ntitle: x\n---\n# Guide\n\nintro\n\n## Install\n\n```sh\n# not a heading\n```\n\n"
+        "Extras\n------\n\n- item\n---\n\n### Deep ###\n\ntext\n\nUsage\n=====\n\nrun\n"
+    )
+    (tmp_path / "README.md").write_text(doc, encoding="utf-8")
+    (tmp_path / "a.py").write_text("def go():\n    return 1\n", encoding="utf-8")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "native")
+    server._GRAPH_CACHE.clear()
+    server.graphlore_build(".")
+    heads = sorted((n["source_location"], n["label"], n.get("end_line"))
+                   for n in _graph(tmp_path)["nodes"] if n.get("kind") == "heading")
+    assert [h[1] for h in sorted(heads, key=lambda h: int(h[0][1:].split("-")[0]))] == [
+        "Guide", "Install", "Extras", "Deep", "Usage"]
+    for loc, label, end in heads:
+        line = int(loc[1:].split("-")[0])
+        assert server._live_section("README.md", line, label) == (line, end, label), label
+    item = json.loads(server.graphlore_fetch(["Install"], as_json=True))["fetched"][0]
+    assert item["kind"] == "section" and item["code"].startswith("## Install")
+    assert "# not a heading" in item["code"] and "Extras" not in item["code"]
+    item = json.loads(server.graphlore_fetch(["Extras"], as_json=True))["fetched"][0]
+    assert "- item\n---" in item["code"] and "### Deep" in item["code"]
+    assert "Usage" not in item["code"]
+
+
 def test_review_builds_the_graph_at_the_head_commit(tmp_path, monkeypatch):
     """With no graph, `graphlore review` builds one with the native engine at the
     commit checked out, then reads the change off it."""

@@ -8472,6 +8472,88 @@ def test_fetch_flags_a_file_changed_since_the_build(tmp_path, monkeypatch):
     assert "[file changed since the graph was built; the span at the graph's line is" in text
 
 
+_DOC_MD = (
+    "# Guide\n\nintro\n\n## Install\n\npip install it\n\n```sh\n# not a heading\n```\n\n"
+    "### Extras\n\nmore\n\n## Usage\n\nrun\n"
+)
+
+
+def _doc_repo(tmp_path, monkeypatch):
+    """A git repo with one Markdown file and the heading nodes a build writes:
+    each with its level and the last line of its section (``end_line``)."""
+    import shutil as _sh
+    import subprocess
+
+    import pytest
+    if _sh.which("git") is None:
+        pytest.skip("git not available")
+    git = _git_init(tmp_path)
+    _write(tmp_path, "docs/guide.md", _DOC_MD)
+    git("add", ".")
+    git("commit", "-m", "init")
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=tmp_path, capture_output=True,
+                          text=True, check=True).stdout.strip()
+
+    def heading(i, label, line, level, end):
+        return {"id": i, "label": label, "source_file": "docs/guide.md", "kind": "heading",
+                "file_type": "document", "level": level, "source_location": f"L{line}-L{end}",
+                "end_line": end}
+
+    _write_graph(tmp_path, {
+        "built_at_commit": head,
+        "nodes": [
+            heading("guide", "Guide", 1, 1, 19), heading("install", "Install", 5, 2, 16),
+            heading("extras", "Extras", 13, 3, 16), heading("usage", "Usage", 17, 2, 19),
+        ],
+        "edges": [{"source": "guide", "target": "install", "relation": "contains"}],
+    })
+    server._GRAPH_CACHE.clear()
+    server._SPAN_CACHE.clear()
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    return git
+
+
+def test_fetch_of_a_heading_is_its_section(tmp_path, monkeypatch):
+    _doc_repo(tmp_path, monkeypatch)
+    data = json.loads(server.graphlore_fetch(["Install", "Usage"], as_json=True))
+    install, usage = data["fetched"]
+    assert install["kind"] == "section" and install["lines"] == "5-16"
+    assert install["code"].startswith("## Install\n") and "### Extras\n\nmore" in install["code"]
+    assert "# not a heading" in install["code"] and "## Usage" not in install["code"]
+    assert usage["lines"] == "17-19" and usage["code"].endswith("run")
+    assert install["file_changed_since_build"] is False and "span_mismatch" not in install
+    text = server.graphlore_fetch(["Extras"])
+    assert "# Extras  [section]  (docs/guide.md:13-16)" in text
+
+
+def test_fetch_of_a_heading_finds_its_section_again_after_an_edit(tmp_path, monkeypatch):
+    _doc_repo(tmp_path, monkeypatch)
+    # two lines above move every heading down; a paragraph inside Install grows it
+    _write(tmp_path, "docs/guide.md", "<!-- top -->\n\n" + _DOC_MD.replace(
+        "pip install it\n", "pip install it\n\nthen restart\n"))
+    item = json.loads(server.graphlore_fetch(["Install"], as_json=True))["fetched"][0]
+    assert item["lines"] == "7-20" and item["file_changed_since_build"] is True
+    assert "then restart" in item["code"] and "## Usage" not in item["code"]
+    assert "span_mismatch" not in item
+    # renamed: no heading of that text any more, and the line holds none
+    _write(tmp_path, "docs/guide.md",
+           "<!-- top -->\n\n" + _DOC_MD.replace("## Install", "## Setup"))
+    item = json.loads(server.graphlore_fetch(["Install"], as_json=True))["fetched"][0]
+    assert item["span_mismatch"] is True
+    assert "the line is stale" in server.graphlore_fetch(["Install"])
+
+
+def test_markdown_headings_are_read_as_the_engine_reads_them():
+    lines = (
+        "---\ntitle: x\n---\n# One #\ntext\nmore text\n===\n\n- item\n---\n\n"
+        "~~~\n## fenced\n~~~\n    # indented code\n\nSub\n---\n#nospace\n"
+    ).splitlines()
+    assert server._md_headings(lines) == [
+        (4, 1, "One"), (5, 1, "text more text"), (17, 2, "Sub"),
+    ]
+    assert server._same_heading("`run()` *now*", "run() now")
+
+
 def test_impact_and_subgraph_name_changed_files(tmp_path, monkeypatch):
     _git, proj = _drift_repo(tmp_path, monkeypatch)
     _write(proj, "pkg/b.py", "from pkg.a import alpha\n\n\ndef gamma():\n    return alpha() + 1\n")

@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+- **`graphlore_fetch` of a document heading returns its section.** A
+  Markdown or reStructuredText heading came back as its one heading line;
+  it is now the section it opens, its subsections included, to the line
+  before the next heading of the same or a shallower level (the
+  `end_line` the build records), marked `kind: "section"`. In a Markdown
+  file edited since the build the section is found again in the file as it
+  is now: the heading at the graph's line, or the one of the same text
+  nearest to it, with a `#` inside a fenced block, front matter and a rule
+  under a list item read as no heading; `span_mismatch` says when neither
+  is there. The rule is the engine's, and a test holds the two equal.
+
 ## [0.11.0] - 2026-12-08
 
 What a real-world run found: every tool on a Python service of 158 files, each
