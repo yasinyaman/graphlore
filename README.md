@@ -57,10 +57,13 @@ has the transcript it is drawn from.*
 - **Review a pull request without a model.** `graphlore review` and its
   [GitHub Action](https://github.com/yasinyaman/graphlore/blob/master/docs/review.md)
   list what a change touches, what depends on it, the tests that reach it and
-  the import cycles it brings in.
+  the import cycles it brings in, as one comment on GitHub, Gitea, Forgejo or
+  GitLab.
 - **Hand over an audit of the whole repository.** `graphlore report` writes
   [one document](https://github.com/yasinyaman/graphlore/blob/master/docs/report.md):
   what the graph's tools found, each with its evidence.
+  [`graphlore check`](https://github.com/yasinyaman/graphlore/blob/master/docs/check.md)
+  gates CI on the same findings, failing only on new ones.
 - **Know how far to trust an answer.** Results say how a name was matched, what
   a budget cut left out, and which files changed since the graph was built.
 - **Local by default.** No account and no API key; `GRAPHLORE_OFFLINE=1`
@@ -300,7 +303,8 @@ also flag their own files that changed since the build.
   dynamic dispatch can be missing, so an empty answer means "no edge was
   indexed", not "nothing calls this". A project with a
   [SCIP index](https://github.com/yasinyaman/graphlore/blob/master/docs/concepts.md#a-compilers-answer-scip-indexes)
-  gets the compiler's answer on top.
+  gets the compiler's answer on top; `graphlore scip --run` makes one with the
+  indexers installed.
 - The graph is code and its documents' headings. It reads no documents with an
   LLM and adds no external sources.
 - It is not an agent memory: it keeps no notes between sessions.
@@ -320,7 +324,7 @@ agent's `AGENTS.md`.
 | Topic | Pages |
 |---|---|
 | **Start** | [Sample application](https://github.com/yasinyaman/graphlore/blob/master/examples/storefront/README.md) · [a tour of its answers](https://github.com/yasinyaman/graphlore/blob/master/examples/storefront/TOUR.md) · [MCP clients](https://github.com/yasinyaman/graphlore/blob/master/docs/clients.md) · [Configuration](https://github.com/yasinyaman/graphlore/blob/master/docs/configuration.md) · [FAQ](https://github.com/yasinyaman/graphlore/blob/master/docs/faq.md) |
-| **Use** | [Tool reference](https://github.com/yasinyaman/graphlore/blob/master/docs/tools.md) · [How graphlore works](https://github.com/yasinyaman/graphlore/blob/master/docs/concepts.md) · [Reviewing a change](https://github.com/yasinyaman/graphlore/blob/master/docs/review.md) · [The audit report](https://github.com/yasinyaman/graphlore/blob/master/docs/report.md) · [Workspaces](https://github.com/yasinyaman/graphlore/blob/master/docs/workspace.md) |
+| **Use** | [Tool reference](https://github.com/yasinyaman/graphlore/blob/master/docs/tools.md) · [How graphlore works](https://github.com/yasinyaman/graphlore/blob/master/docs/concepts.md) · [Reviewing a change](https://github.com/yasinyaman/graphlore/blob/master/docs/review.md) · [The audit report](https://github.com/yasinyaman/graphlore/blob/master/docs/report.md) · [The quality gate](https://github.com/yasinyaman/graphlore/blob/master/docs/check.md) · [Workspaces](https://github.com/yasinyaman/graphlore/blob/master/docs/workspace.md) |
 | **Measured** | [Benchmark](https://github.com/yasinyaman/graphlore/blob/master/docs/benchmark.md) · [45 repositories](https://github.com/yasinyaman/graphlore/blob/master/docs/benchmark-polyglot.md) · [Coding agents](https://github.com/yasinyaman/graphlore/blob/master/docs/benchmark-agents.md) · [Beside other tools](https://github.com/yasinyaman/graphlore/blob/master/docs/benchmark-competitors.md) · [Comparison](https://github.com/yasinyaman/graphlore/blob/master/docs/comparison.md) |
 | **Engine** | [Native engine](https://github.com/yasinyaman/graphlore/blob/master/docs/native-engine.md) · [Resolution rules](https://github.com/yasinyaman/graphlore/blob/master/docs/resolution-rules.md) · [Open cases](https://github.com/yasinyaman/graphlore/blob/master/docs/open-cases.md) |
 | **Project** | [Changelog](https://github.com/yasinyaman/graphlore/blob/master/CHANGELOG.md) · [Contributing](https://github.com/yasinyaman/graphlore/blob/master/CONTRIBUTING.md) · [Guidance for coding agents](https://github.com/yasinyaman/graphlore/blob/master/AGENTS.md) · [Internals](https://github.com/yasinyaman/graphlore/blob/master/docs/internals.md) |

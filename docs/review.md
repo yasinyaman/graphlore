@@ -1,4 +1,4 @@
-# Reviewing a change: `graphlore review` and the GitHub Action
+# Reviewing a change: `graphlore review`, the GitHub Action, GitLab and Gitea
 
 `graphlore review` reads a commit range off the code graph and writes one
 report for a pull request: the definitions the change touches, what depends
@@ -9,7 +9,8 @@ the same report every time, on a laptop or in CI.
 Back to the [README](../README.md) · [Tools](tools.md) · [Concepts](concepts.md)
 
 For the whole repository instead of one change, [`graphlore report`](report.md)
-writes the audit as one document.
+writes the audit as one document, and [`graphlore check`](check.md) gates it in
+CI.
 
 ## On the command line
 
@@ -42,7 +43,15 @@ graphlore review --base HEAD~3 --format json --output review.json
     `graphlore_layers` in the [tool reference](tools.md));
   - `untested`: a changed definition that no test reaches, directly or through
     one caller. This one is a heuristic: a call through an object the engine
-    cannot type, or through a callback, can be missing from the graph.
+    cannot type, or through a callback, can be missing from the graph;
+  - `unreferenced`: a definition the change writes (its own line is a changed
+    line) that nothing refers to: `graphlore_unreferenced` lists it, so no
+    edge of the graph reaches it and the repository's text does not name it.
+    A candidate, not proof, for the same reason as `untested`. The report
+    then holds a section "New definitions nothing refers to".
+- `--post` writes the report as a comment on the pull or merge request and
+  updates that comment on the next run (below). It never changes the exit
+  code: a comment that cannot be written is a warning.
 - Exit codes: 0 clean, 1 a `--fail-on` gate failed, 2 no review could be made
   (not a repository, an unknown ref, a shallow clone without the base commit,
   another commit checked out).
@@ -97,7 +106,58 @@ the repository), `comment` (`"false"`: the summary only), `graphlore-version`
 (a release from PyPI instead of the Action's own copy), `python-version`,
 `token`. Outputs: `exit-code`, `report` (the Markdown file).
 
+More inputs: `scip` (`"true"`: run `graphlore scip --run` before the review,
+so the indexers installed on the runner make a [SCIP index](concepts.md#a-compilers-answer-scip-indexes);
+a missing one is skipped, a failing one is a warning), `check` (`"true"`: run
+[`graphlore check`](check.md) on the whole repository after the review),
+`check-fail-on` (default `high`) and `baseline` (default
+`.graphlore-baseline.json`). More outputs: `check-exit-code` and `sarif` (the
+check's SARIF file, for `github/codeql-action/upload-sarif`). The step fails
+when the review's gate or the check's does. `scip`, `check` and the comment
+through `graphlore review --post` are in the releases after 0.13.0.
+
 Pin the Action to a release tag: the tag decides which graphlore runs.
+
+## Posting the report: `--post`
+
+```bash
+graphlore review --base origin/main --post
+```
+
+`--post` (or `--post auto`, `github`, `gitea`, `gitlab`) writes one comment on
+the pull or merge request and finds it again by the report's first line
+(`<!-- graphlore-review -->`), so each push updates it instead of adding
+another. It reads where to write from the CI's own variables:
+
+| Forge | Chosen | API root, project, request | Token |
+|---|---|---|---|
+| GitHub | `auto` where `GITHUB_API_URL` is set | `GITHUB_API_URL`, `GITHUB_REPOSITORY`, the number from the event file (`GITHUB_EVENT_PATH`) | `GRAPHLORE_FORGE_TOKEN`, else `GITHUB_TOKEN` |
+| Gitea, Forgejo | the same: their runners set the same variables, and their comment API has GitHub's paths under `/api/v1` | as GitHub | `GRAPHLORE_FORGE_TOKEN`, else `GITHUB_TOKEN`, else `GITEA_TOKEN` |
+| GitLab | `auto` in a GitLab job (`GITLAB_CI`) | `CI_API_V4_URL`, `CI_MERGE_REQUEST_PROJECT_ID` (else `CI_PROJECT_ID`), `CI_MERGE_REQUEST_IID` | `GRAPHLORE_FORGE_TOKEN` only |
+
+On another CI system, `GRAPHLORE_FORGE_API`, `GRAPHLORE_FORGE_REPO` and
+`GRAPHLORE_FORGE_PR` name the API root, the repository (`owner/name`, or
+GitLab's project id or path) and the request's number; they win over the CI's
+variables wherever they are set.
+
+- The token is read from the environment only, never from the command line,
+  and no message prints it. The API root must be `https` (`http` on the
+  loopback only).
+- GitLab's job token (`CI_JOB_TOKEN`) can read a merge request's notes but not
+  write them: the note needs a token with the `api` scope, a project access
+  token in a masked CI/CD variable named `GRAPHLORE_FORGE_TOKEN`.
+- GitLab runs a line of a note that starts with `/` as a quick action
+  (`/merge`, `/close`). A line of the report that starts with `/` is escaped,
+  so nothing the review quotes from the code can act on the merge request.
+- A pull request from a fork gets a read-only token: the post is refused
+  (HTTP 403), the warning says so, and the report stays in the job's output.
+- Posting reaches the network: `GRAPHLORE_OFFLINE=1` refuses it.
+
+What each forge's API takes was read from its own pages on 2026-12-12: GitLab's
+`doc/api/notes.md`, `doc/ci/jobs/ci_job_token.md` and
+`doc/ci/variables/predefined_variables.md` (in `gitlab-org/gitlab`), and
+Gitea's API description `templates/swagger/v1_json.tmpl` (release 1.24 of
+`go-gitea/gitea`).
 
 ## In GitLab CI
 
@@ -107,18 +167,33 @@ graphlore-review:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
   variables:
-    GIT_DEPTH: 0
+    GIT_DEPTH: 0                      # the base commit's history
   script:
-    - pip install "graphlore==0.10.1"
+    - pip install "graphlore[engine]"
     - git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
-    - graphlore review --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --output review.md --fail-on cycle
+    - graphlore review --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+        --output review.md --post gitlab --fail-on cycle,layer
   artifacts:
     when: always
     paths: [review.md]
 ```
 
-Posting `review.md` as a merge-request note needs a token with `api` scope
-and a call to the notes API; the job above keeps it as an artifact.
+The note needs `GRAPHLORE_FORGE_TOKEN` (above); without it the report is still
+in `review.md` and the job log, and the note is skipped with a warning. The
+whole file, with a [`graphlore check`](check.md) job whose Code Quality
+report the merge request widget shows, is
+[`examples/ci/gitlab-ci.yml`](../examples/ci/gitlab-ci.yml). `--post` is in the
+releases after 0.13.0: pin one once it is out.
+
+## In Gitea and Forgejo Actions
+
+Their runners run the same Action: put
+[`examples/ci/gitea-workflow.yml`](../examples/ci/gitea-workflow.yml) at
+`.gitea/workflows/graphlore.yml` (Gitea) or `.forgejo/workflows/graphlore.yml`
+(Forgejo). The Action is named by its full URL
+(`https://github.com/yasinyaman/graphlore@<tag>`), and the comment goes to the
+forge's own API (`GITHUB_API_URL`, which the runner sets) with the job's token,
+or a token of your own given as `token` where the job's may not comment.
 
 ## Limits
 
@@ -131,3 +206,4 @@ and a call to the notes API; the job above keeps it as an artifact.
   not: the head graph has no node for it, so nothing depends on it there.
 - One project per run (`--project`); a monorepo with several graphs runs it
   once per project.
+- `--post` writes the report; it does not read or answer review threads.

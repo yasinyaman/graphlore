@@ -227,7 +227,9 @@ search index's BM25 tier. These are the exceptions:
 | `GRAPHLORE_TOKENIZER=tiktoken` | First use: tiktoken fetches its encoding file unless cached | Not loaded; the chars/3.5 estimate is used |
 | tree-sitter grammars (`[treesitter]`) | First use of a language: the grammar is downloaded from GitHub releases and cached | Only grammars already in the cache are used; for the other files the native engine's compiled-in grammars answer instead |
 | `graph.html` (written after a build) and the viewer (`viewer.html`, also on GitHub Pages) | Never: the page's code and data are in the file, a graph.json opened in it is read in the browser, and its Content Security Policy allows no request (the Pages copy is fetched once, like any web page, and sends nothing) | Unchanged |
-| A SCIP index (`GRAPHLORE_SCIP`) | Never: graphlore reads a local file an indexer made; it runs no indexer | Unchanged |
+| A SCIP index (`GRAPHLORE_SCIP`) | Never: the server reads a local file an indexer made; it runs no indexer | Unchanged |
+| `graphlore scip --run` (a command, never a tool) | Each indexer it starts runs the project's build, which fetches dependencies (`dotnet restore`, Maven, Gradle, npm) and runs the project's own build code | Refused (exit 2); `graphlore scip` without `--run` only prints the commands |
+| `graphlore review --post` | One request or a few to the forge's API (GitHub, Gitea, Forgejo, GitLab) named by the CI's variables or `GRAPHLORE_FORGE_API`: read the request's comments, write or update one | Refused: a warning, the review's exit code unchanged |
 | Native engine (`graphlore-engine`, `graphlore_build`) | Never: its grammars are compiled into the wheel and a build reads local files only | Unchanged |
 | A custom `GRAPHLORE_SEMANTIC_BACKEND` | Whatever that code does | **Not constrained** — graphlore cannot see inside it |
 | HTTP transports | Inbound only (the server listens) | Unchanged |
@@ -320,7 +322,12 @@ checked against the compilers, and the roadmap.
 | `GRAPHLORE_CACHE_DIR` | `$XDG_CACHE_HOME/graphlore` (`~/.cache/graphlore`) | Where the built-in index keeps chunk vectors between runs, and `graphlore hook` its index of the graph's names (one file per project; never inside the project); `off` keeps them in memory only |
 | `GRAPHLORE_HOOKS` | on | `0`: `graphlore hook` (the Claude Code plugin's hooks, `graphlore setup claude-code --with-hooks`) says nothing. A graph.json over 256 MiB is not read by a hook (its notes need the name index built from it). See [Claude Code](clients.md#claude-code) |
 | `GRAPHLORE_SEARCH_KERNEL` | _(auto)_ | `python` forces the built-in index's reference kernel and store even when the native engine's are installed (the kernel from graphlore-engine 0.5.80, the store from 0.5.86) |
-| `GRAPHLORE_SCIP` | `auto` | SCIP index files to check the graph against ([concepts](concepts.md#a-compilers-answer-scip-indexes)): `auto` reads `index.scip` at the project root or in the output directory, `off` none, or a comma-separated list of paths inside the project (one per Go module: [Go and C#](concepts.md#go-and-c)) |
+| `GRAPHLORE_SCIP` | `auto` | SCIP index files to check the graph against ([concepts](concepts.md#a-compilers-answer-scip-indexes)): `auto` reads `index.scip` at the project root or in the output directory and every `graphlore-out/scip/*.scip` (what `graphlore scip --run` writes), `off` none, or a comma-separated list of paths inside the project (one per Go module: [Go and C#](concepts.md#go-and-c)) |
+| `GRAPHLORE_SCIP_TIMEOUT` | `1800` | Seconds `graphlore scip --run` lets one indexer run before it stops it |
+| `GRAPHLORE_FORGE_TOKEN` | _(unset)_ | `graphlore review --post`: the token that writes the comment (on GitLab, one with the `api` scope; elsewhere `GITHUB_TOKEN` / `GITEA_TOKEN` stand in). Read from the environment only, never printed ([Posting the report](review.md#posting-the-report---post)) |
+| `GRAPHLORE_FORGE_API` | _(unset)_ | `graphlore review --post` on a CI that does not say: the forge's API root (`https`) |
+| `GRAPHLORE_FORGE_REPO` | _(unset)_ | `graphlore review --post`: the repository (`owner/name`, or GitLab's project id or path) |
+| `GRAPHLORE_FORGE_PR` | _(unset)_ | `graphlore review --post`: the pull request's number, or the merge request's iid |
 | `GRAPHLORE_VIZ` | on | `0`: no `graph.html` after a build, `cluster_only` or `graphlore_prune` (`graphlore_build(viz=False)` for one build); `graphlore_set_labels(regenerate=True)` still writes the page it is asked to |
 | `GRAPHLORE_WATCH` | `0` | Filesystem watcher: auto re-sync on structural changes (`[watch]` extra) |
 | `GRAPHLORE_WATCH_DEBOUNCE` | `2.0` | Watcher debounce window (seconds) |

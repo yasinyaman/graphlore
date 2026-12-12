@@ -1,6 +1,9 @@
 # graphlore reviewing its own pull requests with the Action at the root
 # (action.yml): the report is in the job summary and, for a pull request from
-# this repository, a comment it updates on each push.
+# this repository, a comment it updates on each push. `graphlore check` then
+# gates the whole repository on a new runtime import cycle; the ones already
+# there (two module loops of engine/ and the sample application's, which is on
+# purpose) are in .graphlore-baseline.json.
 name: graphlore review
 on:
   pull_request:
@@ -15,3 +18,6 @@ jobs:
         with:
           fetch-depth: 0
       - uses: ./
+        with:
+          check: "true"
+          check-fail-on: runtime_import_cycle
