@@ -8,10 +8,10 @@ from __future__ import annotations
 import difflib
 import json
 import re
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from . import config
 
@@ -461,8 +461,15 @@ _DOCUMENT_RELATIONS = frozenset({"documents"})
 # Edges that say nothing about one piece of code depending on another: structural
 # containment, a docstring/comment node or a document pointing at the code it
 # describes, and the pairs derived from shared state.
+# What a package manifest declares (the native engine, schema 8 on):
+# `depends_on` from a package of the project to a package it names, with the
+# manifest's line and a `context` (runtime, dev, optional, peer, build,
+# indirect), and `includes` from a package to its files. A manifest line is no
+# code depending on code: impact, cycles and the rankings never walk them.
+_PACKAGE_RELATIONS = frozenset({"depends_on", "includes"})
 _NON_DEPENDENCY_RELATIONS = (
     _CONTAINMENT_RELATIONS | {"rationale_for"} | _DOCUMENT_RELATIONS | _COUPLING_RELATIONS
+    | _PACKAGE_RELATIONS
 )
 # A definition reading or writing a variable, a field, a constant or a resource
 # (the native engine). Two definitions touching one such node affect each other
@@ -485,6 +492,113 @@ def _is_resource_node(n: dict) -> bool:
     """Something outside the program's memory that code reads or writes: an
     environment variable, a file, a table, an event (`type: resource`)."""
     return str(n.get("type", "")).lower() == "resource"
+
+
+def _is_package_node(n: dict) -> bool:
+    """A package of the project, as a manifest names it (``type: "package"``)."""
+    return str(n.get("type", "")).lower() == "package"
+
+
+# Ecosystems whose manifests name a package by the name its imports write
+# (after the engine's mapping: PyYAML is `yaml`): only there is a declared name
+# compared with what the code imports. A Maven `group:artifact`, a Composer
+# `vendor/name`, a NuGet id or a gem is matched by no import: it is `unmapped`,
+# never "unused".
+_DECLARED_MATCHABLE = frozenset({"py", "npm", "crate", "go"})
+_SUBPATH_SEPARATORS = (".", "/", "::", "\\")
+
+
+class Declared(NamedTuple):
+    """What the project's manifests declare (``_declared``)."""
+
+    # dependency label -> each declaration: manifest, line, context, package
+    where: dict[str, list[dict[str, Any]]]
+    # dependency label -> its ecosystem
+    ecosystem: dict[str, str]
+    # labels declared in a matchable ecosystem that no import of the code reaches
+    never_imported: list[str]
+    # declared labels in an ecosystem no import is matched in, by ecosystem
+    unmapped: dict[str, int]
+    # ecosystems a manifest of the project speaks for
+    ecosystems: frozenset[str]
+
+    def of(self, label: str) -> list[dict[str, Any]]:
+        """The declarations of ``label`` (an import), or of the package it is
+        under (``github.com/a/b`` for ``github.com/a/b/pkg``); [] for none."""
+        found: list[dict[str, Any]] = []
+        for d, rows in self.where.items():
+            if label == d or label.startswith(tuple(d + s for s in _SUBPATH_SEPARATORS)):
+                found.extend(rows)
+        return found
+
+    def speaks_for(self, path: str) -> bool:
+        """Whether a manifest of the project speaks for the ecosystem of the
+        file at ``path``: only there is an undeclared import a finding."""
+        eco = _file_ecosystem(path)
+        return eco in _DECLARED_MATCHABLE and eco in self.ecosystems
+
+
+_ECOSYSTEM_OF_SUFFIX = {
+    ".py": "py", ".pyi": "py", ".rs": "crate", ".go": "go",
+    **dict.fromkeys((".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"), "npm"),
+}
+
+
+def _file_ecosystem(path: str) -> str:
+    """The package ecosystem a source file's imports are declared in, by its
+    suffix; "" where no manifest declares them by import name."""
+    return _ECOSYSTEM_OF_SUFFIX.get(Path(path).suffix.lower(), "")
+
+
+def _declared(nodes: list[dict], edges: list[dict]) -> Declared | None:
+    """What the manifests declare and whether the code imports it, from the
+    graph's ``depends_on`` edges; None for a graph with none (no manifest read,
+    or a graph from before schema 8)."""
+    byid = {_node_id(n): n for n in nodes}
+    where: dict[str, list[dict[str, Any]]] = {}
+    eco: dict[str, str] = {}
+    ecosystems: set[str] = set()
+    reached: set[str] = set()     # external labels some code edge reaches
+    seen = False
+    for e in edges:
+        rel = _edge_rel(e).strip().lower()
+        s, t = _edge_ends(e)
+        if rel == "depends_on":
+            seen = True
+            target, source = byid.get(t), byid.get(s)
+            if target is None or _is_package_node(target):
+                continue       # (one of the project's own packages)
+            label = _node_label(target)
+            where.setdefault(label, []).append({
+                "manifest": str(e.get("source_file") or _node_file(source or {})),
+                "line": _loc_line(e.get("source_location")),
+                "context": str(e.get("context") or ""),
+                "package": _node_label(source) if source else "",
+            })
+            eco[label] = str(target.get("ecosystem") or "")
+            if source is not None and source.get("ecosystem"):
+                ecosystems.add(str(source["ecosystem"]))
+        elif rel not in _PACKAGE_RELATIONS:
+            target = byid.get(t)
+            if target is not None and _is_external_node(target):
+                reached.add(_node_label(target))
+    if not seen:
+        return None
+    for rows in where.values():
+        rows.sort(key=lambda r: (r["manifest"], r["line"] or 0, r["context"]))
+
+    def imported(label: str) -> bool:
+        heads = tuple(label + sep for sep in _SUBPATH_SEPARATORS)
+        return any(r == label or r.startswith(heads) for r in reached)
+
+    never = sorted(d for d in where if eco[d] in _DECLARED_MATCHABLE and not imported(d))
+    unmapped: Counter[str] = Counter(eco[d] for d in where if eco[d] not in _DECLARED_MATCHABLE)
+    return Declared(where, eco, never, dict(sorted(unmapped.items())), frozenset(ecosystems))
+
+
+def _loc_line(loc: Any) -> int | None:
+    m = re.match(r"L?(\d+)", str(loc or ""))
+    return int(m.group(1)) if m else None
 
 
 def _is_route_node(n: dict) -> bool:

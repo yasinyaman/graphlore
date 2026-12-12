@@ -159,9 +159,11 @@ from .graph import (  # noqa: F401  (re-exported for the tools + tests)
     _HTTP_RELATIONS,
     _IMPORT_RELATIONS,
     _NON_DEPENDENCY_RELATIONS,
+    _PACKAGE_RELATIONS,
     _PAYLOAD_ENVELOPE_CHARS,
     _STATE_KINDS,
     _STATE_RELATIONS,
+    Declared,
     _Adj,
     _adjacency,
     _approx_tokens,
@@ -172,6 +174,7 @@ from .graph import (  # noqa: F401  (re-exported for the tools + tests)
     _computed_surprises,
     _count_tokens,
     _cycle_path,
+    _declared,
     _derived_dispatch,
     _directed_adjacency,
     _directed_edge_adjacency,
@@ -180,6 +183,7 @@ from .graph import (  # noqa: F401  (re-exported for the tools + tests)
     _edge_rel,
     _edge_set,
     _exact_node_index,
+    _file_ecosystem,
     _file_import_edges,
     _find_cycles,
     _flag_suffix,
@@ -189,6 +193,7 @@ from .graph import (  # noqa: F401  (re-exported for the tools + tests)
     _is_declaration,
     _is_external_node,
     _is_file_hub_node,
+    _is_package_node,
     _is_resource_node,
     _is_route_node,
     _is_state_node,
@@ -8796,6 +8801,38 @@ def _package_uses(view: ScopeView, nodes: list[dict]) -> _PackageUses:
     return uses
 
 
+# What a manifest-to-import comparison cannot see, said wherever one is shown.
+_DECLARED_NOTE = (
+    "a plugin loaded by name, a command-line tool, a type stub or a build "
+    "dependency is declared and never imported, and an import may come through "
+    "another dependency"
+)
+
+
+def _declared_row(declared: Declared | None, package: str, files: Iterable[str],
+                  stdlib: bool) -> list[dict[str, Any]] | None:
+    """Where the project's manifests declare ``package``: each manifest, line
+    and context; [] when a manifest speaks for the language of the files that
+    import it and none names it; None when nothing can be said (no manifest
+    read, the standard library, a language whose manifests name no import)."""
+    if declared is None or stdlib:
+        return None
+    found = declared.of(package)
+    if found:
+        return [{k: r[k] for k in ("manifest", "line", "context")} for r in found]
+    return [] if any(declared.speaks_for(f) for f in files) else None
+
+
+def _declared_text(rows: list[dict[str, Any]] | None) -> str:
+    if rows is None:
+        return ""
+    if not rows:
+        return " · not declared in a manifest"
+    where = ", ".join(f"{r['manifest']}:{r['line']} ({r['context']})" if r["line"]
+                      else f"{r['manifest']} ({r['context']})" for r in rows[:3])
+    return f" · declared in {where}" + (f" (+{len(rows) - 3} more)" if len(rows) > 3 else "")
+
+
 @_tool(annotations=ToolAnnotations(title="External package API surface", read_only_hint=True))
 def graphlore_package_apis(
     package: str = "", limit: int = 20, as_json: bool = False, scope: str = ""
@@ -8835,6 +8872,7 @@ def graphlore_package_apis(
         uses.pkg_files, uses.pkg_syms, uses.pkg_paths, uses.sym_files, uses.path_uses)
 
     precise, precise_text = _precise_apis(nodes, set(files), package, limit)
+    declared = _declared(nodes, edges)
 
     def with_precise(payload: dict[str, Any], text: str) -> str:
         if precise is None:
@@ -8885,6 +8923,8 @@ def graphlore_package_apis(
         by_use = sorted(all_syms, key=lambda s: (-len(every.get(s, ())), s))
         all_files = sorted(pkg_files[match])
         all_paths = sorted(pkg_paths.get(match, ()))
+        in_manifest = _declared_row(declared, match, all_files,
+                                    _stdlib_package(match, pkg_files[match]))
 
         def build(cap: int, listed: int, wide: int, named: int) -> tuple[dict[str, Any], str]:
             keep = set(by_use[:listed])
@@ -8902,6 +8942,8 @@ def graphlore_package_apis(
                 "note": _API_SURFACE_NOTE,
                 "scope": view.payload(),
             }
+            if in_manifest is not None:
+                payload["declared"] = in_manifest
             files_out = len(every) - len(per_symbol)
             if (cut_symbols or files_out or len(names) < len(all_syms)
                     or len(all_files) > wide or len(all_paths) > wide):
@@ -8916,7 +8958,8 @@ def graphlore_package_apis(
                                    "one part.")
             lines = [
                 f"{match} — {len(all_syms)} symbol(s) across "
-                f"{len(all_files)} file(s) ({_API_SURFACE_NOTE}):"
+                f"{len(all_files)} file(s) ({_API_SURFACE_NOTE})"
+                + _declared_text(in_manifest) + ":"
             ]
             for s, fs in per_symbol.items():
                 more = f" (+{cut_symbols[s] - len(fs)} more)" if s in cut_symbols else ""
@@ -8988,6 +9031,9 @@ def graphlore_package_apis(
             }
             if p in stdlib:
                 row["stdlib"] = True
+            in_manifest = _declared_row(declared, p, pkg_files[p], p in stdlib)
+            if in_manifest is not None:
+                row["declared"] = in_manifest
             if len(syms) > names or len(qual) > paths:
                 cut += 1
                 row["symbols_left_out"] = max(0, len(syms) - names)
@@ -9005,6 +9051,10 @@ def graphlore_package_apis(
         }
         if not_read:
             listed["not_read"] = not_read
+        if declared is not None:
+            # (over the whole graph: a scope narrows the files read, never
+            # what the manifests declare)
+            listed["declared_never_imported"] = declared.never_imported
         hints = []
         if len(ranked) > len(shown):
             hints.append("Raise limit for the rest of the `total` packages, or pass package= "
@@ -9045,13 +9095,15 @@ def graphlore_package_apis(
         if p in stdlib and (at == 0 or shown[at - 1] not in stdlib):
             lines.append("standard library (what the language ships with):")
         syms = sorted(pkg_syms.get(p, ()))
+        where = _declared_text(payload["packages"][at].get("declared"))
         if syms:
             head = ", ".join(syms[:8]) + (f" (+{len(syms) - 8} more)" if len(syms) > 8 else "")
-            lines.append(f"  {p} — {len(syms)} symbol(s) in {len(pkg_files[p])} file(s): {head}")
+            lines.append(f"  {p} — {len(syms)} symbol(s) in {len(pkg_files[p])} file(s)"
+                         f"{where}: {head}")
         else:
             lines.append(
                 f"  {p} — imported in {len(pkg_files[p])} file(s), no symbols visible "
-                "(surface unknown)"
+                f"(surface unknown){where}"
             )
     if len(ranked) > len(shown):
         left = sum(1 for p in ranked[len(shown):] if p in stdlib)
@@ -9064,6 +9116,9 @@ def graphlore_package_apis(
                      "scope= (a directory).")
     if skipped:
         lines.append("first-party (skipped): " + ", ".join(sorted(skipped)))
+    if payload.get("declared_never_imported"):
+        lines.append("declared in a manifest, no import of it in the graph: "
+                     + ", ".join(payload["declared_never_imported"]) + f" ({_DECLARED_NOTE})")
     if not_read:
         lines.append(_not_read_text(not_read))
     return with_precise(payload, _with_note("\n".join(lines), view))

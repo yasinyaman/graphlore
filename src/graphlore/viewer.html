@@ -654,9 +654,10 @@ const WALK_SETS = {
   coupling: ["couples_with"],
   documents: ["documents"],
   docstring: ["rationale_for"],
+  packages: ["depends_on", "includes"],
 };
 WALK_SETS.nonDependency = [...WALK_SETS.containment, ...WALK_SETS.coupling, ...WALK_SETS.documents,
-                           ...WALK_SETS.docstring];
+                           ...WALK_SETS.docstring, ...WALK_SETS.packages];
 
 // The graph in the shape the walks need, built once: edges by source, by
 // target and by either end, each list in graph.json's order.

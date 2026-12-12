@@ -620,7 +620,7 @@ def test_native_documents_name_code_end_to_end(tmp_path, monkeypatch):
     out = server.graphlore_build(".")
     assert "documents: 2 headings, 3 links" in out, out
     graph = _graph(tmp_path)
-    assert graph["graph"]["schema_version"] == 7
+    assert graph["graph"]["schema_version"] >= 7
     label = {n["id"]: n["label"] for n in graph["nodes"]}
     docs = {(label[e["source"]], label[e["target"]], e["confidence"], e["context"])
             for e in graph["links"] if e["relation"] == "documents"}
@@ -1012,3 +1012,44 @@ def test_the_community_resolution_is_a_setting_that_sticks(native, monkeypatch):
     out = server.graphlore_build(".")
     assert out.startswith("ERROR") and "from 0.1 to 10" in out
     assert (native / "graphlore-out" / "graph.json").read_bytes() == before
+
+
+def test_a_build_reads_what_the_manifests_declare(tmp_path, monkeypatch):
+    """Each manifest is a package node: what it declares are `depends_on`
+    edges, the files it covers `includes` edges; the tools compare them with
+    what the code imports and keep package nodes out of the code's rankings."""
+    files = {
+        "pyproject.toml": ('[project]\nname = "mfapp"\n'
+                           'dependencies = ["PyYAML>=6", "requests", "unusedpkg"]\n'),
+        "app/__init__.py": ("import yaml\nimport notdeclared\n\n\n"
+                            "def load(s):\n    return yaml.safe_load(s)\n"),
+        "web/package.json": '{"name": "web",\n "dependencies": {"express": "4"}}\n',
+        "web/index.js": "const express = require('express');\nmodule.exports = express;\n",
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "native")
+    server._GRAPH_CACHE.clear()
+    assert server.graphlore_build(".").startswith("native engine ")
+    g = _graph(tmp_path)
+    assert g["graph"]["schema_version"] >= 8
+    packages = {n["id"]: n for n in g["nodes"] if n.get("type") == "package"}
+    assert {n["label"] for n in packages.values()} == {"mfapp", "web"}
+    deps = {(e["source"], e["target"], e["context"]) for e in g["links"]
+            if e["relation"] == "depends_on"}
+    py = next(i for i, n in packages.items() if n["label"] == "mfapp")
+    assert (py, "ext_py_yaml", "runtime") in deps      # PyYAML is imported as yaml
+    assert any(e["relation"] == "includes" and e["source"] == py for e in g["links"])
+    # every package node has a community, and it is its files'
+    assert all("community" in n for n in packages.values())
+
+    data = json.loads(server.graphlore_package_apis(as_json=True))
+    by_pkg = {p["package"]: p for p in data["packages"]}
+    assert by_pkg["yaml"]["declared"][0]["manifest"] == "pyproject.toml"
+    assert by_pkg["notdeclared"]["declared"] == []
+    assert by_pkg["express"]["declared"][0]["manifest"] == "web/package.json"
+    assert data["declared_never_imported"] == ["requests", "unusedpkg"]
+    god = json.loads(server.graphlore_god_nodes(as_json=True))
+    assert not {"mfapp", "web"} & {r["node"] for r in god["god_nodes"]}

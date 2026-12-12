@@ -24,6 +24,7 @@ pub mod generic;
 pub mod graph;
 pub mod http;
 pub mod lang;
+pub mod manifests;
 pub mod parse;
 pub mod refs;
 pub mod report;
@@ -44,7 +45,7 @@ pub use report::BuildReport;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Bumped when graph.json changes in a way graphlore's readers must know about.
-pub const SCHEMA_VERSION: u32 = 7;
+pub const SCHEMA_VERSION: u32 = 8;
 pub const DEFAULT_MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 pub const DEFAULT_PARSE_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -484,6 +485,8 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
     lap("assemble", &mut phases);
     // the language version each file's project states, per language
     let declared = versions::read(&root, &found.manifests);
+    // what the manifests declare (read before the resolver takes the list)
+    let (manifest_list, manifests_not_read) = manifests::read(&found.manifests);
     let mut language_versions: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
     for f in &facts {
         let Some(lang) = f.lang else { continue };
@@ -571,8 +574,14 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
     }
     lap("resolve_cache_store", &mut phases);
     assembled.nodes.extend(ext_nodes);
-    let documented = docs::link::edges(&facts, &assembled);
+    let mut documented = docs::link::edges(&facts, &assembled);
     report.doc_links = documented.len();
+    let (package_nodes, package_links, manifest_report) =
+        manifests::link(&manifest_list, &mut assembled, manifests_not_read);
+    assembled.nodes.extend(package_nodes);
+    documented.extend(package_links);
+    report.manifests = manifest_report;
+    drop(manifest_list);
     // what reads the facts is done: the cache keeps them, and they are let go
     // before the graph's own phases (coupling, communities, the write), which
     // read only nodes and links. (A cache holds each file's facts, whatever the

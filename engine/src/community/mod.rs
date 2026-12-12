@@ -390,10 +390,15 @@ pub struct Outcome {
 
 fn info(n: &Value, test_file: &mut HashMap<String, bool>) -> NodeInfo {
     let s = |k: &str| n.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    let file = s("source_file");
-    // an external name, or a resource (an environment variable, a table): no
-    // code of the project, so it joins the community of those that use it
-    let external = matches!(n.get("type").and_then(Value::as_str), Some("external" | "resource"));
+    // (a package's file is its manifest: no place of code, so it counts in
+    // no community's directories)
+    let package = n.get("type").and_then(Value::as_str) == Some("package");
+    let file = if package { String::new() } else { s("source_file") };
+    // an external name, a resource (an environment variable, a table) or a
+    // package a manifest names: no code of the project, so it joins the
+    // community of those that use it
+    let external =
+        matches!(n.get("type").and_then(Value::as_str), Some("external" | "resource" | "package"));
     let in_test_file =
         !file.is_empty() && *test_file.entry(file.clone()).or_insert_with_key(|f| is_test_path(f));
     NodeInfo {
@@ -444,6 +449,10 @@ pub fn detect<L: crate::graph::links::LinkSource + ?Sized>(
     // raw edges (degree, cohesion, externals) and weighted ones (partition)
     let mut raw: Vec<(usize, usize)> = Vec::new();
     let mut weighted: Vec<(usize, usize, f64)> = Vec::new();
+    // what a manifest declares (`manifests.rs`): no code depends on it, so
+    // it moves no code; a package joins its files' community, and a
+    // dependency no code imports joins its package's
+    let mut declared: Vec<(usize, usize)> = Vec::new();
     for e in links.links() {
         let end = |id: &str| index.get(id).copied();
         let (Some(a), Some(b)) = (end(e.source()), end(e.target())) else { continue };
@@ -459,6 +468,10 @@ pub fn detect<L: crate::graph::links::LinkSource + ?Sized>(
             || rel == crate::docs::link::RELATION
             || (rel == "dispatches_to" && matches!(e.context(), Some("override" | "protocol")));
         if derived {
+            continue;
+        }
+        if rel == crate::manifests::RELATION || rel == crate::manifests::INCLUDES {
+            declared.push((a, b));
             continue;
         }
         raw.push((a, b));
@@ -529,6 +542,19 @@ pub fn detect<L: crate::graph::links::LinkSource + ?Sized>(
             first[c] = first[c].min(v);
         }
     }
+    let mut by_declared: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for &(a, b) in &declared {
+        by_declared[a].push(b);
+        by_declared[b].push(a);
+    }
+    let best_of = |votes: &BTreeMap<usize, usize>, first: &[usize]| {
+        votes
+            .iter()
+            .max_by(|a, b| a.1.cmp(b.1).then(first[*b.0].cmp(&first[*a.0])))
+            .map(|(&c, _)| c)
+    };
+    let mut deferred: Vec<usize> = Vec::new();
+    let mut joined: Vec<(usize, usize)> = Vec::new();
     for v in 0..n {
         if !infos[v].external {
             continue;
@@ -539,17 +565,45 @@ pub fn detect<L: crate::graph::links::LinkSource + ?Sized>(
                 *votes.entry(of[u]).or_default() += 1;
             }
         }
-        let best = votes
-            .iter()
-            .max_by(|a, b| a.1.cmp(b.1).then(first[*b.0].cmp(&first[*a.0])))
-            .map(|(&c, _)| c);
-        match best {
-            Some(c) => groups[c].push(v),
+        match best_of(&votes, &first) {
+            Some(c) => joined.push((v, c)),
+            None if !by_declared[v].is_empty() => deferred.push(v),
             None => {
                 groups.push(vec![v]);
                 parent.push(usize::MAX - v);
             }
         }
+    }
+    for &(v, c) in &joined {
+        groups[c].push(v);
+        of[v] = c;
+    }
+    // what only a manifest names: a package by its files first, then a
+    // dependency by the packages that declare it
+    for round in 0..2 {
+        let mut left = Vec::new();
+        let mut placed = Vec::new();
+        for &v in &deferred {
+            let mut votes: BTreeMap<usize, usize> = BTreeMap::new();
+            for &u in &by_declared[v] {
+                if of[u] != usize::MAX && (round == 1 || !infos[u].external) {
+                    *votes.entry(of[u]).or_default() += 1;
+                }
+            }
+            match best_of(&votes, &first) {
+                Some(c) => placed.push((v, c)),
+                None => left.push(v),
+            }
+        }
+        for (v, c) in placed {
+            groups[c].push(v);
+            of[v] = c;
+        }
+        deferred = left;
+    }
+    for v in deferred {
+        groups.push(vec![v]);
+        parent.push(usize::MAX - v);
     }
     // ids by size, ties by members: a total order
     for g in groups.iter_mut() {

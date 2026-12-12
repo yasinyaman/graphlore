@@ -65,6 +65,38 @@ All notable changes to this project are documented here. The format is based on
   `graphlore_god_nodes`' `scope` (`!path`) and its `pagerank` and
   `betweenness` rankings cover leaving a utility hub out of the ranking.
 
+- **What the manifests declare is in the graph, beside what the code
+  imports.** Engine 0.5.85 (graph schema 8) reads `pyproject.toml` (PEP 621,
+  optional dependencies, dependency groups, build requirements, Poetry),
+  `package.json`, `Cargo.toml`, `go.mod`, `pom.xml`, `*.csproj`, `Gemfile`,
+  `*.gemspec`, `composer.json` and `build.gradle(.kts)`: each is a package
+  node (`type: "package"`, its ecosystem, the manifest as its file), with a
+  `depends_on` edge to each dependency it declares (its line, and a
+  `context` of `runtime`, `dev`, `optional`, `peer`, `build` or `indirect`)
+  and an `includes` edge to each file of its language under it. A declared
+  package is the same node an import of it makes (`PyYAML` is `yaml`,
+  `serde-json` is `serde_json`, by a table with its source), and a
+  dependency on a package of the project itself goes to that package. What
+  cannot be read without running anything (a `setup.py`, a version catalog's
+  `libs.x`, a Maven `${property}`) is counted in the build report's
+  `manifests.not_read`, never guessed. `graphlore_package_apis` gives each
+  package `declared` (manifest, line, context; `[]` when a manifest of the
+  importing file's language was read and names it nowhere) and the reply
+  `declared_never_imported`; `graphlore report` lists **packages imported
+  and declared in no manifest** and **dependencies no code imports**, both
+  low, with what neither can see (a plugin loaded by name, a command-line
+  tool, a type stub, an import that comes through another dependency). Both
+  are said only for Python, JavaScript/TypeScript, Rust and Go, whose
+  manifests name a package by what its imports write; a Maven, NuGet,
+  Composer or gem name is never called unused. Neither relation is a
+  dependency of the code (`_NON_DEPENDENCY_RELATIONS`: cycles, impact,
+  layers and surprises do not walk it), the analysis scope leaves package
+  nodes out with the external ones, and community detection does not weigh
+  them: a package node joins the community of its files, a declared package
+  nothing imports the one of its manifest, and every other node stays where
+  it was (on this repository, clustered from nothing with and without them:
+  the same partition).
+
 ### Fixed
 - `graphlore_build` refusing a path outside the project under
   `GRAPHLORE_RESTRICT_PATHS` now marks its result as an error (`isError`,

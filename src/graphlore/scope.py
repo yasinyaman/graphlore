@@ -2,9 +2,10 @@
 
 One ``scope`` string is shared by the analysis tools (god nodes, validate,
 cycles, surprises, duplication scan, unreferenced, same names). By default it
-leaves out what is not the project's own code — vendored or minified files and
-nodes standing for external packages — and says how much it left out, so a
-bundled third-party script cannot dominate a degree ranking or a cycle list.
+leaves out what is not the project's own code — vendored or minified files,
+nodes standing for external packages and the package nodes of its manifests —
+and says how much it left out, so a bundled third-party script cannot dominate
+a degree ranking or a cycle list.
 
 Depends on :mod:`graphlore.graph` for the node/edge accessors and on
 :mod:`graphlore.spans` for the confined, cached per-file read.
@@ -18,7 +19,14 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import config
-from .graph import _edge_ends, _is_external_node, _is_test_path, _node_file, _node_id
+from .graph import (
+    _edge_ends,
+    _is_external_node,
+    _is_package_node,
+    _is_test_path,
+    _node_file,
+    _node_id,
+)
 from .spans import _cached_file_analysis, _is_test_node, _norm_relpath
 
 # Directory names that hold third-party code checked into the repository.
@@ -134,6 +142,7 @@ def _parse_scope(spec: str) -> Scope | str:
       ``!docs``                  leave these files out
       ``+tests`` / ``-tests``    include / leave out test code
       ``+external`` / ``-external``  include / leave out nodes for external packages
+                                     (and the package nodes a manifest gives)
       ``+vendored`` / ``-vendored``  include / leave out vendored and minified files
       ``all``                    everything: +tests +external +vendored
     """
@@ -294,7 +303,8 @@ def _build_view(
             if is_v:
                 reason = "vendored"
                 vendored_files.add(rel)
-        if not reason and not external and _is_external_node(n):
+        # (a package a manifest names is no code either: it counts with them)
+        if not reason and not external and (_is_external_node(n) or _is_package_node(n)):
             reason = "external"
         if not reason and not tests and rel and _is_test_node(n):
             reason = "tests"

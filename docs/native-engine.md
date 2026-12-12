@@ -75,6 +75,27 @@ constructors, overloads by conversion rank).
 - **External names.** A module, package or base the project does not define
   is a node with `type: external`, `source_file: ""` and its `ecosystem`
   (`py`, `npm`, `go`, `jvm`, `dotnet`, `crate`, `php`, `gem`, `swift`, `c`).
+- **Package manifests.** `pyproject.toml`, `package.json`, `Cargo.toml`,
+  `go.mod`, `pom.xml`, `*.csproj`, `Gemfile`, `*.gemspec`, `composer.json`
+  and `build.gradle(.kts)` are each a package node (`type: package`, its
+  `ecosystem`, `source_file` the manifest, `source_location` the line of its
+  name), with a `depends_on` edge to each dependency it declares
+  (`source_location` its line; `context` `runtime`, `dev`, `optional`,
+  `peer`, `build`, or `indirect` for Go's `// indirect`) and an `includes`
+  edge to the file hub of each file of its language under its directory
+  that no nearer manifest of the language holds. The dependency is the
+  external node an import of the package makes (`ext_py_yaml` for `PyYAML`,
+  by a table of the distributions whose import name differs, with its
+  source; a crate's `-` written `_`), or the project's own package node when
+  one of its manifests names it. Read line by line, never run: what needs
+  running or another file (a `setup.py` with `install_requires`, a Gradle
+  `libs.x`, a Maven `${property}`) is counted in the build report's
+  `manifests.not_read`. A Maven `dependencyManagement`, `build` or
+  `profiles` block and a Cargo `[workspace.dependencies]` table declare no
+  dependency of their own. Both relations are derived: no code dependency,
+  and community detection does not weigh them (a package joins its files'
+  community; a declared package nothing imports joins its manifest's).
+  `engine/tests/manifests_golden.rs` holds each format.
 - **Documents.** A page node per Markdown / reStructuredText file and a node per
   heading, nested by level (`code_only` skips them). A `.txt` file is
   reStructuredText under a Sphinx project whose `conf.py` makes `.txt` a
@@ -122,8 +143,9 @@ constructors, overloads by conversion rank).
   `.name()` / bare, and the layout is node-link (the conventions graphify's
   graphs had, kept so that nothing reading a graph.json had to change).
   `built_at_commit` is recorded for freshness. The graph says
-  `graph.engine: graphlore` and `schema_version: 7` (7: `documents` edges), and graphlore trusts
-  its edges: `ImportChecker` reads `runs` instead of re-checking an import
+  `graph.engine: graphlore` and `schema_version: 8` (7: `documents` edges;
+  8: package nodes, `depends_on` and `includes`), and graphlore trusts its
+  edges: `ImportChecker` reads `runs` instead of re-checking an import
   against the source, and calls and imports through a module object are
   edges of the graph itself, not added at read time.
 

@@ -71,6 +71,8 @@ pub struct BuildReport {
     pub http: HttpReport,
     /// The definitions that share state, paired up (`coupling.rs`).
     pub coupling: crate::coupling::CouplingReport,
+    /// What the package manifests declare (`manifests.rs`).
+    pub manifests: crate::manifests::ManifestReport,
     /// Milliseconds per phase: walk, parse, assemble, resolve, communities, write, cache.
     pub phases_ms: BTreeMap<&'static str, u128>,
     /// After each phase, the process's resident memory and its peak so far,

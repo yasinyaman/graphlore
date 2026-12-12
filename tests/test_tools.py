@@ -4003,6 +4003,94 @@ def test_package_apis_lists_the_standard_library_after_the_dependencies(tmp_path
     assert not server._stdlib_package("filesystem", ["a.c"])
 
 
+def _manifest_graph(tmp_path, monkeypatch):
+    """_api_project's files with what a manifest of theirs declares (schema 8)."""
+    _api_project(tmp_path, monkeypatch)
+    ext = [{"id": f"ext_py_{n}", "label": n, "type": "external", "ecosystem": "py"}
+           for n in ("fastapi", "numpy", "unusedpkg")]
+    _write_graph_again = tmp_path / "graphlore-out" / "graph.json"
+    _write_graph_again.write_text(json.dumps({
+        "nodes": [
+            {"id": "app", "label": "app.py", "source_file": "app.py"},
+            {"id": "f", "label": "f", "file": "app.py", "line": 4},
+            {"id": "w", "label": "w", "file": "worker.py", "line": 1},
+            {"id": "package_pyproject_toml", "label": "myproj", "type": "package",
+             "ecosystem": "py", "source_file": "pyproject.toml", "source_location": "L2"},
+            {"id": "package_pom_xml", "label": "org.acme:svc", "type": "package",
+             "ecosystem": "jvm", "source_file": "pom.xml"},
+            {"id": "ext_jvm_guava", "label": "com.google.guava:guava", "type": "external",
+             "ecosystem": "jvm"},
+            *ext,
+        ],
+        "edges": [
+            {"source": "f", "target": "ext_py_numpy", "relation": "calls"},
+            {"source": "app", "target": "ext_py_fastapi", "relation": "imports"},
+            *({"source": "package_pyproject_toml", "target": f"ext_py_{n}",
+               "relation": "depends_on", "context": ctx, "source_file": "pyproject.toml",
+               "source_location": f"L{line}"}
+              for n, ctx, line in (("fastapi", "runtime", 5), ("numpy", "runtime", 6),
+                                   ("unusedpkg", "optional", 9))),
+            {"source": "package_pom_xml", "target": "ext_jvm_guava", "relation": "depends_on",
+             "context": "runtime", "source_file": "pom.xml", "source_location": "L12"},
+            {"source": "package_pyproject_toml", "target": "app", "relation": "includes"},
+        ],
+    }), encoding="utf-8")
+    server._GRAPH_CACHE.clear()
+
+
+def test_package_apis_says_where_a_manifest_declares_each_package(tmp_path, monkeypatch):
+    _manifest_graph(tmp_path, monkeypatch)
+    data = json.loads(server.graphlore_package_apis(as_json=True))
+    by_pkg = {p["package"]: p for p in data["packages"]}
+    assert by_pkg["fastapi"]["declared"] == [
+        {"manifest": "pyproject.toml", "line": 5, "context": "runtime"}]
+    # imported, and a manifest of Python was read: undeclared is said
+    assert by_pkg["requests"]["declared"] == []
+    # declared and reached by no edge of the graph; the Maven artifact is
+    # matched by no import, so it is never called unused
+    assert data["declared_never_imported"] == ["unusedpkg"]
+    text = server.graphlore_package_apis()
+    assert "fastapi — 2 symbol(s) in 2 file(s) · declared in pyproject.toml:5 (runtime)" in text
+    assert "requests — imported in 1 file(s), no symbols visible (surface unknown) · not " \
+           "declared in a manifest" in text
+    assert "no import of it in the graph: unusedpkg (a plugin loaded by name" in text
+    one = json.loads(server.graphlore_package_apis(package="numpy", as_json=True))
+    assert one["declared"] == [{"manifest": "pyproject.toml", "line": 6, "context": "runtime"}]
+
+
+def test_package_apis_says_nothing_of_manifests_a_graph_does_not_hold(tmp_path, monkeypatch):
+    _api_project(tmp_path, monkeypatch)
+    data = json.loads(server.graphlore_package_apis(as_json=True))
+    assert "declared_never_imported" not in data
+    assert all("declared" not in p for p in data["packages"])
+
+
+def test_package_nodes_are_left_out_of_the_rankings_like_external_ones(tmp_path, monkeypatch):
+    _manifest_graph(tmp_path, monkeypatch)
+    god = json.loads(server.graphlore_god_nodes(as_json=True))
+    assert not {"myproj", "org.acme:svc"} & {g["node"] for g in god["god_nodes"]}
+    everything = json.loads(server.graphlore_god_nodes(as_json=True, scope="all"))
+    assert "myproj" in {g["node"] for g in everything["god_nodes"]}
+    # what a manifest declares is no dependency of the code
+    assert {"depends_on", "includes"} <= server._NON_DEPENDENCY_RELATIONS
+
+
+def test_declared_matches_an_import_under_a_declared_package():
+    nodes = [{"id": "p", "label": "mod", "type": "package", "ecosystem": "go"},
+             {"id": "x", "label": "github.com/a/b", "type": "external", "ecosystem": "go"},
+             {"id": "f", "label": "main.go", "source_file": "main.go"},
+             {"id": "u", "label": "github.com/a/b/sub", "type": "external"}]
+    edges = [{"source": "p", "target": "x", "relation": "depends_on", "context": "runtime",
+              "source_file": "go.mod", "source_location": "L4"},
+             {"source": "f", "target": "u", "relation": "imports"}]
+    d = server._declared(nodes, edges)
+    assert d is not None and d.never_imported == []
+    assert d.of("github.com/a/b/sub")[0]["line"] == 4
+    assert d.of("github.com/a/bc") == []
+    assert d.speaks_for("cmd/main.go") and not d.speaks_for("app.py")
+    assert server._declared(nodes, edges[1:]) is None
+
+
 def test_package_apis_requires_graph(empty_project):
     assert "ERROR" in server.graphlore_package_apis()
 
@@ -12413,6 +12501,7 @@ def test_report_is_a_register_of_what_the_tools_find(tmp_path, monkeypatch):
     assert "commit(s)" in unchecked["Files that change together with no link"]  # two commits
     assert "skipped" in r["layers"] and not set(unchecked) & set(r["clear"])
     assert {x["area"] for x in r["not_covered"]} >= {"Security", "Licences and ownership"}
+    assert "schema 8" in unchecked["Dependencies no code imports"]   # no manifest in the graph
 
     # with the project's rules, a broken one is in the register, and above the rest
     (tmp_path / ".graphlore-layers.json").write_text(json.dumps(
@@ -12426,6 +12515,21 @@ def test_report_is_a_register_of_what_the_tools_find(tmp_path, monkeypatch):
     for text in (audit_report.render_markdown(r), audit_report.render_html(r)):
         assert "Risk register" in text and "What this report does not cover" in text
         assert "Not checked: files that change together" in text
+
+
+def test_report_lists_what_the_manifests_and_the_imports_disagree_on(tmp_path, monkeypatch):
+    from graphlore import audit_report
+
+    _manifest_graph(tmp_path, monkeypatch)
+    r = audit_report.analyze(build=False)
+    found = {f["kind"]: f for f in r["findings"]}
+    assert found["unimported_dependency"]["evidence"] == ["unusedpkg"]
+    assert found["undeclared_import"]["evidence"] == ["requests (1 file(s))"]
+    assert {f["severity"] for f in found.values() if f["tool"] == "graphlore_package_apis"} \
+        == {"low"}
+    text = audit_report.render_markdown(r)
+    assert "### Dependencies no code imports" in text and "a plugin loaded by name" in text
+    assert "### Packages imported and declared in no manifest" in text
 
 
 def test_report_says_what_each_cut_list_left_out(tmp_path, monkeypatch):

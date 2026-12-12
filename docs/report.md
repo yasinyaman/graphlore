@@ -61,7 +61,7 @@ each page). Nothing is installed for it, and graphlore writes no PDF itself.
 | Layer rules | `graphlore_layers` against the project's `.graphlore-layers.json`; "not checked" when the project states no rules |
 | Hidden coupling | `graphlore_surprises`: state (a table, an event, a variable, a cache entry) with more than one user, the pairs with no call path between them and whether their files change together; files the git history shows changing together with no edge between them; and the unexpected links, a document heading's links to the code it names left out and counted |
 | Single points of connection | `graphlore_bridges(level="file")`: cut points and bridges that cut off at least two files; the smaller ones are counted beside them |
-| API inventory | `graphlore_routes` (every route, its handler, where it is, how many client calls in the graph request it), the routes nothing requests when the graph holds clients of other routes, and `graphlore_package_apis` |
+| API inventory | `graphlore_routes` (every route, its handler, where it is, how many client calls in the graph request it), the routes nothing requests when the graph holds clients of other routes, and `graphlore_package_apis`, with the packages the code imports and no manifest of its language declares and the dependencies a Python, JS/TS, Rust or Go manifest declares and no import reaches |
 | Unreferenced and duplicated code | `graphlore_unreferenced`; the exact tier of `graphlore_duplication_scan` (identical bodies, which loads no model); `graphlore_same_names` |
 | How to read this report | Where the graph comes from, whether a SCIP index confirmed its edges (`graphlore_validate`), freshness, what the scope left out, the files no reader covers, the parts that failed, the ordering table below, and what the report does not cover |
 
@@ -89,13 +89,17 @@ something of it was found.
 | low | Unreferenced definitions | `graphlore_unreferenced` |
 | low | Names defined more than once | `graphlore_same_names` |
 | low | Routes nothing in the graph requests | `graphlore_routes` |
+| low | Packages imported and declared in no manifest | `graphlore_package_apis` |
+| low | Dependencies no code imports | `graphlore_package_apis` |
 | low | Type-only import cycles | `graphlore_cycles` |
 
 "Not checked" is said where the report cannot tell: the layer rules when the
 project has no `.graphlore-layers.json`; the two kinds that read the git
 history when it is too short or shallow to show what changes together; the
 routes nothing requests when the graph holds no client of any route (a
-backend alone). "None found" is said only of what was looked for.
+backend alone); the two package kinds when the graph holds no manifest's
+dependencies (none read, or a graph built before schema 8). "None found" is
+said only of what was looked for.
 
 ## Observations, not judgement
 

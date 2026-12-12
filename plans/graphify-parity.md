@@ -55,7 +55,7 @@ needs is in this file, in `AGENTS.md`, and in the two repositories.
 | B2 | A graph.json merge driver; several graphs as one | Python | S | **decision**: scope |
 | B3 | A `project` argument on every tool call | Python | M | **decision**: do it at all |
 | B4 | Work memory (`note`, `lessons`) | Python | M | **decision**: do it at all |
-| C1 | Package manifests: declared dependencies as nodes | engine + Python | L | no |
+| C1 | Package manifests: declared dependencies as nodes **(done, Unreleased; engine 0.5.85, schema 8)** | engine + Python | L | no |
 | C2 | Single-file components: Vue, Svelte, Astro | engine + Python | L | no |
 | C3 | Rationale comments and ADR / RFC citations | engine + Python | L | no |
 | C4 | SQL schema files joined to the code that reads the tables | engine + Python | L | no |
@@ -593,6 +593,21 @@ What a project *declares* is not in the graph.
   import name: PyYAML / `yaml`). The name mapping is a table with a source,
   and what it cannot map is reported as unmapped, not as unused.
 - Goldens: `engine/tests/manifests_golden.rs`, one per format.
+
+**Done.** As designed, with these findings:
+
+- `includes` from the nearest package of a file's ecosystem to its file hub,
+  not `contains`: containment is walked by every node tool, and a manifest
+  holding its files is no definition holding its members.
+- "Declared and never imported" only for Python, npm, crates and Go, whose
+  manifests name what an import writes; a Maven / NuGet / Composer / gem
+  name is matched by no import and is never called unused.
+- Communities: with the two relations unweighed, the code's partition is
+  the same with and without them (this repository, clustered from nothing);
+  the 22 declared packages nothing imports, singletons otherwise, join their
+  manifest's community.
+- Not read, counted: `setup.py` / `setup.cfg` with `install_requires`, a
+  Gradle version catalog's `libs.x`, a Maven `${property}`.
 
 ## C2. Single-file components: Vue, Svelte, Astro
 
