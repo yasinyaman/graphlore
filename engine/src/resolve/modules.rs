@@ -1541,6 +1541,21 @@ fn go_last(path: &str) -> String {
 /// A name a JS/TS module exports without defining it: `export { a as b }`,
 /// `export default X`, `export … from`.
 pub fn reexport(p: &Project, f: usize, name: &str, depth: usize) -> Option<Target> {
+    // (Lua: what a chunk returns is its `default`, Lua 5.4 §6.3)
+    if p.family[f] == Some(Family::Lua) {
+        let facts = &p.files[f];
+        let (local, _) =
+            facts.exports.iter().find(|(local, exported)| exported == name && local != name)?;
+        // (`return build`: the name as the chunk's end sees it, a local of
+        // the chunk included)
+        let end = facts.defs.iter().filter_map(|d| d.rare().scope_bytes).map(|(_, hi)| hi).max();
+        let saved = end.map(|hi| p.site.replace(Some((f, hi.saturating_sub(1)))));
+        let found = p.member(&Target::Module(vec![f]), local, depth);
+        if let Some(site) = saved {
+            *p.site.borrow_mut() = site;
+        }
+        return found;
+    }
     if p.family[f] != Some(Family::Ecma) {
         return None;
     }

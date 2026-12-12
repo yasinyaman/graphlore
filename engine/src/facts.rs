@@ -310,6 +310,10 @@ pub struct DefRare {
     /// an RSpec `let(:conn)` is a name of the `describe` / `context` block
     /// it is written in.
     pub scope_lines: Option<(u32, u32)>,
+    /// The bytes a name is seen in, when they are fewer than its parent's: a
+    /// Lua `local function f` is a name from its declaration to the end of
+    /// its block, a `local f = function … end` only past the statement.
+    pub scope_bytes: Option<(usize, usize)>,
     /// The type arguments written on a field's declared type, or on the type a
     /// callable declares it returns (`Response<User>`: `[["User"]]`); a type
     /// parameter of the class around is written as its name.
@@ -366,6 +370,7 @@ static NO_DEF_RARE: DefRare = DefRare {
     returned_parts: Vec::new(),
     returned_members: Vec::new(),
     scope_lines: None,
+    scope_bytes: None,
     targs: Vec::new(),
     owner_targs: Vec::new(),
     targ_elems: Vec::new(),
@@ -449,6 +454,7 @@ impl From<DefWire> for Def {
             returned_parts: w.returned_parts,
             returned_members: w.returned_members,
             scope_lines: w.scope_lines,
+            scope_bytes: w.scope_bytes,
             targs: w.targs,
             owner_targs: w.owner_targs,
             targ_elems: w.targ_elems,
@@ -514,7 +520,7 @@ impl Serialize for Def {
     fn serialize<Z: serde::Serializer>(&self, s: Z) -> Result<Z::Ok, Z::Error> {
         use serde::ser::SerializeStruct;
         let rare = self.rare();
-        let mut m = s.serialize_struct("Def", 76)?;
+        let mut m = s.serialize_struct("Def", 77)?;
         m.serialize_field("name", &self.name)?;
         m.serialize_field("qualname", &self.qualname)?;
         m.serialize_field("kind", &self.kind)?;
@@ -576,6 +582,7 @@ impl Serialize for Def {
         m.serialize_field("returned_parts", &rare.returned_parts)?;
         m.serialize_field("returned_members", &rare.returned_members)?;
         m.serialize_field("scope_lines", &rare.scope_lines)?;
+        m.serialize_field("scope_bytes", &rare.scope_bytes)?;
         m.serialize_field("targs", &rare.targs)?;
         m.serialize_field("owner_targs", &rare.owner_targs)?;
         m.serialize_field("blanket", &self.blanket)?;
@@ -839,6 +846,8 @@ struct DefWire {
     /// it is written in.
     #[serde(default)]
     scope_lines: Option<(u32, u32)>,
+    #[serde(default)]
+    scope_bytes: Option<(usize, usize)>,
     /// The type arguments written on a field's declared type, or on the type a
     /// callable declares it returns (`Response<User>`: `[["User"]]`); a type
     /// parameter of the class around is written as its name.

@@ -320,6 +320,96 @@ fn lua_require_names_a_module_on_the_package_path() {
 }
 
 #[test]
+fn lua_calls_follow_its_scopes_and_the_tables_modules_return() {
+    // `m.f()` / `m:f()` on what `require` returns: the table the module
+    // binds and returns (`local M = {}`, `function M.f()`, `return M`), never
+    // another module's of the name; a local definition is a name from its
+    // declaration to the end of its block (§3.5), a `local f = function`
+    // only past its statement; a loop's variables hide a global in its
+    // body; a local holding a function is called through
+    let dir = project(
+        "luacalls",
+        &[
+            ("m.lua", "local M = {}\nfunction M.run(self) end\nfunction M:start() end\nreturn M\n"),
+            ("n.lua", "local N = {}\nfunction N.run(self) end\nfunction N:start() end\nreturn N\n"),
+            ("b.lua", "local function build() end\nreturn build\n"),
+            (
+                "a.lua",
+                "local m = require(\"m\")\nlocal make = require(\"b\")\n\
+function helper() end\n\
+local function early() helper() end\n\
+local function helper() end\n\
+local function go()\n  m:run()\n  m.start(m)\n  make()\nend\n\
+local function scoped()\n  do\n    local function helper() end\n  end\n  helper()\n\
+  local again = function() again() end\n\
+  for _, helper in ipairs({}) do helper() end\n\
+  local alias = early\n  alias()\nend\n",
+            ),
+        ],
+    );
+    let (g, _) = build_graph(&BuildOptions::new(&dir)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let name = |id: &str| {
+        let n = g["nodes"].as_array().unwrap().iter().find(|n| n["id"] == id).unwrap();
+        let q = n["qualname"].as_str().or(n["label"].as_str()).unwrap_or_default();
+        format!("{}:{q}", n["source_file"].as_str().unwrap_or_default())
+    };
+    let got: BTreeSet<(String, String)> = g["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["relation"] == "calls")
+        .map(|e| (name(e["source"].as_str().unwrap()), name(e["target"].as_str().unwrap())))
+        .collect();
+    let want = [
+        ("a.lua:early", "a.lua:helper@3"),
+        ("a.lua:go", "m.lua:M.run"),
+        ("a.lua:go", "m.lua:M:start"),
+        ("a.lua:go", "b.lua:build"),
+        ("a.lua:scoped", "a.lua:helper@5"),
+        ("a.lua:scoped", "a.lua:early"),
+    ];
+    let line = |id: &str| {
+        let n = g["nodes"].as_array().unwrap().iter().find(|n| n["id"] == id).unwrap();
+        n["source_location"].as_str().unwrap_or_default().trim_start_matches('L').to_string()
+    };
+    let located: BTreeSet<(String, String)> = g["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["relation"] == "calls")
+        .map(|e| {
+            let t = e["target"].as_str().unwrap();
+            let target = name(t);
+            let target = if target == "a.lua:helper" {
+                format!("{target}@{}", line(t).split('-').next().unwrap_or_default())
+            } else {
+                target
+            };
+            (name(e["source"].as_str().unwrap()), target)
+        })
+        .collect();
+    for (s, t) in want {
+        assert!(
+            located.contains(&(s.to_string(), t.to_string())),
+            "missing {s} -> {t} in {got:#?}"
+        );
+    }
+    // (another module's of the name; the block's own helper, out of its
+    // block; the local itself, in its own initializer)
+    assert!(!got.iter().any(|(_, t)| t.starts_with("n.lua:")), "{got:#?}");
+    assert!(
+        !got.iter().any(|(s, t)| s == "a.lua:scoped" && t == "a.lua:scoped.helper"),
+        "{got:#?}"
+    );
+    assert!(
+        !got.iter().any(|(s, t)| s == "a.lua:scoped.again" && t == "a.lua:scoped.again"),
+        "{got:#?}"
+    );
+    assert!(!located.contains(&("a.lua:early".into(), "a.lua:helper@5".into())), "{got:#?}");
+}
+
+#[test]
 fn imports_carry_when_they_run_and_externals_are_nodes() {
     let dir = project("runs", &[
         ("a.py", "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from b import B\n\n\ndef f():\n    import b\n    return b.g()\n"),

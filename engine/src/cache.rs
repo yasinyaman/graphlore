@@ -41,8 +41,9 @@ pub const CACHE_DIR: &str = "cache";
 /// and a request URL a local `const` holds (0.5.85); 46 keeps the
 /// fingerprints of the functions' bodies (0.5.86); 47 keeps the comments that
 /// state a reason and the ADR / RFC citations (`rationale.rs`), reads Svelte
-/// and Astro components and Lua (0.5.87).
-pub const FORMAT: u32 = 47;
+/// and Astro components and Lua (0.5.87); 48 keeps the bytes a Lua local
+/// definition is a name in (`DefRare::scope_bytes`) and a chunk's tables.
+pub const FORMAT: u32 = 48;
 pub const CACHE_FILE: &str = "graphlore-native.bin";
 /// A file modified this close to the cache being written may have changed
 /// again within the same timestamp: its content hash decides.

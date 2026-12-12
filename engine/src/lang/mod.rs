@@ -21,7 +21,7 @@ mod elixir;
 mod go;
 mod java;
 mod kotlin;
-mod lua;
+pub(crate) mod lua;
 mod php;
 mod python;
 mod ruby;

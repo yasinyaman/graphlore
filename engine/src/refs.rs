@@ -6075,6 +6075,9 @@ fn held_by_pattern(
 fn locals_of(n: Node, src: &[u8], in_params: bool) -> Vec<(String, Vec<String>, bool, bool)> {
     let k = n.kind_str();
     let mut out = Vec::new();
+    if !in_params && crate::parse::current() == Some(crate::lang::Lang::Lua) {
+        return crate::lang::lua::locals_of(n, src);
+    }
     // C++ `catch (Repo& x) { … }`: the exception-declaration is a local of
     // the handler, whose block scope `is_scope` already bounds.
     if k == "catch_clause" && crate::parse::current() == Some(crate::lang::Lang::Cpp) {
@@ -7759,6 +7762,9 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 facts.defs[di].rare_mut().where_bounds = rust_where_bounds(n, src);
                 facts.defs[di].rare_mut().scope_lines = rust_item_scope(n);
             }
+            if facts.lang == Some(crate::lang::Lang::Lua) {
+                facts.defs[di].rare_mut().scope_bytes = crate::lang::lua::local_scope(n, src);
+            }
             if facts.lang == Some(crate::lang::Lang::Kotlin) {
                 facts.defs[di].rare_mut().scope_lines = kotlin_local_scope(n);
                 facts.defs[di].rare_mut().companion = kotlin_companion(n, src);
@@ -9168,6 +9174,17 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             // still sees the declaration before it, `let r = r.clone();`)
             let declared_at =
                 if n.kind_str() == "let_declaration" { n.end_byte() } else { n.start_byte() };
+            // (Lua: a `for`'s variables are names of its body; its
+            // expression list is read before they exist, §3.3.5)
+            let declared_at = match n.by_field("body") {
+                Some(body)
+                    if n.kind_str() == "for_statement"
+                        && facts.lang == Some(crate::lang::Lang::Lua) =>
+                {
+                    body.start_byte()
+                }
+                _ => declared_at,
+            };
             for (name, mut path, declared, field) in
                 locals_of(n, src, false).into_iter().filter(|_| !taken_apart)
             {
@@ -16516,6 +16533,7 @@ fn add_extras(
                 returned_parts: Vec::new(),
                 returned_members: Vec::new(),
                 scope_lines,
+                scope_bytes: None,
                 targs: written_targs(*node, src),
                 targ_elems: written_targ_elems(*node, src),
                 base_targs: Vec::new(),

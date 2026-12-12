@@ -8257,6 +8257,19 @@ impl<'a> Project<'a> {
         let mut v: Vec<DefRef> = cands.into_iter().collect();
         v.sort_by_key(|r| (self.def(*r).decl_only, *r));
         v.dedup();
+        // (Lua: a local definition is a name of its file, from its
+        // declaration to the end of its block, §3.5: elsewhere the outer
+        // meaning holds)
+        // (and a local in sight hides a global of its name, the one
+        // declared last the others: the innermost)
+        if v.iter().any(|r| self.def(*r).rare().scope_bytes.is_some()) {
+            v.retain(|r| self.lua_in_scope(*r));
+            let last =
+                v.iter().filter_map(|r| self.def(*r).rare().scope_bytes).map(|(lo, _)| lo).max();
+            if let Some(last) = last {
+                v.retain(|r| self.def(*r).rare().scope_bytes.is_some_and(|(lo, _)| lo == last));
+            }
+        }
         // (two repositories of a workspace each defining the name: the
         // asking file's own, as an import means the importer's module)
         if v.len() > 1 {
@@ -8432,6 +8445,9 @@ impl<'a> Project<'a> {
             Some(Family::Go) => {
                 dir_of(self.files.decl(c.0).path()) == dir_of(self.files.decl(m.0).path())
             }
+            // (Lua: `function M.f()` is a field of the table its own file
+            // binds `M` to)
+            Some(Family::Lua) => c.0 == m.0,
             Some(Family::Rust) => {
                 if self.modsys.crate_of(c.0) != self.modsys.crate_of(m.0) {
                     return false;
@@ -9370,7 +9386,7 @@ impl<'a> Project<'a> {
     /// another one on (`module.exports = require('./lib/app')`).
     fn module_default(&self, files: &[usize], depth: usize) -> Option<Target> {
         let f = *files.first()?;
-        if self.family[f] != Some(Family::Ecma) || depth == 0 {
+        if !matches!(self.family[f], Some(Family::Ecma | Family::Lua)) || depth == 0 {
             return None;
         }
         files
@@ -10596,6 +10612,35 @@ impl<'a> Project<'a> {
     }
 
     fn resolve_path(
+        &self,
+        f: usize,
+        d: Option<usize>,
+        path: &[String],
+        bases: bool,
+    ) -> Option<(Target, Confidence)> {
+        let found = self.resolve_path_any(f, d, path, bases);
+        // (Lua: a local definition of this file out of its scope is no
+        // meaning, however it was found, a guess by name included; another
+        // file's is reached through what that file returns)
+        let here = (*self.site.borrow()).map(|(sf, _)| sf);
+        match found {
+            Some((Target::Def(t), _)) if here == Some(t.0) && !self.lua_in_scope(t) => None,
+            found => found,
+        }
+    }
+
+    /// Whether a Lua local definition is a name where the reference being
+    /// resolved is written (§3.5): in its file, from its declaration to the
+    /// end of its block. Any other definition is.
+    fn lua_in_scope(&self, r: DefRef) -> bool {
+        let Some((lo, hi)) = self.def(r).rare().scope_bytes else { return true };
+        match *self.site.borrow() {
+            Some((sf, at)) => sf == r.0 && lo <= at && at < hi,
+            None => self.asking.borrow().is_none_or(|a| a == r.0),
+        }
+    }
+
+    fn resolve_path_any(
         &self,
         f: usize,
         d: Option<usize>,
@@ -14379,9 +14424,12 @@ impl<'a> Project<'a> {
         let part = l.path.last().is_some_and(|s| crate::refs::tuple_index(s).is_some());
         let member = l.path.len() >= 3 && l.path[l.path.len() - 2] == "()";
         // (JS `const { make } = Repo`, `const f = obj.find`: the member)
-        let taken = self.family[f] == Some(Family::Ecma)
+        // (Lua `local alias = real`, `local f = M.f`: the name or field the
+        // local holds, a function being a value, §2.1)
+        let taken = (self.family[f] == Some(Family::Ecma)
             && l.path.len() >= 2
-            && l.path.iter().all(|s| !s.starts_with('[') && s != "()");
+            && l.path.iter().all(|s| !s.starts_with('[') && s != "()"))
+            || (self.family[f] == Some(Family::Lua) && !l.path.is_empty());
         if l.declared || !(part || member || taken) {
             return None;
         }
@@ -18569,6 +18617,7 @@ fn resolve_file(
                                                 | Family::Python
                                                 | Family::Go
                                                 | Family::Rust
+                                                | Family::Lua
                                         )
                                     ))) =>
                     {

@@ -56,7 +56,7 @@ constructors, overloads by conversion rank).
   `declaration`. Properties (C#, Swift, Kotlin, TS/JS class fields) and
   module-level constants (TS/JS `const`, Rust `const` / `static`) are nodes too,
   with `kind: property` / `constant`.
-- **Lua: definitions and imports, not yet calls.** Since 0.5.87 a `.lua` file's
+- **Lua: definitions, imports and calls.** Since 0.5.87 a `.lua` file's
   functions are nodes with their spans, in the order and with the qualnames
   `spans.py` gives: `function f()`, `local function f()`, `local f =
   function()`, and `function M.f()` / `function M:f()`, a method of `M`
@@ -65,9 +65,14 @@ constructors, overloads by conversion rank).
   `spans.py`. A `require` of a literal name is an import of the file it
   names on `package.path` (`a.b` is `a/b.lua` or `a/b/init.lua`, from the
   project's root or a root such as `lua/`), or of an external package under
-  its first segment. Its calls are not read yet, so a Lua file is counted in
-  no language total above until they are
-  ([rules, 65](engine-rules.md#s65), [66](engine-rules.md#s66)).
+  its first segment. A table a file binds (`local M = {}`) is a `module`
+  node with its functions as methods, and `return M` is what `require`
+  gives: `m.f()` and `m:f()` on a required module reach that module's
+  `M.f`. Locals follow Lua's block scopes: a local function is a name from
+  its declaration to the end of its block, and hides a global of its name.
+  Metatables (`__index`, `__call`, operators), `_G.f` and `dofile` are not
+  followed yet ([rules, 65](engine-rules.md#s65), [66](engine-rules.md#s66),
+  [68](engine-rules.md#s68)).
 - **Elixir: definitions, not yet uses.** Since 0.5.87 an `.ex` or `.exs`
   file's modules and functions are nodes with their spans, the same rule in
   `spans.py` and the engine: `defmodule`, `defprotocol` and `defimpl P, for:
@@ -2916,9 +2921,9 @@ What graphify does and the engine does not. None of it holds back the switch;
 each is a piece of work of its own:
 
 - **Languages:** Objective-C and Zig (graphlore's extension tables list
-  them; the engine counts their files in `not_read`), Lua's calls (since
-  0.5.87 its definitions and imports are read) and Elixir's imports and
-  calls (since 0.5.87 its definitions are read; below).
+  them; the engine counts their files in `not_read`), Lua's metatables
+  (since 0.5.87 its definitions, imports and calls are read) and Elixir's
+  imports and calls (since 0.5.87 its definitions are read; below).
 - **What graphify does with an LLM:** semantic extraction of documents, papers
   and images (a native version would ask the host model by MCP sampling),
   `mode="deep"`'s inferred edges, sources added by URL (what `graphlore_add`

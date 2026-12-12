@@ -39,6 +39,19 @@ All notable changes to this project are documented here. The format is based on
   `graphlore_package_apis` reads Lua files too (a first segment that is a
   `.lua` file's name or a directory above one is the project's own)
   ([docs/engine-rules.md](docs/engine-rules.md#s66)).
+- **Lua's calls are read** (native engine 0.5.87, the third phase, its rules
+  read out of the Lua 5.4 manual and its parser by the rule sweep: 87 cases
+  in `benchmarks/conformance.py`). A call carries its whole path (`M.f()`,
+  `m:f()`, `M["f"]()`), so `m:run()` on a required module reaches that
+  module's `M.run`, never another module's `run`: a table a file binds
+  (`local M = {}`) is a `module` node with its functions as methods, and
+  `return M` is what `require` gives. Locals follow Lua's block scopes: a
+  `local function` is a name from its declaration to the end of its block,
+  a `local f = function` only past its statement, and a local hides a
+  global of its name; a `for`'s variables are names of its body. A
+  function handed to a call is an `indirect_call`, one held in a table or
+  returned a `references`. Metatables, `_G.f` and `dofile` are not followed
+  yet ([docs/engine-rules.md](docs/engine-rules.md#s68)).
 - **A merge driver for a committed graph, and graphs built apart read as
   one.** `graphlore git-hooks install --merge-driver` registers `graphlore
   merge-driver` (in the clone's `.git/config`, and a marked block of
