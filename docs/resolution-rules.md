@@ -25,11 +25,11 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-11 with graphlore-engine 0.5.85: **3189 of 3598 rules hold**
-(356 of the first 406 with 0.5.45); the 409 that do not are the open cases of
-six sweeps (a language's specification and its compiler read section by
+Measured 2026-12-12 with graphlore-engine 0.5.87: **3273 of 3685 rules hold**
+(356 of the first 406 with 0.5.45); the 412 that do not are the open cases of
+seven sweeps (a language's specification and its compiler read section by
 section): 152 of Scala's, 65 of Ruby's, 59 of PHP's, 56 of Swift's, 54 of
-C++'s and 23 of JavaScript's. Ten came from the Go type checker and
+C++'s, 23 of JavaScript's and 3 of Lua's. Ten came from the Go type checker and
 rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
 compilers' own test suites ([native-engine.md](native-engine.md#the-compiler-as-the-judge)):
@@ -3898,4 +3898,100 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `static::X` inside A reads A's constant X; a subclass that redefines X is not the static reading | `php-static-constant-in-declaring-class` | – | yes |
 | braced namespace blocks in one file are separate namespaces for class and function lookup | `php-braced-namespace-blocks` | – | **no**: no a.php:make@8 -calls-> a.php:Repo@7; run -calls-> a.php:make@8; run -calls-> a.php:Repo.find@7 |
 
-3189 of 3598 rules hold
+### lua (84 of 87)
+
+Lua 5.4 Reference Manual and its implementation (lua/lua@v5.4.7: manual/manual.of, lparser.c, loadlib.c).
+
+Found by: the specification 0, a compiler 0, comparison 0, the grammar 0, the language's own tools 0, a sweep of them 87. With the place it was read in the language's own tools: 87.
+
+| Rule | Case | Versions | Engine |
+|---|---|---|---|
+| a name no local declares is a global, shared by every chunk: a call to it reaches the global function of another file, not a local of a third file | `lua-free-name-is-the-global` | – | yes |
+| a function declared local at the top of a chunk is the one meant by the file's own functions, not a global of that name defined in another file | `lua-chunk-local-hides-global-of-other-chunk` | – | yes |
+| a function sees the local of the function around it, which hides the global of that name | `lua-upvalue-of-enclosing-function` | – | yes |
+| a formal parameter is a local variable: calling it does not call the global of its name | `lua-parameter-is-local` | – | yes |
+| the first name of `Util.go()` is resolved as any variable: the file's local Util hides another file's global Util | `lua-selector-head-is-a-name` | – | yes |
+| a local declared in a do-block is out of scope after its end: the call reaches the global | `lua-do-block-scope-ends` | – | yes |
+| the condition of repeat-until is inside the loop block: a local declared in the body hides the global in it | `lua-repeat-until-sees-block-locals` | – | yes |
+| the control variable of a numeric for is local to the loop body: the limit expressions and the code after the loop see the global of that name | `lua-numeric-for-variable-scope` | – | yes |
+| the variables of a generic for are locals of the loop body and hide a global of that name | `lua-generic-for-variable-is-local` | – | yes |
+| the expression list of a generic for is evaluated before its variables exist: `for helper in helper()` calls the global | `lua-generic-for-explist-outside-its-variables` | – | yes |
+| a name used before the local statement that declares it is the outer one: a scope begins at the first statement after the declaration | `lua-use-before-local-declaration` | – | yes |
+| a local with the const attribute is an ordinary local for scope: it hides the global | `lua-attribute-keeps-local-scope` | – | yes |
+| a local of an inner block hides a local of the same name of the enclosing scope, for that block only | `lua-inner-local-hides-outer-local` | – | yes |
+| in `local f = function() f() end` the inner f is the outer one: the new local is not yet in scope in its own initializer | `lua-local-initializer-is-outside-the-new-name` | – | yes |
+| with locals of the same name in two enclosing functions, a nested function reaches the nearer one | `lua-innermost-enclosing-function-wins` | – | yes |
+| `local function f` is in scope in its own body (adjustlocalvars before the body), so the recursive call is to f itself, not a global | `lua-local-function-sees-itself` | – | yes |
+| `local function f` brings f into scope before its body, so a recursive call inside is the local f, not another file's global f | `lua-local-function-sees-itself-across-files` | – | yes |
+| a use after a second `local` of the same name in one block reaches the second; a function defined between the two keeps the first | `lua-redeclared-local-latest-wins` | – | yes |
+| `function setup()` after `local setup` defines the local, so a call written earlier reaches that definition and not another file's global setup | `lua-function-statement-defines-visible-local` | – | yes |
+| in `obj.helper()` the name after the dot is a field key, so a global function helper elsewhere is not the callee | `lua-field-name-is-not-a-variable` | – | yes |
+| a local declared in the then-block of an if is out of scope after the if, where the name is the global of another file | `lua-if-branch-local-does-not-leak` | – | yes |
+| in `local f, g = f, 1` the right-hand f is the outer f, not the f being declared | `lua-local-list-names-not-in-own-initializer` | – | yes |
+| A local declared after a function in the same block does not hide the global inside that function: the call reaches the global, even when made after the local exists. | `lua-local-declared-after-closure-not-visible` | – | yes |
+| a function named as an argument and not called is referenced by the caller, never called by it | `function-passed-as-argument-is-referenced` | – | yes |
+| a call through a local that holds a function reaches that function | `function-stored-in-local-alias-is-called-through-it` | – | yes |
+| `m["helper"]()` is the field `helper` of m, as `m.helper()` is | `string-key-index-is-the-field-selector` | – | yes |
+| `ops.add()` is the field add of the local table, not the global function add | `function-field-of-a-local-table-is-called-through-it` | – | yes |
+| a method called on a value made with `setmetatable({}, Account)` and `Account.__index = Account` is Account's, not another class's of that name | `index-metamethod-table-gives-the-methods` | – | yes |
+| `c:greet()` on a Child whose metatable chains by `__index` to Base reaches Base:greet | `index-chain-reaches-the-base-method` | – | yes |
+| a function stored as the `__index` metavalue is referenced where the metatable is written, not any other function | `index-function-metamethod-is-called-on-a-missing-key` | – | yes |
+| calling a table whose metatable is Counter calls Counter.__call, not another metatable's | `call-metamethod-makes-a-table-callable` | – | yes |
+| `x + x` on a value of metatable V calls V.__add, not the __add of another metatable | `operator-metamethod-is-called-by-the-operator` | – | yes |
+| a field name in a constructor reads no variable of that name, and its value expression is read | `constructor-field-name-is-not-a-variable` | – | yes |
+| names in a bracket key and in a positional item are the local ones, hiding a global of the same name | `constructor-bracket-key-and-positional-item-are-expressions` | – | yes |
+| `m:run()` reaches M.run, defined with a dot and an explicit self parameter, not another module's run | `colon-call-reaches-dot-defined-function` | – | yes |
+| `f{1}`, `f"s"` and `f[[s]]` call the f of the scope, the local hiding a global | `call-with-table-or-string-argument` | – | yes |
+| `log(compute())` calls log and compute, the local compute hiding a global of that name | `call-in-an-argument-is-a-call` | – | yes |
+| `return g(x)` calls the g of the scope | `tail-call-is-a-call` | – | yes |
+| a `function f()` after `local f` defines the local, and a call of f reaches it, not the global f of another file | `function-statement-assigns-the-visible-local` | – | yes |
+| the f in the body of a `local function f` is that function, not a global f | `local-function-sees-itself` | – | yes |
+| the f in the body of `local f = function` is the global one; the local is not in scope until the statement ends | `local-variable-function-does-not-see-itself` | – | yes |
+| `helper()` calls the local `helper = function`, hiding a global helper | `function-expression-bound-to-a-local-is-that-local` | – | yes |
+| `helper()` in a function with a parameter `helper` calls the parameter, not the function helper | `parameter-hides-function` | – | yes |
+| `m.run(m)` reaches M:run, defined with a colon, not another module's run | `dot-call-reaches-colon-defined-method` | – | yes |
+| `M.f()` reaches the f of the file's local M, not the f of a global M set in another file | `function-name-prefix-is-a-scoped-variable` | – | yes |
+| `M.helper()` reaches the field defined by `function M.helper()`, not a local function helper of the file | `function-name-field-is-a-field-not-a-variable` | – | yes |
+| a call written inside `function A.first()` is the global of its name, not A's own method, since no self or table name is implied | `dot-defined-function-has-no-self` | – | yes |
+| a function written before `local function f` calls the global f, one written after calls the local | `local-function-scope-starts-at-declaration` | – | yes |
+| `self:second()` in a colon method of A calls A:second, not another table's second | `self-is-the-implicit-parameter-of-a-colon-method` | – | yes |
+| `inner()` inside outer is outer's local inner, and the same call in another function is the global inner | `nested-function-is-local-to-its-body` | – | yes |
+| `step()` in a nested function is the file's local step, hiding a global step | `closure-sees-enclosing-local-function` | – | yes |
+| `later()` in a function written before `local function later` is the global later | `local-declared-after-closure-is-not-seen` | – | yes |
+| `step()` in `function A:run()` is the local function inside run, not the global step | `function-nested-in-method-is-owned-by-it` | – | yes |
+| `(helper)()` calls the local helper, hiding a global helper | `parenthesized-callee-is-the-same-name` | – | yes |
+| `m.helper()` calls the helper of the required module, not the file's local helper | `field-name-after-dot-is-not-a-variable` | – | yes |
+| `m:start()` reaches M:start of the required module, not another module's start | `method-call-on-a-module-table-from-require` | – | yes |
+| `handlers[helper]` reads the local helper, hiding a global helper | `index-expression-name-is-a-variable` | – | yes |
+| `return M.helper` references M.helper, not the file's local function helper | `field-selector-without-a-call-is-a-reference-to-the-field` | – | yes |
+| `x + y` with two values whose metatables both define __add calls the first operand's metamethod, not the second's | `lua-left-operand-metamethod-wins` | – | **no**: no run -calls-> V1.__add |
+| a method Child defines itself is the one `obj:greet()` reaches; Base's same-named method behind Child's __index is not consulted | `lua-own-method-hides-index-chain` | – | yes |
+| `setmetatable({}, { __index = Base })` gives the object Base's methods: `obj:hello()` reaches Base:hello, not another class's hello | `lua-inline-metatable-index-table` | – | yes |
+| the name after `:` in a method call is a field key: `M:go()` reaches M's go, not the local function go of the calling file | `lua-method-name-after-colon-is-no-variable` | – | yes |
+| `M:send{1}` and `M:say"hi"` are method calls of M's send and say, not of another module's same-named methods | `lua-method-call-with-table-or-string-argument` | – | yes |
+| a call inside `return (f())`, `return 2 * f()` or `return x or f()` reaches the file's local f, not another file's global f | `lua-calls-in-non-tail-return-forms` | – | yes |
+| a free name called in main.lua is the global function another loaded file defined with `function shared()`, not a local function `shared` of a file that is never loaded | `lua-global-function-defined-in-another-file` | – | yes |
+| `function inner()` written inside `function outer()` defines the global inner: a bare `inner()` elsewhere reaches outer.inner, not a local function inner of an unrelated file | `lua-function-statement-in-body-is-a-global` | – | yes |
+| `local function h` inside a `do` block is called there; the same name after the block is the global h of another file | `lua-block-local-function-ends-with-block` | – | yes |
+| inside `function A:first()`, `self:second()` reaches A:second even when an enclosing local named self holds another table | `lua-method-self-hides-outer-local-self` | – | yes |
+| `a > b` is `b < a`: the __lt tried first is that of b's metatable | `lua-lt-swapped-operands` | – | yes |
+| a parameter of the enclosing function is visible in a nested function and hides a global of its name | `lua-param-upvalue-in-nested` | – | yes |
+| a name bound to require("util") is the table util.lua returns: tools.run() is util.lua's run, not other.lua's | `lua-require-binds-the-returned-module-file` | – | yes |
+| require("a.b") loads a/b.lua; a file named a.b.lua at the root is not the module | `lua-require-dotted-name-is-a-directory-path` | – | yes |
+| with both a/b.lua and a/b/init.lua present, require("a.b") is a/b.lua (the earlier template of package.path) | `lua-require-first-path-template-wins` | – | yes |
+| require("pkg") with only pkg/init.lua loads that file; its function is the one called | `lua-require-directory-init` | – | yes |
+| m.lua defines two tables with an f; m.f() is the f of the one the chunk returns | `lua-require-result-is-the-returned-table` | – | yes |
+| after require("lib"), the global helper() is lib.lua's, not unused.lua's (never required) | `lua-require-runs-module-global-defined-for-caller` | – | yes |
+| m.lua's helper() is the global of g.lua; the local helper of main.lua (which requires m) is not in scope there | `lua-required-chunk-does-not-see-requirers-locals` | – | yes |
+| dofile("lib/util.lua") defines the global util_run of lib/util.lua, not that of util.lua | `lua-dofile-path-as-written` | – | yes |
+| helper() in a is the file's local; _G.helper() in b is the global defined in g.lua | `lua-G-field-is-the-global-not-the-local` | – | yes |
+| pcall(risky) names the local risky of main.lua, not the global risky of other.lua | `lua-pcall-argument-is-a-reference-to-the-local` | – | yes |
+| require searches package.path's ./?.lua from the working directory, so a module name from a file in sub/ reaches the root file, not the sibling of the requirer | `lua-require-path-is-cwd-relative` | – | yes |
+| require returns what the module chunk returns; when that is a local function, calling the bound name reaches it | `lua-require-returns-function` | – | yes |
+| a table the module stores in package.loaded[modname] is what require returns when the chunk returns nothing | `lua-require-package-loaded-assigned` | – | **no**: no main.lua:run -calls-> m.lua:M.f |
+| a global function defined by a dofile'd file is reached by the bare call that follows, not an unrelated file's global of the same name | `lua-dofile-defines-global` | – | **no**: no main.lua:run -calls-> lib/util.lua:helper has main.lua:run -calls-> helper.lua:helper |
+| the call form require "m" without parentheses loads m.lua like require("m") | `lua-require-string-call-form` | – | yes |
+| a method call on the value bound to require("m") reaches M:greet of m.lua, not N:greet of n.lua | `lua-require-result-method-call` | – | yes |
+| require("m").run() with no local between reaches M.run of m.lua, not N.run of n.lua | `lua-require-chained-call` | – | yes |
+
+3273 of 3685 rules hold

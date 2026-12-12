@@ -1,5 +1,5 @@
 {
- "passed": 3217,
+ "passed": 3273,
  "total": 3685,
  "cases": [
   {
@@ -24726,15 +24726,9 @@
   },
   {
    "id": "lua/lua-upvalue-of-enclosing-function",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "outer.inner",
-     "calls",
-     "helper"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "lua/lua-parameter-is-local",
@@ -24744,39 +24738,21 @@
   },
   {
    "id": "lua/lua-selector-head-is-a-name",
-   "ok": false,
-   "missing": [
-    [
-     "a.lua:run",
-     "calls",
-     "a.lua:Util.go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/lua-do-block-scope-ends",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "run.helper"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "lua/lua-repeat-until-sees-block-locals",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "helper"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "lua/lua-numeric-for-variable-scope",
@@ -24786,15 +24762,9 @@
   },
   {
    "id": "lua/lua-generic-for-variable-is-local",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "helper"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "lua/lua-generic-for-explist-outside-its-variables",
@@ -24804,63 +24774,33 @@
   },
   {
    "id": "lua/lua-use-before-local-declaration",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "run.helper"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "lua/lua-attribute-keeps-local-scope",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run",
-     "calls",
-     "helper"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "lua/lua-inner-local-hides-outer-local",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run1",
-     "calls",
-     "helper"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "lua/lua-local-initializer-is-outside-the-new-name",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "run.helper",
-     "calls",
-     "run.helper"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "lua/lua-innermost-enclosing-function-wins",
-   "ok": false,
+   "ok": true,
    "missing": [],
-   "unwanted": [
-    [
-     "outer.middle.inner",
-     "calls",
-     "helper"
-    ]
-   ]
+   "unwanted": []
   },
   {
    "id": "lua/lua-local-function-sees-itself",
@@ -24888,33 +24828,15 @@
   },
   {
    "id": "lua/lua-field-name-is-not-a-variable",
-   "ok": false,
-   "missing": [
-    [
-     "main.lua:go",
-     "calls",
-     "main.lua:obj.helper"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/lua-if-branch-local-does-not-leak",
-   "ok": false,
-   "missing": [
-    [
-     "main.c",
-     "calls",
-     "lib.lua:step"
-    ]
-   ],
-   "unwanted": [
-    [
-     "main.c",
-     "calls",
-     "main.step"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "lua/lua-local-list-names-not-in-own-initializer",
@@ -24924,169 +24846,80 @@
   },
   {
    "id": "lua/lua-local-declared-after-closure-not-visible",
-   "ok": false,
-   "missing": [
-    [
-     "early",
-     "calls",
-     "util.lua:helper"
-    ]
-   ],
-   "unwanted": [
-    [
-     "early",
-     "calls",
-     "main.lua:helper"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "lua/function-passed-as-argument-is-referenced",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "references",
-     "cb"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/function-stored-in-local-alias-is-called-through-it",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "real"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/string-key-index-is-the-field-selector",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "M.helper"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/function-field-of-a-local-table-is-called-through-it",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "ops.add"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/index-metamethod-table-gives-the-methods",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Account:deposit"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/index-chain-reaches-the-base-method",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Base:greet"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/index-function-metamethod-is-called-on-a-missing-key",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "references",
-     "lookup"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/call-metamethod-makes-a-table-callable",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Counter.__call"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/operator-metamethod-is-called-by-the-operator",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "V.__add"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/constructor-field-name-is-not-a-variable",
-   "ok": false,
-   "missing": [
-    [
-     "wired",
-     "references",
-     "work"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/constructor-bracket-key-and-positional-item-are-expressions",
-   "ok": false,
-   "missing": [
-    [
-     "build",
-     "references",
-     "a.lua:keyfn"
-    ],
-    [
-     "build",
-     "references",
-     "a.lua:valfn"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/colon-call-reaches-dot-defined-function",
-   "ok": false,
-   "missing": [
-    [
-     "go",
-     "calls",
-     "M.run"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -25121,21 +24954,9 @@
   },
   {
    "id": "lua/local-variable-function-does-not-see-itself",
-   "ok": false,
-   "missing": [
-    [
-     "a.lua:count",
-     "calls",
-     "util.lua:count"
-    ]
-   ],
-   "unwanted": [
-    [
-     "a.lua:count",
-     "calls",
-     "a.lua:count"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "lua/function-expression-bound-to-a-local-is-that-local",
@@ -25151,38 +24972,20 @@
   },
   {
    "id": "lua/dot-call-reaches-colon-defined-method",
-   "ok": false,
-   "missing": [
-    [
-     "go",
-     "calls",
-     "M:run"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/function-name-prefix-is-a-scoped-variable",
-   "ok": false,
-   "missing": [
-    [
-     "go",
-     "calls",
-     "a.lua:M.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/function-name-field-is-a-field-not-a-variable",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "M.helper"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -25193,32 +24996,14 @@
   },
   {
    "id": "lua/local-function-scope-starts-at-declaration",
-   "ok": false,
-   "missing": [
-    [
-     "before",
-     "calls",
-     "util.lua:f"
-    ]
-   ],
-   "unwanted": [
-    [
-     "before",
-     "calls",
-     "a.lua:f"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "lua/self-is-the-implicit-parameter-of-a-colon-method",
-   "ok": false,
-   "missing": [
-    [
-     "A:first",
-     "calls",
-     "A:second"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -25235,21 +25020,9 @@
   },
   {
    "id": "lua/local-declared-after-closure-is-not-seen",
-   "ok": false,
-   "missing": [
-    [
-     "early",
-     "calls",
-     "util.lua:later"
-    ]
-   ],
-   "unwanted": [
-    [
-     "early",
-     "calls",
-     "a.lua:later"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "lua/function-nested-in-method-is-owned-by-it",
@@ -25265,50 +25038,26 @@
   },
   {
    "id": "lua/field-name-after-dot-is-not-a-variable",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "M.helper"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/method-call-on-a-module-table-from-require",
-   "ok": false,
-   "missing": [
-    [
-     "go",
-     "calls",
-     "M:start"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/index-expression-name-is-a-variable",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "references",
-     "a.lua:helper"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/field-selector-without-a-call-is-a-reference-to-the-field",
-   "ok": false,
-   "missing": [
-    [
-     "pick",
-     "references",
-     "M.helper"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -25325,55 +25074,26 @@
   },
   {
    "id": "lua/lua-own-method-hides-index-chain",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Child:greet"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/lua-inline-metatable-index-table",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "Base:hello"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/lua-method-name-after-colon-is-no-variable",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "m.lua:M:go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/lua-method-call-with-table-or-string-argument",
-   "ok": false,
-   "missing": [
-    [
-     "run",
-     "calls",
-     "m.lua:M:send"
-    ],
-    [
-     "run",
-     "calls",
-     "m.lua:M:say"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -25390,21 +25110,9 @@
   },
   {
    "id": "lua/lua-function-statement-in-body-is-a-global",
-   "ok": false,
-   "missing": [
-    [
-     "main.lua:run",
-     "calls",
-     "a.lua:outer.inner"
-    ]
-   ],
-   "unwanted": [
-    [
-     "main.lua:run",
-     "calls",
-     "b.lua:inner"
-    ]
-   ]
+   "ok": true,
+   "missing": [],
+   "unwanted": []
   },
   {
    "id": "lua/lua-block-local-function-ends-with-block",
@@ -25414,98 +25122,50 @@
   },
   {
    "id": "lua/lua-method-self-hides-outer-local-self",
-   "ok": false,
-   "missing": [
-    [
-     "A:first",
-     "calls",
-     "A:second"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/lua-lt-swapped-operands",
-   "ok": false,
-   "missing": [
-    [
-     "check",
-     "calls",
-     "w.lua:W.__lt"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/lua-param-upvalue-in-nested",
-   "ok": false,
-   "missing": [
-    [
-     "outer.inner",
-     "calls",
-     "outer.helper"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/lua-require-binds-the-returned-module-file",
-   "ok": false,
-   "missing": [
-    [
-     "main",
-     "calls",
-     "util.lua:M.run"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/lua-require-dotted-name-is-a-directory-path",
-   "ok": false,
-   "missing": [
-    [
-     "main",
-     "calls",
-     "a/b.lua:M.go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/lua-require-first-path-template-wins",
-   "ok": false,
-   "missing": [
-    [
-     "main",
-     "calls",
-     "a/b.lua:M.go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/lua-require-directory-init",
-   "ok": false,
-   "missing": [
-    [
-     "main",
-     "calls",
-     "pkg/init.lua:M.go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/lua-require-result-is-the-returned-table",
-   "ok": false,
-   "missing": [
-    [
-     "main",
-     "calls",
-     "m.lua:Public.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -25528,50 +25188,26 @@
   },
   {
    "id": "lua/lua-G-field-is-the-global-not-the-local",
-   "ok": false,
-   "missing": [
-    [
-     "b",
-     "calls",
-     "g.lua:helper"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/lua-pcall-argument-is-a-reference-to-the-local",
-   "ok": false,
-   "missing": [
-    [
-     "main",
-     "references",
-     "main.lua:risky"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/lua-require-path-is-cwd-relative",
-   "ok": false,
-   "missing": [
-    [
-     "sub/a.lua:run",
-     "calls",
-     "util.lua:M.helper"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/lua-require-returns-function",
-   "ok": false,
-   "missing": [
-    [
-     "main.lua:run",
-     "calls",
-     "m.lua:build"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -25606,38 +25242,20 @@
   },
   {
    "id": "lua/lua-require-string-call-form",
-   "ok": false,
-   "missing": [
-    [
-     "main.lua:run",
-     "calls",
-     "m.lua:M.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/lua-require-result-method-call",
-   "ok": false,
-   "missing": [
-    [
-     "main",
-     "calls",
-     "m.lua:M:greet"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "lua/lua-require-chained-call",
-   "ok": false,
-   "missing": [
-    [
-     "main",
-     "calls",
-     "m.lua:M.run"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   }
  ]

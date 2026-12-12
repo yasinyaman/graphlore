@@ -921,7 +921,7 @@ The sweep (`.claude/workflows/rule-sweep.js`, run on the owner's word) read
 the 5.4 manual, `lparser.c` and `loadlib.c` section by section: 146 rows,
 87 cases checked with `lua` 5.4.7 built from source (`sweep_check.py`, no
 apt package here), the rows in `rule_inventory.py`. Before the engine work
-28 of the 87 held; after it, LUA_HELD. Findings:
+28 of the 87 held; after it, 84 of 87. Findings:
 
 - Ten cases named a global `helper` bare, which `conformance._matches`
   also reads as any nested `X.helper`: they name `a.lua:helper` now. One
