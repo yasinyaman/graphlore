@@ -357,6 +357,35 @@ fn objective_c_imports_find_headers_and_frameworks() {
 }
 
 #[test]
+fn objective_c_messages_properties_literals_and_subscripts() {
+    // a message is a call of the receiver's method of its selector: a class
+    // message of a class method, an instance message of an instance method;
+    // dot syntax calls the property's accessors, named by `getter=`; a boxed
+    // literal calls its class's factory; `c[0]` is `objectAtIndexedSubscript:`;
+    // a class message no class method answers names nothing
+    let got = edges("objcmsg", &[
+        ("root.h", "__attribute__((objc_root_class))\n@interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n@interface NSNumber : Root\n+ (NSNumber *)numberWithInt:(int)v;\n@end\n"),
+        ("cart.h", "#import \"root.h\"\n@interface Cart : Root\n@property (nonatomic, getter=isOpen) int open;\n+ (Cart *)shared;\n- (int)total;\n- (id)objectAtIndexedSubscript:(unsigned long)i;\n@end\n"),
+        ("cart.m", "#import \"cart.h\"\n@implementation Cart\n+ (Cart *)shared { return [[self alloc] init]; }\n- (int)total { return 1; }\n- (int)isOpen { return 1; }\n- (void)setOpen:(int)v {}\n- (id)objectAtIndexedSubscript:(unsigned long)i { return self; }\n@end\n"),
+        ("shop.m", "#import \"cart.h\"\nint run(void) {\n  Cart *c = [Cart shared];\n  c.open = 1;\n  id x = c[0];\n  NSNumber *n = @42;\n  return [c total] + c.open;\n}\nint wrong(void) { return [Cart total]; }\n"),
+    ]);
+    has(
+        &got,
+        &[
+            ("run()", "calls", ".shared()"),
+            ("run()", "calls", ".total()"),
+            ("run()", "calls", ".isOpen()"),
+            ("run()", "calls", ".setOpen:()"),
+            ("run()", "calls", ".objectAtIndexedSubscript:()"),
+            ("run()", "calls", ".numberWithInt:()"),
+            (".shared()", "calls", ".alloc()"),
+            (".shared()", "calls", ".init()"),
+        ],
+    );
+    assert!(!got.iter().any(|(s, r, _)| s == "wrong()" && r == "calls"), "{got:#?}");
+}
+
+#[test]
 fn elixir_calls_resolve_by_module_name_and_arity() {
     // a remote call is its module's function of that arity, the module
     // expanded by the alias in force; a local call the module's own

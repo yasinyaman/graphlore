@@ -16,11 +16,11 @@
 //! the instance variables define no span. Everything else (C functions,
 //! structs, typedefs) is the generic rule's.
 
-use crate::parse::Kinds;
+use crate::parse::{Fields, Kinds};
 use tree_sitter::Node;
 
 use super::{LanguageModule, Step};
-use crate::facts::{DefKind, ImportFact, ImportForm};
+use crate::facts::{DefKind, ImportFact, ImportForm, RefKind};
 use crate::generic::{self, kids, text};
 
 pub struct ObjC;
@@ -118,6 +118,66 @@ impl LanguageModule for ObjC {
             .is_some_and(|c| c.kind_str() == "+")
     }
 
+    /// `@interface Cart : Item <Payable>`: `Item` its superclass, `Payable`
+    /// a protocol it adopts (a category's `<Payable>` is adopted by the
+    /// class it adds to); `@protocol Payable <Priced>`: a protocol it
+    /// inherits.
+    fn heritage_of(&self, n: Node, src: &[u8]) -> Vec<(RefKind, Vec<String>)> {
+        let mut out = Vec::new();
+        match n.kind_str() {
+            "class_interface" | "class_implementation" => {
+                if let Some(s) = n.by_field("superclass") {
+                    out.push((RefKind::Inherits, vec![text(s, src)]));
+                }
+                for list in
+                    kids(n).into_iter().filter(|c| c.kind_str() == "parameterized_arguments")
+                {
+                    // (`type_name` > `type_identifier`)
+                    for t in kids(list).into_iter().flat_map(kids) {
+                        if t.kind_str() == "type_identifier" {
+                            out.push((RefKind::Implements, vec![text(t, src)]));
+                        }
+                    }
+                }
+            }
+            "protocol_declaration" => {
+                for list in
+                    kids(n).into_iter().filter(|c| c.kind_str() == "protocol_reference_list")
+                {
+                    for t in kids(list).into_iter().filter(|c| c.kind_str() == "identifier") {
+                        out.push((RefKind::Inherits, vec![text(t, src)]));
+                    }
+                }
+            }
+            _ => {}
+        }
+        out
+    }
+
+    /// `@compatibility_alias Old Cart;`: `Old`, another name of `Cart` (the
+    /// grammar's `class` field is the alias, its `alias` the class).
+    fn extra_def<'t>(&self, n: Node<'t>, _src: &[u8]) -> Option<(Node<'t>, DefKind)> {
+        (n.kind_str() == "compatibility_alias_declaration")
+            .then(|| n.by_field("class").map(|x| (x, DefKind::TypeAlias)))
+            .flatten()
+    }
+
+    /// The instance variables of a class (`@interface Cart { Engine *engine; }`,
+    /// and of its `@implementation`), and C's variables of the file.
+    fn state_defs<'t>(&self, n: Node<'t>, src: &[u8]) -> Vec<(Node<'t>, Node<'t>, DefKind)> {
+        if n.kind_str() == "struct_declaration"
+            && n.parent().is_some_and(|p| p.kind_str() == "instance_variable")
+        {
+            return kids(n)
+                .into_iter()
+                .filter(|c| c.kind_str() == "struct_declarator")
+                .filter_map(declared_name)
+                .map(|name| (n, name, DefKind::Property))
+                .collect();
+        }
+        super::c_family::CFamily.state_defs(n, src)
+    }
+
     /// `#import "Cart.h"` / `#include <stdio.h>` as C reads them (a
     /// `<…>` path is `system`), and `@import UIKit.UIView;`, a module named by
     /// its dotted path (`system`: found as a framework, never as a file).
@@ -141,15 +201,268 @@ impl LanguageModule for ObjC {
         }
     }
 
-    /// No reference is read yet: the messages (`[cart addItem:x]`) are a
-    /// phase of their own.
+    /// A message (`[cart addItem:x]`, `[Cart shared]`, `[super init]`) is
+    /// a call of its selector on what receives it; every other node is C's.
     fn refs_of(
         &self,
-        _node: Node,
-        _src: &[u8],
+        node: Node,
+        src: &[u8],
     ) -> Option<Vec<(crate::facts::RefKind, Vec<String>, &'static str)>> {
-        Some(Vec::new())
+        let call = |class: &str, sel: &str| {
+            Some(vec![(RefKind::Call, vec![class.to_string(), sel.to_string()], "call")])
+        };
+        match node.kind_str() {
+            "message_expression" => Some(
+                message_path(node, src).map(|p| (RefKind::Call, p, "call")).into_iter().collect(),
+            ),
+            // (clang builds each literal with a message to the class the
+            // Foundation names: `@[…]`, `@{…}`, `@42L`)
+            "array_literal" => call("NSArray", "arrayWithObjects:count:"),
+            "dictionary_literal" => call("NSDictionary", "dictionaryWithObjects:forKeys:count:"),
+            "at_expression" => {
+                let mut inner = kids(node).into_iter().find(|c| c.kind_str() != "comment")?;
+                if inner.kind_str() == "parenthesized_expression" {
+                    inner = kids(inner).into_iter().find(|c| c.kind_str() != "comment")?;
+                }
+                number_factory(inner, src).map_or(Some(Vec::new()), |sel| call("NSNumber", sel))
+            }
+            _ => None,
+        }
     }
+}
+
+/// An accessor a `@property` declares: its selector, whether it is the
+/// setter, whether it is a class method (`@property (class)`).
+pub(crate) struct Accessor {
+    pub name: String,
+    pub setter: bool,
+    pub class: bool,
+}
+
+/// The names a `@property` declares (`@property int a, b;`: `a` and `b`).
+pub(crate) fn property_names<'t>(n: Node<'t>) -> Vec<Node<'t>> {
+    kids(n)
+        .into_iter()
+        .filter(|c| c.kind_str() == "struct_declaration")
+        .flat_map(kids)
+        .filter(|c| c.kind_str() == "struct_declarator")
+        .filter_map(declared_name)
+        .collect()
+}
+
+/// The identifier a declarator declares, through `*` and `[]`.
+fn declared_name(d: Node) -> Option<Node> {
+    let mut cur = d;
+    for _ in 0..8 {
+        if cur.kind_str() == "identifier" {
+            return Some(cur);
+        }
+        cur = cur.by_field("declarator").or_else(|| {
+            kids(cur).into_iter().find(|c| c.kind_str() != "type_qualifier" && c.is_named())
+        })?;
+    }
+    None
+}
+
+/// The accessors of each name a `@property` declares: the getter, named
+/// as the property or by `getter=`, and unless it is `readonly` the setter,
+/// `set` and the name capitalized with a colon (`setLevel:`) or `setter=`'s.
+pub(crate) fn accessors<'t>(n: Node<'t>, src: &[u8]) -> Vec<(Node<'t>, Accessor)> {
+    let mut readonly = false;
+    let mut class = false;
+    let (mut getter, mut setter) = (None, None);
+    for attr in kids(n)
+        .into_iter()
+        .filter(|c| c.kind_str() == "property_attributes_declaration")
+        .flat_map(kids)
+    {
+        let words: Vec<String> = kids(attr).into_iter().map(|w| text(w, src)).collect();
+        match words.as_slice() {
+            [w] if w == "readonly" => readonly = true,
+            [w] if w == "class" => class = true,
+            [k, v] if k == "getter" => getter = Some(v.clone()),
+            [k, v] if k == "setter" => setter = Some(format!("{}:", v.trim_end_matches(':'))),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for name in property_names(n) {
+        let prop = text(name, src);
+        let get = getter.clone().unwrap_or_else(|| prop.clone());
+        out.push((name, Accessor { name: get, setter: false, class }));
+        if !readonly {
+            out.push((
+                name,
+                Accessor {
+                    name: setter.clone().unwrap_or_else(|| setter_of(&prop)),
+                    setter: true,
+                    class,
+                },
+            ));
+        }
+    }
+    out
+}
+
+/// The setter's selector of a property (`level`: `setLevel:`).
+pub(crate) fn setter_of(prop: &str) -> String {
+    let mut c = prop.chars();
+    match c.next() {
+        Some(first) => format!("set{}{}:", first.to_uppercase(), c.as_str()),
+        None => String::new(),
+    }
+}
+
+/// The class a `@property`'s or an instance variable's declaration writes
+/// (`Engine *engine`: `Engine`); none for `id` and the C types.
+pub(crate) fn declared_type(n: Node, src: &[u8]) -> Option<Vec<String>> {
+    let decl = if n.kind_str() == "struct_declaration" {
+        n
+    } else {
+        kids(n).into_iter().find(|c| c.kind_str() == "struct_declaration")?
+    };
+    kids(decl).into_iter().find(|c| c.kind_str() == "type_identifier").map(|t| vec![text(t, src)])
+}
+
+/// Dot syntax (`cart.level`, `self.level = 2`, `Cart.shared`): a message to
+/// the property's getter, and where it is assigned its setter's (`=` the
+/// setter alone, `+=` and `++` both). `None` for `->`, C's.
+pub(crate) fn dot_refs(
+    n: Node,
+    parent: Option<Node>,
+    src: &[u8],
+) -> Option<Vec<(RefKind, Vec<String>, &'static str)>> {
+    if n.by_field("operator").is_none_or(|o| o.kind_str() != ".") {
+        return None;
+    }
+    let field = text(n.by_field("field")?, src);
+    let recv = n.by_field("argument").and_then(|a| crate::refs::path_of(a, src));
+    let Some(recv) = recv.filter(|p| p.first().is_some_and(|h| h != crate::refs::UNKNOWN)) else {
+        return Some(Vec::new());
+    };
+    let (get, set) = match parent {
+        Some(p)
+            if p.kind_str() == "assignment_expression"
+                && p.by_field("left").is_some_and(|l| l.id() == n.id()) =>
+        {
+            let plain = p.by_field("operator").is_some_and(|o| o.kind_str() == "=");
+            (!plain, true)
+        }
+        Some(p) if p.kind_str() == "update_expression" => (true, true),
+        _ => (true, false),
+    };
+    let mut out = Vec::new();
+    if get {
+        out.push((RefKind::Call, [recv.clone(), vec![field.clone()]].concat(), "call"));
+    }
+    if set {
+        // (the property's own setter, `setter=` or `setLevel:`, found from
+        // the property; and the method a dot names with no property)
+        out.push((RefKind::Call, [recv.clone(), vec![field.clone()]].concat(), "setter"));
+        out.push((RefKind::Call, [recv, vec![setter_of(&field)]].concat(), "call"));
+    }
+    Some(out)
+}
+
+/// Objective-C subscripting, `obj[i]` and `obj[key]`: a message to the
+/// receiver, `objectAtIndexedSubscript:` / `objectForKeyedSubscript:` read,
+/// `setObject:atIndexedSubscript:` / `setObject:forKeyedSubscript:` written
+/// (the left side of `=`; both for `+=` and `++`), clang's
+/// BuildObjCSubscriptExpression. Nothing on a receiver with no path.
+pub(crate) fn subscript_refs(
+    n: Node,
+    parent: Option<Node>,
+    src: &[u8],
+    keyed: bool,
+) -> Vec<(RefKind, Vec<String>, &'static str)> {
+    let recv = n.by_field("argument").and_then(|a| crate::refs::path_of(a, src));
+    let Some(recv) = recv.filter(|p| p.first().is_some_and(|h| h != crate::refs::UNKNOWN)) else {
+        return Vec::new();
+    };
+    let (get, set) = match parent {
+        Some(p)
+            if p.kind_str() == "assignment_expression"
+                && p.by_field("left").is_some_and(|l| l.id() == n.id()) =>
+        {
+            (p.by_field("operator").is_some_and(|o| o.kind_str() != "="), true)
+        }
+        Some(p) if p.kind_str() == "update_expression" => (true, true),
+        _ => (true, false),
+    };
+    let (read, write) = if keyed {
+        ("objectForKeyedSubscript:", "setObject:forKeyedSubscript:")
+    } else {
+        ("objectAtIndexedSubscript:", "setObject:atIndexedSubscript:")
+    };
+    let mut out = Vec::new();
+    if get {
+        out.push((RefKind::Call, [recv.clone(), vec![read.to_string()]].concat(), "call"));
+    }
+    if set {
+        out.push((RefKind::Call, [recv, vec![write.to_string()]].concat(), "call"));
+    }
+    out
+}
+
+/// The `NSNumber` factory a boxed literal calls, by its type (clang's
+/// `BuildObjCNumericLiteral`): `@42` `numberWithInt:`, `@42U`, `@42L`,
+/// `@42UL`, `@42LL`, `@42ULL`; `@3.5F` `numberWithFloat:`, `@3.5`
+/// `numberWithDouble:`; `@'Z'` `numberWithChar:`; `@YES`, `@true`
+/// `numberWithBool:`. None for any other expression, whose type it takes.
+fn number_factory(n: Node, src: &[u8]) -> Option<&'static str> {
+    match n.kind_str() {
+        "char_literal" => Some("numberWithChar:"),
+        "true" | "false" => Some("numberWithBool:"),
+        "identifier" if matches!(text(n, src).as_str(), "YES" | "NO") => Some("numberWithBool:"),
+        "number_literal" => {
+            let t = text(n, src).to_ascii_lowercase();
+            let hex = t.starts_with("0x");
+            let float = !hex && (t.contains('.') || t.contains('e'));
+            if float {
+                return Some(if t.ends_with('f') {
+                    "numberWithFloat:"
+                } else {
+                    "numberWithDouble:"
+                });
+            }
+            let suffix: String = t.chars().rev().take_while(|c| matches!(c, 'u' | 'l')).collect();
+            Some(match (suffix.contains('u'), suffix.matches('l').count()) {
+                (false, 0) => "numberWithInt:",
+                (true, 0) => "numberWithUnsignedInt:",
+                (false, 1) => "numberWithLong:",
+                (true, 1) => "numberWithUnsignedLong:",
+                (false, _) => "numberWithLongLong:",
+                (true, _) => "numberWithUnsignedLongLong:",
+            })
+        }
+        _ => None,
+    }
+}
+
+/// The selector a message sends: each keyword with its colon when it takes
+/// arguments (`add:to:`), or its one word (`count`).
+pub(crate) fn message_selector(n: Node, src: &[u8]) -> Option<String> {
+    let mut words = Vec::new();
+    let mut args = false;
+    for (i, c) in generic::all_kids(n).into_iter().enumerate() {
+        match n.field_name_for_child(i as u32) {
+            Some("method") => words.push(text(c, src)),
+            Some(_) => {}
+            None => args |= c.is_named() && c.kind_str() != "comment",
+        }
+    }
+    if words.is_empty() {
+        return None;
+    }
+    Some(if args { words.iter().map(|w| format!("{w}:")).collect() } else { words.join("") })
+}
+
+/// A message as a path: what receives it, then its selector
+/// (`[[Item alloc] init]`: `Item`, `alloc`, `()`, `init`).
+pub(crate) fn message_path(n: Node, src: &[u8]) -> Option<Vec<String>> {
+    let mut p = crate::refs::path_of(n.by_field("receiver")?, src)?;
+    p.push(message_selector(n, src)?);
+    Some(p)
 }
 
 /// Whether an Objective-C import names a module (`@import UIKit.UIView`)

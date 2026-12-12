@@ -25,11 +25,11 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-12 with graphlore-engine 0.5.87: **3366 of 3786 rules hold**
-(356 of the first 406 with 0.5.45); the 420 that do not are the open cases of
-eight sweeps (a language's specification and its compiler read section by
+Measured 2026-12-12 with graphlore-engine 0.5.87: **3457 of 3892 rules hold**
+(356 of the first 406 with 0.5.45); the 435 that do not are the open cases of
+nine sweeps (a language's specification and its compiler read section by
 section): 152 of Scala's, 65 of Ruby's, 59 of PHP's, 56 of Swift's, 54 of
-C++'s, 23 of JavaScript's, 8 of Elixir's and 3 of Lua's. Ten came from the
+C++'s, 23 of JavaScript's, 15 of Objective-C's, 8 of Elixir's and 3 of Lua's. Ten came from the
 Go type checker and rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
 compilers' own test suites ([native-engine.md](native-engine.md#the-compiler-as-the-judge)):
@@ -170,6 +170,7 @@ Nine of the Java cases came from what scip-java contradicted on gson
 ([concepts](concepts.md#what-could-not-be-measured-here)).
 
 ## The rules
+
 
 
 ### python (193 of 193)
@@ -4104,4 +4105,119 @@ Found by: the specification 0, a compiler 0, comparison 0, the grammar 0, the la
 | `^limit` in a case clause reads the variable limit, not the module's function limit/0 | `pin-in-case-clause` | – | yes |
 | in a reduce comprehension `f.(acc)` calls the variable f, not the module's function f/1; `&step/1` references step | `for-reduce-variable-call` | – | yes |
 
-3366 of 3786 rules hold
+### objc (91 of 106)
+
+clang (llvm/llvm-project@llvmorg-20.1.8): Objective-C semantic analysis (SemaDeclObjC.cpp, SemaExprObjC.cpp, SemaObjCProperty.cpp, DeclObjC.cpp) and docs/ObjectiveCLiterals.rst.
+
+Found by: the specification 0, a compiler 0, comparison 0, the grammar 0, the language's own tools 0, a sweep of them 106. With the place it was read in the language's own tools: 106.
+
+| Rule | Case | Versions | Engine |
+|---|---|---|---|
+| a method not declared by the class is found in a protocol the @interface lists, whether the receiver is typed by the class or by id<P> | `protocol-method-lookup` | – | yes |
+| @interface Sub : Base inherits the Base its imports make visible, never another Base of the project | `superclass-by-name` | – | yes |
+| @interface Sub : Alias, with typedef Base Alias, inherits Base | `superclass-typedef` | – | yes |
+| @interface Crate : Box<Item *> inherits Box; the type argument is a type reference, not a superclass | `superclass-generic` | – | yes |
+| the result of a method declared to return the type parameter T : Base * is a Base, so a message to it finds Base's method | `type-param-bound` | – | **no**: no run -calls-> Base.ping |
+| a method declared in a category is a method of the class (and its subclasses) | `category-method` | – | yes |
+| a method declared only in a class extension is a method of the class | `class-extension` | – | yes |
+| @interface Cart (Billing) <Payable> makes Cart implement Payable, and [c pay] finds Payable.pay | `category-protocol` | – | **no**: no run -calls-> Payable.pay |
+| @interface Cart () <Payable> makes Cart implement Payable | `extension-protocol` | – | **no**: no run -calls-> Payable.pay |
+| two classes named Cart in different files: a method sent from each @implementation is the method of the Cart its file imports (each Cart's @implementation defines it) | `impl-same-class-as-interface` | – | yes |
+| a class that exists only as an @implementation has its methods callable from the same file | `impl-without-interface` | – | yes |
+| @implementation Solo : Base with no @interface: Solo inherits Base and a self send finds Base's method | `impl-superclass` | – | yes |
+| @implementation Cart (Hidden) with no declared category: its method is Cart's and a self send finds it | `category-impl-only` | – | yes |
+| a message to id<Sub> finds the method of the protocol Sub adopts | `protocol-inherited-method` | – | yes |
+| class Payable and protocol Payable coexist: `: Payable` is the class, `<Payable>` the protocol | `protocol-namespace` | – | **no**: no Cart -implements-> proto.h:Payable has Cart -implements-> class.h:Payable |
+| @protocol Payable; in a header, defined in another file: <Payable> is the protocol | `protocol-forward` | – | yes |
+| a parameter typed by a @class forward declaration is the class defined in the file that is imported later | `class-forward` | – | yes |
+| typedef Base Alias; @class Alias; a value typed Alias is a Base | `typedef-receiver` | – | yes |
+| [Old make] with @compatibility_alias Old Cart calls Cart.make | `compat-alias` | – | yes |
+| typedef Base T; @compatibility_alias Old T; [Old make] calls Base.make | `compat-alias-typedef` | – | yes |
+| [Sub make] and [self make] in a class method call the inherited class method, not Sub's instance method of that selector | `class-vs-instance-method` | – | yes |
+| [self baseM] and [self helper] in Sub's method are Sub's (or inherited Base's), not another class's method | `implicit-self` | – | yes |
+| [s name] with name declared in Sub and Base calls Sub.name; baseOnly is the inherited Base.baseOnly | `method-override-wins` | – | yes |
+| [s m] with m in a category of Sub and in Base calls the category's (Sub.m) | `lookup-category-before-super` | – | yes |
+| [s m] with Sub : Base <P>, m declared in P and Base, calls P.m | `lookup-protocol-before-super` | – | yes |
+| c.on with getter=isOn is Cart.isOn, c.on = 1 with setter=turn: is Cart.turn:, c.count is Cart.count and setCount: | `property-accessor-names` | – | yes |
+| self.total = 3 in the class calls Cart.setTotal:, self.total reads Cart.total | `property-class-extension` | – | yes |
+| s.label on a Sub calls Base.label | `property-inherited` | – | yes |
+| n.name on an id<Named> calls Named.name | `property-protocol` | – | yes |
+| Cart.shared is the class method +shared of Cart | `class-property` | – | yes |
+| An alias of an alias is another name of the real class: a message to it is a message to that class | `objc-compat-alias-chain` | – | yes |
+| [[Sub alloc] init] has type Sub *: a message to it finds Sub's own method before the superclass's same-selector method | `objc-related-result-type-chain` | – | yes |
+| A message to self finds a private method defined later in the same @implementation | `objc-private-method-defined-later` | – | yes |
+| [Kid helper] with no class method helper finds the root class's instance method helper, not Kid's instance method | `objc-class-message-root-instance-fallback` | – | yes |
+| An @optional protocol method is found by a message to id<P> | `objc-optional-protocol-method` | – | yes |
+| A category's property read through dot syntax calls the getter, a method of the class | `objc-category-property-getter` | – | yes |
+| A message to the getter/setter a @property implies finds the property's class, not another class with the same selector | `objc-property-implicit-accessor-send` | – | yes |
+| [Cart shared] is a class message: the selector is looked up in the class named by the receiver, not in another class with the same selector. | `objc-msg-class-receiver` | – | yes |
+| [Basket shared] where Basket is a typedef of a class is a class message to that class. | `objc-msg-typedef-receiver` | – | yes |
+| A parameter named Cart shadows the class Cart as a receiver: [Cart total] is an instance message to the parameter, whose type decides the method. | `objc-msg-variable-shadows-class` | – | yes |
+| The receiver Cart is the class even though the enclosing class has an ivar named Cart: the ivar is consulted only when lookup finds nothing. | `objc-msg-class-name-beats-ivar` | – | **no**: no Shop.open -calls-> Cart.shared has Shop.open -calls-> Other.shared |
+| [_cart total] sends to the ivar _cart of type Cart *, so the method is Cart's, not that of an unrelated class with the same selector. | `objc-msg-ivar-receiver` | – | yes |
+| super.title inside B reads the superclass A's title accessor, not B's own override. | `objc-msg-super-dot` | – | yes |
+| [super run] in B's instance method binds A.run (the superclass), and [super make] in B's class method binds A's class method make; B's own override and an unrelated class are not the target. | `objc-msg-super` | – | yes |
+| [B make] binds A's class method make (inherited), not an unrelated class's make. | `objc-msg-class-inherited` | – | yes |
+| A method defined only in the @implementation (instance or class) is the target of a message to self, to a typed variable of the class and to the class name, not a same-named method of an unrelated class. | `objc-msg-private-method` | – | yes |
+| [b extra] with b of type B * binds the method declared in a category of the superclass A, not a same-named method of an unrelated class. | `objc-msg-category-method` | – | yes |
+| [o ping] with o of type id binds the instance method B.ping, not the class method A.ping, when both are declared. | `objc-msg-id-instance-before-class` | – | **no**: no run -calls-> B.ping |
+| [o ping] with o of type id<P> binds P's ping, not an unrelated class's ping. | `objc-msg-qualified-id` | – | yes |
+| [k create] with k of type Class inside Cart binds Cart's class method create even though Other, imported first, declares +create too. | `objc-msg-class-value-current-class` | – | **no**: no Cart.go -calls-> Cart.create |
+| [self make] in A's class method go binds A.make, not the override B.make of a subclass. | `objc-msg-self-class-method` | – | yes |
+| [b foo] binds the method foo declared in B's category (under B), before the superclass A's foo. | `objc-msg-category-before-super` | – | yes |
+| [o base] with o of type id<P>, where P inherits Q, binds Q's base, not a class's base. | `objc-msg-protocol-inherited` | – | yes |
+| [b foo] with B : A <P> binds P's foo (the adopted protocol) before A's own foo. | `objc-msg-protocol-before-super` | – | yes |
+| [b foo] with B (Extra) <P> binds P's foo before the superclass A's foo. | `objc-msg-category-protocol-before-super` | – | yes |
+| [K ping] with no class method ping binds the root class's instance method Root.ping, not the instance methods of K or A. | `objc-msg-root-instance-for-class-message` | – | yes |
+| [o base] with o of type id<P>, P inheriting Q, binds Q.base. | `objc-msg-protocol-inherited-lookup` | – | yes |
+| b.size with B : A binds A's property size (its getter), not Z's property size. | `objc-prop-declared-inherited` | – | yes |
+| o.name with o of type id<P> binds P's property name, not an unrelated class's name. | `objc-prop-qualified-protocol` | – | yes |
+| c.level = 3 calls Cart's setLevel: and c.level reads Cart's level; another class's accessors of the same names are not called. | `objc-prop-implicit-accessors` | – | yes |
+| c.level, with @property (getter=fetchLevel) level, calls Cart.fetchLevel, not another class's fetchLevel. | `objc-prop-custom-getter` | – | yes |
+| Cart.shared calls Cart's class method shared, not Other's. | `objc-prop-class-dot` | – | yes |
+| super.count in B's class method calls A's class method count, not B's own. | `objc-prop-super-class-dot` | – | yes |
+| a.badge binds the property declared in a category of A, not Z's same-named property. | `objc-prop-category` | – | yes |
+| @selector(ping) refers to the instance method A.ping, not the class method B.ping, when both are declared. | `objc-selector-expr` | – | **no**: no run -references-> A.ping |
+| @protocol(Item) refers to the protocol Item, not the class Item of the same name. | `objc-protocol-expr` | – | **no**: no run -references-> item_protocol.h:Item |
+| A class message binds a class method; an instance method of the same selector on the receiver class is not a candidate | `objc-class-message-skips-instance-method` | – | yes |
+| An implicit property reference with only a setX: method in the receiver's class assigns through that setter | `objc-implicit-property-setter-only` | – | yes |
+| A category method of the receiver's class is found before the superclass's method; [super m] inside a category method binds the superclass of the extended class | `objc-category-beats-superclass-and-super-in-category` | – | yes |
+| [k make] with k of type Class<Maker> binds Maker's class method make, not an adopting class's or an unrelated class's | `objc-qualified-class-receiver-protocol-class-method` | – | yes |
+| [engine start] in a subclass method, with engine an ivar of the superclass typed Engine *, binds Engine.start | `objc-superclass-ivar-as-receiver` | – | yes |
+| instancetype return makes the next send's receiver the class the first message was sent to | `objc-instancetype-chain-receiver` | – | yes |
+| property assignment binds the setter= method | `objc-property-custom-setter` | – | yes |
+| an @-prefixed numeric, boolean or character literal calls the NSNumber factory its type selects, never numberWithInt: by default | `literal-number-factory-by-type` | – | yes |
+| @(char-pointer expression) calls NSString's +stringWithUTF8String:, and the class of that name is the one meant, not another class with the same selector | `boxed-cstring-factory` | – | **no**: no Shop.title -calls-> NSString.stringWithUTF8String: |
+| @(enum value) calls the NSNumber factory of the enum's underlying type, not the int one | `boxed-enum-underlying-type` | – | **no**: no Shop.tint: -calls-> NSNumber.numberWithUnsignedChar: |
+| @(boxable struct value) calls NSValue's +valueWithBytes:objCType: | `boxed-struct-nsvalue` | – | **no**: no Shop.at: -calls-> NSValue.valueWithBytes:objCType: |
+| @[...] calls NSArray's +arrayWithObjects:count:, not another class's method of that selector | `array-literal-factory` | – | yes |
+| @{...} calls NSDictionary's +dictionaryWithObjects:forKeys:count:, not another class's method of that selector | `dictionary-literal-factory` | – | yes |
+| obj[i] reads with objectAtIndexedSubscript: and obj[i] = v writes with setObject:atIndexedSubscript: of the receiver's class | `subscript-array-style` | – | yes |
+| obj[key] reads with objectForKeyedSubscript: and obj[key] = v writes with setObject:forKeyedSubscript: of the receiver's class | `subscript-dictionary-style` | – | yes |
+| on one class, m[2] calls objectAtIndexedSubscript: and m[key] calls objectForKeyedSubscript:, chosen by the subscript's type | `subscript-style-by-index-type` | – | yes |
+| s[1] on a subclass that declares only the setter reads with the superclass's objectAtIndexedSubscript: | `subscript-getter-inherited` | – | yes |
+| any[0] on an id receiver is the first-seen objectAtIndexedSubscript: of the project, not a later class's | `subscript-id-first-declaration` | – | **no**: no Shop.first: -calls-> Shelf.objectAtIndexedSubscript: |
+| the factory a literal sends is found through the class's categories (lookupClassMethod), and is a member of the class | `literal-factory-from-category` | – | yes |
+| @[...] on a project whose NSArray inherits +arrayWithObjects:count: calls the superclass's declaration | `literal-factory-inherited` | – | yes |
+| b[0] on a Box calls the objectAtIndexedSubscript: that a category of Box declares, not the same-named method of an unrelated class | `objc-subscript-category-getter` | – | yes |
+| p[0] on a Root<Indexed> * calls Indexed.objectAtIndexedSubscript:, not Other's method of the same selector | `objc-subscript-protocol-receiver` | – | yes |
+| self[i] inside a method reads through the enclosing class's objectAtIndexedSubscript: (compile with -fobjc-runtime=macosx: the default GNU runtime on Linux does not support subscripting) | `objc-subscript-on-self` | – | yes |
+| self in a class method is the class: [self create] reaches the inherited class method, not an unrelated class's method of that selector | `objc-self-in-class-method-is-the-class` | – | yes |
+| [self run] in Base's method binds Base.run, never the override in a subclass | `objc-self-has-the-static-class-of-the-implementation` | – | yes |
+| a method parameter named like an ivar and a function hides both: calling it is not a call of the function | `objc-parameter-hides-ivar-and-function` | – | yes |
+| an ivar hides a file-level function of the same name in an instance method; a class method still sees the function | `objc-ivar-hides-file-function` | – | yes |
+| in a class method the file-level function wins over an ivar of the same name | `objc-class-method-does-not-see-ivars` | – | yes |
+| a local variable named like an ivar and a function hides both in an instance method; outside the method the function is meant | `objc-local-variable-hides-ivar-and-function` | – | yes |
+| an inherited ivar hides a file-level function in a subclass's instance method | `objc-superclass-ivar-hides-function` | – | yes |
+| an ivar declared in a class extension hides a file-level function in the class's methods (clang -fobjc-runtime=macosx) | `objc-class-extension-ivar-hides-function` | – | yes |
+| an ivar declared in the @implementation block hides a file-level function in the class's methods (clang -fobjc-runtime=macosx) | `objc-implementation-ivar-hides-function` | – | yes |
+| a protocol and a class of one name: <Item> means the protocol, Item * the class | `objc-protocol-name-is-its-own-namespace` | – | **no**: no Cart.take: -calls-> itemclass.h:Item.price has Cart.take: -calls-> item.h:Item.price |
+| a category's <Item> is the protocol Item, not the class of that name | `objc-protocol-conformance-of-category-resolves-protocol` | – | yes |
+| A block parameter inside a method body hides a file-level function of the same name | `objc-block-param-hides-function` | – | yes |
+| A synthesized property ivar hides a file-level function of the same name in the class's instance methods | `objc-synthesized-ivar-hides-function` | – | yes |
+| A forward-declared protocol named in an interface's protocol list is the protocol defined elsewhere | `objc-forward-protocol-is-the-definition` | – | yes |
+| In a method of a category implementation an instance variable of the class replaces a file-level function of the same name. | `objc-category-method-finds-class-ivar` | – | yes |
+| Inside a block written in an instance method an ivar replaces a file-level function of the same name. | `objc-ivar-found-inside-block-of-method` | – | yes |
+| id<Item> names the protocol Item, never a class Item of the same name; a message to it calls the protocol's method. | `objc-protocol-in-id-type-not-class` | – | **no**: no run -references-> b.h:Item |
+
+3457 of 3892 rules hold

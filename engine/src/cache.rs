@@ -45,7 +45,7 @@ pub const CACHE_DIR: &str = "cache";
 /// definition is a name in (`DefRare::scope_bytes`) and a chunk's tables;
 /// 49 the `only:` / `except:` lists of an Elixir `import`; 50 reads Objective-C
 /// (`.m`, and a `.h` that writes `@interface`, once read as C).
-pub const FORMAT: u32 = 50;
+pub const FORMAT: u32 = 51;
 pub const CACHE_FILE: &str = "graphlore-native.bin";
 /// A file modified this close to the cache being written may have changed
 /// again within the same timestamp: its content hash decides.

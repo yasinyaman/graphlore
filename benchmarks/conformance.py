@@ -5573,7 +5573,7 @@ case('csharp', 'extension-guess-takes-the-arguments', 'an extension that cannot 
 
 _SOURCE_EXTS = frozenset({
     "py", "pyi", "js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts", "go", "java", "kt", "kts", "scala",
-    "cs", "rs", "c", "h", "cc", "cpp", "cxx", "hpp", "hxx", "hh", "rb", "php", "swift", "lua", "ex", "exs",
+    "cs", "rs", "c", "h", "cc", "cpp", "cxx", "hpp", "hxx", "hh", "rb", "php", "swift", "lua", "ex", "exs", "m",
     "vue", "svelte", "astro", "sql",
 })
 
@@ -15910,6 +15910,438 @@ case('elixir', 'for-reduce-variable-call', "in a reduce comprehension `f.(acc)` 
      EX, {'main.ex': 'defmodule Red.Main do\n  def f(x), do: (IO.puts("Main.f"); x)\n  def step(x), do: x + 1\n  def run(xs) do\n    f = &step/1\n    for x <- xs, reduce: 0 do\n      acc -> f.(acc) + x\n    end\n  end\nend\n'},
      [('Red.Main.run', 'references', 'Red.Main.step')], [('Red.Main.run', 'calls', 'Red.Main.f')],
      source='special_forms.ex for/1 (reduce)')
+
+
+# --- Objective-C, from the sweep (benchmarks/rule_inventory.py SECTIONS["objc"]) ---
+# Each case was compiled with `clang -fsyntax-only -fblocks -fobjc-runtime=macosx`
+# (clang 18), a message no declaration answers made an error
+# (`-Werror=objc-method-access`).
+found_by("sweep")
+OBJC = "clang (llvm/llvm-project@llvmorg-20.1.8): Objective-C semantic analysis (SemaDeclObjC.cpp, SemaExprObjC.cpp, SemaObjCProperty.cpp, DeclObjC.cpp) and docs/ObjectiveCLiterals.rst"
+case('objc', 'protocol-method-lookup', 'a method not declared by the class is found in a protocol the @interface lists, whether the receiver is typed by the class or by id<P>',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@protocol Payable\n- (int)pay;\n@end\n@interface Cart : Obj <Payable>\n@end\n@interface Other : Obj\n- (int)pay;\n@end\n', 'm.m': '#import "m.h"\n@implementation Cart\n- (int)pay { return 1; }\n@end\n@implementation Other\n- (int)pay { return 2; }\n@end\nint run(Cart *c, id<Payable> p) {\n  return [c pay] + [p pay];\n}\n'},
+     [('Cart', 'implements', 'Payable'), ('run', 'calls', 'Payable.pay')], [('run', 'calls', 'Other.pay')],
+     source='SemaDeclObjC.cpp ActOnStartClassInterface (IDecl->setProtocolList); DeclObjC.cpp ObjCInterfaceDecl::lookupMethod step 3')
+case('objc', 'superclass-by-name', '@interface Sub : Base inherits the Base its imports make visible, never another Base of the project',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib/base.h': '#import "../obj.h"\n@interface Base : Obj\n@end\n', 'other/base.h': '#import "../obj.h"\n@interface Base : Obj\n@end\n', 'sub.h': '#import "lib/base.h"\n@interface Sub : Base\n@end\n', 'sub.m': '#import "sub.h"\n@implementation Sub\n@end\n', 'unrelated.m': '#import "other/base.h"\n@implementation Base\n@end\n'},
+     [('Sub', 'inherits', 'lib/base.h:Base')], [('Sub', 'inherits', 'other/base.h:Base'), ('Sub', 'inherits', 'Obj')],
+     source='SemaDeclObjC.cpp ActOnSuperClassOfClassInterface')
+case('objc', 'superclass-typedef', '@interface Sub : Alias, with typedef Base Alias, inherits Base',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@interface Base : Obj\n@end\n@interface Decoy : Obj\n@end\ntypedef Base Alias;\n@interface Sub : Alias\n@end\n', 'm.m': '#import "m.h"\n@implementation Sub\n@end\n'},
+     [('Sub', 'inherits', 'Base')], [('Sub', 'inherits', 'Decoy'), ('Sub', 'inherits', 'Obj')],
+     source='SemaDeclObjC.cpp ActOnSuperClassOfClassInterface (TypedefNameDecl branch)')
+case('objc', 'superclass-generic', '@interface Crate : Box<Item *> inherits Box; the type argument is a type reference, not a superclass',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@interface Item : Obj\n@end\n@interface Box<T> : Obj\n@end\n@interface Decoy : Obj\n@end\n@interface Crate : Box<Item *>\n@end\n', 'm.m': '#import "m.h"\n@implementation Crate\n@end\n'},
+     [('Crate', 'inherits', 'Box')], [('Crate', 'inherits', 'Item'), ('Crate', 'inherits', 'Decoy')],
+     source='SemaDeclObjC.cpp ActOnSuperClassOfClassInterface (SuperTypeArgs)')
+case('objc', 'type-param-bound', "the result of a method declared to return the type parameter T : Base * is a Base, so a message to it finds Base's method",
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@interface Base : Obj\n- (int)ping;\n@end\n@interface Other : Obj\n- (int)ping;\n@end\n@interface Box<T : Base *> : Obj\n- (T)first;\n@end\n', 'm.m': '#import "m.h"\n@implementation Base\n- (int)ping { return 1; }\n@end\n@implementation Other\n- (int)ping { return 2; }\n@end\n@implementation Box\n- (id)first { return 0; }\n@end\nint run(Box *b) {\n  return [[b first] ping];\n}\n'},
+     [('run', 'calls', 'Box.first'), ('run', 'calls', 'Base.ping')], [('run', 'calls', 'Other.ping')],
+     source='SemaDeclObjC.cpp actOnObjCTypeParam')
+case('objc', 'category-method', 'a method declared in a category is a method of the class (and its subclasses)',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'cart.h': '#import "obj.h"\n@interface Cart : Obj\n@end\n@interface Cart (Extra)\n- (int)extra;\n@end\n@interface Sub : Cart\n@end\n@interface Other : Obj\n- (int)extra;\n@end\n', 'cart.m': '#import "cart.h"\n@implementation Cart\n@end\n@implementation Cart (Extra)\n- (int)extra { return 1; }\n@end\n@implementation Sub\n@end\n@implementation Other\n- (int)extra { return 2; }\n@end\nint run(Cart *c, Sub *s) {\n  return [c extra] + [s extra];\n}\n'},
+     [('run', 'calls', 'Cart.extra')], [('run', 'calls', 'Other.extra')],
+     source='SemaDeclObjC.cpp ActOnStartCategoryInterface; DeclObjC.cpp lookupMethod step 2')
+case('objc', 'class-extension', 'a method declared only in a class extension is a method of the class',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'cart.h': '#import "obj.h"\n@interface Cart : Obj\n- (int)run;\n@end\n@interface Other : Obj\n- (int)secret;\n@end\n', 'cart.m': '#import "cart.h"\n@interface Cart ()\n- (int)secret;\n@end\n@implementation Cart\n- (int)run {\n  return [self secret];\n}\n- (int)secret { return 1; }\n@end\n@implementation Other\n- (int)secret { return 2; }\n@end\n'},
+     [('Cart.run', 'calls', 'Cart.secret')], [('Cart.run', 'calls', 'Other.secret')],
+     source='SemaDeclObjC.cpp ActOnStartCategoryInterface (IsClassExtension)')
+case('objc', 'category-protocol', '@interface Cart (Billing) <Payable> makes Cart implement Payable, and [c pay] finds Payable.pay',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'cart.h': '#import "obj.h"\n@protocol Payable\n- (int)pay;\n@end\n@protocol Other\n- (int)pay;\n@end\n@interface Cart : Obj\n@end\n@interface Cart (Billing) <Payable>\n@end\n', 'cart.m': '#import "cart.h"\n@implementation Cart\n@end\n@implementation Cart (Billing)\n- (int)pay { return 1; }\n@end\n', 'use.m': '#import "cart.h"\nint run(Cart *c) {\n  return [c pay];\n}\n'},
+     [('Cart', 'implements', 'Payable'), ('run', 'calls', 'Payable.pay')], [('Cart', 'implements', 'Other'), ('run', 'calls', 'Other.pay')],
+     source='SemaDeclObjC.cpp ActOnStartCategoryInterface (CDecl->setProtocolList); DeclObjC.cpp lookupMethod step 4')
+case('objc', 'extension-protocol', '@interface Cart () <Payable> makes Cart implement Payable',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@protocol Payable\n- (int)pay;\n@end\n@protocol Other\n- (int)pay;\n@end\n@interface Cart : Obj\n@end\n', 'm.m': '#import "m.h"\n@interface Cart () <Payable>\n@end\n@implementation Cart\n- (int)pay { return 1; }\n@end\nint run(Cart *c) {\n  return [c pay];\n}\n'},
+     [('Cart', 'implements', 'Payable'), ('run', 'calls', 'Payable.pay')], [('Cart', 'implements', 'Other'), ('run', 'calls', 'Other.pay')],
+     source='SemaDeclObjC.cpp ActOnStartCategoryInterface (mergeClassExtensionProtocolList)')
+case('objc', 'impl-same-class-as-interface', "two classes named Cart in different files: a method sent from each @implementation is the method of the Cart its file imports (each Cart's @implementation defines it)",
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'a/cart.h': '#import "../obj.h"\n@interface Cart : Obj\n- (int)total;\n- (int)run;\n@end\n', 'a/cart.m': '#import "cart.h"\n@implementation Cart\n- (int)total { return 1; }\n- (int)run {\n  return [self total];\n}\n@end\n', 'b/cart.h': '#import "../obj.h"\n@interface Cart : Obj\n- (int)total;\n- (int)run;\n@end\n', 'b/cart.m': '#import "cart.h"\n@implementation Cart\n- (int)total { return 2; }\n- (int)run {\n  return [self total];\n}\n@end\n'},
+     [('a/cart.m:Cart.run', 'calls', 'a/cart.m:Cart.total'), ('b/cart.m:Cart.run', 'calls', 'b/cart.m:Cart.total')], [('a/cart.m:Cart.run', 'calls', 'b/cart.m:Cart.total'), ('b/cart.m:Cart.run', 'calls', 'a/cart.m:Cart.total')],
+     source='SemaDeclObjC.cpp ActOnStartClassImplementation')
+case('objc', 'impl-without-interface', 'a class that exists only as an @implementation has its methods callable from the same file',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'solo.m': '#import "obj.h"\n@interface Other : Obj\n- (int)a;\n@end\n@implementation Other\n- (int)a { return 2; }\n@end\n@implementation Solo\n- (int)a { return 1; }\n- (int)b {\n  return [self a];\n}\n@end\n'},
+     [('Solo.b', 'calls', 'Solo.a')], [('Solo.b', 'calls', 'Other.a')],
+     source='SemaDeclObjC.cpp ActOnStartClassImplementation (!IDecl)')
+case('objc', 'impl-superclass', "@implementation Solo : Base with no @interface: Solo inherits Base and a self send finds Base's method",
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.m': '#import "obj.h"\n@interface Base : Obj\n- (int)baseM;\n@end\n@interface Other : Obj\n- (int)baseM;\n@end\n@implementation Base\n- (int)baseM { return 1; }\n@end\n@implementation Other\n- (int)baseM { return 2; }\n@end\n@implementation Solo : Base\n- (int)run {\n  return [self baseM];\n}\n@end\n'},
+     [('Solo', 'inherits', 'Base'), ('Solo.run', 'calls', 'Base.baseM')], [('Solo.run', 'calls', 'Other.baseM')],
+     source='SemaDeclObjC.cpp ActOnStartClassImplementation (SuperClassname)')
+case('objc', 'category-impl-only', "@implementation Cart (Hidden) with no declared category: its method is Cart's and a self send finds it",
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'cart.h': '#import "obj.h"\n@interface Cart : Obj\n- (int)run;\n@end\n@interface Other : Obj\n- (int)hidden;\n@end\n', 'cart.m': '#import "cart.h"\n@implementation Cart (Hidden)\n- (int)hidden { return 1; }\n@end\n@implementation Cart\n- (int)run {\n  return [self hidden];\n}\n@end\n@implementation Other\n- (int)hidden { return 2; }\n@end\n'},
+     [('Cart.run', 'calls', 'Cart.hidden')], [('Cart.run', 'calls', 'Other.hidden')],
+     source='SemaDeclObjC.cpp ActOnStartCategoryImplementation; DeclObjC.cpp lookupPrivateMethod')
+case('objc', 'protocol-inherited-method', 'a message to id<Sub> finds the method of the protocol Sub adopts',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@protocol Base\n- (int)basic;\n@end\n@protocol Sub <Base>\n- (int)extra;\n@end\n@interface Other : Obj\n- (int)basic;\n@end\n', 'm.m': '#import "m.h"\n@implementation Other\n- (int)basic { return 2; }\n@end\nint run(id<Sub> s) {\n  return [s basic];\n}\n'},
+     [('run', 'calls', 'Base.basic')], [('run', 'calls', 'Other.basic')],
+     source='SemaDeclObjC.cpp ActOnStartProtocolInterface; DeclObjC.cpp ObjCProtocolDecl::lookupMethod')
+case('objc', 'protocol-namespace', 'class Payable and protocol Payable coexist: `: Payable` is the class, `<Payable>` the protocol',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'class.h': '#import "obj.h"\n@interface Payable : Obj\n@end\n', 'proto.h': '@protocol Payable\n- (int)pay;\n@end\n', 'cart.h': '#import "class.h"\n#import "proto.h"\n@interface Cart : Payable <Payable>\n@end\n', 'cart.m': '#import "cart.h"\n@implementation Cart\n- (int)pay { return 1; }\n@end\n'},
+     [('Cart', 'inherits', 'class.h:Payable'), ('Cart', 'implements', 'proto.h:Payable')], [('Cart', 'inherits', 'proto.h:Payable'), ('Cart', 'implements', 'class.h:Payable')],
+     source='SemaDeclObjC.cpp FindProtocolDeclaration; SemaObjC LookupProtocol')
+case('objc', 'protocol-forward', '@protocol Payable; in a header, defined in another file: <Payable> is the protocol',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'pay.h': '@protocol Payable\n- (int)pay;\n@end\n', 'cart.h': '#import "obj.h"\n@protocol Payable;\n@protocol Other\n@end\n@interface Cart : Obj <Payable>\n@end\n', 'cart.m': '#import "cart.h"\n#import "pay.h"\n@implementation Cart\n- (int)pay { return 1; }\n@end\n'},
+     [('Cart', 'implements', 'Payable')], [('Cart', 'implements', 'Other')],
+     source='SemaDeclObjC.cpp FindProtocolDeclaration')
+case('objc', 'class-forward', 'a parameter typed by a @class forward declaration is the class defined in the file that is imported later',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'engine.h': '#import "obj.h"\n@interface Engine : Obj\n- (int)start;\n@end\n', 'other.h': '#import "obj.h"\n@interface Motor : Obj\n- (int)start;\n@end\n', 'car.h': '#import "obj.h"\n@class Engine;\n@interface Car : Obj\n- (int)drive:(Engine *)e;\n@end\n', 'car.m': '#import "car.h"\n#import "engine.h"\n#import "other.h"\n@implementation Car\n- (int)drive:(Engine *)e {\n  return [e start];\n}\n@end\n'},
+     [('Car.drive:', 'calls', 'Engine.start')], [('Car.drive:', 'calls', 'Motor.start')],
+     source='SemaDeclObjC.cpp ActOnForwardClassDeclaration')
+case('objc', 'typedef-receiver', 'typedef Base Alias; @class Alias; a value typed Alias is a Base',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@interface Base : Obj\n- (int)go;\n@end\n@interface Other : Obj\n- (int)go;\n@end\ntypedef Base Alias;\n@class Alias;\n', 'm.m': '#import "m.h"\n@implementation Base\n- (int)go { return 1; }\n@end\n@implementation Other\n- (int)go { return 2; }\n@end\nint run(Alias *a) {\n  return [a go];\n}\n'},
+     [('run', 'calls', 'Base.go')], [('run', 'calls', 'Other.go')],
+     source='SemaDeclObjC.cpp ActOnForwardClassDeclaration (TypedefNameDecl branch)')
+case('objc', 'compat-alias', '[Old make] with @compatibility_alias Old Cart calls Cart.make',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@interface Cart : Obj\n+ (int)make;\n@end\n@interface Other : Obj\n+ (int)make;\n@end\n@compatibility_alias Old Cart;\n', 'm.m': '#import "m.h"\n@implementation Cart\n+ (int)make { return 1; }\n@end\n@implementation Other\n+ (int)make { return 2; }\n@end\nint run(void) {\n  return [Old make];\n}\n'},
+     [('run', 'calls', 'Cart.make')], [('run', 'calls', 'Other.make')],
+     source='SemaDeclObjC.cpp ActOnCompatibilityAlias')
+case('objc', 'compat-alias-typedef', 'typedef Base T; @compatibility_alias Old T; [Old make] calls Base.make',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@interface Base : Obj\n+ (int)make;\n@end\n@interface Other : Obj\n+ (int)make;\n@end\ntypedef Base T;\n@compatibility_alias Old T;\n', 'm.m': '#import "m.h"\n@implementation Base\n+ (int)make { return 1; }\n@end\n@implementation Other\n+ (int)make { return 2; }\n@end\nint run(void) {\n  return [Old make];\n}\n'},
+     [('run', 'calls', 'Base.make')], [('run', 'calls', 'Other.make')],
+     source='SemaDeclObjC.cpp ActOnCompatibilityAlias (TypedefNameDecl branch)')
+case('objc', 'class-vs-instance-method', "[Sub make] and [self make] in a class method call the inherited class method, not Sub's instance method of that selector",
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@interface Base : Obj\n+ (int)make;\n@end\n@interface Sub : Base\n- (int)make;\n+ (int)build;\n@end\n', 'm.m': '#import "m.h"\n@implementation Base\n+ (int)make { return 1; }\n@end\n@implementation Sub\n- (int)make { return 2; }\n+ (int)build {\n  return [self make];\n}\n@end\nint run(void) {\n  return [Sub make];\n}\n'},
+     [('Sub.build', 'calls', 'Base.make'), ('run', 'calls', 'Base.make')], [('Sub.build', 'calls', 'Sub.make'), ('run', 'calls', 'Sub.make')],
+     source='SemaDeclObjC.cpp ActOnMethodDeclaration (isInstanceMethod); DeclObjC.cpp lookupMethod')
+case('objc', 'implicit-self', "[self baseM] and [self helper] in Sub's method are Sub's (or inherited Base's), not another class's method",
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@interface Base : Obj\n- (int)baseM;\n@end\n@interface Sub : Base\n- (int)run;\n@end\n@interface Other : Obj\n- (int)baseM;\n- (int)helper;\n@end\n', 'm.m': '#import "m.h"\n@implementation Base\n- (int)baseM { return 1; }\n@end\n@implementation Other\n- (int)baseM { return 2; }\n- (int)helper { return 2; }\n@end\n@implementation Sub\n- (int)helper { return 1; }\n- (int)run {\n  return [self baseM] + [self helper];\n}\n@end\n'},
+     [('Sub.run', 'calls', 'Base.baseM'), ('Sub.run', 'calls', 'Sub.helper')], [('Sub.run', 'calls', 'Other.baseM'), ('Sub.run', 'calls', 'Other.helper')],
+     source='SemaDeclObjC.cpp ActOnMethodDeclaration (createImplicitParams)')
+case('objc', 'method-override-wins', '[s name] with name declared in Sub and Base calls Sub.name; baseOnly is the inherited Base.baseOnly',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@interface Base : Obj\n- (int)name;\n- (int)baseOnly;\n@end\n@interface Sub : Base\n- (int)name;\n@end\n', 'm.m': '#import "m.h"\n@implementation Base\n- (int)name { return 1; }\n- (int)baseOnly { return 1; }\n@end\n@implementation Sub\n- (int)name { return 2; }\n@end\nint run(Sub *s) {\n  return [s name] + [s baseOnly];\n}\n'},
+     [('run', 'calls', 'Sub.name'), ('run', 'calls', 'Base.baseOnly')], [('run', 'calls', 'Base.name')],
+     source='SemaDeclObjC.cpp ActOnMethodDeclaration; DeclObjC.cpp lookupMethod step 1 and 5')
+case('objc', 'lookup-category-before-super', "[s m] with m in a category of Sub and in Base calls the category's (Sub.m)",
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@interface Base : Obj\n- (int)m;\n@end\n@interface Sub : Base\n@end\n@interface Sub (Cat)\n- (int)m;\n@end\n', 'm.m': '#import "m.h"\n@implementation Base\n- (int)m { return 1; }\n@end\n@implementation Sub\n@end\n@implementation Sub (Cat)\n- (int)m { return 2; }\n@end\nint run(Sub *s) {\n  return [s m];\n}\n'},
+     [('run', 'calls', 'Sub.m')], [('run', 'calls', 'Base.m')],
+     source='DeclObjC.cpp ObjCInterfaceDecl::lookupMethod (reached from ActOnMethodDeclaration)')
+case('objc', 'lookup-protocol-before-super', '[s m] with Sub : Base <P>, m declared in P and Base, calls P.m',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@protocol P\n- (int)m;\n@end\n@interface Base : Obj\n- (int)m;\n@end\n@interface Sub : Base <P>\n@end\n', 'm.m': '#import "m.h"\n@implementation Base\n- (int)m { return 1; }\n@end\n@implementation Sub\n@end\nint run(Sub *s) {\n  return [s m];\n}\n'},
+     [('run', 'calls', 'P.m')], [('run', 'calls', 'Base.m')],
+     source='DeclObjC.cpp ObjCInterfaceDecl::lookupMethod steps 3 and 5')
+case('objc', 'property-accessor-names', 'c.on with getter=isOn is Cart.isOn, c.on = 1 with setter=turn: is Cart.turn:, c.count is Cart.count and setCount:',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@interface Cart : Obj\n@property (nonatomic, getter=isOn, setter=turn:) int on;\n@property (nonatomic) int count;\n- (int)isOn;\n- (void)turn:(int)v;\n- (int)count;\n- (void)setCount:(int)v;\n@end\n@interface Other : Obj\n- (int)on;\n- (void)setOn:(int)v;\n@end\n', 'm.m': '#import "m.h"\n@implementation Cart\n- (int)isOn { return 1; }\n- (void)turn:(int)v {}\n- (int)count { return 1; }\n- (void)setCount:(int)v {}\n@end\n@implementation Other\n- (int)on { return 2; }\n- (void)setOn:(int)v {}\n@end\nint run(Cart *c) {\n  c.on = 1;\n  c.count = 2;\n  return c.on + c.count;\n}\n'},
+     [('run', 'calls', 'Cart.isOn'), ('run', 'calls', 'Cart.turn:'), ('run', 'calls', 'Cart.count'), ('run', 'calls', 'Cart.setCount:')], [('run', 'calls', 'Cart.on'), ('run', 'calls', 'Cart.setOn:'), ('run', 'calls', 'Other.on'), ('run', 'calls', 'Other.setOn:')],
+     source='SemaObjCProperty.cpp ActOnProperty (GetterSel, SetterSel)')
+case('objc', 'property-class-extension', 'self.total = 3 in the class calls Cart.setTotal:, self.total reads Cart.total',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'cart.h': '#import "obj.h"\n@interface Cart : Obj\n@property (nonatomic, readonly) int total;\n- (int)total;\n- (int)run;\n@end\n', 'cart.m': '#import "cart.h"\n@interface Cart ()\n@property (nonatomic, readwrite) int total;\n- (void)setTotal:(int)v;\n@end\n@implementation Cart\n- (int)total { return 1; }\n- (void)setTotal:(int)v {}\n- (int)run {\n  self.total = 3;\n  return self.total;\n}\n@end\n'},
+     [('Cart.run', 'calls', 'Cart.setTotal:'), ('Cart.run', 'calls', 'Cart.total')], [],
+     source='SemaObjCProperty.cpp ActOnProperty (HandlePropertyInClassExtension)')
+case('objc', 'property-inherited', 's.label on a Sub calls Base.label',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@interface Base : Obj\n@property (nonatomic, readonly) int label;\n- (int)label;\n@end\n@interface Sub : Base\n@end\n@interface Other : Obj\n- (int)label;\n@end\n', 'm.m': '#import "m.h"\n@implementation Base\n- (int)label { return 1; }\n@end\n@implementation Sub\n@end\n@implementation Other\n- (int)label { return 2; }\n@end\nint run(Sub *s) {\n  return s.label;\n}\n'},
+     [('run', 'calls', 'Base.label')], [('run', 'calls', 'Other.label')],
+     source='SemaObjCProperty.cpp ActOnProperty (superclass loop); DeclObjC.cpp ObjCContainerDecl::FindPropertyDeclaration')
+case('objc', 'property-protocol', 'n.name on an id<Named> calls Named.name',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@protocol Named\n@property (nonatomic, readonly) int name;\n- (int)name;\n@end\n@interface Other : Obj\n- (int)name;\n@end\n', 'm.m': '#import "m.h"\n@implementation Other\n- (int)name { return 2; }\n@end\nint run(id<Named> n) {\n  return n.name;\n}\n'},
+     [('run', 'calls', 'Named.name')], [('run', 'calls', 'Other.name')],
+     source='SemaObjCProperty.cpp ActOnProperty (protocol branch)')
+case('objc', 'class-property', 'Cart.shared is the class method +shared of Cart',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@interface Cart : Obj\n@property (class, nonatomic, readonly) int shared;\n+ (int)shared;\n@end\n@interface Other : Obj\n+ (int)shared;\n@end\n', 'm.m': '#import "m.h"\n@implementation Cart\n+ (int)shared { return 1; }\n@end\n@implementation Other\n+ (int)shared { return 2; }\n@end\nint run(void) {\n  return Cart.shared;\n}\n'},
+     [('run', 'calls', 'Cart.shared')], [('run', 'calls', 'Other.shared')],
+     source='SemaObjCProperty.cpp ActOnProperty (isClassProperty)')
+case('objc', 'objc-compat-alias-chain', 'An alias of an alias is another name of the real class: a message to it is a message to that class',
+     OBJC, {'cart.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n@interface Cart : Root\n- (int)total;\n@end\n', 'cart.m': '#import "cart.h"\n@implementation Cart\n- (int)total { return 1; }\n@end\n', 'main.m': '#import "cart.h"\n@compatibility_alias Mid Cart;\n@compatibility_alias Old Mid;\nint run(void) {\n  Old *o = [[Old alloc] init];\n  return [o total];\n}\n'},
+     [('run', 'calls', 'Cart.total')], [('run', 'references', 'Old'), ('run', 'references', 'Mid')],
+     source='SemaDeclObjC.cpp ActOnCompatibilityAlias')
+case('objc', 'objc-related-result-type-chain', "[[Sub alloc] init] has type Sub *: a message to it finds Sub's own method before the superclass's same-selector method",
+     OBJC, {'model.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n@interface Base : Root\n- (int)describe;\n@end\n@interface Sub : Base\n- (int)describe;\n@end\n', 'model.m': '#import "model.h"\n@implementation Base\n- (int)describe { return 0; }\n@end\n@implementation Sub\n- (int)describe { return 1; }\n@end\n', 'main.m': '#import "model.h"\nint run(void) {\n  return [[[Sub alloc] init] describe];\n}\n'},
+     [('run', 'calls', 'Sub.describe')], [('run', 'calls', 'Base.describe')],
+     source='SemaDeclObjC.cpp ActOnMethodDeclaration')
+case('objc', 'objc-private-method-defined-later', 'A message to self finds a private method defined later in the same @implementation',
+     OBJC, {'cart.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n@interface Cart : Root\n- (int)total;\n@end\n', 'cart.m': '#import "cart.h"\n@implementation Cart\n- (int)total { return [self discount] + 1; }\n- (int)discount { return 2; }\n@end\n'},
+     [('Cart.total', 'calls', 'Cart.discount')], [],
+     source='SemaDeclObjC.cpp ActOnMethodDeclaration; DeclObjC.cpp ObjCInterfaceDecl::lookupPrivateMethod')
+case('objc', 'objc-class-message-root-instance-fallback', "[Kid helper] with no class method helper finds the root class's instance method helper, not Kid's instance method",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Base\n+ (instancetype)alloc;\n- (instancetype)init;\n- (int)helper;\n@end\n@interface Kid : Base\n- (int)helper;\n@end\n', 'main.m': '#import "root.h"\nint run(void) { return [Kid helper]; }\n'},
+     [('run', 'calls', 'Base.helper')], [('run', 'calls', 'Kid.helper')],
+     source='DeclObjC.cpp ObjCInterfaceDecl::lookupPrivateMethod')
+case('objc', 'objc-optional-protocol-method', 'An @optional protocol method is found by a message to id<P>',
+     OBJC, {'p.h': '@protocol Sink\n- (void)write;\n@optional\n- (void)flush;\n@end\n', 'main.m': '#import "p.h"\nvoid run(id<Sink> s) { [s write]; [s flush]; }\n'},
+     [('run', 'calls', 'Sink.write'), ('run', 'calls', 'Sink.flush')], [],
+     source='SemaDeclObjC.cpp ActOnMethodDeclaration')
+case('objc', 'objc-category-property-getter', "A category's property read through dot syntax calls the getter, a method of the class",
+     OBJC, {'cart.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n@interface Cart : Root\n@end\n@interface Cart (Extra)\n@property (nonatomic, readonly) int count;\n@end\n', 'cart.m': '#import "cart.h"\n@implementation Cart (Extra)\n- (int)count { return 3; }\n@end\n', 'main.m': '#import "cart.h"\nint run(Cart *c) { return c.count; }\n'},
+     [('run', 'calls', 'Cart.count')], [],
+     source='SemaObjCProperty.cpp ActOnProperty')
+case('objc', 'objc-property-implicit-accessor-send', "A message to the getter/setter a @property implies finds the property's class, not another class with the same selector",
+     OBJC, {'cart.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n@interface Cart : Root\n@property (nonatomic) int total;\n@end\n@interface Other : Root\n- (int)total;\n- (void)setTotal:(int)v;\n@end\n', 'cart.m': '#import "cart.h"\n@implementation Cart\n@end\n@implementation Other\n- (int)total { return 0; }\n- (void)setTotal:(int)v {}\n@end\nint run(void) {\n  Cart *c = [[Cart alloc] init];\n  [c setTotal:3];\n  return [c total];\n}\n'},
+     [('run', 'calls', 'Cart.total'), ('run', 'calls', 'Cart.setTotal:')], [('run', 'calls', 'Other.total'), ('run', 'calls', 'Other.setTotal:')],
+     source='SemaObjCProperty.cpp ActOnProperty (implicit accessor declarations)')
+case('objc', 'objc-msg-class-receiver', '[Cart shared] is a class message: the selector is looked up in the class named by the receiver, not in another class with the same selector.',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'cart.h': '#import "root.h"\n@interface Cart : Root\n+ (Cart *)shared;\n@end\n', 'other.h': '#import "root.h"\n@interface Other : Root\n+ (Other *)shared;\n+ (Other *)make;\n@end\n', 'main.m': '#import "cart.h"\n#import "other.h"\nvoid run(void) { [Cart shared]; [Other make]; }\n'},
+     [('run', 'calls', 'Cart.shared'), ('run', 'calls', 'Other.make')], [('run', 'calls', 'Other.shared')],
+     source='SemaExprObjC.cpp getObjCMessageKind')
+case('objc', 'objc-msg-typedef-receiver', '[Basket shared] where Basket is a typedef of a class is a class message to that class.',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'cart.h': '#import "root.h"\n@interface Cart : Root\n+ (Cart *)shared;\n@end\n', 'other.h': '#import "root.h"\n@interface Other : Root\n+ (Other *)shared;\n@end\n', 'main.m': '#import "cart.h"\n#import "other.h"\ntypedef Cart Basket;\nvoid run(void) { [Basket shared]; }\n'},
+     [('run', 'calls', 'Cart.shared')], [('run', 'calls', 'Other.shared')],
+     source='SemaExprObjC.cpp getObjCMessageKind')
+case('objc', 'objc-msg-variable-shadows-class', 'A parameter named Cart shadows the class Cart as a receiver: [Cart total] is an instance message to the parameter, whose type decides the method.',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'cart.h': '#import "root.h"\n@interface Cart : Root\n- (int)total;\n@end\n', 'other.h': '#import "root.h"\n@interface Other : Root\n- (int)total;\n@end\n', 'main.m': '#import "cart.h"\n#import "other.h"\nint run(Other *Cart) { return [Cart total]; }\n'},
+     [('run', 'calls', 'Other.total')], [('run', 'calls', 'Cart.total')],
+     source='SemaExprObjC.cpp getObjCMessageKind')
+case('objc', 'objc-msg-class-name-beats-ivar', 'The receiver Cart is the class even though the enclosing class has an ivar named Cart: the ivar is consulted only when lookup finds nothing.',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'cart.h': '#import "root.h"\n@interface Cart : Root\n+ (Cart *)shared;\n@end\n', 'other.h': '#import "root.h"\n@interface Other : Root\n- (Other *)shared;\n@end\n', 'shop.h': '#import "root.h"\n#import "other.h"\n@interface Shop : Root { Other *Cart; }\n- (void)open;\n@end\n', 'shop.m': '#import "shop.h"\n#import "cart.h"\n@implementation Shop\n- (void)open { [Cart shared]; }\n@end\n'},
+     [('Shop.open', 'calls', 'Cart.shared')], [('Shop.open', 'calls', 'Other.shared')],
+     source='SemaExprObjC.cpp getObjCMessageKind')
+case('objc', 'objc-msg-ivar-receiver', "[_cart total] sends to the ivar _cart of type Cart *, so the method is Cart's, not that of an unrelated class with the same selector.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'cart.h': '#import "root.h"\n@interface Cart : Root\n- (int)total;\n@end\n', 'other.h': '#import "root.h"\n@interface Other : Root\n- (int)total;\n@end\n', 'shop.h': '#import "cart.h"\n@interface Shop : Root { Cart *_cart; }\n- (int)sum;\n@end\n', 'shop.m': '#import "shop.h"\n#import "other.h"\n@implementation Shop\n- (int)sum { return [_cart total]; }\n@end\n'},
+     [('Shop.sum', 'calls', 'Cart.total')], [('Shop.sum', 'calls', 'Other.total')],
+     source='SemaExprObjC.cpp getObjCMessageKind')
+case('objc', 'objc-msg-super-dot', "super.title inside B reads the superclass A's title accessor, not B's own override.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n- (int)title;\n@end\n', 'b.h': '#import "a.h"\n@interface B : A\n- (int)title;\n- (int)both;\n@end\n', 'b.m': '#import "b.h"\n@implementation B\n- (int)title { return 0; }\n- (int)both { return super.title; }\n@end\n'},
+     [('B.both', 'calls', 'A.title')], [('B.both', 'calls', 'B.title')],
+     source='SemaExprObjC.cpp getObjCMessageKind')
+case('objc', 'objc-msg-super', "[super run] in B's instance method binds A.run (the superclass), and [super make] in B's class method binds A's class method make; B's own override and an unrelated class are not the target.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n- (void)run;\n+ (void)make;\n@end\n', 'c.h': '#import "root.h"\n@interface C : Root\n- (void)run;\n+ (void)make;\n@end\n', 'b.h': '#import "a.h"\n@interface B : A\n- (void)run;\n+ (void)make;\n@end\n', 'b.m': '#import "b.h"\n#import "c.h"\n@implementation B\n- (void)run { [super run]; }\n+ (void)make { [super make]; }\n@end\n'},
+     [('B.run', 'calls', 'A.run'), ('B.make', 'calls', 'A.make')], [('B.run', 'calls', 'B.run'), ('B.run', 'calls', 'C.run'), ('B.make', 'calls', 'B.make'), ('B.make', 'calls', 'C.make')],
+     source='SemaExprObjC.cpp ActOnSuperMessage')
+case('objc', 'objc-msg-class-inherited', "[B make] binds A's class method make (inherited), not an unrelated class's make.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n+ (void)make;\n@end\n', 'b.h': '#import "a.h"\n@interface B : A\n@end\n', 'z.h': '#import "root.h"\n@interface Z : Root\n+ (void)make;\n@end\n', 'main.m': '#import "b.h"\n#import "z.h"\nvoid run(void) { [B make]; }\n'},
+     [('run', 'calls', 'A.make')], [('run', 'calls', 'Z.make')],
+     source='SemaExprObjC.cpp BuildClassMessage')
+case('objc', 'objc-msg-private-method', 'A method defined only in the @implementation (instance or class) is the target of a message to self, to a typed variable of the class and to the class name, not a same-named method of an unrelated class.',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n- (void)pub;\n@end\n', 'z.h': '#import "root.h"\n@interface Z : Root\n- (void)hidden;\n+ (void)hiddenc;\n@end\n', 'a.m': '#import "a.h"\n#import "z.h"\n@implementation A\n- (void)hidden {}\n+ (void)hiddenc {}\n- (void)pub { [self hidden]; A *o = self; [o hidden]; [A hiddenc]; }\n@end\n'},
+     [('A.pub', 'calls', 'A.hidden'), ('A.pub', 'calls', 'A.hiddenc')], [('A.pub', 'calls', 'Z.hidden'), ('A.pub', 'calls', 'Z.hiddenc')],
+     source='SemaExprObjC.cpp BuildClassMessage; DeclObjC.cpp ObjCInterfaceDecl::lookupPrivateMethod')
+case('objc', 'objc-msg-category-method', '[b extra] with b of type B * binds the method declared in a category of the superclass A, not a same-named method of an unrelated class.',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n@end\n@interface A (Extra)\n- (void)extra;\n@end\n', 'b.h': '#import "a.h"\n@interface B : A\n@end\n', 'z.h': '#import "root.h"\n@interface Z : Root\n- (void)extra;\n@end\n', 'main.m': '#import "b.h"\n#import "z.h"\nvoid run(B *b) { [b extra]; }\n'},
+     [('run', 'calls', 'A.extra')], [('run', 'calls', 'Z.extra')],
+     source='SemaExprObjC.cpp BuildInstanceMessage; DeclObjC.cpp ObjCInterfaceDecl::lookupMethod')
+case('objc', 'objc-msg-id-instance-before-class', '[o ping] with o of type id binds the instance method B.ping, not the class method A.ping, when both are declared.',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n+ (void)ping;\n@end\n', 'b.h': '#import "root.h"\n@interface B : Root\n- (void)ping;\n@end\n', 'main.m': '#import "a.h"\n#import "b.h"\nvoid run(id o) { [o ping]; }\n'},
+     [('run', 'calls', 'B.ping')], [('run', 'calls', 'A.ping')],
+     source='SemaExprObjC.cpp BuildInstanceMessage')
+case('objc', 'objc-msg-qualified-id', "[o ping] with o of type id<P> binds P's ping, not an unrelated class's ping.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'p.h': '#import "root.h"\n@protocol P\n- (void)ping;\n@end\n', 'z.h': '#import "root.h"\n@interface Z : Root\n- (void)ping;\n@end\n', 'main.m': '#import "p.h"\n#import "z.h"\nvoid run(id<P> o) { [o ping]; }\n'},
+     [('run', 'calls', 'P.ping')], [('run', 'calls', 'Z.ping')],
+     source='SemaExprObjC.cpp BuildInstanceMessage; LookupMethodInQualifiedType')
+case('objc', 'objc-msg-class-value-current-class', "[k create] with k of type Class inside Cart binds Cart's class method create even though Other, imported first, declares +create too.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init; - (Class)class;\n@end\n', 'other.h': '#import "root.h"\n@interface Other : Root\n+ (void)create;\n@end\n', 'cart.h': '#import "root.h"\n@interface Cart : Root\n+ (void)create;\n- (void)go;\n@end\n', 'cart.m': '#import "other.h"\n#import "cart.h"\n@implementation Cart\n+ (void)create {}\n- (void)go { Class k = [self class]; [k create]; }\n@end\n'},
+     [('Cart.go', 'calls', 'Cart.create')], [('Cart.go', 'calls', 'Other.create')],
+     source='SemaExprObjC.cpp BuildInstanceMessage')
+case('objc', 'objc-msg-self-class-method', "[self make] in A's class method go binds A.make, not the override B.make of a subclass.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n+ (void)make;\n+ (void)go;\n@end\n', 'b.h': '#import "a.h"\n@interface B : A\n+ (void)make;\n@end\n', 'a.m': '#import "a.h"\n@implementation A\n+ (void)make {}\n+ (void)go { [self make]; }\n@end\n', 'b.m': '#import "b.h"\n@implementation B\n+ (void)make {}\n@end\n'},
+     [('A.go', 'calls', 'A.make')], [('A.go', 'calls', 'B.make')],
+     source='SemaExprObjC.cpp BuildInstanceMessage')
+case('objc', 'objc-msg-category-before-super', "[b foo] binds the method foo declared in B's category (under B), before the superclass A's foo.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n- (void)foo;\n@end\n', 'b.h': '#import "a.h"\n@interface B : A\n@end\n@interface B (Extra)\n- (void)foo;\n@end\n', 'main.m': '#import "b.h"\nvoid run(B *b) { [b foo]; }\n'},
+     [('run', 'calls', 'B.foo')], [('run', 'calls', 'A.foo')],
+     source='SemaExprObjC.cpp LookupMethodInObjectType; DeclObjC.cpp ObjCInterfaceDecl::lookupMethod')
+case('objc', 'objc-msg-protocol-inherited', "[o base] with o of type id<P>, where P inherits Q, binds Q's base, not a class's base.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'p.h': '#import "root.h"\n@protocol Q\n- (void)base;\n@end\n@protocol P <Q>\n@end\n', 'z.h': '#import "root.h"\n@interface Z : Root\n- (void)base;\n@end\n', 'main.m': '#import "p.h"\n#import "z.h"\nvoid run(id<P> o) { [o base]; }\n'},
+     [('run', 'calls', 'Q.base')], [('run', 'calls', 'Z.base')],
+     source='SemaExprObjC.cpp LookupMethodInQualifiedType; DeclObjC.cpp ObjCProtocolDecl::lookupMethod')
+case('objc', 'objc-msg-protocol-before-super', "[b foo] with B : A <P> binds P's foo (the adopted protocol) before A's own foo.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'p.h': '#import "root.h"\n@protocol P\n- (void)foo;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n- (void)foo;\n@end\n', 'b.h': '#import "a.h"\n#import "p.h"\n@interface B : A <P>\n@end\n', 'main.m': '#import "b.h"\nvoid run(B *b) { [b foo]; }\n'},
+     [('run', 'calls', 'P.foo')], [('run', 'calls', 'A.foo')],
+     source='DeclObjC.cpp ObjCInterfaceDecl::lookupMethod')
+case('objc', 'objc-msg-category-protocol-before-super', "[b foo] with B (Extra) <P> binds P's foo before the superclass A's foo.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'p.h': '#import "root.h"\n@protocol P\n- (void)foo;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n- (void)foo;\n@end\n', 'b.h': '#import "a.h"\n#import "p.h"\n@interface B : A\n@end\n@interface B (Extra) <P>\n@end\n', 'main.m': '#import "b.h"\nvoid run(B *b) { [b foo]; }\n'},
+     [('run', 'calls', 'P.foo')], [('run', 'calls', 'A.foo')],
+     source='DeclObjC.cpp ObjCInterfaceDecl::lookupMethod')
+case('objc', 'objc-msg-root-instance-for-class-message', "[K ping] with no class method ping binds the root class's instance method Root.ping, not the instance methods of K or A.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init; - (void)ping;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n- (void)ping;\n@end\n', 'k.h': '#import "a.h"\n@interface K : A\n- (void)ping;\n@end\n', 'main.m': '#import "k.h"\nvoid run(void) { [K ping]; }\n'},
+     [('run', 'calls', 'Root.ping')], [('run', 'calls', 'A.ping'), ('run', 'calls', 'K.ping')],
+     source='DeclObjC.cpp ObjCInterfaceDecl::lookupPrivateMethod')
+case('objc', 'objc-msg-protocol-inherited-lookup', '[o base] with o of type id<P>, P inheriting Q, binds Q.base.',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'p.h': '#import "root.h"\n@protocol Q\n- (void)base;\n@end\n@protocol P <Q>\n@end\n', 'z.h': '#import "root.h"\n@interface Z : Root\n- (void)base;\n@end\n', 'main.m': '#import "p.h"\n#import "z.h"\nvoid run(id<P> o) { [o base]; }\n'},
+     [('run', 'calls', 'Q.base')], [('run', 'calls', 'Z.base')],
+     source='DeclObjC.cpp ObjCProtocolDecl::lookupMethod')
+case('objc', 'objc-prop-declared-inherited', "b.size with B : A binds A's property size (its getter), not Z's property size.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n@property (nonatomic) int size;\n@end\n', 'z.h': '#import "root.h"\n@interface Z : Root\n@property (nonatomic) int size;\n@end\n', 'b.h': '#import "a.h"\n@interface B : A\n@end\n', 'main.m': '#import "b.h"\n#import "z.h"\nint run(B *b) { return b.size; }\n'},
+     [('run', 'calls', 'A.size')], [('run', 'calls', 'Z.size')],
+     source='SemaExprObjC.cpp HandleExprPropertyRefExpr; DeclObjC.cpp ObjCContainerDecl::FindPropertyDeclaration')
+case('objc', 'objc-prop-qualified-protocol', "o.name with o of type id<P> binds P's property name, not an unrelated class's name.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'p.h': '#import "root.h"\n@protocol P\n@property (nonatomic, readonly) int name;\n@end\n', 'z.h': '#import "root.h"\n@interface Z : Root\n@property (nonatomic, readonly) int name;\n@end\n', 'main.m': '#import "p.h"\n#import "z.h"\nint run(id<P> o) { return o.name; }\n'},
+     [('run', 'calls', 'P.name')], [('run', 'calls', 'Z.name')],
+     source='SemaExprObjC.cpp HandleExprPropertyRefExpr')
+case('objc', 'objc-prop-implicit-accessors', "c.level = 3 calls Cart's setLevel: and c.level reads Cart's level; another class's accessors of the same names are not called.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'cart.h': '#import "root.h"\n@interface Cart : Root\n- (int)level;\n- (void)setLevel:(int)v;\n@end\n', 'other.h': '#import "root.h"\n@interface Other : Root\n- (int)level;\n- (void)setLevel:(int)v;\n@end\n', 'main.m': '#import "cart.h"\n#import "other.h"\nint run(Cart *c) { c.level = 3; return c.level; }\n'},
+     [('run', 'calls', 'Cart.level'), ('run', 'calls', 'Cart.setLevel:')], [('run', 'calls', 'Other.level'), ('run', 'calls', 'Other.setLevel:')],
+     source='SemaExprObjC.cpp HandleExprPropertyRefExpr')
+case('objc', 'objc-prop-custom-getter', "c.level, with @property (getter=fetchLevel) level, calls Cart.fetchLevel, not another class's fetchLevel.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'cart.h': '#import "root.h"\n@interface Cart : Root\n@property (nonatomic, getter=fetchLevel) int level;\n- (int)fetchLevel;\n@end\n', 'other.h': '#import "root.h"\n@interface Other : Root\n- (int)fetchLevel;\n@end\n', 'main.m': '#import "cart.h"\n#import "other.h"\nint run(Cart *c) { return c.level; }\n'},
+     [('run', 'calls', 'Cart.fetchLevel')], [('run', 'calls', 'Other.fetchLevel')],
+     source='SemaExprObjC.cpp HandleExprPropertyRefExpr; ActOnClassPropertyRefExpr (getter name)')
+case('objc', 'objc-prop-class-dot', "Cart.shared calls Cart's class method shared, not Other's.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'cart.h': '#import "root.h"\n@interface Cart : Root\n+ (Cart *)shared;\n@end\n', 'other.h': '#import "root.h"\n@interface Other : Root\n+ (Other *)shared;\n@end\n', 'main.m': '#import "cart.h"\n#import "other.h"\nvoid run(void) { Cart *c = Cart.shared; }\n'},
+     [('run', 'calls', 'Cart.shared')], [('run', 'calls', 'Other.shared')],
+     source='SemaExprObjC.cpp ActOnClassPropertyRefExpr')
+case('objc', 'objc-prop-super-class-dot', "super.count in B's class method calls A's class method count, not B's own.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n+ (int)count;\n@end\n', 'b.h': '#import "a.h"\n@interface B : A\n+ (int)count;\n+ (int)twice;\n@end\n', 'b.m': '#import "b.h"\n@implementation B\n+ (int)count { return 0; }\n+ (int)twice { return super.count; }\n@end\n'},
+     [('B.twice', 'calls', 'A.count')], [('B.twice', 'calls', 'B.count')],
+     source='SemaExprObjC.cpp ActOnClassPropertyRefExpr')
+case('objc', 'objc-prop-category', "a.badge binds the property declared in a category of A, not Z's same-named property.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n@end\n@interface A (Extra)\n@property (nonatomic) int badge;\n@end\n', 'z.h': '#import "root.h"\n@interface Z : Root\n@property (nonatomic) int badge;\n@end\n', 'main.m': '#import "a.h"\n#import "z.h"\nint run(A *a) { return a.badge; }\n'},
+     [('run', 'calls', 'A.badge')], [('run', 'calls', 'Z.badge')],
+     source='DeclObjC.cpp ObjCContainerDecl::FindPropertyDeclaration')
+case('objc', 'objc-selector-expr', '@selector(ping) refers to the instance method A.ping, not the class method B.ping, when both are declared.',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n- (void)ping;\n@end\n', 'b.h': '#import "root.h"\n@interface B : Root\n+ (void)ping;\n@end\n', 'main.m': '#import "a.h"\n#import "b.h"\nSEL run(void) { return @selector(ping); }\n'},
+     [('run', 'references', 'A.ping')], [('run', 'references', 'B.ping')],
+     source='SemaExprObjC.cpp ParseObjCSelectorExpression')
+case('objc', 'objc-protocol-expr', '@protocol(Item) refers to the protocol Item, not the class Item of the same name.',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'item_class.h': '#import "root.h"\n@interface Item : Root\n@end\n', 'item_protocol.h': '#import "root.h"\n@protocol Item\n@end\n', 'main.m': '#import "item_class.h"\n#import "item_protocol.h"\nProtocol *run(void) { return @protocol(Item); }\n'},
+     [('run', 'references', 'item_protocol.h:Item')], [('run', 'references', 'item_class.h:Item')],
+     source='SemaExprObjC.cpp ParseObjCProtocolExpression')
+case('objc', 'objc-class-message-skips-instance-method', 'A class message binds a class method; an instance method of the same selector on the receiver class is not a candidate',
+     OBJC, {'a.m': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n@implementation Root\n+ (instancetype)alloc { return 0; } - (instancetype)init { return self; }\n@end\n@interface Base : Root\n+ (void)reset;\n@end\n@implementation Base\n+ (void)reset {}\n@end\n@interface Sub : Base\n- (void)reset;\n@end\n@implementation Sub\n- (void)reset {}\n@end\nvoid run(void) { [Sub reset]; }\n'},
+     [('run', 'calls', 'Base.reset')], [('run', 'calls', 'Sub.reset')],
+     source='DeclObjC.cpp ObjCContainerDecl::getMethod; SemaExprObjC.cpp BuildClassMessage')
+case('objc', 'objc-implicit-property-setter-only', "An implicit property reference with only a setX: method in the receiver's class assigns through that setter",
+     OBJC, {'a.m': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n@implementation Root\n+ (instancetype)alloc { return 0; } - (instancetype)init { return self; }\n@end\n@interface Cart : Root\n- (void)setLevel:(int)v;\n@end\n@implementation Cart\n- (void)setLevel:(int)v {}\n@end\n@interface Other : Root\n- (int)level;\n@end\n@implementation Other\n- (int)level { return 0; }\n@end\nvoid run(Cart *c) { c.level = 3; }\n'},
+     [('run', 'calls', 'Cart.setLevel:')], [('run', 'calls', 'Other.level')],
+     source='SemaExprObjC.cpp HandleExprPropertyRefExpr')
+case('objc', 'objc-category-beats-superclass-and-super-in-category', "A category method of the receiver's class is found before the superclass's method; [super m] inside a category method binds the superclass of the extended class",
+     OBJC, {'a.m': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n@implementation Root\n+ (instancetype)alloc { return 0; } - (instancetype)init { return self; }\n@end\n@interface Base : Root\n- (void)show;\n- (void)save;\n@end\n@implementation Base\n- (void)show {}\n- (void)save {}\n@end\n@interface Sub : Base\n@end\n@interface Sub (Extra)\n- (void)show;\n- (void)save;\n@end\n@implementation Sub\n@end\n@implementation Sub (Extra)\n- (void)show {}\n- (void)save { [super save]; }\n@end\nvoid run(Sub *s) { [s show]; }\n'},
+     [('run', 'calls', 'Sub.show'), ('Sub.save', 'calls', 'Base.save')], [('run', 'calls', 'Base.show'), ('Sub.save', 'calls', 'Sub.save')],
+     source='DeclObjC.cpp ObjCInterfaceDecl::lookupMethod; SemaExprObjC.cpp ActOnSuperMessage')
+case('objc', 'objc-qualified-class-receiver-protocol-class-method', "[k make] with k of type Class<Maker> binds Maker's class method make, not an adopting class's or an unrelated class's",
+     OBJC, {'a.m': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n@implementation Root\n+ (instancetype)alloc { return 0; } - (instancetype)init { return self; }\n@end\n@protocol Maker\n+ (void)make;\n@end\n@interface A : Root <Maker>\n@end\n@implementation A\n+ (void)make {}\n@end\n@interface B : Root\n+ (void)make;\n@end\n@implementation B\n+ (void)make {}\n@end\nvoid run(Class<Maker> k) { [k make]; }\n'},
+     [('run', 'calls', 'Maker.make')], [('run', 'calls', 'B.make'), ('run', 'calls', 'A.make')],
+     source='SemaExprObjC.cpp BuildInstanceMessage')
+case('objc', 'objc-superclass-ivar-as-receiver', '[engine start] in a subclass method, with engine an ivar of the superclass typed Engine *, binds Engine.start',
+     OBJC, {'a.m': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n@implementation Root\n+ (instancetype)alloc { return 0; } - (instancetype)init { return self; }\n@end\n@interface Engine : Root\n- (void)start;\n@end\n@implementation Engine\n- (void)start {}\n@end\n@interface Boat : Root\n- (void)start;\n@end\n@implementation Boat\n- (void)start {}\n@end\n@interface Base : Root { @protected Engine *engine; }\n@end\n@implementation Base\n@end\n@interface Sub : Base\n- (void)go;\n@end\n@implementation Sub\n- (void)go { [engine start]; }\n@end\n'},
+     [('Sub.go', 'calls', 'Engine.start')], [('Sub.go', 'calls', 'Boat.start')],
+     source='DeclObjC.cpp ObjCInterfaceDecl::lookupInstanceVariable; SemaExprObjC.cpp getObjCMessageKind')
+case('objc', 'objc-instancetype-chain-receiver', "instancetype return makes the next send's receiver the class the first message was sent to",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n@interface Base : Root\n- (void)helper;\n@end\n@interface Sub : Base\n- (void)helper;\n@end\n', 'main.m': '#import "root.h"\n@implementation Base\n- (void)helper {}\n@end\n@implementation Sub\n- (void)helper {}\n@end\nvoid run(void) { [[[Sub alloc] init] helper]; }\n'},
+     [('run', 'calls', 'Sub.helper')], [('run', 'calls', 'Base.helper')],
+     source='SemaExprObjC.cpp BuildClassMessage (getMessageSendResultType, related result type)')
+case('objc', 'objc-property-custom-setter', 'property assignment binds the setter= method',
+     OBJC, {'cart.h': '__attribute__((objc_root_class)) @interface Cart\n@property (nonatomic, setter=updateLevel:) int level;\n@end\n@interface Other\n- (void)setLevel:(int)l;\n@end\n', 'main.m': '#import "cart.h"\n@implementation Cart\n- (void)updateLevel:(int)l {}\n@end\nvoid run(Cart *c) { c.level = 3; }\n'},
+     [('run', 'calls', 'Cart.updateLevel:')], [('run', 'calls', 'Other.setLevel:')],
+     source='SemaExprObjC.cpp HandleExprPropertyRefExpr (Setter lookup, kind_setter)')
+case('objc', 'literal-number-factory-by-type', 'an @-prefixed numeric, boolean or character literal calls the NSNumber factory its type selects, never numberWithInt: by default',
+     OBJC, {'rt.h': 'typedef signed char BOOL;\n#define YES __objc_yes\n#define NO __objc_no\n__attribute__((objc_root_class)) @interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib.h': '#import "rt.h"\n@interface NSNumber : Obj\n+ (NSNumber *)numberWithInt:(int)value;\n+ (NSNumber *)numberWithLong:(long)value;\n+ (NSNumber *)numberWithFloat:(float)value;\n+ (NSNumber *)numberWithDouble:(double)value;\n+ (NSNumber *)numberWithBool:(signed char)value;\n+ (NSNumber *)numberWithChar:(char)value;\n@end\n', 'shop.m': '#import "lib.h"\n@interface Shop : Obj\n- (NSNumber *)big;\n- (NSNumber *)ratio;\n- (NSNumber *)flag;\n- (NSNumber *)letter;\n@end\n@implementation Shop\n- (NSNumber *)big { return @42L; }\n- (NSNumber *)ratio { return @3.5F; }\n- (NSNumber *)flag { return @YES; }\n- (NSNumber *)letter { return @(\'Z\'); }\n@end\n'},
+     [('Shop.big', 'calls', 'NSNumber.numberWithLong:'), ('Shop.ratio', 'calls', 'NSNumber.numberWithFloat:'), ('Shop.flag', 'calls', 'NSNumber.numberWithBool:'), ('Shop.letter', 'calls', 'NSNumber.numberWithChar:')], [('Shop.big', 'calls', 'NSNumber.numberWithInt:'), ('Shop.ratio', 'calls', 'NSNumber.numberWithDouble:'), ('Shop.letter', 'calls', 'NSNumber.numberWithInt:')],
+     source="ObjectiveCLiterals.rst 'NSNumber Literals'; SemaExprObjC.cpp BuildObjCNumericLiteral / getNSNumberFactoryMethod (the character literal at top level of @(...) is typed char, not int, in BuildObjCBoxedExpr). Compiles with the stated clang command.")
+case('objc', 'boxed-cstring-factory', "@(char-pointer expression) calls NSString's +stringWithUTF8String:, and the class of that name is the one meant, not another class with the same selector",
+     OBJC, {'rt.h': '__attribute__((objc_root_class)) @interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib.h': '#import "rt.h"\n@interface NSString : Obj\n+ (instancetype)stringWithUTF8String:(const char *)nullTerminatedCString;\n@end\n@interface Name : Obj\n+ (instancetype)stringWithUTF8String:(const char *)nullTerminatedCString;\n@end\n', 'shop.m': '#import "lib.h"\nconst char *current(void);\n@interface Shop : Obj\n- (NSString *)title;\n- (NSString *)fixed;\n@end\n@implementation Shop\n- (NSString *)title { return @(current()); }\n- (NSString *)fixed { return @("abc"); }\n@end\n'},
+     [('Shop.title', 'calls', 'NSString.stringWithUTF8String:')], [('Shop.title', 'calls', 'Name.stringWithUTF8String:'), ('Shop.fixed', 'calls', 'NSString.stringWithUTF8String:')],
+     source="ObjectiveCLiterals.rst 'Boxed C Strings'; SemaExprObjC.cpp BuildObjCBoxedExpr (pointer to char: StringWithUTF8StringMethod; a UTF-8 string literal inside @(...) is emitted as a compile-time constant with a null boxing method, so Shop.fixed sends nothing). Compiles with the stated clang command.")
+case('objc', 'boxed-enum-underlying-type', "@(enum value) calls the NSNumber factory of the enum's underlying type, not the int one",
+     OBJC, {'rt.h': '__attribute__((objc_root_class)) @interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib.h': '#import "rt.h"\n@interface NSNumber : Obj\n+ (NSNumber *)numberWithInt:(int)value;\n+ (NSNumber *)numberWithUnsignedChar:(unsigned char)value;\n@end\ntypedef enum : unsigned char { Red, Green, Blue } Color;\n', 'shop.m': '#import "lib.h"\n@interface Shop : Obj\n- (NSNumber *)tint:(Color)c;\n@end\n@implementation Shop\n- (NSNumber *)tint:(Color)c { return @(c); }\n@end\n'},
+     [('Shop.tint:', 'calls', 'NSNumber.numberWithUnsignedChar:')], [('Shop.tint:', 'calls', 'NSNumber.numberWithInt:')],
+     source="ObjectiveCLiterals.rst 'Boxed Enums'; SemaExprObjC.cpp BuildObjCBoxedExpr (EnumType branch: getNSNumberFactoryMethod(ET->getDecl()->getIntegerType())). Needs the declared type of c. Compiles with the stated clang command.")
+case('objc', 'boxed-struct-nsvalue', "@(boxable struct value) calls NSValue's +valueWithBytes:objCType:",
+     OBJC, {'rt.h': '__attribute__((objc_root_class)) @interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib.h': '#import "rt.h"\n@interface NSValue : Obj\n+ (NSValue *)valueWithBytes:(const void *)value objCType:(const char *)type;\n@end\n@interface Sized : Obj\n+ (NSValue *)valueWithBytes:(const void *)value objCType:(const char *)type;\n@end\nstruct __attribute__((objc_boxable)) Point { int x, y; };\n', 'shop.m': '#import "lib.h"\n@interface Shop : Obj\n- (NSValue *)at:(struct Point)p;\n@end\n@implementation Shop\n- (NSValue *)at:(struct Point)p { return @(p); }\n@end\n'},
+     [('Shop.at:', 'calls', 'NSValue.valueWithBytes:objCType:')], [('Shop.at:', 'calls', 'Sized.valueWithBytes:objCType:')],
+     source="ObjectiveCLiterals.rst 'Boxed C Structures'; SemaExprObjC.cpp BuildObjCBoxedExpr (isObjCBoxableRecordType branch: ValueWithBytesObjCTypeMethod). Compiles with the stated clang command.")
+case('objc', 'array-literal-factory', "@[...] calls NSArray's +arrayWithObjects:count:, not another class's method of that selector",
+     OBJC, {'rt.h': '__attribute__((objc_root_class)) @interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib.h': '#import "rt.h"\n@interface NSArray : Obj\n+ (instancetype)arrayWithObjects:(const id *)objects count:(unsigned long)cnt;\n@end\n@interface Bag : Obj\n+ (instancetype)arrayWithObjects:(const id *)objects count:(unsigned long)cnt;\n@end\n', 'shop.m': '#import "lib.h"\n@interface Shop : Obj\n- (NSArray *)build:(Obj *)item;\n@end\n@implementation Shop\n- (NSArray *)build:(Obj *)item {\n    return @[ item, item ];\n}\n@end\n'},
+     [('Shop.build:', 'calls', 'NSArray.arrayWithObjects:count:')], [('Shop.build:', 'calls', 'Bag.arrayWithObjects:count:')],
+     source="ObjectiveCLiterals.rst 'Container Literals', 'Discussion'; SemaExprObjC.cpp BuildObjCArrayLiteral (NSArrayDecl, lookupClassMethod(arrayWithObjects:count:)). Compiles with the stated clang command.")
+case('objc', 'dictionary-literal-factory', "@{...} calls NSDictionary's +dictionaryWithObjects:forKeys:count:, not another class's method of that selector",
+     OBJC, {'rt.h': '__attribute__((objc_root_class)) @interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib.h': '#import "rt.h"\n@interface NSDictionary : Obj\n+ (instancetype)dictionaryWithObjects:(const id *)objects forKeys:(const id *)keys count:(unsigned long)cnt;\n@end\n@interface Table : Obj\n+ (instancetype)dictionaryWithObjects:(const id *)objects forKeys:(const id *)keys count:(unsigned long)cnt;\n@end\n', 'shop.m': '#import "lib.h"\n@interface Shop : Obj\n- (NSDictionary *)build:(Obj *)k value:(Obj *)v;\n@end\n@implementation Shop\n- (NSDictionary *)build:(Obj *)k value:(Obj *)v {\n    return @{ k : v };\n}\n@end\n'},
+     [('Shop.build:value:', 'calls', 'NSDictionary.dictionaryWithObjects:forKeys:count:')], [('Shop.build:value:', 'calls', 'Table.dictionaryWithObjects:forKeys:count:')],
+     source="ObjectiveCLiterals.rst 'Container Literals'; SemaExprObjC.cpp BuildObjCDictionaryLiteral (NSDictionaryDecl, lookupClassMethod). Compiles with the stated clang command.")
+case('objc', 'subscript-array-style', "obj[i] reads with objectAtIndexedSubscript: and obj[i] = v writes with setObject:atIndexedSubscript: of the receiver's class",
+     OBJC, {'rt.h': '__attribute__((objc_root_class)) @interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib.h': '#import "rt.h"\n@interface Shelf : Obj\n- (Obj *)objectAtIndexedSubscript:(unsigned long)idx;\n- (void)setObject:(Obj *)obj atIndexedSubscript:(unsigned long)idx;\n@end\n@interface Index : Obj\n- (Obj *)objectForKeyedSubscript:(Obj *)key;\n- (void)setObject:(Obj *)obj forKeyedSubscript:(Obj *)key;\n@end\n', 'shop.m': '#import "lib.h"\n@interface Shop : Obj\n- (Obj *)first:(Shelf *)s;\n- (void)put:(Obj *)o into:(Shelf *)s;\n@end\n@implementation Shop\n- (Obj *)first:(Shelf *)s { return s[0]; }\n- (void)put:(Obj *)o into:(Shelf *)s { s[0] = o; }\n@end\n'},
+     [('Shop.first:', 'calls', 'Shelf.objectAtIndexedSubscript:'), ('Shop.put:into:', 'calls', 'Shelf.setObject:atIndexedSubscript:')], [('Shop.first:', 'calls', 'Index.objectForKeyedSubscript:'), ('Shop.put:into:', 'calls', 'Shelf.objectAtIndexedSubscript:')],
+     source="ObjectiveCLiterals.rst 'Array-Style Subscripting'; SemaExprObjC.cpp BuildObjCSubscriptExpression (a pseudo-object holding the getter and setter). Subscripting needs the modern runtime: compiles with the stated command plus -fobjc-runtime=macosx (the default Linux runtime reads s[0] as pointer arithmetic and fails).")
+case('objc', 'subscript-dictionary-style', "obj[key] reads with objectForKeyedSubscript: and obj[key] = v writes with setObject:forKeyedSubscript: of the receiver's class",
+     OBJC, {'rt.h': '__attribute__((objc_root_class)) @interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib.h': '#import "rt.h"\n@interface Shelf : Obj\n- (Obj *)objectAtIndexedSubscript:(unsigned long)idx;\n- (void)setObject:(Obj *)obj atIndexedSubscript:(unsigned long)idx;\n@end\n@interface Index : Obj\n- (Obj *)objectForKeyedSubscript:(Obj *)key;\n- (void)setObject:(Obj *)obj forKeyedSubscript:(Obj *)key;\n@end\n', 'shop.m': '#import "lib.h"\n@interface Shop : Obj\n- (Obj *)find:(Index *)i by:(Obj *)k;\n- (void)put:(Obj *)o into:(Index *)i by:(Obj *)k;\n@end\n@implementation Shop\n- (Obj *)find:(Index *)i by:(Obj *)k { return i[k]; }\n- (void)put:(Obj *)o into:(Index *)i by:(Obj *)k { i[k] = o; }\n@end\n'},
+     [('Shop.find:by:', 'calls', 'Index.objectForKeyedSubscript:'), ('Shop.put:into:by:', 'calls', 'Index.setObject:forKeyedSubscript:')], [('Shop.find:by:', 'calls', 'Shelf.objectAtIndexedSubscript:'), ('Shop.put:into:by:', 'calls', 'Shelf.setObject:atIndexedSubscript:')],
+     source="ObjectiveCLiterals.rst 'Dictionary-Style Subscripting'; SemaExprObjC.cpp BuildObjCSubscriptExpression. Needs -fobjc-runtime=macosx on top of the stated clang command; compiles with it.")
+case('objc', 'subscript-style-by-index-type', "on one class, m[2] calls objectAtIndexedSubscript: and m[key] calls objectForKeyedSubscript:, chosen by the subscript's type",
+     OBJC, {'rt.h': '__attribute__((objc_root_class)) @interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib.h': '#import "rt.h"\n@interface Mixed : Obj\n- (Obj *)objectAtIndexedSubscript:(unsigned long)idx;\n- (Obj *)objectForKeyedSubscript:(Obj *)key;\n@end\n', 'shop.m': '#import "lib.h"\n@interface Shop : Obj\n- (Obj *)byIndex:(Mixed *)m;\n- (Obj *)byKey:(Mixed *)m key:(Obj *)k;\n@end\n@implementation Shop\n- (Obj *)byIndex:(Mixed *)m { return m[2]; }\n- (Obj *)byKey:(Mixed *)m key:(Obj *)k { return m[k]; }\n@end\n'},
+     [('Shop.byIndex:', 'calls', 'Mixed.objectAtIndexedSubscript:'), ('Shop.byKey:key:', 'calls', 'Mixed.objectForKeyedSubscript:')], [('Shop.byIndex:', 'calls', 'Mixed.objectForKeyedSubscript:'), ('Shop.byKey:key:', 'calls', 'Mixed.objectAtIndexedSubscript:')],
+     source="ObjectiveCLiterals.rst 'Subscripting Methods'; SemaExprObjC.cpp BuildObjCSubscriptExpression. Needs the type of the index expression. Needs -fobjc-runtime=macosx on top of the stated clang command; compiles with it.")
+case('objc', 'subscript-getter-inherited', "s[1] on a subclass that declares only the setter reads with the superclass's objectAtIndexedSubscript:",
+     OBJC, {'rt.h': '__attribute__((objc_root_class)) @interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib.h': '#import "rt.h"\n@interface Shelf : Obj\n- (Obj *)objectAtIndexedSubscript:(unsigned long)idx;\n@end\n@interface ShelfW : Shelf\n- (void)setObject:(Obj *)obj atIndexedSubscript:(unsigned long)idx;\n@end\n', 'shop.m': '#import "lib.h"\n@interface Shop : Obj\n- (Obj *)first:(ShelfW *)s;\n@end\n@implementation Shop\n- (Obj *)first:(ShelfW *)s { return s[1]; }\n@end\n'},
+     [('Shop.first:', 'calls', 'Shelf.objectAtIndexedSubscript:')], [('Shop.first:', 'calls', 'ShelfW.setObject:atIndexedSubscript:')],
+     source="ObjectiveCLiterals.rst 'Array-Style Subscripting'. Needs -fobjc-runtime=macosx on top of the stated clang command; compiles with it.")
+case('objc', 'subscript-id-first-declaration', "any[0] on an id receiver is the first-seen objectAtIndexedSubscript: of the project, not a later class's",
+     OBJC, {'rt.h': '__attribute__((objc_root_class)) @interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib.h': '#import "rt.h"\n@interface Tag : Obj\n@end\n@interface Shelf : Obj\n- (Obj *)objectAtIndexedSubscript:(unsigned long)idx;\n@end\n@interface Crate : Obj\n- (Tag *)objectAtIndexedSubscript:(unsigned long)idx;\n@end\n', 'shop.m': '#import "lib.h"\n@interface Shop : Obj\n- (id)first:(id)any;\n@end\n@implementation Shop\n- (id)first:(id)any { return any[0]; }\n@end\n'},
+     [('Shop.first:', 'calls', 'Shelf.objectAtIndexedSubscript:')], [('Shop.first:', 'calls', 'Crate.objectAtIndexedSubscript:')],
+     source="ObjectiveCLiterals.rst 'Object Subscripting' Discussion; checked with -ast-dump (the message's type is Obj *, Shelf's). Needs -fobjc-runtime=macosx on top of the stated clang command; compiles with it.")
+case('objc', 'literal-factory-from-category', "the factory a literal sends is found through the class's categories (lookupClassMethod), and is a member of the class",
+     OBJC, {'rt.h': '__attribute__((objc_root_class)) @interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib.h': '#import "rt.h"\n@interface NSArray : Obj\n@end\n@interface NSArray (Making)\n+ (instancetype)arrayWithObjects:(const id *)objects count:(unsigned long)cnt;\n@end\n', 'shop.m': '#import "lib.h"\n@interface Shop : Obj\n- (NSArray *)build:(Obj *)item;\n@end\n@implementation Shop\n- (NSArray *)build:(Obj *)item { return @[ item ]; }\n@end\n'},
+     [('Shop.build:', 'calls', 'NSArray.arrayWithObjects:count:')], [],
+     source='SemaExprObjC.cpp BuildObjCBoxedExpr / BuildObjCArrayLiteral: ObjCInterfaceDecl::lookupClassMethod searches the class, its categories and its superclasses. Compiles with the stated clang command.')
+case('objc', 'literal-factory-inherited', "@[...] on a project whose NSArray inherits +arrayWithObjects:count: calls the superclass's declaration",
+     OBJC, {'rt.h': '__attribute__((objc_root_class)) @interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib.h': '#import "rt.h"\n@interface Collection : Obj\n+ (instancetype)arrayWithObjects:(const id *)objects count:(unsigned long)cnt;\n@end\n@interface NSArray : Collection\n@end\n@interface Other : Obj\n+ (instancetype)arrayWithObjects:(const id *)objects count:(unsigned long)cnt;\n@end\n', 'shop.m': '#import "lib.h"\n@interface Shop : Obj\n- (NSArray *)build:(Obj *)item;\n@end\n@implementation Shop\n- (NSArray *)build:(Obj *)item { return @[ item ]; }\n@end\n'},
+     [('Shop.build:', 'calls', 'Collection.arrayWithObjects:count:')], [('Shop.build:', 'calls', 'Other.arrayWithObjects:count:')],
+     source='SemaExprObjC.cpp BuildObjCArrayLiteral (NSArrayDecl->lookupClassMethod). Compiles with the stated clang command.')
+case('objc', 'objc-subscript-category-getter', 'b[0] on a Box calls the objectAtIndexedSubscript: that a category of Box declares, not the same-named method of an unrelated class',
+     OBJC, {'a.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n@interface Box : Root\n@end\n@interface Box (Idx)\n- (Root *)objectAtIndexedSubscript:(unsigned long)i;\n@end\n@interface Other : Root\n- (Root *)objectAtIndexedSubscript:(unsigned long)i;\n@end\n', 'a.m': '#import "a.h"\n@implementation Root\n+ (instancetype)alloc { return 0; }\n- (instancetype)init { return self; }\n@end\n@implementation Box\n@end\n@implementation Box (Idx)\n- (Root *)objectAtIndexedSubscript:(unsigned long)i { return 0; }\n@end\n@implementation Other\n- (Root *)objectAtIndexedSubscript:(unsigned long)i { return 0; }\n@end\nvoid run(Box *b) { Root *x = b[0]; (void)x; }\n'},
+     [('run', 'calls', 'Box.objectAtIndexedSubscript:')], [('run', 'calls', 'Other.objectAtIndexedSubscript:')],
+     source="ObjectiveCLiterals.rst 'Object Subscripting' (compile with -fobjc-runtime=macosx; subscripting needs the modern runtime)")
+case('objc', 'objc-subscript-protocol-receiver', "p[0] on a Root<Indexed> * calls Indexed.objectAtIndexedSubscript:, not Other's method of the same selector",
+     OBJC, {'a.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n@protocol Indexed\n- (Root *)objectAtIndexedSubscript:(unsigned long)i;\n@end\n@interface Other : Root\n- (Root *)objectAtIndexedSubscript:(unsigned long)i;\n@end\n', 'a.m': '#import "a.h"\n@implementation Root\n+ (instancetype)alloc { return 0; }\n- (instancetype)init { return self; }\n@end\n@implementation Other\n- (Root *)objectAtIndexedSubscript:(unsigned long)i { return 0; }\n@end\nvoid run(Root<Indexed> *p) { Root *y = p[0]; (void)y; }\n'},
+     [('run', 'calls', 'Indexed.objectAtIndexedSubscript:')], [('run', 'calls', 'Other.objectAtIndexedSubscript:')],
+     source="ObjectiveCLiterals.rst 'Object Subscripting' (compile with -fobjc-runtime=macosx)")
+case('objc', 'objc-subscript-on-self', "self[i] inside a method reads through the enclosing class's objectAtIndexedSubscript: (compile with -fobjc-runtime=macosx: the default GNU runtime on Linux does not support subscripting)",
+     OBJC, {'a.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n@protocol Indexed\n- (id)objectAtIndexedSubscript:(unsigned long)i;\n@end\n@interface Bag : Root <Indexed>\n- (id)objectAtIndexedSubscript:(unsigned long)i;\n- (id)first;\n@end\n@interface Other : Root\n- (id)objectAtIndexedSubscript:(unsigned long)i;\n@end\n', 'a.m': '#import "a.h"\n@implementation Root\n+ (instancetype)alloc { return 0; }\n- (instancetype)init { return self; }\n@end\n@implementation Bag\n- (id)objectAtIndexedSubscript:(unsigned long)i { return 0; }\n- (id)first { return self[1]; }\n@end\n@implementation Other\n- (id)objectAtIndexedSubscript:(unsigned long)i { return 0; }\n@end\n'},
+     [('Bag.first', 'calls', 'Bag.objectAtIndexedSubscript:')], [('Bag.first', 'calls', 'Other.objectAtIndexedSubscript:')],
+     source="ObjectiveCLiterals.rst 'Object Subscripting'")
+case('objc', 'objc-self-in-class-method-is-the-class', "self in a class method is the class: [self create] reaches the inherited class method, not an unrelated class's method of that selector",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'other.h': '#import "root.h"\n@interface Other : Root\n+ (void)create;\n@end\n', 'base.h': '#import "root.h"\n@interface Base : Root\n+ (void)create;\n@end\n', 'sub.h': '#import "base.h"\n@interface Sub : Base\n+ (void)build;\n@end\n', 'sub.m': '#import "sub.h"\n#import "other.h"\n@implementation Sub\n+ (void)build { [self create]; }\n@end\n'},
+     [('Sub.build', 'calls', 'Base.create')], [('Sub.build', 'calls', 'Other.create')],
+     source='SemaDeclObjC.cpp ActOnStartOfObjCMethodDef (createImplicitParams, PushOnScopeChains of self)')
+case('objc', 'objc-self-has-the-static-class-of-the-implementation', "[self run] in Base's method binds Base.run, never the override in a subclass",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'base.h': '#import "root.h"\n@interface Base : Root\n- (void)use;\n- (void)run;\n@end\n', 'sub.h': '#import "base.h"\n@interface Sub : Base\n- (void)run;\n@end\n', 'base.m': '#import "base.h"\n@implementation Base\n- (void)use { [self run]; }\n- (void)run { }\n@end\n', 'sub.m': '#import "sub.h"\n@implementation Sub\n- (void)run { }\n@end\n'},
+     [('Base.use', 'calls', 'base.m:Base.run')], [('Base.use', 'calls', 'Sub.run')],
+     source='SemaDeclObjC.cpp ActOnStartOfObjCMethodDef (createImplicitParams with the class interface)')
+case('objc', 'objc-parameter-hides-ivar-and-function', 'a method parameter named like an ivar and a function hides both: calling it is not a call of the function',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'util.h': 'static inline void helper(void) {}\n', 'cart.h': '#import "root.h"\n@interface Cart : Root {\n    void (*helper)(void);\n}\n- (void)run:(void (*)(void))helper;\n- (void)plain;\n@end\n', 'cart.m': '#import "cart.h"\n#import "util.h"\n@implementation Cart\n- (void)run:(void (*)(void))helper { helper(); }\n- (void)plain { }\n@end\nstatic void other(Cart *c) { helper(); }\n'},
+     [('other', 'calls', 'helper')], [('Cart.run:', 'calls', 'helper')],
+     source='SemaDeclObjC.cpp ActOnStartOfObjCMethodDef (parameters pushed on the scope chain); LookupIvarInObjCMethod (a found decl inside the method is kept)')
+case('objc', 'objc-ivar-hides-file-function', 'an ivar hides a file-level function of the same name in an instance method; a class method still sees the function',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'util.h': 'static inline void helper(void) {}\n', 'cart.h': '#import "root.h"\n@interface Cart : Root {\n    void (*helper)(void);\n}\n- (void)run;\n+ (void)start;\n@end\n', 'cart.m': '#import "cart.h"\n#import "util.h"\n@implementation Cart\n- (void)run { helper(); }\n+ (void)start { helper(); }\n@end\n'},
+     [('Cart.start', 'calls', 'helper')], [('Cart.run', 'calls', 'helper')],
+     source='SemaExprObjC.cpp LookupIvarInObjCMethod (LookForIvars, case 2: decl found outside the method)')
+case('objc', 'objc-class-method-does-not-see-ivars', 'in a class method the file-level function wins over an ivar of the same name',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'util.h': 'static inline void helper(void) {}\n', 'cart.h': '#import "root.h"\n@interface Cart : Root {\n    void (*helper)(void);\n}\n+ (void)start;\n@end\n', 'cart.m': '#import "cart.h"\n#import "util.h"\n@implementation Cart\n+ (void)start { helper(); }\n@end\n'},
+     [('Cart.start', 'calls', 'helper')], [],
+     source='SemaExprObjC.cpp LookupIvarInObjCMethod (IsClassMethod => LookForIvars = false)')
+case('objc', 'objc-local-variable-hides-ivar-and-function', 'a local variable named like an ivar and a function hides both in an instance method; outside the method the function is meant',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'util.h': 'static inline void helper(void) {}\n', 'cart.h': '#import "root.h"\n@interface Cart : Root {\n    void (*helper)(void);\n}\n- (void)run;\n@end\n', 'cart.m': '#import "cart.h"\n#import "util.h"\n@implementation Cart\n- (void)run { void (*helper)(void) = 0; helper(); }\n@end\nvoid outside(void) { helper(); }\n'},
+     [('outside', 'calls', 'helper')], [('Cart.run', 'calls', 'helper')],
+     source='SemaExprObjC.cpp LookupIvarInObjCMethod (decl defined inside the method: no ivar lookup, warn_ivar_use_hidden)')
+case('objc', 'objc-superclass-ivar-hides-function', "an inherited ivar hides a file-level function in a subclass's instance method",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'util.h': 'static inline void helper(void) {}\n', 'base.h': '#import "root.h"\n@interface Base : Root {\n    @protected void (*helper)(void);\n}\n@end\n', 'cart.h': '#import "base.h"\n@interface Cart : Base\n- (void)run;\n@end\n', 'cart.m': '#import "cart.h"\n#import "util.h"\n@implementation Base\n@end\n@implementation Cart\n- (void)run { helper(); }\n@end\nvoid outside(void) { helper(); }\n'},
+     [('outside', 'calls', 'helper')], [('Cart.run', 'calls', 'helper')],
+     source='DeclObjC.cpp ObjCInterfaceDecl::lookupInstanceVariable (superclass walk)')
+case('objc', 'objc-class-extension-ivar-hides-function', "an ivar declared in a class extension hides a file-level function in the class's methods (clang -fobjc-runtime=macosx)",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'util.h': 'static inline void helper(void) {}\n', 'cart.h': '#import "root.h"\n@interface Cart : Root\n- (void)run;\n@end\n', 'cart.m': '#import "cart.h"\n#import "util.h"\n@interface Cart () {\n    void (*helper)(void);\n}\n@end\n@implementation Cart\n- (void)run { helper(); }\n@end\nvoid outside(void) { helper(); }\n'},
+     [('outside', 'calls', 'helper')], [('Cart.run', 'calls', 'helper')],
+     source='DeclObjC.cpp ObjCInterfaceDecl::lookupInstanceVariable (visible_extensions)')
+case('objc', 'objc-implementation-ivar-hides-function', "an ivar declared in the @implementation block hides a file-level function in the class's methods (clang -fobjc-runtime=macosx)",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'util.h': 'static inline void helper(void) {}\n', 'cart.h': '#import "root.h"\n@interface Cart : Root\n- (void)run;\n@end\n', 'cart.m': '#import "cart.h"\n#import "util.h"\n@implementation Cart {\n    void (*helper)(void);\n}\n- (void)run { helper(); }\n@end\nvoid outside(void) { helper(); }\n'},
+     [('outside', 'calls', 'helper')], [('Cart.run', 'calls', 'helper')],
+     source='DeclObjC.cpp ObjCInterfaceDecl::lookupInstanceVariable (getIvarDecl of the class)')
+case('objc', 'objc-protocol-name-is-its-own-namespace', 'a protocol and a class of one name: <Item> means the protocol, Item * the class',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'item.h': '@protocol Item\n- (void)price;\n@end\n', 'itemclass.h': '#import "root.h"\n@interface Item : Root\n- (void)price;\n@end\n', 'cart.h': '#import "root.h"\n#import "item.h"\n#import "itemclass.h"\n@interface Cart : Root <Item>\n- (void)price;\n- (void)take:(Item *)item;\n@end\n', 'cart.m': '#import "cart.h"\n@implementation Cart\n- (void)price { }\n- (void)take:(Item *)item { [item price]; }\n@end\n'},
+     [('Cart', 'implements', 'item.h:Item'), ('Cart.take:', 'calls', 'itemclass.h:Item.price')], [('Cart', 'implements', 'itemclass.h:Item'), ('Cart.take:', 'calls', 'item.h:Item.price')],
+     source='SemaObjC.cpp LookupProtocol (LookupObjCProtocolName)')
+case('objc', 'objc-protocol-conformance-of-category-resolves-protocol', "a category's <Item> is the protocol Item, not the class of that name",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'item.h': '@protocol Item\n- (void)price;\n@end\n', 'itemclass.h': '#import "root.h"\n@interface Item : Root\n@end\n', 'cart.h': '#import "root.h"\n#import "item.h"\n#import "itemclass.h"\n@interface Cart : Root\n@end\n@interface Cart (Pricing) <Item>\n@end\n', 'cart.m': '#import "cart.h"\n@implementation Cart\n@end\n@implementation Cart (Pricing)\n- (void)price { }\n@end\n'},
+     [('Cart', 'implements', 'item.h:Item')], [('Cart', 'implements', 'itemclass.h:Item')],
+     source='SemaObjC.cpp LookupProtocol (used for category protocol lists)')
+case('objc', 'objc-block-param-hides-function', 'A block parameter inside a method body hides a file-level function of the same name',
+     OBJC, {'a.m': '__attribute__((objc_root_class)) @interface Cart\n+ (instancetype)alloc;\n- (instancetype)init;\n- (int)total;\n@end\nint helper(void) { return 1; }\n@implementation Cart\n- (int)total {\n  int (^helper)(void) = ^{ return 2; };\n  int (^run)(int (^)(void)) = ^(int (^helper)(void)) { return helper(); };\n  return run(helper);\n}\n@end\n'},
+     [], [('Cart.total', 'calls', 'helper')],
+     source='SemaExprObjC.cpp LookupIvarInObjCMethod (isDefinedOutsideFunctionOrMethod)')
+case('objc', 'objc-synthesized-ivar-hides-function', "A synthesized property ivar hides a file-level function of the same name in the class's instance methods",
+     OBJC, {'b.m': '__attribute__((objc_root_class)) @interface Cart\n+ (instancetype)alloc;\n- (instancetype)init;\n@property int (*fn)(void);\n- (int)total;\n@end\nint _fn(void) { return 1; }\n@implementation Cart\n- (int)total { return _fn(); }\n@end\n'},
+     [], [('Cart.total', 'calls', '_fn')],
+     source='DeclObjC.cpp ObjCInterfaceDecl::lookupInstanceVariable; compile with -fobjc-runtime=macosx')
+case('objc', 'objc-forward-protocol-is-the-definition', "A forward-declared protocol named in an interface's protocol list is the protocol defined elsewhere",
+     OBJC, {'cart.h': '@protocol Payable;\n__attribute__((objc_root_class)) @interface Cart <Payable>\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'payable.h': '@protocol Payable\n- (int)pay;\n@end\n', 'cart.m': '#import "cart.h"\n#import "payable.h"\n@implementation Cart\n- (int)pay { return 1; }\n@end\n'},
+     [('Cart', 'implements', 'Payable')], [('Cart', 'inherits', 'Payable')],
+     source='SemaObjC.cpp LookupProtocol')
+case('objc', 'objc-category-method-finds-class-ivar', 'In a method of a category implementation an instance variable of the class replaces a file-level function of the same name.',
+     OBJC, {'cart.h': '__attribute__((objc_root_class)) @interface Cart\n{ @public void (^helper)(void); }\n+ (instancetype)alloc; - (instancetype)init;\n@end\n@interface Cart (Extra)\n- (void)extra;\n@end\n', 'cart.m': '#import "cart.h"\nvoid helper(void) {}\n@implementation Cart\n+ (instancetype)alloc { return 0; }\n- (instancetype)init { return self; }\n@end\n@implementation Cart (Extra)\n- (void)extra { helper(); }\n@end\n'},
+     [], [('Cart.extra', 'calls', 'helper')],
+     source='SemaExprObjC.cpp LookupIvarInObjCMethod (CurMethod->getClassInterface() for a category method)')
+case('objc', 'objc-ivar-found-inside-block-of-method', 'Inside a block written in an instance method an ivar replaces a file-level function of the same name.',
+     OBJC, {'cart.m': '__attribute__((objc_root_class)) @interface Cart\n{ void (^helper)(void); }\n+ (instancetype)alloc; - (instancetype)init; - (void)total;\n@end\nvoid helper(void) {}\n@implementation Cart\n+ (instancetype)alloc { return 0; }\n- (instancetype)init { return self; }\n- (void)total {\n  void (^b)(void) = ^{ helper(); };\n  b();\n}\n@end\n'},
+     [], [('Cart.total', 'calls', 'helper')],
+     source='SemaExprObjC.cpp LookupIvarInObjCMethod')
+case('objc', 'objc-protocol-in-id-type-not-class', "id<Item> names the protocol Item, never a class Item of the same name; a message to it calls the protocol's method.",
+     OBJC, {'a.h': '__attribute__((objc_root_class)) @interface Item\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'b.h': '@protocol Item\n- (void)price;\n@end\n', 'main.m': '#import "a.h"\n#import "b.h"\n@implementation Item\n+ (instancetype)alloc { return 0; }\n- (instancetype)init { return self; }\n@end\nvoid run(id<Item> p) { [p price]; }\n'},
+     [('run', 'calls', 'Item.price'), ('run', 'references', 'b.h:Item')], [('run', 'references', 'a.h:Item')],
+     source='SemaObjC.cpp LookupProtocol')
 
 
 def _run_scip(cases: list[dict[str, Any]], jobs: int) -> dict[str, dict[str, Any]]:

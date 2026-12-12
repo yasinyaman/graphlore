@@ -60,6 +60,19 @@ All notable changes to this project are documented here. The format is based on
   its `__call`, each only where the operand's type is known. `dofile` and
   `package.loaded[…] = M` are not followed yet
   ([docs/engine-rules.md](docs/engine-rules.md#s68)).
+- **Objective-C's messages are calls** (native engine 0.5.87, the third
+  phase). `[cart total]` calls Cart's `total` and `[Cart shared]` its class
+  method, found in the class, its categories and `@implementation`, its
+  protocols and its superclass; a class message no class method answers
+  names nothing. `@property` declares its accessors, so `cart.level = 2`
+  calls `setLevel:` and `cart.on` the `getter=isOn` it names; a bare name in
+  an instance method finds the class's instance variables (`_level` too)
+  before a file's functions. `@42`, `@[…]` and `@{…}` call their class's
+  factory, and `cart[0]` / `cart[key]` the subscript methods. 91 of the 106
+  rules read from clang's Objective-C semantic analysis hold; the 15 open
+  ones (an `id` receiver, protocols as a namespace of their own, `@selector`)
+  are listed in `docs/open-cases.md`
+  ([docs/engine-rules.md](docs/engine-rules.md#s73)).
 - **Objective-C's `#import` and `@import` are imports** (native engine
   0.5.87, the second phase). A header is found as C finds one, then as
   Xcode does: `#import "Item.h"` by the end of its path, `<Fw/X.h>` of the

@@ -2361,6 +2361,11 @@ impl<'a> Project<'a> {
                 }
                 if let Some(par) = d.parent {
                     children.entry(par).or_default().entry(d.name.clone()).or_default().push(di);
+                    // (an Objective-C accessor answers to its property's
+                    // name too: `c.on` is `isOn` under `getter=isOn`)
+                    if let Some(prop) = d.rare().property.as_ref().filter(|p| **p != d.name) {
+                        children.entry(par).or_default().entry(prop.clone()).or_default().push(di);
+                    }
                     // (Swift's protocol requirement `var name: T { get }` is
                     // named as its span is, `var name`: it answers to `name`)
                     if let Some(b) = (fam == Some(Family::Swift))
@@ -3000,6 +3005,9 @@ impl<'a> Project<'a> {
             if (through_value && def.is_static) || (through_type && !def.is_static) {
                 return None;
             }
+        }
+        if !self.objc_message_fits(f, d, c, r) {
+            return None;
         }
         if def.params.is_none() {
             return Some(0);
@@ -4264,6 +4272,35 @@ impl<'a> Project<'a> {
     /// When several fit alike, all of them (at most four, the one found
     /// first): the call is of one of them, and the facts do not say which.
     fn pick_overload(&self, f: usize, d: Option<usize>, m: DefRef, r: &RefFact) -> Vec<DefRef> {
+        // Objective-C: the method of the name a class message, or an
+        // instance's, can take: along the class and its bases, in the order
+        // they are asked (`[Sub make]` beside Sub's instance `-make` is
+        // Base's `+make`)
+        if self.files.decl(f).lang() == Some(Lang::ObjC) && !self.objc_message_fits(f, d, m, r) {
+            let name = self.def(m).name.clone();
+            let mut level: Vec<DefRef> = self.def(m).parent.map(|p| (m.0, p)).into_iter().collect();
+            let mut seen: HashSet<DefRef> = level.iter().copied().collect();
+            for _ in 0..16 {
+                let mut next = Vec::new();
+                for c in &level {
+                    if let Some(x) = self
+                        .members(*c, &name)
+                        .into_iter()
+                        .find(|x| self.objc_message_fits(f, d, *x, r))
+                    {
+                        return vec![x];
+                    }
+                    next.extend(self.bases(*c).into_iter().filter(|b| seen.insert(*b)));
+                }
+                if next.is_empty() {
+                    break;
+                }
+                level = next;
+            }
+            // (none: the caller asks `objc_message_fits` again, and finds
+            // nothing)
+            return vec![m];
+        }
         // Rust `RequestBuilder::<WithBody>::new()`: the `new` of the impl
         // written for those type arguments. A receiver's declared
         // `RequestBuilder<WithBody>` type selects the same way for `r.new()`.
@@ -5052,6 +5089,108 @@ impl<'a> Project<'a> {
             t = self.type_of_path(t.0, alias.parent, under, true)?;
         }
         self.is_type_like(t).then_some((t, true))
+    }
+
+    /// Objective-C: whether a bare name written in `d` of `f` can mean the
+    /// class's member `m`: only an instance variable, and only in an
+    /// instance method (a method is reached by a message alone; a class
+    /// method has no instance). Everything else may.
+    fn objc_bare_member(&self, f: usize, d: Option<usize>, m: DefRef) -> bool {
+        if self.files.decl(f).lang() != Some(Lang::ObjC) {
+            return true;
+        }
+        if self.def(m).kind != DefKind::Property || self.def(m).is_static {
+            return false;
+        }
+        !self.objc_in_class_method(f, d)
+    }
+
+    /// Objective-C: whether `d` of `f` is (in) a class method, `+`, where
+    /// `self` is the class.
+    fn objc_in_class_method(&self, f: usize, d: Option<usize>) -> bool {
+        let defs = self.files.decl(f).defs();
+        let mut cur = d;
+        while let Some(x) = cur {
+            if defs[x].kind.is_callable() && !defs[x].block {
+                return defs[x].is_static;
+            }
+            cur = defs[x].parent;
+        }
+        false
+    }
+
+    /// Objective-C: whether method `c` can answer the message `r` sends to
+    /// what its path names: a class (`[Cart shared]`, `self` in a class
+    /// method) takes its class methods, and the instance methods of a root
+    /// class, which every class object is an instance of; anything else, its
+    /// instance methods.
+    fn objc_message_fits(&self, f: usize, d: Option<usize>, c: DefRef, r: &RefFact) -> bool {
+        let def = self.def(c);
+        if self.files.decl(f).lang() != Some(Lang::ObjC)
+            || !def.kind.is_callable()
+            || r.kind != RefKind::Call
+            || r.path.len() != 2
+        {
+            return true;
+        }
+        let head = r.path[0].as_str();
+        // (a variable may hold a class, `Class<Maker> k`: not judged)
+        let class_side = match head {
+            "self" | "super" => self.objc_in_class_method(f, d),
+            _ if self.is_local_name(f, d, head) => return true,
+            // (a class, or another name of one: `typedef Cart Basket`,
+            // `@compatibility_alias Old Cart`)
+            _ => matches!(
+                self.resolve_name(f, d, head),
+                Some(Target::Def(t))
+                    if self.def(t).kind.is_class_like() || self.def(t).kind == DefKind::TypeAlias
+            ),
+        };
+        if class_side {
+            def.is_static || def.parent.is_some_and(|p| self.objc_root((c.0, p)))
+        } else {
+            !def.is_static
+        }
+    }
+
+    /// Objective-C: a class that names no superclass, in any of its
+    /// declarations (a root class: `NSObject`, `NSProxy`).
+    fn objc_root(&self, c: DefRef) -> bool {
+        self.def(c).kind == DefKind::Class
+            && std::iter::once(c).chain(self.partials(c)).all(|p| {
+                !self
+                    .files
+                    .decl(p.0)
+                    .decl_refs()
+                    .any(|x| x.from_def == Some(p.1) && x.kind == RefKind::Inherits)
+            })
+    }
+
+    /// Objective-C: the files `f` sees, itself and those its `#import`s
+    /// and `#include`s name, followed through the headers they import.
+    fn objc_sight(&self, f: usize) -> HashSet<usize> {
+        let mut seen: HashSet<usize> = HashSet::from([f]);
+        let mut frontier = vec![f];
+        while let Some(g) = frontier.pop() {
+            for &h in &self.scopes[g].imported {
+                if seen.insert(h) {
+                    frontier.push(h);
+                }
+            }
+        }
+        seen
+    }
+
+    /// An Objective-C method declared `instancetype`: it returns an object
+    /// of the class it was sent to.
+    fn objc_instancetype(&self, c: DefRef) -> bool {
+        self.files.decl(c.0).lang() == Some(Lang::ObjC)
+            && self.files.decl(c.0).decl_refs().any(|x| {
+                x.from_def == Some(c.1)
+                    && x.kind == RefKind::Type
+                    && x.context == "return_type"
+                    && x.path == ["self"]
+            })
     }
 
     /// A type a value can have: a class-like, or a Go defined type that is
@@ -7953,6 +8092,36 @@ impl<'a> Project<'a> {
             }
             return out;
         }
+        // Objective-C: a class is its `@interface`, its `@implementation`
+        // and its categories and extensions, wherever they are written, of
+        // one name in the files that import one another; a protocol is each
+        // `@protocol` of its name so
+        if self.files.decl(c.0).lang() == Some(Lang::ObjC) && def.parent.is_none() {
+            let protocol = |k: DefKind| k == DefKind::Interface;
+            let class = |k: DefKind| k == DefKind::Class || k == DefKind::Extension;
+            if !protocol(def.kind) && !class(def.kind) {
+                return Vec::new();
+            }
+            let sight = self.objc_sight(c.0);
+            let mut out = Vec::new();
+            for g in self.top_files_of(&def.name) {
+                if self.files.decl(g).lang() != Some(Lang::ObjC)
+                    || !(sight.contains(&g) || self.objc_sight(g).contains(&c.0))
+                {
+                    continue;
+                }
+                for i in self.top_named(g, &def.name) {
+                    let k = self.def((g, i)).kind;
+                    if (g, i) != c
+                        && (protocol(k) == protocol(def.kind))
+                        && (protocol(k) || class(k))
+                    {
+                        out.push((g, i));
+                    }
+                }
+            }
+            return out;
+        }
         if self.family[c.0] != Some(Family::CSharp) || !def.kind.is_class_like() {
             return Vec::new();
         }
@@ -8540,6 +8709,11 @@ impl<'a> Project<'a> {
                 }
             }
         }
+        // (Objective-C: a class's protocols, and its categories', are asked
+        // for a method before its superclass)
+        if self.files.decl(c.0).lang() == Some(Lang::ObjC) {
+            out.sort_by_key(|b| self.def(*b).kind != DefKind::Interface);
+        }
         let frame = self.trace.close_kept();
         self.embedded_hit.set(embedded);
         self.cpp_operator_hit.set(operator_hit);
@@ -8760,12 +8934,27 @@ impl<'a> Project<'a> {
     /// C / C++: the class a `typedef` or `using X = T;` names, for a
     /// construction or a mem-initializer written with the alias
     /// (`C() : GlobalA()`).
+    /// An Objective-C property's getter (or setter): the accessor method
+    /// written for its `@property` declaration, which spans the property.
+    /// The accessor dot syntax means by `prop`: the getter (or the setter)
+    /// the class of `t`, the method its name found, writes for its property
+    /// `prop`. None when no property of the name is declared.
+    fn objc_accessor(&self, t: DefRef, prop: &str, setter: bool) -> Option<DefRef> {
+        let class = (t.0, self.def(t).parent?);
+        let a = self.members(class, prop).into_iter().find(|&a| {
+            let a = self.def(a);
+            a.rare().property.as_deref() == Some(prop) && a.params == Some(u8::from(setter))
+        })?;
+        // (the method written for it, where one is: its @implementation's)
+        self.best(self.members(class, &self.def(a).name))
+    }
+
     fn c_aliased(&self, t: DefRef) -> Option<DefRef> {
         let def = self.def(t);
         if def.kind != DefKind::TypeAlias
             || !matches!(
                 self.files.decl(t.0).lang(),
-                Some(crate::lang::Lang::Cpp | crate::lang::Lang::C)
+                Some(crate::lang::Lang::Cpp | crate::lang::Lang::C | crate::lang::Lang::ObjC)
             )
         {
             return None;
@@ -10237,6 +10426,7 @@ impl<'a> Project<'a> {
                     if self.acceptable(&Target::Def(m))
                         && kotlin_static_ok(no_instance, m)
                         && !self.kotlin_inapplicable(f, d, m)
+                        && self.objc_bare_member(f, d, m)
                     {
                         return Some(Target::Def(m));
                     }
@@ -10254,6 +10444,7 @@ impl<'a> Project<'a> {
                         if self.acceptable(&Target::Def(m))
                             && kotlin_static_ok(no_instance, m)
                             && !self.kotlin_inapplicable(f, d, m)
+                            && self.objc_bare_member(f, d, m)
                         {
                             return Some(Target::Def(m));
                         }
@@ -13101,6 +13292,14 @@ impl<'a> Project<'a> {
                         }
                         None => c,
                     };
+                    // Objective-C `+ (instancetype)alloc` sent to `Cart`: a
+                    // `Cart`, whichever class declares it
+                    if self.objc_instancetype(c) {
+                        if let Some(on) = on {
+                            t = Target::Def(on);
+                            continue;
+                        }
+                    }
                     // TS `set(): this`: the type the method was called on,
                     // before what its body returns (the class it is written in)
                     if self.family[c.0] == Some(Family::Ecma)
@@ -13269,6 +13468,8 @@ impl<'a> Project<'a> {
                 // (a JS / TS method read so is a getter: a function has no
                 // members of the project's)
                 let property = match fam {
+                    // (Objective-C `cart.owner.name`: a getter's result)
+                    Family::C if self.files.decl(m.0).lang() == Some(Lang::ObjC) => true,
                     Family::Python => self.is_property(m),
                     Family::Ecma => next.is_some_and(|s| !FUNCTION_MEMBERS.contains(&s.as_str())),
                     _ => false,
@@ -18026,6 +18227,27 @@ fn resolve_file(
         *p.types_only.borrow_mut() = false;
         *p.calling.borrow_mut() = false;
         *p.recv.borrow_mut() = None;
+        // (Objective-C dot syntax `c.on`: a property is read and written
+        // through its accessors, named by `getter=` / `setter=`,
+        // SemaObjCProperty's ActOnProperty; a `setter` use that finds no
+        // property is the `setOn:` beside it)
+        let found = match found {
+            Some((Target::Def(t), conf))
+                if facts.lang == Some(Lang::ObjC)
+                    && is_call
+                    && (r.context == "setter" || r.path.last() != Some(&p.def(t).name)) =>
+            {
+                let setter = r.context == "setter";
+                let prop = r.path.last().map(String::as_str).unwrap_or_default();
+                match p.objc_accessor(t, prop, setter) {
+                    Some(a) => Some((Target::Def(a), conf)),
+                    None if setter => None,
+                    None => Some((Target::Def(t), conf)),
+                }
+            }
+            Some(_) if facts.lang == Some(Lang::ObjC) && r.context == "setter" => None,
+            other => other,
+        };
         // which of several overloads: the one the arguments are for
         let mut tied: Vec<DefRef> = Vec::new();
         let found = match found {
@@ -18042,6 +18264,10 @@ fn resolve_file(
                 *p.recv.borrow_mut() = r.recv.map(|i| (f, i));
                 let picked = p.pick_overload(f, scope_def, m, r);
                 *p.recv.borrow_mut() = None;
+                // (none can take it: Objective-C's class message to a class
+                // whose methods of the name are all instance methods)
+                let nothing = p.files.decl(f).lang() == Some(Lang::ObjC)
+                    && !p.objc_message_fits(f, scope_def, picked[0], r);
                 tied = picked[1..]
                     .iter()
                     .copied()
@@ -18057,7 +18283,9 @@ fn resolve_file(
                 // class with a library's base: the library's overload is
                 // the one called (Panache's `count(String, Object...)` beside
                 // the project's `count(List, List, List)`)
-                if tied.is_empty() && p.library_overload_meant(f, scope_def, picked[0], r) {
+                if nothing
+                    || (tied.is_empty() && p.library_overload_meant(f, scope_def, picked[0], r))
+                {
                     None
                 } else {
                     Some((Target::Def(picked[0]), conf))
@@ -18218,6 +18446,10 @@ fn resolve_file(
             continue;
         }
         let cpp_new = facts.lang == Some(crate::lang::Lang::Cpp) && r.kind == RefKind::New;
+        // (Objective-C `@interface Sub : Alias`: a typedef or
+        // @compatibility_alias names the class it stands for,
+        // ActOnSuperClassOfClassInterface)
+        let objc_super = facts.lang == Some(crate::lang::Lang::ObjC) && r.kind == RefKind::Inherits;
         // C++ `Holder() : part(1, 2)`: a member of class type is initialized
         // by the constructor of its class that fits the arguments
         if cpp_new
@@ -18262,7 +18494,7 @@ fn resolve_file(
         }
         let found = match found {
             Some((Target::Def(t), conf))
-                if (facts.lang == Some(crate::lang::Lang::Kotlin) || cpp_new)
+                if (facts.lang == Some(crate::lang::Lang::Kotlin) || cpp_new || objc_super)
                     && matches!(
                         r.kind,
                         RefKind::Call
@@ -18273,7 +18505,8 @@ fn resolve_file(
                     )
                     && r.path.len() == 1 =>
             {
-                let aliased = if cpp_new { p.c_aliased(t) } else { p.kotlin_aliased(t) };
+                let aliased =
+                    if cpp_new || objc_super { p.c_aliased(t) } else { p.kotlin_aliased(t) };
                 match aliased {
                     Some(a) => {
                         if let Some(id) = p.node_id(t).filter(|id| *id != src) {

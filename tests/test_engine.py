@@ -1681,3 +1681,35 @@ def test_an_objective_c_import_is_a_header_or_a_framework(tmp_path, monkeypatch)
     data = json.loads(server.graphlore_package_apis(as_json=True))
     assert {p["package"] for p in data["packages"]} == {"Foundation", "UIKit"}
     assert ".m" not in data.get("not_read", {})
+
+
+def test_an_objective_c_message_is_a_call_of_its_method(tmp_path, monkeypatch):
+    """`[c total]` calls Cart's `total`, `c.open = 1` the property's setter and
+    `c.open` its `getter=` accessor; `[Cart total]`, a class message no class
+    method answers (Cart is no root class), calls nothing; who calls `total`
+    reads it back."""
+    files = {
+        "cart.h": ("__attribute__((objc_root_class))\n@interface Root\n@end\n"
+                   "@interface Cart : Root\n"
+                   "@property (nonatomic, getter=isOpen) int open;\n- (int)total;\n@end\n"),
+        "cart.m": ("#import \"cart.h\"\n@implementation Cart\n- (int)total { return 1; }\n"
+                   "- (int)isOpen { return 1; }\n- (void)setOpen:(int)v {}\n@end\n"),
+        "shop.m": ("#import \"cart.h\"\nint run(Cart *c) {\n  c.open = 1;\n"
+                   "  return [c total] + c.open;\n}\nint wrong(void) { return [Cart total]; }\n"),
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "native")
+    server._GRAPH_CACHE.clear()
+    assert server.graphlore_build(".").startswith("native engine ")
+    g = _graph(tmp_path)
+    node = {n["id"]: n for n in g["nodes"]}
+    calls = {(node[e["source"]]["label"], node[e["target"]]["label"],
+              node[e["target"]].get("source_file")) for e in g["links"] if e["relation"] == "calls"}
+    assert {("run()", ".total()", "cart.m"), ("run()", ".isOpen()", "cart.m"),
+            ("run()", ".setOpen:()", "cart.m")} <= calls
+    assert not any(src == "wrong()" for src, _, _ in calls)
+
+    data = json.loads(server.graphlore_neighbors("Cart.total", as_json=True))
+    assert "run()" in json.dumps(data)

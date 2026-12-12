@@ -93,7 +93,7 @@ constructors, overloads by conversion rank).
   (`f.(x)`) and an external module name nothing
   ([rules, 67](engine-rules.md#s67), [69](engine-rules.md#s69),
   [70](engine-rules.md#s70)).
-- **Objective-C: definitions and imports.** Since 0.5.87 a `.m` file, and a `.h` that
+- **Objective-C: definitions, imports and messages.** Since 0.5.87 a `.m` file, and a `.h` that
   writes `@interface` or `@protocol`, is read as Objective-C: `@interface`
   and `@implementation` are the class, a category or extension adds to it,
   `@protocol` is an interface, and a method is named by its selector
@@ -101,8 +101,12 @@ constructors, overloads by conversion rank).
   Lines that are only a macro (`NS_ASSUME_NONNULL_BEGIN`) are blanked first.
   `#import` finds headers as C does and as Xcode does (`<Fw/X.h>` of the
   project's own framework is its `X.h`); `<UIKit/UIKit.h>` and `@import
-  UIKit;` are the framework `UIKit`. Messages are not read yet; `.mm` is not
-  read ([rules, 71](engine-rules.md#s71), [72](engine-rules.md#s72)).
+  UIKit;` are the framework `UIKit`. A message `[c total]` is a call of the
+  receiver's method, a class message of a class method; `@property` declares
+  its accessors, which dot syntax calls; literals and subscripts call their
+  methods. `.mm` is not
+  read ([rules, 71](engine-rules.md#s71), [72](engine-rules.md#s72),
+  [73](engine-rules.md#s73)).
 - **Vue, Svelte and Astro components.** A `.vue`, `.svelte` or `.astro`
   file is read as JavaScript or TypeScript through its scripts (`<script>`
   blocks, Astro's front matter), every other byte blanked so lines stay the
@@ -2942,8 +2946,9 @@ What graphify does and the engine does not. None of it holds back the switch;
 each is a piece of work of its own:
 
 - **Languages:** Zig and Objective-C++ (graphlore's extension tables list
-  them; the engine counts their files in `not_read`), Objective-C's messages
-  (since 0.5.87 its definitions and imports are read), and Lua's `dofile`
+  them; the engine counts their files in `not_read`), Objective-C's global
+  method pool for an `id` receiver (since 0.5.87 its definitions, imports
+  and messages are read), and Lua's `dofile`
   (since 0.5.87 Lua's and Elixir's definitions, imports and calls are
   read). The next languages go by enterprise use: Objective-C, Dart,
   Groovy, VB.NET, F#, Apex, PowerShell, Bash, Terraform/HCL, T-SQL, R and

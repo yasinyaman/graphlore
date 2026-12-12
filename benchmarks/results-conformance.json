@@ -1,6 +1,6 @@
 {
- "passed": 3366,
- "total": 3786,
+ "passed": 3457,
+ "total": 3892,
  "cases": [
   {
    "id": "python/module-function",
@@ -25920,6 +25920,750 @@
    "id": "elixir/for-reduce-variable-call",
    "ok": true,
    "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/protocol-method-lookup",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/superclass-by-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/superclass-typedef",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/superclass-generic",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/type-param-bound",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Base.ping"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "objc/category-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/class-extension",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/category-protocol",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Payable.pay"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "objc/extension-protocol",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Payable.pay"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "objc/impl-same-class-as-interface",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/impl-without-interface",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/impl-superclass",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/category-impl-only",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/protocol-inherited-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/protocol-namespace",
+   "ok": false,
+   "missing": [
+    [
+     "Cart",
+     "implements",
+     "proto.h:Payable"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Cart",
+     "implements",
+     "class.h:Payable"
+    ]
+   ]
+  },
+  {
+   "id": "objc/protocol-forward",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/class-forward",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/typedef-receiver",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/compat-alias",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/compat-alias-typedef",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/class-vs-instance-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/implicit-self",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/method-override-wins",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/lookup-category-before-super",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/lookup-protocol-before-super",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/property-accessor-names",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/property-class-extension",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/property-inherited",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/property-protocol",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/class-property",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-compat-alias-chain",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-related-result-type-chain",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-private-method-defined-later",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-class-message-root-instance-fallback",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-optional-protocol-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-category-property-getter",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-property-implicit-accessor-send",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-class-receiver",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-typedef-receiver",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-variable-shadows-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-class-name-beats-ivar",
+   "ok": false,
+   "missing": [
+    [
+     "Shop.open",
+     "calls",
+     "Cart.shared"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Shop.open",
+     "calls",
+     "Other.shared"
+    ]
+   ]
+  },
+  {
+   "id": "objc/objc-msg-ivar-receiver",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-super-dot",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-super",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-class-inherited",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-private-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-category-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-id-instance-before-class",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "B.ping"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-qualified-id",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-class-value-current-class",
+   "ok": false,
+   "missing": [
+    [
+     "Cart.go",
+     "calls",
+     "Cart.create"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-self-class-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-category-before-super",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-protocol-inherited",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-protocol-before-super",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-category-protocol-before-super",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-root-instance-for-class-message",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-protocol-inherited-lookup",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-prop-declared-inherited",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-prop-qualified-protocol",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-prop-implicit-accessors",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-prop-custom-getter",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-prop-class-dot",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-prop-super-class-dot",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-prop-category",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-selector-expr",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "references",
+     "A.ping"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-protocol-expr",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "references",
+     "item_protocol.h:Item"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-class-message-skips-instance-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-implicit-property-setter-only",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-category-beats-superclass-and-super-in-category",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-qualified-class-receiver-protocol-class-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-superclass-ivar-as-receiver",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-instancetype-chain-receiver",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-property-custom-setter",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/literal-number-factory-by-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/boxed-cstring-factory",
+   "ok": false,
+   "missing": [
+    [
+     "Shop.title",
+     "calls",
+     "NSString.stringWithUTF8String:"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "objc/boxed-enum-underlying-type",
+   "ok": false,
+   "missing": [
+    [
+     "Shop.tint:",
+     "calls",
+     "NSNumber.numberWithUnsignedChar:"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "objc/boxed-struct-nsvalue",
+   "ok": false,
+   "missing": [
+    [
+     "Shop.at:",
+     "calls",
+     "NSValue.valueWithBytes:objCType:"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "objc/array-literal-factory",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/dictionary-literal-factory",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/subscript-array-style",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/subscript-dictionary-style",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/subscript-style-by-index-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/subscript-getter-inherited",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/subscript-id-first-declaration",
+   "ok": false,
+   "missing": [
+    [
+     "Shop.first:",
+     "calls",
+     "Shelf.objectAtIndexedSubscript:"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "objc/literal-factory-from-category",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/literal-factory-inherited",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-subscript-category-getter",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-subscript-protocol-receiver",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-subscript-on-self",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-self-in-class-method-is-the-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-self-has-the-static-class-of-the-implementation",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-parameter-hides-ivar-and-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-ivar-hides-file-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-class-method-does-not-see-ivars",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-local-variable-hides-ivar-and-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-superclass-ivar-hides-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-class-extension-ivar-hides-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-implementation-ivar-hides-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-protocol-name-is-its-own-namespace",
+   "ok": false,
+   "missing": [
+    [
+     "Cart.take:",
+     "calls",
+     "itemclass.h:Item.price"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Cart.take:",
+     "calls",
+     "item.h:Item.price"
+    ]
+   ]
+  },
+  {
+   "id": "objc/objc-protocol-conformance-of-category-resolves-protocol",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-block-param-hides-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-synthesized-ivar-hides-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-forward-protocol-is-the-definition",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-category-method-finds-class-ivar",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-ivar-found-inside-block-of-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-protocol-in-id-type-not-class",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "references",
+     "b.h:Item"
+    ]
+   ],
    "unwanted": []
   }
  ]

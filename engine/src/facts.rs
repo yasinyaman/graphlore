@@ -343,6 +343,9 @@ pub struct DefRare {
     /// as written (`Response`, `true` of `AsyncWrapper<Response, true>`):
     /// what picks one of the template's specializations.
     pub alias_args: Vec<String>,
+    /// Objective-C: the property an accessor method is written for (`on`
+    /// of `@property (getter=isOn) int on;`), the name dot syntax uses.
+    pub property: Option<String>,
 }
 
 static NO_DEF_RARE: DefRare = DefRare {
@@ -379,6 +382,7 @@ static NO_DEF_RARE: DefRare = DefRare {
     ret_names: Vec::new(),
     part_sealed: Vec::new(),
     alias_args: Vec::new(),
+    property: None,
 };
 
 impl Def {
@@ -463,6 +467,7 @@ impl From<DefWire> for Def {
             ret_names: w.ret_names,
             part_sealed: w.part_sealed,
             alias_args: w.alias_args,
+            property: w.property,
         };
         Def {
             name: w.name,
@@ -520,7 +525,7 @@ impl Serialize for Def {
     fn serialize<Z: serde::Serializer>(&self, s: Z) -> Result<Z::Ok, Z::Error> {
         use serde::ser::SerializeStruct;
         let rare = self.rare();
-        let mut m = s.serialize_struct("Def", 77)?;
+        let mut m = s.serialize_struct("Def", 78)?;
         m.serialize_field("name", &self.name)?;
         m.serialize_field("qualname", &self.qualname)?;
         m.serialize_field("kind", &self.kind)?;
@@ -594,6 +599,7 @@ impl Serialize for Def {
         m.serialize_field("declared_type", &self.declared_type)?;
         m.serialize_field("written_head", &self.written_head)?;
         m.serialize_field("alias_args", &rare.alias_args)?;
+        m.serialize_field("property", &rare.property)?;
         m.serialize_field("wraps", &self.wraps)?;
         m.serialize_field("sealed", &self.sealed)?;
         m.serialize_field("start_byte", &self.start_byte)?;
@@ -898,6 +904,9 @@ struct DefWire {
     /// what picks one of the template's specializations.
     #[serde(default)]
     alias_args: Vec<String>,
+    /// Objective-C: the property an accessor method is written for.
+    #[serde(default)]
+    property: Option<String>,
     /// What the wrapper a field is declared as, or a callable declares it
     /// returns, holds: `Option<Foo>`, `Promise<Foo>`, `Box<dyn Foo>` → `Foo`.
     #[serde(default)]

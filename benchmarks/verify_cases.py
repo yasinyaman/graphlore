@@ -17,6 +17,7 @@ where one is installed, and reports the ones it rejects:
     Java        javac
     Rust        cargo check --all-targets
     C, C++      gcc / g++ -fsyntax-only
+    Objective-C clang -fsyntax-only -fblocks -fobjc-runtime=macosx (a message no declaration answers is an error)
     Ruby        ruby -c, then the files are loaded
     PHP         php -l
     Lua         lua: `loadfile` of each file (its grammar only)
@@ -60,7 +61,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import conformance  # noqa: E402
 
 TOOL = {"python": "python3", "javascript": "node", "typescript": "tsc", "go": "go",
-        "java": "javac", "rust": "cargo", "c": "gcc", "cpp": "g++", "ruby": "ruby", "php": "php", "lua": "lua", "elixir": "elixirc",
+        "java": "javac", "rust": "cargo", "c": "gcc", "cpp": "g++", "ruby": "ruby", "php": "php", "lua": "lua", "elixir": "elixirc", "objc": "clang",
         "kotlin": "kotlinc", "scala": "scalac", "csharp": "dotnet", "swift": "swiftc"}
 
 
@@ -129,6 +130,13 @@ def check(lang: str, root: Path, version: str | None = None) -> tuple[int, str]:
     if lang == "cpp":
         return sh(["g++", f"-std=c++{version or 20}", "-fsyntax-only", "-w",
                    *files(root, ".cc", ".cpp")], root)
+    if lang == "objc":
+        # (gcc has no Objective-C front end here; clang's warning for a
+        # message no method declares is made an error, the rest are off;
+        # Apple's runtime, which subscripting and class-extension ivars need)
+        return sh(["clang", "-fsyntax-only", "-fblocks", "-fobjc-runtime=macosx", "-Wno-everything",
+                   "-Werror=objc-method-access",
+                   *files(root, ".m")], root)
     if lang == "lua":
         # (`loadfile` compiles a chunk and runs nothing: Lua has no checker
         # of names, so this is the grammar's answer only)

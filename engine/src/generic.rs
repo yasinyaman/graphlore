@@ -791,7 +791,12 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
                     parent: item.parent,
                     is_test: false,
                     extra: false,
-                    decl_only: PROTOTYPE_TYPES.contains(&node.kind_str()),
+                    // (Objective-C: a method an `@interface` or a
+                    // `@protocol` declares, whose body an `@implementation`
+                    // writes)
+                    decl_only: PROTOTYPE_TYPES.contains(&node.kind_str())
+                        || (node.kind_str() == "method_declaration"
+                            && crate::parse::current() == Some(crate::lang::Lang::ObjC)),
                     container: false,
                     value_path: None,
                     declared_type: None,
@@ -824,6 +829,7 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
                         table: None,
                         value: None,
                         alias_args: Vec::new(),
+                        property: None,
                         key: None,
                         returned_parts: Vec::new(),
                         returned_members: Vec::new(),

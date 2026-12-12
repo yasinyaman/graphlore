@@ -24,7 +24,7 @@ NAMES = {
     "cpp": "C++", "scala": "Scala", "ruby": "Ruby", "php": "PHP", "swift": "Swift",
     "javascript": "JavaScript", "c": "C", "python": "Python", "typescript": "TypeScript",
     "go": "Go", "java": "Java", "kotlin": "Kotlin", "csharp": "C#", "rust": "Rust", "lua": "Lua",
-    "elixir": "Elixir",
+    "elixir": "Elixir", "objc": "Objective-C",
 }
 
 # (pattern on the case id, theme, what to do), per language, first match wins
@@ -336,6 +336,25 @@ THEMES: dict[str, list[tuple[str, str, str]]] = {
          "brings in (`only:` / `except:` by name and arity, `:functions` / `:macros`, never a `defp` or "
          "a name starting with `_`); a pipe adds one to the arity, `&f/1` references `f/1`, and a "
          "default argument makes the lower arities. A bare call is never another module's function."),
+    ],
+    "objc": [
+        (r"protocol",
+         "Protocols",
+         "A protocol is a namespace of its own beside classes: `<Item>`, `id<Item>` and "
+         "`@protocol(Item)` name the protocol, `Item *` the class of the same name; and a protocol "
+         "a category or an extension adopts is one the class conforms to, whose methods a message "
+         "to the class finds."),
+        (r"-id-|class-value|class-name-beats|type-param",
+         "Receivers of type `id`, `Class` and a type parameter",
+         "A message to `id` or to a `Class` value is answered from clang's global method pool (the "
+         "class around first for a `Class`, then the first method of the selector the headers "
+         "declared), a type parameter's from its bound; a class name is a class receiver even where "
+         "an instance variable has its name."),
+        (r".",
+         "Selectors and boxed expressions",
+         "`@selector(ping)` references the method of the selector the pool gives; `@(expr)` calls "
+         "the factory the expression's type picks (`stringWithUTF8String:` for a C string, the "
+         "enum's underlying type, `valueWithBytes:objCType:` for an `objc_boxable` struct)."),
     ],
 }
 
