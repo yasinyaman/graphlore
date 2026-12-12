@@ -13,8 +13,9 @@ Where it stands, in numbers that are measured:
 - **14 languages**: Python, JavaScript, TypeScript, Go, Java, Kotlin, Scala,
   C#, Rust, Swift, C, C++, Ruby and PHP, each with definitions and spans,
   resolved imports, calls, bases and type references, shared state, and HTTP
-  routes and requests.
-- **3,182 of 3,591 name-resolution cases hold.** Each language's binding rules
+  routes and requests. A Vue, Svelte or Astro component is read through its
+  scripts, in JavaScript or TypeScript.
+- **3,189 of 3,598 name-resolution cases hold.** Each language's binding rules
   are read out of its specification and its compiler, one small project per
   rule ([resolution-rules.md](resolution-rules.md)); the 409 that do not hold
   are listed with what each needs ([open-cases.md](open-cases.md)).
@@ -64,7 +65,7 @@ constructors, overloads by conversion rank).
   (`<UserCard>`, `<user-card>` in Vue) is a `calls` edge from it with
   `context: template` when the script imports that name. Expressions inside
   the template are not read, nor aliases only a bundler's configuration
-  defines ([rules, 62](engine-rules.md#s62)). On three applications (a Vue
+  defines ([rules, 63](engine-rules.md#s63)). On three applications (a Vue
   app, SvelteKit's RealWorld, an Astro site) every component file is read,
   with 4, 17 and 72 template edges; the Vue app's few come from its imports
   through `vite.config.js`'s `@` alias, without the `.vue` extension, which
@@ -140,7 +141,7 @@ constructors, overloads by conversion rank).
   edges. The table a string of SQL or an ORM model in code names is that
   node, by its last part lower-cased, an edge from every use. Read by a
   statement scanner, not a grammar, so MySQL, Postgres, SQLite and T-SQL
-  DDL are all read ([rules, 63](engine-rules.md#s63) has why and what is
+  DDL are all read ([rules, 64](engine-rules.md#s64) has why and what is
   not read). `engine/tests/sql_golden.rs` holds it.
 - **Documents.** A page node per Markdown / reStructuredText file and a node per
   heading, nested by level (`code_only` skips them). A `.txt` file is
@@ -816,10 +817,25 @@ the files are shared out among workers, each with a project of its own,
 taking the largest first; the results go back to their files' places and are
 put together in file order, so the graph is the same byte for byte with any
 number of workers. A worker builds the indexes again before it starts (on
-kubernetes 3 s and 0.7 GB each), so there is one per thousand files to
-resolve: an update that resolves a few hundred files has one
+kubernetes 3 s and 0.7 GB each; the calling thread is a worker with the set
+built before them), so there is one per thousand files to resolve, and no
+more than the memory left holds: the engine measures its own set, reads what
+the process can still take (`MemAvailable`, or a control group's limit) and
+keeps room for the rest of resolution; the reply says when that took the
+number down. An update that resolves a few hundred files has one
 (`GRAPHLORE_RESOLVE_THREADS` sets the number, `GRAPHLORE_RESOLVE_TIMES=1`
 prints each worker's time and every file over half a second).
+A build's reply gives its peak memory (Linux), and with `verbose=True` the
+resident and peak memory after each phase; a build the system killed for
+memory says so and points here.
+What a build holds is mostly each file's facts and the assembled graph: the
+facts are cut to their contents and keep their seldom-set fields in a box,
+nodes and edges stay typed until they are written, a node's id is kept once,
+and free heap is handed back where much was let go. On a 4-core machine with
+15 GB, elasticsearch (34,938 Java files, 5.1 million edges) builds in 196 s
+at 9.0 GB, vscode in 133 s at 5.5 GB and roslyn in 201 s at 5.3 GB, with four
+resolve workers; with one, vscode peaks at 4.2 GB where it took 10.6
+([benchmark-polyglot.md](benchmark-polyglot.md#where-a-builds-memory-goes)).
 `GRAPHLORE_TRACE_STATS=1` prints the time each step of reading a file took,
 summed over the threads; on kubernetes most of it is the walk of the
 references (`refs::read`), then the definitions and tree-sitter itself.
@@ -1018,7 +1034,7 @@ ends and links them. Each language module reads its frameworks' routes
 | | routes | requests |
 |---|---|---|
 | Python | FastAPI, Flask, Sanic, Quart, Litestar, Django, Starlette (`Route` / `Mount` tables) | `requests`, `httpx`, `aiohttp` (and clients with a `base_url`) |
-| JS / TS | Express, Fastify, Koa, Restify, Polka, NestJS | `fetch`, axios (and `axios.create({ baseURL })`), generated SDKs (`client.get({ url })`), jQuery, Angular `HttpClient`, `EventSource`, supertest |
+| JS / TS (and Vue `<script>`) | Express, Fastify, Koa, Restify, Polka, NestJS | `fetch`, axios (and `axios.create({ baseURL })`), generated SDKs (`client.get({ url })`), jQuery, Angular `HttpClient`, `EventSource`, supertest |
 | Java / Kotlin | Spring, JAX-RS, Ktor | Feign, `@FeignClient` / `@HttpExchange` / `@RegisterRestClient` interfaces, Retrofit, `RestTemplate`, `WebClient` / `RestClient`, MockMvc, RestAssured, the Ktor client |
 | C# | ASP.NET Core controllers, minimal APIs | `HttpClient` |
 | Go | gin, echo, chi, gorilla, net/http | `http.Get`, `http.NewRequest`, resty |
@@ -1055,7 +1071,11 @@ method it calls; any other inline function is the definition around it.
 A request is linked when its URL is the project's own: a path (`/api/users`),
 a relative one (`"todos"` through an `HttpClient` whose base address the code
 does not say), or `localhost`; an unknown leading part (`${API_URL}/users`) is
-taken for the base. Paths are compared segment by segment, every parameter
+taken for the base. A URL a function holds in a local `const`
+(`const path = 'http://localhost:5001/books'; axios.get(path)`) is read through
+it; a `let` or `var`, and a constant at module level, are not. In a Vue
+component the requests of its `<script>` are read, not the template's
+expressions. Paths are compared segment by segment, every parameter
 form (`{id}`, `:id`, `<int:id>`, `[id]`, `*`) one wildcard. The best candidate
 has the most segments that match as text, then parameter against parameter
 (a template hole `${id}` counts as a parameter); a tie goes to the route
@@ -1143,6 +1163,47 @@ Two calls serve graphlore outside a build (engine 0.5.80):
   scoring about 1.4×; a whole index build (0.7–0.9 s) or a query
   (0.3–2.5 ms) does not show it, since reading the definitions dominates the
   build and Python's term cache makes repeated words cheap.
+
+### graph.json and the graph algorithms
+
+The third audit set's large graphs (vscode 503k nodes and 2.4 million edges,
+roslyn's graph.json 1.4 GB) moved three more things into the engine, each
+measured before it stayed (engine 0.5.86):
+
+- **`load_json(path)`** reads graph.json for `graph._load_graph`. Read as
+  one string, a graph with any character outside ASCII is held at four bytes
+  a character before its first object exists: roslyn's peaked at 8.2 GB and
+  took the audit's container with it. The engine parses through a buffer
+  (serde_json's streaming reader building the Python objects as it goes) and
+  makes one object of a string met again, ids and relations above all:
+  roslyn's graph peaks at 1.35 GB and stays at 1.28 GB (2.9 GB before), in
+  13 s (15 s). On the 49 graphs of the audit sets it equals `json.loads`,
+  key order and floats included; it reads an integer beyond 64 bits as a
+  float, which no graph holds. ijson (4.4 GB at the peak and after) and
+  orjson (no room under a 13 GB address limit) were measured too.
+- **`pagerank`, `betweenness` and `dominators`** (`src/algo.rs`) are ports
+  of `algorithms.py` that keep Python's order of operations, so that their
+  answers are equal to the bit (`tests/test_engine.py`, on 30 seeded random
+  graphs). On vscode PageRank takes 7.9 s (29.6 s), betweenness 9.4 s
+  (57.5 s, its sources walked in parallel and added in order), dominators
+  3.5 s (7.3 s). Strongly connected components and the bridges' cut
+  structure were ported too and dropped: numbering the nodes for the engine
+  is a pass over every edge in Python, and an algorithm of one pass gains
+  nothing (5.2 s against 3.4 s, 6.3 s against 6.2 s).
+- **Spans** stay where they were. On every file of the 50 audit
+  repositories that the engine reads (113,819), `definition_spans` was
+  1.1–1.5× faster than `spans.py`'s tree-sitter walk in most languages and
+  slower in Rust and C++ (0.6×): both spend most of the time in tree-sitter's
+  parse (181 of 245 ms on roslyn's largest C# file). The two disagreed on 92
+  files besides Python's, which `spans.py` reads with `ast`: 31 of webpack's
+  parser fixtures that are not JavaScript (`function null() { }`), 35 C#
+  files of roslyn and restsharp in C# 12–14 syntax that the two grammars
+  recover from differently, 24 Rust files with items under
+  `#[cfg(feature = …)]`, which the engine reads with every feature off when
+  it is given none, and 2 C headers; they were not chased further, since the
+  engine's spans do not replace `spans.py`'s. Where a tool spends its time
+  on spans on a large repository is the span cache: 4,096 files, so a
+  repository of 17,000 parses every file again for each tool.
 
 ## Compared with graphify on 31 repositories
 
@@ -2839,7 +2900,7 @@ each is a piece of work of its own:
   and images (a native version would ask the host model by MCP sampling),
   `mode="deep"`'s inferred edges, sources added by URL (what `graphlore_add`
   did until 0.9.0), concept nodes. (Rationale comments are read without a
-  model since engine 0.5.85, by their markers: "Comments that state a
+  model since engine 0.5.87, by their markers: "Comments that state a
   reason" above. So are package manifests, Vue / Svelte / Astro components
   and SQL schema files.)
 - **Where the engine has less than graphify** (the comparison above, last

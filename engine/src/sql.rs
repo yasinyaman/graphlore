@@ -643,7 +643,7 @@ pub fn link(
     let mut nodes = Vec::new();
     for t in schema.tables.values() {
         let kind = if t.view { "view" } else { "table" };
-        let id = asm.ids.claim(format!("{kind}_{}", slug(&t.name)));
+        let id = asm.ids.claim(format!("{kind}_{}", slug(&t.name))).to_string();
         ids.insert(t.name.clone(), id.clone());
         let location = if t.end_line > t.line {
             format!("L{}-L{}", t.line, t.end_line)

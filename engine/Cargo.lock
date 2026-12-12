@@ -104,9 +104,10 @@ dependencies = [
 
 [[package]]
 name = "graphlore-engine"
-version = "0.5.85"
+version = "0.5.87"
 dependencies = [
  "bincode",
+ "foldhash",
  "ignore",
  "pyo3",
  "rayon",

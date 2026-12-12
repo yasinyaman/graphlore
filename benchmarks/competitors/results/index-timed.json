@@ -1,0 +1,961 @@
+{
+ "graphlore": {
+  "httpx": {
+   "rc": 0,
+   "wall_s": 0.47,
+   "maxrss_mb": 65.3,
+   "cpu_s": 0.95,
+   "tail": "modularity\": 0.7515, \"renamed_labels\": 0, \"kept_ids\": 0, \"ms\": 24, \"phases_ms\": {\"edges\": 2, \"graph\": 0, \"ids\": 0, \"modularity\": 1, \"names\": 0, \"nodes\": 2, \"settle\": 16}, \"settle_passes\": 5, \"settle_end\": \"fixed\"}, \"incremental\": {\"cache\": false, \"reused\": 0, \"parsed\": 86, \"removed\": 0, \"cache_written\": true, \"cache_kept\": false, \"resolve_reused\": 0, \"resolve_cache_written\": true, \"resolve_cache_kept\": false, \"previous_cached\": false}, \"state\": {\"state_nodes\": 230, \"reads\": 870, \"writes\": 106, \"resources\": {}, \"single_touch\": 4}, \"http\": {\"routes\": 0, \"by_framework\": {}, \"prefix_unresolved\": 0, \"client_calls\": 0, \"linked\": 0, \"unlinked\": 0, \"external\": 0, \"dynamic\": 0, \"test_calls\": 175, \"http_calls_edges\": 0}, \"coupling\": {\"states\": 6, \"pairs\": 86, \"hidden\": 81, \"edges\": 41, \"hidden_without_edge\": 39, \"states_cut\": 0}, \"phases_ms\": {\"assemble\": 12, \"cache\": 14, \"cache_load\": 0, \"communities\": 24, \"coupling\": 5, \"facts_hash\": 2, \"parse\": 213, \"previous\": 0, \"reread\": 0, \"resolve\": 123, \"resolve.index\": 9, \"resolve.main\": 108, \"resolve.post\": 6, \"resolve_cache_load\": 0, \"resolve_cache_store\": 1, \"walk\": 3, \"write\": 13}, \"memory_mb\": {\"assemble\": [57, 57], \"cache\": [65, 65], \"cache_load\": [20, 20], \"communities\": [65, 65], \"coupling\": [65, 65], \"facts_hash\": [58, 58], \"parse\": [48, 48], \"previous\": [65, 65], \"reread\": [48, 48], \"resolve\": [65, 65], \"resolve_cache_load\": [58, 58], \"resolve_cache_store\": [65, 65], \"write\": [65, 65]}, \"max_file_bytes\": 2097152, \"elapsed_ms\": 415}\n",
+   "store_bytes": 7072397,
+   "started": 1797015519.854655
+  },
+  "got": {
+   "rc": 0,
+   "wall_s": 1.6,
+   "maxrss_mb": 143.4,
+   "cpu_s": 4.24,
+   "tail": " 33, \"phases_ms\": {\"edges\": 3, \"graph\": 1, \"ids\": 0, \"modularity\": 3, \"names\": 1, \"nodes\": 4, \"settle\": 19}, \"settle_passes\": 4, \"settle_end\": \"fixed\"}, \"incremental\": {\"cache\": false, \"reused\": 0, \"parsed\": 120, \"removed\": 0, \"cache_written\": true, \"cache_kept\": false, \"resolve_reused\": 0, \"resolve_cache_written\": true, \"resolve_cache_kept\": false, \"previous_cached\": false}, \"state\": {\"state_nodes\": 408, \"reads\": 739, \"writes\": 179, \"resources\": {\"env\": 1, \"event\": 7}, \"single_touch\": 22}, \"http\": {\"routes\": 285, \"by_framework\": {\"express\": 285}, \"prefix_unresolved\": 1, \"client_calls\": 3, \"linked\": 0, \"unlinked\": 0, \"external\": 1, \"dynamic\": 2, \"test_calls\": 0, \"http_calls_edges\": 0}, \"coupling\": {\"states\": 6, \"pairs\": 70, \"hidden\": 24, \"edges\": 19, \"hidden_without_edge\": 5, \"states_cut\": 0}, \"phases_ms\": {\"assemble\": 17, \"cache\": 63, \"cache_load\": 0, \"communities\": 33, \"coupling\": 8, \"facts_hash\": 7, \"parse\": 971, \"previous\": 0, \"reread\": 0, \"resolve\": 419, \"resolve.index\": 34, \"resolve.main\": 357, \"resolve.post\": 28, \"resolve_cache_load\": 0, \"resolve_cache_store\": 2, \"walk\": 3, \"write\": 19}, \"memory_mb\": {\"assemble\": [124, 124], \"cache\": [139, 143], \"cache_load\": [20, 20], \"communities\": [139, 143], \"coupling\": [139, 143], \"facts_hash\": [125, 125], \"parse\": [112, 112], \"previous\": [139, 143], \"reread\": [112, 112], \"resolve\": [143, 143], \"resolve_cache_load\": [125, 125], \"resolve_cache_store\": [143, 143], \"write\": [139, 143]}, \"max_file_bytes\": 2097152, \"elapsed_ms\": 1549}\n",
+   "store_bytes": 17084036,
+   "started": 1797015520.3583453
+  },
+  "cobra": {
+   "rc": 0,
+   "wall_s": 0.39,
+   "maxrss_mb": 62.4,
+   "cpu_s": 0.81,
+   "tail": "0, \"modularity\": 0.5653, \"renamed_labels\": 0, \"kept_ids\": 0, \"ms\": 15, \"phases_ms\": {\"edges\": 1, \"graph\": 0, \"ids\": 0, \"modularity\": 0, \"names\": 0, \"nodes\": 1, \"settle\": 10}, \"settle_passes\": 5, \"settle_end\": \"fixed\"}, \"incremental\": {\"cache\": false, \"reused\": 0, \"parsed\": 53, \"removed\": 0, \"cache_written\": true, \"cache_kept\": false, \"resolve_reused\": 0, \"resolve_cache_written\": true, \"resolve_cache_kept\": false, \"previous_cached\": false}, \"state\": {\"state_nodes\": 222, \"reads\": 604, \"writes\": 121, \"resources\": {}, \"single_touch\": 2}, \"http\": {\"routes\": 0, \"by_framework\": {}, \"prefix_unresolved\": 0, \"client_calls\": 0, \"linked\": 0, \"unlinked\": 0, \"external\": 0, \"dynamic\": 0, \"test_calls\": 0, \"http_calls_edges\": 0}, \"coupling\": {\"states\": 6, \"pairs\": 143, \"hidden\": 126, \"edges\": 42, \"hidden_without_edge\": 79, \"states_cut\": 0}, \"phases_ms\": {\"assemble\": 5, \"cache\": 10, \"cache_load\": 0, \"communities\": 15, \"coupling\": 4, \"facts_hash\": 1, \"parse\": 210, \"previous\": 0, \"reread\": 0, \"resolve\": 71, \"resolve.index\": 5, \"resolve.main\": 63, \"resolve.post\": 3, \"resolve_cache_load\": 0, \"resolve_cache_store\": 0, \"walk\": 3, \"write\": 9}, \"memory_mb\": {\"assemble\": [57, 57], \"cache\": [60, 62], \"cache_load\": [20, 20], \"communities\": [60, 62], \"coupling\": [60, 62], \"facts_hash\": [57, 57], \"parse\": [52, 54], \"previous\": [60, 62], \"reread\": [52, 54], \"resolve\": [62, 62], \"resolve_cache_load\": [57, 57], \"resolve_cache_store\": [62, 62], \"write\": [60, 62]}, \"max_file_bytes\": 2097152, \"elapsed_ms\": 335}\n",
+   "store_bytes": 4336014,
+   "started": 1797015522.0309696
+  },
+  "ripgrep": {
+   "rc": 0,
+   "wall_s": 2.45,
+   "maxrss_mb": 153.8,
+   "cpu_s": 7.05,
+   "tail": ", \"kept_ids\": 0, \"ms\": 57, \"phases_ms\": {\"edges\": 5, \"graph\": 2, \"ids\": 0, \"modularity\": 4, \"names\": 1, \"nodes\": 5, \"settle\": 38}, \"settle_passes\": 5, \"settle_end\": \"fixed\"}, \"incremental\": {\"cache\": false, \"reused\": 0, \"parsed\": 126, \"removed\": 0, \"cache_written\": true, \"cache_kept\": false, \"resolve_reused\": 0, \"resolve_cache_written\": true, \"resolve_cache_kept\": false, \"previous_cached\": false}, \"state\": {\"state_nodes\": 825, \"reads\": 2043, \"writes\": 404, \"resources\": {\"env\": 2}, \"single_touch\": 9}, \"http\": {\"routes\": 0, \"by_framework\": {}, \"prefix_unresolved\": 0, \"client_calls\": 0, \"linked\": 0, \"unlinked\": 0, \"external\": 0, \"dynamic\": 0, \"test_calls\": 0, \"http_calls_edges\": 0}, \"coupling\": {\"states\": 96, \"pairs\": 239, \"hidden\": 234, \"edges\": 209, \"hidden_without_edge\": 9, \"states_cut\": 0}, \"phases_ms\": {\"assemble\": 28, \"cache\": 35, \"cache_load\": 0, \"communities\": 58, \"coupling\": 14, \"facts_hash\": 4, \"parse\": 1120, \"previous\": 0, \"reread\": 717, \"resolve\": 363, \"resolve.index\": 25, \"resolve.main\": 319, \"resolve.post\": 18, \"resolve_cache_load\": 2, \"resolve_cache_store\": 3, \"walk\": 5, \"write\": 33}, \"memory_mb\": {\"assemble\": [134, 134], \"cache\": [153, 153], \"cache_load\": [20, 20], \"communities\": [153, 153], \"coupling\": [153, 153], \"facts_hash\": [135, 135], \"parse\": [80, 80], \"previous\": [153, 153], \"reread\": [113, 114], \"resolve\": [153, 153], \"resolve_cache_load\": [135, 135], \"resolve_cache_store\": [153, 153], \"write\": [153, 153]}, \"max_file_bytes\": 2097152, \"elapsed_ms\": 2388}\n",
+   "store_bytes": 17225434,
+   "started": 1797015522.4784548
+  },
+  "gson": {
+   "rc": 0,
+   "wall_s": 1.6,
+   "maxrss_mb": 151.8,
+   "cpu_s": 2.92,
+   "tail": "abels\": 0, \"kept_ids\": 0, \"ms\": 117, \"phases_ms\": {\"edges\": 16, \"graph\": 4, \"ids\": 0, \"modularity\": 6, \"names\": 3, \"nodes\": 14, \"settle\": 71}, \"settle_passes\": 5, \"settle_end\": \"fixed\"}, \"incremental\": {\"cache\": false, \"reused\": 0, \"parsed\": 281, \"removed\": 0, \"cache_written\": true, \"cache_kept\": false, \"resolve_reused\": 0, \"resolve_cache_written\": true, \"resolve_cache_kept\": false, \"previous_cached\": false}, \"state\": {\"state_nodes\": 1107, \"reads\": 1505, \"writes\": 307, \"resources\": {}, \"single_touch\": 0}, \"http\": {\"routes\": 0, \"by_framework\": {}, \"prefix_unresolved\": 0, \"client_calls\": 0, \"linked\": 0, \"unlinked\": 0, \"external\": 0, \"dynamic\": 0, \"test_calls\": 0, \"http_calls_edges\": 0}, \"coupling\": {\"states\": 22, \"pairs\": 98, \"hidden\": 97, \"edges\": 54, \"hidden_without_edge\": 25, \"states_cut\": 0}, \"phases_ms\": {\"assemble\": 36, \"cache\": 52, \"cache_load\": 0, \"communities\": 121, \"coupling\": 27, \"facts_hash\": 5, \"parse\": 567, \"previous\": 0, \"reread\": 0, \"resolve\": 615, \"resolve.index\": 69, \"resolve.main\": 501, \"resolve.post\": 42, \"resolve_cache_load\": 3, \"resolve_cache_store\": 10, \"walk\": 8, \"write\": 69}, \"memory_mb\": {\"assemble\": [114, 114], \"cache\": [149, 151], \"cache_load\": [20, 20], \"communities\": [150, 151], \"coupling\": [149, 151], \"facts_hash\": [114, 114], \"parse\": [83, 83], \"previous\": [149, 151], \"reread\": [83, 83], \"resolve\": [149, 151], \"resolve_cache_load\": [114, 114], \"resolve_cache_store\": [149, 151], \"write\": [150, 151]}, \"max_file_bytes\": 2097152, \"elapsed_ms\": 1521}\n",
+   "store_bytes": 35742618,
+   "started": 1797015525.007005
+  },
+  "fastapi-template": {
+   "rc": 0,
+   "wall_s": 0.33,
+   "maxrss_mb": 59.5,
+   "cpu_s": 0.69,
+   "tail": "labels\": 0, \"kept_ids\": 0, \"ms\": 13, \"phases_ms\": {\"edges\": 1, \"graph\": 0, \"ids\": 0, \"modularity\": 0, \"names\": 0, \"nodes\": 1, \"settle\": 8}, \"settle_passes\": 4, \"settle_end\": \"fixed\"}, \"incremental\": {\"cache\": false, \"reused\": 0, \"parsed\": 160, \"removed\": 0, \"cache_written\": true, \"cache_kept\": false, \"resolve_reused\": 0, \"resolve_cache_written\": true, \"resolve_cache_kept\": false, \"previous_cached\": false}, \"state\": {\"state_nodes\": 217, \"reads\": 441, \"writes\": 10, \"resources\": {\"key\": 1, \"table\": 2}, \"single_touch\": 4}, \"http\": {\"routes\": 23, \"by_framework\": {\"fastapi\": 23}, \"prefix_unresolved\": 0, \"client_calls\": 23, \"linked\": 23, \"unlinked\": 0, \"external\": 0, \"dynamic\": 0, \"test_calls\": 0, \"http_calls_edges\": 23}, \"coupling\": {\"states\": 2, \"pairs\": 10, \"hidden\": 10, \"edges\": 10, \"hidden_without_edge\": 0, \"states_cut\": 0}, \"phases_ms\": {\"assemble\": 6, \"cache\": 7, \"cache_load\": 0, \"communities\": 14, \"coupling\": 3, \"facts_hash\": 2, \"parse\": 178, \"previous\": 0, \"reread\": 0, \"resolve\": 45, \"resolve.index\": 12, \"resolve.main\": 29, \"resolve.post\": 4, \"resolve_cache_load\": 1, \"resolve_cache_store\": 0, \"walk\": 4, \"write\": 14}, \"memory_mb\": {\"assemble\": [54, 54], \"cache\": [59, 59], \"cache_load\": [20, 20], \"communities\": [59, 59], \"coupling\": [59, 59], \"facts_hash\": [54, 54], \"parse\": [48, 48], \"previous\": [59, 59], \"reread\": [48, 48], \"resolve\": [59, 59], \"resolve_cache_load\": [54, 54], \"resolve_cache_store\": [59, 59], \"write\": [59, 59]}, \"max_file_bytes\": 2097152, \"elapsed_ms\": 281}\n",
+   "store_bytes": 4341513,
+   "started": 1797015526.6629055
+  },
+  "marshmallow": {
+   "rc": 0,
+   "wall_s": 0.54,
+   "maxrss_mb": 83.2,
+   "cpu_s": 0.96,
+   "tail": " \"renamed_labels\": 0, \"kept_ids\": 0, \"ms\": 53, \"phases_ms\": {\"edges\": 5, \"graph\": 0, \"ids\": 0, \"modularity\": 9, \"names\": 1, \"nodes\": 3, \"settle\": 31}, \"settle_passes\": 5, \"settle_end\": \"fixed\"}, \"incremental\": {\"cache\": false, \"reused\": 0, \"parsed\": 80, \"removed\": 0, \"cache_written\": true, \"cache_kept\": false, \"resolve_reused\": 0, \"resolve_cache_written\": true, \"resolve_cache_kept\": false, \"previous_cached\": false}, \"state\": {\"state_nodes\": 1127, \"reads\": 560, \"writes\": 55, \"resources\": {\"table\": 2}, \"single_touch\": 0}, \"http\": {\"routes\": 5, \"by_framework\": {\"flask\": 5}, \"prefix_unresolved\": 0, \"client_calls\": 0, \"linked\": 0, \"unlinked\": 0, \"external\": 0, \"dynamic\": 0, \"test_calls\": 0, \"http_calls_edges\": 0}, \"coupling\": {\"states\": 13, \"pairs\": 50, \"hidden\": 46, \"edges\": 37, \"hidden_without_edge\": 6, \"states_cut\": 0}, \"phases_ms\": {\"assemble\": 19, \"cache\": 15, \"cache_load\": 0, \"communities\": 54, \"coupling\": 9, \"facts_hash\": 3, \"parse\": 187, \"previous\": 0, \"reread\": 0, \"resolve\": 138, \"resolve.index\": 15, \"resolve.main\": 113, \"resolve.post\": 10, \"resolve_cache_load\": 0, \"resolve_cache_store\": 1, \"walk\": 3, \"write\": 33}, \"memory_mb\": {\"assemble\": [74, 74], \"cache\": [77, 83], \"cache_load\": [20, 20], \"communities\": [77, 83], \"coupling\": [77, 83], \"facts_hash\": [74, 74], \"parse\": [58, 59], \"previous\": [77, 83], \"reread\": [58, 59], \"resolve\": [83, 83], \"resolve_cache_load\": [74, 74], \"resolve_cache_store\": [83, 83], \"write\": [77, 83]}, \"max_file_bytes\": 2097152, \"elapsed_ms\": 469}\n",
+   "store_bytes": 9058228,
+   "started": 1797016675.0362327
+  },
+  "ky": {
+   "rc": 0,
+   "wall_s": 1.14,
+   "maxrss_mb": 102.1,
+   "cpu_s": 2.27,
+   "tail": "s\": 0, \"kept_ids\": 0, \"ms\": 23, \"phases_ms\": {\"edges\": 1, \"graph\": 0, \"ids\": 1, \"modularity\": 1, \"names\": 0, \"nodes\": 2, \"settle\": 15}, \"settle_passes\": 4, \"settle_end\": \"fixed\"}, \"incremental\": {\"cache\": false, \"reused\": 0, \"parsed\": 101, \"removed\": 0, \"cache_written\": true, \"cache_kept\": false, \"resolve_reused\": 0, \"resolve_cache_written\": true, \"resolve_cache_kept\": false, \"previous_cached\": false}, \"state\": {\"state_nodes\": 196, \"reads\": 348, \"writes\": 20, \"resources\": {\"env\": 1}, \"single_touch\": 3}, \"http\": {\"routes\": 86, \"by_framework\": {\"express\": 86}, \"prefix_unresolved\": 0, \"client_calls\": 25, \"linked\": 0, \"unlinked\": 0, \"external\": 18, \"dynamic\": 7, \"test_calls\": 0, \"http_calls_edges\": 0}, \"coupling\": {\"states\": 0, \"pairs\": 0, \"hidden\": 0, \"edges\": 0, \"hidden_without_edge\": 0, \"states_cut\": 0}, \"phases_ms\": {\"assemble\": 23, \"cache\": 32, \"cache_load\": 0, \"communities\": 23, \"coupling\": 4, \"facts_hash\": 5, \"parse\": 721, \"previous\": 0, \"reread\": 0, \"resolve\": 229, \"resolve.index\": 33, \"resolve.main\": 171, \"resolve.post\": 24, \"resolve_cache_load\": 1, \"resolve_cache_store\": 1, \"walk\": 3, \"write\": 16}, \"memory_mb\": {\"assemble\": [93, 93], \"cache\": [100, 102], \"cache_load\": [20, 20], \"communities\": [100, 102], \"coupling\": [100, 102], \"facts_hash\": [93, 93], \"parse\": [84, 86], \"previous\": [100, 102], \"reread\": [84, 86], \"resolve\": [102, 102], \"resolve_cache_load\": [93, 93], \"resolve_cache_store\": [102, 102], \"write\": [100, 102]}, \"max_file_bytes\": 2097152, \"elapsed_ms\": 1065}\n",
+   "store_bytes": 8344326,
+   "started": 1797016675.6229236
+  },
+  "viper": {
+   "rc": 0,
+   "wall_s": 0.49,
+   "maxrss_mb": 55.4,
+   "cpu_s": 0.79,
+   "tail": " 0, \"modularity\": 0.6214, \"renamed_labels\": 0, \"kept_ids\": 0, \"ms\": 7, \"phases_ms\": {\"edges\": 0, \"graph\": 0, \"ids\": 0, \"modularity\": 0, \"names\": 0, \"nodes\": 1, \"settle\": 4}, \"settle_passes\": 4, \"settle_end\": \"fixed\"}, \"incremental\": {\"cache\": false, \"reused\": 0, \"parsed\": 36, \"removed\": 0, \"cache_written\": true, \"cache_kept\": false, \"resolve_reused\": 0, \"resolve_cache_written\": true, \"resolve_cache_kept\": false, \"previous_cached\": false}, \"state\": {\"state_nodes\": 134, \"reads\": 320, \"writes\": 72, \"resources\": {}, \"single_touch\": 4}, \"http\": {\"routes\": 0, \"by_framework\": {}, \"prefix_unresolved\": 0, \"client_calls\": 0, \"linked\": 0, \"unlinked\": 0, \"external\": 0, \"dynamic\": 0, \"test_calls\": 0, \"http_calls_edges\": 0}, \"coupling\": {\"states\": 14, \"pairs\": 272, \"hidden\": 270, \"edges\": 88, \"hidden_without_edge\": 178, \"states_cut\": 0}, \"phases_ms\": {\"assemble\": 5, \"cache\": 6, \"cache_load\": 0, \"communities\": 7, \"coupling\": 2, \"facts_hash\": 1, \"parse\": 179, \"previous\": 0, \"reread\": 169, \"resolve\": 57, \"resolve.index\": 4, \"resolve.main\": 51, \"resolve.post\": 2, \"resolve_cache_load\": 1, \"resolve_cache_store\": 0, \"walk\": 3, \"write\": 4}, \"memory_mb\": {\"assemble\": [52, 52], \"cache\": [51, 55], \"cache_load\": [20, 20], \"communities\": [52, 55], \"coupling\": [51, 55], \"facts_hash\": [53, 53], \"parse\": [42, 42], \"previous\": [51, 55], \"reread\": [49, 51], \"resolve\": [55, 55], \"resolve_cache_load\": [53, 53], \"resolve_cache_store\": [55, 55], \"write\": [52, 55]}, \"max_file_bytes\": 2097152, \"elapsed_ms\": 439}\n",
+   "store_bytes": 2353372,
+   "started": 1797016676.8122067
+  },
+  "fd": {
+   "rc": 0,
+   "wall_s": 0.38,
+   "maxrss_mb": 48.7,
+   "cpu_s": 0.65,
+   "tail": "ngletons\": 0, \"modularity\": 0.7487, \"renamed_labels\": 0, \"kept_ids\": 0, \"ms\": 9, \"phases_ms\": {\"edges\": 0, \"graph\": 0, \"ids\": 0, \"modularity\": 1, \"names\": 0, \"nodes\": 0, \"settle\": 5}, \"settle_passes\": 4, \"settle_end\": \"fixed\"}, \"incremental\": {\"cache\": false, \"reused\": 0, \"parsed\": 31, \"removed\": 0, \"cache_written\": true, \"cache_kept\": false, \"resolve_reused\": 0, \"resolve_cache_written\": true, \"resolve_cache_kept\": false, \"previous_cached\": false}, \"state\": {\"state_nodes\": 169, \"reads\": 415, \"writes\": 19, \"resources\": {}, \"single_touch\": 4}, \"http\": {\"routes\": 0, \"by_framework\": {}, \"prefix_unresolved\": 0, \"client_calls\": 0, \"linked\": 0, \"unlinked\": 0, \"external\": 0, \"dynamic\": 0, \"test_calls\": 0, \"http_calls_edges\": 0}, \"coupling\": {\"states\": 0, \"pairs\": 0, \"hidden\": 0, \"edges\": 0, \"hidden_without_edge\": 0, \"states_cut\": 0}, \"phases_ms\": {\"assemble\": 5, \"cache\": 4, \"cache_load\": 0, \"communities\": 9, \"coupling\": 2, \"facts_hash\": 1, \"parse\": 255, \"previous\": 0, \"reread\": 0, \"resolve\": 34, \"resolve.index\": 6, \"resolve.main\": 27, \"resolve.post\": 1, \"resolve_cache_load\": 0, \"resolve_cache_store\": 0, \"walk\": 5, \"write\": 8}, \"memory_mb\": {\"assemble\": [45, 45], \"cache\": [48, 48], \"cache_load\": [20, 20], \"communities\": [48, 48], \"coupling\": [48, 48], \"facts_hash\": [46, 46], \"parse\": [41, 41], \"previous\": [48, 48], \"reread\": [41, 41], \"resolve\": [49, 49], \"resolve_cache_load\": [46, 46], \"resolve_cache_store\": [49, 49], \"write\": [48, 48]}, \"max_file_bytes\": 2097152, \"elapsed_ms\": 328}\n",
+   "store_bytes": 2383800,
+   "started": 1797016677.3493333
+  },
+  "tomlkit": {
+   "rc": 0,
+   "wall_s": 0.55,
+   "maxrss_mb": 64.0,
+   "cpu_s": 0.94,
+   "tail": "\"modularity\": 0.6432, \"renamed_labels\": 0, \"kept_ids\": 0, \"ms\": 12, \"phases_ms\": {\"edges\": 1, \"graph\": 0, \"ids\": 0, \"modularity\": 0, \"names\": 0, \"nodes\": 1, \"settle\": 7}, \"settle_passes\": 4, \"settle_end\": \"fixed\"}, \"incremental\": {\"cache\": false, \"reused\": 0, \"parsed\": 35, \"removed\": 0, \"cache_written\": true, \"cache_kept\": false, \"resolve_reused\": 0, \"resolve_cache_written\": true, \"resolve_cache_kept\": false, \"previous_cached\": false}, \"state\": {\"state_nodes\": 161, \"reads\": 444, \"writes\": 101, \"resources\": {}, \"single_touch\": 1}, \"http\": {\"routes\": 0, \"by_framework\": {}, \"prefix_unresolved\": 0, \"client_calls\": 0, \"linked\": 0, \"unlinked\": 0, \"external\": 0, \"dynamic\": 0, \"test_calls\": 0, \"http_calls_edges\": 0}, \"coupling\": {\"states\": 12, \"pairs\": 545, \"hidden\": 456, \"edges\": 64, \"hidden_without_edge\": 364, \"states_cut\": 1}, \"phases_ms\": {\"assemble\": 9, \"cache\": 11, \"cache_load\": 0, \"communities\": 12, \"coupling\": 4, \"facts_hash\": 2, \"parse\": 280, \"previous\": 0, \"reread\": 0, \"resolve\": 148, \"resolve.index\": 9, \"resolve.main\": 134, \"resolve.post\": 5, \"resolve_cache_load\": 1, \"resolve_cache_store\": 0, \"walk\": 6, \"write\": 9}, \"memory_mb\": {\"assemble\": [58, 58], \"cache\": [61, 64], \"cache_load\": [20, 20], \"communities\": [61, 64], \"coupling\": [61, 64], \"facts_hash\": [58, 58], \"parse\": [52, 52], \"previous\": [61, 64], \"reread\": [52, 52], \"resolve\": [64, 64], \"resolve_cache_load\": [58, 58], \"resolve_cache_store\": [64, 64], \"write\": [61, 64]}, \"max_file_bytes\": 2097152, \"elapsed_ms\": 487}\n",
+   "store_bytes": 4812270,
+   "started": 1797016677.7931867
+  },
+  "urfave-cli": {
+   "rc": 0,
+   "wall_s": 0.93,
+   "maxrss_mb": 96.6,
+   "cpu_s": 1.85,
+   "tail": ": 0.6241, \"renamed_labels\": 0, \"kept_ids\": 0, \"ms\": 32, \"phases_ms\": {\"edges\": 4, \"graph\": 1, \"ids\": 0, \"modularity\": 1, \"names\": 0, \"nodes\": 3, \"settle\": 20}, \"settle_passes\": 5, \"settle_end\": \"fixed\"}, \"incremental\": {\"cache\": false, \"reused\": 0, \"parsed\": 143, \"removed\": 0, \"cache_written\": true, \"cache_kept\": false, \"resolve_reused\": 0, \"resolve_cache_written\": true, \"resolve_cache_kept\": false, \"previous_cached\": false}, \"state\": {\"state_nodes\": 635, \"reads\": 967, \"writes\": 349, \"resources\": {\"env\": 1}, \"single_touch\": 8}, \"http\": {\"routes\": 0, \"by_framework\": {}, \"prefix_unresolved\": 0, \"client_calls\": 0, \"linked\": 0, \"unlinked\": 0, \"external\": 0, \"dynamic\": 0, \"test_calls\": 0, \"http_calls_edges\": 0}, \"coupling\": {\"states\": 27, \"pairs\": 242, \"hidden\": 180, \"edges\": 83, \"hidden_without_edge\": 90, \"states_cut\": 0}, \"phases_ms\": {\"assemble\": 15, \"cache\": 21, \"cache_load\": 0, \"communities\": 32, \"coupling\": 7, \"facts_hash\": 3, \"parse\": 577, \"previous\": 0, \"reread\": 0, \"resolve\": 185, \"resolve.index\": 17, \"resolve.main\": 160, \"resolve.post\": 7, \"resolve_cache_load\": 1, \"resolve_cache_store\": 1, \"walk\": 4, \"write\": 20}, \"memory_mb\": {\"assemble\": [84, 84], \"cache\": [88, 96], \"cache_load\": [20, 20], \"communities\": [88, 96], \"coupling\": [88, 96], \"facts_hash\": [85, 85], \"parse\": [72, 72], \"previous\": [88, 96], \"reread\": [72, 72], \"resolve\": [96, 96], \"resolve_cache_load\": [85, 85], \"resolve_cache_store\": [96, 96], \"write\": [88, 96]}, \"max_file_bytes\": 2097152, \"elapsed_ms\": 873}\n",
+   "store_bytes": 10074378,
+   "started": 1797016678.4112031
+  },
+  "zustand": {
+   "rc": 0,
+   "wall_s": 0.37,
+   "maxrss_mb": 56.3,
+   "cpu_s": 0.68,
+   "tail": "singletons\": 0, \"modularity\": 0.8334, \"renamed_labels\": 0, \"kept_ids\": 0, \"ms\": 4, \"phases_ms\": {\"edges\": 0, \"graph\": 0, \"ids\": 0, \"modularity\": 0, \"names\": 0, \"nodes\": 1, \"settle\": 2}, \"settle_passes\": 2, \"settle_end\": \"fixed\"}, \"incremental\": {\"cache\": false, \"reused\": 0, \"parsed\": 56, \"removed\": 0, \"cache_written\": true, \"cache_kept\": false, \"resolve_reused\": 0, \"resolve_cache_written\": true, \"resolve_cache_kept\": false, \"previous_cached\": false}, \"state\": {\"state_nodes\": 30, \"reads\": 35, \"writes\": 4, \"resources\": {}, \"single_touch\": 1}, \"http\": {\"routes\": 0, \"by_framework\": {}, \"prefix_unresolved\": 0, \"client_calls\": 0, \"linked\": 0, \"unlinked\": 0, \"external\": 0, \"dynamic\": 0, \"test_calls\": 0, \"http_calls_edges\": 0}, \"coupling\": {\"states\": 0, \"pairs\": 0, \"hidden\": 0, \"edges\": 0, \"hidden_without_edge\": 0, \"states_cut\": 0}, \"phases_ms\": {\"assemble\": 10, \"cache\": 8, \"cache_load\": 0, \"communities\": 4, \"coupling\": 1, \"facts_hash\": 1, \"parse\": 247, \"previous\": 0, \"reread\": 0, \"resolve\": 43, \"resolve.index\": 6, \"resolve.main\": 35, \"resolve.post\": 2, \"resolve_cache_load\": 1, \"resolve_cache_store\": 0, \"walk\": 4, \"write\": 4}, \"memory_mb\": {\"assemble\": [52, 52], \"cache\": [56, 56], \"cache_load\": [20, 20], \"communities\": [56, 56], \"coupling\": [56, 56], \"facts_hash\": [53, 53], \"parse\": [48, 49], \"previous\": [56, 56], \"reread\": [48, 49], \"resolve\": [56, 56], \"resolve_cache_load\": [53, 53], \"resolve_cache_store\": [56, 56], \"write\": [56, 56]}, \"max_file_bytes\": 2097152, \"elapsed_ms\": 329}\n",
+   "store_bytes": 3022568,
+   "started": 1797016679.3853877
+  },
+  "nextjs-fastapi-template": {
+   "rc": 0,
+   "wall_s": 0.24,
+   "maxrss_mb": 42.1,
+   "cpu_s": 0.45,
+   "tail": "\"renamed_labels\": 0, \"kept_ids\": 0, \"ms\": 11, \"phases_ms\": {\"edges\": 0, \"graph\": 0, \"ids\": 0, \"modularity\": 0, \"names\": 0, \"nodes\": 1, \"settle\": 6}, \"settle_passes\": 4, \"settle_end\": \"fixed\"}, \"incremental\": {\"cache\": false, \"reused\": 0, \"parsed\": 105, \"removed\": 0, \"cache_written\": true, \"cache_kept\": false, \"resolve_reused\": 0, \"resolve_cache_written\": true, \"resolve_cache_kept\": false, \"previous_cached\": false}, \"state\": {\"state_nodes\": 157, \"reads\": 162, \"writes\": 17, \"resources\": {\"env\": 1, \"key\": 1}, \"single_touch\": 2}, \"http\": {\"routes\": 3, \"by_framework\": {\"fastapi\": 3}, \"prefix_unresolved\": 0, \"client_calls\": 15, \"linked\": 3, \"unlinked\": 12, \"external\": 0, \"dynamic\": 0, \"test_calls\": 0, \"http_calls_edges\": 3}, \"coupling\": {\"states\": 1, \"pairs\": 3, \"hidden\": 3, \"edges\": 3, \"hidden_without_edge\": 0, \"states_cut\": 0}, \"phases_ms\": {\"assemble\": 3, \"cache\": 11, \"cache_load\": 0, \"communities\": 11, \"coupling\": 3, \"facts_hash\": 1, \"parse\": 112, \"previous\": 0, \"reread\": 0, \"resolve\": 30, \"resolve.index\": 4, \"resolve.main\": 20, \"resolve.post\": 6, \"resolve_cache_load\": 2, \"resolve_cache_store\": 1, \"walk\": 8, \"write\": 7}, \"memory_mb\": {\"assemble\": [39, 39], \"cache\": [42, 42], \"cache_load\": [20, 20], \"communities\": [42, 42], \"coupling\": [42, 42], \"facts_hash\": [39, 39], \"parse\": [36, 36], \"previous\": [42, 42], \"reread\": [36, 36], \"resolve\": [41, 41], \"resolve_cache_load\": [39, 39], \"resolve_cache_store\": [41, 41], \"write\": [42, 42]}, \"max_file_bytes\": 2097152, \"elapsed_ms\": 197}\n",
+   "store_bytes": 2100553,
+   "started": 1797016679.8068874
+  },
+  "flask-vue-crud": {
+   "rc": 0,
+   "wall_s": 0.07,
+   "maxrss_mb": 28.7,
+   "cpu_s": 0.07,
+   "tail": "ingletons\": 0, \"modularity\": 0.6283, \"renamed_labels\": 0, \"kept_ids\": 0, \"ms\": 0, \"phases_ms\": {\"edges\": 0, \"graph\": 0, \"ids\": 0, \"modularity\": 0, \"names\": 0, \"nodes\": 0, \"settle\": 0}, \"settle_passes\": 2, \"settle_end\": \"fixed\"}, \"incremental\": {\"cache\": false, \"reused\": 0, \"parsed\": 6, \"removed\": 0, \"cache_written\": true, \"cache_kept\": false, \"resolve_reused\": 0, \"resolve_cache_written\": true, \"resolve_cache_kept\": false, \"previous_cached\": false}, \"state\": {\"state_nodes\": 4, \"reads\": 7, \"writes\": 3, \"resources\": {}, \"single_touch\": 0}, \"http\": {\"routes\": 5, \"by_framework\": {\"flask\": 5}, \"prefix_unresolved\": 0, \"client_calls\": 0, \"linked\": 0, \"unlinked\": 0, \"external\": 0, \"dynamic\": 0, \"test_calls\": 0, \"http_calls_edges\": 0}, \"coupling\": {\"states\": 0, \"pairs\": 0, \"hidden\": 0, \"edges\": 0, \"hidden_without_edge\": 0, \"states_cut\": 0}, \"phases_ms\": {\"assemble\": 0, \"cache\": 0, \"cache_load\": 0, \"communities\": 0, \"coupling\": 0, \"facts_hash\": 0, \"parse\": 7, \"previous\": 0, \"reread\": 0, \"resolve\": 0, \"resolve.index\": 0, \"resolve.main\": 0, \"resolve.post\": 0, \"resolve_cache_load\": 0, \"resolve_cache_store\": 0, \"walk\": 2, \"write\": 1}, \"memory_mb\": {\"assemble\": [27, 27], \"cache\": [28, 28], \"cache_load\": [20, 20], \"communities\": [28, 28], \"coupling\": [28, 28], \"facts_hash\": [27, 27], \"parse\": [27, 27], \"previous\": [28, 28], \"reread\": [27, 27], \"resolve\": [28, 28], \"resolve_cache_load\": [27, 27], \"resolve_cache_store\": [28, 28], \"write\": [28, 28]}, \"max_file_bytes\": 2097152, \"elapsed_ms\": 14}\n",
+   "store_bytes": 48004,
+   "started": 1797016680.0941288
+  }
+ },
+ "graphify": {
+  "httpx": {
+   "rc": 0,
+   "wall_s": 4.0,
+   "maxrss_mb": 113.5,
+   "cpu_s": 5.19,
+   "tail": "Updating code graph in . (no LLM needed)...\n[graphify watch] 4 file(s) not classified (no supported extension or shebang), skipped: .gitignore, .netrc-nopassword, CNAME, py.typed\n  AST cache: 0/108 files served from cache (0%); 108 to extract\n  AST extraction: 100/108 uncached files (92%) [2 workers]\n  AST extraction: 108/108 uncached files (100%) [2 workers]\n  warning: 8 code file(s) yielded no symbols (0.01 MB) \u2014 a data file, or source this extractor models no symbols for: httpx/__version__.py, httpx/_transports/__init__.py, pyproject.toml, tests/common.py, .github/ISSUE_TEMPLATE/1-issue.md (+3 more)\n[graphify watch] Rebuilt: 2339 nodes, 4549 edges, 172 communities\n[graphify watch] graph.json, graph.html and GRAPH_REPORT.md updated in graphify-out\nCode graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.\nTip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.\n",
+   "store_bytes": 6874285,
+   "started": 1797015527.034747
+  },
+  "got": {
+   "rc": 0,
+   "wall_s": 3.96,
+   "maxrss_mb": 94.4,
+   "cpu_s": 10.28,
+   "tail": "Updating code graph in . (no LLM needed)...\n[graphify watch] 8 file(s) not classified (no supported extension or shebang), skipped: .editorconfig, .gitattributes, .gitignore, license, logo.ai, logo.sketch (+2 more)\n  AST cache: 0/128 files served from cache (0%); 128 to extract\n  AST extraction: 100/128 uncached files (78%) [4 workers]\n  AST extraction: 128/128 uncached files (100%) [4 workers]\n  warning: 10 code file(s) yielded no symbols (0.02 MB) \u2014 a data file, or source this extractor models no symbols for: documentation/examples/runkit-example.js, test/get-unix-socket-path.ts, test/helpers.ts, test/infinite-loop-issue.ts, test/timings.ts (+5 more)\n[graphify watch] Rebuilt: 1790 nodes, 3916 edges, 125 communities\n[graphify watch] graph.json, graph.html and GRAPH_REPORT.md updated in graphify-out\nCode graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.\nTip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.\n",
+   "store_bytes": 3981670,
+   "started": 1797015531.0915544
+  },
+  "cobra": {
+   "rc": 0,
+   "wall_s": 1.58,
+   "maxrss_mb": 78.9,
+   "cpu_s": 2.21,
+   "tail": "Updating code graph in . (no LLM needed)...\n[graphify watch] 4 file(s) not classified (no supported extension or shebang), skipped: .gitignore, .mailmap, MAINTAINERS, Makefile\n  AST cache: 0/59 files served from cache (0%); 59 to extract\n  warning: 1 code file(s) yielded no symbols (0.00 MB) \u2014 a data file, or source this extractor models no symbols for: go.mod\n[graphify watch] Rebuilt: 946 nodes, 3306 edges, 51 communities\n[graphify watch] graph.json, graph.html and GRAPH_REPORT.md updated in graphify-out\nCode graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.\nTip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.\n",
+   "store_bytes": 4309151,
+   "started": 1797015535.100318
+  },
+  "ripgrep": {
+   "rc": 0,
+   "wall_s": 2.98,
+   "maxrss_mb": 132.0,
+   "cpu_s": 4.79,
+   "tail": "Updating code graph in . (no LLM needed)...\n[graphify watch] 72 file(s) not classified (no supported extension or shebang), skipped: .gitignore, .ignore, COPYING, LICENSE-MIT, Manifest.xml, README (+66 more)\n[graphify watch] warning: 72 of 224 files seen (32%) have no supported extractor and are missing from this graph entirely. It may look complete while representing only part of the codebase.\n  AST cache: 0/151 files served from cache (0%); 151 to extract\n  AST extraction: 100/151 uncached files (66%) [4 workers]\n  AST extraction: 151/151 uncached files (100%) [4 workers]\n  warning: 28 code file(s) yielded no symbols (0.20 MB) \u2014 a data file, or source this extractor models no symbols for: .nvim.lua, Cargo.toml, crates/cli/Cargo.toml, crates/globset/Cargo.toml, crates/grep/Cargo.toml (+23 more)\n[graphify watch] Rebuilt: 4474 nodes, 9775 edges, 228 communities\n[graphify watch] graph.json, graph.html and GRAPH_REPORT.md updated in graphify-out\nCode graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.\nTip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.\n",
+   "store_bytes": 13870262,
+   "started": 1797015536.7267632
+  },
+  "gson": {
+   "rc": 0,
+   "wall_s": 4.93,
+   "maxrss_mb": 158.5,
+   "cpu_s": 7.65,
+   "tail": "Updating code graph in . (no LLM needed)...\n[graphify watch] 16 file(s) not classified (no supported extension or shebang), skipped: .git-blame-ignore-revs, .gitignore, LICENSE, ParseBenchmarkData.zip, annotations.proto, bag.proto (+10 more)\n  AST cache: 0/301 files served from cache (0%); 301 to extract\n  AST extraction: 100/301 uncached files (33%) [4 workers]\n  AST extraction: 200/301 uncached files (66%) [4 workers]\n  AST extraction: 300/301 uncached files (99%) [4 workers]\n  AST extraction: 301/301 uncached files (100%) [4 workers]\n  warning: 16 code file(s) yielded no symbols (0.08 MB) \u2014 a data file, or source this extractor models no symbols for: extras/pom.xml, gson/pom.xml, gson/src/main/java/com/google/gson/annotations/package-info.java, gson/src/main/java/com/google/gson/internal/package-info.java, gson/src/main/java/com/google/gson/package-info.java (+11 more)\nGraph has 5669 nodes (above 5000 limit). Building aggregated community view...\ngraph.html written (aggregated: 207 community nodes, 1378 cross-community edges)\nTip: run with --obsidian for full node-level detail.\n[graphify watch] Rebuilt: 5669 nodes, 20250 edges, 207 communities\n[graphify watch] graph.json, graph.html and GRAPH_REPORT.md updated in graphify-out\nCode graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.\nTip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.\n",
+   "store_bytes": 28922662,
+   "started": 1797015539.7752972
+  },
+  "fastapi-template": {
+   "rc": 0,
+   "wall_s": 2.37,
+   "maxrss_mb": 97.1,
+   "cpu_s": 3.42,
+   "tail": "Updating code graph in . (no LLM needed)...\n[graphify watch] 18 file(s) not classified (no supported extension or shebang), skipped: .dockerignore, .fastapicloudignore, .gitattributes, .gitignore, .keep, .python-version (+12 more)\n  AST cache: 0/210 files served from cache (0%); 210 to extract\n  AST extraction: 100/210 uncached files (47%) [2 workers]\n  AST extraction: 200/210 uncached files (95%) [2 workers]\n  AST extraction: 210/210 uncached files (100%) [2 workers]\n  warning: 1 source file(s) produced zero nodes and are absent from the graph: pyproject.toml. A re-run will retry them (empties are no longer cached); if it persists, please report the file(s) (#1666).\n  warning: 11 code file(s) yielded no symbols (0.02 MB) \u2014 a data file, or source this extractor models no symbols for: backend/app/api/main.py, backend/pyproject.toml, frontend/playwright.config.ts, frontend/src/client/client/index.ts, frontend/src/client/index.ts (+6 more)\n[graphify watch] Rebuilt: 2099 nodes, 4430 edges, 130 communities\n[graphify watch] graph.json, graph.html and GRAPH_REPORT.md updated in graphify-out\nCode graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.\nTip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.\n",
+   "store_bytes": 5235049,
+   "started": 1797015544.7556121
+  },
+  "marshmallow": {
+   "rc": 0,
+   "wall_s": 2.49,
+   "maxrss_mb": 86.3,
+   "cpu_s": 3.5,
+   "tail": "Updating code graph in . (no LLM needed)...\n[graphify watch] 8 file(s) not classified (no supported extension or shebang), skipped: .gitignore, LICENSE, NOTICE, favicon.ico, py.typed, tox.ini (+2 more)\n  AST cache: 0/51 files served from cache (0%); 51 to extract\n  warning: 5 code file(s) yielded no symbols (0.01 MB) \u2014 a data file, or source this extractor models no symbols for: docs/conf.py, pyproject.toml, src/marshmallow/__init__.py, tests/mypy_test_cases/test_class_registry.py, tests/mypy_test_cases/test_validation_error.py\n[graphify watch] Rebuilt: 1664 nodes, 2955 edges, 106 communities\n[graphify watch] graph.json, graph.html and GRAPH_REPORT.md updated in graphify-out\nCode graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.\nTip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.\n",
+   "store_bytes": 5615149,
+   "started": 1797016680.208339
+  },
+  "ky": {
+   "rc": 0,
+   "wall_s": 3.19,
+   "maxrss_mb": 78.4,
+   "cpu_s": 5.74,
+   "tail": "Updating code graph in . (no LLM needed)...\n[graphify watch] 5 file(s) not classified (no supported extension or shebang), skipped: .editorconfig, .gitattributes, .gitignore, license, logo.ai\n  AST cache: 0/108 files served from cache (0%); 108 to extract\n  AST extraction: 100/108 uncached files (92%) [3 workers]\n  AST extraction: 108/108 uncached files (100%) [3 workers]\n  warning: 9 code file(s) yielded no symbols (0.03 MB) \u2014 a data file, or source this extractor models no symbols for: test-d/forced-retry.ts, test-d/response-promise.ts, test/base-url.ts, test/body-size.ts, test/context.ts (+4 more)\n[graphify watch] Rebuilt: 862 nodes, 1807 edges, 51 communities\n[graphify watch] graph.json, graph.html and GRAPH_REPORT.md updated in graphify-out\nCode graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.\nTip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.\n",
+   "store_bytes": 1720101,
+   "started": 1797016682.7531624
+  },
+  "viper": {
+   "rc": 0,
+   "wall_s": 1.29,
+   "maxrss_mb": 75.5,
+   "cpu_s": 1.51,
+   "tail": "Updating code graph in . (no LLM needed)...\n[graphify watch] 10 file(s) not classified (no supported extension or shebang), skipped: .editorconfig, .gitignore, .yamlignore, LICENSE, Makefile, collaborator.cedar (+4 more)\n  AST cache: 0/51 files served from cache (0%); 51 to extract\n  warning: 8 code file(s) yielded no symbols (0.01 MB) \u2014 a data file, or source this extractor models no symbols for: go.mod, internal/features/bind_struct.go, internal/features/bind_struct_default.go, internal/features/finder.go, internal/features/finder_default.go (+3 more)\n[graphify watch] Rebuilt: 781 nodes, 1551 edges, 32 communities\n[graphify watch] graph.json, graph.html and GRAPH_REPORT.md updated in graphify-out\nCode graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.\nTip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.\n",
+   "store_bytes": 2511216,
+   "started": 1797016685.9819775
+  },
+  "fd": {
+   "rc": 0,
+   "wall_s": 1.15,
+   "maxrss_mb": 77.1,
+   "cpu_s": 1.48,
+   "tail": "Updating code graph in . (no LLM needed)...\n[graphify watch] 13 file(s) not classified (no supported extension or shebang), skipped: .gitattributes, .gitignore, Cross.toml, LICENSE-APACHE, LICENSE-MIT, Makefile (+7 more)\n  AST cache: 0/44 files served from cache (0%); 44 to extract\n  warning: 4 code file(s) yielded no symbols (0.00 MB) \u2014 a data file, or source this extractor models no symbols for: Cargo.toml, src/filter/mod.rs, .github/ISSUE_TEMPLATE/feature_request.md, .github/ISSUE_TEMPLATE/question.md\n[graphify watch] Rebuilt: 1066 nodes, 1638 edges, 90 communities\n[graphify watch] graph.json, graph.html and GRAPH_REPORT.md updated in graphify-out\nCode graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.\nTip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.\n",
+   "store_bytes": 2516341,
+   "started": 1797016687.3193939
+  },
+  "tomlkit": {
+   "rc": 0,
+   "wall_s": 2.59,
+   "maxrss_mb": 88.9,
+   "cpu_s": 2.81,
+   "tail": "Updating code graph in . (no LLM needed)...\n[graphify watch] 37 file(s) not classified (no supported extension or shebang), skipped: .coveragerc, .gitignore, .gitmodules, 0.5.0.toml, LICENSE, Makefile (+31 more)\n[graphify watch] warning: 37 of 85 files seen (44%) have no supported extractor and are missing from this graph entirely. It may look complete while representing only part of the codebase.\n  AST cache: 0/44 files served from cache (0%); 44 to extract\n  warning: 4 code file(s) yielded no symbols (0.01 MB) \u2014 a data file, or source this extractor models no symbols for: docs/conf.py, pyproject.toml, tests/examples/pyproject.toml, tomlkit/__init__.py\n[graphify watch] Rebuilt: 1483 nodes, 3601 edges, 126 communities\n[graphify watch] graph.json, graph.html and GRAPH_REPORT.md updated in graphify-out\nCode graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.\nTip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.\n",
+   "store_bytes": 4970774,
+   "started": 1797016688.5278962
+  },
+  "urfave-cli": {
+   "rc": 0,
+   "wall_s": 1.74,
+   "maxrss_mb": 97.1,
+   "cpu_s": 2.84,
+   "tail": "Updating code graph in . (no LLM needed)...\n[graphify watch] 11 file(s) not classified (no supported extension or shebang), skipped: .gitignore, CNAME, CODEOWNERS, LICENSE, Makefile, bash_autocomplete (+5 more)\n  AST cache: 0/161 files served from cache (0%); 161 to extract\n  AST extraction: 100/161 uncached files (62%) [3 workers]\n  AST extraction: 161/161 uncached files (100%) [3 workers]\n  warning: 35 code file(s) yielded no symbols (0.04 MB) \u2014 a data file, or source this extractor models no symbols for: autocomplete/powershell_autocomplete.ps1, docs/go.mod, docs/package.go, go.mod, template.go (+30 more)\n[graphify watch] Rebuilt: 2211 nodes, 5572 edges, 157 communities\n[graphify watch] graph.json, graph.html and GRAPH_REPORT.md updated in graphify-out\nCode graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.\nTip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.\n",
+   "store_bytes": 8408414,
+   "started": 1797016691.1713288
+  },
+  "zustand": {
+   "rc": 0,
+   "wall_s": 2.53,
+   "maxrss_mb": 93.9,
+   "cpu_s": 2.86,
+   "tail": "Updating code graph in . (no LLM needed)...\n[graphify watch] 5 file(s) not classified (no supported extension or shebang), skipped: .gitignore, .prettierignore, LICENSE, favicon.ico\n  AST cache: 0/80 files served from cache (0%); 80 to extract\n  warning: 3 file(s) had syntax errors and may be partially extracted: src/react.ts (error region at line 40, 8 symbol(s) extracted), src/traditional.ts (error region at line 48, 8 symbol(s) extracted), src/vanilla.ts (error region at line 46, 17 symbol(s) extracted)\n  warning: 17 code file(s) yielded no symbols (0.02 MB) \u2014 a data file, or source this extractor models no symbols for: eslint.config.mjs, examples/demo/eslint.config.js, examples/demo/src/main.jsx, examples/demo/src/resources/javascript-code.js, examples/demo/src/resources/typescript-code.js (+12 more)\n[graphify watch] Rebuilt: 899 nodes, 1230 edges, 71 communities\n[graphify watch] graph.json, graph.html and GRAPH_REPORT.md updated in graphify-out\nCode graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.\nTip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.\n",
+   "store_bytes": 1618203,
+   "started": 1797016692.9600701
+  },
+  "nextjs-fastapi-template": {
+   "rc": 0,
+   "wall_s": 1.78,
+   "maxrss_mb": 83.4,
+   "cpu_s": 1.99,
+   "tail": "Updating code graph in . (no LLM needed)...\n[graphify watch] 17 file(s) not classified (no supported extension or shebang), skipped: .env.example, .gitignore, .prettierignore, Dockerfile, GeistMonoVF.woff, GeistVF.woff (+11 more)\n  AST cache: 0/133 files served from cache (0%); 133 to extract\n  AST extraction: 100/133 uncached files (75%)\n  AST extraction: 133/133 uncached files (100%)\n  warning: 17 code file(s) yielded no symbols (0.03 MB) \u2014 a data file, or source this extractor models no symbols for: fastapi_backend/api/index.py, fastapi_backend/app/main.py, fastapi_backend/pyproject.toml, nextjs-frontend/__tests__/login.test.tsx, nextjs-frontend/__tests__/loginPage.test.tsx (+12 more)\n[graphify watch] Rebuilt: 1058 nodes, 1850 edges, 69 communities\n[graphify watch] graph.json, graph.html and GRAPH_REPORT.md updated in graphify-out\nCode graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.\nTip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.\n",
+   "store_bytes": 2428354,
+   "started": 1797016695.5374663
+  },
+  "flask-vue-crud": {
+   "rc": 0,
+   "wall_s": 0.58,
+   "maxrss_mb": 63.8,
+   "cpu_s": 0.85,
+   "tail": "Updating code graph in . (no LLM needed)...\n[graphify watch] 4 file(s) not classified (no supported extension or shebang), skipped: .gitignore, LICENSE, favicon.ico\n  AST cache: 0/13 files served from cache (0%); 13 to extract\n  warning: 4 code file(s) yielded no symbols (0.00 MB) \u2014 a data file, or source this extractor models no symbols for: client/src/App.vue, client/src/components/Alert.vue, client/src/components/HelloWorld.vue, client/vite.config.js\n[graphify watch] Rebuilt: 70 nodes, 98 edges, 11 communities\n[graphify watch] graph.json, graph.html and GRAPH_REPORT.md updated in graphify-out\nCode graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.\nTip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.\n",
+   "store_bytes": 150732,
+   "started": 1797016697.3520024
+  }
+ },
+ "code-review-graph": {
+  "httpx": {
+   "rc": 0,
+   "wall_s": 2.04,
+   "maxrss_mb": 85.1,
+   "cpu_s": 3.41,
+   "tail": "ng migration v6\nINFO: Migration v6: created summary tables (community_summaries, flow_snapshots, risk_index)\nINFO: Running migration v7\nINFO: Migration v7: added compound edge indexes\nINFO: Running migration v8\nINFO: Migration v8: created composite edge index\nINFO: Running migration v9\nINFO: Migration v9: added edge confidence columns\nINFO: Running migration v10\nINFO: Migration v10: added indexed nodes.symbol column\nINFO: Running migration v11\nINFO: Migration v11: added indexed edges.target_resolution column\nINFO: Running migration v12\nINFO: Migration v12: added nodes_fts_state index mirror\nINFO: Running migration v13\nINFO: Migration v13: indexed nodes.docstring and nodes.name_tokens\nINFO: Running migration v14\nINFO: Migration v14: invalidated 0 Ruby file(s) for re-keying on next update\nINFO: Running migration v15\nINFO: Migration v15: dropped unread tables and covered indexes\nINFO: Migrations complete, now at schema version 15\nINFO: Progress: 78/78 files parsed\nINFO: Python import resolution: {'files_indexed': 60, 'imports_updated': 215, 'imports_resolved': 0, 'imports_ambiguous': 0}\nINFO: Spring event resolver: indexed 0 events and emitted 0 CALLS edges\nINFO: Resolved 934 evidence-backed bare CALLS targets\nINFO: Resolved 827 evidence-backed bare TESTED_BY sources\nINFO: FTS index rebuilt: 1444 rows indexed\nINFO: Loaded 1366 unique nodes, 8554 edges\nINFO: igraph not available, using file-based community detection\nFull build: 78 files, 1444 nodes, 8605 edges (postprocess=full)\n",
+   "store_bytes": 13418638,
+   "started": 1797015547.1663563
+  },
+  "got": {
+   "rc": 0,
+   "wall_s": 5.2,
+   "maxrss_mb": 66.5,
+   "cpu_s": 9.04,
+   "tail": "eated communities table\nINFO: Running migration v5\nINFO: Migration v5: created nodes_fts FTS5 virtual table\nINFO: Running migration v6\nINFO: Migration v6: created summary tables (community_summaries, flow_snapshots, risk_index)\nINFO: Running migration v7\nINFO: Migration v7: added compound edge indexes\nINFO: Running migration v8\nINFO: Migration v8: created composite edge index\nINFO: Running migration v9\nINFO: Migration v9: added edge confidence columns\nINFO: Running migration v10\nINFO: Migration v10: added indexed nodes.symbol column\nINFO: Running migration v11\nINFO: Migration v11: added indexed edges.target_resolution column\nINFO: Running migration v12\nINFO: Migration v12: added nodes_fts_state index mirror\nINFO: Running migration v13\nINFO: Migration v13: indexed nodes.docstring and nodes.name_tokens\nINFO: Running migration v14\nINFO: Migration v14: invalidated 0 Ruby file(s) for re-keying on next update\nINFO: Running migration v15\nINFO: Migration v15: dropped unread tables and covered indexes\nINFO: Migrations complete, now at schema version 15\nINFO: Progress: 101/101 files parsed\nINFO: Spring event resolver: indexed 0 events and emitted 0 CALLS edges\nINFO: Resolved 1018 evidence-backed bare CALLS targets\nINFO: Resolved 321 evidence-backed bare TESTED_BY sources\nINFO: FTS index rebuilt: 5365 rows indexed\nINFO: Loaded 5264 unique nodes, 43305 edges\nINFO: igraph not available, using file-based community detection\nFull build: 101 files, 5365 nodes, 43507 edges (postprocess=full)\n",
+   "store_bytes": 62292110,
+   "started": 1797015549.2530477
+  },
+  "cobra": {
+   "rc": 0,
+   "wall_s": 1.0,
+   "maxrss_mb": 39.5,
+   "cpu_s": 1.11,
+   "tail": "on v4: created communities table\nINFO: Running migration v5\nINFO: Migration v5: created nodes_fts FTS5 virtual table\nINFO: Running migration v6\nINFO: Migration v6: created summary tables (community_summaries, flow_snapshots, risk_index)\nINFO: Running migration v7\nINFO: Migration v7: added compound edge indexes\nINFO: Running migration v8\nINFO: Migration v8: created composite edge index\nINFO: Running migration v9\nINFO: Migration v9: added edge confidence columns\nINFO: Running migration v10\nINFO: Migration v10: added indexed nodes.symbol column\nINFO: Running migration v11\nINFO: Migration v11: added indexed edges.target_resolution column\nINFO: Running migration v12\nINFO: Migration v12: added nodes_fts_state index mirror\nINFO: Running migration v13\nINFO: Migration v13: indexed nodes.docstring and nodes.name_tokens\nINFO: Running migration v14\nINFO: Migration v14: invalidated 0 Ruby file(s) for re-keying on next update\nINFO: Running migration v15\nINFO: Migration v15: dropped unread tables and covered indexes\nINFO: Migrations complete, now at schema version 15\nINFO: Progress: 41/41 files parsed\nINFO: Spring event resolver: indexed 0 events and emitted 0 CALLS edges\nINFO: Resolved 407 evidence-backed bare CALLS targets\nINFO: Resolved 131 evidence-backed bare TESTED_BY sources\nINFO: FTS index rebuilt: 804 rows indexed\nINFO: Loaded 763 unique nodes, 8057 edges\nINFO: igraph not available, using file-based community detection\nFull build: 41 files, 804 nodes, 8122 edges (postprocess=full)\n",
+   "store_bytes": 10436750,
+   "started": 1797015554.4899156
+  },
+  "ripgrep": {
+   "rc": 0,
+   "wall_s": 2.89,
+   "maxrss_mb": 58.7,
+   "cpu_s": 4.42,
+   "tail": "\nINFO: Running migration v11\nINFO: Migration v11: added indexed edges.target_resolution column\nINFO: Running migration v12\nINFO: Migration v12: added nodes_fts_state index mirror\nINFO: Running migration v13\nINFO: Migration v13: indexed nodes.docstring and nodes.name_tokens\nINFO: Running migration v14\nINFO: Migration v14: invalidated 0 Ruby file(s) for re-keying on next update\nINFO: Running migration v15\nINFO: Migration v15: dropped unread tables and covered indexes\nINFO: Migrations complete, now at schema version 15\nINFO: Excluding 20 nested build-output directories (a sibling manifest marks them as build output; keep one with '!<path>' in .code-review-graphignore): fuzz/vendor, fuzz/target, crates/globset/vendor, crates/globset/target, crates/pcre2/vendor, crates/pcre2/target, crates/ignore/vendor, crates/ignore/target, crates/cli/vendor, crates/cli/target \u2026\nINFO: Progress: 118/118 files parsed\nINFO: Python import resolution: {'files_indexed': 2, 'imports_updated': 15, 'imports_resolved': 0, 'imports_ambiguous': 0}\nINFO: Spring event resolver: indexed 0 events and emitted 0 CALLS edges\nINFO: Scoped resolver: resolved 262 CALLS edges across 102 files\nINFO: Resolved 1561 evidence-backed bare CALLS targets\nINFO: Resolved 458 evidence-backed bare TESTED_BY sources\nINFO: FTS index rebuilt: 3712 rows indexed\nINFO: Loaded 3594 unique nodes, 29742 edges\nINFO: igraph not available, using file-based community detection\nFull build: 118 files, 3712 nodes, 30147 edges (postprocess=full)\n",
+   "store_bytes": 44830862,
+   "started": 1797015555.5431137
+  },
+  "gson": {
+   "rc": 0,
+   "wall_s": 4.94,
+   "maxrss_mb": 79.6,
+   "cpu_s": 8.18,
+   "tail": "xed nodes.symbol column\nINFO: Running migration v11\nINFO: Migration v11: added indexed edges.target_resolution column\nINFO: Running migration v12\nINFO: Migration v12: added nodes_fts_state index mirror\nINFO: Running migration v13\nINFO: Migration v13: indexed nodes.docstring and nodes.name_tokens\nINFO: Running migration v14\nINFO: Migration v14: invalidated 0 Ruby file(s) for re-keying on next update\nINFO: Running migration v15\nINFO: Migration v15: dropped unread tables and covered indexes\nINFO: Migrations complete, now at schema version 15\nINFO: Excluding 7 nested build-output directories (a sibling manifest marks them as build output; keep one with '!<path>' in .code-review-graphignore): gson/target, test-jpms/target, proto/target, metrics/target, test-graal-native-image/target, test-shrinker/target, extras/target\nINFO: Progress: 200/277 files parsed\nINFO: Progress: 277/277 files parsed\nINFO: Spring resolver: no INJECTS edges with field_name found, skipping\nINFO: AOP resolver: no @Aspect classes found, skipping\nINFO: Spring event resolver: indexed 0 events and emitted 0 CALLS edges\nINFO: Temporal resolver: no Workflow/ActivityInterface nodes, skipping\nINFO: Resolved 893 evidence-backed bare CALLS targets\nINFO: Resolved 539 evidence-backed bare TESTED_BY sources\nINFO: FTS index rebuilt: 4822 rows indexed\nINFO: Loaded 4545 unique nodes, 49125 edges\nINFO: igraph not available, using file-based community detection\nFull build: 277 files, 4822 nodes, 49662 edges (postprocess=full)\n",
+   "store_bytes": 101048462,
+   "started": 1797015558.5080333
+  },
+  "fastapi-template": {
+   "rc": 0,
+   "wall_s": 1.63,
+   "maxrss_mb": 44.2,
+   "cpu_s": 2.89,
+   "tail": "eated summary tables (community_summaries, flow_snapshots, risk_index)\nINFO: Running migration v7\nINFO: Migration v7: added compound edge indexes\nINFO: Running migration v8\nINFO: Migration v8: created composite edge index\nINFO: Running migration v9\nINFO: Migration v9: added edge confidence columns\nINFO: Running migration v10\nINFO: Migration v10: added indexed nodes.symbol column\nINFO: Running migration v11\nINFO: Migration v11: added indexed edges.target_resolution column\nINFO: Running migration v12\nINFO: Migration v12: added nodes_fts_state index mirror\nINFO: Running migration v13\nINFO: Migration v13: indexed nodes.docstring and nodes.name_tokens\nINFO: Running migration v14\nINFO: Migration v14: invalidated 0 Ruby file(s) for re-keying on next update\nINFO: Running migration v15\nINFO: Migration v15: dropped unread tables and covered indexes\nINFO: Migrations complete, now at schema version 15\nINFO: Progress: 200/201 files parsed\nINFO: Progress: 201/201 files parsed\nINFO: Python import resolution: {'files_indexed': 43, 'imports_updated': 116, 'imports_resolved': 0, 'imports_ambiguous': 0}\nINFO: Spring event resolver: indexed 0 events and emitted 0 CALLS edges\nINFO: Resolved 60 evidence-backed bare CALLS targets\nINFO: Resolved 28 evidence-backed bare TESTED_BY sources\nINFO: FTS index rebuilt: 1941 rows indexed\nINFO: Loaded 1740 unique nodes, 7432 edges\nINFO: igraph not available, using file-based community detection\nFull build: 201 files, 1941 nodes, 7509 edges (postprocess=full)\n",
+   "store_bytes": 14569614,
+   "started": 1797015563.4938073
+  },
+  "marshmallow": {
+   "rc": 0,
+   "wall_s": 2.12,
+   "maxrss_mb": 50.4,
+   "cpu_s": 2.83,
+   "tail": " migration v6\nINFO: Migration v6: created summary tables (community_summaries, flow_snapshots, risk_index)\nINFO: Running migration v7\nINFO: Migration v7: added compound edge indexes\nINFO: Running migration v8\nINFO: Migration v8: created composite edge index\nINFO: Running migration v9\nINFO: Migration v9: added edge confidence columns\nINFO: Running migration v10\nINFO: Migration v10: added indexed nodes.symbol column\nINFO: Running migration v11\nINFO: Migration v11: added indexed edges.target_resolution column\nINFO: Running migration v12\nINFO: Migration v12: added nodes_fts_state index mirror\nINFO: Running migration v13\nINFO: Migration v13: indexed nodes.docstring and nodes.name_tokens\nINFO: Running migration v14\nINFO: Migration v14: invalidated 0 Ruby file(s) for re-keying on next update\nINFO: Running migration v15\nINFO: Migration v15: dropped unread tables and covered indexes\nINFO: Migrations complete, now at schema version 15\nINFO: Progress: 47/47 files parsed\nINFO: Python import resolution: {'files_indexed': 38, 'imports_updated': 142, 'imports_resolved': 32, 'imports_ambiguous': 0}\nINFO: Spring event resolver: indexed 0 events and emitted 0 CALLS edges\nINFO: Resolved 117 evidence-backed bare CALLS targets\nINFO: Resolved 56 evidence-backed bare TESTED_BY sources\nINFO: FTS index rebuilt: 1847 rows indexed\nINFO: Loaded 1800 unique nodes, 11578 edges\nINFO: igraph not available, using file-based community detection\nFull build: 47 files, 1847 nodes, 11685 edges (postprocess=full)\n",
+   "store_bytes": 18935950,
+   "started": 1797016697.9769454
+  },
+  "ky": {
+   "rc": 0,
+   "wall_s": 2.62,
+   "maxrss_mb": 56.5,
+   "cpu_s": 3.81,
+   "tail": "added 'community_id' column to nodes\nINFO: Migration v4: created communities table\nINFO: Running migration v5\nINFO: Migration v5: created nodes_fts FTS5 virtual table\nINFO: Running migration v6\nINFO: Migration v6: created summary tables (community_summaries, flow_snapshots, risk_index)\nINFO: Running migration v7\nINFO: Migration v7: added compound edge indexes\nINFO: Running migration v8\nINFO: Migration v8: created composite edge index\nINFO: Running migration v9\nINFO: Migration v9: added edge confidence columns\nINFO: Running migration v10\nINFO: Migration v10: added indexed nodes.symbol column\nINFO: Running migration v11\nINFO: Migration v11: added indexed edges.target_resolution column\nINFO: Running migration v12\nINFO: Migration v12: added nodes_fts_state index mirror\nINFO: Running migration v13\nINFO: Migration v13: indexed nodes.docstring and nodes.name_tokens\nINFO: Running migration v14\nINFO: Migration v14: invalidated 0 Ruby file(s) for re-keying on next update\nINFO: Running migration v15\nINFO: Migration v15: dropped unread tables and covered indexes\nINFO: Migrations complete, now at schema version 15\nINFO: Progress: 105/105 files parsed\nINFO: Spring event resolver: indexed 0 events and emitted 0 CALLS edges\nINFO: Resolved 158 evidence-backed bare CALLS targets\nINFO: FTS index rebuilt: 4079 rows indexed\nINFO: Loaded 3974 unique nodes, 16737 edges\nINFO: igraph not available, using file-based community detection\nFull build: 105 files, 4079 nodes, 16810 edges (postprocess=full)\n",
+   "store_bytes": 24387726,
+   "started": 1797016700.1344206
+  },
+  "viper": {
+   "rc": 0,
+   "wall_s": 0.76,
+   "maxrss_mb": 39.2,
+   "cpu_s": 0.95,
+   "tail": " created summary tables (community_summaries, flow_snapshots, risk_index)\nINFO: Running migration v7\nINFO: Migration v7: added compound edge indexes\nINFO: Running migration v8\nINFO: Migration v8: created composite edge index\nINFO: Running migration v9\nINFO: Migration v9: added edge confidence columns\nINFO: Running migration v10\nINFO: Migration v10: added indexed nodes.symbol column\nINFO: Running migration v11\nINFO: Migration v11: added indexed edges.target_resolution column\nINFO: Running migration v12\nINFO: Migration v12: added nodes_fts_state index mirror\nINFO: Running migration v13\nINFO: Migration v13: indexed nodes.docstring and nodes.name_tokens\nINFO: Running migration v14\nINFO: Migration v14: invalidated 0 Ruby file(s) for re-keying on next update\nINFO: Running migration v15\nINFO: Migration v15: dropped unread tables and covered indexes\nINFO: Migrations complete, now at schema version 15\nINFO: Excluding 1 nested build-output directory (a sibling manifest marks them as build output; keep one with '!<path>' in .code-review-graphignore): remote/vendor\nINFO: Progress: 46/46 files parsed\nINFO: Spring event resolver: indexed 0 events and emitted 0 CALLS edges\nINFO: Resolved 106 evidence-backed bare CALLS targets\nINFO: Resolved 79 evidence-backed bare TESTED_BY sources\nINFO: FTS index rebuilt: 766 rows indexed\nINFO: Loaded 720 unique nodes, 4633 edges\nINFO: igraph not available, using file-based community detection\nFull build: 46 files, 766 nodes, 4674 edges (postprocess=full)\n",
+   "store_bytes": 6365326,
+   "started": 1797016702.8074214
+  },
+  "fd": {
+   "rc": 0,
+   "wall_s": 0.76,
+   "maxrss_mb": 38.7,
+   "cpu_s": 0.93,
+   "tail": "NFO: Migration v5: created nodes_fts FTS5 virtual table\nINFO: Running migration v6\nINFO: Migration v6: created summary tables (community_summaries, flow_snapshots, risk_index)\nINFO: Running migration v7\nINFO: Migration v7: added compound edge indexes\nINFO: Running migration v8\nINFO: Migration v8: created composite edge index\nINFO: Running migration v9\nINFO: Migration v9: added edge confidence columns\nINFO: Running migration v10\nINFO: Migration v10: added indexed nodes.symbol column\nINFO: Running migration v11\nINFO: Migration v11: added indexed edges.target_resolution column\nINFO: Running migration v12\nINFO: Migration v12: added nodes_fts_state index mirror\nINFO: Running migration v13\nINFO: Migration v13: indexed nodes.docstring and nodes.name_tokens\nINFO: Running migration v14\nINFO: Migration v14: invalidated 0 Ruby file(s) for re-keying on next update\nINFO: Running migration v15\nINFO: Migration v15: dropped unread tables and covered indexes\nINFO: Migrations complete, now at schema version 15\nINFO: Progress: 35/35 files parsed\nINFO: Spring event resolver: indexed 0 events and emitted 0 CALLS edges\nINFO: Scoped resolver: resolved 112 CALLS edges across 25 files\nINFO: Resolved 83 evidence-backed bare CALLS targets\nINFO: Resolved 6 evidence-backed bare TESTED_BY sources\nINFO: FTS index rebuilt: 656 rows indexed\nINFO: Loaded 621 unique nodes, 4517 edges\nINFO: igraph not available, using file-based community detection\nFull build: 35 files, 656 nodes, 4574 edges (postprocess=full)\n",
+   "store_bytes": 6041742,
+   "started": 1797016703.6144807
+  },
+  "tomlkit": {
+   "rc": 0,
+   "wall_s": 1.61,
+   "maxrss_mb": 46.2,
+   "cpu_s": 2.37,
+   "tail": "ng migration v6\nINFO: Migration v6: created summary tables (community_summaries, flow_snapshots, risk_index)\nINFO: Running migration v7\nINFO: Migration v7: added compound edge indexes\nINFO: Running migration v8\nINFO: Migration v8: created composite edge index\nINFO: Running migration v9\nINFO: Migration v9: added edge confidence columns\nINFO: Running migration v10\nINFO: Migration v10: added indexed nodes.symbol column\nINFO: Running migration v11\nINFO: Migration v11: added indexed edges.target_resolution column\nINFO: Running migration v12\nINFO: Migration v12: added nodes_fts_state index mirror\nINFO: Running migration v13\nINFO: Migration v13: indexed nodes.docstring and nodes.name_tokens\nINFO: Running migration v14\nINFO: Migration v14: invalidated 0 Ruby file(s) for re-keying on next update\nINFO: Running migration v15\nINFO: Migration v15: dropped unread tables and covered indexes\nINFO: Migrations complete, now at schema version 15\nINFO: Progress: 38/38 files parsed\nINFO: Python import resolution: {'files_indexed': 29, 'imports_updated': 156, 'imports_resolved': 0, 'imports_ambiguous': 0}\nINFO: Spring event resolver: indexed 0 events and emitted 0 CALLS edges\nINFO: Resolved 294 evidence-backed bare CALLS targets\nINFO: Resolved 240 evidence-backed bare TESTED_BY sources\nINFO: FTS index rebuilt: 1138 rows indexed\nINFO: Loaded 1100 unique nodes, 7731 edges\nINFO: igraph not available, using file-based community detection\nFull build: 38 files, 1138 nodes, 7838 edges (postprocess=full)\n",
+   "store_bytes": 12349582,
+   "started": 1797016704.4201357
+  },
+  "urfave-cli": {
+   "rc": 0,
+   "wall_s": 1.59,
+   "maxrss_mb": 49.0,
+   "cpu_s": 2.1,
+   "tail": "ated summary tables (community_summaries, flow_snapshots, risk_index)\nINFO: Running migration v7\nINFO: Migration v7: added compound edge indexes\nINFO: Running migration v8\nINFO: Migration v8: created composite edge index\nINFO: Running migration v9\nINFO: Migration v9: added edge confidence columns\nINFO: Running migration v10\nINFO: Migration v10: added indexed nodes.symbol column\nINFO: Running migration v11\nINFO: Migration v11: added indexed edges.target_resolution column\nINFO: Running migration v12\nINFO: Migration v12: added nodes_fts_state index mirror\nINFO: Running migration v13\nINFO: Migration v13: indexed nodes.docstring and nodes.name_tokens\nINFO: Running migration v14\nINFO: Migration v14: invalidated 0 Ruby file(s) for re-keying on next update\nINFO: Running migration v15\nINFO: Migration v15: dropped unread tables and covered indexes\nINFO: Migrations complete, now at schema version 15\nINFO: Excluding 1 nested build-output directory (a sibling manifest marks them as build output; keep one with '!<path>' in .code-review-graphignore): docs/vendor\nINFO: Progress: 88/88 files parsed\nINFO: Spring event resolver: indexed 0 events and emitted 0 CALLS edges\nINFO: Resolved 476 evidence-backed bare CALLS targets\nINFO: Resolved 378 evidence-backed bare TESTED_BY sources\nINFO: FTS index rebuilt: 1701 rows indexed\nINFO: Loaded 1613 unique nodes, 15206 edges\nINFO: igraph not available, using file-based community detection\nFull build: 88 files, 1701 nodes, 15286 edges (postprocess=full)\n",
+   "store_bytes": 19947662,
+   "started": 1797016706.0842311
+  },
+  "zustand": {
+   "rc": 0,
+   "wall_s": 1.66,
+   "maxrss_mb": 46.3,
+   "cpu_s": 1.97,
+   "tail": ": created communities table\nINFO: Running migration v5\nINFO: Migration v5: created nodes_fts FTS5 virtual table\nINFO: Running migration v6\nINFO: Migration v6: created summary tables (community_summaries, flow_snapshots, risk_index)\nINFO: Running migration v7\nINFO: Migration v7: added compound edge indexes\nINFO: Running migration v8\nINFO: Migration v8: created composite edge index\nINFO: Running migration v9\nINFO: Migration v9: added edge confidence columns\nINFO: Running migration v10\nINFO: Migration v10: added indexed nodes.symbol column\nINFO: Running migration v11\nINFO: Migration v11: added indexed edges.target_resolution column\nINFO: Running migration v12\nINFO: Migration v12: added nodes_fts_state index mirror\nINFO: Running migration v13\nINFO: Migration v13: indexed nodes.docstring and nodes.name_tokens\nINFO: Running migration v14\nINFO: Migration v14: invalidated 0 Ruby file(s) for re-keying on next update\nINFO: Running migration v15\nINFO: Migration v15: dropped unread tables and covered indexes\nINFO: Migrations complete, now at schema version 15\nINFO: Progress: 73/73 files parsed\nINFO: Spring event resolver: indexed 0 events and emitted 0 CALLS edges\nINFO: Resolved 286 evidence-backed bare CALLS targets\nINFO: Resolved 271 evidence-backed bare TESTED_BY sources\nINFO: FTS index rebuilt: 1393 rows indexed\nINFO: Loaded 1320 unique nodes, 10310 edges\nINFO: igraph not available, using file-based community detection\nFull build: 73 files, 1393 nodes, 10326 edges (postprocess=full)\n",
+   "store_bytes": 16126094,
+   "started": 1797016707.7194185
+  },
+  "nextjs-fastapi-template": {
+   "rc": 0,
+   "wall_s": 1.37,
+   "maxrss_mb": 48.0,
+   "cpu_s": 2.05,
+   "tail": "mmunity_summaries, flow_snapshots, risk_index)\nINFO: Running migration v7\nINFO: Migration v7: added compound edge indexes\nINFO: Running migration v8\nINFO: Migration v8: created composite edge index\nINFO: Running migration v9\nINFO: Migration v9: added edge confidence columns\nINFO: Running migration v10\nINFO: Migration v10: added indexed nodes.symbol column\nINFO: Running migration v11\nINFO: Migration v11: added indexed edges.target_resolution column\nINFO: Running migration v12\nINFO: Migration v12: added nodes_fts_state index mirror\nINFO: Running migration v13\nINFO: Migration v13: indexed nodes.docstring and nodes.name_tokens\nINFO: Running migration v14\nINFO: Migration v14: invalidated 0 Ruby file(s) for re-keying on next update\nINFO: Running migration v15\nINFO: Migration v15: dropped unread tables and covered indexes\nINFO: Migrations complete, now at schema version 15\nINFO: Excluding 1 nested build-output directory (a sibling manifest marks them as build output; keep one with '!<path>' in .code-review-graphignore): nextjs-frontend/.next\nINFO: Progress: 121/121 files parsed\nINFO: Python import resolution: {'files_indexed': 31, 'imports_updated': 89, 'imports_resolved': 0, 'imports_ambiguous': 0}\nINFO: Spring event resolver: indexed 0 events and emitted 0 CALLS edges\nINFO: FTS index rebuilt: 2620 rows indexed\nINFO: Loaded 2499 unique nodes, 4986 edges\nINFO: igraph not available, using file-based community detection\nFull build: 121 files, 2620 nodes, 5029 edges (postprocess=full)\n",
+   "store_bytes": 14913678,
+   "started": 1797016709.4218907
+  },
+  "flask-vue-crud": {
+   "rc": 0,
+   "wall_s": 0.48,
+   "maxrss_mb": 31.9,
+   "cpu_s": 0.59,
+   "tail": "5\nINFO: Migration v5: created nodes_fts FTS5 virtual table\nINFO: Running migration v6\nINFO: Migration v6: created summary tables (community_summaries, flow_snapshots, risk_index)\nINFO: Running migration v7\nINFO: Migration v7: added compound edge indexes\nINFO: Running migration v8\nINFO: Migration v8: created composite edge index\nINFO: Running migration v9\nINFO: Migration v9: added edge confidence columns\nINFO: Running migration v10\nINFO: Migration v10: added indexed nodes.symbol column\nINFO: Running migration v11\nINFO: Migration v11: added indexed edges.target_resolution column\nINFO: Running migration v12\nINFO: Migration v12: added nodes_fts_state index mirror\nINFO: Running migration v13\nINFO: Migration v13: indexed nodes.docstring and nodes.name_tokens\nINFO: Running migration v14\nINFO: Migration v14: invalidated 0 Ruby file(s) for re-keying on next update\nINFO: Running migration v15\nINFO: Migration v15: dropped unread tables and covered indexes\nINFO: Migrations complete, now at schema version 15\nINFO: Progress: 12/12 files parsed\nINFO: Python import resolution: {'files_indexed': 1, 'imports_updated': 3, 'imports_resolved': 0, 'imports_ambiguous': 0}\nINFO: Spring event resolver: indexed 0 events and emitted 0 CALLS edges\nINFO: Resolved 18 evidence-backed bare CALLS targets\nINFO: FTS index rebuilt: 53 rows indexed\nINFO: Loaded 41 unique nodes, 145 edges\nINFO: igraph not available, using file-based community detection\nFull build: 12 files, 53 nodes, 145 edges (postprocess=full)\n",
+   "store_bytes": 409742,
+   "started": 1797016710.8382583
+  }
+ },
+ "codegraph": {
+  "httpx": {
+   "rc": 0,
+   "wall_s": 2.53,
+   "maxrss_mb": 233.2,
+   "cpu_s": 3.79,
+   "tail": "T  Initializing CodeGraph\n|\n*  Initialized in $WORK/runs/timed/codegraph/httpx\n|\nScanning files...\nParsing code...\nResolving refs...\nLinking dynamic dispatch...\n|\n*  Indexed 66 files\n|\n\u2022  1,717 nodes, 4,337 edges in 1.9s\ncodegraph collects anonymous usage stats (no code, paths, or names) \u2014 \"codegraph telemetry off\" or CODEGRAPH_TELEMETRY=0 disables. Details: https://github.com/colbymchenry/codegraph/blob/main/TELEMETRY.md\n|\n\u2014  Done\n\n",
+   "store_bytes": 4862586,
+   "started": 1797015565.1693196
+  },
+  "got": {
+   "rc": 0,
+   "wall_s": 4.07,
+   "maxrss_mb": 460.7,
+   "cpu_s": 9.75,
+   "tail": "T  Initializing CodeGraph\n|\n*  Initialized in $WORK/runs/timed/codegraph/got\n|\nScanning files...\nParsing code...\nResolving refs...\nLinking dynamic dispatch...\n|\n*  Indexed 99 files\n|\n\u2022  2,556 nodes, 11,959 edges in 3.6s\ncodegraph collects anonymous usage stats (no code, paths, or names) \u2014 \"codegraph telemetry off\" or CODEGRAPH_TELEMETRY=0 disables. Details: https://github.com/colbymchenry/codegraph/blob/main/TELEMETRY.md\n|\n\u2014  Done\n\n",
+   "store_bytes": 13984395,
+   "started": 1797015567.7475364
+  },
+  "cobra": {
+   "rc": 0,
+   "wall_s": 1.36,
+   "maxrss_mb": 227.8,
+   "cpu_s": 2.24,
+   "tail": "T  Initializing CodeGraph\n|\n*  Initialized in $WORK/runs/timed/codegraph/cobra\n|\nScanning files...\nParsing code...\nResolving refs...\nLinking dynamic dispatch...\n|\n*  Indexed 41 files\n|\n\u2022  912 nodes, 4,041 edges in 978ms\ncodegraph collects anonymous usage stats (no code, paths, or names) \u2014 \"codegraph telemetry off\" or CODEGRAPH_TELEMETRY=0 disables. Details: https://github.com/colbymchenry/codegraph/blob/main/TELEMETRY.md\n|\n\u2014  Done\n\n",
+   "store_bytes": 4104822,
+   "started": 1797015571.8584545
+  },
+  "ripgrep": {
+   "rc": 0,
+   "wall_s": 3.4,
+   "maxrss_mb": 409.8,
+   "cpu_s": 7.54,
+   "tail": "T  Initializing CodeGraph\n|\n*  Initialized in $WORK/runs/timed/codegraph/ripgrep\n|\nScanning files...\nParsing code...\nResolving refs...\nLinking dynamic dispatch...\n|\n*  Indexed 111 files\n|\n\u2022  4,047 nodes, 18,786 edges in 3.0s\ncodegraph collects anonymous usage stats (no code, paths, or names) \u2014 \"codegraph telemetry off\" or CODEGRAPH_TELEMETRY=0 disables. Details: https://github.com/colbymchenry/codegraph/blob/main/TELEMETRY.md\n|\n\u2014  Done\n\n",
+   "store_bytes": 16863885,
+   "started": 1797015573.270187
+  },
+  "gson": {
+   "rc": 0,
+   "wall_s": 4.08,
+   "maxrss_mb": 442.6,
+   "cpu_s": 7.91,
+   "tail": "T  Initializing CodeGraph\n|\n*  Initialized in $WORK/runs/timed/codegraph/gson\n|\nScanning files...\nParsing code...\nResolving refs...\nLinking dynamic dispatch...\n|\n*  Indexed 284 files\n|\n\u2022  9,247 nodes, 24,834 edges in 3.5s\ncodegraph collects anonymous usage stats (no code, paths, or names) \u2014 \"codegraph telemetry off\" or CODEGRAPH_TELEMETRY=0 disables. Details: https://github.com/colbymchenry/codegraph/blob/main/TELEMETRY.md\n|\n\u2014  Done\n\n",
+   "store_bytes": 33997440,
+   "started": 1797015576.7298987
+  },
+  "fastapi-template": {
+   "rc": 0,
+   "wall_s": 2.03,
+   "maxrss_mb": 273.4,
+   "cpu_s": 3.47,
+   "tail": "T  Initializing CodeGraph\n|\n*  Initialized in $WORK/runs/timed/codegraph/fastapi-template\n|\nScanning files...\nParsing code...\nResolving refs...\nLinking dynamic dispatch...\n|\n*  Indexed 175 files\n|\n\u2022  2,098 nodes, 4,658 edges in 1.6s\ncodegraph collects anonymous usage stats (no code, paths, or names) \u2014 \"codegraph telemetry off\" or CODEGRAPH_TELEMETRY=0 disables. Details: https://github.com/colbymchenry/codegraph/blob/main/TELEMETRY.md\n|\n\u2014  Done\n\n",
+   "store_bytes": 5399183,
+   "started": 1797015580.8631878
+  },
+  "marshmallow": {
+   "rc": 0,
+   "wall_s": 1.8,
+   "maxrss_mb": 216.9,
+   "cpu_s": 2.82,
+   "tail": "T  Initializing CodeGraph\n|\n*  Initialized in $WORK/runs/timed/codegraph/marshmallow\n|\nScanning files...\nParsing code...\nResolving refs...\nLinking dynamic dispatch...\n|\n*  Indexed 43 files\n|\n\u2022  1,975 nodes, 6,239 edges in 1.4s\ncodegraph collects anonymous usage stats (no code, paths, or names) \u2014 \"codegraph telemetry off\" or CODEGRAPH_TELEMETRY=0 disables. Details: https://github.com/colbymchenry/codegraph/blob/main/TELEMETRY.md\n|\n\u2014  Done\n\n",
+   "store_bytes": 6255226,
+   "started": 1797016711.3597095
+  },
+  "ky": {
+   "rc": 0,
+   "wall_s": 2.86,
+   "maxrss_mb": 294.4,
+   "cpu_s": 4.45,
+   "tail": "T  Initializing CodeGraph\n|\n*  Initialized in $WORK/runs/timed/codegraph/ky\n|\nScanning files...\nParsing code...\nResolving refs...\nLinking dynamic dispatch...\n|\n*  Indexed 101 files\n|\n\u2022  1,187 nodes, 5,302 edges in 2.5s\ncodegraph collects anonymous usage stats (no code, paths, or names) \u2014 \"codegraph telemetry off\" or CODEGRAPH_TELEMETRY=0 disables. Details: https://github.com/colbymchenry/codegraph/blob/main/TELEMETRY.md\n|\n\u2014  Done\n\n",
+   "store_bytes": 6947456,
+   "started": 1797016713.2057958
+  },
+  "viper": {
+   "rc": 0,
+   "wall_s": 1.08,
+   "maxrss_mb": 209.9,
+   "cpu_s": 1.63,
+   "tail": "T  Initializing CodeGraph\n|\n*  Initialized in $WORK/runs/timed/codegraph/viper\n|\nScanning files...\nParsing code...\nResolving refs...\nLinking dynamic dispatch...\n|\n*  Indexed 45 files\n|\n\u2022  663 nodes, 2,120 edges in 696ms\ncodegraph collects anonymous usage stats (no code, paths, or names) \u2014 \"codegraph telemetry off\" or CODEGRAPH_TELEMETRY=0 disables. Details: https://github.com/colbymchenry/codegraph/blob/main/TELEMETRY.md\n|\n\u2014  Done\n\n",
+   "store_bytes": 2372220,
+   "started": 1797016716.1122024
+  },
+  "fd": {
+   "rc": 0,
+   "wall_s": 1.22,
+   "maxrss_mb": 221.8,
+   "cpu_s": 1.86,
+   "tail": "T  Initializing CodeGraph\n|\n*  Initialized in $WORK/runs/timed/codegraph/fd\n|\nScanning files...\nParsing code...\nResolving refs...\nLinking dynamic dispatch...\n|\n*  Indexed 30 files\n|\n\u2022  732 nodes, 2,393 edges in 869ms\ncodegraph collects anonymous usage stats (no code, paths, or names) \u2014 \"codegraph telemetry off\" or CODEGRAPH_TELEMETRY=0 disables. Details: https://github.com/colbymchenry/codegraph/blob/main/TELEMETRY.md\n|\n\u2014  Done\n\n",
+   "store_bytes": 2695800,
+   "started": 1797016717.2397184
+  },
+  "tomlkit": {
+   "rc": 0,
+   "wall_s": 1.61,
+   "maxrss_mb": 210.2,
+   "cpu_s": 2.51,
+   "tail": "T  Initializing CodeGraph\n|\n*  Initialized in $WORK/runs/timed/codegraph/tomlkit\n|\nScanning files...\nParsing code...\nResolving refs...\nLinking dynamic dispatch...\n|\n*  Indexed 35 files\n|\n\u2022  1,458 nodes, 3,878 edges in 1.3s\ncodegraph collects anonymous usage stats (no code, paths, or names) \u2014 \"codegraph telemetry off\" or CODEGRAPH_TELEMETRY=0 disables. Details: https://github.com/colbymchenry/codegraph/blob/main/TELEMETRY.md\n|\n\u2014  Done\n\n",
+   "store_bytes": 4354682,
+   "started": 1797016718.509154
+  },
+  "urfave-cli": {
+   "rc": 0,
+   "wall_s": 1.95,
+   "maxrss_mb": 284.5,
+   "cpu_s": 3.26,
+   "tail": "T  Initializing CodeGraph\n|\n*  Initialized in $WORK/runs/timed/codegraph/urfave-cli\n|\nScanning files...\nParsing code...\nResolving refs...\nLinking dynamic dispatch...\n|\n*  Indexed 87 files\n|\n\u2022  2,038 nodes, 8,206 edges in 1.6s\ncodegraph collects anonymous usage stats (no code, paths, or names) \u2014 \"codegraph telemetry off\" or CODEGRAPH_TELEMETRY=0 disables. Details: https://github.com/colbymchenry/codegraph/blob/main/TELEMETRY.md\n|\n\u2014  Done\n\n",
+   "store_bytes": 8266358,
+   "started": 1797016720.1669881
+  },
+  "zustand": {
+   "rc": 0,
+   "wall_s": 2.46,
+   "maxrss_mb": 268.7,
+   "cpu_s": 3.62,
+   "tail": "T  Initializing CodeGraph\n|\n*  Initialized in $WORK/runs/timed/codegraph/zustand\n|\nScanning files...\nParsing code...\nResolving refs...\nLinking dynamic dispatch...\n|\n*  Indexed 65 files\n|\n\u2022  843 nodes, 2,369 edges in 2.1s\ncodegraph collects anonymous usage stats (no code, paths, or names) \u2014 \"codegraph telemetry off\" or CODEGRAPH_TELEMETRY=0 disables. Details: https://github.com/colbymchenry/codegraph/blob/main/TELEMETRY.md\n|\n\u2014  Done\n\n",
+   "store_bytes": 3453591,
+   "started": 1797016722.1515007
+  },
+  "nextjs-fastapi-template": {
+   "rc": 0,
+   "wall_s": 1.31,
+   "maxrss_mb": 262.7,
+   "cpu_s": 2.34,
+   "tail": "T  Initializing CodeGraph\n|\n*  Initialized in $WORK/runs/timed/codegraph/nextjs-fastapi-template\n|\nScanning files...\nParsing code...\nResolving refs...\nLinking dynamic dispatch...\n|\n*  Indexed 105 files\n|\n\u2022  1,093 nodes, 1,948 edges in 929ms\ncodegraph collects anonymous usage stats (no code, paths, or names) \u2014 \"codegraph telemetry off\" or CODEGRAPH_TELEMETRY=0 disables. Details: https://github.com/colbymchenry/codegraph/blob/main/TELEMETRY.md\n|\n\u2014  Done\n\n",
+   "store_bytes": 2790044,
+   "started": 1797016724.6544032
+  },
+  "flask-vue-crud": {
+   "rc": 0,
+   "wall_s": 0.92,
+   "maxrss_mb": 166.9,
+   "cpu_s": 1.15,
+   "tail": "T  Initializing CodeGraph\n|\n*  Initialized in $WORK/runs/timed/codegraph/flask-vue-crud\n|\nScanning files...\nParsing code...\nResolving refs...\nLinking dynamic dispatch...\n|\n*  Indexed 9 files\n|\n\u2022  61 nodes, 93 edges in 529ms\ncodegraph collects anonymous usage stats (no code, paths, or names) \u2014 \"codegraph telemetry off\" or CODEGRAPH_TELEMETRY=0 disables. Details: https://github.com/colbymchenry/codegraph/blob/main/TELEMETRY.md\n|\n\u2014  Done\n\n",
+   "store_bytes": 316038,
+   "started": 1797016726.0040524
+  }
+ },
+ "gitnexus": {
+  "httpx": {
+   "rc": 0,
+   "wall_s": 12.6,
+   "maxrss_mb": 665.8,
+   "cpu_s": 15.56,
+   "tail": "ked in, 70 ranked entry point(s) never traced, 91 deduplicated flow(s) dropped at maxProcesses, 0 trace(s) cut at maxTraceDepth, 76 callee(s) skipped at maxBranching, 19 walk(s) cut by the per-entry trace budget. An absent flow does NOT mean the code path does not exist.\"}\n{\"level\":40,\"time\":1797015594220,\"name\":\"gitnexus\",\"msg\":\"GitNexus: FTS extension unavailable; continuing without FTS features. extension install for fts failed with exit code 1: Error: IO exception: Failed to download extension: fts at URL https://extension.ladybugdb.com/v0.18.1/linux_amd64/fts/libfts.lbug_extension (ERROR: Proxy connection failed); LOAD fts had failed: Binder exception: Extension: fts is an official extension and has not been installed. You can install it by: install fts.\"}\n\u001b[2K\rFTS extension unavailable; skipping search-index creation. Full-text/BM25 search will be disabled until the LadybugDB FTS extension is installed once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto) or pre-installed for offline use. Run `gitnexus doctor` for details.\n\n  Repository indexed successfully (6.4s)\n\n  2,102 nodes | 4,023 edges | 116 clusters | 182 flows\n  $WORK/runs/timed/gitnexus/httpx\n\n  Warning: full-text/BM25 search is disabled \u2014 the LadybugDB FTS extension was unavailable.\n  Install it once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto), then run\n  `gitnexus analyze --repair-fts` to build the search indexes. Run `gitnexus doctor` for details.\n\n",
+   "store_bytes": 29604931,
+   "started": 1797015582.9413612
+  },
+  "got": {
+   "rc": 0,
+   "wall_s": 29.65,
+   "maxrss_mb": 915.5,
+   "cpu_s": 37.67,
+   "tail": "ked in, 0 ranked entry point(s) never traced, 0 deduplicated flow(s) dropped at maxProcesses, 0 trace(s) cut at maxTraceDepth, 1106 callee(s) skipped at maxBranching, 21 walk(s) cut by the per-entry trace budget. An absent flow does NOT mean the code path does not exist.\"}\n{\"level\":40,\"time\":1797015624043,\"name\":\"gitnexus\",\"msg\":\"GitNexus: FTS extension unavailable; continuing without FTS features. extension install for fts failed with exit code 1: Error: IO exception: Failed to download extension: fts at URL https://extension.ladybugdb.com/v0.18.1/linux_amd64/fts/libfts.lbug_extension (ERROR: Proxy connection failed); LOAD fts had failed: Binder exception: Extension: fts is an official extension and has not been installed. You can install it by: install fts.\"}\n\u001b[2K\rFTS extension unavailable; skipping search-index creation. Full-text/BM25 search will be disabled until the LadybugDB FTS extension is installed once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto) or pre-installed for offline use. Run `gitnexus doctor` for details.\n\n  Repository indexed successfully (26.4s)\n\n  3,861 nodes | 10,426 edges | 207 clusters | 272 flows\n  $WORK/runs/timed/gitnexus/got\n\n  Warning: full-text/BM25 search is disabled \u2014 the LadybugDB FTS extension was unavailable.\n  Install it once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto), then run\n  `gitnexus analyze --repair-fts` to build the search indexes. Run `gitnexus doctor` for details.\n\n",
+   "store_bytes": 65439342,
+   "started": 1797015595.5904596
+  },
+  "cobra": {
+   "rc": 0,
+   "wall_s": 9.54,
+   "maxrss_mb": 734.7,
+   "cpu_s": 12.82,
+   "tail": "ry trace budget. An absent flow does NOT mean the code path does not exist.\"}\n{\"level\":40,\"time\":1797015633457,\"name\":\"gitnexus\",\"msg\":\"GitNexus: FTS extension unavailable; continuing without FTS features. extension install for fts failed with exit code 1: Error: IO exception: Failed to download extension: fts at URL https://extension.ladybugdb.com/v0.18.1/linux_amd64/fts/libfts.lbug_extension (ERROR: Proxy connection failed); LOAD fts had failed: Binder exception: Extension: fts is an official extension and has not been installed. You can install it by: install fts.\"}\n\u001b[2K\rFTS extension unavailable; skipping search-index creation. Full-text/BM25 search will be disabled until the LadybugDB FTS extension is installed once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto) or pre-installed for offline use. Run `gitnexus doctor` for details.\n{\"level\":30,\"time\":1797015633549,\"name\":\"gitnexus\",\"msg\":\"name-fallback resolution: 0 call sites (0 distinct caller-file/name pairs), 1 refused as impossible (guessed/refused by language: go 0/1)\"}\n\n  Repository indexed successfully (6.6s)\n\n  1,172 nodes | 4,647 edges | 46 clusters | 77 flows\n  $WORK/runs/timed/gitnexus/cobra\n\n  Warning: full-text/BM25 search is disabled \u2014 the LadybugDB FTS extension was unavailable.\n  Install it once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto), then run\n  `gitnexus analyze --repair-fts` to build the search indexes. Run `gitnexus doctor` for details.\n\n",
+   "store_bytes": 25021038,
+   "started": 1797015625.2907078
+  },
+  "ripgrep": {
+   "rc": 0,
+   "wall_s": 16.88,
+   "maxrss_mb": 951.0,
+   "cpu_s": 22.17,
+   "tail": ". An absent flow does NOT mean the code path does not exist.\"}\n{\"level\":40,\"time\":1797015650454,\"name\":\"gitnexus\",\"msg\":\"GitNexus: FTS extension unavailable; continuing without FTS features. extension install for fts failed with exit code 1: Error: IO exception: Failed to download extension: fts at URL https://extension.ladybugdb.com/v0.18.1/linux_amd64/fts/libfts.lbug_extension (ERROR: Proxy connection failed); LOAD fts had failed: Binder exception: Extension: fts is an official extension and has not been installed. You can install it by: install fts.\"}\n\u001b[2K\rFTS extension unavailable; skipping search-index creation. Full-text/BM25 search will be disabled until the LadybugDB FTS extension is installed once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto) or pre-installed for offline use. Run `gitnexus doctor` for details.\n{\"level\":30,\"time\":1797015650537,\"name\":\"gitnexus\",\"msg\":\"name-fallback resolution: 652 call sites (77 distinct caller-file/name pairs), 20 refused as impossible (guessed/refused by language: rust 652/20)\"}\n\n  Repository indexed successfully (13.7s)\n\n  5,438 nodes | 18,158 edges | 219 clusters | 477 flows\n  $WORK/runs/timed/gitnexus/ripgrep\n\n  Warning: full-text/BM25 search is disabled \u2014 the LadybugDB FTS extension was unavailable.\n  Install it once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto), then run\n  `gitnexus analyze --repair-fts` to build the search indexes. Run `gitnexus doctor` for details.\n\n",
+   "store_bytes": 54054962,
+   "started": 1797015634.889438
+  },
+  "gson": {
+   "rc": 0,
+   "wall_s": 24.86,
+   "maxrss_mb": 1053.9,
+   "cpu_s": 33.82,
+   "tail": " in, 63 ranked entry point(s) never traced, 0 deduplicated flow(s) dropped at maxProcesses, 63 trace(s) cut at maxTraceDepth, 1038 callee(s) skipped at maxBranching, 94 walk(s) cut by the per-entry trace budget. An absent flow does NOT mean the code path does not exist.\"}\n{\"level\":40,\"time\":1797015675284,\"name\":\"gitnexus\",\"msg\":\"GitNexus: FTS extension unavailable; continuing without FTS features. extension install for fts failed with exit code 1: Error: IO exception: Failed to download extension: fts at URL https://extension.ladybugdb.com/v0.18.1/linux_amd64/fts/libfts.lbug_extension (ERROR: Proxy connection failed); LOAD fts had failed: Binder exception: Extension: fts is an official extension and has not been installed. You can install it by: install fts.\"}\n\u001b[2K\rFTS extension unavailable; skipping search-index creation. Full-text/BM25 search will be disabled until the LadybugDB FTS extension is installed once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto) or pre-installed for offline use. Run `gitnexus doctor` for details.\n\n  Repository indexed successfully (21.7s)\n\n  7,271 nodes | 24,554 edges | 533 clusters | 561 flows\n  $WORK/runs/timed/gitnexus/gson\n\n  Warning: full-text/BM25 search is disabled \u2014 the LadybugDB FTS extension was unavailable.\n  Install it once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto), then run\n  `gitnexus analyze --repair-fts` to build the search indexes. Run `gitnexus doctor` for details.\n\n",
+   "store_bytes": 80875443,
+   "started": 1797015651.827115
+  },
+  "fastapi-template": {
+   "rc": 0,
+   "wall_s": 10.87,
+   "maxrss_mb": 674.0,
+   "cpu_s": 13.83,
+   "tail": "0 ranked entry point(s) never traced, 0 deduplicated flow(s) dropped at maxProcesses, 0 trace(s) cut at maxTraceDepth, 219 callee(s) skipped at maxBranching, 1 walk(s) cut by the per-entry trace budget. An absent flow does NOT mean the code path does not exist.\"}\n{\"level\":40,\"time\":1797015686022,\"name\":\"gitnexus\",\"msg\":\"GitNexus: FTS extension unavailable; continuing without FTS features. extension install for fts failed with exit code 1: Error: IO exception: Failed to download extension: fts at URL https://extension.ladybugdb.com/v0.18.1/linux_amd64/fts/libfts.lbug_extension (ERROR: Proxy connection failed); LOAD fts had failed: Binder exception: Extension: fts is an official extension and has not been installed. You can install it by: install fts.\"}\n\u001b[2K\rFTS extension unavailable; skipping search-index creation. Full-text/BM25 search will be disabled until the LadybugDB FTS extension is installed once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto) or pre-installed for offline use. Run `gitnexus doctor` for details.\n\n  Repository indexed successfully (7.8s)\n\n  1,987 nodes | 4,149 edges | 75 clusters | 126 flows\n  $WORK/runs/timed/gitnexus/fastapi-template\n\n  Warning: full-text/BM25 search is disabled \u2014 the LadybugDB FTS extension was unavailable.\n  Install it once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto), then run\n  `gitnexus analyze --repair-fts` to build the search indexes. Run `gitnexus doctor` for details.\n\n",
+   "store_bytes": 30586418,
+   "started": 1797015676.7435853
+  },
+  "marshmallow": {
+   "rc": 0,
+   "wall_s": 10.74,
+   "maxrss_mb": 695.8,
+   "cpu_s": 14.05,
+   "tail": "97016728668,\"name\":\"gitnexus\",\"msg\":\"  NODE_OPTIONS pins the heap to 8192MB \u2014 below the 10939MB this machine's RAM supports.\\n  Re-running analyze with the larger auto-sized cap (set GITNEXUS_MEMORY=off to keep the NODE_OPTIONS value).\\n\"}\n\n  GitNexus Analyzer (1.6.12)\n{\"level\":40,\"time\":1797016736498,\"name\":\"gitnexus\",\"msg\":\"GitNexus: FTS extension unavailable; continuing without FTS features. extension install for fts failed with exit code 1: Error: IO exception: Failed to download extension: fts at URL https://extension.ladybugdb.com/v0.18.1/linux_amd64/fts/libfts.lbug_extension (ERROR: Proxy connection failed); LOAD fts had failed: Binder exception: Extension: fts is an official extension and has not been installed. You can install it by: install fts.\"}\n\u001b[2K\rFTS extension unavailable; skipping search-index creation. Full-text/BM25 search will be disabled until the LadybugDB FTS extension is installed once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto) or pre-installed for offline use. Run `gitnexus doctor` for details.\n\n  Repository indexed successfully (7.2s)\n\n  1,995 nodes | 3,751 edges | 64 clusters | 88 flows\n  $WORK/runs/timed/gitnexus/marshmallow\n\n  Warning: full-text/BM25 search is disabled \u2014 the LadybugDB FTS extension was unavailable.\n  Install it once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto), then run\n  `gitnexus analyze --repair-fts` to build the search indexes. Run `gitnexus doctor` for details.\n\n",
+   "store_bytes": 31508841,
+   "started": 1797016726.961393
+  },
+  "ky": {
+   "rc": 0,
+   "wall_s": 18.2,
+   "maxrss_mb": 875.0,
+   "cpu_s": 23.4,
+   "tail": "-value-flow: candidate set exceeded the cap; no partial CALLS emitted\"}\n{\"level\":40,\"time\":1797016754800,\"name\":\"gitnexus\",\"msg\":\"GitNexus: FTS extension unavailable; continuing without FTS features. extension install for fts failed with exit code 1: Error: IO exception: Failed to download extension: fts at URL https://extension.ladybugdb.com/v0.18.1/linux_amd64/fts/libfts.lbug_extension (ERROR: Proxy connection failed); LOAD fts had failed: Binder exception: Extension: fts is an official extension and has not been installed. You can install it by: install fts.\"}\n\u001b[2K\rFTS extension unavailable; skipping search-index creation. Full-text/BM25 search will be disabled until the LadybugDB FTS extension is installed once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto) or pre-installed for offline use. Run `gitnexus doctor` for details.\n{\"level\":30,\"time\":1797016754870,\"name\":\"gitnexus\",\"msg\":\"name-fallback resolution: 5 call sites (3 distinct caller-file/name pairs), 0 refused as impossible (guessed/refused by language: typescript 5/0)\"}\n\n  Repository indexed successfully (15.2s)\n\n  2,454 nodes | 5,362 edges | 91 clusters | 60 flows\n  $WORK/runs/timed/gitnexus/ky\n\n  Warning: full-text/BM25 search is disabled \u2014 the LadybugDB FTS extension was unavailable.\n  Install it once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto), then run\n  `gitnexus analyze --repair-fts` to build the search indexes. Run `gitnexus doctor` for details.\n\n",
+   "store_bytes": 43946263,
+   "started": 1797016737.7432475
+  },
+  "viper": {
+   "rc": 0,
+   "wall_s": 7.45,
+   "maxrss_mb": 597.9,
+   "cpu_s": 9.44,
+   "tail": " ranked in, 136 ranked entry point(s) never traced, 5 deduplicated flow(s) dropped at maxProcesses, 0 trace(s) cut at maxTraceDepth, 354 callee(s) skipped at maxBranching, 2 walk(s) cut by the per-entry trace budget. An absent flow does NOT mean the code path does not exist.\"}\n{\"level\":40,\"time\":1797016762442,\"name\":\"gitnexus\",\"msg\":\"GitNexus: FTS extension unavailable; continuing without FTS features. extension install for fts failed with exit code 1: Error: IO exception: Failed to download extension: fts at URL https://extension.ladybugdb.com/v0.18.1/linux_amd64/fts/libfts.lbug_extension (ERROR: Proxy connection failed); LOAD fts had failed: Binder exception: Extension: fts is an official extension and has not been installed. You can install it by: install fts.\"}\n\u001b[2K\rFTS extension unavailable; skipping search-index creation. Full-text/BM25 search will be disabled until the LadybugDB FTS extension is installed once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto) or pre-installed for offline use. Run `gitnexus doctor` for details.\n\n  Repository indexed successfully (4.8s)\n\n  790 nodes | 2,200 edges | 61 clusters | 68 flows\n  $WORK/runs/timed/gitnexus/viper\n\n  Warning: full-text/BM25 search is disabled \u2014 the LadybugDB FTS extension was unavailable.\n  Install it once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto), then run\n  `gitnexus analyze --repair-fts` to build the search indexes. Run `gitnexus doctor` for details.\n\n",
+   "store_bytes": 19569473,
+   "started": 1797016755.9904945
+  },
+  "fd": {
+   "rc": 0,
+   "wall_s": 7.82,
+   "maxrss_mb": 620.7,
+   "cpu_s": 9.52,
+   "tail": "ry trace budget. An absent flow does NOT mean the code path does not exist.\"}\n{\"level\":40,\"time\":1797016770214,\"name\":\"gitnexus\",\"msg\":\"GitNexus: FTS extension unavailable; continuing without FTS features. extension install for fts failed with exit code 1: Error: IO exception: Failed to download extension: fts at URL https://extension.ladybugdb.com/v0.18.1/linux_amd64/fts/libfts.lbug_extension (ERROR: Proxy connection failed); LOAD fts had failed: Binder exception: Extension: fts is an official extension and has not been installed. You can install it by: install fts.\"}\n\u001b[2K\rFTS extension unavailable; skipping search-index creation. Full-text/BM25 search will be disabled until the LadybugDB FTS extension is installed once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto) or pre-installed for offline use. Run `gitnexus doctor` for details.\n{\"level\":30,\"time\":1797016770296,\"name\":\"gitnexus\",\"msg\":\"name-fallback resolution: 49 call sites (28 distinct caller-file/name pairs), 1 refused as impossible (guessed/refused by language: rust 49/1)\"}\n\n  Repository indexed successfully (4.9s)\n\n  917 nodes | 2,725 edges | 43 clusters | 65 flows\n  $WORK/runs/timed/gitnexus/fd\n\n  Warning: full-text/BM25 search is disabled \u2014 the LadybugDB FTS extension was unavailable.\n  Install it once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto), then run\n  `gitnexus analyze --repair-fts` to build the search indexes. Run `gitnexus doctor` for details.\n\n",
+   "store_bytes": 18247058,
+   "started": 1797016763.487603
+  },
+  "tomlkit": {
+   "rc": 0,
+   "wall_s": 8.94,
+   "maxrss_mb": 636.2,
+   "cpu_s": 11.28,
+   "tail": "d in, 159 ranked entry point(s) never traced, 0 deduplicated flow(s) dropped at maxProcesses, 0 trace(s) cut at maxTraceDepth, 805 callee(s) skipped at maxBranching, 11 walk(s) cut by the per-entry trace budget. An absent flow does NOT mean the code path does not exist.\"}\n{\"level\":40,\"time\":1797016779208,\"name\":\"gitnexus\",\"msg\":\"GitNexus: FTS extension unavailable; continuing without FTS features. extension install for fts failed with exit code 1: Error: IO exception: Failed to download extension: fts at URL https://extension.ladybugdb.com/v0.18.1/linux_amd64/fts/libfts.lbug_extension (ERROR: Proxy connection failed); LOAD fts had failed: Binder exception: Extension: fts is an official extension and has not been installed. You can install it by: install fts.\"}\n\u001b[2K\rFTS extension unavailable; skipping search-index creation. Full-text/BM25 search will be disabled until the LadybugDB FTS extension is installed once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto) or pre-installed for offline use. Run `gitnexus doctor` for details.\n\n  Repository indexed successfully (6.0s)\n\n  1,324 nodes | 3,827 edges | 57 clusters | 100 flows\n  $WORK/runs/timed/gitnexus/tomlkit\n\n  Warning: full-text/BM25 search is disabled \u2014 the LadybugDB FTS extension was unavailable.\n  Install it once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto), then run\n  `gitnexus analyze --repair-fts` to build the search indexes. Run `gitnexus doctor` for details.\n\n",
+   "store_bytes": 22613294,
+   "started": 1797016771.3553228
+  },
+  "urfave-cli": {
+   "rc": 0,
+   "wall_s": 13.72,
+   "maxrss_mb": 920.9,
+   "cpu_s": 17.78,
+   "tail": " 45 ranked entry point(s) never traced, 35 deduplicated flow(s) dropped at maxProcesses, 0 trace(s) cut at maxTraceDepth, 464 callee(s) skipped at maxBranching, 11 walk(s) cut by the per-entry trace budget. An absent flow does NOT mean the code path does not exist.\"}\n{\"level\":40,\"time\":1797016792808,\"name\":\"gitnexus\",\"msg\":\"GitNexus: FTS extension unavailable; continuing without FTS features. extension install for fts failed with exit code 1: Error: IO exception: Failed to download extension: fts at URL https://extension.ladybugdb.com/v0.18.1/linux_amd64/fts/libfts.lbug_extension (ERROR: Proxy connection failed); LOAD fts had failed: Binder exception: Extension: fts is an official extension and has not been installed. You can install it by: install fts.\"}\n\u001b[2K\rFTS extension unavailable; skipping search-index creation. Full-text/BM25 search will be disabled until the LadybugDB FTS extension is installed once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto) or pre-installed for offline use. Run `gitnexus doctor` for details.\n\n  Repository indexed successfully (10.5s)\n\n  2,794 nodes | 9,219 edges | 180 clusters | 240 flows\n  $WORK/runs/timed/gitnexus/urfave-cli\n\n  Warning: full-text/BM25 search is disabled \u2014 the LadybugDB FTS extension was unavailable.\n  Install it once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto), then run\n  `gitnexus analyze --repair-fts` to build the search indexes. Run `gitnexus doctor` for details.\n\n",
+   "store_bytes": 42047304,
+   "started": 1797016780.376221
+  },
+  "zustand": {
+   "rc": 0,
+   "wall_s": 10.99,
+   "maxrss_mb": 699.5,
+   "cpu_s": 14.21,
+   "tail": "ted: count (typescript), value (typescript), version (typescript)\"}\n{\"level\":40,\"time\":1797016803884,\"name\":\"gitnexus\",\"msg\":\"GitNexus: FTS extension unavailable; continuing without FTS features. extension install for fts failed with exit code 1: Error: IO exception: Failed to download extension: fts at URL https://extension.ladybugdb.com/v0.18.1/linux_amd64/fts/libfts.lbug_extension (ERROR: Proxy connection failed); LOAD fts had failed: Binder exception: Extension: fts is an official extension and has not been installed. You can install it by: install fts.\"}\n\u001b[2K\rFTS extension unavailable; skipping search-index creation. Full-text/BM25 search will be disabled until the LadybugDB FTS extension is installed once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto) or pre-installed for offline use. Run `gitnexus doctor` for details.\n{\"level\":30,\"time\":1797016803967,\"name\":\"gitnexus\",\"msg\":\"name-fallback resolution: 8 call sites (8 distinct caller-file/name pairs), 0 refused as impossible (guessed/refused by language: javascript 8/0)\"}\n\n  Repository indexed successfully (8.0s)\n\n  1,483 nodes | 2,827 edges | 96 clusters | 31 flows\n  $WORK/runs/timed/gitnexus/zustand\n\n  Warning: full-text/BM25 search is disabled \u2014 the LadybugDB FTS extension was unavailable.\n  Install it once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto), then run\n  `gitnexus analyze --repair-fts` to build the search indexes. Run `gitnexus doctor` for details.\n\n",
+   "store_bytes": 24264880,
+   "started": 1797016794.1411219
+  },
+  "nextjs-fastapi-template": {
+   "rc": 0,
+   "wall_s": 8.65,
+   "maxrss_mb": 591.1,
+   "cpu_s": 10.85,
+   "tail": "rkspace, but only in another language, so per-language inference declined to link them. Queries for these fields return an empty result that does NOT mean \\\"unused\\\" \u2014 it means the definition anchor is in a different language. Affected: message (typescript)\"}\n{\"level\":40,\"time\":1797016812591,\"name\":\"gitnexus\",\"msg\":\"GitNexus: FTS extension unavailable; continuing without FTS features. extension install for fts failed with exit code 1: Error: IO exception: Failed to download extension: fts at URL https://extension.ladybugdb.com/v0.18.1/linux_amd64/fts/libfts.lbug_extension (ERROR: Proxy connection failed); LOAD fts had failed: Binder exception: Extension: fts is an official extension and has not been installed. You can install it by: install fts.\"}\n\u001b[2K\rFTS extension unavailable; skipping search-index creation. Full-text/BM25 search will be disabled until the LadybugDB FTS extension is installed once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto) or pre-installed for offline use. Run `gitnexus doctor` for details.\n\n  Repository indexed successfully (5.6s)\n\n  980 nodes | 1,679 edges | 35 clusters | 36 flows\n  $WORK/runs/timed/gitnexus/nextjs-fastapi-template\n\n  Warning: full-text/BM25 search is disabled \u2014 the LadybugDB FTS extension was unavailable.\n  Install it once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto), then run\n  `gitnexus analyze --repair-fts` to build the search indexes. Run `gitnexus doctor` for details.\n\n",
+   "store_bytes": 20221595,
+   "started": 1797016805.1843464
+  },
+  "flask-vue-crud": {
+   "rc": 0,
+   "wall_s": 6.5,
+   "maxrss_mb": 541.8,
+   "cpu_s": 8.32,
+   "tail": "\":1797016815407,\"name\":\"gitnexus\",\"msg\":\"  NODE_OPTIONS pins the heap to 8192MB \u2014 below the 10939MB this machine's RAM supports.\\n  Re-running analyze with the larger auto-sized cap (set GITNEXUS_MEMORY=off to keep the NODE_OPTIONS value).\\n\"}\n\n  GitNexus Analyzer (1.6.12)\n{\"level\":40,\"time\":1797016819285,\"name\":\"gitnexus\",\"msg\":\"GitNexus: FTS extension unavailable; continuing without FTS features. extension install for fts failed with exit code 1: Error: IO exception: Failed to download extension: fts at URL https://extension.ladybugdb.com/v0.18.1/linux_amd64/fts/libfts.lbug_extension (ERROR: Proxy connection failed); LOAD fts had failed: Binder exception: Extension: fts is an official extension and has not been installed. You can install it by: install fts.\"}\n\u001b[2K\rFTS extension unavailable; skipping search-index creation. Full-text/BM25 search will be disabled until the LadybugDB FTS extension is installed once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto) or pre-installed for offline use. Run `gitnexus doctor` for details.\n\n  Repository indexed successfully (3.5s)\n\n  77 nodes | 149 edges | 4 clusters | 3 flows\n  $WORK/runs/timed/gitnexus/flask-vue-crud\n\n  Warning: full-text/BM25 search is disabled \u2014 the LadybugDB FTS extension was unavailable.\n  Install it once with network access (GITNEXUS_LBUG_EXTENSION_INSTALL=auto), then run\n  `gitnexus analyze --repair-fts` to build the search indexes. Run `gitnexus doctor` for details.\n\n",
+   "store_bytes": 6644834,
+   "started": 1797016813.8768609
+  }
+ },
+ "codebase-memory-mcp": {
+  "httpx": {
+   "rc": 0,
+   "wall_s": 2.12,
+   "maxrss_mb": 38.7,
+   "cpu_s": 0.38,
+   "tail": "exed_files_count\":10,\"not_indexed_files\":{\"files\":[{\"path\":\"docs/img/httpx-request.png\",\"reason\":\"ignored-suffix\"},{\"path\":\"docs/img/gh-actions-fail-test.png\",\"reason\":\"ignored-suffix\"},{\"path\":\"docs/img/gh-actions-fail-check.png\",\"reason\":\"ignored-suffix\"},{\"path\":\"docs/img/rich-progress.gif\",\"reason\":\"ignored-suffix\"},{\"path\":\"docs/img/logo.jpg\",\"reason\":\"ignored-suffix\"}],\"count\":10,\"truncated\":true,\"note\":\"Excluded by design (gitignore/.cbmignore/skip-lists); examples only \u2014 full list in 'logfile'.\"},\"skipped_count\":0,\"unresolved_calls_count\":11,\"logfile\":\"$WORK/runs/timed/codebase-memory-mcp/home-httpx/.cache/codebase-memory-mcp/logs/WORK-runs-timed-codebase-memory-mcp-httpx-1797015689.log\",\"parse_partial_count\":1,\"parse_partial\":{\"files\":[{\"path\":\"docs/overrides/partials/nav.html\",\"error_ranges\":\"50-50\"}],\"count\":1,\"truncated\":false,\"note\":\"Indexed, but constructs in these line ranges may be missing (best-effort signal); examples only \u2014 full list via index_status or 'logfile'.\"},\"parse_unusable_count\":0,\"files_indexed\":114,\"parse_partial_pct\":0.8,\"nodes\":2219,\"edges\":9628,\"expected_nodes\":2219,\"expected_edges\":9628,\"adr_present\":false,\"adr_hint\":\"Project indexed. Consider creating an Architecture Decision Record: explore the codebase with get_architecture(aspects=['all']), then use manage_adr(mode='update') to persist architectural insights across sessions.\",\"artifact_present\":false,\"status\":\"indexed\"}\n",
+   "store_bytes": 19853520,
+   "started": 1797015687.678276
+  },
+  "got": {
+   "rc": 0,
+   "wall_s": 2.1,
+   "maxrss_mb": 38.9,
+   "cpu_s": 0.36,
+   "tail": "{\"project\":\"WORK-runs-timed-codebase-memory-mcp-got\",\"excluded\":{\"dirs\":[\".git\"],\"count\":1,\"truncated\":false},\"not_indexed_files_count\":2,\"not_indexed_files\":{\"files\":[{\"path\":\"media/logo.png\",\"reason\":\"ignored-suffix\"},{\"path\":\"media/logo.svg\",\"reason\":\"ignored-suffix\"}],\"count\":2,\"truncated\":false,\"note\":\"Excluded by design (gitignore/.cbmignore/skip-lists); examples only \u2014 full list in 'logfile'.\"},\"skipped_count\":0,\"unresolved_calls_count\":61,\"logfile\":\"$WORK/runs/timed/codebase-memory-mcp/home-got/.cache/codebase-memory-mcp/logs/WORK-runs-timed-codebase-memory-mcp-got-1797015691.log\",\"parse_partial_count\":1,\"parse_partial\":{\"files\":[{\"path\":\"source/index.ts\",\"error_ranges\":\"27-27,28-28\"}],\"count\":1,\"truncated\":false,\"note\":\"Indexed, but constructs in these line ranges may be missing (best-effort signal); examples only \u2014 full list via index_status or 'logfile'.\"},\"parse_unusable_count\":0,\"files_indexed\":132,\"parse_partial_pct\":0.7,\"nodes\":2040,\"edges\":7103,\"expected_nodes\":2040,\"expected_edges\":7103,\"adr_present\":false,\"adr_hint\":\"Project indexed. Consider creating an Architecture Decision Record: explore the codebase with get_architecture(aspects=['all']), then use manage_adr(mode='update') to persist architectural insights across sessions.\",\"artifact_present\":false,\"status\":\"indexed\"}\n",
+   "store_bytes": 14348456,
+   "started": 1797015689.849376
+  },
+  "cobra": {
+   "rc": 0,
+   "wall_s": 1.82,
+   "maxrss_mb": 38.8,
+   "cpu_s": 0.33,
+   "tail": "{\"project\":\"WORK-runs-timed-codebase-memory-mcp-cobra\",\"excluded\":{\"dirs\":[\".git\"],\"count\":1,\"truncated\":false},\"not_indexed_files_count\":1,\"not_indexed_files\":{\"files\":[{\"path\":\"assets/CobraMain.png\",\"reason\":\"ignored-suffix\"}],\"count\":1,\"truncated\":false,\"note\":\"Excluded by design (gitignore/.cbmignore/skip-lists); examples only \u2014 full list in 'logfile'.\"},\"skipped_count\":0,\"unresolved_calls_count\":30,\"parse_partial_count\":0,\"parse_unusable_count\":0,\"files_indexed\":65,\"parse_partial_pct\":0.0,\"nodes\":1056,\"edges\":6056,\"expected_nodes\":1056,\"expected_edges\":6056,\"adr_present\":false,\"adr_hint\":\"Project indexed. Consider creating an Architecture Decision Record: explore the codebase with get_architecture(aspects=['all']), then use manage_adr(mode='update') to persist architectural insights across sessions.\",\"artifact_present\":false,\"status\":\"indexed\"}\n",
+   "store_bytes": 11374107,
+   "started": 1797015692.049223
+  },
+  "ripgrep": {
+   "rc": 0,
+   "wall_s": 3.09,
+   "maxrss_mb": 38.9,
+   "cpu_s": 0.35,
+   "tail": "WORK-runs-timed-codebase-memory-mcp-ripgrep\",\"excluded\":{\"dirs\":[\".cargo\",\".git\"],\"count\":2,\"truncated\":false},\"not_indexed_files_count\":1,\"not_indexed_files\":{\"files\":[{\"path\":\"HomebrewFormula\",\"reason\":\"symlink\"}],\"count\":1,\"truncated\":false,\"note\":\"Excluded by design (gitignore/.cbmignore/skip-lists); examples only \u2014 full list in 'logfile'.\"},\"skipped_count\":0,\"unresolved_calls_count\":83,\"logfile\":\"$WORK/runs/timed/codebase-memory-mcp/home-ripgrep/.cache/codebase-memory-mcp/logs/WORK-runs-timed-codebase-memory-mcp-ripgrep-1797015696.log\",\"parse_partial_count\":3,\"parse_partial\":{\"files\":[{\"path\":\"ci/test-complete\",\"error_ranges\":\"19-88\"},{\"path\":\"crates/core/flags/complete/encodings.sh\",\"error_ranges\":\"8-29\"},{\"path\":\"crates/core/flags/complete/rg.zsh\",\"error_ranges\":\"445-445\"}],\"count\":3,\"truncated\":false,\"note\":\"Indexed, but constructs in these line ranges may be missing (best-effort signal); examples only \u2014 full list via index_status or 'logfile'.\"},\"parse_unusable_count\":0,\"files_indexed\":172,\"parse_partial_pct\":1.7,\"nodes\":4883,\"edges\":24379,\"expected_nodes\":4883,\"expected_edges\":24379,\"adr_present\":false,\"adr_hint\":\"Project indexed. Consider creating an Architecture Decision Record: explore the codebase with get_architecture(aspects=['all']), then use manage_adr(mode='update') to persist architectural insights across sessions.\",\"artifact_present\":false,\"status\":\"indexed\"}\n",
+   "store_bytes": 36156628,
+   "started": 1797015693.929362
+  },
+  "gson": {
+   "rc": 0,
+   "wall_s": 3.12,
+   "maxrss_mb": 39.0,
+   "cpu_s": 0.35,
+   "tail": "{\"project\":\"WORK-runs-timed-codebase-memory-mcp-gson\",\"excluded\":{\"dirs\":[\".git\"],\"count\":1,\"truncated\":false},\"not_indexed_files_count\":0,\"skipped_count\":0,\"unresolved_calls_count\":189,\"logfile\":\"$WORK/runs/timed/codebase-memory-mcp/home-gson/.cache/codebase-memory-mcp/logs/WORK-runs-timed-codebase-memory-mcp-gson-1797015699.log\",\"parse_partial_count\":0,\"parse_unusable_count\":4,\"parse_unusable\":{\"files\":[{\"path\":\"gson/src/test/resources/testcases-proguard.conf\",\"whole_file\":true,\"range_end\":23},{\"path\":\"proto/src/test/protobuf/annotations.proto\",\"whole_file\":true,\"range_end\":32},{\"path\":\"proto/src/test/protobuf/bag.proto\",\"whole_file\":true,\"range_end\":79},{\"path\":\"proto/src/test/protobuf/json_test_proto2.proto\",\"whole_file\":true,\"range_end\":140}],\"count\":4,\"truncated\":false,\"note\":\"Indexed, but the parse failed across nearly the whole file, so line ranges are not useful here \u2014 read the source directly.\"},\"files_indexed\":312,\"parse_partial_pct\":0.0,\"nodes\":6039,\"edges\":40273,\"expected_nodes\":6039,\"expected_edges\":40273,\"adr_present\":false,\"adr_hint\":\"Project indexed. Consider creating an Architecture Decision Record: explore the codebase with get_architecture(aspects=['all']), then use manage_adr(mode='update') to persist architectural insights across sessions.\",\"artifact_present\":false,\"status\":\"indexed\"}\n",
+   "store_bytes": 47925069,
+   "started": 1797015697.071482
+  },
+  "fastapi-template": {
+   "rc": 0,
+   "wall_s": 1.83,
+   "maxrss_mb": 38.9,
+   "cpu_s": 0.33,
+   "tail": "_count\":16,\"not_indexed_files\":{\"files\":[{\"path\":\".agents/skills/fastapi\",\"reason\":\"symlink\"},{\"path\":\".agents/skills/sqlmodel\",\"reason\":\"symlink\"},{\"path\":\"img/dashboard-dark.png\",\"reason\":\"ignored-suffix\"},{\"path\":\"img/mailpit.png\",\"reason\":\"ignored-suffix\"},{\"path\":\"img/github-social-preview.png\",\"reason\":\"ignored-suffix\"}],\"count\":16,\"truncated\":true,\"note\":\"Excluded by design (gitignore/.cbmignore/skip-lists); examples only \u2014 full list in 'logfile'.\"},\"skipped_count\":0,\"unresolved_calls_count\":75,\"logfile\":\"$WORK/runs/timed/codebase-memory-mcp/home-fastapi-template/.cache/codebase-memory-mcp/logs/WORK-runs-timed-codebase-memory-mcp-fastapi-template-1797015701.log\",\"parse_partial_count\":2,\"parse_partial\":{\"files\":[{\"path\":\".env\",\"error_ranges\":\"18-18\"},{\"path\":\"frontend/src/index.css\",\"error_ranges\":\"4-4\"}],\"count\":2,\"truncated\":false,\"note\":\"Indexed, but constructs in these line ranges may be missing (best-effort signal); examples only \u2014 full list via index_status or 'logfile'.\"},\"parse_unusable_count\":0,\"files_indexed\":222,\"parse_partial_pct\":0.9,\"nodes\":1791,\"edges\":4981,\"expected_nodes\":1791,\"expected_edges\":4981,\"adr_present\":false,\"adr_hint\":\"Project indexed. Consider creating an Architecture Decision Record: explore the codebase with get_architecture(aspects=['all']), then use manage_adr(mode='update') to persist architectural insights across sessions.\",\"artifact_present\":false,\"status\":\"indexed\"}\n",
+   "store_bytes": 11753804,
+   "started": 1797015700.2377467
+  },
+  "marshmallow": {
+   "rc": 0,
+   "wall_s": 1.82,
+   "maxrss_mb": 38.9,
+   "cpu_s": 0.33,
+   "tail": "{\"project\":\"WORK-runs-timed-codebase-memory-mcp-marshmallow\",\"excluded\":{\"dirs\":[\".git\"],\"count\":1,\"truncated\":false},\"not_indexed_files_count\":6,\"not_indexed_files\":{\"files\":[{\"path\":\"docs/_static/marshmallow-logo-with-title-for-dark-theme.png\",\"reason\":\"ignored-suffix\"},{\"path\":\"docs/_static/marshmallow-logo-200.png\",\"reason\":\"ignored-suffix\"},{\"path\":\"docs/_static/favicon.ico\",\"reason\":\"ignored-suffix\"},{\"path\":\"docs/_static/marshmallow-logo-with-title.png\",\"reason\":\"ignored-suffix\"},{\"path\":\"docs/_static/apple-touch-icon.png\",\"reason\":\"ignored-suffix\"}],\"count\":6,\"truncated\":true,\"note\":\"Excluded by design (gitignore/.cbmignore/skip-lists); examples only \u2014 full list in 'logfile'.\"},\"skipped_count\":0,\"unresolved_calls_count\":12,\"parse_partial_count\":0,\"parse_unusable_count\":0,\"files_indexed\":96,\"parse_partial_pct\":0.0,\"nodes\":2465,\"edges\":9361,\"expected_nodes\":2465,\"expected_edges\":9361,\"adr_present\":false,\"adr_hint\":\"Project indexed. Consider creating an Architecture Decision Record: explore the codebase with get_architecture(aspects=['all']), then use manage_adr(mode='update') to persist architectural insights across sessions.\",\"artifact_present\":false,\"status\":\"indexed\"}\n",
+   "store_bytes": 17337920,
+   "started": 1797016820.4207792
+  },
+  "ky": {
+   "rc": 0,
+   "wall_s": 1.53,
+   "maxrss_mb": 38.9,
+   "cpu_s": 0.29,
+   "tail": "{\"project\":\"WORK-runs-timed-codebase-memory-mcp-ky\",\"excluded\":{\"dirs\":[\".git\"],\"count\":1,\"truncated\":false},\"not_indexed_files_count\":2,\"not_indexed_files\":{\"files\":[{\"path\":\"media/logo.png\",\"reason\":\"ignored-suffix\"},{\"path\":\"media/logo.svg\",\"reason\":\"ignored-suffix\"}],\"count\":2,\"truncated\":false,\"note\":\"Excluded by design (gitignore/.cbmignore/skip-lists); examples only \u2014 full list in 'logfile'.\"},\"skipped_count\":0,\"unresolved_calls_count\":32,\"parse_partial_count\":0,\"parse_unusable_count\":0,\"files_indexed\":112,\"parse_partial_pct\":0.0,\"nodes\":999,\"edges\":3469,\"expected_nodes\":999,\"expected_edges\":3469,\"adr_present\":false,\"adr_hint\":\"Project indexed. Consider creating an Architecture Decision Record: explore the codebase with get_architecture(aspects=['all']), then use manage_adr(mode='update') to persist architectural insights across sessions.\",\"artifact_present\":false,\"status\":\"indexed\"}\n",
+   "store_bytes": 9539082,
+   "started": 1797016822.2874627
+  },
+  "viper": {
+   "rc": 0,
+   "wall_s": 1.59,
+   "maxrss_mb": 38.8,
+   "cpu_s": 0.34,
+   "tail": "{\"project\":\"WORK-runs-timed-codebase-memory-mcp-viper\",\"excluded\":{\"dirs\":[\".git\"],\"count\":1,\"truncated\":false},\"not_indexed_files_count\":1,\"not_indexed_files\":{\"files\":[{\"path\":\".github/logo.png\",\"reason\":\"ignored-suffix\"}],\"count\":1,\"truncated\":false,\"note\":\"Excluded by design (gitignore/.cbmignore/skip-lists); examples only \u2014 full list in 'logfile'.\"},\"skipped_count\":0,\"unresolved_calls_count\":25,\"logfile\":\"$WORK/runs/timed/codebase-memory-mcp/home-viper/.cache/codebase-memory-mcp/logs/WORK-runs-timed-codebase-memory-mcp-viper-1797016825.log\",\"parse_partial_count\":1,\"parse_partial\":{\"files\":[{\"path\":\"Makefile\",\"error_ranges\":\"37-37\"}],\"count\":1,\"truncated\":false,\"note\":\"Indexed, but constructs in these line ranges may be missing (best-effort signal); examples only \u2014 full list via index_status or 'logfile'.\"},\"parse_unusable_count\":0,\"files_indexed\":58,\"parse_partial_pct\":1.7,\"nodes\":920,\"edges\":3321,\"expected_nodes\":920,\"expected_edges\":3321,\"adr_present\":false,\"adr_hint\":\"Project indexed. Consider creating an Architecture Decision Record: explore the codebase with get_architecture(aspects=['all']), then use manage_adr(mode='update') to persist architectural insights across sessions.\",\"artifact_present\":false,\"status\":\"indexed\"}\n",
+   "store_bytes": 8843425,
+   "started": 1797016823.8659616
+  },
+  "fd": {
+   "rc": 0,
+   "wall_s": 1.79,
+   "maxrss_mb": 39.0,
+   "cpu_s": 0.3,
+   "tail": "{\"project\":\"WORK-runs-timed-codebase-memory-mcp-fd\",\"excluded\":{\"dirs\":[\".cargo\",\".git\"],\"count\":2,\"truncated\":false},\"not_indexed_files_count\":3,\"not_indexed_files\":{\"files\":[{\"path\":\"doc/logo.png\",\"reason\":\"ignored-suffix\"},{\"path\":\"doc/logo.svg\",\"reason\":\"ignored-suffix\"},{\"path\":\"doc/screencast.svg\",\"reason\":\"ignored-suffix\"}],\"count\":3,\"truncated\":false,\"note\":\"Excluded by design (gitignore/.cbmignore/skip-lists); examples only \u2014 full list in 'logfile'.\"},\"skipped_count\":0,\"unresolved_calls_count\":24,\"parse_partial_count\":0,\"parse_unusable_count\":0,\"files_indexed\":55,\"parse_partial_pct\":0.0,\"nodes\":1095,\"edges\":3585,\"expected_nodes\":1095,\"expected_edges\":3585,\"adr_present\":false,\"adr_hint\":\"Project indexed. Consider creating an Architecture Decision Record: explore the codebase with get_architecture(aspects=['all']), then use manage_adr(mode='update') to persist architectural insights across sessions.\",\"artifact_present\":false,\"status\":\"indexed\"}\n",
+   "store_bytes": 9196929,
+   "started": 1797016825.5024314
+  },
+  "tomlkit": {
+   "rc": 0,
+   "wall_s": 1.8,
+   "maxrss_mb": 39.0,
+   "cpu_s": 0.31,
+   "tail": "rtial_count\":3,\"parse_partial\":{\"files\":[{\"path\":\"tests/examples/invalid/array_with_invalid_chars.toml\",\"error_ranges\":\"3-5\"},{\"path\":\"tests/examples/json/0.5.0.json\",\"error_ranges\":\"3-10\"},{\"path\":\"tox.ini\",\"error_ranges\":\"9-10\"}],\"count\":3,\"truncated\":false,\"note\":\"Indexed, but constructs in these line ranges may be missing (best-effort signal); examples only \u2014 full list via index_status or 'logfile'.\"},\"parse_unusable_count\":15,\"parse_unusable\":{\"files\":[{\"path\":\"tests/examples/invalid/array_duplicate_comma.toml\",\"whole_file\":true,\"range_end\":1},{\"path\":\"tests/examples/invalid/array_no_comma.toml\",\"whole_file\":true,\"range_end\":1},{\"path\":\"tests/examples/invalid/inline_table_duplicate_comma.toml\",\"whole_file\":true,\"range_end\":1},{\"path\":\"tests/examples/invalid/inline_table_leading_comma.toml\",\"whole_file\":true,\"range_end\":1},{\"path\":\"tests/examples/invalid/inline_table_no_comma.toml\",\"whole_file\":true,\"range_end\":1}],\"count\":15,\"truncated\":true,\"note\":\"Indexed, but the parse failed across nearly the whole file, so line ranges are not useful here \u2014 read the source directly.\"},\"files_indexed\":82,\"parse_partial_pct\":3.6,\"nodes\":1691,\"edges\":6290,\"expected_nodes\":1691,\"expected_edges\":6290,\"adr_present\":false,\"adr_hint\":\"Project indexed. Consider creating an Architecture Decision Record: explore the codebase with get_architecture(aspects=['all']), then use manage_adr(mode='update') to persist architectural insights across sessions.\",\"artifact_present\":false,\"status\":\"indexed\"}\n",
+   "store_bytes": 12952083,
+   "started": 1797016827.343232
+  },
+  "urfave-cli": {
+   "rc": 0,
+   "wall_s": 2.08,
+   "maxrss_mb": 38.9,
+   "cpu_s": 0.34,
+   "tail": "ges/custom-zsh-autocomplete.gif\",\"reason\":\"ignored-suffix\"},{\"path\":\"docs/v3/images/default-bash-autocomplete.gif\",\"reason\":\"ignored-suffix\"},{\"path\":\"docs/v3/images/custom-bash-autocomplete.gif\",\"reason\":\"ignored-suffix\"}],\"count\":9,\"truncated\":true,\"note\":\"Excluded by design (gitignore/.cbmignore/skip-lists); examples only \u2014 full list in 'logfile'.\"},\"skipped_count\":0,\"unresolved_calls_count\":60,\"logfile\":\"$WORK/runs/timed/codebase-memory-mcp/home-urfave-cli/.cache/codebase-memory-mcp/logs/WORK-runs-timed-codebase-memory-mcp-urfave-cli-1797016831.log\",\"parse_partial_count\":1,\"parse_partial\":{\"files\":[{\"path\":\"command_stop_on_nth_arg_test.go\",\"error_ranges\":\"30-30,38-38,46-46,54-54,62-62,70-70,78-78,86-86,94-94,102-102,110-110,118-118,167-167,176-176,185-185,194-194,203-203,204-204,272-272,289-289,311-311\"}],\"count\":1,\"truncated\":false,\"note\":\"Indexed, but constructs in these line ranges may be missing (best-effort signal); examples only \u2014 full list via index_status or 'logfile'.\"},\"parse_unusable_count\":0,\"files_indexed\":168,\"parse_partial_pct\":0.5,\"nodes\":2520,\"edges\":12590,\"expected_nodes\":2520,\"expected_edges\":12590,\"adr_present\":false,\"adr_hint\":\"Project indexed. Consider creating an Architecture Decision Record: explore the codebase with get_architecture(aspects=['all']), then use manage_adr(mode='update') to persist architectural insights across sessions.\",\"artifact_present\":false,\"status\":\"indexed\"}\n",
+   "store_bytes": 19788316,
+   "started": 1797016829.2131338
+  },
+  "zustand": {
+   "rc": 0,
+   "wall_s": 1.59,
+   "maxrss_mb": 38.8,
+   "cpu_s": 0.35,
+   "tail": "fix\"},{\"path\":\"examples/demo/public/favicon.ico\",\"reason\":\"ignored-suffix\"},{\"path\":\"examples/demo/public/vite.svg\",\"reason\":\"ignored-suffix\"}],\"count\":13,\"truncated\":true,\"note\":\"Excluded by design (gitignore/.cbmignore/skip-lists); examples only \u2014 full list in 'logfile'.\"},\"skipped_count\":0,\"unresolved_calls_count\":21,\"logfile\":\"$WORK/runs/timed/codebase-memory-mcp/home-zustand/.cache/codebase-memory-mcp/logs/WORK-runs-timed-codebase-memory-mcp-zustand-1797016832.log\",\"parse_partial_count\":5,\"parse_partial\":{\"files\":[{\"path\":\"src/middleware/subscribeWithSelector.ts\",\"error_ranges\":\"30-30,38-38\"},{\"path\":\"src/react.ts\",\"error_ranges\":\"40-41,47-48\"},{\"path\":\"src/traditional.ts\",\"error_ranges\":\"48-52,59-60\"},{\"path\":\"src/vanilla.ts\",\"error_ranges\":\"46-48\"},{\"path\":\"tests/ssr.test.tsx\",\"error_ranges\":\"38-38,72-72\"}],\"count\":5,\"truncated\":false,\"note\":\"Indexed, but constructs in these line ranges may be missing (best-effort signal); examples only \u2014 full list via index_status or 'logfile'.\"},\"parse_unusable_count\":0,\"files_indexed\":87,\"parse_partial_pct\":5.7,\"nodes\":668,\"edges\":1455,\"expected_nodes\":668,\"expected_edges\":1455,\"adr_present\":false,\"adr_hint\":\"Project indexed. Consider creating an Architecture Decision Record: explore the codebase with get_architecture(aspects=['all']), then use manage_adr(mode='update') to persist architectural insights across sessions.\",\"artifact_present\":false,\"status\":\"indexed\"}\n",
+   "store_bytes": 7121125,
+   "started": 1797016831.336195
+  },
+  "nextjs-fastapi-template": {
+   "rc": 0,
+   "wall_s": 1.58,
+   "maxrss_mb": 39.1,
+   "cpu_s": 0.34,
+   "tail": ":\"docs/README.md\",\"reason\":\"symlink\"},{\"path\":\"docs/CHANGELOG.md\",\"reason\":\"symlink\"},{\"path\":\"docs/images/nav-logo.png\",\"reason\":\"ignored-suffix\"},{\"path\":\"docs/images/github-favicon.png\",\"reason\":\"ignored-suffix\"},{\"path\":\"docs/images/banner.png\",\"reason\":\"ignored-suffix\"}],\"count\":11,\"truncated\":true,\"note\":\"Excluded by design (gitignore/.cbmignore/skip-lists); examples only \u2014 full list in 'logfile'.\"},\"skipped_count\":0,\"unresolved_calls_count\":34,\"logfile\":\"$WORK/runs/timed/codebase-memory-mcp/home-nextjs-fastapi-template/.cache/codebase-memory-mcp/logs/WORK-runs-timed-codebase-memory-mcp-nextjs-fastapi-template-1797016834.log\",\"parse_partial_count\":2,\"parse_partial\":{\"files\":[{\"path\":\"fastapi_backend/.env.example\",\"error_ranges\":\"29-29\"},{\"path\":\"fastapi_backend/requirements.txt\",\"error_ranges\":\"461-462\"}],\"count\":2,\"truncated\":false,\"note\":\"Indexed, but constructs in these line ranges may be missing (best-effort signal); examples only \u2014 full list via index_status or 'logfile'.\"},\"parse_unusable_count\":0,\"files_indexed\":150,\"parse_partial_pct\":1.3,\"nodes\":1324,\"edges\":2650,\"expected_nodes\":1324,\"expected_edges\":2650,\"adr_present\":false,\"adr_hint\":\"Project indexed. Consider creating an Architecture Decision Record: explore the codebase with get_architecture(aspects=['all']), then use manage_adr(mode='update') to persist architectural insights across sessions.\",\"artifact_present\":false,\"status\":\"indexed\"}\n",
+   "store_bytes": 9458575,
+   "started": 1797016832.9743152
+  },
+  "flask-vue-crud": {
+   "rc": 0,
+   "wall_s": 1.31,
+   "maxrss_mb": 38.8,
+   "cpu_s": 0.32,
+   "tail": "{\"project\":\"WORK-runs-timed-codebase-memory-mcp-flask-vue-crud\",\"excluded\":{\"dirs\":[\".git\",\"client/.vscode\"],\"count\":2,\"truncated\":false},\"not_indexed_files_count\":2,\"not_indexed_files\":{\"files\":[{\"path\":\"client/public/favicon.ico\",\"reason\":\"ignored-suffix\"},{\"path\":\"client/src/assets/logo.svg\",\"reason\":\"ignored-suffix\"}],\"count\":2,\"truncated\":false,\"note\":\"Excluded by design (gitignore/.cbmignore/skip-lists); examples only \u2014 full list in 'logfile'.\"},\"skipped_count\":0,\"unresolved_calls_count\":0,\"parse_partial_count\":0,\"parse_unusable_count\":0,\"files_indexed\":19,\"parse_partial_pct\":0.0,\"nodes\":85,\"edges\":129,\"expected_nodes\":85,\"expected_edges\":129,\"adr_present\":false,\"adr_hint\":\"Project indexed. Consider creating an Architecture Decision Record: explore the codebase with get_architecture(aspects=['all']), then use manage_adr(mode='update') to persist architectural insights across sessions.\",\"artifact_present\":false,\"status\":\"indexed\"}\n",
+   "store_bytes": 3771986,
+   "started": 1797016834.6002512
+  }
+ },
+ "repowise": {
+  "httpx": {
+   "rc": 0,
+   "wall_s": 23.68,
+   "maxrss_mb": 267.0,
+   "cpu_s": 24.92,
+   "tail": "                                                      \n  Health        9.3/10 Excellent  httpx/_models.py is lowest at 6.3  \n                Also in the dashboard: dead code.                                                   \n\n  Connected         Claude Code  \n  Restart Claude Code to load the repowise tools. In Claude Code, /mcp also works.                  \n\n  Next              Ask your agent                                                                  \n                    \"Use Repowise to give me a tour of httpx: what it does, its main modules, and   \n                    where I should start reading.\"                                                  \n  Also              repowise serve to open the dashboard (keeps running; Ctrl+C stops it)           \n  Repo report: tell the user what it found (repowise report --format md); they decide what to fix   \n  next.                                                                                             \n  Files added: .claude/CLAUDE.md, .vscode/mcp.json, .vscode/extensions.json,                        \n  .github/copilot-instructions.md (not gitignored; --no-editor-setup skips them).                   \n  Review pull requests with this repo's context: add the Repowise PR bot at                         \n  https://repowise.dev/bot/install?src=cli-init                                                     \n\nWarning: 1 page was longer than the 16,000-character embedding input and was embedded from its start. Run with -v to list it.\n",
+   "store_bytes": 13433865,
+   "started": 1797015702.106686
+  },
+  "got": {
+   "rc": 0,
+   "wall_s": 47.77,
+   "maxrss_mb": 416.2,
+   "cpu_s": 50.97,
+   "tail": "                                                  \n  Health        9.0/10 Excellent  source/core/index.ts is lowest at 2.0  \n                Also in the dashboard: dead code.                                                   \n\n  Connected         Claude Code  \n  Restart Claude Code to load the repowise tools. In Claude Code, /mcp also works.                  \n\n  Next              Ask your agent                                                                  \n                    \"Use Repowise to give me a tour of got: what it does, its main modules, and     \n                    where I should start reading.\"                                                  \n  Also              repowise serve to open the dashboard (keeps running; Ctrl+C stops it)           \n  Repo report: tell the user what it found (repowise report --format md); they decide what to fix   \n  next.                                                                                             \n  Files added: .claude/CLAUDE.md, .vscode/mcp.json, .vscode/extensions.json,                        \n  .github/copilot-instructions.md (not gitignored; --no-editor-setup skips them).                   \n  Review pull requests with this repo's context: add the Repowise PR bot at                         \n  https://repowise.dev/bot/install?src=cli-init                                                     \n\nWarning: 1 page was longer than the 16,000-character embedding input and was embedded from its start. Run with -v to list it.\n",
+   "store_bytes": 31373521,
+   "started": 1797015725.8447995
+  },
+  "cobra": {
+   "rc": 0,
+   "wall_s": 17.28,
+   "maxrss_mb": 238.5,
+   "cpu_s": 18.26,
+   "tail": "sed                 14.8s                                                                \n\n  What stood out                                                                                    \n  Health        7.6/10 Good  command.go is lowest at 3.5  \n                Also in the dashboard: dead code.                                                   \n\n  Connected         Claude Code  \n  Restart Claude Code to load the repowise tools. In Claude Code, /mcp also works.                  \n\n  Next              Ask your agent                                                                  \n                    \"Use Repowise to give me a tour of cobra: what it does, its main modules, and   \n                    where I should start reading.\"                                                  \n  Also              repowise serve to open the dashboard (keeps running; Ctrl+C stops it)           \n  Repo report: tell the user what it found (repowise report --format md); they decide what to fix   \n  next.                                                                                             \n  Files added: .claude/CLAUDE.md, .vscode/mcp.json, .vscode/extensions.json,                        \n  .github/copilot-instructions.md (not gitignored; --no-editor-setup skips them).                   \n  Review pull requests with this repo's context: add the Repowise PR bot at                         \n  https://repowise.dev/bot/install?src=cli-init                                                     \n\n",
+   "store_bytes": 10117221,
+   "started": 1797015773.670592
+  },
+  "ripgrep": {
+   "rc": 0,
+   "wall_s": 35.68,
+   "maxrss_mb": 355.1,
+   "cpu_s": 38.53,
+   "tail": "s                                                                     \n\n  What stood out                                                                                    \n  Health        8.7/10 Excellent  crates/ignore/src/dir.rs is lowest at 4.8  \n                Also in the dashboard: dead code.                                                   \n\n  Connected         Claude Code  \n  Restart Claude Code to load the repowise tools. In Claude Code, /mcp also works.                  \n\n  Next              Ask your agent                                                                  \n                    \"Use Repowise to give me a tour of ripgrep: what it does, its main modules,     \n                    and where I should start reading.\"                                              \n  Also              repowise serve to open the dashboard (keeps running; Ctrl+C stops it)           \n  Repo report: tell the user what it found (repowise report --format md); they decide what to fix   \n  next.                                                                                             \n  Files added: .claude/CLAUDE.md, .vscode/mcp.json, .vscode/extensions.json,                        \n  .github/copilot-instructions.md (not gitignored; --no-editor-setup skips them).                   \n  Review pull requests with this repo's context: add the Repowise PR bot at                         \n  https://repowise.dev/bot/install?src=cli-init                                                     \n\n",
+   "store_bytes": 40429341,
+   "started": 1797015791.0086508
+  },
+  "gson": {
+   "rc": 0,
+   "wall_s": 49.6,
+   "maxrss_mb": 343.3,
+   "cpu_s": 65.1,
+   "tail": "                                                \n  Health        9.4/10 Excellent  gson/src/main/java/com/google/gson/stream/JsonReader.java is      \n                lowest at 3.3                                                                       \n                Also in the dashboard: dead code.                                                   \n\n  Connected         Claude Code  \n  Restart Claude Code to load the repowise tools. In Claude Code, /mcp also works.                  \n\n  Next              Ask your agent                                                                  \n                    \"Use Repowise to give me a tour of gson: what it does, its main modules, and    \n                    where I should start reading.\"                                                  \n  Also              repowise serve to open the dashboard (keeps running; Ctrl+C stops it)           \n  Repo report: tell the user what it found (repowise report --format md); they decide what to fix   \n  next.                                                                                             \n  Files added: .claude/CLAUDE.md, .vscode/mcp.json, .vscode/extensions.json,                        \n  .github/copilot-instructions.md (not gitignored; --no-editor-setup skips them).                   \n  Review pull requests with this repo's context: add the Repowise PR bot at                         \n  https://repowise.dev/bot/install?src=cli-init                                                     \n\n",
+   "store_bytes": 57047713,
+   "started": 1797015826.7395322
+  },
+  "fastapi-template": {
+   "rc": 0,
+   "wall_s": 16.41,
+   "maxrss_mb": 245.2,
+   "cpu_s": 18.33,
+   "tail": "                                               \n\n  What stood out                                                                                    \n  Health        9.8/10 Excellent  frontend/src/components/ui/sidebar.tsx is lowest at 9.2  \n                Also in the dashboard: dead code.                                                   \n\n  Connected         Claude Code, VS Code  \n  Restart both to load the repowise tools. In Claude Code, /mcp also works.                         \n\n  Next              Ask your agent                                                                  \n                    \"Use Repowise to give me a tour of fastapi-template: what it does, its main     \n                    modules, and where I should start reading.\"                                     \n  Also              repowise serve to open the dashboard (keeps running; Ctrl+C stops it)           \n  Repo report: tell the user what it found (repowise report --format md); they decide what to fix   \n  next.                                                                                             \n  Files added: .claude/CLAUDE.md, .vscode/mcp.json, .vscode/extensions.json,                        \n  .github/copilot-instructions.md (not gitignored; --no-editor-setup skips them).                   \n  Review pull requests with this repo's context: add the Repowise PR bot at                         \n  https://repowise.dev/bot/install?src=cli-init                                                     \n\n",
+   "store_bytes": 11056321,
+   "started": 1797015876.3929243
+  },
+  "marshmallow": {
+   "rc": 0,
+   "wall_s": 17.14,
+   "maxrss_mb": 252.8,
+   "cpu_s": 18.42,
+   "tail": "                                                                     \n\n  What stood out                                                                                    \n  Health        8.7/10 Excellent  src/marshmallow/schema.py is lowest at 4.4  \n                Also in the dashboard: dead code.                                                   \n\n  Connected         Claude Code  \n  Restart Claude Code to load the repowise tools. In Claude Code, /mcp also works.                  \n\n  Next              Ask your agent                                                                  \n                    \"Use Repowise to give me a tour of marshmallow: what it does, its main          \n                    modules, and where I should start reading.\"                                     \n  Also              repowise serve to open the dashboard (keeps running; Ctrl+C stops it)           \n  Repo report: tell the user what it found (repowise report --format md); they decide what to fix   \n  next.                                                                                             \n  Files added: .claude/CLAUDE.md, .vscode/mcp.json, .vscode/extensions.json,                        \n  .github/copilot-instructions.md (not gitignored; --no-editor-setup skips them).                   \n  Review pull requests with this repo's context: add the Repowise PR bot at                         \n  https://repowise.dev/bot/install?src=cli-init                                                     \n\n",
+   "store_bytes": 14074804,
+   "started": 1797016835.9471657
+  },
+  "ky": {
+   "rc": 0,
+   "wall_s": 25.6,
+   "maxrss_mb": 289.5,
+   "cpu_s": 27.83,
+   "tail": "23.1s                                                                    \n\n  What stood out                                                                                    \n  Health        9.6/10 Excellent  source/utils/merge.ts is lowest at 4.7  \n                Also in the dashboard: dead code.                                                   \n\n  Connected         Claude Code  \n  Restart Claude Code to load the repowise tools. In Claude Code, /mcp also works.                  \n\n  Next              Ask your agent                                                                  \n                    \"Use Repowise to give me a tour of ky: what it does, its main modules, and      \n                    where I should start reading.\"                                                  \n  Also              repowise serve to open the dashboard (keeps running; Ctrl+C stops it)           \n  Repo report: tell the user what it found (repowise report --format md); they decide what to fix   \n  next.                                                                                             \n  Files added: .claude/CLAUDE.md, .vscode/mcp.json, .vscode/extensions.json,                        \n  .github/copilot-instructions.md (not gitignored; --no-editor-setup skips them).                   \n  Review pull requests with this repo's context: add the Repowise PR bot at                         \n  https://repowise.dev/bot/install?src=cli-init                                                     \n\n",
+   "store_bytes": 15708633,
+   "started": 1797016853.1319792
+  },
+  "viper": {
+   "rc": 0,
+   "wall_s": 12.13,
+   "maxrss_mb": 225.1,
+   "cpu_s": 13.07,
+   "tail": "                                                              \n  Health        8.5/10 Excellent  viper.go is lowest at 6.6  \n                Also in the dashboard: dead code.                                                   \n\n  Connected         Claude Code  \n  Restart Claude Code to load the repowise tools. In Claude Code, /mcp also works.                  \n\n  Next              Ask your agent                                                                  \n                    \"Use Repowise to give me a tour of viper: what it does, its main modules, and   \n                    where I should start reading.\"                                                  \n  Also              repowise serve to open the dashboard (keeps running; Ctrl+C stops it)           \n  Repo report: tell the user what it found (repowise report --format md); they decide what to fix   \n  next.                                                                                             \n  Files added: .claude/CLAUDE.md, .vscode/mcp.json, .vscode/extensions.json,                        \n  .github/copilot-instructions.md (not gitignored; --no-editor-setup skips them).                   \n  Review pull requests with this repo's context: add the Repowise PR bot at                         \n  https://repowise.dev/bot/install?src=cli-init                                                     \n\nWarning: 1 page was longer than the 16,000-character embedding input and was embedded from its start. Run with -v to list it.\n",
+   "store_bytes": 6346608,
+   "started": 1797016878.7763202
+  },
+  "fd": {
+   "rc": 0,
+   "wall_s": 11.22,
+   "maxrss_mb": 233.5,
+   "cpu_s": 12.42,
+   "tail": "         9.0s                                                                      \n\n  What stood out                                                                                    \n  Health        9.5/10 Excellent  src/walk.rs is lowest at 6.2  \n                Also in the dashboard: dead code.                                                   \n\n  Connected         Claude Code  \n  Restart Claude Code to load the repowise tools. In Claude Code, /mcp also works.                  \n\n  Next              Ask your agent                                                                  \n                    \"Use Repowise to give me a tour of fd: what it does, its main modules, and      \n                    where I should start reading.\"                                                  \n  Also              repowise serve to open the dashboard (keeps running; Ctrl+C stops it)           \n  Repo report: tell the user what it found (repowise report --format md); they decide what to fix   \n  next.                                                                                             \n  Files added: .claude/CLAUDE.md, .vscode/mcp.json, .vscode/extensions.json,                        \n  .github/copilot-instructions.md (not gitignored; --no-editor-setup skips them).                   \n  Review pull requests with this repo's context: add the Repowise PR bot at                         \n  https://repowise.dev/bot/install?src=cli-init                                                     \n\n",
+   "store_bytes": 7492006,
+   "started": 1797016890.9497814
+  },
+  "tomlkit": {
+   "rc": 0,
+   "wall_s": 15.88,
+   "maxrss_mb": 259.5,
+   "cpu_s": 17.18,
+   "tail": "                                                       \n  Health        6.7/10 Fair  tomlkit/container.py is lowest at 1.0  \n                Also in the dashboard: dead code.                                                   \n\n  Connected         Claude Code  \n  Restart Claude Code to load the repowise tools. In Claude Code, /mcp also works.                  \n\n  Next              Ask your agent                                                                  \n                    \"Use Repowise to give me a tour of tomlkit: what it does, its main modules,     \n                    and where I should start reading.\"                                              \n  Also              repowise serve to open the dashboard (keeps running; Ctrl+C stops it)           \n  Repo report: tell the user what it found (repowise report --format md); they decide what to fix   \n  next.                                                                                             \n  Files added: .claude/CLAUDE.md, .vscode/mcp.json, .vscode/extensions.json,                        \n  .github/copilot-instructions.md (not gitignored; --no-editor-setup skips them).                   \n  Review pull requests with this repo's context: add the Repowise PR bot at                         \n  https://repowise.dev/bot/install?src=cli-init                                                     \n\nWarning: 1 page was longer than the 16,000-character embedding input and was embedded from its start. Run with -v to list it.\n",
+   "store_bytes": 10910052,
+   "started": 1797016902.2183087
+  },
+  "urfave-cli": {
+   "rc": 0,
+   "wall_s": 26.67,
+   "maxrss_mb": 271.6,
+   "cpu_s": 28.66,
+   "tail": "             24.3s                                                                   \n\n  What stood out                                                                                    \n  Health        7.9/10 Good  command_run.go is lowest at 3.9  \n                Also in the dashboard: dead code.                                                   \n\n  Connected         Claude Code  \n  Restart Claude Code to load the repowise tools. In Claude Code, /mcp also works.                  \n\n  Next              Ask your agent                                                                  \n                    \"Use Repowise to give me a tour of urfave-cli: what it does, its main modules,  \n                    and where I should start reading.\"                                              \n  Also              repowise serve to open the dashboard (keeps running; Ctrl+C stops it)           \n  Repo report: tell the user what it found (repowise report --format md); they decide what to fix   \n  next.                                                                                             \n  Files added: .claude/CLAUDE.md, .vscode/mcp.json, .vscode/extensions.json,                        \n  .github/copilot-instructions.md (not gitignored; --no-editor-setup skips them).                   \n  Review pull requests with this repo's context: add the Repowise PR bot at                         \n  https://repowise.dev/bot/install?src=cli-init                                                     \n\n",
+   "store_bytes": 18503373,
+   "started": 1797016918.148411
+  },
+  "zustand": {
+   "rc": 0,
+   "wall_s": 13.85,
+   "maxrss_mb": 230.2,
+   "cpu_s": 15.96,
+   "tail": "                                                                    \n\n  What stood out                                                                                    \n  Health        9.1/10 Excellent  src/middleware/devtools.ts is lowest at 6.0  \n                Also in the dashboard: dead code.                                                   \n\n  Connected         Claude Code  \n  Restart Claude Code to load the repowise tools. In Claude Code, /mcp also works.                  \n\n  Next              Ask your agent                                                                  \n                    \"Use Repowise to give me a tour of zustand: what it does, its main modules,     \n                    and where I should start reading.\"                                              \n  Also              repowise serve to open the dashboard (keeps running; Ctrl+C stops it)           \n  Repo report: tell the user what it found (repowise report --format md); they decide what to fix   \n  next.                                                                                             \n  Files added: .claude/CLAUDE.md, .vscode/mcp.json, .vscode/extensions.json,                        \n  .github/copilot-instructions.md (not gitignored; --no-editor-setup skips them).                   \n  Review pull requests with this repo's context: add the Repowise PR bot at                         \n  https://repowise.dev/bot/install?src=cli-init                                                     \n\n",
+   "store_bytes": 6348039,
+   "started": 1797016944.8612795
+  },
+  "nextjs-fastapi-template": {
+   "rc": 0,
+   "wall_s": 11.67,
+   "maxrss_mb": 229.0,
+   "cpu_s": 13.87,
+   "tail": "                             \n  Health        9.9/10 Excellent  nextjs-frontend/app/login/page.tsx is lowest at 9.6  \n                Also in the dashboard: dead code.                                                   \n\n  Connected         Claude Code  \n  Restart Claude Code to load the repowise tools. In Claude Code, /mcp also works.                  \n\n  Next              Ask your agent                                                                  \n                    \"Use Repowise to give me a tour of nextjs-fastapi-template: what it does, its   \n                    main modules, and where I should start reading.\"                                \n  Also              repowise serve to open the dashboard (keeps running; Ctrl+C stops it)           \n  Repo report: tell the user what it found (repowise report --format md); they decide what to fix   \n  next.                                                                                             \n  Files added: .claude/CLAUDE.md, .vscode/mcp.json, .vscode/extensions.json,                        \n  .github/copilot-instructions.md (not gitignored; --no-editor-setup skips them).                   \n  Review pull requests with this repo's context: add the Repowise PR bot at                         \n  https://repowise.dev/bot/install?src=cli-init                                                     \n\nWarning: 2 pages were longer than the 16,000-character embedding input and were embedded from their start. Run with -v to list them.\n",
+   "store_bytes": 6334968,
+   "started": 1797016958.7571607
+  },
+  "flask-vue-crud": {
+   "rc": 0,
+   "wall_s": 9.11,
+   "maxrss_mb": 220.7,
+   "cpu_s": 9.96,
+   "tail": "6.7s                                                                      \n\n  What stood out                                                                                    \n  Health        10.0/10 Excellent  client/src/App.vue is lowest at 10.0  \n                Also in the dashboard: dead code.                                                   \n\n  Connected         Claude Code  \n  Restart Claude Code to load the repowise tools. In Claude Code, /mcp also works.                  \n\n  Next              Ask your agent                                                                  \n                    \"Use Repowise to give me a tour of flask-vue-crud: what it does, its main       \n                    modules, and where I should start reading.\"                                     \n  Also              repowise serve to open the dashboard (keeps running; Ctrl+C stops it)           \n  Repo report: tell the user what it found (repowise report --format md); they decide what to fix   \n  next.                                                                                             \n  Files added: .claude/CLAUDE.md, .vscode/mcp.json, .vscode/extensions.json,                        \n  .github/copilot-instructions.md (not gitignored; --no-editor-setup skips them).                   \n  Review pull requests with this repo's context: add the Repowise PR bot at                         \n  https://repowise.dev/bot/install?src=cli-init                                                     \n\n",
+   "store_bytes": 2058534,
+   "started": 1797016970.4613998
+  }
+ }
+}

@@ -26,6 +26,7 @@ use serde_json::{json, Value};
 
 use crate::graph::assemble::Assembled;
 use crate::graph::ids::slug;
+use crate::graph::nodes::NodeView;
 
 /// The relation from a package to what it declares.
 pub const RELATION: &str = "depends_on";
@@ -771,15 +772,11 @@ pub fn read(manifests: &[(String, PathBuf)]) -> (Vec<Manifest>, Vec<String>) {
 }
 
 /// The ecosystem of a file's language (the resolver's, `Family::ecosystem`).
-fn file_ecosystem(node: &Value) -> Option<&'static str> {
-    let lang = crate::lang::Lang::from_name(node.get("language")?.as_str()?)?;
-    Some(crate::resolve::Family::of(lang).ecosystem())
-}
-
 /// The package nodes, the dependency nodes no import made, and the
 /// `depends_on` / `includes` edges, for the nodes built so far.
 pub fn link(
     manifests: &[Manifest],
+    files: &[crate::facts::FileFacts],
     asm: &mut Assembled,
     mut not_read: Vec<String>,
 ) -> (Vec<Value>, Vec<Value>, ManifestReport) {
@@ -798,7 +795,7 @@ pub fn link(
                 (if dir.is_empty() { m.rel.clone() } else { dir.to_string() }, None)
             }
         };
-        let id = asm.ids.claim(format!("package_{}", slug(&m.rel)));
+        let id = asm.ids.claim(format!("package_{}", slug(&m.rel))).to_string();
         if let Some(import) = import {
             own.entry((m.eco, import)).or_insert(k);
         }
@@ -821,8 +818,8 @@ pub fn link(
     let mut known: HashSet<String> = asm
         .nodes
         .iter()
-        .filter(|n| n.get("type").and_then(Value::as_str) == Some("external"))
-        .filter_map(|n| n.get("id").and_then(Value::as_str).map(str::to_string))
+        .filter(|n| n.node_type() == Some("external"))
+        .map(|n| n.id().to_string())
         .collect();
     let mut made: BTreeMap<String, Value> = BTreeMap::new();
     for (k, m) in manifests.iter().enumerate() {
@@ -834,7 +831,7 @@ pub fn link(
                 None => {
                     let id = format!("ext_{}_{}", m.eco, slug(&d.label));
                     if !known.contains(&id) {
-                        let claimed = asm.ids.claim(id.clone());
+                        let claimed = asm.ids.claim(id.clone()).to_string();
                         made.insert(
                             claimed.clone(),
                             json!({
@@ -884,15 +881,9 @@ pub fn link(
     for (k, m) in manifests.iter().enumerate() {
         by_eco.entry(m.eco).or_default().push((dir_of(&m.rel), k));
     }
-    for n in &asm.nodes {
-        if n.get("kind").and_then(Value::as_str) != Some("file") {
-            continue;
-        }
-        let (Some(path), Some(id), Some(eco)) = (
-            n.get("source_file").and_then(Value::as_str),
-            n.get("id").and_then(Value::as_str),
-            file_ecosystem(n),
-        ) else {
+    for (f, id) in files.iter().zip(&asm.hubs) {
+        let (path, id) = (f.path.as_str(), &**id);
+        let Some(eco) = f.lang.map(|l| crate::resolve::Family::of(l).ecosystem()) else {
             continue;
         };
         let Some(cands) = by_eco.get(eco) else { continue };

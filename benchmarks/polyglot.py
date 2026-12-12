@@ -24,6 +24,7 @@ Run:
   python benchmarks/polyglot.py --root /tmp/polyglot --only go,rust --tools routes,fetch
   python benchmarks/polyglot.py --root /tmp/polyglot --baseline benchmarks/results-polyglot.json
   python benchmarks/polyglot.py --root /tmp/polyglot --set 2      # only the second 14 repositories
+  python benchmarks/polyglot.py --root /tmp/polyglot --set 3      # the five large ones (hours)
   python benchmarks/polyglot.py --root /tmp/polyglot --rebuild    # build every graph again first
 
 A graph is built when it is missing or another version of the engine built it.
@@ -188,6 +189,27 @@ REPOS: list[dict[str, Any]] = [
      "sha": "cb11e8e87b3cfe6bc9f6d4b092897f0dfda2476d", "set": 2},
     {"key": "monolog", "langs": ["php"], "url": "https://github.com/Seldaek/monolog",
      "sha": "6d4cf3a1199b8fa9e38fdb540569579354242fc7", "set": 2},
+    # The third set (`"set": 3`, `--set 3`): one large, popular codebase for
+    # each of the five most used languages, none of them a framework or a
+    # framework's sample application: a library, a bundler, an editor, a
+    # search server and a compiler, tens of thousands of files each. A build
+    # and a run take hours, so a run without `--set` leaves them out and the
+    # 45-repository baseline stays what it is. On a 15 GB machine the three
+    # largest build with four resolve workers (vscode 5.5 GB at the peak,
+    # roslyn 5.3, elasticsearch 9.0) and are audited with `--skip-mutating`
+    # (no second build), each built in a process of its own first
+    # (docs/benchmark-polyglot.md, "The third set").
+    {"key": "pandas", "langs": ["python"], "url": "https://github.com/pandas-dev/pandas",
+     "sha": "a611fb997c57448d0b1dae099c4b7a61b63b90fa", "apis": True, "set": 3},
+    {"key": "webpack", "langs": ["javascript"], "url": "https://github.com/webpack/webpack",
+     "sha": "98d1a7ffe91ae6762b26112c1646ebf6fd561c31", "apis": True, "set": 3},
+    {"key": "vscode", "langs": ["typescript", "tsx"], "url": "https://github.com/microsoft/vscode",
+     "sha": "ba9236a7e3646e366f2535a2137269593527f8ca", "apis": True, "set": 3},
+    {"key": "elasticsearch", "langs": ["java"],
+     "url": "https://github.com/elastic/elasticsearch",
+     "sha": "2543e11e2f2c2560ee5e8fcba7aedef44959d0a3", "apis": True, "set": 3},
+    {"key": "roslyn", "langs": ["csharp"], "url": "https://github.com/dotnet/roslyn",
+     "sha": "35d5b700cdc779842247428184bb831879faddbe", "apis": True, "set": 3},
 ]
 
 # Extension -> the language name used in the report.
@@ -237,10 +259,15 @@ MAX_REPLY_CHARS = 35_000
 
 # --- per-language oracles: crude on purpose, they only have to disagree loudly ---
 TEST_MARKERS = {
-    ".py": r"^(import pytest|from pytest|import unittest|from unittest)",
-    ".js": r"\b(describe|it|test)\s*\(\s*['\"`]",
-    ".ts": r"\b(describe|it|test)\s*\(\s*['\"`]|^import test from 'ava'",
-    ".tsx": r"\b(describe|it|test)\s*\(\s*['\"`]",
+    # pytest or unittest's own test classes: `from unittest import mock` alone
+    # is how a benchmark or a script fakes a call (pandas' asv_bench)
+    ".py": r"^(import pytest|from pytest|import unittest\s*$|from unittest import .*\bTestCase\b"
+           r"|class \w+\([\w.]*TestCase\))",
+    # a call that starts a statement: `regex.test(\`…\`)`, zod's `.describe('…')`
+    # and `it (\`…\`)` in a comment are no test (vscode's 27, webpack's 8)
+    ".js": r"^\s*(describe|it|test)(\.\w+)?\s*\(\s*['\"`]",
+    ".ts": r"^\s*(describe|it|test)(\.\w+)?\s*\(\s*['\"`]|^import test from 'ava'",
+    ".tsx": r"^\s*(describe|it|test)(\.\w+)?\s*\(\s*['\"`]",
     ".go": r"^func (Test|Benchmark|Example|Fuzz)\w*\(",
     ".java": r"@(Test|ParameterizedTest)\b",
     ".kt": r"@(Test|ParameterizedTest)\b",
@@ -265,8 +292,10 @@ IMPORT_LINES = {
 }
 ROUTE_IDIOMS = {
     ".py": r"@\w+\.(get|post|put|delete|patch|route)\(|\bpath\(\s*['\"]",
-    ".js": r"\b\w+\.(get|post|put|delete|patch|all)\(\s*['\"`]/",
-    ".ts": r"@(Get|Post|Put|Delete|Patch)\(|\b\w+\.(get|post|put|delete|patch)\(\s*['\"`]/",
+    # not after `@`: a Python decorator quoted in a string (vscode's cookbook)
+    ".js": r"(?<!@)\b\w+\.(get|post|put|delete|patch|all)\(\s*['\"`]/",
+    ".ts": r"@(Get|Post|Put|Delete|Patch)\(|(?<!@)\b\w+\.(get|post|put|delete|patch)\(\s*"
+           r"['\"`]/",
     ".go": r"\.(GET|POST|PUT|DELETE|PATCH|Get|Post|Put|Delete|Patch|HandleFunc)\(\s*\"/",
     ".java": r"@(Get|Post|Put|Delete|Patch|Request)Mapping\b",
     ".kt": r"@(Get|Post|Put|Delete|Patch|Request)Mapping\b|\b(get|post|put|delete)\(\s*\"/",
@@ -885,9 +914,14 @@ def check_review(a: Audit, sub: Subject) -> None:
         if cyc and "error" not in cyc:
             for c in cyc.get("cycles", []):
                 path = c.get("path") or []
-                if path and path[0] != path[-1]:
+                # (a path cut to fit the reply says so: `path_length` counts it all)
+                whole = c.get("path_length", len(path)) <= len(path)
+                if path and whole and path[0] != path[-1]:
                     a.finding("CYCLE-NOT-CLOSED", "medium", "bug", "cycles",
                               "a cycle path does not return to its start", path[:4])
+                if not whole and not cyc.get("truncated"):
+                    a.finding("CYCLE-CUT-SILENT", "medium", "bug", "cycles",
+                              "a cycle path is cut and the reply does not say so", path[:4])
     a.call("cycles", max_cycles=1)
     un = a.call("unreferenced")
     if un and "error" not in un:
@@ -1435,11 +1469,7 @@ def build_native(root: Path, repos: list[dict[str, Any]], rebuild: bool) -> None
         if out.exists() and not rebuild:
             # a graph another version of the engine built is not what is being
             # audited: rebuild it rather than read it as this engine's
-            try:
-                built_by = json.loads(out.read_text(encoding="utf-8")).get(
-                    "graph", {}).get("engine_version")
-            except (OSError, ValueError):
-                built_by = None
+            built_by = _built_by(out)
             if built_by == getattr(graphlore_engine, "__version__", built_by):
                 continue
             print(f"native {repo['key']}: graph built by engine {built_by}, rebuilding")
@@ -1448,6 +1478,25 @@ def build_native(root: Path, repos: list[dict[str, Any]], rebuild: bool) -> None
                                                 out_dir_name=NATIVE_OUT))
         print(f"native {repo['key']}: {rep['nodes']} nodes, {rep['edges']} edges, "
               f"{rep['elapsed_ms']} ms")
+
+
+def _built_by(out: Path) -> str | None:
+    """The engine version a graph.json names, read from the head of the file:
+    the engine writes it first, and the whole file can be gigabytes
+    (elasticsearch's 3 GB, which ``json.loads`` held as more than 13)."""
+    try:
+        with out.open("rb") as fh:
+            head = fh.read(4096).decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    m = re.search(r'"engine_version"\s*:\s*"([^"]*)"', head)
+    return m.group(1) if m else None
+
+
+def _digest(path: Path) -> str:
+    """The file's sha256, read a piece at a time (a graph.json can be gigabytes)."""
+    with path.open("rb") as fh:
+        return hashlib.file_digest(fh, "sha256").hexdigest()
 
 
 def audit_repo(a: Audit, repo: dict[str, Any], root: Path, opts: argparse.Namespace) -> None:
@@ -1466,7 +1515,7 @@ def audit_repo(a: Audit, repo: dict[str, Any], root: Path, opts: argparse.Namesp
         "definitions_by_ext": {ext: len(ids) for ext, ids in sub.by_ext.items()},
     })
     graph_file = repo_dir / s.config.OUT_DIR_NAME / "graph.json"
-    before = (hashlib.sha256(graph_file.read_bytes()).hexdigest(),
+    before = (_digest(graph_file),
               _git(repo_dir, "status", "--porcelain"))
     want = set(opts.tools.split(",")) if opts.tools else None
 
@@ -1490,7 +1539,7 @@ def audit_repo(a: Audit, repo: dict[str, Any], root: Path, opts: argparse.Namesp
     if want is None:
         check_hostile(a, sub)
         check_protocol(a, sub)
-    after = (hashlib.sha256(graph_file.read_bytes()).hexdigest(),
+    after = (_digest(graph_file),
              _git(repo_dir, "status", "--porcelain"))
     if before != after:
         a.finding("READ-ONLY-WROTE", "high", "bug", "(battery)",
@@ -1559,8 +1608,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--root", default="/tmp/polyglot", help="where the clones live")
     parser.add_argument("--setup", action="store_true", help="clone and build, then exit")
     parser.add_argument("--only", default="", help="comma-separated repo keys or languages")
-    parser.add_argument("--set", type=int, choices=(1, 2), default=None, dest="repo_set",
-                        help="1: the first 31 repositories; 2: the second 14 (default: both)")
+    parser.add_argument("--set", type=int, choices=(1, 2, 3), default=None, dest="repo_set",
+                        help="1: the first 31 repositories; 2: the second 14; 3: the five "
+                             "large ones (default: 1 and 2)")
     parser.add_argument("--tools", default="", help="comma-separated tool names to run")
     parser.add_argument("--sample", type=int, default=60,
                         help="definitions fetched per extension and repo")
@@ -1584,6 +1634,8 @@ def main(argv: list[str] | None = None) -> None:
     repos = [r for r in REPOS if not only or r["key"] in only or only & set(r["langs"])]
     if opts.repo_set:
         repos = [r for r in repos if r.get("set", 1) == opts.repo_set]
+    else:  # the large ones only when asked for, by set or by name
+        repos = [r for r in repos if r.get("set", 1) != 3 or r["key"] in only]
     root = Path(opts.root)
     if opts.setup:
         setup(root, repos)

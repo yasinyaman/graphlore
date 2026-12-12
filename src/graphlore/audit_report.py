@@ -182,7 +182,8 @@ class _Tools:
         if scoped and self.scope:
             kw["scope"] = self.scope
         try:
-            got = json.loads(getattr(srv, name)(as_json=True, **kw))
+            with srv._collector_paused():  # as the server runs a tool
+                got = json.loads(getattr(srv, name)(as_json=True, **kw))
         except Exception as e:  # a failure costs this part, never the report
             self.notes.append(f"{name}: {type(e).__name__}: {e}")
             return None

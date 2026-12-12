@@ -214,6 +214,39 @@ fn front_matter(src: &[u8]) -> Option<(usize, usize)> {
 
 /// The regions of a component file: its scripts and what the template
 /// scanner does not read, in order.
+/// Whether a tag named `word` (`<template`) opens at `at`.
+fn opens(src: &[u8], at: usize, word: &[u8]) -> bool {
+    starts_ci(src, at, word)
+        && src
+            .get(at + word.len())
+            .is_none_or(|b| matches!(b, b' ' | b'\t' | b'\r' | b'\n' | b'>' | b'/'))
+}
+
+/// The end of the `<template>` block that opens at `at`: after the
+/// `</template>` that closes it, the ones nested in it counted.
+fn template_close(src: &[u8], at: usize) -> usize {
+    let mut depth = 0usize;
+    let mut i = at;
+    while let Some(lt) = find(src, i, b"<") {
+        if opens(src, lt, b"<template") {
+            let end = tag_end(src, lt + 9);
+            if !src[..end].ends_with(b"/>") {
+                depth += 1;
+            }
+            i = end;
+        } else if opens(src, lt, b"</template") {
+            depth = depth.saturating_sub(1);
+            i = tag_end(src, lt + 10);
+            if depth == 0 {
+                return i;
+            }
+        } else {
+            i = lt + 1;
+        }
+    }
+    src.len()
+}
+
 fn regions(kind: Kind, src: &[u8]) -> Vec<Region> {
     let mut out = Vec::new();
     let mut at = 0;
@@ -223,12 +256,24 @@ fn regions(kind: Kind, src: &[u8]) -> Vec<Region> {
             at = (to + 3).min(src.len());
         }
     }
+    // (Vue: where the top-level `<template>` block ends; a `<script>` or
+    // `<style>` inside it is markup, not a block of the component)
+    let mut template_end = 0;
     while at < src.len() {
         let Some(lt) = find(src, at, b"<") else { break };
         if src[lt..].starts_with(b"<!--") {
             let end = find(src, lt + 4, b"-->").map_or(src.len(), |e| e + 3);
             out.push(Region::Opaque(lt, end));
             at = end;
+            continue;
+        }
+        if lt < template_end {
+            at = lt + 1;
+            continue;
+        }
+        if kind == Kind::Vue && opens(src, lt, b"<template") {
+            template_end = template_close(src, lt);
+            at = lt + 1;
             continue;
         }
         for (word, script) in [(&b"<script"[..], true), (&b"<style"[..], false)] {

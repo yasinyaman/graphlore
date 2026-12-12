@@ -329,10 +329,12 @@ def source_files(workdir: Path) -> dict[str, int]:
 
 
 def steady(reply: str, workdir: Path) -> str:
-    """The reply as the report shows it: the random marker around repository text
-    and the working copy's path are the only things that differ between two runs."""
+    """The reply as the report shows it: the random marker around repository text,
+    the working copy's path, the build's time and its memory are the only things
+    that differ between two runs."""
     reply = re.sub(r"\b[0-9a-f]{8}( markers| ===)", r"<nonce>\1", reply)
     reply = reply.replace(str(workdir), "<working copy>")
+    reply = re.sub(r"\n  peak memory: \d+ MB(?=\n)", "", reply)
     return re.sub(r" in \d+\.\d+s\b", "", reply)
 
 

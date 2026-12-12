@@ -15089,6 +15089,52 @@ case('c', 'block-tag-beside-object', 'a struct tag declared in a block does not 
      [('run', 'reads', 'a.c:table')], [],
      source='ISO C 6.2.3 (separate name spaces) and 6.2.1; compatibility.tex [diff.class] class.name; clang SemaLookup.cpp LookupName')
 
+# Shown missing by scip-typescript on zustand (benchmarks/competitors): its
+# `createStore` and `create` are written `((s) => …) as CreateStore`.
+found_by("compiler")
+case("javascript", "parenthesized-arrow-const", "a `const` assigned a parenthesized arrow function is that function",
+     JS, {"a.js": "const helper = (() => 1)\n\nfunction run() {\n  return helper()\n}\n"},
+     [("run", "calls", "helper")],
+     source="ECMAScript, 'The Grouping Operator' (13.2.9: the value of `( Expression )` is the value of Expression)")
+case("typescript", "cast-arrow-const", "a `const` assigned an arrow function under `as T` is that function, and importable by its name",
+     TS, {"m.ts": "type Make = (n: number) => number\n\nexport const make = ((n: number) => n + 1) as Make\n",
+          "a.ts": "import { make } from './m'\n\nexport function run() {\n  return make(1)\n}\n"},
+     [("run", "calls", "make")],
+     source="TypeScript Handbook, 'Everyday Types', 'Type Assertions' (`expr as T` changes the type, not the value); microsoft/TypeScript checker.ts checkAssertion")
+case("typescript", "satisfies-arrow-const", "a `const` assigned an arrow function under `satisfies T` is that function",
+     TS, {"a.ts": "type Make = (n: number) => number\n\nconst make = ((n: number) => n + 1) satisfies Make\n\nexport function run() {\n  return make(1)\n}\n"},
+     [("run", "calls", "make")],
+     source="TypeScript 4.9 release notes, 'The satisfies Operator' (the expression keeps its own type and value); microsoft/TypeScript checker.ts checkSatisfiesExpression")
+case("typescript", "cast-generic-arrow-const", "a parenthesized generic arrow function under `as T` is that function, and its body's calls are its own",
+     TS, {"a.ts": "const impl = <T>(x: T) => x\n\ntype Make = <T>(x: T) => T\n\n"
+                  "export const make = (<T>(x: T) => impl(x)) as Make\n\nexport function run() {\n  return make(1)\n}\n"},
+     [("run", "calls", "make"), ("make", "calls", "impl")],
+     source="TypeScript Handbook, 'Generics' and 'Type Assertions'; ECMAScript 13.2.9")
+
+# Shown missing on flask-vue-crud (benchmarks/competitors): a Vue component's
+# script was not read at all.
+found_by("comparison")
+VUE = "Vue, 'SFC Syntax Specification' (a component's top-level <script> blocks are its JavaScript module; `lang` names their language)"
+VUE_TEMPLATE = "<template>\n  <div>\n    <button @click=\"load\">Load</button>\n  </div>\n</template>\n\n"
+case("javascript", "vue-script-module", "a Vue component's `<script>` is a module: its methods call what it imports",
+     VUE, {"api.js": "export function fetchBooks() {\n  return []\n}\n",
+           "Books.vue": VUE_TEMPLATE + "<script>\nimport { fetchBooks } from './api.js'\n\nexport default {\n"
+                        "  methods: {\n    load() {\n      return fetchBooks()\n    },\n  },\n}\n</script>\n\n"
+                        "<style>\n.x { color: red; }\n</style>\n"},
+     [("load", "calls", "fetchBooks")],
+     source="vuejs.org/api/sfc-spec.html, 'Language Blocks' (<script>: executed as an ES Module; its default export is the component's options)")
+case("typescript", "vue-script-setup-lang-ts", "a `<script setup lang=\"ts\">` is read as TypeScript",
+     VUE, {"m.ts": "export function make(n: number): number {\n  return n\n}\n",
+           "Form.vue": VUE_TEMPLATE + "<script setup lang=\"ts\">\nimport { make } from './m'\n\n"
+                       "const load = (n: number): number => make(n)\n</script>\n"},
+     [("load", "calls", "make")],
+     source="vuejs.org/api/sfc-spec.html, 'Pre-Processors' (`lang` on a block: <script lang=\"ts\">); vuejs.org/api/sfc-script-setup.html")
+case("javascript", "vue-component-import", "an import of a `.vue` file names that component's module",
+     VUE, {"Util.vue": "<script>\nexport function helper() {\n  return 1\n}\n\nexport default {}\n</script>\n",
+           "a.js": "import { helper } from './Util.vue'\n\nexport function run() {\n  return helper()\n}\n"},
+     [("run", "calls", "helper")],
+     source="vuejs.org/api/sfc-spec.html, 'Language Blocks' (a normal <script> may export other names beside the default)")
+
 def _run_scip(cases: list[dict[str, Any]], jobs: int) -> dict[str, dict[str, Any]]:
     def index(c: dict[str, Any]) -> tuple[str, dict[str, Any] | str]:
         tmp = tempfile.mkdtemp(prefix="conformance-")

@@ -1123,7 +1123,7 @@ pub(crate) fn ns_target(p: &Project, fam: Family, f: usize, name: &str) -> Optio
         .filter(|r| {
             p.family[r.0] == Some(fam)
                 && !(is_package && matches!(p.def(*r).kind, DefKind::Module | DefKind::Namespace))
-                && arity.is_none_or(|n| p.def(*r).type_params.len() == n)
+                && arity.is_none_or(|n| p.def(*r).rare().type_params.len() == n)
         })
         .collect();
     // two repositories of a workspace defining one fully qualified name:
@@ -1140,7 +1140,7 @@ pub(crate) fn ns_target(p: &Project, fam: Family, f: usize, name: &str) -> Optio
     if !is_package && fam == Family::Jvm {
         if let Some((outer, last)) = dotted.rsplit_once('.') {
             if let Some(Target::Def(c)) = ns_target(p, fam, f, outer) {
-                if p.def(c).companion.as_deref() == Some(last) {
+                if p.def(c).rare().companion.as_deref() == Some(last) {
                     return Some(Target::Def(c));
                 }
             }
@@ -1571,7 +1571,9 @@ pub fn scope_lookup(
                 .flat_map(|&g| p.top_named(g, name).into_iter().map(move |d| (g, d)))
                 .filter(|r| p.family[r.0] == Some(Family::Ecma))
                 .filter(|r| !p.ecma_module(r.0) || p.def(*r).global)
-                .filter(|r| p.def(*r).scope_lines.is_none() && p.def(*r).kind != DefKind::Method)
+                .filter(|r| {
+                    p.def(*r).rare().scope_lines.is_none() && p.def(*r).kind != DefKind::Method
+                })
                 .collect();
             p.best(found).map(Target::Def)
         }

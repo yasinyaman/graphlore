@@ -486,7 +486,8 @@ not the project's own code, and each result says how many nodes that was:
 What was left out comes back in every result as `scope.left_out`: node counts,
 `vendored_file_count`, three example paths (`vendored_files`) and the directories
 holding most of them (`vendored_dirs`), plus a one-line note in the text.
-`graphlore_validate` lists every vendored file.
+`graphlore_validate` lists the vendored files: the directories holding them and
+the first 50 files, `vendored_limit` more.
 
 `graphlore_impact`, `graphlore_subgraph` and `graphlore_neighbors` take the same
 `scope` string but leave nothing out by default: they walk out from a node you
@@ -794,7 +795,9 @@ router's prefix and the `include_router` prefix above it, an Express
 `routes/api.php` prefix. Requests are matched segment by segment, parameters of
 every syntax (`{id}`, `:id`, `<int:id>`, `${id}`) as one wildcard; an exact
 match with a known method is `EXTRACTED`, a value against a parameter or a
-guess between candidates `INFERRED`. Requests in test code are counted in the
+guess between candidates `INFERRED`. A URL held in a local `const` is read
+through it, and a Vue component's requests are read from its `<script>`.
+Requests in test code are counted in the
 build report, never linked: a test's client calls the routes it sets up
 itself. [What is read, per language](native-engine.md#http-routes-and-requests).
 

@@ -282,7 +282,7 @@ impl LanguageModule for Ecma {
         });
         let is_const = all_kids(decl).iter().any(|c| c.kind_str() == "const");
         let value = n.by_field("value");
-        let function = value.is_some_and(|v| {
+        let function = value.map(generic::transparent_value).is_some_and(|v| {
             matches!(
                 v.kind_str(),
                 "arrow_function"
@@ -418,7 +418,7 @@ impl LanguageModule for Ecma {
 
     fn extra_def<'t>(&self, n: Node<'t>, src: &[u8]) -> Option<(Node<'t>, DefKind)> {
         let is_function = |v: Option<Node>| {
-            v.is_some_and(|v| {
+            v.map(generic::transparent_value).is_some_and(|v| {
                 matches!(
                     v.kind_str(),
                     "arrow_function"

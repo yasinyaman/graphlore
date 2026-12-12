@@ -107,7 +107,7 @@ All notable changes to this project are documented here. The format is based on
   `cluster_only=True`. The graph keeps the value in its header and a build
   given none keeps the previous graph's, so an update writes what a full
   build does; the build reply names a resolution other than 1. Needs
-  graphlore-engine 0.5.85, which takes `--resolution` on `build` and
+  graphlore-engine 0.5.87, which takes `--resolution` on `build` and
   `cluster`, records it in `graph.communities.resolution` and the community
   report, and counts it in the input that decides whether the previous
   communities are kept. Graphify's `--exclude-hubs` is not added:
@@ -115,7 +115,7 @@ All notable changes to this project are documented here. The format is based on
   `betweenness` rankings cover leaving a utility hub out of the ranking.
 
 - **What the manifests declare is in the graph, beside what the code
-  imports.** Engine 0.5.85 (graph schema 8) reads `pyproject.toml` (PEP 621,
+  imports.** Engine 0.5.87 (graph schema 8) reads `pyproject.toml` (PEP 621,
   optional dependencies, dependency groups, build requirements, Poetry),
   `package.json`, `Cargo.toml`, `go.mod`, `pom.xml`, `*.csproj`, `Gemfile`,
   `*.gemspec`, `composer.json` and `build.gradle(.kts)`: each is a package
@@ -146,11 +146,17 @@ All notable changes to this project are documented here. The format is based on
   it was (on this repository, clustered from nothing with and without them:
   the same partition).
 
-- **Vue, Svelte and Astro components are read.** Engine 0.5.85 reads a
-  `.vue`, `.svelte` or `.astro` file as JavaScript or TypeScript through its
-  scripts (`<script>` blocks, `lang="ts"` / `"tsx"`, Astro's front matter),
-  every other byte blanked so lines and columns stay the file's own; before,
-  these files were counted in `not_read`. The component is a definition
+- **Svelte and Astro components are read, and a component is a definition
+  with the components its template uses.** Engine 0.5.87 reads a `.svelte`
+  or `.astro` file as a `.vue` one has been read since 0.12.0: as
+  JavaScript or TypeScript through its scripts (`<script>` blocks,
+  `lang="ts"` / `"tsx"`, Astro's front matter), every other byte blanked so
+  lines and columns stay the file's own; before, they were counted in
+  `not_read`. One rule reads all three (`component.rs`, which replaces
+  0.12.0's Vue reader): a `<script>` inside a Vue `<template>` block is
+  markup (nested `<template>` tags counted), one in an HTML comment or a
+  style sheet none, and a JSON or template `type` is no script. The
+  component is a definition
   named after its file (`user-card.vue` is `UserCard`, `+page.svelte` is
   `Page`) spanning it, and the default export of its module, and a component
   its template uses (`<UserCard>`, Vue's `<user-card>`, `<Forms.Input>`) is
@@ -163,7 +169,7 @@ All notable changes to this project are documented here. The format is based on
   SvelteKit's `$lib`).
 
 - **Comments that state a reason, and the decision records code cites.**
-  Engine 0.5.85 reads every comment, in all 14 languages, for a marker
+  Engine 0.5.87 reads every comment, in all 14 languages, for a marker
   written as is after its opener: `NOTE:`, `WHY:`, `HACK:`, `IMPORTANT:`,
   `RATIONALE:`, `TODO:`, `FIXME:` (`TODO(name):` too). Each is a node
   (`type: "rationale"`, its `marker`, its lines, the first 80 characters as
@@ -186,7 +192,7 @@ All notable changes to this project are documented here. The format is based on
   the definition it is written for.
 
 - **The tables a project's `.sql` files define are in the graph, and the
-  code's SQL reaches them.** Engine 0.5.85 reads `.sql` files (counted as
+  code's SQL reaches them.** Engine 0.5.87 reads `.sql` files (counted as
   not read before): a table or view a `CREATE` makes is a resource node
   (`resource` / `kind` `table` or `view`) at that statement, with its
   columns and every statement that creates, alters, indexes or drops it;
@@ -210,6 +216,412 @@ All notable changes to this project are documented here. The format is based on
 - `graphlore_build` refusing a path outside the project under
   `GRAPHLORE_RESTRICT_PATHS` now marks its result as an error (`isError`,
   `code: "restricted"`); the refusal was returned as a plain reply.
+
+## [0.13.0] - 2026-12-12
+
+Every tool was run on five large codebases (pandas, webpack, vscode,
+elasticsearch, roslyn), a third audit set: what was slow or too large there is
+faster and smaller, much of it moved into the native engine (the search index,
+reading graph.json, PageRank, betweenness, dominators), and what crashed a
+build there no longer does. The engine changes are native engine 0.5.86.
+graphlore's pin stays `graphlore-engine>=0.5.83,<0.6`: with an older engine
+every tool that 0.5.86 speeds up answers as before through its Python body.
+
+### Added
+- **A third set of audit repositories: five large codebases**
+  (`benchmarks/polyglot.py --set 3`). One large, popular codebase for each of
+  the five most used languages, none of them a framework or its sample
+  application: pandas (Python), webpack (JavaScript), vscode (TypeScript),
+  elasticsearch (Java) and roslyn (C#), pinned to a commit. A build and a run
+  take hours, so a run without `--set` stays the 45 repositories; `--only`
+  names one of them as well. Every tool answers on all five; the results are
+  `benchmarks/results-polyglot-set3.json`, what they found
+  `docs/benchmark-polyglot.md`, "The third set".
+- **Measuring a build's memory a step at a time** (native engine). The
+  report gives the address space after each phase (`address_mb`, beside the
+  resident `memory_mb`) and how many files were read again (`reread`).
+  `GRAPHLORE_TRACE_STATS=1` adds the heap in use after each phase and each
+  part of the resolver's indexes, what the facts hold per kind and how often
+  each field is set, and the resolver's tables and edges.
+  `GRAPHLORE_STOP_AFTER=parse|reread|assemble|indexes` ends a build after that
+  step with its report and no graph, the facts cache written first, so a
+  repository too large to build is measured one step at a time.
+
+### Changed
+- **The search index is built in the native engine, in under half the
+  time and with a third to 60% less memory**: the first `graphlore_locate` in a process
+  builds it in 10.7 s on vscode (was 26.9), 10.8 s on roslyn (30.5) and
+  16.3 s on elasticsearch (39.5), and it holds 755 MB on vscode (1,864),
+  1,059 MB on roslyn (2,142), 1,309 MB on elasticsearch (2,091). Its 30
+  measured queries take 2.7 s on vscode (5.3) and related code 0.18 s for
+  20 seeds (1.23). The engine's `SearchStore` reads, cuts and counts the
+  files in parallel and holds the postings in flat arrays; Python keeps
+  every rule around it (the walk and its skips, the spans, the queries, the
+  re-ranking and the logarithms), and the replies are the same: on nine
+  repositories every query, related chunk and span answered as before, the
+  scores to the bit and related code's to four places. Without the engine
+  (or one older than 0.5.86), or under
+  `GRAPHLORE_SEARCH_KERNEL=python`, the index is built in Python as before;
+  a file name that is not UTF-8 sends it there too. `graphlore_duplication_scan`,
+  which searches the index once per seed, gains as much: a first call takes
+  16.3 s on vscode (35.9), a second 3.0 s (7.7).
+- **First calls on a large graph take 20 to 40% less time**: the cyclic
+  garbage collector is paused while a tool runs, then one collection runs
+  and what the call kept is frozen (`gc.freeze()`), so later collections no
+  longer walk the graph's millions of objects again and again. On vscode the
+  first calls of the 16 audited tools take 132 s in all (was 228), the
+  second 30 s (was 37); on roslyn 134 s (was 213), on elasticsearch 243 s
+  (was 302), and the occasional full collection that made a third call
+  slower (roslyn's `duplication_scan` 9.6 to 20.7 s) no longer comes. Memory is unchanged. A new graph or
+  project hands the frozen objects back to the collector, and
+  `GRAPHLORE_GC_PAUSE=0` leaves the collector alone.
+- **A second `graphlore_duplication_scan` is shorter**: its identical-body
+  groups and the sizes it seeds with are kept per scope while no file of the
+  scope's definitions has changed (vscode 7.7 to 4.0 s, elasticsearch 15 to
+  10 s); its searches still run on every call.
+- **Second calls of the slow tools reuse what they built**: on vscode a
+  second call of `graphlore_validate` takes under 0.1 s (was 4.0),
+  `graphlore_bridges` 0.1 s at node level (was 8.0), `graphlore_unreferenced`
+  0.3 s (was 9.2), `graphlore_duplication_scan` about 6 s (was 12.8); on
+  elasticsearch `graphlore_cycles` 0.5 to 2.2 s (was 9.7). What the source
+  says is still asked on every call: the import cycles are reused while each
+  import's answer is the same, the bridges add their import edges per call,
+  and an unreferenced-code result is reused only while no file it read (the
+  text files of its mention count and the graph's own files) has changed.
+- **The first calls of the review tools are shorter**: the native engine
+  counts the mentions of `graphlore_unreferenced` in parallel
+  (`graphlore_engine.count_mentions`, with Python's answers:
+  `tests/fixtures/mention_golden.json`; 7.3 s to 1.3 s on vscode), the
+  search kernel counts a file's terms (`SearchKernel.file_fields`), and an
+  analysis scope and the project's definitions ask what a path says once per
+  file. On vscode the first call of `graphlore_unreferenced` takes 18.8 s
+  (was 23.8), `graphlore_same_names` 11.8 s (was 18.2),
+  `graphlore_duplication_scan` 32.9 s (was 44.9), and `graphlore_locate`,
+  the first call of a fresh process, 47 s (was 54). An engine from PyPI,
+  without the two functions, counts in Python as before. The replies are the
+  same (`docs/benchmark-polyglot.md`, "Slow tools: before and after").
+- **The analysis tools build what is the same for every call once per
+  graph**: each edge's ends and relation, the adjacencies, the cycles of a
+  relation, the import edges between files, the call paths of shared state,
+  the project's definitions. On vscode a second call of `graphlore_surprises`
+  takes 1.0 s (was 16.6), `graphlore_cycles` 1.9 s (was 12.1),
+  `graphlore_same_names` 5.4 s (was 12.1) and `graphlore_unreferenced` 9.1 s
+  (was 28.1). What the source says (when an import runs, which file an
+  import can mean) is still read on every call; a surprise is reused only
+  while the source answers as it did.
+- **The first call of a whole-graph tool reads each edge once**: the
+  tables of edges, the adjacencies, a scope's edges and the project's
+  definitions read an edge's ends and relation in one pass with the usual
+  keys inlined (`graph._edge_rows`), and `graphlore_unreferenced` counts a
+  name's mentions per file in C (`_count_mentions`, 22 s to 10 s on vscode).
+  On vscode, in a fresh process, the first call of `graphlore_surprises`
+  takes 18.8 s (was 23.8), `graphlore_unreferenced` 33.9 s (was 43.1),
+  `graphlore_same_names` 12.2 s (was 14.2), `graphlore_cycles` 10.3 s (was
+  12.1); the replies are the same.
+- **A file's definition spans are read from the graph** when the native
+  engine's graph names it and it has not changed since the build, instead of
+  parsing it again. The engine marks the nodes that are no span (`"span":
+  false`) and lists on the file's hub the spans it has no node for
+  (`unlisted_spans`: a namespace, a Rust `mod`), so every language is read
+  so; a Rust file with a `#[cfg(feature …)]` item is still parsed. Labels of
+  shared names, the search index and every tool that reads a definition's
+  lines no longer parse thousands of files on a large repository: on vscode
+  17,275 of its 17,277 files are read from the graph, in 1.1 s where parsing
+  them took 58 s, and the spans are the same, file by file, there and on the
+  45 audit repositories. On roslyn 34 of 18,318 C# files (C# 14 extension
+  blocks, primary constructors under attributes) now have the engine's spans,
+  whose grammar reads them otherwise than tree-sitter-language-pack's. The graph must come from the installed engine's own
+  version.
+- **`graphlore_duplication_scan` reads the bodies' fingerprints from the
+  graph** (native engine): a build writes them on each file's hub (`bodies`,
+  the port of graphlore's own rule in `engine/src/bodies.rs`, held to
+  `tests/fixtures/body_golden.json`), and a file changed since is read by the
+  engine's `body_fingerprints`. Python files are still read with `ast`. The
+  engine's grammars replace tree-sitter-language-pack's for this, whose
+  JavaScript and C++ grammars are other versions: on vscode a compiled `.js`
+  copy of a `.ts` function is now found as one group (8 groups more, none
+  lost; the 45 audit repositories: 4 more on nestjs-realworld, the rest the
+  same). graph.json grows 1.5 % on vscode and 0.8 % on roslyn; the facts
+  cache is written again once (`cache::FORMAT` 46).
+- **elasticsearch builds on a 15 GB machine** (native engine), the result
+  of the memory entries below: 34,938 Java files, 5.1 million edges, in
+  196 s at 9.0 GB with four resolve workers, where it ran out before
+  resolution began. vscode and roslyn now build with four workers too, in
+  133 s and 201 s at 5.5 and 5.3 GB (273 s at 11.4 GB and 340 s at 12.7 GB
+  with three). The audit (`benchmarks/polyglot.py`) reads a graph's engine
+  version from the head of the file, which it read whole.
+- **A definition's seldom-set fields are kept apart** (native engine), as
+  a use's and a local's are: 32 fields of a definition (its owner,
+  receiver, type parameters and bounds, returned parts, type arguments and
+  others) sit in a box most definitions do not have, and the cache keeps
+  its bytes. With one resolve worker vscode's peak goes from 4.6 to 4.2 GB
+  and roslyn's from 4.6 to 4.4 GB; the builds took 4-7% longer in that
+  measurement (vscode 235 s against 219 s, roslyn 356 s against 347 s).
+- **A local's seldom-set fields are kept apart** (native engine), as a
+  use's are: ten fields of a local variable (a call's result, a tuple's
+  parts, type arguments, a C++ type and others) sit in a box most locals do
+  not have, and the cache keeps its bytes. With one resolve worker
+  vscode's peak goes from 4.9 to 4.6 GB and roslyn's from 4.7 to 4.6 GB.
+- **A use's seldom-set fields are kept apart** (native engine). Six fields
+  of every use read from the source (the owner it was reached from, implicit
+  receivers, a path's type arguments, delegates) are set on few of them; they
+  now sit in a box that most uses do not have. The facts cache, its hashes
+  and the Python API's facts keep their bytes. With one resolve worker
+  vscode's peak goes from 5.6 to 4.9 GB and roslyn's from 5.3 to 4.7 GB,
+  and both build about 8% faster.
+- **A node's id is kept once** (native engine). It was copied into the
+  node, the table of ids taken and every edge that named it; they now share
+  one. With one resolve worker vscode's peak goes from 6.4 to 5.6 GB and
+  roslyn's from 6.3 to 5.3 GB.
+- **The graph's nodes stay typed until they are written** (native engine).
+  A file, a heading and a definition were JSON objects, about 2.5 KB each;
+  they are now typed and written with the same keys in the same order
+  (external, resource and route nodes stay JSON). With one resolve worker
+  vscode's peak goes from 7.4 to 6.4 GB and roslyn's from 7.1 to 6.3 GB,
+  and assembling takes a third of the time.
+- **The resolver keeps one array of edges** (native engine). Its edges were
+  held three times over at its end: every file's, those kept one per
+  (source, target, relation), and the typed edges handed to the write. They
+  are now gathered into one array, kept one per (source, target, relation)
+  in place, in the order they were found, and handed on as they are. The
+  peak is unchanged (it is in resolution's main loop), but the memory after
+  it is about 0.2 GB lower and vscode and roslyn build 5% faster with one
+  resolve worker.
+- **Containment edges stay typed until they are written** (native engine).
+  The assembler's `contains`, `method`, `case_of` and `defines` edges were
+  JSON objects, about 1 KB each; they are now typed, as the resolver's edges
+  are, and written with the same keys in the same order. With one resolve
+  worker vscode's peak goes from 8.4 to 7.4 GB and roslyn's from 7.8 to
+  7.1 GB. A new test holds the bytes of a small graph, key order included.
+- **The resolver's table of local names borrows them** (native engine). It
+  kept two copies of every local's name and an entry per name for the
+  shadowed ones, most of them emptied again; it now keeps, per definition,
+  its locals sorted by name, borrowed from the facts, and a shadow list only
+  for a name bound twice. A lookup no longer makes a string either.
+- **A file's facts are kept at their size** (native engine). A vector of
+  facts grows by doubling and was never cut back: 1.3 to 2.7 GB of a large
+  build was room no fact used. Each file's facts are cut to their contents on
+  the thread that read them. With one resolve worker vscode's peak goes from
+  10.1 to 8.6 GB and roslyn's from 9.1 to 8.0 GB; the facts and the graph
+  are the same.
+- **A large build gives back what it frees** (native engine). glibc keeps
+  what a thread freed in that thread's arena, of no use to the threads that
+  come after: what the reading threads let go stayed resident to the end of
+  the build, and so did the facts once they were let go. A file read again
+  with the names other files define now replaces its first facts on the
+  reading thread as it is read, not all of them at the end, and the build
+  hands the free heap back to the system (`malloc_trim`) after reading,
+  after resolution and once the facts are let go. With one resolve worker,
+  roslyn's peak goes from 11.9 to 9.1 GB and vscode's from 10.6 to 10.1 GB;
+  a process that asked for a build no longer holds its memory after it.
+  The graph is the same, byte for byte.
+- **A build's reply says how much memory it took.** The engine measured its
+  resident and peak memory after every phase and no reply showed it: the
+  reply has a `peak memory: N MB` line on Linux, and `verbose=True` the
+  memory after each phase beside the time each took. A build the system
+  killed with no word of its own (exit -9 or 137, the out-of-memory killer's)
+  said only its exit code; it now says it most likely ran out of memory and
+  that `GRAPHLORE_RESOLVE_THREADS=1` needs the least.
+- **A full build holds a gigabyte less on a large repository** (native
+  engine). The resolution cache for the next update was a copy of every
+  edge's strings, made at the end of resolution and held until the build
+  wrote it: 967 MB of vscode's 11.5 GB peak. The resolver now writes the
+  cache itself, from its results as they are, before they are put together;
+  the file has the same bytes. Its time is now part of `resolve.main`.
+- **A build with several resolve workers builds one set of indexes fewer**
+  (native engine). Each worker built the project's indexes again, and the
+  set built before them sat idle: the calling thread is now a worker too,
+  with that set (0.6 GB on vscode).
+- **The resolve workers are no more than the memory left holds** (native
+  engine). Their number was the cores, one per thousand files to resolve;
+  each builds a set of indexes, and a large repository on a machine of many
+  cores and little memory was killed. The engine now measures what its own
+  set took and reads what the process can still take (`MemAvailable`, or a
+  control group's limit, v2 or v1, less what the group holds besides the page
+  cache, which the kernel reclaims first), keeps room for the rest of resolution and
+  starts no more workers than fit, never fewer than one. The reply says when
+  memory took the number down (`resolve_workers`, `resolve_workers_wanted`);
+  `GRAPHLORE_RESOLVE_THREADS` still sets it outright. Linux only; elsewhere
+  nothing changes.
+- **`graphlore_validate` lists the vendored files up to `vendored_limit`**
+  (50), with their count (`vendored_file_count`) and the directories holding
+  them (`vendored_dirs`); `truncated` and a `hint` say when the list was cut.
+  It was the one reply that listed every vendored file, and a bundled
+  dependency tree made it 40 KB on webpack. `vendored_limit` set to the count
+  lists them all.
+- **graph.json is read by the native engine, a piece at a time** (native
+  engine 0.5.86, `graphlore_engine.load_json`). Read whole as one string,
+  a graph with a single character outside ASCII is held at four bytes a
+  character before its first object is made: roslyn's 1.4 GB graph.json
+  peaked at 8.2 GB, and the tool that loaded it took the container with it.
+  The engine parses the file through a buffer into the same Python objects
+  `json.loads` makes (checked on the 49 graphs of the audit sets), and a
+  string met again (an id in every edge that names it, a relation, a path) is
+  one object: roslyn's graph now peaks at 1.35 GB and stays at 1.28 GB
+  (2.9 GB before), in 13 s (15 s); webpack's loads in 2.0 s (3.7 s). Without
+  the engine, or on a file it cannot read, graph.json is read as before, with
+  the same errors.
+
+- **PageRank, betweenness and dominators run in the native engine**
+  (native engine 0.5.86, `engine/src/algo.rs`). Each is a port of
+  `algorithms.py` that keeps Python's order of operations, so the answers are
+  the same to the bit: the same keys in the same order, and equal floats
+  (held on 30 seeded random graphs). Betweenness counts its sources in
+  parallel and adds them in order. `graphlore_god_nodes(rank="pagerank")`
+  takes 1.7 s on webpack (6.9 s) and 7.9 s on vscode (29.6 s);
+  `rank="betweenness"` 2.1 s (17.1 s) and 9.4 s (57.5 s); the dominators
+  behind `graphlore_impact`'s chokepoints 3.5 s on vscode's whole graph
+  (7.3 s). Bridges and cycles make one pass over the edges, which handing
+  the graph to the engine costs again: they were ported, measured no faster,
+  and stay in Python. Without the engine the Python bodies answer, as
+  before. PageRank's convergence sum is
+  now added left to right on both sides: Python 3.12's `sum` compensates, and
+  could stop the walk a round apart from 3.11's.
+
+- **The per-file caches hold every file of a large repository.** The
+  spans, package APIs, routes and function bodies of each file were kept for
+  4,096 files, first in first out: on vscode's 16,505 a tool that reads them
+  all evicted the first before reaching the last, so every tool, and every
+  call of one, parsed the repository again. The bound is now twice the files
+  of the graph loaded last, or 4,096 if that is more. On vscode,
+  `graphlore_package_apis` called a second time takes 10 s (108 s),
+  `graphlore_duplication_scan` 126 s (409 s), `graphlore_unreferenced` 95 s
+  (175 s), and `graphlore_same_names` after it 33 s (68 s). The process holds
+  no more for it: 4.18 GB after three of those tools with either bound.
+
+- **Four whole-graph tools are faster on a large repository, with the same
+  answers** (checked byte for byte on vscode, webpack, pandas and eight of the
+  45 audit repositories). On vscode, first call / second call:
+  `graphlore_surprises` 34 / 28 s (46 / 42 s): its passes over the edges read
+  each edge's ends and relation once, and each file's test check and each
+  pair of top directories once; `graphlore_unreferenced` 162 / 45 s
+  (202 / 116 s): the mention count of the project's text keeps its last
+  answer and reads no file again until one is added, removed or changed
+  (size and modification time), and each name's mentions outside a file are
+  summed once, not per candidate; `graphlore_duplication_scan` 368 / 66 s
+  (497 / 152 s): the definitions are indexed once, not twice, and the walk for
+  a pair's distance stops once it has reached every candidate.
+  `graphlore_package_apis` on webpack 35 / 3 s (55 / 30 s), and on vscode a
+  second call 1.1 s (10 s): a file in the
+  cache is looked up on the calling thread (on the reading threads each
+  lookup's stat queued every thread on the interpreter's lock again), and a
+  path is checked to be inside the project by its real path as a string, not
+  by `pathlib`'s `resolve()` and `relative_to`, which were a third of the call.
+
+### Fixed
+- **`graphlore_package_apis` named every first-party package** (found on
+  elasticsearch, the third set's Java codebase): its thousands of own
+  packages made a reply asked for one row 318 KB. The list is now cut first
+  when the reply does not fit, at least 50 named, and `first_party_left_out`
+  counts the rest.
+- **Routes registered in a class's method were not read** (native engine
+  0.5.86 and the Python reader alike). Both readers skipped every call
+  inside a class body, so an Express server wrapped in a class (vscode's
+  in-process MCP server: `app.post('/mcp', …)` in `start()`) listed no
+  route, and the audit reported its three as an idiom no reader knew. A
+  method's body is now read as a function's; the class body outside its
+  methods still is not, and a request through a field (`this.client.get(…)`)
+  is still no route. Across the 45 audit repositories and vscode, those three
+  are the only rows it adds.
+- **Test code in four more .NET shapes was read as production code**
+  (native engine 0.5.86 for communities). roslyn's second test projects
+  (`CSharpTest2`), projects named `Test.*` (`Test.Next`, `Test.Utilities`),
+  test utility projects (`CoreTestUtilities`, `Protocol.TestUtilities`) and
+  one class's tests split in parts (`ParserTests_RealWorld.cs`): 144 of
+  roslyn's files, and no file of the other 48 audit repositories.
+- **Four replies and a resource grew without bound on a large repository.**
+  The third audit set measured them: `graphlore_cycles` 140 KB on vscode with
+  `max_cycles=5` (a cycle's `path` and `hops` were not cut, `self_loops` held
+  every recursive function, and `kind="all"` showed up to five times
+  `max_cycles` groups); `graphlore_skeleton` 61 KB for one class with
+  `budget_tokens=60` (the first file is always shown, and its JSON form wraps
+  each symbol in an object the token count did not see);
+  `graphlore_duplication_scan` 44 KB (each identical-body group listed every
+  copy); `graphlore_validate` 40 KB on webpack (below). Each now measures its
+  reply in both forms and cuts until it fits about 30,000 characters (more
+  when `max_cycles`, `budget_tokens` or `max_pairs` ask for more), and says
+  what it cut: `cycles_left_out`, `self_loops_left_out`, `path_length` and
+  `listed_per_cycle`; `symbols_left_out`; `definitions_left_out`; each with
+  `truncated` and a `hint`. `graphlore://graph` read graph.json into one
+  string whatever its size, and failed with a MemoryError on roslyn's 1.4 GB:
+  past 16 MiB it answers with the file's path and size (`code: "too_large"`).
+  `graphlore://community/{id}` lists the first 200 members and internal
+  edges, each list with its count.
+- **A hook read a large graph.json on every tool call it could not use.**
+  `graphlore hook post` loaded the graph's name index before looking at the
+  call; it now decides from the call first (a git command that moves HEAD, an
+  edit of a source file), and a hook does not read a graph.json over 256 MiB
+  unless its index is already cached.
+- **Two locals that name each other crashed the whole build** (native
+  engine 0.5.86). `let a = b; let b = a;` and then `for (const x of a)`:
+  following an alias to the collection it names called itself with the
+  other name, and back, until the resolving thread's stack ran out, and the
+  segfault took the build with it, so no graph was written. Five lines did it
+  in Python, JavaScript, TypeScript, Go, Rust, Ruby, Swift and Java; webpack's
+  sources did it on a real repository. The alias step now goes through the
+  set of locals being typed, as typing a local does: the second time round it
+  stops, and the result is marked cut so that it is not kept. An alias that
+  ends somewhere (`const ys = xs; for (const x of ys)`) is followed as
+  before. Found by the third set of `benchmarks/polyglot.py` (below).
+- **A call whose argument is a long chain of one operator took exponential
+  time** (native engine 0.5.86). `G(x + x + … + x)`: to say what kind of
+  value the argument is (a string, a number), each operand was read again
+  for every question asked of it, so a chain of n operands was read 3^n
+  times. Eighteen operands in a six-line C# file took 286 seconds, and roslyn
+  did not finish in an hour. Each operand is now read once: the same file
+  takes 59 ms, and the answers are the same.
+- **A long expression crashed the build, and took quadratic time before it
+  did** (native engine 0.5.86). `a + b + … + z` is one node per link, nested
+  as deep as the chain is long. The reference reader asked each node for
+  its parent (which tree-sitter finds by walking down from the root), for the
+  nearest block and the nearest C# `checked` among all its ancestors, for the
+  function around it (C++), and for what the whole chain below it is (C#'s
+  operator uses), and C/C++ copied each left operand's text: 8,000 terms took
+  24 s in C# and 16 s in C++. Each answer is now carried down the walk or
+  kept for the file, and the same file takes 0.2 s and 0.1 s. Deeper, the
+  recursion down the chain overflowed a reading thread's 2 MiB stack from
+  about 3,000 terms, and the crash ended the whole build with no graph
+  written: files are now read on threads with a 64 MiB stack (only what is
+  used is memory), and 50,000 terms read in a second. The answers are the
+  same (the 47 audit graphs byte for byte).
+
+## [0.12.0] - 2026-12-12
+
+graphlore beside six other code-graph tools on the same 15 repositories, and
+the two gaps that comparison showed in graphlore, closed. The engine changes
+are native engine 0.5.85. graphlore's pin stays `graphlore-engine>=0.5.83,<0.6`,
+so an install takes 0.5.85 once it is published, with no release of its own;
+until then a graph holds no `.vue` file and zustand's casted functions stay
+constants.
+
+### Added
+- **Vue single-file components are read** (native engine 0.5.85). A `.vue`
+  file is its `<script>` blocks, in the language their `lang` names
+  (JavaScript, TypeScript or TSX), read at the file's own lines with the
+  template and styles blanked: its functions, methods, imports and calls are
+  in the graph, `./Alert.vue` imports resolve, and its HTTP requests link to
+  the server's handlers. graphlore's own readers (spans, routes, import
+  checks, review) parse it the same way. The template's expressions
+  (`@click="load"`) are not read.
+- **A request URL held in a local `const`** (native engine 0.5.85;
+  `const path = '/books'; axios.get(path)`) is followed in JavaScript and TypeScript, so the request
+  reaches its handler. A `let`, or a parameter of the same name, is not
+  followed.
+- `benchmarks/competitors/`: graphlore beside six other code-graph tools on
+  the same 15 repositories: indexing time and memory, what each tries to
+  reach with no network, call-graph accuracy against SCIP, front-end to
+  back-end links and "who calls X?". The results are a page of the docs and
+  the website, `docs/benchmark-competitors.md`, linked from the README's
+  benchmark section, `docs/benchmark.md` and `docs/comparison.md`.
+
+### Fixed
+- **A function under parentheses or a cast is a function**
+  (`export const make = ((n) => n + 1) as Make`, `… satisfies T`): it was
+  read as a constant, so calls to it had no `calls` edge. On zustand the call
+  graph's F1 against scip-typescript goes from 0.790 to 0.964 (native engine
+  0.5.85, and the same rule in `spans.py`).
+- The website's structured data (JSON-LD) escapes every `<`, so an FAQ answer
+  that names `<script>` is never read as a tag.
 
 ## [0.11.0] - 2026-12-08
 

@@ -15,7 +15,8 @@ use std::collections::HashMap;
 use tree_sitter::Node;
 
 use crate::facts::{
-    Def, FileFacts, Implicit, ImportFact, ImportForm, Local, RefFact, RefKind, Runs,
+    Def, DefRare, FileFacts, Implicit, ImportFact, ImportForm, Local, LocalRare, RefFact, RefKind,
+    Runs,
 };
 use crate::generic::{kids, line, text};
 use crate::lang::LanguageModule;
@@ -2820,20 +2821,20 @@ fn returned_path(v: Node, src: &[u8]) -> Option<Vec<String>> {
 /// `return { show, hide: close }`: the members of an object literal a
 /// function returns, each with the name its value is.
 fn note_members(def: &mut Def, v: Node, src: &[u8]) {
-    if !def.returned_members.is_empty() || v.kind_str() != "object" {
+    if !def.rare().returned_members.is_empty() || v.kind_str() != "object" {
         return;
     }
     for c in kids(v) {
         match c.kind_str() {
             "shorthand_property_identifier" => {
                 let t = text(c, src);
-                def.returned_members.push((t.clone(), t));
+                def.rare_mut().returned_members.push((t.clone(), t));
             }
             "pair" => {
                 let key = c.by_field("key").filter(|k| k.kind_str() == "property_identifier");
                 let value = c.by_field("value").filter(|x| x.kind_str() == "identifier");
                 if let (Some(k), Some(x)) = (key, value) {
-                    def.returned_members.push((text(k, src), text(x, src)));
+                    def.rare_mut().returned_members.push((text(k, src), text(x, src)));
                 }
             }
             _ => {}
@@ -2842,7 +2843,7 @@ fn note_members(def: &mut Def, v: Node, src: &[u8]) {
 }
 
 fn note_parts(def: &mut Def, v: Node, src: &[u8]) {
-    if !def.returned_parts.is_empty()
+    if !def.rare().returned_parts.is_empty()
         || !matches!(
             v.kind_str(),
             "array" | "tuple_expression" | "tuple" | "list" | "array_literal"
@@ -2869,7 +2870,7 @@ fn note_parts(def: &mut Def, v: Node, src: &[u8]) {
         })
         .collect();
     if names.len() >= 2 && names.iter().any(|n| !n.is_empty()) {
-        def.returned_parts = names;
+        def.rare_mut().returned_parts = names;
     }
 }
 
@@ -3428,8 +3429,60 @@ fn argument_list(n: Node) -> Option<(Option<Node>, usize)> {
 }
 
 /// What a value is, as an argument: a literal's kind, or the path the
-/// resolver can type.
+/// resolver can type. An operator expression's answer is kept while its file
+/// is read (`ARG_MEMO`).
 fn arg_kind(v: Node, src: &[u8]) -> crate::facts::Arg {
+    if !is_operator_expression(v) {
+        return arg_kind_of(v, src);
+    }
+    let known =
+        |n: &Node| ARG_MEMO.with(|m| m.borrow().as_ref().and_then(|m| m.get(&n.id()).cloned()));
+    if let Some(hit) = known(&v) {
+        return hit;
+    }
+    // (asked outside `read_at`: a memo for this question only)
+    let _own = ARG_MEMO.with(|m| m.borrow().is_none()).then(ArgMemo::start);
+    // the operator expressions under this one, each after those it is made
+    // of, walked with a stack of our own: worked out in that order, each
+    // finds its operands in the memo, so the recursion stays one link deep
+    // (20,000 links overflowed the thread's stack)
+    let mut order: Vec<Node> = Vec::new();
+    let mut todo: Vec<(Node, bool)> = vec![(v, false)];
+    while let Some((n, after)) = todo.pop() {
+        if after {
+            order.push(n);
+            continue;
+        }
+        todo.push((n, true));
+        for c in kids(n) {
+            if is_operator_expression(c) && known(&c).is_none() {
+                todo.push((c, false));
+            }
+        }
+    }
+    let mut last = crate::facts::Arg::Unknown;
+    for n in order {
+        last = arg_kind_of(n, src);
+        let kind = last.clone();
+        ARG_MEMO.with(|m| {
+            if let Some(m) = m.borrow_mut().as_mut() {
+                m.insert(n.id(), kind);
+            }
+        });
+    }
+    last
+}
+
+/// The operator expressions `arg_kind` keeps (`ARG_MEMO`).
+fn is_operator_expression(n: Node) -> bool {
+    matches!(
+        n.kind_str(),
+        "binary_expression" | "additive_expression" | "multiplicative_expression"
+    )
+}
+
+/// `arg_kind`, worked out.
+fn arg_kind_of(v: Node, src: &[u8]) -> crate::facts::Arg {
     use crate::facts::Arg;
     let k = v.kind_str();
     // Swift `.post`, `.status(301)`
@@ -3597,13 +3650,18 @@ fn arg_kind(v: Node, src: &[u8]) -> crate::facts::Arg {
             .find(|c| !c.is_named())
             .map(|c| c.kind_str().to_string())
             .unwrap_or_default();
-        let has = |want: Arg| ks.iter().any(|c| arg_kind(*c, src) == want);
         if matches!(
             op.as_str(),
             "==" | "!=" | "<" | ">" | "<=" | ">=" | "&&" | "||" | "===" | "!=="
         ) {
-            Arg::Bool
-        } else if has(Arg::Str) {
+            return Arg::Bool;
+        }
+        // each operand once: asked again for every question, a chain of n
+        // (`a + b + c + …`) was read 3^n times (a C# test source of roslyn's
+        // never finished)
+        let kinds: Vec<Arg> = ks.iter().map(|c| arg_kind(*c, src)).collect();
+        let has = |want: Arg| kinds.contains(&want);
+        if has(Arg::Str) {
             Arg::Str
         } else if matches!(op.as_str(), "+" | "-")
             && matches!(
@@ -4211,29 +4269,20 @@ fn bind_closure_params(closures: &[ClosureScope], refs: &mut [RefFact], locals: 
         }
         for (name, path, declared) in params {
             locals.push(Local {
-                annotated: None,
-                cpp_type: None,
                 name: format!("{name}@{start}"),
                 path: path.clone(),
-                tuple: Vec::new(),
                 declared: *declared,
                 field: false,
                 assigned: false,
-                call_result: None,
-                given: None,
-                elem: None,
                 value_args: Vec::new(),
                 sealed: false,
                 keyed: false,
-                targs: Vec::new(),
-                targ_elems: Vec::new(),
-                key: None,
-                written_head: None,
                 from_def: None,
                 byte: *start,
                 until: 0,
                 scope: 0,
                 after: 0,
+                rare: None,
             });
         }
     }
@@ -5350,25 +5399,18 @@ fn cpp_pointer_names(scope: Node, src: &[u8]) -> std::collections::HashSet<Strin
 }
 
 /// C++: whether an operator's operand is a name declared as a pointer or an
-/// array in the function around it (or a pointer field of the file).
+/// array in the function around it, `func` (or a pointer field of the file).
 fn cpp_operand_is_pointer(
     operand: &[String],
-    anc: &[Node],
+    func: Option<Node>,
     root: Node,
     src: &[u8],
     cache: &mut HashMap<usize, std::collections::HashSet<String>>,
 ) -> bool {
     let Some(name) = operand.last() else { return false };
-    let func = anc
-        .iter()
-        .rev()
-        .find(|a| matches!(a.kind_str(), "function_definition" | "lambda_expression"));
     if operand.len() == 1 {
         if let Some(func) = func {
-            if cache
-                .entry(func.id())
-                .or_insert_with(|| cpp_pointer_names(*func, src))
-                .contains(name)
+            if cache.entry(func.id()).or_insert_with(|| cpp_pointer_names(func, src)).contains(name)
             {
                 return true;
             }
@@ -6977,6 +7019,35 @@ pub fn read(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFact
     read_at(m, root, src, facts, 0);
 }
 
+thread_local! {
+    /// `arg_kind` of the operator expressions of the tree being read, by node
+    /// id. A chain `a + b + … + z` is a binary node per link, each asking what
+    /// its left side is, which asks the link below: read again at every link
+    /// (C#'s user-defined operator uses ask each operand of each link), 4,000
+    /// terms took 18 s. Only while `read_at` reads one tree (`ArgMemo`): node
+    /// ids are another tree's afterwards, and a Rust macro's arguments, parsed
+    /// into a tree of their own, have a memo of their own.
+    static ARG_MEMO: std::cell::RefCell<Option<HashMap<usize, crate::facts::Arg>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// `ARG_MEMO` for one tree: a new one when made, the outer tree's again once
+/// dropped (none at the top, a panic in the reader included).
+struct ArgMemo(Option<HashMap<usize, crate::facts::Arg>>);
+
+impl ArgMemo {
+    fn start() -> Self {
+        ArgMemo(ARG_MEMO.with(|m| m.borrow_mut().replace(HashMap::new())))
+    }
+}
+
+impl Drop for ArgMemo {
+    fn drop(&mut self) {
+        let outer = self.0.take();
+        ARG_MEMO.with(|m| *m.borrow_mut() = outer);
+    }
+}
+
 /// `read`, `depth` macros deep (a Rust macro's arguments are read again as
 /// expressions: `macro_refs`).
 /// Rust `impl<S: Sink> Core<S> { … }`: the bound is written on the `impl`,
@@ -7014,17 +7085,16 @@ fn rust_impl_bounds(root: Node, src: &[u8], defs: &mut [Def]) {
             .filter(|a| !matches!(a.kind_str(), "lifetime" | "<" | ">" | ","))
             .map(|a| text(a, src))
             .collect();
-        let Some(si) = defs
-            .iter()
-            .position(|d| d.kind.is_class_like() && d.name == base && !d.type_params.is_empty())
-        else {
+        let Some(si) = defs.iter().position(|d| {
+            d.kind.is_class_like() && d.name == base && !d.rare().type_params.is_empty()
+        }) else {
             continue;
         };
         let struct_param = |pos: usize, name: &str| {
             defs.iter().any(|d| {
                 d.kind.is_class_like()
                     && d.name == base
-                    && d.type_params.get(pos).is_some_and(|p| p == name)
+                    && d.rare().type_params.get(pos).is_some_and(|p| p == name)
             })
         };
         // the impl's parameters that are not the struct's own under the same
@@ -7042,7 +7112,7 @@ fn rust_impl_bounds(root: Node, src: &[u8], defs: &mut [Def]) {
         for (pos, arg) in args.iter().enumerate() {
             let Some(i) = names.iter().position(|x| x == arg) else { continue };
             let Some(bound) = bounds.get(i).cloned().flatten() else { continue };
-            if pos >= defs[si].type_params.len() {
+            if pos >= defs[si].rare().type_params.len() {
                 continue;
             }
             found
@@ -7057,11 +7127,12 @@ fn rust_impl_bounds(root: Node, src: &[u8], defs: &mut [Def]) {
     }
     for ((si, pos), bound) in found {
         let d = &mut defs[si];
-        if d.type_bounds.len() < d.type_params.len() {
-            d.type_bounds.resize(d.type_params.len(), None);
+        if d.rare().type_bounds.len() < d.rare().type_params.len() {
+            let n = d.rare().type_params.len();
+            d.rare_mut().type_bounds.resize(n, None);
         }
-        if d.type_bounds[pos].is_none() {
-            d.type_bounds[pos] = bound;
+        if d.rare().type_bounds[pos].is_none() {
+            d.rare_mut().type_bounds[pos] = bound;
         }
     }
 }
@@ -7077,19 +7148,21 @@ fn give_impl_params(imp: Node, params: &[(String, Option<Vec<String>>)], defs: &
         if !d.kind.is_callable() || d.start_byte < lo || d.start_byte >= hi || d.block {
             continue;
         }
-        if d.type_bounds.len() < d.type_params.len() {
-            d.type_bounds.resize(d.type_params.len(), None);
+        if d.rare().type_bounds.len() < d.rare().type_params.len() {
+            let n = d.rare().type_params.len();
+            d.rare_mut().type_bounds.resize(n, None);
         }
         for (name, bound) in params {
-            if !d.type_params.iter().any(|p| p == name) {
-                d.type_params.push(name.clone());
-                d.type_bounds.push(bound.clone());
+            if !d.rare().type_params.iter().any(|p| p == name) {
+                d.rare_mut().type_params.push(name.clone());
+                d.rare_mut().type_bounds.push(bound.clone());
             }
         }
     }
 }
 
 fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts, depth: usize) {
+    let _memo = ArgMemo::start();
     let rust = facts.lang == Some(crate::lang::Lang::Rust);
     let js_strict_file = facts.lang == Some(crate::lang::Lang::JavaScript) && js_strict(root, src);
     // Rust macro invocations, for the calls in their arguments
@@ -7143,15 +7216,12 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             path,
             context,
             from_def: def,
-            from_owner: None,
+            rare: None,
             args: None,
             self_arg: false,
             hints: Vec::new(),
-            implicit: None,
             targs: 0,
-            path_targs: Vec::new(),
             arity,
-            this_of: None,
             recv: None,
             // (Java `new Object() { … }.hi()`: the call is the method's
             // around, not the anonymous class's it starts with)
@@ -7166,8 +7236,6 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 })
                 .flatten()
                 .map_or(n.start_byte(), |x| x.start_byte()),
-            delegate_params: Vec::new(),
-            delegate_type: None,
         });
     };
     // `(span node, name node, kind, from state_defs)`
@@ -7177,6 +7245,14 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
     // `(node, depth)`; `anc` holds the ancestors of the node being visited
     let mut stack = vec![(root, 0usize)];
     let mut anc: Vec<Node> = Vec::new();
+    // per ancestor: where in `anc` the nearest one that holds locals
+    // (`holds_locals`) is, and whether the nearest C# `checked` /
+    // `unchecked` around is `checked`: carried down the walk, never looked
+    // for again at every node (a chain of 8,000 `+` was quadratic)
+    let mut in_force: Vec<Option<usize>> = Vec::new();
+    let mut checks: Vec<bool> = Vec::new();
+    // (and where the nearest C++ function or lambda around is)
+    let mut functions: Vec<Option<usize>> = Vec::new();
     // closures that are no definitions: (start, end, the names they bind)
     let mut closures: Vec<ClosureScope> = Vec::new();
     // a closure called where it is written as a declaration's value: its
@@ -7231,6 +7307,11 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         stamped = locals.len();
         py_after = 0;
         anc.truncate(depth);
+        in_force.truncate(depth);
+        checks.truncate(depth);
+        functions.truncate(depth);
+        // (the nearest function or lambda around this node, never itself)
+        let function = functions.last().copied().flatten().map(|i| anc[i]);
         until = 0;
         scope = 0;
         // (the declaration the node is, or is the name of)
@@ -7262,27 +7343,16 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 || (n.kind_str() == "for_in_statement"
                     && n.by_field("kind").is_some_and(|k| text(k, src) == "var")));
         if scoped && !hoisted {
-            // (what a definition's own node declares, its parameters, is its)
-            let around = std::iter::once(&n).chain(anc.iter().rev());
+            // (what a definition's own node declares, its parameters, is its;
+            // the nearest block among the ancestors is carried down the walk,
+            // `in_force`: looked for anew at every node, a chain of 8,000 `+`
+            // was quadratic)
+            let around = if holds_locals(&n, facts.lang, &by_node, &facts.defs) {
+                Some(n)
+            } else {
+                in_force.last().copied().flatten().map(|i| anc[i])
+            };
             (scope, until) = around
-                .into_iter()
-                .find(|a| {
-                    // (Go `for x := …; …; … { … }`: the clause declares for
-                    // the whole statement, body included)
-                    let clause = go && matches!(a.kind_str(), "for_clause" | "range_clause");
-                    // (Kotlin `when (val r = …) { … }`: r is the `when`'s)
-                    let when = facts.lang == Some(crate::lang::Lang::Kotlin)
-                        && a.kind_str() == "when_expression";
-                    // A declaration misread as a callable is no scope: the
-                    // variable it declares belongs to the block around it.
-                    let definition = by_node.get(&a.id()).is_some_and(|&d| !facts.defs[d].misread);
-                    !clause
-                        && (is_scope(a.kind_str())
-                            || definition
-                            || when
-                            || (go && GO_STATEMENT_BLOCKS.contains(&a.kind_str()))
-                            || (cpp && CPP_STATEMENT_BLOCKS.contains(&a.kind_str())))
-                })
                 // (the block's start only where a statement's init declares:
                 // a function's parameters and its body are one block)
                 .map_or((0, 0), |a| {
@@ -7459,7 +7529,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             if !targs.is_empty() || blanket || of_trait {
                 for item in n.by_field("body").map(kids).unwrap_or_default() {
                     if let Some(&di) = by_node.get(&item.id()) {
-                        facts.defs[di].owner_targs = targs.clone();
+                        facts.defs[di].rare_mut().owner_targs = targs.clone();
                         facts.defs[di].blanket = blanket;
                         facts.defs[di].trait_impl = of_trait;
                     }
@@ -7498,7 +7568,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     let at = refs.len();
                     push(&mut refs, n, kind, path, "", None);
                     if let Some(r) = refs.get_mut(at) {
-                        r.from_owner = owner.clone();
+                        r.rare_mut().from_owner = owner.clone();
                     }
                 }
             }
@@ -7507,10 +7577,10 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             facts.defs[di].private = m.private_def(n, src);
             facts.defs[di].is_static = m.static_def(n, src);
             if let Some(o) = m.object_of(n, src) {
-                facts.defs[di].object = Some(o);
+                facts.defs[di].rare_mut().object = Some(o);
             }
             if facts.defs[di].kind.is_callable() {
-                facts.defs[di].receiver = m.receiver_of(n, src);
+                facts.defs[di].rare_mut().receiver = m.receiver_of(n, src);
             }
             if matches!(n.kind_str(), "object_creation_expression" | "object_literal") {
                 facts.defs[di].anonymous = true;
@@ -7518,29 +7588,29 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             // Swift `case first(Repo)`: the types of what the case carries,
             // in order (what `case .first(let r)` takes apart)
             if n.kind_str() == "enum_entry" {
-                facts.defs[di].rets = swift_case_payload(n, src);
+                facts.defs[di].rare_mut().rets = swift_case_payload(n, src);
             }
             if facts.defs[di].kind.is_class_like() {
                 let name = facts.defs[di].name.clone();
-                facts.defs[di].self_params = self_params(n, src, &name);
+                facts.defs[di].rare_mut().self_params = self_params(n, src, &name);
                 // `class Response<T>`: what a declaration's type arguments bind
-                facts.defs[di].type_params = type_params(n, src);
-                facts.defs[di].type_bounds = type_params_bounds(n, src).1;
+                facts.defs[di].rare_mut().type_params = type_params(n, src);
+                facts.defs[di].rare_mut().type_bounds = type_params_bounds(n, src).1;
                 if csharp {
-                    facts.defs[di].type_bounds_all =
-                        csharp_type_bounds(n, src, &facts.defs[di].type_params);
+                    facts.defs[di].rare_mut().type_bounds_all =
+                        csharp_type_bounds(n, src, &facts.defs[di].rare().type_params);
                 } else if java {
-                    facts.defs[di].type_bounds_all =
-                        java_type_bounds(n, src, &facts.defs[di].type_params);
+                    facts.defs[di].rare_mut().type_bounds_all =
+                        java_type_bounds(n, src, &facts.defs[di].rare().type_params);
                 } else if facts.lang == Some(crate::lang::Lang::Kotlin) {
-                    facts.defs[di].type_bounds_all =
-                        kotlin_type_bounds(n, src, &facts.defs[di].type_params);
+                    facts.defs[di].rare_mut().type_bounds_all =
+                        kotlin_type_bounds(n, src, &facts.defs[di].rare().type_params);
                 }
                 if rust {
-                    facts.defs[di].type_defaults = rust_type_defaults(n, src);
+                    facts.defs[di].rare_mut().type_defaults = rust_type_defaults(n, src);
                 }
                 // `class UserRepo : Repo<User>`: what it binds its bases' to
-                facts.defs[di].base_targs = base_targs(n, src);
+                facts.defs[di].rare_mut().base_targs = base_targs(n, src);
                 // Rust `struct Script(Arc<Mutex<State>>)`: its numbered fields
                 if let Some(list) =
                     kids(n).into_iter().find(|c| c.kind_str() == "ordered_field_declaration_list")
@@ -7550,16 +7620,16 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                         .filter(|c| !is_comment(c) && !c.kind_str().contains("visibility"))
                         .filter(|c| c.kind_str() != "attribute_item")
                         .collect();
-                    facts.defs[di].rets =
+                    facts.defs[di].rare_mut().rets =
                         types.iter().map(|t| first_type(*t, src).unwrap_or_default()).collect();
-                    facts.defs[di].part_sealed =
+                    facts.defs[di].rare_mut().part_sealed =
                         types.iter().map(|t| sealed_type(*t, src)).collect();
                 }
                 // Java `record Holder(Repo repo)`: its components, in order
                 // (what a record pattern takes apart)
                 if n.kind_str() == "record_declaration" {
                     if let Some(ps) = n.by_field("parameters") {
-                        facts.defs[di].rets = kids(ps)
+                        facts.defs[di].rare_mut().rets = kids(ps)
                             .into_iter()
                             .filter(|c| c.kind_str() == "formal_parameter")
                             .map(|c| {
@@ -7581,7 +7651,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             }
             // `type Either<L, A> = …`: its parameters are names of its own
             if facts.defs[di].kind == crate::facts::DefKind::TypeAlias {
-                facts.defs[di].type_params = type_params(n, src);
+                facts.defs[di].rare_mut().type_params = type_params(n, src);
                 if n.kind_str() == "delegate_declaration" {
                     facts.defs[di].plist = param_list(n, src);
                     facts.defs[di].params = u8::try_from(facts.defs[di].plist.len()).ok();
@@ -7591,19 +7661,19 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 if n.kind_str() == "type_item"
                     && crate::parse::current() == Some(crate::lang::Lang::Rust)
                 {
-                    facts.defs[di].elem = written_elem(n, src);
+                    facts.defs[di].rare_mut().elem = written_elem(n, src);
                 }
                 // Go `type byName []*Command`, `type Header map[string][]string`:
                 // a defined collection type holds its element (and keys)
                 if matches!(n.kind_str(), "type_spec" | "type_alias")
                     && crate::parse::current() == Some(crate::lang::Lang::Go)
                 {
-                    facts.defs[di].elem = written_elem(n, src)
+                    facts.defs[di].rare_mut().elem = written_elem(n, src)
                         .or_else(|| n.by_field("type").and_then(|t| map_value(t, src)));
-                    facts.defs[di].targs = written_targs(n, src);
-                    facts.defs[di].targ_elems = written_targ_elems(n, src);
+                    facts.defs[di].rare_mut().targs = written_targs(n, src);
+                    facts.defs[di].rare_mut().targ_elems = written_targ_elems(n, src);
                     facts.defs[di].keyed = written_keyed(n, src);
-                    facts.defs[di].key = written_key(n, src);
+                    facts.defs[di].rare_mut().key = written_key(n, src);
                     // the type named on the right: an alias is that type
                     // (`type A = T`: `declared_type`); a defined type has its
                     // fields, embeddings and, of an interface, its methods
@@ -7629,33 +7699,35 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 }
             }
             if facts.defs[di].kind.is_callable() {
-                facts.defs[di].lambda_receiver = lambda_receiver(n, src);
-                facts.defs[di].type_params = type_params(n, src);
-                facts.defs[di].type_bounds = type_params_bounds(n, src).1;
+                facts.defs[di].rare_mut().lambda_receiver = lambda_receiver(n, src);
+                facts.defs[di].rare_mut().type_params = type_params(n, src);
+                facts.defs[di].rare_mut().type_bounds = type_params_bounds(n, src).1;
                 if csharp {
-                    facts.defs[di].type_bounds_all =
-                        csharp_type_bounds(n, src, &facts.defs[di].type_params);
+                    facts.defs[di].rare_mut().type_bounds_all =
+                        csharp_type_bounds(n, src, &facts.defs[di].rare().type_params);
                 } else if java {
-                    facts.defs[di].type_bounds_all =
-                        java_type_bounds(n, src, &facts.defs[di].type_params);
+                    facts.defs[di].rare_mut().type_bounds_all =
+                        java_type_bounds(n, src, &facts.defs[di].rare().type_params);
                 } else if facts.lang == Some(crate::lang::Lang::Kotlin) {
-                    facts.defs[di].type_bounds_all =
-                        kotlin_type_bounds(n, src, &facts.defs[di].type_params);
+                    facts.defs[di].rare_mut().type_bounds_all =
+                        kotlin_type_bounds(n, src, &facts.defs[di].rare().type_params);
                 }
                 // Go `func (b Box[U]) Go(u U)`: the receiver's type arguments
                 // are the method's names for the type's parameters (bounded
                 // as the type's are: `type_param_around`)
                 if n.kind_str() == "method_declaration" {
                     let named = go_receiver_type_params(n, src);
-                    facts.defs[di].type_bounds.extend(named.iter().map(|_| None));
-                    facts.defs[di].type_params.extend(named);
+                    facts.defs[di].rare_mut().type_bounds.extend(named.iter().map(|_| None));
+                    facts.defs[di].rare_mut().type_params.extend(named);
                 }
-                facts.defs[di].elem = return_elem(n, src).or_else(|| go_yield_elem(n, src));
+                facts.defs[di].rare_mut().elem =
+                    return_elem(n, src).or_else(|| go_yield_elem(n, src));
                 facts.defs[di].keyed = return_keyed(n, src);
-                facts.defs[di].key = return_key(n, src);
-                facts.defs[di].targs = return_targs(n, src);
-                facts.defs[di].targ_elems = return_targ_elems(n, src);
-                (facts.defs[di].rets, facts.defs[di].ret_names) = return_tuple(n, src);
+                facts.defs[di].rare_mut().key = return_key(n, src);
+                facts.defs[di].rare_mut().targs = return_targs(n, src);
+                facts.defs[di].rare_mut().targ_elems = return_targ_elems(n, src);
+                (facts.defs[di].rare_mut().rets, facts.defs[di].rare_mut().ret_names) =
+                    return_tuple(n, src);
                 if let Some((inner, sealed)) = return_wraps(n, src) {
                     facts.defs[di].wraps = Some(inner);
                     facts.defs[di].sealed = sealed;
@@ -7681,15 +7753,15 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 && n.kind_str() == "method_declaration"
                 && facts.defs[di].name == "TableName"
             {
-                facts.defs[di].table = go_returned_string(n, src);
+                facts.defs[di].rare_mut().table = go_returned_string(n, src);
             }
             if rust {
-                facts.defs[di].where_bounds = rust_where_bounds(n, src);
-                facts.defs[di].scope_lines = rust_item_scope(n);
+                facts.defs[di].rare_mut().where_bounds = rust_where_bounds(n, src);
+                facts.defs[di].rare_mut().scope_lines = rust_item_scope(n);
             }
             if facts.lang == Some(crate::lang::Lang::Kotlin) {
-                facts.defs[di].scope_lines = kotlin_local_scope(n);
-                facts.defs[di].companion = kotlin_companion(n, src);
+                facts.defs[di].rare_mut().scope_lines = kotlin_local_scope(n);
+                facts.defs[di].rare_mut().companion = kotlin_companion(n, src);
                 facts.defs[di].operator =
                     kids(n).into_iter().filter(|c| c.kind_str() == "modifiers").flat_map(kids).any(
                         |c| matches!(text(c, src).as_str(), "operator" | "infix" | "override"),
@@ -7714,10 +7786,10 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 found
             };
             if js_strict_file && !var {
-                facts.defs[di].scope_lines = ecma_block_scope(n);
+                facts.defs[di].rare_mut().scope_lines = ecma_block_scope(n);
             }
             if matches!(facts.lang, Some(crate::lang::Lang::TypeScript | crate::lang::Lang::Tsx)) {
-                facts.defs[di].scope_lines = ecma_block_scope(n);
+                facts.defs[di].rare_mut().scope_lines = ecma_block_scope(n);
                 facts.defs[di].global = in_declare_global(n);
                 // `type R = Repo`, `type Bear = Animal & { honey: boolean }`:
                 // the one type the alias names is what a value of it has
@@ -7750,7 +7822,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                         })
                     });
                     if let Some(t) = sig.and_then(|s| s.by_field("type")) {
-                        facts.defs[di].elem = first_type(t, src);
+                        facts.defs[di].rare_mut().elem = first_type(t, src);
                     }
                 }
                 // `isRepo(x): x is Repo`, `assertRepo(x): asserts x is Repo`:
@@ -7783,14 +7855,15 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             ) && n.kind_str() == "class"
                 && n.by_field("name").is_some()
             {
-                facts.defs[di].scope_lines = Some((
+                facts.defs[di].rare_mut().scope_lines = Some((
                     line(n),
                     line(n) + n.end_position().row as u32 - n.start_position().row as u32,
                 ));
             }
             if facts.defs[di].kind.is_class_like() {
                 let name = facts.defs[di].name.clone();
-                facts.defs[di].table = crate::resources::declared_table(n, src, facts.lang, &name);
+                facts.defs[di].rare_mut().table =
+                    crate::resources::declared_table(n, src, facts.lang, &name);
             }
             let def: &Def = &facts.defs[di];
             for (kind, path) in m.heritage_of(n, src) {
@@ -7877,29 +7950,20 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             written
                         };
                         locals.push(Local {
-                            annotated: None,
-                            cpp_type: None,
                             name,
                             path,
-                            tuple: Vec::new(),
                             declared: true,
                             field: false,
                             assigned: false,
-                            call_result: None,
-                            given: None,
-                            elem: None,
                             value_args: Vec::new(),
                             sealed: false,
                             keyed: false,
-                            targs: Vec::new(),
-                            targ_elems: Vec::new(),
-                            key: None,
-                            written_head: None,
                             from_def: Some(di),
                             byte: lam.start_byte(),
                             until: 0,
                             scope: 0,
                             after: 0,
+                            rare: None,
                         });
                     }
                 }
@@ -7949,29 +8013,20 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             {
                                 for name in ecma_pattern_names(c, src) {
                                     locals.push(Local {
-                                        annotated: None,
-                                        cpp_type: None,
                                         name,
                                         path: Vec::new(),
-                                        tuple: Vec::new(),
                                         declared: false,
                                         field: false,
                                         assigned: false,
-                                        call_result: None,
-                                        given: None,
-                                        elem: None,
                                         value_args: Vec::new(),
                                         sealed: false,
                                         keyed: false,
-                                        targs: Vec::new(),
-                                        targ_elems: Vec::new(),
-                                        key: None,
-                                        written_head: None,
                                         from_def: Some(di),
                                         byte: c.start_byte(),
                                         until: 0,
                                         scope: 0,
                                         after: 0,
+                                        rare: None,
                                     });
                                 }
                                 continue;
@@ -7986,33 +8041,24 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                         d.parent == Some(di)
                                             && d.kind.is_callable()
                                             && d.name == name
-                                            && d.scope_lines.is_none()
+                                            && d.rare().scope_lines.is_none()
                                     });
                                 if name != "self" && name != "cls" && !replaced {
                                     locals.push(Local {
-                                        annotated: None,
-                                        cpp_type: None,
                                         name,
                                         path: Vec::new(),
-                                        tuple: Vec::new(),
                                         declared: false,
                                         field: false,
                                         assigned: false,
-                                        call_result: None,
-                                        given: None,
-                                        elem: None,
                                         value_args: Vec::new(),
                                         sealed: false,
                                         keyed: false,
-                                        targs: Vec::new(),
-                                        targ_elems: Vec::new(),
-                                        key: None,
-                                        written_head: None,
                                         from_def: Some(di),
                                         byte: c.start_byte(),
                                         until: 0,
                                         scope: 0,
                                         after: 0,
+                                        rare: None,
                                     });
                                 }
                             } else if matches!(
@@ -8037,29 +8083,20 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                     .map(|x| text(x, src));
                                 if let Some(name) = name {
                                     locals.push(Local {
-                                        annotated: None,
-                                        cpp_type: None,
                                         name,
                                         path: Vec::new(),
-                                        tuple: Vec::new(),
                                         declared: false,
                                         field: false,
                                         assigned: false,
-                                        call_result: None,
-                                        given: None,
-                                        elem: None,
                                         value_args: Vec::new(),
                                         sealed: false,
                                         keyed: false,
-                                        targs: Vec::new(),
-                                        targ_elems: Vec::new(),
-                                        key: None,
-                                        written_head: None,
                                         from_def: Some(di),
                                         byte: c.start_byte(),
                                         until: 0,
                                         scope: 0,
                                         after: 0,
+                                        rare: None,
                                     });
                                 }
                             } else {
@@ -8092,37 +8129,42 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                 java_primitive_type(c, src).or_else(|| java_primitive_array(c, src))
                             });
                         locals.push(Local {
-                            annotated: None,
-                            cpp_type: None,
                             sealed: own.is_some_and(|c| written_sealed(c, src)),
                             keyed: own.is_some_and(|c| written_keyed(c, src)),
-                            targs: own.map(|c| written_targs(c, src)).unwrap_or_default(),
                             name,
                             path,
-                            tuple: own
-                                .and_then(|c| c.by_field("type"))
-                                .map(|t| tuple_parts(t, src).0)
-                                .unwrap_or_default(),
                             declared,
                             field,
                             assigned: false,
-                            call_result: None,
-                            given: None,
-                            elem,
                             value_args: Vec::new(),
-                            targ_elems: own.map(|c| written_targ_elems(c, src)).unwrap_or_default(),
-                            key: own.and_then(|c| written_key(c, src)),
-                            // A predefined C# parameter type has no resolvable
-                            // value path; retain what the declaration writes.
-                            written_head: (facts.lang == Some(crate::lang::Lang::CSharp))
-                                .then(|| own.and_then(|c| written_head(c, src)))
-                                .flatten()
-                                .or(java_head),
                             from_def: Some(di),
                             byte: ps.start_byte(),
                             until: 0,
                             scope: 0,
                             after: 0,
+                            rare: LocalRare {
+                                annotated: None,
+                                cpp_type: None,
+                                targs: own.map(|c| written_targs(c, src)).unwrap_or_default(),
+                                tuple: own
+                                    .and_then(|c| c.by_field("type"))
+                                    .map(|t| tuple_parts(t, src).0)
+                                    .unwrap_or_default(),
+                                call_result: None,
+                                given: None,
+                                targ_elems: own
+                                    .map(|c| written_targ_elems(c, src))
+                                    .unwrap_or_default(),
+                                key: own.and_then(|c| written_key(c, src)),
+                                // A predefined C# parameter type has no resolvable
+                                // value path; retain what the declaration writes.
+                                written_head: (facts.lang == Some(crate::lang::Lang::CSharp))
+                                    .then(|| own.and_then(|c| written_head(c, src)))
+                                    .flatten()
+                                    .or(java_head),
+                                elem,
+                            }
+                            .boxed(),
                         });
                     }
                 }
@@ -8161,31 +8203,36 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             for (name, path, declared, _) in found {
                                 let own = declared.then(|| param_node(x, &name, src)).flatten();
                                 locals.push(Local {
-                                    annotated: None,
-                                    cpp_type: None,
                                     sealed: own.is_some_and(|c| written_sealed(c, src)),
                                     keyed: own.is_some_and(|c| written_keyed(c, src)),
-                                    targs: own.map(|c| written_targs(c, src)).unwrap_or_default(),
                                     name,
                                     path,
-                                    tuple: Vec::new(),
                                     declared,
                                     field: true,
                                     assigned: false,
-                                    call_result: None,
-                                    given: None,
-                                    elem: None,
                                     value_args: Vec::new(),
-                                    targ_elems: own
-                                        .map(|c| written_targ_elems(c, src))
-                                        .unwrap_or_default(),
-                                    key: own.and_then(|c| written_key(c, src)),
-                                    written_head: None,
                                     from_def: Some(di),
                                     byte: x.start_byte(),
                                     until: 0,
                                     scope: 0,
                                     after: 0,
+                                    rare: LocalRare {
+                                        annotated: None,
+                                        cpp_type: None,
+                                        targs: own
+                                            .map(|c| written_targs(c, src))
+                                            .unwrap_or_default(),
+                                        tuple: Vec::new(),
+                                        call_result: None,
+                                        given: None,
+                                        elem: None,
+                                        targ_elems: own
+                                            .map(|c| written_targ_elems(c, src))
+                                            .unwrap_or_default(),
+                                        key: own.and_then(|c| written_key(c, src)),
+                                        written_head: None,
+                                    }
+                                    .boxed(),
                                 });
                             }
                         }
@@ -8970,29 +9017,20 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             // `for (x in xs)`, `for x in xs`, `for _, x := range xs`
             for (name, of) in loop_variable(n, src, &anc) {
                 locals.push(Local {
-                    annotated: None,
-                    cpp_type: None,
                     name,
                     path: of,
-                    tuple: Vec::new(),
                     declared: false,
                     field: false,
                     assigned: false,
-                    call_result: None,
-                    given: None,
-                    elem: None,
                     value_args: Vec::new(),
                     sealed: false,
                     keyed: false,
-                    targs: Vec::new(),
-                    targ_elems: Vec::new(),
-                    key: None,
-                    written_head: None,
                     from_def: None,
                     byte: n.start_byte(),
                     until: 0,
                     scope: 0,
                     after: 0,
+                    rare: None,
                 });
             }
         }
@@ -9088,29 +9126,20 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             Vec::new()
                         };
                         locals.push(Local {
-                            annotated: None,
-                            cpp_type: None,
                             name: name.clone(),
                             path: std::mem::take(&mut path),
-                            tuple: Vec::new(),
                             declared: false,
                             field: false,
                             assigned: plain_assignment,
-                            call_result: None,
-                            given: None,
-                            elem: None,
                             value_args: Vec::new(),
                             sealed: false,
                             keyed: false,
-                            targs: Vec::new(),
-                            targ_elems: Vec::new(),
-                            key: None,
-                            written_head: None,
                             from_def: None,
                             byte: n.start_byte(),
                             until: 0,
                             scope: 0,
                             after: 0,
+                            rare: None,
                         });
                     }
                 }
@@ -9118,29 +9147,20 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             // `for (Pet pet : pets)`, `o is Pet p`, `if let Some(p) = e`
             for (name, path, declared, range) in bound_by_pattern(n, src, &anc) {
                 locals.push(Local {
-                    annotated: None,
-                    cpp_type: None,
                     name,
                     path,
-                    tuple: Vec::new(),
                     declared,
                     field: false,
                     assigned: false,
-                    call_result: None,
-                    given: None,
-                    elem: None,
                     value_args: Vec::new(),
                     sealed: false,
                     keyed: false,
-                    targs: Vec::new(),
-                    targ_elems: Vec::new(),
-                    key: None,
-                    written_head: None,
                     from_def: None,
                     byte: range.map_or(n.start_byte(), |(lo, _)| lo),
                     until: range.map_or(0, |(_, hi)| hi),
                     scope: 0,
                     after: range.map_or(0, |(lo, _)| lo),
+                    rare: None,
                 });
             }
             let taken_apart = parts.is_some();
@@ -9184,7 +9204,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                         written = made;
                     }
                 }
-                locals.push(Local {
+                let rare = LocalRare {
                     annotated: (facts.lang == Some(crate::lang::Lang::Python)
                         && !declared
                         && !field
@@ -9205,8 +9225,6 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     } else {
                         None
                     },
-                    name,
-                    path,
                     tuple: if declared {
                         Vec::new()
                     } else if facts.lang == Some(crate::lang::Lang::CSharp) {
@@ -9214,24 +9232,17 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     } else {
                         rust_tuple_value_parts(n, src)
                     },
-                    declared,
-                    field,
-                    assigned: plain_assignment,
                     call_result: (!declared)
                         .then(|| n.by_field("value"))
                         .flatten()
                         .filter(|v| v.kind_str() == "closure_expression")
                         .and_then(|v| v.by_field("body"))
                         .and_then(|v| returned_path(v, src)),
-                    given,
                     elem: if declared {
                         written_elem(written, src)
                     } else {
                         rust_array_value_elem(n, src).or_else(|| kotlin_collection_elem(n, src))
                     },
-                    value_args,
-                    sealed: declared && written_sealed(written, src),
-                    keyed: declared && written_keyed(written, src),
                     targs: Some(written_targs(written, src))
                         .filter(|t| declared && !t.is_empty())
                         .unwrap_or_else(|| csharp_cast_targs(n, src)),
@@ -9252,11 +9263,24 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     } else {
                         None
                     },
+                    given,
+                }
+                .boxed();
+                locals.push(Local {
+                    name,
+                    path,
+                    declared,
+                    field,
+                    assigned: plain_assignment,
+                    value_args,
+                    sealed: declared && written_sealed(written, src),
+                    keyed: declared && written_keyed(written, src),
                     from_def: None,
                     byte: declared_at,
                     until: 0,
                     scope: 0,
                     after: 0,
+                    rare,
                 });
             }
         }
@@ -9347,9 +9371,11 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 if matches!(side.kind_str(), "this" | "null" | "nullptr")
                     || (side.kind_str() == "pointer_expression"
                         && side.by_field("operator").is_some_and(|o| text(o, src) == "&"))
-                    || matches!(text(side, src).as_str(), "this" | "nullptr" | "NULL")
+                    // (the bytes, not a copy: the left side of `a + b + …`
+                    // is the rest of the chain)
+                    || matches!(&src[side.byte_range()], b"this" | b"nullptr" | b"NULL")
                     || path.as_ref().is_some_and(|p| {
-                        cpp_operand_is_pointer(p, &anc, root, src, &mut cpp_pointers)
+                        cpp_operand_is_pointer(p, function, root, src, &mut cpp_pointers)
                     })
                 {
                     builtin = true;
@@ -9432,7 +9458,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 if let Some(mut path) = path_of(operand, src)
                     .filter(|_| !pointer_given)
                     .filter(|p| !p.iter().any(|s| s == UNKNOWN))
-                    .filter(|p| !cpp_operand_is_pointer(p, &anc, root, src, &mut cpp_pointers))
+                    .filter(|p| !cpp_operand_is_pointer(p, function, root, src, &mut cpp_pointers))
                 {
                     path.push(name);
                     let kind = match other {
@@ -9540,7 +9566,9 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         // first; `a && b` is `operator false` and `operator &`, a condition
         // `operator true`, a cast or a declaration a conversion operator)
         if facts.lang == Some(crate::lang::Lang::CSharp) {
-            for (operands, name, args) in csharp_operator_uses(n, src, &anc) {
+            for (operands, name, args) in
+                csharp_operator_uses(n, src, checks.last().copied().unwrap_or(false))
+            {
                 let count = u8::try_from(args.len()).ok();
                 let hints: Vec<crate::facts::ArgFact> = args
                     .iter()
@@ -9573,7 +9601,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         // the receiver's type, picked by the arguments, the standard's
         // 12.8.12.4; kept only where it resolves to one)
         if facts.lang == Some(crate::lang::Lang::CSharp) {
-            if let Some((mut path, list, uses)) = csharp_indexer(n, src) {
+            if let Some((mut path, list, uses)) = csharp_indexer(n, anc.last().copied(), src) {
                 let first = kids(list).into_iter().find(|c| !is_comment(c));
                 let value = first.and_then(|a| kids(a).into_iter().next().or(Some(a)));
                 let from_end = value.is_some_and(|v| {
@@ -9796,8 +9824,8 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 });
                 for name in found {
                     if let Some(di) = owner {
-                        if !facts.defs[di].attrs.contains(&name) {
-                            facts.defs[di].attrs.push(name.clone());
+                        if !facts.defs[di].rare().attrs.contains(&name) {
+                            facts.defs[di].rare_mut().attrs.push(name.clone());
                         }
                     }
                     if !facts.attrs.contains(&name) {
@@ -9828,29 +9856,32 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 if let Some(path) = first_type(ty, src) {
                     push(&mut refs, ty, RefKind::Type, path.clone(), "variable_type", None);
                     locals.push(Local {
-                        annotated: None,
-                        cpp_type: None,
                         name: text(name, src),
                         path,
-                        tuple: Vec::new(),
                         declared: true,
                         field: false,
                         assigned: false,
-                        call_result: None,
-                        given: None,
-                        elem: None,
                         value_args: Vec::new(),
                         sealed: false,
                         keyed: false,
-                        targs: Vec::new(),
-                        targ_elems: Vec::new(),
-                        key: None,
-                        written_head: Some(text(ty, src)),
                         from_def: None,
                         byte: name.end_byte(),
                         until: 0,
                         scope: 0,
                         after: 0,
+                        rare: LocalRare {
+                            annotated: None,
+                            cpp_type: None,
+                            tuple: Vec::new(),
+                            call_result: None,
+                            given: None,
+                            elem: None,
+                            targs: Vec::new(),
+                            targ_elems: Vec::new(),
+                            key: None,
+                            written_head: Some(text(ty, src)),
+                        }
+                        .boxed(),
                     });
                 }
             }
@@ -9863,7 +9894,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             for (kind, path, context) in extra {
                 push(&mut refs, n, kind, path, context, None);
             }
-        } else if n.parent().is_some_and(|p| p.kind_str() == "decorator") {
+        } else if anc.last().is_some_and(|p| p.kind_str() == "decorator") {
             // the decorator expression itself is the definition's decorator
             // reference, not a call of the enclosing scope
         } else if let Some((name, of)) = implicit_member_value(n, src, &anc) {
@@ -9872,7 +9903,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             let at = refs.len();
             push(&mut refs, n, RefKind::Attr, vec![IMPLICIT.into(), name], "implicit", None);
             if let Some(r) = refs.get_mut(at) {
-                r.implicit = Some(of);
+                r.rare_mut().implicit = Some(of);
             }
         } else if let Some(name) = implicit_member_call(n, src) {
             // Swift `.status(301)`: a static member of the type the place asks
@@ -9883,7 +9914,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 if let Some(r) = refs.get_mut(at) {
                     r.args = arg_count(n);
                     r.hints = arg_facts(n, src);
-                    r.implicit = Some(of);
+                    r.rare_mut().implicit = Some(of);
                 }
             }
         } else if cpp
@@ -9936,22 +9967,22 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 if n.kind_str() == "call_expression"
                     && crate::parse::current() == Some(crate::lang::Lang::Rust)
                 {
-                    r.path_targs = rust_path_targs(n, src);
+                    r.rare_mut().path_targs = rust_path_targs(n, src);
                 } else if n.kind_str() == "call_expression"
                     && crate::parse::current() == Some(crate::lang::Lang::Go)
                 {
-                    r.path_targs = go_path_targs(n, src);
+                    r.rare_mut().path_targs = go_path_targs(n, src);
                 } else if n.kind_str() == "call_expression"
                     && matches!(
                         crate::parse::current(),
                         Some(crate::lang::Lang::TypeScript | crate::lang::Lang::Tsx)
                     )
                 {
-                    r.path_targs = ts_path_targs(n, src);
+                    r.rare_mut().path_targs = ts_path_targs(n, src);
                 } else if n.kind_str() == "call_expression"
                     && crate::parse::current() == Some(crate::lang::Lang::Cpp)
                 {
-                    r.path_targs = cpp_path_targs(n, src);
+                    r.rare_mut().path_targs = cpp_path_targs(n, src);
                 }
             }
             // functions handed over as values: `MockTransport(app)`,
@@ -10058,7 +10089,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         if csharp
             && matches!(n.kind_str(), "implicit_type" | "identifier")
             && text(n, src) == "var"
-            && n.parent().is_some_and(|p| {
+            && anc.last().is_some_and(|p| {
                 matches!(p.kind_str(), "local_variable_declaration" | "variable_declaration")
             })
             && facts.defs.iter().any(|d| d.kind.is_class_like() && d.name == "var")
@@ -10090,8 +10121,8 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         // C# `Action<string> a = Handle` / `Func<int> f = r.Size`: a method
         // group converted to the delegate type written on its declaration.
         if csharp && matches!(n.kind_str(), "identifier" | "member_access_expression") {
-            let target = csharp_method_group_target(n, src);
-            let event = n.parent().is_some_and(|p| {
+            let target = csharp_method_group_target(n, anc.last().copied(), src);
+            let event = anc.last().copied().is_some_and(|p| {
                 p.kind_str() == "assignment_expression"
                     && p.by_field("right").is_some_and(|right| right.id() == n.id())
                     && {
@@ -10104,8 +10135,9 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     let at = refs.len();
                     push(&mut refs, n, RefKind::Indirect, path.clone(), "method_group", None);
                     if let Some((params, delegate)) = target {
-                        refs[at].delegate_params = params;
-                        refs[at].delegate_type = delegate;
+                        let rare = refs[at].rare_mut();
+                        rare.delegate_params = params;
+                        rare.delegate_type = delegate;
                     }
                     if event {
                         push(&mut refs, n, RefKind::Attr, path, "event_method_group", None);
@@ -10566,7 +10598,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 by_node.get(&n.id()),
                 meta.and_then(|k| k.by_field("value")).and_then(|v| path_of(v, src)),
             ) {
-                facts.defs[di].metaclass = Some(p);
+                facts.defs[di].rare_mut().metaclass = Some(p);
             }
             // `__match_args__ = ("repo", "other")` in its body
             let listed = n.by_field("body").into_iter().flat_map(kids).find_map(|st| {
@@ -10584,7 +10616,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     .collect::<Option<Vec<String>>>()
             });
             if let (Some(&di), Some(names)) = (by_node.get(&n.id()), listed) {
-                facts.defs[di].match_args = names;
+                facts.defs[di].rare_mut().match_args = names;
             }
         }
         // Python `global x` / `nonlocal x`: an assignment to x in the function
@@ -10689,7 +10721,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                         } else {
                             first_type(t, src)
                         };
-                        d.alias_args = template_args(t, src);
+                        d.rare_mut().alias_args = template_args(t, src);
                     }
                 }
             }
@@ -10748,34 +10780,53 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     }
                 }
                 locals.push(Local {
-                    annotated: None,
-                    cpp_type: None,
                     name,
                     path: ty,
-                    tuple: Vec::new(),
                     declared: true,
                     field: false,
                     assigned: false,
-                    call_result: None,
-                    given: None,
-                    elem: None,
                     value_args: Vec::new(),
                     sealed: false,
                     keyed: false,
-                    targs: Vec::new(),
-                    targ_elems: Vec::new(),
-                    key: None,
-                    written_head: written_head(n, src),
                     from_def: None,
                     byte: n.start_byte(),
                     until: 0,
                     scope: 0,
                     after: 0,
+                    rare: LocalRare {
+                        annotated: None,
+                        cpp_type: None,
+                        tuple: Vec::new(),
+                        call_result: None,
+                        given: None,
+                        elem: None,
+                        targs: Vec::new(),
+                        targ_elems: Vec::new(),
+                        key: None,
+                        written_head: written_head(n, src),
+                    }
+                    .boxed(),
                 });
             }
         }
         let mut cursor = n.walk();
         let children: Vec<Node> = n.children(&mut cursor).filter(|c| c.is_named()).collect();
+        in_force.push(if holds_locals(&n, facts.lang, &by_node, &facts.defs) {
+            Some(anc.len())
+        } else {
+            in_force.last().copied().flatten()
+        });
+        checks.push(match n.kind_str() {
+            "checked_expression" | "checked_statement" => {
+                n.child(0).is_some_and(|c| c.kind_str() == "checked")
+            }
+            _ => checks.last().copied().unwrap_or(false),
+        });
+        functions.push(if matches!(n.kind_str(), "function_definition" | "lambda_expression") {
+            Some(anc.len())
+        } else {
+            functions.last().copied().flatten()
+        });
         anc.push(n);
         stack.extend(children.into_iter().rev().map(|c| (c, depth + 1)));
     }
@@ -10799,7 +10850,10 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
     }
     if !this_at.is_empty() {
         for r in refs.iter_mut().filter(|r| r.path.first().is_some_and(|h| h == "self")) {
-            r.this_of = this_at.get(&r.byte).cloned();
+            let this_of = this_at.get(&r.byte).cloned();
+            if this_of.is_some() || r.rare.is_some() {
+                r.rare_mut().this_of = this_of;
+            }
         }
     }
     let before_extras = facts.defs.len();
@@ -11001,14 +11055,15 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         .map(|(i, r)| (r.byte, i as u32))
         .collect();
     for r in refs.iter_mut() {
-        if let Some(Implicit::Arg { call, .. }) = &mut r.implicit {
+        let Some(rare) = r.rare.as_deref_mut() else { continue };
+        if let Some(Implicit::Arg { call, .. }) = &mut rare.implicit {
             match at.get(&(*call as usize)) {
                 Some(i) => *call = *i,
-                None => r.implicit = None,
+                None => rare.implicit = None,
             }
         }
     }
-    refs.retain(|r| r.path.first().is_none_or(|h| h != IMPLICIT) || r.implicit.is_some());
+    refs.retain(|r| r.path.first().is_none_or(|h| h != IMPLICIT) || r.rare().implicit.is_some());
     // JS / TS `const o = { repo: new Repo() }; o.repo.find()`, `this.repo`
     // in a method of the literal: the property is what is written for it
     if ecma {
@@ -11969,7 +12024,7 @@ fn macro_refs(
         .into_iter()
         .filter(|r| matches!(r.kind, RefKind::Call | RefKind::New))
         .filter(|r| r.byte >= PREFIX.len())
-        .filter(|r| r.implicit.is_none())
+        .filter(|r| r.rare().implicit.is_none())
         .map(|mut r| {
             r.path = r.path.iter().map(|s| renamed(s)).collect();
             r.byte = moved(r.byte);
@@ -14095,8 +14150,10 @@ pub fn csharp_delegate_params(name: &str, args: &[Vec<String>]) -> Option<Vec<Ve
 /// written too, so `int` and `string` overloads remain distinguishable.
 type DelegateTarget = (Vec<Vec<String>>, Option<Vec<String>>);
 
-fn csharp_method_group_target(n: Node, src: &[u8]) -> Option<DelegateTarget> {
-    let ty = match n.parent() {
+/// `up` is `n`'s parent, from the walk's ancestors (`parent()` walks down from
+/// the root, and this is asked for every identifier).
+fn csharp_method_group_target(n: Node, up: Option<Node>, src: &[u8]) -> Option<DelegateTarget> {
+    let ty = match up {
         Some(declarator) if declarator.kind_str() == "variable_declarator" => {
             // (the value, never the name the declarator declares)
             if declarator.by_field("value").is_some_and(|v| v.id() != n.id())
@@ -14308,11 +14365,12 @@ pub const INDEXER: &str = "this[]";
 /// arguments, and how it is used (`indexer` read, `indexer=` written, both
 /// for `+=` and `++`, `indexer{}` named by an object initializer). An access
 /// of a receiver the reader cannot name is none.
+/// `up` is `n`'s parent, from the walk's ancestors (asked for every node).
 fn csharp_indexer<'t>(
     n: Node<'t>,
+    up: Option<Node<'t>>,
     src: &[u8],
 ) -> Option<(Vec<String>, Node<'t>, Vec<crate::facts::Context>)> {
-    let up = n.parent();
     let (path, list) = match n.kind_str() {
         "element_access_expression" => {
             let list = n.by_field("subscript")?;
@@ -14509,7 +14567,7 @@ fn csharp_query<'t>(n: Node<'t>, src: &[u8]) -> (Vec<ClosureScope>, Vec<Vec<Stri
 fn csharp_operator_uses<'t>(
     n: Node<'t>,
     src: &[u8],
-    anc: &[Node<'t>],
+    checked: bool,
 ) -> Vec<(Vec<Option<Vec<String>>>, String, Vec<Node<'t>>)> {
     let pathed = |x: Node| path_of(x, src);
     // (an operand the reader can name: no literal, no call's result)
@@ -14522,12 +14580,7 @@ fn csharp_operator_uses<'t>(
                 | "element_access_expression"
         )
     };
-    // the nearest `checked` / `unchecked` around
-    let checked = anc
-        .iter()
-        .rev()
-        .find(|a| matches!(a.kind_str(), "checked_expression" | "checked_statement"))
-        .is_some_and(|a| a.child(0).is_some_and(|c| c.kind_str() == "checked"));
+    // (`checked`: the nearest `checked` / `unchecked` around is `checked`)
     let mut out = Vec::new();
     match n.kind_str() {
         "binary_expression" => {
@@ -15979,6 +16032,30 @@ const GO_STATEMENT_BLOCKS: &[&str] =
 /// condition and substatements ([stmt.if], [stmt.switch], [basic.scope.block]).
 const CPP_STATEMENT_BLOCKS: &[&str] = &["if_statement", "switch_statement"];
 
+/// Whether a local declared under `a` is in force until `a` ends: a block, a
+/// body, a loop, a definition (unless the grammar misread a variable as one),
+/// Go's and C++'s statements that declare in their head, Kotlin's `when`;
+/// never Go's `for` clause, which declares for the whole statement.
+fn holds_locals(
+    a: &Node,
+    lang: Option<crate::lang::Lang>,
+    by_node: &HashMap<usize, usize>,
+    defs: &[crate::facts::Def],
+) -> bool {
+    use crate::lang::Lang;
+    let (go, cpp) = (lang == Some(Lang::Go), lang == Some(Lang::Cpp));
+    let k = a.kind_str();
+    let clause = go && matches!(k, "for_clause" | "range_clause");
+    let when = lang == Some(Lang::Kotlin) && k == "when_expression";
+    let definition = by_node.get(&a.id()).is_some_and(|&d| !defs[d].misread);
+    !clause
+        && (is_scope(k)
+            || definition
+            || when
+            || (go && GO_STATEMENT_BLOCKS.contains(&k))
+            || (cpp && CPP_STATEMENT_BLOCKS.contains(&k)))
+}
+
 pub(crate) fn is_scope(kind: &str) -> bool {
     kind.ends_with("block")
         || kind.ends_with("_body")
@@ -16128,7 +16205,6 @@ fn add_blocks(
         let parent = open.last().map(|&(i, _)| i);
         defs.push(Def {
             const_method: false,
-            owner_targs: Vec::new(),
             blanket: false,
             private: false,
             explicit_interface: false,
@@ -16145,33 +16221,16 @@ fn add_blocks(
             def_line: first,
             end_line: last,
             parent,
-            owner: None,
             is_test: false,
-            object: None,
             extra: false,
             decl_only: false,
             container: false,
-            table: None,
-            value: None,
             value_path: None,
             declared_type: None,
             written_head: None,
-            alias_args: Vec::new(),
             wraps: None,
             keyed: false,
-            key: None,
-            returned_parts: Vec::new(),
-            returned_members: Vec::new(),
-            scope_lines: None,
-            targs: Vec::new(),
-            targ_elems: Vec::new(),
-            base_targs: Vec::new(),
-            rets: Vec::new(),
-            ret_names: Vec::new(),
-            part_sealed: Vec::new(),
             sealed: false,
-            elem: None,
-            receiver: None,
             rust_mut_self: false,
             trait_impl: false,
             anonymous: false,
@@ -16183,27 +16242,14 @@ fn add_blocks(
             computed: false,
             mutable: false,
             unspanned: false,
-            inline_body: None,
-            created_from: None,
-            metaclass: None,
-            match_args: Vec::new(),
-            companion: None,
             operator: false,
-            model_name: None,
             params: None,
             plist: Vec::new(),
             returns: Vec::new(),
-            lambda_receiver: None,
-            self_params: Vec::new(),
-            attrs: Vec::new(),
-            type_params: Vec::new(),
-            type_bounds: Vec::new(),
-            type_bounds_all: Vec::new(),
-            type_defaults: Vec::new(),
-            where_bounds: Vec::new(),
             node_id,
             start_byte: start,
             end_byte: end,
+            rare: None,
         });
         open.push((defs.len() - 1, end));
     }
@@ -16232,7 +16278,7 @@ fn add_blocks(
 
 fn assign_defs(defs: &[Def], refs: &mut [RefFact]) {
     let idx: Vec<usize> = (0..refs.len())
-        .filter(|&i| refs[i].from_def.is_none() && refs[i].from_owner.is_none())
+        .filter(|&i| refs[i].from_def.is_none() && refs[i].rare().from_owner.is_none())
         .collect();
     let bytes: Vec<usize> = idx.iter().map(|&i| refs[i].byte).collect();
     for (k, d) in homes(defs, &bytes).into_iter().enumerate() {
@@ -16286,7 +16332,9 @@ fn add_extras(
                     defs[base..]
                         .iter()
                         .enumerate()
-                        .filter(|(_, d)| d.inline_body.is_some_and(|(lo, hi)| lo <= b && b < hi))
+                        .filter(|(_, d)| {
+                            d.rare().inline_body.is_some_and(|(lo, hi)| lo <= b && b < hi)
+                        })
                         .map(|(i, _)| base + i)
                         .next_back()
                 })
@@ -16322,7 +16370,7 @@ fn add_extras(
             let java = crate::parse::current() == Some(crate::lang::Lang::Java);
             let taken = defs[..base].iter().any(|d| {
                 d.parent == parent
-                    && d.owner.is_none()
+                    && d.rare().owner.is_none()
                     && d.name == name
                     && !(java && d.kind.is_callable())
             });
@@ -16407,7 +16455,6 @@ fn add_extras(
             && crate::parse::current() == Some(crate::lang::Lang::Kotlin);
         defs.push(Def {
             const_method: false,
-            owner_targs: Vec::new(),
             blanket: false,
             private: m.private_def(*node, src),
             explicit_interface: kids(*node)
@@ -16426,33 +16473,16 @@ fn add_extras(
             def_line,
             end_line: accessor.map_or(m.end_line(*node), |a| m.end_line(a)),
             parent,
-            owner,
             is_test: false,
-            object: None,
             extra: true,
             decl_only: *state && is_extern(*node, src),
             container: crate::state::holds_container(*node, src),
-            table: crate::resources::declared_table(*node, src, None, ""),
-            value: state_value(*node, src),
             value_path: state_value_path(*node, src),
             declared_type: if inline.is_some() { None } else { written_type(*node, src) },
             written_head: written_head(*node, src),
-            alias_args: Vec::new(),
             wraps: written_sealed(*node, src).then(|| written_type(*node, src)).flatten(),
             sealed: written_sealed(*node, src),
-            elem: written_elem(*node, src),
             keyed: written_keyed(*node, src),
-            key: written_key(*node, src),
-            returned_parts: Vec::new(),
-            returned_members: Vec::new(),
-            scope_lines,
-            targs: written_targs(*node, src),
-            targ_elems: written_targ_elems(*node, src),
-            base_targs: Vec::new(),
-            rets: Vec::new(),
-            ret_names: Vec::new(),
-            part_sealed: Vec::new(),
-            receiver: kotlin_property.then(|| m.receiver_of(*node, src)).flatten(),
             rust_mut_self: false,
             trait_impl: false,
             anonymous: false,
@@ -16467,27 +16497,48 @@ fn add_extras(
                     .into_iter()
                     .any(|c| c.kind_str() == "binding_pattern_kind" && text(c, src) == "var"),
             unspanned: false,
-            inline_body: inline,
-            created_from: kind.is_state().then(|| created_from(*node, src)).flatten(),
-            metaclass: None,
-            match_args: Vec::new(),
-            companion: None,
             operator: false,
-            model_name: kind.is_state().then(|| model_named(*node, src)).flatten(),
             params: block.map(|_| 0),
             plist: Vec::new(),
             returns,
-            lambda_receiver: None,
-            self_params: Vec::new(),
-            attrs: Vec::new(),
-            type_params: Vec::new(),
-            type_bounds: Vec::new(),
-            type_bounds_all: Vec::new(),
-            type_defaults: Vec::new(),
-            where_bounds: Vec::new(),
             node_id: node.id(),
             start_byte: node.start_byte(),
             end_byte: accessor.map_or(node.end_byte(), |a| a.end_byte()),
+            rare: DefRare {
+                owner_targs: Vec::new(),
+                owner,
+                object: None,
+                table: crate::resources::declared_table(*node, src, None, ""),
+                value: state_value(*node, src),
+                alias_args: Vec::new(),
+                elem: written_elem(*node, src),
+                key: written_key(*node, src),
+                returned_parts: Vec::new(),
+                returned_members: Vec::new(),
+                scope_lines,
+                targs: written_targs(*node, src),
+                targ_elems: written_targ_elems(*node, src),
+                base_targs: Vec::new(),
+                rets: Vec::new(),
+                ret_names: Vec::new(),
+                part_sealed: Vec::new(),
+                receiver: kotlin_property.then(|| m.receiver_of(*node, src)).flatten(),
+                inline_body: inline,
+                created_from: kind.is_state().then(|| created_from(*node, src)).flatten(),
+                metaclass: None,
+                match_args: Vec::new(),
+                companion: None,
+                model_name: kind.is_state().then(|| model_named(*node, src)).flatten(),
+                lambda_receiver: None,
+                self_params: Vec::new(),
+                attrs: Vec::new(),
+                type_params: Vec::new(),
+                type_bounds: Vec::new(),
+                type_bounds_all: Vec::new(),
+                type_defaults: Vec::new(),
+                where_bounds: Vec::new(),
+            }
+            .boxed(),
         });
     }
 }

@@ -34,7 +34,12 @@ from .graph import (
     IMPORT_UNCLASSIFIED,
     _rel,
 )
-from .spans import _cached_file_analysis, _norm_relpath, _resolve_in_project, _ts_parser_for
+from .spans import (
+    _cached_file_analysis,
+    _norm_relpath,
+    _resolve_in_project,
+    _ts_parser_for,
+)
 
 # When an import statement runs (the values live in graph.py, which tiers cycles
 # by them): at import time; when its function is called; never — it sits under
@@ -50,6 +55,9 @@ _ROOT_MARKERS = ("pyproject.toml", "setup.py", "setup.cfg")
 _TS_TYPE_IMPORT = re.compile(r"^\s*(?:import|export)\s+type\b")
 # The JS family, longest extension first so `.d.ts` is stripped whole.
 _JS_EXTS = (".d.ts", ".tsx", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".ts", ".js")
+# The files read as JS: the family, and a Vue, Svelte or Astro component (its
+# scripts, `spans._ComponentParser`).
+_JS_READ = (*_JS_EXTS, ".vue", ".svelte", ".astro")
 # Languages whose imports are resolved at compile time: an import cannot be
 # deferred or conditional, so every one of them is module-level by definition.
 # A C-family `#include` / `#import` is resolved earlier still, by the preprocessor,
@@ -241,11 +249,11 @@ _JS_CACHE: dict[str, tuple[float, Any]] = {}
 def _js_for_file(rel: str) -> JsFile | None:
     """Imports, module bindings and member calls of a JS/TS file; None when the
     tree-sitter backend is absent or the file does not parse."""
-    if not rel.lower().endswith(_JS_EXTS):
+    if not rel.lower().endswith(_JS_READ):
         return None
 
     def compute(src: bytes, path: str) -> JsFile | None:
-        parser, _lang = _ts_parser_for(path)
+        parser, _lang = _ts_parser_for(path, src)
         if parser is None:
             return None
         try:
@@ -469,7 +477,7 @@ class ImportChecker:
         if low.endswith(_COMPILED_EXTS):
             return MODULE_LEVEL  # resolved at compile time: never deferred
         kinds: list[str]
-        if low.endswith(_JS_EXTS):
+        if low.endswith(_JS_READ):
             js = _js_for_file(importer)
             if js is None or not js.imports:
                 # no tree-sitter backend (or nothing parsed): the line still says
@@ -510,7 +518,7 @@ class ImportChecker:
         low = importer.lower()
         if low.endswith(_COMPILED_EXTS):
             return None
-        if low.endswith(_JS_EXTS):
+        if low.endswith(_JS_READ):
             js = _js_for_file(importer)
             if js is None:
                 return None

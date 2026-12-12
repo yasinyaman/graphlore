@@ -3,38 +3,35 @@
 //! `.name()`, types bare; `contains` from a file or a non-class parent,
 //! `method` from a class-like parent to a callable, `case_of` to an enum member.
 
-use serde_json::{json, Map, Value};
+use std::sync::Arc;
+
+use serde_json::{json, Value};
 
 use super::ids::{file_slugs, slug, IdAllocator};
+use super::links::Contain;
+use super::nodes::{AnyNode, Node, Unlisted};
 use crate::facts::{Def, DefKind, FileFacts};
 
 pub struct Assembled {
-    pub nodes: Vec<Value>,
-    pub links: Vec<Value>,
+    /// The files', headings' and definitions' nodes; the resolver adds its
+    /// own (`AnyNode::Json`) after them.
+    pub nodes: Vec<AnyNode>,
+    /// The containment edges, their `file` the index of the file in `files`.
+    pub links: Vec<Contain>,
     pub id_collisions: usize,
     /// The hub node id of each file, in `files` order.
-    pub hubs: Vec<String>,
+    pub hubs: Vec<Arc<str>>,
     /// The node id of each definition (`None` when it is no node), per file.
-    pub def_ids: Vec<Vec<Option<String>>>,
-    /// The definition each definition hangs off (see `resolve_parents`), per file.
-    pub parents: Vec<Vec<Option<usize>>>,
+    pub def_ids: Vec<Vec<Option<Arc<str>>>>,
     /// The node id of each heading (`FileFacts::headings` order), per file;
     /// empty for a source file.
-    pub headings: Vec<Vec<String>>,
+    pub headings: Vec<Vec<Arc<str>>>,
     /// The ids handed out, so that the nodes added later stay unique.
     pub ids: IdAllocator,
 }
 
 fn basename(rel: &str) -> &str {
     rel.rsplit('/').next().unwrap_or(rel)
-}
-
-fn location(line: u32, end: u32) -> String {
-    if end > line {
-        format!("L{line}-L{end}")
-    } else {
-        format!("L{line}")
-    }
 }
 
 pub fn link(source: &str, target: &str, relation: &str, file: &str, line: u32) -> Value {
@@ -48,6 +45,17 @@ pub fn link(source: &str, target: &str, relation: &str, file: &str, line: u32) -
         "source_file": file,
         "source_location": format!("L{line}"),
     })
+}
+
+/// A containment edge; its `file` is the file's index in the facts.
+fn contain(
+    source: Arc<str>,
+    target: &Arc<str>,
+    relation: &'static str,
+    file: usize,
+    line: u32,
+) -> Contain {
+    Contain { source, target: target.clone(), relation, file: file as u32, line }
 }
 
 /// The definition a def hangs off, among those that become nodes: its nearest
@@ -66,7 +74,7 @@ pub fn resolve_parents(defs: &[Def], emitted: &[bool]) -> Vec<Option<usize>> {
         }
         let class_parent = lexical.filter(|p| defs[*p].kind.is_class_like());
         let resolved = class_parent.or_else(|| {
-            let owner = d.owner.as_deref()?;
+            let owner = d.rare().owner.as_deref()?;
             let bare = owner.rsplit(['.', ':']).next().unwrap_or(owner);
             defs.iter()
                 .enumerate()
@@ -99,32 +107,24 @@ pub fn assemble(files: &[FileFacts]) -> Assembled {
 
     let mut hubs = Vec::with_capacity(files.len());
     let mut all_def_ids = Vec::with_capacity(files.len());
-    let mut all_parents = Vec::with_capacity(files.len());
     let mut all_headings = Vec::with_capacity(files.len());
-    for (facts, file_slug) in files.iter().zip(&slugs) {
+    for (fi, (facts, file_slug)) in files.iter().zip(&slugs).enumerate() {
         let rel = facts.path.as_str();
         let hub = ids.claim(file_slug.clone());
         hubs.push(hub.clone());
-        let label = basename(rel);
-        let mut hub_node = Map::new();
-        hub_node.insert("id".into(), json!(hub));
-        hub_node.insert("label".into(), json!(label));
-        hub_node.insert("norm_label".into(), json!(label.to_lowercase()));
-        hub_node
-            .insert("file_type".into(), json!(if facts.is_document { "document" } else { "code" }));
-        hub_node.insert("source_file".into(), json!(rel));
-        hub_node.insert("source_location".into(), json!(location(1, facts.lines.max(1))));
-        hub_node.insert("kind".into(), json!("file"));
-        if let Some(lang) = facts.lang {
-            hub_node.insert("language".into(), json!(lang.name()));
-        }
-        if facts.is_document {
-            hub_node.insert("node_kind".into(), json!("page"));
-        }
-        nodes.push(Value::Object(hub_node));
+        let hub_at = nodes.len();
+        let source: Arc<str> = Arc::from(rel);
+        nodes.push(AnyNode::Typed(Node::file(
+            hub.clone(),
+            basename(rel),
+            source.clone(),
+            facts.lines,
+            facts.is_document,
+            facts.lang,
+        )));
 
         if facts.is_document {
-            let mut heading_ids: Vec<(u32, String)> = Vec::new(); // open (level, id)
+            let mut heading_ids: Vec<(u32, Arc<str>)> = Vec::new(); // open (level, id)
             let mut these = Vec::with_capacity(facts.headings.len());
             for h in &facts.headings {
                 while heading_ids.last().is_some_and(|(lvl, _)| *lvl >= h.level) {
@@ -132,24 +132,19 @@ pub fn assemble(files: &[FileFacts]) -> Assembled {
                 }
                 let parent = heading_ids.last().map(|(_, id)| id.clone()).unwrap_or(hub.clone());
                 let id = ids.claim(format!("{file_slug}_{}", slug(&h.text)));
-                nodes.push(json!({
-                    "id": id,
-                    "label": h.text,
-                    "norm_label": h.text.to_lowercase(),
-                    "file_type": "document",
-                    "source_file": rel,
-                    "source_location": location(h.line, h.end_line),
-                    "kind": "heading",
-                    "node_kind": "heading",
-                    "level": h.level,
-                    "end_line": h.end_line,
-                }));
-                links.push(link(&parent, &id, "contains", rel, h.line));
+                nodes.push(AnyNode::Typed(Node::heading(
+                    id.clone(),
+                    &h.text,
+                    source.clone(),
+                    h.line,
+                    h.end_line,
+                    h.level,
+                )));
+                links.push(contain(parent, &id, "contains", fi, h.line));
                 these.push(id.clone());
                 heading_ids.push((h.level, id));
             }
             all_def_ids.push(Vec::new());
-            all_parents.push(Vec::new());
             all_headings.push(these);
             continue;
         }
@@ -157,7 +152,6 @@ pub fn assemble(files: &[FileFacts]) -> Assembled {
 
         let Some(lang) = facts.lang else {
             all_def_ids.push(vec![None; facts.defs.len()]);
-            all_parents.push(vec![None; facts.defs.len()]);
             continue;
         };
         let module = lang.module();
@@ -171,8 +165,31 @@ pub fn assemble(files: &[FileFacts]) -> Assembled {
                     && !(d.decl_only && d.kind.is_state())
             })
             .collect();
+        // what `definition_spans` gives: a node says whether it is one, and
+        // the file's hub lists the ones that are no node, in their place
+        let spanned = |d: &Def| !d.extra && !d.block && !d.unspanned;
+        let mut unlisted = Vec::new();
+        let mut at = 0u32;
+        for (i, d) in defs.iter().enumerate() {
+            if !spanned(d) {
+                continue;
+            }
+            if !emitted[i] {
+                unlisted.push(Unlisted {
+                    index: at,
+                    region_start: d.region_start,
+                    end_line: d.end_line,
+                    def_line: d.def_line,
+                    qualname: d.qualname.as_str().into(),
+                });
+            }
+            at += 1;
+        }
+        if let AnyNode::Typed(n) = &mut nodes[hub_at] {
+            n.set_extras(unlisted, facts.bodies.clone());
+        }
         let parents = resolve_parents(defs, &emitted);
-        let mut node_ids: Vec<Option<String>> = vec![None; defs.len()];
+        let mut node_ids: Vec<Option<Arc<str>>> = vec![None; defs.len()];
         let mut chains: Vec<Vec<String>> = vec![Vec::new(); defs.len()];
 
         for (i, d) in defs.iter().enumerate() {
@@ -191,33 +208,20 @@ pub fn assemble(files: &[FileFacts]) -> Assembled {
             let label = def_label(d, method);
             let id = ids.claim(format!("{file_slug}_{}", slug(&chain.join("_"))));
 
-            let mut node = Map::new();
-            node.insert("id".into(), json!(id));
-            node.insert("label".into(), json!(label));
-            node.insert("norm_label".into(), json!(label.to_lowercase()));
-            node.insert("file_type".into(), json!("code"));
-            node.insert("source_file".into(), json!(rel));
-            node.insert("source_location".into(), json!(location(d.def_line, d.end_line)));
-            node.insert("kind".into(), json!(kind.as_str()));
-            node.insert("qualname".into(), json!(d.qualname));
-            node.insert("language".into(), json!(lang.name()));
-            node.insert("region_start".into(), json!(d.region_start));
-            node.insert("end_line".into(), json!(d.end_line));
-            if kind.is_callable() || kind.is_class_like() {
-                node.insert("_callable".into(), json!(true));
-            }
-            if kind.is_class_like() {
-                node.insert("_callable_class".into(), json!(true));
-            }
-            if d.is_test {
-                node.insert("test".into(), json!(true));
-            }
-            // (a C/C++ prototype, or a method declared in its class: its body
-            // is another node's, the one a use of its name resolves to)
-            if d.decl_only {
-                node.insert("declaration".into(), json!(true));
-            }
-            nodes.push(Value::Object(node));
+            // (`declaration`: a C/C++ prototype, or a method declared in its
+            // class: its body is another node's, the one a use of its name
+            // resolves to)
+            nodes.push(AnyNode::Typed(Node::def(
+                id.clone(),
+                label,
+                source.clone(),
+                (d.def_line, d.end_line),
+                kind,
+                &d.qualname,
+                lang,
+                d.region_start,
+                (d.is_test, d.decl_only, spanned(d)),
+            )));
 
             let (source, relation) = match parent {
                 Some(p) => {
@@ -241,12 +245,11 @@ pub fn assemble(files: &[FileFacts]) -> Assembled {
                     (hub.clone(), if kind == DefKind::EnumMember { "case_of" } else { "contains" })
                 }
             };
-            links.push(link(&source, &id, relation, rel, d.def_line));
+            links.push(contain(source, &id, relation, fi, d.def_line));
             node_ids[i] = Some(id);
             chains[i] = chain;
         }
         all_def_ids.push(node_ids);
-        all_parents.push(parents);
     }
     Assembled {
         nodes,
@@ -254,7 +257,6 @@ pub fn assemble(files: &[FileFacts]) -> Assembled {
         id_collisions: ids.collisions,
         hubs,
         def_ids: all_def_ids,
-        parents: all_parents,
         headings: all_headings,
         ids,
     }

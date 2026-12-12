@@ -14,6 +14,13 @@ where nodes are sampled, by a hash of their id, never by a random draw.
 - :func:`cut_structure` — the bridges and cut vertices of an undirected graph
   (Tarjan's low-link), with the size of what each one cuts off.
 
+The native engine (``graphlore_engine``, 0.5.86) has a port of the three
+that walk the edges many times (``pagerank``, ``betweenness``,
+``dominators``), the same answer bit for bit, several times faster; without
+it, or with ``_NATIVE`` off (the tests' switch), the Python bodies here
+answer. The others make one pass, which numbering the nodes for the engine
+would cost again.
+
 Imports nothing from graphlore.
 """
 from __future__ import annotations
@@ -22,9 +29,32 @@ import hashlib
 import heapq
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 Succ = Mapping[str, Sequence[str]]
+
+# False runs the Python bodies even with the engine installed (tests compare them)
+_NATIVE = True
+
+
+def _native(name: str) -> Callable[..., Any] | None:
+    """The engine's port of an algorithm, or None (no engine, an engine from
+    before 0.5.86, or ``_NATIVE`` off)."""
+    if not _NATIVE:
+        return None
+    try:
+        import graphlore_engine
+    except ImportError:
+        return None
+    return getattr(graphlore_engine, name, None)
+
+
+def _numbered(ids: Iterable[str]) -> dict[str, int]:
+    """Each id its number, in the order first met (an id met again keeps its first)."""
+    pos: dict[str, int] = {}
+    for nid in ids:
+        pos.setdefault(nid, len(pos))
+    return pos
 
 
 def certain_route(
@@ -91,6 +121,10 @@ def pagerank(
         return {}
     pos = {nid: i for i, nid in enumerate(ids)}
     out_lists = [[pos[v] for v in succ.get(nid, ()) if v in pos] for nid in ids]
+    native = _native("pagerank")
+    if native is not None:
+        ranks = native(out_lists, damping, tol, max_iter)
+        return {nid: ranks[i] for i, nid in enumerate(ids)}
     rank = [1.0 / n] * n
     for _ in range(max_iter):
         nxt = [0.0] * n
@@ -104,7 +138,11 @@ def pagerank(
                 dangling += rank[i]
         base = (1.0 - damping) / n + damping * dangling / n
         nxt = [base + damping * x for x in nxt]
-        diff = sum(abs(a - b) for a, b in zip(nxt, rank, strict=True))
+        # added left to right, as the engine does (`sum` of floats compensates
+        # from Python 3.12, which can change when the walk stops)
+        diff = 0.0
+        for a, b in zip(nxt, rank, strict=True):
+            diff += abs(a - b)
         rank = nxt
         if diff < tol:
             break
@@ -137,6 +175,12 @@ def betweenness(ids: Sequence[str], succ: Succ, samples: int = 0) -> Betweenness
     if 0 < samples < n:
         sources = [pos[s] for s in _hash_order(ids)[:samples]]
         exact = False
+    scale = n / len(sources) if sources and not exact else 1.0
+    native = _native("betweenness")
+    counted = native(out_lists, sources) if native is not None else None
+    if counted is not None:       # None: a path count beyond what a float holds
+        return Betweenness({nid: counted[i] * scale for i, nid in enumerate(ids)},
+                           len(sources), n, exact)
     score = [0.0] * n
     for s in sources:
         stack: list[int] = []
@@ -163,7 +207,6 @@ def betweenness(ids: Sequence[str], succ: Succ, samples: int = 0) -> Betweenness
                 delta[v] += sigma[v] / sigma[w] * (1.0 + delta[w])
             if w != s:
                 score[w] += delta[w]
-    scale = n / len(sources) if sources and not exact else 1.0
     return Betweenness({nid: score[i] * scale for i, nid in enumerate(ids)},
                        len(sources), n, exact)
 
@@ -173,6 +216,17 @@ def dominators(root: str, succ: Succ) -> dict[str, str]:
     ``succ`` (the root maps to itself): the last node every path from the root
     to it must pass through. Cooper, Harvey and Kennedy, "A Simple, Fast
     Dominance Algorithm" (2001), on the reverse postorder of a depth-first walk."""
+    native = _native("dominators")
+    if native is not None:
+        pos = _numbered([root, *succ])
+        for kids in succ.values():
+            for v in kids:
+                pos.setdefault(v, len(pos))
+        names = list(pos)
+        lists: list[list[int]] = [[] for _ in names]
+        for u, kids in succ.items():
+            lists[pos[u]] = [pos[v] for v in kids]
+        return {names[v]: names[d] for v, d in native(pos[root], lists)}
     order: list[str] = []
     seen = {root}
     stack: list[tuple[str, int]] = [(root, 0)]
@@ -309,3 +363,4 @@ def cut_structure(ids: Sequence[str], neighbours: Mapping[str, Iterable[str]]) -
                 continue
             cuts[node] = (size - 1 - max(pieces), len(pieces), size)
     return CutStructure(bridges, cuts)
+

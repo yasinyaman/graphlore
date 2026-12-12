@@ -1,6 +1,6 @@
 [package]
 name = "graphlore-engine"
-version = "0.5.85"
+version = "0.5.87"
 edition = "2021"
 rust-version = "1.90"
 description = "graphlore's code-graph extractor: definitions with spans, resolved imports, calls and types, shared state and HTTP routes in 14 languages"
@@ -42,6 +42,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 regex = "1"
 pyo3 = { version = "0.30", features = ["extension-module", "abi3-py310"], optional = true }
 bincode = "1.3"
+foldhash = "0.2"
 
 [profile.release]
 lto = "thin"

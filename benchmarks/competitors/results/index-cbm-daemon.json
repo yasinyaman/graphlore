@@ -1,0 +1,22 @@
+{
+ "ripgrep": {
+  "peak_rss_mb_tree": 181.6,
+  "cpu_s_sampled": 4.88,
+  "procs": 7
+ },
+ "gson": {
+  "peak_rss_mb_tree": 202.9,
+  "cpu_s_sampled": 5.14,
+  "procs": 8
+ },
+ "got": {
+  "peak_rss_mb_tree": 153.2,
+  "cpu_s_sampled": 3.91,
+  "procs": 6
+ },
+ "httpx": {
+  "peak_rss_mb_tree": 139.6,
+  "cpu_s_sampled": 2.41,
+  "procs": 4
+ }
+}

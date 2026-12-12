@@ -273,6 +273,18 @@ pub fn file_facts(
                     }
                 }
             }
+            // the bodies' fingerprints, as `review._treesitter_bodies` reads
+            // them: from the source as written (Python's are `ast`'s)
+            if lang != Lang::Python {
+                facts.bodies = if src == original {
+                    crate::bodies::bodies(root, src)
+                } else {
+                    match parse(lang, original, deadline) {
+                        Ok(raw) => crate::bodies::bodies(raw.root_node(), original),
+                        Err(_) => Vec::new(),
+                    }
+                };
+            }
             step(2, &mut at);
             facts.test_regions = module.test_regions(root, src);
             step(3, &mut at);
@@ -416,6 +428,26 @@ pub fn defs_for_source(rel: &str, src: &[u8], deadline: Option<Duration>) -> Vec
             defs
         }
         Err(_) => Vec::new(),
+    }
+}
+
+/// `bodies::bodies` of one file as `file_facts` keeps them, parsing the
+/// source as written and nothing else: none for Python (`ast`'s rule) or a
+/// file the engine does not read as a language.
+pub fn bodies_for_source(
+    rel: &str,
+    src: &[u8],
+    deadline: Option<Duration>,
+) -> Vec<(u32, [u8; 20], u32)> {
+    if docs::detect(rel).is_some() {
+        return Vec::new();
+    }
+    match lang::detect(rel, Some(src)) {
+        Some(lang) if lang != Lang::Python => match parse(lang, src, deadline) {
+            Ok(tree) => crate::bodies::bodies(tree.root_node(), src),
+            Err(_) => Vec::new(),
+        },
+        _ => Vec::new(),
     }
 }
 

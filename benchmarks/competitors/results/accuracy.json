@@ -1,0 +1,962 @@
+{
+ "cobra": {
+  "code-review-graph": {
+   "edges": 292,
+   "precision": 0.884,
+   "precision_xfile": 0.718,
+   "recall": 0.497,
+   "recall_xfile": 0.221,
+   "tp": 258,
+   "truth": 519,
+   "unjudged": 1,
+   "with_by_name": {
+    "edges": 583,
+    "precision": 0.877,
+    "precision_xfile": 0.83,
+    "recall": 0.985,
+    "recall_xfile": 0.976,
+    "tp": 511
+   }
+  },
+  "codebase-memory-mcp": {
+   "edges": 555,
+   "precision": 0.924,
+   "precision_xfile": 0.895,
+   "recall": 0.988,
+   "recall_xfile": 0.994,
+   "tp": 513,
+   "truth": 519,
+   "unjudged": 48
+  },
+  "codegraph": {
+   "edges": 523,
+   "precision": 0.99,
+   "precision_xfile": 0.985,
+   "recall": 0.998,
+   "recall_xfile": 0.997,
+   "tp": 518,
+   "truth": 519,
+   "unjudged": 3
+  },
+  "gitnexus": {
+   "edges": 479,
+   "precision": 0.987,
+   "precision_xfile": 0.997,
+   "recall": 0.911,
+   "recall_xfile": 0.896,
+   "tp": 473,
+   "truth": 519,
+   "unjudged": 270
+  },
+  "graphify": {
+   "edges": 457,
+   "precision": 1.0,
+   "precision_xfile": 1.0,
+   "recall": 0.881,
+   "recall_xfile": 0.878,
+   "tp": 457,
+   "truth": 519,
+   "unjudged": 8
+  },
+  "graphlore": {
+   "edges": 517,
+   "precision": 1.0,
+   "precision_xfile": 1.0,
+   "recall": 0.996,
+   "recall_xfile": 0.997,
+   "tp": 517,
+   "truth": 519,
+   "unjudged": 255
+  },
+  "repowise": {
+   "edges": 513,
+   "precision": 0.996,
+   "precision_xfile": 0.994,
+   "recall": 0.985,
+   "recall_xfile": 0.988,
+   "tp": 511,
+   "truth": 519,
+   "unjudged": 9
+  }
+ },
+ "fd": {
+  "code-review-graph": {
+   "edges": 172,
+   "precision": 0.901,
+   "precision_xfile": 0.867,
+   "recall": 0.701,
+   "recall_xfile": 0.559,
+   "tp": 155,
+   "truth": 221,
+   "unjudged": 23,
+   "with_by_name": {
+    "edges": 465,
+    "precision": 0.443,
+    "precision_xfile": 0.278,
+    "recall": 0.932,
+    "recall_xfile": 1.0,
+    "tp": 206
+   }
+  },
+  "codebase-memory-mcp": {
+   "edges": 246,
+   "precision": 0.829,
+   "precision_xfile": 0.695,
+   "recall": 0.923,
+   "recall_xfile": 0.882,
+   "tp": 204,
+   "truth": 221,
+   "unjudged": 32
+  },
+  "codegraph": {
+   "edges": 228,
+   "precision": 0.965,
+   "precision_xfile": 0.959,
+   "recall": 0.995,
+   "recall_xfile": 1.0,
+   "tp": 220,
+   "truth": 221,
+   "unjudged": 56
+  },
+  "gitnexus": {
+   "edges": 189,
+   "precision": 0.894,
+   "precision_xfile": 0.802,
+   "recall": 0.765,
+   "recall_xfile": 0.699,
+   "tp": 169,
+   "truth": 221,
+   "unjudged": 14
+  },
+  "graphify": {
+   "edges": 148,
+   "precision": 0.98,
+   "precision_xfile": 0.966,
+   "recall": 0.656,
+   "recall_xfile": 0.301,
+   "tp": 145,
+   "truth": 221,
+   "unjudged": 12
+  },
+  "graphlore": {
+   "edges": 214,
+   "precision": 0.995,
+   "precision_xfile": 1.0,
+   "recall": 0.964,
+   "recall_xfile": 0.946,
+   "tp": 213,
+   "truth": 221,
+   "unjudged": 12
+  },
+  "repowise": {
+   "edges": 181,
+   "precision": 0.983,
+   "precision_xfile": 0.985,
+   "recall": 0.805,
+   "recall_xfile": 0.72,
+   "tp": 178,
+   "truth": 221,
+   "unjudged": 37
+  }
+ },
+ "got": {
+  "code-review-graph": {
+   "edges": 465,
+   "precision": 0.955,
+   "precision_xfile": 0.923,
+   "recall": 0.772,
+   "recall_xfile": 0.653,
+   "tp": 444,
+   "truth": 575,
+   "unjudged": 623,
+   "with_by_name": {
+    "edges": 906,
+    "precision": 0.549,
+    "precision_xfile": 0.362,
+    "recall": 0.864,
+    "recall_xfile": 0.812,
+    "tp": 497
+   }
+  },
+  "codebase-memory-mcp": {
+   "edges": 445,
+   "precision": 0.937,
+   "precision_xfile": 0.856,
+   "recall": 0.725,
+   "recall_xfile": 0.556,
+   "tp": 417,
+   "truth": 575,
+   "unjudged": 760
+  },
+  "codegraph": {
+   "edges": 543,
+   "precision": 0.882,
+   "precision_xfile": 0.784,
+   "recall": 0.833,
+   "recall_xfile": 0.758,
+   "tp": 479,
+   "truth": 575,
+   "unjudged": 4488
+  },
+  "gitnexus": {
+   "edges": 474,
+   "precision": 0.888,
+   "precision_xfile": 0.758,
+   "recall": 0.732,
+   "recall_xfile": 0.567,
+   "tp": 421,
+   "truth": 575,
+   "unjudged": 742
+  },
+  "graphify": {
+   "edges": 308,
+   "precision": 0.99,
+   "precision_xfile": 0.978,
+   "recall": 0.53,
+   "recall_xfile": 0.318,
+   "tp": 305,
+   "truth": 575,
+   "unjudged": 99
+  },
+  "graphlore": {
+   "edges": 478,
+   "precision": 0.985,
+   "precision_xfile": 0.971,
+   "recall": 0.819,
+   "recall_xfile": 0.729,
+   "tp": 471,
+   "truth": 575,
+   "unjudged": 408
+  },
+  "repowise": {
+   "edges": 462,
+   "precision": 0.926,
+   "precision_xfile": 0.83,
+   "recall": 0.744,
+   "recall_xfile": 0.599,
+   "tp": 428,
+   "truth": 575,
+   "unjudged": 238
+  }
+ },
+ "gson": {
+  "code-review-graph": {
+   "edges": 1367,
+   "precision": 0.936,
+   "precision_xfile": 0.98,
+   "recall": 0.673,
+   "recall_xfile": 0.613,
+   "tp": 1280,
+   "truth": 1901,
+   "unjudged": 2957,
+   "with_by_name": {
+    "edges": 11092,
+    "precision": 0.169,
+    "precision_xfile": 0.143,
+    "recall": 0.985,
+    "recall_xfile": 0.986,
+    "tp": 1873
+   }
+  },
+  "codebase-memory-mcp": {
+   "edges": 1808,
+   "precision": 0.628,
+   "precision_xfile": 0.547,
+   "recall": 0.597,
+   "recall_xfile": 0.524,
+   "tp": 1135,
+   "truth": 1901,
+   "unjudged": 2815
+  },
+  "codegraph": {
+   "edges": 1990,
+   "precision": 0.846,
+   "precision_xfile": 0.823,
+   "recall": 0.886,
+   "recall_xfile": 0.862,
+   "tp": 1684,
+   "truth": 1901,
+   "unjudged": 1031
+  },
+  "gitnexus": {
+   "edges": 1776,
+   "precision": 0.845,
+   "precision_xfile": 0.901,
+   "recall": 0.789,
+   "recall_xfile": 0.749,
+   "tp": 1500,
+   "truth": 1901,
+   "unjudged": 2806
+  },
+  "graphify": {
+   "edges": 1663,
+   "precision": 0.959,
+   "precision_xfile": 0.953,
+   "recall": 0.839,
+   "recall_xfile": 0.821,
+   "tp": 1594,
+   "truth": 1901,
+   "unjudged": 2017
+  },
+  "graphlore": {
+   "edges": 1926,
+   "precision": 0.981,
+   "precision_xfile": 0.982,
+   "recall": 0.994,
+   "recall_xfile": 0.995,
+   "tp": 1890,
+   "truth": 1901,
+   "unjudged": 4878
+  },
+  "repowise": {
+   "edges": 1817,
+   "precision": 0.98,
+   "precision_xfile": 0.977,
+   "recall": 0.936,
+   "recall_xfile": 0.938,
+   "tp": 1780,
+   "truth": 1901,
+   "unjudged": 2443
+  }
+ },
+ "httpx": {
+  "code-review-graph": {
+   "edges": 245,
+   "precision": 0.837,
+   "precision_xfile": 0.716,
+   "recall": 0.489,
+   "recall_xfile": 0.266,
+   "tp": 205,
+   "truth": 419,
+   "unjudged": 1058,
+   "with_by_name": {
+    "edges": 1323,
+    "precision": 0.313,
+    "precision_xfile": 0.223,
+    "recall": 0.988,
+    "recall_xfile": 0.996,
+    "tp": 414
+   }
+  },
+  "codebase-memory-mcp": {
+   "edges": 262,
+   "precision": 0.939,
+   "precision_xfile": 0.853,
+   "recall": 0.587,
+   "recall_xfile": 0.342,
+   "tp": 246,
+   "truth": 419,
+   "unjudged": 1187
+  },
+  "codegraph": {
+   "edges": 400,
+   "precision": 0.943,
+   "precision_xfile": 0.917,
+   "recall": 0.9,
+   "recall_xfile": 0.89,
+   "tp": 377,
+   "truth": 419,
+   "unjudged": 0
+  },
+  "gitnexus": {
+   "edges": 250,
+   "precision": 0.976,
+   "precision_xfile": 0.94,
+   "recall": 0.582,
+   "recall_xfile": 0.333,
+   "tp": 244,
+   "truth": 419,
+   "unjudged": 9
+  },
+  "graphify": {
+   "edges": 187,
+   "precision": 0.979,
+   "precision_xfile": 1.0,
+   "recall": 0.437,
+   "recall_xfile": 0.203,
+   "tp": 183,
+   "truth": 419,
+   "unjudged": 179
+  },
+  "graphlore": {
+   "edges": 414,
+   "precision": 0.961,
+   "precision_xfile": 0.947,
+   "recall": 0.95,
+   "recall_xfile": 0.979,
+   "tp": 398,
+   "truth": 419,
+   "unjudged": 1797
+  },
+  "repowise": {
+   "edges": 292,
+   "precision": 0.976,
+   "precision_xfile": 0.974,
+   "recall": 0.68,
+   "recall_xfile": 0.62,
+   "tp": 285,
+   "truth": 419,
+   "unjudged": 909
+  }
+ },
+ "ky": {
+  "code-review-graph": {
+   "edges": 100,
+   "precision": 1.0,
+   "precision_xfile": 1.0,
+   "recall": 0.775,
+   "recall_xfile": 1.0,
+   "tp": 100,
+   "truth": 129,
+   "unjudged": 2400,
+   "with_by_name": {
+    "edges": 102,
+    "precision": 0.98,
+    "precision_xfile": 0.962,
+    "recall": 0.775,
+    "recall_xfile": 1.0,
+    "tp": 100
+   }
+  },
+  "codebase-memory-mcp": {
+   "edges": 99,
+   "precision": 1.0,
+   "precision_xfile": 1.0,
+   "recall": 0.767,
+   "recall_xfile": 1.0,
+   "tp": 99,
+   "truth": 129,
+   "unjudged": 469
+  },
+  "codegraph": {
+   "edges": 100,
+   "precision": 1.0,
+   "precision_xfile": 1.0,
+   "recall": 0.775,
+   "recall_xfile": 1.0,
+   "tp": 100,
+   "truth": 129,
+   "unjudged": 2868
+  },
+  "gitnexus": {
+   "edges": 97,
+   "precision": 1.0,
+   "precision_xfile": 1.0,
+   "recall": 0.752,
+   "recall_xfile": 0.94,
+   "tp": 97,
+   "truth": 129,
+   "unjudged": 1101
+  },
+  "graphify": {
+   "edges": 99,
+   "precision": 1.0,
+   "precision_xfile": 1.0,
+   "recall": 0.767,
+   "recall_xfile": 0.98,
+   "tp": 99,
+   "truth": 129,
+   "unjudged": 118
+  },
+  "graphlore": {
+   "edges": 100,
+   "precision": 1.0,
+   "precision_xfile": 1.0,
+   "recall": 0.775,
+   "recall_xfile": 1.0,
+   "tp": 100,
+   "truth": 129,
+   "unjudged": 417
+  },
+  "repowise": {
+   "edges": 100,
+   "precision": 1.0,
+   "precision_xfile": 1.0,
+   "recall": 0.775,
+   "recall_xfile": 1.0,
+   "tp": 100,
+   "truth": 129,
+   "unjudged": 308
+  }
+ },
+ "marshmallow": {
+  "code-review-graph": {
+   "edges": 98,
+   "precision": 0.98,
+   "precision_xfile": 1.0,
+   "recall": 0.578,
+   "recall_xfile": 0.293,
+   "tp": 96,
+   "truth": 166,
+   "unjudged": 367,
+   "with_by_name": {
+    "edges": 320,
+    "precision": 0.512,
+    "precision_xfile": 0.451,
+    "recall": 0.988,
+    "recall_xfile": 1.0,
+    "tp": 164
+   }
+  },
+  "codebase-memory-mcp": {
+   "edges": 153,
+   "precision": 0.98,
+   "precision_xfile": 0.959,
+   "recall": 0.904,
+   "recall_xfile": 0.866,
+   "tp": 150,
+   "truth": 166,
+   "unjudged": 1513
+  },
+  "codegraph": {
+   "edges": 158,
+   "precision": 0.987,
+   "precision_xfile": 0.975,
+   "recall": 0.94,
+   "recall_xfile": 0.939,
+   "tp": 156,
+   "truth": 166,
+   "unjudged": 169
+  },
+  "gitnexus": {
+   "edges": 152,
+   "precision": 0.921,
+   "precision_xfile": 0.87,
+   "recall": 0.843,
+   "recall_xfile": 0.732,
+   "tp": 140,
+   "truth": 166,
+   "unjudged": 39
+  },
+  "graphify": {
+   "edges": 100,
+   "precision": 0.96,
+   "precision_xfile": 1.0,
+   "recall": 0.578,
+   "recall_xfile": 0.293,
+   "tp": 96,
+   "truth": 166,
+   "unjudged": 305
+  },
+  "graphlore": {
+   "edges": 156,
+   "precision": 0.994,
+   "precision_xfile": 0.987,
+   "recall": 0.934,
+   "recall_xfile": 0.902,
+   "tp": 155,
+   "truth": 166,
+   "unjudged": 1968
+  },
+  "repowise": {
+   "edges": 130,
+   "precision": 0.992,
+   "precision_xfile": 0.983,
+   "recall": 0.777,
+   "recall_xfile": 0.72,
+   "tp": 129,
+   "truth": 166,
+   "unjudged": 1100
+  }
+ },
+ "ripgrep": {
+  "code-review-graph": {
+   "edges": 1144,
+   "precision": 0.879,
+   "precision_xfile": 0.84,
+   "recall": 0.494,
+   "recall_xfile": 0.309,
+   "tp": 1006,
+   "truth": 2037,
+   "unjudged": 244,
+   "with_by_name": {
+    "edges": 14092,
+    "precision": 0.126,
+    "precision_xfile": 0.073,
+    "recall": 0.871,
+    "recall_xfile": 0.829,
+    "tp": 1774
+   }
+  },
+  "codebase-memory-mcp": {
+   "edges": 1873,
+   "precision": 0.774,
+   "precision_xfile": 0.66,
+   "recall": 0.711,
+   "recall_xfile": 0.63,
+   "tp": 1449,
+   "truth": 2037,
+   "unjudged": 351
+  },
+  "codegraph": {
+   "edges": 2675,
+   "precision": 0.656,
+   "precision_xfile": 0.499,
+   "recall": 0.861,
+   "recall_xfile": 0.814,
+   "tp": 1754,
+   "truth": 2037,
+   "unjudged": 268
+  },
+  "gitnexus": {
+   "edges": 1115,
+   "precision": 0.929,
+   "precision_xfile": 0.931,
+   "recall": 0.509,
+   "recall_xfile": 0.341,
+   "tp": 1036,
+   "truth": 2037,
+   "unjudged": 234
+  },
+  "graphify": {
+   "edges": 872,
+   "precision": 0.9,
+   "precision_xfile": 0.838,
+   "recall": 0.385,
+   "recall_xfile": 0.028,
+   "tp": 785,
+   "truth": 2037,
+   "unjudged": 116
+  },
+  "graphlore": {
+   "edges": 1860,
+   "precision": 0.987,
+   "precision_xfile": 0.98,
+   "recall": 0.901,
+   "recall_xfile": 0.869,
+   "tp": 1835,
+   "truth": 2037,
+   "unjudged": 64
+  },
+  "repowise": {
+   "edges": 1369,
+   "precision": 0.967,
+   "precision_xfile": 0.953,
+   "recall": 0.65,
+   "recall_xfile": 0.518,
+   "tp": 1324,
+   "truth": 2037,
+   "unjudged": 262
+  }
+ },
+ "tomlkit": {
+  "code-review-graph": {
+   "edges": 274,
+   "precision": 0.872,
+   "precision_xfile": 0.867,
+   "recall": 0.671,
+   "recall_xfile": 0.578,
+   "tp": 239,
+   "truth": 356,
+   "unjudged": 266,
+   "with_by_name": {
+    "edges": 949,
+    "precision": 0.373,
+    "precision_xfile": 0.332,
+    "recall": 0.994,
+    "recall_xfile": 1.0,
+    "tp": 354
+   }
+  },
+  "codebase-memory-mcp": {
+   "edges": 304,
+   "precision": 0.901,
+   "precision_xfile": 0.865,
+   "recall": 0.77,
+   "recall_xfile": 0.684,
+   "tp": 274,
+   "truth": 356,
+   "unjudged": 404
+  },
+  "codegraph": {
+   "edges": 297,
+   "precision": 0.956,
+   "precision_xfile": 0.927,
+   "recall": 0.798,
+   "recall_xfile": 0.738,
+   "tp": 284,
+   "truth": 356,
+   "unjudged": 126
+  },
+  "gitnexus": {
+   "edges": 271,
+   "precision": 0.9,
+   "precision_xfile": 0.941,
+   "recall": 0.685,
+   "recall_xfile": 0.569,
+   "tp": 244,
+   "truth": 356,
+   "unjudged": 28
+  },
+  "graphify": {
+   "edges": 199,
+   "precision": 1.0,
+   "precision_xfile": 1.0,
+   "recall": 0.559,
+   "recall_xfile": 0.409,
+   "tp": 199,
+   "truth": 356,
+   "unjudged": 272
+  },
+  "graphlore": {
+   "edges": 347,
+   "precision": 0.916,
+   "precision_xfile": 0.916,
+   "recall": 0.893,
+   "recall_xfile": 0.876,
+   "tp": 318,
+   "truth": 356,
+   "unjudged": 369
+  },
+  "repowise": {
+   "edges": 265,
+   "precision": 0.94,
+   "precision_xfile": 0.909,
+   "recall": 0.699,
+   "recall_xfile": 0.622,
+   "tp": 249,
+   "truth": 356,
+   "unjudged": 228
+  }
+ },
+ "urfave-cli": {
+  "code-review-graph": {
+   "edges": 177,
+   "precision": 0.712,
+   "precision_xfile": 0.727,
+   "recall": 0.212,
+   "recall_xfile": 0.017,
+   "tp": 126,
+   "truth": 595,
+   "unjudged": 39,
+   "with_by_name": {
+    "edges": 2204,
+    "precision": 0.258,
+    "precision_xfile": 0.224,
+    "recall": 0.956,
+    "recall_xfile": 0.945,
+    "tp": 569
+   }
+  },
+  "codebase-memory-mcp": {
+   "edges": 596,
+   "precision": 0.911,
+   "precision_xfile": 0.903,
+   "recall": 0.913,
+   "recall_xfile": 0.903,
+   "tp": 543,
+   "truth": 595,
+   "unjudged": 307
+  },
+  "codegraph": {
+   "edges": 796,
+   "precision": 0.726,
+   "precision_xfile": 0.724,
+   "recall": 0.971,
+   "recall_xfile": 0.966,
+   "tp": 578,
+   "truth": 595,
+   "unjudged": 215
+  },
+  "gitnexus": {
+   "edges": 649,
+   "precision": 0.755,
+   "precision_xfile": 0.732,
+   "recall": 0.824,
+   "recall_xfile": 0.813,
+   "tp": 490,
+   "truth": 595,
+   "unjudged": 386
+  },
+  "graphify": {
+   "edges": 444,
+   "precision": 0.971,
+   "precision_xfile": 0.968,
+   "recall": 0.724,
+   "recall_xfile": 0.7,
+   "tp": 431,
+   "truth": 595,
+   "unjudged": 77
+  },
+  "graphlore": {
+   "edges": 666,
+   "precision": 0.877,
+   "precision_xfile": 0.868,
+   "recall": 0.982,
+   "recall_xfile": 0.977,
+   "tp": 584,
+   "truth": 595,
+   "unjudged": 992
+  },
+  "repowise": {
+   "edges": 581,
+   "precision": 0.921,
+   "precision_xfile": 0.923,
+   "recall": 0.899,
+   "recall_xfile": 0.901,
+   "tp": 535,
+   "truth": 595,
+   "unjudged": 239
+  }
+ },
+ "viper": {
+  "code-review-graph": {
+   "edges": 87,
+   "precision": 0.92,
+   "precision_xfile": 1.0,
+   "recall": 0.339,
+   "recall_xfile": 0.039,
+   "tp": 80,
+   "truth": 236,
+   "unjudged": 26,
+   "with_by_name": {
+    "edges": 521,
+    "precision": 0.451,
+    "precision_xfile": 0.334,
+    "recall": 0.996,
+    "recall_xfile": 0.99,
+    "tp": 235
+   }
+  },
+  "codebase-memory-mcp": {
+   "edges": 247,
+   "precision": 0.935,
+   "precision_xfile": 0.87,
+   "recall": 0.979,
+   "recall_xfile": 0.971,
+   "tp": 231,
+   "truth": 236,
+   "unjudged": 34
+  },
+  "codegraph": {
+   "edges": 268,
+   "precision": 0.881,
+   "precision_xfile": 0.858,
+   "recall": 1.0,
+   "recall_xfile": 1.0,
+   "tp": 236,
+   "truth": 236,
+   "unjudged": 20
+  },
+  "gitnexus": {
+   "edges": 179,
+   "precision": 0.972,
+   "precision_xfile": 0.9,
+   "recall": 0.737,
+   "recall_xfile": 0.437,
+   "tp": 174,
+   "truth": 236,
+   "unjudged": 77
+  },
+  "graphify": {
+   "edges": 177,
+   "precision": 0.972,
+   "precision_xfile": 0.904,
+   "recall": 0.729,
+   "recall_xfile": 0.456,
+   "tp": 172,
+   "truth": 236,
+   "unjudged": 35
+  },
+  "graphlore": {
+   "edges": 247,
+   "precision": 0.955,
+   "precision_xfile": 0.92,
+   "recall": 1.0,
+   "recall_xfile": 1.0,
+   "tp": 236,
+   "truth": 236,
+   "unjudged": 67
+  },
+  "repowise": {
+   "edges": 245,
+   "precision": 0.951,
+   "precision_xfile": 0.909,
+   "recall": 0.987,
+   "recall_xfile": 0.971,
+   "tp": 233,
+   "truth": 236,
+   "unjudged": 33
+  }
+ },
+ "zustand": {
+  "code-review-graph": {
+   "edges": 48,
+   "precision": 0.979,
+   "precision_xfile": 1.0,
+   "recall": 0.662,
+   "recall_xfile": 0.286,
+   "tp": 47,
+   "truth": 71,
+   "unjudged": 380,
+   "with_by_name": {
+    "edges": 74,
+    "precision": 0.905,
+    "precision_xfile": 0.824,
+    "recall": 0.944,
+    "recall_xfile": 1.0,
+    "tp": 67
+   }
+  },
+  "codebase-memory-mcp": {
+   "edges": 68,
+   "precision": 0.985,
+   "precision_xfile": 0.966,
+   "recall": 0.944,
+   "recall_xfile": 1.0,
+   "tp": 67,
+   "truth": 71,
+   "unjudged": 116
+  },
+  "codegraph": {
+   "edges": 73,
+   "precision": 0.918,
+   "precision_xfile": 1.0,
+   "recall": 0.944,
+   "recall_xfile": 1.0,
+   "tp": 67,
+   "truth": 71,
+   "unjudged": 455
+  },
+  "gitnexus": {
+   "edges": 48,
+   "precision": 0.979,
+   "precision_xfile": 1.0,
+   "recall": 0.662,
+   "recall_xfile": 0.286,
+   "tp": 47,
+   "truth": 71,
+   "unjudged": 572
+  },
+  "graphify": {
+   "edges": 30,
+   "precision": 1.0,
+   "precision_xfile": 1.0,
+   "recall": 0.423,
+   "recall_xfile": 0.179,
+   "tp": 30,
+   "truth": 71,
+   "unjudged": 27
+  },
+  "graphlore": {
+   "edges": 48,
+   "precision": 0.979,
+   "precision_xfile": 1.0,
+   "recall": 0.662,
+   "recall_xfile": 0.286,
+   "tp": 47,
+   "truth": 71,
+   "unjudged": 164
+  },
+  "repowise": {
+   "edges": 69,
+   "precision": 0.971,
+   "precision_xfile": 0.966,
+   "recall": 0.944,
+   "recall_xfile": 1.0,
+   "tp": 67,
+   "truth": 71,
+   "unjudged": 44
+  }
+ }
+}

@@ -3,4 +3,5 @@
 pub mod assemble;
 pub mod ids;
 pub mod links;
+pub mod nodes;
 pub mod write;

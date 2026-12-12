@@ -124,7 +124,7 @@ fn go_doc_comments_receivers_and_types() {
     assert_eq!(kind("Doer"), DefKind::Interface);
     assert_eq!(kind("Get"), DefKind::Method);
     assert_eq!(
-        facts.defs.iter().find(|d| d.name == "Get").unwrap().owner.as_deref(),
+        facts.defs.iter().find(|d| d.name == "Get").unwrap().rare().owner.as_deref(),
         Some("Client")
     );
 }
@@ -224,7 +224,10 @@ fn swift_types_inits_protocols_and_extensions() {
     let ext = facts.defs.iter().find(|d| d.kind == DefKind::Extension).expect("extension");
     assert_eq!(ext.name, "OfflineRetrier");
     let reset = facts.defs.iter().find(|d| d.name == "reset").unwrap();
-    assert_eq!((reset.kind, reset.owner.as_deref()), (DefKind::Method, Some("OfflineRetrier")));
+    assert_eq!(
+        (reset.kind, reset.rare().owner.as_deref()),
+        (DefKind::Method, Some("OfflineRetrier"))
+    );
 }
 
 #[test]
@@ -376,7 +379,7 @@ fn cpp_a_gtest_test_is_named_by_its_two_names() {
     assert_eq!(quals("a_test.cc", src), set(&["Fix", "Suite.Works", "Fix.Reads", "ALPN"]));
     let facts = file_facts(src.as_bytes(), "a_test.cc");
     let reads = facts.defs.iter().find(|d| d.name == "Reads").expect("the test");
-    assert_eq!(reads.owner.as_deref(), Some("Fix"));
+    assert_eq!(reads.rare().owner.as_deref(), Some("Fix"));
     assert_eq!(reads.kind, DefKind::Method);
 }
 
@@ -581,7 +584,7 @@ fn csharp_an_extension_block_is_a_scope_of_the_class() {
     );
     let facts = file_facts(src.as_bytes(), "BodyExtensions.cs");
     let has = facts.defs.iter().find(|d| d.name == "HasFiles").expect("the member");
-    assert_eq!(has.receiver.as_deref(), Some("RestRequest"));
+    assert_eq!(has.rare().receiver.as_deref(), Some("RestRequest"));
     assert!(facts.defs[has.parent.expect("in the block")].block);
     assert!(facts.locals.iter().any(|l| l.name == "request" && l.path == ["RestRequest"]));
 }
@@ -606,4 +609,33 @@ fn annotated_definitions_start_on_their_own_line() {
         assert_eq!(span(rel, src, outer), want_outer, "{rel} {outer}");
         assert_eq!(span(rel, src, inner), want_inner, "{rel} {inner}");
     }
+}
+
+#[test]
+fn ecma_function_values_under_casts_and_vue_scripts() {
+    // `((n) => …) as T`, `… satisfies T`, `(() => 1)`: the function they hold
+    let src = "type Make = (n: number) => number\nexport const make = ((n: number) =>\n  n + 1) as Make\n\
+        const other = ((n: number) => n) satisfies Make\nconst plain = (() => 1)\n\
+        export const VALUE = (1) as number\n";
+    let got = quals("m.ts", src);
+    has_all(&got, &["make", "other", "plain"]);
+    assert!(!got.contains("VALUE"), "{got:?}");
+    assert_eq!(span("m.ts", src, "make"), (2, 3, 2));
+    // a Vue component is its `<script>`, read at the file's own lines
+    let vue = "<template>\n  <p>{{ n }}</p>\n</template>\n\n<script setup lang=\"ts\">\n\
+        const load = (n: number): number => n\nfunction run() {\n  return load(1)\n}\n</script>\n\n\
+        <style>\np { color: red; }\n</style>\n";
+    // (and the component itself, spanning the file: `component.rs`)
+    assert_eq!(quals("C.vue", vue), set(&["C", "load", "run"]));
+    assert_eq!(span("C.vue", vue, "run"), (7, 9, 7));
+    // a `<script>` inside the template is markup, no block: only the component
+    assert_eq!(
+        quals("D.vue", "<template><p>x <script>function f() {}</script></p></template>\n"),
+        set(&["D"])
+    );
+    // (nested `<template>` tags counted: the block ends at its own close)
+    let nested =
+        "<template>\n  <template v-if=\"a\"><script>function no() {}</script></template>\n\
+        <script>function no2() {}</script>\n</template>\n<script>\nfunction yes() {}\n</script>\n";
+    assert_eq!(quals("E.vue", nested), set(&["E", "yes"]));
 }

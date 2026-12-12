@@ -1,0 +1,259 @@
+{
+ "fastapi-template": {
+  "code-review-graph": {
+   "by_relation": {},
+   "edges": 7432,
+   "examples": [],
+   "route_relations": {},
+   "ts_py_edges": 0,
+   "vue_edges": 0
+  },
+  "codebase-memory-mcp": {
+   "by_relation": {},
+   "edges": 4981,
+   "examples": [],
+   "route_relations": {
+    "HANDLES": 23,
+    "HTTP_CALLS": 55
+   },
+   "ts_py_edges": 0,
+   "vue_edges": 0
+  },
+  "codegraph": {
+   "by_relation": {},
+   "edges": 4658,
+   "examples": [],
+   "route_relations": {},
+   "ts_py_edges": 0,
+   "vue_edges": 0
+  },
+  "gitnexus": {
+   "by_relation": {},
+   "edges": 4149,
+   "examples": [],
+   "route_relations": {
+    "HANDLES_ROUTE": 46
+   },
+   "ts_py_edges": 0,
+   "vue_edges": 0
+  },
+  "graphify": {
+   "by_relation": {},
+   "edges": 4430,
+   "examples": [],
+   "route_relations": {},
+   "ts_py_edges": 0,
+   "vue_edges": 0
+  },
+  "graphlore": {
+   "by_relation": {
+    "http_calls": 23
+   },
+   "edges": 4923,
+   "examples": [
+    [
+     "frontend/src/client/sdk.gen.ts",
+     "backend/app/api/routes/login.py",
+     "http_calls",
+     ".loginAccessToken()",
+     "POST /api/v1/login/access-token"
+    ],
+    [
+     "frontend/src/client/sdk.gen.ts",
+     "backend/app/api/routes/login.py",
+     "http_calls",
+     ".testToken()",
+     "POST /api/v1/login/test-token"
+    ],
+    [
+     "frontend/src/client/sdk.gen.ts",
+     "backend/app/api/routes/login.py",
+     "http_calls",
+     ".recoverPassword()",
+     "POST /api/v1/password-recovery/{email}"
+    ],
+    [
+     "frontend/src/client/sdk.gen.ts",
+     "backend/app/api/routes/login.py",
+     "http_calls",
+     ".resetPassword()",
+     "POST /api/v1/reset-password"
+    ],
+    [
+     "frontend/src/client/sdk.gen.ts",
+     "backend/app/api/routes/login.py",
+     "http_calls",
+     ".recoverPasswordHtmlContent()",
+     "POST /api/v1/password-recovery-html-content/{email}"
+    ]
+   ],
+   "route_relations": {
+    "handles": 23,
+    "http_calls": 23
+   },
+   "ts_py_edges": 23,
+   "vue_edges": 0
+  },
+  "repowise": {
+   "by_relation": {},
+   "edges": 2515,
+   "examples": [],
+   "route_relations": {},
+   "ts_py_edges": 0,
+   "vue_edges": 0
+  }
+ },
+ "flask-vue-crud": {
+  "code-review-graph": {
+   "by_relation": {},
+   "edges": 145,
+   "examples": [],
+   "route_relations": {},
+   "ts_py_edges": 0,
+   "vue_edges": 70
+  },
+  "codebase-memory-mcp": {
+   "by_relation": {},
+   "edges": 129,
+   "examples": [],
+   "route_relations": {
+    "HANDLES": 3
+   },
+   "ts_py_edges": 0,
+   "vue_edges": 50
+  },
+  "codegraph": {
+   "by_relation": {},
+   "edges": 93,
+   "examples": [],
+   "route_relations": {},
+   "ts_py_edges": 0,
+   "vue_edges": 62
+  },
+  "gitnexus": {
+   "by_relation": {},
+   "edges": 149,
+   "examples": [],
+   "route_relations": {
+    "HANDLES_ROUTE": 6
+   },
+   "ts_py_edges": 0,
+   "vue_edges": 111
+  },
+  "graphify": {
+   "by_relation": {},
+   "edges": 98,
+   "examples": [],
+   "route_relations": {},
+   "ts_py_edges": 0,
+   "vue_edges": 39
+  },
+  "graphlore": {
+   "by_relation": {},
+   "edges": 59,
+   "examples": [],
+   "route_relations": {
+    "handles": 5
+   },
+   "ts_py_edges": 0,
+   "vue_edges": 0
+  },
+  "repowise": {
+   "by_relation": {},
+   "edges": 70,
+   "examples": [],
+   "route_relations": {},
+   "ts_py_edges": 0,
+   "vue_edges": 39
+  }
+ },
+ "nextjs-fastapi-template": {
+  "code-review-graph": {
+   "by_relation": {},
+   "edges": 4986,
+   "examples": [],
+   "route_relations": {},
+   "ts_py_edges": 0,
+   "vue_edges": 0
+  },
+  "codebase-memory-mcp": {
+   "by_relation": {},
+   "edges": 2650,
+   "examples": [],
+   "route_relations": {
+    "HANDLES": 6
+   },
+   "ts_py_edges": 0,
+   "vue_edges": 0
+  },
+  "codegraph": {
+   "by_relation": {},
+   "edges": 1948,
+   "examples": [],
+   "route_relations": {},
+   "ts_py_edges": 0,
+   "vue_edges": 0
+  },
+  "gitnexus": {
+   "by_relation": {},
+   "edges": 1679,
+   "examples": [],
+   "route_relations": {
+    "HANDLES_ROUTE": 6
+   },
+   "ts_py_edges": 0,
+   "vue_edges": 0
+  },
+  "graphify": {
+   "by_relation": {},
+   "edges": 1850,
+   "examples": [],
+   "route_relations": {},
+   "ts_py_edges": 0,
+   "vue_edges": 0
+  },
+  "graphlore": {
+   "by_relation": {
+    "http_calls": 3
+   },
+   "edges": 1982,
+   "examples": [
+    [
+     "nextjs-frontend/app/openapi-client/sdk.gen.ts",
+     "fastapi_backend/app/routes/items.py",
+     "http_calls",
+     "readItem()",
+     "GET /items"
+    ],
+    [
+     "nextjs-frontend/app/openapi-client/sdk.gen.ts",
+     "fastapi_backend/app/routes/items.py",
+     "http_calls",
+     "createItem()",
+     "POST /items"
+    ],
+    [
+     "nextjs-frontend/app/openapi-client/sdk.gen.ts",
+     "fastapi_backend/app/routes/items.py",
+     "http_calls",
+     "deleteItem()",
+     "DELETE /items/{item_id}"
+    ]
+   ],
+   "route_relations": {
+    "handles": 3,
+    "http_calls": 3
+   },
+   "ts_py_edges": 3,
+   "vue_edges": 0
+  },
+  "repowise": {
+   "by_relation": {},
+   "edges": 982,
+   "examples": [],
+   "route_relations": {},
+   "ts_py_edges": 0,
+   "vue_edges": 0
+  }
+ }
+}

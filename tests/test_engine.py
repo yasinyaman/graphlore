@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from graphlore import server, spans
+from graphlore import engine, server, spans
 
 graphlore_engine = pytest.importorskip("graphlore_engine")
 
@@ -302,6 +302,22 @@ _SNIPPETS = {
     "index.astro": "---\nfunction title(x: string) {\n  return x\n}\n---\n<h1>{title('a')}</h1>\n"
                    "<script>\n  function onLoad() {}\n</script>\n"
                    "<script type=\"application/ld+json\">{\"function\": 1}</script>\n",
+    # a function value in parentheses or under a cast is the function it holds
+    "cast.ts": "type Make = (n: number) => number\nexport const make = ((n: number) =>\n"
+               "  n + 1) as Make\nconst other = ((n: number) => n) satisfies Make\n"
+               "const plain = (() => 1)\nexport const VALUE = (1) as number\n",
+    # a Vue component is its `<script>`, in the language its `lang` names
+    "Books.vue": "<template>\n  <button @click=\"load\">Load</button>\n</template>\n\n"
+                 "<script>\nimport axios from 'axios'\n\nexport default {\n  methods: {\n"
+                 "    load() {\n      return axios.get('/books')\n    },\n  },\n}\n</script>\n\n"
+                 "<style scoped>\n.b { color: red; }\n</style>\n",
+    # a `<script>` inside the template (nested `<template>` tags counted) is markup
+    "Nested.vue": "<template>\n  <template v-if=\"a\"><script>function no() {}</script>"
+                  "</template>\n  <script>function no2() {}</script>\n</template>\n"
+                  "<script>\nfunction yes() {}\n</script>\n",
+    "Form.vue": "<script setup lang=\"ts\">\nconst load = (n: number): number => n\n"
+                "function run(): number {\n  return load(1)\n}\n</script>\n\n"
+                "<template>\n  <p>{{ run() }}</p>\n</template>\n",
 }
 
 
@@ -342,6 +358,137 @@ def test_native_python_spans_match_ast():
     src = (b"import functools\n\n# not part of f\n@functools.cache\ndef f():\n"
            b"    return 1\n    # trailing\n\nclass A:\n    def m(self):\n        pass\n")
     assert graphlore_engine.file_spans(src, "m.py") == spans._spans_python(src)
+
+
+def test_spans_are_read_from_the_graph_until_a_file_changes(native, monkeypatch):
+    assert server.graphlore_build(".").startswith("native engine")
+    assert not isinstance(server._load_graph(), str)
+    files = sorted({server._node_file(n) for n in _graph(native)["nodes"] if server._node_file(n)})
+    read: set[str] = set()
+    real = spans._graph_spans
+
+    def spy(rel, mtime):
+        got = real(rel, mtime)
+        if got is not None:
+            read.add(rel)
+        return got
+
+    monkeypatch.setattr(spans, "_graph_spans", spy)
+    server._SPAN_CACHE.clear()
+    from_graph = {f: spans._spans_for_file(f) for f in files}
+    assert {Path(f).suffix for f in read} >= {".py", ".ts", ".php", ".rb", ".rs"}
+    monkeypatch.setattr(spans, "_graph_spans", lambda *a: None)
+    server._SPAN_CACHE.clear()
+    assert {f: spans._spans_for_file(f) for f in files} == from_graph
+
+    # a file written after the build is parsed; so is every file of a graph
+    # another engine version wrote
+    monkeypatch.setattr(spans, "_graph_spans", spy)
+    server._SPAN_CACHE.clear()
+    some = sorted(read)[0]
+    full = native / some
+    later = (native / "graphlore-out" / "graph.json").stat().st_mtime + 5
+    os.utime(full, (later, later))
+    read.clear()
+    spans._spans_for_file(some)
+    assert some not in read
+    server._SPAN_CACHE.clear()
+    monkeypatch.setattr(graphlore_engine, "__version__", "0.0.0")
+    assert all(real(f, 0.0) is None for f in files)
+
+
+def test_bodies_meet_the_golden_contract():
+    """`tests/fixtures/body_golden.json`, the contract `engine/tests/bodies_golden.rs`
+    holds the engine to: the same answers from Python, and from Python's own
+    tree-sitter for the samples its grammars read alike."""
+    from graphlore import review
+    golden = json.loads((FIXTURES / "body_golden.json").read_text(encoding="utf-8"))
+    assert golden["min_tokens"] == review._BODY_MIN_TOKENS
+    for case in golden["cases"]:
+        src, rel = case["source"].encode(), case["rel"]
+        want = {line: (digest, lines) for line, digest, lines in case["bodies"]}
+        assert engine.body_fingerprints(src, rel) == want, rel
+        if case["tree_sitter_agrees"] and review._ts_parser_for(rel, src)[0] is not None:
+            assert review._treesitter_bodies(src, rel) == want, rel
+
+
+def test_mentions_meet_the_golden_contract(tmp_path, monkeypatch):
+    """`tests/fixtures/mention_golden.json`, the contract `engine/tests/mentions_golden.rs`
+    holds the engine to: Python's scan gives its answers, and `_count_mentions`
+    counts the same with the engine and without it, on those samples and on
+    text made of what the two patterns turn on, under the file cap and past it."""
+    import random
+
+    from graphlore import review
+    golden = json.loads((FIXTURES / "mention_golden.json").read_text(encoding="utf-8"))
+    names = set(golden["names"])
+    raws = [bytes.fromhex(c["hex"]) for c in golden["cases"]]
+    want = [None if c["mentions"] is None else
+            ([tuple(p) for p in c["mentions"][0]], [tuple(p) for p in c["mentions"][1]])
+            for c in golden["cases"]]
+    assert [review._file_mentions(raw, names) for raw in raws] == want
+    pieces = [b".", b" ", b"\t", b"\x1c", b"\xc2\xa0", b"\xe3\x80\x80", b"\xe2\x80\x8b",
+              b"\xff", b"\xc2", b"\0", b"9", b"$", b"_", *(n.encode() for n in sorted(names))]
+    rng = random.Random(7)
+    raws += [b"".join(rng.choice(pieces) for _ in range(rng.randrange(1, 60))) for _ in range(400)]
+    for i, raw in enumerate(raws):
+        (tmp_path / f"{i:03}.txt").write_bytes(raw)
+    monkeypatch.setattr(review.config, "PROJECT_DIR", tmp_path)
+    listing = review._mention_listing()
+    real = review.engine.count_mentions
+    for cap in (100_000, 50):
+        monkeypatch.setattr(review, "_MENTION_MAX_FILES", cap)
+        got = []
+        for count in (real, lambda *a: None):
+            monkeypatch.setattr(review.engine, "count_mentions", count)
+            review._MENTION_CACHE.clear()
+            counts, attrs, scanned, capped = review._count_mentions(names, listing)
+            got.append(([(k, list(v.items())) for k, v in counts.items()],
+                         [(k, list(v.items())) for k, v in attrs.items()], scanned, capped))
+        assert got[0] == got[1] and got[0][3] == (cap == 50)
+
+
+def test_bodies_are_read_from_the_graph_until_a_file_changes(native, monkeypatch):
+    from graphlore import review
+    assert server.graphlore_build(".").startswith("native engine")
+    graph = server._load_graph()
+    assert not isinstance(graph, str) and graph["graph"].get("body_digests") is True
+    hubs = [n for n in graph["nodes"] if n.get("kind") == "file" and n.get("language")]
+    files = sorted(server._node_file(n) for n in hubs
+                   if not server._node_file(n).endswith((".py", ".pyi")))
+    read: set[str] = set()
+    real = review._graph_bodies
+
+    def spy(rel, mtime):
+        got = real(rel, mtime)
+        if got is not None:
+            read.add(rel)
+        return got
+
+    monkeypatch.setattr(review, "_graph_bodies", spy)
+    review._BODY_CACHE.clear()
+    from_graph = {f: review._body_fingerprints(f) for f in files}
+    assert set(read) == set(files) and any(from_graph.values())
+    # what the graph lists is what the engine reads from the file
+    assert from_graph == {f: engine.body_fingerprints((native / f).read_bytes(), f)
+                          for f in files}
+    # Python files are read by `ast`, never from the graph
+    py = next(server._node_file(n) for n in hubs if server._node_file(n).endswith(".py"))
+    read.clear()
+    review._body_fingerprints(py)
+    assert not read
+
+    # a file written after the build is read again; so is every file of a
+    # graph another engine version wrote
+    review._BODY_CACHE.clear()
+    some = files[0]
+    later = (native / "graphlore-out" / "graph.json").stat().st_mtime + 5
+    os.utime(native / some, (later, later))
+    read.clear()
+    assert review._body_fingerprints(some) == from_graph[some]
+    assert some not in read
+    monkeypatch.setattr(graphlore_engine, "__version__", "0.0.0")
+    assert all(real(f, 0.0) is None for f in files)
 
 
 def test_native_cli_reports_and_fails_cleanly(native, tmp_path):
@@ -1190,3 +1337,210 @@ def test_two_built_projects_are_read_as_one_through_graphlore_graphs(tmp_path, m
     said = json.dumps(near)
     assert "run()" in said and "main.py" in said and "myapp" in said
     assert "return x * 2" in server.graphlore_fetch("helper")
+
+
+def test_load_json_reads_what_json_loads_reads(tmp_path):
+    """graph.json read by the engine a piece at a time is the object
+    `json.loads` makes of it: key order, a repeated key, numbers, escapes."""
+    if not hasattr(graphlore_engine, "load_json"):
+        pytest.skip("engine before 0.5.85")
+    texts = [
+        (FIXTURES / "graph.json").read_text(encoding="utf-8"),
+        '{"b": 1, "a": [1, -2, 2.5, 0.1, 1e-07, 1e300, 5e-324, 18446744073709551615,'
+        ' -9223372036854775808, 0.30000000000000004, 2.2250738585072014e-308],'
+        ' "c": {"d": null, "e": true, "f": false, "g": [], "h": {}},'
+        ' "s": "\\u015f\\u00e7 \\ud83d\\ude00 \\"q\\" \\\\ \\n", "t": "şç", "b": 3}',
+        '{"deep": ' + "[" * 100 + "]" * 100 + "}",
+    ]
+    for i, text in enumerate(texts):
+        path = tmp_path / f"{i}.json"
+        path.write_text(text, encoding="utf-8")
+        got, want = graphlore_engine.load_json(str(path)), json.loads(text)
+        assert got == want and json.dumps(got) == json.dumps(want)
+        assert server.engine.load_json(path) == want
+    for bad in ('{"a":', '{"a": 1} x', '{"a": NaN}', ""):
+        path = tmp_path / "bad.json"
+        path.write_text(bad, encoding="utf-8")
+        with pytest.raises(ValueError):
+            graphlore_engine.load_json(str(path))
+        assert server.engine.load_json(path) is None     # the caller reads it itself
+    assert server.engine.load_json(tmp_path / "missing.json") is None
+
+
+def test_the_graph_is_loaded_by_the_engine_and_its_errors_stay(project, monkeypatch):
+    if not hasattr(graphlore_engine, "load_json"):
+        pytest.skip("engine before 0.5.85")
+    gp = project / "graphlore-out" / "graph.json"
+    read = []
+    real = graphlore_engine.load_json
+    monkeypatch.setattr(graphlore_engine, "load_json", lambda p: read.append(p) or real(p))
+    server._GRAPH_CACHE.clear()
+    graph = server._load_graph()
+    assert read == [str(gp)]
+    assert graph == json.loads(gp.read_text(encoding="utf-8"))
+    for text, error in (("{not json", "ERROR: failed to parse graph.json: "),
+                        ("[1, 2]", "ERROR: graph.json must be a JSON object, not list")):
+        gp.write_text(text, encoding="utf-8")
+        server._GRAPH_CACHE.clear()
+        assert server._load_graph().startswith(error)
+
+
+def _random_graphs():
+    """Seeded random directed graphs: dense and sparse, with repeated edges,
+    self-edges, nodes only ever named as a target, and ids out of sorted order."""
+    import random
+    for seed in range(30):
+        rnd = random.Random(seed)
+        n = rnd.choice([1, 2, 5, 12, 40, 120])
+        ids = [f"n{rnd.randrange(10**6)}_{i}" for i in range(n)]
+        rnd.shuffle(ids)
+        extra = [f"ext{i}" for i in range(rnd.randrange(3))]
+        succ = {}
+        for nid in ids:
+            k = rnd.choice([0, 1, 2, 3, 6]) if seed % 3 else rnd.randrange(n + 1)
+            succ[nid] = [rnd.choice(ids + extra) for _ in range(k)]
+        yield seed, ids, succ
+
+
+def _bits(scores):
+    import struct
+    return [(k, struct.pack("<d", v)) for k, v in scores.items()]
+
+
+def test_native_graph_algorithms_match_the_python_ones(monkeypatch):
+    """Each port in engine/src/algo.rs gives the Python body's answer: the same
+    keys in the same order, and floats equal bit for bit. (A root that is
+    also a key, and targets that are no key, are numbered once.)"""
+    if not hasattr(graphlore_engine, "dominators"):
+        pytest.skip("engine before 0.5.85")
+    from graphlore import algorithms
+
+    def both(fn, *args):
+        monkeypatch.setattr(algorithms, "_NATIVE", True)
+        native = fn(*args)
+        monkeypatch.setattr(algorithms, "_NATIVE", False)
+        return native, fn(*args)
+
+    fixture = json.loads((FIXTURES / "graph.json").read_text(encoding="utf-8"))
+    fixture_ids = [n["id"] for n in fixture["nodes"]]
+    fixture_succ = {nid: [] for nid in fixture_ids}
+    for e in fixture.get("links", fixture.get("edges", [])):
+        fixture_succ.setdefault(e["source"], []).append(e["target"])
+    cases = [*_random_graphs(), ("fixture", fixture_ids, fixture_succ)]
+    for name in ("pagerank", "betweenness", "dominators"):
+        assert algorithms._native(name) is not None          # the ports do run
+    for seed, ids, succ in cases:
+        nat, py = both(algorithms.pagerank, ids, succ)
+        assert _bits(nat) == _bits(py), seed
+        for samples in (0, 3):
+            nat, py = both(algorithms.betweenness, ids, succ, samples)
+            assert nat[1:] == py[1:] and _bits(nat.scores) == _bits(py.scores), seed
+        for root in ids[:3]:
+            nat, py = both(algorithms.dominators, root, succ)
+            assert list(nat.items()) == list(py.items()), seed
+
+
+def test_native_betweenness_leaves_huge_path_counts_to_python(monkeypatch):
+    """Past 2^53 shortest paths a float cannot hold the count exactly: the
+    engine says so and the Python body, with its exact integers, answers."""
+    if not hasattr(graphlore_engine, "betweenness"):
+        pytest.skip("engine before 0.5.85")
+    from graphlore import algorithms
+    # 60 diamonds in a row: 2^60 shortest paths from the first node to the last
+    ids, succ = ["s0"], {}
+    for i in range(60):
+        succ[f"s{i}"] = [f"a{i}", f"b{i}"]
+        succ[f"a{i}"] = succ[f"b{i}"] = [f"s{i + 1}"]
+        ids += [f"a{i}", f"b{i}", f"s{i + 1}"]
+    out = [[ids.index(v) for v in succ.get(nid, ())] for nid in ids]
+    assert graphlore_engine.betweenness(out, [0]) is None
+    got = algorithms.betweenness(ids, succ)
+    monkeypatch.setattr(algorithms, "_NATIVE", False)
+    assert got == algorithms.betweenness(ids, succ)
+    with pytest.raises(ValueError):
+        graphlore_engine.pagerank([[5]], 0.85, 1e-10, 10)
+
+
+_STORE_QUERIES = [
+    "acquire", "Fixed.acquire", "cart total", "how is an item added to the cart",
+    "push pop stack", "create dto", "handler for the order request", "store",
+    "fn acquire(&self) -> i32", "def handle(request):", "readme",
+]
+
+
+def _index_answers(idx, search):
+    """Everything a reader of the index sees: hits with their scores, the
+    related chunks to four places, the hit of each chunk's span and info()."""
+    def row(h):
+        c = h.chunk
+        return (c.file_path, c.start_line, c.end_line, c.def_line, c.qualname, c.kind)
+    out = {"info": {k: v for k, v in idx.info().items() if k != "kernel"},
+           "chunks": sorted(row(search.Hit(c, 0.0)) for c in idx.chunks.values())}
+    for q in _STORE_QUERIES:
+        out[q] = [(row(h), h.score) for h in idx.search(q, top_k=10)]
+    for c in sorted(idx.chunks.values(), key=lambda c: (c.file_path, c.start_line, c.end_line)):
+        hit = idx.hit_for_span(c.file_path, c.start_line, c.end_line)
+        out[("span", row(search.Hit(c, 0.0)))] = hit and row(hit)
+        out[("related", row(search.Hit(c, 0.0)))] = [
+            (row(h), round(h.score, 4)) for h in idx.find_related(search.Hit(c, 0.0), top_k=5)]
+    return out
+
+
+def _both_indexes(root, monkeypatch, nodes, edges):
+    from graphlore import search
+    monkeypatch.setenv("GRAPHLORE_SEARCH_KERNEL", "python")
+    ref = search.CodeIndex(str(root), "off")
+    ref.refresh(nodes, edges)
+    monkeypatch.delenv("GRAPHLORE_SEARCH_KERNEL")
+    eng = search.CodeIndex(str(root), "off")
+    eng.refresh(nodes, edges)
+    assert isinstance(ref.store, search._PyStore)
+    assert type(eng.store).__name__ == "SearchStore"
+    return ref, eng
+
+
+@pytest.mark.parametrize("cap", [None, 9])
+def test_the_engines_search_store_answers_as_the_reference(native, monkeypatch, cap):
+    """The index built on the engine's store answers every query, related
+    chunk and span as the one on `_PyStore`, also after a file changes, and
+    with a cap that stops the index part way (and batches of two files)."""
+    from graphlore import search
+    assert server.graphlore_build(".").startswith("native engine ")
+    if cap is not None:
+        monkeypatch.setattr(search, "_SEARCH_MAX_CHUNKS", cap)
+        monkeypatch.setattr(search, "_ADD_BATCH", 2)
+    graph = server._load_graph()
+    nodes, edges = server._nodes_edges(graph)
+    ref, eng = _both_indexes(native, monkeypatch, nodes, edges)
+    assert _index_answers(ref, search) == _index_answers(eng, search)
+    assert bool(ref.capped) == (cap is not None)
+
+    cart = native / "lib" / "shop" / "cart.rb"
+    cart.write_text(cart.read_text(encoding="utf-8")
+                    + "\nclass Basket\n  def total_with_tax(rate)\n    total * rate\n  end\nend\n",
+                    encoding="utf-8")
+    (native / "svc" / "store.py").unlink()
+    for idx in (ref, eng):
+        idx.refresh(nodes, edges)
+    assert _index_answers(ref, search) == _index_answers(eng, search)
+
+
+def test_a_path_that_is_not_utf8_leaves_the_index_to_the_reference(native, monkeypatch):
+    """The engine's store holds UTF-8 only: a file name with a byte that is not
+    (read with surrogateescape) sends the whole index back to `_PyStore`."""
+    from graphlore import search
+    assert server.graphlore_build(".").startswith("native engine ")
+    os.makedirs(os.fsencode(native / "svc"), exist_ok=True)
+    with open(os.fsencode(native / "svc") + b"/odd\xff.py", "wb") as f:
+        f.write(b"def odd_helper(x):\n    return x * 2\n")
+    graph = server._load_graph()
+    nodes, edges = server._nodes_edges(graph)
+    monkeypatch.setenv("GRAPHLORE_SEARCH_KERNEL", "python")
+    ref = search.CodeIndex(str(native), "off")
+    ref.refresh(nodes, edges)
+    monkeypatch.delenv("GRAPHLORE_SEARCH_KERNEL")
+    eng = search.CodeIndex(str(native), "off")
+    eng.refresh(nodes, edges)
+    assert isinstance(eng.store, search._PyStore)
+    assert any("\udcff" in c.file_path for c in eng.chunks.values())
+    assert _index_answers(ref, search) == _index_answers(eng, search)

@@ -11,7 +11,7 @@ use crate::parse::Fields;
 use crate::parse::Kinds;
 use tree_sitter::Node;
 
-use crate::facts::{Def, DefKind};
+use crate::facts::{Def, DefKind, DefRare};
 use crate::lang::{LanguageModule, Step};
 
 /// Node-type hints of a definition (substring match).
@@ -81,6 +81,10 @@ const PROTOTYPE_TYPES: &[&str] = &["declaration", "field_declaration"];
 const SCHEDULERS: &[&str] = &["setTimeout", "setInterval", "setImmediate", "queueMicrotask"];
 const FUNCTION_VALUES: &[&str] =
     &["arrow_function", "function_expression", "function", "generator_function"];
+/// Expressions whose value is the value they hold: `(f)`, `f as T`,
+/// `f satisfies T`, `f!` (`_TS_TRANSPARENT_VALUES`).
+const TRANSPARENT_VALUES: &[&str] =
+    &["parenthesized_expression", "as_expression", "satisfies_expression", "non_null_expression"];
 /// Nesting deeper than this is not walked (generated code); the walk uses an
 /// explicit stack, so this bounds work, not the call stack.
 const MAX_DEPTH: usize = 2000;
@@ -217,6 +221,18 @@ fn wrapped_function<'t>(call: Node<'t>, src: &[u8]) -> Option<Node<'t>> {
     Some(found[0])
 }
 
+/// `_ts_transparent_value`: the value an expression holds when its own value
+/// is that value: `((s) => …) as Make` is the arrow function.
+pub fn transparent_value(mut v: Node) -> Node {
+    while TRANSPARENT_VALUES.contains(&v.kind_str()) {
+        match kids(v).into_iter().find(|c| c.kind_str() != "comment") {
+            Some(inner) => v = inner,
+            None => break,
+        }
+    }
+    v
+}
+
 /// `_ts_bound_function`: an anonymous function bound to a name.
 pub fn bound_function<'t>(node: Node<'t>, src: &[u8]) -> Option<(String, Node<'t>)> {
     let mut name = node
@@ -235,7 +251,7 @@ pub fn bound_function<'t>(node: Node<'t>, src: &[u8]) -> Option<(String, Node<'t
         value = node.by_field("right");
     }
     let name = name?;
-    let mut value = value?;
+    let mut value = transparent_value(value?);
     if !name.kind_str().ends_with("identifier") {
         return None;
     }
@@ -746,7 +762,6 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
                     if kind == DefKind::Extension { Some(bare.clone()) } else { None };
                 defs.push(Def {
                     const_method: cpp_const_method(node, src),
-                    owner_targs: Vec::new(),
                     blanket: false,
                     private: m.private_def(node, src),
                     explicit_interface: kids(node)
@@ -766,33 +781,16 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
                     def_line,
                     end_line: m.end_line(node),
                     parent: item.parent,
-                    owner,
                     is_test: false,
-                    object: None,
                     extra: false,
                     decl_only: PROTOTYPE_TYPES.contains(&node.kind_str()),
                     container: false,
-                    table: None,
-                    value: None,
                     value_path: None,
                     declared_type: None,
                     written_head: None,
-                    alias_args: Vec::new(),
                     wraps: None,
                     keyed: false,
-                    key: None,
-                    returned_parts: Vec::new(),
-                    returned_members: Vec::new(),
-                    scope_lines: None,
-                    targs: Vec::new(),
-                    targ_elems: Vec::new(),
-                    base_targs: Vec::new(),
-                    rets: Vec::new(),
-                    ret_names: Vec::new(),
-                    part_sealed: Vec::new(),
                     sealed: false,
-                    elem: None,
-                    receiver: None,
                     rust_mut_self: false,
                     trait_impl: false,
                     anonymous: false,
@@ -804,27 +802,48 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
                     field: false,
                     computed: false,
                     mutable: false,
-                    inline_body: None,
-                    created_from: None,
-                    metaclass: None,
-                    match_args: Vec::new(),
-                    companion: None,
                     operator: false,
-                    model_name: None,
                     params: None,
                     plist: Vec::new(),
                     returns: Vec::new(),
-                    lambda_receiver: None,
-                    self_params: Vec::new(),
-                    attrs: Vec::new(),
-                    type_params: Vec::new(),
-                    type_bounds: Vec::new(),
-                    type_bounds_all: Vec::new(),
-                    type_defaults: Vec::new(),
-                    where_bounds: Vec::new(),
                     node_id: node.id(),
                     start_byte: node.start_byte(),
                     end_byte: node.end_byte(),
+                    rare: DefRare {
+                        owner_targs: Vec::new(),
+                        owner,
+                        object: None,
+                        table: None,
+                        value: None,
+                        alias_args: Vec::new(),
+                        key: None,
+                        returned_parts: Vec::new(),
+                        returned_members: Vec::new(),
+                        scope_lines: None,
+                        targs: Vec::new(),
+                        targ_elems: Vec::new(),
+                        base_targs: Vec::new(),
+                        rets: Vec::new(),
+                        ret_names: Vec::new(),
+                        part_sealed: Vec::new(),
+                        elem: None,
+                        receiver: None,
+                        inline_body: None,
+                        created_from: None,
+                        metaclass: None,
+                        match_args: Vec::new(),
+                        companion: None,
+                        model_name: None,
+                        lambda_receiver: None,
+                        self_params: Vec::new(),
+                        attrs: Vec::new(),
+                        type_params: Vec::new(),
+                        type_bounds: Vec::new(),
+                        type_bounds_all: Vec::new(),
+                        type_defaults: Vec::new(),
+                        where_bounds: Vec::new(),
+                    }
+                    .boxed(),
                 });
                 let idx = defs.len() - 1;
                 defs[idx].block = scope_only;

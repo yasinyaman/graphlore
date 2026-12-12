@@ -1,0 +1,204 @@
+{
+ "_comment": "The fingerprints of function bodies (`review._body_fingerprints`, `engine/src/bodies.rs`): per sample, `[def line, sha1 of repr(skeleton), body lines]`. engine/tests/bodies_golden.rs and tests/test_engine.py hold the engine to it, and `review._treesitter_bodies` to the samples marked `tree_sitter_agrees` (the grammars of tree-sitter-language-pack are not always the engine's versions). A new sample's `bodies` are `graphlore_engine.body_fingerprints(source, rel)`, checked against `review._treesitter_bodies` before they are written here.",
+ "min_tokens": 14,
+ "cases": [
+  {
+   "rel": "a.go",
+   "source": "package a\n\n// Sum adds the values that pass the filter.\nfunc Sum(xs []int, keep func(int) bool) int {\n\ttotal := 0\n\tfor _, x := range xs {\n\t\tif keep(x) {\n\t\t\ttotal += x\n\t\t}\n\t}\n\treturn total\n}\n\nfunc Small() int { return 1 }\n\nfunc Copy(ys []int, ok func(int) bool) int {\n\tt := 0\n\tfor _, y := range ys {\n\t\tif ok(y) {\n\t\t\tt += y\n\t\t}\n\t}\n\treturn t\n}\n",
+   "bodies": [
+    [
+     4,
+     "61d13f994ce3571b5ddabfca9093c4b55c10055f",
+     9
+    ],
+    [
+     16,
+     "0f33902c2695884bed8d414d7989985698055438",
+     9
+    ]
+   ],
+   "tree_sitter_agrees": true
+  },
+  {
+   "rel": "A.java",
+   "source": "class A {\n    int sum(int[] xs) {\n        int total = 0;\n        for (int x : xs) { if (x > 0) { total += x; } }\n        return total;\n    }\n    A() { this.name = \"a\"; this.size = compute(1, 2, 3); }\n    Runnable r = () -> { System.out.println(\"run\"); counter.incrementAndGet(); };\n}\n",
+   "bodies": [
+    [
+     2,
+     "f127a8b493cecc99413fdad757206463bd1ef0c1",
+     5
+    ],
+    [
+     7,
+     "8f9a5b467468f08e0612e3e28bcee8074c74a628",
+     1
+    ],
+    [
+     8,
+     "33960d39b5fb88cd1867b95f2409465368a211f5",
+     1
+    ]
+   ],
+   "tree_sitter_agrees": true
+  },
+  {
+   "rel": "a.rs",
+   "source": "fn sum(xs: &[i32]) -> i32 {\n    let mut total = 0;\n    for x in xs { if *x > 0 { total += x; } }\n    total\n}\n\nimpl A {\n    fn len(&self) -> usize { self.items.iter().filter(|i| i.ok).count() }\n}\n",
+   "bodies": [
+    [
+     1,
+     "b3b9f18515c14df0b57693a31f270a9bc98e361f",
+     5
+    ],
+    [
+     8,
+     "dfe84f9a2a257c40636317e717810259449bbd00",
+     1
+    ]
+   ],
+   "tree_sitter_agrees": true
+  },
+  {
+   "rel": "a.ts",
+   "source": "export function sum(xs: number[]): number {\n  let total = 0; // a comment does not count\n  for (const x of xs) { if (x > 0) { total += x; } }\n  return total;\n}\nconst twice = (f: (n: number) => number, n: number): number => { return f(f(n)) + 0; };\nclass K { m(a: string): string { return a.trim().toLowerCase().replace(\"x\", \"y\"); } }\n",
+   "bodies": [
+    [
+     1,
+     "0490ad3c74aebfe31fde889a704d79da4f21a2e9",
+     5
+    ],
+    [
+     7,
+     "d749d0e5392e6e4f283335c4dc6b108a021349b1",
+     1
+    ]
+   ],
+   "tree_sitter_agrees": true
+  },
+  {
+   "rel": "a.js",
+   "source": "function sum(xs) {\n  let total = 0;\n  for (const x of xs) { if (x > 0) { total += x; } }\n  return total;\n}\nconst handler = async (req, res) => { const body = await req.json(); res.send(body.id); };\n",
+   "bodies": [
+    [
+     1,
+     "0490ad3c74aebfe31fde889a704d79da4f21a2e9",
+     5
+    ],
+    [
+     6,
+     "1930ac6dcb79c79deaa62e26ad49f408601f76ac",
+     1
+    ]
+   ],
+   "tree_sitter_agrees": true
+  },
+  {
+   "rel": "a.c",
+   "source": "static int sum(const int *xs, int n) {\n    int total = 0;\n    for (int i = 0; i < n; i++) { if (xs[i] > 0) total += xs[i]; }\n    return total;\n}\n",
+   "bodies": [
+    [
+     1,
+     "c0f9e4746858490a0af3e5d93d709b02d66463bc",
+     5
+    ]
+   ],
+   "tree_sitter_agrees": true
+  },
+  {
+   "rel": "a.rb",
+   "source": "class A\n  def sum(xs)\n    total = 0\n    xs.each { |x| total += x if x > 0 }\n    total\n  end\nend\n",
+   "bodies": [
+    [
+     2,
+     "e39ccbbba8b7cebc4b681269e08c39cb75c590df",
+     3
+    ]
+   ],
+   "tree_sitter_agrees": true
+  },
+  {
+   "rel": "a.php",
+   "source": "<?php\nfunction sum(array $xs): int {\n    $total = 0;\n    foreach ($xs as $x) { if ($x > 0) { $total += $x; } }\n    return $total;\n}\n",
+   "bodies": [
+    [
+     2,
+     "b70a82fe0c75271ec0e36e0b138f109fea6cd852",
+     5
+    ]
+   ],
+   "tree_sitter_agrees": true
+  },
+  {
+   "rel": "A.cs",
+   "source": "class A {\n    int Sum(int[] xs) {\n        var total = 0;\n        foreach (var x in xs) { if (x > 0) { total += x; } }\n        return total;\n    }\n}\n",
+   "bodies": [
+    [
+     2,
+     "d3491b56342a274531aeeab079ee700adfe0d970",
+     5
+    ]
+   ],
+   "tree_sitter_agrees": true
+  },
+  {
+   "rel": "A.kt",
+   "source": "fun sum(xs: List<Int>): Int {\n    var total = 0\n    for (x in xs) { if (x > 0) { total += x } }\n    return total\n}\n",
+   "bodies": [],
+   "tree_sitter_agrees": true
+  },
+  {
+   "rel": "a.swift",
+   "source": "func sum(_ xs: [Int]) -> Int {\n    var total = 0\n    for x in xs { if x > 0 { total += x } }\n    return total\n}\n",
+   "bodies": [
+    [
+     1,
+     "b8938b40fb1608a244981b85753d5416fcb28fdd",
+     5
+    ]
+   ],
+   "tree_sitter_agrees": true
+  },
+  {
+   "rel": "a.scala",
+   "source": "object A {\n  def sum(xs: List[Int]): Int = {\n    var total = 0\n    for (x <- xs) { if (x > 0) { total += x } }\n    total\n  }\n}\n",
+   "bodies": [
+    [
+     2,
+     "ce1b8ca36bfabc81995697f15bf8e1ecf22f4369",
+     5
+    ]
+   ],
+   "tree_sitter_agrees": true
+  },
+  {
+   "rel": "a.cpp",
+   "source": "int sum(const std::vector<int>& xs) {\n    int total = 0;\n    for (auto x : xs) { if (x > 0) { total += x; } }\n    return total;\n}\n",
+   "bodies": [
+    [
+     1,
+     "a67a71095a325de17811ace2b2bb7193af8d2b6d",
+     5
+    ]
+   ],
+   "tree_sitter_agrees": true
+  },
+  {
+   "rel": "a.py",
+   "source": "def sum(xs):\n    total = 0\n    for x in xs:\n        if x > 0:\n            total += x\n    return total\n",
+   "bodies": [],
+   "tree_sitter_agrees": false
+  },
+  {
+   "rel": "quote's.ts",
+   "source": "function q(): string { return 'it\\'s' + \"a \\\"b\\\"\" + `t\\n${\"x\"}` + '\\\\' + \"é\"; }\n",
+   "bodies": [
+    [
+     1,
+     "bdc6a31cb7fb425bd76a2d6c810aadc466eabbbf",
+     1
+    ]
+   ],
+   "tree_sitter_agrees": true
+  }
+ ]
+}

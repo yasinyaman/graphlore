@@ -9,12 +9,14 @@ freshness. Reads the project root from :mod:`graphlore.config`.
 from __future__ import annotations
 
 import ast
+import os
 import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from . import config, engine
+from . import graph as graph_mod
 from .graph import _is_test_path, _node_file, _node_line
 
 # Per-file span index, keyed by absolute path -> (mtime, spans). A span is
@@ -26,7 +28,10 @@ from .graph import _is_test_path, _node_file, _node_line
 _SPAN_CACHE: dict[str, tuple[float, list[tuple[int, int, int, str]]]] = {}
 # Bound _SPAN_CACHE: under a long-lived HTTP transport with file churn (branch
 # switches, generated files, multiple projects) it would otherwise grow for the
-# life of the process, retaining entries for deleted/renamed files.
+# life of the process, retaining entries for deleted/renamed files. The bound
+# of every per-file cache is this or twice the files of the graph loaded last,
+# whichever is larger: under a fixed 4,096 a repository of 17,000 files was
+# parsed again by every tool that reads them all (each result is small).
 _SPAN_CACHE_MAX = 4096
 
 
@@ -41,7 +46,8 @@ def _resolve_in_project(file_path: object) -> Path | None:
     rel = _norm_relpath(file_path)
     if not rel:
         return None
-    root = config.PROJECT_DIR
+    base = config.PROJECT_DIR
+    other = None
     head, _, rest = rel.partition("/")
     if rest and config.env("GRAPHS"):
         # a file of another graph GRAPHLORE_GRAPHS names: confined to that project
@@ -49,14 +55,36 @@ def _resolve_in_project(file_path: object) -> Path | None:
             other = dict(config.extra_graphs()).get(head)
         except ValueError:
             other = None
-        if other is not None and not (root / head).exists():
-            root, rel = other, rest
+        if other is not None and not (Path(base) / head).exists():
+            base, rel = other, rest
+        else:
+            other = None
     try:
-        full = (root / rel).resolve()
-        full.relative_to(root.resolve())
+        root = (_project_root() if other is None
+                else os.path.normcase(os.path.realpath(other)))
+        full = os.path.realpath(os.path.join(base, rel))
     except (ValueError, OSError):
         return None
-    return full
+    # what Path.relative_to checked, as strings: every per-file tool asks this
+    # of every file, and pathlib's comparison was half of package_apis' time
+    inside = os.path.normcase(full)
+    if inside != root and not inside.startswith(
+            root if root.endswith(os.sep) else root + os.sep):
+        return None
+    return Path(full)
+
+
+# config.PROJECT_DIR as it was, resolved: (the value read, its real path).
+_PROJECT_ROOT: tuple[str, str] = ("", "")
+
+
+def _project_root() -> str:
+    """``config.PROJECT_DIR``'s real path, case-normalized, resolved once per value."""
+    global _PROJECT_ROOT
+    key = str(config.PROJECT_DIR)
+    if _PROJECT_ROOT[0] != key:
+        _PROJECT_ROOT = (key, os.path.normcase(os.path.realpath(key)))
+    return _PROJECT_ROOT[1]
 
 
 def _cached_file_analysis(
@@ -72,33 +100,62 @@ def _cached_file_analysis(
     else read bytes and call ``compute(src, rel)`` — caching the result (or
     ``empty()`` on a read failure) with bounded-FIFO eviction so a long-lived
     process with file churn doesn't retain entries for deleted files forever.
+    The bound grows to twice the loaded graph's files (`graph._LOADED_FILES`).
+    ``_file_cache_probe`` and ``_file_cache_store`` are its two halves, for a
+    caller that computes the misses elsewhere (``apis._api_uses_for_files``).
     """
-    full = _resolve_in_project(file_path)
-    if full is None:
+    probe = _file_cache_probe(cache, file_path)
+    if probe is None:
         return empty()
-    try:
-        mtime = full.stat().st_mtime
-    except OSError:
-        return empty()
-    key = str(full)
-    cached = cache.get(key)
-    if cached is not None and cached[0] == mtime:
-        return cached[1]
+    key, mtime, full, hit = probe
+    if hit is not _MISS:
+        return hit
     try:
         src = full.read_bytes()
     except OSError:
         result = empty()
     else:
         result = compute(src, _norm_relpath(file_path))
+    _file_cache_store(cache, key, mtime, result, cache_max)
+    return result
+
+
+# What _file_cache_probe answers for a file with no fresh entry.
+_MISS: Any = object()
+
+
+def _file_cache_probe(
+    cache: dict[str, tuple[float, Any]], file_path: object
+) -> tuple[str, float, Path, Any] | None:
+    """``(key, mtime, path, cached result or _MISS)`` of a project file, None for
+    a path outside the project or one that cannot be stat'ed."""
+    full = _resolve_in_project(file_path)
+    if full is None:
+        return None
+    try:
+        mtime = full.stat().st_mtime
+    except OSError:
+        return None
+    key = str(full)
+    cached = cache.get(key)
+    if cached is not None and cached[0] == mtime:
+        return key, mtime, full, cached[1]
+    return key, mtime, full, _MISS
+
+
+def _file_cache_store(
+    cache: dict[str, tuple[float, Any]], key: str, mtime: float, result: Any,
+    cache_max: int | None = None,
+) -> None:
     # Resolved at call time (not a frozen default) so tests can shrink the bound.
-    limit = _SPAN_CACHE_MAX if cache_max is None else cache_max
+    limit = max(_SPAN_CACHE_MAX if cache_max is None else cache_max,
+                2 * graph_mod._LOADED_FILES)
     if key not in cache and len(cache) >= limit:
         try:
             cache.pop(next(iter(cache)), None)  # FIFO: drop the oldest entry
         except (StopIteration, RuntimeError):
             pass  # another thread changed the cache meanwhile: it is evicted next time
     cache[key] = (mtime, result)
-    return result
 
 
 def _norm_relpath(p: object) -> str:
@@ -241,6 +298,35 @@ def _component_front_matter(src: bytes) -> tuple[int, int] | None:
     return first, len(src)
 
 
+def _component_opens(low: bytes, at: int, word: bytes) -> bool:
+    """Whether a tag named ``word`` opens at ``at`` (`component::opens`)."""
+    after = at + len(word)
+    return low.startswith(word, at) and (after >= len(low) or low[after] in b" \t\r\n>/")
+
+
+def _component_template_close(src: bytes, low: bytes, at: int) -> int:
+    """The end of the ``<template>`` block that opens at ``at``, the ones nested
+    in it counted (`component::template_close`)."""
+    depth = 0
+    i = at
+    while True:
+        lt = src.find(b"<", i)
+        if lt < 0:
+            return len(src)
+        if _component_opens(low, lt, b"<template"):
+            end = _component_tag_end(src, lt + 9)
+            if not src[:end].endswith(b"/>"):
+                depth += 1
+            i = end
+        elif _component_opens(low, lt, b"</template"):
+            depth = max(depth - 1, 0)
+            i = _component_tag_end(src, lt + 10)
+            if depth == 0:
+                return i
+        else:
+            i = lt + 1
+
+
 def _component_regions(kind: str, src: bytes) -> list[tuple[str, int, int, str | None]]:
     """``(what, from, to, lang)``: each kept script ("script") and what the
     template scanner never reads ("opaque"), in order."""
@@ -252,6 +338,9 @@ def _component_regions(kind: str, src: bytes) -> list[tuple[str, int, int, str |
         if fm is not None:
             out.append(("script", fm[0], fm[1], "typescript"))
             at = min(fm[1] + 3, len(src))
+    # (Vue: where the top-level ``<template>`` block ends; a ``<script>`` or
+    # ``<style>`` inside it is markup, not a block of the component)
+    template_end = 0
     while at < len(src):
         lt = src.find(b"<", at)
         if lt < 0:
@@ -261,6 +350,13 @@ def _component_regions(kind: str, src: bytes) -> list[tuple[str, int, int, str |
             end = len(src) if e < 0 else e + 3
             out.append(("opaque", lt, end, None))
             at = end
+            continue
+        if lt < template_end:
+            at = lt + 1
+            continue
+        if kind == "vue" and _component_opens(low, lt, b"<template"):
+            template_end = _component_template_close(src, low, lt)
+            at = lt + 1
             continue
         for word, script in ((b"<script", True), (b"<style", False)):
             if not low.startswith(word, lt):
@@ -343,7 +439,6 @@ class _ComponentParser:
 
     def parse(self, src: bytes) -> Any:
         return self._parser.parse(_component_blank(self._kind, src))
-
 
 
 def _ts_parser_for(rel: str, src: bytes | None = None) -> tuple[Any, str | None]:
@@ -551,6 +646,23 @@ def _ts_receiver_type(recv: Any) -> str | None:
     return None
 
 
+# Expressions whose value is the value they hold: `(f)`, `f as T`, `f satisfies T`, `f!`.
+_TS_TRANSPARENT_VALUES = frozenset({
+    "parenthesized_expression", "as_expression", "satisfies_expression", "non_null_expression",
+})
+
+
+def _ts_transparent_value(value: Any) -> Any:
+    """The value an expression holds when its own value is that value:
+    ``((s) => …) as Make`` is the arrow function."""
+    while value.type in _TS_TRANSPARENT_VALUES:
+        inner = next((c for c in value.named_children if c.type != "comment"), None)
+        if inner is None:
+            break
+        value = inner
+    return value
+
+
 def _ts_bound_function(node: Any,
                        fields: dict[str, int | None] | None = None) -> tuple[str, Any] | None:
     """An *anonymous* function bound to a name, so the binding name becomes the
@@ -574,6 +686,7 @@ def _ts_bound_function(node: Any,
         name, value = left, _ts_field(node, "right", fields)
     if name is None or value is None or not name.type.endswith("identifier"):
         return None
+    value = _ts_transparent_value(value)
     if value.type == "call_expression":
         value = _ts_wrapped_function(value)
         if value is None:
@@ -1523,10 +1636,12 @@ def _test_regions(file_path: str) -> list[tuple[int, int]]:
     return _cached_file_analysis(_TEST_REGION_CACHE, file_path, _test_regions_rust, list)
 
 
-def _is_test_node(n: dict) -> bool:
+def _is_test_node(n: dict, file: str | None = None) -> bool:
     """A node that is test code: in a test file, or inside a test region of a
-    source file (a Rust `#[cfg(test)]` module or `#[test]` function)."""
-    file = _node_file(n)
+    source file (a Rust `#[cfg(test)]` module or `#[test]` function).
+    ``file`` is its `_node_file`, for a caller that has read it."""
+    if file is None:
+        file = _node_file(n)
     if not file:
         return False
     if _is_test_path(file):
@@ -1558,7 +1673,126 @@ def _spans_for_file(file_path: str) -> list[tuple[int, int, int, str]]:
         spans.sort(key=lambda s: s[0])
         return spans
 
-    return _cached_file_analysis(_SPAN_CACHE, file_path, compute, list)
+    probe = _file_cache_probe(_SPAN_CACHE, file_path)
+    if probe is None:
+        return []
+    key, mtime, full, hit = probe
+    if hit is not _MISS:
+        return hit
+    rel = _norm_relpath(file_path)
+    src: bytes | None = None
+    if rel.lower().endswith(".rs"):
+        # the build reads a Rust file with its crate's default features on and
+        # leaves out an item they turn off; the parse here keeps every one
+        try:
+            src = full.read_bytes()
+        except OSError:
+            src = b""
+    spans = None if src is not None and _RUST_CFG_FEATURE.search(src) \
+        else _graph_spans(rel, mtime)
+    if spans is None:
+        try:
+            spans = compute(src if src is not None else full.read_bytes(), rel)
+        except OSError:
+            spans = []
+    _file_cache_store(_SPAN_CACHE, key, mtime, spans)
+    return spans
+
+
+# `#[cfg(feature = …)]` / `#[cfg(not(feature = …))]`, however written
+_RUST_CFG_FEATURE = re.compile(rb"#\s*\[\s*cfg\s*\(\s*(?:not\s*\(\s*)?feature\b")
+# id(nodes) -> (nodes, {relpath: spans}), identity-guarded like graph._ADJ_CACHE
+_GRAPH_SPANS: dict[int, tuple[list, dict[str, list[tuple[int, int, int, str]]]]] = {}
+_GRAPH_SPANS_MAX = 4
+
+
+def _fresh_graph_nodes(mtime: float, mark: str) -> list | None:
+    """The loaded graph's nodes, when what they say of a file whose ``mtime``
+    is given is what reading the file says: a graph that carries ``mark`` in
+    its header, written by the installed native engine's own version (the
+    rule the reading here runs), already loaded for the current project and
+    unchanged on disk since, and the file no newer than graph.json. Else None,
+    and the file is read."""
+    gp = graph_mod._graph_path()
+    cached = graph_mod._GRAPH_CACHE.get(str(gp))
+    if cached is None:
+        return None
+    gmtime, data = cached
+    if mtime > gmtime:
+        return None
+    meta = data.get("graph")
+    if not isinstance(meta, dict) or meta.get("engine") != "graphlore" \
+            or meta.get(mark) is not True:
+        return None
+    try:
+        if gp.stat().st_mtime != gmtime:
+            return None  # rebuilt since it was loaded
+    except OSError:
+        return None
+    try:
+        import graphlore_engine
+    except ImportError:
+        return None
+    if meta.get("engine_version") != getattr(graphlore_engine, "__version__", None):
+        return None
+    nodes = data.get("nodes") or data.get("vertices")
+    return nodes if isinstance(nodes, list) else None
+
+
+def _graph_spans(rel: str, mtime: float) -> list[tuple[int, int, int, str]] | None:
+    """A file's spans as the loaded graph holds them, or None to parse it.
+
+    From a graph that marks its spans (`span_marks`: a definition node that is
+    no span says `span: false`, a file's hub lists the spans that are no node
+    in `unlisted_spans`) and is fresh for the file (`_fresh_graph_nodes`). The
+    answer is the parse's; only no file is parsed.
+    """
+    nodes = _fresh_graph_nodes(mtime, "span_marks")
+    return None if nodes is None else _graph_span_table(nodes).get(rel)
+
+
+def _graph_span_table(nodes: list) -> dict[str, list[tuple[int, int, int, str]]]:
+    """``{relpath: spans}`` of every file the graph names: its definition
+    nodes that are spans, in the graph's order (the source's), with the
+    spans its hub lists put in their places, sorted as the parse sorts them."""
+    entry = _GRAPH_SPANS.get(id(nodes))
+    if entry is not None and entry[0] is nodes:
+        return entry[1]
+    table: dict[str, list[tuple[int, int, int, str]]] = {}
+    unlisted: dict[str, list] = {}
+    unreadable: set[str] = set()
+    for n in nodes:
+        if not isinstance(n, dict):
+            continue
+        f = _norm_relpath(_node_file(n))
+        if not f:
+            continue
+        spans = table.setdefault(f, [])
+        extra = n.get("unlisted_spans")
+        if extra is not None:
+            unlisted[f] = extra
+        rs, end = n.get("region_start"), n.get("end_line")
+        if rs is None or end is None or n.get("span") is False:
+            continue
+        try:
+            spans.append((int(rs), int(end), int(_node_line(n)), str(n.get("qualname") or "")))
+        except (TypeError, ValueError):
+            unreadable.add(f)  # never half a file's spans: it is parsed
+    for f, extra in unlisted.items():
+        spans = table[f]
+        try:
+            for at, rs, end, line, qual in sorted(extra, key=lambda u: int(u[0])):
+                spans.insert(int(at), (int(rs), int(end), int(line), str(qual)))
+        except (TypeError, ValueError):
+            unreadable.add(f)
+    for f in unreadable:
+        table.pop(f, None)
+    for spans in table.values():
+        spans.sort(key=lambda s: s[0])
+    if id(nodes) not in _GRAPH_SPANS and len(_GRAPH_SPANS) >= _GRAPH_SPANS_MAX:
+        _GRAPH_SPANS.pop(next(iter(_GRAPH_SPANS)), None)
+    _GRAPH_SPANS[id(nodes)] = (nodes, table)
+    return table
 
 
 def _enclosing_spans(

@@ -178,6 +178,29 @@ fn express_mounts_and_nest_global_prefix() {
     );
 }
 
+#[test]
+fn express_routes_registered_in_a_class_method() {
+    // vscode's in-process MCP server: express loaded in a method, its routes
+    // registered there; a request through a field of the class is no route
+    let (got, g) = routes(
+        "express-class",
+        &[(
+            "src/inProcHttpServer.ts",
+            "import type * as express from 'express';\n\nexport class InProcHttpServer {\n  private client: any;\n\n  async start(): Promise<void> {\n    const app = (await import('express')).default();\n    app.post('/mcp', (req, res) => this.handle(req, res));\n    app.get('/mcp', handleGet);\n    app.delete('/mcp', handleDelete);\n    this.client.get('/status', () => 1);\n  }\n}\n\nfunction handleGet(req: express.Request, res: express.Response) {}\nfunction handleDelete(req: express.Request, res: express.Response) {}\n",
+        )],
+    );
+    has(&got, &[("GET /mcp", "handleGet()"), ("DELETE /mcp", "handleDelete()")]);
+    let labels: BTreeSet<&str> = g["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| n["type"] == "route")
+        .filter_map(|n| n["label"].as_str())
+        .collect();
+    assert!(labels.contains("POST /mcp"), "{labels:#?}");
+    assert!(!labels.iter().any(|l| l.contains("/status")), "{labels:#?}");
+}
+
 /// `(source label, route label, confidence)` of every `http_calls` edge.
 fn calls(g: &Value) -> BTreeSet<(String, String, String)> {
     let label = |id: &str| {
@@ -271,6 +294,35 @@ fn fetch_axios_and_python_clients() {
         );
     }
     assert!(!got.iter().any(|(s, _, _)| s == "elsewhere()" || s == "test_users()"), "{got:#?}");
+}
+
+#[test]
+fn vue_component_requests_through_local_constants() {
+    let (_, g) = routes(
+        "vue",
+        &[
+            (
+                "server/app.py",
+                "from flask import Flask\n\napp = Flask(__name__)\n\n\n@app.route('/books', methods=['GET', 'POST'])\ndef all_books():\n    return {}\n\n\n@app.route('/books/<book_id>', methods=['PUT', 'DELETE'])\ndef single_book(book_id):\n    return {}\n",
+            ),
+            (
+                "client/src/components/Books.vue",
+                "<template>\n  <div>\n    <button @click=\"getBooks\">Load</button>\n    <p>axios.get('/books')</p>\n  </div>\n</template>\n\n<script>\nimport axios from 'axios';\n\nexport default {\n  methods: {\n    getBooks() {\n      const path = 'http://localhost:5001/books';\n      return axios.get(path);\n    },\n    removeBook(bookID) {\n      const path = `http://localhost:5001/books/${bookID}`;\n      return axios.delete(path);\n    },\n    hidden(path) {\n      return axios.put(path);\n    },\n    changed() {\n      let path = '/nowhere';\n      path = 'http://localhost:5001/books';\n      return axios.post(path);\n    },\n  },\n};\n</script>\n\n<style>\n.books { color: red; }\n</style>\n",
+            ),
+        ],
+    );
+    let got = calls(&g);
+    has_call(
+        &got,
+        &[
+            (".getBooks()", "GET /books", "EXTRACTED"),
+            (".removeBook()", "DELETE /books/<book_id>", "EXTRACTED"),
+        ],
+    );
+    // a parameter hides nothing it can be given; a `let` can be reassigned
+    assert!(!got.iter().any(|(s, _, _)| s == ".hidden()" || s == ".changed()"), "{got:#?}");
+    // the template is not script: its text requests nothing
+    assert_eq!(got.len(), 2, "{got:#?}");
 }
 
 #[track_caller]

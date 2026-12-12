@@ -403,7 +403,7 @@ pub fn link(files: &[FileFacts], asm: &mut Assembled) -> (Vec<Value>, Vec<Value>
         if !f.is_document {
             continue;
         }
-        let hub = asm.hubs[fi].clone();
+        let hub = asm.hubs[fi].to_string();
         if let Some((s, n)) = record_of_path(&f.path) {
             records.entry((s.to_string(), n)).or_default().insert(hub.clone());
         }
@@ -411,15 +411,18 @@ pub fn link(files: &[FileFacts], asm: &mut Assembled) -> (Vec<Value>, Vec<Value>
             records.entry((s, n)).or_default().insert(hub);
         }
     }
-    let empty = Vec::new();
     for (fi, f) in files.iter().enumerate() {
         if f.notes.is_empty() && f.citations.is_empty() {
             continue;
         }
-        let ids = asm.def_ids.get(fi).unwrap_or(&empty).clone();
-        let hub = asm.hubs[fi].clone();
+        let ids: Vec<Option<String>> = asm
+            .def_ids
+            .get(fi)
+            .map(|v| v.iter().map(|id| id.as_deref().map(str::to_string)).collect())
+            .unwrap_or_default();
+        let hub = asm.hubs[fi].to_string();
         for note in &f.notes {
-            let id = asm.ids.claim(format!("{hub}_note_l{}", note.line));
+            let id = asm.ids.claim(format!("{hub}_note_l{}", note.line)).to_string();
             let label = if note.text.is_empty() {
                 note.marker.clone()
             } else {

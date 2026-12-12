@@ -294,7 +294,7 @@ analysis is most of a large build's time: on nginx 20 of 30 seconds). The build 
 
 How far its name resolution goes is written down rule by rule:
 [resolution-rules.md](resolution-rules.md) lists each language's rules with
-whether the engine follows them (3,182 of 3,591 cases hold),
+whether the engine follows them (3,189 of 3,598 cases hold),
 [open-cases.md](open-cases.md) the ones that do not, and
 [native-engine.md](native-engine.md) what it extracts, how its edges are
 checked against the compilers, and the roadmap.
@@ -309,7 +309,7 @@ checked against the compilers, and the roadmap.
 | `GRAPHLORE_GRAPHS` | _(unset)_ | Other projects' graphs read with this one, `name=DIR` pairs separated by commas; their files are read from `DIR` ([graphs built apart](workspace.md#graphs-built-apart-graphlore_graphs)) |
 | `GRAPHLORE_ENGINE` | `auto` | What `graphlore_build` extracts with: `auto` and `native` both mean graphlore's native engine (the `graphlore-engine` package; an error when it is not installed). `graphify` was removed in 0.9.0 and is an error that says so, as is another value. See [The native engine](#the-native-engine) |
 | `GRAPHLORE_TIMEOUT` | `600` | Native build timeout (seconds) |
-| `GRAPHLORE_COMMUNITY_RESOLUTION` | unset | Leiden's resolution for the communities a build or `cluster_only=True` detects, `0.1` to `10`: above 1 more and smaller ones, below 1 fewer and larger ones. Unset keeps the one the previous graph was detected with (written in its header), else `1`; a value outside the range builds nothing. Needs graphlore-engine 0.5.85 ([Communities](concepts.md#communities)) |
+| `GRAPHLORE_COMMUNITY_RESOLUTION` | unset | Leiden's resolution for the communities a build or `cluster_only=True` detects, `0.1` to `10`: above 1 more and smaller ones, below 1 fewer and larger ones. Unset keeps the one the previous graph was detected with (written in its header), else `1`; a value outside the range builds nothing. Needs graphlore-engine 0.5.87 ([Communities](concepts.md#communities)) |
 | `GRAPHLORE_VENDOR` | unset | `1` also reads a Go module's `vendor/` directory (one with `vendor/modules.txt` beside a `go.mod`), which a build leaves out: copies of other projects' code, often more than the project's own. The build reply names the directories left out and how many source files they hold; without them, imports of vendored packages are external modules |
 | `GRAPHLORE_RESTRICT_PATHS` | `0` | Confine `graphlore_build`'s `path` to the project dir (auto-on for HTTP) |
 | `GRAPHLORE_TRANSPORT` | `stdio` | `stdio` \| `streamable-http` \| `sse` |
@@ -329,13 +329,14 @@ checked against the compilers, and the roadmap.
 | `GRAPHLORE_EMBED_MODEL` | `minishlab/potion-code-16M-v2` | The built-in index's dense tier (`[embed]` extra): a Hugging Face model id, a local model directory, or `off` for BM25 only |
 | `GRAPHLORE_EMBED_LOAD_TIMEOUT` | `20` | Seconds a search call waits for the embedding model to load (on first use, its download) before it answers with BM25 alone and says so; the load goes on in the background and a later call uses the model. `0` never waits |
 | `GRAPHLORE_CACHE_DIR` | `$XDG_CACHE_HOME/graphlore` (`~/.cache/graphlore`) | Where the built-in index keeps chunk vectors between runs, and `graphlore hook` its index of the graph's names (one file per project; never inside the project); `off` keeps them in memory only |
-| `GRAPHLORE_HOOKS` | on | `0`: `graphlore hook` (the Claude Code plugin's hooks, `graphlore setup claude-code --with-hooks`) says nothing. See [Claude Code](clients.md#claude-code) |
-| `GRAPHLORE_SEARCH_KERNEL` | _(auto)_ | `python` forces the built-in index's reference kernel even when the native engine's (graphlore-engine 0.5.80 or later) is installed |
+| `GRAPHLORE_HOOKS` | on | `0`: `graphlore hook` (the Claude Code plugin's hooks, `graphlore setup claude-code --with-hooks`) says nothing. A graph.json over 256 MiB is not read by a hook (its notes need the name index built from it). See [Claude Code](clients.md#claude-code) |
+| `GRAPHLORE_SEARCH_KERNEL` | _(auto)_ | `python` forces the built-in index's reference kernel and store even when the native engine's are installed (the kernel from graphlore-engine 0.5.80, the store from 0.5.86) |
 | `GRAPHLORE_SCIP` | `auto` | SCIP index files to check the graph against ([concepts](concepts.md#a-compilers-answer-scip-indexes)): `auto` reads `index.scip` at the project root or in the output directory, `off` none, or a comma-separated list of paths inside the project (one per Go module: [Go and C#](concepts.md#go-and-c)) |
 | `GRAPHLORE_VIZ` | on | `0`: no `graph.html` after a build, `cluster_only` or `graphlore_prune` (`graphlore_build(viz=False)` for one build); `graphlore_set_labels(regenerate=True)` still writes the page it is asked to |
 | `GRAPHLORE_WATCH` | `0` | Filesystem watcher: auto re-sync on structural changes (`[watch]` extra) |
 | `GRAPHLORE_WATCH_DEBOUNCE` | `2.0` | Watcher debounce window (seconds) |
 | `GRAPHLORE_OFFLINE` | `0` | Refuse every path graphlore knows reaches the network (see [What reaches the network](#what-reaches-the-network-and-when)) |
+| `GRAPHLORE_GC_PAUSE` | on | `0`: leave Python's cyclic garbage collector alone during a tool call. By default it is paused for the call, then one collection runs and what the call kept (its caches) is frozen, which the collector does not walk again: the first calls on a large graph take 20 to 40% less time |
 | `GRAPHLORE_STRUCTURED` | `1` | `0` → plain-text tool results, without `structuredContent` / `isError` |
 
 > The pre-rename `GRAPHIFY_*` spellings, and a `graphify-out/` /
