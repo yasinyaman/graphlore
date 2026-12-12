@@ -5571,9 +5571,18 @@ case('csharp', 'extension-guess-takes-the-arguments', 'an extension that cannot 
 
 # --- running ------------------------------------------------------------------
 
+_SOURCE_EXTS = frozenset({
+    "py", "pyi", "js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts", "go", "java", "kt", "kts", "scala",
+    "cs", "rs", "c", "h", "cc", "cpp", "cxx", "hpp", "hxx", "hh", "rb", "php", "swift", "lua", "ex", "exs",
+    "vue", "svelte", "astro", "sql",
+})
+
+
 def _matches(node: dict[str, Any], want: str) -> bool:
     qual = node.get("qualname")
-    if ":" in want:
+    # (Lua's `M:m` is a qualname: a `path:` lead is a file, with its extension)
+    lead = want.split(":", 1)[0]
+    if ":" in want and ("/" in lead or lead.rsplit(".", 1)[-1] in _SOURCE_EXTS):
         # `path:name`: that very definition, by its whole qualified name;
         # `path:name@line` the one of several (overloads) on that line
         path, want = want.split(":", 1)
@@ -15134,6 +15143,362 @@ case("javascript", "vue-component-import", "an import of a `.vue` file names tha
            "a.js": "import { helper } from './Util.vue'\n\nexport function run() {\n  return helper()\n}\n"},
      [("run", "calls", "helper")],
      source="vuejs.org/api/sfc-spec.html, 'Language Blocks' (a normal <script> may export other names beside the default)")
+
+
+# --- Lua, from the sweep (benchmarks/rule_inventory.py SECTIONS["lua"]) ---
+# Each case was run with Lua 5.4.7: the definition it expects is the one the
+# program prints (Lua has no checker of names; `loadfile` checks the grammar).
+found_by("sweep")
+LUA = "Lua 5.4 Reference Manual and its implementation (lua/lua@v5.4.7: manual/manual.of, lparser.c, loadlib.c)"
+case('lua', 'lua-free-name-is-the-global', 'a name no local declares is a global, shared by every chunk: a call to it reaches the global function of another file, not a local of a third file',
+     LUA, {'a.lua': 'function helper() print("a global") end\n', 'b.lua': 'function run()\n  helper()\nend\n', 'c.lua': 'local function helper() print("c local") end\n\nfunction other() helper() end\n', 'main.lua': 'require("c")\nrequire("a")\nrequire("b")\nrun()\n'},
+     [('b.lua:run', 'calls', 'a.lua:helper')], [('b.lua:run', 'calls', 'c.lua:helper')],
+     source="manual 'Environments and the Global Environment', 'Variables'; lparser.c singlevar")
+case('lua', 'lua-chunk-local-hides-global-of-other-chunk', "a function declared local at the top of a chunk is the one meant by the file's own functions, not a global of that name defined in another file",
+     LUA, {'a.lua': 'local function helper() print("local in a") end\n\nfunction run()\n  helper()\nend\n', 'g.lua': 'function helper() print("global in g") end\n', 'main.lua': 'require("g")\nrequire("a")\nrun()\n'},
+     [('a.lua:run', 'calls', 'a.lua:helper')], [('a.lua:run', 'calls', 'g.lua:helper')],
+     source="manual 'Variables', 'Chunks', 'Visibility Rules'")
+case('lua', 'lua-upvalue-of-enclosing-function', 'a function sees the local of the function around it, which hides the global of that name',
+     LUA, {'a.lua': 'function helper() print("global") end\n\nfunction outer()\n  local function helper() print("outer local") end\n  local function inner()\n    helper()\n  end\n  inner()\nend\n\nouter()\n'},
+     [('outer.inner', 'calls', 'outer.helper')], [('outer.inner', 'calls', 'helper')],
+     source="manual 'Variables', 'Visibility Rules' (upvalue); lparser.c singlevaraux")
+case('lua', 'lua-parameter-is-local', 'a formal parameter is a local variable: calling it does not call the global of its name',
+     LUA, {'a.lua': 'function helper() print("global") end\n\nfunction run(helper)\n  helper()\nend\n\nrun(function() print("param") end)\n'},
+     [], [('run', 'calls', 'helper')],
+     source="manual 'Variables'")
+case('lua', 'lua-selector-head-is-a-name', "the first name of `Util.go()` is resolved as any variable: the file's local Util hides another file's global Util",
+     LUA, {'a.lua': 'local Util = {}\nfunction Util.go() print("local Util") end\n\nfunction run()\n  Util.go()\nend\n', 'c.lua': 'Util = {}\nfunction Util.go() print("global Util") end\n', 'main.lua': 'require("c")\nrequire("a")\nrun()\n'},
+     [('a.lua:run', 'calls', 'a.lua:Util.go')], [('a.lua:run', 'calls', 'c.lua:Util.go')],
+     source="manual 'Variables'; lparser.c funcname / singlevar")
+case('lua', 'lua-do-block-scope-ends', 'a local declared in a do-block is out of scope after its end: the call reaches the global',
+     LUA, {'a.lua': 'function helper() print("global") end\n\nfunction run()\n  do\n    local function helper() print("local") end\n  end\n  helper()\nend\n\nrun()\n'},
+     [('run', 'calls', 'helper')], [('run', 'calls', 'run.helper')],
+     source="manual 'Blocks', 'Visibility Rules'")
+case('lua', 'lua-repeat-until-sees-block-locals', 'the condition of repeat-until is inside the loop block: a local declared in the body hides the global in it',
+     LUA, {'a.lua': 'function helper() print("global") end\n\nfunction run()\n  repeat\n    local helper = function() print("block local"); return true end\n  until helper()\nend\n\nrun()\n'},
+     [('run', 'calls', 'run.helper')], [('run', 'calls', 'helper')],
+     source="manual 'Control Structures'")
+case('lua', 'lua-numeric-for-variable-scope', 'the control variable of a numeric for is local to the loop body: the limit expressions and the code after the loop see the global of that name',
+     LUA, {'a.lua': 'function helper() print("global"); return 1 end\n\nfunction run()\n  for helper = helper(), 1 do\n  end\n  helper()\nend\n\nrun()\n'},
+     [('run', 'calls', 'helper')], [],
+     source="manual 'The numerical for loop'; lparser.c fornum")
+case('lua', 'lua-generic-for-variable-is-local', 'the variables of a generic for are locals of the loop body and hide a global of that name',
+     LUA, {'a.lua': 'function helper() print("global") end\n\nfunction run()\n  for _, helper in ipairs({function() print("loop variable") end}) do\n    helper()\n  end\nend\n\nrun()\n'},
+     [], [('run', 'calls', 'helper')],
+     source="manual 'The generic for loop'; lparser.c forlist")
+case('lua', 'lua-generic-for-explist-outside-its-variables', 'the expression list of a generic for is evaluated before its variables exist: `for helper in helper()` calls the global',
+     LUA, {'a.lua': 'function helper()\n  print("global")\n  return function() return nil end\nend\n\nfunction run()\n  for helper in helper() do\n    helper()\n  end\nend\n\nrun()\n'},
+     [('run', 'calls', 'helper')], [],
+     source="manual 'The generic for loop'; lparser.c forlist (adjust_assign of the explist before adjustlocalvars)")
+case('lua', 'lua-use-before-local-declaration', 'a name used before the local statement that declares it is the outer one: a scope begins at the first statement after the declaration',
+     LUA, {'a.lua': 'function helper() print("global") end\n\nfunction run()\n  helper()\n  local function helper() print("local") end\nend\n\nrun()\n'},
+     [('run', 'calls', 'helper')], [('run', 'calls', 'run.helper')],
+     source="manual 'Local Declarations', 'Visibility Rules'; lparser.c localstat (adjustlocalvars at the end of the statement)")
+case('lua', 'lua-attribute-keeps-local-scope', 'a local with the const attribute is an ordinary local for scope: it hides the global',
+     LUA, {'a.lua': 'function helper() print("global") end\n\nfunction run()\n  local helper <const> = function() print("const local") end\n  helper()\nend\n\nrun()\n'},
+     [('run', 'calls', 'run.helper')], [('run', 'calls', 'helper')],
+     source="manual 'Local Declarations'; lparser.c localstat / getlocalattribute")
+case('lua', 'lua-inner-local-hides-outer-local', 'a local of an inner block hides a local of the same name of the enclosing scope, for that block only',
+     LUA, {'a.lua': 'local function helper() print("outer local") end\n\nfunction run1()\n  local function helper() print("inner local") end\n  helper()\nend\n\nfunction run2()\n  helper()\nend\n\nrun1()\nrun2()\n'},
+     [('run1', 'calls', 'run1.helper'), ('run2', 'calls', 'helper')], [('run1', 'calls', 'helper'), ('run2', 'calls', 'run1.helper')],
+     source="manual 'Visibility Rules'; lparser.c searchvar")
+case('lua', 'lua-local-initializer-is-outside-the-new-name', 'in `local f = function() f() end` the inner f is the outer one: the new local is not yet in scope in its own initializer',
+     LUA, {'a.lua': 'function helper() print("global") end\n\nfunction run()\n  local helper = function() helper() end\n  helper()\nend\n\nrun()\n'},
+     [('run.helper', 'calls', 'helper')], [('run.helper', 'calls', 'run.helper')],
+     source="manual 'Visibility Rules'; lparser.c localstat")
+case('lua', 'lua-innermost-enclosing-function-wins', 'with locals of the same name in two enclosing functions, a nested function reaches the nearer one',
+     LUA, {'a.lua': 'function helper() print("global") end\n\nfunction outer()\n  local function helper() print("outer local") end\n  local function middle()\n    local function helper() print("middle local") end\n    local function inner()\n      helper()\n    end\n    inner()\n  end\n  middle()\nend\n\nouter()\n'},
+     [('outer.middle.inner', 'calls', 'outer.middle.helper')], [('outer.middle.inner', 'calls', 'outer.helper'), ('outer.middle.inner', 'calls', 'helper')],
+     source="manual 'Visibility Rules'; lparser.c singlevaraux (searchvar at fs, then fs->prev outwards)")
+case('lua', 'lua-local-function-sees-itself', '`local function f` is in scope in its own body (adjustlocalvars before the body), so the recursive call is to f itself, not a global',
+     LUA, {'a.lua': 'local function helper(n)\n  if n > 0 then print("recursion", n); helper(n - 1) end\nend\nhelper(1)\n'},
+     [('helper', 'calls', 'helper')], [],
+     source="lparser.c localfunc (the 'local function' form), singlevar")
+case('lua', 'lua-local-function-sees-itself-across-files', "`local function f` brings f into scope before its body, so a recursive call inside is the local f, not another file's global f",
+     LUA, {'lib.lua': 'function walk() print("global walk") end\n', 'main.lua': 'require("lib")\nlocal function walk(n) print("local walk", n); if n > 0 then walk(n-1) end end\nwalk(1)\n'},
+     [('main.lua:walk', 'calls', 'main.lua:walk')], [('main.lua:walk', 'calls', 'lib.lua:walk')],
+     source="manual 'Function Definitions' (local function f translates to local f; f = function) and lparser.c localfunc (adjustlocalvars before body)")
+case('lua', 'lua-redeclared-local-latest-wins', 'a use after a second `local` of the same name in one block reaches the second; a function defined between the two keeps the first',
+     LUA, {'lib.lua': 'function pick() print("global pick") end\n', 'main.lua': 'require("lib")\nlocal function pick() print("first pick") end\nlocal function use() pick() end\nlocal function pick() print("second pick") end\nuse()\npick()\n'},
+     [('main.lua:use', 'calls', 'main.lua:pick@2')], [('main.lua:use', 'calls', 'lib.lua:pick'), ('main.lua:use', 'calls', 'main.lua:pick@4')],
+     source="lparser.c searchvar (newest active local first); manual 'Visibility Rules' (scope begins at the first statement after the declaration)")
+case('lua', 'lua-function-statement-defines-visible-local', "`function setup()` after `local setup` defines the local, so a call written earlier reaches that definition and not another file's global setup",
+     LUA, {'lib.lua': 'function setup() print("global setup") end\n', 'main.lua': 'require("lib")\nlocal setup\nlocal function run() setup() end\nfunction setup() print("local setup") end\nrun()\n'},
+     [('main.lua:run', 'calls', 'main.lua:setup')], [('main.lua:run', 'calls', 'lib.lua:setup')],
+     source="lparser.c funcstat/funcname (singlevar on the first name); manual 'Assignment'")
+case('lua', 'lua-field-name-is-not-a-variable', 'in `obj.helper()` the name after the dot is a field key, so a global function helper elsewhere is not the callee',
+     LUA, {'lib.lua': 'function helper() print("global helper") end\n', 'main.lua': 'require("lib")\nlocal obj = {}\nfunction obj.helper() print("field helper") end\nlocal function go() obj.helper() end\ngo()\n'},
+     [('main.lua:go', 'calls', 'main.lua:obj.helper')], [('main.lua:go', 'calls', 'lib.lua:helper')],
+     source='manual \'Variables\' (var.Name is sugar for var["Name"])')
+case('lua', 'lua-if-branch-local-does-not-leak', 'a local declared in the then-block of an if is out of scope after the if, where the name is the global of another file',
+     LUA, {'lib.lua': 'function step() print("global step") end\n', 'main.lua': 'require("lib")\nlocal function main()\n  if true then\n    local function step() print("then step") end\n    local function a() step() end\n    a()\n  end\n  local function c() step() end\n  c()\nend\nmain()\n'},
+     [('main.a', 'calls', 'main.step'), ('main.c', 'calls', 'lib.lua:step')], [('main.c', 'calls', 'main.step')],
+     source="manual 'Control Structures' and 'Blocks' (each block delimits scope); lparser.c test_then_block/block")
+case('lua', 'lua-local-list-names-not-in-own-initializer', 'in `local f, g = f, 1` the right-hand f is the outer f, not the f being declared',
+     LUA, {'lib.lua': 'function f() print("global f") end\n', 'main.lua': 'require("lib")\nlocal function main()\n  local function f() print("local f") end\n  local f, g = 1, f\n  g()\nend\nmain()\n'},
+     [], [('main', 'calls', 'lib.lua:f')],
+     source='lparser.c localstat (adjustlocalvars after explist)')
+case('lua', 'lua-local-declared-after-closure-not-visible', 'A local declared after a function in the same block does not hide the global inside that function: the call reaches the global, even when made after the local exists.',
+     LUA, {'util.lua': 'function helper() print("global helper") end\n', 'main.lua': 'require("util")\nlocal function early() helper() end\nlocal function helper() print("local helper") end\nearly()\n'},
+     [('early', 'calls', 'util.lua:helper')], [('early', 'calls', 'main.lua:helper')],
+     source='manual \'Visibility Rules\' (verified with lua 5.4.7: prints "global helper")')
+case('lua', 'function-passed-as-argument-is-referenced', 'a function named as an argument and not called is referenced by the caller, never called by it',
+     LUA, {'a.lua': 'local function cb()\n  print("cb")\nend\n\nlocal function other()\n  print("other")\nend\n\nlocal function each(f)\n  f()\nend\n\nlocal function run()\n  each(cb)\nend\n\nrun()\n'},
+     [('run', 'references', 'cb'), ('run', 'calls', 'each')], [('run', 'references', 'other'), ('run', 'calls', 'cb')],
+     source="manual 'Values and Types' (first-class values: passed as arguments)")
+case('lua', 'function-stored-in-local-alias-is-called-through-it', 'a call through a local that holds a function reaches that function',
+     LUA, {'a.lua': 'local function real()\n  print("real")\nend\n\nlocal function decoy()\n  print("decoy")\nend\n\nlocal function run()\n  local alias = real\n  alias()\nend\n\nrun()\n'},
+     [('run', 'calls', 'real')], [('run', 'calls', 'decoy')],
+     source="manual 'Values and Types' (first-class values: stored in variables)")
+case('lua', 'string-key-index-is-the-field-selector', '`m["helper"]()` is the field `helper` of m, as `m.helper()` is',
+     LUA, {'m.lua': 'local M = {}\n\nfunction M.helper()\n  print("M.helper")\nend\n\nreturn M\n', 'n.lua': 'local N = {}\n\nfunction N.helper()\n  print("N.helper")\nend\n\nreturn N\n', 'a.lua': 'local m = require("m")\n\nlocal function run()\n  m["helper"]()\nend\n\nrun()\n'},
+     [('run', 'calls', 'M.helper')], [('run', 'calls', 'N.helper')],
+     source='manual \'Values and Types\' (records: a.name is a["name"])')
+case('lua', 'function-field-of-a-local-table-is-called-through-it', '`ops.add()` is the field add of the local table, not the global function add',
+     LUA, {'util.lua': 'function add()\n  print("util.add")\nend\n', 'a.lua': 'require("util")\n\nlocal ops = {}\n\nfunction ops.add()\n  print("ops.add")\nend\n\nlocal function run()\n  ops.add()\nend\n\nrun()\n'},
+     [('run', 'calls', 'ops.add')], [('run', 'calls', 'util.lua:add')],
+     source="manual 'Values and Types' (tables carry methods)")
+case('lua', 'index-metamethod-table-gives-the-methods', "a method called on a value made with `setmetatable({}, Account)` and `Account.__index = Account` is Account's, not another class's of that name",
+     LUA, {'a.lua': 'local Account = {}\nAccount.__index = Account\n\nfunction Account.new()\n  return setmetatable({}, Account)\nend\n\nfunction Account:deposit()\n  print("Account:deposit")\nend\n\nlocal Other = {}\n\nfunction Other:deposit()\n  print("Other:deposit")\nend\n\nlocal function run()\n  local acc = Account.new()\n  acc:deposit()\nend\n\nrun()\n'},
+     [('run', 'calls', 'Account:deposit')], [('run', 'calls', 'Other:deposit')],
+     source="manual 'Metatables and Metamethods' (__index)")
+case('lua', 'index-chain-reaches-the-base-method', '`c:greet()` on a Child whose metatable chains by `__index` to Base reaches Base:greet',
+     LUA, {'base.lua': 'local Base = {}\nBase.__index = Base\n\nfunction Base:greet()\n  print("Base:greet")\nend\n\nreturn Base\n', 'decoy.lua': 'local Decoy = {}\n\nfunction Decoy:greet()\n  print("Decoy:greet")\nend\n\nreturn Decoy\n', 'child.lua': 'local Base = require("base")\n\nlocal Child = setmetatable({}, { __index = Base })\nChild.__index = Child\n\nfunction Child.new()\n  return setmetatable({}, Child)\nend\n\nreturn Child\n', 'a.lua': 'local Child = require("child")\n\nlocal function run()\n  local c = Child.new()\n  c:greet()\nend\n\nrun()\n'},
+     [('run', 'calls', 'Base:greet')], [('run', 'calls', 'Decoy:greet')],
+     source="manual 'Metatables and Metamethods' (__index chains)")
+case('lua', 'index-function-metamethod-is-called-on-a-missing-key', 'a function stored as the `__index` metavalue is referenced where the metatable is written, not any other function',
+     LUA, {'a.lua': 'local function lookup(t, k)\n  print("lookup")\n  return 1\nend\n\nlocal function other(t, k)\n  print("other")\nend\n\nlocal function run()\n  local t = setmetatable({}, { __index = lookup })\n  return t.missing\nend\n\nrun()\n'},
+     [('run', 'references', 'lookup')], [('run', 'references', 'other')],
+     source="manual 'Metatables and Metamethods' (__index function)")
+case('lua', 'call-metamethod-makes-a-table-callable', "calling a table whose metatable is Counter calls Counter.__call, not another metatable's",
+     LUA, {'a.lua': 'local Counter = {}\n\nfunction Counter.__call(self, n)\n  print("Counter.__call")\nend\n\nlocal Other = {}\n\nfunction Other.__call(self, n)\n  print("Other.__call")\nend\n\nlocal function run()\n  local c = setmetatable({}, Counter)\n  c(1)\nend\n\nrun()\n'},
+     [('run', 'calls', 'Counter.__call')], [('run', 'calls', 'Other.__call')],
+     source="manual 'Metatables and Metamethods' (__call)")
+case('lua', 'operator-metamethod-is-called-by-the-operator', '`x + x` on a value of metatable V calls V.__add, not the __add of another metatable',
+     LUA, {'a.lua': 'local V = {}\n\nfunction V.__add(a, b)\n  print("V.__add")\n  return a\nend\n\nlocal W = {}\n\nfunction W.__add(a, b)\n  print("W.__add")\n  return a\nend\n\nlocal function run()\n  local x = setmetatable({}, V)\n  return x + x\nend\n\nrun()\n'},
+     [('run', 'calls', 'V.__add')], [('run', 'calls', 'W.__add')],
+     source="manual 'Metatables and Metamethods' (__add)")
+case('lua', 'constructor-field-name-is-not-a-variable', 'a field name in a constructor reads no variable of that name, and its value expression is read',
+     LUA, {'a.lua': 'local function helper()\n  print("helper")\nend\n\nlocal function work()\n  print("work")\nend\n\nlocal function plain()\n  return { helper = 1 }\nend\n\nlocal function wired()\n  return { run = work }\nend\n\nprint(plain().helper, type(wired().run))\n'},
+     [('wired', 'references', 'work')], [('plain', 'references', 'helper')],
+     source="manual 'Table Constructors'")
+case('lua', 'constructor-bracket-key-and-positional-item-are-expressions', 'names in a bracket key and in a positional item are the local ones, hiding a global of the same name',
+     LUA, {'util.lua': 'function keyfn()\n  print("util.keyfn")\nend\n\nfunction valfn()\n  print("util.valfn")\nend\n', 'a.lua': 'require("util")\n\nlocal function keyfn() end\n\nlocal function valfn() end\n\nlocal function build()\n  return { [keyfn] = 1, valfn }\nend\n\nlocal t = build()\nprint(t[keyfn], t[1] == valfn, t[1] == _G.valfn)\n'},
+     [('build', 'references', 'a.lua:keyfn'), ('build', 'references', 'a.lua:valfn')], [('build', 'references', 'util.lua:keyfn'), ('build', 'references', 'util.lua:valfn')],
+     source="manual 'Table Constructors'")
+case('lua', 'colon-call-reaches-dot-defined-function', "`m:run()` reaches M.run, defined with a dot and an explicit self parameter, not another module's run",
+     LUA, {'m.lua': 'local M = {}\n\nfunction M.run(self)\n  print("M.run")\nend\n\nreturn M\n', 'n.lua': 'local N = {}\n\nfunction N.run(self)\n  print("N.run")\nend\n\nreturn N\n', 'a.lua': 'local m = require("m")\n\nlocal function go()\n  m:run()\nend\n\nreturn { go = go }\n'},
+     [('go', 'calls', 'M.run')], [('go', 'calls', 'N.run')],
+     source="manual 'Function Calls' (method calls)")
+case('lua', 'call-with-table-or-string-argument', '`f{1}`, `f"s"` and `f[[s]]` call the f of the scope, the local hiding a global',
+     LUA, {'util.lua': 'function f(x)\n  print("util.f")\nend\n', 'a.lua': 'require("util")\n\nlocal function f(x)\n  print("a.f")\nend\n\nlocal function go()\n  f{1, 2}\n  f"text"\n  f[[text]]\nend\n\ngo()\n'},
+     [('go', 'calls', 'a.lua:f')], [('go', 'calls', 'util.lua:f')],
+     source="manual 'Function Calls' (call sugar)")
+case('lua', 'call-in-an-argument-is-a-call', '`log(compute())` calls log and compute, the local compute hiding a global of that name',
+     LUA, {'util.lua': 'function compute()\n  print("util.compute")\n  return 1\nend\n', 'a.lua': 'require("util")\n\nlocal function compute()\n  print("a.compute")\n  return 1\nend\n\nlocal function log(x)\n  print("log", x)\nend\n\nlocal function run()\n  log(compute())\nend\n\nrun()\n'},
+     [('run', 'calls', 'log'), ('run', 'calls', 'a.lua:compute')], [('run', 'calls', 'util.lua:compute')],
+     source="manual 'Function Calls' (arguments)")
+case('lua', 'tail-call-is-a-call', '`return g(x)` calls the g of the scope',
+     LUA, {'util.lua': 'function g(x)\n  print("util.g")\nend\n', 'a.lua': 'require("util")\n\nlocal function g(x)\n  print("a.g")\nend\n\nlocal function f(x)\n  return g(x)\nend\n\nf(1)\n'},
+     [('f', 'calls', 'a.lua:g')], [('f', 'calls', 'util.lua:g')],
+     source="manual 'Function Calls' (tail calls)")
+case('lua', 'function-statement-assigns-the-visible-local', 'a `function f()` after `local f` defines the local, and a call of f reaches it, not the global f of another file',
+     LUA, {'util.lua': 'function handler()\n  print("util.handler")\nend\n', 'a.lua': 'require("util")\n\nlocal handler\n\nfunction handler()\n  print("a.handler")\nend\n\nlocal function go()\n  handler()\nend\n\ngo()\n'},
+     [('go', 'calls', 'a.lua:handler')], [('go', 'calls', 'util.lua:handler')],
+     source="manual 'Function Definitions' (f = function)")
+case('lua', 'local-function-sees-itself', 'the f in the body of a `local function f` is that function, not a global f',
+     LUA, {'util.lua': 'function count(n)\n  print("util.count")\n  return 0\nend\n', 'a.lua': 'require("util")\n\nlocal function count(n)\n  if n == 0 then\n    print("a.count")\n    return 0\n  end\n  return count(n - 1)\nend\n\ncount(1)\n'},
+     [('a.lua:count', 'calls', 'a.lua:count')], [('a.lua:count', 'calls', 'util.lua:count')],
+     source="manual 'Function Definitions' (local function)")
+case('lua', 'local-variable-function-does-not-see-itself', 'the f in the body of `local f = function` is the global one; the local is not in scope until the statement ends',
+     LUA, {'util.lua': 'function count(n)\n  print("util.count")\n  return 0\nend\n', 'a.lua': 'require("util")\n\nlocal count = function(n)\n  if n == 0 then\n    print("a.count")\n    return 0\n  end\n  return count(n - 1)\nend\n\ncount(1)\n'},
+     [('a.lua:count', 'calls', 'util.lua:count')], [('a.lua:count', 'calls', 'a.lua:count')],
+     source="manual 'Function Definitions' (local f = function)")
+case('lua', 'function-expression-bound-to-a-local-is-that-local', '`helper()` calls the local `helper = function`, hiding a global helper',
+     LUA, {'util.lua': 'function helper()\n  print("util.helper")\nend\n', 'a.lua': 'require("util")\n\nlocal helper = function()\n  print("a.helper")\nend\n\nlocal function run()\n  helper()\nend\n\nrun()\n'},
+     [('run', 'calls', 'a.lua:helper')], [('run', 'calls', 'util.lua:helper')],
+     source="manual 'Function Definitions' (function expressions)")
+case('lua', 'parameter-hides-function', '`helper()` in a function with a parameter `helper` calls the parameter, not the function helper',
+     LUA, {'a.lua': 'local function helper()\n  print("helper")\nend\n\nlocal function run(helper)\n  helper()\nend\n\nrun(function() print("arg") end)\n'},
+     [], [('run', 'calls', 'helper')],
+     source="manual 'Function Definitions' (parameters)")
+case('lua', 'dot-call-reaches-colon-defined-method', "`m.run(m)` reaches M:run, defined with a colon, not another module's run",
+     LUA, {'m.lua': 'local M = {}\n\nfunction M:run()\n  print("M:run")\nend\n\nreturn M\n', 'n.lua': 'local N = {}\n\nfunction N:run()\n  print("N:run")\nend\n\nreturn N\n', 'a.lua': 'local m = require("m")\n\nlocal function go()\n  m.run(m)\nend\n\nreturn { go = go }\n'},
+     [('go', 'calls', 'M:run')], [('go', 'calls', 'N:run')],
+     source="manual 'Function Definitions' (colon syntax)")
+case('lua', 'function-name-prefix-is-a-scoped-variable', "`M.f()` reaches the f of the file's local M, not the f of a global M set in another file",
+     LUA, {'util.lua': 'M = {}\n\nfunction M.f()\n  print("util M.f")\nend\n', 'a.lua': 'require("util")\n\nlocal M = {}\n\nfunction M.f()\n  print("a M.f")\nend\n\nlocal function go()\n  M.f()\nend\n\ngo()\n'},
+     [('go', 'calls', 'a.lua:M.f')], [('go', 'calls', 'util.lua:M.f')],
+     source="lparser.c funcstat (funcname's singlevar, then luaK_storevar)")
+case('lua', 'function-name-field-is-a-field-not-a-variable', '`M.helper()` reaches the field defined by `function M.helper()`, not a local function helper of the file',
+     LUA, {'a.lua': 'local M = {}\n\nlocal function helper()\n  print("local helper")\nend\n\nfunction M.helper()\n  print("M.helper")\nend\n\nlocal function run()\n  M.helper()\nend\n\nrun()\n'},
+     [('run', 'calls', 'M.helper')], [('run', 'calls', 'helper')],
+     source='lparser.c funcname (singlevar for the first name, fieldsel for the others)')
+case('lua', 'dot-defined-function-has-no-self', "a call written inside `function A.first()` is the global of its name, not A's own method, since no self or table name is implied",
+     LUA, {'util.lua': 'function second()\n  print("util.second")\nend\n', 'a.lua': 'require("util")\n\nlocal A = {}\n\nfunction A.first()\n  second()\nend\n\nfunction A.second()\n  print("A.second")\nend\n\nA.first()\n'},
+     [('A.first', 'calls', 'util.lua:second')], [('A.first', 'calls', 'A.second')],
+     source="lparser.c funcname (ismethod only for ':'); body (self only if ismethod)")
+case('lua', 'local-function-scope-starts-at-declaration', 'a function written before `local function f` calls the global f, one written after calls the local',
+     LUA, {'util.lua': 'function f()\n  print("util.f")\nend\n', 'a.lua': 'require("util")\n\nlocal function before()\n  f()\nend\n\nlocal function f()\n  print("a.f")\nend\n\nlocal function after()\n  f()\nend\n\nbefore()\nafter()\n'},
+     [('before', 'calls', 'util.lua:f'), ('after', 'calls', 'a.lua:f')], [('before', 'calls', 'a.lua:f'), ('after', 'calls', 'util.lua:f')],
+     source='lparser.c localfunc (new_localvar, adjustlocalvars, then body)')
+case('lua', 'self-is-the-implicit-parameter-of-a-colon-method', "`self:second()` in a colon method of A calls A:second, not another table's second",
+     LUA, {'a.lua': 'local A = {}\nlocal B = {}\n\nfunction A:first()\n  self:second()\nend\n\nfunction A:second()\n  print("A:second")\nend\n\nfunction B:second()\n  print("B:second")\nend\n\nA:first()\n'},
+     [('A:first', 'calls', 'A:second')], [('A:first', 'calls', 'B:second')],
+     source='lparser.c body (self parameter)')
+case('lua', 'nested-function-is-local-to-its-body', "`inner()` inside outer is outer's local inner, and the same call in another function is the global inner",
+     LUA, {'a.lua': 'function inner()\n  print("global inner")\nend\n\nlocal function outer()\n  local function inner()\n    print("outer.inner")\n  end\n  inner()\nend\n\nlocal function other()\n  inner()\nend\n\nouter()\nother()\n'},
+     [('outer', 'calls', 'outer.inner'), ('other', 'calls', 'a.lua:inner')], [('outer', 'calls', 'a.lua:inner'), ('other', 'calls', 'outer.inner')],
+     source='lparser.c body (open_func, close_func)')
+case('lua', 'closure-sees-enclosing-local-function', "`step()` in a nested function is the file's local step, hiding a global step",
+     LUA, {'util.lua': 'function step()\n  print("util.step")\nend\n', 'a.lua': 'require("util")\n\nlocal function step()\n  print("a.step")\nend\n\nlocal function run()\n  local function again()\n    step()\n  end\n  again()\nend\n\nrun()\n'},
+     [('run.again', 'calls', 'a.lua:step')], [('run.again', 'calls', 'util.lua:step')],
+     source='lparser.c body (a new FuncState chained to the enclosing one; singlevaraux searches upward)')
+case('lua', 'local-declared-after-closure-is-not-seen', '`later()` in a function written before `local function later` is the global later',
+     LUA, {'util.lua': 'function later()\n  print("util.later")\nend\n', 'a.lua': 'require("util")\n\nlocal function early()\n  later()\nend\n\nlocal function later()\n  print("a.later")\nend\n\nearly()\nlater()\n'},
+     [('early', 'calls', 'util.lua:later')], [('early', 'calls', 'a.lua:later')],
+     source='lparser.c body (scope is from adjustlocalvars on)')
+case('lua', 'function-nested-in-method-is-owned-by-it', '`step()` in `function A:run()` is the local function inside run, not the global step',
+     LUA, {'a.lua': 'local A = {}\n\nfunction A:run()\n  local function step()\n    print("step")\n  end\n  step()\nend\n\nfunction step()\n  print("global step")\nend\n\nA:run()\n'},
+     [('A:run', 'calls', 'A:run.step')], [('A:run', 'calls', 'a.lua:step')],
+     source='lparser.c body')
+case('lua', 'parenthesized-callee-is-the-same-name', '`(helper)()` calls the local helper, hiding a global helper',
+     LUA, {'util.lua': 'function helper()\n  print("util.helper")\nend\n', 'a.lua': 'require("util")\n\nlocal function helper()\n  print("a.helper")\nend\n\nlocal function run()\n  (helper)()\nend\n\nrun()\n'},
+     [('run', 'calls', 'a.lua:helper')], [('run', 'calls', 'util.lua:helper')],
+     source="lparser.c suffixedexp, primaryexp (TK_NAME: singlevar; '(' expr ')')")
+case('lua', 'field-name-after-dot-is-not-a-variable', "`m.helper()` calls the helper of the required module, not the file's local helper",
+     LUA, {'m.lua': 'local M = {}\n\nfunction M.helper()\n  print("M.helper")\nend\n\nreturn M\n', 'a.lua': 'local m = require("m")\n\nlocal function helper()\n  print("a.helper")\nend\n\nlocal function run()\n  m.helper()\nend\n\nrun()\n'},
+     [('run', 'calls', 'M.helper')], [('run', 'calls', 'a.lua:helper')],
+     source='lparser.c suffixedexp (fieldsel)')
+case('lua', 'method-call-on-a-module-table-from-require', "`m:start()` reaches M:start of the required module, not another module's start",
+     LUA, {'m.lua': 'local M = {}\n\nfunction M:start()\n  print("m start")\nend\n\nreturn M\n', 'n.lua': 'local N = {}\n\nfunction N:start()\n  print("n start")\nend\n\nreturn N\n', 'a.lua': 'local m = require("m")\n\nlocal function go()\n  m:start()\nend\n\ngo()\n'},
+     [('go', 'calls', 'M:start')], [('go', 'calls', 'N:start')],
+     source='lparser.c suffixedexp (luaK_self)')
+case('lua', 'index-expression-name-is-a-variable', '`handlers[helper]` reads the local helper, hiding a global helper',
+     LUA, {'util.lua': 'function helper()\n  print("util.helper")\nend\n', 'a.lua': 'require("util")\n\nlocal function helper()\n  print("a.helper")\nend\n\nlocal handlers = {}\n\nlocal function run()\n  return handlers[helper]\nend\n\nprint(run())\n'},
+     [('run', 'references', 'a.lua:helper')], [('run', 'references', 'util.lua:helper')],
+     source='lparser.c suffixedexp (yindex, expr)')
+case('lua', 'field-selector-without-a-call-is-a-reference-to-the-field', "`return M.helper` references M.helper, not the file's local function helper",
+     LUA, {'a.lua': 'local M = {}\n\nlocal function helper()\n  print("local helper")\nend\n\nfunction M.helper()\n  print("M.helper")\nend\n\nlocal function pick()\n  return M.helper\nend\n\npick()()\n'},
+     [('pick', 'references', 'M.helper')], [('pick', 'references', 'helper')],
+     source='lparser.c fieldsel (codename: the name is a string constant key)')
+case('lua', 'lua-left-operand-metamethod-wins', "`x + y` with two values whose metatables both define __add calls the first operand's metamethod, not the second's",
+     LUA, {'v1.lua': 'local V1 = {}\nV1.__index = V1\nfunction V1.__add(x, y) print("V1.__add") return x end\nfunction V1.new() return setmetatable({}, V1) end\nreturn V1\n', 'v2.lua': 'local V2 = {}\nV2.__index = V2\nfunction V2.__add(x, y) print("V2.__add") return x end\nfunction V2.new() return setmetatable({}, V2) end\nreturn V2\n', 'main.lua': 'local V1 = require("v1")\nlocal V2 = require("v2")\nlocal function run()\n  local x = V1.new()\n  local y = V2.new()\n  return x + y\nend\nrun()\n'},
+     [('run', 'calls', 'V1.__add')], [('run', 'calls', 'V2.__add')],
+     source="manual 'Metatables and Metamethods' (__add)")
+case('lua', 'lua-own-method-hides-index-chain', "a method Child defines itself is the one `obj:greet()` reaches; Base's same-named method behind Child's __index is not consulted",
+     LUA, {'base.lua': 'local Base = {}\nBase.__index = Base\nfunction Base:greet() print("Base:greet") end\nreturn Base\n', 'child.lua': 'local Base = require("base")\nlocal Child = setmetatable({}, { __index = Base })\nChild.__index = Child\nfunction Child:greet() print("Child:greet") end\nreturn Child\n', 'main.lua': 'local Child = require("child")\nlocal function run()\n  local obj = setmetatable({}, Child)\n  obj:greet()\nend\nrun()\n'},
+     [('run', 'calls', 'Child:greet')], [('run', 'calls', 'Base:greet')],
+     source="manual 'Metatables and Metamethods' (__index)")
+case('lua', 'lua-inline-metatable-index-table', "`setmetatable({}, { __index = Base })` gives the object Base's methods: `obj:hello()` reaches Base:hello, not another class's hello",
+     LUA, {'base.lua': 'local Base = {}\nfunction Base:hello() print("Base:hello") end\nreturn Base\n', 'other.lua': 'local Other = {}\nfunction Other:hello() print("Other:hello") end\nreturn Other\n', 'main.lua': 'local Base = require("base")\nlocal Other = require("other")\nlocal function run()\n  local obj = setmetatable({}, { __index = Base })\n  obj:hello()\nend\nrun()\n'},
+     [('run', 'calls', 'Base:hello')], [('run', 'calls', 'Other:hello')],
+     source="manual 'Metatables and Metamethods' (__index); 'Table Constructors'")
+case('lua', 'lua-method-name-after-colon-is-no-variable', "the name after `:` in a method call is a field key: `M:go()` reaches M's go, not the local function go of the calling file",
+     LUA, {'m.lua': 'local M = {}\nfunction M:go() print("M:go") end\nreturn M\n', 'main.lua': 'local M = require("m")\nlocal function go() print("local go") end\nlocal function run()\n  M:go()\nend\nrun()\n'},
+     [('run', 'calls', 'm.lua:M:go')], [('run', 'calls', 'main.lua:go')],
+     source="lparser.c suffixedexp (codename after ':')")
+case('lua', 'lua-method-call-with-table-or-string-argument', '`M:send{1}` and `M:say"hi"` are method calls of M\'s send and say, not of another module\'s same-named methods',
+     LUA, {'m.lua': 'local M = {}\nfunction M:send(t) print("M:send") end\nfunction M:say(s) print("M:say") end\nreturn M\n', 'other.lua': 'local Other = {}\nfunction Other:send(t) print("Other:send") end\nfunction Other:say(s) print("Other:say") end\nreturn Other\n', 'main.lua': 'local M = require("m")\nlocal Other = require("other")\nlocal function run()\n  M:send{1}\n  M:say"hi"\nend\nrun()\n'},
+     [('run', 'calls', 'm.lua:M:send'), ('run', 'calls', 'm.lua:M:say')], [('run', 'calls', 'other.lua:Other:send'), ('run', 'calls', 'other.lua:Other:say')],
+     source="manual 'Function Calls'; lparser.c suffixedexp (':' NAME funcargs)")
+case('lua', 'lua-calls-in-non-tail-return-forms', "a call inside `return (f())`, `return 2 * f()` or `return x or f()` reaches the file's local f, not another file's global f",
+     LUA, {'other.lua': 'function f() print("other f") return 0 end\n', 'main.lua': 'require("other")\nlocal function f() print("main f") return 1 end\nlocal function a() return (f()) end\nlocal function b() return 2 * f() end\nlocal function c(x) return x or f() end\na() b() c(nil)\n'},
+     [('a', 'calls', 'main.lua:f'), ('b', 'calls', 'main.lua:f'), ('c', 'calls', 'main.lua:f')], [('a', 'calls', 'other.lua:f'), ('b', 'calls', 'other.lua:f'), ('c', 'calls', 'other.lua:f')],
+     source="manual 'Function Calls' (tail calls)")
+case('lua', 'lua-global-function-defined-in-another-file', 'a free name called in main.lua is the global function another loaded file defined with `function shared()`, not a local function `shared` of a file that is never loaded',
+     LUA, {'a.lua': 'function shared() print("a shared") end\n', 'b.lua': 'local function shared() print("b shared") end\nreturn { shared = shared }\n', 'main.lua': 'require("a")\nlocal function run() shared() end\nrun()\n'},
+     [('run', 'calls', 'a.lua:shared')], [('run', 'calls', 'b.lua:shared')],
+     source="manual 'Function Definitions'; lparser.c funcname (singlevar gives a global _ENV field)")
+case('lua', 'lua-function-statement-in-body-is-a-global', '`function inner()` written inside `function outer()` defines the global inner: a bare `inner()` elsewhere reaches outer.inner, not a local function inner of an unrelated file',
+     LUA, {'a.lua': 'function outer() function inner() print("a inner") end end\n', 'b.lua': 'local function inner() print("b inner") end\nreturn { inner = inner }\n', 'main.lua': 'require("a")\nouter()\nlocal function run() inner() end\nrun()\n'},
+     [('main.lua:run', 'calls', 'a.lua:outer.inner')], [('main.lua:run', 'calls', 'b.lua:inner')],
+     source='lparser.c funcname / funcstat (singlevar)')
+case('lua', 'lua-block-local-function-ends-with-block', '`local function h` inside a `do` block is called there; the same name after the block is the global h of another file',
+     LUA, {'other.lua': 'function h() print("other h") end\n', 'main.lua': 'require("other")\nlocal function inside()\n  do\n    local function h() print("block h") end\n    h()\n  end\nend\nlocal function after() h() end\ninside() after()\n'},
+     [('inside', 'calls', 'inside.h'), ('after', 'calls', 'other.lua:h')], [('after', 'calls', 'inside.h')],
+     source='lparser.c localfunc (adjustlocalvars enters the scope), leaveblock')
+case('lua', 'lua-method-self-hides-outer-local-self', 'inside `function A:first()`, `self:second()` reaches A:second even when an enclosing local named self holds another table',
+     LUA, {'other.lua': 'local Other = {}\nfunction Other:second() print("Other:second") end\nreturn Other\n', 'main.lua': 'local Other = require("other")\nlocal self = Other\nlocal A = {}\nfunction A:first() self:second() end\nfunction A:second() print("A:second") end\nA:first()\n'},
+     [('A:first', 'calls', 'A:second')], [('A:first', 'calls', 'other.lua:Other:second')],
+     source='lparser.c body (ismethod: new_localvarliteral self)')
+case('lua', 'lua-lt-swapped-operands', "`a > b` is `b < a`: the __lt tried first is that of b's metatable",
+     LUA, {'v.lua': "local V = {}\nfunction V.__lt(a, b) print('V.__lt') return true end\nreturn V\n", 'w.lua': "local W = {}\nfunction W.__lt(a, b) print('W.__lt') return true end\nreturn W\n", 'main.lua': "local V = require('v')\nlocal W = require('w')\nlocal function check()\n  local x = setmetatable({}, V)\n  local y = setmetatable({}, W)\n  return x > y\nend\ncheck()\n"},
+     [('check', 'calls', 'w.lua:W.__lt')], [('check', 'calls', 'v.lua:V.__lt')],
+     source="manual 'Metatables and Metamethods', __lt")
+case('lua', 'lua-param-upvalue-in-nested', 'a parameter of the enclosing function is visible in a nested function and hides a global of its name',
+     LUA, {'main.lua': "function helper() print('global helper') end\nlocal function outer(helper)\n  local function inner() helper() end\n  inner()\nend\nouter(function() print('param') end)\n"},
+     [('outer.inner', 'calls', 'outer.helper')], [('outer.inner', 'calls', 'helper')],
+     source="lparser.c body, parlist; manual 'Function Definitions'")
+case('lua', 'lua-require-binds-the-returned-module-file', 'a name bound to require("util") is the table util.lua returns: tools.run() is util.lua\'s run, not other.lua\'s',
+     LUA, {'util.lua': 'local M = {}\nfunction M.run() print("util.run") end\nreturn M\n', 'other.lua': 'local M = {}\nfunction M.run() print("other.run") end\nreturn M\n', 'main.lua': 'local tools = require("util")\nlocal function main() tools.run() end\nmain()\n'},
+     [('main', 'calls', 'util.lua:M.run')], [('main', 'calls', 'other.lua:M.run')],
+     source="manual 'Modules' require; loadlib.c ll_require / searcher_Lua")
+case('lua', 'lua-require-dotted-name-is-a-directory-path', 'require("a.b") loads a/b.lua; a file named a.b.lua at the root is not the module',
+     LUA, {'a/b.lua': 'local M = {}\nfunction M.go() print("a/b.lua") end\nreturn M\n', 'a.b.lua': 'local M = {}\nfunction M.go() print("a.b.lua") end\nreturn M\n', 'main.lua': 'local ab = require("a.b")\nlocal function main() ab.go() end\nmain()\n'},
+     [('main', 'calls', 'a/b.lua:M.go')], [('main', 'calls', 'a.b.lua:M.go')],
+     source="manual 'Modules' package.searchpath; loadlib.c searchpath (luaL_gsub of sep by dirsep), searcher_Lua (LUA_LSUBSEP)")
+case('lua', 'lua-require-first-path-template-wins', 'with both a/b.lua and a/b/init.lua present, require("a.b") is a/b.lua (the earlier template of package.path)',
+     LUA, {'a/b.lua': 'local M = {}\nfunction M.go() print("a/b.lua") end\nreturn M\n', 'a/b/init.lua': 'local M = {}\nfunction M.go() print("a/b/init.lua") end\nreturn M\n', 'main.lua': 'local ab = require("a.b")\nlocal function main() ab.go() end\nmain()\n'},
+     [('main', 'calls', 'a/b.lua:M.go')], [('main', 'calls', 'a/b/init.lua:M.go')],
+     source="manual 'Modules' package.path / package.searchpath; loadlib.c searchpath")
+case('lua', 'lua-require-directory-init', 'require("pkg") with only pkg/init.lua loads that file; its function is the one called',
+     LUA, {'pkg/init.lua': 'local M = {}\nfunction M.go() print("pkg/init.lua") end\nreturn M\n', 'other.lua': 'local M = {}\nfunction M.go() print("other") end\nreturn M\n', 'main.lua': 'local pkg = require("pkg")\nlocal function main() pkg.go() end\nmain()\n'},
+     [('main', 'calls', 'pkg/init.lua:M.go')], [('main', 'calls', 'other.lua:M.go')],
+     source="manual 'Modules' package.searchpath (the ./?/init.lua template); default package.path of luaconf.h")
+case('lua', 'lua-require-result-is-the-returned-table', 'm.lua defines two tables with an f; m.f() is the f of the one the chunk returns',
+     LUA, {'m.lua': 'local Internal = {}\nfunction Internal.f() print("Internal.f") end\nlocal Public = {}\nfunction Public.f() print("Public.f") end\nreturn Public\n', 'main.lua': 'local m = require("m")\nlocal function main() m.f() end\nmain()\n'},
+     [('main', 'calls', 'm.lua:Public.f')], [('main', 'calls', 'm.lua:Internal.f')],
+     source="manual 'Modules' require; loadlib.c ll_require (LOADED[name] = result)")
+case('lua', 'lua-require-runs-module-global-defined-for-caller', 'after require("lib"), the global helper() is lib.lua\'s, not unused.lua\'s (never required)',
+     LUA, {'lib.lua': 'function helper() print("lib.helper") end\n', 'unused.lua': 'function helper() print("unused.helper") end\n', 'main.lua': 'require("lib")\nlocal function main() helper() end\nmain()\n'},
+     [('main', 'calls', 'lib.lua:helper')], [('main', 'calls', 'unused.lua:helper')],
+     source="manual 'Modules' require (the module is run, globals are shared); loadlib.c ll_require")
+case('lua', 'lua-required-chunk-does-not-see-requirers-locals', "m.lua's helper() is the global of g.lua; the local helper of main.lua (which requires m) is not in scope there",
+     LUA, {'g.lua': 'function helper() print("g.helper") end\n', 'm.lua': 'local M = {}\nfunction M.go() helper() end\nreturn M\n', 'main.lua': 'require("g")\nlocal function helper() print("main.helper") end\nlocal m = require("m")\nlocal function main() m.go(); helper() end\nmain()\n'},
+     [('M.go', 'calls', 'g.lua:helper'), ('main', 'calls', 'main.lua:helper')], [('M.go', 'calls', 'main.lua:helper')],
+     source="manual 'Modules' require; loadlib.c searcher_Lua (luaL_loadfile gives a fresh main chunk with the global _ENV)")
+case('lua', 'lua-dofile-path-as-written', 'dofile("lib/util.lua") defines the global util_run of lib/util.lua, not that of util.lua',
+     LUA, {'lib/util.lua': 'function util_run() print("lib/util.lua") end\n', 'util.lua': 'function util_run() print("util.lua") end\n', 'main.lua': 'dofile("lib/util.lua")\nlocal function main() util_run() end\nmain()\n'},
+     [('main', 'calls', 'lib/util.lua:util_run')], [('main', 'calls', 'util.lua:util_run')],
+     source="manual 'Basic Functions' dofile")
+case('lua', 'lua-G-field-is-the-global-not-the-local', "helper() in a is the file's local; _G.helper() in b is the global defined in g.lua",
+     LUA, {'g.lua': 'function helper() print("g.helper") end\n', 'main.lua': 'require("g")\nlocal function helper() print("main.helper") end\nlocal function a() helper() end\nlocal function b() _G.helper() end\na(); b()\n'},
+     [('a', 'calls', 'main.lua:helper'), ('b', 'calls', 'g.lua:helper')], [('b', 'calls', 'main.lua:helper')],
+     source="manual 'Basic Functions' _G (and 'Environments and the Global Environment')")
+case('lua', 'lua-pcall-argument-is-a-reference-to-the-local', 'pcall(risky) names the local risky of main.lua, not the global risky of other.lua',
+     LUA, {'other.lua': 'function risky() print("other.risky") end\n', 'main.lua': 'local function risky() print("main.risky") end\nlocal function main() pcall(risky) end\nmain()\n'},
+     [('main', 'references', 'main.lua:risky')], [('main', 'references', 'other.lua:risky')],
+     source="manual 'Basic Functions' pcall, xpcall (the argument is an ordinary name looked up lexically)")
+case('lua', 'lua-require-path-is-cwd-relative', "require searches package.path's ./?.lua from the working directory, so a module name from a file in sub/ reaches the root file, not the sibling of the requirer",
+     LUA, {'util.lua': 'local M = {}\nfunction M.helper() print("root util") end\nreturn M\n', 'sub/util.lua': 'local M = {}\nfunction M.helper() print("sub util") end\nreturn M\n', 'sub/a.lua': 'local util = require("util")\nlocal function run()\n  return util.helper()\nend\nrun()\n'},
+     [('sub/a.lua:run', 'calls', 'util.lua:M.helper')], [('sub/a.lua:run', 'calls', 'sub/util.lua:M.helper')],
+     source='loadlib.c searcher_Lua / searchpath; verified with lua run from the project root (prints root util)')
+case('lua', 'lua-require-returns-function', 'require returns what the module chunk returns; when that is a local function, calling the bound name reaches it',
+     LUA, {'m.lua': 'local function build() print("m.build") end\nreturn build\n', 'other.lua': 'local function build() print("other.build") end\nreturn build\n', 'main.lua': 'local build = require("m")\nlocal function run()\n  return build()\nend\nrun()\n'},
+     [('main.lua:run', 'calls', 'm.lua:build')], [('main.lua:run', 'calls', 'other.lua:build')],
+     source="manual 'Modules' require; ll_require; verified with lua (prints m.build)")
+case('lua', 'lua-require-package-loaded-assigned', 'a table the module stores in package.loaded[modname] is what require returns when the chunk returns nothing',
+     LUA, {'m.lua': 'local M = {}\nfunction M.f() print("m.f") end\npackage.loaded["m"] = M\n', 'other.lua': 'local M = {}\nfunction M.f() print("other.f") end\nreturn M\n', 'main.lua': 'local m = require("m")\nlocal function run()\n  return m.f()\nend\nrun()\n'},
+     [('main.lua:run', 'calls', 'm.lua:M.f')], [('main.lua:run', 'calls', 'other.lua:M.f')],
+     source="manual 'Modules' require; ll_require; verified with lua (prints m.f)")
+case('lua', 'lua-dofile-defines-global', "a global function defined by a dofile'd file is reached by the bare call that follows, not an unrelated file's global of the same name",
+     LUA, {'lib/util.lua': 'function helper() print("lib.helper") end\n', 'helper.lua': 'function helper() print("root.helper") end\n', 'main.lua': 'dofile("lib/util.lua")\nlocal function run()\n  return helper()\nend\nrun()\n'},
+     [('main.lua:run', 'calls', 'lib/util.lua:helper')], [('main.lua:run', 'calls', 'helper.lua:helper')],
+     source="manual 'Basic Functions' dofile; verified with lua (prints lib.helper)")
+case('lua', 'lua-require-string-call-form', 'the call form require "m" without parentheses loads m.lua like require("m")',
+     LUA, {'m.lua': 'local M = {}\nfunction M.f() print("m.f") end\nreturn M\n', 'other.lua': 'local M = {}\nfunction M.f() print("other.f") end\nreturn M\n', 'main.lua': 'local m = require "m"\nlocal function run()\n  return m.f()\nend\nrun()\n'},
+     [('main.lua:run', 'calls', 'm.lua:M.f')], [('main.lua:run', 'calls', 'other.lua:M.f')],
+     source="manual 'Modules' require, call syntax; verified with lua (prints m.f)")
+case('lua', 'lua-require-result-method-call', 'a method call on the value bound to require("m") reaches M:greet of m.lua, not N:greet of n.lua',
+     LUA, {'m.lua': 'local M = {}\nfunction M:greet() print("m.greet") end\nreturn M\n', 'n.lua': 'local N = {}\nfunction N:greet() print("n.greet") end\nreturn N\n', 'main.lua': 'local m = require("m")\nfunction main() m:greet() end\nmain()\n'},
+     [('main', 'calls', 'm.lua:M:greet')], [('main', 'calls', 'n.lua:N:greet')],
+     source="manual 'Modules'")
+case('lua', 'lua-require-chained-call', 'require("m").run() with no local between reaches M.run of m.lua, not N.run of n.lua',
+     LUA, {'m.lua': 'local M = {}\nfunction M.run() print("m.run") end\nreturn M\n', 'n.lua': 'local N = {}\nfunction N.run() print("n.run") end\nreturn N\n', 'main.lua': 'function main() require("m").run() end\nmain()\n'},
+     [('main', 'calls', 'm.lua:M.run')], [('main', 'calls', 'n.lua:N.run')],
+     source="manual 'Modules'")
+
 
 def _run_scip(cases: list[dict[str, Any]], jobs: int) -> dict[str, dict[str, Any]]:
     def index(c: dict[str, Any]) -> tuple[str, dict[str, Any] | str]:

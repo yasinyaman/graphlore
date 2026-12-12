@@ -23,7 +23,7 @@ import conformance as C  # noqa: E402
 NAMES = {
     "cpp": "C++", "scala": "Scala", "ruby": "Ruby", "php": "PHP", "swift": "Swift",
     "javascript": "JavaScript", "c": "C", "python": "Python", "typescript": "TypeScript",
-    "go": "Go", "java": "Java", "kotlin": "Kotlin", "csharp": "C#", "rust": "Rust",
+    "go": "Go", "java": "Java", "kotlin": "Kotlin", "csharp": "C#", "rust": "Rust", "lua": "Lua",
 }
 
 # (pattern on the case id, theme, what to do), per language, first match wins
@@ -287,6 +287,28 @@ THEMES: dict[str, list[tuple[str, str, str]]] = {
         (r"compound", "Compound assignment (Roslyn's Binder_Operators)",
          "Try an instance `operator +=` only when the left operand is a variable (a field, "
          "local or array element); a property or indexer operand gets the static `operator +`."),
+    ],
+    "lua": [
+        (r"metamethod|metatable|index-chain|own-method-hides|__|lt-swapped|callable|operand",
+         "Metatables",
+         "`setmetatable(t, M)` with `M.__index = M` makes `t:m()` M's method, a chain of `__index` "
+         "tables a lookup in turn; `__call` and the operator events call the metamethod of the "
+         "operand's metatable. Needs the table a local holds, read from `setmetatable`'s arguments."),
+        (r"require|dofile|G-field",
+         "Modules and the global table",
+         "`local m = require(\"m\")` is the table `m.lua` returns (`return M`): `m.f()` is `M.f` of "
+         "that file. `dofile` of a literal path runs that file's global definitions; `_G.f` is the "
+         "global `f`."),
+        (r"field|colon|dot-|self|method|selector|prefix|string-key|index-expression|constructor",
+         "Fields and methods",
+         "`M.f()`, `m:f()`, `M[\"f\"]()`, `self:f()`: a call's path is the table and the field, the "
+         "table a local or a global of the file (`local M = {}`), and `self` the table of a `:` "
+         "method. Lua's references carry their whole path (`refs_of`)."),
+        (r".",
+         "Locals and blocks",
+         "A local (a parameter, a `for` variable, `local x`, a `local function` from its "
+         "declaration on, not in its own initializer) hides the global of its name in its block "
+         "only; a `function f()` statement is a global (or the visible local of that name)."),
     ],
 }
 
