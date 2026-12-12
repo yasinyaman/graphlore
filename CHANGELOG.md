@@ -17,6 +17,22 @@ All notable changes to this project are documented here. The format is based on
   nearest to it, with a `#` inside a fenced block, front matter and a rule
   under a list item read as no heading; `span_mismatch` says when neither
   is there. The rule is the engine's, and a test holds the two equal.
+- **The graph from a shell: `graphlore build`, `def`, `callers`,
+  `callees`, `chain`, `importers`, `tests`, `outline`, `query`, `path`,
+  `explain`** (`lookup.py`, [docs/cli.md](docs/cli.md)). A script, a CI job
+  or an agent with no MCP client can ask the graph one question and get one
+  `file:line` per line on stdout, notes on stderr, `--json` for one JSON
+  document, and exit codes to branch on: 0 an answer, 1 no graph, 3 a name
+  several definitions share (candidates on stderr, `--first` to take the
+  tools' pick), 4 no such node (with the closest names). Each command calls
+  the tool functions, so its answer is theirs. `graphlore build` is
+  `graphlore_build`, recording the build's working tree as the tool does,
+  which a hand-written hook running the engine did not.
+
+### Fixed
+- `graphlore_build` refusing a path outside the project under
+  `GRAPHLORE_RESTRICT_PATHS` now marks its result as an error (`isError`,
+  `code: "restricted"`); the refusal was returned as a plain reply.
 
 ## [0.11.0] - 2026-12-08
 

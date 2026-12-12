@@ -183,6 +183,11 @@ reads the file you drop in your browser and uploads nothing
 ([demo](https://yasinyaman.github.io/graphlore/viewer/demo.html): the sample
 application's graph, with what graphlore finds in it).
 
+**Or ask from a shell.** With no MCP client, `graphlore build` builds the graph
+and `graphlore def`, `callers`, `callees`, `chain`, `importers`, `tests` and
+`outline` answer one question each, one `file:line` per line with exit codes
+for scripts → [the command line](https://github.com/yasinyaman/graphlore/blob/master/docs/cli.md).
+
 ## Tools
 
 The server starts on the `lean` surface, 12 tools that cover the whole explore
@@ -452,6 +457,7 @@ text in one file.
 - [Tool reference](https://github.com/yasinyaman/graphlore/blob/master/docs/tools.md): all 33 tools, resources, prompts, what a result carries
 - [MCP clients](https://github.com/yasinyaman/graphlore/blob/master/docs/clients.md): setting up Codex, Gemini CLI, Cursor, Copilot, Kimi, Zed, Windsurf, Cline, omp and Claude, and what each one shows the model
 - [How graphlore works](https://github.com/yasinyaman/graphlore/blob/master/docs/concepts.md): resolved edges, import checks, analysis scope, freshness, the search bridge, naming communities
+- [The command line](https://github.com/yasinyaman/graphlore/blob/master/docs/cli.md): `graphlore build`, and `def`, `callers`, `callees`, `chain`, `importers`, `tests`, `outline` for scripts and CI
 - [Configuration](https://github.com/yasinyaman/graphlore/blob/master/docs/configuration.md): toolsets, HTTP transport and security, offline mode, environment variables
 - [Reviewing a change](https://github.com/yasinyaman/graphlore/blob/master/docs/review.md): `graphlore review` and the GitHub Action, what the report holds
 - [The audit report](https://github.com/yasinyaman/graphlore/blob/master/docs/report.md): `graphlore report`, the whole repository as one document; how its register is ordered, its JSON

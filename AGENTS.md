@@ -44,7 +44,7 @@ python benchmarks/incremental_check.py /tmp/polyglot/* --edits 5   # an update w
 
 CI (`.github/workflows/ci.yml`) runs `ruff check .`, `mypy` and pytest with coverage on Python 3.11–3.12, so code must stay 3.11-compatible, with the engine built from `engine/` of the same commit, never the one on PyPI. The default branch is `master`. `engine/` is `cargo fmt`-formatted (`engine/rustfmt.toml`) and CI checks it.
 
-**Don't run `ruff format .` across the repo.** CI doesn't check formatting and most Python files (`server.py` and `tests/test_tools.py` among them) are not ruff-formatted, so it rewrites them wholesale. Match the surrounding style by hand unless a reformat is the task.
+**Don't run `ruff format .` across the repo.** CI doesn't check formatting and most Python files are not ruff-formatted, so it rewrites them wholesale. Match the surrounding style by hand unless a reformat is the task.
 
 The multi-language tests skip themselves without the `[treesitter]` extra. With it, `tree-sitter-language-pack` downloads grammars from GitHub releases on first use; if that fails, those tests **fail** rather than skip (`assert None is True`, `KeyError`, empty route lists), which looks like a regression in the extractors. Check before dismissing them:
 
@@ -60,7 +60,7 @@ A `LanguageNotFoundError: Download error` means the failures are environmental; 
 
 - `agents_md.py` — the usage guide for agents that read a project file (`render(tools)`; `merge` between its markers). Imports nothing from graphlore.
 - `clients.py` — the MCP clients `graphlore setup` knows. Imports nothing from graphlore. A client format changes only with its page re-read (`docs/clients.md` cites them).
-- `cli.py` — the `graphlore` console script: no arguments runs `server.main()` (the plugins start it so; never add a required argument), `setup`, `clients`, `agents-md`, `review`, `report`, `hook`.
+- `cli.py` — the `graphlore` console script: no arguments runs `server.main()` (the plugins start it so; never add a required argument), `setup`, `clients`, `agents-md`, `review`, `report`, `hook`, the read commands.
 - `hooks.py` — `graphlore hook pre|post`, Claude Code's and Codex's command hooks. It runs on every tool call of an agent: it imports only `config` and the standard library (never `server`), exits 0, and is silent on any error and under `GRAPHLORE_HOOKS=0`.
 - `oauth.py` — OAuth for the HTTP transport, graphlore as a resource server. pyjwt is the `remote` extra; the key fetch is network egress. Imports only `config`.
 - `config.py` — `env(name)` reads `GRAPHLORE_<name>`; holds `PROJECT_DIR` and `OUT_DIR_NAME`.
@@ -79,7 +79,7 @@ A `LanguageNotFoundError: Download error` means the failures are environmental; 
 - `embed.py` — the optional dense tier of the built-in search (model2vec, the `[embed]` extra), its model loaded in a thread with a time limit (`GRAPHLORE_EMBED_LOAD_TIMEOUT`), never under `_MODEL_LOCK`. Imports only `config`.
 - `search.py` — graphlore's own code search, behind `graphlore_locate` and the duplication scan. Its kernel has a native port; `tests/fixtures/search_golden.json` is the contract both meet bit for bit.
 - `server.py` — the whole MCP surface in one ~8,600-line module: the `mcp` instance, 33 tools, resources, prompts, toolset trimming, the opt-in watcher, HTTP bearer auth and `main()`.
-- `change_review.py`, `audit_report.py` — `graphlore review` (a commit range) and `graphlore report` (the repository), on top of the stack: the tools' own functions joined into one report. Deterministic, offline, no model, no score.
+- `change_review.py`, `audit_report.py`, `lookup.py` — `graphlore review` (a commit range), `report` (the repository), `def|callers|…|build` (one question from a shell): the tools' own functions, on top of the stack. Deterministic, offline, no model, no score.
 
 `graphlore_build` runs the native engine in a child process (`engine.build` / `engine.cluster`, an argv list with no shell), after `engine.refusal` says it can. `query`, `path` and `explain` are graph.json tools, and community naming is sampling or `graphlore_set_labels` only. **graph.json analysis** tools read the graph directly and must keep working with no optional extras installed.
 
@@ -122,7 +122,7 @@ A tool is registered with `@_tool(annotations=ToolAnnotations(...))` in `server.
 - `skills/graphlore-explore/SKILL.md` (shipped to users by every plugin; `.claude/skills/graphlore-explore` links to it)
 - `CHANGELOG.md` under `[Unreleased]` — every behavior change gets an entry there (Keep a Changelog format)
 
-The version is duplicated in `pyproject.toml`, `server.__version__`, `.claude-plugin/plugin.json`, `plugin.json`, `gemini-extension.json` and `server.json` (twice there; tests compare all but the first), and recorded in `uv.lock`; run `uv lock` after a bump. The release steps, including the PyPI publish workflow, are under "Releasing" in `CONTRIBUTING.md`.
+The version is duplicated in `pyproject.toml`, `server.__version__`, `.claude-plugin/plugin.json`, `plugin.json`, `gemini-extension.json` and `server.json` (twice there; tests compare all but the first), and recorded in `uv.lock`; run `uv lock` after a bump. Release steps and the PyPI workflow: "Releasing" in `CONTRIBUTING.md`.
 
 ## Documentation layout
 
@@ -130,7 +130,7 @@ The version is duplicated in `pyproject.toml`, `server.__version__`, `.claude-pl
 
 - `docs/tools.md` — all 33 tools, resources, prompts, what a result carries
 - `docs/concepts.md` — resolved edges, import checks, analysis scope, freshness, the search bridge, naming communities
-- `docs/review.md`, `docs/report.md` — `graphlore review`, the root `action.yml` (a GitHub Action) and a GitLab CI job; `graphlore report`
+- `docs/review.md`, `docs/report.md`, `docs/cli.md` — `graphlore review`, the root `action.yml` (a GitHub Action) and a GitLab CI job; `graphlore report`; the read commands
 - `docs/workspace.md` — a folder of several repositories built and read as one graph
 - `docs/configuration.md` — running, the plugins, toolsets, transports, the network table, environment variables
 - `docs/clients.md` — each MCP client's config file, key, add command and limits, with the page each was read from; `graphlore setup` and `graphlore agents-md`

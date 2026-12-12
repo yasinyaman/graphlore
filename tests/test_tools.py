@@ -14135,3 +14135,178 @@ def test_routes_python_starlette_route_table():
     assert {r["framework"] for r in rows} == {"starlette"}
     # `Route` of a file that imports no starlette is somebody else's
     assert server._routes_python(b"from x import Route\nr = [Route('/a', f)]\n") == []
+
+
+# ── graphlore def / callers / … : the graph read from a shell (lookup.py) ───────
+
+_LOOKUP_FILES = {
+    "pkg/a.py": "import json\n\n\ndef helper():\n    return json.dumps({})\n\n\n"
+                "def run():\n    return helper()\n",
+    "pkg/b.py": "from pkg.a import run\n\n\ndef main():\n    return run()\n\n\n"
+                "def helper():\n    return 2\n",
+    "tests/test_a.py": "from pkg.a import run\n\n\ndef test_run():\n    assert run()\n",
+}
+
+
+def _lookup_project(tmp_path, monkeypatch):
+    """Three files on disk and the graph a build writes of them: a name defined
+    twice (``helper``), a call chain test_run -> run -> helper, and two imports."""
+    for rel, text in _LOOKUP_FILES.items():
+        _write(tmp_path, rel, text)
+
+    def node(i, label, f, line, kind="function"):
+        return {"id": i, "label": label, "source_file": f, "source_location": f"L{line}",
+                "kind": kind, "file_type": "code"}
+
+    files = {"pkg_a": "pkg/a.py", "pkg_b": "pkg/b.py", "tests_test_a": "tests/test_a.py"}
+
+    def edge(s, t, rel, line):
+        return {"source": s, "target": t, "relation": rel, "confidence": "EXTRACTED",
+                "source_file": next(f for k, f in files.items() if s.startswith(k)),
+                "source_location": f"L{line}"}
+
+    _write_graph(tmp_path, {
+        "nodes": [
+            node("pkg_a", "a.py", "pkg/a.py", 1, "file"),
+            node("pkg_b", "b.py", "pkg/b.py", 1, "file"),
+            node("tests_test_a", "test_a.py", "tests/test_a.py", 1, "file"),
+            node("pkg_a_helper", "helper()", "pkg/a.py", 4),
+            node("pkg_a_run", "run()", "pkg/a.py", 8),
+            node("pkg_b_main", "main()", "pkg/b.py", 4),
+            node("pkg_b_helper", "helper()", "pkg/b.py", 8),
+            node("tests_test_a_test_run", "test_run()", "tests/test_a.py", 4),
+            {"id": "json", "label": "json", "type": "external"},
+        ],
+        "links": [
+            edge("pkg_a", "pkg_a_helper", "contains", 4),
+            edge("pkg_a", "pkg_a_run", "contains", 8),
+            edge("pkg_b", "pkg_b_main", "contains", 4),
+            edge("pkg_b", "pkg_b_helper", "contains", 8),
+            edge("tests_test_a", "tests_test_a_test_run", "contains", 4),
+            edge("pkg_a_run", "pkg_a_helper", "calls", 9),
+            edge("pkg_b_main", "pkg_a_run", "calls", 5),
+            edge("tests_test_a_test_run", "pkg_a_run", "calls", 5),
+            edge("pkg_a", "json", "imports", 1),
+            edge("pkg_b", "pkg_a", "imports_from", 1),
+            edge("tests_test_a", "pkg_a", "imports_from", 1),
+        ],
+    })
+    server._GRAPH_CACHE.clear()
+    server._SPAN_CACHE.clear()
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+
+
+def _run(capsys, *argv):
+    from graphlore import cli
+
+    code = cli.main(list(argv))
+    got = capsys.readouterr()
+    return code, got.out, got.err
+
+
+def test_cli_def_lists_every_definition_with_its_line(tmp_path, monkeypatch, capsys):
+    _lookup_project(tmp_path, monkeypatch)
+    code, out, err = _run(capsys, "def", "helper")
+    assert code == 0 and err == ""
+    assert out.splitlines() == ["pkg/a.py:4  def helper():", "pkg/b.py:8  def helper():"]
+    code, out, _err = _run(capsys, "def", "helper", "--json")
+    rows = json.loads(out)["definitions"]
+    assert code == 0 and [r["id"] for r in rows] == ["pkg_a_helper", "pkg_b_helper"]
+    # a name only part of another is no definition: 4, with the names it is part of
+    code, out, err = _run(capsys, "def", "help")
+    assert code == 4 and out == "" and "helper()" in err
+    code, out, err = _run(capsys, "def", "zzz", "--json")
+    assert code == 4 and json.loads(out)["code"] == "not_found"
+
+
+def test_cli_callers_callees_and_the_ambiguous_name(tmp_path, monkeypatch, capsys):
+    _lookup_project(tmp_path, monkeypatch)
+    code, out, err = _run(capsys, "callers", "run")
+    assert code == 0
+    assert out.splitlines() == ["pkg/b.py:5  main()", "tests/test_a.py:5  test_run()"]
+    code, out, _err = _run(capsys, "callees", "run")
+    # two nodes are labelled helper(): the row says which, as every tool's rows do
+    assert code == 0 and out.splitlines() == ["pkg/a.py:9  helper() (pkg/a.py:L4)"]
+    # two definitions of helper: 3, the candidates on stderr, nothing on stdout
+    code, out, err = _run(capsys, "callers", "helper")
+    assert code == 3 and out == ""
+    assert "ambiguous" in err and "pkg/a.py:4" in err and "pkg/b.py:8" in err
+    code, out, _err = _run(capsys, "callers", "helper", "--json")
+    assert code == 3 and json.loads(out)["code"] == "ambiguous"
+    # --first takes the tools' pick and says so; an id is never ambiguous
+    code, out, err = _run(capsys, "callers", "helper", "--first")
+    assert code == 0 and "matched one of 2" in err and out.splitlines() == ["pkg/a.py:9  run()"]
+    code, out, err = _run(capsys, "callers", "pkg_a_helper", "--hops", "2")
+    assert code == 0 and err == ""
+    assert out.splitlines()[0] == "pkg/a.py:9  run()" and "  main()" in out
+    code, out, _err = _run(capsys, "callers", "pkg_b_helper")
+    assert code == 0 and out == ""
+    code, out, _err = _run(capsys, "callers", "run", "--json")
+    assert json.loads(out)["count"] == 2
+    code, out, err = _run(capsys, "callers", "nothing_like_it")
+    assert code == 4 and "not found" in err
+
+
+def test_cli_chain_importers_tests_outline(tmp_path, monkeypatch, capsys):
+    _lookup_project(tmp_path, monkeypatch)
+    code, out, _err = _run(capsys, "chain", "test_run", "pkg_a_helper")
+    assert code == 0 and out.splitlines() == [
+        "tests/test_a.py:4  test_run()", "pkg/a.py:8  run()", "pkg/a.py:4  helper()"]
+    code, out, err = _run(capsys, "chain", "pkg_a_helper", "main")
+    assert code == 0 and out == "" and "no call path" in err
+    code, out, _err = _run(capsys, "importers", "pkg/a.py")
+    assert code == 0 and out.splitlines() == [
+        "pkg/b.py:1  module-level", "tests/test_a.py:1  module-level"]
+    code, out, _err = _run(capsys, "importers", "json", "--json")
+    assert code == 0 and [r["file"] for r in json.loads(out)["importers"]] == ["pkg/a.py"]
+    code, out, _err = _run(capsys, "tests", "run")
+    assert code == 0 and out.splitlines() == ["tests/test_a.py:4  test_run()"]
+    code, out, _err = _run(capsys, "outline", "pkg/a.py")
+    assert code == 0 and out.splitlines() == ["4  function  helper()", "8  function  run()"]
+    code, out, _err = _run(capsys, "outline", str(tmp_path / "pkg" / "b.py"), "--json")
+    assert [r["name"] for r in json.loads(out)["definitions"]] == ["main()", "helper()"]
+    code, _out, err = _run(capsys, "outline", "pkg/nope.py")
+    assert code == 4 and "no definition" in err
+
+
+def test_cli_query_path_explain_print_the_tools_reply(tmp_path, monkeypatch, capsys):
+    _lookup_project(tmp_path, monkeypatch)
+    code, out, _err = _run(capsys, "path", "main", "pkg_a_helper")
+    assert code == 0 and "main() —calls→ run() —calls→ helper()" in out
+    code, out, _err = _run(capsys, "explain", "run", "--json")
+    assert code == 0 and json.loads(out)["label"] == "run()"
+    code, out, err = _run(capsys, "explain", "zzz_nothing")
+    assert code == 4 and out == "" and "No node matching" in err
+    code, out, _err = _run(capsys, "query", "run", "--json")
+    assert code == 0 and isinstance(json.loads(out), dict)
+
+
+def test_cli_lookup_without_a_graph_and_with_project(tmp_path, monkeypatch, capsys):
+    (tmp_path / "empty").mkdir()
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path / "empty")
+    code, out, err = _run(capsys, "def", "run")
+    assert code == 1 and out == "" and "graphlore build" in err
+    code, out, _err = _run(capsys, "def", "run", "--json")
+    assert code == 1 and json.loads(out)["code"] == "no_graph"
+    _lookup_project(tmp_path / "proj", monkeypatch)
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path / "empty")
+    monkeypatch.setenv("GRAPHLORE_PROJECT_DIR", str(tmp_path / "empty"))
+    code, out, _err = _run(capsys, "def", "run", "--project", str(tmp_path / "proj"))
+    assert code == 0 and out.startswith("pkg/a.py:8")
+    monkeypatch.setattr(server, "RESTRICT_PATHS", False)
+    code, _out, err = _run(capsys, "build", str(tmp_path / "missing"))
+    assert code == 1 and "not a directory" in err
+    monkeypatch.setattr(server, "RESTRICT_PATHS", True)
+    code, _out, err = _run(capsys, "build", str(tmp_path / "missing"))
+    assert code == 1 and "escapes the project directory" in err
+
+
+def test_cli_lookup_stops_quietly_when_the_reader_does(tmp_path, monkeypatch, capsys):
+    _lookup_project(tmp_path, monkeypatch)
+    from graphlore import lookup
+
+    def closed(*_a, **_k):
+        raise BrokenPipeError
+    monkeypatch.setattr(lookup._Out, "line", closed)
+    code, _out, _err = _run(capsys, "callers", "run")
+    assert code == 0

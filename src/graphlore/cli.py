@@ -10,20 +10,24 @@ so. The subcommands are for setting a client up:
 - ``graphlore agents-md`` prints, or merges into a file, the usage guide for
   agents that read AGENTS.md / GEMINI.md and the like (``agents_md.py``).
 
-and two read the code graph with no client at all:
+and the rest read the code graph with no client at all:
 
 - ``graphlore review`` reports on a commit range (``change_review.py``);
 - ``graphlore report`` writes the whole repository's audit as one document
-  (``audit_report.py``).
+  (``audit_report.py``);
+- ``graphlore def|callers|callees|chain|importers|tests|outline|query|path|explain``
+  answer one question in the shape ``rg`` prints, with exit codes for scripts,
+  and ``graphlore build`` builds or updates the graph (``lookup.py``).
 
 The server module is imported only to run the server, to name its tools, or by
-those two.
+those.
 """
 from __future__ import annotations
 
 import argparse
 import sys
 from pathlib import Path
+from typing import Any
 
 from . import agents_md, clients
 
@@ -134,6 +138,112 @@ def _cmd_report(args: argparse.Namespace) -> int:
                             top=args.top, scope=args.scope, title=args.title)
 
 
+def _cmd_lookup(args: argparse.Namespace) -> int:
+    """def, callers, callees, chain, importers, tests, outline, query, path,
+    explain, build: the graph read from a shell (``lookup.py``)."""
+    _use_project(args.project)
+    try:
+        return _lookup(args)
+    except BrokenPipeError:
+        # the reader stopped (`| head`): what it took is the answer. Point stdout
+        # at nothing so the interpreter's own flush at exit does not fail again.
+        import os
+
+        try:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        except (OSError, ValueError):  # a stdout with no descriptor (captured)
+            pass
+        return 0
+
+
+def _lookup(args: argparse.Namespace) -> int:
+    from . import lookup
+
+    j, cmd = args.json, args.cmd
+    if cmd == "def":
+        return lookup.cmd_def(args.name, as_json=j)
+    if cmd in ("callers", "callees"):
+        walk = lookup.cmd_callers if cmd == "callers" else lookup.cmd_callees
+        return walk(args.name, hops=args.hops, as_json=j, first=args.first, scope=args.scope)
+    if cmd == "chain":
+        return lookup.cmd_chain(args.source, args.target, as_json=j, first=args.first,
+                                scope=args.scope)
+    if cmd == "importers":
+        return lookup.cmd_importers(args.target, as_json=j, first=args.first)
+    if cmd == "tests":
+        return lookup.cmd_tests(args.name, as_json=j, first=args.first, scope=args.scope)
+    if cmd == "outline":
+        return lookup.cmd_outline(args.file, as_json=j)
+    if cmd == "query":
+        return lookup.cmd_tool("graphlore_query", args.question, as_json=j, scope=args.scope)
+    if cmd == "path":
+        return lookup.cmd_tool("graphlore_path", args.source, args.target, as_json=j,
+                               scope=args.scope)
+    if cmd == "explain":
+        return lookup.cmd_tool("graphlore_explain", args.name, as_json=j)
+    return lookup.cmd_tool("graphlore_build", args.path, update=args.update,
+                           code_only=args.code_only, verbose=args.verbose, viz=not args.no_viz)
+
+
+def _lookup_parsers(sub: Any) -> None:
+    """The read commands' parsers: each takes --project and --json; the ones that
+    resolve a name take --first, the ones whose tool takes a scope --scope."""
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--project", default="", help="the project directory (default: here)")
+    common.add_argument("--json", action="store_true",
+                        help="one JSON document on stdout instead of lines")
+    first = argparse.ArgumentParser(add_help=False)
+    first.add_argument("--first", action="store_true",
+                       help="when the name matches several definitions, take the one the "
+                            "tools would (said on stderr) instead of exiting 3")
+    scope = argparse.ArgumentParser(add_help=False)
+    scope.add_argument("--scope", default="",
+                       help="the part of the graph to read: path prefixes or globs, "
+                            "'!pattern', -tests, -external, -vendored")
+    tail = ("Exit 0 an answer, 1 no graph or an error, 3 an ambiguous name, 4 no such "
+            "node.")
+
+    def add(name: str, help_: str, parents: list[argparse.ArgumentParser]) -> Any:
+        p = sub.add_parser(name, help=help_, description=f"{help_[0].upper()}{help_[1:]}. "
+                           + tail, parents=[common, *parents])
+        p.set_defaults(fn=_cmd_lookup)
+        return p
+
+    add("def", "where a name is defined: every definition, file:line and its line",
+        []).add_argument("name")
+    for name, what in (("callers", "the call sites of a definition"),
+                       ("callees", "what a definition calls")):
+        p = add(name, what, [first, scope])
+        p.add_argument("name")
+        p.add_argument("--hops", type=int, default=1, help="how many calls away (default 1)")
+    p = add("chain", "the shortest call path from one definition to another", [first, scope])
+    p.add_argument("source")
+    p.add_argument("target")
+    add("importers", "the files importing a file, a module or a package, and when each "
+        "import runs", [first]).add_argument("target", help="a path, a module or a package")
+    add("tests", "the tests that reach a definition", [first, scope]).add_argument("name")
+    add("outline", "a file's definitions in line order", []).add_argument(
+        "file", help="a path relative to the project")
+    add("query", "graphlore_query's answer: the part of the graph a question names",
+        [scope]).add_argument("question")
+    p = add("path", "graphlore_path: how two nodes are connected, any edge, either way",
+            [scope])
+    p.add_argument("source")
+    p.add_argument("target")
+    add("explain", "graphlore_explain: one node and what it is connected to",
+        []).add_argument("name")
+    p = sub.add_parser("build", help="build or update the graph (graphlore_build)",
+                       description="Build or update the project's graph with the native "
+                                   "engine, as graphlore_build does. Exit 0 built, 1 not.",
+                       parents=[common])
+    p.add_argument("path", nargs="?", default=".", help="the folder to read (default: .)")
+    p.add_argument("--update", action="store_true", help="parse only what changed")
+    p.add_argument("--code-only", action="store_true", help="leave documents out")
+    p.add_argument("--verbose", action="store_true", help="every language, file and phase")
+    p.add_argument("--no-viz", action="store_true", help="do not write graph.html")
+    p.set_defaults(fn=_cmd_lookup)
+
+
 def _cmd_hook(args: argparse.Namespace) -> int:
     from . import hooks
 
@@ -144,8 +254,10 @@ def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="graphlore",
         description="With no arguments: run the graphlore MCP server (stdio). "
-                    "The subcommands set an MCP client up for it, review a change, or "
-                    "write the repository's audit report.")
+                    "The subcommands set an MCP client up for it, review a change, "
+                    "write the repository's audit report, or read the graph from a shell "
+                    "(def, callers, callees, chain, importers, tests, outline, query, path, "
+                    "explain, build).")
     sub = p.add_subparsers(dest="cmd")
     s = sub.add_parser("setup", help="the MCP config block for a client, printed or merged")
     s.add_argument("client", help="see `graphlore clients`")
@@ -225,6 +337,7 @@ def _parser() -> argparse.ArgumentParser:
                    help="pre: before a search (Grep, Glob, or a Bash rg / grep / git grep) "
                         "for one identifier; post: after a git command, an edit or a patch")
     h.set_defaults(fn=_cmd_hook)
+    _lookup_parsers(sub)
     return p
 
 

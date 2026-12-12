@@ -24,8 +24,8 @@
 <text x="56" y="253" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">server.py</text>
 <text x="56" y="270" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">33 MCP tools (12 in the default set), resources and prompts, over stdio or HTTP</text>
 <rect x="46" y="290" width="221" height="46" rx="6" fill="#ffffff" stroke="#d1d9e0" stroke-width="1"/>
-<text x="56" y="309" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">cli.py</text>
-<text x="56" y="326" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">graphlore setup, review, report, hook</text>
+<text x="56" y="309" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">cli.py · lookup.py</text>
+<text x="56" y="326" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">the command and its read commands</text>
 <rect x="279" y="290" width="301" height="46" rx="6" fill="#ffffff" stroke="#d1d9e0" stroke-width="1"/>
 <text x="289" y="309" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">change_review.py · audit_report.py</text>
 <text x="289" y="326" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">a commit range's review, the repository's report</text>

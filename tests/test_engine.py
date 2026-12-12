@@ -674,6 +674,30 @@ def test_native_heading_sections_are_found_as_fetch_finds_them(tmp_path, monkeyp
     assert "Usage" not in item["code"]
 
 
+def test_cli_builds_and_reads_the_graph(tmp_path, monkeypatch, capsys):
+    """`graphlore build` then the read commands, on a graph the engine wrote."""
+    from graphlore import cli
+
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "pkg" / "a.py").write_text(
+        "def helper():\n    return 1\n\n\ndef run():\n    return helper()\n", encoding="utf-8")
+    (tmp_path / "pkg" / "b.py").write_text(
+        "def main():\n    from pkg.a import run\n    return run()\n", encoding="utf-8")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setenv("GRAPHLORE_PROJECT_DIR", str(tmp_path))
+    server._GRAPH_CACHE.clear()
+    assert cli.main(["build", "--project", str(tmp_path), "--no-viz"]) == 0
+    assert capsys.readouterr().out.startswith("native engine ")
+    assert cli.main(["callers", "run"]) == 0
+    assert capsys.readouterr().out.splitlines() == ["pkg/b.py:3  main()"]
+    assert cli.main(["importers", "pkg/a.py"]) == 0
+    assert capsys.readouterr().out.splitlines() == ["pkg/b.py:2  deferred"]
+    assert cli.main(["def", "helper"]) == 0
+    assert capsys.readouterr().out == "pkg/a.py:1  def helper():\n"
+    assert cli.main(["build", "--update", "--no-viz"]) == 0
+
+
 def test_review_builds_the_graph_at_the_head_commit(tmp_path, monkeypatch):
     """With no graph, `graphlore review` builds one with the native engine at the
     commit checked out, then reads the change off it."""

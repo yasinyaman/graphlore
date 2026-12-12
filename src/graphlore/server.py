@@ -2140,7 +2140,7 @@ def graphlore_build(
     """
     err = _path_escapes_project(path)
     if err:
-        return err
+        return _err(err, False, code="restricted")
     refusal = engine.refusal(requested=engine.requested(), native_found=engine.available())
     if refusal:
         return _err(refusal, False, code="engine")
