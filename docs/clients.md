@@ -329,9 +329,9 @@ Claude Code (`${CLAUDE_PROJECT_DIR:-.}` became `.`) without naming it in
 session of [docs/demo](https://github.com/yasinyaman/graphlore/tree/master/docs/demo)'s
 omp video, December 2026) works the same way: the plugin's commands are
 `mcp__graphlore_graphlore_graphlore_<tool>`, the model read `--help` before a
-command's first call, ran several commands in one shell call, and gave
-`graphlore_build` its folder once as a positional argument, which the command
-refused (`unexpected argument`), before `--path .`.
+command's first call and ran several commands in one shell call. In an earlier
+recording it gave `graphlore_build` its folder as a positional argument, which
+the command refused (`unexpected argument`), before `--path .`.
 Source: [omp.sh/docs/mcp](https://omp.sh/docs/mcp),
 [mcp-authoring](https://omp.sh/docs/mcp-authoring),
 [context-files](https://omp.sh/docs/context-files),

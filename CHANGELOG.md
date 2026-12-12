@@ -8,14 +8,17 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 - **The README's video, recorded again with 0.13.0 and native engine 0.5.86**,
-  and a second one beside it: the same three questions on the sample
-  application in omp 19.5.1 with the plugin (`docs/demo/graphlore-omp.mp4`).
-  `docs/demo/session.py --client omp` reads omp's `--mode json` transcript,
-  one step per tool command omp runs in its shell tool, and its docstring now
-  holds the system prompt the sessions were run with; `player.html` takes the
-  client's prompt, install command and marked words from the session, and
-  shows an answer's `code` as a terminal does; `render.mjs --session` renders
-  either session.
+  and a second one beside it, of code being written: omp 19.5.1 with the
+  plugin adds order cancellation to the sample application in three turns
+  (what exists and what a cancellation touches, the change with its tests,
+  the updated graph followed from the new button to the table;
+  `docs/demo/graphlore-omp.mp4`). `docs/demo/session.py --client omp` reads
+  omp's `--mode json` transcript, one step per tool command omp runs in its
+  shell tool, and its docstring now holds the system prompt the sessions were
+  run with; `player.html` takes the client's prompt, install command, captions
+  and marked words from the session, shows an answer's `code` as a terminal
+  does and gives a turn's tool calls at most twelve seconds; `render.mjs
+  --session` renders either session, each with its own views of graph.html.
 
 ## [0.13.0] - 2026-12-12
 

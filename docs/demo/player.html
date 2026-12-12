@@ -7,10 +7,10 @@ by frame. The page has no clock of its own, so a render is the same every time.
 What it shows is a session script of docs/demo (session.json, a recorded Claude
 Code session, or session-omp.json, an omp one, both made by docs/demo/session.py)
 and three screenshots of the graph.html of that session's build; render.mjs hands
-both in as `window.SESSION` and `window.SHOTS`. What is written here is the
-presentation only: the cards, the captions and which words of an answer are
-marked (SCENES and CLIENTS below, by turn), each client's prompt and install
-command.
+both in as `window.SESSION` and `window.SHOTS`, with the views' titles as
+`window.VIEWS`. What is written here is the presentation only: the cards, and
+per client (CLIENTS below) its prompt, its install command and by turn the
+caption and which words of the answer are marked.
 -->
 <html lang="en">
 <head>
@@ -118,19 +118,19 @@ html, body { margin: 0; background: var(--bg); }
 
 <script>
 "use strict";
-// The caption under the window for each turn, the same in every client's video.
-const SCENES = [
-  "A change in Python, followed through an HTTP route into TypeScript",
-  "From a click in the browser to a row in the database",
-  "Coupling no call graph shows: a table, an event, a cache",
-];
 // Per client (session.client): its prompt, the command that installs the plugin
-// there, and per turn the words of the answer that are marked once it is all
-// there, as the answer writes them. A phrase the answer does not hold marks nothing.
+// there, and per turn the caption under the window and the words of the answer
+// that are marked once it is all there, as the answer writes them. A phrase the
+// answer does not hold marks nothing.
 const CLIENTS = {
   "Claude Code": {
     prompt: "claude",
     install: ['<span class="slash">/plugin</span> install graphlore --marketplace yasinyaman/graphlore'],
+    captions: [
+      "A change in Python, followed through an HTTP route into TypeScript",
+      "From a click in the browser to a row in the database",
+      "Coupling no call graph shows: a table, an event, a cache",
+    ],
     marks: [
       ["`requestQuote()` at `web/src/api/client.ts:46` calls `POST /api/v1/orders/quote`",
        "`quote()` is the chokepoint"],
@@ -144,25 +144,36 @@ const CLIENTS = {
     prompt: "omp",
     install: ["omp plugin marketplace add yasinyaman/graphlore",
               "omp plugin install graphlore@graphlore"],
+    captions: [
+      "Before any code: what is there already, and what a cancellation touches",
+      "The change, in Python and TypeScript, with its tests",
+      "The graph, updated: the new button followed to the table it writes",
+    ],
     marks: [
-      ["Its caller is `requestQuote()` in web/src/api/client.ts:46, an extracted http_calls edge",
-       "docs/architecture.md:12 (Pricing) and :17 (Checkout) describe this code"],
-      ["`submitOrder()` (web/src/api/client.ts:53) sends `POST /api/v1/orders`",
-       "which has an extracted `writes` edge to the `orders` table"],
-      ["the Python API and the Go worker meet only in the database",
-       "`mountCartBadge()` (web/src/components/cartBadge.ts) listens"],
+      ["`cancel_order()` (api/services/checkout.py:33) releases stock and sets \"cancelled\"",
+       "it has no status guard, so a shipped or already-cancelled order would get its stock released again"],
+      ["the 7 Python tests pass",
+       "`POST /api/v1/orders/{id}/cancel` (api/routes/orders.py:35)"],
+      ["`cancelOrder()` has an `http_calls` edge to `POST /api/v1/orders/{order_id}/cancel`",
+       "`set_status()` then has a `writes→orders` edge"],
     ],
   },
 };
-const VIEWS = ["Map: the communities", "Impact of apply_discount()", "Path: .submit() → .save()"];
-const VIEW_CAPTION = "That build also wrote graph.html: the same graph in one offline page";
+const VIEWS = window.VIEWS || [];        // the titles of the graph.html views render.mjs shot
+// (the sessions' builds were asked for no page, `viz: false`: render.mjs is given one written from their graph.json)
+const VIEW_CAPTION = "The same graph as graph.html, the offline page a build writes";
 const SESSION = window.SESSION || { client: "Claude Code", turns: [] };
-const CLIENT = CLIENTS[SESSION.client] || { prompt: SESSION.client, install: [], marks: [] };
-const NOTE = `Replay of a real ${SESSION.client} session with the graphlore plugin · waits shortened`;
+const CLIENT = CLIENTS[SESSION.client] || { prompt: SESSION.client, install: [], captions: [], marks: [] };
+// session.py cuts a long string argument and ends it with "…"
+const CUT = SESSION.turns.some(turn => turn.steps.some(step =>
+  Object.values(step.args).some(value => typeof value === "string" && value.endsWith("…"))));
+const NOTE = `Replay of a real ${SESSION.client} session with the graphlore plugin · waits shortened` +
+  (CUT ? ", long arguments cut" : "");
 
 // seconds
 const TITLE = 3.6, END = 4.6, FADE = 0.35, TYPE_CPS = 40, WORDS_PS = 34;
 const BEFORE_CALLS = 0.5, RUNNING = 0.8, AFTER_CALL = 0.4, BEFORE_ANSWER = 0.45, HOLD = 5.2;
+const CALLS_MAX = 12;       // a turn's tool calls take no longer: more of them run faster
 const VIEW = 3.1, CROSS = 0.4;
 
 const $ = id => document.getElementById(id);
@@ -206,15 +217,16 @@ function plan(session) {
   let at = TITLE;
   session.turns.forEach((turn, index) => {
     const scene = { kind: "turn", index, turn, start: at,
-                    look: { caption: SCENES[index] || "", mark: CLIENT.marks[index] || [] } };
+                    look: { caption: CLIENT.captions[index] || "", mark: CLIENT.marks[index] || [] } };
     let t = 0.5;
     scene.typeFrom = t;
     t += turn.question.length / TYPE_CPS;
     scene.typeTo = t;
     t += BEFORE_CALLS;
+    const pace = Math.min(1, CALLS_MAX / (turn.steps.length * (RUNNING + AFTER_CALL)));
     scene.calls = turn.steps.map(step => {
-      const call = { step, from: t, to: t + (step.error ? RUNNING * 0.7 : RUNNING) };
-      t = call.to + AFTER_CALL;
+      const call = { step, from: t, to: t + (step.error ? RUNNING * 0.7 : RUNNING) * pace };
+      t = call.to + AFTER_CALL * pace;
       return call;
     });
     t += BEFORE_ANSWER;

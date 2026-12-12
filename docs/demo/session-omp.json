@@ -3,133 +3,59 @@
   "client": "omp",
   "turns": [
     {
-      "question": "Use graphlore: if I change apply_discount, what breaks outside the Python API?",
+      "question": "Customers should be able to cancel an order from the order status page. Before writing code, use graphlore: what exists already, and what would a cancellation touch?",
       "model": "claude-sonnet-5-5",
-      "seconds": 14.4,
+      "seconds": 17.7,
       "steps": [
         {
-          "tool": "read",
-          "args": {
-            "path": "skill://graphlore-explore"
-          },
-          "plugin": true,
-          "result": "the graphlore-explore skill, 336 lines",
-          "error": false
-        },
-        {
-          "tool": "graphlore_freshness",
+          "tool": "graphlore_overview",
           "args": {},
           "plugin": true,
-          "result": "graph.json missing. Run graphlore_build first.",
-          "error": true
-        },
-        {
-          "tool": "graphlore_search",
-          "args": {
-            "pattern": "apply_discount"
-          },
-          "plugin": true,
           "result": "ERROR: graphlore-out/graph.json not found. Run the graphlore_build tool first",
           "error": true
-        },
-        {
-          "tool": "graphlore_impact",
-          "args": {
-            "node": "apply_discount",
-            "hops": 4,
-            "relations": "all",
-            "shared_state": true
-          },
-          "plugin": true,
-          "result": "ERROR: graphlore-out/graph.json not found. Run the graphlore_build tool first",
-          "error": true
-        },
-        {
-          "tool": "graphlore_build",
-          "args": {},
-          "plugin": true,
-          "result": "ERROR: unexpected argument `.`; every positional is already set",
-          "error": true
-        },
-        {
-          "tool": "graphlore_search",
-          "args": {
-            "pattern": "apply_discount"
-          },
-          "plugin": true,
-          "result": "ERROR: graphlore-out/graph.json not found. Run the graphlore_build tool first",
-          "error": true
-        },
-        {
-          "tool": "graphlore_impact",
-          "args": {
-            "node": "apply_discount",
-            "hops": 4,
-            "relations": "all",
-            "shared_state": true
-          },
-          "plugin": true,
-          "result": "ERROR: graphlore-out/graph.json not found. Run the graphlore_build tool first",
-          "error": true
-        },
-        {
-          "tool": "graphlore_build",
-          "args": {
-            "path": ".",
-            "viz": false
-          },
-          "plugin": true,
-          "result": "native engine 0.5.86: 225 nodes, 659 edges from 41 source files (3 languages) and 1 document in 0.0s",
-          "error": false
-        },
-        {
-          "tool": "graphlore_search",
-          "args": {
-            "pattern": "apply_discount"
-          },
-          "plugin": true,
-          "result": "1 match(es): apply_discount()",
-          "error": false
-        },
-        {
-          "tool": "graphlore_impact",
-          "args": {
-            "node": "apply_discount",
-            "hops": 4,
-            "relations": "all",
-            "shared_state": true
-          },
-          "plugin": true,
-          "result": "28 node(s) depend on apply_discount() within 4 hops · calls 8, http_calls 1, handles 1, documents 2 · chokepoint quote()",
-          "error": false
-        }
-      ],
-      "answer": "Graph built fresh. The only non-Python code reached by a change to apply_discount (api/services/pricing.py:21) is:\n- Route `POST /api/v1/orders/quote` (api/routes/orders.py:15), reached via `quote()` (pricing.py:34) and `quote_cart()` (orders.py:16). Its caller is `requestQuote()` in web/src/api/client.ts:46, an extracted http_calls edge.\n- Docs: docs/architecture.md:12 (Pricing) and :17 (Checkout) describe this code, but only as inferred edges, so confirm them by reading.\n- The order-placing path (`place_order()` at checkout.py:17, then `create_order()` at orders.py:22) is Python and reaches the web client only through that route. The graph shows no web caller for create_order.\n- PRICE_CACHE (api/cache.py:4) is a weak lead: the graph reaches it only through a test that writes it (test_pricing.py:16). The `unit_price()` and `change_price()` reads came from that link.\n- The graph walk was truncated (2 rows dropped, 8 more nodes at 5 hops), so the TypeScript side may have more callers than the one listed."
-    },
-    {
-      "question": "What is the path from a click on Pay in the browser to a row in the orders table?",
-      "model": "claude-sonnet-5-5",
-      "seconds": 12.2,
-      "steps": [
-        {
-          "tool": "graphlore_search",
-          "args": {
-            "pattern": "Pay",
-            "limit": 10
-          },
-          "plugin": true,
-          "result": "No nodes match 'Pay'.",
-          "error": false
         },
         {
           "tool": "graphlore_locate",
           "args": {
-            "query": "click Pay button submit order checkout",
-            "budget_tokens": 1500
+            "query": "order status page showing order status"
           },
           "plugin": true,
-          "result": "seed .submit() web/src/pages/checkout.ts:22 · 36 nodes around it · 1 hidden link(s)",
+          "result": "ERROR: graphlore-out/graph.json not found. Run the graphlore_build tool first",
+          "error": true
+        },
+        {
+          "tool": "graphlore_locate",
+          "args": {
+            "query": "cancel order or refund order"
+          },
+          "plugin": true,
+          "result": "ERROR: graphlore-out/graph.json not found. Run the graphlore_build tool first",
+          "error": true
+        },
+        {
+          "tool": "graphlore_build",
+          "args": {
+            "viz": false
+          },
+          "plugin": true,
+          "result": "native engine 0.5.86: 225 nodes, 659 edges from 41 source files (3 languages) and 1 document in 0.2s",
           "error": false
+        },
+        {
+          "tool": "graphlore_overview",
+          "args": {},
+          "plugin": true,
+          "result": "225 nodes, 659 edges, 10 communities · most connected: Order (api/models.py:L29), OrderLine, pricing.py",
+          "error": false
+        },
+        {
+          "tool": "graphlore_impact",
+          "args": {
+            "node": "Order (api/models.py:L29)"
+          },
+          "plugin": true,
+          "result": "No node matching 'Order (api/models.py:L29)'. Try graphlore_search.",
+          "error": true
         },
         {
           "tool": "graphlore_routes",
@@ -139,52 +65,280 @@
           "error": false
         },
         {
-          "tool": "graphlore_impact",
+          "tool": "graphlore_locate",
           "args": {
-            "node": "create_order",
-            "direction": "dependencies",
-            "hops": 4,
-            "budget_tokens": 1500,
-            "as_json": false,
-            "relations": "all",
-            "shared_state": true
+            "query": "order status page",
+            "budget_tokens": 1200,
+            "as_json": false
           },
           "plugin": true,
-          "result": "create_order() depends on 29 node(s) within 4 hops · calls 16, writes 2 · chokepoint place_order()",
+          "result": "seed renderOrderStatus() web/src/pages/orderStatus.ts:4 · 22 nodes around it",
+          "error": false
+        },
+        {
+          "tool": "graphlore_locate",
+          "args": {
+            "query": "cancel order refund",
+            "budget_tokens": 1200,
+            "as_json": false
+          },
+          "plugin": true,
+          "result": "seed expire_unpaid() api/services/inventory.py:23 · 18 nodes around it · 6 hidden link(s)",
+          "error": false
+        },
+        {
+          "tool": "graphlore_locate",
+          "args": {
+            "query": "order status transitions",
+            "budget_tokens": 1200,
+            "as_json": false
+          },
+          "plugin": true,
+          "result": "seed .set_status() api/repositories/orders.py:37 · 32 nodes around it · 3 hidden link(s)",
+          "error": false
+        },
+        {
+          "tool": "graphlore_impact",
+          "args": {
+            "node": "cancel_order()",
+            "as_json": false
+          },
+          "plugin": true,
+          "result": "7 node(s) depend on cancel_order() within 3 hops · calls 1, documents 1 · chokepoint expire_unpaid()",
+          "error": false
+        },
+        {
+          "tool": "graphlore_impact",
+          "args": {
+            "node": "set_status()",
+            "as_json": false
+          },
+          "plugin": true,
+          "result": "22 node(s) depend on .set_status() within 3 hops · calls 10, handles 1, documents 2 · chokepoint OrderRepository",
+          "error": false
+        },
+        {
+          "tool": "graphlore_impact",
+          "args": {
+            "node": "Order",
+            "as_json": false
+          },
+          "plugin": true,
+          "result": "29 node(s) depend on Order within 3 hops · calls 6, documents 2 · chokepoint place_order()",
+          "error": false
+        },
+        {
+          "tool": "graphlore_tests_for",
+          "args": {
+            "node": "cancel_order()",
+            "as_json": false
+          },
+          "plugin": true,
+          "result": "tests for cancel_order(): 0 direct, 0 through one caller, 1 weak",
+          "error": false
+        },
+        {
+          "tool": "bash",
+          "args": {
+            "command": "cat web/src/pages/orderStatus.ts; sed -n 55,70p web/src/api/client.ts; sed -n 8,20p api/services/fulfillment.p…"
+          },
+          "plugin": false,
+          "result": "import { fetchOrder } from '../api/client'; (+40 more lines)",
+          "error": false
+        }
+      ],
+      "answer": "Already there: `cancel_order()` (api/services/checkout.py:33) releases stock and sets \"cancelled\". Only `expire_unpaid()` (inventory.py:26) calls it, and it has no route, UI or direct test.\nStatus page: `renderOrderStatus()` (web/src/pages/orderStatus.ts:4) only prints text via `fetchOrder()` (web/src/api/client.ts:61). It has no button or cancel client call.\nGap in `cancel_order()`: it has no status guard, so a shipped or already-cancelled order would get its stock released again. `ship()` (fulfillment.py:11) guards with `status != \"paid\"`; the status check is the thing to mirror.\nBackend to add: `POST /api/v1/orders/{order_id}/cancel` in api/routes/orders.py next to `ship_order` (:36), mapping not-found to 404 and not-cancellable to 409. Also a `cancelOrder()` in client.ts.\nBlast radius via `.set_status()`/`Order` (api/models.py:29, `status` field): `notifications.py` (add an `order_cancelled`), `csv_export.py`, `get_order`, and the docs/architecture.md Checkout section.\nGo worker (worker/store/orders.go:24) picks up `status='paid' AND label_url IS NULL`. A cancel racing label creation could still buy a label, and `cancel_order()` is not transactional; no cancel tests exist (api/tests/test_checkout.py)."
+    },
+    {
+      "question": "Implement it: the status guard, the route, the client call, a Cancel button and a test. Run the tests.",
+      "model": "claude-sonnet-5-5",
+      "seconds": 43.4,
+      "steps": [
+        {
+          "tool": "bash",
+          "args": {
+            "command": "cat api/services/checkout.py | sed -n 1,24p; cat api/routes/orders.py | sed -n 1,14p; cat api/tests/test_check…"
+          },
+          "plugin": false,
+          "result": "\"\"\"Turning a cart into an order.\"\"\" (+165 more lines)",
+          "error": false
+        },
+        {
+          "tool": "bash",
+          "args": {
+            "command": "cat api/repositories/db.py; cat web/package.json; sed -n 1,30p web/src/pages/checkout.ts; ls web/src web/src/p…"
+          },
+          "plugin": false,
+          "result": "\"\"\"The SQLite connection every repository shares.\"\"\" (+68 more lines)",
+          "error": false
+        },
+        {
+          "tool": "edit",
+          "args": {
+            "input": "@@:open api/services/checkout.py\n@@:find\ndef cancel_order(order_id: str) -> None:\n    \"\"\"Give the stock back a…"
+          },
+          "plugin": false,
+          "result": "web/src/pages/orderStatus.ts, operation 1: Unexpected row \"@@:rep\". Use @@:find and literal old text, then @@:rep, @@:repn, @@:before or @@:after and literal new text.",
+          "error": true
+        },
+        {
+          "tool": "bash",
+          "args": {
+            "command": "grep -c NotCancellable api/services/checkout.py api/routes/orders.py api/tests/test_checkout.py; grep -c cance…"
+          },
+          "plugin": false,
+          "result": "api/services/checkout.py:0 (+3 more lines)",
+          "error": true
+        },
+        {
+          "tool": "edit",
+          "args": {
+            "input": "@@:open api/services/checkout.py\n@@:find\ndef cancel_order(order_id: str) -> None:\n    \"\"\"Give the stock back a…"
+          },
+          "plugin": false,
+          "result": "5 file(s) changed: api/services/checkout.py, api/services/inventory.py, api/routes/orders.py, web/src/api/client.ts, api/tests/test_checkout.py",
+          "error": false
+        },
+        {
+          "tool": "write",
+          "args": {
+            "path": "web/src/pages/orderStatus.ts",
+            "content": "import { cancelOrder, fetchOrder, type Order } from '../api/client';\nimport { formatMoney } from '../lib/money…"
+          },
+          "plugin": false,
+          "result": "Successfully wrote 1032 bytes to web/src/pages/orderStatus.ts",
+          "error": false
+        },
+        {
+          "tool": "bash",
+          "args": {
+            "command": "sed -i '3,4c from api.models import Order, OrderLine' api/tests/test_checkout.py; python -m pytest api/tests -…"
+          },
+          "plugin": false,
+          "result": "4 failed, 3 passed in 0.07s (+7 more lines)",
+          "error": false
+        },
+        {
+          "tool": "bash",
+          "args": {
+            "command": "sed -n 1,8p api/tests/test_checkout.py"
+          },
+          "plugin": false,
+          "result": "import pytest (+4 more lines)",
+          "error": false
+        },
+        {
+          "tool": "bash",
+          "args": {
+            "command": "sed -i '3i from api.models import Order, OrderLine' api/tests/test_checkout.py; python -m pytest api/tests -q…"
+          },
+          "plugin": false,
+          "result": "7 passed in 0.02s (+3 more lines)",
+          "error": false
+        },
+        {
+          "tool": "bash",
+          "args": {
+            "command": "cd web && ls; tsc --noEmit --strict --target es2022 --moduleResolution bundler --module esnext --lib es2022,do…"
+          },
+          "plugin": false,
+          "result": "package.json (+1 more lines)",
+          "error": false
+        }
+      ],
+      "answer": "Cancelling from the order status page is in, and the 7 Python tests pass. Two gaps remain:\n- **Route not exercised:** the HTTP route is untested; the new tests call `cancel_order()` directly against a fake repository.\n- **Button not run:** the Cancel button has not been run in a browser.\n\n- **Status guard:** `cancel_order()` (api/services/checkout.py:37) now raises the new `NotCancellable` (checkout.py:13) for shipped or already-cancelled orders, so stock is no longer released twice. `expire_unpaid()` (inventory.py:23) skips those orders and now returns the number actually cancelled.\n- **Route:** `POST /api/v1/orders/{id}/cancel` (api/routes/orders.py:35) returns the updated order, 404 for an unknown order and 409 when it can't be cancelled.\n- **Client and button:** `cancelOrder()` is at web/src/api/client.ts:65. `renderOrderStatus()` (web/src/pages/orderStatus.ts) now shows a \"Cancel order\" button on non-terminal orders, re-renders on success and shows an error message on 409.\n- **Tests:** api/tests/test_checkout.py covers a paid order (stock released, status cancelled) and shipped/cancelled orders (refused, status unchanged, no release).\n- **Frontend check:** `npm run build` couldn't run because `web/node_modules` is missing. I ran `tsc --noEmit` with strict options on `web/src` instead, and it was clean.\n- **Not handled:** the Go worker race (a cancel arriving while a shipping label is being bought) and any cancellation notification."
+    },
+    {
+      "question": "Update the graph and check with graphlore that the Cancel button is wired through to the orders table.",
+      "model": "claude-sonnet-5-5",
+      "seconds": 11.6,
+      "steps": [
+        {
+          "tool": "graphlore_build",
+          "args": {
+            "update": true,
+            "viz": false
+          },
+          "plugin": true,
+          "result": "native engine 0.5.86: 239 nodes, 707 edges from 41 source files (3 languages) and 1 document in 0.0s",
           "error": false
         },
         {
           "tool": "graphlore_search",
           "args": {
-            "pattern": "orders",
-            "limit": 15,
+            "pattern": "cancel",
             "as_json": false
           },
           "plugin": true,
-          "result": "32 match(es): export_orders(), orders.py, OrderRepository, .__init__() +28 more",
+          "result": "8 match(es): cancel_order(), NotCancellable, cancel_order(), _cancel_with() +4 more",
           "error": false
-        }
-      ],
-      "answer": "The graph has no \"Pay\" node, and the link from the click to `.submit()` is inferred, not proven:\n1. Click handler: `start()` (web/src/main.ts:6-19) has an inferred call to `CheckoutPage.submit()` (web/src/pages/checkout.ts:22). It reads the cart and discount code and calls `.toLines()`.\n2. `submitOrder()` (web/src/api/client.ts:53) sends `POST /api/v1/orders`, an extracted http_calls edge. `.submit()` then calls `.clear()` (cart.ts:18) on the cart.\n3. Route: `create_order()` (api/routes/orders.py:20) calls `_lines()` and `place_order()` (api/services/checkout.py:17), and maps `OutOfStock` to an error (orders.py:23).\n4. `place_order()` calls `reserve()` (checkout.py:15), then `quote()` (:17, which calls `apply_discount()`), then builds an `Order` (api/models.py:29), and calls `OrderRepository(...).save()` at :24.\n5. The row is written in `OrderRepository.save()` (api/repositories/orders.py:15), which has an extracted `writes` edge to the `orders` table; `place_order()` then calls `order_placed()` (checkout.py:25).\n6. `order_placed()` writes `OUTBOX` (api/services/notifications.py:15) on an inferred edge. The impact walk was truncated (34 rows dropped), and the `connect()` and SQL layer wasn't shown."
-    },
-    {
-      "question": "Which code shares state without calling each other?",
-      "model": "claude-sonnet-5-5",
-      "seconds": 7.4,
-      "steps": [
+        },
         {
-          "tool": "graphlore_surprises",
+          "tool": "graphlore_path",
           "args": {
-            "limit": 20,
-            "as_json": false,
-            "scope": "-tests"
+            "node_a": "renderOrderStatus()",
+            "node_b": "cancelOrder()",
+            "as_json": false
           },
           "plugin": true,
-          "result": "81 surprising links · 4 shared state(s) with no call path: orders (table), status (property), cart:changed (event), PRICE_CACHE (variable)",
+          "result": "2 hop(s): renderOrderStatus() → show() → cancelOrder()",
+          "error": false
+        },
+        {
+          "tool": "graphlore_path",
+          "args": {
+            "node_a": "cancelOrder()",
+            "node_b": "POST /api/v1/orders/{order_id}/cancel",
+            "as_json": false
+          },
+          "plugin": true,
+          "result": "1 hop(s): cancelOrder() → POST /api/v1/orders/{order_id}/cancel",
+          "error": false
+        },
+        {
+          "tool": "graphlore_path",
+          "args": {
+            "node_a": "POST /api/v1/orders/{order_id}/cancel",
+            "node_b": ".set_status()",
+            "as_json": false
+          },
+          "plugin": true,
+          "result": "4 hop(s): POST /api/v1/orders/{order_id}/cancel → cancel_order() (api/routes/orders.py:L36) → find_order() → OrderRepository → OrderRepository.set_status()",
+          "error": false
+        },
+        {
+          "tool": "graphlore_neighbors",
+          "args": {
+            "node": ".set_status()",
+            "as_json": false
+          },
+          "plugin": true,
+          "result": "9 neighbor(s) of .set_status(): couples_with .save(), calls ship(), calls cancel_order() (api/services/checkout.py:L37) +6 more",
+          "error": false
+        },
+        {
+          "tool": "graphlore_path",
+          "args": {
+            "node_a": "POST /api/v1/orders/{order_id}/cancel",
+            "node_b": "orders",
+            "as_json": false
+          },
+          "plugin": true,
+          "result": "4 hop(s): POST /api/v1/orders/{order_id}/cancel → cancel_order() (api/routes/orders.py:L36) → find_order() → OrderRepository.get() → orders",
+          "error": false
+        },
+        {
+          "tool": "graphlore_neighbors",
+          "args": {
+            "node": "api_routes_orders_cancel_order",
+            "as_json": false
+          },
+          "plugin": true,
+          "result": "7 neighbor(s) of cancel_order(): contains orders.py (api/routes/orders.py:L1), calls cancel_order() (api/services/checkout.py:L37), calls fastapi +4 more",
           "error": false
         }
       ],
-      "answer": "The graph shows four shared-state groups where the sharing code has no call path between the pieces (production code only, tests excluded):\n- **`orders` table (strongest):** written by `.save()` and `.set_status()` (api/repositories/orders.py) and by Go `.SetLabel()` (worker/store/orders.go). It is read by `OrderRepository.get()` and Go `.Paid()`. All 9 pairs have no call path, so the Python API and the Go worker meet only in the database.\n- **`status` (api/models.py):** `ship()` (api/services/fulfillment.py) writes it. `order_row()` (api/legacy/csv_export.py) and `.save()` read it, with no call path. A change to the status semantics would hit the legacy CSV export silently.\n- **`cart:changed` event:** `.add()`, `.clear()` and `.remove()` (web/src/lib/cart.ts) emit it, and `mountCartBadge()` (web/src/components/cartBadge.ts) listens. It is wired by event only, with no call.\n- **`PRICE_CACHE` (api/cache.py):** `change_price()` (api/services/catalog.py:19) and `unit_price()` (api/services/pricing.py:12) both write it. The graph lists no reader, and these are inferred leads, not confirmed writes.\n- **Caveats:** only one git commit of history is available, so co-change analysis is empty. Several of these edges are inferred, so confirm them in the source."
+      "answer": "The graph is rebuilt (239 nodes, 707 edges), and it shows the Cancel button wired through to the orders table. Two edges in the chain are inferred rather than extracted.\n- **Button to API:** `renderOrderStatus()` calls `show()` (web/src/pages/orderStatus.ts), which calls `cancelOrder()` (web/src/api/client.ts:65). That is a direct call, and `cancelOrder()` has an `http_calls` edge to `POST /api/v1/orders/{order_id}/cancel`.\n- **Route to service:** the route handler `cancel_order()` (api/routes/orders.py:36) calls the service `cancel_order()` (api/services/checkout.py:37). It also references `NotCancellable`, which is how the 409 is mapped.\n- **Service to table:** the service `cancel_order()` calls `OrderRepository.set_status()` (api/repositories/orders.py:37). That edge is INFERRED, because the repository is reached through a local variable. `set_status()` then has a `writes→orders` edge, so the write lands on the orders table.\n- **Handler read path:** graphlore's most certain path from the handler to the table runs through `find_order()` and `OrderRepository.get()` into a `reads→orders` edge. That is the 404 check and the response re-read, not the status write.\n- **Test coverage:** the new tests reach `cancel_order()` only through the fake repository, so the graph shows nothing exercising the route or the real `set_status()`."
     }
   ]
 }

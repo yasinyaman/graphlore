@@ -5,13 +5,15 @@
 //   node docs/demo/render.mjs --session session-omp.json --graph ...
 //
 // writes, for the session script given (default session.json, the README's
-// Claude Code session), docs/demo/graphlore-<client>.mp4 (1920×1200) and .gif
-// (960×600): graphlore-claude-code or graphlore-omp. `--graph` is the graph.html
-// of the session's own build (docs/demo/session.py says how the session is
+// Claude Code session), docs/demo/graphlore-<client>.mp4 (1920×1200):
+// graphlore-claude-code or graphlore-omp. `--graph` is the graph.html of the
+// session's last build, or one written from that build's graph.json when the
+// session asked for none (docs/demo/session.py says how the session is
 // recorded); three of its views are screenshotted for the video's last scene.
 // It also writes the .png, the frame a player shows before it plays (the first
-// answer), and for the Claude Code video social.png (1200×630), the last card
-// as the preview of a shared link.
+// answer), and for the Claude Code video, the one the README shows, the .gif
+// (960×600) and social.png (1200×630), the last card as the preview of a
+// shared link.
 // `--still SECONDS --out FILE.png` writes one frame, `--frames DIR` keeps them.
 // Needs Playwright's Chromium (as benchmarks/viz_page.mjs does), ffmpeg, and
 // the Inter and JetBrains Mono fonts installed.
@@ -42,12 +44,23 @@ const still = option("still");
 const session = JSON.parse(readFileSync(resolve(here, option("session", "session.json")), "utf8"));
 const name = "graphlore-" + session.client.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
-// The views of graph.html the last scene shows, as the page's own addresses.
-const VIEWS = [
-  "#f=map.communities",
-  "#i=api_services_pricing_apply_discount&h=3",
-  "#p=web_src_pages_checkout_checkoutpage_submit&to=api_repositories_orders_orderrepository_save",
-];
+// The views of graph.html the last scene shows, by the session's client: the
+// page's own address of each, and the title player.html gives it.
+const VIEWS = {
+  "Claude Code": [
+    ["#f=map.communities", "Map: the communities"],
+    ["#i=api_services_pricing_apply_discount&h=3", "Impact of apply_discount()"],
+    ["#p=web_src_pages_checkout_checkoutpage_submit&to=api_repositories_orders_orderrepository_save",
+     "Path: .submit() → .save()"],
+  ],
+  "omp": [
+    ["#f=map.communities", "Map: the communities"],
+    ["#i=api_services_checkout_cancel_order&h=3", "Impact of cancel_order()"],
+    ["#p=web_src_pages_orderstatus_show&to=api_repositories_orders_orderrepository_set_status",
+     "Path: show() → .set_status()"],
+  ],
+}[session.client];
+const titles = VIEWS.map(view => view[1]);
 const SCALE = 1.5;                       // 1280×800 CSS pixels, drawn at 1920×1200
 // The window of player.html, inside its border and bar, is 1222×624; graph.html is
 // drawn on a viewport a fifth larger and shown scaled down, so its drawings fit.
@@ -58,7 +71,7 @@ const browser = await chromium.launch();
 try {
   const shots = [];
   const viewer = await browser.newPage({ viewport: INNER, deviceScaleFactor: SCALE / ROOM, colorScheme: "dark" });
-  for (const view of VIEWS) {
+  for (const [view] of VIEWS) {
     await viewer.goto(pathToFileURL(resolve(graph)).href + view);
     await viewer.reload();               // a new address on the same page is not a new view's layout
     await viewer.waitForTimeout(3000);   // the layout settles
@@ -70,7 +83,7 @@ try {
   const problems = [];
   page.on("console", message => { if (message.type() === "error") problems.push(message.text()); });
   page.on("pageerror", error => problems.push(String(error)));
-  await page.addInitScript(([s, v]) => { window.SESSION = s; window.SHOTS = v; }, [session, shots]);
+  await page.addInitScript(([s, v, t]) => { window.SESSION = s; window.SHOTS = v; window.VIEWS = t; }, [session, shots, titles]);
   await page.goto(pathToFileURL(join(here, "player.html")).href);
   await page.evaluate(async () => {
     await document.fonts.ready;
@@ -97,19 +110,22 @@ try {
     const input = ["-y", "-loglevel", "error", "-framerate", String(fps), "-i", join(frames, "f%05d.png")];
     execFileSync("ffmpeg", [...input, "-c:v", "libx264", "-preset", "slow", "-crf", "23",
       "-pix_fmt", "yuv420p", "-movflags", "+faststart", join(out, `${name}.mp4`)], { stdio: "inherit" });
-    const gif = "fps=12,scale=960:-1:flags=lanczos,split[a][b];" +
-      "[a]palettegen=max_colors=160:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle";
-    execFileSync("ffmpeg", [...input, "-filter_complex", gif, join(out, `${name}.gif`)], { stdio: "inherit" });
+    const readme = name === "graphlore-claude-code";      // the video the README shows
+    if (readme) {
+      const gif = "fps=12,scale=960:-1:flags=lanczos,split[a][b];" +
+        "[a]palettegen=max_colors=160:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle";
+      execFileSync("ffmpeg", [...input, "-filter_complex", gif, join(out, `${name}.gif`)], { stdio: "inherit" });
+    }
     if (!kept) rmSync(frames, { recursive: true, force: true });
 
     const moments = await page.evaluate(() => window.MOMENTS);
     const small = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-    await small.addInitScript(([s, v]) => { window.SESSION = s; window.SHOTS = v; }, [session, shots]);
+    await small.addInitScript(([s, v, t]) => { window.SESSION = s; window.SHOTS = v; window.VIEWS = t; }, [session, shots, titles]);
     await small.goto(pathToFileURL(join(here, "player.html")).href);
     await small.evaluate(async () => { await document.fonts.ready; });
     await small.evaluate(t => window.seek(t), moments.poster);
     await small.screenshot({ path: join(out, `${name}.png`) });
-    if (name === "graphlore-claude-code") {
+    if (readme) {
       // the card, cut to 1.9:1 around its middle and drawn 1200 wide
       await small.evaluate(t => window.seek(t), moments.card);
       const card = join(frames, "card.png");
@@ -119,7 +135,7 @@ try {
         join(out, "social.png")], { stdio: "inherit" });
       if (!kept) rmSync(frames, { recursive: true, force: true });
     }
-    console.log(`${duration.toFixed(1)}s, ${count} frames: ${join(out, name)}.mp4 and .gif`);
+    console.log(`${duration.toFixed(1)}s, ${count} frames: ${join(out, name)}.mp4${readme ? " and .gif" : ""}`);
   }
   if (problems.length) {
     console.error(problems.join("\n"));

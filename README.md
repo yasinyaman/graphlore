@@ -42,8 +42,12 @@ has the transcript it is drawn from.*
    Go worker both write and read, `Order.status`, the `cart:changed` event and
    `PRICE_CACHE`.
 
-The same three questions in omp, with the same plugin:
-[the omp session](https://github.com/yasinyaman/graphlore/blob/master/docs/demo/graphlore-omp.mp4).
+The same plugin while code is being written, in omp:
+[a recorded session](https://github.com/yasinyaman/graphlore/blob/master/docs/demo/graphlore-omp.mp4)
+that lets a customer cancel an order. Asked what exists already, graphlore finds
+a `cancel_order()` no route reaches and that it has no status guard; omp writes
+the guard, the route, the client call, the button and the tests; and the updated
+graph follows the new button to the `orders` table it writes.
 
 - **Find code by what it does.** `graphlore_locate("where are failed requests retried?")`
   returns the enclosing symbol, its neighborhood and similar-but-unconnected

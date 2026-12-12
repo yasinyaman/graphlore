@@ -1,5 +1,6 @@
 """Turns a recorded agent session into the script of one of docs/demo's videos:
-session.json (Claude Code, the README's) or session-omp.json (omp).
+session.json (Claude Code, the README's: three questions) or session-omp.json
+(omp: a feature added to the sample application, in three turns).
 
 Claude Code, one stream-json file per turn:
 
@@ -13,8 +14,8 @@ Claude Code, one stream-json file per turn:
 omp, one JSON-mode file per turn, the later turns resuming the first's session:
 
     omp -p --mode json --model anthropic/claude-sonnet-5-5 --auto-approve --no-title \
-        --append-system-prompt "$(cat system.txt)" "QUESTION" > q1.jsonl
-    omp -p --mode json ... --resume SESSION "NEXT" > q2.jsonl
+        --append-system-prompt "$(cat system.txt)" "QUESTION" > q1.jsonl < /dev/null
+    omp -p --mode json ... --resume SESSION "NEXT" > q2.jsonl < /dev/null
     python docs/demo/session.py --client omp q1.jsonl q2.jsonl q3.jsonl --root ... --question ...
 
 Each file is one turn of a session run in a copy of examples/storefront with the
@@ -31,13 +32,16 @@ under each tool call is `summary()` of the reply's own fields. What the client
 does to load a tool's schema before its first call is left out: Claude Code's
 ToolSearch, and omp's `--help` of a tool's command. omp runs an MCP tool as a
 command of its shell tool, several to one shell call; each of them is a step
-here, with the arguments and the reply omp records for it.
+here, with the arguments and the reply omp records for it. A string argument
+over 110 characters (a patch, a file's content, a long command) is cut, with
+"…" where it was cut.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +49,10 @@ HERE = Path(__file__).resolve().parent
 PREFIX = "mcp__plugin_graphlore_graphlore__"        # Claude Code's name of a plugin tool
 OMP_PREFIX = "mcp__graphlore_graphlore_"           # omp's name of the plugin's tool command
 HARNESS_TOOLS = {"ToolSearch"}
+ARG_MAX = 110                                       # characters of a string argument kept
+# what omp's shell tool appends to a command's output: "[exit code 1]", "[took 1.86s]"
+OMP_FOOTER = re.compile(r"^\[(exit code|took|next call)\b.*\]$")
+PYTEST_TOTAL = re.compile(r"^\d+ (passed|failed).* in [\d.]+s$")
 CLIENTS = {"claude-code": ("Claude Code", "session.json"), "omp": ("omp", "session-omp.json")}
 
 
@@ -60,6 +68,16 @@ def summary(tool: str, reply: str, root: str) -> tuple[str, bool]:
         if first.startswith("[Skill file:"):
             # omp's read of a skill: "[Skill file: …/skills/graphlore-explore/SKILL.md]"
             return f"the {Path(first[:-1]).parent.name} skill, {len(lines) - 1} lines", False
+        if tool == "edit":
+            # omp's edit: a "[path]" line, then the changed lines, per file
+            files = [line[1:-1] for line in lines if re.fullmatch(r"\[[\w./-]+\]", line)]
+            return (f"{len(files)} file(s) changed: {', '.join(files)}" if files else first), False
+        if tool == "bash":
+            said = [line for line in lines if line.strip() and not OMP_FOOTER.match(line)]
+            total = [line for line in said if PYTEST_TOTAL.match(line)]
+            first = total[-1] if total else said[0] if said else "(no output)"
+            more = len(said) - 1
+            return first.strip() + (f" (+{more} more lines)" if more > 0 else ""), False
         if len(lines) > 1 and tool[:1].isupper():     # a client's own tool: Grep, Glob, Read
             return f"{first} (+{len(lines) - 1} more lines)", False
         return first, False
@@ -108,6 +126,29 @@ def summary(tool: str, reply: str, root: str) -> tuple[str, bool]:
         named = ", ".join(f"{r.get('method')} {r.get('pattern')}" for r in routes[:3])
         more = f" +{len(routes) - 3} more" if len(routes) > 3 else ""
         return f"{data.get('count', len(routes))} route(s): {named}{more}", False
+    if tool == "graphlore_overview":
+        gods = ", ".join(str(g.get("node")) for g in (data.get("god_nodes") or [])[:3])
+        return (f"{data.get('nodes')} nodes, {data.get('edges')} edges, "
+                f"{data.get('communities')} communities · most connected: {gods}"), False
+    if tool == "graphlore_path":
+        if not data.get("found"):
+            return f"no path from {data.get('from')} to {data.get('to')}", False
+        steps = data.get("path") or []
+        chain = " → ".join([str(steps[0].get("from"))] + [str(x.get("to")) for x in steps]
+                           ) if steps else f"{data.get('from')} → {data.get('to')}"
+        inferred = data.get("inferred_steps")
+        return f"{data.get('hops')} hop(s): {chain}" + (f" · {inferred} inferred" if inferred
+                                                        else ""), False
+    if tool == "graphlore_neighbors":
+        rows = data.get("neighbors") or []
+        named = ", ".join(f"{r.get('relation')} {r.get('node')}" for r in rows[:3])
+        more = f" +{len(rows) - 3} more" if len(rows) > 3 else ""
+        total = data.get("total", len(rows))
+        return f"{total} neighbor(s) of {data.get('node')}: {named}{more}", False
+    if tool == "graphlore_tests_for":
+        counts = ", ".join(f"{data.get(key + '_count', 0)} {key.replace('_', ' ')}"
+                           for key in ("direct", "through_one_caller", "weak"))
+        return f"tests for {data.get('node')}: {counts}", False
     if tool == "graphlore_surprises":
         states = data.get("shared_state") or []
         named = ", ".join(f"{s.get('state')} ({s.get('kind')})" for s in states)
@@ -117,9 +158,11 @@ def summary(tool: str, reply: str, root: str) -> tuple[str, bool]:
 
 
 def unrooted(value: Any, root: str) -> Any:
-    """An argument with the session's project directory left out of its paths."""
+    """An argument with the session's project directory left out of its paths,
+    and a long string cut."""
     if isinstance(value, str):
-        return value.replace(root.rstrip("/") + "/", "").replace(root, ".")
+        value = value.replace(root.rstrip("/") + "/", "").replace(root, ".")
+        return value if len(value) <= ARG_MAX else value[:ARG_MAX].rstrip() + "…"
     if isinstance(value, dict):
         return {key: unrooted(item, root) for key, item in value.items()}
     if isinstance(value, list):
