@@ -498,10 +498,12 @@ def finding_rows(r: dict[str, Any]
                 ("type_only_import_cycle",
                  lambda x: x["kind"] == "imports" and x["runs"] == "type-only"),
                 ("call_cycle", lambda x: x["kind"] == "calls")):
+            # an import cycle's path is of files; a call cycle's of definitions
             rows[kind] = [
                 row(" → ".join(x["path"]), sorted(set(x["path"])),
-                    *((x["path"][0], 1) if x["kind"] == "imports" and x["path"] else ("", 0)),
-                    node="" if x["kind"] == "imports" or not x["path"] else x["path"][0])
+                    file=x["path"][0] if x["kind"] == "imports" and x["path"] else "",
+                    line=1 if x["kind"] == "imports" and x["path"] else 0,
+                    node=x["path"][0] if x["kind"] != "imports" and x["path"] else "")
                 for x in cyc["rows"] if pick(x)]
     lay = r.get("layers")
     if lay and "skipped" in lay:

@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -132,11 +133,17 @@ def _node_places(graph: dict) -> dict[str, tuple[str, int]]:
     out: dict[str, tuple[str, int]] = {}
     for n in nodes:
         nid = str(srv._node_id(n))
-        name = labels.name(nid, nid)
+        name = labels.name(nid, nid) or nid
         file = srv._node_file(n)
         if file and name not in out:
-            out[name] = (file, srv._node_line(n) or 1)
+            out[name] = (file, _line(n))
     return out
+
+
+def _line(n: dict) -> int:
+    """A node's first line as a number (``L12``, ``12-30`` and the like), 1 if none."""
+    m = re.match(r"\D*(\d+)", str(srv._node_line(n) or ""))
+    return int(m.group(1)) if m else 1
 
 
 def analyze(*, fail_on: str = DEFAULT_FAIL_ON, baseline: str = BASELINE, build: bool = True,
@@ -148,7 +155,8 @@ def analyze(*, fail_on: str = DEFAULT_FAIL_ON, baseline: str = BASELINE, build: 
     except ReportError as e:
         raise CheckError(str(e)) from e
     rows, skipped = audit_report.finding_rows(report)
-    where = _node_places(srv._load_graph())   # the graph the report just read
+    graph = srv._load_graph()                  # the graph the report just read
+    where = _node_places(graph) if isinstance(graph, dict) else {}
     found = {kind: _placed(rows[kind], where) for kind in rows}
 
     base_path = Path(baseline) if Path(baseline).is_absolute() else config.PROJECT_DIR / baseline
@@ -178,7 +186,8 @@ def analyze(*, fail_on: str = DEFAULT_FAIL_ON, baseline: str = BASELINE, build: 
                   "why": skipped.get(k) or f"{_RULE[k].tool} gave no answer"}
                  for k in kinds if k not in found]
     failing = [x for x in results if x["gates"] and x["new"]]
-    failed_kinds = sorted({x["kind"] for x in failing}, key=lambda k: [r.kind for r in RULES].index(k))
+    order = [rule.kind for rule in RULES]
+    failed_kinds = sorted({x["kind"] for x in failing}, key=order.index)
     cannot = [x for x in unchecked if x["kind"] in named]
     return {
         "schema": SCHEMA, "generator": srv._SERVER,

@@ -70,7 +70,8 @@ class Target:
     token: str
 
     def where(self) -> str:
-        return f"{self.repo}!{self.number}" if self.kind == "gitlab" else f"{self.repo}#{self.number}"
+        sep = "!" if self.kind == "gitlab" else "#"
+        return f"{self.repo}{sep}{self.number}"
 
 
 def _pr_number(env: Mapping[str, str]) -> str:

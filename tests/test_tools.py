@@ -14918,8 +14918,9 @@ def test_review_post_refuses_what_it_should_and_never_prints_the_token(
     with pytest.raises(forge.ForgeError, match="no forge found"):
         forge.target("auto", {})
     with pytest.raises(forge.ForgeError, match="must be https"):
-        forge.target("github", {"GITHUB_API_URL": "http://forge.example", "GITHUB_REPOSITORY": "a/b",
-                                "GRAPHLORE_FORGE_PR": "1", "GITHUB_TOKEN": "t"})
+        forge.target("github", {"GITHUB_API_URL": "http://forge.example",
+                                "GITHUB_REPOSITORY": "a/b", "GRAPHLORE_FORGE_PR": "1",
+                                "GITHUB_TOKEN": "t"})
     fake = _FakeForge("github", refuse=403)
     try:
         env = {"GRAPHLORE_FORGE_API": fake.url, "GRAPHLORE_FORGE_REPO": "a/b",
@@ -14948,7 +14949,7 @@ def test_review_post_refuses_what_it_should_and_never_prints_the_token(
 
 # --- graphlore scip: the indexers that make the compiler index ----------------------
 
-def _scip_project(tmp_path):
+def _build_units_project(tmp_path):
     files = {
         "pyproject.toml": "[project]\nname = 'x'\n",
         "web/package.json": "{}",
@@ -14975,7 +14976,7 @@ def _scip_project(tmp_path):
 def test_scip_names_the_indexer_of_each_build_unit(tmp_path):
     from graphlore import scip_index
 
-    _scip_project(tmp_path)
+    _build_units_project(tmp_path)
     units, uncovered = scip_index.units(tmp_path)
     got = {(u.name(), u.indexer, u.directory, u.runnable) for u in units}
     assert got == {
@@ -15011,16 +15012,18 @@ def test_scip_run_writes_each_index_where_the_reader_finds_it(tmp_path, monkeypa
 
     from graphlore import cli, scip
 
-    _scip_project(tmp_path)
+    _build_units_project(tmp_path)
     bin_dir = tmp_path.parent / f"{tmp_path.name}-bin"
     bin_dir.mkdir()
     # a scip-go that writes its --output, and records where it ran and how
     fake = bin_dir / "scip-go"
     fake.write_text("#!/bin/sh\npwd >> \"$LOG\"\necho \"$@\" >> \"$LOG\"\n"
-                    "while [ $# -gt 0 ]; do [ \"$1\" = --output ] && printf x > \"$2\"; shift; done\n")
+                    "while [ $# -gt 0 ]; do\n"
+                    "  [ \"$1\" = --output ] && printf x > \"$2\"; shift\ndone\n")
     # a scip-python that fails and writes half an index
     bad = bin_dir / "scip-python"
-    bad.write_text("#!/bin/sh\nprintf half > \"$6\"\nexit 3\n")   # index . --project-name N --output P
+    # its arguments: index . --project-name NAME --output PATH
+    bad.write_text("#!/bin/sh\nprintf half > \"$6\"\nexit 3\n")
     for f in (fake, bad):
         f.chmod(f.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin")
