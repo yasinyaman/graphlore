@@ -42,6 +42,7 @@ graph.json analysis tools:
   - graphlore_skeleton    : def/class signatures (bodies stripped) for a file/node/community
   - graphlore_freshness  : is the graph stale vs git HEAD? (cosmetic-vs-structural aware)
   - graphlore_diff       : structural changeset between two git refs (file-level)
+  - graphlore_prs        : open GitHub pull requests (gh) on the graph; overlapping pairs
   - graphlore_prune      : drop phantom nodes for deleted/renamed source files
   - graphlore_validate   : lint graph.json (dangling / duplicate / self-loop / orphan)
   - graphlore_cycles     : circular dependencies by kind — import cycles between
@@ -7435,6 +7436,415 @@ def graphlore_diff(
     if left:
         lines.append(left.strip())
     return _fmt(payload, as_json, "\n".join(lines))
+
+
+# --- graphlore_prs: open pull requests on the graph ---------------------------
+
+_PR_FIELDS = ("number,title,headRefName,baseRefName,isDraft,reviewDecision,"
+              "statusCheckRollup,files,updatedAt,url")
+_PR_HOPS = 2
+_PR_TIMEOUT = 60
+_PR_LIST_MAX = 100
+_PR_SHOWN = 15         # files, dependent files and pair members named per row
+_PR_PAIRS = 30
+_PR_COMMUNITIES = 10   # per PR in the payload, the most held first; 3 in the table
+_PR_FAILED = frozenset({"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED",
+                        "STARTUP_FAILURE"})
+_PR_PENDING = frozenset({"PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS", "WAITING",
+                         "REQUESTED"})
+_PR_CHECKS_ORDER = ("passing", "pending", "none", "failing")
+_PR_REVIEW_ORDER = {"APPROVED": 0, "": 1, "REVIEW_REQUIRED": 1, "CHANGES_REQUESTED": 2}
+_PR_SORTED_BY = [
+    "ready before draft",
+    "checks: passing, pending, none, failing",
+    "review: approved, awaiting review, changes requested",
+    "fewer dependent files",
+    "fewer changed files",
+    "repository, then number",
+]
+
+
+class _GhError(Exception):
+    """``gh`` missing, failing or silent; ``code`` goes into the error reply."""
+
+    def __init__(self, message: str, code: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def _gh_json(args: list[str], cwd: Path) -> Any:
+    """``gh <args>`` run in ``cwd`` (an argv list, no shell), its stdout as JSON."""
+    import shutil
+
+    exe = shutil.which("gh")
+    if exe is None:
+        raise _GhError(
+            "ERROR: the GitHub CLI `gh` is not on PATH. graphlore_prs reads open pull "
+            "requests through it: install it (https://cli.github.com) and run "
+            "`gh auth login`.", "gh_missing")
+    what = " ".join(args[:2])
+    try:
+        proc = subprocess.run([exe, *args], cwd=str(cwd), capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=_PR_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise _GhError(f"ERROR: `gh {what}` gave no answer in {_PR_TIMEOUT}s.",
+                       "gh_timeout") from None
+    except OSError as e:
+        raise _GhError(f"ERROR: `gh` could not be started: {e}", "gh_failed") from None
+    if proc.returncode != 0:
+        said = [ln for ln in (proc.stderr or proc.stdout or "").splitlines() if ln.strip()]
+        first = said[0].strip()[:300] if said else f"exit code {proc.returncode}"
+        raise _GhError(
+            f"ERROR: `gh {what}` failed: {first}. Is `gh auth login` done, and is "
+            f"{cwd} a GitHub repository?", "gh_failed")
+    try:
+        return json.loads(proc.stdout or "null")
+    except ValueError:
+        raise _GhError(f"ERROR: `gh {what}` printed no JSON.", "gh_failed") from None
+
+
+def _pr_checks(rollup: Any) -> dict[str, Any]:
+    """``statusCheckRollup`` counted: check runs by their conclusion (or status
+    while they run), commit statuses by their state."""
+    passing = failing = pending = 0
+    for c in rollup if isinstance(rollup, list) else []:
+        if not isinstance(c, dict):
+            continue
+        status = str(c.get("status") or "").upper()
+        verdict = str(c.get("conclusion") or c.get("state") or "").upper()
+        if status and status != "COMPLETED" and not c.get("conclusion"):
+            pending += 1
+        elif verdict in _PR_FAILED:
+            failing += 1
+        elif verdict in _PR_PENDING or not verdict:
+            pending += 1
+        else:  # SUCCESS, NEUTRAL, SKIPPED, STALE
+            passing += 1
+    state = ("failing" if failing else "pending" if pending else
+             "passing" if passing else "none")
+    return {"state": state, "passing": passing, "failing": failing, "pending": pending}
+
+
+def _md_cell(text: object) -> str:
+    """Repository text in a Markdown table cell: one line, no column break."""
+    return " ".join(str(text).split()).replace("\\", "\\\\").replace("|", "\\|")
+
+
+def _pr_community_names(nodes: list[dict]) -> dict[str, str]:
+    """Community id → its name, as graphlore_communities gives it."""
+    built: dict[str, str] = {}
+    for n in nodes:
+        c = n.get("community", n.get("cluster"))
+        if c is not None and n.get("community_name"):
+            built.setdefault(str(c), str(n["community_name"]))
+    names = {**built, **_read_labels()}
+    return {k: v for k, v in names.items() if v and v != f"Community {k}"}
+
+
+def _pr_fetch(number: int, base: str, limit: int, repos: list[str]
+              ) -> tuple[list[tuple[str, dict]], dict[str, str]]:
+    """The open PRs (or PR ``number``) of each repository, with the ones gh
+    could not read: ``({repo: reason})``. A single repository raises."""
+    got: list[tuple[str, dict]] = []
+    skipped: dict[str, str] = {}
+    for r in repos:
+        if number > 0:
+            args = ["pr", "view", str(number), "--json", _PR_FIELDS]
+        else:
+            args = ["pr", "list", "--state", "open", "--limit", str(limit),
+                    "--json", _PR_FIELDS]
+            if base:
+                args += ["--base", base]
+        try:
+            data = _gh_json(args, _repo_dir(r))
+        except _GhError as e:
+            if len(repos) == 1 or e.code == "gh_missing":
+                raise
+            skipped[r] = str(e).removeprefix("ERROR: ")
+            continue
+        rows = data if isinstance(data, list) else [data] if isinstance(data, dict) else []
+        got += [(r, pr) for pr in rows if isinstance(pr, dict)]
+    return got, skipped
+
+
+def _pr_rows(prs: list[tuple[str, dict]], nodes: list[dict], edges: list[dict]
+             ) -> list[dict[str, Any]]:
+    """Each PR's changed files joined to the graph on disk: the definitions in
+    them, their communities, and what depends on them within ``_PR_HOPS``."""
+    by_file: dict[str, list[str]] = {}
+    comm: dict[str, Any] = {}
+    for n in nodes:
+        f, nid = _node_file(n), str(_node_id(n))
+        if f:
+            by_file.setdefault(f, []).append(nid)
+        c = n.get("community", n.get("cluster"))
+        if c is not None:
+            comm[nid] = c
+    byid = {str(_node_id(n)): n for n in nodes}
+    nav = _nav_view(nodes, edges, "", True)
+    reverse = _directed_edge_adjacency(nav[0].edges)[1] if not isinstance(nav, str) else {}
+    skip = (_IMPACT_SKIPPED_RELATIONS | _STATE_RELATIONS | _COUPLING_RELATIONS
+            | _DOCUMENT_RELATIONS)
+    names = _pr_community_names(nodes)
+    prefixes: dict[str, str] = {}
+    rows: list[dict[str, Any]] = []
+    for repo, pr in prs:
+        if repo not in prefixes:
+            # the project's place in its repository: gh's paths are the repository's
+            prefixes[repo] = (_git(["rev-parse", "--show-prefix"], _repo_dir(repo)) or "").strip()
+        prefix, lead = prefixes[repo], f"{repo}/" if repo else ""
+        changed: list[dict[str, Any]] = []
+        outside = 0
+        for f in pr.get("files") or []:
+            path = str(f.get("path") or "") if isinstance(f, dict) else ""
+            if not path:
+                continue
+            if prefix and not path.startswith(prefix):
+                outside += 1
+                continue
+            rel = lead + path[len(prefix):]
+            ids = by_file.get(rel, [])
+            changed.append({
+                "path": rel, "in_graph": bool(ids),
+                "definitions": sum(not _is_file_hub_node(byid[i]) for i in ids),
+                "additions": f.get("additions", 0), "deletions": f.get("deletions", 0),
+            })
+        files = {c["path"] for c in changed}
+        seeds = [i for c in changed for i in by_file.get(c["path"], [])]
+        dep_count: Counter[str] = Counter()
+        hits = 0
+        if seeds and reverse:
+            recs = _hop_records(reverse, seeds[0], _PR_HOPS, None, seeds[1:], skip)
+            seed_set = set(seeds)
+            for nid, (_d, _via, e) in recs.items():
+                if nid in seed_set or e is None or \
+                        _edge_rel(e).strip().lower() in _CONTAINMENT_RELATIONS:
+                    continue
+                hits += 1
+                f = _node_file(byid.get(nid) or {})
+                if f and f not in files:
+                    dep_count[f] += 1
+        # the communities holding most of the PR's nodes first; a hub file sits in many
+        held = Counter(str(comm[i]) for i in seeds if i in comm)
+        communities = sorted(held, key=lambda c: (-held[c], len(c), c))
+        rows.append({
+            **({"repo": repo} if repo else {}),
+            "number": pr.get("number"), "title": str(pr.get("title") or ""),
+            "head": str(pr.get("headRefName") or ""), "base": str(pr.get("baseRefName") or ""),
+            "draft": bool(pr.get("isDraft")), "url": str(pr.get("url") or ""),
+            "review": str(pr.get("reviewDecision") or ""),
+            "checks": _pr_checks(pr.get("statusCheckRollup")),
+            "updated_at": str(pr.get("updatedAt") or ""),
+            "files": len(changed), "files_in_graph": sum(c["in_graph"] for c in changed),
+            **({"files_outside_project": outside} if outside else {}),
+            "definitions": sum(c["definitions"] for c in changed),
+            "communities": [{"id": c, "nodes": held[c],
+                             **({"name": names[c]} if c in names else {})}
+                            for c in communities[:_PR_COMMUNITIES]],
+            "community_count": len(communities),
+            "dependents": hits, "dependent_files": len(dep_count),
+            "_changed": changed, "_deps": dep_count,
+        })
+    rows.sort(key=lambda r: (r["draft"], _PR_CHECKS_ORDER.index(r["checks"]["state"]),
+                             _PR_REVIEW_ORDER.get(r["review"], 1), r["dependent_files"],
+                             r["files"], r.get("repo", ""), r["number"] or 0))
+    return rows
+
+
+def _pr_name(r: dict[str, Any]) -> str:
+    return f"{r['repo']}#{r['number']}" if r.get("repo") else f"#{r['number']}"
+
+
+def _pr_pairs(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """PRs that touch the same file, or reach the same files through what
+    depends on theirs: most shared files first, then most shared reach."""
+    out: list[dict[str, Any]] = []
+    for i, a in enumerate(rows):
+        fa = {c["path"] for c in a["_changed"]}
+        ra = fa | set(a["_deps"])
+        for b in rows[i + 1:]:
+            fb = {c["path"] for c in b["_changed"]}
+            shared = sorted(fa & fb)
+            reach = sorted((ra & (fb | set(b["_deps"]))) - set(shared))
+            if not shared and not reach:
+                continue
+            ca = {c["id"] for c in a["communities"]}
+            out.append({
+                "a": _pr_name(a), "b": _pr_name(b),
+                "shared_files": shared[:_PR_SHOWN], "shared_file_count": len(shared),
+                "shared_reach": reach[:_PR_SHOWN], "shared_reach_count": len(reach),
+                "shared_communities": [c["id"] for c in b["communities"] if c["id"] in ca],
+            })
+    out.sort(key=lambda p: (-p["shared_file_count"], -p["shared_reach_count"], p["a"], p["b"]))
+    return out
+
+
+@_tool(annotations=ToolAnnotations(title="Open pull requests on the graph",
+                                   read_only_hint=True, open_world_hint=True))
+def graphlore_prs(
+    number: int = 0,
+    conflicts: bool = False,
+    base: str = "",
+    limit: int = 30,
+    repo: str = "",
+    as_json: bool = False,
+) -> str:
+    """Open GitHub pull requests read against the graph.
+
+    Each PR's files, their definitions and communities, and what depends on
+    them within 2 hops.
+
+    The queue is sorted by stated columns (ready, checks, review, dependent
+    files, files), never a score. With conflicts, the pairs of PRs that change
+    the same files or reach the same ones; with number, one PR in full: each
+    file and its dependent files. PRs are read through the `gh` CLI (network;
+    refused under GRAPHLORE_OFFLINE). A PR's files are looked up on the graph
+    built here, not in its diff: `graphlore review` reviews a checked-out range.
+
+    Args:
+        number: One pull request to show in full; 0 lists the open ones.
+        conflicts: Also list the pairs of PRs whose files or dependents overlap.
+        base: Only PRs into this branch (default: every base).
+        limit: Open PRs read per repository, at most 100.
+        repo: In a workspace, the one repository to read (needed with number).
+    """
+    if config.offline():
+        return _err("ERROR: GRAPHLORE_OFFLINE is set, and graphlore_prs reads pull "
+                    "requests from GitHub through `gh`.", as_json, code="offline")
+    graph = _load_graph()
+    if isinstance(graph, str):
+        return _err(graph, as_json)
+    nodes, edges = _nodes_edges(graph)
+    repo = repo.strip().strip("/")
+    workspace = list(_workspace(graph))
+    if repo and repo not in workspace:
+        return _err(f"ERROR: '{repo}' is no repository of this workspace.", as_json,
+                    code="not_found", did_you_mean=workspace[:10])
+    if number > 0 and workspace and not repo:
+        return _err("ERROR: in a workspace, name the repository of the pull request "
+                    "with repo.", as_json, code="repo_required", did_you_mean=workspace[:10])
+    repos = [repo] if repo else (workspace or [""])
+    limit = max(1, min(int(limit), _PR_LIST_MAX))
+    try:
+        prs, skipped = _pr_fetch(number, base.strip(), limit, repos)
+    except _GhError as e:
+        return _err(str(e), as_json, code=e.code)
+    rows = _pr_rows(prs, nodes, edges)
+    commit = str(graph.get("built_at_commit") or "")
+    note = ("Each PR's files are looked up on the graph built here"
+            + (f" (at {commit[:10]})" if commit else "")
+            + ", not in its diff: `graphlore review BASE HEAD` reviews a checked-out "
+            "range.")
+    payload: dict[str, Any] = {"source": "github", "hops": _PR_HOPS, "note": note,
+                               "content_trust": _CONTENT_TRUST,
+                               "untrusted_fields": ["prs[].title", "prs[].head",
+                                                    "prs[].base"]}
+    if skipped:
+        payload["skipped"] = skipped
+    full = number > 0 and rows
+    if full:
+        r = rows[0]
+        changed = sorted(r["_changed"], key=lambda c: (not c["in_graph"], c["path"]))
+        deps = sorted(r["_deps"].items(), key=lambda kv: (-kv[1], kv[0]))
+        r["changed"] = changed[:_PR_SHOWN * 4]
+        r["dependent_files_list"] = [{"file": f, "dependents": k}
+                                     for f, k in deps[:_PR_SHOWN]]
+        left = len(changed) - len(r["changed"]) + len(deps) - len(r["dependent_files_list"])
+        if left:
+            payload["truncated"] = True
+            payload["left_out"] = left
+            _cut_hint(payload, "files and dependent_files carry the totals; "
+                               "graphlore_impact on a file walks its dependents in full.")
+    else:
+        payload["sorted_by"] = _PR_SORTED_BY
+        payload["limit"] = limit
+        if any(sum(1 for x in rows if x.get("repo", "") == rp) >= limit for rp in repos):
+            payload["truncated"] = True
+            _cut_hint(payload, f"limit={limit} PRs were read per repository; raise "
+                               f"limit (at most {_PR_LIST_MAX}) for the rest.")
+    pairs = _pr_pairs(rows) if conflicts and not full else []
+    if conflicts and not full:
+        payload["pairs"] = pairs[:_PR_PAIRS]
+        payload["pair_count"] = len(pairs)
+        if len(pairs) > _PR_PAIRS:
+            payload["truncated"] = True
+            _cut_hint(payload, "pair_count holds the total; graphlore_prs with number "
+                               "shows one PR's files in full.")
+    for r in rows:
+        r.pop("_changed")
+        r.pop("_deps")
+    payload["prs"] = rows
+    payload["total"] = len(rows)
+
+    if not rows:
+        what = f"pull request #{number}" if number > 0 else "open pull request"
+        text = f"No {what} found" + (f" into {base}" if base and number <= 0 else "") + "."
+        return _fmt(payload, as_json, text + ("\n" + _skipped_text(skipped) if skipped else ""))
+
+    def checks(r: dict[str, Any]) -> str:
+        c = r["checks"]
+        return c["state"] + (f" ({c['failing']} failing)" if c["failing"] else "")
+
+    def review(r: dict[str, Any]) -> str:
+        word = {"APPROVED": "approved", "CHANGES_REQUESTED": "changes requested",
+                "REVIEW_REQUIRED": "awaiting review"}.get(r["review"], "—")
+        return ("draft · " if r["draft"] else "") + word
+
+    def comms(r: dict[str, Any], shown: int = 3) -> str:
+        named = [c.get("name", f"Community {c['id']}") for c in r["communities"][:shown]]
+        more = r["community_count"] - len(named)
+        return ", ".join(named) + (f" +{more} more" if more > 0 else "") or "—"
+
+    lines: list[str] = []
+    if full:
+        r = rows[0]
+        lines += [f"{_pr_name(r)} {_md_cell(r['title'])}",
+                  f"{_md_cell(r['head'])} → {_md_cell(r['base'])} · checks {checks(r)} · "
+                  f"{review(r)}", f"Communities: {_md_cell(comms(r, _PR_COMMUNITIES))}", "",
+                  "| file | in graph | definitions | + | - |", "|---|---|---|---|---|"]
+        lines += [f"| {_md_cell(c['path'])} | {'yes' if c['in_graph'] else 'no'} | "
+                  f"{c['definitions']} | {c['additions']} | {c['deletions']} |"
+                  for c in r["changed"]]
+        lines += ["", f"Dependent files ({r['dependent_files']}, {r['dependents']} "
+                      f"definitions within {_PR_HOPS} hops):"]
+        lines += [f"  {_md_cell(d['file'])}  {d['dependents']}"
+                  for d in r["dependent_files_list"]] or ["  none in the graph"]
+    else:
+        lines += ["| PR | title | branch | checks | review | files (in graph) | "
+                  "communities | dependent files |", "|---|---|---|---|---|---|---|---|"]
+        lines += [f"| {_pr_name(r)} | {_md_cell(r['title'])} | {_md_cell(r['head'])} → "
+                  f"{_md_cell(r['base'])} | {checks(r)} | {review(r)} | {r['files']} "
+                  f"({r['files_in_graph']}) | {_md_cell(comms(r))} | {r['dependent_files']} |"
+                  for r in rows]
+        if conflicts:
+            lines += ["", f"Overlapping pairs ({len(pairs)}):"]
+            for p in pairs[:_PR_PAIRS]:
+                bits = []
+                if p["shared_file_count"]:
+                    bits.append(f"{p['shared_file_count']} shared files ("
+                                + ", ".join(map(_md_cell, p["shared_files"][:5])) + ")")
+                if p["shared_reach_count"]:
+                    bits.append(f"{p['shared_reach_count']} files both reach ("
+                                + ", ".join(map(_md_cell, p["shared_reach"][:5])) + ")")
+                lines.append(f"  {p['a']} × {p['b']}: " + "; ".join(bits))
+            if not pairs:
+                lines.append("  none: no two PRs touch or reach the same file")
+    head = (f"Pull request {_pr_name(rows[0])}" if full else
+            f"Open pull requests: {len(rows)}" + (f" into {base}" if base else ""))
+    tail = [note]
+    if not full:
+        tail.append("Sorted by: " + "; ".join(_PR_SORTED_BY) + ".")
+    if payload.get("truncated"):
+        tail.append(str(payload.get("hint", "")))
+    if skipped:
+        tail.append(_skipped_text(skipped))
+    text = (f"{head} (GitHub, through gh)\n" + _frame_repo_text("\n".join(lines))
+            + "\n" + "\n".join(t for t in tail if t))
+    return _fmt(payload, as_json, text)
+
+
+def _skipped_text(skipped: dict[str, str]) -> str:
+    return "Not read: " + "; ".join(f"{r}: {why}" for r, why in sorted(skipped.items()))
 
 
 @_tool(

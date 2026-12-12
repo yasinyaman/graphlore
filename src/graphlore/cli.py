@@ -15,6 +15,8 @@ and the rest read the code graph with no client at all:
 - ``graphlore review`` reports on a commit range (``change_review.py``);
 - ``graphlore report`` writes the whole repository's audit as one document
   (``audit_report.py``);
+- ``graphlore prs`` lists the open GitHub pull requests on the graph
+  (``graphlore_prs``, through the ``gh`` CLI);
 - ``graphlore git-hooks install|uninstall|status`` writes git hooks that rebuild
   the graph after a commit, a branch switch, a merge or a rebase (``githooks.py``);
 - ``graphlore export graphml|cypher|mermaid|wiki|obsidian`` writes the graph in
@@ -132,6 +134,16 @@ def _cmd_review(args: argparse.Namespace) -> int:
     return change_review.run(args.base, args.head, fmt=args.format, fail_on=fail_on,
                              build=not args.no_build, hops=args.hops, output=args.output,
                              repo=args.repo)
+
+
+def _cmd_prs(args: argparse.Namespace) -> int:
+    """``graphlore prs``: the open pull requests on the graph (``graphlore_prs``)."""
+    _use_project(args.project)
+    from . import lookup
+
+    return lookup.cmd_tool("graphlore_prs", args.number, conflicts=args.conflicts,
+                           base=args.base, limit=args.limit, repo=args.repo,
+                           as_json=args.format == "json")
 
 
 def _cmd_report(args: argparse.Namespace) -> int:
@@ -346,6 +358,25 @@ def _parser() -> argparse.ArgumentParser:
                    help="refuse instead of building the graph when it is not at the head commit")
     r.add_argument("--output", default="", help="write the report to this file")
     r.set_defaults(fn=_cmd_review)
+    q = sub.add_parser("prs", help="open GitHub pull requests read against the graph",
+                       description="The open pull requests (through the gh CLI) with their "
+                                   "checks and review, each PR's changed files looked up on "
+                                   "the graph: definitions, communities and dependent files. "
+                                   "Sorted by stated columns, never a score; no model. Exit 0 "
+                                   "an answer, 1 no graph, gh missing or failing, or "
+                                   "GRAPHLORE_OFFLINE set.")
+    q.add_argument("number", nargs="?", type=int, default=0,
+                   help="one pull request in full (default: the list)")
+    q.add_argument("--conflicts", action="store_true",
+                   help="also the pairs of PRs whose files or dependents overlap")
+    q.add_argument("--base", default="", help="only PRs into this branch")
+    q.add_argument("--limit", type=int, default=30,
+                   help="open PRs read per repository (at most 100)")
+    q.add_argument("--repo", default="",
+                   help="in a workspace of several repositories, the one to read")
+    q.add_argument("--project", default="", help="the project directory (default: here)")
+    q.add_argument("--format", default="markdown", choices=("markdown", "json"))
+    q.set_defaults(fn=_cmd_prs)
     a = sub.add_parser("report", help="the whole repository as one audit document",
                        description="A deterministic report of the repository, read off the "
                                    "code graph: what it is made of, a register of what the "

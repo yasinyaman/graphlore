@@ -120,6 +120,50 @@ graphlore-review:
 Posting `review.md` as a merge-request note needs a token with `api` scope
 and a call to the notes API; the job above keeps it as an artifact.
 
+## The open pull requests: `graphlore prs`
+
+`graphlore review` reads one range that is checked out. `graphlore prs` (and
+the `graphlore_prs` tool, in the `full` toolset) reads the queue: the open
+pull requests of the repository on GitHub, through the
+[`gh` CLI](https://cli.github.com) (`gh auth login` first), with their checks
+and review decision, and each one's changed files looked up on the graph that
+is built here.
+
+```bash
+graphlore prs                     # the queue
+```
+
+```bash
+graphlore prs --conflicts         # and the pairs of PRs that overlap
+```
+
+```bash
+graphlore prs 42 --format json    # one PR in full
+```
+
+Each PR gets the definitions in its files, the communities they are in, and
+the files that depend on them within two hops (the impact walk of
+`graphlore_impact`). A file the graph does not hold (a new file, a document)
+is counted as not in the graph; in a project that is a folder of a larger
+repository, a file outside it is counted apart. This is the PR's files on the
+graph of the branch you built, not its diff: a changed signature it brings is
+not seen. For that, check the PR out and run `graphlore review`.
+
+The queue is a table sorted by columns it names, never by a score: ready
+before draft, then checks (passing, pending, none, failing), then review
+(approved, awaiting review, changes requested), then fewer dependent files,
+then fewer changed files. `--conflicts` adds the pairs of PRs that change a
+file in common, or whose changed files and dependent files meet (`#7 × #9: 3
+files both reach`), most shared files first. No model is asked to rank them.
+
+`--base BRANCH` keeps PRs into one branch, `--limit` (30, at most 100) caps
+how many are read, and in a [workspace](workspace.md) each repository is
+asked in turn (`--repo` for one; a PR number needs it). Titles and branch
+names are the PR author's text: the tool frames them as repository text, and
+the Markdown escapes a `|`. It is GitHub only, it needs the network (refused
+under `GRAPHLORE_OFFLINE=1`), and it says so when `gh` is missing, not signed
+in or fails. Exit codes: 0 an answer, 1 an error.
+
 ## Limits
 
 - The graph is the graph: a call through an object, a callback or dynamic

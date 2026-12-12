@@ -79,7 +79,7 @@ A `LanguageNotFoundError: Download error` means the failures are environmental; 
 - `viz.py` — `graph.html`, the offline view of the graph (`viewer.html`: no library, a CSP that allows no request). Repository text is escaped and shown as text, never as markup. What the page works out itself is a marked block with a Python twin that a test holds; a new view is a route and a screen. Read its entry in `docs/internals.md` before changing the page or its analysis; run `benchmarks/viz_cost.py` and `benchmarks/viz_page.mjs` after. Imports only `graph`.
 - `embed.py` — the optional dense tier of the built-in search (model2vec, the `[embed]` extra), its model loaded in a thread with a time limit (`GRAPHLORE_EMBED_LOAD_TIMEOUT`), never under `_MODEL_LOCK`. Imports only `config`.
 - `search.py` — graphlore's own code search, behind `graphlore_locate` and the duplication scan. Its kernel has a native port; `tests/fixtures/search_golden.json` is the contract both meet bit for bit.
-- `server.py` — the whole MCP surface in one ~8,600-line module: the `mcp` instance, 33 tools, resources, prompts, toolset trimming, the opt-in watcher, HTTP bearer auth and `main()`.
+- `server.py` — the whole MCP surface in one ~8,600-line module: the `mcp` instance, 34 tools, resources, prompts, toolset trimming, the opt-in watcher, HTTP bearer auth and `main()`.
 - `change_review.py`, `audit_report.py`, `lookup.py`, `export.py` — `graphlore review` (a commit range), `report`, `def|callers|…|build`, `export`: the tools' own functions, on top of the stack. Deterministic, offline, no model, no score.
 
 `graphlore_build` runs the native engine in a child process (`engine.build` / `engine.cluster`, an argv list with no shell), after `engine.refusal` says it can. `query`, `path` and `explain` are graph.json tools, and community naming is sampling or `graphlore_set_labels` only. **graph.json analysis** tools read the graph directly and must keep working with no optional extras installed.
@@ -117,8 +117,8 @@ A tool is registered with `@_tool(annotations=ToolAnnotations(...))` in `server.
 
 - the tool list in the `server.py` module docstring, and `LEAN_TOOLS` / `LOCATE_TOOLS` if it belongs in a trimmed surface. `lean` is the default surface, so a tool outside it is invisible to most users unless they set `GRAPHLORE_TOOLSET=full` (the plugin does)
 - `_instructions(active)` and the prompts (`_render_prompt` steps) if the tool belongs in the recommended flow: they name a tool only when it is registered. A reply that points to another tool wraps the pointer in `_tool_hint(name, text)`
-- `test_tool_and_prompt_registration` in `tests/test_tools.py`, which asserts the exact tool count (33)
-- the tool tables in `docs/tools.md`, the README's table of the 12 `lean` tools if the tool is in that set, and the "33" / "12" counts in both
+- `test_tool_and_prompt_registration` in `tests/test_tools.py`, which asserts the exact tool count (34)
+- the tool tables in `docs/tools.md`, the README's table of the 12 `lean` tools if the tool is in that set, and the "34" / "12" counts in both
 - its docstring: a description of at most 900 characters (what it is for, what the reply carries) and an `Args:` entry for every parameter, which `_describe_parameters` moves onto the input schema; parameters stay plain types (a mapping is a JSON string with `_JSON_OBJECT_ARG` and `_json_object`, an optional number a sentinel default, never `X | None`). `test_every_parameter_has_a_description_and_descriptions_stay_short` and `test_input_schemas_use_what_every_function_calling_api_takes` hold the limits
 - `skills/graphlore-explore/SKILL.md` (shipped to users by every plugin; `.claude/skills/graphlore-explore` links to it)
 - `CHANGELOG.md` under `[Unreleased]` — every behavior change gets an entry there
@@ -129,7 +129,7 @@ The version is duplicated in `pyproject.toml`, `server.__version__`, `.claude-pl
 
 `README.md` is the landing page, and PyPI's long description: what graphlore is, quick start, the 12 `lean` tools, the benchmark headline and an FAQ. Keep it short; detail goes to `docs/`:
 
-- `docs/tools.md` — all 33 tools, resources, prompts, what a result carries
+- `docs/tools.md` — all 34 tools, resources, prompts, what a result carries
 - `docs/concepts.md` — resolved edges, import checks, analysis scope, freshness, the search bridge, naming communities
 - `docs/review.md`, `docs/report.md`, `docs/cli.md` — `graphlore review`, the root `action.yml` (a GitHub Action) and a GitLab CI job; `graphlore report`; the read commands
 - `docs/workspace.md` — a folder of several repositories built and read as one graph

@@ -7,6 +7,21 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **`graphlore prs` and the `graphlore_prs` tool: the open pull requests
+  on the graph** ([docs/review.md](docs/review.md#the-open-pull-requests-graphlore-prs);
+  34 tools, `full` only). The open PRs of the repository on GitHub, read
+  through the `gh` CLI, with their checks and review decision, each one's
+  changed files looked up on the graph built here: the definitions in them,
+  their communities, and the files that depend on them within two hops.
+  The queue is sorted by the columns it names (ready, checks, review,
+  dependent files, files), never a score, and no model ranks it;
+  `--conflicts` adds the pairs of PRs that change the same file or reach the
+  same files, `prs N` shows one PR in full. Titles and branch names are
+  framed as repository text. It is the PR's files on the built graph, not
+  its diff (`graphlore review` remains the review of a checked-out range).
+  It is GitHub only, needs the network (a row in the network table; refused
+  under `GRAPHLORE_OFFLINE`), and says so when `gh` is missing or fails; in a
+  workspace each repository is asked in turn.
 - **A `Dockerfile` for the HTTP transport** ([docs/configuration.md](docs/configuration.md#docker)).
   It serves one project, mounted read-only at `/project` with
   `graphlore-out/` writable over it, on `0.0.0.0:8000` as an unprivileged

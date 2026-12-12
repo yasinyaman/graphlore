@@ -4,7 +4,9 @@
 With a subcommand it does something else: set a client up (`setup`,
 `clients`, `agents-md`, [MCP clients](clients.md)), install git hooks that
 rebuild the graph (`git-hooks`), export it for other tools (`export`), review a change
-(`review`, [Reviewing a change](review.md)), write the audit report
+(`review`, [Reviewing a change](review.md)), list the open pull requests on
+the graph (`prs`, [the same page](review.md#the-open-pull-requests-graphlore-prs)),
+write the audit report
 (`report`, [The audit report](report.md)), answer an agent's command hook
 (`hook`), or read the graph from a shell, which is this page.
 

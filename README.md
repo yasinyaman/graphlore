@@ -210,7 +210,7 @@ helps a model pick the right tool.
 | `graphlore_build` | Build or update the graph with graphlore's native engine |
 | `graphlore_project` | Show or switch the project directory the server reads |
 
-`GRAPHLORE_TOOLSET=full` exposes all 33: structure review (import and call
+`GRAPHLORE_TOOLSET=full` exposes all 34: structure review (import and call
 cycles, layer rules, bridges and cut points, dead-code candidates, same-named
 symbols, duplication, PageRank and betweenness),
 framework routes and package API usage, tests for a symbol, signatures, git
@@ -218,7 +218,7 @@ diffs, community naming, natural-language queries and paths between nodes. The C
 plugin runs on `full`.
 
 → [Tool reference](https://github.com/yasinyaman/graphlore/blob/master/docs/tools.md)
-(all 33 tools, resources, prompts) ·
+(all 34 tools, resources, prompts) ·
 [choosing a toolset](https://github.com/yasinyaman/graphlore/blob/master/docs/configuration.md#which-toolset)
 
 ## Architecture
@@ -281,7 +281,7 @@ duplicated code).
 
 Install the plugin with `/plugin install graphlore --marketplace yasinyaman/graphlore`
 (it needs [`uv`](https://docs.astral.sh/uv/)). It adds the MCP server with all
-33 tools, graphlore's native engine, an exploration skill
+34 tools, graphlore's native engine, an exploration skill
 (`/graphlore:graphlore-explore`) and hooks that say when a search has its
 answer in the graph or the graph is behind the code. Then ask in your own
 words; the assistant builds the graph on the first question. For one exact
@@ -401,7 +401,7 @@ Each reply's `backend` field says which search answered.
 
 ### Why do I see only 12 tools?
 
-`lean` is the default surface. Set `GRAPHLORE_TOOLSET=full` for all 33.
+`lean` is the default surface. Set `GRAPHLORE_TOOLSET=full` for all 34.
 
 ### How does the graph stay up to date?
 
@@ -456,7 +456,7 @@ lists the pages with their Markdown sources and
 text in one file.
 
 - [Sample application](https://github.com/yasinyaman/graphlore/blob/master/examples/storefront/README.md): a shop in three languages and a [tour](https://github.com/yasinyaman/graphlore/blob/master/examples/storefront/TOUR.md) of what graphlore answers about it
-- [Tool reference](https://github.com/yasinyaman/graphlore/blob/master/docs/tools.md): all 33 tools, resources, prompts, what a result carries
+- [Tool reference](https://github.com/yasinyaman/graphlore/blob/master/docs/tools.md): all 34 tools, resources, prompts, what a result carries
 - [MCP clients](https://github.com/yasinyaman/graphlore/blob/master/docs/clients.md): setting up Codex, Gemini CLI, Cursor, Copilot, Kimi, Zed, Windsurf, Cline, omp, OpenCode, Kilo Code, Factory Droid, Hermes and Claude, and what each one shows the model
 - [How graphlore works](https://github.com/yasinyaman/graphlore/blob/master/docs/concepts.md): resolved edges, import checks, analysis scope, freshness, the search bridge, naming communities
 - [The command line](https://github.com/yasinyaman/graphlore/blob/master/docs/cli.md): `graphlore build`, and `def`, `callers`, `callees`, `chain`, `importers`, `tests`, `outline` for scripts and CI; `graphlore export` to GraphML, Cypher, Mermaid, a wiki or an Obsidian vault

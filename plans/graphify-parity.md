@@ -51,7 +51,7 @@ needs is in this file, in `AGENTS.md`, and in the two repositories.
 | A4 | `graphlore export` (GraphML, Cypher, Mermaid, wiki, Obsidian) **(done, Unreleased)** | Python | M | push to Neo4j: default no |
 | A5 | Community resolution as a setting **(done, Unreleased; engine 0.5.85 to publish, then the pin)** | engine + Python | S | no |
 | A6 | A project settings file | Python | S | **decision**: do it at all (asked 2026-12-12, not answered) |
-| B1 | Open pull requests against the graph (`graphlore prs`) | Python | M | **decided 2026-12-12**: CLI and an MCP tool (`graphlore_prs`, 34 tools) |
+| B1 | Open pull requests against the graph (`graphlore prs`) **(done, Unreleased: CLI + tool)** | Python | M | **decided 2026-12-12**: CLI and an MCP tool (`graphlore_prs`, 34 tools) |
 | B2 | A graph.json merge driver; several graphs as one | Python | S | **decided 2026-12-12**: the merge driver and several graphs read as one |
 | B3 | A `project` argument on every tool call | Python | M | **decision**: do it at all (asked 2026-12-12, not answered) |
 | B4 | Work memory (`note`, `lessons`) | Python | M | **decision**: do it at all (asked 2026-12-12, not answered) |
@@ -459,6 +459,29 @@ prints recorded JSON: the table, one PR, conflicts, offline refusal, `gh`
 missing, `gh` failing.
 
 **Docs.** `docs/review.md` (a section), the network table.
+
+**Done, as CLI and MCP tool (the owner's choice).** `graphlore_prs` in
+`server.py` (full toolset, 34 tools) and `graphlore prs`, which calls it as the
+read commands call their tools (`lookup.cmd_tool`), so the module layering
+stays as it was: no `prs.py` on top of `server`. Findings:
+
+- Dependents are one reverse walk per PR from every node of its changed files
+  (2 hops, the skip set of `change_review._dependents`), counted by file.
+- "Overlap" is a shared changed file, or a file both PRs reach (changed or
+  dependent); shared communities are listed with each pair, not used to pair.
+- Checks are counted from `statusCheckRollup`: a check run by its conclusion
+  (or as pending while it runs), a commit status by its state.
+- A project that is a folder of its repository strips `git rev-parse
+  --show-prefix` from gh's paths and counts the files outside it apart.
+- On this repository's last six PRs (read over REST, fed through a fake `gh`;
+  this environment refuses `gh`'s GraphQL), a PR touching `server.py` sat in
+  30 to 180 communities: the communities are ranked by how many of the PR's
+  nodes each holds, 10 in the payload (`community_count` the total) and 3 in
+  the table. A hub file's 2-hop reach is wide (most of `benchmarks/`), so
+  pairs order shared files before shared reach.
+- Tested with a fake `gh` on `PATH` that records its argv and prints recorded
+  JSON: the queue, conflicts, one PR, offline, `gh` missing, `gh` failing, an
+  empty queue and the CLI.
 
 ## B2. A graph.json merge driver; several graphs as one (decision)
 
