@@ -2404,6 +2404,15 @@ impl<'a> Project<'a> {
                 if d.rare().receiver.is_some() && !d.decl_only {
                     self.extensions.raw_mut().entry(d.name.clone()).or_default().push((fi, di));
                 }
+                // (Elixir: every prefix of a module's name, `MyApp` of
+                // `MyApp.Accounts.User` included, is the project's)
+                if fam == Family::Elixir && matches!(d.kind, DefKind::Module | DefKind::Interface) {
+                    let mut parts: Vec<&str> = d.qualname.split('.').collect();
+                    while !parts.is_empty() {
+                        self.namespaces.raw_mut().insert((fam, parts.join(".")));
+                        parts.pop();
+                    }
+                }
                 if d.kind == DefKind::Namespace {
                     let ns = d.qualname.replace("::", ".");
                     self.namespaces.raw_mut().insert((fam, ns.clone()));

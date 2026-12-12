@@ -17,7 +17,7 @@ use crate::parse::Kinds;
 use tree_sitter::Node;
 
 use super::{LanguageModule, Step};
-use crate::facts::{DefKind, RefKind};
+use crate::facts::{DefKind, ImportFact, ImportForm, RefKind};
 use crate::generic::{self, kids, text};
 
 pub struct Elixir;
@@ -93,6 +93,73 @@ impl LanguageModule for Elixir {
         Some(Vec::new())
     }
 
+    /// `alias`, `import`, `require` and `use` of a module named as written
+    /// (`MyApp.Accounts`, `MyApp.{Repo, Mailer}`, `__MODULE__.Helpers`): a
+    /// name of the block they are written in, from where they are written
+    /// on (`scope`), as Elixir's lexical scope has it.
+    fn imports_of(&self, n: Node, src: &[u8]) -> Option<Vec<ImportFact>> {
+        let word = directive(n, src)?;
+        let args: Vec<Node> =
+            kids(n).into_iter().find(|c| c.kind_str() == "arguments").map(kids).unwrap_or_default();
+        let first = *args.first()?;
+        let options = args.iter().find(|a| a.kind_str() == "keywords").copied();
+        let option = |key: &str| -> Option<Node> {
+            kids(options?).into_iter().find_map(|pair| {
+                let k = pair.by_field("key").map(|k| text(k, src))?;
+                (k.trim_end().trim_end_matches(':') == key)
+                    .then(|| pair.by_field("value"))
+                    .flatten()
+            })
+        };
+        let scope = block_of(n).map(|b| (n.start_byte(), b.end_byte()));
+        let mut out = Vec::new();
+        for module in modules_named(first, n, src) {
+            let mut f = crate::refs::import(n, ImportForm::Module, module.clone());
+            f.scope = scope;
+            match word {
+                "alias" => {
+                    // (`as:` names it; else its last segment does)
+                    let local = option("as")
+                        .filter(|v| v.kind_str() == "alias")
+                        .map(|v| text(v, src))
+                        .unwrap_or_else(|| last_segment(&module).to_string());
+                    f.alias = Some(local);
+                }
+                "require" => {
+                    f.alias =
+                        option("as").filter(|v| v.kind_str() == "alias").map(|v| text(v, src));
+                }
+                "import" => {
+                    // `only: [f: 1, g: 2]` the names listed; `only: :functions`,
+                    // `except:` and none every public name
+                    let only = option("only").filter(|v| v.kind_str() == "list");
+                    match only {
+                        Some(list) => {
+                            f.form = ImportForm::From;
+                            for pairs in
+                                kids(list).into_iter().filter(|k| k.kind_str() == "keywords")
+                            {
+                                for pair in kids(pairs) {
+                                    if let Some(k) = pair.by_field("key") {
+                                        let name = text(k, src);
+                                        let name = name.trim_end().trim_end_matches(':');
+                                        if !name.is_empty() {
+                                            f.names.push((name.to_string(), None));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        None => f.form = ImportForm::Wildcard,
+                    }
+                }
+                _ => {}
+            }
+            out.push(f);
+        }
+        Some(out)
+    }
+
     /// `defp`, `defmacrop`, `defguardp`: callable from their module only.
     fn private_def(&self, node: Node, src: &[u8]) -> bool {
         definer(node, src).is_some_and(|d| d != "def" && d.ends_with('p'))
@@ -157,4 +224,76 @@ fn for_target(args: &[Node], src: &[u8]) -> Option<String> {
         let value = pair.by_field("value").filter(|v| v.kind_str() == "alias")?;
         (key.trim_end().trim_end_matches(':') == "for").then(|| text(value, src))
     })
+}
+
+/// The directives that name a module: `alias`, `import`, `require`, `use`.
+fn directive(node: Node, src: &[u8]) -> Option<&'static str> {
+    if node.kind_str() != "call" {
+        return None;
+    }
+    let target = node.by_field("target").filter(|t| t.kind_str() == "identifier")?;
+    let word = text(target, src);
+    ["alias", "import", "require", "use"].into_iter().find(|w| *w == word)
+}
+
+/// The modules a directive's first argument names: `A.B`, `A.{B, C.D}`,
+/// `__MODULE__` and `__MODULE__.B` (the module the directive is written in).
+fn modules_named(arg: Node, at: Node, src: &[u8]) -> Vec<String> {
+    match arg.kind_str() {
+        "alias" => vec![text(arg, src)],
+        "identifier" if text(arg, src) == "__MODULE__" => {
+            enclosing_module(at, src).into_iter().collect()
+        }
+        "dot" => {
+            let (Some(left), Some(right)) = (arg.by_field("left"), arg.by_field("right")) else {
+                return Vec::new();
+            };
+            let heads = modules_named(left, at, src);
+            let Some(head) = heads.first() else { return Vec::new() };
+            match right.kind_str() {
+                "alias" => vec![format!("{head}.{}", text(right, src))],
+                // `alias MyApp.{Repo, Accounts.User}`
+                "tuple" => kids(right)
+                    .into_iter()
+                    .filter(|k| k.kind_str() == "alias")
+                    .map(|k| format!("{head}.{}", text(k, src)))
+                    .collect(),
+                _ => Vec::new(),
+            }
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The last segment of a module's name: what `alias A.B.C` binds.
+fn last_segment(module: &str) -> &str {
+    module.rsplit('.').next().unwrap_or(module)
+}
+
+/// The full name of the module a node is written in: each `defmodule`
+/// around it, outermost first (`defmodule A do defmodule B` is `A.B`).
+fn enclosing_module(n: Node, src: &[u8]) -> Option<String> {
+    let mut names = Vec::new();
+    let mut cur = n.parent();
+    while let Some(p) = cur {
+        if let Some((name, DefKind::Module | DefKind::Interface)) = definition(p, src) {
+            names.push(name);
+        }
+        cur = p.parent();
+    }
+    names.reverse();
+    (!names.is_empty()).then(|| names.join("."))
+}
+
+/// The block a directive is written in: a `do` block, a clause of `fn`,
+/// `case` and the like; a directive outside any is the file's.
+fn block_of(n: Node) -> Option<Node> {
+    let mut cur = n.parent();
+    while let Some(p) = cur {
+        if matches!(p.kind_str(), "do_block" | "stab_clause") {
+            return Some(p);
+        }
+        cur = p.parent();
+    }
+    None
 }

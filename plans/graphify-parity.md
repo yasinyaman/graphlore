@@ -59,7 +59,7 @@ needs is in this file, in `AGENTS.md`, and in the two repositories.
 | C2 | Single-file components: Vue, Svelte, Astro **(done, Unreleased; engine 0.5.87)** | engine + Python | L | no |
 | C3 | Rationale comments and ADR / RFC citations **(done, Unreleased; engine 0.5.87)** | engine + Python | L | no |
 | C4 | SQL schema files joined to the code that reads the tables **(done, Unreleased; engine 0.5.87)** | engine + Python | L | no |
-| C5 | More languages, one at a time **(Lua phases 1–3 and Elixir phase 1 done, Unreleased; engine 0.5.87)** | engine + Python | XL each | **decided 2026-12-12**: Lua, Elixir, Objective-C, Zig |
+| C5 | More languages, one at a time **(Lua phases 1–3 and Elixir phases 1–2 done, Unreleased; engine 0.5.87)** | engine + Python | XL each | **decided 2026-12-12**: Lua, Elixir, Objective-C, Zig |
 | C6 | Semantic extraction of documents by MCP sampling | Python | XL | **decision**: do it at all (asked 2026-12-12, not answered) |
 | D1 | More clients for `graphlore setup` **(done, Unreleased: 4 of 11; the rest not reachable)** | Python | S each | no |
 | D2 | A Dockerfile for the HTTP transport **(done, Unreleased)** | repo | S | no |
@@ -968,6 +968,27 @@ owner's opt-in), so Elixir came next. Findings:
   when the file defines `P`. Phase 2 (`alias`, `import`, `require`, `use`)
   and phase 3 (calls, which in Elixir include the pipe `|>` and local calls
   of the module's own functions) follow.
+
+**Elixir, phase 2: done** (engine 0.5.87, `docs/engine-rules.md` section 69).
+Findings:
+
+- Elixir's modules are named, not found by path: `resolve_import` looks the
+  full name up among the definitions (`by_qual`), and the edge goes to the
+  module node, as a Java import of a class does, not to a file.
+- The first segment of a directive is expanded as `Macro.expand` does, by
+  the alias in force before it or a module nested around it; without that
+  `alias Accounts.User` after `alias MyApp.Accounts` named an external
+  `Accounts`.
+- A name the project defines no module of is external under its first
+  segment, unless the project's modules share it (`MyApp.Gone`): every
+  prefix of an Elixir module's name goes into `namespaces`.
+- The shared rule that a directive in a function runs `deferred` does not
+  hold here: an alias is expanded at compile time, so Elixir's stay
+  `module-level`.
+- Each directive carries its block's byte range (`scope`), so phase 3 can
+  bind its names only where Elixir's lexical scope has them.
+- Phase 3 (calls) needs the rule sweep (the Workflow tool, the owner's
+  opt-in), as Lua's did.
 
 ## C6. Semantic extraction of documents by MCP sampling (decision)
 

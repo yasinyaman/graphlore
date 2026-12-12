@@ -169,6 +169,27 @@ pub fn from_facts(facts: &FileFacts) -> ApiUses {
                 }
             }
             Lang::Swift => out.dotted(module, false, "."),
+            Lang::Elixir => {
+                // `alias Ecto.Changeset`, `import Ecto.Query, only: [from: 2]`:
+                // the package is the module's first segment (a dependency's
+                // modules live under its own: Ecto, Phoenix, Jason); whether
+                // it is the project's own is graphlore's to say
+                let package = module.split('.').next().unwrap_or(module);
+                if package.is_empty() {
+                    continue;
+                }
+                if module == package {
+                    out.packages.insert(package.to_string());
+                } else {
+                    out.record(package, package, &[module[package.len() + 1..].to_string()], ".");
+                }
+                for (name, _) in &import.names {
+                    out.record(package, module, std::slice::from_ref(name), ".");
+                }
+                if let Some(alias) = &import.alias {
+                    aliases.insert(alias.clone(), module.to_string());
+                }
+            }
             Lang::Lua => {
                 // `require("socket.http")`: the package is the first segment;
                 // whether it is the project's own is graphlore's to say
@@ -236,6 +257,19 @@ mod tests {
 
     fn read(src: &str, rel: &str) -> ApiUses {
         from_facts(&crate::file_facts(src.as_bytes(), rel))
+    }
+
+    #[test]
+    fn elixir_directives_name_their_first_segment() {
+        let ex = read(
+            "defmodule MyApp.Web do\n  alias Ecto.Changeset\n  import Ecto.Query, only: [from: 2]\n  use Phoenix.Controller\n  require Logger\nend\n",
+            "lib/web.ex",
+        );
+        assert_eq!(ex.packages, BTreeSet::from(["Ecto".into(), "Logger".into(), "Phoenix".into()]));
+        assert!(ex.paths["Ecto"].contains("Ecto.Changeset"));
+        assert!(ex.paths["Ecto"].contains("Ecto.Query.from"));
+        assert!(ex.paths["Phoenix"].contains("Phoenix.Controller"));
+        assert!(ex.symbols["Ecto"].contains("from"));
     }
 
     #[test]

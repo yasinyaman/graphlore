@@ -9048,6 +9048,8 @@ def _py_bound_names(src: bytes, rel: str) -> frozenset[str]:
 
 
 # `package a.b;` / `namespace A.B;` / `namespace A\B;` at the start of a line.
+# the first segment of a module an Elixir file defines, at the start of a line
+_ELIXIR_MODULE = re.compile(r"^\s*def(?:module|protocol|impl)\s+([A-Z]\w*)", re.M)
 _DECLARED_PACKAGE = {
     ".java": re.compile(r"^\s*package\s+([\w.]+)", re.M),
     ".kt": re.compile(r"^\s*package\s+([\w.]+)", re.M),
@@ -9113,7 +9115,9 @@ class _FirstParty:
     that directory (``require 'spec_helper'``); Swift
     targets of ``Package.swift`` and ``Sources/`` directories (the root's, and
     those of each directory at or above a Swift file that has a
-    ``Package.swift``); C/C++ directories that hold
+    ``Package.swift``); for Lua a ``.lua`` file's name and each directory above
+    one; for Elixir the first segment of each module a file of the project
+    defines (``MyApp`` of ``defmodule MyApp.Accounts``); C/C++ directories that hold
     headers (``include/cpr``, ``cpr/``); for JavaScript / TypeScript the ``name``
     of each ``package.json`` at or above a JS/TS file of the graph (the root's
     and each workspace package's: ``zod`` for ``zod/v4/core``, whichever package
@@ -9173,6 +9177,22 @@ class _FirstParty:
                 *dirs, name = f.split("/")
                 self.lua.update(dirs)
                 self.lua.add(name[:-4])
+        # the first segment of each module an Elixir file of the project
+        # defines (`MyApp` of `defmodule MyApp.Accounts`): the engine names a
+        # module it does not hold by its first segment, so a module under the
+        # project's own (`MyApp.Gone`) is no package
+        self.elixir: set[str] = set()
+        for f in files:
+            if not f.lower().endswith((".ex", ".exs")) or _vendored_by_path(f):
+                continue
+            full = _resolve_in_project(f)
+            if full is None:
+                continue
+            try:
+                source = full.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            self.elixir.update(m.group(1) for m in _ELIXIR_MODULE.finditer(source))
         # directory of a package.json -> (its name, the names it lists as
         # dependencies: True for one it fetches from elsewhere)
         self.js_manifests: dict[str, tuple[str, dict[str, bool]]] = {}
@@ -9427,6 +9447,8 @@ class _FirstParty:
             return pkg in self.swift
         if ext == ".lua":
             return pkg in self.lua
+        if ext in (".ex", ".exs"):
+            return pkg in self.elixir
         if ext in (".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hxx", ".m", ".mm"):
             return pkg in self.c_dirs or pkg in self.c_headers
         if ext == ".go":
@@ -9441,7 +9463,8 @@ _ROUTE_EXTS = frozenset({
     ".kt", ".kts", ".cs", ".rs", ".rb", ".php", ".swift", ".scala", ".cc", ".cpp", ".cxx",
     ".hpp", ".hxx", ".c", ".h", ".vue",
 })
-_API_EXTS = _ROUTE_EXTS | frozenset({".m", ".mm", ".vue", ".svelte", ".astro", ".lua"})
+_API_EXTS = _ROUTE_EXTS | frozenset({
+    ".m", ".mm", ".vue", ".svelte", ".astro", ".lua", ".ex", ".exs"})
 
 
 def _not_read(files: Iterable[str], readable_exts: frozenset[str]) -> dict[str, int]:

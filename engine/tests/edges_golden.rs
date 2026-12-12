@@ -320,6 +320,53 @@ fn lua_require_names_a_module_on_the_package_path() {
 }
 
 #[test]
+fn elixir_directives_name_the_module_defmodule_defines() {
+    // `alias`, `import`, `require` and `use` name a module by its full name,
+    // wherever it is defined: the edge goes to the module, the first segment
+    // expanded by an alias in force or a module nested around; a module the
+    // project does not hold is external, under its first segment
+    let got = edges("exdir", &[
+        ("lib/my_app/accounts.ex", "defmodule MyApp.Accounts do\n  def get(id), do: id\nend\n"),
+        ("lib/my_app/accounts/user.ex", "defmodule MyApp.Accounts.User do\n  defstruct [:name]\nend\n"),
+        ("lib/my_app/util.ex", "defmodule MyApp.Util do\n  def twice(x), do: x * 2\nend\n"),
+        ("lib/my_app/repo.ex", "defmodule MyApp.Repo do\nend\n"),
+        ("lib/outer.ex", "defmodule Outer do\n  defmodule Inner do\n    def hi, do: :hi\n  end\n  defmodule Inner.Deep do\n  end\n  alias Inner.Deep\nend\n"),
+        ("lib/my_app/web.ex", "defmodule MyApp.Web do\n  alias MyApp.Accounts\n  alias Accounts.User, as: U\n  alias MyApp.{Repo, Gone}\n  import MyApp.Util, only: [twice: 1]\n  require Logger\n  use GenServer\n  import Ecto.Query\nend\n"),
+    ]);
+    has(
+        &got,
+        &[
+            ("web.ex", "imports", "Accounts"),
+            ("web.ex", "imports", "User"),
+            ("web.ex", "imports", "Repo"),
+            ("web.ex", "imports", ".twice()"),
+            ("web.ex", "imports", "Logger"),
+            ("web.ex", "imports", "GenServer"),
+            ("web.ex", "imports", "Ecto"),
+            ("outer.ex", "imports", "Deep"),
+        ],
+    );
+    // (`MyApp.Gone` is under the project's own `MyApp`: unread, not external)
+    assert!(!got.iter().any(|(_, _, t)| t == "MyApp" || t == "Gone"), "{got:#?}");
+    // (an alias in a function is compiled with its module: no import of it
+    // runs later)
+    let dir = project(
+        "exruns",
+        &[("a.ex", "defmodule A do\n  def f do\n    alias B.C\n    C.g()\n  end\nend\n")],
+    );
+    let (g, _) = build_graph(&BuildOptions::new(&dir)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let runs: Vec<&str> = g["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["relation"] == "imports")
+        .filter_map(|e| e["runs"].as_str())
+        .collect();
+    assert_eq!(runs, ["module-level"]);
+}
+
+#[test]
 fn lua_calls_follow_its_scopes_and_the_tables_modules_return() {
     // `m.f()` / `m:f()` on what `require` returns: the table the module
     // binds and returns (`local M = {}`, `function M.f()`, `return M`), never

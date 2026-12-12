@@ -1417,9 +1417,9 @@ pub fn resolve_import(p: &Project, fam: Family, f: usize, imp: &ImportFact) -> M
         // `require("a.b")`: `a/b.lua` or `a/b/init.lua` on `package.path`,
         // whose roots a project sets (`./?.lua`, `lua/`, `src/`): from the
         // root first, then a path ending so (Lua 5.4 §6.3)
-        // Elixir's `alias` / `import` / `require` are not read yet: no import
-        // fact reaches here.
-        Family::Elixir => ModRes::Missing,
+        // `alias A.B`, `import A.B`: the module `defmodule A.B` defines,
+        // wherever it is (Elixir's modules are named, not found by path)
+        Family::Elixir => elixir_module(p, f, imp),
         Family::Lua => {
             let m = imp.module.replace('.', "/");
             let file = format!("{m}.lua");
@@ -1438,6 +1438,79 @@ pub fn resolve_import(p: &Project, fam: Family, f: usize, imp: &ImportFact) -> M
             }
         }
     }
+}
+
+/// The module an Elixir directive names. Its first segment is expanded
+/// first, as the compiler does (`Macro.expand` of an alias): by the alias
+/// in force where it is written (`alias MyApp.Accounts` then `alias
+/// Accounts.User` is `MyApp.Accounts.User`), else by a module nested in one
+/// around it (`defmodule A do defmodule B …` makes `B` `A.B` in `A`). A name
+/// the project has modules under (`MyApp` of `MyApp.Repo`) and no module of
+/// is the project's, unread; any other is external, under its first segment.
+fn elixir_module(p: &Project, f: usize, imp: &ImportFact) -> ModRes {
+    let written = imp.module.strip_prefix("Elixir.").unwrap_or(&imp.module);
+    let (head, rest) = match written.split_once('.') {
+        Some((h, r)) => (h, Some(r)),
+        None => (written, None),
+    };
+    let join_rest = |base: &str| match rest {
+        Some(r) => format!("{base}.{r}"),
+        None => base.to_string(),
+    };
+    let facts = p.files.decl(f);
+    let in_force = |other: &ImportFact| {
+        other.byte < imp.byte && other.scope.is_none_or(|(lo, hi)| lo <= imp.byte && imp.byte < hi)
+    };
+    // (an alias does not expand itself: `alias Foo` binds `Foo` to `Foo`)
+    let by_alias = facts
+        .imports()
+        .iter()
+        .filter(|o| o.alias.as_deref() == Some(head) && in_force(o))
+        .max_by_key(|o| o.byte)
+        .map(|o| join_rest(o.module.strip_prefix("Elixir.").unwrap_or(&o.module)));
+    let is_module = |name: &str| -> Option<DefRef> {
+        let found: Vec<DefRef> = p
+            .by_qual
+            .get(name)
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|r| {
+                p.family[r.0] == Some(Family::Elixir)
+                    && matches!(p.def(*r).kind, DefKind::Module | DefKind::Interface)
+            })
+            .collect();
+        p.best(found)
+    };
+    let by_nesting = || {
+        // the modules of this file around the directive, innermost first
+        let mut around: Vec<&crate::facts::Def> = facts
+            .defs()
+            .iter()
+            .filter(|d| {
+                matches!(d.kind, DefKind::Module | DefKind::Interface)
+                    && d.start_byte <= imp.byte
+                    && imp.byte < d.end_byte
+            })
+            .collect();
+        around.sort_by_key(|d| std::cmp::Reverse(d.start_byte));
+        around.into_iter().find_map(|d| {
+            let nested = format!("{}.{head}", d.qualname);
+            is_module(&nested).map(|_| join_rest(&nested))
+        })
+    };
+    let name = by_alias.or_else(by_nesting).unwrap_or_else(|| written.to_string());
+    if let Some(r) = is_module(&name) {
+        return ModRes::Target(Target::Def(r));
+    }
+    let first = name.split('.').next().unwrap_or(&name);
+    if first.is_empty()
+        || p.namespaces.contains(&(Family::Elixir, name.clone()))
+        || p.namespaces.contains(&(Family::Elixir, first.to_string()))
+    {
+        return ModRes::Missing;
+    }
+    ModRes::Ext(first.to_string())
 }
 
 /// Whether an import makes all of its module's names visible.

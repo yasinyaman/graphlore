@@ -11061,8 +11061,11 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             && (a.field || b.field || b.assigned || a.until == b.until)
             && !(go_blocks && a.scope != 0 && b.scope != 0 && a.scope != b.scope)
     });
+    // (Elixir's `alias`, `import`, `require` and `use` are expanded where
+    // the module is compiled, a function's own included: none runs later)
+    let compiled = facts.lang == Some(crate::lang::Lang::Elixir);
     for imp in imports.iter_mut() {
-        if imp.runs == Runs::ModuleLevel && inside_callable(&facts.defs, imp.byte) {
+        if !compiled && imp.runs == Runs::ModuleLevel && inside_callable(&facts.defs, imp.byte) {
             imp.runs = Runs::Deferred;
         }
     }

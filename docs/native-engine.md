@@ -74,15 +74,18 @@ constructors, overloads by conversion rank).
   `t` `T`'s methods, through an `__index` chain, and an operator or a call
   of a table is its metamethod. `dofile` is not followed yet ([rules, 65](engine-rules.md#s65), [66](engine-rules.md#s66),
   [68](engine-rules.md#s68)).
-- **Elixir: definitions, not yet uses.** Since 0.5.87 an `.ex` or `.exs`
+- **Elixir: definitions and imports, not yet calls.** Since 0.5.87 an `.ex` or `.exs`
   file's modules and functions are nodes with their spans, the same rule in
   `spans.py` and the engine: `defmodule`, `defprotocol` and `defimpl P, for:
   T` (the module `P.T`), and `def`, `defp`, `defmacro`, `defguard`,
   `defdelegate` named by their head, each clause a node of its own. A
-  function's region takes in the `@doc`, `@spec` and `@impl` above it. Its
-  `alias` / `import` and calls are not read yet, so an Elixir file has
-  containment and no other edge
-  ([rules, 67](engine-rules.md#s67)).
+  function's region takes in the `@doc`, `@spec` and `@impl` above it.
+  `alias`, `import`, `require` and `use` are imports of the module
+  `defmodule` defines, wherever it is, the first segment expanded through
+  the aliases in force (`alias MyApp.Accounts` then `alias Accounts.User`);
+  a module the project does not define is a package under its first
+  segment (`Ecto` of `Ecto.Query`). Its calls are not read yet
+  ([rules, 67](engine-rules.md#s67), [69](engine-rules.md#s69)).
 - **Vue, Svelte and Astro components.** A `.vue`, `.svelte` or `.astro`
   file is read as JavaScript or TypeScript through its scripts (`<script>`
   blocks, Astro's front matter), every other byte blanked so lines stay the

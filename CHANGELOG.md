@@ -25,8 +25,8 @@ All notable changes to this project are documented here. The format is based on
   definition is a macro call, which no rule read before, in `spans.py`
   either: the same rule is now in both, and a test holds them equal. A
   function's region takes in the `@doc`, `@spec` and `@impl` above it. Its
-  `alias` / `import` and calls are not read yet, so an Elixir file has no
-  edge but its containment; it is no longer counted in `not_read`
+  calls are not read yet (its `alias` and `import` since the second phase,
+  below); it is no longer counted in `not_read`
   ([docs/engine-rules.md](docs/engine-rules.md#s67)).
 - **Lua's `require` is an import** (native engine 0.5.87, the second phase).
   `require("a.b")`, `require "a.b"` and `require [[a.b]]` import the file
@@ -58,6 +58,21 @@ All notable changes to this project are documented here. The format is based on
   its `__call`, each only where the operand's type is known. `dofile` and
   `package.loaded[…] = M` are not followed yet
   ([docs/engine-rules.md](docs/engine-rules.md#s68)).
+- **Elixir's `alias`, `import`, `require` and `use` are imports** (native
+  engine 0.5.87, the second phase). Each names a module by its full name,
+  and the import edge goes to the module that `defmodule` defines, whatever
+  file holds it: `alias MyApp.Accounts`, `alias MyApp.{Repo, Mailer}`,
+  `alias __MODULE__.Helpers`, `import MyApp.Util, only: [twice: 1]` (an edge
+  to `twice` itself). The first segment is expanded as the compiler expands
+  it: `alias MyApp.Accounts` then `alias Accounts.User` is
+  `MyApp.Accounts.User`, and a module nested in the one around names its
+  own. A module the project does not define is an external package under
+  its first segment (`use GenServer`, `import Ecto.Query` is `Ecto`); one
+  under a name the project's modules share (`MyApp.Gone`) is no package.
+  An alias written in a function is compiled with its module and runs
+  `module-level`. `graphlore_package_apis` reads Elixir files too (a first
+  segment one of the project's modules has is its own)
+  ([docs/engine-rules.md](docs/engine-rules.md#s69)).
 - **A merge driver for a committed graph, and graphs built apart read as
   one.** `graphlore git-hooks install --merge-driver` registers `graphlore
   merge-driver` (in the clone's `.git/config`, and a marked block of

@@ -1598,3 +1598,35 @@ def test_a_lua_require_is_an_import_of_the_file_on_the_package_path(tmp_path, mo
     data = json.loads(server.graphlore_package_apis(as_json=True))
     assert {p["package"] for p in data["packages"]} == {"socket", "cjson"}
     assert ".lua" not in data.get("not_read", {})
+
+
+def test_an_elixir_directive_is_an_import_of_the_module_it_names(tmp_path, monkeypatch):
+    """`alias MyApp.Accounts` imports the module `defmodule MyApp.Accounts`
+    defines, wherever its file is; `use GenServer` and `import Ecto.Query` are
+    the packages `GenServer` and `Ecto`; a module under the project's own
+    `MyApp` is no package."""
+    files = {
+        "lib/my_app/accounts.ex": "defmodule MyApp.Accounts do\n  def get(id), do: id\nend\n",
+        "lib/my_app/web.ex": ("defmodule MyApp.Web do\n  alias MyApp.Accounts\n"
+                              "  alias MyApp.Gone\n  use GenServer\n"
+                              "  import Ecto.Query, only: [from: 2]\n  def f do\n"
+                              "    alias Jason.Encoder\n  end\nend\n"),
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "native")
+    server._GRAPH_CACHE.clear()
+    assert server.graphlore_build(".").startswith("native engine ")
+    g = _graph(tmp_path)
+    label = {n["id"]: n["label"] for n in g["nodes"]}
+    imports = {(label[e["source"]], label[e["target"]], e.get("runs"))
+               for e in g["links"] if e["relation"] == "imports"}
+    assert {("web.ex", "Accounts", "module-level"), ("web.ex", "GenServer", "module-level"),
+            ("web.ex", "Ecto", "module-level"), ("web.ex", "Jason", "module-level")} <= imports
+    assert not any(t in ("MyApp", "Gone") for _, t, _ in imports)
+
+    data = json.loads(server.graphlore_package_apis(as_json=True))
+    assert {p["package"] for p in data["packages"]} == {"GenServer", "Ecto", "Jason"}
+    assert ".ex" not in data.get("not_read", {})
