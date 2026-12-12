@@ -325,7 +325,13 @@ the project omp was started in and `mcp__graphlore_overview` read it. omp
 found `.omp/mcp.json` when started in the directory that holds `.omp/`, not
 in one below it, and it started the server of a root `.mcp.json` written for
 Claude Code (`${CLAUDE_PROJECT_DIR:-.}` became `.`) without naming it in
-`/mcp list`.
+`/mcp list`. omp 19.5.1 with the plugin and a real model (Claude Sonnet, the
+session of [docs/demo](https://github.com/yasinyaman/graphlore/tree/master/docs/demo)'s
+omp video, December 2026) works the same way: the plugin's commands are
+`mcp__graphlore_graphlore_graphlore_<tool>`, the model read `--help` before a
+command's first call and ran several commands in one shell call. In an earlier
+recording it gave `graphlore_build` its folder as a positional argument, which
+the command refused (`unexpected argument`), before `--path .`.
 Source: [omp.sh/docs/mcp](https://omp.sh/docs/mcp),
 [mcp-authoring](https://omp.sh/docs/mcp-authoring),
 [context-files](https://omp.sh/docs/context-files),

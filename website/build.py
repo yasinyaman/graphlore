@@ -75,6 +75,7 @@ NAV: list[tuple[str, list[tuple[str, str, str]]]] = [
         ("docs/review.md", "docs/review.html", "Reviewing a change"),
         ("docs/report.md", "docs/report.html", "The audit report"),
         ("docs/workspace.md", "docs/workspace.html", "Workspaces"),
+        ("docs/faq.md", "docs/faq.html", "Questions and answers"),
     ]),
     ("Measured", [
         ("docs/benchmark.md", "docs/benchmark.html", "Benchmark"),
