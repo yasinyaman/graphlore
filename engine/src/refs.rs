@@ -7241,6 +7241,8 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
     // `(span node, name node, kind, from state_defs)`
     let mut extras: Vec<(Node, Node, crate::facts::DefKind, bool)> = Vec::new();
     let mut state = crate::state::State::new(m.assignment_declares());
+    let mut conc = crate::concurrency::Walk::default();
+    let reads_sync = crate::concurrency::reads(facts.lang);
     let mut resources: Vec<crate::resources::ResourceUse> = Vec::new();
     // `(node, depth)`; `anc` holds the ancestors of the node being visited
     let mut stack = vec![(root, 0usize)];
@@ -9889,6 +9891,9 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         // reads and writes of variables, fields and constants, and of what
         // lies outside the program (environment, files, tables, events)
         state.visit(n, src, &anc, &facts.defs);
+        if reads_sync {
+            conc.visit(n, src, facts.lang);
+        }
         crate::resources::visit(n, src, facts.lang, &anc, &mut resources);
         if let Some(extra) = m.refs_of(n, src) {
             for (kind, path, context) in extra {
@@ -10958,6 +10963,23 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
     }
     bind_closure_params(&closures, &mut refs, &mut locals);
     facts.receivers = bind_receivers(&receivers, &mut refs);
+    // what runs on another thread, under a lock or in unsafe code, and the
+    // synchronization each state's declaration writes
+    if reads_sync {
+        facts.sync_ranges = conc.ranges;
+        for d in facts.defs.iter_mut().filter(|d| d.kind.is_state()) {
+            let Some(node) = root.descendant_for_byte_range(d.start_byte, d.end_byte) else {
+                continue;
+            };
+            let (sync, guarded) =
+                crate::concurrency::sync_of(crate::concurrency::declaration_of(node), src);
+            if sync.is_some() || guarded.is_some() {
+                let r = d.rare_mut();
+                r.sync = sync.map(str::to_string);
+                r.guarded_by = guarded;
+            }
+        }
+    }
     // the innermost definition around each use (a sweep: defs are in source
     // pre-order, so a stack of open ranges is the chain of ancestors)
     assign_defs(&facts.defs, &mut refs);
@@ -16537,6 +16559,8 @@ fn add_extras(
                 type_bounds_all: Vec::new(),
                 type_defaults: Vec::new(),
                 where_bounds: Vec::new(),
+                sync: None,
+                guarded_by: None,
             }
             .boxed(),
         });

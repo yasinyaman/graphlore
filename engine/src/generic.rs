@@ -842,6 +842,8 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
                         type_bounds_all: Vec::new(),
                         type_defaults: Vec::new(),
                         where_bounds: Vec::new(),
+                        sync: None,
+                        guarded_by: None,
                     }
                     .boxed(),
                 });

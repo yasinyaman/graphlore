@@ -19,6 +19,7 @@ pub mod api;
 pub mod bodies;
 pub mod cache;
 pub mod community;
+pub mod concurrency;
 pub mod coupling;
 pub mod docs;
 pub mod facts;
@@ -51,7 +52,7 @@ pub use report::BuildReport;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Bumped when graph.json changes in a way graphlore's readers must know about.
-pub const SCHEMA_VERSION: u32 = 7;
+pub const SCHEMA_VERSION: u32 = 8;
 pub const DEFAULT_MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 pub const DEFAULT_PARSE_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -673,6 +674,9 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
         if matches!(n.kind(), Some("variable" | "property" | "constant")) {
             report.state.state_nodes += 1;
         }
+        if let AnyNode::Typed(t) = n {
+            report.state.sync_state += usize::from(t.has_sync());
+        }
         // (routes and resources are the resolver's nodes, objects)
         let AnyNode::Json(n) = n else { continue };
         if n["type"] == "route" {
@@ -689,9 +693,15 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
         }
     }
     for e in graph::links::LinkSource::links(&links) {
+        if let graph::links::Link::Typed(t, _) = e {
+            report.state.concurrent += usize::from(t.sync & concurrency::SPAWNED != 0);
+            report.state.locked += usize::from(t.sync & concurrency::LOCKED != 0);
+            report.state.unsafe_ += usize::from(t.sync & concurrency::UNSAFE != 0);
+        }
         match e.relation() {
             "reads" => report.state.reads += 1,
             "writes" => report.state.writes += 1,
+            concurrency::RELATION => report.state.spawns += 1,
             "http_calls" => report.http.http_calls_edges += 1,
             _ => {}
         }

@@ -17095,6 +17095,7 @@ impl OneEach {
 
     fn merge(k: &mut EdgeOut, e: &EdgeOut) {
         k.confidence = k.confidence.min(e.confidence);
+        k.sync = crate::concurrency::merge(k.sync, e.sync);
         if let (Some(a), Some(b)) = (k.runs, e.runs) {
             k.runs = Some(a.min(b));
         }
@@ -17232,6 +17233,7 @@ impl FileOut {
                 line: e.line,
                 context: e.context,
                 runs: e.runs,
+                sync: e.sync,
             })
             .collect();
         let orm = s
@@ -17274,6 +17276,7 @@ impl FileOut {
                     line: e.line,
                     context: e.context,
                     runs: e.runs,
+                    sync: e.sync,
                 })
                 .collect(),
             orm: self
@@ -17346,6 +17349,7 @@ fn stored_edges<S: serde::Serializer>(edges: &&[EdgeOut], s: S) -> Result<S::Ok,
         line: u32,
         context: &'static str,
         runs: &'a Option<Runs>,
+        sync: u8,
     }
     s.collect_seq(edges.iter().map(|e| Edge {
         source: &e.source,
@@ -17356,6 +17360,7 @@ fn stored_edges<S: serde::Serializer>(edges: &&[EdgeOut], s: S) -> Result<S::Ok,
         line: e.line,
         context: e.context,
         runs: &e.runs,
+        sync: e.sync,
     }))
 }
 
@@ -17920,6 +17925,7 @@ fn resolve_file(
                             line: r.line,
                             context: "static",
                             runs: None,
+                            sync: 0,
                         });
                     }
                 }
@@ -17938,6 +17944,7 @@ fn resolve_file(
                         line: r.line,
                         context: "operator",
                         runs: None,
+                        sync: 0,
                     });
                 }
             }
@@ -18046,6 +18053,7 @@ fn resolve_file(
                         line: r.line,
                         context: "constructor",
                         runs: None,
+                        sync: 0,
                     });
                 }
                 continue;
@@ -18077,6 +18085,7 @@ fn resolve_file(
                                 line: r.line,
                                 context: "alias",
                                 runs: None,
+                                sync: 0,
                             });
                         }
                         Some((Target::Def(a), conf))
@@ -18317,6 +18326,8 @@ fn resolve_file(
             }
             other => other,
         };
+        // a callable of the project's the use names (what a spawn runs)
+        let mut runs_callable = false;
         let (target, relation, conf) = match found {
             Some((Target::Def(t), conf)) => {
                 // `throw ParserError.noValue("x")`: a case built with
@@ -18383,6 +18394,7 @@ fn resolve_file(
                         line: r.line,
                         context: r.context,
                         runs: None,
+                        sync: 0,
                     });
                 }
                 let rel = match kind {
@@ -18628,6 +18640,7 @@ fn resolve_file(
                                         line: r.line,
                                         context: "delegate",
                                         runs: None,
+                                        sync: 0,
                                     });
                                 }
                             }
@@ -18669,6 +18682,7 @@ fn resolve_file(
                 // a write known only from the method's name is a guess
                 let conf =
                     if r.context == "mutate" { conf.max(Confidence::Inferred) } else { conf };
+                runs_callable = tk.is_callable();
                 (id.to_string(), rel, conf)
             }
             Some((Target::Ext(e, rest), conf)) => match r.kind {
@@ -18722,6 +18736,7 @@ fn resolve_file(
                                         line: r.line,
                                         context: "call",
                                         runs: None,
+                                        sync: 0,
                                     });
                                 }
                                 continue;
@@ -18791,6 +18806,7 @@ fn resolve_file(
                 line: r.line,
                 context: "constructor",
                 runs: None,
+                sync: 0,
             });
         }
         // the other overloads that fit the call as well as this one
@@ -18807,6 +18823,7 @@ fn resolve_file(
                         line: r.line,
                         context: r.context,
                         runs: None,
+                        sync: 0,
                     });
                 }
             }
@@ -18820,6 +18837,30 @@ fn resolve_file(
             && picked.is_some()
         {
             continue;
+        }
+        // where a state's site runs: on another thread, under a lock, in
+        // unsafe code (`concurrency`)
+        let sync = if matches!(relation, "reads" | "writes") && !facts.sync_ranges.is_empty() {
+            crate::concurrency::flags_at(&facts.sync_ranges, r.byte)
+        } else {
+            0
+        };
+        // a function handed to a spawn, or called in a spawned closure,
+        // runs elsewhere: `spawns`, beside the call
+        if runs_callable && matches!(relation, "calls" | "indirect_call") {
+            if let Some(ctx) = crate::concurrency::spawn_at(&facts.sync_ranges, r.byte) {
+                out.edges.push(EdgeOut {
+                    source: p.shared(&src),
+                    target: p.shared(&target),
+                    relation: crate::concurrency::RELATION,
+                    confidence: conf,
+                    file: f,
+                    line: r.line,
+                    context: ctx,
+                    runs: None,
+                    sync: 0,
+                });
+            }
         }
         out.edges.push(EdgeOut {
             source: p.shared(&src),
@@ -18841,6 +18882,7 @@ fn resolve_file(
                 r.context
             },
             runs: None,
+            sync,
         });
     }
     out.frame = trace::Flat::of(&p.trace.close_file());
@@ -19370,6 +19412,7 @@ pub fn resolve(
                             line: s.line,
                             context: "slot",
                             runs: None,
+                            sync: 0,
                         },
                     );
                 }
@@ -19393,6 +19436,7 @@ pub fn resolve(
                         line: p.def(m).def_line,
                         context: "override",
                         runs: None,
+                        sync: 0,
                     },
                 );
             }
@@ -19413,6 +19457,7 @@ pub fn resolve(
                         line: p.def(m).def_line,
                         context: "protocol",
                         runs: None,
+                        sync: 0,
                     },
                 );
             }
@@ -19489,6 +19534,7 @@ pub fn resolve(
                         line,
                         context,
                         runs: None,
+                        sync: 0,
                     },
                 );
             }
@@ -19507,6 +19553,7 @@ pub fn resolve(
                     line: r.line,
                     context: "route",
                     runs: None,
+                    sync: 0,
                 },
             );
         }
@@ -19524,6 +19571,7 @@ pub fn resolve(
                     line: l.line,
                     context: "http",
                     runs: None,
+                    sync: 0,
                 },
             );
         }
@@ -19569,6 +19617,7 @@ pub fn resolve(
                                             line: imp.line,
                                             context,
                                             runs: Some(imp.runs),
+                                            sync: 0,
                                         },
                                     );
                                 }
@@ -19593,6 +19642,7 @@ pub fn resolve(
                             line: imp.line,
                             context,
                             runs: Some(imp.runs),
+                            sync: 0,
                         },
                     );
                 }
@@ -20199,6 +20249,7 @@ mod tests {
             line: 17,
             context: "call",
             runs,
+            sync: 0,
         };
         let out = FileOut {
             edges: vec![

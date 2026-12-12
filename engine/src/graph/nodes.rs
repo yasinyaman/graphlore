@@ -47,6 +47,10 @@ struct DefNode {
     /// One of the file's definition spans (`definition_spans`): a property
     /// or a constant found by the reference walk is a node and no span.
     span: bool,
+    /// A state's synchronization and the lock it is guarded by
+    /// (`concurrency::sync_of`).
+    sync: Option<Box<str>>,
+    guarded_by: Option<Box<str>>,
 }
 
 /// What a source file's hub says of the file beyond its name: the spans that
@@ -142,6 +146,8 @@ impl Node {
                 test,
                 declaration,
                 span,
+                sync: None,
+                guarded_by: None,
             })),
             coupling: None,
             community: None,
@@ -155,6 +161,20 @@ impl Node {
             *extras = (!unlisted.is_empty() || !bodies.is_empty())
                 .then(|| Box::new(FileExtras { unlisted, bodies }));
         }
+    }
+
+    /// A state's synchronization (`mutex`, `atomic`, …) and `@GuardedBy`
+    /// lock, written as `sync` and `guarded_by`; nothing on another node.
+    pub fn set_sync(&mut self, sync: Option<&str>, guarded_by: Option<&str>) {
+        if let Shape::Def(d) = &mut self.shape {
+            d.sync = sync.map(Into::into);
+            d.guarded_by = guarded_by.map(Into::into);
+        }
+    }
+
+    /// A state with a synchronization or a guard written on it.
+    pub fn has_sync(&self) -> bool {
+        matches!(&self.shape, Shape::Def(d) if d.sync.is_some() || d.guarded_by.is_some())
     }
 
     fn kind(&self) -> &'static str {
@@ -235,6 +255,12 @@ impl Serialize for Node {
                 }
                 if !d.span {
                     m.serialize_entry("span", &false)?;
+                }
+                if let Some(s) = &d.sync {
+                    m.serialize_entry("sync", &**s)?;
+                }
+                if let Some(g) = &d.guarded_by {
+                    m.serialize_entry("guarded_by", &**g)?;
                 }
             }
         }

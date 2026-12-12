@@ -60,7 +60,7 @@ repositories.
 
 Install the plugin with `/plugin install graphlore --marketplace yasinyaman/graphlore`
 (it needs [`uv`](https://docs.astral.sh/uv/)). It adds the MCP server with all
-33 tools, graphlore's native engine, an exploration skill
+34 tools, graphlore's native engine, an exploration skill
 (`/graphlore:graphlore-explore`) and hooks that say when a search has its
 answer in the graph or the graph is behind the code. Then ask in your own
 words; the assistant builds the graph on the first question. For one exact
@@ -79,7 +79,7 @@ Windsurf, Cline and omp.
 
 ### Why do I see only 12 tools?
 
-`lean` is the default surface. Set `GRAPHLORE_TOOLSET=full` for all 33.
+`lean` is the default surface. Set `GRAPHLORE_TOOLSET=full` for all 34.
 → [Which toolset](configuration.md#which-toolset)
 
 ### Does graphlore_locate need an embedding model?

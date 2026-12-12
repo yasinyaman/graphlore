@@ -108,6 +108,15 @@ pub struct StateReport {
     pub resources: BTreeMap<String, usize>,
     /// Resources only one definition touches: no coupling, so no node.
     pub single_touch: usize,
+    /// Go, Java, C#, Rust: `reads` / `writes` edges whose sites run on
+    /// another thread (`concurrent`), all hold a lock (`locked`), or run in
+    /// unsafe code; `spawns` edges; state declared with a synchronizing type.
+    pub concurrent: usize,
+    pub locked: usize,
+    #[serde(rename = "unsafe")]
+    pub unsafe_: usize,
+    pub spawns: usize,
+    pub sync_state: usize,
 }
 
 /// Web routes and the HTTP calls that reach them.

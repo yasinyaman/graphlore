@@ -6,6 +6,41 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+- **Concurrency context on shared state, in Go, Java, C# and Rust (native
+  engine 0.5.87, graph schema 8).** The engine reads off the syntax where code
+  runs on another goroutine, thread or task (`go func(){…}()`, `go worker()`,
+  `new Thread(…)`, an executor's `submit` / `execute`, `CompletableFuture.runAsync`,
+  `Task.Run`, `Task.Factory.StartNew`, `Parallel.*`, `ThreadPool.QueueUserWorkItem`,
+  `thread::spawn`, `tokio::spawn`, `spawn_blocking`, a scope's `s.spawn`), where
+  a lock is held (`mu.Lock()` … `mu.Unlock()` or to the block's end after
+  `defer`, `synchronized`, `lock`, `l.lock()` … `l.unlock()` with
+  try/finally, `[MethodImpl(MethodImplOptions.Synchronized)]`, a Rust guard
+  from `.lock()` / `.write()` / `.read()` to its block's end or `drop`) and
+  what is unsafe code (C# and Rust). A `reads` / `writes` edge says so in extra
+  keys, only when set: `concurrent` (`goroutine` / `thread` / `task`) when a
+  site runs in a spawned closure, `locked` when every site holds a lock (the
+  lockset of Eraser, as one boolean), `unsafe` when a site is unsafe code. A
+  function handed to a spawn gets a `spawns` edge beside the call
+  (`context` = what runs it; community detection does not read it, and
+  `graphlore_impact(relations="calls")` walks it). A state node declared with
+  a type that synchronizes itself says so in `sync` (`mutex`, `atomic`,
+  `channel`, `concurrent`, `once`, `thread_local`, `volatile`), and Java's
+  `@GuardedBy("x")` in `guarded_by`. Edges and nodes of code with none of this
+  are written byte for byte as before. `engine.SUPPORTED_SCHEMAS` reads 8.
+- **`graphlore_race_candidates`**, the 34th tool (in `full`, not `lean`):
+  the state of those four languages that is written somewhere, touched from
+  another thread (a site in a spawned closure, or a definition that a spawned
+  function or a web handler reaches within 4 calls) and not always under a
+  lock, with no synchronizing type and no `@GuardedBy`, strongest first. Each
+  row gives its writers and readers with `file:line`, which sites are
+  concurrent and unlocked, how each was reached (`via`: the entry, what spawns
+  it, the hops) and why it ranks where it does; `left_out` counts what was
+  skipped and why (`all_locked`, `sync:<kind>`, `guarded_by`, a `volatile`
+  state only stored to, a Rust state with no unsafe write). Leads to confirm
+  with `go test -race`, ThreadSanitizer or by reading, not races found. A graph
+  built before schema 8 is answered with `code: rebuild`.
+
 ### Changed
 - **The README's video, recorded again with 0.13.0 and native engine 0.5.86**,
   and a second one beside it, of code being written: omp 19.5.1 with the

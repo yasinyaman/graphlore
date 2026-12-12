@@ -29,7 +29,7 @@ from . import config
 ENGINES = ("native", "auto")
 DEFAULT_ENGINE = "auto"
 # graph.json schema versions of the native engine this graphlore reads.
-SUPPORTED_SCHEMAS = frozenset({1, 2, 3, 4, 5, 6, 7})
+SUPPORTED_SCHEMAS = frozenset({1, 2, 3, 4, 5, 6, 7, 8})
 INSTALL_HINT = (
     "graphlore-engine is a dependency of graphlore: reinstall graphlore, or "
     "pip install graphlore-engine (from a checkout of graphlore: pip install maturin "

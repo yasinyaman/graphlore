@@ -29,6 +29,27 @@ pub struct TypedEdge {
     pub line: u32,
     pub context: &'static str,
     pub runs: Option<Runs>,
+    /// A `reads` / `writes` edge's concurrency context, the flags of
+    /// `concurrency` merged over its sites (0: none).
+    pub sync: u8,
+}
+
+/// What a `reads` / `writes` edge says of its sites' concurrency, as
+/// graph.json writes it: `concurrent` (what runs them on another thread),
+/// `locked` (every site holds a lock), `unsafe`. Nothing when none is.
+pub fn sync_keys(sync: u8) -> Vec<(&'static str, serde_json::Value)> {
+    use crate::concurrency::{ctx_name, LOCKED, SPAWNED, UNSAFE};
+    let mut out = Vec::new();
+    if sync & SPAWNED != 0 {
+        out.push(("concurrent", serde_json::json!(ctx_name(sync).unwrap_or("thread"))));
+    }
+    if sync & LOCKED != 0 {
+        out.push(("locked", serde_json::json!(true)));
+    }
+    if sync & UNSAFE != 0 {
+        out.push(("unsafe", serde_json::json!(true)));
+    }
+    out
 }
 
 /// A containment edge of the assembler's (`contains`, `method`, `case_of`,
@@ -202,6 +223,9 @@ impl Links {
             if let Some(r) = e.runs {
                 v["runs"] = json!(r.as_str());
             }
+            for (k, x) in sync_keys(e.sync) {
+                v[k] = x;
+            }
             head.push(v);
         }
         head.extend(tail);
@@ -245,7 +269,8 @@ struct TypedOut<'a>(&'a TypedEdge, &'a [String]);
 impl Serialize for TypedOut<'_> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let TypedOut(e, paths) = self;
-        let mut m = s.serialize_map(Some(if e.runs.is_some() { 10 } else { 9 }))?;
+        let keys = sync_keys(e.sync);
+        let mut m = s.serialize_map(Some(9 + usize::from(e.runs.is_some()) + keys.len()))?;
         m.serialize_entry("source", &*e.source)?;
         m.serialize_entry("target", &*e.target)?;
         m.serialize_entry("relation", e.relation)?;
@@ -257,6 +282,9 @@ impl Serialize for TypedOut<'_> {
         m.serialize_entry("context", e.context)?;
         if let Some(r) = e.runs {
             m.serialize_entry("runs", r.as_str())?;
+        }
+        for (k, x) in &keys {
+            m.serialize_entry(k, x)?;
         }
         m.end()
     }

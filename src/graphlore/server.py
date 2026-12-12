@@ -30,6 +30,8 @@ graph.json analysis tools:
   - graphlore_bridges    : bridges and cut points: where the dependency graph
                            hangs by one link (files, directories or nodes)
   - graphlore_surprises  : unexpected cross-domain connections, shared state, co-change
+  - graphlore_race_candidates: state touched from another thread, written, and not
+                          always under a lock (Go, Java, C#, Rust): data-race leads
   - graphlore_communities: Leiden community summaries
   - graphlore_search     : node name/label search
   - graphlore_neighbors  : 1-hop neighbors of a node
@@ -160,6 +162,7 @@ from .graph import (  # noqa: F401  (re-exported for the tools + tests)
     _IMPORT_RELATIONS,
     _NON_DEPENDENCY_RELATIONS,
     _PAYLOAD_ENVELOPE_CHARS,
+    _SPAWN_RELATIONS,
     _STATE_KINDS,
     _STATE_RELATIONS,
     _Adj,
@@ -202,6 +205,7 @@ from .graph import (  # noqa: F401  (re-exported for the tools + tests)
     _load_graph,
     _module_import_adjacency,
     _name_index,
+    _native_concurrency,
     _native_routes,
     _node_file,
     _node_id,
@@ -210,6 +214,7 @@ from .graph import (  # noqa: F401  (re-exported for the tools + tests)
     _node_type,
     _nodes_edges,
     _out_dir,
+    _race_candidates,
     _rel,
     _relation_adjacency,
     _resolve_node,
@@ -3971,6 +3976,103 @@ def graphlore_surprises(limit: int = 10, as_json: bool = False, scope: str = "")
     return _fmt(payload, as_json, _with_note("\n".join(text), view))
 
 
+# What `graphlore_race_candidates` says of every reply: what the rows are and
+# what they are not.
+_RACE_NOTE = (
+    "Candidates from the syntax, not races found: a site is concurrent when it is "
+    "written in a spawned closure or its function runs on another thread (a spawned "
+    "function, a web handler, what they call within 4 hops); locked means every site "
+    "holds some lock, not the same one. Confirm with `go test -race`, ThreadSanitizer "
+    "or by reading the code."
+)
+
+
+@_tool(annotations=ToolAnnotations(title="Data-race candidates", read_only_hint=True))
+def graphlore_race_candidates(limit: int = 20, as_json: bool = False, scope: str = "") -> str:
+    """Data-race leads in Go, Java, C# and Rust: state written, touched from another thread.
+
+    A row is a variable or field touched by code on another thread, written
+    somewhere and not always under a lock: ``why``, ``score`` / ``strength`` and
+    ``sites``, each definition touching it with ``access``, ``concurrent``
+    (goroutine / thread / task / request; ``via`` when reached through calls),
+    ``locked`` and ``unsafe``. State declared with a mutex, atomic, channel,
+    concurrent collection, once or thread-local type, or ``@GuardedBy``, is
+    counted in ``left_out``. Needs a graph of engine schema 8 or later. Leads
+    to check, not findings.
+
+    Args:
+        limit: Rows listed, strongest first; ``total`` is how many there are.
+        scope: Part of the graph to read: path prefixes / globs, "!pattern",
+            "+tests", "+vendored", "all". Test code is left out by default.
+    """
+    graph = _load_graph()
+    if isinstance(graph, str):
+        return _err(graph, as_json)
+    all_nodes, all_edges = _nodes_edges(graph)
+    if not _native_concurrency(all_nodes):
+        return _err(
+            "This graph records no concurrency context: it was built before engine "
+            "schema 8. Rebuild it with graphlore_build, then ask again.",
+            as_json, code="rebuild")
+    view = _scope_view(all_nodes, all_edges, scope, as_json, default_tests=False)
+    if isinstance(view, str):
+        return view
+    labels = _display_labels(all_nodes)
+    rows, skipped = _race_candidates(view.nodes, view.edges)
+    shown = rows[:max(0, limit)]
+    out_rows = []
+    for r in shown:
+        sites = [{**x, "node": labels.get(x["node"], x["node"]),
+                  **({"via": {**x["via"], "entry": labels.get(x["via"]["entry"], x["via"]["entry"]),
+                              "by": labels.get(x["via"]["by"], x["via"]["by"])}}
+                     if "via" in x else {})}
+                 for x in r["sites"][:_STATE_NAMES_LISTED]]
+        row = {**r, "state": labels.get(r["state"], r["state"]), "sites": sites}
+        if len(r["sites"]) > len(sites):
+            row["sites_left_out"] = len(r["sites"]) - len(sites)
+        out_rows.append(row)
+    payload: dict[str, Any] = {
+        "candidates": out_rows, "total": len(rows),
+        "truncated": len(rows) > len(shown),
+        "left_out": skipped, "note": _RACE_NOTE, "scope": view.payload(),
+    }
+    if not rows:
+        text = [
+            "No data-race candidates: no Go, Java, C# or Rust state is written and "
+            "touched from another thread without a lock everywhere"
+            + (f" ({', '.join(f'{n} {k}' for k, n in sorted(skipped.items()))} left out)"
+               if skipped else "") + ".",
+            _EMPTY_NOTE,
+        ]
+        return _fmt(payload, as_json, _with_note("\n".join(text), view))
+    text = [f"{len(rows)} data-race candidate(s), strongest first:"]
+    for r in out_rows:
+        text.append(f"  [{r['strength']} {r['score']}] {r['state']} ({r['kind']}, "
+                    f"{r['file']}:{r['line']}) — {'; '.join(r['why'])}")
+        for x in r["sites"]:
+            how = []
+            if x.get("concurrent"):
+                via = x.get("via")
+                how.append(x["concurrent"] + (
+                    "" if via is None
+                    else f" via {via['entry']}" if via["hops"]
+                    else f" from {via['by']}"))
+            if x.get("locked"):
+                how.append("locked")
+            if x.get("unsafe"):
+                how.append("unsafe")
+            text.append(f"      {x['access']:6} {x['node']}  {x['file']}"
+                        f"{':' + x['location'].lstrip('L') if x.get('location') else ''}"
+                        + (f"  [{', '.join(how)}]" if how else ""))
+        if r.get("sites_left_out"):
+            text.append(f"      … {r['sites_left_out']} more site(s)")
+    if skipped:
+        text.append("Left out: " + ", ".join(f"{n} {k}" for k, n in sorted(skipped.items())) + ".")
+    text.append(_RACE_NOTE)
+    _cut_hint(payload, "Raise limit for more of the `total` candidates, or narrow with scope=.")
+    return _fmt(payload, as_json, _with_note("\n".join(text), view))
+
+
 @_tool(annotations=ToolAnnotations(title="Communities", read_only_hint=True))
 def graphlore_communities(limit: int = 30, members: int = 15, as_json: bool = False) -> str:
     """Summarize Leiden communities: size, name and their most connected members.
@@ -4795,7 +4897,8 @@ _IMPACT_CODE_RELATIONS = frozenset({
 IMPACT_RELATION_PRESETS: dict[str, frozenset[str] | None] = {
     "all": None,  # no filter — walk every edge type
     "code": _IMPACT_CODE_RELATIONS,
-    "calls": frozenset({"calls", "indirect_call", "dispatches_to"}),
+    # (a function run on another thread is called there: `spawns`)
+    "calls": frozenset({"calls", "indirect_call", "dispatches_to"}) | _SPAWN_RELATIONS,
     "imports": frozenset({"imports", "imports_from", "dynamic_import",
                           "re_exports", "requires"}),
     "types": frozenset({"inherits", "extends", "implements", "mixes_in",

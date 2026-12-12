@@ -155,6 +155,17 @@ def _graph_meta(nodes: list) -> dict[str, Any]:
     return entry[1] if entry is not None and entry[0] is nodes else {}
 
 
+def _native_concurrency(nodes: list) -> bool:
+    """Whether the native engine wrote this graph's concurrency context (schema
+    8 on): `concurrent` / `locked` / `unsafe` on `reads` / `writes` edges,
+    `sync` / `guarded_by` on state nodes, `spawns` edges."""
+    meta = _graph_meta(nodes)
+    try:
+        return meta.get("engine") == "graphlore" and int(meta.get("schema_version", 0)) >= 8
+    except (TypeError, ValueError):
+        return False
+
+
 def _native_routes(nodes: list) -> bool:
     """Whether the native engine wrote this graph's routes (schema 5 on): route
     nodes with their full paths, `handles` and `http_calls` edges."""
@@ -588,11 +599,17 @@ _COUPLING_RELATIONS = frozenset({"couples_with"})
 # heading a Markdown or reStructuredText document names it under to the one
 # definition the name means. The document describes the code; it is no part of it.
 _DOCUMENT_RELATIONS = frozenset({"documents"})
+# A definition running a function on another thread, goroutine or task (the
+# native engine, schema 8 on): `spawns` beside the call or the function value
+# that hands it over (`go worker()`, `thread::spawn(worker)`, `Task.Run(Work)`),
+# so it repeats a dependency the graph already counts.
+_SPAWN_RELATIONS = frozenset({"spawns"})
 # Edges that say nothing about one piece of code depending on another: structural
 # containment, a docstring/comment node or a document pointing at the code it
-# describes, and the pairs derived from shared state.
+# describes, the pairs derived from shared state and the spawns beside a call.
 _NON_DEPENDENCY_RELATIONS = (
     _CONTAINMENT_RELATIONS | {"rationale_for"} | _DOCUMENT_RELATIONS | _COUPLING_RELATIONS
+    | _SPAWN_RELATIONS
 )
 # A definition reading or writing a variable, a field, a constant or a resource
 # (the native engine). Two definitions touching one such node affect each other
@@ -644,6 +661,180 @@ def _with_written_by(edges: list[dict]) -> list[dict]:
         _SHARED_STATE_CACHE.pop(next(iter(_SHARED_STATE_CACHE)), None)
     _SHARED_STATE_CACHE[id(edges)] = (edges, out)
     return out
+
+
+# --- concurrency -------------------------------------------------------------
+
+# The languages whose concurrency the native engine reads (`engine/src/concurrency.rs`).
+_CONCURRENCY_LANGUAGES = frozenset({"go", "java", "csharp", "rust"})
+# How far calls are followed from a function that runs on another thread
+# (a spawned function, a web route's handler) to the code it runs there.
+_RACE_HOPS = 4
+
+
+def _concurrent_defs(
+    byid: dict[str, dict], edges: list[dict],
+) -> dict[str, dict[str, Any]]:
+    """Each definition that runs on another thread, goroutine or task, with how:
+    a `spawns` edge's target, a web route's handler (a server runs each request
+    on its own), and what those call within `_RACE_HOPS` hops (calls, function
+    values, dispatch). Value: `{"entry", "ctx", "by", "hops"}`, the nearest."""
+    entries: dict[str, dict[str, Any]] = {}
+    for e in edges:
+        rel = _rel(e)
+        s, t = _edge_ends(e)
+        n = byid.get(t)
+        if n is None or not _node_file(n):
+            continue
+        if rel in _SPAWN_RELATIONS:
+            entries.setdefault(t, {"entry": t, "ctx": e.get("context") or "thread",
+                                   "by": s, "hops": 0})
+        elif rel == "handles" and str(n.get("language", "")) in _CONCURRENCY_LANGUAGES:
+            entries.setdefault(t, {"entry": t, "ctx": "request", "by": s, "hops": 0})
+    if not entries:
+        return {}
+    adj = _relation_adjacency(edges, _CALL_RELATIONS | _DISPATCH_RELATIONS | _SPAWN_RELATIONS)
+    out: dict[str, dict[str, Any]] = {}
+    for start in sorted(entries):
+        how = entries[start]
+        for node, hops in _hop_distances(adj, start, _RACE_HOPS).items():
+            got = out.get(node)
+            if got is None or hops < got["hops"]:
+                out[node] = {**how, "hops": hops}
+    return out
+
+
+def _race_candidates(nodes: list[dict], edges: list[dict]) -> tuple[list[dict], dict[str, int]]:
+    """State that code on another thread touches, written somewhere, and not
+    always under a lock: candidates to read for a data race, strongest first.
+
+    A state node of Go, Java, C# or Rust is a candidate when (1) some
+    definition writes it, (2) some access is concurrent: the site runs in a
+    spawned closure (`concurrent` on the edge), or its definition runs on
+    another thread (`_concurrent_defs`), (3) not every access holds a lock
+    (`locked` on every edge: Eraser's lockset, as one boolean) and (4) its
+    declaration does not synchronize it (`sync`: a mutex, an atomic, a
+    channel, a concurrent collection, a once, a thread-local) nor name its
+    guard (`guarded_by`). A `volatile` state counts only when a write is more
+    than a plain store (`x++`, `x += 1`); a Rust state only when a write is
+    unsafe code (the borrow checker rules out the rest). Test code is left
+    out unless the state is test code. Returns the rows and why the rest were
+    left out (counts)."""
+    byid = {_node_id(n): n for n in nodes}
+    conc = _concurrent_defs(byid, edges)
+    touching: dict[str, list[tuple[str, str, dict]]] = {}
+    for e in edges:
+        rel = _rel(e)
+        if rel not in _STATE_RELATIONS:
+            continue
+        s, t = _edge_ends(e)
+        touching.setdefault(t, []).append((s, rel, e))
+    skipped: dict[str, int] = {}
+
+    def skip(why: str) -> None:
+        skipped[why] = skipped.get(why, 0) + 1
+
+    rows: list[dict] = []
+    for sid in sorted(touching):
+        state = byid.get(sid)
+        if state is None or str(state.get("kind", "")).lower() not in _STATE_KINDS:
+            continue
+        lang = str(state.get("language", ""))
+        if lang not in _CONCURRENCY_LANGUAGES:
+            continue
+        test_state = _in_test_code(state)
+        uses = [(d, rel, e) for d, rel, e in touching[sid]
+                if d in byid and _node_file(byid[d])
+                and (test_state or not _in_test_code(byid[d]))]
+        writes = [u for u in uses if u[1] == "writes"]
+        if not writes:
+            continue
+
+        def concurrent(u: tuple[str, str, dict]) -> bool:
+            return bool(u[2].get("concurrent")) or u[0] in conc
+
+        hot = [u for u in uses if concurrent(u)]
+        if not hot:
+            continue
+        sync = state.get("sync")
+        if state.get("guarded_by"):
+            skip("guarded_by")
+            continue
+        if sync and sync != "volatile":
+            skip(f"sync:{sync}")
+            continue
+        if sync == "volatile" and all(
+                str(w[2].get("context", "")) == "assign" for w in writes):
+            skip("volatile_stores")
+            continue
+        if lang == "rust" and not any(w[2].get("unsafe") for w in writes):
+            skip("rust_safe")
+            continue
+        unlocked = [u for u in uses if not u[2].get("locked")]
+        if not unlocked:
+            skip("all_locked")
+            continue
+        hot_writes = [u for u in hot if u[1] == "writes" and not u[2].get("locked")]
+        files = {_node_file(byid[d]) for d, _r, _e in uses}
+        kind = str(state.get("kind", "")).lower()
+        score = 0
+        why: list[str] = []
+        if hot_writes:
+            score += 3
+            why.append("written on another thread without a lock")
+        else:
+            why.append("read on another thread, written elsewhere, not always under a lock")
+        if any(u[2].get("concurrent") for u in hot):
+            score += 1
+            why.append("a site is in a spawned closure")
+        if kind == "variable":
+            score += 2
+            why.append("a module / package / static variable")
+        if len(files) > 1:
+            score += 1
+            why.append(f"touched from {len(files)} files")
+        if any(u[2].get("locked") for u in uses):
+            score += 1
+            why.append("locked at some sites and not at others")
+
+        def site(u: tuple[str, str, dict]) -> dict[str, Any]:
+            d, rel, e = u
+            how = conc.get(d)
+            row: dict[str, Any] = {
+                "node": d, "access": rel, "context": e.get("context", ""),
+                "file": e.get("source_file") or _node_file(byid[d]),
+                "line": _node_line(byid[d]),
+                "location": e.get("source_location", ""),
+                "locked": bool(e.get("locked")),
+            }
+            if e.get("concurrent"):
+                row["concurrent"] = e["concurrent"]
+            elif how is not None:
+                row["concurrent"] = how["ctx"]
+                row["via"] = {"entry": how["entry"], "by": how["by"], "hops": how["hops"]}
+            if e.get("unsafe"):
+                row["unsafe"] = True
+            return row
+
+        ordered = sorted(uses, key=lambda u: (
+            not concurrent(u), u[1] != "writes", bool(u[2].get("locked")), u[0]))
+        rows.append({
+            "state": sid, "kind": kind, "language": lang,
+            "file": _node_file(state), "line": _node_line(state),
+            **({"sync": sync} if sync else {}),
+            "score": score,
+            "strength": "strong" if score >= 5 else "medium" if score >= 3 else "weak",
+            "why": why,
+            "writers": len({d for d, _r, _e in writes}),
+            "readers": len({d for d, r, _e in uses if r == "reads"}),
+            "concurrent_sites": len(hot),
+            "unlocked_sites": len(unlocked),
+            "sites": [site(u) for u in ordered],
+        })
+    rows.sort(key=lambda r: (-r["score"], r["file"], str(r["line"]), r["state"]))
+    return rows, skipped
+
+
 _FILE_KEYS = ("file", "path", "source_file")
 
 

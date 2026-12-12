@@ -763,7 +763,7 @@ def test_native_documents_name_code_end_to_end(tmp_path, monkeypatch):
     out = server.graphlore_build(".")
     assert "documents: 2 headings, 3 links" in out, out
     graph = _graph(tmp_path)
-    assert graph["graph"]["schema_version"] == 7
+    assert graph["graph"]["schema_version"] >= 7  # documents: schema 7 on
     label = {n["id"]: n["label"] for n in graph["nodes"]}
     docs = {(label[e["source"]], label[e["target"]], e["confidence"], e["context"])
             for e in graph["links"] if e["relation"] == "documents"}
@@ -1250,3 +1250,44 @@ def test_a_path_that_is_not_utf8_leaves_the_index_to_the_reference(native, monke
     assert isinstance(eng.store, search._PyStore)
     assert any("\udcff" in c.file_path for c in eng.chunks.values())
     assert _index_answers(ref, search) == _index_answers(eng, search)
+
+
+def test_native_concurrency_reaches_the_race_candidates(tmp_path, monkeypatch):
+    """A Go package variable written in a goroutine and under a lock elsewhere is a
+    candidate; one written under its mutex everywhere, or declared with a type that
+    synchronizes itself, is not. The engine writes the keys the tool reads."""
+    files = {
+        "go.mod": "module example.com/app\n\ngo 1.22\n",
+        "main.go": (
+            "package main\n\nimport (\n\t\"sync\"\n\t\"sync/atomic\"\n)\n\n"
+            "var hits int\nvar safe int\nvar ops atomic.Int64\nvar mu sync.Mutex\n\n"
+            "func worker() {\n\thits++\n\tops.Add(1)\n}\n\n"
+            "func run() {\n\tgo worker()\n"
+            "\tgo func() {\n\t\tmu.Lock()\n\t\tsafe++\n\t\tmu.Unlock()\n\t}()\n"
+            "\tmu.Lock()\n\thits = 0\n\tsafe = 0\n\tmu.Unlock()\n}\n"),
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "native")
+    server._GRAPH_CACHE.clear()
+    server.graphlore_build(".")
+    graph = _graph(tmp_path)
+    label = {n["id"]: n["label"] for n in graph["nodes"]}
+    spawns = {(label[e["source"]], label[e["target"]], e["context"])
+              for e in graph["links"] if e["relation"] == "spawns"}
+    assert spawns == {("run()", "worker()", "goroutine")}
+    assert {n["label"]: n.get("sync") for n in graph["nodes"]
+            if n["label"] in ("ops", "mu", "hits")} == {
+        "ops": "atomic", "mu": "mutex", "hits": None}
+
+    got = json.loads(server.graphlore_race_candidates(as_json=True))
+    assert [c["state"] for c in got["candidates"]] == ["hits"]
+    (hits,) = got["candidates"]
+    sites = {(s["node"], s["access"]): s for s in hits["sites"]}
+    assert sites[("worker()", "writes")]["concurrent"] == "goroutine"
+    assert sites[("worker()", "writes")]["via"]["by"] == "run()"
+    assert sites[("run()", "writes")]["locked"] is True
+    assert got["left_out"] == {"all_locked": 1}
+    # the spawn is no dependency of its own: the call beside it is
+    assert "spawns" in server._NON_DEPENDENCY_RELATIONS

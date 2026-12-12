@@ -611,7 +611,7 @@ def test_tool_and_prompt_registration(project):
     assert "graphlore_routes" in names
     assert {"graphlore_project", "graphlore_unreferenced", "graphlore_layers",
             "graphlore_same_names", "graphlore_tests_for"} <= names
-    assert len(names) == 33
+    assert len(names) == 34
     assert "graphlore_add" not in names     # it ran the graphify CLI, removed in 0.9.0
     assert "graphlore_bridges" in names
     assert prompts == {"onboard", "trace_bug", "explain_flow", "review"}
@@ -5035,12 +5035,13 @@ def test_impact_relation_presets_parse():
     assert server._impact_relations("") is None
     assert server._impact_relations("all") is None
     assert server._impact_relations("calls,all") is None  # 'all' wins outright
-    # dispatches_to: graphify >= 0.9 links an interface method to its implementations
+    # dispatches_to: graphify >= 0.9 links an interface method to its implementations;
+    # spawns: a function run on another thread (engine schema 8)
     assert server._impact_relations("calls") == frozenset(
-        {"calls", "indirect_call", "dispatches_to"})
+        {"calls", "indirect_call", "dispatches_to", "spawns"})
     assert "inherits" in (server._impact_relations("types") or set())
     assert server._impact_relations("calls,defines") == frozenset(
-        {"calls", "indirect_call", "dispatches_to", "defines"}
+        {"calls", "indirect_call", "dispatches_to", "spawns", "defines"}
     )
 
 
@@ -8437,7 +8438,7 @@ def test_no_output_schema_advertised():
             return (await client.list_tools()).tools
 
     tools = asyncio.run(_go())
-    assert len(tools) == 33
+    assert len(tools) == 34
     assert all(t.output_schema is None for t in tools)
     by_name = {t.name: t for t in tools}
     # The wrapper keeps the real signature: parameters and docstrings survive.
@@ -14650,3 +14651,118 @@ def test_routes_python_starlette_route_table():
     assert {r["framework"] for r in rows} == {"starlette"}
     # `Route` of a file that imports no starlette is somebody else's
     assert server._routes_python(b"from x import Route\nr = [Route('/a', f)]\n") == []
+
+
+# --- data-race candidates ----------------------------------------------------
+
+def _race_graph(schema=8):
+    """Go, Java and Rust state in the shapes graphlore_race_candidates reads: the
+    engine's `concurrent` / `locked` / `unsafe` edge keys, `sync` / `guarded_by`
+    node keys, `spawns` and a route's `handles`."""
+    def state(i, label, lang, file, kind="variable", **extra):
+        return {"id": i, "label": label, "kind": kind, "language": lang,
+                "source_file": file, "source_location": "L1", **extra}
+
+    def fn(i, label, lang, file, line=5):
+        return {"id": i, "label": label, "kind": "function", "language": lang,
+                "source_file": file, "source_location": f"L{line}-L{line + 2}"}
+
+    def e(s, t, rel, ctx="assign", **extra):
+        return {"source": s, "target": t, "relation": rel, "context": ctx,
+                "confidence": "EXTRACTED", "source_file": "x", "source_location": "L9", **extra}
+
+    nodes = [
+        state("hits", "hits", "go", "a.go"),
+        state("safe", "safe", "go", "a.go"),
+        state("mu", "mu", "go", "a.go", sync="mutex"),
+        state("cache", "cache", "go", "b.go"),
+        state("stop", "stop", "java", "A.java", kind="property", sync="volatile"),
+        state("count", "count", "java", "A.java", kind="property", sync="volatile"),
+        state("g", "g", "java", "A.java", kind="property", guarded_by="this"),
+        state("cfg", "cfg", "rust", "lib.rs"),
+        state("only_read", "only_read", "go", "a.go"),
+        state("in_test", "in_test", "go", "a.go"),
+        state("py", "py", "python", "a.py"),
+        fn("run", "run()", "go", "a.go"), fn("worker", "worker()", "go", "a.go"),
+        fn("helper", "helper()", "go", "a.go"), fn("handler", "handler()", "go", "b.go"),
+        fn("other", "other()", "go", "b.go"), fn("jrun", ".run()", "java", "A.java"),
+        fn("rrun", "rrun()", "rust", "lib.rs"), fn("tst", "TestX()", "go", "a_test.go"),
+        fn("pyrun", "pyrun()", "python", "a.py"),
+        {"id": "route_get", "label": "GET /x", "type": "route", "source_file": "b.go",
+         "source_location": "L2"},
+    ]
+    edges = [
+        e("run", "worker", "spawns", "goroutine"), e("run", "worker", "calls", "call"),
+        e("worker", "helper", "calls", "call"),
+        # written by a function reached from the goroutine, and under a lock by run()
+        e("helper", "hits", "writes", "augmented"), e("run", "hits", "writes", locked=True),
+        # under a lock everywhere
+        e("worker", "safe", "writes", locked=True), e("run", "safe", "reads", "read", locked=True),
+        e("worker", "mu", "writes", "mutate"),
+        # a web handler's write, read elsewhere
+        e("route_get", "handler", "handles", "route"), e("handler", "cache", "writes"),
+        e("other", "cache", "reads", "read"),
+        # volatile: plain stores are left out, an increment is not
+        e("jrun", "stop", "writes", "assign", concurrent="thread"),
+        e("jrun", "count", "writes", "augmented", concurrent="thread"),
+        e("jrun", "g", "writes", concurrent="thread"),
+        # Rust: a write outside unsafe code is the borrow checker's
+        e("rrun", "cfg", "writes", concurrent="thread"),
+        e("worker", "only_read", "reads", "read"),
+        e("tst", "in_test", "writes", concurrent="goroutine"),
+        e("pyrun", "py", "writes", concurrent="thread"),
+    ]
+    return {"graph": {"engine": "graphlore", "schema_version": schema},
+            "nodes": nodes, "edges": edges}
+
+
+def test_race_candidates_rank_unlocked_concurrent_writes(tmp_path, monkeypatch):
+    _write_graph(tmp_path, _race_graph())
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    got = json.loads(server.graphlore_race_candidates(as_json=True))
+    by = {c["state"]: c for c in got["candidates"]}
+    assert set(by) == {"hits", "cache", "count"}
+    hits = by["hits"]
+    assert hits["strength"] == "strong" and hits["concurrent_sites"] == 1
+    helper = next(s for s in hits["sites"] if s["node"] == "helper()")
+    assert helper["concurrent"] == "goroutine" and not helper["locked"]
+    assert helper["via"] == {"entry": "worker()", "by": "run()", "hops": 1}
+    assert next(s for s in hits["sites"] if s["node"] == "run()")["locked"] is True
+    assert "locked at some sites and not at others" in hits["why"]
+    # a route's handler runs per request: concurrent with itself and the reader
+    assert by["cache"]["sites"][0]["concurrent"] == "request"
+    # a lock is synchronization, not data; a write from test code does not count
+    assert "in_test" not in by
+    assert got["left_out"] == {"all_locked": 1, "guarded_by": 1, "rust_safe": 1,
+                               "sync:mutex": 1, "volatile_stores": 1}
+    assert got["total"] == 3 and got["truncated"] is False
+    text = server.graphlore_race_candidates()
+    assert "3 data-race candidate(s)" in text and "goroutine via worker()" in text
+    assert "not races found" in text
+
+
+def test_race_candidates_say_what_they_cut_and_refuse_an_old_graph(tmp_path, monkeypatch):
+    _write_graph(tmp_path, _race_graph())
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    got = json.loads(server.graphlore_race_candidates(limit=1, as_json=True))
+    assert len(got["candidates"]) == 1 and got["truncated"] is True and got["hint"]
+
+    old = tmp_path / "old"
+    old.mkdir()
+    _write_graph(old, _race_graph(schema=7))
+    monkeypatch.setattr(server.config, "PROJECT_DIR", old)
+    server._GRAPH_CACHE.clear()
+    refused = json.loads(server.graphlore_race_candidates(as_json=True))
+    assert refused["code"] == "rebuild" and "graphlore_build" in refused["error"]
+
+
+def test_race_candidates_empty_reply_says_so(tmp_path, monkeypatch):
+    g = _race_graph()
+    g["edges"] = [e for e in g["edges"] if e["target"] in ("safe", "mu")] + [
+        e for e in g["edges"] if e["relation"] in ("spawns", "calls")]
+    _write_graph(tmp_path, g)
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    got = json.loads(server.graphlore_race_candidates(as_json=True))
+    assert got["candidates"] == [] and got["total"] == 0
+    assert got["left_out"] == {"all_locked": 1, "sync:mutex": 1}
+    assert "No data-race candidates" in server.graphlore_race_candidates()

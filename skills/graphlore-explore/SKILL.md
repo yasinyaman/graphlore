@@ -282,6 +282,12 @@ many): list its members with `graphlore_skeleton` and fetch the one you need.
   `cross_repo_edges` counts what crosses between them (`http_calls`, imports),
   and `graphlore_impact` follows a change into the repositories that call it.
   `graphlore_diff(repo="<repo>")` takes that repository's own refs.
+- **"Could this race?"** (Go, Java, C#, Rust) → `graphlore_race_candidates()`:
+  state written somewhere, touched from a goroutine, thread, task or web
+  handler, and not always under a lock, strongest first, each site with how
+  it was reached (`via`). Leads, not findings: confirm with `go test -race`,
+  ThreadSanitizer or by reading. `graphlore_neighbors("<state>")` shows its
+  `reads` / `writes` edges with their `concurrent`, `locked` and `unsafe` keys.
 - **Hunting duplication** → `graphlore_same_names()` and the `identical_bodies`
   tier of `graphlore_duplication_scan()` first (both exact, no model), then the
   scan's similarity `pairs` — definitions that are similar but structurally
