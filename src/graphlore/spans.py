@@ -255,6 +255,7 @@ def _ts_parser_for(rel: str, src: bytes | None = None) -> tuple[Any, str | None]
         from tree_sitter_language_pack import detect_language_from_path, get_language
     except Exception:
         return None, None
+    lang: str | None
     if _is_vue(rel):
         # a Vue component is parsed as its `<script>` (`_ts_source`)
         lang = _vue_lang(src or b"")
