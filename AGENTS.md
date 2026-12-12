@@ -60,7 +60,7 @@ A `LanguageNotFoundError: Download error` means the failures are environmental; 
 
 - `agents_md.py` — the usage guide for agents that read a project file (`render(tools)`; `merge` between its markers). Imports nothing from graphlore.
 - `clients.py` — the MCP clients `graphlore setup` knows. Imports nothing from graphlore. A client format changes only with its page re-read (`docs/clients.md` cites them).
-- `cli.py` — the `graphlore` console script: no arguments runs `server.main()` (the plugins start it so; never add a required argument), `setup`, `clients`, `agents-md`, `review`, `report`, `hook`, `git-hooks`, the read commands.
+- `cli.py` — the `graphlore` console script: no arguments runs `server.main()` (the plugins start it so; never add a required argument), `setup`, `clients`, `agents-md`, `review`, `report`, `hook`, `git-hooks`, `export`, the read commands.
 - `hooks.py` — `graphlore hook pre|post`, Claude Code's and Codex's command hooks. It runs on every tool call of an agent: it imports only `config` and the standard library (never `server`), exits 0, and is silent on any error and under `GRAPHLORE_HOOKS=0`.
 - `githooks.py` — `graphlore git-hooks`, git hooks that rebuild the graph; imports only `config` and the stdlib.
 - `oauth.py` — OAuth for the HTTP transport, graphlore as a resource server. pyjwt is the `remote` extra; the key fetch is network egress. Imports only `config`.
@@ -80,7 +80,7 @@ A `LanguageNotFoundError: Download error` means the failures are environmental; 
 - `embed.py` — the optional dense tier of the built-in search (model2vec, the `[embed]` extra), its model loaded in a thread with a time limit (`GRAPHLORE_EMBED_LOAD_TIMEOUT`), never under `_MODEL_LOCK`. Imports only `config`.
 - `search.py` — graphlore's own code search, behind `graphlore_locate` and the duplication scan. Its kernel has a native port; `tests/fixtures/search_golden.json` is the contract both meet bit for bit.
 - `server.py` — the whole MCP surface in one ~8,600-line module: the `mcp` instance, 33 tools, resources, prompts, toolset trimming, the opt-in watcher, HTTP bearer auth and `main()`.
-- `change_review.py`, `audit_report.py`, `lookup.py` — `graphlore review` (a commit range), `report` (the repository), `def|callers|…|build` (from a shell): the tools' own functions, on top of the stack. Deterministic, offline, no model, no score.
+- `change_review.py`, `audit_report.py`, `lookup.py`, `export.py` — `graphlore review` (a commit range), `report`, `def|callers|…|build`, `export`: the tools' own functions, on top of the stack. Deterministic, offline, no model, no score.
 
 `graphlore_build` runs the native engine in a child process (`engine.build` / `engine.cluster`, an argv list with no shell), after `engine.refusal` says it can. `query`, `path` and `explain` are graph.json tools, and community naming is sampling or `graphlore_set_labels` only. **graph.json analysis** tools read the graph directly and must keep working with no optional extras installed.
 

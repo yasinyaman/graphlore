@@ -41,6 +41,17 @@ All notable changes to this project are documented here. The format is based on
   was. In a workspace every repository gets them. It replaces the
   post-commit script `docs/concepts.md` asked to paste by hand.
 
+- **`graphlore export graphml|cypher|mermaid|wiki|obsidian`: the graph in
+  formats other tools read.** GraphML for Gephi, yEd, Cytoscape and
+  networkx; `MERGE` statements for Neo4j (`cypher-shell -f`; graphlore
+  pushes nothing); `architecture.md`, Mermaid flowcharts of the communities,
+  the dependency edges between them and each community's most connected
+  nodes; a folder of Markdown pages joined by relative links; the same pages
+  as an Obsidian vault. Every format is deterministic, takes `--scope`,
+  names communities as the tools do, says what it cut, and escapes
+  repository text so a label never becomes markup or Cypher. A wiki or
+  vault folder holding files no export wrote is refused unless `--force`.
+
 ### Fixed
 - `graphlore_build` refusing a path outside the project under
   `GRAPHLORE_RESTRICT_PATHS` now marks its result as an error (`isError`,

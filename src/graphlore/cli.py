@@ -17,6 +17,8 @@ and the rest read the code graph with no client at all:
   (``audit_report.py``);
 - ``graphlore git-hooks install|uninstall|status`` writes git hooks that rebuild
   the graph after a commit, a branch switch, a merge or a rebase (``githooks.py``);
+- ``graphlore export graphml|cypher|mermaid|wiki|obsidian`` writes the graph in
+  a format other tools read (``export.py``);
 - ``graphlore def|callers|callees|chain|importers|tests|outline|query|path|explain``
   answer one question in the shape ``rg`` prints, with exit codes for scripts,
   and ``graphlore build`` builds or updates the graph (``lookup.py``).
@@ -262,6 +264,27 @@ def _cmd_git_hooks(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_export(args: argparse.Namespace) -> int:
+    from . import export
+
+    _use_project(args.project)
+    if args.output == "-" and args.format in export.FOLDER_FORMATS:
+        print(f"graphlore export: {args.format} writes a folder; --output names it",
+              file=sys.stderr)
+        return 2
+    try:
+        lines, _where = export.run(args.format, output=args.output, scope=args.scope,
+                                   force=args.force, title=args.title)
+    except export.ExportError as e:
+        print(f"graphlore export: {e}", file=sys.stderr)
+        return 1
+    if args.output == "-":
+        sys.stdout.write(lines[0])
+    else:
+        print("\n".join(lines))
+    return 0
+
+
 def _cmd_hook(args: argparse.Namespace) -> int:
     from . import hooks
 
@@ -273,9 +296,9 @@ def _parser() -> argparse.ArgumentParser:
         prog="graphlore",
         description="With no arguments: run the graphlore MCP server (stdio). "
                     "The subcommands set an MCP client up for it, review a change, "
-                    "write the repository's audit report, or read the graph from a shell "
-                    "(def, callers, callees, chain, importers, tests, outline, query, path, "
-                    "explain, build).")
+                    "write the repository's audit report, export the graph, or read it "
+                    "from a shell (def, callers, callees, chain, importers, tests, outline, "
+                    "query, path, explain, build).")
     sub = p.add_subparsers(dest="cmd")
     s = sub.add_parser("setup", help="the MCP config block for a client, printed or merged")
     s.add_argument("client", help="see `graphlore clients`")
@@ -366,6 +389,26 @@ def _parser() -> argparse.ArgumentParser:
     g.add_argument("action", choices=("install", "uninstall", "status", "run"))
     g.add_argument("--project", default="", help="the project directory (default: here)")
     g.set_defaults(fn=_cmd_git_hooks)
+    x = sub.add_parser("export", help="the graph as GraphML, Cypher, Mermaid, a Markdown "
+                                      "wiki or an Obsidian vault",
+                       description="Writes graph.json in a format other tools read, under "
+                                   "graphlore-out/ by default: graphml (graph.graphml), "
+                                   "cypher (graph.cypher, MERGE statements for Neo4j; nothing "
+                                   "is pushed), mermaid (architecture.md), wiki (a folder of "
+                                   "Markdown pages), obsidian (a vault). Exit 0 written, 1 no "
+                                   "graph or a folder it did not write, 2 usage.")
+    x.add_argument("format", choices=("graphml", "cypher", "mermaid", "wiki", "obsidian"))
+    x.add_argument("--project", default="", help="the project directory (default: here)")
+    x.add_argument("--output", default="",
+                   help="the file or folder to write ('-': stdout, for the one-file "
+                        "formats). Default: under graphlore-out/")
+    x.add_argument("--scope", default="",
+                   help="what to keep: path prefixes or globs, !pattern, -tests, "
+                        "-external, -vendored (default: the whole graph)")
+    x.add_argument("--title", default="", help="the title of the Markdown formats")
+    x.add_argument("--force", action="store_true",
+                   help="wiki / obsidian: write into a folder that holds other files")
+    x.set_defaults(fn=_cmd_export)
     _lookup_parsers(sub)
     return p
 

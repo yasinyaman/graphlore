@@ -45,10 +45,10 @@ needs is in this file, in `AGENTS.md`, and in the two repositories.
 
 | WP | What | Where | Size | Owner decision |
 |---|---|---|---|---|
-| A1 | A heading's section through `graphlore_fetch` | Python | S | no |
-| A2 | Read commands on the CLI (`def`, `callers`, …, `build`) | Python | M | no |
-| A3 | `graphlore git-hooks install` | Python | M | no |
-| A4 | `graphlore export` (GraphML, Cypher, Mermaid, wiki, Obsidian) | Python | M | push to Neo4j: default no |
+| A1 | A heading's section through `graphlore_fetch` **(done, Unreleased)** | Python | S | no |
+| A2 | Read commands on the CLI (`def`, `callers`, …, `build`) **(done, Unreleased)** | Python | M | no |
+| A3 | `graphlore git-hooks install` **(done, Unreleased)** | Python | M | no |
+| A4 | `graphlore export` (GraphML, Cypher, Mermaid, wiki, Obsidian) **(done, Unreleased)** | Python | M | push to Neo4j: default no |
 | A5 | Community resolution as a setting | engine + Python | S | no |
 | A6 | A project settings file | Python | S | **decision**: do it at all |
 | B1 | Open pull requests against the graph (`graphlore prs`) | Python | M | **decision**: an MCP tool too |

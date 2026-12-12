@@ -1,6 +1,7 @@
 """Tests for the graph.json analysis tools and resources."""
 
 import json
+import re
 
 from graphlore import graph as graph_mod
 from graphlore import server, spans
@@ -14521,3 +14522,188 @@ def test_git_hooks_run_builds_once_at_a_time_and_again_when_asked(tmp_path):
     assert (tmp_path / "builds.txt").read_text().count("built") >= 1
     assert githooks.run(tmp_path, command=["/nonexistent/binary"]) == 1
     assert "nonexistent" in (out / githooks.LOG_NAME).read_text()
+
+
+# ── graphlore export: the graph in formats other tools read (export.py) ────────
+
+_EVIL = "evil\"]\n<script>`x`'; MATCH (n) DETACH DELETE n // \\ \x01 [[a|b]] # *_"
+
+
+def _export_graph(tmp_path, monkeypatch, labels=None):
+    """Two communities, a label written to break every format, an edge to no
+    node, a relation that is no Cypher name, and a saved community name."""
+    def node(i, label, f, line, c, kind="function"):
+        return {"id": i, "label": label, "source_file": f, "source_location": f"L{line}",
+                "kind": kind, "community": c}
+
+    _write_graph(tmp_path, {
+        "nodes": [
+            node("a_file", "a.py", "pkg/a.py", 1, 0, "file"),
+            node("a_run", "run()", "pkg/a.py", 3, 0),
+            node("a_evil", _EVIL, "pkg/a.py", 9, 0),
+            node("b_main", "main()", "pkg/b.py", 2, 1),
+            node("t_test", "test_run()", "tests/test_a.py", 4, 1),
+            {"id": "ext_json", "label": "json", "type": "external", "community": 0},
+        ],
+        "links": [
+            {"source": "a_file", "target": "a_run", "relation": "contains"},
+            {"source": "a_run", "target": "a_evil", "relation": "calls",
+             "source_file": "pkg/a.py", "source_location": "L4", "confidence": "EXTRACTED"},
+            {"source": "b_main", "target": "a_run", "relation": "calls"},
+            {"source": "b_main", "target": "a_evil", "relation": "x-y'z) DELETE"},
+            {"source": "t_test", "target": "a_run", "relation": "calls"},
+            {"source": "a_file", "target": "ext_json", "relation": "imports"},
+            {"source": "a_run", "target": "gone", "relation": "calls"},
+        ],
+    })
+    if labels is not None:
+        server.config.labels_path(tmp_path / "graphlore-out").write_text(json.dumps(labels))
+    server._GRAPH_CACHE.clear()
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+
+
+def _export_nodes_edges(tmp_path):
+    g = json.loads((tmp_path / "graphlore-out" / "graph.json").read_text())
+    return g["nodes"], g["links"]
+
+
+def test_export_graphml_parses_keeps_every_label_and_is_the_same_each_time(
+        tmp_path, monkeypatch, capsys):
+    import xml.etree.ElementTree as ET
+
+    from graphlore import export
+
+    _export_graph(tmp_path, monkeypatch, labels={"1": "The <entry> points"})
+    code, out, err = _run(capsys, "export", "graphml")
+    assert code == 0, err
+    assert "6 nodes, 6 edges" in out and "1 edges to no node left out" in out
+    path = tmp_path / "graphlore-out" / "graph.graphml"
+    first = path.read_bytes()
+    ns = {"g": "http://graphml.graphdrawing.org/xmlns"}
+    root = ET.fromstring(first)
+    graph = root.find("g:graph", ns)
+    nodes = {n.get("id"): {d.get("key"): d.text for d in n.findall("g:data", ns)}
+             for n in graph.findall("g:node", ns)}
+    assert nodes["a_evil"]["label"] == _EVIL.replace("\x01", "")   # only what XML cannot hold
+    assert nodes["b_main"]["community_name"] == "The <entry> points"   # the saved name
+    assert nodes["a_run"]["line"] == "3" and nodes["ext_json"]["external"] == "true"
+    edges = graph.findall("g:edge", ns)
+    assert len(edges) == 6
+    site = [{d.get("key"): d.text for d in e.findall("g:data", ns)} for e in edges
+            if e.get("source") == "a_run" and e.get("target") == "a_evil"][0]
+    assert site == {"relation": "calls", "confidence": "EXTRACTED", "site": "pkg/a.py:4"}
+    assert _run(capsys, "export", "graphml")[0] == 0
+    assert path.read_bytes() == first
+    # the order of the input is not the order of the output
+    nodes_in, edges_in = _export_nodes_edges(tmp_path)
+    assert export.to_graphml(nodes_in[::-1], edges_in[::-1]) == \
+        export.to_graphml(nodes_in, edges_in)
+
+
+def test_export_cypher_quotes_every_string_and_names_only_from_letters(
+        tmp_path, monkeypatch, capsys):
+    _export_graph(tmp_path, monkeypatch)
+    code, out, err = _run(capsys, "export", "cypher", "--output", "-")
+    assert code == 0, err
+    lines = [ln for ln in out.splitlines() if ln and not ln.startswith("//")]
+    assert all(ln.endswith(";") for ln in lines)
+    literal = re.compile(r"'(?:[^'\\\n]|\\.)*'")
+    for ln in lines:
+        code_part = literal.sub("''", ln)
+        assert "'" not in code_part.replace("''", "")
+        assert "DETACH" not in code_part and "<script>" not in code_part
+    merges = [ln for ln in lines if ln.startswith("MERGE (n:Node {id: 'a_evil'})")]
+    assert len(merges) == 1
+    assert "\\'; MATCH (n) DETACH DELETE n // \\\\ " in merges[0]
+    rels = re.findall(r"MERGE \(a\)-\[r:(\w+)\]->\(b\)", out)
+    assert sorted(set(rels)) == ["CALLS", "CONTAINS", "IMPORTS", "X_Y_Z_DELETE"]
+    assert "r.relation = 'x-y\\'z) DELETE'" in out
+    assert "SET n:Function" in out and "SET n:External" in out
+    assert "'gone'" not in out
+
+
+def test_export_mermaid_draws_communities_and_says_what_it_cut(
+        tmp_path, monkeypatch, capsys):
+    from graphlore import export
+
+    _export_graph(tmp_path, monkeypatch, labels={"0": 'core "lib"', "1": "entry"})
+    assert _run(capsys, "export", "mermaid")[0] == 0
+    text = (tmp_path / "graphlore-out" / "architecture.md").read_text()
+    blocks = re.findall(r"```mermaid\n(.*?)```", text, re.S)
+    assert len(blocks) == 3                       # the communities, then each one
+    assert 'c0["core #quot;lib#quot; (3)"]' in blocks[0]
+    assert "c1 -->|3| c0" in blocks[0]            # main -> run, main -> evil, test -> run
+    for block in blocks:
+        for label in re.findall(r'\["(.*)"\]', block):
+            assert '"' not in label and "<" not in label and "`" not in label
+        assert "\n\n" not in block.strip()
+    assert "DETACH DELETE" in blocks[1] and "<script>" not in text
+    assert "ext_json" not in text and "json" not in blocks[1]   # externals are not drawn
+    monkeypatch.setattr(export, "MERMAID_MEMBERS", 1)
+    monkeypatch.setattr(export, "MERMAID_COMMUNITIES", 1)
+    nodes, edges = _export_nodes_edges(tmp_path)
+    cut = export.to_mermaid(nodes, edges)
+    assert "The 1 largest communities of 2 are drawn." in cut
+    assert "Its 1 most connected nodes of 3." in cut
+    code, out, _err = _run(capsys, "export", "mermaid", "--output", "-", "--scope", "pkg/b.py")
+    assert code == 0 and "Scope 'pkg/b\\.py': 4 nodes of the graph are left out" in out
+    assert 'n0["main()"]' in out and "run()" not in out
+
+
+def test_export_wiki_and_obsidian_link_every_page_and_keep_to_their_folder(
+        tmp_path, monkeypatch, capsys):
+    from graphlore import export
+
+    _export_graph(tmp_path, monkeypatch, labels={"0": "core"})
+    assert _run(capsys, "export", "wiki")[0] == 0
+    wiki = tmp_path / "graphlore-out" / "wiki"
+    pages = {p.name: p.read_text() for p in wiki.glob("*.md")}
+    assert {"index.md", "community-1.md", "community-2.md"} <= set(pages)
+    for name, text in pages.items():
+        for target in re.findall(r"\]\(([^)]+\.md)\)", text):
+            assert target in pages, (name, target)
+        assert "<script>" not in text
+    assert "[core](community-1.md)" in pages["index.md"]
+    assert "Community 1" in pages["index.md"]    # no saved name: the id
+    evil = [t for t in pages.values() if "DETACH" in t]
+    assert evil and all("\\<script\\>" in t or "`" in t for t in evil)
+    manifest = json.loads((wiki / export.MANIFEST).read_text())
+    assert manifest["files"] == sorted(pages)
+
+    # a page the graph no longer has is taken out; a file it never wrote stops it
+    (wiki / "node-99.md").write_text("old")
+    manifest["files"].append("node-99.md")
+    (wiki / export.MANIFEST).write_text(json.dumps(manifest))
+    assert _run(capsys, "export", "wiki")[0] == 0
+    assert not (wiki / "node-99.md").exists()
+    (wiki / "notes.md").write_text("mine")
+    code, _out, err = _run(capsys, "export", "wiki")
+    assert code == 1 and "notes.md" in err and "--force" in err
+    assert _run(capsys, "export", "wiki", "--force")[0] == 0
+    assert (wiki / "notes.md").read_text() == "mine"
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    (other / "x.txt").write_text("x")
+    assert _run(capsys, "export", "wiki", "--output", str(other))[0] == 1
+
+    assert _run(capsys, "export", "obsidian")[0] == 0
+    vault = tmp_path / "graphlore-out" / "obsidian"
+    notes = {p.stem: p.read_text() for p in vault.glob("*.md")}
+    for name, text in notes.items():
+        assert text.startswith("---\ntags: [graphlore, ")
+        for target in re.findall(r"\[\[([^|\]]+)\|", text):
+            assert target in notes, (name, target)
+        for shown in re.findall(r"\[\[[^|\]]+\|([^\]]*)\]\]", text):
+            assert "[" not in shown and "|" not in shown and "#" not in shown
+    code, _out, err = _run(capsys, "export", "obsidian", "--output", "-")
+    assert code == 2 and "folder" in err
+
+
+def test_export_without_a_graph_or_with_a_bad_scope(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    server._GRAPH_CACHE.clear()
+    code, _out, err = _run(capsys, "export", "graphml", "--project", str(tmp_path))
+    assert code == 1 and "graphlore build" in err
+    _export_graph(tmp_path, monkeypatch)
+    code, _out, err = _run(capsys, "export", "graphml", "--scope", "+nonsense")
+    assert code == 1 and err

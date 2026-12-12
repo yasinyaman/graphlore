@@ -457,7 +457,7 @@ text in one file.
 - [Tool reference](https://github.com/yasinyaman/graphlore/blob/master/docs/tools.md): all 33 tools, resources, prompts, what a result carries
 - [MCP clients](https://github.com/yasinyaman/graphlore/blob/master/docs/clients.md): setting up Codex, Gemini CLI, Cursor, Copilot, Kimi, Zed, Windsurf, Cline, omp and Claude, and what each one shows the model
 - [How graphlore works](https://github.com/yasinyaman/graphlore/blob/master/docs/concepts.md): resolved edges, import checks, analysis scope, freshness, the search bridge, naming communities
-- [The command line](https://github.com/yasinyaman/graphlore/blob/master/docs/cli.md): `graphlore build`, and `def`, `callers`, `callees`, `chain`, `importers`, `tests`, `outline` for scripts and CI
+- [The command line](https://github.com/yasinyaman/graphlore/blob/master/docs/cli.md): `graphlore build`, and `def`, `callers`, `callees`, `chain`, `importers`, `tests`, `outline` for scripts and CI; `graphlore export` to GraphML, Cypher, Mermaid, a wiki or an Obsidian vault
 - [Configuration](https://github.com/yasinyaman/graphlore/blob/master/docs/configuration.md): toolsets, HTTP transport and security, offline mode, environment variables
 - [Reviewing a change](https://github.com/yasinyaman/graphlore/blob/master/docs/review.md): `graphlore review` and the GitHub Action, what the report holds
 - [The audit report](https://github.com/yasinyaman/graphlore/blob/master/docs/report.md): `graphlore report`, the whole repository as one document; how its register is ordered, its JSON

@@ -3,7 +3,7 @@
 `graphlore` with no arguments runs the MCP server, as every client starts it.
 With a subcommand it does something else: set a client up (`setup`,
 `clients`, `agents-md`, [MCP clients](clients.md)), install git hooks that
-rebuild the graph (`git-hooks`), review a change
+rebuild the graph (`git-hooks`), export it for other tools (`export`), review a change
 (`review`, [Reviewing a change](review.md)), write the audit report
 (`report`, [The audit report](report.md)), answer an agent's command hook
 (`hook`), or read the graph from a shell, which is this page.
@@ -104,3 +104,44 @@ An empty answer means no such edge is in the index, which is not proof the
 code has none: a call through an object, a callback or dynamic dispatch may
 not be recorded. `rg` finds the text; these commands find what the graph
 resolved.
+
+## Exporting it
+
+`graphlore export FORMAT` writes the graph in a format another tool reads,
+under `graphlore-out/` unless `--output` names a file or folder:
+
+| Format | Writes | For |
+|---|---|---|
+| `graphml` | `graph.graphml` | Gephi, yEd, Cytoscape, networkx |
+| `cypher` | `graph.cypher` | Neo4j or another Cypher database: `cypher-shell -f graphlore-out/graph.cypher` |
+| `mermaid` | `architecture.md` | a page GitHub and most editors draw: the communities and the dependency edges between them, then each community's most connected nodes |
+| `wiki` | `wiki/` | Markdown pages joined by relative links: an index, a page per community, a page per most connected node |
+| `obsidian` | `obsidian/` | the same pages as an Obsidian vault, with `[[links]]` and front matter |
+
+```bash
+graphlore export mermaid
+```
+
+```bash
+graphlore export cypher --output - | cypher-shell
+```
+
+Every node and edge goes into GraphML and Cypher, with its file, line, kind,
+community and, for an edge, relation, confidence and the line it was found on;
+an edge whose end is no node is left out and counted. Communities are named
+as the tools name them: the names saved by `graphlore_set_labels` first. The
+Mermaid page and the wiki say what they cut (the largest communities, the most
+connected nodes, each list's length). The output is the same, byte for byte,
+for the same graph.
+
+Text from the repository is escaped for the format it goes into: a label never
+becomes XML, Cypher, Mermaid or Markdown markup, and a Cypher label or
+relationship type is made of letters, digits and `_` only. graphlore pushes
+nothing to a database; the file is the hand-off.
+
+`--scope` keeps part of the graph, as above. `--output -` prints a one-file
+format on stdout. A `wiki` or `obsidian` folder is written only where every
+file in it is one an earlier export wrote (its `.graphlore-export.json` lists
+them, and pages the graph no longer has are taken out); a folder holding
+anything else is refused unless `--force`. Exit `0` written, `1` no graph, a
+bad scope or a folder it did not write, `2` a usage error.
