@@ -14683,11 +14683,12 @@ def _race_graph(schema=8):
         state("only_read", "only_read", "go", "a.go"),
         state("in_test", "in_test", "go", "a.go"),
         state("py", "py", "python", "a.py"),
+        state("flag", "flag", "java", "A.java", kind="property"),
         fn("run", "run()", "go", "a.go"), fn("worker", "worker()", "go", "a.go"),
         fn("helper", "helper()", "go", "a.go"), fn("handler", "handler()", "go", "b.go"),
         fn("other", "other()", "go", "b.go"), fn("jrun", ".run()", "java", "A.java"),
         fn("rrun", "rrun()", "rust", "lib.rs"), fn("tst", "TestX()", "go", "a_test.go"),
-        fn("pyrun", "pyrun()", "python", "a.py"),
+        fn("pyrun", "pyrun()", "python", "a.py"), fn("jcb", ".onResponse()", "java", "A.java"),
         {"id": "route_get", "label": "GET /x", "type": "route", "source_file": "b.go",
          "source_location": "L2"},
     ]
@@ -14711,6 +14712,9 @@ def _race_graph(schema=8):
         e("worker", "only_read", "reads", "read"),
         e("tst", "in_test", "writes", concurrent="goroutine"),
         e("pyrun", "py", "writes", concurrent="thread"),
+        # a callback's own field, touched by that callback alone, reached from a spawn
+        e("run", "jcb", "spawns", "task"), e("jcb", "flag", "writes"),
+        e("jcb", "flag", "reads", "read"),
     ]
     return {"graph": {"engine": "graphlore", "schema_version": schema},
             "nodes": nodes, "edges": edges}
@@ -14733,8 +14737,8 @@ def test_race_candidates_rank_unlocked_concurrent_writes(tmp_path, monkeypatch):
     assert by["cache"]["sites"][0]["concurrent"] == "request"
     # a lock is synchronization, not data; a write from test code does not count
     assert "in_test" not in by
-    assert got["left_out"] == {"all_locked": 1, "guarded_by": 1, "rust_safe": 1,
-                               "sync:mutex": 1, "volatile_stores": 1}
+    assert got["left_out"] == {"all_locked": 1, "guarded_by": 1, "one_toucher": 1,
+                               "rust_safe": 1, "sync:mutex": 1, "volatile_stores": 1}
     assert got["total"] == 3 and got["truncated"] is False
     text = server.graphlore_race_candidates()
     assert "3 data-race candidate(s)" in text and "goroutine via worker()" in text

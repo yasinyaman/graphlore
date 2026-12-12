@@ -21,7 +21,8 @@ All notable changes to this project are documented here. The format is based on
   keys, only when set: `concurrent` (`goroutine` / `thread` / `task`) when a
   site runs in a spawned closure, `locked` when every site holds a lock (the
   lockset of Eraser, as one boolean), `unsafe` when a site is unsafe code. A
-  function handed to a spawn gets a `spawns` edge beside the call
+  function handed to a spawn, or called in a spawned closure, gets a
+  `spawns` edge beside the call
   (`context` = what runs it; community detection does not read it, and
   `graphlore_impact(relations="calls")` walks it). A state node declared with
   a type that synchronizes itself says so in `sync` (`mutex`, `atomic`,
@@ -37,7 +38,8 @@ All notable changes to this project are documented here. The format is based on
   concurrent and unlocked, how each was reached (`via`: the entry, what spawns
   it, the hops) and why it ranks where it does; `left_out` counts what was
   skipped and why (`all_locked`, `sync:<kind>`, `guarded_by`, a `volatile`
-  state only stored to, a Rust state with no unsafe write). Leads to confirm
+  state only stored to, a Rust state with no unsafe write, a field touched
+  by one definition alone that never runs beside itself: `one_toucher`). Leads to confirm
   with `go test -race`, ThreadSanitizer or by reading, not races found. A graph
   built before schema 8 is answered with `code: rebuild`.
 

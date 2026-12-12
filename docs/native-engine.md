@@ -954,6 +954,67 @@ Nothing a reader would notice improves, and with the dispatch edges alone
 26,667 of the 56,623 nodes land in a community of another id, which is what
 saved community names are keyed by.
 
+### Concurrency context
+
+A variable written on one thread and read on another is the shared state a
+race detector looks for, and Go, Java, C# and Rust write out where that
+happens: `go func(){…}()`, `new Thread(…)`, `Task.Run(…)`, `thread::spawn(…)`;
+`mu.Lock()`, `synchronized`, `lock`, `let g = m.lock()`; `unsafe { … }`. The
+engine reads those off the syntax (`engine/src/concurrency.rs`, the rules in
+[engine-rules.md](engine-rules.md#s63)) and keeps them on the state edges as
+extra keys, written only when set:
+
+- `concurrent` (`goroutine` / `thread` / `task`) on a `reads` / `writes` edge
+  whose site is written in a closure that runs elsewhere;
+- `locked` when every site of the edge holds a lock (the lockset of Eraser,
+  kept as one boolean, as RacerD's first abstraction does: some lock, not
+  which). A lock taken around a `go func(){…}()` is not held in the
+  goroutine;
+- `unsafe` when a site is unsafe code (C#, Rust);
+- a `spawns` edge (`context` = what runs it) from a definition to the
+  function it hands to a spawn or calls in a spawned closure, beside the call
+  edge. Community detection does not read it;
+- on a state node, `sync` when its declaration's type synchronizes itself
+  (`mutex`, `atomic`, `channel`, `concurrent`, `once`, `thread_local`,
+  `volatile`) and `guarded_by` for Java's `@GuardedBy("x")`.
+
+`graphlore_race_candidates` reads them: a state written somewhere, touched
+from another thread (a site in a spawned closure, or a definition a spawned
+function or a web handler reaches within 4 calls) and not always under a
+lock, with no `sync` and no `guarded_by`. A field one definition alone
+touches is left out unless that definition runs beside itself (a site in a
+spawned closure, a request handler): a callback's own flag is not shared. It
+answers with leads to confirm, not races found.
+
+| | resty (Go) | retrofit (Java) | RestSharp (C#) | ripgrep (Rust) |
+|---|--:|--:|--:|--:|
+| state edges | 2,327 | 857 | 2,631 | 2,530 |
+| … `locked` | 382 | 16 | 12 | 12 |
+| … `concurrent` | 14 | 0 | 4 | 0 |
+| `spawns` edges | 79 | 6 | 5 | 1 |
+| state nodes with `sync` | 42 | 21 | 5 | 18 |
+| `guarded_by` | 0 | 4 | 0 | 0 |
+| race candidates | 12 | 0 | 0 | 0 |
+
+Measured 2026-12-12 with engine 0.5.87, on shallow clones of each
+repository's default branch; each build took 0.9 to 4.8 s. Twelve `locked`
+edges, eight `concurrent` edges and ten `spawns` edges were read against
+their source, a few per repository, and each said what the code does (a
+`defer c.lock.RUnlock()` at the top of `Client.R`, RestSharp's
+`[MethodImpl(MethodImplOptions.Synchronized)]`, ripgrep's
+`self.inner.compiled.write()` guard held to the end of its loop body). The
+candidates are another matter: none of resty's twelve is a race on reading.
+Six are a `Host` that `WeightedRoundRobin.Refresh` fills in after
+`hc := new(Host)`, a copy nothing else sees yet, and published under the
+lock; the engine does not tell a fresh object from a shared one. The other
+six are a `MultipartField` written before the `go func()` that reads it,
+which the `go` statement orders. retrofit's two (`CallCallback.terminated`,
+written and read by `onResponse` alone) are why the one-definition rule
+exists. Without an edge: which lock is held, a lock its caller took, a
+callback a library runs on another thread without a spawn written in the
+code (an executor field named `service`, a `Runnable` class, `extends
+Thread`), what happens before a spawn, aliases, and every other language.
+
 ### HTTP routes and requests
 
 A frontend's `fetch('/api/v1/users/42')` and the FastAPI handler it reaches

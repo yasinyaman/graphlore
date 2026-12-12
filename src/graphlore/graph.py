@@ -717,7 +717,9 @@ def _race_candidates(nodes: list[dict], edges: list[dict]) -> tuple[list[dict], 
     channel, a concurrent collection, a once, a thread-local) nor name its
     guard (`guarded_by`). A `volatile` state counts only when a write is more
     than a plain store (`x++`, `x += 1`); a Rust state only when a write is
-    unsafe code (the borrow checker rules out the rest). Test code is left
+    unsafe code (the borrow checker rules out the rest). A field touched by
+    one definition alone counts only when that definition runs beside
+    itself (a spawned closure's site, a request handler). Test code is left
     out unless the state is test code. Returns the rows and why the rest were
     left out (counts)."""
     byid = {_node_id(n): n for n in nodes}
@@ -774,9 +776,18 @@ def _race_candidates(nodes: list[dict], edges: list[dict]) -> tuple[list[dict], 
         if not unlocked:
             skip("all_locked")
             continue
+        kind = str(state.get("kind", "")).lower()
+        # A race takes two accesses at once. One definition alone is that only
+        # when it runs beside itself on the same storage: a package / static
+        # variable, a site in a spawned closure, a handler serving requests.
+        # One method on its own object's field (a callback's flag) is not.
+        if (len({d for d, _r, _e in uses}) == 1 and kind != "variable"
+                and not any(u[2].get("concurrent")
+                            or conc.get(u[0], {}).get("ctx") == "request" for u in uses)):
+            skip("one_toucher")
+            continue
         hot_writes = [u for u in hot if u[1] == "writes" and not u[2].get("locked")]
         files = {_node_file(byid[d]) for d, _r, _e in uses}
-        kind = str(state.get("kind", "")).lower()
         score = 0
         why: list[str] = []
         if hot_writes:
