@@ -49,7 +49,7 @@ needs is in this file, in `AGENTS.md`, and in the two repositories.
 | A2 | Read commands on the CLI (`def`, `callers`, …, `build`) **(done, Unreleased)** | Python | M | no |
 | A3 | `graphlore git-hooks install` **(done, Unreleased)** | Python | M | no |
 | A4 | `graphlore export` (GraphML, Cypher, Mermaid, wiki, Obsidian) **(done, Unreleased)** | Python | M | push to Neo4j: default no |
-| A5 | Community resolution as a setting | engine + Python | S | no |
+| A5 | Community resolution as a setting **(done, Unreleased; engine 0.5.85 to publish, then the pin)** | engine + Python | S | no |
 | A6 | A project settings file | Python | S | **decision**: do it at all |
 | B1 | Open pull requests against the graph (`graphlore prs`) | Python | M | **decision**: an MCP tool too |
 | B2 | A graph.json merge driver; several graphs as one | Python | S | **decision**: scope |
@@ -370,6 +370,16 @@ Neither `engine.cluster` nor `graphlore_build` takes one.
   utility hubs out of the ranking); only if it does not, add a
   `min_percentile`-style argument. Likely nothing to do: write the finding in
   the pull request.
+
+**Finding (`--exclude-hubs`).** Graphify's `exclude_hubs_percentile` (its
+`cluster.py` and `analyze.god_nodes`, issue #919) drops the nodes above a
+degree percentile from the partition, reattaches them by their neighbours'
+vote, and leaves them out of the god-node ranking. graphlore's ranking already
+has what that case asks for: `scope="!path"` leaves a named utility module
+out, and `rank="pagerank"` / `"betweenness"` do not reward a node for being
+called by everything. The partition has its own guard (graphify's size and
+cohesion splits, the weights, externals outside the partition). No argument
+was added; `docs/concepts.md`, "Communities", says so.
 
 **Order of release:** engine first (`engine-vX.Y.Z`), then the pin and
 `uv lock`.

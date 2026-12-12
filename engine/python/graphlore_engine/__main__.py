@@ -1,8 +1,8 @@
 """``python -m graphlore_engine``: the engine's command line.
 
     build ROOT [--out PATH] [--commit SHA] [--no-docs] [--out-dir-name NAME] [--incremental]
-               [--unresolved PATH] [--vendor]
-    cluster GRAPH
+               [--unresolved PATH] [--vendor] [--resolution R]
+    cluster GRAPH [--resolution R]
     spans FILE [--as PATH]
     languages
 
@@ -40,8 +40,13 @@ def main(argv: list[str] | None = None) -> int:
                         "definition of the project, each with the reason (JSON)")
     b.add_argument("--vendor", action="store_true",
                    help="also read a Go module's vendor/ directory (left out by default)")
+    resolution_help = ("Leiden's resolution for the communities, 0.1 to 10: above 1 more, "
+                       "smaller communities, below 1 fewer, larger ones (default: the one "
+                       "the previous graph was detected with, else 1)")
+    b.add_argument("--resolution", type=float, help=resolution_help)
     c = sub.add_parser("cluster", help="detect a graph.json's communities again")
     c.add_argument("graph")
+    c.add_argument("--resolution", type=float, help=resolution_help)
     s = sub.add_parser("spans", help="print the definition spans of one file")
     s.add_argument("file")
     s.add_argument("--as", dest="rel", help="path to detect the language from")
@@ -59,7 +64,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "cluster":
         try:
-            print(json.dumps(json.loads(cluster(args.graph))))
+            print(json.dumps(json.loads(cluster(args.graph, resolution=args.resolution))))
         except RuntimeError as e:
             print(f"ERROR: {e}", file=sys.stderr)
             return 1
@@ -70,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
             args.root, out=out, commit=args.commit, documents=not args.no_docs,
             out_dir_name=args.out_dir_name, max_file_bytes=args.max_file_bytes,
             threads=args.threads, incremental=args.incremental, unresolved=args.unresolved,
-            read_vendor=args.vendor,
+            read_vendor=args.vendor, resolution=args.resolution,
         )
     except RuntimeError as e:
         print(f"ERROR: {e}", file=sys.stderr)

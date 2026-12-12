@@ -52,6 +52,19 @@ All notable changes to this project are documented here. The format is based on
   repository text so a label never becomes markup or Cypher. A wiki or
   vault folder holding files no export wrote is refused unless `--force`.
 
+- **`GRAPHLORE_COMMUNITY_RESOLUTION`: how fine the communities are.**
+  Leiden's resolution, from 0.1 to 10 (1 by default): above 1 more and
+  smaller communities, below 1 fewer and larger ones, for a build and for
+  `cluster_only=True`. The graph keeps the value in its header and a build
+  given none keeps the previous graph's, so an update writes what a full
+  build does; the build reply names a resolution other than 1. Needs
+  graphlore-engine 0.5.85, which takes `--resolution` on `build` and
+  `cluster`, records it in `graph.communities.resolution` and the community
+  report, and counts it in the input that decides whether the previous
+  communities are kept. Graphify's `--exclude-hubs` is not added:
+  `graphlore_god_nodes`' `scope` (`!path`) and its `pagerank` and
+  `betweenness` rankings cover leaving a utility hub out of the ranking.
+
 ### Fixed
 - `graphlore_build` refusing a path outside the project under
   `GRAPHLORE_RESTRICT_PATHS` now marks its result as an error (`isError`,

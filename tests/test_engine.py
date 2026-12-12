@@ -985,3 +985,30 @@ def test_package_apis_read_a_rust_file_with_its_crates_default_features(tmp_path
     os.utime(cargo, (stat.st_atime, stat.st_mtime + 5))
     packages, _symbols, _paths = apis._api_uses_for_file("src/lib.rs")
     assert "serde_json" not in packages
+
+
+def test_the_community_resolution_is_a_setting_that_sticks(native, monkeypatch):
+    server.graphlore_build(".")
+    default = _graph(native)["graph"]["communities"]
+    assert default["resolution"] == 1.0
+    monkeypatch.setenv("GRAPHLORE_COMMUNITY_RESOLUTION", "4")
+    out = server.graphlore_build(".")
+    finer = _graph(native)["graph"]["communities"]
+    assert finer["resolution"] == 4.0 and "resolution 4" in out
+    assert finer["count"] >= default["count"]
+    # unset, an update and a full build keep the graph's own, and say so
+    monkeypatch.delenv("GRAPHLORE_COMMUNITY_RESOLUTION")
+    out = server.graphlore_build(".", update=True)
+    assert _graph(native)["graph"]["communities"]["resolution"] == 4.0
+    assert "the previous graph's" in out
+    # cluster_only takes it too
+    monkeypatch.setenv("GRAPHLORE_COMMUNITY_RESOLUTION", "1")
+    out = server.graphlore_build(".", cluster_only=True)
+    assert _graph(native)["graph"]["communities"]["resolution"] == 1.0
+    assert "resolution" not in out.split("\n")[0]
+    # a value out of range builds nothing
+    before = (native / "graphlore-out" / "graph.json").read_bytes()
+    monkeypatch.setenv("GRAPHLORE_COMMUNITY_RESOLUTION", "0")
+    out = server.graphlore_build(".")
+    assert out.startswith("ERROR") and "from 0.1 to 10" in out
+    assert (native / "graphlore-out" / "graph.json").read_bytes() == before

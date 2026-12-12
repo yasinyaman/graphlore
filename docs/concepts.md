@@ -802,6 +802,18 @@ a one-file change leaves almost every node where it was, the ids stay, and so
 do the names saved for them, which are dropped only when their community
 changed beyond recognition (the build says how many).
 
+`GRAPHLORE_COMMUNITY_RESOLUTION` sets how fine they are: Leiden's resolution,
+from `0.1` to `10`, `1` by default. Above 1 the communities are more and
+smaller, below 1 fewer and larger. The value is the graph's own: the build
+writes it in the graph's header (`graph.communities.resolution`), and a build
+or `cluster_only=True` given none keeps the previous graph's, so an update
+started by a git hook writes what a full build does. Set `1` to go back. A
+new resolution regroups the nodes, so most saved names are dropped with their
+community; the build says how many. To leave a utility module that everything
+calls out of the god-node ranking, which Graphify's `--exclude-hubs` does by a
+degree percentile, give `graphlore_god_nodes` a `scope` of `!its/path`, or rank
+by `pagerank` or `betweenness`, which do not reward being called by everything.
+
 ## Naming communities without an API key
 
 The Leiden clustering is keyless, and so is naming what it found.

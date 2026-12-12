@@ -92,6 +92,47 @@ def refusal(*, requested: str, native_found: bool) -> str:
     return ""
 
 
+# What GRAPHLORE_COMMUNITY_RESOLUTION takes: the engine's `RESOLUTION_RANGE`.
+RESOLUTION_RANGE = (0.1, 10.0)
+RESOLUTION_ENGINE = "0.5.85"
+
+
+def resolution() -> float | str | None:
+    """``GRAPHLORE_COMMUNITY_RESOLUTION``, read at call time: Leiden's resolution
+    for the communities (above 1 more, smaller ones), ``None`` when unset (the
+    engine keeps the previous graph's, else 1), or an ``ERROR`` string."""
+    raw = (config.env("COMMUNITY_RESOLUTION") or "").strip()
+    if not raw:
+        return None
+    lo, hi = RESOLUTION_RANGE
+    try:
+        value = float(raw)
+    except ValueError:
+        value = float("nan")
+    if not lo <= value <= hi:
+        return (f"ERROR: GRAPHLORE_COMMUNITY_RESOLUTION={raw!r}: the community resolution "
+                f"is a number from {lo:g} to {hi:g} (above 1, more and smaller communities; "
+                "below 1, fewer and larger ones).")
+    return value
+
+
+def _resolution_args() -> list[str] | str:
+    r = resolution()
+    if isinstance(r, str):
+        return r
+    return [] if r is None else ["--resolution", repr(r)]
+
+
+def _failed(proc: subprocess.CompletedProcess[str]) -> str:
+    detail = (proc.stderr or proc.stdout or "").strip()
+    if "unrecognized arguments" in detail and "--resolution" in detail:
+        return (f"ERROR: GRAPHLORE_COMMUNITY_RESOLUTION needs graphlore-engine "
+                f"{RESOLUTION_ENGINE} or later: unset it, or upgrade the engine. {INSTALL_HINT}")
+    if detail.startswith("ERROR"):
+        return detail
+    return f"ERROR (native engine, exit {proc.returncode}):\n{detail}"
+
+
 def build(
     target: Path,
     *,
@@ -119,6 +160,10 @@ def build(
         argv.append("--incremental")
     if (config.env("VENDOR") or "").strip().lower() in ("1", "true", "yes"):
         argv.append("--vendor")
+    extra = _resolution_args()
+    if isinstance(extra, str):
+        return extra
+    argv += extra
     try:
         proc = subprocess.run(
             argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -129,10 +174,7 @@ def build(
     except OSError as e:
         return f"ERROR: failed to run the native engine: {e}"
     if proc.returncode != 0:
-        detail = (proc.stderr or proc.stdout or "").strip()
-        if detail.startswith("ERROR"):
-            return detail
-        return f"ERROR (native engine, exit {proc.returncode}):\n{detail}"
+        return _failed(proc)
     try:
         report = json.loads(proc.stdout)
     except ValueError:
@@ -150,8 +192,12 @@ def build(
 
 def cluster(graph: Path, *, timeout: int = 600) -> dict[str, Any] | str:
     """Detect the communities of the native graph at ``graph`` again, in a child
-    process; returns the engine's community report or an ``ERROR`` string."""
-    argv = [sys.executable, "-m", "graphlore_engine", "cluster", str(graph)]
+    process, with ``GRAPHLORE_COMMUNITY_RESOLUTION`` when it is set; returns the
+    engine's community report or an ``ERROR`` string."""
+    extra = _resolution_args()
+    if isinstance(extra, str):
+        return extra
+    argv = [sys.executable, "-m", "graphlore_engine", "cluster", str(graph), *extra]
     try:
         proc = subprocess.run(
             argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -162,10 +208,7 @@ def cluster(graph: Path, *, timeout: int = 600) -> dict[str, Any] | str:
     except OSError as e:
         return f"ERROR: failed to run the native engine: {e}"
     if proc.returncode != 0:
-        detail = (proc.stderr or proc.stdout or "").strip()
-        if detail.startswith("ERROR"):
-            return detail
-        return f"ERROR (native engine, exit {proc.returncode}):\n{detail}"
+        return _failed(proc)
     try:
         report = json.loads(proc.stdout)
     except ValueError:
@@ -181,6 +224,11 @@ def render_communities(c: dict[str, Any]) -> str:
         f"communities: {c.get('count', 0)} (largest {c.get('largest', 0)} nodes, "
         f"modularity {c.get('modularity', 0)})"
     )
+    r = c.get("resolution")
+    if isinstance(r, (int, float)) and r != 1.0:
+        line += f", resolution {r:g}"
+        if resolution() is None:
+            line += " (the previous graph's; GRAPHLORE_COMMUNITY_RESOLUTION changes it)"
     if c.get("kept_ids"):
         line += f", {c['kept_ids']} kept their id from the previous graph"
     if c.get("renamed_labels"):

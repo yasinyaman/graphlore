@@ -73,6 +73,9 @@ pub struct BuildOptions {
     /// Read a Go module's `vendor/` directory (`walk::go_vendor_dir`), which
     /// a build leaves out by default.
     pub read_vendor: bool,
+    /// Leiden's resolution for the communities (`community::resolution`):
+    /// `None` keeps the previous graph's, else the default.
+    pub resolution: Option<f64>,
 }
 
 impl BuildOptions {
@@ -89,6 +92,7 @@ impl BuildOptions {
             incremental: false,
             unresolved: None,
             read_vendor: false,
+            resolution: None,
         }
     }
 }
@@ -330,6 +334,8 @@ pub fn build_graph(opts: &BuildOptions) -> Result<(Value, BuildReport), String> 
 /// (`build` writes it and keeps its edges typed to the end).
 fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildReport), String> {
     let started = Instant::now();
+    // (a resolution out of range is refused before any work)
+    community::resolution(opts.resolution, None)?;
     let root = opts
         .root
         .canonicalize()
@@ -616,11 +622,13 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
     lap("previous", &mut phases);
     let labels_path = opts.out.as_deref().and_then(|o| o.parent()).map(|d| d.join(LABELS_FILE));
     let saved = labels_path.as_deref().and_then(read_saved_labels);
+    let leiden_resolution = community::resolution(opts.resolution, previous.as_ref())?;
     let communities = community::detect(
         &mut assembled.nodes,
         &links,
         &previous.unwrap_or_default(),
         saved.as_ref(),
+        leiden_resolution,
     );
     report.communities = communities.report.clone();
     lap("communities", &mut phases);
@@ -788,10 +796,16 @@ pub fn build(opts: &BuildOptions) -> Result<BuildReport, String> {
 }
 
 /// Detect the communities of the graph.json at `path` again and rewrite it, as
-/// `build` would (ids kept from the graph's own, stale saved names dropped).
-pub fn cluster(path: &std::path::Path) -> Result<community::CommunityReport, String> {
+/// `build` would (ids kept from the graph's own, stale saved names dropped),
+/// with `resolution`, or the one the graph was detected with.
+pub fn cluster(
+    path: &std::path::Path,
+    resolution: Option<f64>,
+) -> Result<community::CommunityReport, String> {
+    community::resolution(resolution, None)?;
     let mut graph = read_json(path).ok_or_else(|| format!("cannot read {}", path.display()))?;
     let prev = community::Previous::from_graph(&graph);
+    let resolution = community::resolution(resolution, Some(&prev))?;
     let labels_path = path.parent().map(|d| d.join(LABELS_FILE));
     let saved = labels_path.as_deref().and_then(read_saved_labels);
     let obj = graph.as_object_mut().ok_or("graph.json is not an object")?;
@@ -801,7 +815,7 @@ pub fn cluster(path: &std::path::Path) -> Result<community::CommunityReport, Str
         Some(Value::Array(nodes)) => nodes,
         _ => return Err("graph.json has no node list".into()),
     };
-    let out = community::detect(&mut nodes, links, &prev, saved.as_ref());
+    let out = community::detect(&mut nodes, links, &prev, saved.as_ref(), resolution);
     obj.insert("nodes".into(), Value::Array(nodes));
     let meta = obj.entry("graph").or_insert_with(|| json!({}));
     if let Some(meta) = meta.as_object_mut() {

@@ -587,8 +587,10 @@ What the lookup takes from each language's own rules:
 ### Communities
 
 `engine/src/community/` runs Leiden (local moving, refinement, aggregation, so
-every community is connected) to maximise modularity, on a graph of the
-internal nodes whose edges are weighted:
+every community is connected) to maximise modularity at a resolution of 1
+(`GRAPHLORE_COMMUNITY_RESOLUTION`, `--resolution` of `python -m
+graphlore_engine build|cluster`: from 0.1 to 10, kept from the previous graph
+when none is given), on a graph of the internal nodes whose edges are weighted:
 
 | | weight |
 |---|--:|

@@ -14707,3 +14707,45 @@ def test_export_without_a_graph_or_with_a_bad_scope(tmp_path, monkeypatch, capsy
     _export_graph(tmp_path, monkeypatch)
     code, _out, err = _run(capsys, "export", "graphml", "--scope", "+nonsense")
     assert code == 1 and err
+
+
+def test_the_community_resolution_setting_is_read_at_call_time(tmp_path, monkeypatch):
+    import subprocess
+
+    from graphlore import engine
+
+    monkeypatch.delenv("GRAPHLORE_COMMUNITY_RESOLUTION", raising=False)
+    assert engine.resolution() is None and engine._resolution_args() == []
+    monkeypatch.setenv("GRAPHLORE_COMMUNITY_RESOLUTION", " 1.5 ")
+    assert engine.resolution() == 1.5
+    assert engine._resolution_args() == ["--resolution", "1.5"]
+    for bad in ("0", "11", "nan", "inf", "fine", "-2"):
+        monkeypatch.setenv("GRAPHLORE_COMMUNITY_RESOLUTION", bad)
+        got = engine.resolution()
+        assert isinstance(got, str) and got.startswith("ERROR") and "0.1 to 10" in got, bad
+        # refused before the engine runs
+        assert engine.build(tmp_path) == got and engine.cluster(tmp_path / "g.json") == got
+
+    # an engine from before the setting says what it does not know
+    calls = []
+
+    def old_engine(argv, **_kw):
+        calls.append(argv)
+        return subprocess.CompletedProcess(
+            argv, 2, "", "usage: graphlore-engine\nerror: unrecognized arguments: --resolution 2.0")
+
+    monkeypatch.setattr(engine.subprocess, "run", old_engine)
+    monkeypatch.setenv("GRAPHLORE_COMMUNITY_RESOLUTION", "2")
+    out = engine.cluster(tmp_path / "g.json")
+    assert calls[-1][-2:] == ["--resolution", "2.0"]
+    assert out.startswith("ERROR") and engine.RESOLUTION_ENGINE in out and "unset it" in out
+    out = engine.build(tmp_path)
+    assert "--resolution" in calls[-1] and engine.RESOLUTION_ENGINE in out
+
+    line = engine.render_communities({"count": 3, "largest": 5, "modularity": 0.4,
+                                      "resolution": 2.0})
+    assert "resolution 2" in line and "previous graph" not in line
+    monkeypatch.delenv("GRAPHLORE_COMMUNITY_RESOLUTION")
+    line = engine.render_communities({"count": 3, "resolution": 2.0})
+    assert "the previous graph's" in line
+    assert "resolution" not in engine.render_communities({"count": 3, "resolution": 1.0})

@@ -25,7 +25,25 @@ use serde_json::{json, Map, Value};
 
 use leiden::Graph;
 
+/// Leiden's resolution when none is given and the previous graph records
+/// none: above 1 gives more, smaller communities, below 1 fewer, larger ones.
 pub const RESOLUTION: f64 = 1.0;
+/// The resolutions a build takes (`resolution`).
+pub const RESOLUTION_RANGE: (f64, f64) = (0.1, 10.0);
+
+/// The resolution a build or `cluster` uses: the one given (refused outside
+/// `RESOLUTION_RANGE`), else the one the previous graph was detected with,
+/// so an update and a full build with the same setting write the same graph
+/// (the setting sticks until it is given again), else `RESOLUTION`.
+pub fn resolution(given: Option<f64>, prev: Option<&Previous>) -> Result<f64, String> {
+    let (lo, hi) = RESOLUTION_RANGE;
+    let ok = |r: f64| r.is_finite() && (lo..=hi).contains(&r);
+    match given {
+        Some(r) if ok(r) => Ok(r),
+        Some(r) => Err(format!("the community resolution must be between {lo} and {hi}, not {r}")),
+        None => Ok(prev.and_then(|p| p.resolution).filter(|&r| ok(r)).unwrap_or(RESOLUTION)),
+    }
+}
 /// graphify's thresholds (`cluster.py`).
 const MAX_COMMUNITY_FRACTION: f64 = 0.25;
 const MIN_SPLIT_SIZE: usize = 10;
@@ -129,6 +147,8 @@ pub struct Previous {
     /// its first community (`graph.communities.parents`; a community that is
     /// not listed is its own).
     pub parents: HashMap<i64, i64>,
+    /// The resolution they were detected with (`graph.communities.resolution`).
+    pub resolution: Option<f64>,
 }
 
 impl Previous {
@@ -181,6 +201,8 @@ struct PrevCommunities {
     input: Option<String>,
     #[serde(default)]
     parents: Vec<Vec<i64>>,
+    #[serde(default)]
+    resolution: Option<f64>,
 }
 
 /// The previous communities as the build that wrote graph.json left them, in
@@ -194,6 +216,7 @@ struct Sidecar {
     signatures: Vec<(i64, String)>,
     input: Option<String>,
     parents: Vec<Vec<i64>>,
+    resolution: Option<f64>,
 }
 
 const SIDECAR: &str = "graphlore-communities.bin";
@@ -238,6 +261,7 @@ impl Previous {
             signatures: side.signatures.into_iter().collect(),
             input: side.input,
             parents: parents_from(&side.parents),
+            resolution: side.resolution,
         })
     }
 
@@ -261,7 +285,8 @@ impl Previous {
             .collect();
         let input = header.get("input").and_then(Value::as_str).map(str::to_string);
         let parents = header_parents(header);
-        let side = Sidecar { size, mtime_ns, community, signatures, input, parents };
+        let resolution = header.get("resolution").and_then(Value::as_f64);
+        let side = Sidecar { size, mtime_ns, community, signatures, input, parents, resolution };
         use bincode::Options;
         let Ok(bytes) = bincode::DefaultOptions::new().with_fixint_encoding().serialize(&side)
         else {
@@ -290,6 +315,7 @@ impl Previous {
         let communities = file.graph.and_then(|g| g.communities);
         prev.input = communities.as_ref().and_then(|c| c.input.clone());
         prev.parents = communities.as_ref().map(|c| parents_from(&c.parents)).unwrap_or_default();
+        prev.resolution = communities.as_ref().and_then(|c| c.resolution);
         let sigs = communities.map(|c| c.signatures);
         for (k, v) in sigs.into_iter().flatten() {
             if let (Ok(c), Some(s)) = (k.parse::<i64>(), v.as_str()) {
@@ -316,6 +342,7 @@ impl Previous {
         }
         if let Some(h) = graph.pointer("/graph/communities") {
             prev.parents = parents_from(&header_parents(h));
+            prev.resolution = h.get("resolution").and_then(Value::as_f64);
         }
         prev
     }
@@ -338,6 +365,8 @@ pub struct CommunityReport {
     pub largest: usize,
     pub singletons: usize,
     pub modularity: f64,
+    /// Leiden's resolution the communities were detected with.
+    pub resolution: f64,
     /// Saved names dropped because their community changed beyond recognition.
     pub renamed_labels: usize,
     /// Communities that kept the id they had in the previous graph.
@@ -383,12 +412,14 @@ fn info(n: &Value, test_file: &mut HashMap<String, bool>) -> NodeInfo {
     }
 }
 
-/// Detect communities and write them on `nodes`.
+/// Detect communities and write them on `nodes`, with Leiden's `resolution`
+/// (`resolution()` gives the one to use).
 pub fn detect<L: crate::graph::links::LinkSource + ?Sized>(
     nodes: &mut [Value],
     links: &L,
     prev: &Previous,
     saved: Option<&BTreeMap<String, String>>,
+    resolution: f64,
 ) -> Outcome {
     let started = Instant::now();
     let mut phases: BTreeMap<&'static str, u128> = BTreeMap::new();
@@ -458,7 +489,7 @@ pub fn detect<L: crate::graph::links::LinkSource + ?Sized>(
     lap("edges");
     let graph = Graph::from_edges(n, &weighted);
     lap("graph");
-    let input = input_hash(&infos, &raw, &weighted);
+    let input = input_hash(&infos, &raw, &weighted, resolution);
 
     // partition the internal nodes that have edges, visiting nodes in an order
     // of their own (a hash of the id) and starting from the previous graph's
@@ -469,6 +500,7 @@ pub fn detect<L: crate::graph::links::LinkSource + ?Sized>(
         keys: infos.iter().map(|x| fnv(x.id.as_bytes())).collect(),
         top: before.iter().map(|c| c.map(|c| prev.parent_of(c))).collect(),
         before,
+        resolution,
     };
     let warm = walk.before.iter().any(Option::is_some);
     let mut settled = Settled::default();
@@ -600,13 +632,14 @@ pub fn detect<L: crate::graph::links::LinkSource + ?Sized>(
             part[v] = c;
         }
     }
-    let modularity = (leiden::modularity(&graph, &part, RESOLUTION) * 10_000.0).round() / 10_000.0;
+    let modularity = (leiden::modularity(&graph, &part, resolution) * 10_000.0).round() / 10_000.0;
     lap("modularity");
     let report = CommunityReport {
         count: groups.len(),
         largest: groups.first().map_or(0, Vec::len),
         singletons: groups.iter().filter(|g| g.len() == 1).count(),
         modularity,
+        resolution,
         renamed_labels: renamed,
         kept_ids,
         ms: started.elapsed().as_millis(),
@@ -617,7 +650,7 @@ pub fn detect<L: crate::graph::links::LinkSource + ?Sized>(
     let header = json!({
         "count": report.count,
         "modularity": report.modularity,
-        "resolution": RESOLUTION,
+        "resolution": resolution,
         "largest": report.largest,
         "singletons": report.singletons,
         "signatures": Value::Object(header_sigs),
@@ -628,14 +661,18 @@ pub fn detect<L: crate::graph::links::LinkSource + ?Sized>(
 }
 
 /// A hash of everything detection reads (the nodes in id order, the edges
-/// and their weights) and of the engine: the same hash, the same input.
+/// and their weights, the resolution) and of the engine: the same hash, the
+/// same input.
 fn input_hash(
     infos: &[NodeInfo],
     raw: &[(usize, usize)],
     weighted: &[(usize, usize, f64)],
+    resolution: f64,
 ) -> String {
     let mut h = crate::resolve::trace::Fnv::new();
     h.write(crate::VERSION.as_bytes());
+    h.sep();
+    h.write(&resolution.to_bits().to_le_bytes());
     h.sep();
     for x in infos {
         for part in [&x.id, &x.label, &x.file] {
@@ -881,7 +918,7 @@ fn settle(
             out.groups.len(),
             moved,
             internal,
-            leiden::modularity(graph, &part, RESOLUTION),
+            leiden::modularity(graph, &part, walk.resolution),
             t
         );
         out
@@ -986,6 +1023,7 @@ struct Walk {
     keys: Vec<u64>,
     before: Vec<Option<i64>>,
     top: Vec<Option<i64>>,
+    resolution: f64,
 }
 
 impl Walk {
@@ -1009,7 +1047,7 @@ impl Walk {
             initial.push(l);
         }
         let start = (!label.is_empty()).then_some(initial.as_slice());
-        leiden::leiden(sub, RESOLUTION, &keys, start)
+        leiden::leiden(sub, self.resolution, &keys, start)
     }
 }
 
@@ -1350,7 +1388,7 @@ mod tests {
     #[test]
     fn packages_are_communities_and_externals_follow_their_users() {
         let (mut nodes, links) = packages();
-        let out = detect(&mut nodes, &links, &Previous::default(), None);
+        let out = detect(&mut nodes, &links, &Previous::default(), None, RESOLUTION);
         assert_eq!(out.report.count, 5, "{:?}", out.report);
         assert_eq!(comm(&nodes, "a_f0"), comm(&nodes, "a_f2_d3"));
         assert_eq!(comm(&nodes, "b_f0"), comm(&nodes, "b_f2_d1"));
@@ -1366,8 +1404,8 @@ mod tests {
         let (mut x, links) = packages();
         let (mut y, _) = packages();
         y.reverse();
-        let a = detect(&mut x, &links, &Previous::default(), None);
-        let b = detect(&mut y, &links, &Previous::default(), None);
+        let a = detect(&mut x, &links, &Previous::default(), None, RESOLUTION);
+        let b = detect(&mut y, &links, &Previous::default(), None, RESOLUTION);
         assert_eq!(a.header, b.header);
         for n in &x {
             assert_eq!(n["community"], comm(&y, n["id"].as_str().unwrap()));
@@ -1377,7 +1415,7 @@ mod tests {
     #[test]
     fn a_rebuild_keeps_the_ids_and_the_names_that_still_apply() {
         let (mut nodes, links) = packages();
-        detect(&mut nodes, &links, &Previous::default(), None);
+        detect(&mut nodes, &links, &Previous::default(), None, RESOLUTION);
         // swap the ids the previous graph used, and save a name for each
         let mut graph = json!({"nodes": nodes.clone()});
         for n in graph["nodes"].as_array_mut().unwrap() {
@@ -1389,7 +1427,7 @@ mod tests {
         let saved: BTreeMap<String, String> =
             [(a.to_string(), "Package A".to_string()), ("7".into(), "Gone".into())].into();
         let (mut again, _) = packages();
-        let out = detect(&mut again, &links, &prev, Some(&saved));
+        let out = detect(&mut again, &links, &prev, Some(&saved), RESOLUTION);
         assert_eq!(comm(&again, "a_f0"), a);
         assert_eq!(out.report.kept_ids, 5);
         let labels = out.labels.expect("the stale name is dropped");
@@ -1413,11 +1451,11 @@ mod tests {
                 links.push(edge(&def, &format!("f{}_d{}", (f * 7 + d) % 40, (d + 1) % 6), "calls"));
             }
         }
-        let first = detect(&mut nodes, &links, &Previous::default(), None);
+        let first = detect(&mut nodes, &links, &Previous::default(), None, RESOLUTION);
         let prev = Previous::from_graph(&json!({"nodes": nodes.clone(),
                                                 "graph": {"communities": first.header}}));
         let mut again = nodes.clone();
-        let out = detect(&mut again, &links, &prev, None);
+        let out = detect(&mut again, &links, &prev, None, RESOLUTION);
         for (a, b) in nodes.iter().zip(&again) {
             assert_eq!(a["community"], b["community"], "{}", a["id"]);
         }
@@ -1448,7 +1486,7 @@ mod tests {
     #[test]
     fn the_splits_are_written_and_a_rebuild_starts_from_them() {
         let (mut nodes, links) = star_pairs();
-        let first = detect(&mut nodes, &links, &Previous::default(), None);
+        let first = detect(&mut nodes, &links, &Previous::default(), None, RESOLUTION);
         assert_eq!(comm(&nodes, "p0_s0"), comm(&nodes, "p0_s0_l3"));
         assert_ne!(comm(&nodes, "p0_s0"), comm(&nodes, "p0_s1"), "the pair is split");
         let parents = header_parents(&first.header);
@@ -1464,7 +1502,7 @@ mod tests {
         let mut more = links.clone();
         more.push(edge("p0_s0_l1", "p0_s0_l2", "calls"));
         let mut again = nodes.clone();
-        let out = detect(&mut again, &more, &prev, None);
+        let out = detect(&mut again, &more, &prev, None, RESOLUTION);
         assert_eq!(out.report.settle_end, "settled", "{:?}", out.report);
         assert_eq!(out.report.settle_passes, 1);
         for (a, b) in nodes.iter().zip(&again) {
@@ -1489,7 +1527,7 @@ mod tests {
     fn an_isolated_node_is_its_own_community() {
         let (mut nodes, links) = packages();
         nodes.push(node("lonely", "c/x.py", "function"));
-        let out = detect(&mut nodes, &links, &Previous::default(), None);
+        let out = detect(&mut nodes, &links, &Previous::default(), None, RESOLUTION);
         assert_eq!(out.report.singletons, 1);
         assert_eq!(out.report.count, 6);
     }
@@ -1520,5 +1558,46 @@ mod tests {
         ] {
             assert!(!is_test_path(p), "{p}");
         }
+    }
+
+    #[test]
+    fn the_resolution_is_the_one_given_else_the_previous_graph_s() {
+        let prev = |r: Option<f64>| Previous { resolution: r, ..Previous::default() };
+        assert_eq!(resolution(None, None), Ok(RESOLUTION));
+        assert_eq!(resolution(Some(2.0), Some(&prev(Some(0.5)))), Ok(2.0));
+        assert_eq!(resolution(None, Some(&prev(Some(0.5)))), Ok(0.5));
+        // a header out of range (written by hand) is not taken
+        assert_eq!(resolution(None, Some(&prev(Some(50.0)))), Ok(RESOLUTION));
+        for bad in [0.0, 0.05, 10.5, f64::NAN, f64::INFINITY, -1.0] {
+            assert!(resolution(Some(bad), None).is_err(), "{bad}");
+        }
+
+        // a higher resolution gives more, smaller communities, and the header
+        // says which one was used; the graph that results gives it back
+        let (mut low_nodes, links) = packages();
+        let low = detect(&mut low_nodes, &links, &Previous::default(), None, 0.2);
+        let (mut high_nodes, _) = packages();
+        let high = detect(&mut high_nodes, &links, &Previous::default(), None, 8.0);
+        assert!(high.report.count > low.report.count, "{:?} {:?}", low.report, high.report);
+        assert_eq!(high.header["resolution"], json!(8.0));
+        let graph = json!({"nodes": high_nodes, "graph": {"communities": high.header}});
+        let back = Previous::from_graph(&graph);
+        assert_eq!(back.resolution, Some(8.0));
+        assert_eq!(resolution(None, Some(&back)), Ok(8.0));
+
+        // the same input at another resolution is not the same input: the
+        // previous communities are not kept as they were (as a build reads
+        // them, with the hash of what detection read)
+        let back = Previous {
+            input: high.header["input"].as_str().map(str::to_string),
+            ..Previous::from_graph(&graph)
+        };
+        let mut again = high_nodes.clone();
+        let out = detect(&mut again, &links, &back, None, 8.0);
+        assert_eq!(out.report.settle_end, "kept");
+        let mut other = high_nodes.clone();
+        let out = detect(&mut other, &links, &back, None, 0.2);
+        assert_ne!(out.report.settle_end, "kept");
+        assert_eq!(out.report.count, low.report.count);
     }
 }
