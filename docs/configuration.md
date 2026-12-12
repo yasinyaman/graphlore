@@ -5,6 +5,37 @@ Toolsets, transports, environment variables and network behavior.
 Back to the [README](../README.md) · [Tool reference](tools.md) ·
 [Concepts](concepts.md) · [Benchmark](benchmark.md)
 
+## Installing
+
+```bash
+pip install graphlore
+```
+
+graphlore's native engine, which builds the graph, comes with it as a prebuilt
+wheel: no Rust toolchain is needed. To run it with nothing installed:
+`uvx graphlore`. The plugins install it for you ([clients](clients.md#install-as-a-plugin)).
+
+Optional extras, installed as `graphlore[extra]`: `embed` (static code
+embeddings for the built-in search behind `graphlore_locate`), `treesitter`
+(spans for non-Python languages; without it the native engine's compiled-in
+grammars give them), `tiktoken` (exact token counts), `watch` (re-sync on file
+changes), `remote` (OAuth on the HTTP transport).
+
+`graphlore setup <client> --write` writes a client's config
+([clients](clients.md)); without `--write` it prints the block and where it
+goes. For a client it does not know, the block is:
+
+```json
+{
+  "mcpServers": {
+    "graphlore": {
+      "command": "graphlore",
+      "env": { "GRAPHLORE_PROJECT_DIR": "/absolute/path/to/your/project" }
+    }
+  }
+}
+```
+
 ## Running the server
 
 ```bash
@@ -23,6 +54,13 @@ renamed from `graphify-mcp`: that name collided with the `graphify-mcp` console
 script `graphifyy` ships for its own embedded server.
 
 ## Claude Code plugin
+
+```
+/plugin install graphlore --marketplace yasinyaman/graphlore
+```
+
+On Claude Code older than 2.1.275, run `/plugin marketplace add yasinyaman/graphlore`
+and then `/plugin install graphlore@graphlore`.
 
 The plugin starts the server with [`uvx`](https://docs.astral.sh/uv/) from its
 own copy of this repository, so **`uv` must be installed**. It installs graphlore
