@@ -19,6 +19,7 @@ where one is installed, and reports the ones it rejects:
     C, C++      gcc / g++ -fsyntax-only
     Ruby        ruby -c, then the files are loaded
     PHP         php -l
+    Lua         lua: `loadfile` of each file (its grammar only)
     Kotlin      kotlinc
     Swift       swiftc -typecheck
     C#          dotnet build (a library of every source)
@@ -58,7 +59,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import conformance  # noqa: E402
 
 TOOL = {"python": "python3", "javascript": "node", "typescript": "tsc", "go": "go",
-        "java": "javac", "rust": "cargo", "c": "gcc", "cpp": "g++", "ruby": "ruby", "php": "php",
+        "java": "javac", "rust": "cargo", "c": "gcc", "cpp": "g++", "ruby": "ruby", "php": "php", "lua": "lua",
         "kotlin": "kotlinc", "scala": "scalac", "csharp": "dotnet", "swift": "swiftc"}
 
 
@@ -127,6 +128,14 @@ def check(lang: str, root: Path, version: str | None = None) -> tuple[int, str]:
     if lang == "cpp":
         return sh(["g++", f"-std=c++{version or 20}", "-fsyntax-only", "-w",
                    *files(root, ".cc", ".cpp")], root)
+    if lang == "lua":
+        # (`loadfile` compiles a chunk and runs nothing: Lua has no checker
+        # of names, so this is the grammar's answer only)
+        for f in files(root, ".lua"):
+            code, out = sh(["lua", "-e", f"assert(loadfile({json.dumps(str(f))}))"], root)
+            if code:
+                return code, out
+        return 0, ""
     if lang == "ruby":
         for f in files(root, ".rb"):
             code, out = sh(["ruby", "-c", f], root)

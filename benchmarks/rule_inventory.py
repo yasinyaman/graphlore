@@ -12357,6 +12357,59 @@ NO_RULE["ruby"] = dict(_RB_NO_RULE)
 NO_RULE["php"] = dict(_PHP_NO_RULE)
 
 
+# Lua 5.4: lua/lua@v5.4.7 manual/manual.of (a section each, by its
+# @title) and the parser's and the loader's lookups in C (lparser.c, loadlib.c)
+def _lua(*titles: str) -> tuple[str, ...]:
+    return tuple(f"manual '{t}'" for t in titles)
+
+
+_LUA_SECTIONS = {
+    "scopes": (
+        *_lua("Environments and the Global Environment", "Variables", "Blocks", "Chunks", "Assignment",
+              "Control Structures", "The numerical for loop", "The generic for loop", "Local Declarations",
+              "To-be-closed Variables", "Visibility Rules"),
+        "lparser.c singlevar", "lparser.c singlevaraux", "lparser.c searchvar", "lparser.c localstat",
+        "lparser.c fornum", "lparser.c forlist", "lparser.c createlabel", "lparser.c gotostat",
+    ),
+    "functions": (
+        *_lua("Values and Types", "Metatables and Metamethods", "Table Constructors", "Function Calls",
+              "Function Calls as Statements", "Function Definitions"),
+        "lparser.c funcstat", "lparser.c funcname", "lparser.c localfunc", "lparser.c body",
+        "lparser.c suffixedexp", "lparser.c fieldsel",
+    ),
+    "modules": (
+        *_lua("Modules", "Basic Functions"),
+        "loadlib.c ll_require", "loadlib.c searchpath", "loadlib.c searcher_Lua", "loadlib.c searcher_preload",
+    ),
+}
+_LUA_NO_RULE = {
+    **dict.fromkeys(_lua("Introduction", "Basic Concepts", "The Language", "Statements", "Expressions",
+                         "Lexical Conventions", "Precedence", "The Complete Syntax of Lua"),
+                    "an overview, tokens or the grammar: what a name is spelled with"),
+    **dict.fromkeys(_lua("Arithmetic Operators", "Bitwise Operators", "Coercions and Conversions",
+                         "Relational Operators", "Logical Operators", "Concatenation", "The Length Operator",
+                         "Lists of expressions, multiple results, and adjustment"),
+                    "operators and values: no name is bound (a metamethod is read under Metatables)"),
+    **dict.fromkeys(_lua("Error Handling", "Garbage Collection", "Incremental Garbage Collection",
+                         "Generational Garbage Collection", "Garbage-Collection Metamethods", "Weak Tables",
+                         "Coroutines"),
+                    "what a program does when it runs"),
+    **dict.fromkeys(_lua("The Application Program Interface", "The Auxiliary Library", "The Debug Interface"),
+                    "the C API: no name of a Lua program is bound there"),
+    **dict.fromkeys(_lua("String Manipulation", "UTF-8 Support", "Table Manipulation", "Mathematical Functions",
+                         "Input and Output Facilities", "Operating System Facilities", "The Debug Library",
+                         "Coroutine Manipulation"),
+                    "a library's functions: names of the global environment the program does not define"),
+    **dict.fromkeys(_lua("Lua Standalone", "Incompatibilities with the Previous Version"),
+                    "the interpreter's command line, and changes from 5.3 of no name's binding"),
+}
+SECTIONS["lua"] = [
+    *((sec, group) for group, secs in _LUA_SECTIONS.items() for sec in secs),
+    *((sec, "no rule") for sec in _LUA_NO_RULE),
+]
+NO_RULE["lua"] = dict(_LUA_NO_RULE)
+
+
 def section_status(lang: str) -> list[tuple[str, str, str, int]]:
     """Each section of `lang`: `(section, group, state, rows)`, state
     `read`, `no rule` or `not read`, rows the INVENTORY rows that name it."""
