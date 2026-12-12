@@ -11,9 +11,10 @@
 // session asked for none (docs/demo/session.py says how the session is
 // recorded); three of its views are screenshotted for the video's last scene.
 // It also writes the .png, the frame a player shows before it plays (the first
-// answer), and for the Claude Code video, the one the README shows, the .gif
-// (960×600) and social.png (1200×630), the last card as the preview of a
-// shared link.
+// answer), the .gif the README shows (960×600 for Claude Code; 880×550 at half
+// the frame rate for the longer omp session), made smaller by gifsicle when it
+// is installed, and for the Claude Code video social.png (1200×630), the last
+// card as the preview of a shared link.
 // `--still SECONDS --out FILE.png` writes one frame, `--frames DIR` keeps them.
 // Needs Playwright's Chromium (as benchmarks/viz_page.mjs does), ffmpeg, and
 // the Inter and JetBrains Mono fonts installed.
@@ -110,11 +111,19 @@ try {
     const input = ["-y", "-loglevel", "error", "-framerate", String(fps), "-i", join(frames, "f%05d.png")];
     execFileSync("ffmpeg", [...input, "-c:v", "libx264", "-preset", "slow", "-crf", "23",
       "-pix_fmt", "yuv420p", "-movflags", "+faststart", join(out, `${name}.mp4`)], { stdio: "inherit" });
-    const readme = name === "graphlore-claude-code";      // the video the README shows
-    if (readme) {
-      const gif = "fps=12,scale=960:-1:flags=lanczos,split[a][b];" +
-        "[a]palettegen=max_colors=160:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle";
-      execFileSync("ffmpeg", [...input, "-filter_complex", gif, join(out, `${name}.gif`)], { stdio: "inherit" });
+    const readme = name === "graphlore-claude-code";      // the video the site and a shared link show
+    // The README's animation: a GIF is all GitHub plays in a README. The omp
+    // session is half as long again and scrolls more, so it is drawn smaller.
+    const [rate, width, colors] = readme ? [12, 960, 160] : [6, 880, 64];
+    const gif = `fps=${rate},scale=${width}:-1:flags=lanczos,split[a][b];` +
+      `[a]palettegen=max_colors=${colors}:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle`;
+    const animation = join(out, `${name}.gif`);
+    execFileSync("ffmpeg", [...input, "-filter_complex", gif, animation], { stdio: "inherit" });
+    try {      // about half the bytes, the text as sharp
+      execFileSync("gifsicle", ["-O3", "--lossy=60", "--batch", animation], { stdio: "inherit" });
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      console.log("gifsicle is not installed: the .gif is as ffmpeg wrote it, about twice the size");
     }
     if (!kept) rmSync(frames, { recursive: true, force: true });
 
@@ -135,7 +144,7 @@ try {
         join(out, "social.png")], { stdio: "inherit" });
       if (!kept) rmSync(frames, { recursive: true, force: true });
     }
-    console.log(`${duration.toFixed(1)}s, ${count} frames: ${join(out, name)}.mp4${readme ? " and .gif" : ""}`);
+    console.log(`${duration.toFixed(1)}s, ${count} frames: ${join(out, name)}.mp4 and .gif`);
   }
   if (problems.length) {
     console.error(problems.join("\n"));

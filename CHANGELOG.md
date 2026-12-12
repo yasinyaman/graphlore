@@ -19,6 +19,20 @@ All notable changes to this project are documented here. The format is based on
   and marked words from the session, shows an answer's `code` as a terminal
   does and gives a turn's tool calls at most twelve seconds; `render.mjs
   --session` renders either session, each with its own views of graph.html.
+- **The README is over a third shorter, and shows both recorded sessions.**
+  Under the Claude Code animation it now plays the omp one too ("While code is being
+  written": `docs/demo/graphlore-omp.gif`, 3.7 MB, which `render.mjs` writes
+  smaller and at half the frame rate; both GIFs go through `gifsicle` when it
+  is installed, which halves them: the Claude Code one is 2.4 MB where it was
+  4.7). The install commands are one table, the questions to ask one table
+  with the tool behind each answer, the benchmark one table, and the
+  documentation links one table by group, with `llms.txt` named for a language
+  model. What it no longer holds is in the pages it links to: the new
+  `docs/faq.md` has every question in full (the README keeps ten, in a few
+  lines each), `docs/configuration.md` has "Installing" (the extras, `uvx`,
+  the config block written by hand, the commands for an older Claude Code) and
+  `docs/tools.md` has "The graph in a browser" (what graph.html holds). The
+  website's landing page links to the full list of questions.
 
 ## [0.13.0] - 2026-12-12
 
