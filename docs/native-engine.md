@@ -70,8 +70,9 @@ constructors, overloads by conversion rank).
   gives: `m.f()` and `m:f()` on a required module reach that module's
   `M.f`. Locals follow Lua's block scopes: a local function is a name from
   its declaration to the end of its block, and hides a global of its name.
-  `_G.f` is the global. Metatables (`__index`, `__call`, operators) and
-  `dofile` are not followed yet ([rules, 65](engine-rules.md#s65), [66](engine-rules.md#s66),
+  `_G.f` is the global. Metatables are followed: `setmetatable(t, T)` gives
+  `t` `T`'s methods, through an `__index` chain, and an operator or a call
+  of a table is its metamethod. `dofile` is not followed yet ([rules, 65](engine-rules.md#s65), [66](engine-rules.md#s66),
   [68](engine-rules.md#s68)).
 - **Elixir: definitions, not yet uses.** Since 0.5.87 an `.ex` or `.exs`
   file's modules and functions are nodes with their spans, the same rule in
@@ -2921,7 +2922,7 @@ What graphify does and the engine does not. None of it holds back the switch;
 each is a piece of work of its own:
 
 - **Languages:** Objective-C and Zig (graphlore's extension tables list
-  them; the engine counts their files in `not_read`), Lua's metatables
+  them; the engine counts their files in `not_read`), Lua's `dofile`
   (since 0.5.87 its definitions, imports and calls are read) and Elixir's
   imports and calls (since 0.5.87 its definitions are read; below).
 - **What graphify does with an LLM:** semantic extraction of documents, papers

@@ -51,7 +51,12 @@ All notable changes to this project are documented here. The format is based on
   global of its name; a `for`'s variables are names of its body. A
   function handed to a call is an `indirect_call`, one held in a table or
   returned a `references`; `_G.f` is the global and `require("m").f()` the
-  module's. Metatables and `dofile` are not followed yet
+  module's. Metatables are followed: `setmetatable(t, T)` gives `t` the
+  methods of `T` (and of what `T`'s `__index` chains to), so `obj:m()` on an
+  object a class's `new` made reaches that class's `m`; an operator is a
+  call of its metamethod (`a + b`, `a > b` as `b < a`) and calling a table
+  its `__call`, each only where the operand's type is known. `dofile` and
+  `package.loaded[…] = M` are not followed yet
   ([docs/engine-rules.md](docs/engine-rules.md#s68)).
 - **A merge driver for a committed graph, and graphs built apart read as
   one.** `graphlore git-hooks install --merge-driver` registers `graphlore

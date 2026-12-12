@@ -59,7 +59,7 @@ needs is in this file, in `AGENTS.md`, and in the two repositories.
 | C2 | Single-file components: Vue, Svelte, Astro **(done, Unreleased; engine 0.5.87)** | engine + Python | L | no |
 | C3 | Rationale comments and ADR / RFC citations **(done, Unreleased; engine 0.5.87)** | engine + Python | L | no |
 | C4 | SQL schema files joined to the code that reads the tables **(done, Unreleased; engine 0.5.87)** | engine + Python | L | no |
-| C5 | More languages, one at a time **(Lua phases 1–2 and Elixir phase 1 done, Unreleased; engine 0.5.87)** | engine + Python | XL each | **decided 2026-12-12**: Lua, Elixir, Objective-C, Zig |
+| C5 | More languages, one at a time **(Lua phases 1–3 and Elixir phase 1 done, Unreleased; engine 0.5.87)** | engine + Python | XL each | **decided 2026-12-12**: Lua, Elixir, Objective-C, Zig |
 | C6 | Semantic extraction of documents by MCP sampling | Python | XL | **decision**: do it at all (asked 2026-12-12, not answered) |
 | D1 | More clients for `graphlore setup` **(done, Unreleased: 4 of 11; the rest not reachable)** | Python | S each | no |
 | D2 | A Dockerfile for the HTTP transport **(done, Unreleased)** | repo | S | no |
@@ -915,6 +915,36 @@ Findings:
   3 gives them to `package_apis` with no further change there.
 - Phase 3 (calls, `self`, `return M` as the module's table) needs the rule
   sweep (the Workflow tool), which waits for the owner's opt-in.
+
+**Lua, phase 3: done** (engine 0.5.87, `docs/engine-rules.md` section 68).
+The sweep (`.claude/workflows/rule-sweep.js`, run on the owner's word) read
+the 5.4 manual, `lparser.c` and `loadlib.c` section by section: 146 rows,
+87 cases checked with `lua` 5.4.7 built from source (`sweep_check.py`, no
+apt package here), the rows in `rule_inventory.py`. Before the engine work
+28 of the 87 held; after it, LUA_HELD. Findings:
+
+- Ten cases named a global `helper` bare, which `conformance._matches`
+  also reads as any nested `X.helper`: they name `a.lua:helper` now. One
+  (`lua-param-upvalue-in-nested`) expected an edge to a parameter, no
+  definition: it expects none to the global. Two expected `references` for
+  a function handed to a call, which every language gives as
+  `indirect_call`: they expect that.
+- A table a chunk binds had no node, so `function M.f()` was owned by a
+  name nothing defined: `state_defs` gives it one (kind `module`), and
+  `return M` is the module's `default`, as `module.exports` is in JS.
+  `assemble` named an owner after its members (an extra definition is
+  found after the walk): `parents_first` fixes it, for Go's types written
+  below their methods too.
+- Lua's block scopes needed bytes, not lines: `local f = function() f()
+  end` is on one line, and its `f` is the outer one. `DefRare::scope_bytes`
+  (facts `FORMAT` 48), read in `best` and once more after `resolve_path`
+  (a name guess found a local out of scope).
+- `setmetatable({}, T)` is Lua's construction: a local given one has its
+  type written (`declared`); without it the member was `INFERRED`, and an
+  operator, which takes only what is found without a guess, named nothing.
+- The full run before the metatables: 47 fixed, 0 broken in every
+  language. Open: a metamethod of a value a function returns, `dofile`,
+  `package.loaded[…] = M`.
 
 **Elixir, phase 1: done** (engine 0.5.87, `docs/engine-rules.md` section 67).
 Lua's phase 3 waits for the sweep (the Workflow tool, which needs the

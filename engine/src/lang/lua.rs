@@ -491,7 +491,10 @@ pub(crate) fn locals_of(n: Node, src: &[u8]) -> Vec<(String, Vec<String>, bool, 
                 })
                 .map(|(i, x)| {
                     let path = values.get(i).and_then(|v| value_type(*v, src)).unwrap_or_default();
-                    (text(x, src), path, false, false)
+                    // (`setmetatable(t, T)` writes what t is, as a declared
+                    // type does: no guess from a function's result)
+                    let written = values.get(i).is_some_and(|v| metatable_of(*v, src).is_some());
+                    (text(x, src), path, written, false)
                 })
                 .collect()
         }

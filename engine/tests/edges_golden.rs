@@ -415,6 +415,67 @@ local function global() _G.helper() end\n",
 }
 
 #[test]
+fn lua_metatables_give_a_table_its_methods() {
+    // `setmetatable(t, T)` is a T (§2.4 `__index`): a method called on it is
+    // T's, through a base `setmetatable(Child, { __index = Base })` gives;
+    // an operator is its metamethod (`a > b` is `b < a`), calling the table
+    // its `__call`, each only where the operand's type says so
+    let dir = project(
+        "luameta",
+        &[
+            ("base.lua", "local Base = {}\nBase.__index = Base\nfunction Base:greet() end\nreturn Base\n"),
+            (
+                "child.lua",
+                "local Base = require(\"base\")\nlocal Child = setmetatable({}, { __index = Base })\n\
+Child.__index = Child\nfunction Child.new() return setmetatable({}, Child) end\n\
+function Child.__lt(a, b) return true end\nfunction Child.__call(self) end\nreturn Child\n",
+            ),
+            ("other.lua", "local Other = {}\nfunction Other:greet() end\nfunction Other.__lt(a, b) end\nreturn Other\n"),
+            (
+                "main.lua",
+                "local Child = require(\"child\")\nlocal function run()\n  local c = Child.new()\n\
+  c:greet()\n  local x = setmetatable({}, Child)\n  x()\n  return 1 > x\nend\nlocal n = 1\n\
+local function plain() return n + 1 end\n",
+            ),
+        ],
+    );
+    let (g, _) = build_graph(&BuildOptions::new(&dir)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let name = |id: &str| {
+        let n = g["nodes"].as_array().unwrap().iter().find(|n| n["id"] == id).unwrap();
+        let q = n["qualname"].as_str().or(n["label"].as_str()).unwrap_or_default();
+        format!("{}:{q}", n["source_file"].as_str().unwrap_or_default())
+    };
+    let got: BTreeSet<(String, String, String)> = g["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                name(e["source"].as_str().unwrap()),
+                e["relation"].as_str().unwrap().to_string(),
+                name(e["target"].as_str().unwrap()),
+            )
+        })
+        .collect();
+    for (s, r, t) in [
+        ("child.lua:Child", "inherits", "base.lua:Base"),
+        ("main.lua:run", "calls", "base.lua:Base:greet"),
+        ("main.lua:run", "calls", "child.lua:Child.__call"),
+        ("main.lua:run", "calls", "child.lua:Child.__lt"),
+    ] {
+        let want = (s.to_string(), r.to_string(), t.to_string());
+        assert!(got.contains(&want), "missing {s} -{r}-> {t} in {got:#?}");
+    }
+    assert!(
+        !got.iter().any(|(s, _, t)| s.starts_with("main.lua:") && t.starts_with("other.lua:")),
+        "{got:#?}"
+    );
+    // (`n + 1` on a number: no metamethod of any table)
+    assert!(!got.iter().any(|(s, r, _)| s == "main.lua:plain" && r == "calls"), "{got:#?}");
+}
+
+#[test]
 fn imports_carry_when_they_run_and_externals_are_nodes() {
     let dir = project("runs", &[
         ("a.py", "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from b import B\n\n\ndef f():\n    import b\n    return b.g()\n"),
