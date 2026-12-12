@@ -290,7 +290,7 @@ from .spans import (  # noqa: F401
 # Configuration
 # ---------------------------------------------------------------------------
 
-__version__ = "0.11.0"
+__version__ = "0.12.0"
 
 # Printed by graphlore_project and graphlore_overview. A client keeps the tool
 # schemas it loaded before a plugin update; an agent that reads "graphlore 0.5.1"
@@ -1617,7 +1617,7 @@ _SOURCE_EXTS = frozenset({
     ".py", ".pyi", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts",
     ".go", ".java", ".kt", ".kts", ".rs", ".c", ".h", ".cc", ".cpp", ".hpp",
     ".cxx", ".hxx", ".cs", ".rb", ".php", ".swift", ".scala", ".m", ".mm",
-    ".lua", ".zig", ".ex", ".exs",
+    ".lua", ".zig", ".ex", ".exs", ".vue",
 })
 
 
@@ -8488,7 +8488,7 @@ class _FirstParty:
 _ROUTE_EXTS = frozenset({
     ".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".go", ".java",
     ".kt", ".kts", ".cs", ".rs", ".rb", ".php", ".swift", ".scala", ".cc", ".cpp", ".cxx",
-    ".hpp", ".hxx", ".c", ".h",
+    ".hpp", ".hxx", ".c", ".h", ".vue",
 })
 _API_EXTS = _ROUTE_EXTS | frozenset({".m", ".mm"})
 

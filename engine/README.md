@@ -24,13 +24,13 @@ What the graph holds:
 
 Languages: Python, JavaScript, TypeScript (and TSX), Go, Java, Kotlin, Scala,
 C#, Rust, Swift, C, C++, Ruby and PHP; plus Markdown and reStructuredText
-headings. An update parses only the files that changed and writes the same
+headings; a Vue component (`.vue`) is read as its `<script>`. An update parses only the files that changed and writes the same
 graph a full build would, byte for byte. Nothing is downloaded at run time and
 nothing reaches the network.
 
 How far the resolution goes is measured, not claimed: each language's
 name-binding rules are read out of its specification and its compiler, one
-small project per rule, and 3,166 of those 3,575 cases hold
+small project per rule, and 3,189 of those 3,598 cases hold
 ([the rules](https://github.com/yasinyaman/graphlore/blob/master/docs/resolution-rules.md),
 [the 409 open ones](https://github.com/yasinyaman/graphlore/blob/master/docs/open-cases.md)).
 Its edges are checked against what the TypeScript, Scala, Kotlin and Swift

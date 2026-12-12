@@ -1,0 +1,100 @@
+{
+ "graphlore": {
+  "ripgrep": {
+   "peak_rss_mb_tree": 151.6,
+   "cpu_s_sampled": 7.02,
+   "procs": 1,
+   "left_running": 0
+  },
+  "gson": {
+   "peak_rss_mb_tree": 147.4,
+   "cpu_s_sampled": 2.85,
+   "procs": 1,
+   "left_running": 0
+  }
+ },
+ "graphify": {
+  "ripgrep": {
+   "peak_rss_mb_tree": 303.8,
+   "cpu_s_sampled": 4.57,
+   "procs": 5,
+   "left_running": 0
+  },
+  "gson": {
+   "peak_rss_mb_tree": 293.2,
+   "cpu_s_sampled": 7.67,
+   "procs": 5,
+   "left_running": 0
+  }
+ },
+ "code-review-graph": {
+  "ripgrep": {
+   "peak_rss_mb_tree": 223.6,
+   "cpu_s_sampled": 4.22,
+   "procs": 11,
+   "left_running": 0
+  },
+  "gson": {
+   "peak_rss_mb_tree": 206.7,
+   "cpu_s_sampled": 7.61,
+   "procs": 7,
+   "left_running": 0
+  }
+ },
+ "codegraph": {
+  "ripgrep": {
+   "peak_rss_mb_tree": 493.2,
+   "cpu_s_sampled": 6.36,
+   "procs": 5,
+   "left_running": 0
+  },
+  "gson": {
+   "peak_rss_mb_tree": 526.4,
+   "cpu_s_sampled": 6.41,
+   "procs": 5,
+   "left_running": 0
+  }
+ },
+ "gitnexus": {
+  "ripgrep": {
+   "peak_rss_mb_tree": 1177.2,
+   "cpu_s_sampled": 20.39,
+   "procs": 10,
+   "left_running": 0
+  },
+  "gson": {
+   "peak_rss_mb_tree": 1271.2,
+   "cpu_s_sampled": 31.04,
+   "procs": 13,
+   "left_running": 0
+  }
+ },
+ "codebase-memory-mcp": {
+  "ripgrep": {
+   "peak_rss_mb_tree": 233.2,
+   "cpu_s_sampled": 5.26,
+   "procs": 6,
+   "left_running": 0
+  },
+  "gson": {
+   "peak_rss_mb_tree": 239.2,
+   "cpu_s_sampled": 5.3,
+   "procs": 6,
+   "left_running": 1
+  }
+ },
+ "repowise": {
+  "ripgrep": {
+   "peak_rss_mb_tree": 701.2,
+   "cpu_s_sampled": 36.19,
+   "procs": 120,
+   "left_running": 0
+  },
+  "gson": {
+   "peak_rss_mb_tree": 800.3,
+   "cpu_s_sampled": 56.57,
+   "procs": 175,
+   "left_running": 0
+  }
+ }
+}

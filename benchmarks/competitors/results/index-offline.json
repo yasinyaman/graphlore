@@ -1,0 +1,184 @@
+{
+ "graphlore": {
+  "httpx": {
+   "rc": 0,
+   "wall_s": 1.16,
+   "hosts": [],
+   "addrs": [],
+   "tail": "_calls_edges\": 0}, \"coupling\": {\"states\": 6, \"pairs\": 86, \"hidden\": 81, \"edges\": 41, \"hidden_without_edge\": 39, \"states_cut\": 0}, \"phases_ms\": {\"assemble\": 22, \"cache\": 39, \"cache_load\": 0, \"communities\": 33, \"coupling\": 7, \"facts_hash\": 5, \"parse\": 324, \"previous\": 0, \"reread\": 0, \"resolve\": 134, \"resolve.index\": 16, \"resolve.main\": 112, \"resolve.post\": 6, \"resolve_cache_load\": 1, \"resolve_cache_store\": 8, \"walk\": 33, \"write\": 40}, \"memory_mb\": {\"assemble\": [59, 59], \"cache\": [67, 67], \"cache_load\": [20, 20], \"communities\": [67, 67], \"coupling\": [67, 67], \"facts_hash\": [59, 59], \"parse\": [49, 49], \"previous\": [67, 67], \"reread\": [49, 49], \"resolve\": [66, 66], \"resolve_cache_load\": [59, 59], \"resolve_cache_store\": [67, 67], \"write\": [67, 67]}, \"max_file_bytes\": 2097152, \"elapsed_ms\": 665}\n"
+  },
+  "cobra": {
+   "rc": 0,
+   "wall_s": 1.06,
+   "hosts": [],
+   "addrs": [],
+   "tail": "p_calls_edges\": 0}, \"coupling\": {\"states\": 6, \"pairs\": 143, \"hidden\": 126, \"edges\": 42, \"hidden_without_edge\": 79, \"states_cut\": 0}, \"phases_ms\": {\"assemble\": 7, \"cache\": 28, \"cache_load\": 0, \"communities\": 17, \"coupling\": 3, \"facts_hash\": 3, \"parse\": 345, \"previous\": 0, \"reread\": 0, \"resolve\": 77, \"resolve.index\": 10, \"resolve.main\": 64, \"resolve.post\": 3, \"resolve_cache_load\": 1, \"resolve_cache_store\": 5, \"walk\": 27, \"write\": 23}, \"memory_mb\": {\"assemble\": [58, 58], \"cache\": [61, 63], \"cache_load\": [20, 20], \"communities\": [61, 63], \"coupling\": [61, 63], \"facts_hash\": [58, 58], \"parse\": [54, 54], \"previous\": [61, 63], \"reread\": [54, 54], \"resolve\": [63, 63], \"resolve_cache_load\": [58, 58], \"resolve_cache_store\": [63, 63], \"write\": [61, 63]}, \"max_file_bytes\": 2097152, \"elapsed_ms\": 553}\n"
+  },
+  "fastapi-template": {
+   "rc": 0,
+   "wall_s": 1.06,
+   "hosts": [],
+   "addrs": [],
+   "tail": "p_calls_edges\": 23}, \"coupling\": {\"states\": 2, \"pairs\": 10, \"hidden\": 10, \"edges\": 10, \"hidden_without_edge\": 0, \"states_cut\": 0}, \"phases_ms\": {\"assemble\": 13, \"cache\": 23, \"cache_load\": 0, \"communities\": 16, \"coupling\": 3, \"facts_hash\": 2, \"parse\": 357, \"previous\": 0, \"reread\": 0, \"resolve\": 51, \"resolve.index\": 14, \"resolve.main\": 32, \"resolve.post\": 5, \"resolve_cache_load\": 10, \"resolve_cache_store\": 4, \"walk\": 64, \"write\": 25}, \"memory_mb\": {\"assemble\": [54, 54], \"cache\": [59, 59], \"cache_load\": [20, 20], \"communities\": [59, 59], \"coupling\": [59, 59], \"facts_hash\": [54, 54], \"parse\": [48, 48], \"previous\": [59, 59], \"reread\": [48, 48], \"resolve\": [59, 59], \"resolve_cache_load\": [54, 54], \"resolve_cache_store\": [59, 59], \"write\": [59, 59]}, \"max_file_bytes\": 2097152, \"elapsed_ms\": 584}\n"
+  }
+ },
+ "graphify": {
+  "httpx": {
+   "rc": 0,
+   "wall_s": 9.35,
+   "hosts": [],
+   "addrs": [],
+   "tail": "itignore, .netrc-nopassword, CNAME, py.typed\n  AST cache: 0/108 files served from cache (0%); 108 to extract\n  AST extraction: 100/108 uncached files (92%) [2 workers]\n  AST extraction: 108/108 uncached files (100%) [2 workers]\n[graphify watch] Rebuilt: 2339 nodes, 4549 edges, 172 communities\n[graphify watch] graph.json, graph.html and GRAPH_REPORT.md updated in graphify-out\nCode graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.\nTip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.\n  warning: 8 code file(s) yielded no symbols (0.01 MB) \u2014 a data file, or source this extractor models no symbols for: httpx/__version__.py, httpx/_transports/__init__.py, pyproject.toml, tests/common.py, .github/ISSUE_TEMPLATE/1-issue.md (+3 more)\n"
+  },
+  "cobra": {
+   "rc": 0,
+   "wall_s": 4.66,
+   "hosts": [],
+   "addrs": [],
+   "tail": "Updating code graph in . (no LLM needed)...\n[graphify watch] 4 file(s) not classified (no supported extension or shebang), skipped: .gitignore, .mailmap, MAINTAINERS, Makefile\n  AST cache: 0/59 files served from cache (0%); 59 to extract\n[graphify watch] Rebuilt: 946 nodes, 3306 edges, 51 communities\n[graphify watch] graph.json, graph.html and GRAPH_REPORT.md updated in graphify-out\nCode graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.\nTip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.\n  warning: 1 code file(s) yielded no symbols (0.00 MB) \u2014 a data file, or source this extractor models no symbols for: go.mod\n"
+  },
+  "fastapi-template": {
+   "rc": 0,
+   "wall_s": 8.7,
+   "hosts": [],
+   "addrs": [],
+   "tail": "raphify watch] Rebuilt: 2099 nodes, 4430 edges, 130 communities\n[graphify watch] graph.json, graph.html and GRAPH_REPORT.md updated in graphify-out\nCode graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.\nTip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.\n  warning: 1 source file(s) produced zero nodes and are absent from the graph: pyproject.toml. A re-run will retry them (empties are no longer cached); if it persists, please report the file(s) (#1666).\n  warning: 11 code file(s) yielded no symbols (0.02 MB) \u2014 a data file, or source this extractor models no symbols for: backend/app/api/main.py, backend/pyproject.toml, frontend/playwright.config.ts, frontend/src/client/client/index.ts, frontend/src/client/index.ts (+6 more)\n"
+  }
+ },
+ "code-review-graph": {
+  "httpx": {
+   "rc": 0,
+   "wall_s": 9.52,
+   "hosts": [],
+   "addrs": [],
+   "tail": "ation v13: indexed nodes.docstring and nodes.name_tokens\nINFO: Running migration v14\nINFO: Migration v14: invalidated 0 Ruby file(s) for re-keying on next update\nINFO: Running migration v15\nINFO: Migration v15: dropped unread tables and covered indexes\nINFO: Migrations complete, now at schema version 15\nINFO: Progress: 78/78 files parsed\nINFO: Python import resolution: {'files_indexed': 60, 'imports_updated': 215, 'imports_resolved': 0, 'imports_ambiguous': 0}\nINFO: Spring event resolver: indexed 0 events and emitted 0 CALLS edges\nINFO: Resolved 934 evidence-backed bare CALLS targets\nINFO: Resolved 827 evidence-backed bare TESTED_BY sources\nINFO: FTS index rebuilt: 1444 rows indexed\nINFO: Loaded 1366 unique nodes, 8554 edges\nINFO: igraph not available, using file-based community detection\n"
+  },
+  "cobra": {
+   "rc": 0,
+   "wall_s": 4.48,
+   "hosts": [],
+   "addrs": [],
+   "tail": "lumn\nINFO: Running migration v12\nINFO: Migration v12: added nodes_fts_state index mirror\nINFO: Running migration v13\nINFO: Migration v13: indexed nodes.docstring and nodes.name_tokens\nINFO: Running migration v14\nINFO: Migration v14: invalidated 0 Ruby file(s) for re-keying on next update\nINFO: Running migration v15\nINFO: Migration v15: dropped unread tables and covered indexes\nINFO: Migrations complete, now at schema version 15\nINFO: Progress: 41/41 files parsed\nINFO: Spring event resolver: indexed 0 events and emitted 0 CALLS edges\nINFO: Resolved 407 evidence-backed bare CALLS targets\nINFO: Resolved 131 evidence-backed bare TESTED_BY sources\nINFO: FTS index rebuilt: 804 rows indexed\nINFO: Loaded 763 unique nodes, 8057 edges\nINFO: igraph not available, using file-based community detection\n"
+  },
+  "fastapi-template": {
+   "rc": 0,
+   "wall_s": 8.89,
+   "hosts": [],
+   "addrs": [],
+   "tail": "d nodes.name_tokens\nINFO: Running migration v14\nINFO: Migration v14: invalidated 0 Ruby file(s) for re-keying on next update\nINFO: Running migration v15\nINFO: Migration v15: dropped unread tables and covered indexes\nINFO: Migrations complete, now at schema version 15\nINFO: Progress: 200/201 files parsed\nINFO: Progress: 201/201 files parsed\nINFO: Python import resolution: {'files_indexed': 43, 'imports_updated': 116, 'imports_resolved': 0, 'imports_ambiguous': 0}\nINFO: Spring event resolver: indexed 0 events and emitted 0 CALLS edges\nINFO: Resolved 60 evidence-backed bare CALLS targets\nINFO: Resolved 28 evidence-backed bare TESTED_BY sources\nINFO: FTS index rebuilt: 1941 rows indexed\nINFO: Loaded 1740 unique nodes, 7432 edges\nINFO: igraph not available, using file-based community detection\n"
+  }
+ },
+ "codegraph": {
+  "httpx": {
+   "rc": 0,
+   "wall_s": 5.52,
+   "hosts": [
+    "dns:telemetry.getcodegraph.com"
+   ],
+   "addrs": [],
+   "tail": "T  Initializing CodeGraph\n|\n*  Initialized in $WORK/runs/offline2/codegraph/httpx\n|\nScanning files...\nParsing code...\nResolving refs...\nLinking dynamic dispatch...\n|\n*  Indexed 66 files\n|\n\u2022  1,717 nodes, 4,337 edges in 4.2s\n|\n\u2014  Done\n\ncodegraph collects anonymous usage stats (no code, paths, or names) \u2014 \"codegraph telemetry off\" or CODEGRAPH_TELEMETRY=0 disables. Details: https://github.com/colbymchenry/codegraph/blob/main/TELEMETRY.md\n"
+  },
+  "cobra": {
+   "rc": 0,
+   "wall_s": 4.24,
+   "hosts": [
+    "dns:telemetry.getcodegraph.com"
+   ],
+   "addrs": [],
+   "tail": "T  Initializing CodeGraph\n|\n*  Initialized in $WORK/runs/offline2/codegraph/cobra\n|\nScanning files...\nParsing code...\nResolving refs...\nLinking dynamic dispatch...\n|\n*  Indexed 41 files\n|\n\u2022  912 nodes, 4,041 edges in 3.0s\n|\n\u2014  Done\n\ncodegraph collects anonymous usage stats (no code, paths, or names) \u2014 \"codegraph telemetry off\" or CODEGRAPH_TELEMETRY=0 disables. Details: https://github.com/colbymchenry/codegraph/blob/main/TELEMETRY.md\n"
+  },
+  "fastapi-template": {
+   "rc": 0,
+   "wall_s": 6.62,
+   "hosts": [
+    "dns:telemetry.getcodegraph.com"
+   ],
+   "addrs": [],
+   "tail": "T  Initializing CodeGraph\n|\n*  Initialized in $WORK/runs/offline2/codegraph/fastapi-template\n|\nScanning files...\nParsing code...\nResolving refs...\nLinking dynamic dispatch...\n|\n*  Indexed 175 files\n|\n\u2022  2,098 nodes, 4,658 edges in 5.3s\n|\n\u2014  Done\n\ncodegraph collects anonymous usage stats (no code, paths, or names) \u2014 \"codegraph telemetry off\" or CODEGRAPH_TELEMETRY=0 disables. Details: https://github.com/colbymchenry/codegraph/blob/main/TELEMETRY.md\n"
+  }
+ },
+ "gitnexus": {
+  "httpx": {
+   "rc": 0,
+   "wall_s": 22.74,
+   "hosts": [
+    "extension.ladybugdb.com:443"
+   ],
+   "addrs": [],
+   "tail": "ate entry point(s) never ranked in, 70 ranked entry point(s) never traced, 91 deduplicated flow(s) dropped at maxProcesses, 0 trace(s) cut at maxTraceDepth, 76 callee(s) skipped at maxBranching, 19 walk(s) cut by the per-entry trace budget. An absent flow does NOT mean the code path does not exist.\"}\n{\"level\":40,\"time\":1797017064865,\"name\":\"gitnexus\",\"msg\":\"GitNexus: FTS extension unavailable; continuing without FTS features. extension install for fts failed with exit code 1: Error: IO exception: Failed to download extension: fts at URL https://extension.ladybugdb.com/v0.18.1/linux_amd64/fts/libfts.lbug_extension (ERROR: Proxy connection failed); LOAD fts had failed: Binder exception: Extension: fts is an official extension and has not been installed. You can install it by: install fts.\"}\n"
+  },
+  "cobra": {
+   "rc": 0,
+   "wall_s": 23.44,
+   "hosts": [
+    "extension.ladybugdb.com:443"
+   ],
+   "addrs": [],
+   "tail": "walk(s) cut by the per-entry trace budget. An absent flow does NOT mean the code path does not exist.\"}\n{\"level\":40,\"time\":1797017088461,\"name\":\"gitnexus\",\"msg\":\"GitNexus: FTS extension unavailable; continuing without FTS features. extension install for fts failed with exit code 1: Error: IO exception: Failed to download extension: fts at URL https://extension.ladybugdb.com/v0.18.1/linux_amd64/fts/libfts.lbug_extension (ERROR: Proxy connection failed); LOAD fts had failed: Binder exception: Extension: fts is an official extension and has not been installed. You can install it by: install fts.\"}\n{\"level\":30,\"time\":1797017088613,\"name\":\"gitnexus\",\"msg\":\"name-fallback resolution: 0 call sites (0 distinct caller-file/name pairs), 1 refused as impossible (guessed/refused by language: go 0/1)\"}\n"
+  },
+  "fastapi-template": {
+   "rc": 0,
+   "wall_s": 28.57,
+   "hosts": [
+    "extension.ladybugdb.com:443"
+   ],
+   "addrs": [],
+   "tail": "idate entry point(s) never ranked in, 0 ranked entry point(s) never traced, 0 deduplicated flow(s) dropped at maxProcesses, 0 trace(s) cut at maxTraceDepth, 219 callee(s) skipped at maxBranching, 1 walk(s) cut by the per-entry trace budget. An absent flow does NOT mean the code path does not exist.\"}\n{\"level\":40,\"time\":1797017115987,\"name\":\"gitnexus\",\"msg\":\"GitNexus: FTS extension unavailable; continuing without FTS features. extension install for fts failed with exit code 1: Error: IO exception: Failed to download extension: fts at URL https://extension.ladybugdb.com/v0.18.1/linux_amd64/fts/libfts.lbug_extension (ERROR: Proxy connection failed); LOAD fts had failed: Binder exception: Extension: fts is an official extension and has not been installed. You can install it by: install fts.\"}\n"
+  }
+ },
+ "codebase-memory-mcp": {
+  "httpx": {
+   "rc": 0,
+   "wall_s": 5.74,
+   "hosts": [],
+   "addrs": [],
+   "tail": "52957-scratchpad-runs-offline2-codebase-memory-mcp-httpx-1797017125.log\",\"parse_partial_count\":1,\"parse_partial\":{\"files\":[{\"path\":\"docs/overrides/partials/nav.html\",\"error_ranges\":\"50-50\"}],\"count\":1,\"truncated\":false,\"note\":\"Indexed, but constructs in these line ranges may be missing (best-effort signal); examples only \u2014 full list via index_status or 'logfile'.\"},\"parse_unusable_count\":0,\"files_indexed\":114,\"parse_partial_pct\":0.8,\"nodes\":2219,\"edges\":9640,\"expected_nodes\":2219,\"expected_edges\":9640,\"adr_present\":false,\"adr_hint\":\"Project indexed. Consider creating an Architecture Decision Record: explore the codebase with get_architecture(aspects=['all']), then use manage_adr(mode='update') to persist architectural insights across sessions.\",\"artifact_present\":false,\"status\":\"indexed\"}\n"
+  },
+  "cobra": {
+   "rc": 0,
+   "wall_s": 5.67,
+   "hosts": [],
+   "addrs": [],
+   "tail": "ed\":{\"dirs\":[\".git\"],\"count\":1,\"truncated\":false},\"not_indexed_files_count\":1,\"not_indexed_files\":{\"files\":[{\"path\":\"assets/CobraMain.png\",\"reason\":\"ignored-suffix\"}],\"count\":1,\"truncated\":false,\"note\":\"Excluded by design (gitignore/.cbmignore/skip-lists); examples only \u2014 full list in 'logfile'.\"},\"skipped_count\":0,\"unresolved_calls_count\":30,\"parse_partial_count\":0,\"parse_unusable_count\":0,\"files_indexed\":65,\"parse_partial_pct\":0.0,\"nodes\":1056,\"edges\":6056,\"expected_nodes\":1056,\"expected_edges\":6056,\"adr_present\":false,\"adr_hint\":\"Project indexed. Consider creating an Architecture Decision Record: explore the codebase with get_architecture(aspects=['all']), then use manage_adr(mode='update') to persist architectural insights across sessions.\",\"artifact_present\":false,\"status\":\"indexed\"}\n"
+  },
+  "fastapi-template": {
+   "rc": 0,
+   "wall_s": 5.25,
+   "hosts": [],
+   "addrs": [],
+   "tail": "e-memory-mcp-fastapi-template-1797017136.log\",\"parse_partial_count\":2,\"parse_partial\":{\"files\":[{\"path\":\".env\",\"error_ranges\":\"18-18\"},{\"path\":\"frontend/src/index.css\",\"error_ranges\":\"4-4\"}],\"count\":2,\"truncated\":false,\"note\":\"Indexed, but constructs in these line ranges may be missing (best-effort signal); examples only \u2014 full list via index_status or 'logfile'.\"},\"parse_unusable_count\":0,\"files_indexed\":222,\"parse_partial_pct\":0.9,\"nodes\":1791,\"edges\":4979,\"expected_nodes\":1791,\"expected_edges\":4979,\"adr_present\":false,\"adr_hint\":\"Project indexed. Consider creating an Architecture Decision Record: explore the codebase with get_architecture(aspects=['all']), then use manage_adr(mode='update') to persist architectural insights across sessions.\",\"artifact_present\":false,\"status\":\"indexed\"}\n"
+  }
+ },
+ "repowise": {
+  "httpx": {
+   "rc": 0,
+   "wall_s": 37.09,
+   "hosts": [
+    "api.anthropic.com:443",
+    "api.repowise.dev:443"
+   ],
+   "addrs": [],
+   "tail": " to open the dashboard (keeps running; Ctrl+C stops it)           \n  Repo report: tell the user what it found (repowise report --format md); they decide what to fix   \n  next.                                                                                             \n  Files added: .claude/CLAUDE.md, .vscode/mcp.json, .vscode/extensions.json,                        \n  .github/copilot-instructions.md (not gitignored; --no-editor-setup skips them).                   \n  Review pull requests with this repo's context: add the Repowise PR bot at                         \n  https://repowise.dev/bot/install?src=cli-init                                                     \n\nWarning: 1 page was longer than the 16,000-character embedding input and was embedded from its start. Run with -v to list it.\n"
+  },
+  "cobra": {
+   "rc": 0,
+   "wall_s": 31.97,
+   "hosts": [
+    "api.anthropic.com:443",
+    "api.repowise.dev:443"
+   ],
+   "addrs": [],
+   "tail": "           where I should start reading.\"                                                  \n  Also              repowise serve to open the dashboard (keeps running; Ctrl+C stops it)           \n  Repo report: tell the user what it found (repowise report --format md); they decide what to fix   \n  next.                                                                                             \n  Files added: .claude/CLAUDE.md, .vscode/mcp.json, .vscode/extensions.json,                        \n  .github/copilot-instructions.md (not gitignored; --no-editor-setup skips them).                   \n  Review pull requests with this repo's context: add the Repowise PR bot at                         \n  https://repowise.dev/bot/install?src=cli-init                                                     \n\n"
+  },
+  "fastapi-template": {
+   "rc": 0,
+   "wall_s": 33.62,
+   "hosts": [
+    "api.anthropic.com:443",
+    "api.repowise.dev:443"
+   ],
+   "addrs": [],
+   "tail": "           modules, and where I should start reading.\"                                     \n  Also              repowise serve to open the dashboard (keeps running; Ctrl+C stops it)           \n  Repo report: tell the user what it found (repowise report --format md); they decide what to fix   \n  next.                                                                                             \n  Files added: .claude/CLAUDE.md, .vscode/mcp.json, .vscode/extensions.json,                        \n  .github/copilot-instructions.md (not gitignored; --no-editor-setup skips them).                   \n  Review pull requests with this repo's context: add the Repowise PR bot at                         \n  https://repowise.dev/bot/install?src=cli-init                                                     \n\n"
+  }
+ }
+}

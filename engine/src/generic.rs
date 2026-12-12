@@ -81,6 +81,10 @@ const PROTOTYPE_TYPES: &[&str] = &["declaration", "field_declaration"];
 const SCHEDULERS: &[&str] = &["setTimeout", "setInterval", "setImmediate", "queueMicrotask"];
 const FUNCTION_VALUES: &[&str] =
     &["arrow_function", "function_expression", "function", "generator_function"];
+/// Expressions whose value is the value they hold: `(f)`, `f as T`,
+/// `f satisfies T`, `f!` (`_TS_TRANSPARENT_VALUES`).
+const TRANSPARENT_VALUES: &[&str] =
+    &["parenthesized_expression", "as_expression", "satisfies_expression", "non_null_expression"];
 /// Nesting deeper than this is not walked (generated code); the walk uses an
 /// explicit stack, so this bounds work, not the call stack.
 const MAX_DEPTH: usize = 2000;
@@ -217,6 +221,18 @@ fn wrapped_function<'t>(call: Node<'t>, src: &[u8]) -> Option<Node<'t>> {
     Some(found[0])
 }
 
+/// `_ts_transparent_value`: the value an expression holds when its own value
+/// is that value: `((s) => …) as Make` is the arrow function.
+pub fn transparent_value(mut v: Node) -> Node {
+    while TRANSPARENT_VALUES.contains(&v.kind_str()) {
+        match kids(v).into_iter().find(|c| c.kind_str() != "comment") {
+            Some(inner) => v = inner,
+            None => break,
+        }
+    }
+    v
+}
+
 /// `_ts_bound_function`: an anonymous function bound to a name.
 pub fn bound_function<'t>(node: Node<'t>, src: &[u8]) -> Option<(String, Node<'t>)> {
     let mut name = node
@@ -235,7 +251,7 @@ pub fn bound_function<'t>(node: Node<'t>, src: &[u8]) -> Option<(String, Node<'t
         value = node.by_field("right");
     }
     let name = name?;
-    let mut value = value?;
+    let mut value = transparent_value(value?);
     if !name.kind_str().ends_with("identifier") {
         return None;
     }

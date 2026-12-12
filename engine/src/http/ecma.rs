@@ -8,7 +8,7 @@
 
 use crate::parse::Fields;
 use crate::parse::Kinds;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use tree_sitter::Node;
 
@@ -17,7 +17,7 @@ use super::{
     MountFact, Mounted, Part, PathExpr, RouteFact, RouterFact,
 };
 use crate::facts::FileFacts;
-use crate::generic::{kids, line, text};
+use crate::generic::{all_kids, kids, line, text};
 use crate::refs::{innermost, path_of, string_value};
 
 pub const SERVER_FRAMEWORKS: &[&str] =
@@ -101,6 +101,11 @@ struct Ctx<'a> {
     clients: HashSet<String>,
     /// Inside a class body: requests only (`routes.py` reads no route there).
     in_class: bool,
+    /// The scopes the walk is in, innermost last: each name declared there,
+    /// with the path a `const` gives it (`const path = '/books'`), or `None`
+    /// for any other binding, which hides an outer one. The module's own
+    /// scope is left empty: its constants are definitions the resolver reads.
+    consts: Vec<HashMap<String, Option<PathExpr>>>,
     out: HttpFacts,
 }
 
@@ -349,6 +354,7 @@ impl Ctx<'_> {
 
     fn client_call(&mut self, call: Node) {
         if let Some((method, url, client)) = self.client_request(call) {
+            let url = self.with_locals(url);
             if !url.is_empty() {
                 self.out.calls.push(CallFact {
                     line: line(call),
@@ -357,6 +363,51 @@ impl Ctx<'_> {
                     client,
                     from_def: self.home(call.start_byte()),
                 });
+            }
+        }
+    }
+
+    /// A path with each bare name a local `const` holds written out:
+    /// `const path = \`/books/${id}\`; axios.get(path)` requests `/books/${id}`.
+    fn with_locals(&self, url: PathExpr) -> PathExpr {
+        let mut out = Vec::new();
+        for part in url.0 {
+            let local = match &part {
+                Part::Name(p) if p.len() == 1 => {
+                    self.consts.iter().rev().find_map(|s| s.get(&p[0])).cloned().flatten()
+                }
+                _ => None,
+            };
+            match local {
+                Some(e) => out.extend(e.0),
+                None => out.push(part),
+            }
+        }
+        PathExpr(out)
+    }
+
+    /// The names a declaration in a function or block binds, each with the
+    /// path its value is when it is a `const` holding a string.
+    fn declare(&mut self, decl: Node) {
+        if self.consts.len() < 2 {
+            return;
+        }
+        let is_const = all_kids(decl).iter().any(|c| c.kind_str() == "const");
+        for d in kids(decl).into_iter().filter(|d| d.kind_str() == "variable_declarator") {
+            let Some(name) = d.by_field("name").filter(|n| n.kind_str() == "identifier") else {
+                continue;
+            };
+            let value = d
+                .by_field("value")
+                .filter(|_| is_const)
+                .filter(|v| {
+                    matches!(v.kind_str(), "string" | "template_string" | "binary_expression")
+                })
+                .and_then(|v| path_expr(v, self.src))
+                .map(|e| self.with_locals(e));
+            let name = text(name, self.src);
+            if let Some(scope) = self.consts.last_mut() {
+                scope.insert(name, value);
             }
         }
     }
@@ -533,8 +584,11 @@ impl Ctx<'_> {
                 self.router_decl(child);
                 self.client_decl(child);
             }
+            if matches!(k, "lexical_declaration" | "variable_declaration") {
+                self.declare(child);
+            }
             let mut inner = params.clone();
-            if matches!(
+            let function = matches!(
                 k,
                 "function_declaration"
                     | "function_expression"
@@ -542,10 +596,19 @@ impl Ctx<'_> {
                     | "arrow_function"
                     | "method_definition"
                     | "generator_function"
-            ) {
+            );
+            if function {
                 inner.extend(parameters(child, self.src));
             }
+            let scope = function || k == "statement_block";
+            if scope {
+                let own = if function { parameters(child, self.src) } else { HashSet::new() };
+                self.consts.push(own.into_iter().map(|p| (p, None)).collect());
+            }
             self.walk(child, &inner);
+            if scope {
+                self.consts.pop();
+            }
             pending.clear();
         }
     }
@@ -622,8 +685,16 @@ pub fn read(root: Node, src: &[u8], facts: &FileFacts) -> HttpFacts {
             v
         })
         .collect();
-    let mut ctx =
-        Ctx { src, facts, framework, label, clients, in_class: false, out: HttpFacts::default() };
+    let mut ctx = Ctx {
+        src,
+        facts,
+        framework,
+        label,
+        clients,
+        in_class: false,
+        consts: vec![HashMap::new()],
+        out: HttpFacts::default(),
+    };
     ctx.out.server_import = framework.is_some();
     ctx.walk(root, &HashSet::new());
     ctx.out

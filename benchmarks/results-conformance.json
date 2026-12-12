@@ -1,6 +1,6 @@
 {
- "passed": 3182,
- "total": 3591,
+ "passed": 3189,
+ "total": 3598,
  "cases": [
   {
    "id": "python/module-function",
@@ -24666,6 +24666,48 @@
   },
   {
    "id": "c/block-tag-beside-object",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "javascript/parenthesized-arrow-const",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "typescript/cast-arrow-const",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "typescript/satisfies-arrow-const",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "typescript/cast-generic-arrow-const",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "javascript/vue-script-module",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "typescript/vue-script-setup-lang-ts",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "javascript/vue-component-import",
    "ok": true,
    "missing": [],
    "unwanted": []

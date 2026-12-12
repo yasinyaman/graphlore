@@ -1,0 +1,31 @@
+{
+ "gitnexus": {
+  "env": {
+   "GITNEXUS_LBUG_EXTENSION_INSTALL": "load-only"
+  },
+  "rc": 0,
+  "hosts": [],
+  "addrs": [],
+  "wall_s": 22.56
+ },
+ "codegraph": {
+  "env": {
+   "CODEGRAPH_TELEMETRY": "0"
+  },
+  "rc": 0,
+  "hosts": [],
+  "addrs": [],
+  "wall_s": 4.12
+ },
+ "repowise": {
+  "env": {
+   "REPOWISE_OFFLINE": "1",
+   "REPOWISE_TELEMETRY_DISABLED": "1",
+   "DO_NOT_TRACK": "1"
+  },
+  "rc": 0,
+  "hosts": [],
+  "addrs": [],
+  "wall_s": 31.38
+ }
+}

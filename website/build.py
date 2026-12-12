@@ -80,6 +80,7 @@ NAV: list[tuple[str, list[tuple[str, str, str]]]] = [
         ("docs/benchmark.md", "docs/benchmark.html", "Benchmark"),
         ("docs/benchmark-polyglot.md", "docs/benchmark-polyglot.html", "45 repositories"),
         ("docs/benchmark-agents.md", "docs/benchmark-agents.html", "Coding agents"),
+        ("docs/benchmark-competitors.md", "docs/benchmark-competitors.html", "Beside other tools"),
         ("docs/comparison.md", "docs/comparison.html", "Comparison"),
     ]),
     ("Engine", [
@@ -363,7 +364,7 @@ class Site:
             data.append({"@type": "Question", "name": question,
                          "acceptedAnswer": {"@type": "Answer", "text": text}})
         page = {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": data}
-        return "\n".join(blocks), json.dumps(page, ensure_ascii=False).replace("</", "<\\/")
+        return "\n".join(blocks), json.dumps(page, ensure_ascii=False).replace("<", "\\u003c")
 
     def _site_data(self, description: str, video: str) -> str:
         """schema.org data of the landing page beside its FAQ: the software and
@@ -399,7 +400,7 @@ class Site:
             "about": {"@id": self.url + "#software"},
         }
         data = {"@context": "https://schema.org", "@graph": [app, clip]}
-        return json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
+        return json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
 
     # -- for language models: llms.txt and llms-full.txt ---------------------------
 

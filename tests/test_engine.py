@@ -290,6 +290,18 @@ _SNIPPETS = {
                       "  #[Attr]\n  public function f() {}\n}\n",
     "Annotated.swift": "@available(iOS 13, *)\n@MainActor\nclass A {\n  @objc\n  func f() {}\n}\n",
     "Annotated.scala": "@deprecated(\"x\")\n@inline\nclass A {\n  @inline\n  def f() = 1\n}\n",
+    # a function value in parentheses or under a cast is the function it holds
+    "cast.ts": "type Make = (n: number) => number\nexport const make = ((n: number) =>\n"
+               "  n + 1) as Make\nconst other = ((n: number) => n) satisfies Make\n"
+               "const plain = (() => 1)\nexport const VALUE = (1) as number\n",
+    # a Vue component is its `<script>`, in the language its `lang` names
+    "Books.vue": "<template>\n  <button @click=\"load\">Load</button>\n</template>\n\n"
+                 "<script>\nimport axios from 'axios'\n\nexport default {\n  methods: {\n"
+                 "    load() {\n      return axios.get('/books')\n    },\n  },\n}\n</script>\n\n"
+                 "<style scoped>\n.b { color: red; }\n</style>\n",
+    "Form.vue": "<script setup lang=\"ts\">\nconst load = (n: number): number => n\n"
+                "function run(): number {\n  return load(1)\n}\n</script>\n\n"
+                "<template>\n  <p>{{ run() }}</p>\n</template>\n",
 }
 
 

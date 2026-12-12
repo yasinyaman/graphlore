@@ -74,7 +74,9 @@ pub static SPECS: &[LangSpec] = &[
     LangSpec {
         lang: Lang::JavaScript,
         name: "javascript",
-        extensions: &["js", "mjs", "cjs", "jsx"],
+        // (a Vue component is its `<script>`: JavaScript unless its `lang`
+        // says TypeScript, `Ecma::refine`)
+        extensions: &["js", "mjs", "cjs", "jsx", "vue"],
         grammar: grammar!(tree_sitter_javascript::LANGUAGE),
     },
     LangSpec {

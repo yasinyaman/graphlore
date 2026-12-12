@@ -273,6 +273,35 @@ fn fetch_axios_and_python_clients() {
     assert!(!got.iter().any(|(s, _, _)| s == "elsewhere()" || s == "test_users()"), "{got:#?}");
 }
 
+#[test]
+fn vue_component_requests_through_local_constants() {
+    let (_, g) = routes(
+        "vue",
+        &[
+            (
+                "server/app.py",
+                "from flask import Flask\n\napp = Flask(__name__)\n\n\n@app.route('/books', methods=['GET', 'POST'])\ndef all_books():\n    return {}\n\n\n@app.route('/books/<book_id>', methods=['PUT', 'DELETE'])\ndef single_book(book_id):\n    return {}\n",
+            ),
+            (
+                "client/src/components/Books.vue",
+                "<template>\n  <div>\n    <button @click=\"getBooks\">Load</button>\n    <p>axios.get('/books')</p>\n  </div>\n</template>\n\n<script>\nimport axios from 'axios';\n\nexport default {\n  methods: {\n    getBooks() {\n      const path = 'http://localhost:5001/books';\n      return axios.get(path);\n    },\n    removeBook(bookID) {\n      const path = `http://localhost:5001/books/${bookID}`;\n      return axios.delete(path);\n    },\n    hidden(path) {\n      return axios.put(path);\n    },\n    changed() {\n      let path = '/nowhere';\n      path = 'http://localhost:5001/books';\n      return axios.post(path);\n    },\n  },\n};\n</script>\n\n<style>\n.books { color: red; }\n</style>\n",
+            ),
+        ],
+    );
+    let got = calls(&g);
+    has_call(
+        &got,
+        &[
+            (".getBooks()", "GET /books", "EXTRACTED"),
+            (".removeBook()", "DELETE /books/<book_id>", "EXTRACTED"),
+        ],
+    );
+    // a parameter hides nothing it can be given; a `let` can be reassigned
+    assert!(!got.iter().any(|(s, _, _)| s == ".hidden()" || s == ".changed()"), "{got:#?}");
+    // the template is not script: its text requests nothing
+    assert_eq!(got.len(), 2, "{got:#?}");
+}
+
 #[track_caller]
 fn has_call(got: &BTreeSet<(String, String, String)>, want: &[(&str, &str, &str)]) {
     for (s, r, c) in want {

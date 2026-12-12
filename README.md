@@ -244,9 +244,15 @@ What is measured, on real code and with graphlore's own engine:
 - **Every tool on 45 repositories in 14 languages**
   ([the audit](https://github.com/yasinyaman/graphlore/blob/master/docs/benchmark-polyglot.md)):
   what works in each language, what does not, and what is still open.
-- **The engine's name resolution against each language's own rules**: 3,591
+- **Beside six other code-graph tools on the same 15 repositories**
+  ([the comparison](https://github.com/yasinyaman/graphlore/blob/master/docs/benchmark-competitors.md)):
+  graphlore indexes fastest (median 0.49 s), builds with no network and tries
+  to reach nothing, and its call graph matches the compilers' own SCIP
+  indexes best, or level with the best, on 10 of 12 repositories, 5 of them
+  among the 7 its rules were never tuned on.
+- **The engine's name resolution against each language's own rules**: 3,598
   small projects, one per rule of scoping, imports, member lookup and
-  overloads, read out of each language's specification and compiler; 3,182
+  overloads, read out of each language's specification and compiler; 3,189
   hold
   ([the checklist](https://github.com/yasinyaman/graphlore/blob/master/docs/resolution-rules.md)),
   and the 409 open ones are listed with what each needs
@@ -362,7 +368,9 @@ The analysis tools read local files and need no key. A few paths can reach the
 network: the first embedding search (`[embed]`) downloads a model, the first use
 of a language downloads its tree-sitter grammar (the native engine's grammars
 are compiled in and download nothing, and a build reads local files only), and
-OAuth on the HTTP transport fetches the provider's keys.
+OAuth on the HTTP transport fetches the provider's keys. A build was run with
+no network beside six other tools and tried to reach nothing
+([the comparison](https://github.com/yasinyaman/graphlore/blob/master/docs/benchmark-competitors.md#with-no-network)).
 `GRAPHLORE_OFFLINE=1` refuses or restricts the ones graphlore controls; the
 table linked below also lists what it cannot constrain.
 → [What reaches the network, and when](https://github.com/yasinyaman/graphlore/blob/master/docs/configuration.md#what-reaches-the-network-and-when)
@@ -379,7 +387,8 @@ Gin and chi, Spring, ASP.NET, axum, actix-web and Rocket, Rails, Laravel,
 Vapor, http4s and cask, Crow, Drogon and cpp-httplib, CivetWeb and Mongoose
 among them
 ([tool reference](https://github.com/yasinyaman/graphlore/blob/master/docs/tools.md)).
-Both say which files they did not read.
+Both say which files they did not read. Vue single-file components (`.vue`)
+are read as the JavaScript or TypeScript of their `<script>`.
 [What was measured in each language](https://github.com/yasinyaman/graphlore/blob/master/docs/benchmark-polyglot.md),
 on 45 real repositories.
 
@@ -457,6 +466,7 @@ text in one file.
 - [The audit report](https://github.com/yasinyaman/graphlore/blob/master/docs/report.md): `graphlore report`, the whole repository as one document; how its register is ordered, its JSON
 - [Workspaces](https://github.com/yasinyaman/graphlore/blob/master/docs/workspace.md): several repositories built and read as one graph
 - [Benchmark](https://github.com/yasinyaman/graphlore/blob/master/docs/benchmark.md): method, cross-language results, caveats
+- [Beside other tools](https://github.com/yasinyaman/graphlore/blob/master/docs/benchmark-competitors.md): graphlore and six other code-graph tools on the same 15 repositories: indexing time and memory, what each reaches with no network, call-graph accuracy against SCIP, front end to back end links
 - [Comparison](https://github.com/yasinyaman/graphlore/blob/master/docs/comparison.md): graphlore beside language servers, code search and other code-graph MCP servers, with sources
 - [Native engine](https://github.com/yasinyaman/graphlore/blob/master/docs/native-engine.md): graphlore's own extractor in Rust: what it reads and resolves in 14 languages, how it is checked against the compilers, and the roadmap
 - [Changelog](https://github.com/yasinyaman/graphlore/blob/master/CHANGELOG.md) · [Contributing](https://github.com/yasinyaman/graphlore/blob/master/CONTRIBUTING.md) · [Guidance for coding agents](https://github.com/yasinyaman/graphlore/blob/master/AGENTS.md)

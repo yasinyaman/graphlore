@@ -12,7 +12,9 @@ and the node tools on [one large repository](#scale-kubernetes), and
 For every tool on 45 repositories in 14 languages — what works in each
 language and what does not — see the [polyglot audit](benchmark-polyglot.md);
 for the engine's edges against each language's own compiler, the
-[native engine](native-engine.md#the-compiler-as-the-judge) page.
+[native engine](native-engine.md#the-compiler-as-the-judge) page; for
+graphlore beside six other code-graph tools on the same 15 repositories, the
+[comparison](benchmark-competitors.md).
 
 ## The span join, on six libraries
 

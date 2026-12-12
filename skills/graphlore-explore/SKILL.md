@@ -72,7 +72,8 @@ a behavior and the module that implements it). "Seed calls into" lists what the
 seed calls in other files — where the implementation lives when the seed is a thin
 wrapper — and "Also matched" lists the other top hits by definition. Works
 in the 14 languages the engine builds (Python, JavaScript, TypeScript, Go,
-Java, Kotlin, Scala, C#, Rust, Swift, C, C++, Ruby, PHP), with no extra
+Java, Kotlin, Scala, C#, Rust, Swift, C, C++, Ruby, PHP; a Vue `.vue` file is
+read as its `<script>`), with no extra
 installed: it runs on graphlore's built-in index (`backend` in the reply says
 which search answered). The built-in index without the `[embed]`
 extra is BM25 only (`mode: "bm25"`): phrase the query in the words the code would
@@ -295,8 +296,9 @@ many): list its members with `graphlore_skeleton` and fetch the one you need.
   Express/NestJS, gin/chi/net-http, Spring/JAX-RS, Ktor, ASP.NET Core,
   axum/actix-web/Rocket, Rails/Sinatra, Laravel/Symfony, Vapor, cask/http4s,
   cpp-httplib/Crow/Drogon, CivetWeb/Ulfius/Mongoose/libonion), each row joined
-  to its graph node and `file:line`, with prefixes applied in another file.
-  Test code is left out unless `scope="+tests"`; `not_read` counts the files of
+  to its graph node and `file:line`, with prefixes applied in another file,
+  and the client code that requests it (`fetch`, axios, a generated SDK, a Vue
+  component's `<script>`, a URL held in a local `const`). Test code is left out unless `scope="+tests"`; `not_read` counts the files of
   a language it has no reader for.
 
 ## Naming communities (optional, for readable subsystems)
