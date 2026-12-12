@@ -59,7 +59,7 @@ needs is in this file, in `AGENTS.md`, and in the two repositories.
 | C2 | Single-file components: Vue, Svelte, Astro **(done, Unreleased; engine 0.5.87)** | engine + Python | L | no |
 | C3 | Rationale comments and ADR / RFC citations **(done, Unreleased; engine 0.5.87)** | engine + Python | L | no |
 | C4 | SQL schema files joined to the code that reads the tables **(done, Unreleased; engine 0.5.87)** | engine + Python | L | no |
-| C5 | More languages, one at a time **(Lua and Elixir phases 1–3 done, Unreleased; engine 0.5.87)** | engine + Python | XL each | **decided 2026-12-12**: Lua, Elixir, Objective-C, Zig |
+| C5 | More languages, one at a time **(Lua and Elixir phases 1–3 done, Unreleased; engine 0.5.87)** | engine + Python | XL each | **decided 2026-12-12**: Lua, Elixir; **then by enterprise use (owner, 2026-12-12)**: Objective-C, Dart, Groovy, VB.NET, F#, Apex, PowerShell, Bash, Terraform/HCL, T-SQL, R, COBOL |
 | C6 | Semantic extraction of documents by MCP sampling | Python | XL | **decision**: do it at all (asked 2026-12-12, not answered) |
 | D1 | More clients for `graphlore setup` **(done, Unreleased: 4 of 11; the rest not reachable)** | Python | S each | no |
 | D2 | A Dockerfile for the HTTP transport **(done, Unreleased)** | repo | S | no |
@@ -840,6 +840,32 @@ OCaml, Erlang, Solidity, Terraform/HCL, Verilog, Fortran, Pascal, VB.NET,
 COBOL, Common Lisp. Template languages (Razor, Blade, Liquid) are C2's
 technique applied again, not new languages.
 
+**The order after Elixir: by enterprise use** (the owner's decision,
+2026-12-12). Application languages first, then scripts, infrastructure and
+legacy. Each grammar was checked on both sides before it was listed:
+`tree-sitter-language-pack` has it for `spans.py`, and a crate that depends
+only on `tree-sitter-language` has it for the engine.
+
+| # | Language | Where enterprises have it | Python pack | Crate |
+|---|---|---|---|---|
+| 1 | Objective-C | iOS / macOS apps beside Swift | `objc` | `tree-sitter-objc` 3.0.2 |
+| 2 | Dart | Flutter mobile and web apps | `dart` | `tree-sitter-dart` 0.3.0 |
+| 3 | Groovy | Gradle builds, Jenkins pipelines, Grails | `groovy` | `tree-sitter-groovy` 0.1.2 |
+| 4 | VB.NET | legacy .NET line-of-business code | `vb` (parses VB.NET; that it is the crate's grammar is checked in phase 1) | `tree-sitter-vb-dotnet` 0.1.0 |
+| 5 | F# | .NET, finance | `fsharp` | `tree-sitter-fsharp` 0.3.13 |
+| 6 | Apex | Salesforce | `apex` | `tree-sitter-sfapex` 3.0.2 |
+| 7 | PowerShell | Windows and Azure automation | `powershell` | `tree-sitter-powershell` 0.26.6 |
+| 8 | Bash | CI and operations scripts | `bash` | `tree-sitter-bash` 0.25.1 |
+| 9 | Terraform / HCL | infrastructure as code | `hcl`, `terraform` | `tree-sitter-hcl` 1.1.0 |
+| 10 | T-SQL | stored procedures (after the SQL schema files of section 64) | `tsql` | `tree-sitter-tsql` 0.1.0 |
+| 11 | R | pharma and finance analytics | `r` | `tree-sitter-r` 1.3.0 |
+| 12 | COBOL | mainframe | `cobol` | `tree-sitter-cobol` 0.1.0, which names no repository and no dependency: read it before phase 1, else stop and report |
+
+After them: Zig, Julia, OCaml, Erlang, Solidity, Verilog, Fortran, Pascal,
+Common Lisp. **Blocked:** Perl (`tree-sitter-perl` 1.1.2 depends on
+`tree-sitter` itself, which the engine's rule forbids), ABAP and PL/SQL
+(no grammar in `tree-sitter-language-pack`).
+
 **Per language, in three releases, the way the engine itself was built:**
 
 1. *Definitions, spans, containment.* A `Lang` variant, a row in `SPECS`
@@ -1023,7 +1049,7 @@ Findings:
   alias, `defimpl` without `for:` / with a list / with `__MODULE__`, and
   `f = fn … end` made a definition).
 
-Next in C5: Objective-C, then Zig, three phases each.
+Next in C5: Objective-C, then the enterprise order below, three phases each.
 
 ## C6. Semantic extraction of documents by MCP sampling (decision)
 

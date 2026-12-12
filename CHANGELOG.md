@@ -8,8 +8,10 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 - **Lua's definitions are in the graph** (native engine 0.5.87; the first
-  of four languages to come, Lua, Elixir, Objective-C and Zig, each read
-  first for its definitions, then its imports, then its calls). A `.lua`
+  of the languages to come: Lua and Elixir, then by enterprise use
+  Objective-C, Dart, Groovy, VB.NET, F#, Apex, PowerShell, Bash,
+  Terraform/HCL, T-SQL, R and COBOL, each read first for its definitions,
+  then its imports, then its calls). A `.lua`
   file's functions are nodes with their spans and containment: `function
   f()`, `local function f()`, `local f = function()`, and `function M.f()` /
   `function M:f()` as methods of `M`, named `f` (`M:f` is `M.f` with an

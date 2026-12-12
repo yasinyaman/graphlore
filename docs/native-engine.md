@@ -2932,9 +2932,11 @@ What graphify does and the engine does not. None of it holds back the switch;
 each is a piece of work of its own:
 
 - **Languages:** Objective-C and Zig (graphlore's extension tables list
-  them; the engine counts their files in `not_read`), Lua's `dofile`
-  (since 0.5.87 its definitions, imports and calls are read) and Elixir's
-  imports and calls (since 0.5.87 its definitions are read; below).
+  them; the engine counts their files in `not_read`), and Lua's `dofile`
+  (since 0.5.87 Lua's and Elixir's definitions, imports and calls are
+  read). The next languages go by enterprise use: Objective-C, Dart,
+  Groovy, VB.NET, F#, Apex, PowerShell, Bash, Terraform/HCL, T-SQL, R and
+  COBOL, then Zig and the rest.
 - **What graphify does with an LLM:** semantic extraction of documents, papers
   and images (a native version would ask the host model by MCP sampling),
   `mode="deep"`'s inferred edges, sources added by URL (what `graphlore_add`
