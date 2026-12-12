@@ -2838,7 +2838,10 @@ each is a piece of work of its own:
 - **What graphify does with an LLM:** semantic extraction of documents, papers
   and images (a native version would ask the host model by MCP sampling),
   `mode="deep"`'s inferred edges, sources added by URL (what `graphlore_add`
-  did until 0.9.0), rationale and concept nodes.
+  did until 0.9.0), concept nodes. (Rationale comments are read without a
+  model since engine 0.5.85, by their markers: "Comments that state a
+  reason" above. So are package manifests, Vue / Svelte / Astro components
+  and SQL schema files.)
 - **Where the engine has less than graphify** (the comparison above, last
   measured with engine 0.5.80; the C++ calls have moved since with 0.5.83's
   operators, constructors and overload ranking, and were not measured again): imports
