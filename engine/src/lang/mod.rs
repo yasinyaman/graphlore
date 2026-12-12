@@ -200,6 +200,11 @@ fn extension(rel: &str) -> Option<String> {
 /// The language of a file, from its extension; `src` refines it (a `.h` that
 /// reads as C++). `None` for anything no module reads.
 pub fn detect(rel: &str, src: Option<&[u8]>) -> Option<Lang> {
+    // (a Vue, Svelte or Astro component: its scripts' language,
+    // `component.rs`)
+    if let Some(kind) = crate::component::kind(rel) {
+        return Some(src.map_or(Lang::JavaScript, |s| crate::component::script_lang(kind, s)));
+    }
     let ext = extension(rel)?;
     let lang = SPECS.iter().find(|s| s.extensions.contains(&ext.as_str()))?.lang;
     if let Some(src) = src {

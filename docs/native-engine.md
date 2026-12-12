@@ -55,6 +55,20 @@ constructors, overloads by conversion rank).
   `declaration`. Properties (C#, Swift, Kotlin, TS/JS class fields) and
   module-level constants (TS/JS `const`, Rust `const` / `static`) are nodes too,
   with `kind: property` / `constant`.
+- **Vue, Svelte and Astro components.** A `.vue`, `.svelte` or `.astro`
+  file is read as JavaScript or TypeScript through its scripts (`<script>`
+  blocks, Astro's front matter), every other byte blanked so lines stay the
+  file's own. The component is a definition named after its file
+  (`user-card.vue` is `UserCard`, `+page.svelte` `Page`) spanning it, and
+  its module's default export; a component its template uses
+  (`<UserCard>`, `<user-card>` in Vue) is a `calls` edge from it with
+  `context: template` when the script imports that name. Expressions inside
+  the template are not read, nor aliases only a bundler's configuration
+  defines ([rules, 62](engine-rules.md#s62)). On three applications (a Vue
+  app, SvelteKit's RealWorld, an Astro site) every component file is read,
+  with 4, 17 and 72 template edges; the Vue app's few come from its imports
+  through `vite.config.js`'s `@` alias, without the `.vue` extension, which
+  the engine does not read.
 - **Containment.** `contains` from a file or an enclosing definition, `method`
   from a class-like definition to its callables (including Go receivers, Rust
   `impl` blocks, Swift extensions and C++ `Class::method` defined outside the

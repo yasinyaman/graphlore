@@ -14853,3 +14853,32 @@ def test_the_community_resolution_setting_is_read_at_call_time(tmp_path, monkeyp
     line = engine.render_communities({"count": 3, "resolution": 2.0})
     assert "the previous graph's" in line
     assert "resolution" not in engine.render_communities({"count": 3, "resolution": 1.0})
+
+
+def test_a_component_file_is_read_through_its_scripts():
+    """`spans._component_*`, the port of the engine's `component.rs`: the
+    scripts kept in place, everything else blanked with its line breaks, the
+    scripts' language, and the component's name and span."""
+    from graphlore import spans
+
+    vue = (b"<template>\n  <p>{{ x }}</p>\n</template>\n<script setup lang=\"ts\">\n"
+           b"const x: number = 1\n</script>\n<style>\n.p { color: red }\n</style>\n")
+    out = spans._component_blank("vue", vue)
+    assert len(out) == len(vue) and out.count(b"\n") == vue.count(b"\n")
+    assert out.split(b"\n")[4] == b"const x: number = 1"
+    assert not out.split(b"\n")[1].strip() and b"color" not in out
+    assert spans._component_lang("vue", vue) == "typescript"
+    svelte = (b"<script>\nlet a = 1\n</script>\n<!-- <script>no()</script> -->\n"
+              b"<script type=\"application/ld+json\">{\"a\": 1}</script>\n")
+    kept = spans._component_blank("svelte", svelte)
+    assert b"let a = 1" in kept and b"no()" not in kept and b'"a"' not in kept
+    assert spans._component_lang("svelte", svelte) == "javascript"
+    astro = b"---\nconst t = 1\n---\n<h1>{t}</h1>\n"
+    assert spans._component_blank("astro", astro).split(b"\n")[1] == b"const t = 1"
+    assert spans._component_lang("astro", astro) == "typescript"
+    assert [spans._component_name(r) for r in (
+        "a/user-card.vue", "+page.svelte", "[slug].astro", "404.astro")] == [
+        "UserCard", "Page", "Slug", "Component404"]
+    assert spans._component_span(vue, "src/App.vue") == (1, 9, 1, "App")
+    assert spans._component_kind("x/App.VUE") == "vue" and spans._component_kind("a.js") is None
+    assert {".vue", ".svelte", ".astro"} <= server._SOURCE_EXTS

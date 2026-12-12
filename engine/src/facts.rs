@@ -7,7 +7,9 @@ use crate::lang::Lang;
 
 /// What a definition is. Decides its label (`name()`, `.name()`, bare), the
 /// relation that links it to its parent, and whether it becomes a graph node.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum DefKind {
     Class,
@@ -36,6 +38,7 @@ pub enum DefKind {
     /// the module can read and write (Python module assignments, Go `var`,
     /// JS `let`, C globals, Rust `static`).
     Variable,
+    #[default]
     Other,
 }
 
@@ -80,7 +83,7 @@ impl DefKind {
 }
 
 /// One definition. Lines are 1-based and inclusive.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Def {
     /// The bare name (`acquire`, `Get`), never qualified.
     pub name: String,
@@ -515,10 +518,11 @@ pub struct ImportFact {
 }
 
 /// What a reference is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RefKind {
     /// A call; a call of a class is a construction.
+    #[default]
     Call,
     /// `new X()`, `X { … }`, `X{}`: a construction of the type named.
     New,
@@ -638,7 +642,7 @@ pub struct Local {
 pub type Context = &'static str;
 
 /// A use of a name.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct RefFact {
     pub line: u32,
     pub kind: RefKind,

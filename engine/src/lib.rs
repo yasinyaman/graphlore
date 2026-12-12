@@ -17,6 +17,7 @@ use serde_json::{json, Map, Value};
 pub mod api;
 pub mod cache;
 pub mod community;
+pub mod component;
 pub mod coupling;
 pub mod docs;
 pub mod facts;

@@ -169,6 +169,172 @@ _TS_FIELDS: dict[str, dict[str, int | None]] = {}
 # The only node types `_ts_anonymous_class` can name.
 _TS_ANON_CLASS_TYPES = frozenset({"object_creation_expression", "object_literal", "assignment"})
 
+# --- single-file components: Vue, Svelte, Astro --------------------------------
+# The port of the engine's `component.rs`, rule for rule: a component is read
+# through its scripts, every other byte blanked to a space (line breaks kept),
+# and is itself a definition named after its file, spanning it.
+_COMPONENT_EXTS = {".vue": "vue", ".svelte": "svelte", ".astro": "astro"}
+_COMPONENT_SCRIPT_TYPES = frozenset({
+    "", "module", "text/javascript", "application/javascript", "text/ecmascript",
+    "application/ecmascript", "text/typescript", "application/typescript", "ts",
+})
+_COMPONENT_ATTR = re.compile(
+    rb"""([A-Za-z:@][^\s=>/]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]*)))?""")
+
+
+def _component_kind(rel: str) -> str | None:
+    """"vue", "svelte" or "astro" for a single-file component, by extension."""
+    return _COMPONENT_EXTS.get(Path(rel).suffix.lower())
+
+
+def _component_attr(tag: bytes, name: str) -> str | None:
+    for m in _COMPONENT_ATTR.finditer(tag):
+        if m.group(1).decode("utf-8", "replace").lower() == name:
+            value = m.group(2) if m.group(2) is not None else (
+                m.group(3) if m.group(3) is not None else (m.group(4) or b""))
+            return value.decode("utf-8", "replace").strip().lower()
+    return None
+
+
+def _component_tag_end(src: bytes, at: int) -> int:
+    quote = None
+    while at < len(src):
+        b = src[at]
+        if quote is not None:
+            if b == quote:
+                quote = None
+        elif b in (0x22, 0x27):
+            quote = b
+        elif b == 0x3E:
+            return at + 1
+        at += 1
+    return len(src)
+
+
+def _component_front_matter(src: bytes) -> tuple[int, int] | None:
+    at = 3 if src.startswith(b"\xef\xbb\xbf") else 0
+    while at < len(src) and src[at] in b" \t\r\n":
+        at += 1
+    if not src.startswith(b"---", at):
+        return None
+    nl = src.find(b"\n", at)
+    first = len(src) if nl < 0 else nl + 1
+    if src[at + 3:first].strip(b" \t\r\n"):
+        return None
+    line = first
+    while line < len(src):
+        end = src.find(b"\n", line)
+        end = len(src) if end < 0 else end
+        if src[line:end].rstrip(b"\r").rstrip(b" \t") == b"---":
+            return first, line
+        line = end + 1
+    return first, len(src)
+
+
+def _component_regions(kind: str, src: bytes) -> list[tuple[str, int, int, str | None]]:
+    """``(what, from, to, lang)``: each kept script ("script") and what the
+    template scanner never reads ("opaque"), in order."""
+    out: list[tuple[str, int, int, str | None]] = []
+    at = 0
+    low = src.lower()
+    if kind == "astro":
+        fm = _component_front_matter(src)
+        if fm is not None:
+            out.append(("script", fm[0], fm[1], "typescript"))
+            at = min(fm[1] + 3, len(src))
+    while at < len(src):
+        lt = src.find(b"<", at)
+        if lt < 0:
+            break
+        if src.startswith(b"<!--", lt):
+            e = src.find(b"-->", lt + 4)
+            end = len(src) if e < 0 else e + 3
+            out.append(("opaque", lt, end, None))
+            at = end
+            continue
+        for word, script in ((b"<script", True), (b"<style", False)):
+            if not low.startswith(word, lt):
+                continue
+            after = lt + len(word)
+            if after < len(src) and src[after] not in b" \t\r\n>/":
+                continue
+            open_end = _component_tag_end(src, after)
+            tag = src[after:max(after, open_end - 1)]
+            if tag.endswith(b"/"):
+                close = open_end
+            else:
+                c = low.find(b"</script" if script else b"</style", open_end)
+                close = len(src) if c < 0 else c
+            end = _component_tag_end(src, close) if close < len(src) else len(src)
+            ty = _component_attr(tag, "type")
+            if script and (ty is None or ty in _COMPONENT_SCRIPT_TYPES):
+                if kind == "astro":
+                    lang: str | None = "typescript"
+                else:
+                    lang = {"ts": "typescript", "typescript": "typescript",
+                            "tsx": "tsx"}.get(_component_attr(tag, "lang") or "")
+                out += [("opaque", lt, open_end, None), ("script", open_end, close, lang),
+                        ("opaque", close, end, None)]
+            else:
+                out.append(("opaque", lt, end, None))
+            at = end
+            break
+        if at <= lt:
+            at = lt + 1
+    return out
+
+
+def _component_lang(kind: str, src: bytes | None) -> str:
+    """The language a component's scripts are parsed as (`script_lang`)."""
+    if kind == "astro":
+        return "typescript"
+    lang = "javascript"
+    for what, _a, _b, given in _component_regions(kind, src or b""):
+        if what == "script" and given == "tsx":
+            return "tsx"
+        if what == "script" and given:
+            lang = given
+    return lang
+
+
+def _component_blank(kind: str, src: bytes) -> bytes:
+    """The source as the parser is given it: every byte outside a kept script
+    a space, line breaks kept."""
+    out = bytearray(b if b in (0x0A, 0x0D) else 0x20 for b in src)
+    for what, a, b, _lang in _component_regions(kind, src):
+        if what == "script":
+            out[a:b] = src[a:b]
+    return bytes(out)
+
+
+def _component_name(rel: str) -> str:
+    """Its file's stem in PascalCase (`user-card` → `UserCard`, `+page` →
+    `Page`), `Component…` when it would start with a digit or be empty."""
+    stem = Path(rel).name
+    stem = stem.rsplit(".", 1)[0] if "." in stem else stem
+    parts = "".join(c if c.isalnum() else " " for c in stem).split()
+    name = "".join(p[:1].upper() + p[1:] for p in parts)
+    return f"Component{name}" if not name or name[0] in "0123456789" else name
+
+
+def _component_span(src: bytes, rel: str) -> tuple[int, int, int, str]:
+    n = src.count(b"\n")
+    lines = n + 1 if (not src or not src.endswith(b"\n")) else max(n, 1)
+    return (1, lines, 1, _component_name(rel))
+
+
+class _ComponentParser:
+    """A parser of a component's scripts: the source is blanked first."""
+
+    def __init__(self, parser: Any, kind: str) -> None:
+        self._parser = parser
+        self._kind = kind
+        self.language = parser.language
+
+    def parse(self, src: bytes) -> Any:
+        return self._parser.parse(_component_blank(self._kind, src))
+
+
 
 def _ts_parser_for(rel: str, src: bytes | None = None) -> tuple[Any, str | None]:
     """(parser, language) for a path via the optional tree-sitter backend.
@@ -176,7 +342,9 @@ def _ts_parser_for(rel: str, src: bytes | None = None) -> tuple[Any, str | None]
     Returns (None, None) when tree-sitter / the language pack is not installed or
     the language is unknown (the ``[treesitter]`` extra; without it the native
     engine's grammars give the spans). Cached per language.
-    With ``src``, a ``.h`` file that reads as C++ gets the C++ grammar.
+    With ``src``, a ``.h`` file that reads as C++ gets the C++ grammar. A
+    Vue, Svelte or Astro component gets its scripts' grammar, wrapped so that
+    it parses the scripts alone (``_ComponentParser``).
     """
     try:
         # Build a parser from the core API (Parser + Language) rather than the
@@ -187,8 +355,10 @@ def _ts_parser_for(rel: str, src: bytes | None = None) -> tuple[Any, str | None]
         from tree_sitter_language_pack import detect_language_from_path, get_language
     except Exception:
         return None, None
+    component = _component_kind(rel)
     try:
-        lang = detect_language_from_path(rel)
+        lang = (_component_lang(component, src) if component
+                else detect_language_from_path(rel))
     except Exception:
         lang = None
     if not lang:
@@ -206,7 +376,10 @@ def _ts_parser_for(rel: str, src: bytes | None = None) -> tuple[Any, str | None]
             _TS_PARSERS[lang] = Parser(get_language(lang))  # type: ignore[arg-type]
         except Exception:
             _TS_PARSERS[lang] = None
-    return _TS_PARSERS[lang], lang
+    parser = _TS_PARSERS[lang]
+    if component and parser is not None:
+        return _ComponentParser(parser, component), lang
+    return parser, lang
 
 
 def _grammar_cached(lang: str) -> bool:
@@ -1258,6 +1431,9 @@ def _spans_treesitter(src: bytes, rel: str) -> list[tuple[int, int, int, str]]:
         walk(root, "")
     except RecursionError:
         pass
+    if _component_kind(rel):
+        # (the component itself, named after its file and spanning it)
+        spans.append(_component_span(src, rel))
     return spans
 
 

@@ -288,7 +288,8 @@ def _stdlib_in(package: str, ext: str) -> bool:
         # the modules of the Python that runs graphlore: one removed or added
         # between versions is read as that interpreter has it
         return package.split(".")[0] in sys.stdlib_module_names
-    if ext in (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"):
+    if ext in (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts",
+               ".vue", ".svelte", ".astro"):
         return package.startswith("node:") or package in _NODE_BUILTINS
     if ext == ".go":
         # go/build: an import path whose first element has no dot is the

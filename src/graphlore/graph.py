@@ -540,7 +540,8 @@ class Declared(NamedTuple):
 
 _ECOSYSTEM_OF_SUFFIX = {
     ".py": "py", ".pyi": "py", ".rs": "crate", ".go": "go",
-    **dict.fromkeys((".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"), "npm"),
+    **dict.fromkeys((".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts",
+                     ".vue", ".svelte", ".astro"), "npm"),
 }
 
 
@@ -666,6 +667,7 @@ _LANG_FAMILY = {
     ".py": "python", ".pyi": "python",
     ".js": "js", ".jsx": "js", ".mjs": "js", ".cjs": "js",
     ".ts": "js", ".tsx": "js", ".mts": "js", ".cts": "js",
+    ".vue": "js", ".svelte": "js", ".astro": "js",
     ".go": "go", ".rs": "rust",
     ".java": "jvm", ".kt": "jvm", ".kts": "jvm", ".scala": "jvm",
     ".rb": "ruby", ".php": "php", ".cs": "dotnet", ".swift": "swift",

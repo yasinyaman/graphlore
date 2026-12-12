@@ -1622,7 +1622,7 @@ _SOURCE_EXTS = frozenset({
     ".py", ".pyi", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts",
     ".go", ".java", ".kt", ".kts", ".rs", ".c", ".h", ".cc", ".cpp", ".hpp",
     ".cxx", ".hxx", ".cs", ".rb", ".php", ".swift", ".scala", ".m", ".mm",
-    ".lua", ".zig", ".ex", ".exs",
+    ".lua", ".zig", ".ex", ".exs", ".vue", ".svelte", ".astro",
 })
 
 
@@ -8628,7 +8628,7 @@ _ROUTE_EXTS = frozenset({
     ".kt", ".kts", ".cs", ".rs", ".rb", ".php", ".swift", ".scala", ".cc", ".cpp", ".cxx",
     ".hpp", ".hxx", ".c", ".h",
 })
-_API_EXTS = _ROUTE_EXTS | frozenset({".m", ".mm"})
+_API_EXTS = _ROUTE_EXTS | frozenset({".m", ".mm", ".vue", ".svelte", ".astro"})
 
 
 def _not_read(files: Iterable[str], readable_exts: frozenset[str]) -> dict[str, int]:

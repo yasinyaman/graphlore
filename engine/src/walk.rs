@@ -13,8 +13,8 @@ use crate::lang::{self, Lang};
 /// Source extensions graphlore knows but no module reads yet: reported, not
 /// silently dropped.
 const KNOWN_UNREAD: &[&str] = &[
-    "m", "mm", "lua", "zig", "ex", "exs", "dart", "erl", "hs", "ml", "clj", "pl", "r", "jl", "vue",
-    "svelte", "sh", "bash", "zsh", "fish", "ps1", "sql", "groovy", "elm", "nim", "sol",
+    "m", "mm", "lua", "zig", "ex", "exs", "dart", "erl", "hs", "ml", "clj", "pl", "r", "jl", "sh",
+    "bash", "zsh", "fish", "ps1", "sql", "groovy", "elm", "nim", "sol",
 ];
 /// Directory names never walked into, whatever the ignore files say.
 const SKIP_DIRS: &[&str] = &["node_modules", "__pycache__", ".git", ".hg", ".svn"];

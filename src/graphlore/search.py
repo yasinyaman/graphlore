@@ -64,7 +64,7 @@ from .spans import _norm_relpath, _resolve_in_project, _spans_for_file
 # Source files the index reads: the review layer's code extensions plus a few
 # languages that have no graph nodes of their own but are still code to find.
 _SEARCH_EXTS = _CODE_EXTS | frozenset({
-    ".vue", ".svelte", ".dart", ".hs", ".ml", ".mli", ".r", ".jl", ".erl", ".hrl",
+    ".dart", ".hs", ".ml", ".mli", ".r", ".jl", ".erl", ".hrl",
     ".clj", ".cljs", ".pl", ".pm", ".sh", ".bash", ".sql", ".groovy", ".fs", ".nim",
 })
 _SEARCH_MAX_FILE_BYTES = 1_000_000

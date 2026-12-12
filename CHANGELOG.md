@@ -97,6 +97,22 @@ All notable changes to this project are documented here. The format is based on
   it was (on this repository, clustered from nothing with and without them:
   the same partition).
 
+- **Vue, Svelte and Astro components are read.** Engine 0.5.85 reads a
+  `.vue`, `.svelte` or `.astro` file as JavaScript or TypeScript through its
+  scripts (`<script>` blocks, `lang="ts"` / `"tsx"`, Astro's front matter),
+  every other byte blanked so lines and columns stay the file's own; before,
+  these files were counted in `not_read`. The component is a definition
+  named after its file (`user-card.vue` is `UserCard`, `+page.svelte` is
+  `Page`) spanning it, and the default export of its module, and a component
+  its template uses (`<UserCard>`, Vue's `<user-card>`, `<Forms.Input>`) is
+  a `calls` edge from it (`context: template`) when the script imports that
+  name. `graphlore_package_apis`, the review tools, search and the span
+  engine read them too; `spans.py` blanks them the same way, and a test
+  holds its spans equal to the engine's. Not read: expressions in the
+  template, a component registered without an import, and aliases defined
+  only in a bundler's configuration (`vite.config.js`, Vue CLI's `@`,
+  SvelteKit's `$lib`).
+
 ### Fixed
 - `graphlore_build` refusing a path outside the project under
   `GRAPHLORE_RESTRICT_PATHS` now marks its result as an error (`isError`,

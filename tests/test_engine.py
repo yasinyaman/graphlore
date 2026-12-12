@@ -290,6 +290,18 @@ _SNIPPETS = {
                       "  #[Attr]\n  public function f() {}\n}\n",
     "Annotated.swift": "@available(iOS 13, *)\n@MainActor\nclass A {\n  @objc\n  func f() {}\n}\n",
     "Annotated.scala": "@deprecated(\"x\")\n@inline\nclass A {\n  @inline\n  def f() = 1\n}\n",
+    # single-file components: the scripts alone, at their lines, and the
+    # component spanning its file
+    "user-card.vue": "<template>\n  <p @click=\"go()\">{{ name }}</p>\n</template>\n"
+                     "<script setup lang=\"ts\">\nimport { ref } from 'vue'\n"
+                     "function go(): void {\n  ref(1)\n}\nclass Store {\n  get() {}\n}\n"
+                     "</script>\n<style>\n.p { function: x }\n</style>\n",
+    "+page.svelte": "<script context=\"module\">\n  export function load() {}\n</script>\n"
+                    "<script>\n  const go = () => 1\n</script>\n<!-- <script>function no() {}"
+                    "</script> -->\n<button on:click={go}>x</button>\n",
+    "index.astro": "---\nfunction title(x: string) {\n  return x\n}\n---\n<h1>{title('a')}</h1>\n"
+                   "<script>\n  function onLoad() {}\n</script>\n"
+                   "<script type=\"application/ld+json\">{\"function\": 1}</script>\n",
 }
 
 
@@ -1053,3 +1065,38 @@ def test_a_build_reads_what_the_manifests_declare(tmp_path, monkeypatch):
     assert data["declared_never_imported"] == ["requests", "unusedpkg"]
     god = json.loads(server.graphlore_god_nodes(as_json=True))
     assert not {"mfapp", "web"} & {r["node"] for r in god["god_nodes"]}
+
+
+def test_a_vue_project_is_read_through_its_components(tmp_path, monkeypatch):
+    """A `.vue` file is read through its script: its definitions, imports and
+    package uses are the tools', the component is a definition named after the
+    file, and a component its template uses is called from it."""
+    files = {
+        "package.json": '{"name": "shop", "dependencies": {"vue": "3"}}\n',
+        "src/App.vue": ("<template>\n  <user-card :id=\"1\" />\n</template>\n"
+                        "<script setup lang=\"ts\">\nimport { ref } from 'vue'\n"
+                        "import UserCard from './UserCard.vue'\n"
+                        "const n = ref(0)\nfunction bump(): void {\n  n.value++\n}\n</script>\n"),
+        "src/UserCard.vue": ("<template><p>x</p></template>\n<script>\n"
+                             "export default { props: ['id'] }\n</script>\n"),
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "native")
+    server._GRAPH_CACHE.clear()
+    server._SPAN_CACHE.clear()
+    server._API_CACHE.clear()
+    assert server.graphlore_build(".").startswith("native engine ")
+    g = _graph(tmp_path)
+    labels = {n["id"]: n["label"] for n in g["nodes"]}
+    assert labels["src_app_app"] == "App" and labels["src_app_bump"] == "bump()"
+    near = json.loads(server.graphlore_neighbors("src_usercard_usercard", as_json=True))
+    assert {"node": "App", "relation": "calls", "direction": "in"} in near["neighbors"]
+    data = json.loads(server.graphlore_package_apis(as_json=True))
+    vue = next(p for p in data["packages"] if p["package"] == "vue")
+    assert vue["symbols"] == ["ref"] and vue["declared"][0]["manifest"] == "package.json"
+    assert ".vue" not in data.get("not_read", {})
+    fetched = server.graphlore_fetch("bump")
+    assert "function bump(): void" in fetched

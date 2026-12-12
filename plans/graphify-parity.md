@@ -56,7 +56,7 @@ needs is in this file, in `AGENTS.md`, and in the two repositories.
 | B3 | A `project` argument on every tool call | Python | M | **decision**: do it at all (asked 2026-12-12, not answered) |
 | B4 | Work memory (`note`, `lessons`) | Python | M | **decision**: do it at all (asked 2026-12-12, not answered) |
 | C1 | Package manifests: declared dependencies as nodes **(done, Unreleased; engine 0.5.85, schema 8)** | engine + Python | L | no |
-| C2 | Single-file components: Vue, Svelte, Astro | engine + Python | L | no |
+| C2 | Single-file components: Vue, Svelte, Astro **(done, Unreleased; engine 0.5.85)** | engine + Python | L | no |
 | C3 | Rationale comments and ADR / RFC citations | engine + Python | L | no |
 | C4 | SQL schema files joined to the code that reads the tables | engine + Python | L | no |
 | C5 | More languages, one at a time | engine + Python | XL each | **decided 2026-12-12**: Lua, Elixir, Objective-C, Zig |
@@ -639,6 +639,25 @@ which is why it comes before any new language.
 - `_SOURCE_EXTS` in `server.py`, the extension table in `graph.py`, the
   `not_read` counts, `docs/engine-rules.md` (a new section), and three
   repositories added to `benchmarks/polyglot.py` (one per framework).
+
+**Done.** As designed, with these findings:
+
+- A default import of a component is an edge to the file, as every JS
+  default import's is; the component is the binding, so the template's
+  tags reach it.
+- Two edges to one component from one template are one edge (one per
+  source, target, relation), at the first tag's line.
+- Checked on three applications instead of being added to
+  `benchmarks/polyglot.py`: adding them changes its 45-repository baseline,
+  which a full audit run must write again. `gothinkster/vue-realworld-example-app`
+  (d4610644), `sveltejs/realworld` (df796708) and `satnaing/astro-paper`
+  (217c4e33): every component file read, 4 / 17 / 72 template edges, and an
+  update the same graph as a full build after 8 seeded edits each.
+- Left for a resolution change of its own (a conformance case first):
+  aliases a bundler's configuration defines (the Vue app imports
+  `@/components/ArticleList` through `vite.config.js`, extension left out),
+  Vue CLI's built-in `@` and SvelteKit's `$lib`, whose `tsconfig.json` is
+  generated and not in the repository.
 
 ## C3. Rationale comments and ADR / RFC citations
 

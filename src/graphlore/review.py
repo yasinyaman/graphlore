@@ -54,7 +54,7 @@ _CODE_EXTS = frozenset({
     ".py", ".pyi", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts",
     ".go", ".java", ".kt", ".kts", ".rs", ".c", ".h", ".cc", ".cpp", ".hpp",
     ".cxx", ".hxx", ".cs", ".rb", ".php", ".swift", ".scala", ".m", ".mm",
-    ".lua", ".zig", ".ex", ".exs",
+    ".lua", ".zig", ".ex", ".exs", ".vue", ".svelte", ".astro",
 })
 _IDENT = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*")
 # A decorator / annotation / attribute at the start of a line: `@app.route`,

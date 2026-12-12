@@ -233,7 +233,7 @@ pub fn file_facts(
     let Some(lang) = lang else { return facts };
     let original = src;
     let mut at = std::time::Instant::now();
-    let prepared = prepare(lang, src);
+    let prepared = prepare(lang, rel, src);
     let src = &prepared[..];
     step(0, &mut at);
     match parse(lang, src, deadline) {
@@ -285,6 +285,9 @@ pub fn file_facts(
                     .test_regions
                     .iter()
                     .any(|(lo, hi)| *lo <= d.def_line && d.def_line <= *hi);
+            }
+            if let Some(kind) = crate::component::kind(rel) {
+                crate::component::add_facts(kind, rel, original, &mut facts);
             }
         }
         Err(timed_out) => facts.parse.timed_out = timed_out,
@@ -346,7 +349,11 @@ fn unrecovered_c_definitions(src: &[u8], defs: &[crate::Def]) -> Vec<crate::fact
 /// The facts of a file given only its path and contents (detects the language).
 /// The source as the parser is given it: unchanged, or with what would
 /// mislead the grammar blanked.
-fn prepare(lang: Lang, src: &[u8]) -> Cow<'_, [u8]> {
+fn prepare<'s>(lang: Lang, rel: &str, src: &'s [u8]) -> Cow<'s, [u8]> {
+    // (a Vue, Svelte or Astro component: its scripts alone, in place)
+    if let Some(kind) = crate::component::kind(rel) {
+        return Cow::Owned(crate::component::blank(kind, src));
+    }
     // C, C++: the branches of an `#if` that each leave a brace open are one
     // piece of code written twice; the parser is given the first
     // (C#: an `#if` in the middle of an expression is parsed once)
@@ -398,9 +405,15 @@ pub fn defs_for_source(rel: &str, src: &[u8], deadline: Option<Duration>) -> Vec
     if lang == Lang::Cpp {
         return file_facts(rel, src, Some(lang), None, deadline).defs;
     }
-    let prepared = prepare(lang, src);
+    let prepared = prepare(lang, rel, src);
     match parse(lang, &prepared, deadline) {
-        Ok(tree) => generic::walk_defs(lang.module(), tree.root_node(), &prepared),
+        Ok(tree) => {
+            let mut defs = generic::walk_defs(lang.module(), tree.root_node(), &prepared);
+            if crate::component::kind(rel).is_some() {
+                defs.push(crate::component::definition(rel, src));
+            }
+            defs
+        }
         Err(_) => Vec::new(),
     }
 }
