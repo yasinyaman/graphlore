@@ -4091,6 +4091,52 @@ def test_declared_matches_an_import_under_a_declared_package():
     assert server._declared(nodes, edges[1:]) is None
 
 
+def test_node_details_lists_the_notes_and_records_of_a_definition(tmp_path, monkeypatch):
+    """A note (`# WHY:`) is listed under its definition as repository text, a
+    cited record by its document; neither is code, a dependency or a cycle."""
+    (tmp_path / "app.py").write_text("def load():\n    # WHY: x\n    pass\n")
+    _write_graph(tmp_path, {
+        "nodes": [
+            {"id": "app", "label": "app.py", "source_file": "app.py", "kind": "file"},
+            {"id": "load", "label": "load()", "source_file": "app.py",
+             "source_location": "L1", "file_type": "code"},
+            {"id": "app_note_l2", "label": "the cache is cold at start…", "type": "rationale",
+             "file_type": "rationale", "marker": "WHY", "source_file": "app.py",
+             "source_location": "L2",
+             "text": "the cache is cold at start, so the first load waits"},
+            {"id": "docs_adr_0003", "label": "0003-cache.md", "file_type": "document",
+             "source_file": "docs/adr/0003-cache.md", "source_location": "L1"},
+        ],
+        "edges": [
+            {"source": "app", "target": "load", "relation": "contains"},
+            {"source": "app_note_l2", "target": "load", "relation": "rationale_for",
+             "context": "why", "source_file": "app.py", "source_location": "L2"},
+            {"source": "load", "target": "docs_adr_0003", "relation": "cites",
+             "context": "ADR-3", "source_file": "app.py", "source_location": "L2"},
+            {"source": "docs_adr_0003", "target": "load", "relation": "documents"},
+        ],
+    })
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    server._GRAPH_CACHE.clear()
+    d = json.loads(server.graphlore_node_details("load", as_json=True))
+    assert d["rationale"] == [{"marker": "WHY", "file": "app.py", "line": 2,
+                               "text": "the cache is cold at start, so the first load waits"}]
+    assert d["cites"] == [{"record": "ADR-3", "document": "docs/adr/0003-cache.md", "line": 2}]
+    assert "rationale" in d["untrusted_fields"]
+    text = server.graphlore_node_details("load")
+    assert "=== repo text" in text and "app.py:2 WHY: the cache is cold" in text
+    assert "cites    : ADR-3 (docs/adr/0003-cache.md)" in text
+    # a page that cites and documents a definition closes no cycle
+    assert json.loads(server.graphlore_cycles(as_json=True))["cycles"] == []
+    assert "cites" in server._NON_DEPENDENCY_RELATIONS
+    assert server._is_rationale_node({"type": "rationale"})
+    assert not server._is_code_definition(
+        {"source_file": "app.py", "file_type": "rationale", "type": "rationale"})
+    # a definition with neither says nothing of them
+    plain = json.loads(server.graphlore_node_details("docs_adr_0003", as_json=True))
+    assert "rationale" not in plain and "cites" not in plain
+
+
 def test_package_apis_requires_graph(empty_project):
     assert "ERROR" in server.graphlore_package_apis()
 

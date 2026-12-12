@@ -965,6 +965,12 @@ pub struct FileFacts {
     /// Web routes, routers, mounts and global prefixes the file declares.
     #[serde(default)]
     pub http: crate::http::HttpFacts,
+    /// Comments that state a reason (`# NOTE:`, `// TODO:`): `rationale.rs`.
+    #[serde(default)]
+    pub notes: Vec<crate::rationale::Note>,
+    /// `ADR-12`, `RFC 7231` written in a comment or a docstring.
+    #[serde(default)]
+    pub citations: Vec<crate::rationale::Citation>,
     pub parse: ParseStatus,
 }
 
@@ -1007,6 +1013,8 @@ impl FileFacts {
             receivers: Vec::new(),
             resources: Vec::new(),
             http: Default::default(),
+            notes: Vec::new(),
+            citations: Vec::new(),
             parse: ParseStatus::default(),
         }
     }

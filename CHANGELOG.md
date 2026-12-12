@@ -113,6 +113,29 @@ All notable changes to this project are documented here. The format is based on
   only in a bundler's configuration (`vite.config.js`, Vue CLI's `@`,
   SvelteKit's `$lib`).
 
+- **Comments that state a reason, and the decision records code cites.**
+  Engine 0.5.85 reads every comment, in all 14 languages, for a marker
+  written as is after its opener: `NOTE:`, `WHY:`, `HACK:`, `IMPORTANT:`,
+  `RATIONALE:`, `TODO:`, `FIXME:` (`TODO(name):` too). Each is a node
+  (`type: "rationale"`, its `marker`, its lines, the first 80 characters as
+  its label and the whole note in `text` when cut), going on over the
+  comment lines right under it, with a `rationale_for` edge to the
+  definition it is written above, else the innermost one that holds it,
+  else its file. What looks like a secret (`password=`, `token:` values, an
+  AWS, GitHub, Slack or OpenAI key, a private key header, a JWT, a long hex
+  or base64 run) is `[redacted]` in both. `ADR-12`, `ADR 0012` or `RFC 42`
+  in a comment or a Python docstring is a `cites` edge from that definition
+  to the one document of the project that is the record (a file named
+  `adr-…` / `rfc-…`, or under an `adr/`, `decisions/` or `rfcs/` directory,
+  whose name starts with the number, or whose first heading names it); a
+  record no document is, or several are, names nothing and is counted in
+  the build report's `rationale`. `graphlore_node_details` lists a
+  definition's notes (framed as repository text) under `rationale` and its
+  records under `cites`. Neither relation is a dependency: a note joins the
+  community of what it is about, and cycles, impact, layers and the rankings
+  do not walk them. On axum, gin and log4brains: 7, 1 and 40 notes, each on
+  the definition it is written for.
+
 ### Fixed
 - `graphlore_build` refusing a path outside the project under
   `GRAPHLORE_RESTRICT_PATHS` now marks its result as an error (`isError`,

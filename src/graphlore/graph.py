@@ -457,7 +457,9 @@ _COUPLING_RELATIONS = frozenset({"couples_with"})
 # A document naming code (the native engine, schema 7 on): `documents` from the
 # heading a Markdown or reStructuredText document names it under to the one
 # definition the name means. The document describes the code; it is no part of it.
-_DOCUMENT_RELATIONS = frozenset({"documents"})
+# `cites` (schema 8 on): from the definition whose comment names a decision
+# record (`ADR-12`, `RFC 42`) to the document of the project that is that record.
+_DOCUMENT_RELATIONS = frozenset({"documents", "cites"})
 # Edges that say nothing about one piece of code depending on another: structural
 # containment, a docstring/comment node or a document pointing at the code it
 # describes, and the pairs derived from shared state.
@@ -492,6 +494,13 @@ def _is_resource_node(n: dict) -> bool:
     """Something outside the program's memory that code reads or writes: an
     environment variable, a file, a table, an event (`type: resource`)."""
     return str(n.get("type", "")).lower() == "resource"
+
+
+def _is_rationale_node(n: dict) -> bool:
+    """A comment that states a reason (`# NOTE:`, `// TODO:`; the native engine,
+    schema 8 on) or a graphify docstring node: ``file_type`` or ``type``
+    ``rationale``."""
+    return "rationale" in (str(n.get("type", "")).lower(), str(n.get("file_type", "")).lower())
 
 
 def _is_package_node(n: dict) -> bool:

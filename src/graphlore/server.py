@@ -194,12 +194,14 @@ from .graph import (  # noqa: F401  (re-exported for the tools + tests)
     _is_external_node,
     _is_file_hub_node,
     _is_package_node,
+    _is_rationale_node,
     _is_resource_node,
     _is_route_node,
     _is_state_node,
     _is_surprise_edge,
     _is_test_path,
     _load_graph,
+    _loc_line,
     _module_import_adjacency,
     _name_index,
     _native_routes,
@@ -6155,8 +6157,13 @@ def _node_detail(
     precise, precise_text = _scip_of(n)
     if precise:
         detail["scip"] = precise
+    why, why_text = _rationale_of(nodes, edges, _node_id(n))
+    detail.update(why)
     detail["content_trust"] = _CONTENT_TRUST
-    detail["untrusted_fields"] = ["doc", "extra"] + (["scip"] if precise else [])
+    detail["untrusted_fields"] = (
+        ["doc", "extra"] + (["scip"] if precise else [])
+        + (["rationale"] if "rationale" in why else [])
+    )
     loc = f"{detail['file']}:{detail['line']}" if detail["file"] else "(no source location)"
     text = [
         f"{detail['label']} [{detail['type'] or 'node'}]",
@@ -6167,8 +6174,62 @@ def _node_detail(
     ]
     if extra:
         text.append(f"  other    : {', '.join(extra.keys())}")
-    text += state_text + http_text + co_text + precise_text
+    text += state_text + http_text + co_text + why_text + precise_text
     return detail, text
+
+
+def _rationale_of(
+    nodes: list[dict], edges: list[dict], nid: Any,
+) -> tuple[dict[str, Any], list[str]]:
+    """The comments that state a reason for the node (its ``rationale_for``
+    notes: marker, text, file:line) and the decision records it cites (its
+    ``cites`` edges: the record and the document). Empty when it has neither."""
+    by_id = {_node_id(x): x for x in nodes}
+    notes: list[dict[str, Any]] = []
+    cited: list[dict[str, Any]] = []
+    for e in edges:
+        a, b = _edge_ends(e)
+        rel = _edge_rel(e)
+        if rel == "rationale_for" and b == nid:
+            note = by_id.get(a)
+            if note is None or not _is_rationale_node(note):
+                continue
+            notes.append({
+                "marker": str(note.get("marker") or ""),
+                "text": str(note.get("text") or _node_label(note)),
+                "file": _node_file(note),
+                "line": _node_line(note),
+            })
+        elif rel == "cites" and a == nid and b in by_id:
+            cited.append({
+                "record": str(e.get("context") or ""),
+                "document": _node_file(by_id[b]) or str(b),
+                "line": _loc_line(e.get("source_location")),
+            })
+    notes.sort(key=lambda r: (str(r["file"]), _int_or(r["line"])))
+    cited.sort(key=lambda r: (_int_or(r["line"]), r["record"]))
+    out: dict[str, Any] = {}
+    text: list[str] = []
+    if notes:
+        out["rationale"] = notes
+        text.append("  rationale:")
+        body = "\n".join(
+            f"{r['file']}:{r['line']} {r['marker']}: {r['text']}" if r["marker"]
+            else f"{r['file']}:{r['line']} {r['text']}"
+            for r in notes
+        )
+        text.append(_frame_repo_text(body))
+    if cited:
+        out["cites"] = cited
+        text.append("  cites    : " + ", ".join(f"{r['record']} ({r['document']})" for r in cited))
+    return out, text
+
+
+def _int_or(v: Any, default: int = 0) -> int:
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return default
 
 
 _SCIP_DOC_CHARS = 1200

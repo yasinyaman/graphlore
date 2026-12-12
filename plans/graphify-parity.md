@@ -57,7 +57,7 @@ needs is in this file, in `AGENTS.md`, and in the two repositories.
 | B4 | Work memory (`note`, `lessons`) | Python | M | **decision**: do it at all (asked 2026-12-12, not answered) |
 | C1 | Package manifests: declared dependencies as nodes **(done, Unreleased; engine 0.5.85, schema 8)** | engine + Python | L | no |
 | C2 | Single-file components: Vue, Svelte, Astro **(done, Unreleased; engine 0.5.85)** | engine + Python | L | no |
-| C3 | Rationale comments and ADR / RFC citations | engine + Python | L | no |
+| C3 | Rationale comments and ADR / RFC citations **(done, Unreleased; engine 0.5.85)** | engine + Python | L | no |
 | C4 | SQL schema files joined to the code that reads the tables | engine + Python | L | no |
 | C5 | More languages, one at a time | engine + Python | XL each | **decided 2026-12-12**: Lua, Elixir, Objective-C, Zig |
 | C6 | Semantic extraction of documents by MCP sampling | Python | XL | **decision**: do it at all (asked 2026-12-12, not answered) |
@@ -698,6 +698,32 @@ one way: a name of code written in a document (`engine/src/docs/link.rs`).
   `graph.html` shows them under documents. Their text is repository text:
   framed.
 - Goldens: `engine/tests/docs_golden.rs` or a new `rationale_golden.rs`.
+
+**Done.** As designed (`engine/src/rationale.rs`, `rationale_golden.rs`), with
+these findings:
+
+- Comments are not blanked before the walk in the engine (only a comment
+  inside a C `#define`, and a component's template): they are read from the
+  parsed tree, any node whose kind contains `comment`, with a table of
+  openers per language. All 14 languages are held by one golden.
+- The relation is graphify's `rationale_for`, not `explains`: graphlore's
+  readers already knew it (`_NON_DEPENDENCY_RELATIONS`, impact's skip set,
+  the viewer's docstring group), so no reader needed a new name.
+- "The innermost enclosing definition" sends a Python comment written above
+  a method to its class: Python's span does not start at the comments
+  above a `def`. A note or a citation goes to the definition it is written
+  above (when the comment opens its line), else the innermost holder.
+- `neutrality.py --tables` is not for this: it tests names a project could
+  define, and a marker is comment text that resolves nothing.
+- `cites` is in `_DOCUMENT_RELATIONS`, so `graphlore_path`, surprises and
+  the change review treat it as they treat `documents`; search and locate
+  never pick a note (its `file_type` is `rationale`, not code).
+- Schema stays 8: engine 0.5.85 is not published, and C1's schema 8 carries
+  both.
+- On axum, gin and log4brains: 7, 1 and 40 notes, each on the definition it
+  is written for; 17 citations, all of IETF RFCs or of ADRs no document of
+  those projects is, so none is linked. `incremental_check.py --edits 6`:
+  every update the same as a full build.
 
 ## C4. SQL schema files joined to the code that reads the tables
 

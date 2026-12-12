@@ -27,6 +27,7 @@ pub mod http;
 pub mod lang;
 pub mod manifests;
 pub mod parse;
+pub mod rationale;
 pub mod refs;
 pub mod report;
 pub mod resolve;
@@ -582,6 +583,10 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
     assembled.nodes.extend(package_nodes);
     documented.extend(package_links);
     report.manifests = manifest_report;
+    let (note_nodes, note_links, rationale_report) = rationale::link(&facts, &mut assembled);
+    assembled.nodes.extend(note_nodes);
+    documented.extend(note_links);
+    report.rationale = rationale_report;
     drop(manifest_list);
     // what reads the facts is done: the cache keeps them, and they are let go
     // before the graph's own phases (coupling, communities, the write), which

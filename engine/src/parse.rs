@@ -279,6 +279,7 @@ pub fn file_facts(
             crate::refs::read(module, root, src, &mut facts);
             step(4, &mut at);
             crate::http::read(lang, root, src, &mut facts);
+            crate::rationale::read(lang, root, src, &mut facts);
             step(5, &mut at);
             for d in facts.defs.iter_mut() {
                 d.is_test = facts

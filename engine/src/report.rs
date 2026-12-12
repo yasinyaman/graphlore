@@ -73,6 +73,9 @@ pub struct BuildReport {
     pub coupling: crate::coupling::CouplingReport,
     /// What the package manifests declare (`manifests.rs`).
     pub manifests: crate::manifests::ManifestReport,
+    /// The comments that state a reason, and the records code cites.
+    #[serde(default)]
+    pub rationale: crate::rationale::RationaleReport,
     /// Milliseconds per phase: walk, parse, assemble, resolve, communities, write, cache.
     pub phases_ms: BTreeMap<&'static str, u128>,
     /// After each phase, the process's resident memory and its peak so far,

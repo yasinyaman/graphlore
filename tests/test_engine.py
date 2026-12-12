@@ -1067,6 +1067,39 @@ def test_a_build_reads_what_the_manifests_declare(tmp_path, monkeypatch):
     assert not {"mfapp", "web"} & {r["node"] for r in god["god_nodes"]}
 
 
+def test_a_build_reads_the_notes_and_the_records_code_cites(tmp_path, monkeypatch):
+    """`# HACK:` above a function is a note of it, with what looks like a secret
+    redacted; `ADR-3` in its comment cites the decision record of the project."""
+    files = {
+        "app/cache.py": ("class Cache:\n"
+                         "    # HACK: a miss returns None, see ADR-3; token=abc123 is redacted\n"
+                         "    # and the note goes on here.\n"
+                         "    def get(self, key):\n        return None\n"),
+        "docs/adr/0003-cache-misses.md": "# Cache misses\n\nNone is a miss.\n",
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "native")
+    server._GRAPH_CACHE.clear()
+    assert server.graphlore_build(".").startswith("native engine ")
+    g = _graph(tmp_path)
+    notes = [n for n in g["nodes"] if n.get("type") == "rationale"]
+    assert [(n["marker"], n["source_location"]) for n in notes] == [("HACK", "L2-L3")]
+    assert "abc123" not in json.dumps(notes)
+    assert "community" in notes[0]
+    d = json.loads(server.graphlore_node_details("Cache.get", as_json=True))
+    assert d["rationale"][0]["text"] == (
+        "a miss returns None, see ADR-3; token=[redacted] is redacted and the note goes on here.")
+    assert d["cites"] == [{"record": "ADR-3", "document": "docs/adr/0003-cache-misses.md",
+                           "line": 2}]
+    # a note is no definition nobody references
+    dead = json.loads(server.graphlore_unreferenced(as_json=True))
+    assert not any("HACK" in json.dumps(r) or "miss" in str(r.get("node", ""))
+                   for r in dead.get("unreferenced", []))
+
+
 def test_a_vue_project_is_read_through_its_components(tmp_path, monkeypatch):
     """A `.vue` file is read through its script: its definitions, imports and
     package uses are the tools', the component is a definition named after the

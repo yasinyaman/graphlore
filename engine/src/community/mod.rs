@@ -390,15 +390,15 @@ pub struct Outcome {
 
 fn info(n: &Value, test_file: &mut HashMap<String, bool>) -> NodeInfo {
     let s = |k: &str| n.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    // (a package's file is its manifest: no place of code, so it counts in
-    // no community's directories)
-    let package = n.get("type").and_then(Value::as_str) == Some("package");
-    let file = if package { String::new() } else { s("source_file") };
-    // an external name, a resource (an environment variable, a table) or a
-    // package a manifest names: no code of the project, so it joins the
-    // community of those that use it
-    let external =
-        matches!(n.get("type").and_then(Value::as_str), Some("external" | "resource" | "package"));
+    // (a package's file is its manifest, a note's the file it is written in:
+    // no place of code, so it counts in no community's directories)
+    let ty = n.get("type").and_then(Value::as_str);
+    let declared = matches!(ty, Some("package" | "rationale"));
+    let file = if declared { String::new() } else { s("source_file") };
+    // an external name, a resource (an environment variable, a table), a
+    // package a manifest names or a note: no code of the project, so it
+    // joins the community of those that use it (a note, of what it is about)
+    let external = matches!(ty, Some("external" | "resource" | "package" | "rationale"));
     let in_test_file =
         !file.is_empty() && *test_file.entry(file.clone()).or_insert_with_key(|f| is_test_path(f));
     NodeInfo {
@@ -466,11 +466,15 @@ pub fn detect<L: crate::graph::links::LinkSource + ?Sized>(
         // (a document naming code describes it: it is no part of it)
         let derived = rel == crate::coupling::RELATION
             || rel == crate::docs::link::RELATION
+            || rel == crate::rationale::CITES
             || (rel == "dispatches_to" && matches!(e.context(), Some("override" | "protocol")));
         if derived {
             continue;
         }
-        if rel == crate::manifests::RELATION || rel == crate::manifests::INCLUDES {
+        if rel == crate::manifests::RELATION
+            || rel == crate::manifests::INCLUDES
+            || rel == crate::rationale::RELATION
+        {
             declared.push((a, b));
             continue;
         }

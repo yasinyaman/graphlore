@@ -110,6 +110,27 @@ constructors, overloads by conversion rank).
   and community detection does not weigh them (a package joins its files'
   community; a declared package nothing imports joins its manifest's).
   `engine/tests/manifests_golden.rs` holds each format.
+- **Comments that state a reason.** A comment, in any of the 14
+  languages, whose text starts with `NOTE:`, `WHY:`, `HACK:`, `IMPORTANT:`,
+  `RATIONALE:`, `TODO:` or `FIXME:` (as written; `TODO(name):` too) is a
+  node with `type: rationale`, its `marker`, `source_location` its lines
+  (a note goes on over the comment lines right under it, to an empty line
+  or another marker), its first 80 characters cut at a word as its label
+  and the whole note in `text` when cut. A `rationale_for` edge goes to the
+  definition it is written above (the comments under it and the
+  definition's decorators between them), else to the innermost one that
+  holds it, else to its file. What looks like a secret is `[redacted]`
+  (`rationale::redact`: a `password=` / `token:` value, a key of a known
+  shape, a JWT, a long hex or mixed base64 run). `ADR-12`, `ADR 0012`,
+  `RFC 42` in a comment or a Python docstring is a `cites` edge from the
+  same definition to the one document of the project that is that record
+  (`docs/adr/0012-….md`, `rfcs/0042-….md`, `adr-7.md`, or a page whose
+  first heading names it); a record no document is (an IETF RFC) or several
+  are names nothing, and the build report's `rationale` counts both. A
+  comment the engine blanks before parsing (inside a C `#define`, in a
+  component's template) is not read. Neither relation is a dependency, and
+  community detection does not weigh them: a note joins the community of
+  what it is about. `engine/tests/rationale_golden.rs` holds it.
 - **Documents.** A page node per Markdown / reStructuredText file and a node per
   heading, nested by level (`code_only` skips them). A `.txt` file is
   reStructuredText under a Sphinx project whose `conf.py` makes `.txt` a

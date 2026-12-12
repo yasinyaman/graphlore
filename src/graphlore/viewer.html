@@ -372,7 +372,7 @@ const RELATION_GROUPS = {
   references: ["references"],
   state: ["reads", "writes", "couples_with"],
   http: ["handles", "http_calls"],
-  documents: ["documents"],
+  documents: ["documents", "cites"],
 };
 // how the impact view walks a relation: viz.impact_walk (graphlore_impact's skip sets)
 const IMPACT_NEVER = ["rationale_for"];
@@ -652,7 +652,7 @@ const WALK_SETS = {
   calls: ["calls", "indirect_call"],
   state: ["reads", "writes"],
   coupling: ["couples_with"],
-  documents: ["documents"],
+  documents: ["documents", "cites"],
   docstring: ["rationale_for"],
   packages: ["depends_on", "includes"],
 };
