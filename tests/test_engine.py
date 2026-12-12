@@ -1100,6 +1100,34 @@ def test_a_build_reads_the_notes_and_the_records_code_cites(tmp_path, monkeypatc
                    for r in dead.get("unreferenced", []))
 
 
+def test_a_build_joins_the_code_to_the_tables_its_sql_files_define(tmp_path, monkeypatch):
+    """A table of a `.sql` file is the node the code's SQL reaches, even from
+    one function; impact of the table lists that code and the tables whose
+    foreign keys reference it."""
+    files = {
+        "db/001_init.sql": ("CREATE TABLE users (\n  id bigint PRIMARY KEY,\n  name text\n);\n"
+                            "CREATE TABLE orders (\n  id bigint,\n"
+                            "  user_id bigint REFERENCES users(id)\n);\n"),
+        "app/store.py": ("def save(db, u):\n"
+                         "    db.execute(\"INSERT INTO users (id, name) VALUES (?, ?)\", u)\n"),
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "native")
+    server._GRAPH_CACHE.clear()
+    assert server.graphlore_build(".").startswith("native engine ")
+    g = _graph(tmp_path)
+    users = next(n for n in g["nodes"] if n["id"] == "table_users")
+    assert users["type"] == "resource" and users["source_file"] == "db/001_init.sql"
+    assert [c["name"] for c in users["columns"]] == ["id", "name"]
+    impact = json.loads(server.graphlore_impact("table_users", as_json=True))
+    hit = {r["node"]: r["relation"] for r in impact["impacted"]}
+    assert hit.get("save()") == "writes" and hit.get("orders") == "references"
+    assert "columns  : id bigint, name text" in server.graphlore_node_details("table_users")
+
+
 def test_a_vue_project_is_read_through_its_components(tmp_path, monkeypatch):
     """A `.vue` file is read through its script: its definitions, imports and
     package uses are the tools', the component is a definition named after the

@@ -131,6 +131,17 @@ constructors, overloads by conversion rank).
   component's template) is not read. Neither relation is a dependency, and
   community detection does not weigh them: a note joins the community of
   what it is about. `engine/tests/rationale_golden.rs` holds it.
+- **SQL schema files.** A table or view a `.sql` file creates is a
+  resource node (`resource` and `kind` `table` / `view`) at its `CREATE`,
+  with its `columns` (name, type, line) and the statements that create,
+  alter, index or drop it (`occurrences`); files are applied in path order,
+  so a migration's `ALTER TABLE … ADD COLUMN` adds to it. A foreign key is
+  a `references` edge (`context: foreign_key`), a view's tables `reads`
+  edges. The table a string of SQL or an ORM model in code names is that
+  node, by its last part lower-cased, an edge from every use. Read by a
+  statement scanner, not a grammar, so MySQL, Postgres, SQLite and T-SQL
+  DDL are all read ([rules, 63](engine-rules.md#s63) has why and what is
+  not read). `engine/tests/sql_golden.rs` holds it.
 - **Documents.** A page node per Markdown / reStructuredText file and a node per
   heading, nested by level (`code_only` skips them). A `.txt` file is
   reStructuredText under a Sphinx project whose `conf.py` makes `.txt` a

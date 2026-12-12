@@ -58,7 +58,7 @@ needs is in this file, in `AGENTS.md`, and in the two repositories.
 | C1 | Package manifests: declared dependencies as nodes **(done, Unreleased; engine 0.5.85, schema 8)** | engine + Python | L | no |
 | C2 | Single-file components: Vue, Svelte, Astro **(done, Unreleased; engine 0.5.85)** | engine + Python | L | no |
 | C3 | Rationale comments and ADR / RFC citations **(done, Unreleased; engine 0.5.85)** | engine + Python | L | no |
-| C4 | SQL schema files joined to the code that reads the tables | engine + Python | L | no |
+| C4 | SQL schema files joined to the code that reads the tables **(done, Unreleased; engine 0.5.85)** | engine + Python | L | no |
 | C5 | More languages, one at a time | engine + Python | XL each | **decided 2026-12-12**: Lua, Elixir, Objective-C, Zig |
 | C6 | Semantic extraction of documents by MCP sampling | Python | XL | **decision**: do it at all (asked 2026-12-12, not answered) |
 | D1 | More clients for `graphlore setup` | Python | S each | no |
@@ -754,6 +754,31 @@ a `.sql` file or a migration is not read, so the resource has no home.
   (`SPECS`, goldens, `grammars_load.rs`); otherwise it is a reader beside
   `docs/` and `resources.rs`. Decide after reading both; write the reason in
   `docs/engine-rules.md`.
+
+**Done.** As designed (`engine/src/sql.rs`, `sql_golden.rs`; why a scanner:
+`docs/engine-rules.md` section 63), with these findings:
+
+- A grammar was tried first: `tree-sitter-sequel` 0.3 depends only on
+  `tree-sitter-language` and costs about 0.3 MB compressed, so size was no
+  obstacle; it lost a MySQL dump's foreign key, did not see a T-SQL table
+  and errored on SQLite's `WITHOUT ROWID`. A statement scanner reads all
+  four dialects.
+- A table is a `type: resource` node (`resource` / `kind` `table` or
+  `view`), not a new type: coupling, `_state_of`, impact and the viewer
+  already read resources, so they read the schema's tables with no change.
+- Columns are a `columns` list on the table, not member nodes: no edge can
+  reach a column (the code's SQL is read for tables only), so a column node
+  would be a node nothing points to, thousands of them in a large schema.
+  `graphlore_node_details` lists them.
+- A table the schema defines is joined to every use, even one definition's
+  (a table no `.sql` file defines still needs two touchers, as before).
+- `.sql` files are read every build like the manifests: an update that
+  parses nothing still reads an edited migration (checked by hand: the
+  update and a full build wrote the same bytes).
+- On realworld-axum-sqlx 5 tables, 31 columns, 46 code reads and writes;
+  on test_db 25 tables, 10 views; on sqlc's 2,334 `.sql` files 216 tables,
+  5 names two schemas share (counted, not joined). `incremental_check.py`
+  on realworld-axum-sqlx and gin: every update the same as a full build.
 
 ## C5. More languages, one at a time (decision: the order)
 

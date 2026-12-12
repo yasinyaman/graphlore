@@ -18675,12 +18675,14 @@ pub struct Resolution {
 }
 
 /// Every edge the files' facts prove, plus the external nodes they point at.
+#[allow(clippy::too_many_arguments)]
 pub fn resolve(
     root: &Path,
     files: &[FileFacts],
     asm: &mut Assembled,
     manifests: Vec<(String, PathBuf)>,
     repos: &[String],
+    tables: &BTreeMap<String, String>,
     diagnose: bool,
     incremental: Incremental<'_>,
 ) -> Resolution {
@@ -19112,15 +19114,23 @@ pub fn resolve(
         for ((kind, key), uses) in groups {
             let touchers: HashSet<&str> = uses.iter().map(|u| u.0.as_str()).collect();
             let st = stats.entry("resources".into()).or_default();
+            // a table a `.sql` file of the project defines is its node, each
+            // use an edge to it (`sql.rs`)
+            let schema = (kind == ResourceKind::Table).then(|| tables.get(&key)).flatten();
             // an event couples code only when the project both emits and
             // listens for it
             let one_sided = kind == ResourceKind::Event
                 && (uses.iter().all(|u| u.3) || uses.iter().all(|u| !u.3));
-            if touchers.len() < 2 || one_sided {
+            if schema.is_none() && (touchers.len() < 2 || one_sided) {
                 st.unresolved += 1; // touched once, or from one side: no coupling to show
                 continue;
             }
-            let target = if kind == ResourceKind::File {
+            if schema.is_some() {
+                *st.edges.entry("schema".into()).or_default() += uses.len();
+            }
+            let target = if let Some(id) = schema {
+                Some(id.clone())
+            } else if kind == ResourceKind::File {
                 let k = key.trim_start_matches("./");
                 by_path.get(k).map(|&i| p.hubs[i].clone())
             } else {

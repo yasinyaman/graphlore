@@ -14,7 +14,7 @@ use crate::lang::{self, Lang};
 /// silently dropped.
 const KNOWN_UNREAD: &[&str] = &[
     "m", "mm", "lua", "zig", "ex", "exs", "dart", "erl", "hs", "ml", "clj", "pl", "r", "jl", "sh",
-    "bash", "zsh", "fish", "ps1", "sql", "groovy", "elm", "nim", "sol",
+    "bash", "zsh", "fish", "ps1", "groovy", "elm", "nim", "sol",
 ];
 /// Directory names never walked into, whatever the ignore files say.
 const SKIP_DIRS: &[&str] = &["node_modules", "__pycache__", ".git", ".hg", ".svn"];
@@ -62,6 +62,8 @@ pub struct WalkResult {
     pub files: Vec<Candidate>,
     /// `(root-relative path, absolute path)` of every manifest found.
     pub manifests: Vec<(String, PathBuf)>,
+    /// `(root-relative path, absolute path)` of every `.sql` file (`sql.rs`).
+    pub sql: Vec<(String, PathBuf)>,
     pub too_large: Vec<String>,
     pub not_read: BTreeMap<String, usize>,
     pub non_utf8_paths: usize,
@@ -438,6 +440,14 @@ pub fn discover(
         {
             result.manifests.push((rel.clone(), path.to_path_buf()));
         }
+        if base.rsplit_once('.').is_some_and(|(_, x)| x.eq_ignore_ascii_case("sql")) {
+            if size > max_bytes {
+                result.too_large.push(rel);
+            } else {
+                result.sql.push((rel, path.to_path_buf()));
+            }
+            continue;
+        }
         let kind = if let Some(lang) = lang::detect(&rel, None) {
             FileKind::Code(lang)
         } else if let Some(doc) = docs::detect(&rel).or_else(|| sphinx_txt_doc(&rel, &sphinx_txt)) {
@@ -463,6 +473,7 @@ pub fn discover(
     }
     result.files.sort_by(|a, b| a.rel.cmp(&b.rel));
     result.manifests.sort();
+    result.sql.sort();
     result.too_large.sort();
     result.hidden.sort();
     result

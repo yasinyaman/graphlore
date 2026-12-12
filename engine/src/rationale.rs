@@ -440,6 +440,8 @@ pub fn link(files: &[FileFacts], asm: &mut Assembled) -> (Vec<Value>, Vec<Value>
                 "marker": note.marker,
                 "source_file": f.path,
                 "source_location": location,
+                "region_start": note.line,
+                "end_line": note.end_line,
             });
             // (the whole note, when the label is cut)
             if label != note.text && !note.text.is_empty() {

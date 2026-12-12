@@ -34,6 +34,7 @@ pub mod resolve;
 pub mod resources;
 pub mod search;
 mod search_digits;
+pub mod sql;
 pub mod state;
 pub mod versions;
 pub mod walk;
@@ -489,6 +490,10 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
     let declared = versions::read(&root, &found.manifests);
     // what the manifests declare (read before the resolver takes the list)
     let (manifest_list, manifests_not_read) = manifests::read(&found.manifests);
+    // the tables the `.sql` files define: their nodes, before the resolver
+    // joins the code's table names to them
+    let mut schema = sql::read(&found.sql);
+    let (table_nodes, table_links, tables) = sql::link(&mut schema, &mut assembled);
     let mut language_versions: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
     for f in &facts {
         let Some(lang) = f.lang else { continue };
@@ -552,6 +557,7 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
         &mut assembled,
         found.manifests,
         &found.repos,
+        &tables,
         opts.unresolved.is_some(),
         resolve::Incremental {
             content: &content,
@@ -587,6 +593,9 @@ fn build_inner(opts: &BuildOptions, want_graph: bool) -> Result<(Value, BuildRep
     assembled.nodes.extend(note_nodes);
     documented.extend(note_links);
     report.rationale = rationale_report;
+    assembled.nodes.extend(table_nodes);
+    documented.extend(table_links);
+    report.sql = schema.report;
     drop(manifest_list);
     // what reads the facts is done: the cache keeps them, and they are let go
     // before the graph's own phases (coupling, communities, the write), which

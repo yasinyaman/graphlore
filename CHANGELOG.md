@@ -136,6 +136,27 @@ All notable changes to this project are documented here. The format is based on
   do not walk them. On axum, gin and log4brains: 7, 1 and 40 notes, each on
   the definition it is written for.
 
+- **The tables a project's `.sql` files define are in the graph, and the
+  code's SQL reaches them.** Engine 0.5.85 reads `.sql` files (counted as
+  not read before): a table or view a `CREATE` makes is a resource node
+  (`resource` / `kind` `table` or `view`) at that statement, with its
+  columns and every statement that creates, alters, indexes or drops it;
+  migrations apply in path order (`ADD COLUMN`, `DROP COLUMN`, `RENAME
+  COLUMN`, a table created again). A foreign key is a `references` edge, a
+  view's tables `reads` edges. A table a string of SQL or an ORM model in
+  code names (`"INSERT INTO users …"`) is that node, by its last part, so
+  `graphlore_impact` of a table lists the code that reads and writes it and
+  the tables whose keys reference it, even when one function alone touches
+  it. A name two schemas define joins no code and is counted. It is a
+  statement scanner, not a grammar: the tree-sitter SQL grammar loses a
+  MySQL dump's foreign keys and a T-SQL table, and the scanner reads MySQL,
+  Postgres, SQLite and T-SQL DDL. `graphlore_node_details` of a table lists
+  its columns and statements, `graphlore_fetch` gives its `CREATE`, and an
+  edited `.sql` file makes the graph stale. Not read: a schema written in
+  code (ORM migration classes, `schema.rb`, Prisma), `CREATE TABLE … AS
+  SELECT`'s columns, procedure and trigger bodies. On realworld-axum-sqlx:
+  5 tables, 31 columns, and 46 reads and writes from its handlers.
+
 ### Fixed
 - `graphlore_build` refusing a path outside the project under
   `GRAPHLORE_RESTRICT_PATHS` now marks its result as an error (`isError`,

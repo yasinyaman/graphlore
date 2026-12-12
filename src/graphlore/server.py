@@ -1626,6 +1626,9 @@ _SOURCE_EXTS = frozenset({
     ".cxx", ".hxx", ".cs", ".rb", ".php", ".swift", ".scala", ".m", ".mm",
     ".lua", ".zig", ".ex", ".exs", ".vue", ".svelte", ".astro",
 })
+# What a build reads besides source: a `.sql` file defines the tables the
+# native engine joins code to (`engine/src/sql.rs`).
+_GRAPH_EXTS = _SOURCE_EXTS | {".sql"}
 
 
 def _graph_relevant_file(rel: object, graph_files: set[str]) -> bool:
@@ -1642,7 +1645,7 @@ def _graph_relevant_file(rel: object, graph_files: set[str]) -> bool:
     if nf in graph_files:
         return True
     dot = nf.rfind(".")
-    return dot >= 0 and nf[dot:].lower() in _SOURCE_EXTS
+    return dot >= 0 and nf[dot:].lower() in _GRAPH_EXTS
 
 
 def _read_source_lines(
@@ -6174,8 +6177,34 @@ def _node_detail(
     ]
     if extra:
         text.append(f"  other    : {', '.join(extra.keys())}")
-    text += state_text + http_text + co_text + why_text + precise_text
+    text += _schema_text(n) + state_text + http_text + co_text + why_text + precise_text
     return detail, text
+
+
+_SCHEMA_COLUMNS_SHOWN = 40
+
+
+def _schema_text(n: dict) -> list[str]:
+    """A table or view a ``.sql`` file defines (the native engine): its
+    columns and the statements that create, alter, index or drop it, from the
+    node's ``columns`` and ``occurrences`` (also in the payload's ``extra``)."""
+    if not _is_resource_node(n):
+        return []
+    columns = [c for c in n.get("columns") or [] if isinstance(c, dict)]
+    seen = [o for o in n.get("occurrences") or [] if isinstance(o, dict)]
+    out: list[str] = []
+    if columns:
+        shown = ", ".join(
+            f"{c.get('name', '')} {c.get('type', '')}".strip()
+            for c in columns[:_SCHEMA_COLUMNS_SHOWN]
+        )
+        more = len(columns) - _SCHEMA_COLUMNS_SHOWN
+        out.append(f"  columns  : {shown}" + (f", … {more} more" if more > 0 else ""))
+    if seen:
+        out.append("  in       : " + ", ".join(
+            f"{o.get('statement', '')} {o.get('file', '')}:{o.get('line', '')}" for o in seen[:12]
+        ) + (f", … {len(seen) - 12} more" if len(seen) > 12 else ""))
+    return out
 
 
 def _rationale_of(

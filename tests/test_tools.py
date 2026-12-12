@@ -4137,6 +4137,36 @@ def test_node_details_lists_the_notes_and_records_of_a_definition(tmp_path, monk
     assert "rationale" not in plain and "cites" not in plain
 
 
+def test_node_details_of_a_table_lists_its_columns_and_statements(tmp_path, monkeypatch):
+    """A table a `.sql` file defines is a resource node: its readers and
+    writers, then its columns and the statements that make and change it."""
+    (tmp_path / "db").mkdir()
+    (tmp_path / "db" / "001.sql").write_text("CREATE TABLE users (id int);\n")
+    _write_graph(tmp_path, {
+        "nodes": [
+            {"id": "table_users", "label": "users", "type": "resource", "resource": "table",
+             "kind": "table", "key": "users", "source_file": "db/001.sql",
+             "source_location": "L1", "region_start": 1, "end_line": 1,
+             "columns": [{"name": "id", "type": "int", "file": "db/001.sql", "line": 1},
+                         {"name": "email", "file": "db/002.sql", "line": 1}],
+             "occurrences": [{"file": "db/001.sql", "line": 1, "statement": "create"},
+                             {"file": "db/002.sql", "line": 1, "statement": "alter"}]},
+            {"id": "save", "label": "save()", "source_file": "app.py", "source_location": "L1"},
+        ],
+        "edges": [{"source": "save", "target": "table_users", "relation": "writes",
+                   "context": "sql", "source_file": "app.py", "source_location": "L2"}],
+    })
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    server._GRAPH_CACHE.clear()
+    text = server.graphlore_node_details("table_users")
+    assert "  columns  : id int, email" in text
+    assert "  in       : create db/001.sql:1, alter db/002.sql:1" in text
+    assert "written by: save()" in text
+    fetched = server.graphlore_fetch(["table_users"])
+    assert "CREATE TABLE users (id int);" in fetched
+    assert server._graph_relevant_file("db/003.sql", set())
+
+
 def test_package_apis_requires_graph(empty_project):
     assert "ERROR" in server.graphlore_package_apis()
 
@@ -12790,7 +12820,7 @@ def test_hook_runs_without_the_server_and_quickly(tmp_path, monkeypatch):
     assert time.perf_counter() - started < 5
     from graphlore import hooks
 
-    assert hooks._SOURCE_SUFFIXES == server._SOURCE_EXTS
+    assert hooks._SOURCE_SUFFIXES == server._GRAPH_EXTS
 
 
 def test_setup_with_hooks_merges_into_claude_code_settings(tmp_path):

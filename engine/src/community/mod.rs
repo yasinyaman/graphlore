@@ -390,10 +390,11 @@ pub struct Outcome {
 
 fn info(n: &Value, test_file: &mut HashMap<String, bool>) -> NodeInfo {
     let s = |k: &str| n.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    // (a package's file is its manifest, a note's the file it is written in:
-    // no place of code, so it counts in no community's directories)
+    // (a package's file is its manifest, a note's the file it is written in,
+    // a table's its `.sql` file: no place of code, so it counts in no
+    // community's directories)
     let ty = n.get("type").and_then(Value::as_str);
-    let declared = matches!(ty, Some("package" | "rationale"));
+    let declared = matches!(ty, Some("package" | "rationale" | "resource"));
     let file = if declared { String::new() } else { s("source_file") };
     // an external name, a resource (an environment variable, a table), a
     // package a manifest names or a note: no code of the project, so it
