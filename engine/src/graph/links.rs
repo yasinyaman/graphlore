@@ -38,7 +38,7 @@ pub struct TypedEdge {
 /// graph.json writes it: `concurrent` (what runs them on another thread),
 /// `locked` (every site holds a lock), `unsafe`. Nothing when none is.
 pub fn sync_keys(sync: u8) -> Vec<(&'static str, serde_json::Value)> {
-    use crate::concurrency::{ctx_name, LOCKED, SPAWNED, UNSAFE};
+    use crate::concurrency::{ctx_name, FRESH, LOCKED, SPAWNED, UNSAFE};
     let mut out = Vec::new();
     if sync & SPAWNED != 0 {
         out.push(("concurrent", serde_json::json!(ctx_name(sync).unwrap_or("thread"))));
@@ -48,6 +48,9 @@ pub fn sync_keys(sync: u8) -> Vec<(&'static str, serde_json::Value)> {
     }
     if sync & UNSAFE != 0 {
         out.push(("unsafe", serde_json::json!(true)));
+    }
+    if sync & FRESH != 0 {
+        out.push(("fresh", serde_json::json!(true)));
     }
     out
 }

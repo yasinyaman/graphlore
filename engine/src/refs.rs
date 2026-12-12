@@ -9892,7 +9892,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         // lies outside the program (environment, files, tables, events)
         state.visit(n, src, &anc, &facts.defs);
         if reads_sync {
-            conc.visit(n, src, facts.lang);
+            conc.visit(n, src, &anc, facts.lang);
         }
         crate::resources::visit(n, src, facts.lang, &anc, &mut resources);
         if let Some(extra) = m.refs_of(n, src) {

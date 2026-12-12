@@ -38,6 +38,10 @@ pub const UNSAFE: u8 = 4;
 /// The range names a function handed to a spawn (`go worker()`,
 /// `thread::spawn(worker)`, `Task.Run(Work)`).
 pub const SPAWN_SITE: u8 = 8;
+/// The range is a local that holds an object made in its function and not
+/// yet handed anywhere (`h := new(Host)`, `var h = new Host()`): a write
+/// through it touches what no other thread sees yet.
+pub const FRESH: u8 = 64;
 const CTX_SHIFT: u8 = 4;
 const CTX_MASK: u8 = 0b11 << CTX_SHIFT;
 pub const GOROUTINE: u8 = 1 << CTX_SHIFT;
@@ -79,6 +83,9 @@ pub fn flags_at(ranges: &[(usize, usize, u8)], byte: usize) -> u8 {
     if ranges.iter().filter(around).any(|(_, _, f)| f & UNSAFE != 0) {
         out |= UNSAFE;
     }
+    if ranges.iter().filter(around).any(|(_, _, f)| f & FRESH != 0) {
+        out |= FRESH;
+    }
     out
 }
 
@@ -97,26 +104,150 @@ pub fn spawn_at(ranges: &[(usize, usize, u8)], byte: usize) -> Option<&'static s
 }
 
 /// Edge flags of two sites of one edge: spawned or unsafe if either is,
-/// locked only if both are (Eraser's lockset intersection, as a boolean).
+/// locked only if both are (Eraser's lockset intersection, as a boolean),
+/// fresh only if both are.
 pub fn merge(a: u8, b: u8) -> u8 {
     let ctx = if a & CTX_MASK != 0 { a & CTX_MASK } else { b & CTX_MASK };
-    ((a | b) & (SPAWNED | UNSAFE)) | (a & b & LOCKED) | ctx
+    ((a | b) & (SPAWNED | UNSAFE)) | (a & b & (LOCKED | FRESH)) | ctx
 }
 
 /// The ranges of one file, gathered node by node in the walk's order.
 #[derive(Default)]
 pub struct Walk {
     pub ranges: Vec<(usize, usize, u8)>,
+    /// Locals by `(from, to, name, fresh)`: from the end of the statement
+    /// that declares one to the end of its block, and whether it still
+    /// holds an object nothing else has been handed.
+    locals: Vec<(usize, usize, String, bool)>,
 }
 
 impl Walk {
-    pub fn visit(&mut self, n: Node, src: &[u8], lang: Option<Lang>) {
+    pub fn visit<'t>(&mut self, n: Node<'t>, src: &[u8], anc: &[Node<'t>], lang: Option<Lang>) {
+        if let Some(l @ (Lang::Go | Lang::Java | Lang::CSharp)) = lang {
+            self.locals(n, src, anc, l);
+        }
         match lang {
             Some(Lang::Go) => self.go(n, src),
             Some(Lang::Java) => self.java(n, src),
             Some(Lang::CSharp) => self.csharp(n, src),
             Some(Lang::Rust) => self.rust(n, src),
             _ => {}
+        }
+    }
+
+    /// Fresh locals: a declaration binds one to a new object, and a use of
+    /// it as the object of a member access (`h.x = 1`) is marked `FRESH`
+    /// until it escapes: used as a value (an argument, stored, returned) or
+    /// in a spawn after its declaration.
+    fn locals<'t>(&mut self, n: Node<'t>, src: &[u8], anc: &[Node<'t>], lang: Lang) {
+        let parent = anc.last().copied();
+        let block_end = || {
+            anc.iter()
+                .rev()
+                .find(|a| matches!(a.kind_str(), "block" | "statement_list"))
+                .map(|a| a.end_byte())
+        };
+        let fresh_value = |v: Node| match (lang, v.kind_str()) {
+            (Lang::Go, "composite_literal") => true,
+            (Lang::Go, "unary_expression") => {
+                text(v, src).starts_with('&')
+                    && v.by_field("operand").is_some_and(|o| o.kind_str() == "composite_literal")
+            }
+            (Lang::Go, "call_expression") => {
+                v.by_field("function").is_some_and(|f| text(f, src) == "new")
+            }
+            (Lang::Java, "object_creation_expression") => true,
+            (Lang::CSharp, k) => {
+                matches!(k, "object_creation_expression" | "implicit_object_creation_expression")
+            }
+            _ => false,
+        };
+        let mut binds: Vec<(Node, Option<Node>)> = Vec::new();
+        let mut stmt = n;
+        match (lang, n.kind_str()) {
+            (Lang::Go, "short_var_declaration") => {
+                let left = n.by_field("left").map(kids).unwrap_or_default();
+                let right = n.by_field("right").map(kids).unwrap_or_default();
+                let paired = left.len() == right.len();
+                for (i, l) in left.into_iter().enumerate() {
+                    binds.push((l, if paired { right.get(i).copied() } else { None }));
+                }
+            }
+            (Lang::Go, "var_spec") => {
+                let names: Vec<Node> =
+                    kids(n).into_iter().filter(|c| c.kind_str() == "identifier").collect();
+                let values = n.by_field("value").map(kids).unwrap_or_default();
+                let paired = names.len() == values.len();
+                for (i, l) in names.into_iter().enumerate() {
+                    binds.push((l, if paired { values.get(i).copied() } else { None }));
+                }
+            }
+            (Lang::Java, "variable_declarator")
+                if parent.is_some_and(|p| p.kind_str() == "local_variable_declaration") =>
+            {
+                stmt = parent.unwrap_or(n);
+                if let Some(name) = n.by_field("name") {
+                    binds.push((name, n.by_field("value")));
+                }
+            }
+            (Lang::CSharp, "variable_declarator")
+                if anc.len() >= 2
+                    && anc[anc.len() - 2].kind_str() == "local_declaration_statement" =>
+            {
+                stmt = anc[anc.len() - 2];
+                if let Some(name) = n.by_field("name") {
+                    let value = kids(n).into_iter().rfind(|c| c.id() != name.id());
+                    binds.push((name, value));
+                }
+            }
+            (_, "identifier") => {
+                self.local_use(n, src, parent, lang);
+                return;
+            }
+            _ => return,
+        }
+        let Some(to) = block_end() else { return };
+        for (name, value) in binds {
+            let fresh = value.is_some_and(fresh_value);
+            self.locals.push((stmt.end_byte(), to, text(name, src), fresh));
+        }
+    }
+
+    fn local_use<'t>(&mut self, n: Node<'t>, src: &[u8], parent: Option<Node<'t>>, lang: Lang) {
+        let at = n.start_byte();
+        let name = text(n, src);
+        let Some(i) = self
+            .locals
+            .iter()
+            .enumerate()
+            .filter(|(_, (lo, hi, nm, _))| *lo <= at && at < *hi && *nm == name)
+            .max_by_key(|(_, (lo, _, _, _))| *lo)
+            .map(|(i, _)| i)
+        else {
+            return;
+        };
+        let (from, _, _, fresh) = self.locals[i];
+        if !fresh {
+            return;
+        }
+        let in_spawn = self.ranges.iter().any(|&(lo, hi, f)| {
+            f & (SPAWNED | SPAWN_SITE) != 0 && lo >= from && lo <= at && at < hi
+        });
+        let field = |k: &str| parent.and_then(|p| p.by_field(k)).is_some_and(|o| o.id() == n.id());
+        let member_object = match (lang, parent.map(|p| p.kind_str())) {
+            (Lang::Go, Some("selector_expression")) => field("operand"),
+            (Lang::Java, Some("field_access")) => field("object"),
+            (Lang::CSharp, Some("member_access_expression")) => field("expression"),
+            _ => false,
+        };
+        // (Go `*h = *other`: written through, handed nowhere)
+        let deref = lang == Lang::Go
+            && parent.is_some_and(|p| p.kind_str() == "unary_expression")
+            && parent.is_some_and(|p| text(p, src).starts_with('*'));
+        if in_spawn || !(member_object || deref) {
+            self.locals[i].3 = false;
+        } else if member_object {
+            self.add(n, FRESH);
         }
     }
 

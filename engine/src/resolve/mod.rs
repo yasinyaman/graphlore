@@ -18841,7 +18841,13 @@ fn resolve_file(
         // where a state's site runs: on another thread, under a lock, in
         // unsafe code (`concurrency`)
         let sync = if matches!(relation, "reads" | "writes") && !facts.sync_ranges.is_empty() {
-            crate::concurrency::flags_at(&facts.sync_ranges, r.byte)
+            let f = crate::concurrency::flags_at(&facts.sync_ranges, r.byte);
+            // (`fresh` says what a write touches; reads keep the other flags)
+            if relation == "writes" {
+                f
+            } else {
+                f & !crate::concurrency::FRESH
+            }
         } else {
             0
         };

@@ -717,7 +717,9 @@ def _race_candidates(nodes: list[dict], edges: list[dict]) -> tuple[list[dict], 
     channel, a concurrent collection, a once, a thread-local) nor name its
     guard (`guarded_by`). A `volatile` state counts only when a write is more
     than a plain store (`x++`, `x += 1`); a Rust state only when a write is
-    unsafe code (the borrow checker rules out the rest). A field touched by
+    unsafe code (the borrow checker rules out the rest). A write through a
+    local holding an object made in its function and handed nowhere yet
+    (`fresh`) touches nothing shared and is not counted. A field touched by
     one definition alone counts only when that definition runs beside
     itself (a spawned closure's site, a request handler). Test code is left
     out unless the state is test code. Returns the rows and why the rest were
@@ -745,19 +747,25 @@ def _race_candidates(nodes: list[dict], edges: list[dict]) -> tuple[list[dict], 
         if lang not in _CONCURRENCY_LANGUAGES:
             continue
         test_state = _in_test_code(state)
-        uses = [(d, rel, e) for d, rel, e in touching[sid]
-                if d in byid and _node_file(byid[d])
-                and (test_state or not _in_test_code(byid[d]))]
-        writes = [u for u in uses if u[1] == "writes"]
-        if not writes:
-            continue
+        every = [(d, rel, e) for d, rel, e in touching[sid]
+                 if d in byid and _node_file(byid[d])
+                 and (test_state or not _in_test_code(byid[d]))]
 
         def concurrent(u: tuple[str, str, dict]) -> bool:
             return bool(u[2].get("concurrent")) or u[0] in conc
 
-        hot = [u for u in uses if concurrent(u)]
-        if not hot:
+        def counts(us: list[tuple[str, str, dict]]) -> bool:
+            return any(u[1] == "writes" for u in us) and any(concurrent(u) for u in us)
+
+        # a write through a local that holds an object made there and handed
+        # nowhere yet (`fresh`) touches what no other thread sees
+        uses = [u for u in every if not (u[1] == "writes" and u[2].get("fresh"))]
+        if not counts(uses):
+            if counts(every):
+                skip("fresh_writes")
             continue
+        writes = [u for u in uses if u[1] == "writes"]
+        hot = [u for u in uses if concurrent(u)]
         sync = state.get("sync")
         if state.get("guarded_by"):
             skip("guarded_by")

@@ -259,3 +259,63 @@ fn other_languages_carry_no_concurrency_keys() {
     }
     assert!(g["nodes"].as_array().unwrap().iter().all(|n| n.get("sync").is_none()));
 }
+
+/// Whether `source -writes-> target` says `fresh`: it writes through a local
+/// that holds an object made in its function and handed nowhere yet.
+#[track_caller]
+fn fresh(g: &Value, source: &str, target: &str) -> bool {
+    let e = edge(g, source, "writes", target)
+        .unwrap_or_else(|| panic!("no {source} -writes-> {target}"));
+    e.get("fresh") == Some(&Value::Bool(true))
+}
+
+#[test]
+fn writes_through_a_fresh_local_until_it_escapes() {
+    let g = build(
+        "fresh-go",
+        &[(
+            "p.go",
+            "package p\n\ntype Host struct {\n\tName  string\n\tCount int\n\tTag   string\n\tPort  int\n\tMode  int\n}\n\n\
+             func build() *Host {\n\th := new(Host)\n\th.Name = \"a\"\n\treturn h\n}\n\n\
+             func copyOf(src *Host) *Host {\n\th := &Host{}\n\t*h = *src\n\th.Count = 1\n\treturn h\n}\n\n\
+             func publish(list []*Host) []*Host {\n\th := &Host{}\n\tlist = append(list, h)\n\th.Tag = \"x\"\n\treturn list\n}\n\n\
+             func spawned() {\n\th := Host{}\n\tgo func() {\n\t\th.Port = 1\n\t}()\n}\n\n\
+             func viaParam(h *Host) {\n\th.Mode = 1\n}\n",
+        )],
+    );
+    assert!(fresh(&g, "build()", "Name"));
+    // (`*h = *src` writes through `h`, hands it nowhere)
+    assert!(fresh(&g, "copyOf()", "Count"));
+    // stored in a slice first, run in a goroutine, a parameter: shared
+    assert!(!fresh(&g, "publish()", "Tag"));
+    assert!(!fresh(&g, "spawned()", "Port"));
+    assert!(!fresh(&g, "viaParam()", "Mode"));
+
+    let g = build(
+        "fresh-java",
+        &[(
+            "Use.java",
+            "import java.util.List;\n\nclass Box { int a; int b; int c; }\n\nclass Use {\n\
+             \x20 Box make() { Box x = new Box(); x.a = 1; return x; }\n\
+             \x20 void give(List<Box> l) { var y = new Box(); l.add(y); y.b = 2; }\n\
+             \x20 void param(Box z) { z.c = 3; }\n}\n",
+        )],
+    );
+    assert!(fresh(&g, "make()", "a"));
+    assert!(!fresh(&g, "give()", "b"));
+    assert!(!fresh(&g, "param()", "c"));
+
+    let g = build(
+        "fresh-cs",
+        &[(
+            "Use.cs",
+            "using System.Collections.Generic;\n\nclass Box { public int A; public int B; public int C; }\n\nclass Use {\n\
+             \x20 Box Make() { var x = new Box(); x.A = 1; return x; }\n\
+             \x20 void Give(List<Box> l) { Box y = new(); l.Add(y); y.B = 2; }\n\
+             \x20 void Param(Box z) { z.C = 3; }\n}\n",
+        )],
+    );
+    assert!(fresh(&g, "Make()", "A"));
+    assert!(!fresh(&g, "Give()", "B"));
+    assert!(!fresh(&g, "Param()", "C"));
+}

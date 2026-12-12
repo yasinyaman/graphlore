@@ -20,7 +20,9 @@ All notable changes to this project are documented here. The format is based on
   what is unsafe code (C# and Rust). A `reads` / `writes` edge says so in extra
   keys, only when set: `concurrent` (`goroutine` / `thread` / `task`) when a
   site runs in a spawned closure, `locked` when every site holds a lock (the
-  lockset of Eraser, as one boolean), `unsafe` when a site is unsafe code. A
+  lockset of Eraser, as one boolean), `unsafe` when a site is unsafe code,
+  `fresh` when every site writes through a local that holds an object made
+  in its function and handed nowhere yet (`h := new(Host); h.Port = 1`). A
   function handed to a spawn, or called in a spawned closure, gets a
   `spawns` edge beside the call
   (`context` = what runs it; community detection does not read it, and
@@ -39,7 +41,8 @@ All notable changes to this project are documented here. The format is based on
   it, the hops) and why it ranks where it does; `left_out` counts what was
   skipped and why (`all_locked`, `sync:<kind>`, `guarded_by`, a `volatile`
   state only stored to, a Rust state with no unsafe write, a field touched
-  by one definition alone that never runs beside itself: `one_toucher`). Leads to confirm
+  by one definition alone that never runs beside itself: `one_toucher`, one
+  written only through fresh objects: `fresh_writes`). Leads to confirm
   with `go test -race`, ThreadSanitizer or by reading, not races found. A graph
   built before schema 8 is answered with `code: rebuild`.
 

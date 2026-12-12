@@ -287,7 +287,8 @@ many): list its members with `graphlore_skeleton` and fetch the one you need.
   handler, and not always under a lock, strongest first, each site with how
   it was reached (`via`). Leads, not findings: confirm with `go test -race`,
   ThreadSanitizer or by reading. `graphlore_neighbors("<state>")` shows its
-  `reads` / `writes` edges with their `concurrent`, `locked` and `unsafe` keys.
+  `reads` / `writes` edges with their `concurrent`, `locked`, `unsafe` and
+  `fresh` keys.
 - **Hunting duplication** → `graphlore_same_names()` and the `identical_bodies`
   tier of `graphlore_duplication_scan()` first (both exact, no model), then the
   scan's similarity `pairs` — definitions that are similar but structurally
