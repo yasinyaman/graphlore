@@ -971,6 +971,10 @@ extra keys, written only when set:
   which). A lock taken around a `go func(){…}()` is not held in the
   goroutine;
 - `unsafe` when a site is unsafe code (C#, Rust);
+- `fresh` on a `writes` edge whose every site writes through a local that
+  holds an object made in its function and handed nowhere yet
+  (`h := new(Host); h.Port = 1`, `var b = new Box(); b.A = 1`), until the
+  local is used as a value or inside a spawn;
 - a `spawns` edge (`context` = what runs it) from a definition to the
   function it hands to a spawn or calls in a spawned closure, beside the call
   edge. Community detection does not read it;
@@ -981,7 +985,8 @@ extra keys, written only when set:
 `graphlore_race_candidates` reads them: a state written somewhere, touched
 from another thread (a site in a spawned closure, or a definition a spawned
 function or a web handler reaches within 4 calls) and not always under a
-lock, with no `sync` and no `guarded_by`. A field one definition alone
+lock, with no `sync` and no `guarded_by`; a `fresh` write does not count.
+A field one definition alone
 touches is left out unless that definition runs beside itself (a site in a
 spawned closure, a request handler): a callback's own flag is not shared. It
 answers with leads to confirm, not races found.
@@ -994,26 +999,36 @@ answers with leads to confirm, not races found.
 | `spawns` edges | 79 | 6 | 5 | 1 |
 | state nodes with `sync` | 42 | 21 | 5 | 18 |
 | `guarded_by` | 0 | 4 | 0 | 0 |
-| race candidates | 12 | 0 | 0 | 0 |
+| … `fresh` (writes) | 62 | 2 | 6 | 0 |
+| race candidates | 5 | 0 | 0 | 0 |
+| … before `fresh` and the one-definition rule | 12 | 2 | 0 | 0 |
 
 Measured 2026-12-12 with engine 0.5.87, on shallow clones of each
-repository's default branch; each build took 0.9 to 4.8 s. Twelve `locked`
-edges, eight `concurrent` edges and ten `spawns` edges were read against
-their source, a few per repository, and each said what the code does (a
-`defer c.lock.RUnlock()` at the top of `Client.R`, RestSharp's
+repository's default branch; each build took 1.0 to 5.0 s. Twelve `locked`
+edges, eight `concurrent` edges, ten `spawns` edges and ten `fresh` edges
+were read against their source, a few per repository, and each said what the
+code does (a `defer c.lock.RUnlock()` at the top of `Client.R`, RestSharp's
 `[MethodImpl(MethodImplOptions.Synchronized)]`, ripgrep's
-`self.inner.compiled.write()` guard held to the end of its loop body). The
-candidates are another matter: none of resty's twelve is a race on reading.
-Six are a `Host` that `WeightedRoundRobin.Refresh` fills in after
-`hc := new(Host)`, a copy nothing else sees yet, and published under the
-lock; the engine does not tell a fresh object from a shared one. The other
-six are a `MultipartField` written before the `go func()` that reads it,
-which the `go` statement orders. retrofit's two (`CallCallback.terminated`,
-written and read by `onResponse` alone) are why the one-definition rule
-exists. Without an edge: which lock is held, a lock its caller took, a
-callback a library runs on another thread without a spawn written in the
-code (an executor field named `service`, a `Runnable` class, `extends
-Thread`), what happens before a spawn, aliases, and every other language.
+`self.inner.compiled.write()` guard held to the end of its loop body,
+resty's `cc := new(Client); *cc = *c` before `cc.isClosed = false`). Against
+engine 0.5.86 no edge or node of the four graphs went missing or changed
+(74,783 edges, 19,396 nodes) and no node moved to another community; what is
+new is the keys above and the `spawns` edges, and an update still writes the
+graph a full build does (`incremental_check.py`, five edits each).
+
+The candidates are leads, and on these four none was a race on reading. The
+first reading gave twelve in resty and two in retrofit, and two rules came
+from them. Six of resty's were a `Host` that `WeightedRoundRobin.Refresh`
+fills in after `hc := new(Host)`, a copy nothing else sees yet, published
+under the lock: that is `fresh`. retrofit's two (`CallCallback.terminated`,
+written and read by `onResponse` alone) are why a field one definition
+touches counts only when that definition runs beside itself. The five left
+in resty are `MultipartField`s written before the `go func()` that reads
+them, which the `go` statement orders: the engine does not read what happens
+before a spawn. Also without an edge: which lock is held, a lock its caller
+took, a callback a library runs on another thread without a spawn written in
+the code (an executor field named `service`, a `Runnable` class, `extends
+Thread`), a fresh local reassigned later, aliases, and every other language.
 
 ### HTTP routes and requests
 
