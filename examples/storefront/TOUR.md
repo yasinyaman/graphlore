@@ -1,6 +1,6 @@
 # Storefront tour
 
-What graphlore answers about the [Storefront sample application](README.md): a FastAPI backend, a TypeScript web client and a Go worker that share one HTTP API, one database and one environment. Each reply below is a graphlore tool's own, cut to its first lines where long. Written by `python examples/storefront/tour.py --markdown examples/storefront/TOUR.md` with graphlore 0.12.0 and its native engine 0.5.85; the script fails when a reply stops containing what its step claims.
+What graphlore answers about the [Storefront sample application](README.md): a FastAPI backend, a TypeScript web client and a Go worker that share one HTTP API, one database and one environment. Each reply below is a graphlore tool's own, cut to its first lines where long. Written by `python examples/storefront/tour.py --markdown examples/storefront/TOUR.md` with graphlore 0.13.0 and its native engine 0.5.86; the script fails when a reply stops containing what its step claims.
 
 ## 0. Build the graph
 
@@ -9,7 +9,7 @@ graphlore_build()
 ```
 
 ```text
-native engine 0.5.85: 225 nodes, 659 edges from 41 source files (3 languages) and 1 document
+native engine 0.5.86: 225 nodes, 659 edges from 41 source files (3 languages) and 1 document
   python 27 files, 86 definitions · typescript 9 files, 39 definitions · go 5 files, 19 definitions
   resolved: go 63 edges (1 inferred), 31 unresolved · javascript/typescript 118 edges (18 inferred), 74 unresolved · python 296 edges (28 inferred), 139 unresolved
     unresolved: a call or a type name that no definition of the project answers; most are a library's or a builtin's
@@ -49,7 +49,7 @@ Left out of analysis: 24 external node(s) (scope="+external" or "all" to include
 
 Suggested next steps: graphlore_locate("<natural-language question>"); graphlore_subgraph("Order (api/models.py:L29)"); graphlore_communities(); graphlore_surprises()
 
-Server: graphlore 0.12.0
+Server: graphlore 0.13.0
 ```
 
 The size of the graph, the definitions everything hangs off and where to go next, before a single file is opened.

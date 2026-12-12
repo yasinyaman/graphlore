@@ -1,6 +1,6 @@
 [package]
 name = "graphlore-engine"
-version = "0.5.85"
+version = "0.5.86"
 edition = "2021"
 rust-version = "1.90"
 description = "graphlore's code-graph extractor: definitions with spans, resolved imports, calls and types, shared state and HTTP routes in 14 languages"

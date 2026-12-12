@@ -36,10 +36,10 @@ pub const CACHE_DIR: &str = "cache";
 /// normalizes C++ nested-namespace qualnames; 37 keeps C++ using-directives;
 /// 38 reads nested inline namespaces; 39 keeps namespace-body C++
 /// using-declarations; 40 keeps global and block C++ using-declarations; 41
-/// keeps class-body C++ using-declarations; 45 keeps the fingerprints of
-/// the functions' bodies; 46 reads a function under parentheses or a cast as
-/// that function, a Vue component as its `<script>`, and a request URL a local
-/// `const` holds.
+/// keeps class-body C++ using-declarations; 45 reads a function under
+/// parentheses or a cast as that function, a Vue component as its `<script>`,
+/// and a request URL a local `const` holds (0.5.85); 46 keeps the
+/// fingerprints of the functions' bodies (0.5.86).
 pub const FORMAT: u32 = 46;
 pub const CACHE_FILE: &str = "graphlore-native.bin";
 /// A file modified this close to the cache being written may have changed

@@ -389,7 +389,7 @@ of the five most used languages, none a framework: pandas (Python), webpack
 (JavaScript), vscode (TypeScript), elasticsearch (Java) and roslyn (C#),
 each pinned to a commit. Measured 2026-12-10 on a 4-core machine with
 15 GB of memory, graphlore 0.11.0 and what follows it, graphlore-engine
-0.5.85 built from the same commit: the first run, then again with what it
+0.5.86 built from the same commit: the first run, then again with what it
 found fixed (below); elasticsearch on 2026-12-11, once its build fitted in
 the machine. Results of the second:
 [`benchmarks/results-polyglot-set3.json`](../benchmarks/results-polyglot-set3.json).
@@ -414,7 +414,7 @@ the engine in a child process, and is not affected). elasticsearch was
 audited under a watch on its resident memory instead (13.3 GB); the audit's
 process peaked at 12.0 GB, its 3 GB graph.json loaded in 2.7 GB.
 
-**What the set found in the engine, fixed before the run** (engine 0.5.85,
+**What the set found in the engine, fixed before the run** (engine 0.5.86,
 the changelog has both): two locals naming each other
 (`let a = b; let b = a;`) sent the resolver round the pair until its stack
 ran out, and webpack's build died of it; and an argument that is a long

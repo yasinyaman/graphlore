@@ -14,7 +14,7 @@ where nodes are sampled, by a hash of their id, never by a random draw.
 - :func:`cut_structure` — the bridges and cut vertices of an undirected graph
   (Tarjan's low-link), with the size of what each one cuts off.
 
-The native engine (``graphlore_engine``, 0.5.85) has a port of the three
+The native engine (``graphlore_engine``, 0.5.86) has a port of the three
 that walk the edges many times (``pagerank``, ``betweenness``,
 ``dominators``), the same answer bit for bit, several times faster; without
 it, or with ``_NATIVE`` off (the tests' switch), the Python bodies here
@@ -39,7 +39,7 @@ _NATIVE = True
 
 def _native(name: str) -> Callable[..., Any] | None:
     """The engine's port of an algorithm, or None (no engine, an engine from
-    before 0.5.85, or ``_NATIVE`` off)."""
+    before 0.5.86, or ``_NATIVE`` off)."""
     if not _NATIVE:
         return None
     try:

@@ -1098,7 +1098,7 @@ Two calls serve graphlore outside a build (engine 0.5.80):
 
 The third audit set's large graphs (vscode 503k nodes and 2.4 million edges,
 roslyn's graph.json 1.4 GB) moved three more things into the engine, each
-measured before it stayed (engine 0.5.85):
+measured before it stayed (engine 0.5.86):
 
 - **`load_json(path)`** reads graph.json for `graph._load_graph`. Read as
   one string, a graph with any character outside ASCII is held at four bytes

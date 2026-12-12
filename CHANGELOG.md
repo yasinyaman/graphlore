@@ -6,41 +6,17 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
-## [0.12.0] - 2026-12-12
+## [0.13.0] - 2026-12-12
 
-Two lines of work, released together. graphlore was run beside six other
-code-graph tools on the same 15 repositories, and the two gaps that showed in
-graphlore are closed (functions under a cast, Vue components). And every tool
-was run on five large codebases (pandas, webpack, vscode, elasticsearch,
-roslyn): what was slow or too large there is faster and smaller, much of it
-moved into the native engine (the search index, reading graph.json, PageRank,
-betweenness, dominators), and what crashed a build no longer does.
-
-The engine changes are native engine 0.5.85. graphlore's pin stays
-`graphlore-engine>=0.5.83,<0.6`: an install takes 0.5.85 once it is
-published, with no release of its own, and until then every tool that 0.5.85
-speeds up answers as before through its Python body, while a graph holds no
-`.vue` file.
+Every tool was run on five large codebases (pandas, webpack, vscode,
+elasticsearch, roslyn), a third audit set: what was slow or too large there is
+faster and smaller, much of it moved into the native engine (the search index,
+reading graph.json, PageRank, betweenness, dominators), and what crashed a
+build there no longer does. The engine changes are native engine 0.5.86.
+graphlore's pin stays `graphlore-engine>=0.5.83,<0.6`: with an older engine
+every tool that 0.5.86 speeds up answers as before through its Python body.
 
 ### Added
-- **Vue single-file components are read** (native engine 0.5.85). A `.vue`
-  file is its `<script>` blocks, in the language their `lang` names
-  (JavaScript, TypeScript or TSX), read at the file's own lines with the
-  template and styles blanked: its functions, methods, imports and calls are
-  in the graph, `./Alert.vue` imports resolve, and its HTTP requests link to
-  the server's handlers. graphlore's own readers (spans, routes, import
-  checks, review) parse it the same way. The template's expressions
-  (`@click="load"`) are not read.
-- **A request URL held in a local `const`** (native engine 0.5.85;
-  `const path = '/books'; axios.get(path)`) is followed in JavaScript and TypeScript, so the request
-  reaches its handler. A `let`, or a parameter of the same name, is not
-  followed.
-- `benchmarks/competitors/`: graphlore beside six other code-graph tools on
-  the same 15 repositories: indexing time and memory, what each tries to
-  reach with no network, call-graph accuracy against SCIP, front-end to
-  back-end links and "who calls X?". The results are a page of the docs and
-  the website, `docs/benchmark-competitors.md`, linked from the README's
-  benchmark section, `docs/benchmark.md` and `docs/comparison.md`.
 - **A third set of audit repositories: five large codebases**
   (`benchmarks/polyglot.py --set 3`). One large, popular codebase for each of
   the five most used languages, none of them a framework or its sample
@@ -73,7 +49,7 @@ speeds up answers as before through its Python body, while a graph holds no
   re-ranking and the logarithms), and the replies are the same: on nine
   repositories every query, related chunk and span answered as before, the
   scores to the bit and related code's to four places. Without the engine
-  (or one older than 0.5.85), or under
+  (or one older than 0.5.86), or under
   `GRAPHLORE_SEARCH_KERNEL=python`, the index is built in Python as before;
   a file name that is not UTF-8 sends it there too. `graphlore_duplication_scan`,
   which searches the index once per seed, gains as much: a first call takes
@@ -155,7 +131,7 @@ speeds up answers as before through its Python body, while a graph holds no
   copy of a `.ts` function is now found as one group (8 groups more, none
   lost; the 45 audit repositories: 4 more on nestjs-realworld, the rest the
   same). graph.json grows 1.5 % on vscode and 0.8 % on roslyn; the facts
-  cache is written again once (`cache::FORMAT` 45).
+  cache is written again once (`cache::FORMAT` 46).
 - **elasticsearch builds on a 15 GB machine** (native engine), the result
   of the memory entries below: 34,938 Java files, 5.1 million edges, in
   196 s at 9.0 GB with four resolve workers, where it ran out before
@@ -263,7 +239,7 @@ speeds up answers as before through its Python body, while a graph holds no
   dependency tree made it 40 KB on webpack. `vendored_limit` set to the count
   lists them all.
 - **graph.json is read by the native engine, a piece at a time** (native
-  engine 0.5.85, `graphlore_engine.load_json`). Read whole as one string,
+  engine 0.5.86, `graphlore_engine.load_json`). Read whole as one string,
   a graph with a single character outside ASCII is held at four bytes a
   character before its first object is made: roslyn's 1.4 GB graph.json
   peaked at 8.2 GB, and the tool that loaded it took the container with it.
@@ -276,7 +252,7 @@ speeds up answers as before through its Python body, while a graph holds no
   the same errors.
 
 - **PageRank, betweenness and dominators run in the native engine**
-  (native engine 0.5.85, `engine/src/algo.rs`). Each is a port of
+  (native engine 0.5.86, `engine/src/algo.rs`). Each is a port of
   `algorithms.py` that keeps Python's order of operations, so the answers are
   the same to the bit: the same keys in the same order, and equal floats
   (held on 30 seeded random graphs). Betweenness counts its sources in
@@ -322,20 +298,13 @@ speeds up answers as before through its Python body, while a graph holds no
   by `pathlib`'s `resolve()` and `relative_to`, which were a third of the call.
 
 ### Fixed
-- **A function under parentheses or a cast is a function**
-  (`export const make = ((n) => n + 1) as Make`, `… satisfies T`): it was
-  read as a constant, so calls to it had no `calls` edge. On zustand the call
-  graph's F1 against scip-typescript goes from 0.790 to 0.964 (native engine
-  0.5.85, and the same rule in `spans.py`).
-- The website's structured data (JSON-LD) escapes every `<`, so an FAQ answer
-  that names `<script>` is never read as a tag.
 - **`graphlore_package_apis` named every first-party package** (found on
   elasticsearch, the third set's Java codebase): its thousands of own
   packages made a reply asked for one row 318 KB. The list is now cut first
   when the reply does not fit, at least 50 named, and `first_party_left_out`
   counts the rest.
 - **Routes registered in a class's method were not read** (native engine
-  0.5.85 and the Python reader alike). Both readers skipped every call
+  0.5.86 and the Python reader alike). Both readers skipped every call
   inside a class body, so an Express server wrapped in a class (vscode's
   in-process MCP server: `app.post('/mcp', …)` in `start()`) listed no
   route, and the audit reported its three as an idiom no reader knew. A
@@ -344,7 +313,7 @@ speeds up answers as before through its Python body, while a graph holds no
   is still no route. Across the 45 audit repositories and vscode, those three
   are the only rows it adds.
 - **Test code in four more .NET shapes was read as production code**
-  (native engine 0.5.85 for communities). roslyn's second test projects
+  (native engine 0.5.86 for communities). roslyn's second test projects
   (`CSharpTest2`), projects named `Test.*` (`Test.Next`, `Test.Utilities`),
   test utility projects (`CoreTestUtilities`, `Protocol.TestUtilities`) and
   one class's tests split in parts (`ParserTests_RealWorld.cs`): 144 of
@@ -373,7 +342,7 @@ speeds up answers as before through its Python body, while a graph holds no
   edit of a source file), and a hook does not read a graph.json over 256 MiB
   unless its index is already cached.
 - **Two locals that name each other crashed the whole build** (native
-  engine 0.5.85). `let a = b; let b = a;` and then `for (const x of a)`:
+  engine 0.5.86). `let a = b; let b = a;` and then `for (const x of a)`:
   following an alias to the collection it names called itself with the
   other name, and back, until the resolving thread's stack ran out, and the
   segfault took the build with it, so no graph was written. Five lines did it
@@ -384,14 +353,14 @@ speeds up answers as before through its Python body, while a graph holds no
   ends somewhere (`const ys = xs; for (const x of ys)`) is followed as
   before. Found by the third set of `benchmarks/polyglot.py` (below).
 - **A call whose argument is a long chain of one operator took exponential
-  time** (native engine 0.5.85). `G(x + x + … + x)`: to say what kind of
+  time** (native engine 0.5.86). `G(x + x + … + x)`: to say what kind of
   value the argument is (a string, a number), each operand was read again
   for every question asked of it, so a chain of n operands was read 3^n
   times. Eighteen operands in a six-line C# file took 286 seconds, and roslyn
   did not finish in an hour. Each operand is now read once: the same file
   takes 59 ms, and the answers are the same.
 - **A long expression crashed the build, and took quadratic time before it
-  did** (native engine 0.5.85). `a + b + … + z` is one node per link, nested
+  did** (native engine 0.5.86). `a + b + … + z` is one node per link, nested
   as deep as the chain is long. The reference reader asked each node for
   its parent (which tree-sitter finds by walking down from the root), for the
   nearest block and the nearest C# `checked` among all its ancestors, for the
@@ -404,6 +373,44 @@ speeds up answers as before through its Python body, while a graph holds no
   written: files are now read on threads with a 64 MiB stack (only what is
   used is memory), and 50,000 terms read in a second. The answers are the
   same (the 47 audit graphs byte for byte).
+
+## [0.12.0] - 2026-12-12
+
+graphlore beside six other code-graph tools on the same 15 repositories, and
+the two gaps that comparison showed in graphlore, closed. The engine changes
+are native engine 0.5.85. graphlore's pin stays `graphlore-engine>=0.5.83,<0.6`,
+so an install takes 0.5.85 once it is published, with no release of its own;
+until then a graph holds no `.vue` file and zustand's casted functions stay
+constants.
+
+### Added
+- **Vue single-file components are read** (native engine 0.5.85). A `.vue`
+  file is its `<script>` blocks, in the language their `lang` names
+  (JavaScript, TypeScript or TSX), read at the file's own lines with the
+  template and styles blanked: its functions, methods, imports and calls are
+  in the graph, `./Alert.vue` imports resolve, and its HTTP requests link to
+  the server's handlers. graphlore's own readers (spans, routes, import
+  checks, review) parse it the same way. The template's expressions
+  (`@click="load"`) are not read.
+- **A request URL held in a local `const`** (native engine 0.5.85;
+  `const path = '/books'; axios.get(path)`) is followed in JavaScript and TypeScript, so the request
+  reaches its handler. A `let`, or a parameter of the same name, is not
+  followed.
+- `benchmarks/competitors/`: graphlore beside six other code-graph tools on
+  the same 15 repositories: indexing time and memory, what each tries to
+  reach with no network, call-graph accuracy against SCIP, front-end to
+  back-end links and "who calls X?". The results are a page of the docs and
+  the website, `docs/benchmark-competitors.md`, linked from the README's
+  benchmark section, `docs/benchmark.md` and `docs/comparison.md`.
+
+### Fixed
+- **A function under parentheses or a cast is a function**
+  (`export const make = ((n) => n + 1) as Make`, `… satisfies T`): it was
+  read as a constant, so calls to it had no `calls` edge. On zustand the call
+  graph's F1 against scip-typescript goes from 0.790 to 0.964 (native engine
+  0.5.85, and the same rule in `spans.py`).
+- The website's structured data (JSON-LD) escapes every `<`, so an FAQ answer
+  that names `<script>` is never read as a tag.
 
 ## [0.11.0] - 2026-12-08
 

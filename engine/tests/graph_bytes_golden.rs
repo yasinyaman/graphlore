@@ -74,7 +74,8 @@ fn project() -> PathBuf {
 }
 
 /// graph.json's bytes with the engine's version taken out (it changes with
-/// every release, and nothing else of it does).
+/// every release), and with it the communities' `input`, the hash of what
+/// detection read, which hashes the version too (`community::input_hash`).
 fn written(root: &Path) -> String {
     let mut o = BuildOptions::new(root);
     o.out = Some(root.join("graphlore-out/graph.json"));
@@ -82,7 +83,11 @@ fn written(root: &Path) -> String {
     let text = std::fs::read_to_string(root.join("graphlore-out/graph.json")).unwrap();
     let version = format!("\"engine_version\":\"{}\"", env!("CARGO_PKG_VERSION"));
     assert!(text.contains(&version), "no engine version in the graph");
-    text.replace(&version, "\"engine_version\":\"VERSION\"")
+    let text = text.replace(&version, "\"engine_version\":\"VERSION\"");
+    let input = text.find("\"input\":\"").expect("no communities input in the graph") + 9;
+    let end = input + text[input..].find('"').unwrap();
+    assert_eq!(end - input, 16, "the input is not a 64-bit hash");
+    format!("{}INPUT{}", &text[..input], &text[end..])
 }
 
 /// The keys of each kind of node and edge, in the order written.

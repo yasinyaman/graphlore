@@ -369,7 +369,7 @@ def render_report(report: dict[str, Any], verbose: bool = False, update: bool = 
 
 def load_json(path: Path) -> Any | None:
     """A JSON file read by the native engine straight into Python objects, or
-    None when the engine is not installed, predates it (0.5.85) or cannot read
+    None when the engine is not installed, predates it (0.5.86) or cannot read
     the file, which the caller then reads itself.
 
     ``json.loads(path.read_text())`` holds the whole file as one string first:
