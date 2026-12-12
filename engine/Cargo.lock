@@ -107,6 +107,7 @@ name = "graphlore-engine"
 version = "0.5.85"
 dependencies = [
  "bincode",
+ "foldhash",
  "ignore",
  "pyo3",
  "rayon",

@@ -4,6 +4,7 @@
 //! `core_src_lib_fixed_acquire`).
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 /// Lower-case, `?` -> `_pred`, `!` -> `_bang`, every other run of
 /// non-alphanumerics -> `_`, no leading or trailing `_`.
@@ -56,28 +57,39 @@ pub fn file_slugs(paths: &[String]) -> Vec<String> {
 }
 
 /// Hands out ids, suffixing `_2`, `_3`, … when one is taken: the first in path
-/// and source order keeps the plain id.
+/// and source order keeps the plain id. An id is held once (`Arc<str>`), by
+/// the allocator, its node and every edge that names it.
 #[derive(Default)]
 pub struct IdAllocator {
-    taken: HashSet<String>,
+    taken: HashSet<Arc<str>>,
     pub collisions: usize,
 }
 
 impl IdAllocator {
-    pub fn claim(&mut self, base: String) -> String {
+    pub fn claim(&mut self, base: String) -> Arc<str> {
         let base = if base.is_empty() { "_".to_string() } else { base };
-        if self.taken.insert(base.clone()) {
-            return base;
+        if !self.taken.contains(base.as_str()) {
+            let id: Arc<str> = Arc::from(base);
+            self.taken.insert(id.clone());
+            return id;
         }
         self.collisions += 1;
         let mut n = 2;
         loop {
             let candidate = format!("{base}_{n}");
-            if self.taken.insert(candidate.clone()) {
-                return candidate;
+            if !self.taken.contains(candidate.as_str()) {
+                let id: Arc<str> = Arc::from(candidate);
+                self.taken.insert(id.clone());
+                return id;
             }
             n += 1;
         }
+    }
+
+    /// The id as it is held, when it was handed out; a new one otherwise
+    /// (an external name's, which no node of the assembler's has).
+    pub fn shared(&self, id: &str) -> Arc<str> {
+        self.taken.get(id).cloned().unwrap_or_else(|| Arc::from(id))
     }
 }
 
@@ -104,9 +116,10 @@ mod tests {
     #[test]
     fn later_duplicates_are_suffixed() {
         let mut ids = IdAllocator::default();
-        assert_eq!(ids.claim("x".into()), "x");
-        assert_eq!(ids.claim("x".into()), "x_2");
-        assert_eq!(ids.claim("x".into()), "x_3");
+        assert_eq!(&*ids.claim("x".into()), "x");
+        assert_eq!(&*ids.claim("x".into()), "x_2");
+        assert_eq!(&*ids.claim("x".into()), "x_3");
+        assert!(Arc::ptr_eq(&ids.shared("x_2"), &ids.shared("x_2")));
         assert_eq!(ids.collisions, 2);
     }
 }

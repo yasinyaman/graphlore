@@ -269,7 +269,8 @@ def test_shared_state_takes_the_call_path_the_engine_listed():
     (row,) = server._shared_state(*server._nodes_edges(graph))
     assert row["pairs"][0]["call_path"] is None and row["hidden_pairs"] == 1
     # a pair the cut list leaves out, and a list that is not one: looked for here
-    graph["links"].append({"source": "get", "target": "put", "relation": "calls"})
+    # (a new list: the edge tables are kept per list, as _load_graph hands it out)
+    graph["links"] = [*graph["links"], {"source": "get", "target": "put", "relation": "calls"}]
     for listed in ([], "nonsense", [["put"]]):
         cache["coupling"]["listed"] = listed
         (row,) = server._shared_state(*server._nodes_edges(graph))
@@ -551,6 +552,32 @@ def test_community_resource(project):
     assert "Community 0" in md
     assert "Client" in md
     assert "AsyncClient" in md
+
+
+def test_graph_resource_names_a_graph_too_large_to_serve(project, monkeypatch):
+    monkeypatch.setattr(server, "_GRAPH_RESOURCE_MAX_BYTES", 10)
+    raw = json.loads(server.graph_json())
+    assert raw["code"] == "too_large" and raw["bytes"] > 10
+    assert raw["path"].endswith("graph.json") and "graphlore_query" in raw["hint"]
+
+
+def test_community_resource_lists_a_large_community_in_part(tmp_path, monkeypatch):
+    ids = [f"m{i:03d}" for i in range(500)]
+    _write_graph(tmp_path, {
+        "nodes": [{"id": x, "label": x, "community": 3} for x in ids]
+        + [{"id": f"o{i}", "label": f"o{i}", "community": 4} for i in range(80)],
+        "edges": [{"source": a, "target": b, "type": "calls"}
+                  for a, b in zip(ids, ids[1:], strict=False)]
+        + [{"source": ids[0], "target": f"o{i}", "type": "calls"} for i in range(80)],
+    })
+    server._GRAPH_CACHE.clear()
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    md = server.community("3")
+    assert "# Community 3 — 500 nodes" in md and "## Internal edges (499)" in md
+    assert "showing 200 of 500 members" in md
+    assert "showing 200 of 499 internal edges" in md
+    assert "showing 50 of 80 boundary edges" in md
+    assert "m199" in md and "- m200\n" not in md
 
 
 def test_community_resource_unknown(project):
@@ -1024,6 +1051,12 @@ def test_engine_build_runs_the_engine_in_a_child_process(tmp_path, monkeypatch):
          "ERROR: not a directory"),
         (lambda *a, **k: _FakeProc(stderr="Segmentation fault", returncode=-11),
          "ERROR (native engine, exit -11)"),
+        # killed with no word of its own: most likely out of memory, and the
+        # reply says what needs less
+        (lambda *a, **k: _FakeProc(returncode=-9), "GRAPHLORE_RESOLVE_THREADS=1"),
+        (lambda *a, **k: _FakeProc(returncode=137), "killed (exit 137)"),
+        (lambda *a, **k: _FakeProc(stderr="ERROR: it said why", returncode=-9),
+         "ERROR: it said why"),
         (lambda *a, **k: _FakeProc(stdout="not json"), "report is not JSON"),
         (lambda *a, **k: _FakeProc(stdout="[1]"), "not a JSON object"),
         (lambda *a, **k: _FakeProc(stdout=json.dumps({"schema_version": 99})),
@@ -1069,6 +1102,21 @@ def test_engine_render_report_lists_what_was_left_out():
     other_text = server.engine.render_report(other)
     assert "python 1 file with error regions" in other_text
     assert "no unrecovered definitions" not in other_text
+    # the peak memory always, what each phase left only in detail
+    mem = dict(_NATIVE_REPORT, phases_ms={"walk": 1, "parse": 9, "resolve": 5},
+               memory_mb={"resolve": [900, 1400], "parse": [600, 610], "walk": [20, 20]})
+    assert "peak memory: 1400 MB" in server.engine.render_report(mem)
+    assert "after each phase" not in server.engine.render_report(mem)
+    assert ("memory after each phase (resident / peak MB): walk 20 / 20, parse 600 / 610, "
+            "resolve 900 / 1400") in server.engine.render_report(mem, verbose=True)
+    assert "peak memory" not in server.engine.render_report(dict(_NATIVE_REPORT, memory_mb={}))
+    # the resolve workers memory took down, always; their number in detail
+    cut = dict(_NATIVE_REPORT, resolve_workers=2, resolve_workers_wanted=8)
+    assert ("resolved with 2 workers of 8: the memory left held no more"
+            in server.engine.render_report(cut))
+    full = dict(_NATIVE_REPORT, resolve_workers=4)
+    assert "resolved with" not in server.engine.render_report(full)
+    assert "resolved with 4 workers" in server.engine.render_report(full, verbose=True)
     many = dict(_NATIVE_REPORT, languages={
         f"l{i}": {"files": i, "definitions": 1, "parse_errors": 0} for i in range(1, 11)})
     assert "+2 more" in server.engine.render_report(many)
@@ -1715,6 +1763,7 @@ def test_span_cache_is_bounded(tmp_path, monkeypatch):
     # the per-file span cache must not grow without bound (long-lived HTTP + churn)
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     monkeypatch.setattr(spans, "_SPAN_CACHE_MAX", 8)
+    monkeypatch.setattr(spans.graph_mod, "_LOADED_FILES", 0)
     server._SPAN_CACHE.clear()
     for i in range(20):
         f = tmp_path / f"mod_{i}.py"
@@ -1722,6 +1771,28 @@ def test_span_cache_is_bounded(tmp_path, monkeypatch):
         server._spans_for_file(f"mod_{i}.py")
     assert len(server._SPAN_CACHE) <= 8
 
+
+
+def test_per_file_caches_hold_every_file_of_a_large_graph(tmp_path, monkeypatch):
+    """A repository larger than the fixed bound keeps its files cached: the
+    bound is twice the loaded graph's files, so the next tool that reads them
+    all parses none again."""
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setattr(spans, "_SPAN_CACHE_MAX", 8)
+    monkeypatch.setattr(spans.graph_mod, "_LOADED_FILES", 0)
+    out = tmp_path / "graphlore-out"
+    out.mkdir()
+    nodes = [{"id": f"mod_{i}", "label": f"mod_{i}.py", "source_file": f"mod_{i}.py"}
+             for i in range(20)]
+    (out / "graph.json").write_text(json.dumps({"nodes": nodes, "links": []}), encoding="utf-8")
+    server._GRAPH_CACHE.clear()
+    assert not isinstance(server._load_graph(), str)
+    assert spans.graph_mod._LOADED_FILES == 20
+    server._SPAN_CACHE.clear()
+    for i in range(20):
+        (tmp_path / f"mod_{i}.py").write_text(f"def fn_{i}():\n    return {i}\n", encoding="utf-8")
+        server._spans_for_file(f"mod_{i}.py")
+    assert len(server._SPAN_CACHE) == 20                 # none evicted under a bound of 40
 
 def test_bfs_subgraph_helper():
     adj = {"A": [("B", "calls")], "B": [("A", "calls"), ("C", "calls")], "C": [("B", "calls")]}
@@ -3636,6 +3707,38 @@ def test_cycles_reports_self_loop(tmp_path, monkeypatch):
     assert data["cycle_count"] == 0
 
 
+def test_cycles_fit_a_huge_cycle_and_many_self_loops_into_the_reply(tmp_path, monkeypatch):
+    # one call cycle through 300 long names, 300 recursive functions and 40
+    # small cycles: each list is cut, and the reply says so
+    long = [f"pkg.module_{i:03d}.SomeRatherLongClassName.method_name_{i:03d}" for i in range(300)]
+    rec = [f"pkg.recursive.function_with_a_long_name_{i:03d}" for i in range(300)]
+    pairs = [(f"p{i}a" + "x" * 80, f"p{i}b" + "x" * 80) for i in range(40)]
+    ids = long + rec + [x for p in pairs for x in p]
+    edges = [{"source": a, "target": b, "type": "calls"}
+             for a, b in zip(long, long[1:] + long[:1], strict=True)]
+    edges += [{"source": r, "target": r, "type": "calls"} for r in rec]
+    edges += [{"source": a, "target": b, "type": "calls"} for a, b in pairs]
+    edges += [{"source": b, "target": a, "type": "calls"} for a, b in pairs]
+    _write_graph(tmp_path, {"nodes": [{"id": x, "label": x} for x in ids], "edges": edges})
+    server._GRAPH_CACHE.clear()
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    for max_cycles in (5, 20, 41):
+        out = server.graphlore_cycles(as_json=True, max_cycles=max_cycles)
+        data = json.loads(out)
+        assert len(out) <= server._REPLY_CHARS * max(max_cycles, 20) // 20
+        assert data["truncated"] and data["hint"]
+        assert data["self_loop_count"] == 300
+        assert data["self_loops_left_out"] == 300 - len(data["self_loops"]) > 0
+        assert data["call_cycle_count"] == 41
+        assert data["cycles_left_out"] == 41 - len(data["cycles"])
+        big = data["cycles"][0]
+        assert big["size"] == 300 and big["path_length"] == 301
+        assert len(big["nodes"]) == len(big["path"]) == data["listed_per_cycle"]
+        text = server.graphlore_cycles(max_cycles=max_cycles)
+        assert len(text) <= server._REPLY_CHARS * max(max_cycles, 20) // 20
+        assert "→ …" in text and "more)" in text
+
+
 def test_cycles_acyclic_fixture(project):
     data = json.loads(server.graphlore_cycles(as_json=True))
     assert data["cycle_count"] == 0
@@ -3694,6 +3797,31 @@ def test_skeleton_node_limits_to_symbol_subtree(tmp_path, monkeypatch):
     data = json.loads(server.graphlore_skeleton(node="A", as_json=True))
     quals = {sym["qualname"] for s in data["sections"] for sym in s["symbols"]}
     assert quals == {"A", "A.m"}  # class B and B.n excluded
+
+
+def test_skeleton_of_one_huge_class_fits_the_reply(tmp_path, monkeypatch):
+    # node= is one target, shown whatever budget_tokens says: a class of 400
+    # long methods is cut by symbol, in the JSON form too, and says so
+    sig = ("(self, argument_one: int, argument_two: str = 'default', *args: object, "
+           "**kwargs: object) -> dict[str, int]:\n        return {}\n")
+    src = "class Big:\n" + "".join(f"    def method_{i:03d}{sig}" for i in range(400))
+    (tmp_path / "big.py").write_text(src, encoding="utf-8")
+    _write_graph(tmp_path, {
+        "nodes": [{"id": "Big", "label": "Big", "source_file": "big.py", "line": 1}],
+        "edges": [],
+    })
+    server._SPAN_CACHE.clear()
+    server._GRAPH_CACHE.clear()
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    out = server.graphlore_skeleton(node="Big", budget_tokens=60, as_json=True)
+    data = json.loads(out)
+    assert len(out) <= server._REPLY_CHARS
+    section = data["sections"][0]
+    assert section["symbols"][0]["qualname"] == "Big"
+    assert section["symbols_left_out"] == 401 - len(section["symbols"]) > 0
+    assert data["truncated"] and data["hint"]
+    text = server.graphlore_skeleton(node="Big", budget_tokens=60)
+    assert len(text) <= server._REPLY_CHARS and "cut short" in text
 
 
 def test_skeleton_community_spans_member_files(tmp_path, monkeypatch):
@@ -3816,6 +3944,31 @@ def _api_project(tmp_path, monkeypatch):
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     server._API_CACHE.clear()
     server._GRAPH_CACHE.clear()
+
+
+def test_package_apis_cuts_a_long_first_party_list_and_says_so(tmp_path, monkeypatch):
+    # elasticsearch's own packages filled 324 KB of a reply asked for one row
+    names = [f"own{i:03}" for i in range(120)]
+    for n in names:
+        (tmp_path / n).mkdir()
+        (tmp_path / n / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "app.py").write_text(
+        "".join(f"import {n}\n" for n in names) + "import requests\n", encoding="utf-8")
+    _write_graph(tmp_path, {"nodes": [{"id": "a", "label": "a", "file": "app.py", "line": 1}],
+                            "edges": []})
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setattr(server, "_APIS_REPLY_CHARS", 1_500)
+    server._API_CACHE.clear()
+    server._GRAPH_CACHE.clear()
+    data = json.loads(server.graphlore_package_apis(limit=1, as_json=True))
+    listed, left = data["first_party_skipped"], data["first_party_left_out"]
+    assert left > 0 and len(listed) + left == 120 and listed == names[:len(listed)]
+    assert data["truncated"] and "first_party_left_out" in data["hint"]
+    assert f"(+{left} more)" in server.graphlore_package_apis(limit=1)
+    # a list that fits is whole, and says nothing of a cut
+    monkeypatch.setattr(server, "_APIS_REPLY_CHARS", 1_000_000)
+    whole = json.loads(server.graphlore_package_apis(limit=1, as_json=True))
+    assert whole["first_party_skipped"] == names and "first_party_left_out" not in whole
 
 
 def test_package_apis_aggregates_across_files(tmp_path, monkeypatch):
@@ -4052,6 +4205,7 @@ def test_api_uses_for_files_reads_several_at_once_in_the_order_given(tmp_path, m
     # the files of its languages are read on several threads; Python's go
     # through ast one after another. Each answer is its file's own, where the
     # file was in the list, and goes through the per-file cache.
+    import os
     import threading
 
     from graphlore import apis
@@ -4065,14 +4219,14 @@ def test_api_uses_for_files_reads_several_at_once_in_the_order_given(tmp_path, m
         files += [f"m{i}.js", f"p{i}.py"]
     files += ["missing.go", "../outside.js"]
     threads: set[str] = set()
-    one = apis._api_uses_for_file
+    one = apis.api_uses_for_source
 
-    def seen(path):
+    def seen(src, rel, features=()):
         threads.add(threading.current_thread().name)
-        return one(path)
+        return one(src, rel, features)
 
     monkeypatch.setattr(apis.os, "cpu_count", lambda: 4)
-    monkeypatch.setattr(apis, "_api_uses_for_file", seen)
+    monkeypatch.setattr(apis, "api_uses_for_source", seen)
     got = apis._api_uses_for_files(files)
     assert len(got) == len(files)
     for f, (packages, symbols, _paths) in zip(files, got, strict=True):
@@ -4086,11 +4240,23 @@ def test_api_uses_for_files_reads_several_at_once_in_the_order_given(tmp_path, m
     assert any(name.startswith("graphlore-apis") for name in threads)
     assert threading.current_thread().name in threads       # the Python files, here
     cached = dict(server._API_CACHE)
+    assert len(cached) == 24
+    # a second call is served from the cache, on this thread: nothing is read
+    threads.clear()
     assert apis._api_uses_for_files(files) == got and dict(server._API_CACHE) == cached
+    assert threads == set()
+    # a changed file is read again, and the rest still come from the cache
+    (tmp_path / "m3.js").write_text("import y from 'other';\ny.run();\n")
+    os.utime(tmp_path / "m3.js", ns=(1, 1))
+    again = apis._api_uses_for_files(files)
+    assert again[files.index("m3.js")][0] == {"other"}
+    assert [g for f, g in zip(files, again, strict=True) if f != "m3.js"] == [
+        g for f, g in zip(files, got, strict=True) if f != "m3.js"]
     # one core, or one file of the engine's languages: no thread is started
+    server._API_CACHE.clear()
     threads.clear()
     monkeypatch.setattr(apis.os, "cpu_count", lambda: 1)
-    assert apis._api_uses_for_files(files) == got
+    assert apis._api_uses_for_files(files) == again
     assert threads == {threading.current_thread().name}
 
 
@@ -4210,6 +4376,27 @@ def test_routes_js_express_and_negatives(tmp_path, monkeypatch):
     assert handlers[("POST", "/users/:id")] == "<inline>"
     assert handlers[("GET", "/x")] == "h" and handlers[("POST", "/x")] == "h2"
     assert not any(r.get("needs_server_import") for r in rows)
+
+
+def test_routes_js_registered_in_a_class_method(tmp_path, monkeypatch):
+    # vscode's in-process MCP server registers its routes in a class's start()
+    _skip_without_treesitter()
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    server._ROUTES_CACHE.clear()
+    server._TS_PARSERS.clear()
+    (tmp_path / "server.ts").write_text(
+        "import type * as express from 'express';\n"
+        "export class InProcHttpServer {\n"
+        "  async start(): Promise<void> {\n"
+        "    const app = (await import('express')).default();\n"
+        "    app.post('/mcp', (req, res) => this.handle(req, res));\n"
+        "    app.get('/mcp', handleGet);\n"
+        "    this.client.get('/status', () => 1);\n"   # a field's request: no route
+        "  }\n"
+        "}\n"
+    )
+    rows = server._routes_for_file("server.ts")
+    assert {(r["method"], r["pattern"]) for r in rows} == {("POST", "/mcp"), ("GET", "/mcp")}
 
 
 def test_express_routes_in_a_file_that_imports_no_framework(tmp_path, monkeypatch):
@@ -4722,6 +4909,22 @@ def test_hop_records_matches_hop_distances_unfiltered():
         k: v for k, v in dist.items() if k in recs
     }
     assert recs["B"][2]["relation"] == "calls"  # discovery edge is recorded
+
+
+def test_hop_distances_to_targets_stop_early_and_stay_exact():
+    """duplication_scan asks only for its candidates' distances: the walk stops
+    once it has them, and each is the distance the full walk gives."""
+    edges = [{"source": f"n{i}", "target": f"n{i + 1}", "relation": "calls"}
+             for i in range(9)] + [{"source": "n0", "target": "n5", "relation": "calls"}]
+    adj = graph_mod._adjacency(edges)
+    full = graph_mod._hop_distances(adj, "n0", 6)
+    some = graph_mod._hop_distances(adj, "n0", 6, targets=["n5", "n2"])
+    assert some["n5"] == full["n5"] == 1 and some["n2"] == full["n2"] == 2
+    assert len(some) < len(full)
+    assert all(full[k] == v for k, v in some.items())
+    # a target out of reach: the walk goes to the cap, as without targets
+    assert graph_mod._hop_distances(adj, "n0", 6, targets=["zz"]) == full
+    assert graph_mod._hop_distances(adj, "n0", 6, targets=["n0"]) == {"n0": 0}
 
 
 def test_computed_surprises_scores_and_skips():
@@ -6442,6 +6645,57 @@ def test_unreferenced_applies_three_filters(tmp_path, monkeypatch):
     assert "@command ×1" in text and "pkg/app.py:24" in text
 
 
+def test_unreferenced_counts_mentions_again_when_a_file_changes(tmp_path, monkeypatch):
+    # the mention count is kept while the tree is unchanged, and only then
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    _dead_code_project(tmp_path)
+
+    def dead() -> int:
+        data = json.loads(server.graphlore_unreferenced(include_mentioned=True, as_json=True))
+        return next(r for r in data["unreferenced"] if r["node"] == "_dead()")["mentions"]
+
+    from graphlore import review
+
+    assert dead() == 0
+    read = []
+    real_open = open
+    monkeypatch.setattr("builtins.open", lambda f, *a, **k: read.append(f) or real_open(f, *a, **k))
+    assert dead() == 0 and not [f for f in read if str(f).startswith(str(tmp_path))]
+    monkeypatch.setattr("builtins.open", real_open)
+    (tmp_path / "notes.md").write_text("call _dead() from the cron job\n")
+    assert dead() == 1                                   # a new file
+    (tmp_path / "notes.md").write_text("call _dead() twice: _dead()\n")
+    assert dead() == 2                                   # a changed one
+    (tmp_path / "notes.md").unlink()
+    assert dead() == 0                                   # a removed one
+    assert review._MENTION_CACHE["key"][0] == str(tmp_path.resolve())
+
+
+def test_unreferenced_is_found_again_only_when_a_file_it_read_changes(tmp_path, monkeypatch):
+    # the whole result is kept while the graph and every file it read are the
+    # same, the graph's own files included where the mention walk leaves them out
+    import os
+
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    _dead_code_project(tmp_path)
+    from graphlore import review
+
+    monkeypatch.setattr(review, "_MENTION_MAX_BYTES", 1)  # the walk reads no file
+    runs = []
+    real = review._unreferenced_uncached
+    monkeypatch.setattr(review, "_unreferenced_uncached",
+                        lambda *a, **k: runs.append(1) or real(*a, **k))
+    first = server.graphlore_unreferenced(as_json=True)
+    assert server.graphlore_unreferenced(as_json=True) == first and len(runs) == 1
+    app = tmp_path / "pkg" / "app.py"
+    st = app.stat()
+    os.utime(app, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+    assert server.graphlore_unreferenced(as_json=True) == first and len(runs) == 2
+    # another argument is another result
+    server.graphlore_unreferenced(count_test_references=False, as_json=True)
+    assert len(runs) == 3
+
+
 def test_unreferenced_can_discount_test_references(tmp_path, monkeypatch):
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     _dead_code_project(tmp_path)
@@ -7255,6 +7509,71 @@ def test_duplication_scan_reports_identical_bodies_without_a_model(tmp_path, mon
     with_tests = json.loads(server.graphlore_duplication_scan(include_tests=True, as_json=True))
     assert with_tests["identical_bodies"][0]["copies"] == 4
     assert server._body_fingerprints("pkg/d.py").keys() == {6}  # only the non-trivial body
+
+
+def test_duplication_scan_reuses_its_groups_until_a_file_changes(tmp_path, monkeypatch):
+    import os
+
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    _use_fake_backend(monkeypatch, lambda: None)
+    _quote_project(tmp_path)
+    graph = json.loads((tmp_path / "graphlore-out" / "graph.json").read_text())
+    # an edge: an empty edge list is a new list per call, which no cache keeps
+    graph["links"] = [{"source": "qa", "target": "dd", "relation": "calls"}]
+    (tmp_path / "graphlore-out" / "graph.json").write_text(json.dumps(graph))
+    calls = []
+    real = server._identical_bodies
+
+    def counting(*a, **kw):
+        calls.append(1)
+        return real(*a, **kw)
+
+    monkeypatch.setattr(server, "_identical_bodies", counting)
+    first = json.loads(server.graphlore_duplication_scan(as_json=True))
+    again = json.loads(server.graphlore_duplication_scan(max_pairs=10, as_json=True))
+    assert len(calls) == 1  # the second call's arguments do not change the groups
+    assert again["identical_bodies"] == first["identical_bodies"]
+
+    b = tmp_path / "pkg" / "b.py"
+    b.write_text("def _quote(identifier):\n    return identifier.upper().strip() + '?'\n")
+    st = b.stat()
+    os.utime(b, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+    changed = json.loads(server.graphlore_duplication_scan(as_json=True))
+    assert len(calls) == 2  # a file of the scope changed: read again
+    assert changed["identical_bodies"][0]["copies"] == 2
+
+
+def test_duplication_scan_lists_a_body_copied_many_times_in_part(tmp_path, monkeypatch):
+    # a body in 60 files and 40 more groups: each group lists its first
+    # copies, the tier fits the reply, and the cut is said
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    _use_fake_backend(monkeypatch, lambda: None)
+    body = "    return '\"' + identifier.replace('\"', '\"\"') + '\"'\n"
+    nodes = []
+    for i in range(60):
+        rel = f"pkg/generated/module_with_a_long_name_{i:03d}.py"
+        _write(tmp_path, rel, f"def quote_identifier_{i:03d}(identifier):\n" + body)
+        nodes.append({"id": f"q{i}", "label": f"quote_identifier_{i:03d}()",
+                      "source_file": rel, "source_location": "L1", "file_type": "code"})
+    for g in range(40):
+        other = f"    return identifier.strip().lower() + '{g:03d}' * {g + 2}\n"
+        for k in range(2):
+            rel = f"pkg/other/group_{g:03d}_copy_{k}.py"
+            _write(tmp_path, rel, f"def normalise_{g:03d}_{k}(identifier):\n" + other)
+            nodes.append({"id": f"o{g}_{k}", "label": f"normalise_{g:03d}_{k}()",
+                          "source_file": rel, "source_location": "L1", "file_type": "code"})
+    _write_graph(tmp_path, {"nodes": nodes, "links": []})
+    out = server.graphlore_duplication_scan(as_json=True)
+    data = json.loads(out)
+    assert len(out) <= server._REPLY_CHARS
+    assert data["identical_group_count"] == 41
+    big = data["identical_bodies"][0]
+    assert big["copies"] == 60
+    assert big["definitions_left_out"] == 60 - len(big["definitions"]) > 0
+    assert data["truncated"] and "copies counts them all" in data["hint"]
+    text = server.graphlore_duplication_scan()
+    assert len(text) <= server._REPLY_CHARS
+    assert "[60 copies, 1 line(s)]" in text and ", +" in text.splitlines()[1]
 
 
 def test_duplication_scan_drops_low_scores_under_min_score(tmp_path, monkeypatch):
@@ -8157,6 +8476,105 @@ def test_structured_off_switch(project, monkeypatch):
     assert res.is_error is False  # plain-string replies, as before 0.5.0
 
 
+def test_a_tool_call_pauses_the_collector_then_collects_and_freezes(project, monkeypatch):
+    import gc
+
+    seen = []
+    real = server._load_graph
+
+    def spy():
+        seen.append(gc.isenabled())
+        return real()
+
+    gc.unfreeze()
+    monkeypatch.setattr(server, "_load_graph", spy)
+    res = _call_over_mcp("graphlore_overview", {})
+    assert res.is_error is False
+    assert seen and not any(seen)  # paused while the tool ran
+    assert gc.isenabled()  # and on again after it
+    assert gc.get_freeze_count() > 0  # what it kept is frozen
+    gc.unfreeze()
+
+
+def test_collector_pause_nests_survives_errors_and_respects_a_disabled_collector(monkeypatch):
+    import gc
+
+    import pytest
+
+    from graphlore import graph as g
+
+    gc.unfreeze()
+    with g._collector_paused():
+        assert not gc.isenabled()
+        with g._collector_paused():
+            assert not gc.isenabled()
+        assert not gc.isenabled()  # the outer block still holds the pause
+    assert gc.isenabled() and gc.get_freeze_count() > 0
+
+    with pytest.raises(RuntimeError):
+        with g._collector_paused():
+            raise RuntimeError("a tool that fails")
+    assert gc.isenabled()
+
+    gc.unfreeze()
+    gc.disable()
+    try:
+        with g._collector_paused():
+            pass
+        assert not gc.isenabled()  # off before, off after: nothing frozen
+        assert gc.get_freeze_count() == 0
+    finally:
+        gc.enable()
+
+    monkeypatch.setenv("GRAPHLORE_GC_PAUSE", "0")
+    with g._collector_paused():
+        assert gc.isenabled()
+    assert gc.get_freeze_count() == 0
+
+
+def test_collector_pause_is_shared_across_threads():
+    import gc
+    import threading
+
+    from graphlore import graph as g
+
+    gc.unfreeze()
+    inside, release = threading.Event(), threading.Event()
+
+    def hold():
+        with g._collector_paused():
+            inside.set()
+            release.wait(5)
+
+    t = threading.Thread(target=hold)
+    t.start()
+    assert inside.wait(5)
+    with g._collector_paused():
+        pass
+    assert not gc.isenabled()  # the other thread is still inside its call
+    release.set()
+    t.join(5)
+    assert gc.isenabled()
+    gc.unfreeze()
+
+
+def test_a_new_graph_thaws_what_was_frozen(project):
+    import gc
+    import os
+
+    from graphlore import graph as g
+
+    assert isinstance(server._load_graph(), dict)
+    with g._collector_paused():
+        pass
+    assert gc.get_freeze_count() > 0
+    gp = g._graph_path()
+    st = gp.stat()
+    os.utime(gp, ns=(st.st_atime_ns, st.st_mtime_ns + 10_000_000_000))
+    assert isinstance(server._load_graph(), dict)  # read again: a new graph
+    assert gc.get_freeze_count() == 0
+
+
 def test_concurrent_calls_keep_payloads_apart(project):
     import asyncio
 
@@ -8698,11 +9116,11 @@ def test_surprises_judge_a_file_whose_imports_the_graph_did_not_record(tmp_path,
         {"source": "serve", "target": "rows", "relation": "calls", "confidence": "INFERRED"},
     ]
     checker = server.ImportChecker()
-    items, diag = graph_mod._computed_surprises(nodes, edges, checker.kind, checker.reaches)
+    items, diag = graph_mod._computed_surprises(nodes, edges, checker.reaches)
     assert diag["skipped"]["inferred_unimported"] == 1
     assert "outcome()" not in {i["from"] for i in items}
     # without the source check the guess survived (the 0.5.0 behaviour)
-    items, _diag = graph_mod._computed_surprises(nodes, edges, checker.kind)
+    items, _diag = graph_mod._computed_surprises(nodes, edges)
     assert "outcome()" in {i["from"] for i in items}
     # a file the checker cannot read is not judged either way
     assert checker.reaches("domain/olap/missing.py", "application/olap/views.py") is None
@@ -8723,10 +9141,19 @@ def test_scope_payload_summarizes_vendored_files(tmp_path, monkeypatch):
     assert len(left["vendored_files"]) == 3
     assert left["vendored_dirs"] == [{"dir": "web/vendor/carbon", "files": 20},
                                      {"dir": "web/lib", "files": 5}]
-    # the full list lives in graphlore_validate
-    full = json.loads(server.graphlore_validate(as_json=True))["vendored_files"]
-    assert len(full) == 25
+    # graphlore_validate lists them, up to vendored_limit
+    full = json.loads(server.graphlore_validate(as_json=True))
+    assert len(full["vendored_files"]) == full["vendored_file_count"] == 25
+    assert not full["truncated"] and "hint" not in full
+    assert full["vendored_dirs"] == left["vendored_dirs"]
     assert "25 vendored/minified file(s)" in server.graphlore_validate()
+    cut = json.loads(server.graphlore_validate(as_json=True, vendored_limit=5))
+    assert cut["vendored_files"] == full["vendored_files"][:5]
+    assert cut["vendored_file_count"] == 25 and cut["truncated"]
+    assert cut["hint"] == "vendored_limit=25 lists every vendored file."
+    assert "vendored_limit=25 lists them all" in server.graphlore_validate(vendored_limit=5)
+    assert len(json.loads(server.graphlore_validate(
+        as_json=True, vendored_limit=1000))["vendored_files"]) == 25
 
 
 def test_locate_lists_each_cousin_once(tmp_path, monkeypatch):
@@ -8943,7 +9370,21 @@ def test_test_paths_of_gradle_dotnet_and_ruby():
     assert is_test("Sources/ArgumentParserTestHelpers/TestHelpers.swift")  # test support
     assert is_test("Sources/NetworkTestSupport/Stub.swift")
     assert is_test("src/fooTestUtils.ts")
+    # roslyn: a second test project, a .NET project named Test.*, test utilities,
+    # one class's tests split in parts
+    assert is_test("src/EditorFeatures/CSharpTest2/Recommendations/AbstractKeyword.cs")
+    assert is_test("src/VisualStudio/Core/Test.Next/Services/Host.cs")
+    assert is_test("src/RoslynAnalyzers/Test.Utilities/Verifier.cs")
+    assert is_test("src/Workspaces/CoreTestUtilities/Fakes/Stub.cs")
+    assert is_test("src/Features/DiagnosticsTestUtilities/Diagnostics/Base.cs")
+    assert is_test("src/x/ServiceHubServicesTests_ExtensionMessageHandler.cs")
     # production names that only look close
+    assert not is_test("src/Contest2/Entry.cs")
+    assert not is_test("src/attestation2/verify.go")
+    assert not is_test("src/components/TestimonialCard.tsx")
+    assert not is_test("src/Testing.Next/Host.cs")
+    assert not is_test("src/Latest_Version/Host.cs")
+    assert not is_test("src/Test.cs")
     assert not is_test("kotlinpoet/src/jvmMain/kotlin/com/squareup/TypeSpec.kt")
     assert not is_test("src/main/java/app/Latest.java")
     assert not is_test("src/main/java/app/Contest.java")
@@ -10669,9 +11110,107 @@ def test_builtin_search_kernel_matches_the_golden_contract():
             tuple(b["avg"]), tuple(b["params"]),
         )
         assert {str(c): [s.hex(), m] for c, (s, m) in out.items()} == b["expected"]
+        f = golden["file_fields"]
+        got = kernel.file_fields(f["rel"], [tuple(c) for c in f["chunks"]])
+        assert [[{t: list(v) for t, v in fields.items()}, list(lens)] for fields, lens in got] \
+            == f["expected"]
     assert tuple(b["params"]) == (
         search._K1, search._W_NAME, search._W_PATH, search._W_BODY,
         search._B_NAME, search._B_PATH, search._B_BODY)
+
+
+def test_builtin_search_chunks_match_the_golden_contract():
+    """How a file is cut: the reference and, when installed, the engine's port."""
+    from pathlib import Path
+
+    from graphlore import search
+    fixture = Path(__file__).parent / "fixtures" / "search_golden.json"
+    cases = json.loads(fixture.read_text(encoding="utf-8"))["chunk_file"]
+    cutters = [search._chunk_source]
+    native = getattr(search._engine_module(), "chunk_file", None)
+    if native is not None:
+        cutters.append(native)
+    for cut in cutters:
+        for case in cases:
+            spans = [tuple(s) for s in case["spans"]]
+            chunks, used = cut(bytes.fromhex(case["src_hex"]), spans)
+            assert [list(c) for c in chunks] == case["chunks"], case["case"]
+            assert used == case["spans_used"], case["case"]
+
+
+def test_builtin_search_store_matches_the_golden_contract(tmp_path):
+    """The index's store: the reference and, when installed, the engine's
+    port. Chunk ids, outcomes and terms the same; BM25F and overlay scores to
+    the bit; related chunks to four places. The engine's store takes its
+    logarithms from Python, from the golden's tables here."""
+    from pathlib import Path
+
+    from graphlore import search
+    fixture = Path(__file__).parent / "fixtures" / "search_golden.json"
+    g = json.loads(fixture.read_text(encoding="utf-8"))["store"]
+    for rel, text in g["files"].items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_bytes(text.encode())
+    stores = [search._PyStore()]
+    native = getattr(search._engine_module(), "SearchStore", None)
+    if native is not None:
+        stores.append(native())
+    for store in stores:
+        outcomes = []
+        for kind, what, cap in g["steps"]:
+            if kind == "remove":
+                store.remove_file(what)
+                outcomes.append(["remove", what])
+                continue
+            if kind == "skip":
+                ops = [(what, None, [])]
+            else:
+                ops = [(r, str(tmp_path / r), [tuple(s) for s in g["spans"][r]]) for r in what]
+            got = store.add_files(ops, 1000 if cap is None else cap, False)
+            outcomes.append([[st, used, [list(c[:6]) for c in ch]] for st, used, ch in got])
+        assert outcomes == g["outcomes"]
+        assert store.count() == g["count"]
+        for cid, want in g["terms"].items():
+            got_terms = sorted([t, list(v)] for t, v in store.terms_of(int(cid)))
+            assert got_terms == want, cid
+        if not isinstance(store, search._PyStore):
+            store.set_logs([float.fromhex(x) for x in g["idf"]],
+                           [float.fromhex(x) for x in g["log_tf"]])
+        for q in g["bm25f"]:
+            got_scores = [[c, s.hex(), m] for c, s, m in store.bm25f(q["terms"], g["params"])]
+            assert got_scores == q["expected"], q["terms"]
+        for r in g["related"]:
+            got_related = [[o, round(s, 4)] for o, s in store.related(r["cid"], 5, 32, 200, True)]
+            assert got_related == r["expected"], r["cid"]
+        ov = g["overlay"]
+        keys, _max_df = store.set_overlay([tuple(e) for e in ov["entries"]])
+        assert keys == ov["keys"]
+        if not isinstance(store, search._PyStore):
+            store.set_overlay_logs([float.fromhex(x) for x in ov["idf"]])
+        for q in ov["scores"]:
+            scores = store.overlay_scores(q["terms"], g["params"][0])
+            got_overlay = [[k, s.hex()] for k, s in scores]
+            assert got_overlay == q["expected"], q["terms"]
+
+
+def test_node_rows_read_what_the_accessors_read():
+    """`_node_rows` inlines the four accessors: every schema spelling, falsy
+    values, a range and an unhashable location read as the accessors read them."""
+    from graphlore import graph
+    nodes = [
+        {"id": "a", "label": "f()", "source_file": "a.py", "source_location": "L12"},
+        {"id": "b", "label": "g()", "source_file": "a.py", "source_location": "L12-L20"},
+        {"id": 0, "name": "zero", "file": "./b.py", "line": 0},
+        {"name": "n", "path": "c.py", "lineno": "7", "source_location": "L3"},
+        {"label": "only-label", "source_file": "", "file": "", "start_line": 9},
+        {"id": "", "label": "", "name": "", "source_location": "l44x"},
+        {"id": "c", "source_location": ["L1"]},
+        {"id": "d", "label": 5, "source_file": 3, "source_location": None},
+        {},
+    ]
+    want = [(graph._node_id(n), graph._node_label(n), graph._node_file(n), graph._node_line(n))
+            for n in nodes]
+    assert list(graph._node_rows(nodes)) == want
 
 
 def test_builtin_search_kernel_takes_any_str():
@@ -10680,6 +11219,9 @@ def test_builtin_search_kernel_takes_any_str():
     from graphlore import search
     text = "getUser\udcffName parse_\udc80json"
     assert search._kernel().tokenize(text) == search._PyKernel().tokenize(text)
+    chunks = [("get\udcffUser", text), ("plain", "plain text")]
+    assert search._kernel().file_fields("a/\udc80b.py", chunks) == \
+        search._PyKernel().file_fields("a/\udc80b.py", chunks)
 
 
 def test_builtin_search_chunks_are_definitions_that_join_exactly(tmp_path, monkeypatch):
@@ -10696,7 +11238,8 @@ def test_builtin_search_chunks_are_definitions_that_join_exactly(tmp_path, monke
         assert int(server._node_line(node)) == c.def_line
     # a container indexes its own lines, not its methods'
     cid = next(k for k, c in idx.chunks.items() if c.qualname == "Invoice")
-    assert "currency" in idx.fwd[cid] and "discount" not in idx.fwd[cid]
+    own = dict(idx.store.terms_of(cid))
+    assert "currency" in own and "discount" not in own
     # module code before the first definition is one low-weight chunk
     assert [c.kind for c in chunks if c.start_line == 1] == ["module"]
     info = idx.info()
@@ -10743,7 +11286,7 @@ def test_builtin_search_refreshes_only_changed_files(tmp_path, monkeypatch):
     assert idx2 is idx and idx.version == version + 1
     assert idx.files["app/shipping.py"].cids == ship_cids  # not re-read
     assert idx.search("grand_total", 1)[0].chunk.qualname == "Invoice.grand_total"
-    assert "totalamount" not in idx.postings
+    assert not idx.store.has_term("totalamount")
     # incremental ranks exactly like cold
     queries = ["retry", "shipping weight", "grand_total", "discount percent"]
     warm = [[(h.chunk, h.score) for h in idx.search(q, 5)] for q in queries]
@@ -10778,6 +11321,29 @@ def test_builtin_search_stays_in_the_project(tmp_path, monkeypatch):
     idx = search.index_for_project(nodes, edges)
     assert set(idx.files) == {"a.py"}
     assert idx.search("leaked_secret", 3) == []
+
+
+def test_paths_resolve_inside_the_project_only(tmp_path, monkeypatch):
+    from graphlore import spans
+
+    root = tmp_path / "proj"
+    _write(root, "pkg/a.py", "x = 1\n")
+    _write(tmp_path / "proj2", "b.py", "y = 2\n")          # shares the name as a prefix
+    _write(tmp_path / "outside", "secret.py", "z = 3\n")
+    (root / "link.py").symlink_to(tmp_path / "outside" / "secret.py")
+    (root / "inner.py").symlink_to(root / "pkg" / "a.py")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", root)
+    resolve = spans._resolve_in_project
+    assert resolve("pkg/a.py") == (root / "pkg" / "a.py").resolve()
+    assert resolve("./pkg/../pkg/a.py") == (root / "pkg" / "a.py").resolve()
+    assert resolve("inner.py") == (root / "pkg" / "a.py").resolve()   # a link that stays in
+    for escape in ("../proj2/b.py", "../outside/secret.py", "link.py",
+                   str(tmp_path / "outside" / "secret.py"), "", None):
+        assert resolve(escape) is None, escape
+    # another project is resolved against its own root
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path / "proj2")
+    assert resolve("b.py") == (tmp_path / "proj2" / "b.py").resolve()
+    assert resolve("../proj/pkg/a.py") is None
 
 
 def test_builtin_search_caps_and_windows_are_reported(tmp_path, monkeypatch):
@@ -12535,6 +13101,37 @@ def test_hook_says_once_when_a_commit_or_an_edit_leaves_the_graph_behind(tmp_pat
     assert "source files changed" in _hook("post", edit)
     assert _hook("post", edit) == ""
     assert _hook("post", {**edit, "tool_input": {"file_path": str(proj / "README.md")}}) == ""
+
+
+def test_hook_leaves_a_graph_too_large_to_read_alone(tmp_path, monkeypatch):
+    from graphlore import hooks
+
+    proj, git = _hook_project(tmp_path, monkeypatch)
+    grep = {"tool_name": "Grep", "cwd": str(proj), "tool_input": {"pattern": "compute"}}
+    monkeypatch.setattr(hooks, "_INDEX_MAX_BYTES", 10)
+    read = []
+    real = hooks._build_index
+    monkeypatch.setattr(hooks, "_build_index", lambda gp: read.append(gp) or real(gp))
+    monkeypatch.setenv("GRAPHLORE_CACHE_DIR", "off")
+    assert _hook("pre", grep) == "" and not read
+    (proj / "a.py").write_text("def compute():\n    return 2\n")
+    git("commit", "-qam", "two")
+    bash = {"tool_name": "Bash", "cwd": str(proj),
+            "tool_input": {"command": "git commit -am 'two'"}}
+    assert _hook("post", bash) == "" and not read
+    # a call that cannot leave the graph behind never reads it, whatever its size
+    monkeypatch.setattr(hooks, "_INDEX_MAX_BYTES", 1 << 40)
+    for call in ({**bash, "tool_input": {"command": "ls"}},
+                 {"tool_name": "Read", "cwd": str(proj), "tool_input": {}},
+                 {"tool_name": "Edit", "cwd": str(proj),
+                  "tool_input": {"file_path": str(proj / "README.md")}}):
+        assert _hook("post", call) == ""
+    assert not read
+    # an index made while the graph was small is used whatever its size now
+    monkeypatch.setenv("GRAPHLORE_CACHE_DIR", str(tmp_path / "cache"))
+    assert "defines compute" in _hook("pre", grep) and len(read) == 1
+    monkeypatch.setattr(hooks, "_INDEX_MAX_BYTES", 10)
+    assert "defines compute" in _hook("pre", grep) and len(read) == 1
 
 
 def test_hook_runs_without_the_server_and_quickly(tmp_path, monkeypatch):

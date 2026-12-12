@@ -41,6 +41,9 @@ where it applies.
   so where it read none (Scala, Swift, C, C++). Since 0.10.0 those four are
   read too (cask and http4s, Vapor, CivetWeb, Ulfius, Mongoose and libonion,
   cpp-httplib, Crow and Drogon): routes in all fourteen.
+- Five large codebases (pandas, webpack, vscode, roslyn and elasticsearch)
+  are [a third set](#the-third-set-five-large-codebases): every tool answers
+  on all five, and what they found is fixed or listed.
 - What is not done is [at the end](#what-is-still-missing).
 
 ## What was run
@@ -377,6 +380,363 @@ header that looks forty lines below a definition's first line for its name
 What the audit found in the native engine itself — its spans, its namespaces,
 its macros — is in
 [native-engine.md](native-engine.md#the-polyglot-audit-on-native-graphs).
+
+## The third set: five large codebases
+
+The 45 repositories are small to medium. The third set
+(`benchmarks/polyglot.py --set 3`) is one large, popular codebase for each
+of the five most used languages, none a framework: pandas (Python), webpack
+(JavaScript), vscode (TypeScript), elasticsearch (Java) and roslyn (C#),
+each pinned to a commit. Measured 2026-12-10 on a 4-core machine with
+15 GB of memory, graphlore 0.11.0 and what follows it, graphlore-engine
+0.5.85 built from the same commit: the first run, then again with what it
+found fixed (below); elasticsearch on 2026-12-11, once its build fitted in
+the machine. Results of the second:
+[`benchmarks/results-polyglot-set3.json`](../benchmarks/results-polyglot-set3.json).
+
+| Repository | Nodes | Edges | graph.json | Build | Tools' own time |
+|---|---:|---:|---:|---:|---:|
+| pandas | 52,118 | 266,946 | 105 MB | 29 s | 130 s → 133 s |
+| webpack | 243,890 | 294,133 | 230 MB | 32 s | 393 s → 286 s |
+| vscode | 502,705 | 2,442,009 | 1.23 GB | 233 s with one resolve worker → 251 s with three → 133 s with four | 1,288 s → 566 s |
+| roslyn | 386,613 | 2,440,000 | 1.39 GB | 597 s with one → 373 s with three → 201 s with four | 1,067 s → 533 s |
+| elasticsearch | 713,479 | 5,102,178 | 3.07 GB | out of memory → 196 s with four | 447 s |
+
+**No tool fails**: every one of the 33 answers on each of the five, the
+only empty answers `routes` (none serves HTTP through a framework graphlore
+reads) and one sampled `impact`. vscode, roslyn and elasticsearch were
+audited with `--skip-mutating`
+(no second build), under a 12 GB address limit in the first run and 14 GB in
+the second, and built in a process of their own first: `--rebuild` builds in
+the audit's process, which keeps the build's memory after it (as the
+allocator does), and the audit that follows ran out (`graphlore_build` runs
+the engine in a child process, and is not affected). elasticsearch was
+audited under a watch on its resident memory instead (13.3 GB); the audit's
+process peaked at 12.0 GB, its 3 GB graph.json loaded in 2.7 GB.
+
+**What the set found in the engine, fixed before the run** (engine 0.5.85,
+the changelog has both): two locals naming each other
+(`let a = b; let b = a;`) sent the resolver round the pair until its stack
+ran out, and webpack's build died of it; and an argument that is a long
+chain of one operator was read 3^n times, so roslyn's build did not finish
+in an hour (18 operands: 286 s, now 59 ms).
+
+**What it found in graphlore, fixed:**
+
+- graph.json was read as one string: roslyn's peaked at 8.2 GB and took
+  the audit's container with it. The engine now reads it a piece at a time
+  (1.35 GB at the peak, 1.28 GB held).
+- PageRank, betweenness and dominators run in the engine, equal to the bit:
+  on vscode `god_nodes` went from 52.9 s to 11.4 s in the audit.
+- The per-file caches (spans, package APIs, routes, function bodies) held
+  4,096 files, so on vscode's 16,505 every tool that reads all of them
+  parsed them all again. Their bound is now twice the graph's files. The
+  same four tools, each called twice: unreferenced 167 / 175 s → 172 / 95 s,
+  same_names 68 / 66 s → 33 / 22 s, duplication_scan 491 / 409 s →
+  316 / 126 s, package_apis 110 / 108 s → 100 / 10 s, and the process holds
+  no more for it (4.18 GB after three of them, with either bound).
+- **Building took the memory**: vscode and roslyn built only with one
+  resolve worker (four ran out). The engine's reply now gives its peak, and
+  each phase's with `verbose=True`; measured with one worker and no cache
+  (resident MB after each phase, vscode's resolution from
+  `GRAPHLORE_TRACE_STATS=1`):
+
+  | Phase | webpack | vscode | roslyn |
+  |---|---:|---:|---:|
+  | parse | 818 | 5,386 | 4,263 |
+  | assemble | 1,834 | 8,224 | 9,175 |
+  | resolve: its indexes | | 8,838 | 9,655 |
+  | resolve: the main loop | | 10,127 | |
+  | resolve: the cache's copy of every edge | | 11,094 | |
+  | peak, before | 2,209 | 11,522 | over 12 GB of address space |
+  | peak, after | | 10,554 | 11,911 |
+
+  Most of it is what parsing and assembling hold (the facts, and the nodes as
+  JSON values), taken in its own round (the elasticsearch bullet below). Three cheaper ones
+  are made: the resolution cache is written from the resolver's results
+  instead of a copy of them (967 MB of vscode's peak); the calling thread is
+  a resolve worker with the indexes it built, so W workers build W − 1 sets
+  more (0.6 GB each on vscode); and the engine starts no more workers than
+  the memory left holds, measured on its own set and read from the system
+  and the control group, with the page cache taken out. With the default
+  workers it now chooses three of four on both: vscode 273 s at 11.4 GB
+  (330 s with one), roslyn 340 s at 12.7 GB (504 s with one), in a container
+  limited to 14.3 GB. A long expression no longer crashes a build (engine
+  0.5.85's reader recursed on its own stack): 50,000 terms in one C#
+  expression are read in 1.2 s.
+
+- **elasticsearch did not build**: 12.8 GB held before resolution began.
+  The engine's memory was then taken a step at a time
+  ([below](#where-a-builds-memory-goes)): it builds in 196 s, four resolve
+  workers peaking at 9.0 GB, and vscode and roslyn now build with four
+  workers in 133 s and 201 s, at 5.5 and 5.3 GB (273 s at 11.4 GB and
+  340 s at 12.7 GB with three before). The audit then ran out of memory on
+  its own: it read the whole graph.json with `json.loads` to learn which
+  engine built it (13 GB for 3 GB), and now reads the first 4 KB.
+- **`package_apis` named every first-party package**: elasticsearch's
+  5,488 made a reply asked for one row 318 KB. The list is now cut first
+  when the reply does not fit (`first_party_left_out`); 21 to 29 KB.
+- **Replies over the size limit** (REPLY-TOO-LARGE): `cycles` with
+  `max_cycles=5` was 111 KB on vscode and 140 KB on roslyn, `skeleton` of
+  roslyn's `ErrorCode` enum 61 KB, `duplication_scan` with `node_budget=0`
+  44 KB, `validate`'s list of vendored files 40 KB on webpack. Each now fits
+  its reply to 30,000 characters and says what it left out (`truncated`, the
+  counts, a `hint`); `validate` lists up to `vendored_limit` (50) files with
+  their directories. No reply of the second run is over the audit's 35 KB.
+- **The `graphlore://graph` resource** read graph.json whole (1.4 GB of
+  text, the CRASH of roslyn's protocol check): over 16 MiB it now answers
+  `code: too_large` with the file's path and the tools to read it with, and
+  a community's resource lists its members and edges up to a bound. A hook
+  no longer loads a graph.json over 256 MiB when it has no index on disk.
+- **Slow tools**: `surprises`, `unreferenced`, `duplication_scan` and
+  `package_apis` did the same work again per call or per row. On vscode in
+  the audit: unreferenced 201 s → 70 s, duplication_scan 409 s → 175 s,
+  package_apis 98 s → under the 5 s limit, surprises 47 s → 27 s, impact
+  84 s → 19 s; on roslyn same_names 143 s → 25 s. The tools' replies are the
+  same as before, compared on webpack and vscode.
+- **Test files no rule named**: roslyn's `CSharpTest2/`, `….Test.Next/`,
+  `*Tests_RealWorld.cs` and `DiagnosticsTestUtilities/` (a `Test` or `Tests`
+  part followed by digits, a `.Next`-style suffix or an `_Suffix`, and
+  `TestUtilities`), in graphlore and in the engine's communities alike;
+  vscode's 27 and webpack's 8 were the audit's own markers
+  (`regex.test(…)`, zod's `.describe(…)`), now read only at the start of a
+  line.
+- **vscode's routes**: three Express routes registered in a class's method
+  (`app.post('/mcp', …)` in `InProcHttpServer.start()`) were not read, by
+  the engine or by `graphlore_routes`; they are now, and a call on `this.x`
+  in a class body is still no route.
+
+**Still open**, reported and not fixed:
+
+- **Slow tools**, after the work below ("Slow tools: before and after"): a
+  second call is under 5 s for every measured tool on vscode, and under 8 s
+  on roslyn (`duplication_scan` 7.4 s: one search of the index per seed); a
+  first call stays over 10 s for `impact` (11 s on vscode: the directed
+  adjacency of 2.4 million edges, built in Python), `surprises` (13 s),
+  `unreferenced` (16 s) and `duplication_scan` (36 s). Each is Python
+  building tables of millions of entries; what is left would take the
+  tables themselves into the engine, as the search index now is (below:
+  `locate` in a fresh process, 47 s in round 2, builds it in 11 s).
+  Warming the shared tables in a thread after the graph loads
+  (`GRAPHLORE_WARM`) was weighed and not added: the work is a minute of
+  Python on vscode, a thread holds the GIL while it runs, and an agent's
+  first call, seconds after the server starts, would wait on it. Saving the
+  search index to disk was measured and not added either
+  (`docs/internals.md`).
+- **Test files no path names**: roslyn's six `RoslynSdk/Samples/` files,
+  tests only by their `.csproj`, and pandas'
+  `pandas/util/_test_decorators.py`, a helper the library ships.
+- Run-to-run noise on vscode is 20–30% per tool on this machine: of two
+  audits with the same code paths, one was that much slower throughout (the
+  same tools measured back to back, with either graph.json reader, agree to
+  a few seconds).
+
+### Slow tools: before and after
+
+Each of the eight repositories in its own process, the graph loaded, each
+call twice (first / second, seconds). "Before" is `c80bec4`; "round 1" the
+three steps of the first round (spans and body fingerprints read from the
+graph, whole-graph tables built once per graph, each edge read once);
+"round 2" the second: what a call builds and no source decides kept for
+the next (validate, bridges, the import cycles, unreferenced code's whole
+result while no file it read has changed), a path's answers asked once per
+file, and the native engine counting unreferenced code's mentions and the
+search index's terms. The replies are the same in both rounds, but for
+roslyn's search index after round 1 (34 C# files whose spans are now the
+engine's: 63 chunks more of 200,145) and `duplication_scan` finding a
+compiled `.js` copy of a `.ts` function as one group.
+
+| Call | vscode before | round 1 | round 2 | roslyn before | round 1 | round 2 |
+|---|---:|---:|---:|---:|---:|---:|
+| overview | 3.6 / 1.6 | 4.8 / 1.8 | 4.9 / 1.7 | 3.8 / 1.4 | 3.7 / 1.6 | 3.5 / 1.4 |
+| validate | 10.8 / 3.4 | 4.2 / 4.0 | 2.6 / 0.0 | 19.7 / 2.8 | 3.6 / 3.2 | 2.2 / 0.0 |
+| neighbors | 30.7 / 0.1 | 3.5 / 0.2 | 3.7 / 0.2 | 24.7 / 0.2 | 2.8 / 0.2 | 2.9 / 0.2 |
+| impact | 31.6 / 3.9 | 16.5 / 3.7 | 16.1 / 3.6 | 24.3 / 1.3 | 13.8 / 1.3 | 13.1 / 1.3 |
+| tests_for | 5.8 / 1.0 | 4.7 / 0.6 | 4.6 / 0.6 | 1.9 / 0.7 | 1.1 / 0.6 | 1.1 / 0.6 |
+| god_nodes | 4.8 / 2.0 | 8.3 / 2.1 | 8.7 / 2.1 | 6.9 / 1.6 | 6.5 / 1.6 | 6.9 / 1.6 |
+| cycles (all) | 12.8 / 12.1 | 9.2 / 1.0 | 8.9 / 0.3 | 7.6 / 10.8 | 3.9 / 0.4 | 3.9 / 0.1 |
+| bridges (file) | 4.9 / 8.9 | 2.8 / 2.8 | 2.0 / 0.7 | 4.5 / 4.5 | 2.6 / 2.8 | 1.5 / 0.3 |
+| bridges (node) | 14.7 / 12.9 | 12.5 / 8.0 | 10.9 / 0.1 | 15.9 / 7.2 | 11.2 / 7.0 | 9.7 / 0.0 |
+| surprises | 17.8 / 16.6 | 14.5 / 1.0 | 15.2 / 1.0 | 23.0 / 27.4 | 22.1 / 3.1 | 22.2 / 3.1 |
+| same_names | 23.0 / 12.1 | 18.2 / 3.2 | 11.8 / 3.2 | 22.2 / 9.3 | 14.2 / 2.3 | 10.0 / 2.3 |
+| unreferenced | 52.7 / 28.1 | 23.8 / 9.2 | 18.8 / 0.3 | 53.3 / 25.8 | 20.2 / 7.0 | 15.3 / 0.3 |
+| duplication_scan | 111.6 / 20.6 | 44.9 / 12.8 | 32.9 / 6.6 | 101.4 / 26.2 | 50.4 / 17.6 | 35.5 / 7.9 |
+
+In a fresh process, as the first call, `graphlore_locate` builds the search
+index: 54 s on vscode after round 1, 47 s after round 2 (tokenizing and
+counting a file's terms in the kernel took 19 s of it, 7 now).
+
+elasticsearch (34,938 Java files, 713,479 nodes, 5.1 million edges; built
+again in 188 s at 9.1 GB), first / second, after round 1 → after round 2:
+overview 7.3 / 3.0 → 7.2 / 3.1, validate 6.5 / 6.2 → 4.6 / 0.0, neighbors
+5.9 / 0.3 → 5.7 / 0.3, impact 30.9 / 3.0 → 31.9 / 3.2, tests_for 2.4 / 1.1
+→ 2.5 / 1.3, god_nodes 13.8 / 3.5 → 15.1 / 3.4, cycles 9.0 / 9.7 → 9.9 /
+0.5, bridges (file) 5.9 / 5.9 → 14.2 / 1.5, bridges (node) 14.9 / 14.1 →
+16.9 / 0.1, surprises 39.5 / 1.4 → 42.3 / 1.3, same_names 17.8 / 1.8 →
+18.3 / 1.9, unreferenced 46.2 / 10.7 → 29.6 / 1.1, duplication_scan 56.0 /
+24.2 → 40.0 / 32.6, locate 3.4 / 3.3 → 3.6 / 3.4. The tools' process peaked
+at 10.4 GB after round 1 and 10.9 GB after round 2. Its `cycles` asks when
+each of its 367,033 import edges runs on every call, and builds the cycles
+again only when an answer differs. Late in the sequence, with the process
+near 11 GB on a 15 GB machine, a call's time swings with what else is held:
+`bridges (file)` builds its graph in 4.1–4.4 s where round 1's code takes
+6.4–6.5 s, side by side in one process, yet took 14.2 s here; the second
+`duplication_scan` takes 12.3–18.6 s after only the review tools (8.5 GB),
+12.3 s of it with the collector off.
+
+**Round 3**, the collector: Python's cyclic garbage collector is paused
+while a tool runs, then one collection runs and what the call kept is frozen
+(`gc.freeze()`), so later collections stop walking the graph's millions of
+objects. Measured on the same day with and without it (`GRAPHLORE_GC_PAUSE=0`),
+each repository in its own process, each call three times (first / second /
+third, seconds), the replies the same on all eight:
+
+| Call | vscode without | with | roslyn without | with |
+|---|---:|---:|---:|---:|
+| overview | 9.2 / 3.5 / 3.0 | 7.8 / 2.8 / 2.6 | 6.3 / 2.3 / 2.3 | 6.4 / 2.2 / 2.2 |
+| validate | 4.3 / 0.0 / 0.0 | 3.0 / 0.0 / 0.0 | 4.4 / 0.0 / 0.0 | 2.6 / 0.0 / 0.0 |
+| neighbors | 7.3 / 0.2 / 0.2 | 5.9 / 0.2 / 0.2 | 6.5 / 0.3 / 0.3 | 4.8 / 0.2 / 0.2 |
+| impact | 23.6 / 5.8 / 7.4 | 11.0 / 4.9 / 4.2 | 20.3 / 1.8 / 1.7 | 7.1 / 1.6 / 1.5 |
+| tests_for | 2.6 / 1.1 / 0.7 | 2.2 / 0.7 / 0.9 | 1.6 / 1.4 / 1.3 | 1.3 / 0.8 / 0.9 |
+| node_details | 7.8 / 0.0 / 0.0 | 2.4 / 0.0 / 0.0 | 5.8 / 0.0 / 0.0 | 2.4 / 0.0 / 0.0 |
+| god_nodes | 8.1 / 3.4 / 3.6 | 5.9 / 3.5 / 2.9 | 10.4 / 3.0 / 3.1 | 5.4 / 3.0 / 3.1 |
+| cycles (all) | 12.7 / 0.6 / 0.3 | 5.9 / 0.3 / 0.4 | 6.0 / 0.1 / 0.1 | 5.2 / 0.1 / 0.1 |
+| bridges (file) | 8.5 / 1.4 / 1.2 | 2.5 / 0.9 / 0.9 | 7.9 / 0.6 / 0.7 | 2.1 / 0.4 / 0.4 |
+| bridges (node) | 11.2 / 0.1 / 0.1 | 7.7 / 0.1 / 0.1 | 11.3 / 0.0 / 0.0 | 7.8 / 0.0 / 0.0 |
+| surprises | 28.3 / 1.6 / 1.8 | 12.9 / 1.4 / 1.4 | 33.8 / 4.6 / 9.7 | 23.2 / 5.1 / 4.3 |
+| same_names | 16.8 / 5.7 / 4.5 | 9.9 / 4.0 / 4.6 | 14.9 / 3.4 / 3.2 | 8.5 / 3.1 / 3.3 |
+| unreferenced | 30.8 / 0.5 / 0.4 | 16.1 / 0.4 / 0.4 | 32.7 / 0.5 / 0.6 | 13.4 / 0.5 / 0.4 |
+| duplication_scan | 53.9 / 10.0 / 9.5 | 35.9 / 7.7 / 8.0 | 48.4 / 10.2 / 20.7 | 41.3 / 9.6 / 9.8 |
+| **all 16 calls** | **228.0 / 36.8 / 35.6** | **131.6 / 29.6 / 28.9** | **212.9 / 30.9 / 46.2** | **134.0 / 28.7 / 28.5** |
+
+The full collection that came now and then without it (roslyn's third
+`duplication_scan`, 20.7 s; `surprises`, 9.7 s) does not come. Over 60 mixed
+calls on vscode the process held 6,394 to 6,401 MB, and its peak after a new
+graph was the same with and without the pause (8,369 MB: the old graph is
+held by the identity-keyed caches until they let it go, either way). On
+elasticsearch the first calls took 243 s in all (302 without), the second
+42 s (43), the third 41 s (62: `duplication_scan` 35.8 s without), at the
+same peak of 10.9 GB; `overview`, `neighbors` and `node_details` were 2 to
+4 s slower there, the first collection walking the whole graph once.
+
+`duplication_scan` then keeps its identical-body groups and each
+definition's size per scope while no file of the scope's definitions has
+changed: its second call is 4.0 s on vscode (7.7), 7.4 s on roslyn (9.6)
+and 10 s on elasticsearch (15 to 17), where what is left is one search of
+the index per seed.
+
+**Round 4**, the search index in the engine: the index's term statistics
+(postings, each chunk's terms, lengths, the graph overlay) are held by the
+engine's `SearchStore`, which reads, cuts and counts the files in parallel;
+Python keeps the walk, the spans, the queries, the re-ranking and the
+logarithms. Each repository in a fresh process, the graph and its edge table
+loaded, the index built under the collector pause, then 30 queries (ten in
+plain words, ten symbol names, ten pieces of code) and the related code of
+20 seeds; "index" is the resident memory the build added:
+
+| | build before → after (s) | index before → after (MB) | 30 queries (s) | related, 20 seeds (s) |
+|---|---:|---:|---:|---:|
+| vscode | 26.9 → 10.7 | 1,864 → 755 | 5.3 → 2.7 | 1.23 → 0.18 |
+| roslyn | 30.5 → 10.8 | 2,142 → 1,059 | 6.4 → 3.5 | 2.31 → 0.42 |
+| elasticsearch | 39.5 → 16.3 | 2,091 → 1,309 | 7.9 → 4.8 | 1.47 → 0.28 |
+| zod | 0.65 → 0.23 | 57 → 51 | 0.09 → 0.05 | 0.21 → 0.03 |
+| retrofit | 0.47 → 0.18 | 33 → 29 | 0.08 → 0.05 | 0.08 → 0.01 |
+
+On all nine (httpx, express, gin-examples and guzzle too) every query, span
+and related chunk answered as before, the scores to the bit and related
+code's to four places. What is left of the build on elasticsearch is Python's:
+each file's spans from the graph (7 s under the profiler, a table the tools
+share) and the overlay's pass over 713,479 nodes. A first draft of the
+engine's overlay found a key's earlier postings by a scan, and took 29 s
+there; it keeps their places now (2.6 s).
+
+In the sequence of 16 calls the replies are the same on all nine.
+`duplication_scan`, which builds the index when no call before it has, now
+takes 16.3 s on vscode (35.9 in round 3), 15.8 s on roslyn (41.3) and 24.8 s
+on elasticsearch (61.9) as a first call, and 3.0, 3.7 and 5.9 s as a second
+(7.7, 9.6 and 16.9 on the round-3 run): its searches of the index per seed
+are the engine's now.
+
+A call's first time depends on what the calls before it built (`god_nodes`
+after `tests_for` builds a scope view the earlier ones did not). The six
+small repositories (httpx, express, gin-examples, retrofit, guzzle, zod)
+were under 2.5 s a call before and are under 1.2 s now. The cost: graph.json
+grows 1.5 % on vscode and 0.8 % on roslyn, and a vscode build took 135 s
+(133 s before), within run-to-run noise.
+
+### Where a build's memory goes
+
+Measured with one resolve worker, no cache and `GRAPHLORE_TRACE_STATS=1`
+(`docs/internals.md`, "Measuring a build's memory"), MB; "heap" is what glibc
+has handed out and not had back, "resident" what the process holds.
+elasticsearch was taken one step at a time with `GRAPHLORE_STOP_AFTER`: to
+`assemble`, then from the facts cache it left to `indexes`.
+
+| | vscode | roslyn | elasticsearch |
+|---|---:|---:|---:|
+| files | 17,277 | 18,683 | 38,665 |
+| the facts, serialized (the cache's bytes) | 1,019 | 863 | 1,572 |
+| the facts read back from the cache, resident | 3,730 | 3,005 | 5,638 |
+| after parsing: heap | 5,518 | 4,454 | 8,761 |
+| … of it, the facts' vectors' spare room | 1,583 | 1,345 | 2,744 |
+| after reading files again: resident | 5,744 | 7,199 | 9,118 |
+| … of it, free in the reading threads' arenas | 227 | 2,744 | 357 |
+| references (`RefFact`, 256 B in place) | 5.06 M, 1,237 | 4.77 M, 1,163 | 8.84 M, 2,159 |
+| definitions (`Def`, 1,032 B in place) | 0.63 M, 620 | 0.38 M, 376 | 0.66 M, 648 |
+| locals (`Local`, 368 B in place) | 1.31 M, 459 | 0.75 M, 262 | 1.49 M, 522 |
+| argument hints (`ArgFact`, 80 B in place) | 2.69 M, 205 | 2.44 M, 186 | 4.45 M, 340 |
+| assembling: heap added (nodes and containment links as JSON) | 2,501 | 1,997 | 3,747 |
+| the resolver's indexes: heap added | 594 | 449 | 987 |
+| its main loop: heap added | 1,350 | 1,823 | |
+| its edges, given → one per (source, target, relation) | 3.18 M → 1.95 M | 3.26 M → 2.05 M | |
+| peak | 10,555 | 11,816 | over 12,871 |
+| once the facts are let go: resident, heap | 10,116, 3,119 | 11,423, 2,755 | |
+
+Two things stand out. The facts take a third more than their contents: a
+vector grows by doubling and is never cut back (1.3 to 2.7 GB of spare
+room), and every fact carries the fields one language uses (of `RefFact`'s
+18 fields, 8 to 10 are set in under 1% of references, of `Def`'s 76, 46 to
+49). And glibc keeps what a thread freed in that thread's arena: on roslyn,
+whose files are read again by the thousand, 2.7 GB the reading threads let go
+stays resident to the end, as do 7 GB once the facts are gone. The same
+builds with another allocator, nothing else changed:
+
+| | vscode: peak, time | roslyn: peak, time |
+|---|---:|---:|
+| glibc | 10,561 MB, 310 s | 11,914 MB, 481 s |
+| `MALLOC_ARENA_MAX=1` | 10,006 MB, 476 s | 8,923 MB, 737 s |
+| jemalloc (`LD_PRELOAD`) | 9,760 MB, 284 s | 8,969 MB, 480 s |
+
+One arena saves what jemalloc does on roslyn and costs parsing 2.7 times
+its time (the threads queue on its lock). The engine now hands the free heap
+back itself (`malloc_trim` where it has let go of much, and the facts a file
+read again replaced on the thread that read it): with glibc, vscode peaks at
+10,063 MB and roslyn at 9,098 MB, within 0.3 GB of jemalloc, which is
+therefore not taken as a dependency.
+
+The rest was taken a step at a time, each step checked to write every audit
+graph byte for byte as before (one resolve worker, peak MB, and vscode's
+build time):
+
+| After | vscode | roslyn | vscode, time |
+|---|---:|---:|---:|
+| the measurements above (glibc) | 10,561 | 11,914 | 310 s |
+| handing back free heap, the facts read again replaced in place | 10,063 | 9,098 | |
+| the facts' vectors cut to their contents | 8,593 | 7,950 | |
+| the resolver's locals borrowing their names | 8,393 | 7,837 | |
+| containment edges typed until written | 7,439 | 7,115 | 298 s |
+| the resolver's edges in one array | 7,431 | 7,144 | 280 s |
+| the nodes typed until written | 6,411 | 6,287 | 251 s |
+| a node's id kept once (`Arc<str>`) | 5,607 | 5,346 | 242 s |
+| a use's seldom-set fields in a box | 4,919 | 4,743 | 220 s |
+| a local's | 4,642 | 4,612 | 219 s |
+| a definition's | 4,218 | 4,362 | 235 s |
+
+The facts cache keeps its format and its bytes throughout. Left as they
+are: the parameters' facts (`ParamFact`, 59 MB on vscode, too little for
+the change), a node's index in place of its id (about 80 MB more than the
+shared ids give, for a change through every edge), and interning names and
+paths (a much larger change).
 
 ## What is still missing
 

@@ -77,6 +77,22 @@ pub struct BuildReport {
     /// in MB (Linux only: read from /proc/self/status; empty elsewhere).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub memory_mb: BTreeMap<&'static str, [u64; 2]>,
+    /// The address space after each phase and its peak (`VmSize`, `VmPeak`),
+    /// in MB: what `prlimit --as` limits, more than is resident.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub address_mb: BTreeMap<&'static str, [u64; 2]>,
+    /// How many files were read again with the names other files define
+    /// (`reread_shadowed`).
+    pub reread: usize,
+    /// The step `GRAPHLORE_STOP_AFTER` ended the build at (a measurement:
+    /// no graph was made).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stopped_after: Option<&'static str>,
+    /// How many workers resolved the files' references, and how many the
+    /// cores and files allowed when the memory left took that down.
+    pub resolve_workers: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resolve_workers_wanted: Option<usize>,
     pub max_file_bytes: u64,
     pub elapsed_ms: u128,
 }

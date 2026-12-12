@@ -486,7 +486,8 @@ not the project's own code, and each result says how many nodes that was:
 What was left out comes back in every result as `scope.left_out`: node counts,
 `vendored_file_count`, three example paths (`vendored_files`) and the directories
 holding most of them (`vendored_dirs`), plus a one-line note in the text.
-`graphlore_validate` lists every vendored file.
+`graphlore_validate` lists the vendored files: the directories holding them and
+the first 50 files, `vendored_limit` more.
 
 `graphlore_impact`, `graphlore_subgraph` and `graphlore_neighbors` take the same
 `scope` string but leave nothing out by default: they walk out from a node you

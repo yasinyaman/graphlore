@@ -747,10 +747,25 @@ the files are shared out among workers, each with a project of its own,
 taking the largest first; the results go back to their files' places and are
 put together in file order, so the graph is the same byte for byte with any
 number of workers. A worker builds the indexes again before it starts (on
-kubernetes 3 s and 0.7 GB each), so there is one per thousand files to
-resolve: an update that resolves a few hundred files has one
+kubernetes 3 s and 0.7 GB each; the calling thread is a worker with the set
+built before them), so there is one per thousand files to resolve, and no
+more than the memory left holds: the engine measures its own set, reads what
+the process can still take (`MemAvailable`, or a control group's limit) and
+keeps room for the rest of resolution; the reply says when that took the
+number down. An update that resolves a few hundred files has one
 (`GRAPHLORE_RESOLVE_THREADS` sets the number, `GRAPHLORE_RESOLVE_TIMES=1`
 prints each worker's time and every file over half a second).
+A build's reply gives its peak memory (Linux), and with `verbose=True` the
+resident and peak memory after each phase; a build the system killed for
+memory says so and points here.
+What a build holds is mostly each file's facts and the assembled graph: the
+facts are cut to their contents and keep their seldom-set fields in a box,
+nodes and edges stay typed until they are written, a node's id is kept once,
+and free heap is handed back where much was let go. On a 4-core machine with
+15 GB, elasticsearch (34,938 Java files, 5.1 million edges) builds in 196 s
+at 9.0 GB, vscode in 133 s at 5.5 GB and roslyn in 201 s at 5.3 GB, with four
+resolve workers; with one, vscode peaks at 4.2 GB where it took 10.6
+([benchmark-polyglot.md](benchmark-polyglot.md#where-a-builds-memory-goes)).
 `GRAPHLORE_TRACE_STATS=1` prints the time each step of reading a file took,
 summed over the threads; on kubernetes most of it is the walk of the
 references (`refs::read`), then the definitions and tree-sitter itself.
@@ -1078,6 +1093,47 @@ Two calls serve graphlore outside a build (engine 0.5.80):
   scoring about 1.4×; a whole index build (0.7–0.9 s) or a query
   (0.3–2.5 ms) does not show it, since reading the definitions dominates the
   build and Python's term cache makes repeated words cheap.
+
+### graph.json and the graph algorithms
+
+The third audit set's large graphs (vscode 503k nodes and 2.4 million edges,
+roslyn's graph.json 1.4 GB) moved three more things into the engine, each
+measured before it stayed (engine 0.5.85):
+
+- **`load_json(path)`** reads graph.json for `graph._load_graph`. Read as
+  one string, a graph with any character outside ASCII is held at four bytes
+  a character before its first object exists: roslyn's peaked at 8.2 GB and
+  took the audit's container with it. The engine parses through a buffer
+  (serde_json's streaming reader building the Python objects as it goes) and
+  makes one object of a string met again, ids and relations above all:
+  roslyn's graph peaks at 1.35 GB and stays at 1.28 GB (2.9 GB before), in
+  13 s (15 s). On the 49 graphs of the audit sets it equals `json.loads`,
+  key order and floats included; it reads an integer beyond 64 bits as a
+  float, which no graph holds. ijson (4.4 GB at the peak and after) and
+  orjson (no room under a 13 GB address limit) were measured too.
+- **`pagerank`, `betweenness` and `dominators`** (`src/algo.rs`) are ports
+  of `algorithms.py` that keep Python's order of operations, so that their
+  answers are equal to the bit (`tests/test_engine.py`, on 30 seeded random
+  graphs). On vscode PageRank takes 7.9 s (29.6 s), betweenness 9.4 s
+  (57.5 s, its sources walked in parallel and added in order), dominators
+  3.5 s (7.3 s). Strongly connected components and the bridges' cut
+  structure were ported too and dropped: numbering the nodes for the engine
+  is a pass over every edge in Python, and an algorithm of one pass gains
+  nothing (5.2 s against 3.4 s, 6.3 s against 6.2 s).
+- **Spans** stay where they were. On every file of the 50 audit
+  repositories that the engine reads (113,819), `definition_spans` was
+  1.1–1.5× faster than `spans.py`'s tree-sitter walk in most languages and
+  slower in Rust and C++ (0.6×): both spend most of the time in tree-sitter's
+  parse (181 of 245 ms on roslyn's largest C# file). The two disagreed on 92
+  files besides Python's, which `spans.py` reads with `ast`: 31 of webpack's
+  parser fixtures that are not JavaScript (`function null() { }`), 35 C#
+  files of roslyn and restsharp in C# 12–14 syntax that the two grammars
+  recover from differently, 24 Rust files with items under
+  `#[cfg(feature = …)]`, which the engine reads with every feature off when
+  it is given none, and 2 C headers; they were not chased further, since the
+  engine's spans do not replace `spans.py`'s. Where a tool spends its time
+  on spans on a large repository is the span cache: 4,096 files, so a
+  repository of 17,000 parses every file again for each tool.
 
 ## Compared with graphify on 31 repositories
 

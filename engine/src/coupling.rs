@@ -31,6 +31,7 @@ use serde_json::{json, Value};
 
 use crate::community::is_test_path;
 use crate::graph::links::LinkSource;
+use crate::graph::nodes::NodeView;
 
 /// The relation of the edge a hidden pair gets.
 pub const RELATION: &str = "couples_with";
@@ -78,10 +79,6 @@ struct Pair {
     path: Option<(u8, bool)>,
 }
 
-fn text<'a>(v: &'a Value, key: &str) -> &'a str {
-    v.get(key).and_then(Value::as_str).unwrap_or("")
-}
-
 /// Hops from `from` to each of `wanted` it reaches within the limit.
 fn hops_to(adj: &[Vec<u32>], from: usize, wanted: &BTreeSet<usize>) -> HashMap<usize, u8> {
     let mut found: HashMap<usize, u8> = HashMap::new();
@@ -109,13 +106,13 @@ fn hops_to(adj: &[Vec<u32>], from: usize, wanted: &BTreeSet<usize>) -> HashMap<u
 
 /// Pair up the definitions that share state. Writes `coupling` on the state
 /// nodes and returns the edges of the hidden pairs.
-pub fn detect<L: LinkSource + ?Sized>(
-    nodes: &mut [Value],
+pub fn detect<N: NodeView, L: LinkSource + ?Sized>(
+    nodes: &mut [N],
     links: &L,
 ) -> (Vec<Value>, CouplingReport) {
     let mut report = CouplingReport::default();
     let index: HashMap<String, usize> =
-        nodes.iter().enumerate().map(|(i, n)| (text(n, "id").to_string(), i)).collect();
+        nodes.iter().enumerate().map(|(i, n)| (n.id().to_string(), i)).collect();
     let end = |id: &str| index.get(id).copied();
 
     let mut readers: BTreeMap<usize, BTreeMap<usize, Touch>> = BTreeMap::new();
@@ -143,21 +140,20 @@ pub fn detect<L: LinkSource + ?Sized>(
         return (Vec::new(), report);
     }
 
-    let files: Vec<String> = nodes.iter().map(|n| text(n, "source_file").to_string()).collect();
+    let files: Vec<String> = nodes.iter().map(|n| n.source_file().to_string()).collect();
     let mut test_file: HashMap<&str, bool> = HashMap::new();
     let tests: Vec<bool> = nodes
         .iter()
         .zip(&files)
         .map(|(n, f)| {
-            n.get("test").and_then(Value::as_bool).unwrap_or(false)
-                || (!f.is_empty() && *test_file.entry(f).or_insert_with(|| is_test_path(f)))
+            n.test() || (!f.is_empty() && *test_file.entry(f).or_insert_with(|| is_test_path(f)))
         })
         .collect();
 
     // the pairs of every state node, by the ids of its touchers
     let mut states: Vec<(usize, Vec<Pair>)> = Vec::new();
     let empty: BTreeMap<usize, Touch> = BTreeMap::new();
-    let by_id = |a: &usize, b: &usize| text(&nodes[*a], "id").cmp(text(&nodes[*b], "id"));
+    let by_id = |a: &usize, b: &usize| nodes[*a].id().cmp(nodes[*b].id());
     for (&state, ws) in &writers {
         let keep = |i: &usize| !files[*i].is_empty() && (tests[state] || !tests[*i]);
         let mut ws_kept: Vec<usize> = ws.keys().copied().filter(keep).collect();
@@ -217,7 +213,7 @@ pub fn detect<L: LinkSource + ?Sized>(
         // hidden pairs first, and among them those that cross files, then
         // two writers: what the edges and a cut list keep
         pairs.sort_by_key(|p| (p.path.is_some(), files[p.writer] == files[p.other], !p.both_write));
-        let id = |i: usize| text(&nodes[i], "id").to_string();
+        let id = |i: usize| nodes[i].id().to_string();
         let listed: Vec<Value> = pairs
             .iter()
             .take(PAIRS_LISTED)
@@ -274,9 +270,7 @@ pub fn detect<L: LinkSource + ?Sized>(
         if written > 0 {
             summary["edges"] = json!(written);
         }
-        if let Some(obj) = nodes[state].as_object_mut() {
-            obj.insert("coupling".into(), summary);
-        }
+        nodes[state].set_coupling(summary);
     }
     report.edges = edges.len();
     (edges, report)

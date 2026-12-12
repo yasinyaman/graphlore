@@ -8,19 +8,21 @@ function, a name mentioned in a template or a config file), the files under
 from __future__ import annotations
 
 import ast
+import copy
 import hashlib
 import os
 import re
 from collections import Counter
+from collections.abc import Iterable
 from typing import Any
 
-from . import config
+from . import config, engine
 from .graph import (
     _IMPORT_RELATIONS,
     _NON_DEPENDENCY_RELATIONS,
     _bare_name,
     _declared_definitions,
-    _edge_ends,
+    _edge_table,
     _file_import_edges,
     _has_definition,
     _is_file_hub_node,
@@ -36,7 +38,10 @@ from .history import _git_ignored
 from .imports import ImportChecker
 from .scope import _clean_pattern, _path_matches, _vendored_by_path
 from .spans import (
-    _cached_file_analysis,
+    _MISS,
+    _file_cache_probe,
+    _file_cache_store,
+    _fresh_graph_nodes,
     _is_test_node,
     _is_ts_symbol,
     _norm_relpath,
@@ -64,8 +69,10 @@ _DECORATOR_LINE = re.compile(r"^\s*(?:@\s*|#\s*\[\s*|\[\s*)([A-Za-z_][\w.:]*)")
 # How far below the first line of a definition its name may sit: Java, C#, Swift
 # and Kotlin count the annotations as part of the declaration.
 _DECORATOR_REACH = 12
-# An identifier, and whether it is reached as an attribute (`obj.name`).
-_MENTION = re.compile(r"(\.\s*)?([A-Za-z_$][A-Za-z0-9_$]*)")
+# An identifier, and one reached as an attribute (`obj.name`): two scans,
+# which `findall` counts faster than one with an optional group
+_IDENTIFIER = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*")
+_ATTRIBUTE = re.compile(r"\.\s*([A-Za-z_$][A-Za-z0-9_$]*)")
 
 
 def _int_line(n: dict) -> int:
@@ -86,14 +93,14 @@ class _Definitions:
 
     def __init__(self, nodes: list[dict], edges: list[dict]) -> None:
         self.byid: dict[str, dict] = {_node_id(n): n for n in nodes}
+        self._edges = edges
+        # tables built on first use and shared by every copy `_definitions` hands out
+        self._shared: dict[str, Any] = {}
         self.parent: dict[str, str] = {}
         self.members: dict[str, list[str]] = {}
-        self.incoming: dict[str, list[tuple[str, dict]]] = {}
         has_methods: set[str] = set()
         contained: set[str] = set()
-        for e in edges:
-            s, t = _edge_ends(e)
-            rel = _rel(e)
+        for s, t, rel in _edge_table(edges):
             if rel == "method":
                 has_methods.add(s)
                 self.parent.setdefault(t, s)
@@ -101,15 +108,21 @@ class _Definitions:
             elif rel == "contains":
                 contained.add(t)
                 self.parent.setdefault(t, s)
-            elif s != t and rel not in _NON_DEPENDENCY_RELATIONS:
-                self.incoming.setdefault(t, []).append((s, e))
         self._classes: dict[str, list[str]] | None = None
         self._member_names: dict[str, frozenset[str]] = {}
         # _hook_base's answers, per (method name, bases, depth), for this graph
         self.hooks: dict[tuple[str, tuple[str, ...], int], str | None] = {}
         self.kind: dict[str, str] = {}
+        code_file: dict[str, bool] = {}  # what a file's extension says, once per file
         for nid, n in self.byid.items():
-            k = self._kind(n, nid in has_methods, nid in contained)
+            f = _node_file(n)
+            code = code_file.get(f)
+            if code is None:
+                dot = f.rfind(".")
+                code = code_file[f] = bool(f) and dot >= 0 and f[dot:].lower() in _CODE_EXTS
+            if not code:
+                continue
+            k = self._kind(n, f, nid in has_methods, nid in contained)
             if k:
                 self.kind[nid] = k
         # C/C++ prototypes whose definition is a node too: one function, judged
@@ -119,15 +132,32 @@ class _Definitions:
             nid for nid in self.kind if _has_definition(self.byid[nid], defined)
         }
 
+    @property
+    def incoming(self) -> dict[str, list[tuple[str, dict]]]:
+        """node -> [(the node that depends on it, the edge)], in edge order:
+        every edge but containment, a self-loop and what is no dependency.
+        Built on first use: only the unreferenced-code analysis reads it."""
+        got: dict[str, list[tuple[str, dict]]] | None = self._shared.get("incoming")
+        if got is None:
+            got = self._shared["incoming"] = {}
+            skip = _NON_DEPENDENCY_RELATIONS | {"method", "contains"}
+            for e, (s, t, rel) in zip(self._edges, _edge_table(self._edges), strict=True):
+                if s != t and rel not in skip:
+                    rows = got.get(t)
+                    if rows is None:
+                        got[t] = [(s, e)]
+                    else:
+                        rows.append((s, e))
+        return got
+
     @staticmethod
-    def _kind(n: dict, has_methods: bool, contained: bool) -> str:
-        f = _node_file(n)
-        dot = f.rfind(".")
-        if not f or dot < 0 or f[dot:].lower() not in _CODE_EXTS or _is_file_hub_node(n):
+    def _kind(n: dict, file: str, has_methods: bool, contained: bool) -> str:
+        """What the definition ``n`` of the code file ``file`` is, "" for none."""
+        label = _node_label(n)
+        if _is_file_hub_node(n, file, label):
             return ""
         if str(n.get("file_type") or "code").lower() != "code":
             return ""
-        label = _node_label(n)
         # the native engine says what a node is: a variable, a field or a
         # constant is no class, however it hangs off its file
         if str(n.get("kind", "")).lower() in ("variable", "property", "constant", "heading"):
@@ -162,6 +192,37 @@ class _Definitions:
             self._member_names[nid] = got
         return got
 
+    def outgoing(self) -> dict[str, list[tuple[str, dict]]]:
+        """Each node's edges out: ``{source: [(target, edge)]}``, every relation."""
+        got = self._shared.get("outgoing")
+        if got is None:
+            got = {}
+            for e, (s, t, _rel_name) in zip(self._edges, _edge_table(self._edges), strict=True):
+                got.setdefault(s, []).append((t, e))
+            self._shared["outgoing"] = got
+        return got
+
+    def bare_names(self) -> set[str]:
+        """The bare names of the graph's definitions."""
+        got = self._shared.get("bare_names")
+        if got is None:
+            got = self._shared["bare_names"] = {
+                _bare_name(_node_label(self.byid[d])) for d in self.kind}
+        return got
+
+    def graph_bases(self) -> dict[str, list[str]]:
+        """Class id -> the bare names of the bases its inheritance edges record."""
+        got = self._shared.get("graph_bases")
+        if got is None:
+            got = {}
+            for src, dst, rel in _edge_table(self._edges):
+                if rel in _INHERITANCE_RELATIONS:
+                    base = self.byid.get(dst)
+                    got.setdefault(src, []).append(
+                        _bare_name(_node_label(base)) if base else dst)
+            self._shared["graph_bases"] = got
+        return got
+
     def is_top_level(self, nid: str) -> bool:
         """Defined directly in a file (not a method, not nested in a function)."""
         parent = self.byid.get(self.parent.get(nid, ""))
@@ -181,6 +242,35 @@ class _Definitions:
                 if f and f != own:
                     out.add(f)
         return out
+
+
+# (id(nodes), id(edges)) -> (nodes, edges, their _Definitions): what a graph's
+# definitions are is the same for every call on it, and took 20 s on vscode.
+# Identity-guarded like graph._ADJ_CACHE.
+_DEFS_CACHE: dict[tuple[int, int], tuple[list[dict], list[dict], _Definitions]] = {}
+_DEFS_CACHE_MAX = 4
+
+
+def _definitions(nodes: list[dict], edges: list[dict]) -> _Definitions:
+    """``_Definitions(nodes, edges)``, built once per graph.
+
+    Each call gets its own copy, sharing the graph's tables but with an empty
+    ``hooks``: what `_hook_base` finds is read from the source, so it is
+    remembered for one call only.
+    """
+    key = (id(nodes), id(edges))
+    cached = _DEFS_CACHE.get(key)
+    if cached is not None and cached[0] is nodes and cached[1] is edges:
+        defs = cached[2]
+    else:
+        defs = _Definitions(nodes, edges)
+        defs.classes_named("")  # built here, shared by every copy
+        if key not in _DEFS_CACHE and len(_DEFS_CACHE) >= _DEFS_CACHE_MAX:
+            _DEFS_CACHE.pop(next(iter(_DEFS_CACHE)), None)  # FIFO
+        _DEFS_CACHE[key] = (nodes, edges, defs)
+    mine = copy.copy(defs)
+    mine.hooks = {}
+    return mine
 
 
 # ---------------------------------------------------------------------------
@@ -495,29 +585,51 @@ def _decorators(
     return out
 
 
-def _count_mentions(
-    names: set[str],
-) -> tuple[dict[str, Counter[str]], dict[str, Counter[str]], int, bool]:
-    """How often each name occurs as a whole identifier, per text file of the project.
+# The last mention count, with what it was counted from: the project, the names
+# and every file read with its size and modification time. A second call on an
+# unchanged tree (the same tool again, another scope of it) walks the tree and
+# reads no file.
+_MENTION_CACHE: dict[str, Any] = {}
 
-    Walks ``config.PROJECT_DIR`` once: templates, configs and docs count too, since
-    a function named in ``pyproject.toml`` or called from an HTML attribute is not
-    dead. Hidden directories, dependency and build trees, vendored or oversized
-    files and binaries are skipped. Returns ({name: {file: count}}, the same for
-    attribute accesses only (``obj.name``), files read, hit the file cap) — per
-    file and per form, so that a second definition of the same name and its bare
-    uses can be told apart from uses of the candidate.
-    """
-    counts: dict[str, Counter[str]] = {}
-    attrs: dict[str, Counter[str]] = {}
-    if not names:
-        return counts, attrs, 0, False
+
+# `(name, count)` in the order each name first occurs in a file
+_Mentions = list[tuple[str, int]]
+
+
+def _file_mentions(
+    raw: bytes, names: set[str] | frozenset[str],
+) -> tuple[_Mentions, _Mentions] | None:
+    """(identifiers, those written after a dot) of one file's text that are in
+    ``names``, each as ``(name, count)`` in the order it first occurs; None for
+    a binary file. `graphlore_engine.count_mentions` gives the same answers."""
+    if b"\0" in raw[:2048]:
+        return None  # binary
+    # every identifier, and those after a dot, counted in C; then only the
+    # names asked about kept, in the order they first occur
+    text = raw.decode("utf-8", "replace")
+    return ([(tok, n) for tok, n in Counter(_IDENTIFIER.findall(text)).items() if tok in names],
+            [(tok, n) for tok, n in Counter(_ATTRIBUTE.findall(text)).items() if tok in names])
+
+
+def _read_mentions(full: str, names: set[str]) -> tuple[_Mentions, _Mentions] | None:
+    """`_file_mentions` of the file at ``full``; None when it cannot be read."""
+    try:
+        with open(full, "rb") as fh:
+            raw = fh.read()
+    except OSError:
+        return None
+    return _file_mentions(raw, names)
+
+
+def _mention_listing() -> tuple[str, list[tuple[str, str]], list[tuple[str, int, int]]]:
+    """(the project root, the text files `_count_mentions` reads as (path,
+    full path), and each one's (path, size, modification time))."""
     root = config.PROJECT_DIR.resolve()
-    scanned = 0
-    capped = False
     # what git ignores is no part of the code (a data directory, a build's
     # output): the graph was not built from it either
     ignored_dirs, ignored_files = _git_ignored(root)
+    files: list[tuple[str, str]] = []
+    stamp: list[tuple[str, int, int]] = []
     for dirpath, dirnames, filenames in os.walk(root):
         here = os.path.relpath(dirpath, root).replace(os.sep, "/")
         prefix = "" if here == "." else here + "/"
@@ -532,27 +644,69 @@ def _count_mentions(
             if rel in ignored_files or _vendored_by_path(rel) or os.path.islink(full):
                 continue  # a link may point outside the project: never follow it
             try:
-                if os.path.getsize(full) > _MENTION_MAX_BYTES:
-                    continue
-                with open(full, "rb") as fh:
-                    raw = fh.read()
+                st = os.stat(full)
             except OSError:
                 continue
-            if b"\0" in raw[:2048]:
-                continue  # binary
+            if st.st_size > _MENTION_MAX_BYTES:
+                continue
+            files.append((rel, full))
+            stamp.append((rel, st.st_size, st.st_mtime_ns))
+    return str(root), files, stamp
+
+
+def _count_mentions(
+    names: set[str],
+    listing: tuple[str, list[tuple[str, str]], list[tuple[str, int, int]]] | None = None,
+) -> tuple[dict[str, Counter[str]], dict[str, Counter[str]], int, bool]:
+    """How often each name occurs as a whole identifier, per text file of the project.
+
+    Walks ``config.PROJECT_DIR`` once: templates, configs and docs count too, since
+    a function named in ``pyproject.toml`` or called from an HTML attribute is not
+    dead. Hidden directories, dependency and build trees, vendored or oversized
+    files and binaries are skipped. Returns ({name: {file: count}}, the same for
+    attribute accesses only (``obj.name``), files read, hit the file cap) — per
+    file and per form, so that a second definition of the same name and its bare
+    uses can be told apart from uses of the candidate. ``listing`` is
+    `_mention_listing()`, for a caller that has walked the tree.
+    """
+    counts: dict[str, Counter[str]] = {}
+    attrs: dict[str, Counter[str]] = {}
+    if not names:
+        return counts, attrs, 0, False
+    scanned = 0
+    capped = False
+    root, files, stamp = listing if listing is not None else _mention_listing()
+    key = (root, frozenset(names))
+    if _MENTION_CACHE.get("key") == key and _MENTION_CACHE.get("stamp") == stamp:
+        return _MENTION_CACHE["result"]
+    # the native engine reads the files in parallel, with the same answers
+    # (tests/fixtures/mention_golden.json); without it, each is read here
+    native = engine.count_mentions([full for _rel, full in files], names, _MENTION_MAX_FILES)
+    if native is not None:
+        ids, ats, scanned, capped = native
+        rels = [rel for rel, _full in files]
+        for into, tally in ((counts, ids), (attrs, ats)):
+            for tok, hits in tally:
+                into[tok] = Counter({rels[i]: n for i, n in hits})
+    else:
+        for rel, full in files:
+            got = _read_mentions(full, names)
+            if got is None:
+                continue  # unreadable, or binary
             if scanned >= _MENTION_MAX_FILES:
                 capped = True
                 break
             scanned += 1
-            for m in _MENTION.finditer(raw.decode("utf-8", "replace")):
-                tok = m.group(2)
-                if tok in names:
-                    counts.setdefault(tok, Counter())[rel] += 1
-                    if m.group(1):
-                        attrs.setdefault(tok, Counter())[rel] += 1
-        if capped:
-            break
-    return counts, attrs, scanned, capped
+            for into, pairs in ((counts, got[0]), (attrs, got[1])):
+                for tok, n in pairs:
+                    hit = into.get(tok)
+                    if hit is None:
+                        hit = into[tok] = Counter()
+                    hit[rel] += n
+    result = (counts, attrs, scanned, capped)
+    _MENTION_CACHE.clear()
+    _MENTION_CACHE.update(key=key, stamp=stamp, result=result)
+    return result
 
 
 def _is_test_definition(name: str, file: str) -> bool:
@@ -617,8 +771,8 @@ def _is_anonymous_class(n: dict, lines: _SourceLines) -> bool:
         return False
     src = text[line - 1]
     label = _node_label(n).split("<", 1)[0]
-    return bool(label) and (f"new {label}" in src or bool(
-        re.search(rf"\bobject\s*:\s*{re.escape(label)}\b", src)))
+    return bool(label) and (f"new {label}" in src or ("object" in src and bool(
+        re.search(rf"\bobject\s*:\s*{re.escape(label)}\b", src))))
 
 
 def _unreferenced(
@@ -630,13 +784,79 @@ def _unreferenced(
     """Definitions in ``scoped_nodes`` that nothing in the graph or the text refers to.
 
     References are counted over the WHOLE graph, whatever the scope: the scope
-    picks which definitions to examine, not who may refer to them.
+    picks which definitions to examine, not who may refer to them. Remembered
+    while the graph, the arguments and every file it reads are the same (see
+    `_unreferenced_stamp`); read the result, never change it.
     """
-    defs = _Definitions(all_nodes, all_edges)
-    edges_out: dict[str, list[tuple[str, dict]]] = {}
-    for e in all_edges:
-        s, t = _edge_ends(e)
-        edges_out.setdefault(s, []).append((t, e))
+    listing = _mention_listing()
+    stamp = _unreferenced_stamp(all_nodes, listing)
+    key = (id(scoped_nodes), id(all_nodes), id(all_edges), count_test_references)
+    hit = _UNREFERENCED_CACHE.get(key)
+    if (hit is not None and hit[0] is scoped_nodes and hit[1] is all_nodes
+            and hit[2] is all_edges and hit[3] == stamp):
+        return hit[4]
+    found = _unreferenced_uncached(
+        scoped_nodes, all_nodes, all_edges, count_test_references, listing)
+    if key not in _UNREFERENCED_CACHE and len(_UNREFERENCED_CACHE) >= _UNREFERENCED_CACHE_MAX:
+        _UNREFERENCED_CACHE.pop(next(iter(_UNREFERENCED_CACHE)), None)  # FIFO
+    _UNREFERENCED_CACHE[key] = (scoped_nodes, all_nodes, all_edges, stamp, found)
+    return found
+
+
+# (id(scoped nodes), id(nodes), id(edges), count_test_references) -> (the three
+# lists, the stamp it was found under, the result). Identity-guarded like
+# graph._ADJ_CACHE; the stamp says no file it read has changed since.
+_UNREFERENCED_CACHE: dict[
+    tuple[int, int, int, bool], tuple[list[dict], list[dict], list[dict], Any, dict[str, Any]]
+] = {}
+_UNREFERENCED_CACHE_MAX = 4
+# id(nodes) -> (nodes, the distinct files of its nodes, sorted)
+_GRAPH_FILES_CACHE: dict[int, tuple[list[dict], list[str]]] = {}
+
+
+def _unreferenced_stamp(
+    all_nodes: list[dict],
+    listing: tuple[str, list[tuple[str, str]], list[tuple[str, int, int]]],
+) -> tuple[str, list[tuple[str, int, int]], list[tuple[str, int, int]]]:
+    """What `_unreferenced` read, as (path, size, modification time): the text
+    files of the mention count, and the graph's own files that count leaves
+    out (oversized, vendored, under a hidden directory), whose source and spans
+    the analysis reads too. A file that cannot be read stamps (-1, -1)."""
+    root, _files, walked = listing
+    cached = _GRAPH_FILES_CACHE.get(id(all_nodes))
+    if cached is None or cached[0] is not all_nodes:
+        if len(_GRAPH_FILES_CACHE) >= _UNREFERENCED_CACHE_MAX:
+            _GRAPH_FILES_CACHE.pop(next(iter(_GRAPH_FILES_CACHE)), None)  # FIFO
+        cached = _GRAPH_FILES_CACHE[id(all_nodes)] = (
+            all_nodes, sorted({_node_file(n) for n in all_nodes} - {""}))
+    seen = {rel for rel, _size, _mtime in walked}
+    return root, walked, _files_stamp(f for f in cached[1] if _norm_relpath(f) not in seen)
+
+
+def _files_stamp(files: Iterable[str]) -> list[tuple[str, int, int]]:
+    """(path, size, modification time) of each of the graph's files, read through
+    the project confinement; one that cannot be read stamps (-1, -1). A result
+    kept across calls is reused only while its files' stamp is the same."""
+    out: list[tuple[str, int, int]] = []
+    for file in files:
+        full = _resolve_in_project(file)
+        try:
+            st = os.stat(full) if full is not None else None
+        except OSError:
+            st = None
+        out.append((file, st.st_size, st.st_mtime_ns) if st else (file, -1, -1))
+    return out
+
+
+def _unreferenced_uncached(
+    scoped_nodes: list[dict],
+    all_nodes: list[dict],
+    all_edges: list[dict],
+    count_test_references: bool,
+    listing: tuple[str, list[tuple[str, str]], list[tuple[str, int, int]]],
+) -> dict[str, Any]:
+    defs = _definitions(all_nodes, all_edges)
+    edges_out = defs.outgoing()
 
     examined = 0
     no_graph_ref: list[tuple[str, dict, str, str]] = []  # (id, node, kind, bare name)
@@ -697,7 +917,7 @@ def _unreferenced(
     # methods are called on the extended type (`client.BuildUri(...)`) and the
     # class is never named. Its members come from the span engine, since the
     # graph may not see them (C# 14 `extension(...)` blocks).
-    graph_names = {_bare_name(_node_label(defs.byid[d])) for d in defs.kind}
+    graph_names = defs.bare_names()
     members_of: dict[str, list[str]] = {}
     for nid, n, kind, _name in remaining:
         if kind != "class":
@@ -711,15 +931,9 @@ def _unreferenced(
             if len(m) >= 4 and m not in names
         })
     member_names = {m for ms in members_of.values() for m in ms}
-    per_file, per_file_attrs, files_scanned, capped = _count_mentions(names | member_names)
-    graph_bases: dict[str, list[str]] = {}  # class id -> base names the graph recorded
-    for e in all_edges:
-        if _rel(e) in _INHERITANCE_RELATIONS:
-            src, dst = _edge_ends(e)
-            base = defs.byid.get(dst)
-            graph_bases.setdefault(src, []).append(
-                _bare_name(_node_label(base)) if base else dst
-            )
+    per_file, per_file_attrs, files_scanned, capped = _count_mentions(
+        names | member_names, listing)
+    graph_bases = defs.graph_bases()  # class id -> base names the graph recorded
     # Where each candidate name is defined (any kind). In a file that has its OWN
     # symbol of that name, the `def` line and every bare use (`name(...)`,
     # `x: name`) belong to that symbol: a candidate has no incoming import edge,
@@ -737,6 +951,37 @@ def _unreferenced(
             )
             if other in defs.declared:
                 declared_at.add((_node_file(on), _int_line(on)))
+    # What each file's mentions of a name count for a candidate defined in
+    # another file, and their sum, once per name: a name defined in hundreds of
+    # files is mentioned in thousands, and was summed again for each candidate
+    # (vscode: 123 million steps). A file that defines the name counts only its
+    # attribute accesses (above).
+    elsewhere: dict[str, tuple[dict[str, int], int]] = {}
+
+    def _elsewhere(name: str) -> tuple[dict[str, int], int]:
+        got = elsewhere.get(name)
+        if got is None:
+            homes = defined_in.get(name, {})
+            attrs_here = per_file_attrs.get(name)
+            each = {
+                where: ((attrs_here[where] if attrs_here else 0) if where in homes else count)
+                for where, count in per_file.get(name, {}).items()
+            }
+            got = elsewhere[name] = (each, sum(each.values()))
+        return got
+
+    attr_total: dict[str, int] = {}
+
+    def _attrs_outside(m: str, file: str) -> int:
+        """Attribute accesses of ``m`` outside ``file``."""
+        got = per_file_attrs.get(m)
+        if not got:
+            return 0
+        total = attr_total.get(m)
+        if total is None:
+            total = attr_total[m] = sum(got.values())
+        return total - got.get(file, 0)
+
     items: list[dict[str, Any]] = []
     homes_sorted: dict[str, list[tuple[str, str, int]]] = {}
     has_referencing_files: dict[str, bool] = {}
@@ -748,22 +993,19 @@ def _unreferenced(
             body = "\n".join(lines.get(file)[span[0] - 1:span[1]])
             own = max(1, sum(1 for tok in _IDENT.findall(body) if tok == name))
         homes = defined_in.get(name, {})
-        mentions = 0
-        for where, count in per_file.get(name, {}).items():
-            if where == file:
-                # its own body, and the `def` line of any namesake next to it
-                count -= own + max(0, len(homes.get(file, ())) - 1)
-            elif where in homes:
-                attrs_here = per_file_attrs.get(name)
-                count = attrs_here[where] if attrs_here else 0
-            mentions += max(0, count)
+        each, mentions = _elsewhere(name)
+        mentioned = per_file.get(name)
+        here = mentioned.get(file) if mentioned else None
+        if here is not None:
+            # its own body, and the `def` line of any namesake next to it
+            mentions += max(0, here - own - max(0, len(homes.get(file, ())) - 1)) - each[file]
         via = [
             m for m in members_of.get(nid, ())
             if m not in graph_names  # a name the graph knows can mean that other symbol
-            and any(f != file and c for f, c in (per_file_attrs.get(m) or {}).items())
+            and _attrs_outside(m, file) > 0
         ]
         if via and not mentions:
-            mentions = sum(c for m in via for f, c in per_file_attrs[m].items() if f != file)
+            mentions = sum(_attrs_outside(m, file) for m in via)
         item: dict[str, Any] = {
             "id": nid, "name": name, "kind": kind, "file": file, "line": line or None,
             "mentions": mentions,
@@ -820,15 +1062,14 @@ def _unreferenced(
 _CONVENTIONAL_NAMES = frozenset({"main", "setup", "teardown"})
 
 
-def _is_nested_definition(n: dict) -> bool:
+def _is_nested_definition(n: dict, lines: _SourceLines) -> bool:
     """Written inside another function or class, by the source's own nesting.
 
     The graph's containment is not enough: graphify sometimes hangs a closure
     directly on its file. The span engine's qualified name does not lie.
     """
-    line = _int_line(n)
-    span = next((sp for sp in _spans_for_file(_node_file(n)) if sp[2] == line), None)
-    return span is not None and "." in span[3]
+    at = lines.spans_at(_node_file(n), _int_line(n))
+    return bool(at) and "." in at[0][3]
 
 
 def _used_in_own_file(nid: str, n: dict, defs: _Definitions, lines: _SourceLines) -> bool:
@@ -860,14 +1101,14 @@ def _same_named(
     Python function and a JavaScript function of the same name are not copies of
     each other.
     """
-    defs = _Definitions(all_nodes, all_edges)
+    defs = _definitions(all_nodes, all_edges)
     lines = _SourceLines()
     groups: dict[tuple[str, str], list[tuple[str, dict, str]]] = {}
     for n in scoped_nodes:
         nid = _node_id(n)
         kind = defs.kind.get(nid)
         if kind not in kinds or nid in defs.declared or not defs.is_top_level(nid) \
-                or _is_nested_definition(n):
+                or _is_nested_definition(n, lines):
             continue
         name = _bare_name(_node_label(n))
         if not name or name in _CONVENTIONAL_NAMES or (
@@ -1014,21 +1255,71 @@ def _body_fingerprints(file: str) -> dict[int, tuple[str, int]]:
     def compute(src: bytes, rel: str) -> dict[int, tuple[str, int]]:
         if rel.lower().endswith((".py", ".pyi")):
             return _python_bodies(src)
-        return _treesitter_bodies(src, rel)
+        # the engine's grammars first: the digests then match the ones the
+        # graph lists for the files that have not changed
+        got = engine.body_fingerprints(src, rel)
+        return got if got is not None else _treesitter_bodies(src, rel)
 
-    return _cached_file_analysis(_BODY_CACHE, file, compute, dict)
+    probe = _file_cache_probe(_BODY_CACHE, file)
+    if probe is None:
+        return {}
+    key, mtime, full, hit = probe
+    if hit is not _MISS:
+        return hit
+    rel = _norm_relpath(file)
+    got = None if rel.lower().endswith((".py", ".pyi")) else _graph_bodies(rel, mtime)
+    if got is None:
+        try:
+            got = compute(full.read_bytes(), rel)
+        except OSError:
+            got = {}
+    _file_cache_store(_BODY_CACHE, key, mtime, got)
+    return got
+
+
+# id(nodes) -> (nodes, {relpath: {line: (digest, body lines)}}), identity-guarded
+# like graph._ADJ_CACHE
+_GRAPH_BODIES: dict[int, tuple[list, dict[str, dict[int, tuple[str, int]]]]] = {}
+
+
+def _graph_bodies(rel: str, mtime: float) -> dict[int, tuple[str, int]] | None:
+    """A file's bodies as the graph's hub of it lists them (`bodies`, written
+    by the native engine's port of `_treesitter_bodies`), when the graph is
+    fresh for the file (`spans._fresh_graph_nodes`) and the engine read it as
+    a language; else None, and the file is read."""
+    nodes = _fresh_graph_nodes(mtime, "body_digests")
+    if nodes is None:
+        return None
+    entry = _GRAPH_BODIES.get(id(nodes))
+    if entry is None or entry[0] is not nodes:
+        table: dict[str, dict[int, tuple[str, int]]] = {}
+        for n in nodes:
+            # a source file's hub (a document's has no language)
+            if not isinstance(n, dict) or n.get("kind") != "file" or not n.get("language"):
+                continue
+            try:
+                table[_norm_relpath(_node_file(n))] = {
+                    int(line): (str(digest), int(lines))
+                    for line, digest, lines in n.get("bodies") or ()}
+            except (TypeError, ValueError):
+                continue  # unreadable: the file is read
+        if len(_GRAPH_BODIES) >= 4:
+            _GRAPH_BODIES.pop(next(iter(_GRAPH_BODIES)), None)
+        _GRAPH_BODIES[id(nodes)] = entry = (nodes, table)
+    return entry[1].get(rel)
 
 
 def _identical_bodies(
     scoped_nodes: list[dict], all_nodes: list[dict], all_edges: list[dict],
-    include_tests: bool = False,
+    include_tests: bool = False, defs: _Definitions | None = None,
 ) -> list[dict[str, Any]]:
     """Functions and methods whose normalized bodies are identical, as groups.
 
     Exact and model-free, and it covers every size the semantic tier's
     largest-first seeding never reaches: small helpers are what gets copied.
+    ``defs`` is ``_Definitions(all_nodes, all_edges)``, when the caller has it.
     """
-    defs = _Definitions(all_nodes, all_edges)
+    defs = defs or _definitions(all_nodes, all_edges)
     groups: dict[str, list[dict[str, Any]]] = {}
     per_file: dict[str, dict[int, tuple[str, int]]] = {}  # (each file read once)
     for n in scoped_nodes:
