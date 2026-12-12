@@ -190,6 +190,9 @@ fn dominators(py: Python<'_>, root: u32, succ: Vec<Vec<u32>>) -> PyResult<Vec<(u
 
 /// The kernel of graphlore's built-in search (`search.py`'s `_PyKernel`):
 /// the same terms and bit-identical scores, `KERNEL_ABI` its contract.
+/// One chunk's terms with their counts per field, and the fields' lengths.
+type ChunkFields<'py> = (Bound<'py, PyDict>, (u32, u32, u32));
+
 #[pyclass(frozen, module = "graphlore_engine")]
 struct SearchKernel;
 
@@ -259,7 +262,7 @@ impl SearchKernel {
         py: Python<'py>,
         rel: &str,
         chunks: Vec<(String, String)>,
-    ) -> PyResult<Vec<(Bound<'py, PyDict>, (u32, u32, u32))>> {
+    ) -> PyResult<Vec<ChunkFields<'py>>> {
         let rel = rel.to_string();
         let got = py.detach(|| crate::search::file_fields(&rel, &chunks));
         let mut out = Vec::with_capacity(got.len());
