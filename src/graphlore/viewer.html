@@ -534,7 +534,7 @@ function compact(graph, names) {
   const header = graph.graph && typeof graph.graph === "object" && !Array.isArray(graph.graph) ? graph.graph : {};
   const commit = graph.built_at_commit || header.built_at_commit || "";
   return {
-    meta: { engine: header.engine === "graphlore" ? "graphlore" : "graphify",
+    meta: { engine: header.engine === "graphlore" ? "graphlore" : "",
             commit: str(commit).slice(0, 12), nodes: nodes.length, edges: flat.length / 4 },
     groups: GROUPS.slice(),
     rels: [...rels.keys()].map(r => [r, groupOf(r), walkOf(r)]),

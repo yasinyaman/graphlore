@@ -121,13 +121,12 @@ rendered for the active surface, so they never name a tool that is switched
 off. **The Claude Code plugin pins `full`**, since its skill uses the review and
 naming tools.
 
-**Next to Graphify's embedded MCP server.** Running both gives the model two
-tools for the same verbs — Graphify's `query` / node lookup / `neighbors` /
-`communities` / god nodes / shortest path against graphlore's `query`,
-`node_details`, `neighbors`, `communities`, `god_nodes` and `path`. Prefer one
-server per project. If you need both (Graphify's PR triage, its multi-project
-serving), keep graphlore on `lean`, which leaves out its own `query`, `path`
-and `explain`, and tell the model which server answers what.
+**Next to another code-graph MCP server.** Running two gives the model two
+tools for the same verbs (a query, a node lookup, neighbors, communities, a
+shortest path), and it picks between them by name. Prefer one server per
+project. If you keep both, put graphlore on `lean`, which leaves out its own
+`query`, `path` and `explain`, and tell the model which server answers what
+([how graphlore compares](comparison.md)).
 
 ## How large a reply gets
 

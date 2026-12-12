@@ -63,6 +63,9 @@ PROJECT_FROM_CLIENT = _truthy(env("PROJECT_FROM_CLIENT")) and env("PROJECT_DIR")
 project_pending = PROJECT_FROM_CLIENT
 OUT_DIR_NAME = env("OUT_DIR", "graphlore-out")
 LABELS_FILE = ".graphlore_labels.json"
+# `graphlore check`'s findings already known, at the project's root. It names
+# definitions, so the unreferenced-code scan never counts it as a mention.
+BASELINE_FILE = ".graphlore-baseline.json"
 
 
 def out_dir(project: Path | None = None) -> Path:

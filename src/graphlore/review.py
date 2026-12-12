@@ -643,6 +643,8 @@ def _mention_listing() -> tuple[str, list[tuple[str, str]], list[tuple[str, int,
             rel = prefix + name
             if rel in ignored_files or _vendored_by_path(rel) or os.path.islink(full):
                 continue  # a link may point outside the project: never follow it
+            if rel == config.BASELINE_FILE:
+                continue  # `graphlore check`'s own list of findings is no use of them
             try:
                 st = os.stat(full)
             except OSError:

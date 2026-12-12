@@ -14650,3 +14650,137 @@ def test_routes_python_starlette_route_table():
     assert {r["framework"] for r in rows} == {"starlette"}
     # `Route` of a file that imports no starlette is somebody else's
     assert server._routes_python(b"from x import Route\nr = [Route('/a', f)]\n") == []
+
+
+# --- graphlore check: the repository's gate ---------------------------------------
+
+def test_review_gates_a_new_definition_nothing_refers_to(tmp_path, monkeypatch):
+    """`--fail-on unreferenced` fails on a definition the change writes that
+    nothing refers to; one whose body alone changed under its old line is no
+    new definition, and a dead one the change did not touch is not counted."""
+    from graphlore import change_review
+
+    _review_repo(
+        tmp_path, monkeypatch,
+        {"pkg/api.py": ("from pkg.core import compute\n\n\ndef handle(x):\n    return compute(x)\n"
+                        "\n\ndef orphan():\n    return 1\n"),
+         "pkg/util.py": "def tidy(x):\n    return x + 0\n"},
+        extra_nodes=[{"id": "orphan", "label": "orphan()", "source_file": "pkg/api.py",
+                      "source_location": "L8", "file_type": "code"}],
+        extra_edges=[{"source": "api", "target": "orphan", "relation": "contains"}])
+    r = change_review.analyze("HEAD~1", "HEAD", build=False, fail_on=("unreferenced",))
+    assert r["unreferenced"] == [{"node": "orphan()", "file": "pkg/api.py", "line": 8}]
+    assert r["failed"] == ["unreferenced"]
+    assert "#### New definitions nothing refers to" in change_review.render_markdown(r)
+    # asked for nothing, it reads nothing and says nothing
+    r = change_review.analyze("HEAD~1", "HEAD", build=False)
+    assert "unreferenced" not in r and r["failed"] == []
+
+
+def test_check_gates_the_kinds_it_is_given_and_says_what_it_cannot_check(tmp_path, monkeypatch):
+    import pytest
+
+    from graphlore import gate
+
+    _report_repo(tmp_path, monkeypatch)
+    r = gate.analyze(build=False)                      # the default: every high kind
+    assert r["fail_on"] == [x.kind for x in gate.RULES if x.severity == "high"]
+    assert r["failed"] == ["runtime_import_cycle"] and r["exit_code"] == 1
+    (cycle,) = [x for x in r["findings"] if x["kind"] == "runtime_import_cycle"]
+    assert cycle["key"] == ["pkg/api.py", "pkg/core.py"] and cycle["file"] == "pkg/api.py"
+    assert cycle["new"] and cycle["gates"] and r["baseline"] is None
+    # the layer rules are high, and this project states none: listed, never passed
+    assert {x["kind"] for x in r["not_checked"]} >= {"layer_violation"}
+    assert r["cannot_check"] == []
+    # named by name, a kind that cannot be checked here is exit 2
+    r = gate.analyze(build=False, fail_on="layer_violation")
+    assert r["cannot_check"] == ["layer_violation"] and r["exit_code"] == 2
+    # a low kind is not gated by the default, and is gated when named
+    assert gate.analyze(build=False, fail_on="none")["exit_code"] == 0
+    r = gate.analyze(build=False, fail_on="unreferenced")
+    assert r["failed"] == ["unreferenced"] and r["new_failing"] == 5
+    dead = {x["evidence"] for x in r["findings"] if x["kind"] == "unreferenced"}
+    assert "orphan_0() (pkg/api.py:L8)" in dead
+    with pytest.raises(gate.CheckError, match="unknown --fail-on value 'cycles'"):
+        gate.parse_fail_on("cycles")
+
+
+def test_check_baseline_fails_only_what_is_new_and_counts_what_went(tmp_path, monkeypatch, capsys):
+    from graphlore import cli, gate
+
+    _report_repo(tmp_path, monkeypatch)
+    project = ["--project", str(tmp_path), "--no-build"]
+    assert cli.main(["check", *project, "--fail-on", "all"]) == 1
+    assert cli.main(["check", *project, "--update-baseline"]) == 0
+    base = tmp_path / gate.BASELINE
+    first = base.read_text(encoding="utf-8")
+    data = json.loads(first)
+    assert data["schema"] == 1 and data["findings"]["unreferenced"] == sorted(
+        data["findings"]["unreferenced"])
+    assert "pkg/api.py | orphan_0()" in data["findings"]["unreferenced"]
+    # nothing in it changes from run to run: no time, no line number
+    assert cli.main(["check", *project, "--update-baseline"]) == 0
+    assert base.read_text(encoding="utf-8") == first and ":L" not in first
+    capsys.readouterr()
+    assert cli.main(["check", *project, "--fail-on", "all"]) == 0
+    assert "0 new" in capsys.readouterr().out
+
+    # a new dead function fails, and is the only one named; one gone is counted
+    path = tmp_path / "graphlore-out" / "graph.json"
+    graph = json.loads(path.read_text())
+    graph["nodes"] = [n for n in graph["nodes"] if n["id"] != "orphan_2"]
+    graph["links"] = [e for e in graph["links"] if e.get("target") != "orphan_2"]
+    graph["nodes"].append({"id": "fresh", "label": "fresh()", "source_file": "pkg/api.py",
+                           "source_location": "L20", "file_type": "code", "language": "python",
+                           "community": 0})
+    graph["links"].append({"source": "api", "target": "fresh", "relation": "contains"})
+    path.write_text(json.dumps(graph))
+    server._GRAPH_CACHE.clear()
+    r = gate.analyze(build=False, fail_on="unreferenced")
+    assert [x["evidence"] for x in r["findings"] if x["new"]] == ["fresh() (pkg/api.py:L20)"]
+    assert r["baseline"]["fixed"] == {"unreferenced": 1} and r["exit_code"] == 1
+    assert "1 no longer found" in gate.render_text(r)
+    # a baseline that is no baseline is refused
+    base.write_text("[]")
+    assert cli.main(["check", *project]) == 2
+    assert "not a graphlore baseline" in capsys.readouterr().err
+
+
+def test_check_writes_sarif_and_gitlab_code_quality(tmp_path, monkeypatch, capsys):
+    from graphlore import cli, gate
+
+    _report_repo(tmp_path, monkeypatch)
+    r = gate.analyze(build=False, fail_on="all")
+    sarif = json.loads(gate.render_sarif(r))
+    assert sarif["version"] == "2.1.0"
+    run = sarif["runs"][0]
+    ids = [rule["id"] for rule in run["tool"]["driver"]["rules"]]
+    assert ids == [x.kind for x in gate.RULES]
+    assert len(run["results"]) == len(r["findings"])
+    for res in run["results"]:
+        assert ids[res["ruleIndex"]] == res["ruleId"] and res["message"]["text"]
+        assert res["level"] in ("error", "warning", "note")
+        loc = res["locations"][0]["physicalLocation"]
+        assert not loc["artifactLocation"]["uri"].startswith(("/", "./"))
+        assert loc["region"]["startLine"] >= 1
+    # the fingerprint is the finding's, whatever line it is on
+    assert len({res["partialFingerprints"]["graphlore/v1"] for res in run["results"]}) == len(
+        run["results"])
+
+    quality = gate.render_codequality(r)
+    assert len(quality) == len(r["findings"])
+    for item in quality:   # the fields GitLab requires
+        assert set(item) == {"description", "check_name", "fingerprint", "severity", "location"}
+        assert item["severity"] in ("info", "minor", "major", "critical", "blocker")
+        assert item["location"]["lines"]["begin"] >= 1
+        assert not item["location"]["path"].startswith("./")
+    # written beside the graph: a file elsewhere in the project that names
+    # definitions would count as a mention of them on the next run
+    out = tmp_path / "graphlore-out" / "quality.json"
+    assert cli.main(["check", "--project", str(tmp_path), "--no-build", "--format",
+                     "codequality", "--output", str(out)]) == 1
+    assert json.loads(out.read_text()) == quality
+    # the summary still reaches the log
+    assert "graphlore check: 1 new finding(s) fail the gate" in capsys.readouterr().err
+    # the same commit gives the same output
+    assert gate.render_sarif(gate.analyze(build=False, fail_on="all")) == gate.render_sarif(r)

@@ -14,7 +14,9 @@ and two read the code graph with no client at all:
 
 - ``graphlore review`` reports on a commit range (``change_review.py``);
 - ``graphlore report`` writes the whole repository's audit as one document
-  (``audit_report.py``).
+  (``audit_report.py``);
+- ``graphlore check`` gates the whole repository in CI, against a baseline of
+  what is already known (``gate.py``).
 
 The server module is imported only to run the server, to name its tools, or by
 those two.
@@ -134,6 +136,15 @@ def _cmd_report(args: argparse.Namespace) -> int:
                             top=args.top, scope=args.scope, title=args.title)
 
 
+def _cmd_check(args: argparse.Namespace) -> int:
+    _use_project(args.project)
+    from . import gate
+
+    return gate.run(fail_on=args.fail_on, baseline=args.baseline, fmt=args.format,
+                    output=args.output, build=not args.no_build, scope=args.scope,
+                    update_baseline=args.update_baseline)
+
+
 def _cmd_hook(args: argparse.Namespace) -> int:
     from . import hooks
 
@@ -144,8 +155,8 @@ def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="graphlore",
         description="With no arguments: run the graphlore MCP server (stdio). "
-                    "The subcommands set an MCP client up for it, review a change, or "
-                    "write the repository's audit report.")
+                    "The subcommands set an MCP client up for it, review a change, "
+                    "write the repository's audit report, or gate it in CI.")
     sub = p.add_subparsers(dest="cmd")
     s = sub.add_parser("setup", help="the MCP config block for a client, printed or merged")
     s.add_argument("client", help="see `graphlore clients`")
@@ -187,7 +198,8 @@ def _parser() -> argparse.ArgumentParser:
     r.add_argument("--fail-on", default="",
                    help="comma-separated gates that exit 1: cycle (a runtime import loop "
                         "closed on a changed line), layer (a layer rule broken on a changed "
-                        "line), untested (a changed definition no test reaches)")
+                        "line), untested (a changed definition no test reaches), unreferenced "
+                        "(a definition the change writes that nothing refers to)")
     r.add_argument("--hops", type=int, default=3, help="how far dependents are followed")
     r.add_argument("--no-build", action="store_true",
                    help="refuse instead of building the graph when it is not at the head commit")
@@ -218,6 +230,35 @@ def _parser() -> argparse.ArgumentParser:
                    help="refuse instead of building the graph when it is missing or not "
                         "at the commit checked out")
     a.set_defaults(fn=_cmd_report)
+    k = sub.add_parser("check", help="the repository's quality gate for CI, against a baseline",
+                       description="Gate the whole repository on the kinds of finding "
+                                   "`graphlore report` registers (import cycles, layer rules, "
+                                   "unreferenced code, ...). With a baseline only a finding it "
+                                   "does not hold fails. Exit 0 passed, 1 a new finding of a "
+                                   "gated kind, 2 no check possible, or a kind the gate names "
+                                   "cannot be checked here.")
+    k.add_argument("--project", default="", help="the project directory (default: here)")
+    k.add_argument("--fail-on", default="high",
+                   help="comma-separated: a kind (runtime_import_cycle, layer_violation, "
+                        "unreferenced, ...; `graphlore report --format json` lists them under "
+                        "ranking_rule), a severity (high, medium, low), all, or none. "
+                        "Default: high")
+    k.add_argument("--baseline", default=".graphlore-baseline.json",
+                   help="the findings already known; a missing file means none is")
+    k.add_argument("--update-baseline", action="store_true",
+                   help="write every finding of this commit into the baseline and exit 0")
+    k.add_argument("--format", default="text", choices=("text", "json", "sarif", "codequality"),
+                   help="text (default); json; sarif (2.1.0, for GitHub code scanning); "
+                        "codequality (GitLab's Code Quality report)")
+    k.add_argument("--output", default="", help="write the result to this file "
+                                                "(the text summary still goes to stderr)")
+    k.add_argument("--scope", default="",
+                   help="the analysis scope the tools take: path prefixes or globs, "
+                        "+tests, +vendored, +external")
+    k.add_argument("--no-build", action="store_true",
+                   help="refuse instead of building the graph when it is missing or not "
+                        "at the commit checked out")
+    k.set_defaults(fn=_cmd_check)
     h = sub.add_parser("hook", help="a Claude Code or Codex command hook: the call's JSON on "
                                     "stdin, a note on stdout "
                                     "(`graphlore setup claude-code|codex --with-hooks`)")
