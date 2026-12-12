@@ -22,6 +22,7 @@ mod go;
 mod java;
 mod kotlin;
 pub(crate) mod lua;
+mod objc;
 mod php;
 mod python;
 mod ruby;
@@ -49,6 +50,7 @@ pub enum Lang {
     Php,
     Lua,
     Elixir,
+    ObjC,
 }
 
 pub struct LangSpec {
@@ -171,6 +173,12 @@ pub static SPECS: &[LangSpec] = &[
         extensions: &["ex", "exs"],
         grammar: grammar!(tree_sitter_elixir::LANGUAGE),
     },
+    LangSpec {
+        lang: Lang::ObjC,
+        name: "objc",
+        extensions: &["m"],
+        grammar: grammar!(tree_sitter_objc::LANGUAGE),
+    },
 ];
 
 impl Lang {
@@ -198,6 +206,7 @@ impl Lang {
             Lang::Php => &php::Php,
             Lang::Lua => &lua::Lua,
             Lang::Elixir => &elixir::Elixir,
+            Lang::ObjC => &objc::ObjC,
         }
     }
 

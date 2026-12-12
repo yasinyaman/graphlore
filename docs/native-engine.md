@@ -93,6 +93,14 @@ constructors, overloads by conversion rank).
   (`f.(x)`) and an external module name nothing
   ([rules, 67](engine-rules.md#s67), [69](engine-rules.md#s69),
   [70](engine-rules.md#s70)).
+- **Objective-C: definitions.** Since 0.5.87 a `.m` file, and a `.h` that
+  writes `@interface` or `@protocol`, is read as Objective-C: `@interface`
+  and `@implementation` are the class, a category or extension adds to it,
+  `@protocol` is an interface, and a method is named by its selector
+  (`priceOf:withTax:`), `+` a class method, its doc comment its region.
+  Lines that are only a macro (`NS_ASSUME_NONNULL_BEGIN`) are blanked first.
+  Imports and messages are not read yet; `.mm` is not read
+  ([rules, 71](engine-rules.md#s71)).
 - **Vue, Svelte and Astro components.** A `.vue`, `.svelte` or `.astro`
   file is read as JavaScript or TypeScript through its scripts (`<script>`
   blocks, Astro's front matter), every other byte blanked so lines stay the
@@ -2931,8 +2939,9 @@ roadmap below, release B).
 What graphify does and the engine does not. None of it holds back the switch;
 each is a piece of work of its own:
 
-- **Languages:** Objective-C and Zig (graphlore's extension tables list
-  them; the engine counts their files in `not_read`), and Lua's `dofile`
+- **Languages:** Zig and Objective-C++ (graphlore's extension tables list
+  them; the engine counts their files in `not_read`), Objective-C's imports
+  and messages (since 0.5.87 its definitions are read), and Lua's `dofile`
   (since 0.5.87 Lua's and Elixir's definitions, imports and calls are
   read). The next languages go by enterprise use: Objective-C, Dart,
   Groovy, VB.NET, F#, Apex, PowerShell, Bash, Terraform/HCL, T-SQL, R and

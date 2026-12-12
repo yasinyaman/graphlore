@@ -83,7 +83,9 @@ impl Family {
             Lang::Php => Family::Php,
             Lang::Ruby => Family::Ruby,
             Lang::Swift => Family::Swift,
-            Lang::C | Lang::Cpp => Family::C,
+            // (Objective-C is C with classes and messages: its headers are
+            // C's, found as C's are)
+            Lang::C | Lang::Cpp | Lang::ObjC => Family::C,
             Lang::Lua => Family::Lua,
             Lang::Elixir => Family::Elixir,
         }

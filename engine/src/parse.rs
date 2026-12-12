@@ -396,6 +396,8 @@ fn prepare<'s>(lang: Lang, rel: &str, src: &'s [u8]) -> Cow<'s, [u8]> {
         Lang::CSharp => blank_expression_branches(&out),
         // (Kotlin: `internal external interface A { … }` without `external`)
         Lang::Kotlin => blank_kotlin_external(&out),
+        // (Objective-C: `NS_ASSUME_NONNULL_BEGIN` on its own line without it)
+        Lang::ObjC => blank_objc_macro_lines(&out),
         _ => None,
     };
     if let Some(b) = blanked {
@@ -588,6 +590,32 @@ pub fn blank_kotlin_external(src: &[u8]) -> Option<Vec<u8>> {
 /// `None` when there is none. A macro is a name in capitals of three
 /// characters at least, with another name after it and then `{`, a base list
 /// or `final`. `spans.py`'s `_blank_class_macros` is the same rule.
+/// Objective-C: a line that is only a macro in capitals
+/// (`NS_ASSUME_NONNULL_BEGIN`, `NS_HEADER_AUDIT_BEGIN(nullability)`,
+/// `API_AVAILABLE(ios(13.0))` above an `@interface`) expands to attributes or
+/// to nothing, and before preprocessing the grammar reads it as the type of a
+/// declaration that swallows what follows: such a line is blanked, its bytes
+/// kept in place. `spans.py`'s `_blank_objc_macro_lines` is the same rule.
+pub fn blank_objc_macro_lines(src: &[u8]) -> Option<Vec<u8>> {
+    static PATTERN: std::sync::OnceLock<regex::bytes::Regex> = std::sync::OnceLock::new();
+    let pattern = PATTERN.get_or_init(|| {
+        regex::bytes::Regex::new(
+            r"(?m)^[ \t]*[A-Z][A-Z0-9]*_[A-Z0-9_]*(?:[ \t]*\((?:[^()\n]|\([^()\n]*\))*\))?[ \t]*\r?$",
+        )
+        .expect("a valid pattern")
+    });
+    let mut out: Option<Vec<u8>> = None;
+    for m in pattern.find_iter(src) {
+        let buf = out.get_or_insert_with(|| src.to_vec());
+        for b in &mut buf[m.start()..m.end()] {
+            if *b != b'\r' {
+                *b = b' ';
+            }
+        }
+    }
+    out
+}
+
 pub fn blank_class_macros(src: &[u8]) -> Option<Vec<u8>> {
     static PATTERN: std::sync::OnceLock<regex::bytes::Regex> = std::sync::OnceLock::new();
     let pattern = PATTERN.get_or_init(|| {

@@ -36,6 +36,7 @@ tree-sitter-ruby = "0.23"
 tree-sitter-php = "0.25"
 tree-sitter-lua = "0.5"
 tree-sitter-elixir = "0.3"
+tree-sitter-objc = "3.0"
 tree-sitter-md = { version = "0.5", default-features = false }
 rayon = "1.10"
 ignore = "0.4"

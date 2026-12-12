@@ -43,8 +43,9 @@ pub const CACHE_DIR: &str = "cache";
 /// state a reason and the ADR / RFC citations (`rationale.rs`), reads Svelte
 /// and Astro components and Lua (0.5.87); 48 keeps the bytes a Lua local
 /// definition is a name in (`DefRare::scope_bytes`) and a chunk's tables;
-/// 49 the `only:` / `except:` lists of an Elixir `import`.
-pub const FORMAT: u32 = 49;
+/// 49 the `only:` / `except:` lists of an Elixir `import`; 50 reads Objective-C
+/// (`.m`, and a `.h` that writes `@interface`, once read as C).
+pub const FORMAT: u32 = 50;
 pub const CACHE_FILE: &str = "graphlore-native.bin";
 /// A file modified this close to the cache being written may have changed
 /// again within the same timestamp: its content hash decides.

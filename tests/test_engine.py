@@ -299,6 +299,27 @@ _SNIPPETS = {
                    "  defmodule Inner do\n    def run, do: :ok\n  end\nend\n\n"
                    "defprotocol Size do\n  def size(data)\nend\n\n"
                    "defimpl Size, for: Map do\n  def size(m), do: map_size(m)\nend\n",
+    # Objective-C: a header (`@interface` makes a `.h` Objective-C), a macro
+    # line around it, forward declarations, instance variables and a property
+    # (none a span), a method by its selector with a macro after it, a class
+    # method, a category, a protocol; the implementation's methods with the
+    # comment above them, a selector with an unnamed part, a block bound to a
+    # local, a C function and a function-pointer variable (no function)
+    "Cart.h": "NS_ASSUME_NONNULL_BEGIN\n@class Item;\n@protocol Pricing;\n\n"
+              "// A cart.\n@interface Cart : NSObject {\n  int _count;\n}\n"
+              "@property (nonatomic, strong) NSArray *items;\n"
+              "- (instancetype)init NS_DESIGNATED_INITIALIZER;\n"
+              "- (void)addItem:(id)item;\n+ (instancetype)cart;\n@end\n\n"
+              "@interface Cart (Totals)\n- (double)total;\n@end\n\n"
+              "@protocol Pricing <NSObject>\n- (double)priceOf:(id)i withTax:(BOOL)t;\n"
+              "@optional\n- (void)reset;\n@end\nNS_ASSUME_NONNULL_END\n",
+    "Cart.m": "#import \"Cart.h\"\n\n@interface Cart ()\n@property int secret;\n@end\n\n"
+              "@implementation Cart\n@synthesize items = _items;\n/// Adds an item.\n"
+              "- (void)addItem:(id)item {\n  [self.items addObject:item];\n}\n"
+              "+ (instancetype)cart { return [[Cart alloc] init]; }\n"
+              "- (void)foo:(int)a :(int)b {\n"
+              "  void (^block)(void) = ^{ [self reset]; };\n}\n@end\n\n"
+              "static int (*hook)(int);\nstatic int helper(int x) { return x + 1; }\n",
     "cart.rb": (FIXTURES / "polyglot" / "lib" / "shop" / "cart.rb").read_text(encoding="utf-8"),
     "Stack.php": (FIXTURES / "polyglot" / "php" / "src" / "Stack.php").read_text(encoding="utf-8"),
     # annotations inside a definition's node: its line is the one it is written on

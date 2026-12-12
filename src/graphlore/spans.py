@@ -223,6 +223,11 @@ _TS_PROTOTYPE_TYPES = frozenset({"declaration", "field_declaration"})
 _CPP_HEADER_MARK = re.compile(
     rb"^[ \t]*(?:class\s+\w|namespace\b|template\s*<|using\s+namespace\b"
     rb"|(?:public|private|protected)\s*:)", re.M)
+# A `.h` file is C to the language pack; with one of these at the start of a
+# line it is an Objective-C header (`@interface`, `@protocol`, ...), which the
+# C grammar reads as errors. Checked before `_CPP_HEADER_MARK`.
+_OBJC_HEADER_MARK = re.compile(
+    rb"^[ \t]*@(?:interface|protocol|implementation|class|end|import|property)\b", re.M)
 # Parser cache keyed by language name; value is a parser or None (unavailable).
 _TS_PARSERS: dict[str, Any] = {}
 # The span walk visits every named node, so what it decides per node type is
@@ -468,7 +473,10 @@ def _ts_parser_for(rel: str, src: bytes | None = None) -> tuple[Any, str | None]
         lang = None
     if not lang:
         return None, None
-    if lang == "c" and src is not None and _CPP_HEADER_MARK.search(src):
+    if lang == "c" and src is not None and rel.lower().endswith(".h") \
+            and _OBJC_HEADER_MARK.search(src):
+        lang = "objc"
+    elif lang == "c" and src is not None and _CPP_HEADER_MARK.search(src):
         lang = "cpp"
     if lang not in _TS_PARSERS:
         if config.offline() and not _grammar_cached(lang):
@@ -803,14 +811,29 @@ def _ts_declares_function(node: Any) -> bool:
     """Whether a C/C++ ``declaration`` / ``field_declaration`` declares a function
     (``int f(void);``) rather than a variable or a field."""
     decl = node.child_by_field_name("declarator")
-    for _ in range(8):
+    if node.type == "field_declaration":
+        # a function-pointer field is the struct's callable slot
+        for _ in range(8):
+            if decl is None:
+                return False
+            if decl.type == "function_declarator":
+                return True
+            decl = decl.child_by_field_name("declarator") or next(
+                (c for c in decl.named_children if c.type.endswith("declarator")), None)
+        return False
+    # the declarator nearest the name decides: `int *f(void)` declares a
+    # function, `int (*g)(int)` a pointer variable (the engine's
+    # `generic::declares_function`, which climbs from the name)
+    nearest = None
+    for _ in range(16):
         if decl is None:
-            return False
-        if decl.type == "function_declarator":
-            return True
+            break
+        if decl.type in ("function_declarator", "pointer_declarator",
+                         "reference_declarator", "array_declarator"):
+            nearest = decl.type
         decl = decl.child_by_field_name("declarator") or next(
             (c for c in decl.named_children if c.type.endswith("declarator")), None)
-    return False
+    return nearest == "function_declarator"
 
 
 def _ts_braced_initializer(node: Any) -> bool:
@@ -1395,6 +1418,70 @@ def _blank_duplicate_branches(src: bytes) -> bytes:
     return bytes(out)
 
 
+# Objective-C: a line that is only a macro in capitals (`NS_ASSUME_NONNULL_BEGIN`,
+# `NS_HEADER_AUDIT_BEGIN(nullability)`, `API_AVAILABLE(ios(13.0))` above an
+# `@interface`) expands to attributes or to nothing, and before preprocessing
+# the grammar reads it as the type of a declaration that swallows what follows
+# (the engine's `parse::blank_objc_macro_lines`, the same rule).
+_OBJC_MACRO_LINE = re.compile(
+    rb"^[ \t]*[A-Z][A-Z0-9]*_[A-Z0-9_]*(?:[ \t]*\((?:[^()\n]|\([^()\n]*\))*\))?[ \t]*\r?$",
+    re.M)
+
+
+def _blank_objc_macro_lines(src: bytes) -> bytes:
+    """Each line `_OBJC_MACRO_LINE` matches, as spaces (its length kept)."""
+    return _OBJC_MACRO_LINE.sub(lambda m: re.sub(rb"[^\r]", b" ", m.group(0)), src)
+
+
+# Objective-C: the definitions its grammar gives no `name` field (the engine's
+# `lang/objc.rs`, the same rule). A class's `@interface` and `@implementation`
+# are the class (its declaration and its definition, as a C prototype and its
+# function are); a category (`@interface Cart (Totals)`) or an extension
+# (`@interface Cart ()`) adds to the class and is named by it; a `@protocol`
+# by its name; a method by its selector (`priceOf:withTax:`). A forward
+# declaration (`@class A;`, `@protocol P;`), a `@property` and the instance
+# variables define no span.
+_OBJC_CLASSES = frozenset({"class_interface", "class_implementation"})
+_OBJC_METHODS = frozenset({"method_declaration", "method_definition"})
+_OBJC_NODES = _OBJC_CLASSES | _OBJC_METHODS | frozenset({"implementation_definition",
+    "protocol_declaration", "class_declaration", "protocol_forward_declaration",
+    "property_declaration", "instance_variables"})
+
+
+def _objc_selector(node: Any) -> str | None:
+    """A method's selector: each keyword with a colon per parameter
+    (`priceOf:withTax:`, `foo::`), or its one word (`total`). A word after the
+    first that takes no parameter is a macro (`init NS_DESIGNATED_INITIALIZER`)."""
+    parts: list[str] = []
+    named = node.named_children
+    for i, c in enumerate(named):
+        if c.type == "identifier":
+            takes = i + 1 < len(named) and named[i + 1].type == "method_parameter"
+            if not parts or takes:
+                parts.append(c.text.decode("utf-8", "replace"))
+        elif c.type == "method_parameter":
+            if not parts:
+                return None
+            parts.append(":")
+    return "".join(parts) or None
+
+
+def _objc_definition(node: Any) -> str | None:
+    """The name an Objective-C definition of `_OBJC_NODES` defines, or None."""
+    t = node.type
+    if t == "implementation_definition":
+        # (a method of an `@implementation` is wrapped in one: the wrapper,
+        # whose siblings are the comments above, is the definition's node)
+        method = next((c for c in node.named_children if c.type == "method_definition"), None)
+        return _objc_selector(method) if method is not None else None
+    if t in _OBJC_METHODS:
+        return _objc_selector(node)
+    if t in _OBJC_CLASSES or t == "protocol_declaration":
+        first = next((c for c in node.named_children if c.type == "identifier"), None)
+        return first.text.decode("utf-8", "replace") if first is not None else None
+    return None
+
+
 # Elixir: a definition is a macro call whose `target` is its definer (the
 # engine's `lang/elixir.rs`, the same rule): a module named by its alias
 # (`defimpl P, for: T` is `P.T`), a function by its head.
@@ -1506,6 +1593,9 @@ def _spans_treesitter(src: bytes, rel: str) -> list[tuple[int, int, int, str]]:
         elif lang == "kotlin":
             # (Kotlin: `internal external interface A { … }` without `external`)
             parsed = _blank_kotlin_external(src)
+        elif lang == "objc":
+            # (Objective-C: `NS_ASSUME_NONNULL_BEGIN` on its own line without it)
+            parsed = _blank_objc_macro_lines(src)
         root = parser.parse(parsed).root_node
     except Exception:
         return []
@@ -1540,6 +1630,18 @@ def _spans_treesitter(src: bytes, rel: str) -> list[tuple[int, int, int, str]]:
                 spans.append((_ex_region_start(child, def_line), child.end_point[0] + 1,
                               def_line, qual))
                 walk(child, qual + ".")
+                continue
+            if lang == "objc" and t in _OBJC_NODES:
+                objc_name = _objc_definition(child)
+                if objc_name is not None:
+                    qual = f"{prefix}{objc_name}"
+                    add(child, qual)
+                    # (into the method a wrapper holds, not the wrapper again)
+                    inner = child if t != "implementation_definition" else next(
+                        c for c in child.named_children if c.type == "method_definition")
+                    walk(inner, qual + ".")
+                elif t == "implementation_definition":
+                    walk(child, prefix)
                 continue
             is_sym = symbol_cache.get(t)
             if is_sym is None:

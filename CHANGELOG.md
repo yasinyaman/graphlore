@@ -60,6 +60,19 @@ All notable changes to this project are documented here. The format is based on
   its `__call`, each only where the operand's type is known. `dofile` and
   `package.loaded[…] = M` are not followed yet
   ([docs/engine-rules.md](docs/engine-rules.md#s68)).
+- **Objective-C's definitions are in the graph** (native engine 0.5.87; the
+  first of the languages ordered by enterprise use, in its first phase). A
+  `.m` file, and a `.h` that writes `@interface` or `@protocol`, is read as
+  Objective-C: `@interface` and `@implementation` are the class, a category
+  (`@interface Cart (Totals)`) or extension (`@interface Cart ()`) adds to it
+  with no node of its own, `@protocol` is an interface, and a method is named
+  by its selector (`Cart.priceOf:withTax:`), `+` a class method, the doc
+  comment above it its region. Forward declarations, properties and
+  instance variables are no definitions. A line that is only a macro
+  (`NS_ASSUME_NONNULL_BEGIN`) is blanked before parsing. The spans are
+  `spans.py`'s, the same on all 343 files of AFNetworking and SDWebImage.
+  Imports and messages come next; `.mm` stays in `not_read`. The facts
+  cache format is 50 ([docs/engine-rules.md](docs/engine-rules.md#s71)).
 - **Elixir's calls are read** (native engine 0.5.87, the third phase; 93 of
   the sweep's 101 cases hold). A function is its module, its name and its
   arity: `Shelf.get()` after `alias Store.Shelf` is `Store.Shelf.get/0`,
@@ -330,6 +343,9 @@ All notable changes to this project are documented here. The format is based on
   website's landing page links to the full list of questions.
 
 ### Fixed
+- `spans.py` took a C or C++ function-pointer variable (`static int
+  (*hook)(int);`) for a function; it now asks the declarator nearest the
+  name, as the native engine does, and the two give the same spans.
 - `graphlore_build` refusing a path outside the project under
   `GRAPHLORE_RESTRICT_PATHS` now marks its result as an error (`isError`,
   `code: "restricted"`); the refusal was returned as a plain reply.

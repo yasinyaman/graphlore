@@ -309,6 +309,48 @@ fn lua_functions_by_their_written_names() {
 }
 
 #[test]
+fn objective_c_definitions_are_classes_protocols_and_selectors() {
+    let header = "NS_ASSUME_NONNULL_BEGIN\n@class Item;\n@protocol Pricing;\n\n\
+                  // A cart.\n@interface Cart : NSObject {\n  int _count;\n}\n\
+                  @property (nonatomic) NSArray *items;\n\
+                  - (instancetype)init NS_DESIGNATED_INITIALIZER;\n\
+                  - (void)addItem:(id)item;\n+ (instancetype)cart;\n@end\n\n\
+                  @interface Cart (Totals)\n- (double)total;\n@end\n\n\
+                  @protocol Pricing <NSObject>\n- (double)priceOf:(id)i withTax:(BOOL)t;\n@end\n\
+                  NS_ASSUME_NONNULL_END\n";
+    // a `.h` with `@interface` is Objective-C; a forward declaration, a
+    // property and the instance variables define nothing; a method is its
+    // selector, a macro after it (`NS_DESIGNATED_INITIALIZER`) no part of it
+    assert_eq!(
+        quals("Cart.h", header),
+        set(&[
+            "Cart",
+            "Cart.init",
+            "Cart.addItem:",
+            "Cart.cart",
+            "Cart.total",
+            "Pricing",
+            "Pricing.priceOf:withTax:",
+        ])
+    );
+    assert_eq!(span("Cart.h", header, "Pricing.priceOf:withTax:"), (20, 20, 20));
+    let facts = file_facts(header.as_bytes(), "Cart.h");
+    let kinds: Vec<(&str, DefKind)> =
+        facts.defs.iter().map(|d| (d.qualname.as_str(), d.kind)).collect();
+    assert!(kinds.contains(&("Cart", DefKind::Class)), "{kinds:?}");
+    // (a category adds to the class: no node of its own)
+    assert!(kinds.contains(&("Cart", DefKind::Extension)), "{kinds:?}");
+    assert!(kinds.contains(&("Pricing", DefKind::Interface)), "{kinds:?}");
+    let of = |q: &str| facts.defs.iter().find(|d| d.qualname == q).unwrap();
+    assert!(of("Cart.cart").is_static && !of("Cart.addItem:").is_static);
+    // an `@implementation`'s method takes in the comment above it
+    let body = "@implementation Cart\n/// Adds one.\n- (void)addItem:(id)item {\n  \
+                [self.items addObject:item];\n}\n- (void)foo:(int)a :(int)b {}\n@end\n";
+    assert_eq!(quals("Cart.m", body), set(&["Cart", "Cart.addItem:", "Cart.foo::"]));
+    assert_eq!(span("Cart.m", body, "Cart.addItem:"), (2, 5, 3));
+}
+
+#[test]
 fn elixir_definitions_are_the_calls_of_their_definers() {
     let src = "defmodule MyApp.Accounts do\n  @moduledoc \"Accounts.\"\n\n  @doc \"Gets one.\"\n  \
                @spec get(integer) :: map\n  def get(id), do: id\n\n  def count([]), do: 0\n  \

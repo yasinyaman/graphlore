@@ -667,6 +667,10 @@ pub fn kind_of(kind: &str) -> DefKind {
 /// Split a possibly qualified name into (owner, bare name): `Session.Get`,
 /// `Foo::Bar`, `Shop\Stack`, Lua's `M:method`.
 fn split_qualified(name: &str) -> (Option<String>, String) {
+    // (an Objective-C selector's colons are its own: `foo::` is one name)
+    if crate::parse::current() == Some(crate::lang::Lang::ObjC) {
+        return (None, name.to_string());
+    }
     let mut normalized = name.replace("::", ".").replace('\\', ".");
     if crate::parse::current() == Some(crate::lang::Lang::Lua) {
         // `function M:method()` is `M.method` with an implicit `self`

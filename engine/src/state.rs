@@ -326,6 +326,10 @@ impl State {
         if crate::parse::current() == Some(crate::lang::Lang::Elixir) {
             return;
         }
+        // (Objective-C: its uses are not read yet, its state with them)
+        if crate::parse::current() == Some(crate::lang::Lang::ObjC) {
+            return;
+        }
         let k = n.kind_str();
         // The argument of C++ `T(x);` is the declared name, not a value read.
         if BARE_KINDS.contains(&k)

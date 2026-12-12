@@ -199,6 +199,8 @@ pub fn read(lang: Lang, root: Node, src: &[u8], facts: &mut FileFacts) {
         Lang::Lua => Default::default(),
         // No Elixir web framework (Phoenix, Plug) is read yet.
         Lang::Elixir => Default::default(),
+        // No Objective-C web framework is read.
+        Lang::ObjC => Default::default(),
     };
     facts.http = http;
 }
