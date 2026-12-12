@@ -1903,6 +1903,8 @@ pub struct Project<'a> {
     /// byte)`. What a name means depends on it (a block's local, a
     /// redeclaration).
     site: RefCell<Option<(usize, usize)>>,
+    /// Lua `_G.f`: the global, whatever local of the name is in sight.
+    lua_globals: Cell<bool>,
     /// What the reference being resolved is (a type written, a call, …).
     ref_kind: RefCell<Option<RefKind>>,
     /// The file the path being walked is written in: of several blocks of
@@ -2102,6 +2104,7 @@ impl<'a> Project<'a> {
             typing: RefCell::new(HashSet::new()),
             cur: RefCell::new(None),
             site: RefCell::new(None),
+            lua_globals: Cell::new(false),
             ref_kind: RefCell::new(None),
             asking: RefCell::new(None),
             go_alias_map: RefCell::new(None),
@@ -2567,6 +2570,7 @@ impl<'a> Project<'a> {
     fn neutral(&self) {
         self.restore((false, false, None, None, None, false));
         *self.site.borrow_mut() = None;
+        self.lua_globals.set(false);
         *self.ref_kind.borrow_mut() = None;
         *self.asking.borrow_mut() = None;
         *self.depth.borrow_mut() = 0;
@@ -10618,6 +10622,14 @@ impl<'a> Project<'a> {
         path: &[String],
         bases: bool,
     ) -> Option<(Target, Confidence)> {
+        // (Lua `_G.f`: the global table's field, the global `f`, which no
+        // local hides: manual 'Environments and the Global Environment')
+        if self.family[f] == Some(Family::Lua) && path.len() >= 2 && path[0] == "_G" {
+            let outer = self.lua_globals.replace(true);
+            let found = self.resolve_path_any(f, d, &path[1..], bases);
+            self.lua_globals.set(outer);
+            return found;
+        }
         let found = self.resolve_path_any(f, d, path, bases);
         // (Lua: a local definition of this file out of its scope is no
         // meaning, however it was found, a guess by name included; another
@@ -10634,6 +10646,9 @@ impl<'a> Project<'a> {
     /// end of its block. Any other definition is.
     fn lua_in_scope(&self, r: DefRef) -> bool {
         let Some((lo, hi)) = self.def(r).rare().scope_bytes else { return true };
+        if self.lua_globals.get() {
+            return false;
+        }
         match *self.site.borrow() {
             Some((sf, at)) => sf == r.0 && lo <= at && at < hi,
             None => self.asking.borrow().is_none_or(|a| a == r.0),
@@ -17702,10 +17717,12 @@ fn resolve_file(
             // Kotlin `a += b`: `plusAssign`, else `plus` (each only a method
             // or extension of a's type)
             p.python_protocol(f, scope_def, &r.path, strict)
-        } else if fam == Family::Python && r.context.starts_with("operator") {
+        } else if matches!(fam, Family::Python | Family::Lua) && r.context.starts_with("operator") {
             // the names Python tries in turn (`__iadd__|__add__`), each only
             // a method of the operand's type; a reflected one only where the
-            // operand before it has none (`b.__radd__` of `a + b`)
+            // operand before it has none (`b.__radd__` of `a + b`); Lua's
+            // metamethods the same way, the second operand's where the
+            // first's metatable has none (§2.4)
             let before = (r.context == "operator_reflected")
                 .then(|| ri.checked_sub(1).map(|i| &facts.refs[i]))
                 .flatten()

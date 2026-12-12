@@ -326,7 +326,8 @@ fn lua_calls_follow_its_scopes_and_the_tables_modules_return() {
     // another module's of the name; a local definition is a name from its
     // declaration to the end of its block (§3.5), a `local f = function`
     // only past its statement; a loop's variables hide a global in its
-    // body; a local holding a function is called through
+    // body; a local holding a function is called through; `require("m")`
+    // is called on as the module; `_G.f` is the global whatever local hides it
     let dir = project(
         "luacalls",
         &[
@@ -343,7 +344,9 @@ local function go()\n  m:run()\n  m.start(m)\n  make()\nend\n\
 local function scoped()\n  do\n    local function helper() end\n  end\n  helper()\n\
   local again = function() again() end\n\
   for _, helper in ipairs({}) do helper() end\n\
-  local alias = early\n  alias()\nend\n",
+  local alias = early\n  alias()\nend\n\
+local function chained() require(\"m\").run() end\n\
+local function global() _G.helper() end\n",
             ),
         ],
     );
@@ -368,6 +371,8 @@ local function scoped()\n  do\n    local function helper() end\n  end\n  helper(
         ("a.lua:go", "b.lua:build"),
         ("a.lua:scoped", "a.lua:helper@5"),
         ("a.lua:scoped", "a.lua:early"),
+        ("a.lua:chained", "m.lua:M.run"),
+        ("a.lua:global", "a.lua:helper@3"),
     ];
     let line = |id: &str| {
         let n = g["nodes"].as_array().unwrap().iter().find(|n| n["id"] == id).unwrap();

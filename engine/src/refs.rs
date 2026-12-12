@@ -1913,6 +1913,9 @@ fn is_cast(n: Node) -> bool {
 }
 
 fn value_type(v: Node, src: &[u8]) -> Option<Vec<String>> {
+    if crate::parse::current() == Some(crate::lang::Lang::Lua) {
+        return crate::lang::lua::value_type(v, src);
+    }
     // Swift `t.init()`: a value of the type t is
     if crate::parse::current() == Some(crate::lang::Lang::Swift)
         && v.kind_str() == "call_expression"

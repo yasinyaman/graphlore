@@ -50,8 +50,9 @@ All notable changes to this project are documented here. The format is based on
   a `local f = function` only past its statement, and a local hides a
   global of its name; a `for`'s variables are names of its body. A
   function handed to a call is an `indirect_call`, one held in a table or
-  returned a `references`. Metatables, `_G.f` and `dofile` are not followed
-  yet ([docs/engine-rules.md](docs/engine-rules.md#s68)).
+  returned a `references`; `_G.f` is the global and `require("m").f()` the
+  module's. Metatables and `dofile` are not followed yet
+  ([docs/engine-rules.md](docs/engine-rules.md#s68)).
 - **A merge driver for a committed graph, and graphs built apart read as
   one.** `graphlore git-hooks install --merge-driver` registers `graphlore
   merge-driver` (in the clone's `.git/config`, and a marked block of

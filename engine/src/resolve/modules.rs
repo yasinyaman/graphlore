@@ -1490,6 +1490,11 @@ pub fn bindings(
             }
             // (Scala `import lib as l`: the package by another name)
             Family::Rust | Family::CSharp | Family::Ecma | Family::Jvm | Family::Lua => {
+                // (Lua `require("m").f()`: the call is a name of its own, one
+                // no identifier can spell, which the callee's path leads with)
+                if fam == Family::Lua {
+                    out.push((format!("require:{}", imp.module), Bind::T(t.clone())));
+                }
                 if let Some(a) = &imp.alias {
                     out.push((a.clone(), Bind::T(t.clone())));
                 } else if fam == Family::Rust {

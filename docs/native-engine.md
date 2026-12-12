@@ -70,8 +70,8 @@ constructors, overloads by conversion rank).
   gives: `m.f()` and `m:f()` on a required module reach that module's
   `M.f`. Locals follow Lua's block scopes: a local function is a name from
   its declaration to the end of its block, and hides a global of its name.
-  Metatables (`__index`, `__call`, operators), `_G.f` and `dofile` are not
-  followed yet ([rules, 65](engine-rules.md#s65), [66](engine-rules.md#s66),
+  `_G.f` is the global. Metatables (`__index`, `__call`, operators) and
+  `dofile` are not followed yet ([rules, 65](engine-rules.md#s65), [66](engine-rules.md#s66),
   [68](engine-rules.md#s68)).
 - **Elixir: definitions, not yet uses.** Since 0.5.87 an `.ex` or `.exs`
   file's modules and functions are nodes with their spans, the same rule in

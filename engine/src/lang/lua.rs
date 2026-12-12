@@ -26,7 +26,7 @@ impl LanguageModule for Lua {
     /// module or class the functions written as its fields belong to
     /// (`function M.f()`, `function M:m()`), and what `return M` gives to
     /// the files that `require` it.
-    fn state_defs<'t>(&self, n: Node<'t>, _src: &[u8]) -> Vec<(Node<'t>, Node<'t>, DefKind)> {
+    fn state_defs<'t>(&self, n: Node<'t>, src: &[u8]) -> Vec<(Node<'t>, Node<'t>, DefKind)> {
         if n.kind_str() != "chunk" {
             return Vec::new();
         }
@@ -52,12 +52,31 @@ impl LanguageModule for Lua {
                 .collect();
             let values = list(assignment, "expression_list");
             for (name, value) in names.iter().zip(values.iter()) {
-                if name.kind_str() == "identifier" && value.kind_str() == "table_constructor" {
+                // (`local Child = setmetatable({}, { __index = Base })`: a
+                // table too)
+                let table = value.kind_str() == "table_constructor"
+                    || (metatable_of(*value, src).is_some()
+                        && value
+                            .by_field("arguments")
+                            .and_then(|a| kids(a).into_iter().next())
+                            .is_some_and(|t| t.kind_str() == "table_constructor"));
+                if name.kind_str() == "identifier" && table {
                     out.push((statement, *name, DefKind::Module));
                 }
             }
         }
         out
+    }
+
+    /// `local Child = setmetatable({}, { __index = Base })` in a chunk and
+    /// `setmetatable(Child, Base)`: Child's metatable gives it Base's fields
+    /// (§2.4 `__index`), as a base would.
+    fn heritage_of(&self, n: Node, src: &[u8]) -> Vec<(RefKind, Vec<String>)> {
+        inherited(n, src).map(|(_, b)| vec![(RefKind::Inherits, b)]).unwrap_or_default()
+    }
+
+    fn heritage_owner(&self, n: Node, src: &[u8]) -> Option<String> {
+        inherited(n, src).map(|(owner, _)| owner)
     }
 
     /// `return M` at the end of a chunk: what `require` gives (Lua 5.4
@@ -89,6 +108,15 @@ impl LanguageModule for Lua {
             "function_call" => {
                 let mut out = Vec::new();
                 if let Some(path) = n.by_field("name").and_then(|c| callee_path(c, src)) {
+                    // (`c(1)` on a table: its metatable's `__call`, §2.4,
+                    // only where what `c` is says so)
+                    if path.len() == 1 && !path[0].starts_with("require:") {
+                        out.push((
+                            RefKind::Call,
+                            vec![path[0].clone(), "__call".into()],
+                            "operator",
+                        ));
+                    }
                     out.push((RefKind::Call, path, "call"));
                 }
                 if let Some(args) = n.by_field("arguments") {
@@ -116,6 +144,55 @@ impl LanguageModule for Lua {
             "bracket_index_expression" => {
                 let key = n.by_field("field").and_then(|k| value(k, src));
                 key.map(|(kind, path)| vec![(kind, path, "value")])
+            }
+            // `a + b`: the `__add` of a's metatable, else of b's (§2.4);
+            // `a > b` is `b < a`, `a >= b` `b <= a`
+            "binary_expression" => {
+                let op = text(n.by_field("operator")?, src);
+                let (event, swapped) = match op.as_str() {
+                    "+" => ("__add", false),
+                    "-" => ("__sub", false),
+                    "*" => ("__mul", false),
+                    "/" => ("__div", false),
+                    "%" => ("__mod", false),
+                    "^" => ("__pow", false),
+                    "//" => ("__idiv", false),
+                    "&" => ("__band", false),
+                    "|" => ("__bor", false),
+                    "~" => ("__bxor", false),
+                    "<<" => ("__shl", false),
+                    ">>" => ("__shr", false),
+                    ".." => ("__concat", false),
+                    "==" | "~=" => ("__eq", false),
+                    "<" => ("__lt", false),
+                    "<=" => ("__le", false),
+                    ">" => ("__lt", true),
+                    ">=" => ("__le", true),
+                    _ => return Some(Vec::new()),
+                };
+                let (mut first, mut second) = (n.by_field("left")?, n.by_field("right")?);
+                if swapped {
+                    std::mem::swap(&mut first, &mut second);
+                }
+                let mut out = Vec::new();
+                for (operand, context) in [(first, "operator"), (second, "operator_reflected")] {
+                    if let Some(mut path) = operand_path(operand, src) {
+                        path.push(event.into());
+                        out.push((RefKind::Call, path, context));
+                    }
+                }
+                Some(out)
+            }
+            "unary_expression" => {
+                let event = match text(n.by_field("operator")?, src).as_str() {
+                    "-" => "__unm",
+                    "#" => "__len",
+                    "~" => "__bnot",
+                    _ => return Some(Vec::new()),
+                };
+                let mut path = operand_path(n.by_field("operand")?, src)?;
+                path.push(event.into());
+                Some(vec![(RefKind::Call, path, "operator")])
             }
             "return_statement" => Some(
                 list(n, "expression_list")
@@ -205,6 +282,102 @@ fn required(n: Node, src: &[u8]) -> Option<String> {
     (!module.is_empty()).then_some(module)
 }
 
+/// The table a `setmetatable` gives a base, and that base: a statement
+/// `setmetatable(Child, Base)`, or a chunk's `local Child =
+/// setmetatable({}, …)` (one in a function makes an object, no table of
+/// the module).
+fn inherited(n: Node, src: &[u8]) -> Option<(String, Vec<String>)> {
+    match n.kind_str() {
+        "function_call" => {
+            let base = metatable_of(n, src)?;
+            let target = kids(n.by_field("arguments")?).into_iter().next()?;
+            (target.kind_str() == "identifier").then(|| (text(target, src), base))
+        }
+        "variable_declaration" | "assignment_statement" => {
+            let a = if n.kind_str() == "variable_declaration" {
+                kids(n).into_iter().find(|c| c.kind_str() == "assignment_statement")?
+            } else {
+                n
+            };
+            let values = list(a, "expression_list");
+            let [value] = values.as_slice() else { return None };
+            let base = metatable_of(*value, src)?;
+            let name = list(a, "variable_list").into_iter().next()?;
+            if name.kind_str() != "identifier" || n.parent()?.kind_str() != "chunk" {
+                return None;
+            }
+            Some((text(name, src), base))
+        }
+        _ => None,
+    }
+}
+
+/// An operand that names what it is: a name or a field (`x`, `self.v`).
+fn operand_path(v: Node, src: &[u8]) -> Option<Vec<String>> {
+    match v.kind_str() {
+        "identifier" | "dot_index_expression" => callee_path(v, src),
+        "parenthesized_expression" => operand_path(*kids(v).first()?, src),
+        _ => None,
+    }
+}
+
+/// What a value is, as `refs::value_type` gives it (`locals_of`, what a
+/// function returns): `setmetatable(t, T)` is a `T` (§2.4: its metatable's
+/// `__index` gives it T's methods; `setmetatable({}, { __index = B })` a
+/// `B`); a call is what its callee gives; a name or a field is itself.
+pub(crate) fn value_type(v: Node, src: &[u8]) -> Option<Vec<String>> {
+    match v.kind_str() {
+        "expression_list" => match list_of(v).as_slice() {
+            [one] => value_type(*one, src),
+            _ => None,
+        },
+        "parenthesized_expression" => value_type(*kids(v).first()?, src),
+        "identifier" | "dot_index_expression" => callee_path(v, src),
+        "function_call" => {
+            if let Some(m) = metatable_of(v, src) {
+                return Some(m);
+            }
+            callee_path(v.by_field("name")?, src).filter(|p| p[0] != "require")
+        }
+        _ => None,
+    }
+}
+
+/// The type `setmetatable(t, M)` gives `t`: `M`, or the `__index` of a
+/// constructor written in its place.
+fn metatable_of(call: Node, src: &[u8]) -> Option<Vec<String>> {
+    let name = call.by_field("name")?;
+    if name.kind_str() != "identifier" || text(name, src) != "setmetatable" {
+        return None;
+    }
+    let args = kids(call.by_field("arguments")?);
+    let meta = args.get(1)?;
+    match meta.kind_str() {
+        "identifier" | "dot_index_expression" => callee_path(*meta, src),
+        "table_constructor" => index_of(*meta, src),
+        _ => None,
+    }
+}
+
+/// `{ __index = B }`: B.
+fn index_of(table: Node, src: &[u8]) -> Option<Vec<String>> {
+    kids(table).into_iter().find_map(|f| {
+        let key = f.by_field("name").filter(|k| k.kind_str() == "identifier")?;
+        if text(key, src) != "__index" || f.child(0).is_some_and(|c| c.kind_str() == "[") {
+            return None;
+        }
+        let v = f.by_field("value")?;
+        matches!(v.kind_str(), "identifier" | "dot_index_expression")
+            .then(|| callee_path(v, src))
+            .flatten()
+    })
+}
+
+/// The children of a list node, comments left out.
+fn list_of(n: Node) -> Vec<Node> {
+    kids(n).into_iter().filter(|x| x.kind_str() != "comment").collect()
+}
+
 /// A name or a field read as a value: `cb` (a read), `M.helper` (a field
 /// read).
 fn value(v: Node, src: &[u8]) -> Option<(RefKind, Vec<String>)> {
@@ -241,6 +414,9 @@ fn callee_path(n: Node, src: &[u8]) -> Option<Vec<String>> {
             Some(p)
         }
         "parenthesized_expression" => callee_path(*kids(n).first()?, src),
+        // `require("m").f()`: what the `require` gives (its binding,
+        // `bindings`)
+        "function_call" => Some(vec![format!("require:{}", required(n, src)?)]),
         _ => None,
     }
 }
@@ -314,11 +490,7 @@ pub(crate) fn locals_of(n: Node, src: &[u8]) -> Vec<(String, Vec<String>, bool, 
                     values.get(*i).is_none_or(|v| v.kind_str() != "function_definition")
                 })
                 .map(|(i, x)| {
-                    let path = values
-                        .get(i)
-                        .filter(|v| matches!(v.kind_str(), "identifier" | "dot_index_expression"))
-                        .and_then(|v| callee_path(*v, src))
-                        .unwrap_or_default();
+                    let path = values.get(i).and_then(|v| value_type(*v, src)).unwrap_or_default();
                     (text(x, src), path, false, false)
                 })
                 .collect()
