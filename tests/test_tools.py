@@ -14944,3 +14944,128 @@ def test_review_post_refuses_what_it_should_and_never_prints_the_token(
         assert "GRAPHLORE_OFFLINE=1" in capsys.readouterr().err and len(fake.calls) == before
     finally:
         fake.close()
+
+
+# --- graphlore scip: the indexers that make the compiler index ----------------------
+
+def _scip_project(tmp_path):
+    files = {
+        "pyproject.toml": "[project]\nname = 'x'\n",
+        "web/package.json": "{}",
+        "web/src/main.ts": "export const a = 1\n",
+        "svc/go.mod": "module svc\n",
+        "tools/go.mod": "module tools\n",
+        "crates/Cargo.toml": "[workspace]\n",
+        "crates/core/Cargo.toml": "[package]\n",
+        "jvm/pom.xml": "<project/>",
+        "dotnet/App.sln": "",
+        "dotnet/App/App.csproj": "<Project/>",
+        "composer.json": "{}",
+        "build/compile_commands.json": "[]",
+        "node_modules/dep/go.mod": "module dep\n",     # never looked in
+        "graphlore-out/graph.json": json.dumps(
+            {"graph": {"engine": "graphlore", "languages": {"python": 1, "kotlin": 2, "ruby": 1}},
+             "nodes": [], "links": []}),
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text)
+
+
+def test_scip_names_the_indexer_of_each_build_unit(tmp_path):
+    from graphlore import scip_index
+
+    _scip_project(tmp_path)
+    units, uncovered = scip_index.units(tmp_path)
+    got = {(u.name(), u.indexer, u.directory, u.runnable) for u in units}
+    assert got == {
+        ("python", "scip-python", ".", True),
+        ("typescript-web", "scip-typescript", "web", True),     # no tsconfig: inferred
+        ("go-svc", "scip-go", "svc", True), ("go-tools", "scip-go", "tools", True),
+        ("rust-crates", "rust-analyzer", "crates", True),       # the workspace, not its member
+        ("java-jvm", "scip-java", "jvm", True),
+        ("csharp-dotnet", "scip-dotnet", "dotnet", True),       # the solution, not its project
+        ("cpp", "scip-clang", ".", True),
+        ("php", "scip-php", ".", False),                        # it writes index.scip itself
+    }
+    by = {u.name(): u for u in units}
+    out = str(tmp_path / "graphlore-out" / "scip" / "java-jvm.scip")
+    assert by["java-jvm"].command(tmp_path) == [
+        "scip-java", "index", "--output", out, "--", "test-compile", "-DskipTests"]
+    assert by["cpp"].command(tmp_path)[1] == "--compdb-path=build/compile_commands.json"
+    assert "--infer-tsconfig" in by["typescript-web"].argv
+    # what the graph holds and no unit covers is said, with why; nothing is made up
+    assert {x["language"]: x["why"] for x in uncovered}.keys() == {"kotlin", "ruby"}
+    assert "K2JVMCompiler" in uncovered[0]["why"]
+    text = scip_index.render_text(scip_index.status(tmp_path))
+    assert "cd svc && scip-go --output ../graphlore-out/scip/go-svc.scip" in text
+    assert "by hand: vendor/bin/scip-php" in text
+    # --lang keeps those
+    assert [u["name"] for u in scip_index.status(tmp_path, {"go"})["units"]] == ["go-svc",
+                                                                                 "go-tools"]
+
+
+def test_scip_run_writes_each_index_where_the_reader_finds_it(tmp_path, monkeypatch, capsys):
+    import os
+    import stat
+
+    from graphlore import cli, scip
+
+    _scip_project(tmp_path)
+    bin_dir = tmp_path.parent / f"{tmp_path.name}-bin"
+    bin_dir.mkdir()
+    # a scip-go that writes its --output, and records where it ran and how
+    fake = bin_dir / "scip-go"
+    fake.write_text("#!/bin/sh\npwd >> \"$LOG\"\necho \"$@\" >> \"$LOG\"\n"
+                    "while [ $# -gt 0 ]; do [ \"$1\" = --output ] && printf x > \"$2\"; shift; done\n")
+    # a scip-python that fails and writes half an index
+    bad = bin_dir / "scip-python"
+    bad.write_text("#!/bin/sh\nprintf half > \"$6\"\nexit 3\n")   # index . --project-name N --output P
+    for f in (fake, bad):
+        f.chmod(f.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin")
+    monkeypatch.setenv("LOG", str(tmp_path.parent / f"{tmp_path.name}.log"))
+    made = tmp_path / "graphlore-out" / "scip"
+    made.mkdir(parents=True)
+    (made / "python.scip").write_text("before")             # an earlier index
+
+    assert cli.main(["scip", "--project", str(tmp_path), "--run"]) == 1   # one failed
+    err = capsys.readouterr().err
+    assert "go-svc: written graphlore-out/scip/go-svc.scip" in err
+    assert "python: failed: exit 3" in err
+    assert "rust-crates: skipped: rust-analyzer is not installed" in err
+    assert "php: skipped: not runnable as it is" in err
+    assert (made / "go-svc.scip").read_text() == "x" and (made / "go-tools.scip").is_file()
+    # a failed run leaves the index before it as it was, and no half-written one
+    assert (made / "python.scip").read_text() == "before"
+    assert list((made / ".part").iterdir()) == []
+    log = (tmp_path.parent / f"{tmp_path.name}.log").read_text().splitlines()
+    assert log[0] == str((tmp_path / "svc").resolve())                  # run in its module
+    # the reader finds them with no setting, and not the temporary directory
+    files = [f.name for f in scip.index_files(tmp_path)]
+    assert files == ["go-svc.scip", "go-tools.scip", "python.scip"]
+
+    # offline, nothing runs
+    monkeypatch.setenv("GRAPHLORE_OFFLINE", "1")
+    assert cli.main(["scip", "--project", str(tmp_path), "--run"]) == 2
+    assert "GRAPHLORE_OFFLINE=1" in capsys.readouterr().err
+    # without --run it only says what it would do
+    assert cli.main(["scip", "--project", str(tmp_path), "--format", "json"]) == 0
+    status = json.loads(capsys.readouterr().out)
+    assert {u["name"]: u["index"] for u in status["units"]}["go-svc"] == \
+        "graphlore-out/scip/go-svc.scip"
+
+
+def test_validate_points_to_graphlore_scip_when_no_index_was_read(tmp_path, monkeypatch):
+    _write_graph(tmp_path, {"graph": {"engine": "graphlore", "languages": {"java": 1}},
+                            "nodes": [{"id": "a", "label": "A", "source_file": "A.java",
+                                       "source_location": "L1"}], "links": []})
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    got = json.loads(server.graphlore_validate(as_json=True))
+    assert got["scip_hint"] == "graphlore scip" and got["resolved_edges"] == {}
+    assert "`graphlore scip` (a command, not a tool)" in server.graphlore_validate()
+    # a graph of no language an indexer reads gets no such line
+    (tmp_path / "graphlore-out" / "graph.json").write_text(json.dumps(
+        {"graph": {"engine": "graphlore", "languages": {"ruby": 1}}, "nodes": [], "links": []}))
+    server._GRAPH_CACHE.clear()
+    assert "scip_hint" not in json.loads(server.graphlore_validate(as_json=True))

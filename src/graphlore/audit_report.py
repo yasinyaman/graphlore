@@ -1018,7 +1018,8 @@ def _document(r: dict[str, Any], title: str) -> list[Block]:
     elif idx is not None:
         lines.append(["No compiler index (SCIP) of the project was read, so no edge here is "
                       "confirmed by a type checker: a call through an object whose type the "
-                      "rules cannot tell, a callback or dynamic dispatch can be missing."])
+                      "rules cannot tell, a callback or dynamic dispatch can be missing. "
+                      "`graphlore scip` names the indexer that makes one."])
     if fresh:
         lines.append(["Freshness: " + (str(fresh.get("recommendation") or "unknown")) + "."])
     if r["dirty_worktree"]:

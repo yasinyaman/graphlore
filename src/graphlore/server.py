@@ -7193,6 +7193,18 @@ def graphlore_freshness(as_json: bool = False) -> str:
     return _fmt(payload, as_json, text + precise_text)
 
 
+# the graph's languages a SCIP indexer graphlore reads can index (`graphlore scip`)
+_INDEXED_LANGUAGES = frozenset({"python", "typescript", "javascript", "go", "rust", "java",
+                                "scala", "kotlin", "csharp", "c", "cpp", "php"})
+
+
+def _graph_languages(graph: dict) -> list[str]:
+    """The languages the graph's header lists (the native engine writes them)."""
+    header = graph.get("graph")
+    langs = header.get("languages") if isinstance(header, dict) else None
+    return [str(x) for x in langs] if isinstance(langs, (dict, list)) else []
+
+
 def _scip_freshness() -> tuple[dict[str, Any], str]:
     """Whether the project's SCIP index is behind its sources: the documents
     whose file changed after the index file was written (modification times;
@@ -7221,7 +7233,8 @@ def _scip_freshness() -> tuple[dict[str, Any], str]:
         f"\nSCIP index ({name}) is BEHIND: {len(stale)} of its {index.documents} document(s) "
         "changed after it was made (" + ", ".join(stale[:3])
         + (f", +{len(stale) - 3} more" if len(stale) > 3 else "")
-        + "). Its answers for those files are of the old source: run the indexer again.")
+        + "). Its answers for those files are of the old source: run the indexer again "
+        "(`graphlore scip --run` runs the ones it knows).")
 
 
 def _diff_records(
@@ -7617,6 +7630,13 @@ def graphlore_validate(
     # What a SCIP index said of the graph's edges, when the project has one.
     resolved = _resolved(all_nodes, all_edges)
     payload["resolved_edges"] = resolved.payload()
+    scip_line = resolved.note()
+    if not scip_line and _INDEXED_LANGUAGES & set(_graph_languages(graph)):
+        scip_line = ("No SCIP index was read: the edges are the engine's, from name and scope "
+                     "rules, and none is confirmed by a compiler. `graphlore scip` (a command, "
+                     "not a tool) names the indexer for each part of the project; its --run "
+                     "writes the index this tool and the navigation tools then read.")
+        payload["scip_hint"] = "graphlore scip"
     if total == 0:
         text = (
             f"Graph looks healthy: {len(nodes)} nodes, {len(edges)} edges, "
@@ -7640,6 +7660,8 @@ def graphlore_validate(
                 f"  {len(orphan_nodes)} orphan node(s) (degree 0), e.g.: " + ", ".join(orphans[:8])
             )
         text = "\n".join(lines)
+    if scip_line:
+        text += "\n" + scip_line
     return _fmt(payload, as_json, _with_note(text + recursion_note, view))
 
 

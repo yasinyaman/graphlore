@@ -52,6 +52,14 @@ inputs:
     description: The token that posts the comment.
     required: false
     default: ${{ github.token }}
+  scip:
+    description: >-
+      "true": before the review, run the SCIP indexers installed on the runner
+      (`graphlore scip --run`), so the review's dependents and tests follow
+      the compiler's edges too. Install them in an earlier step; one missing
+      is skipped and one that fails is a warning.
+    required: false
+    default: "false"
   check:
     description: >-
       "true": also run `graphlore check` on the whole repository after the
@@ -102,6 +110,14 @@ runs:
         else
           python -m pip install --quiet "${ACTION_PATH}[engine]"
         fi
+
+    - name: Compiler index
+      if: inputs.scip == 'true'
+      shell: bash
+      working-directory: ${{ inputs.project }}
+      run: |
+        graphlore scip --run || echo "::warning::a SCIP indexer failed (see the log above);" \
+          "the review reads the graph's own edges for that part"
 
     - name: Review
       id: review

@@ -16,7 +16,9 @@ and two read the code graph with no client at all:
 - ``graphlore report`` writes the whole repository's audit as one document
   (``audit_report.py``);
 - ``graphlore check`` gates the whole repository in CI, against a baseline of
-  what is already known (``gate.py``).
+  what is already known (``gate.py``);
+- ``graphlore scip`` names, and with ``--run`` runs, the SCIP indexers that
+  make the project's compiler index (``scip_index.py``).
 
 The server module is imported only to run the server, to name its tools, or by
 those two.
@@ -145,6 +147,13 @@ def _cmd_check(args: argparse.Namespace) -> int:
                     update_baseline=args.update_baseline)
 
 
+def _cmd_scip(args: argparse.Namespace) -> int:
+    _use_project(args.project)
+    from . import scip_index
+
+    return scip_index.main(do_run=args.run, langs=args.lang, fmt=args.format)
+
+
 def _cmd_hook(args: argparse.Namespace) -> int:
     from . import hooks
 
@@ -265,6 +274,22 @@ def _parser() -> argparse.ArgumentParser:
                    help="refuse instead of building the graph when it is missing or not "
                         "at the commit checked out")
     k.set_defaults(fn=_cmd_check)
+    i = sub.add_parser("scip", help="which SCIP indexer makes this project's compiler index; "
+                                    "--run runs them",
+                       description="For each build unit (a Go module, a Cargo workspace, a "
+                                   "Maven or Gradle build, a .NET solution, a TypeScript "
+                                   "project...): the SCIP indexer, whether it is installed, the "
+                                   "command and where it runs. With --run, the installed ones "
+                                   "run and write graphlore-out/scip/<name>.scip, which the "
+                                   "tools read with no setting. An indexer runs the project's "
+                                   "build. Exit 0 done, 1 an indexer failed, 2 nothing to do.")
+    i.add_argument("--project", default="", help="the project directory (default: here)")
+    i.add_argument("--run", action="store_true",
+                   help="run the installed indexers (refused under GRAPHLORE_OFFLINE=1)")
+    i.add_argument("--lang", default="",
+                   help="comma-separated languages to keep (python, typescript, go, java, ...)")
+    i.add_argument("--format", default="text", choices=("text", "json"))
+    i.set_defaults(fn=_cmd_scip)
     h = sub.add_parser("hook", help="a Claude Code or Codex command hook: the call's JSON on "
                                     "stdin, a note on stdout "
                                     "(`graphlore setup claude-code|codex --with-hooks`)")
