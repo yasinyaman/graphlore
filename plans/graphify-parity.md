@@ -50,17 +50,17 @@ needs is in this file, in `AGENTS.md`, and in the two repositories.
 | A3 | `graphlore git-hooks install` **(done, Unreleased)** | Python | M | no |
 | A4 | `graphlore export` (GraphML, Cypher, Mermaid, wiki, Obsidian) **(done, Unreleased)** | Python | M | push to Neo4j: default no |
 | A5 | Community resolution as a setting **(done, Unreleased; engine 0.5.85 to publish, then the pin)** | engine + Python | S | no |
-| A6 | A project settings file | Python | S | **decision**: do it at all |
-| B1 | Open pull requests against the graph (`graphlore prs`) | Python | M | **decision**: an MCP tool too |
-| B2 | A graph.json merge driver; several graphs as one | Python | S | **decision**: scope |
-| B3 | A `project` argument on every tool call | Python | M | **decision**: do it at all |
-| B4 | Work memory (`note`, `lessons`) | Python | M | **decision**: do it at all |
+| A6 | A project settings file | Python | S | **decision**: do it at all (asked 2026-12-12, not answered) |
+| B1 | Open pull requests against the graph (`graphlore prs`) | Python | M | **decided 2026-12-12**: CLI and an MCP tool (`graphlore_prs`, 34 tools) |
+| B2 | A graph.json merge driver; several graphs as one | Python | S | **decided 2026-12-12**: the merge driver and several graphs read as one |
+| B3 | A `project` argument on every tool call | Python | M | **decision**: do it at all (asked 2026-12-12, not answered) |
+| B4 | Work memory (`note`, `lessons`) | Python | M | **decision**: do it at all (asked 2026-12-12, not answered) |
 | C1 | Package manifests: declared dependencies as nodes **(done, Unreleased; engine 0.5.85, schema 8)** | engine + Python | L | no |
 | C2 | Single-file components: Vue, Svelte, Astro | engine + Python | L | no |
 | C3 | Rationale comments and ADR / RFC citations | engine + Python | L | no |
 | C4 | SQL schema files joined to the code that reads the tables | engine + Python | L | no |
-| C5 | More languages, one at a time | engine + Python | XL each | **decision**: the order |
-| C6 | Semantic extraction of documents by MCP sampling | Python | XL | **decision**: do it at all |
+| C5 | More languages, one at a time | engine + Python | XL each | **decided 2026-12-12**: Lua, Elixir, Objective-C, Zig |
+| C6 | Semantic extraction of documents by MCP sampling | Python | XL | **decision**: do it at all (asked 2026-12-12, not answered) |
 | D1 | More clients for `graphlore setup` | Python | S each | no |
 | D2 | A Dockerfile for the HTTP transport | repo | S | no |
 
