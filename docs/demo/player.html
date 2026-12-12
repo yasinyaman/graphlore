@@ -4,16 +4,18 @@ The README's video, as a page that draws any moment of it: `seek(t)` puts the
 page in the state of second `t`, and docs/demo/render.mjs screenshots it frame
 by frame. The page has no clock of its own, so a render is the same every time.
 
-What it shows is docs/demo/session.json (a recorded Claude Code session, made by
-docs/demo/session.py) and three screenshots of the graph.html of that session's
-build; render.mjs hands both in as `window.SESSION` and `window.SHOTS`. What is
-written here is the presentation only: the cards, the captions and which words
-of an answer are marked (SCENES below, by turn).
+What it shows is a session script of docs/demo (session.json, a recorded Claude
+Code session, or session-omp.json, an omp one, both made by docs/demo/session.py)
+and three screenshots of the graph.html of that session's build; render.mjs hands
+both in as `window.SESSION` and `window.SHOTS`. What is written here is the
+presentation only: the cards, the captions and which words of an answer are
+marked (SCENES and CLIENTS below, by turn), each client's prompt and install
+command.
 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>graphlore in Claude Code</title>
+<title>graphlore: a recorded session</title>
 <style>
 :root {
   /* the viewer's dark palette (src/graphlore/viewer.html) */
@@ -37,6 +39,7 @@ html, body { margin: 0; background: var(--bg); }
 .install { font: 500 23px var(--mono); background: var(--panel); border: 1px solid var(--line);
   border-radius: 12px; padding: 16px 26px; margin-top: 8px; }
 .install .slash { color: var(--accent); }
+.install div + div { margin-top: 6px; }
 .facts { font-size: 22px; color: var(--ink); }
 .facts span { color: var(--muted); padding: 0 10px; }
 
@@ -70,6 +73,7 @@ html, body { margin: 0; background: var(--bg); }
 .say.more { text-indent: 0; }
 .say b { font-weight: 700; }
 .say .path { color: var(--accent); }
+.say code { font: inherit; color: #c7d2fe; }
 .say mark { background: transparent; color: inherit; border-radius: 3px; }
 .lit .say mark { background: rgba(224, 160, 74, .26); box-shadow: 0 0 0 2px rgba(224, 160, 74, .26); }
 .done { color: var(--muted); }
@@ -88,7 +92,7 @@ html, body { margin: 0; background: var(--bg); }
       <svg viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#2563d9"/><g stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M10 21 16 10M16 10l7 9M10 21l13-2"/></g><g fill="#fff"><circle cx="16" cy="10" r="3.2"/><circle cx="10" cy="21" r="3.2"/><circle cx="23" cy="19" r="3.2"/></g></svg>
       graphlore
     </div>
-    <div class="tagline">The knowledge graph of your codebase, in Claude Code</div>
+    <div class="tagline" id="tagline"></div>
     <div class="sub">A recorded session on a sample shop: a Python API, a TypeScript client, a Go worker</div>
   </div>
 
@@ -105,7 +109,7 @@ html, body { margin: 0; background: var(--bg); }
       <svg viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#2563d9"/><g stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M10 21 16 10M16 10l7 9M10 21l13-2"/></g><g fill="#fff"><circle cx="16" cy="10" r="3.2"/><circle cx="10" cy="21" r="3.2"/><circle cx="23" cy="19" r="3.2"/></g></svg>
       graphlore
     </div>
-    <div class="install"><span class="slash">/plugin</span> install graphlore --marketplace yasinyaman/graphlore</div>
+    <div class="install" id="install"></div>
     <div class="facts">33 tools<span>·</span>14 languages<span>·</span>runs locally, no API key</div>
     <div class="sub">github.com/yasinyaman/graphlore</div>
   </div>
@@ -114,23 +118,47 @@ html, body { margin: 0; background: var(--bg); }
 
 <script>
 "use strict";
-// The presentation of each turn of session.json: the caption under the window
-// and the words of the answer that are marked once it is all there. A phrase
-// the answer does not hold marks nothing.
+// The caption under the window for each turn, the same in every client's video.
 const SCENES = [
-  { caption: "A change in Python, followed through an HTTP route into TypeScript",
-    mark: ["requestQuote() at web/src/api/client.ts:46 calls the quote route",
-           "breaks the TypeScript UI"] },
-  { caption: "From a click in the browser to a row in the database",
-    mark: ["submitOrder (web/src/api/client.ts:53) sends POST /api/v1/orders",
-           "OrderRepository.save (api/repositories/orders.py:15) writes the orders row"] },
-  { caption: "Coupling no call graph shows: a table, an event, a cache",
-    mark: ["The Go worker and the Python API share the table directly",
-           "the badge depends on the event name and not on any call"] },
+  "A change in Python, followed through an HTTP route into TypeScript",
+  "From a click in the browser to a row in the database",
+  "Coupling no call graph shows: a table, an event, a cache",
 ];
+// Per client (session.client): its prompt, the command that installs the plugin
+// there, and per turn the words of the answer that are marked once it is all
+// there, as the answer writes them. A phrase the answer does not hold marks nothing.
+const CLIENTS = {
+  "Claude Code": {
+    prompt: "claude",
+    install: ['<span class="slash">/plugin</span> install graphlore --marketplace yasinyaman/graphlore'],
+    marks: [
+      ["`requestQuote()` at `web/src/api/client.ts:46` calls `POST /api/v1/orders/quote`",
+       "`quote()` is the chokepoint"],
+      ["`.submit()` (`web/src/pages/checkout.ts:22`), which calls `submitOrder()` (`web/src/api/client.ts:54`)",
+       "runs `INSERT INTO orders (id, lines, total_cents, currency, status)`"],
+      ["Python and Go are coupled only through the database schema",
+       "`mountCartBadge()` listens for it"],
+    ],
+  },
+  "omp": {
+    prompt: "omp",
+    install: ["omp plugin marketplace add yasinyaman/graphlore",
+              "omp plugin install graphlore@graphlore"],
+    marks: [
+      ["Its caller is `requestQuote()` in web/src/api/client.ts:46, an extracted http_calls edge",
+       "docs/architecture.md:12 (Pricing) and :17 (Checkout) describe this code"],
+      ["`submitOrder()` (web/src/api/client.ts:53) sends `POST /api/v1/orders`",
+       "which has an extracted `writes` edge to the `orders` table"],
+      ["the Python API and the Go worker meet only in the database",
+       "`mountCartBadge()` (web/src/components/cartBadge.ts) listens"],
+    ],
+  },
+};
 const VIEWS = ["Map: the communities", "Impact of apply_discount()", "Path: .submit() → .save()"];
 const VIEW_CAPTION = "That build also wrote graph.html: the same graph in one offline page";
-const NOTE = "Replay of a real Claude Code session with the graphlore plugin · waits shortened";
+const SESSION = window.SESSION || { client: "Claude Code", turns: [] };
+const CLIENT = CLIENTS[SESSION.client] || { prompt: SESSION.client, install: [], marks: [] };
+const NOTE = `Replay of a real ${SESSION.client} session with the graphlore plugin · waits shortened`;
 
 // seconds
 const TITLE = 3.6, END = 4.6, FADE = 0.35, TYPE_CPS = 40, WORDS_PS = 34;
@@ -144,14 +172,19 @@ function argText(args) {
   return Object.entries(args).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join(", ");
 }
 
-// An answer as lines of HTML: **bold**, the marked phrases, file:line as a path.
+// An answer as lines of HTML: **bold**, the marked phrases, `code` as a terminal
+// shows it (without its backticks), file:line as a path.
 function answerLines(text, marks) {
   return text.split("\n").map(line => {
     let h = esc(line).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
     for (const phrase of marks) h = h.replace(esc(phrase), m => `<mark>${m}</mark>`);
+    h = h.replace(/`([^`]+)`/g, "<code>$1</code>");
     return h.replace(/[\w./-]+\.(?:py|ts|go|md|html)(?::\d+)?/g, m => `<span class="path">${m}</span>`);
   });
 }
+
+// The answer as the terminal shows it, the text that is revealed word by word.
+const shownText = answer => answer.replace(/\*\*|`/g, "");
 
 // The first `count` characters of an element's text, the markup kept.
 function clip(node, count) {
@@ -172,7 +205,8 @@ function plan(session) {
   scenes = [{ kind: "title", start: 0, end: TITLE }];
   let at = TITLE;
   session.turns.forEach((turn, index) => {
-    const scene = { kind: "turn", index, turn, start: at, look: SCENES[index] || { caption: "", mark: [] } };
+    const scene = { kind: "turn", index, turn, start: at,
+                    look: { caption: SCENES[index] || "", mark: CLIENT.marks[index] || [] } };
     let t = 0.5;
     scene.typeFrom = t;
     t += turn.question.length / TYPE_CPS;
@@ -185,7 +219,7 @@ function plan(session) {
     });
     t += BEFORE_ANSWER;
     scene.lines = answerLines(turn.answer, scene.look.mark);
-    scene.words = turn.answer.split(/\s+/).length;
+    scene.words = shownText(turn.answer).split(/\s+/).length;
     scene.sayFrom = t;
     t += scene.words / WORDS_PS;
     scene.sayTo = t;
@@ -244,7 +278,7 @@ function drawTurn(scene, t) {
   // whole words only: the count of characters up to the word the answer has reached
   const want = Math.round(part * scene.words);
   let chars = 0, seen = 0;
-  const flat = turn.answer.replace(/\*\*/g, "");
+  const flat = shownText(turn.answer);
   for (const m of flat.matchAll(/\S+\s*/g)) {
     if (seen++ >= want) break;
     chars = m.index + m[0].length;
@@ -278,8 +312,8 @@ function seek(t) {
   $("shots").style.visibility = scene.kind === "viewer" ? "visible" : "hidden";
   $("note").textContent = NOTE;
   if (scene.kind === "turn") {
-    $("wintitle").textContent = "claude · ~/storefront";
-    $("chapter").textContent = `${scene.index + 1} / ${window.SESSION.turns.length}`;
+    $("wintitle").textContent = `${CLIENT.prompt} · ~/storefront`;
+    $("chapter").textContent = `${scene.index + 1} / ${SESSION.turns.length}`;
     $("caption").textContent = scene.look.caption;
     drawTurn(scene, t - scene.start);
   } else if (scene.kind === "viewer") {
@@ -302,7 +336,13 @@ for (const shot of window.SHOTS || []) {
   img.src = shot;
   $("shots").appendChild(img);
 }
-plan(window.SESSION || { turns: [] });
+$("tagline").textContent = `The knowledge graph of your codebase, in ${SESSION.client}`;
+for (const line of CLIENT.install) {
+  const row = document.createElement("div");
+  row.innerHTML = line;          // the page's own markup, never the session's
+  $("install").appendChild(row);
+}
+plan(SESSION);
 window.seek = seek;
 seek(0);
 </script>

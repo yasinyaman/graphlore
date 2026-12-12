@@ -31,15 +31,19 @@ has the transcript it is drawn from.*
    Python API?"** Claude builds the graph, calls `graphlore_impact` and follows
    the change out of Python: through the route `POST /api/v1/orders/quote` to
    `requestQuote()` in the TypeScript client, and to the sections of the
-   documentation that would go stale.
+   documentation that would go stale, with `quote()` as the chokepoint.
 2. **"What is the path from a click on Pay in the browser to a row in the
-   orders table?"** `graphlore_locate` and `graphlore_impact` give the chain:
-   `CheckoutPage.submit` → `submitOrder` → `POST /api/v1/orders` →
-   `create_order` → `place_order` → `OrderRepository.save`.
+   orders table?"** `graphlore_search` and `graphlore_impact`, and two greps,
+   give the chain: `CheckoutPage.submit` → `submitOrder` → `POST /api/v1/orders`
+   → `create_order` → `place_order` → `OrderRepository.save`, which runs the
+   `INSERT INTO orders`.
 3. **"Which code shares state without calling each other?"**
-   `graphlore_surprises` names four: the `orders` table the Python API writes
-   and the Go worker reads, the `cart:changed` event, `PRICE_CACHE` and
-   `Order.status`.
+   `graphlore_surprises` names four: the `orders` table the Python API and the
+   Go worker both write and read, `Order.status`, the `cart:changed` event and
+   `PRICE_CACHE`.
+
+The same three questions in omp, with the same plugin:
+[the omp session](https://github.com/yasinyaman/graphlore/blob/master/docs/demo/graphlore-omp.mp4).
 
 - **Find code by what it does.** `graphlore_locate("where are failed requests retried?")`
   returns the enclosing symbol, its neighborhood and similar-but-unconnected

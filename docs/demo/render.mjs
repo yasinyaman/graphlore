@@ -1,14 +1,17 @@
-// The README's video, rendered: docs/demo/player.html drawn frame by frame in
-// Chromium (Playwright) and put together by ffmpeg.
+// The videos of docs/demo, rendered: docs/demo/player.html drawn frame by frame
+// in Chromium (Playwright) and put together by ffmpeg.
 //
 //   node docs/demo/render.mjs --graph /path/to/storefront/graphlore-out/graph.html
+//   node docs/demo/render.mjs --session session-omp.json --graph ...
 //
-// writes docs/demo/graphlore-claude-code.mp4 (1920×1200) and .gif (960×600).
-// `--graph` is the graph.html of the session's own build (docs/demo/session.py
-// says how the session is recorded); three of its views are screenshotted for
-// the video's last scene. It also writes two pictures of it: the .png, the
-// frame a player shows before it plays (the first answer), and social.png
-// (1200×630), the last card as the preview of a shared link.
+// writes, for the session script given (default session.json, the README's
+// Claude Code session), docs/demo/graphlore-<client>.mp4 (1920×1200) and .gif
+// (960×600): graphlore-claude-code or graphlore-omp. `--graph` is the graph.html
+// of the session's own build (docs/demo/session.py says how the session is
+// recorded); three of its views are screenshotted for the video's last scene.
+// It also writes the .png, the frame a player shows before it plays (the first
+// answer), and for the Claude Code video social.png (1200×630), the last card
+// as the preview of a shared link.
 // `--still SECONDS --out FILE.png` writes one frame, `--frames DIR` keeps them.
 // Needs Playwright's Chromium (as benchmarks/viz_page.mjs does), ffmpeg, and
 // the Inter and JetBrains Mono fonts installed.
@@ -31,12 +34,13 @@ const option = (name, fallback) => {
 };
 const graph = option("graph");
 if (!graph) {
-  console.error("usage: node docs/demo/render.mjs --graph PATH/graphlore-out/graph.html [--fps 24] [--frames DIR] [--still SECONDS --out FILE.png]");
+  console.error("usage: node docs/demo/render.mjs --graph PATH/graphlore-out/graph.html [--session session.json] [--fps 24] [--frames DIR] [--still SECONDS --out FILE.png]");
   process.exit(2);
 }
 const fps = Number(option("fps", "24"));
 const still = option("still");
-const name = "graphlore-claude-code";
+const session = JSON.parse(readFileSync(resolve(here, option("session", "session.json")), "utf8"));
+const name = "graphlore-" + session.client.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
 // The views of graph.html the last scene shows, as the page's own addresses.
 const VIEWS = [
@@ -62,7 +66,6 @@ try {
   }
   await viewer.close();
 
-  const session = JSON.parse(readFileSync(join(here, "session.json"), "utf8"));
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: SCALE });
   const problems = [];
   page.on("console", message => { if (message.type() === "error") problems.push(message.text()); });
@@ -106,14 +109,16 @@ try {
     await small.evaluate(async () => { await document.fonts.ready; });
     await small.evaluate(t => window.seek(t), moments.poster);
     await small.screenshot({ path: join(out, `${name}.png`) });
-    // the card, cut to 1.9:1 around its middle and drawn 1200 wide
-    await small.evaluate(t => window.seek(t), moments.card);
-    const card = join(frames, "card.png");
-    mkdirSync(frames, { recursive: true });
-    await small.screenshot({ path: card, clip: { x: 0, y: 49, width: 1280, height: 672 } });
-    execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-i", card, "-vf", "scale=1200:630:flags=lanczos",
-      join(out, "social.png")], { stdio: "inherit" });
-    if (!kept) rmSync(frames, { recursive: true, force: true });
+    if (name === "graphlore-claude-code") {
+      // the card, cut to 1.9:1 around its middle and drawn 1200 wide
+      await small.evaluate(t => window.seek(t), moments.card);
+      const card = join(frames, "card.png");
+      mkdirSync(frames, { recursive: true });
+      await small.screenshot({ path: card, clip: { x: 0, y: 49, width: 1280, height: 672 } });
+      execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-i", card, "-vf", "scale=1200:630:flags=lanczos",
+        join(out, "social.png")], { stdio: "inherit" });
+      if (!kept) rmSync(frames, { recursive: true, force: true });
+    }
     console.log(`${duration.toFixed(1)}s, ${count} frames: ${join(out, name)}.mp4 and .gif`);
   }
   if (problems.length) {

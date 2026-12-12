@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+- **The README's video, recorded again with 0.13.0 and native engine 0.5.86**,
+  and a second one beside it: the same three questions on the sample
+  application in omp 19.5.1 with the plugin (`docs/demo/graphlore-omp.mp4`).
+  `docs/demo/session.py --client omp` reads omp's `--mode json` transcript,
+  one step per tool command omp runs in its shell tool, and its docstring now
+  holds the system prompt the sessions were run with; `player.html` takes the
+  client's prompt, install command and marked words from the session, and
+  shows an answer's `code` as a terminal does; `render.mjs --session` renders
+  either session.
+
 ## [0.13.0] - 2026-12-12
 
 Every tool was run on five large codebases (pandas, webpack, vscode,

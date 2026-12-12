@@ -134,7 +134,7 @@ The version is duplicated in `pyproject.toml`, `server.__version__`, `.claude-pl
 - `docs/workspace.md` — a folder of several repositories built and read as one graph
 - `docs/configuration.md` — running, the plugins, toolsets, transports, the network table, environment variables
 - `docs/clients.md` — each MCP client's config file, key, add command and limits, with the page each was read from; `graphlore setup` and `graphlore agents-md`
-- `docs/demo/` — the README's video, the replay of a recorded Claude Code session (`session.py`, `player.html`, `render.mjs`). Nothing in it is written by hand: record it again, never edit `session.json`, and keep the README's numbered list under the video in step. No Markdown goes there
+- `docs/demo/` — the README's video and an omp one, replays of recorded sessions (`session.py`, `player.html`, `render.mjs`). Nothing in it is written by hand: record it again, never edit `session*.json`, and keep the README's numbered list under the video in step. No Markdown goes there
 - `docs/benchmark.md`, `docs/benchmark-{polyglot,agents,competitors}.md` — the span join, scale and search; every tool on 45 repositories (baseline `benchmarks/results-polyglot.json`); coding agents on 16 questions; six other tools on 15 repositories (by hand, not in CI)
 - `examples/storefront/` — a sample application in three languages and `tour.py`, which writes `TOUR.md`. A changed reply fails `test_the_storefront_tour_finds_what_it_says`; regenerate with `python examples/storefront/tour.py --markdown examples/storefront/TOUR.md`
 - `docs/resolution-rules.md`, `docs/open-cases.md` — generated: the name-resolution rules as a checklist (`benchmarks/conformance.py --markdown`) and the cases that do not hold (`benchmarks/open_cases.py`)

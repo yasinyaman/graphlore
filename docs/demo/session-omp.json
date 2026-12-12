@@ -1,0 +1,190 @@
+{
+  "project": "examples/storefront",
+  "client": "omp",
+  "turns": [
+    {
+      "question": "Use graphlore: if I change apply_discount, what breaks outside the Python API?",
+      "model": "claude-sonnet-5-5",
+      "seconds": 14.4,
+      "steps": [
+        {
+          "tool": "read",
+          "args": {
+            "path": "skill://graphlore-explore"
+          },
+          "plugin": true,
+          "result": "the graphlore-explore skill, 336 lines",
+          "error": false
+        },
+        {
+          "tool": "graphlore_freshness",
+          "args": {},
+          "plugin": true,
+          "result": "graph.json missing. Run graphlore_build first.",
+          "error": true
+        },
+        {
+          "tool": "graphlore_search",
+          "args": {
+            "pattern": "apply_discount"
+          },
+          "plugin": true,
+          "result": "ERROR: graphlore-out/graph.json not found. Run the graphlore_build tool first",
+          "error": true
+        },
+        {
+          "tool": "graphlore_impact",
+          "args": {
+            "node": "apply_discount",
+            "hops": 4,
+            "relations": "all",
+            "shared_state": true
+          },
+          "plugin": true,
+          "result": "ERROR: graphlore-out/graph.json not found. Run the graphlore_build tool first",
+          "error": true
+        },
+        {
+          "tool": "graphlore_build",
+          "args": {},
+          "plugin": true,
+          "result": "ERROR: unexpected argument `.`; every positional is already set",
+          "error": true
+        },
+        {
+          "tool": "graphlore_search",
+          "args": {
+            "pattern": "apply_discount"
+          },
+          "plugin": true,
+          "result": "ERROR: graphlore-out/graph.json not found. Run the graphlore_build tool first",
+          "error": true
+        },
+        {
+          "tool": "graphlore_impact",
+          "args": {
+            "node": "apply_discount",
+            "hops": 4,
+            "relations": "all",
+            "shared_state": true
+          },
+          "plugin": true,
+          "result": "ERROR: graphlore-out/graph.json not found. Run the graphlore_build tool first",
+          "error": true
+        },
+        {
+          "tool": "graphlore_build",
+          "args": {
+            "path": ".",
+            "viz": false
+          },
+          "plugin": true,
+          "result": "native engine 0.5.86: 225 nodes, 659 edges from 41 source files (3 languages) and 1 document in 0.0s",
+          "error": false
+        },
+        {
+          "tool": "graphlore_search",
+          "args": {
+            "pattern": "apply_discount"
+          },
+          "plugin": true,
+          "result": "1 match(es): apply_discount()",
+          "error": false
+        },
+        {
+          "tool": "graphlore_impact",
+          "args": {
+            "node": "apply_discount",
+            "hops": 4,
+            "relations": "all",
+            "shared_state": true
+          },
+          "plugin": true,
+          "result": "28 node(s) depend on apply_discount() within 4 hops · calls 8, http_calls 1, handles 1, documents 2 · chokepoint quote()",
+          "error": false
+        }
+      ],
+      "answer": "Graph built fresh. The only non-Python code reached by a change to apply_discount (api/services/pricing.py:21) is:\n- Route `POST /api/v1/orders/quote` (api/routes/orders.py:15), reached via `quote()` (pricing.py:34) and `quote_cart()` (orders.py:16). Its caller is `requestQuote()` in web/src/api/client.ts:46, an extracted http_calls edge.\n- Docs: docs/architecture.md:12 (Pricing) and :17 (Checkout) describe this code, but only as inferred edges, so confirm them by reading.\n- The order-placing path (`place_order()` at checkout.py:17, then `create_order()` at orders.py:22) is Python and reaches the web client only through that route. The graph shows no web caller for create_order.\n- PRICE_CACHE (api/cache.py:4) is a weak lead: the graph reaches it only through a test that writes it (test_pricing.py:16). The `unit_price()` and `change_price()` reads came from that link.\n- The graph walk was truncated (2 rows dropped, 8 more nodes at 5 hops), so the TypeScript side may have more callers than the one listed."
+    },
+    {
+      "question": "What is the path from a click on Pay in the browser to a row in the orders table?",
+      "model": "claude-sonnet-5-5",
+      "seconds": 12.2,
+      "steps": [
+        {
+          "tool": "graphlore_search",
+          "args": {
+            "pattern": "Pay",
+            "limit": 10
+          },
+          "plugin": true,
+          "result": "No nodes match 'Pay'.",
+          "error": false
+        },
+        {
+          "tool": "graphlore_locate",
+          "args": {
+            "query": "click Pay button submit order checkout",
+            "budget_tokens": 1500
+          },
+          "plugin": true,
+          "result": "seed .submit() web/src/pages/checkout.ts:22 · 36 nodes around it · 1 hidden link(s)",
+          "error": false
+        },
+        {
+          "tool": "graphlore_routes",
+          "args": {},
+          "plugin": true,
+          "result": "8 route(s): GET /api/v1/products, GET /api/v1/products/{sku}, PUT /api/v1/products/{sku}/price +5 more",
+          "error": false
+        },
+        {
+          "tool": "graphlore_impact",
+          "args": {
+            "node": "create_order",
+            "direction": "dependencies",
+            "hops": 4,
+            "budget_tokens": 1500,
+            "as_json": false,
+            "relations": "all",
+            "shared_state": true
+          },
+          "plugin": true,
+          "result": "create_order() depends on 29 node(s) within 4 hops · calls 16, writes 2 · chokepoint place_order()",
+          "error": false
+        },
+        {
+          "tool": "graphlore_search",
+          "args": {
+            "pattern": "orders",
+            "limit": 15,
+            "as_json": false
+          },
+          "plugin": true,
+          "result": "32 match(es): export_orders(), orders.py, OrderRepository, .__init__() +28 more",
+          "error": false
+        }
+      ],
+      "answer": "The graph has no \"Pay\" node, and the link from the click to `.submit()` is inferred, not proven:\n1. Click handler: `start()` (web/src/main.ts:6-19) has an inferred call to `CheckoutPage.submit()` (web/src/pages/checkout.ts:22). It reads the cart and discount code and calls `.toLines()`.\n2. `submitOrder()` (web/src/api/client.ts:53) sends `POST /api/v1/orders`, an extracted http_calls edge. `.submit()` then calls `.clear()` (cart.ts:18) on the cart.\n3. Route: `create_order()` (api/routes/orders.py:20) calls `_lines()` and `place_order()` (api/services/checkout.py:17), and maps `OutOfStock` to an error (orders.py:23).\n4. `place_order()` calls `reserve()` (checkout.py:15), then `quote()` (:17, which calls `apply_discount()`), then builds an `Order` (api/models.py:29), and calls `OrderRepository(...).save()` at :24.\n5. The row is written in `OrderRepository.save()` (api/repositories/orders.py:15), which has an extracted `writes` edge to the `orders` table; `place_order()` then calls `order_placed()` (checkout.py:25).\n6. `order_placed()` writes `OUTBOX` (api/services/notifications.py:15) on an inferred edge. The impact walk was truncated (34 rows dropped), and the `connect()` and SQL layer wasn't shown."
+    },
+    {
+      "question": "Which code shares state without calling each other?",
+      "model": "claude-sonnet-5-5",
+      "seconds": 7.4,
+      "steps": [
+        {
+          "tool": "graphlore_surprises",
+          "args": {
+            "limit": 20,
+            "as_json": false,
+            "scope": "-tests"
+          },
+          "plugin": true,
+          "result": "81 surprising links · 4 shared state(s) with no call path: orders (table), status (property), cart:changed (event), PRICE_CACHE (variable)",
+          "error": false
+        }
+      ],
+      "answer": "The graph shows four shared-state groups where the sharing code has no call path between the pieces (production code only, tests excluded):\n- **`orders` table (strongest):** written by `.save()` and `.set_status()` (api/repositories/orders.py) and by Go `.SetLabel()` (worker/store/orders.go). It is read by `OrderRepository.get()` and Go `.Paid()`. All 9 pairs have no call path, so the Python API and the Go worker meet only in the database.\n- **`status` (api/models.py):** `ship()` (api/services/fulfillment.py) writes it. `order_row()` (api/legacy/csv_export.py) and `.save()` read it, with no call path. A change to the status semantics would hit the legacy CSV export silently.\n- **`cart:changed` event:** `.add()`, `.clear()` and `.remove()` (web/src/lib/cart.ts) emit it, and `mountCartBadge()` (web/src/components/cartBadge.ts) listens. It is wired by event only, with no call.\n- **`PRICE_CACHE` (api/cache.py):** `change_price()` (api/services/catalog.py:19) and `unit_price()` (api/services/pricing.py:12) both write it. The graph lists no reader, and these are inferred leads, not confirmed writes.\n- **Caveats:** only one git commit of history is available, so co-change analysis is empty. Several of these edges are inferred, so confirm them in the source."
+    }
+  ]
+}
