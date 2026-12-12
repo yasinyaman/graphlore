@@ -12410,6 +12410,64 @@ SECTIONS["lua"] = [
 NO_RULE["lua"] = dict(_LUA_NO_RULE)
 
 
+# Elixir: elixir-lang/elixir@v1.18.4, the guides of lib/elixir/pages (a
+# heading each, "file.md 'Heading'"), the documented macros of Kernel and
+# Kernel.SpecialForms ("kernel.ex def/2"), and the compiler's lookups in
+# lib/elixir/src ("elixir_dispatch.erl find_import/4", "elixir_expand.erl
+# local call": the `expand` clause that says it)
+_EX_SECTIONS = {
+    "modules": (
+        "alias-require-and-import.md 'alias'", "alias-require-and-import.md 'require'",
+        "alias-require-and-import.md 'import'", "alias-require-and-import.md 'use'",
+        "alias-require-and-import.md 'Understanding Aliases'", "alias-require-and-import.md 'Module nesting'",
+        "alias-require-and-import.md 'Multi alias/import/require/use'", "syntax-reference.md 'Aliases'",
+        "special_forms.ex alias/2", "special_forms.ex require/2", "special_forms.ex import/2",
+        "special_forms.ex __MODULE__/0", "kernel.ex defmodule/2", "kernel.ex use/2",
+        "elixir_aliases.erl expand/4", "elixir_aliases.erl alias/6", "elixir_import.erl import/6",
+        "elixir_expand.erl alias, require and import",
+    ),
+    "functions": (
+        "modules-and-functions.md 'Function definition'", "modules-and-functions.md 'Default arguments'",
+        "anonymous-functions.md 'The capture operator'", "structs.md 'Defining structs'",
+        "protocols.md 'Protocols and structs'", "protocols.md 'Implementing `Any`'",
+        "syntax-reference.md 'Non-qualified calls (local calls)'",
+        "syntax-reference.md 'Qualified calls (remote calls)'", "operators.md 'General operators'",
+        "kernel.ex def/2", "kernel.ex defp/2", "kernel.ex defmacro/2", "kernel.ex defdelegate/2",
+        "kernel.ex |>/2", "kernel.ex defstruct/1", "kernel.ex defprotocol/2", "kernel.ex defimpl/3",
+        "kernel.ex defoverridable/1", "special_forms.ex &/1", "special_forms.ex super/1",
+        "elixir_dispatch.erl dispatch_import/6", "elixir_dispatch.erl dispatch_require/7",
+        "elixir_dispatch.erl find_import/4", "elixir_expand.erl local call",
+        "elixir_expand.erl remote call", "elixir_def.erl local_for/5",
+    ),
+    "scopes": (
+        "pattern-matching.md 'The match operator'", "pattern-matching.md 'Pattern matching'",
+        "pattern-matching.md 'The pin operator'", "anonymous-functions.md 'Closures'",
+        "case-cond-and-if.md 'case'", "comprehensions.md 'Generators and filters'",
+        "module-attributes.md 'As temporary storage'", "module-attributes.md 'As compile-time constants'",
+        "syntax-reference.md 'Variables'", "special_forms.ex ^/1", "special_forms.ex case/2",
+        "special_forms.ex with/1", "special_forms.ex for/1", "kernel.ex @/1",
+        "elixir_expand.erl variable", "elixir_expand.erl ^",
+    ),
+}
+_EX_NO_RULE = {
+    **dict.fromkeys(("syntax-reference.md 'Reserved words'", "syntax-reference.md 'Data types'",
+                     "syntax-reference.md 'The Elixir AST'", "operators.md 'Operator precedence and associativity'"),
+                    "tokens, literals and the grammar: what a name is spelled with"),
+    **dict.fromkeys(("operators.md 'Comparison operators'", "structs.md 'Accessing and updating structs'",
+                     "structs.md 'Structs are bare maps underneath'"),
+                    "values and their operations: no name is bound (a struct's module is read under Defining structs)"),
+    **dict.fromkeys(("special_forms.ex quote/2", "kernel.ex defexception/1"),
+                    "code built by macros at compile time, or an exception's struct, read as defstruct's"),
+    **dict.fromkeys(("modules-and-functions.md 'Compilation'", "modules-and-functions.md 'Scripting mode'"),
+                    "how files are compiled and run: no name's binding"),
+}
+SECTIONS["elixir"] = [
+    *((sec, group) for group, secs in _EX_SECTIONS.items() for sec in secs),
+    *((sec, "no rule") for sec in _EX_NO_RULE),
+]
+NO_RULE["elixir"] = dict(_EX_NO_RULE)
+
+
 # Lua, from the sweep (docs/rule-sources.md, Phase 2b)
 INVENTORY["lua"] = [
     ("manual 'Environments and the Global Environment'", 'A free name (one no declaration binds) is the global variable of that name, _ENV.name, shared by every chunk: a call to it reaches the global function wherever it is defined, never a local of another file.',

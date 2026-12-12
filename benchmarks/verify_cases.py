@@ -20,6 +20,7 @@ where one is installed, and reports the ones it rejects:
     Ruby        ruby -c, then the files are loaded
     PHP         php -l
     Lua         lua: `loadfile` of each file (its grammar only)
+    Elixir      elixirc --warnings-as-errors (an undefined function is an error)
     Kotlin      kotlinc
     Swift       swiftc -typecheck
     C#          dotnet build (a library of every source)
@@ -59,7 +60,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import conformance  # noqa: E402
 
 TOOL = {"python": "python3", "javascript": "node", "typescript": "tsc", "go": "go",
-        "java": "javac", "rust": "cargo", "c": "gcc", "cpp": "g++", "ruby": "ruby", "php": "php", "lua": "lua",
+        "java": "javac", "rust": "cargo", "c": "gcc", "cpp": "g++", "ruby": "ruby", "php": "php", "lua": "lua", "elixir": "elixirc",
         "kotlin": "kotlinc", "scala": "scalac", "csharp": "dotnet", "swift": "swiftc"}
 
 
@@ -136,6 +137,12 @@ def check(lang: str, root: Path, version: str | None = None) -> tuple[int, str]:
             if code:
                 return code, out
         return 0, ""
+    if lang == "elixir":
+        # (every file at once, as `mix compile` does: a call of an undefined
+        # local or remote function, or of a macro not required, fails)
+        with tempfile.TemporaryDirectory() as out:
+            return sh(["elixirc", "--warnings-as-errors", "--ignore-module-conflict", "-o", out,
+                       *files(root, ".ex", ".exs")], root)
     if lang == "ruby":
         for f in files(root, ".rb"):
             code, out = sh(["ruby", "-c", f], root)
