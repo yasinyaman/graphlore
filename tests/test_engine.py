@@ -285,6 +285,20 @@ _SNIPPETS = {
                "local square = function(n) return n * n end\n\n"
                "function outer()\n  local inner = function() return 1 end\n"
                "  return inner()\nend\n\nreturn M\n",
+    # Elixir: definitions are macro calls; a module nested under another, a
+    # function's clauses, a guard, `@doc` / `@spec` / a comment above, a
+    # one-line `do:`, a protocol and its `defimpl … for:`; a definer whose
+    # head is no name (`def unquote(n)()`) defines nothing
+    "accounts.ex": "defmodule MyApp.Accounts do\n  @moduledoc \"Accounts.\"\n"
+                   "  alias MyApp.Repo\n\n  @doc \"Gets a user.\"\n  @spec get(integer) :: map\n"
+                   "  def get(id), do: Repo.get(User, id)\n\n  # the base case\n"
+                   "  def count([]), do: 0\n  def count([_ | t]) do\n    1 + count(t)\n  end\n\n"
+                   "  defp check(x) when is_map(x) do\n    x\n  end\n\n"
+                   "  defmacro mac(a), do: a\n  defdelegate fetch(id), to: Repo\n"
+                   "  def unquote(:dyn)(), do: 1\n\n"
+                   "  defmodule Inner do\n    def run, do: :ok\n  end\nend\n\n"
+                   "defprotocol Size do\n  def size(data)\nend\n\n"
+                   "defimpl Size, for: Map do\n  def size(m), do: map_size(m)\nend\n",
     "cart.rb": (FIXTURES / "polyglot" / "lib" / "shop" / "cart.rb").read_text(encoding="utf-8"),
     "Stack.php": (FIXTURES / "polyglot" / "php" / "src" / "Stack.php").read_text(encoding="utf-8"),
     # annotations inside a definition's node: its line is the one it is written on

@@ -59,7 +59,7 @@ needs is in this file, in `AGENTS.md`, and in the two repositories.
 | C2 | Single-file components: Vue, Svelte, Astro **(done, Unreleased; engine 0.5.87)** | engine + Python | L | no |
 | C3 | Rationale comments and ADR / RFC citations **(done, Unreleased; engine 0.5.87)** | engine + Python | L | no |
 | C4 | SQL schema files joined to the code that reads the tables **(done, Unreleased; engine 0.5.87)** | engine + Python | L | no |
-| C5 | More languages, one at a time **(Lua phases 1–2 done, Unreleased; engine 0.5.87)** | engine + Python | XL each | **decided 2026-12-12**: Lua, Elixir, Objective-C, Zig |
+| C5 | More languages, one at a time **(Lua phases 1–2 and Elixir phase 1 done, Unreleased; engine 0.5.87)** | engine + Python | XL each | **decided 2026-12-12**: Lua, Elixir, Objective-C, Zig |
 | C6 | Semantic extraction of documents by MCP sampling | Python | XL | **decision**: do it at all (asked 2026-12-12, not answered) |
 | D1 | More clients for `graphlore setup` **(done, Unreleased: 4 of 11; the rest not reachable)** | Python | S each | no |
 | D2 | A Dockerfile for the HTTP transport **(done, Unreleased)** | repo | S | no |
@@ -915,6 +915,29 @@ Findings:
   3 gives them to `package_apis` with no further change there.
 - Phase 3 (calls, `self`, `return M` as the module's table) needs the rule
   sweep (the Workflow tool), which waits for the owner's opt-in.
+
+**Elixir, phase 1: done** (engine 0.5.87, `docs/engine-rules.md` section 67).
+Lua's phase 3 waits for the sweep (the Workflow tool, which needs the
+owner's opt-in), so Elixir came next. Findings:
+
+- tree-sitter-elixir 0.3.5 depends only on `tree-sitter-language`; the
+  language pack has `elixir`. `.ex` and `.exs` leave `KNOWN_UNREAD`.
+- Unlike Lua, `spans.py` read nothing of Elixir: every definition is a
+  macro call (`call` with a `target`), with no `name` field. The rule is
+  new on both sides, written once in `spans._ex_definition` and once in
+  `Elixir::classify`; the parity snippet (`accounts.ex`) holds them equal.
+- The region needed a rule of its own on both sides: `@doc` / `@spec` /
+  `@impl` above a function are `unary_operator` nodes, which the generic
+  region (comments, decorators, annotations, attributes) passes over.
+- The generic reference reader took every macro call for a call: each
+  function called itself (`def get(id)`'s head) and `@spec get(…)` was a
+  call of the module. `refs_of` gives every node none until phase 3, so a
+  file has containment only, as Lua had after its phase 1.
+- A dotted module name is split as in every language (`MyApp.Accounts` is
+  `Accounts` owned by `MyApp`); a `defimpl`'s `P.T` is contained in `P`
+  when the file defines `P`. Phase 2 (`alias`, `import`, `require`, `use`)
+  and phase 3 (calls, which in Elixir include the pipe `|>` and local calls
+  of the module's own functions) follow.
 
 ## C6. Semantic extraction of documents by MCP sampling (decision)
 

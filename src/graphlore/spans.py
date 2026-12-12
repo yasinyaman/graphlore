@@ -1395,6 +1395,87 @@ def _blank_duplicate_branches(src: bytes) -> bytes:
     return bytes(out)
 
 
+# Elixir: a definition is a macro call whose `target` is its definer (the
+# engine's `lang/elixir.rs`, the same rule): a module named by its alias
+# (`defimpl P, for: T` is `P.T`), a function by its head.
+_EX_MODULES = frozenset({"defmodule", "defprotocol", "defimpl"})
+_EX_FUNCTIONS = frozenset({"def", "defp", "defmacro", "defmacrop", "defguard", "defguardp",
+                           "defdelegate"})
+
+
+# The module attributes that say something of the definition below them: its
+# region starts at them, as at a doc comment (the engine's
+# `elixir::region_start_in`).
+_EX_DEF_ATTRIBUTES = frozenset({"doc", "spec", "impl", "deprecated", "since"})
+
+
+def _ex_region_start(child: Any, def_line: int) -> int:
+    """`_ts_region_start`, with `@doc` / `@spec` / `@impl` above a definition
+    read as its own, as a doc comment is."""
+    start = def_line
+    prev = child.prev_named_sibling
+    while prev is not None:
+        own = "comment" in prev.type
+        if prev.type == "unary_operator":
+            op, operand = prev.child_by_field_name("operator"), prev.child_by_field_name("operand")
+            target = operand.child_by_field_name("target") \
+                if operand is not None and operand.type == "call" else operand
+            own = (op is not None and op.text == b"@" and target is not None
+                   and target.type == "identifier"
+                   and target.text.decode("utf-8", "replace") in _EX_DEF_ATTRIBUTES)
+        if not own or prev.end_point[0] + 1 < start - 1:
+            break
+        start = prev.start_point[0] + 1
+        prev = prev.prev_named_sibling
+    return start
+
+
+def _ex_head_name(head: Any) -> str | None:
+    """The name of an Elixir function head: `f(x)`, `f`, `f(x) when g(x)`."""
+    if head.type == "identifier":
+        return head.text.decode("utf-8", "replace")
+    if head.type == "call":
+        target = head.child_by_field_name("target")
+        if target is not None and target.type == "identifier":
+            return target.text.decode("utf-8", "replace")
+        return None
+    if head.type == "binary_operator":
+        op = head.child_by_field_name("operator")
+        left = head.child_by_field_name("left")
+        if op is not None and op.text == b"when" and left is not None:
+            return _ex_head_name(left)
+    return None
+
+
+def _ex_definition(node: Any) -> str | None:
+    """The name an Elixir definer's call defines, or None for any other call."""
+    target = node.child_by_field_name("target")
+    if target is None or target.type != "identifier":
+        return None
+    word = target.text.decode("utf-8", "replace")
+    if word not in _EX_MODULES and word not in _EX_FUNCTIONS:
+        return None
+    args_node = next((c for c in node.named_children if c.type == "arguments"), None)
+    args = args_node.named_children if args_node is not None else []
+    if not args:
+        return None
+    first = args[0]
+    if word not in _EX_MODULES:
+        return _ex_head_name(first)
+    if first.type != "alias":
+        return None
+    name = first.text.decode("utf-8", "replace")
+    if word == "defimpl":
+        # `defimpl Size, for: Map`: the module `Size.Map`
+        for kw in (a for a in args if a.type == "keywords"):
+            for pair in kw.named_children:
+                key, value = pair.child_by_field_name("key"), pair.child_by_field_name("value")
+                if key is not None and value is not None and value.type == "alias" \
+                        and key.text.decode("utf-8", "replace").strip().rstrip(":") == "for":
+                    return f"{name}.{value.text.decode('utf-8', 'replace')}"
+    return name
+
+
 def _spans_treesitter(src: bytes, rel: str) -> list[tuple[int, int, int, str]]:
     """def/class/etc. spans for any tree-sitter-supported language (optional dep).
 
@@ -1451,6 +1532,14 @@ def _spans_treesitter(src: bytes, rel: str) -> list[tuple[int, int, int, str]]:
                 kname = _TS_KEYWORD_NAMES.get(t)
                 if kname is not None:
                     add(child, f"{prefix}{kname}")
+                continue
+            if t == "call" and lang == "elixir" \
+                    and (ex_name := _ex_definition(child)) is not None:
+                qual = f"{prefix}{ex_name}"
+                def_line = _ts_def_line(child)
+                spans.append((_ex_region_start(child, def_line), child.end_point[0] + 1,
+                              def_line, qual))
+                walk(child, qual + ".")
                 continue
             is_sym = symbol_cache.get(t)
             if is_sym is None:

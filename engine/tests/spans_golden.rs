@@ -309,6 +309,43 @@ fn lua_functions_by_their_written_names() {
 }
 
 #[test]
+fn elixir_definitions_are_the_calls_of_their_definers() {
+    let src = "defmodule MyApp.Accounts do\n  @moduledoc \"Accounts.\"\n\n  @doc \"Gets one.\"\n  \
+               @spec get(integer) :: map\n  def get(id), do: id\n\n  def count([]), do: 0\n  \
+               def count([_ | t]) do\n    1 + count(t)\n  end\n\n  defp check(x) when is_map(x), do: x\n\n  \
+               def unquote(:dyn)(), do: 1\n\n  defmodule Inner do\n    def run, do: :ok\n  end\nend\n\n\
+               defprotocol Size do\n  def size(data)\nend\n\n\
+               defimpl Size, for: Map do\n  def size(m), do: map_size(m)\nend\n";
+    // a head that is no name (`def unquote(:dyn)()`) defines nothing
+    assert_eq!(
+        quals("a.ex", src),
+        set(&[
+            "MyApp.Accounts",
+            "MyApp.Accounts.get",
+            "MyApp.Accounts.count",
+            "MyApp.Accounts.check",
+            "MyApp.Accounts.Inner",
+            "MyApp.Accounts.Inner.run",
+            "Size",
+            "Size.size",
+            "Size.Map",
+            "Size.Map.size",
+        ])
+    );
+    // `@doc` and `@spec` above a function are its region, as a doc comment is
+    assert_eq!(span("a.ex", src, "MyApp.Accounts.get"), (4, 6, 6));
+    let facts = file_facts(src.as_bytes(), "a.ex");
+    let of = |q: &str| facts.defs.iter().find(|d| d.qualname == q).unwrap();
+    assert_eq!(of("MyApp.Accounts").kind, DefKind::Module);
+    assert_eq!(of("Size").kind, DefKind::Interface);
+    assert_eq!(of("Size.Map").kind, DefKind::Module);
+    // a function of a module, `defp` private to it; each clause a definition
+    assert_eq!(of("MyApp.Accounts.get").kind, DefKind::Method);
+    assert!(of("MyApp.Accounts.check").private && !of("MyApp.Accounts.get").private);
+    assert_eq!(facts.defs.iter().filter(|d| d.qualname == "MyApp.Accounts.count").count(), 2);
+}
+
+#[test]
 fn properties_and_constants_are_extra_definitions() {
     let cs = "class A { public Svc Svc { get; set; } public int M() { return 1; } }\n";
     let facts = file_facts(cs.as_bytes(), "A.cs");

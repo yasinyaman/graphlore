@@ -68,6 +68,15 @@ constructors, overloads by conversion rank).
   its first segment. Its calls are not read yet, so a Lua file is counted in
   no language total above until they are
   ([rules, 65](engine-rules.md#s65), [66](engine-rules.md#s66)).
+- **Elixir: definitions, not yet uses.** Since 0.5.87 an `.ex` or `.exs`
+  file's modules and functions are nodes with their spans, the same rule in
+  `spans.py` and the engine: `defmodule`, `defprotocol` and `defimpl P, for:
+  T` (the module `P.T`), and `def`, `defp`, `defmacro`, `defguard`,
+  `defdelegate` named by their head, each clause a node of its own. A
+  function's region takes in the `@doc`, `@spec` and `@impl` above it. Its
+  `alias` / `import` and calls are not read yet, so an Elixir file has
+  containment and no other edge
+  ([rules, 67](engine-rules.md#s67)).
 - **Vue, Svelte and Astro components.** A `.vue`, `.svelte` or `.astro`
   file is read as JavaScript or TypeScript through its scripts (`<script>`
   blocks, Astro's front matter), every other byte blanked so lines stay the
@@ -2906,9 +2915,10 @@ roadmap below, release B).
 What graphify does and the engine does not. None of it holds back the switch;
 each is a piece of work of its own:
 
-- **Languages:** Objective-C, Zig and Elixir (graphlore's extension
-  tables list them; the engine counts their files in `not_read`), and Lua's
-  calls: since 0.5.87 its definitions and imports are read (below).
+- **Languages:** Objective-C and Zig (graphlore's extension tables list
+  them; the engine counts their files in `not_read`), Lua's calls (since
+  0.5.87 its definitions and imports are read) and Elixir's imports and
+  calls (since 0.5.87 its definitions are read; below).
 - **What graphify does with an LLM:** semantic extraction of documents, papers
   and images (a native version would ask the host model by MCP sampling),
   `mode="deep"`'s inferred edges, sources added by URL (what `graphlore_add`

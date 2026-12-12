@@ -52,10 +52,11 @@ pub enum Family {
     Swift,
     C,
     Lua,
+    Elixir,
 }
 
 /// Every family, for a question asked of each.
-const FAMILIES: [Family; 11] = [
+const FAMILIES: [Family; 12] = [
     Family::Python,
     Family::Ecma,
     Family::Go,
@@ -67,6 +68,7 @@ const FAMILIES: [Family; 11] = [
     Family::Swift,
     Family::C,
     Family::Lua,
+    Family::Elixir,
 ];
 
 impl Family {
@@ -83,6 +85,7 @@ impl Family {
             Lang::Swift => Family::Swift,
             Lang::C | Lang::Cpp => Family::C,
             Lang::Lua => Family::Lua,
+            Lang::Elixir => Family::Elixir,
         }
     }
 
@@ -100,6 +103,7 @@ impl Family {
             Family::Swift => "swift",
             Family::C => "c",
             Family::Lua => "lua",
+            Family::Elixir => "hex",
         }
     }
 
@@ -127,6 +131,7 @@ impl Family {
             Family::Swift => "swift",
             Family::C => "c/c++",
             Family::Lua => "lua",
+            Family::Elixir => "elixir",
         }
     }
 }

@@ -17,6 +17,7 @@ use crate::generic;
 mod c_family;
 mod csharp;
 mod ecma;
+mod elixir;
 mod go;
 mod java;
 mod kotlin;
@@ -47,6 +48,7 @@ pub enum Lang {
     Ruby,
     Php,
     Lua,
+    Elixir,
 }
 
 pub struct LangSpec {
@@ -163,6 +165,12 @@ pub static SPECS: &[LangSpec] = &[
         extensions: &["lua"],
         grammar: grammar!(tree_sitter_lua::LANGUAGE),
     },
+    LangSpec {
+        lang: Lang::Elixir,
+        name: "elixir",
+        extensions: &["ex", "exs"],
+        grammar: grammar!(tree_sitter_elixir::LANGUAGE),
+    },
 ];
 
 impl Lang {
@@ -189,6 +197,7 @@ impl Lang {
             Lang::Ruby => &ruby::Ruby,
             Lang::Php => &php::Php,
             Lang::Lua => &lua::Lua,
+            Lang::Elixir => &elixir::Elixir,
         }
     }
 

@@ -16,6 +16,18 @@ All notable changes to this project are documented here. The format is based on
   implicit `self`). The spans are `spans.py`'s, and a test holds them equal.
   Its calls are not read yet; it is no longer counted in `not_read`
   ([docs/engine-rules.md](docs/engine-rules.md#s65)).
+- **Elixir's definitions are in the graph** (native engine 0.5.87; the
+  second of the four languages, its first phase). An `.ex` or `.exs` file's
+  modules and functions are nodes with their spans and containment:
+  `defmodule`, `defprotocol`, `defimpl P, for: T` (the module `P.T`), and
+  `def`, `defp`, `defmacro`, `defmacrop`, `defguard`, `defguardp`,
+  `defdelegate`, each clause its own node, `defp` private. Every Elixir
+  definition is a macro call, which no rule read before, in `spans.py`
+  either: the same rule is now in both, and a test holds them equal. A
+  function's region takes in the `@doc`, `@spec` and `@impl` above it. Its
+  `alias` / `import` and calls are not read yet, so an Elixir file has no
+  edge but its containment; it is no longer counted in `not_read`
+  ([docs/engine-rules.md](docs/engine-rules.md#s67)).
 - **Lua's `require` is an import** (native engine 0.5.87, the second phase).
   `require("a.b")`, `require "a.b"` and `require [[a.b]]` import the file
   `a/b.lua` or `a/b/init.lua`, looked for from the project's root, then as a

@@ -1417,6 +1417,9 @@ pub fn resolve_import(p: &Project, fam: Family, f: usize, imp: &ImportFact) -> M
         // `require("a.b")`: `a/b.lua` or `a/b/init.lua` on `package.path`,
         // whose roots a project sets (`./?.lua`, `lua/`, `src/`): from the
         // root first, then a path ending so (Lua 5.4 §6.3)
+        // Elixir's `alias` / `import` / `require` are not read yet: no import
+        // fact reaches here.
+        Family::Elixir => ModRes::Missing,
         Family::Lua => {
             let m = imp.module.replace('.', "/");
             let file = format!("{m}.lua");
