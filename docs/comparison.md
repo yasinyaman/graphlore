@@ -83,9 +83,13 @@ and compiler precision without an index made first (any language server).
 graphlore reads several repositories as one graph too
 ([workspaces](workspace.md)), as GitNexus's enterprise offer does.
 
+What this table says is what each page says. Four of these tools (codebase-memory-mcp, GitNexus, code-review-graph, Graphify), with CodeGraph and repowise, were also run beside graphlore on the same 15 repositories on 2026-12-11: indexing time and memory, what each tries to reach with no network, how close its call graph comes to the compilers' SCIP indexes, and whether it links a front end to its back end ([beside other tools](benchmark-competitors.md)).
+
 ## Measured, and not yet
 
 graphlore's [benchmark](benchmark.md) measures what a tool returns (tokens,
-retrieval quality, correctness of edges against compilers). Whether an agent
+retrieval quality, correctness of edges against compilers), and
+[beside other tools](benchmark-competitors.md) the same measures for six other
+code-graph tools on the same repositories. Whether an agent
 solves more tasks with it is [a separate evaluation](benchmark-agents.md),
 with a baseline arm without graphlore; it has not been run yet.

@@ -22,7 +22,9 @@ All notable changes to this project are documented here. The format is based on
 - `benchmarks/competitors/`: graphlore beside six other code-graph tools on
   the same 15 repositories: indexing time and memory, what each tries to
   reach with no network, call-graph accuracy against SCIP, front-end to
-  back-end links and "who calls X?".
+  back-end links and "who calls X?". The results are a page of the docs and
+  the website, `docs/benchmark-competitors.md`, linked from the README's
+  benchmark section, `docs/benchmark.md` and `docs/comparison.md`.
 
 ### Fixed
 - **A function under parentheses or a cast is a function**

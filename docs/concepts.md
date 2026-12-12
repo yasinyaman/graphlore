@@ -755,7 +755,9 @@ router's prefix and the `include_router` prefix above it, an Express
 `routes/api.php` prefix. Requests are matched segment by segment, parameters of
 every syntax (`{id}`, `:id`, `<int:id>`, `${id}`) as one wildcard; an exact
 match with a known method is `EXTRACTED`, a value against a parameter or a
-guess between candidates `INFERRED`. Requests in test code are counted in the
+guess between candidates `INFERRED`. A URL held in a local `const` is read
+through it, and a Vue component's requests are read from its `<script>`.
+Requests in test code are counted in the
 build report, never linked: a test's client calls the routes it sets up
 itself. [What is read, per language](native-engine.md#http-routes-and-requests).
 

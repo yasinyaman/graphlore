@@ -949,7 +949,7 @@ ends and links them. Each language module reads its frameworks' routes
 | | routes | requests |
 |---|---|---|
 | Python | FastAPI, Flask, Sanic, Quart, Litestar, Django, Starlette (`Route` / `Mount` tables) | `requests`, `httpx`, `aiohttp` (and clients with a `base_url`) |
-| JS / TS | Express, Fastify, Koa, Restify, Polka, NestJS | `fetch`, axios (and `axios.create({ baseURL })`), generated SDKs (`client.get({ url })`), jQuery, Angular `HttpClient`, `EventSource`, supertest |
+| JS / TS (and Vue `<script>`) | Express, Fastify, Koa, Restify, Polka, NestJS | `fetch`, axios (and `axios.create({ baseURL })`), generated SDKs (`client.get({ url })`), jQuery, Angular `HttpClient`, `EventSource`, supertest |
 | Java / Kotlin | Spring, JAX-RS, Ktor | Feign, `@FeignClient` / `@HttpExchange` / `@RegisterRestClient` interfaces, Retrofit, `RestTemplate`, `WebClient` / `RestClient`, MockMvc, RestAssured, the Ktor client |
 | C# | ASP.NET Core controllers, minimal APIs | `HttpClient` |
 | Go | gin, echo, chi, gorilla, net/http | `http.Get`, `http.NewRequest`, resty |
@@ -986,7 +986,11 @@ method it calls; any other inline function is the definition around it.
 A request is linked when its URL is the project's own: a path (`/api/users`),
 a relative one (`"todos"` through an `HttpClient` whose base address the code
 does not say), or `localhost`; an unknown leading part (`${API_URL}/users`) is
-taken for the base. Paths are compared segment by segment, every parameter
+taken for the base. A URL a function holds in a local `const`
+(`const path = 'http://localhost:5001/books'; axios.get(path)`) is read through
+it; a `let` or `var`, and a constant at module level, are not. In a Vue
+component the requests of its `<script>` are read, not the template's
+expressions. Paths are compared segment by segment, every parameter
 form (`{id}`, `:id`, `<int:id>`, `[id]`, `*`) one wildcard. The best candidate
 has the most segments that match as text, then parameter against parameter
 (a template hole `${id}` counts as a parameter); a tie goes to the route
