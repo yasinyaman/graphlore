@@ -28,6 +28,18 @@ All notable changes to this project are documented here. The format is based on
   the tool functions, so its answer is theirs. `graphlore build` is
   `graphlore_build`, recording the build's working tree as the tool does,
   which a hand-written hook running the engine did not.
+- **`graphlore git-hooks install`: the graph rebuilt after every commit,
+  branch switch, merge and rebase** (`githooks.py`,
+  [concepts](docs/concepts.md#keeping-the-graph-fresh)). It writes a marked
+  block into `post-commit`, `post-checkout`, `post-merge` and `post-rewrite`,
+  after what each already holds, that starts `graphlore build --update` in
+  the background: a branch switch rebuilds and a file checkout does not, a
+  rebase rebuilds once at its end, a linked worktree is left alone, one build
+  runs at a time and a commit made during one is built after it.
+  `GRAPHLORE_SKIP_HOOK=1` skips them, `status` says what is installed and
+  whether its interpreter still exists, `uninstall` leaves each file as it
+  was. In a workspace every repository gets them. It replaces the
+  post-commit script `docs/concepts.md` asked to paste by hand.
 
 ### Fixed
 - `graphlore_build` refusing a path outside the project under

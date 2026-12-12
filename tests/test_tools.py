@@ -14310,3 +14310,214 @@ def test_cli_lookup_stops_quietly_when_the_reader_does(tmp_path, monkeypatch, ca
     monkeypatch.setattr(lookup._Out, "line", closed)
     code, _out, _err = _run(capsys, "callers", "run")
     assert code == 0
+
+
+# ── graphlore git-hooks: hooks that rebuild the graph (githooks.py) ─────────────
+
+
+def _hook_repo(path):
+    import shutil as _sh
+
+    import pytest
+    if _sh.which("git") is None:
+        pytest.skip("git not available")
+    path.mkdir(parents=True, exist_ok=True)
+    git = _git_init(path)
+    _write(path, "a.py", "def go():\n    return 1\n")
+    git("add", ".")
+    git("commit", "-m", "init")
+    return git
+
+
+def _fake_python(tmp_path):
+    """An executable that stands in for the interpreter a hook starts: it writes
+    the arguments it was given to calls.txt, so a test sees whether a hook ran."""
+    fake = tmp_path / "bin" / "fakepy"
+    _write(tmp_path, "bin/fakepy", f'#!/bin/sh\necho "$@" >> "{tmp_path}/calls.txt"\n')
+    fake.chmod(0o755)
+    return fake
+
+
+def _calls(tmp_path, expect, timeout=10.0):
+    """The lines calls.txt holds once it has ``expect`` of them (the hook starts
+    its build in the background), or after ``timeout`` seconds."""
+    import time
+    f = tmp_path / "calls.txt"
+    end = time.time() + timeout
+    while time.time() < end:
+        lines = f.read_text().splitlines() if f.exists() else []
+        if len(lines) >= expect:
+            return lines
+        time.sleep(0.05)
+    return f.read_text().splitlines() if f.exists() else []
+
+
+def test_git_hooks_install_keeps_the_rest_of_a_hook_and_uninstall_restores_it(tmp_path):
+    from graphlore import githooks
+
+    repo = tmp_path / "repo"
+    _hook_repo(repo)
+    hooks = repo / ".git" / "hooks"
+    _write(hooks, "post-commit", "#!/bin/sh\necho mine\n")
+    before = (hooks / "post-commit").read_bytes()
+    lines = githooks.install(repo)
+    assert len(lines) == 4 and "post-commit added" in lines[0] and "post-merge written" in lines[2]
+    text = (hooks / "post-commit").read_text()
+    assert text.startswith("#!/bin/sh\necho mine\n") and text.count(githooks.BEGIN) == 1
+    assert all((hooks / h).stat().st_mode & 0o111 for h in githooks.HOOKS)
+    # again: one block, nothing changed
+    assert all(line.endswith("unchanged") for line in githooks.install(repo))
+    assert (hooks / "post-commit").read_text() == text
+    assert all("installed" in line and "(" not in line for line in githooks.status(repo))
+    lines = githooks.uninstall(repo)
+    assert "post-commit block removed, the rest kept" in lines[0]
+    assert (hooks / "post-commit").read_bytes() == before
+    assert not (hooks / "post-merge").exists()
+    assert all(line.endswith("absent") for line in githooks.status(repo))
+    assert "had no graphlore block" in githooks.uninstall(repo)[1]
+
+
+def test_git_hooks_run_only_when_they_should(tmp_path, monkeypatch):
+    """Each hook's conditions, through an interpreter that records its calls."""
+    from graphlore import githooks
+
+    repo = tmp_path / "repo"
+    git = _hook_repo(repo)
+    githooks.install(repo, python=str(_fake_python(tmp_path)))
+    _write(repo, "a.py", "def go():\n    return 2\n")
+    git("commit", "-am", "two")                                  # post-commit
+    assert _calls(tmp_path, 1) == [f"-m graphlore git-hooks run --project {repo.resolve()}"]
+    git("checkout", "-b", "side")                                # a branch switch
+    assert len(_calls(tmp_path, 2)) == 2
+    git("checkout", "--", "a.py")                                # a file checkout: no
+    git("commit", "--amend", "-m", "two again")                  # post-commit only
+    assert len(_calls(tmp_path, 3)) == 3
+    monkeypatch.setenv("GRAPHLORE_SKIP_HOOK", "1")
+    git("commit", "--allow-empty", "-m", "skipped")
+    monkeypatch.delenv("GRAPHLORE_SKIP_HOOK")
+    git("checkout", "master") if (repo / ".git/refs/heads/master").exists() else git(
+        "checkout", "main")                                      # switch back
+    git("merge", "--no-ff", "-m", "merge side", "side")          # post-merge
+    assert len(_calls(tmp_path, 5)) == 5
+    # a linked worktree shares the hooks and is skipped
+    git("worktree", "add", str(tmp_path / "wt"), "-b", "wt")
+    subprocess_run = __import__("subprocess").run
+    subprocess_run(["git", "commit", "--allow-empty", "-m", "in wt"], cwd=tmp_path / "wt",
+                   capture_output=True, check=True)
+    import time
+    time.sleep(0.5)
+    assert len(_calls(tmp_path, 6, timeout=0.5)) == 5
+
+
+def test_git_hooks_rebuild_after_a_rebase_once(tmp_path):
+    from graphlore import githooks
+
+    repo = tmp_path / "repo"
+    git = _hook_repo(repo)
+    base = __import__("subprocess").run(["git", "rev-parse", "HEAD"], cwd=repo,
+                                         capture_output=True, text=True).stdout.strip()
+    git("checkout", "-b", "topic")
+    for i in range(3):
+        git("commit", "--allow-empty", "-m", f"t{i}")
+    git("checkout", base)
+    git("commit", "--allow-empty", "-m", "upstream")
+    up = __import__("subprocess").run(["git", "rev-parse", "HEAD"], cwd=repo,
+                                       capture_output=True, text=True).stdout.strip()
+    git("checkout", "topic")
+    githooks.install(repo, python=str(_fake_python(tmp_path)))
+    git("rebase", up)
+    # three commits replayed: post-commit skips each, post-rewrite builds once (and a
+    # checkout during the rebase is skipped too)
+    assert len(_calls(tmp_path, 1)) == 1
+    import time
+    time.sleep(0.5)
+    assert len(_calls(tmp_path, 2, timeout=0.3)) == 1
+
+
+def test_git_hooks_refuse_what_they_cannot_write(tmp_path, monkeypatch, capsys):
+    from graphlore import cli, githooks
+
+    repo = tmp_path / "repo"
+    git = _hook_repo(repo)
+    shared = tmp_path / "shared-hooks"
+    shared.mkdir()
+    git("config", "core.hooksPath", str(shared))
+    assert cli.main(["git-hooks", "install", "--project", str(repo)]) == 1
+    assert "outside the repository" in capsys.readouterr().err
+    git("config", "core.hooksPath", ".githooks")                 # inside: fine
+    assert githooks.install(repo)[0].endswith("post-commit written")
+    assert (repo / ".githooks" / "post-commit").exists()
+    git("config", "--unset", "core.hooksPath")
+    _write(repo / ".git" / "hooks", "post-merge", "#!/usr/bin/env python3\nprint(1)\n")
+    with __import__("pytest").raises(githooks.HookError, match="not a shell script"):
+        githooks.install(repo)
+    _write(repo / ".git" / "hooks", "post-merge", "#!/bin/sh\nexit 0\n")
+    lines = githooks.install(repo)
+    assert "will not run" in lines[2]
+    assert "the hook exits before it" in githooks.status(repo)[2]
+    with __import__("pytest").raises(githooks.HookError, match="quote"):
+        githooks.block("post-commit", repo, tmp_path / 'we"ird')
+    assert cli.main(["git-hooks", "install", "--project", str(tmp_path / "nowhere")]) == 1
+    assert "not in a git repository" in capsys.readouterr().err
+
+
+def test_git_hooks_in_a_workspace_rebuild_the_workspace(tmp_path):
+    from graphlore import githooks
+
+    for name in ("svc-a", "svc-b"):
+        _hook_repo(tmp_path / name)
+    lines = githooks.install(tmp_path)
+    assert len(lines) == 8 and {ln.split(":")[0] for ln in lines} == {
+        str((tmp_path / "svc-a").resolve()), str((tmp_path / "svc-b").resolve())}
+    hook = (tmp_path / "svc-b" / ".git" / "hooks" / "post-commit").read_text()
+    assert f'--project "{tmp_path.resolve().as_posix()}"' in hook
+    assert "for another project" in githooks.status(tmp_path / "svc-a")[0]
+
+
+def test_git_hooks_status_names_another_interpreter(tmp_path):
+    from graphlore import githooks
+
+    repo = tmp_path / "repo"
+    _hook_repo(repo)
+    githooks.install(repo, python=str(tmp_path / "gone" / "python"))
+    line = githooks.status(repo)[0]
+    assert "by another interpreter" in line and "no longer exists" in line
+
+
+def test_git_hooks_run_builds_once_at_a_time_and_again_when_asked(tmp_path):
+    """A second request during a build waits for it; the build then runs again.
+    A lock left by a build that died is taken over."""
+    import os
+    import sys
+    import time
+
+    from graphlore import githooks
+
+    out = tmp_path / "graphlore-out"
+    script = tmp_path / "step.py"
+    # the first build asks again while it runs, as a commit made meanwhile would
+    _write(tmp_path, "step.py",
+           "import pathlib, sys\n"
+           "p = pathlib.Path(sys.argv[1])\n"
+           "n = len(p.read_text().splitlines()) if p.exists() else 0\n"
+           "p.write_text(p.read_text() + 'built\\n' if p.exists() else 'built\\n')\n"
+           "if n == 0:\n"
+           "    pathlib.Path(sys.argv[2]).touch()\n")
+    cmd = [sys.executable, str(script), str(tmp_path / "builds.txt"),
+           str(out / githooks.PENDING_NAME)]
+    assert githooks.run(tmp_path, command=cmd) == 0
+    assert (tmp_path / "builds.txt").read_text() == "built\nbuilt\n"
+    assert not (out / githooks.LOCK_NAME).exists()
+    # a live lock: the request is left for the build that holds it
+    (out / githooks.LOCK_NAME).write_text("1")
+    assert githooks.run(tmp_path, command=cmd) == 0
+    assert (out / githooks.PENDING_NAME).exists()
+    assert (tmp_path / "builds.txt").read_text() == "built\nbuilt\n"
+    # a stale one is taken over
+    old = time.time() - githooks.STALE_LOCK_SECONDS - 5
+    os.utime(out / githooks.LOCK_NAME, (old, old))
+    (tmp_path / "builds.txt").write_text("")
+    assert githooks.run(tmp_path, command=cmd) == 0
+    assert (tmp_path / "builds.txt").read_text().count("built") >= 1
+    assert githooks.run(tmp_path, command=["/nonexistent/binary"]) == 1
+    assert "nonexistent" in (out / githooks.LOG_NAME).read_text()

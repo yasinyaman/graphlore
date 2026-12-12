@@ -2,7 +2,8 @@
 
 `graphlore` with no arguments runs the MCP server, as every client starts it.
 With a subcommand it does something else: set a client up (`setup`,
-`clients`, `agents-md`, [MCP clients](clients.md)), review a change
+`clients`, `agents-md`, [MCP clients](clients.md)), install git hooks that
+rebuild the graph (`git-hooks`), review a change
 (`review`, [Reviewing a change](review.md)), write the audit report
 (`report`, [The audit report](report.md)), answer an agent's command hook
 (`hook`), or read the graph from a shell, which is this page.
@@ -28,6 +29,17 @@ changed, `--code-only` leaves documents out, `--no-viz` skips `graph.html`,
 the build's working tree in `build_state.json` as the tool does, so
 [freshness](concepts.md#keeping-the-graph-fresh) reads it the same way. Exit
 `0` built, `1` not (the reason on stderr).
+
+To rebuild after every commit, branch switch, merge and rebase, without
+thinking about it:
+
+```bash
+graphlore git-hooks install
+```
+
+`graphlore git-hooks status` says what is installed and `uninstall` takes it
+out again; what each hook does and when it does nothing is in
+[Keeping the graph fresh](concepts.md#keeping-the-graph-fresh).
 
 ## Reading it
 

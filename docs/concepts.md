@@ -523,15 +523,30 @@ something else since (the engine run from a hook, another commit) is read
 against its commit alone, as before, and a file that was already dirty when
 the graph was built then reads as changed. More than 2,000 pending files are
 not recorded. Without a recorded build commit or git, `build_drift.known` is
-false and says why. To stop thinking about it, regenerate on every commit with a git **post-commit
-hook** — the recommended first-class auto-update flow:
+false and says why. To stop thinking about it, let **git hooks** rebuild the graph:
 
-```sh
-# .git/hooks/post-commit   (then: chmod +x .git/hooks/post-commit)
-#!/bin/sh
-# incremental (only changed files are parsed), backgrounded so the commit returns immediately
-python -m graphlore_engine build . --incremental --commit "$(git rev-parse HEAD)" >/dev/null 2>&1 &
+```bash
+graphlore git-hooks install
 ```
+
+It writes a marked block into the repository's `post-commit`, `post-checkout`,
+`post-merge` and `post-rewrite` hooks, after whatever they already hold, and
+each block starts `graphlore build --update` in the background with the
+interpreter that installed it, so a commit returns at once. A branch switch
+rebuilds, a file checkout does not; a rebase rebuilds once when it ends, not
+per replayed commit; an amend rebuilds through `post-commit`. A linked worktree
+shares the hooks of its checkout and does not rebuild that checkout's graph.
+One build runs at a time (a lock in `graphlore-out/`), and a commit made during
+a build is built after it; the last build's output is in
+`graphlore-out/hook-build.log`. The build is `graphlore_build`'s, so it records
+the working tree it read and freshness reads it as the tool's own.
+`GRAPHLORE_SKIP_HOOK=1` skips the hooks for one command, `graphlore git-hooks
+status` says what is installed (and whether the interpreter is still there: a
+`uvx` environment can go, then install again), and `graphlore git-hooks
+uninstall` takes the blocks out and leaves the rest of each file as it was. In a
+workspace every repository gets the hooks and each rebuilds the workspace.
+Where `core.hooksPath` points outside the repository (hooks shared with other
+repositories) nothing is written, and the command says so.
 
 The native update drops the nodes of deleted files itself. For a graph that
 was not updated since files went (a deleted or renamed file whose nodes are

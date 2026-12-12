@@ -104,6 +104,9 @@ or a directory that is not there is left out.
 - **The hooks** (`graphlore setup claude-code --with-hooks`) say after a git
   command which repository's HEAD left the commit it was built at: the one the
   command ran in, or each of them.
+- **`graphlore git-hooks install`**, run in the folder, writes the git hooks
+  into every repository, and a commit in any of them rebuilds the folder's
+  graph ([keeping it fresh](concepts.md#keeping-the-graph-fresh)).
 
 ## Limits
 

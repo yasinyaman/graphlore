@@ -698,6 +698,38 @@ def test_cli_builds_and_reads_the_graph(tmp_path, monkeypatch, capsys):
     assert cli.main(["build", "--update", "--no-viz"]) == 0
 
 
+def test_git_hooks_build_the_graph_after_a_commit(tmp_path, monkeypatch):
+    """`graphlore git-hooks install`, then a commit: the hook builds in the
+    background, and freshness reads the graph as of that commit."""
+    import time
+
+    from graphlore import githooks
+
+    if shutil.which("git") is None:
+        pytest.skip("git not available")
+
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                       cwd=tmp_path, check=True, capture_output=True)
+
+    git("init")
+    (tmp_path / "a.py").write_text("def go():\n    return 1\n", encoding="utf-8")
+    githooks.install(tmp_path)
+    git("add", ".")
+    git("commit", "-m", "one")
+    out = tmp_path / "graphlore-out"
+    end = time.time() + 120
+    while time.time() < end and not (
+            (out / "graph.json").exists() and not (out / githooks.LOCK_NAME).exists()):
+        time.sleep(0.2)
+    assert (out / "graph.json").exists(), (out / githooks.LOG_NAME).read_text()
+    assert (out / "build_state.json").exists()
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    server._GRAPH_CACHE.clear()
+    fresh = json.loads(server.graphlore_freshness(as_json=True))
+    assert fresh["recommendation"] == "graph is fresh", fresh
+
+
 def test_review_builds_the_graph_at_the_head_commit(tmp_path, monkeypatch):
     """With no graph, `graphlore review` builds one with the native engine at the
     commit checked out, then reads the change off it."""

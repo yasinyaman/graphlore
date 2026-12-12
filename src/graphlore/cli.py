@@ -15,6 +15,8 @@ and the rest read the code graph with no client at all:
 - ``graphlore review`` reports on a commit range (``change_review.py``);
 - ``graphlore report`` writes the whole repository's audit as one document
   (``audit_report.py``);
+- ``graphlore git-hooks install|uninstall|status`` writes git hooks that rebuild
+  the graph after a commit, a branch switch, a merge or a rebase (``githooks.py``);
 - ``graphlore def|callers|callees|chain|importers|tests|outline|query|path|explain``
   answer one question in the shape ``rg`` prints, with exit codes for scripts,
   and ``graphlore build`` builds or updates the graph (``lookup.py``).
@@ -244,6 +246,22 @@ def _lookup_parsers(sub: Any) -> None:
     p.set_defaults(fn=_cmd_lookup)
 
 
+def _cmd_git_hooks(args: argparse.Namespace) -> int:
+    from . import githooks
+
+    project = Path(args.project).resolve() if args.project else None
+    if args.action == "run":
+        return githooks.run(project)
+    try:
+        lines = {"install": githooks.install, "uninstall": githooks.uninstall,
+                 "status": githooks.status}[args.action](project)
+    except githooks.HookError as e:
+        print(f"graphlore git-hooks: {e}", file=sys.stderr)
+        return 1
+    print("\n".join(lines))
+    return 0
+
+
 def _cmd_hook(args: argparse.Namespace) -> int:
     from . import hooks
 
@@ -337,6 +355,17 @@ def _parser() -> argparse.ArgumentParser:
                    help="pre: before a search (Grep, Glob, or a Bash rg / grep / git grep) "
                         "for one identifier; post: after a git command, an edit or a patch")
     h.set_defaults(fn=_cmd_hook)
+    g = sub.add_parser("git-hooks", help="git hooks that rebuild the graph after a commit, "
+                                         "a branch switch, a merge or a rebase",
+                       description="install writes post-commit, post-checkout, post-merge "
+                                   "and post-rewrite hooks (a marked block in each, the rest "
+                                   "of the file kept) that rebuild the graph in the "
+                                   "background with --update; uninstall takes the blocks out; "
+                                   "status says what is there; run is what the hooks start. "
+                                   "GRAPHLORE_SKIP_HOOK=1 skips them for one git command.")
+    g.add_argument("action", choices=("install", "uninstall", "status", "run"))
+    g.add_argument("--project", default="", help="the project directory (default: here)")
+    g.set_defaults(fn=_cmd_git_hooks)
     _lookup_parsers(sub)
     return p
 
