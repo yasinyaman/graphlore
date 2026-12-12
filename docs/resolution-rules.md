@@ -25,7 +25,7 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-11 with graphlore-engine 0.5.84: **3189 of 3598 rules hold**
+Measured 2026-12-11 with graphlore-engine 0.5.85: **3189 of 3598 rules hold**
 (356 of the first 406 with 0.5.45); the 409 that do not are the open cases of
 six sweeps (a language's specification and its compiler read section by
 section): 152 of Scala's, 65 of Ruby's, 59 of PHP's, 56 of Swift's, 54 of

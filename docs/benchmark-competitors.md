@@ -6,15 +6,15 @@ In short:
 
 - **No network:** all seven build a graph with no network at all. By default graphlore, Graphify, code-review-graph and codebase-memory-mcp try to reach nothing; CodeGraph looks up its telemetry host, GitNexus downloads a database extension, and repowise contacts `api.repowise.dev` and `api.anthropic.com`. Each of those three has a switch that stops it.
 - **Speed and memory:** graphlore indexes fastest (median 0.49 s per repository) with the smallest process tree on the two largest repositories (about 150 MB).
-- **Call-graph accuracy** (F1 against SCIP): graphlore is best or level on 10 of 12 repositories and on 5 of the 7 that are not in its own audit corpus; the gap on zustand is closed in the next engine release (0.790 → 0.964, [since this measurement](#since-this-measurement)).
-- **Front end to back end:** graphlore is the only tool that links a TypeScript client call to the FastAPI handler it reaches. Vue components were not read at the time; the next engine release reads them, and flask-vue-crud's five requests reach their Flask handlers.
+- **Call-graph accuracy** (F1 against SCIP): graphlore is best or level on 10 of 12 repositories and on 5 of the 7 that are not in its own audit corpus; the gap on zustand is closed in graphlore-engine 0.5.85 (0.790 → 0.964, [since this measurement](#since-this-measurement)).
+- **Front end to back end:** graphlore is the only tool that links a TypeScript client call to the FastAPI handler it reaches. Vue components were not read at the time; graphlore-engine 0.5.85 reads them, and flask-vue-crud's five requests reach their Flask handlers.
 - **"Who calls X?":** CodeGraph names the most callers (89% per target) with graphlore close (86%), both in replies of under 100 tokens.
 
 Measured on 2026-12-11. Seven tools build a graph of the same 15 repositories, each from its own copy of the repository at the same commit:
 
 | tool | version | what ran |
 |---|---|---|
-| graphlore (`graphlore-engine`) | 0.11.0 (engine 0.5.83) | `python -m graphlore_engine build .` |
+| graphlore (`graphlore-engine`) | 0.11.0 (engine 0.5.84) | `python -m graphlore_engine build .` |
 | [Graphify](https://pypi.org/project/graphifyy/) | 0.9.129 | `graphify update .` |
 | [code-review-graph](https://pypi.org/project/code-review-graph/) | 2.4.0 | `code-review-graph build --repo .` |
 | [CodeGraph](https://www.npmjs.com/package/@colbymchenry/codegraph) | 1.6.7 | `codegraph init . -y` |
@@ -171,7 +171,7 @@ codebase-memory-mcp's `trace_path` answered "0 callers" for 8 targets whose call
 
 ## Since this measurement
 
-The tables above are graphlore-engine 0.5.83, as published. The two gaps they show were closed in `engine/` the same day, for graphlore-engine 0.5.84, which is not yet published (CHANGELOG, `[Unreleased]`; [engine rules, section 62](engine-rules.md#s62)). The same harness on a build of `engine/` gives:
+The tables above are graphlore-engine 0.5.84, as published. The two gaps they show were closed in `engine/` the same day, in graphlore-engine 0.5.85 (CHANGELOG, `[Unreleased]`; [engine rules, section 62](engine-rules.md#s62)). The same harness on a build of `engine/` gives:
 
 - **zustand:** F1 0.790 → **0.964**, cross-file recall 0.29 → 1.00 (precision 0.985, recall 0.944). A function under parentheses and `as T` is now the function it holds. The other eleven repositories score exactly as in the table.
 - **flask-vue-crud:** `.vue` files are read as their `<script>` (34 edges touch them), and the five requests of its two components reach their Flask handlers (`.getBooks()` → `GET /books`, `.removeBook()` → `DELETE /books/<book_id>`, …). Two changes made that: the components are read, and a URL held in a local `const` (`const path = 'http://localhost:5001/books'; axios.get(path)`) is followed. The template's own expressions (`@click="…"`) are still not read.

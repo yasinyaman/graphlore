@@ -1,7 +1,7 @@
 {
  "_comment": "Pinned for a rerun. set: corpus = also in graphlore's own audits (benchmarks/polyglot.py), so graphlore's engine was tuned on it; held-out = in none of graphlore's benchmarks or tests when the comparison was made (2026-12-11); xlang = the cross-language checks. truth: the SCIP indexer that gives the ground truth, with its setup notes.",
  "tools": {
-  "graphlore": "graphlore 0.11.0 + graphlore-engine 0.5.83",
+  "graphlore": "graphlore 0.11.0 + graphlore-engine 0.5.84",
   "graphifyy": "0.9.129",
   "code-review-graph": "2.4.0",
   "repowise": "0.64.1",

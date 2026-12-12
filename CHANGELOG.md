@@ -6,8 +6,17 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-12
+
+graphlore beside six other code-graph tools on the same 15 repositories, and
+the two gaps that comparison showed in graphlore, closed. The engine changes
+are native engine 0.5.85. graphlore's pin stays `graphlore-engine>=0.5.83,<0.6`,
+so an install takes 0.5.85 once it is published, with no release of its own;
+until then a graph holds no `.vue` file and zustand's casted functions stay
+constants.
+
 ### Added
-- **Vue single-file components are read** (native engine 0.5.84). A `.vue`
+- **Vue single-file components are read** (native engine 0.5.85). A `.vue`
   file is its `<script>` blocks, in the language their `lang` names
   (JavaScript, TypeScript or TSX), read at the file's own lines with the
   template and styles blanked: its functions, methods, imports and calls are
@@ -15,8 +24,8 @@ All notable changes to this project are documented here. The format is based on
   the server's handlers. graphlore's own readers (spans, routes, import
   checks, review) parse it the same way. The template's expressions
   (`@click="load"`) are not read.
-- **A request URL held in a local `const`** (`const path = '/books';
-  axios.get(path)`) is followed in JavaScript and TypeScript, so the request
+- **A request URL held in a local `const`** (native engine 0.5.85;
+  `const path = '/books'; axios.get(path)`) is followed in JavaScript and TypeScript, so the request
   reaches its handler. A `let`, or a parameter of the same name, is not
   followed.
 - `benchmarks/competitors/`: graphlore beside six other code-graph tools on
@@ -30,7 +39,10 @@ All notable changes to this project are documented here. The format is based on
 - **A function under parentheses or a cast is a function**
   (`export const make = ((n) => n + 1) as Make`, `… satisfies T`): it was
   read as a constant, so calls to it had no `calls` edge. On zustand the call
-  graph's F1 against scip-typescript goes from 0.790 to 0.964.
+  graph's F1 against scip-typescript goes from 0.790 to 0.964 (native engine
+  0.5.85, and the same rule in `spans.py`).
+- The website's structured data (JSON-LD) escapes every `<`, so an FAQ answer
+  that names `<script>` is never read as a tag.
 
 ## [0.11.0] - 2026-12-08
 
