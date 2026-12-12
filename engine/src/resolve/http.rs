@@ -210,6 +210,8 @@ pub(super) fn compose(p: &Project, files: &[FileFacts]) -> Vec<RouteNode> {
                         scope: None,
                         within: Vec::new(),
                         require: true,
+                        only: Vec::new(),
+                        except: Vec::new(),
                     };
                     let fam = p.family[f].unwrap_or(Family::Ecma);
                     match modules::resolve_import(p, fam, f, &imp) {

@@ -10664,6 +10664,126 @@ impl<'a> Project<'a> {
         }
     }
 
+    /// Elixir: what a call, a capture (`&f/1`) or a struct (`%Mod{}`)
+    /// names, by the compiler's rules and nothing else (no guess by name):
+    /// a remote `Mod.f` is the function of that name and arity in the module
+    /// `Mod` expands to where it is written (`elixir_aliases:expand`), a
+    /// private one only from inside that module; a local `f` is the innermost
+    /// module's own function, else one an `import` in force brings in
+    /// (`elixir_dispatch:find_imports`).
+    fn elixir_ref(&self, f: usize, d: Option<usize>, r: &RefFact) -> Option<(Target, Confidence)> {
+        let defs = self.files.decl(f).defs();
+        let mut module = d;
+        while let Some(x) = module {
+            if matches!(defs[x].kind, DefKind::Module | DefKind::Interface) {
+                break;
+            }
+            module = defs[x].parent;
+        }
+        let here = module.map(|m| (f, m));
+        let found = if matches!(r.context, "struct" | "derive") || r.kind == RefKind::Implements {
+            let name = modules::elixir_expand(self, f, r.byte, &r.path.join("."));
+            modules::elixir_module_def(self, &name)
+        } else {
+            let (name, segs) = r.path.split_last()?;
+            if segs.is_empty() {
+                here.and_then(|m| self.elixir_function(m, name, r.args, true))
+                    .or_else(|| self.elixir_imported(f, r.byte, name, r.args))
+            } else {
+                let module = modules::elixir_expand(self, f, r.byte, &segs.join("."));
+                let m = modules::elixir_module_def(self, &module)?;
+                self.elixir_function(m, name, r.args, here == Some(m))
+            }
+        };
+        found.map(|t| (Target::Def(t), Confidence::Extracted))
+    }
+
+    /// The function `name` of an Elixir module that takes `arity` arguments
+    /// (a parameter with a default makes the lower arities too); a private
+    /// one only when `private` allows it. Of several clauses, the first.
+    fn elixir_function(
+        &self,
+        m: DefRef,
+        name: &str,
+        arity: Option<u8>,
+        private: bool,
+    ) -> Option<DefRef> {
+        let defs = self.files.decl(m.0).defs();
+        defs.iter()
+            .position(|x| {
+                let all = x.plist.len();
+                let required = x.plist.iter().filter(|p| !p.optional).count();
+                x.parent == Some(m.1)
+                    && x.kind.is_callable()
+                    && x.name == name
+                    && (private || !x.private)
+                    && arity.is_none_or(|a| required <= a as usize && a as usize <= all)
+            })
+            .map(|i| (m.0, i))
+    }
+
+    /// The function a local Elixir call reaches through the imports in force
+    /// where it is written: per module, its latest `import` decides (`only:`
+    /// lists replace the names, an `except:` after an import of the module
+    /// narrows that import's), and a name with a leading `_` is imported only
+    /// when `only:` lists it.
+    fn elixir_imported(
+        &self,
+        f: usize,
+        byte: usize,
+        name: &str,
+        arity: Option<u8>,
+    ) -> Option<DefRef> {
+        enum Allowed {
+            Only(Vec<(String, u8)>),
+            All(Vec<(String, u8)>),
+        }
+        let mut per: Vec<(DefRef, Allowed)> = Vec::new();
+        for (i, imp) in self.files.decl(f).imports().iter().enumerate() {
+            let in_force =
+                imp.byte < byte && imp.scope.is_none_or(|(lo, hi)| lo <= byte && byte < hi);
+            if !in_force || !matches!(imp.form, ImportForm::Wildcard | ImportForm::From) {
+                continue;
+            }
+            let Some(ModRes::Target(Target::Def(m))) = self.scopes[f].modules.get(i) else {
+                continue;
+            };
+            let m = *m;
+            let prev = per.iter().position(|(pm, _)| *pm == m);
+            let listed = !imp.only.is_empty() && !imp.only[0].0.starts_with(':');
+            let allowed = if listed {
+                Allowed::Only(imp.only.clone())
+            } else {
+                match prev.map(|j| &per[j].1) {
+                    Some(Allowed::Only(was)) if !imp.except.is_empty() => Allowed::Only(
+                        was.iter().filter(|x| !imp.except.contains(x)).cloned().collect(),
+                    ),
+                    Some(Allowed::All(was)) if !imp.except.is_empty() => {
+                        Allowed::All(was.iter().chain(&imp.except).cloned().collect())
+                    }
+                    _ => Allowed::All(imp.except.clone()),
+                }
+            };
+            match prev {
+                Some(j) => {
+                    per.remove(j);
+                    per.push((m, allowed));
+                }
+                None => per.push((m, allowed)),
+            }
+        }
+        let named = |list: &[(String, u8)]| {
+            list.iter().any(|(n, a)| n == name && arity.is_none_or(|x| x == *a))
+        };
+        per.iter().rev().find_map(|(m, allowed)| {
+            let ok = match allowed {
+                Allowed::Only(list) => named(list),
+                Allowed::All(except) => !name.starts_with('_') && !named(except),
+            };
+            ok.then(|| self.elixir_function(*m, name, arity, false)).flatten()
+        })
+    }
+
     fn resolve_path_any(
         &self,
         f: usize,
@@ -17754,6 +17874,8 @@ fn resolve_file(
             // `await 3`: a literal has no project definition to walk to; its
             // predefined type selects the extension before any name fallback.
             p.extension_method(f, "GetAwaiter", Some(&r.path[0]))
+        } else if fam == Family::Elixir {
+            p.elixir_ref(f, scope_def, r)
         } else {
             p.resolve_path(f, scope_def, &r.path, strict)
         };
@@ -17906,11 +18028,12 @@ fn resolve_file(
         let mut tied: Vec<DefRef> = Vec::new();
         let found = match found {
             Some((Target::Def(m), conf))
-                if (is_call
-                    || (fam == Family::CSharp
-                        && r.kind == RefKind::Indirect
-                        && (!r.rare().delegate_params.is_empty()
-                            || r.rare().delegate_type.is_some())))
+                if fam != Family::Elixir
+                    && (is_call
+                        || (fam == Family::CSharp
+                            && r.kind == RefKind::Indirect
+                            && (!r.rare().delegate_params.is_empty()
+                                || r.rare().delegate_type.is_some())))
                     && p.def(m).kind.is_callable()
                     && r.path.last().is_some_and(|s| s != "()") =>
             {
@@ -18559,6 +18682,14 @@ fn resolve_file(
                     // A dependency of an enumerator's initializer is a
                     // declaration-level reference, not a function's state read.
                     RefKind::Attr | RefKind::Read if cpp_enum_initializer => "references",
+                    // Elixir `&Mod.f/1` names a function and `%Mod{}` its
+                    // module's struct, neither called
+                    RefKind::Read
+                        if p.family[f] == Some(Family::Elixir)
+                            && matches!(r.context, "capture" | "struct" | "derive") =>
+                    {
+                        "references"
+                    }
                     // C++: an enumerator is a constant value too. The named
                     // reference was emitted above; this is its value read.
                     RefKind::Attr
@@ -18918,6 +19049,7 @@ fn resolve_file(
             } else if matches!(r.kind, RefKind::Read | RefKind::Attr)
                 && relation == "references"
                 && r.context != "event_method_group"
+                && r.context != "capture"
             {
                 // An event subscription is both a method-group conversion and
                 // a reference; its `indirect_call` does not replace the latter.

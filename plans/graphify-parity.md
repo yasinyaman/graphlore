@@ -59,7 +59,7 @@ needs is in this file, in `AGENTS.md`, and in the two repositories.
 | C2 | Single-file components: Vue, Svelte, Astro **(done, Unreleased; engine 0.5.87)** | engine + Python | L | no |
 | C3 | Rationale comments and ADR / RFC citations **(done, Unreleased; engine 0.5.87)** | engine + Python | L | no |
 | C4 | SQL schema files joined to the code that reads the tables **(done, Unreleased; engine 0.5.87)** | engine + Python | L | no |
-| C5 | More languages, one at a time **(Lua phases 1–3 and Elixir phases 1–2 done, Unreleased; engine 0.5.87)** | engine + Python | XL each | **decided 2026-12-12**: Lua, Elixir, Objective-C, Zig |
+| C5 | More languages, one at a time **(Lua and Elixir phases 1–3 done, Unreleased; engine 0.5.87)** | engine + Python | XL each | **decided 2026-12-12**: Lua, Elixir, Objective-C, Zig |
 | C6 | Semantic extraction of documents by MCP sampling | Python | XL | **decision**: do it at all (asked 2026-12-12, not answered) |
 | D1 | More clients for `graphlore setup` **(done, Unreleased: 4 of 11; the rest not reachable)** | Python | S each | no |
 | D2 | A Dockerfile for the HTTP transport **(done, Unreleased)** | repo | S | no |
@@ -1000,6 +1000,30 @@ holds 1 of the 101 before phase 3; six cases whose bare-name edge also matched
 a longer name were pinned to their file. Some expected nodes are not made yet
 (a `defmodule` named through an alias or `Elixir.`, `defimpl` with no `for:`
 or a list, operator definitions): phase-1 naming defects, open cases.
+
+**Elixir, phase 3: done** (engine 0.5.87, `docs/engine-rules.md` section 70;
+93 of the sweep's 101 cases hold, every other language's unchanged).
+Findings:
+
+- Elixir needs no scope walk for calls: a function is (module, name,
+  arity), so `elixir_ref` answers every Elixir reference ahead of
+  `resolve_path` and never reaches its guess by name.
+- The alias expansion of phase 2 became `modules::elixir_expand`, shared by
+  imports and calls; it now expands an alias's own module where that alias
+  is written (`alias Models.User` after `alias Shop.Models`) and takes a
+  nested module as an alias only from its `defmodule` on and only in the
+  module that holds it.
+- `ImportFact` gained `only` / `except` with arities (facts cache 49): the
+  names alone could not split `f/1` from `f/2`.
+- A capture's `references` edge is kept beside a call of the same function
+  (the shared rule drops a `value` reference there; a capture is context
+  `capture`).
+- Open, each small: operators, `only: :macros`, and five phase-1 naming
+  defects (`defmodule Elixir.X` nested, a `defmodule` named through an
+  alias, `defimpl` without `for:` / with a list / with `__MODULE__`, and
+  `f = fn … end` made a definition).
+
+Next in C5: Objective-C, then Zig, three phases each.
 
 ## C6. Semantic extraction of documents by MCP sampling (decision)
 

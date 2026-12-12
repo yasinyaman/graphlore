@@ -17,7 +17,7 @@ use crate::generic;
 mod c_family;
 mod csharp;
 mod ecma;
-mod elixir;
+pub(crate) mod elixir;
 mod go;
 mod java;
 mod kotlin;

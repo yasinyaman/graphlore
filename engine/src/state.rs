@@ -320,6 +320,12 @@ impl State {
     }
 
     pub fn visit<'t>(&mut self, n: Node<'t>, src: &[u8], anc: &[Node<'t>], defs: &[Def]) {
+        // (Elixir: a name is a variable of its clause, never shared state, and
+        // a module attribute is the module's constant; `Elixir::refs_of` reads
+        // the calls, captures and structs)
+        if crate::parse::current() == Some(crate::lang::Lang::Elixir) {
+            return;
+        }
         let k = n.kind_str();
         // The argument of C++ `T(x);` is the declared name, not a value read.
         if BARE_KINDS.contains(&k)

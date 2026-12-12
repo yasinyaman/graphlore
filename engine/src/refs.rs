@@ -7016,6 +7016,8 @@ pub fn import(n: Node, form: ImportForm, module: impl Into<String>) -> ImportFac
         scope: None,
         within: Vec::new(),
         require: false,
+        only: Vec::new(),
+        except: Vec::new(),
     }
 }
 
@@ -7738,7 +7740,11 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     facts.defs[di].wraps = Some(inner);
                     facts.defs[di].sealed = sealed;
                 }
-                facts.defs[di].plist = param_list(n, src);
+                facts.defs[di].plist = if facts.lang == Some(crate::lang::Lang::Elixir) {
+                    crate::lang::elixir::params(n, src)
+                } else {
+                    param_list(n, src)
+                };
                 facts.defs[di].params = u8::try_from(facts.defs[di].plist.len()).ok();
                 facts.defs[di].rust_mut_self = rust && rust_mutable_receiver(n, src);
                 if let Some(v) = body_value(n) {
@@ -9912,7 +9918,15 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         crate::resources::visit(n, src, facts.lang, &anc, &mut resources);
         if let Some(extra) = m.refs_of(n, src) {
             for (kind, path, context) in extra {
+                let at = refs.len();
                 push(&mut refs, n, kind, path, context, None);
+                // (Elixir: a function is its name and its arity, which a
+                // call passes and a capture writes)
+                if facts.lang == Some(crate::lang::Lang::Elixir) {
+                    if let Some(r) = refs.get_mut(at) {
+                        r.args = crate::lang::elixir::arity(n, src);
+                    }
+                }
             }
         } else if anc.last().is_some_and(|p| p.kind_str() == "decorator") {
             // the decorator expression itself is the definition's decorator

@@ -58,13 +58,26 @@ All notable changes to this project are documented here. The format is based on
   its `__call`, each only where the operand's type is known. `dofile` and
   `package.loaded[…] = M` are not followed yet
   ([docs/engine-rules.md](docs/engine-rules.md#s68)).
+- **Elixir's calls are read** (native engine 0.5.87, the third phase; 93 of
+  the sweep's 101 cases hold). A function is its module, its name and its
+  arity: `Shelf.get()` after `alias Store.Shelf` is `Store.Shelf.get/0`,
+  `x |> dup()` is `dup/1`, `f(a, b \\ 1)` is both `f/1` and `f/2`. A local
+  call is the module's own function, else one an `import` in force brings
+  in (`only:` and `except:` read with their arities, the latest import of a
+  module deciding, a `_`-prefixed name only when listed); a `defp` only from
+  its own module. A capture `&Mod.f/1` is a `references` edge, `%Mod{}` and
+  `@derive` reference the module, `defdelegate … to:` calls its target,
+  `~x"…"` calls `sigil_x/2`, `defimpl` and `@behaviour` are `implements`.
+  Nothing is guessed by name: a variable called (`f.(x)`), a field read and
+  an external module name nothing. The facts cache format is 49 (an
+  import's `only:` / `except:`)
+  ([docs/engine-rules.md](docs/engine-rules.md#s70)).
 - **Elixir's rules, read by the rule sweep**: 101 cases in
   `benchmarks/conformance.py`, each compiled by `elixirc`, from every section
   of the Elixir v1.18.4 guides, `Kernel` and `Kernel.SpecialForms`
   (`python benchmarks/rule_inventory.py --lang elixir --sections` reads none
   as `not read`); 32 rules the engine does not follow are listed with their
-  reason. They are open until Elixir's calls are resolved
-  ([docs/resolution-rules.md](docs/resolution-rules.md),
+  reason ([docs/resolution-rules.md](docs/resolution-rules.md),
   [docs/open-cases.md](docs/open-cases.md)).
 - **Elixir's `alias`, `import`, `require` and `use` are imports** (native
   engine 0.5.87, the second phase). Each names a module by its full name,

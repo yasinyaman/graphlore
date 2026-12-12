@@ -320,6 +320,35 @@ fn lua_require_names_a_module_on_the_package_path() {
 }
 
 #[test]
+fn elixir_calls_resolve_by_module_name_and_arity() {
+    // a remote call is its module's function of that arity, the module
+    // expanded by the alias in force; a local call the module's own
+    // function, else the one an import in force brings in; a capture names
+    // a function, a struct its module, `defdelegate` calls its target,
+    // `@behaviour` and `defimpl` implement; a call of a variable (`f.(x)`)
+    // names nothing
+    let got = edges("excalls", &[
+        ("store.ex", "defmodule Store.Shelf do\n  @callback fetch() :: any\n  def fetch, do: :s\n  def put(x), do: x\n  defp hidden(x), do: x\n  defstruct [:a]\nend\n"),
+        ("util.ex", "defmodule Util do\n  def dup(x), do: [x, x]\n  def pad(x, n \\\\ 1), do: {x, n}\nend\n"),
+        ("main.ex", "defmodule Main do\n  alias Store.Shelf\n  import Util, only: [dup: 1]\n  @behaviour Shelf\n  defdelegate deliver(x), to: Shelf, as: :put\n  def fetch, do: Shelf.fetch()\n  def run(x) do\n    x |> dup()\n    own(x)\n    f = &Shelf.put/1\n    f.(x)\n    %Shelf{}\n    Util.pad(x)\n  end\n  defp own(x), do: x\nend\n"),
+    ]);
+    has(
+        &got,
+        &[
+            (".fetch()", "calls", ".fetch()"),
+            (".run()", "calls", ".dup()"),
+            (".run()", "calls", ".own()"),
+            (".run()", "references", ".put()"),
+            (".run()", "references", "Shelf"),
+            (".run()", "calls", ".pad()"),
+            (".deliver()", "calls", ".put()"),
+            ("Main", "implements", "Shelf"),
+        ],
+    );
+    assert!(!got.iter().any(|(_, _, t)| t == ".hidden()" || t == ".f()"), "{got:#?}");
+}
+
+#[test]
 fn elixir_directives_name_the_module_defmodule_defines() {
     // `alias`, `import`, `require` and `use` name a module by its full name,
     // wherever it is defined: the edge goes to the module, the first segment

@@ -1,5 +1,5 @@
 {
- "passed": 3274,
+ "passed": 3366,
  "total": 3786,
  "cases": [
   {
@@ -25260,534 +25260,218 @@
   },
   {
    "id": "elixir/alias-last-segment",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Store.Shelf.get"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/alias-as",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Store.Crate.get"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/alias-in-function-is-lexical",
-   "ok": false,
-   "missing": [
-    [
-     "Main.plus",
-     "calls",
-     "Store.Shelf.get"
-    ],
-    [
-     "Main.minus",
-     "calls",
-     "shelf.ex:Shelf.get"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/alias-applies-after-its-line",
-   "ok": false,
-   "missing": [
-    [
-     "Main.before",
-     "calls",
-     "shelf.ex:Shelf.get"
-    ],
-    [
-     "Main.later",
-     "calls",
-     "Store.Shelf.get"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/alias-in-block-ends-with-block",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Store.Shelf.get"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "shelf.ex:Shelf.get"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/alias-in-clause-not-in-other-clause",
-   "ok": false,
-   "missing": [
-    [
-     "Main.pick",
-     "calls",
-     "Store.Shelf.get"
-    ],
-    [
-     "Main.pick",
-     "calls",
-     "shelf.ex:Shelf.get"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/require-in-function-is-lexical",
-   "ok": false,
-   "missing": [
-    [
-     "Main.a",
-     "calls",
-     "Store.Shelf.get"
-    ],
-    [
-     "Main.b",
-     "calls",
-     "shelf.ex:Shelf.get"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/import-makes-names-local",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Util.dup"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/import-in-function-is-lexical",
-   "ok": false,
-   "missing": [
-    [
-     "Main.one",
-     "calls",
-     "A.foo"
-    ],
-    [
-     "Main.two",
-     "calls",
-     "B.foo"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/import-skips-private-functions",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Util.pub"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "Main.hidden"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/import-except-leaves-a-name-local",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Util.a"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "Main.b"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/import-only-selects-by-arity",
-   "ok": false,
-   "missing": [
-    [
-     "Main.one",
-     "calls",
-     "Util.f"
-    ],
-    [
-     "Main.two",
-     "calls",
-     "Main.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/import-is-seen-by-nested-modules",
-   "ok": false,
-   "missing": [
-    [
-     "Main.Inner.run",
-     "calls",
-     "Util.dup"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/alias-is-seen-by-nested-modules",
-   "ok": false,
-   "missing": [
-    [
-     "Main.Inner.run",
-     "calls",
-     "Store.Shelf.get"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/nested-module-is-an-alias-in-its-parent",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Main.Shelf.get"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/nested-module-alias-starts-at-its-definition",
-   "ok": false,
-   "missing": [
-    [
-     "Main.before",
-     "calls",
-     "shelf.ex:Shelf.get"
-    ],
-    [
-     "Main.later",
-     "calls",
-     "Main.Shelf.get"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/nested-module-is-no-alias-outside-its-parent",
-   "ok": false,
-   "missing": [
-    [
-     "Other.run",
-     "calls",
-     "shelf.ex:Shelf.get"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/nested-dotted-name-aliases-its-first-segment",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Main.Inner.Deep.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/nested-module-is-seen-by-its-siblings",
-   "ok": false,
-   "missing": [
-    [
-     "Main.Client.run",
-     "calls",
-     "Main.Shelf.get"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/alias-nested-does-not-bring-parents-into-scope",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Foo.Bar.Baz.f"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "bar.ex:Bar.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/moved-out-module-needs-an-alias",
-   "ok": false,
-   "missing": [
-    [
-     "Foo.plain",
-     "calls",
-     "bar.ex:Bar.f"
-    ],
-    [
-     "Foo.aliased",
-     "calls",
-     "Foo.Bar.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/multi-alias",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "MyApp.Foo.f"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "MyApp.Bar.f"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "MyApp.Baz.Deep.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/multi-import",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Lib.A.fa"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "Lib.B.fb"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/alias-expands-first-segment-only",
-   "ok": false,
-   "missing": [
-    [
-     "Main.via_c",
-     "calls",
-     "Shop.Cart.Item.f"
-    ],
-    [
-     "Main.via_o",
-     "calls",
-     "Other.Item.f"
-    ],
-    [
-     "Main.plain",
-     "calls",
-     "cart_item.ex:Cart.Item.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/alias-in-a-capture",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "references",
-     "Store.Shelf.get"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/alias-in-a-pipe",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Store.Shelf.put"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/require-as-binds-an-alias",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Store.Shelf.get"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/require-lets-a-macro-be-called",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Other.Macros.twice"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/import-only-macros",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Main.f"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "Util.m"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/import-only-functions",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Util.f"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "Main.m"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/import-except-kernel-name",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Util.max"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/module-macro-is-the-enclosing-module",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Main.f"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "Other.g"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/module-macro-joins-with-a-segment",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Main.Child.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/module-macro-in-nested-module-is-the-nested-one",
-   "ok": false,
-   "missing": [
-    [
-     "Main.Inner.run",
-     "calls",
-     "Main.Inner.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/alias-module-macro-binds-last-segment",
-   "ok": false,
-   "missing": [
-    [
-     "Shop.Cart.run",
-     "calls",
-     "Shop.Cart.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/defmodule-root-dotted-name-makes-no-alias",
-   "ok": false,
-   "missing": [
-    [
-     "Foo.Bar.run",
-     "calls",
-     "bar.ex:Bar.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -25816,353 +25500,140 @@
   },
   {
    "id": "elixir/alias-elixir-prefix",
-   "ok": false,
-   "missing": [
-    [
-     "Main.aliased",
-     "calls",
-     "Store.Crate.get"
-    ],
-    [
-     "Main.original",
-     "calls",
-     "shelf.ex:Shelf.get"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/alias-later-replaces-earlier",
-   "ok": false,
-   "missing": [
-    [
-     "Main.first",
-     "calls",
-     "A.Util.f"
-    ],
-    [
-     "Main.second",
-     "calls",
-     "B.Util.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/alias-of-itself-removes-the-alias",
-   "ok": false,
-   "missing": [
-    [
-     "Main.aliased",
-     "calls",
-     "Store.Shelf.get"
-    ],
-    [
-     "Main.plain",
-     "calls",
-     "shelf.ex:Shelf.get"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/import-again-replaces-the-previous-import",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Main.a"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "Util.b"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/import-except-narrows-the-previous-import",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Main.a"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "Util.b"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/import-skips-underscored-names",
-   "ok": false,
-   "missing": [
-    [
-     "A.run",
-     "calls",
-     "A._build"
-    ],
-    [
-     "B.run",
-     "calls",
-     "Util._build"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/import-only-sigils",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Util.sigil_x"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/import-also-requires",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Tools.Util.f"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "Tools.Util.m"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/alias-of-an-alias",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Shop.Models.User.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/import-expands-an-alias",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Tools.Util.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/elixir-defmodule-nested-head-ignores-alias",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Main.M.Extra.make"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/elixir-alias-file-root-holds-for-later-modules",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Store.Shelf.get"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/elixir-alias-in-module-does-not-leak-to-next-module",
-   "ok": false,
-   "missing": [
-    [
-     "First.run",
-     "calls",
-     "Store.Shelf.get"
-    ],
-    [
-     "Second.run",
-     "calls",
-     "shelf.ex:Shelf.get"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/elixir-alias-applies-to-struct-literal",
-   "ok": false,
-   "missing": [
-    [
-     "Main.build",
-     "references",
-     "Store.Item"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/elixir-alias-applies-to-behaviour",
-   "ok": false,
-   "missing": [
-    [
-     "Main",
-     "implements",
-     "Store.Shelf"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/elixir-alias-applies-to-defdelegate-target",
-   "ok": false,
-   "missing": [
-    [
-     "Main.get",
-     "calls",
-     "Store.Shelf.get"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/elixir-imports-resolve-by-name-and-arity",
-   "ok": false,
-   "missing": [
-    [
-     "Main.one",
-     "calls",
-     "A.f"
-    ],
-    [
-     "Main.two",
-     "calls",
-     "B.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/elixir-capture-of-imported-function",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "references",
-     "Lib.helper"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/elixir-nested-module-bare-call-is-its-own",
-   "ok": false,
-   "missing": [
-    [
-     "Main.Inner.run",
-     "calls",
-     "Main.Inner.helper"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/private-function-is-module-local",
-   "ok": false,
-   "missing": [
-    [
-     "Math.sum",
-     "calls",
-     "Math.do_sum"
-    ],
-    [
-     "Other.sum",
-     "calls",
-     "Other.do_sum"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "Math.sum"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/default-arguments-make-lower-arities",
-   "ok": false,
-   "missing": [
-    [
-     "App.short",
-     "calls",
-     "Helpers.pad"
-    ],
-    [
-     "App.long",
-     "calls",
-     "App.pad"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/capture-name-arity-binds-like-a-call",
-   "ok": false,
-   "missing": [
-    [
-     "App.local_capture",
-     "references",
-     "App.f"
-    ],
-    [
-     "App.remote_capture",
-     "references",
-     "Other.f"
-    ],
-    [
-     "App.imported_capture",
-     "references",
-     "Other.g"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/capture-placeholder-body-is-a-call",
-   "ok": false,
-   "missing": [
-    [
-     "App.placeholder_local",
-     "calls",
-     "App.double"
-    ],
-    [
-     "App.placeholder_remote",
-     "calls",
-     "Other.triple"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -26179,107 +25650,32 @@
   },
   {
    "id": "elixir/struct-literal-names-its-module",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "references",
-     "Shop.User"
-    ],
-    [
-     "Shop.User.new",
-     "references",
-     "Shop.User"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "Shop.User.new"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/defimpl-implements-the-protocol-it-names",
-   "ok": false,
-   "missing": [
-    [
-     "Shop.Size.Shop.User",
-     "implements",
-     "Shop.Size"
-    ],
-    [
-     "Other.Size.Shop.User",
-     "implements",
-     "Other.Size"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "Shop.Size.size"
-    ],
-    [
-     "Main.run",
-     "references",
-     "a.ex:Shop.User"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/derive-names-the-protocol",
-   "ok": false,
-   "missing": [
-    [
-     "Shop.Item",
-     "references",
-     "Shop.Size"
-    ],
-    [
-     "Shop.Size.Any",
-     "implements",
-     "Shop.Size"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "Shop.Size.size"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "Other.Size.size"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/bare-name-is-a-variable-not-a-call",
-   "ok": false,
-   "missing": [
-    [
-     "App.call",
-     "calls",
-     "App.total"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/dot-without-parens-is-field-access",
-   "ok": false,
-   "missing": [
-    [
-     "Main.call",
-     "calls",
-     "Accounts.name"
-    ],
-    [
-     "Main.field",
-     "calls",
-     "Accounts.make"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -26296,58 +25692,20 @@
   },
   {
    "id": "elixir/local-macro-and-imported-function-by-arity",
-   "ok": false,
-   "missing": [
-    [
-     "App.one",
-     "calls",
-     "Plain.dbl"
-    ],
-    [
-     "App.two",
-     "calls",
-     "App.dbl"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/defdelegate-targets-to-module-and-as-name",
-   "ok": false,
-   "missing": [
-    [
-     "Facade.other",
-     "calls",
-     "Engine.Core.compute"
-    ],
-    [
-     "Facade.compute",
-     "calls",
-     "Engine.Core.compute"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "Facade.other"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/pipe-adds-one-to-the-arity",
-   "ok": false,
-   "missing": [
-    [
-     "App.with_arg",
-     "calls",
-     "App.add"
-    ],
-    [
-     "App.without_arg",
-     "calls",
-     "Helpers.add"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -26363,110 +25721,44 @@
      "Other.Size.Shop.Item",
      "references",
      "Shop.Item"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "Other.Size.size"
     ]
    ],
    "unwanted": []
   },
   {
    "id": "elixir/import-and-local-of-one-name-split-by-arity",
-   "ok": false,
-   "missing": [
-    [
-     "App.one",
-     "calls",
-     "Helpers.f"
-    ],
-    [
-     "App.two",
-     "calls",
-     "App.f"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/remote-call-of-a-required-macro",
-   "ok": false,
-   "missing": [
-    [
-     "App.run",
-     "calls",
-     "Macros.twice"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/remote-receiver-expands-alias-and-module",
-   "ok": false,
-   "missing": [
-    [
-     "Billing.Invoice.via_self",
-     "calls",
-     "Billing.Invoice.total"
-    ],
-    [
-     "Billing.Invoice.via_alias",
-     "calls",
-     "Shop.Invoice.total"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/elixir-import-except-local-wins",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Main.clamp"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "Helpers.other"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/elixir-import-only-local-wins",
-   "ok": false,
-   "missing": [
-    [
-     "Main2.run",
-     "calls",
-     "Main2.other"
-    ],
-    [
-     "Main2.run",
-     "calls",
-     "Helpers.big"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/elixir-nested-module-own-local",
-   "ok": false,
-   "missing": [
-    [
-     "Outer.Inner.run",
-     "calls",
-     "Outer.Inner.helper"
-    ],
-    [
-     "Outer.run",
-     "calls",
-     "Outer.Inner.run"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -26482,57 +25774,20 @@
      "Shape.Ci",
      "implements",
      "Shape"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "Shape.area"
     ]
    ],
    "unwanted": []
   },
   {
    "id": "elixir/elixir-nested-module-auto-alias-and-module",
-   "ok": false,
-   "missing": [
-    [
-     "Outer.run",
-     "calls",
-     "Outer.Inner.helper"
-    ],
-    [
-     "Outer.run_self",
-     "calls",
-     "Outer.helper"
-    ],
-    [
-     "Outer.Inner.go",
-     "calls",
-     "Outer.Inner.helper"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "Outer.run"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "Outer.Inner.go"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/elixir-default-argument-expression-call",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Main.default_value"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -26543,143 +25798,68 @@
      "Describe.User",
      "implements",
      "Describe"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "Describe.describe"
     ]
    ],
    "unwanted": []
   },
   {
    "id": "elixir/elixir-capture-through-alias-and-module",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "references",
-     "Mapper.Long.conv"
-    ],
-    [
-     "Main.run",
-     "references",
-     "Main.conv"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "Main.conv"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/match-var-call",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Main.pick"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/case-clause-var-call",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Main.fetch"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/pin-not-call",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Main.finish"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/closure-var-call",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Main.make"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/case-clause-var-scope",
-   "ok": false,
-   "missing": [
-    [
-     "Main.call_in_clause",
-     "calls",
-     "Main.total"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/for-var-call",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Main.pick"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/attr-not-call",
-   "ok": false,
-   "missing": [
-    [
-     "Main.call",
-     "calls",
-     "Main.limit"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/attr-set-not-call",
-   "ok": false,
-   "missing": [
-    [
-     "Main.call",
-     "calls",
-     "Main.limit"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/pin-generator-not-call",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Main.finish"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -26690,67 +25870,32 @@
   },
   {
    "id": "elixir/with-var-call",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Main.fetch"
-    ],
-    [
-     "Main.run",
-     "calls",
-     "Main.finish"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/param-var-call",
-   "ok": false,
-   "missing": [
-    [
-     "Main.go",
-     "calls",
-     "Main.run"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/attr-import-not-call",
-   "ok": false,
-   "missing": [
-    [
-     "Main.call",
-     "calls",
-     "Other.limit"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/var-read-not-call",
-   "ok": false,
-   "missing": [
-    [
-     "Main.call_fn",
-     "calls",
-     "Main.total"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/elixir-case-head-binding-is-a-variable",
-   "ok": false,
-   "missing": [
-    [
-     "Main.run",
-     "calls",
-     "Main.pick"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
@@ -26761,37 +25906,20 @@
      "Main.multi",
      "calls",
      "Main.h"
-    ],
-    [
-     "Main.multi",
-     "calls",
-     "Main.pick"
     ]
    ],
    "unwanted": []
   },
   {
    "id": "elixir/pin-in-case-clause",
-   "ok": false,
-   "missing": [
-    [
-     "Pin.Main.run",
-     "calls",
-     "Pin.Main.pick"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   },
   {
    "id": "elixir/for-reduce-variable-call",
-   "ok": false,
-   "missing": [
-    [
-     "Red.Main.run",
-     "references",
-     "Red.Main.step"
-    ]
-   ],
+   "ok": true,
+   "missing": [],
    "unwanted": []
   }
  ]

@@ -1448,59 +1448,8 @@ pub fn resolve_import(p: &Project, fam: Family, f: usize, imp: &ImportFact) -> M
 /// the project has modules under (`MyApp` of `MyApp.Repo`) and no module of
 /// is the project's, unread; any other is external, under its first segment.
 fn elixir_module(p: &Project, f: usize, imp: &ImportFact) -> ModRes {
-    let written = imp.module.strip_prefix("Elixir.").unwrap_or(&imp.module);
-    let (head, rest) = match written.split_once('.') {
-        Some((h, r)) => (h, Some(r)),
-        None => (written, None),
-    };
-    let join_rest = |base: &str| match rest {
-        Some(r) => format!("{base}.{r}"),
-        None => base.to_string(),
-    };
-    let facts = p.files.decl(f);
-    let in_force = |other: &ImportFact| {
-        other.byte < imp.byte && other.scope.is_none_or(|(lo, hi)| lo <= imp.byte && imp.byte < hi)
-    };
-    // (an alias does not expand itself: `alias Foo` binds `Foo` to `Foo`)
-    let by_alias = facts
-        .imports()
-        .iter()
-        .filter(|o| o.alias.as_deref() == Some(head) && in_force(o))
-        .max_by_key(|o| o.byte)
-        .map(|o| join_rest(o.module.strip_prefix("Elixir.").unwrap_or(&o.module)));
-    let is_module = |name: &str| -> Option<DefRef> {
-        let found: Vec<DefRef> = p
-            .by_qual
-            .get(name)
-            .into_iter()
-            .flatten()
-            .copied()
-            .filter(|r| {
-                p.family[r.0] == Some(Family::Elixir)
-                    && matches!(p.def(*r).kind, DefKind::Module | DefKind::Interface)
-            })
-            .collect();
-        p.best(found)
-    };
-    let by_nesting = || {
-        // the modules of this file around the directive, innermost first
-        let mut around: Vec<&crate::facts::Def> = facts
-            .defs()
-            .iter()
-            .filter(|d| {
-                matches!(d.kind, DefKind::Module | DefKind::Interface)
-                    && d.start_byte <= imp.byte
-                    && imp.byte < d.end_byte
-            })
-            .collect();
-        around.sort_by_key(|d| std::cmp::Reverse(d.start_byte));
-        around.into_iter().find_map(|d| {
-            let nested = format!("{}.{head}", d.qualname);
-            is_module(&nested).map(|_| join_rest(&nested))
-        })
-    };
-    let name = by_alias.or_else(by_nesting).unwrap_or_else(|| written.to_string());
-    if let Some(r) = is_module(&name) {
+    let name = elixir_expand(p, f, imp.byte, &imp.module);
+    if let Some(r) = elixir_module_def(p, &name) {
         return ModRes::Target(Target::Def(r));
     }
     let first = name.split('.').next().unwrap_or(&name);
@@ -1511,6 +1460,88 @@ fn elixir_module(p: &Project, f: usize, imp: &ImportFact) -> ModRes {
         return ModRes::Missing;
     }
     ModRes::Ext(first.to_string())
+}
+
+/// The project's Elixir module (`defmodule`, `defprotocol`, `defimpl`) of
+/// a full name.
+pub(crate) fn elixir_module_def(p: &Project, name: &str) -> Option<DefRef> {
+    let found: Vec<DefRef> = p
+        .by_qual
+        .get(name)
+        .into_iter()
+        .flatten()
+        .copied()
+        .filter(|r| {
+            p.family[r.0] == Some(Family::Elixir)
+                && matches!(p.def(*r).kind, DefKind::Module | DefKind::Interface)
+        })
+        .collect();
+    p.best(found)
+}
+
+/// The full name of a module written at `byte` of file `f`
+/// (`elixir_aliases:expand`): `Elixir.A.B` is `A.B` as it stands; else the
+/// first segment is expanded by the alias in force there (an `alias`, a
+/// `require …, as:`, or a module nested in one around `byte` and defined
+/// before it, the latest of them), and the rest is kept.
+pub(crate) fn elixir_expand(p: &Project, f: usize, byte: usize, written: &str) -> String {
+    if let Some(absolute) = written.strip_prefix("Elixir.") {
+        return absolute.to_string();
+    }
+    let (head, rest) = match written.split_once('.') {
+        Some((h, r)) => (h, Some(r)),
+        None => (written, None),
+    };
+    let join_rest = |base: &str| match rest {
+        Some(r) => format!("{base}.{r}"),
+        None => base.to_string(),
+    };
+    let facts = p.files.decl(f);
+    let in_force = |other: &ImportFact| {
+        other.byte < byte && other.scope.is_none_or(|(lo, hi)| lo <= byte && byte < hi)
+    };
+    // (an alias does not expand itself: `alias Foo` binds `Foo` to `Foo`;
+    // the module it names is expanded where it is written)
+    let by_alias = facts
+        .imports()
+        .iter()
+        .filter(|o| o.alias.as_deref() == Some(head) && in_force(o))
+        .max_by_key(|o| o.byte)
+        .map(|o| (o.byte, o));
+    // (`defmodule Inner` in `Main` aliases `Inner` to `Main.Inner` in
+    // `Main`, from its `defmodule` on; a dotted `Inner.Deep` its first
+    // segment)
+    let defs = facts.defs();
+    let by_nesting = defs
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| {
+            matches!(d.kind, DefKind::Module | DefKind::Interface)
+                && d.start_byte <= byte
+                && byte < d.end_byte
+        })
+        .filter_map(|(i, around)| {
+            let short = format!("{}.{head}", around.qualname);
+            defs.iter()
+                .find(|m| {
+                    m.parent == Some(i)
+                        && matches!(m.kind, DefKind::Module | DefKind::Interface)
+                        && m.start_byte < byte
+                        && (m.qualname == short
+                            || m.qualname
+                                .strip_prefix(short.as_str())
+                                .is_some_and(|s| s.starts_with('.')))
+                })
+                .map(|m| (m.start_byte, short))
+        })
+        .max_by_key(|(b, _)| *b);
+    match (by_alias, by_nesting) {
+        (Some((ab, o)), nested) if nested.as_ref().is_none_or(|(nb, _)| ab > *nb) => {
+            join_rest(&elixir_expand(p, f, o.byte, &o.module))
+        }
+        (_, Some((_, short))) => join_rest(&short),
+        _ => written.to_string(),
+    }
 }
 
 /// Whether an import makes all of its module's names visible.

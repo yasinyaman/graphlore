@@ -74,7 +74,7 @@ constructors, overloads by conversion rank).
   `t` `T`'s methods, through an `__index` chain, and an operator or a call
   of a table is its metamethod. `dofile` is not followed yet ([rules, 65](engine-rules.md#s65), [66](engine-rules.md#s66),
   [68](engine-rules.md#s68)).
-- **Elixir: definitions and imports, not yet calls.** Since 0.5.87 an `.ex` or `.exs`
+- **Elixir: definitions, imports and calls.** Since 0.5.87 an `.ex` or `.exs`
   file's modules and functions are nodes with their spans, the same rule in
   `spans.py` and the engine: `defmodule`, `defprotocol` and `defimpl P, for:
   T` (the module `P.T`), and `def`, `defp`, `defmacro`, `defguard`,
@@ -84,8 +84,15 @@ constructors, overloads by conversion rank).
   `defmodule` defines, wherever it is, the first segment expanded through
   the aliases in force (`alias MyApp.Accounts` then `alias Accounts.User`);
   a module the project does not define is a package under its first
-  segment (`Ecto` of `Ecto.Query`). Its calls are not read yet
-  ([rules, 67](engine-rules.md#s67), [69](engine-rules.md#s69)).
+  segment (`Ecto` of `Ecto.Query`). A call is the function of its module,
+  name and arity: `Mod.f(x)` through the aliases in force, `f(x)` the
+  module's own or an imported one (`only:` / `except:` with their
+  arities), a capture `&f/1`, a pipe one argument more, `defdelegate` its
+  target; `%Mod{}` and `@derive` reference the module, `defimpl` and
+  `@behaviour` implement. Nothing is guessed by name: a variable called
+  (`f.(x)`) and an external module name nothing
+  ([rules, 67](engine-rules.md#s67), [69](engine-rules.md#s69),
+  [70](engine-rules.md#s70)).
 - **Vue, Svelte and Astro components.** A `.vue`, `.svelte` or `.astro`
   file is read as JavaScript or TypeScript through its scripts (`<script>`
   blocks, Astro's front matter), every other byte blanked so lines stay the

@@ -1039,6 +1039,13 @@ pub struct ImportFact {
     /// the `require` condition of a package's `exports` / `imports`.
     #[serde(default)]
     pub require: bool,
+    /// Elixir `import`: the functions `only:` lists, each `(name, arity)`
+    /// (`only: :functions`, `:macros`, `:sigils` as `(":functions", 0)`).
+    #[serde(default)]
+    pub only: Vec<(String, u8)>,
+    /// Elixir `import`: the functions `except:` lists, each `(name, arity)`.
+    #[serde(default)]
+    pub except: Vec<(String, u8)>,
 }
 
 /// What a reference is.
