@@ -44,7 +44,7 @@ constructors, overloads by conversion rank).
   (`.graphifyignore` / `.graphloreignore` are the engine's own and always
   hold), skipping the output
   directory, `node_modules`, virtualenvs and files over 2 MB. Source files with
-  an extension no module reads (`.lua`, `.zig`, `.ex`, …) are counted in the
+  an extension no module reads (`.zig`, `.ex`, `.m`, …) are counted in the
   build reply, not dropped silently.
 - **Definitions in 14 languages.** Python, JavaScript, TypeScript, TSX, Go,
   Java, Kotlin, Scala, C#, Rust, Swift, C, C++, Ruby and PHP, with tree-sitter
@@ -56,6 +56,15 @@ constructors, overloads by conversion rank).
   `declaration`. Properties (C#, Swift, Kotlin, TS/JS class fields) and
   module-level constants (TS/JS `const`, Rust `const` / `static`) are nodes too,
   with `kind: property` / `constant`.
+- **Lua: definitions, not yet uses.** Since 0.5.87 a `.lua` file's
+  functions are nodes with their spans, in the order and with the qualnames
+  `spans.py` gives: `function f()`, `local function f()`, `local f =
+  function()`, and `function M.f()` / `function M:f()`, a method of `M`
+  under its bare name (`M:f` is `M.f` with an implicit `self`). A function
+  assigned to a field (`M.f = function() … end`) is no definition, as in
+  `spans.py`. Its imports (`require`) and calls are not read yet, so a Lua
+  file has containment and no other edge; it is counted in no language
+  total above until they are ([rules, 65](engine-rules.md#s65)).
 - **Vue, Svelte and Astro components.** A `.vue`, `.svelte` or `.astro`
   file is read as JavaScript or TypeScript through its scripts (`<script>`
   blocks, Astro's front matter), every other byte blanked so lines stay the
@@ -2894,8 +2903,9 @@ roadmap below, release B).
 What graphify does and the engine does not. None of it holds back the switch;
 each is a piece of work of its own:
 
-- **Languages:** Objective-C, Lua, Zig and Elixir (graphlore's extension
-  tables list them; the engine counts their files in `not_read`).
+- **Languages:** Objective-C, Zig and Elixir (graphlore's extension
+  tables list them; the engine counts their files in `not_read`), and Lua's
+  imports and calls: since 0.5.87 its definitions are read (below).
 - **What graphify does with an LLM:** semantic extraction of documents, papers
   and images (a native version would ask the host model by MCP sampling),
   `mode="deep"`'s inferred edges, sources added by URL (what `graphlore_add`

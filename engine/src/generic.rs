@@ -665,9 +665,13 @@ pub fn kind_of(kind: &str) -> DefKind {
 }
 
 /// Split a possibly qualified name into (owner, bare name): `Session.Get`,
-/// `Foo::Bar`, `Shop\Stack`.
+/// `Foo::Bar`, `Shop\Stack`, Lua's `M:method`.
 fn split_qualified(name: &str) -> (Option<String>, String) {
-    let normalized = name.replace("::", ".").replace('\\', ".");
+    let mut normalized = name.replace("::", ".").replace('\\', ".");
+    if crate::parse::current() == Some(crate::lang::Lang::Lua) {
+        // `function M:method()` is `M.method` with an implicit `self`
+        normalized = normalized.replace(':', ".");
+    }
     let trimmed = normalized.trim_matches('.');
     match trimmed.rsplit_once('.') {
         Some((owner, bare)) if !owner.is_empty() && !bare.is_empty() => {

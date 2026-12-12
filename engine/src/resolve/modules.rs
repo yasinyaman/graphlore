@@ -1414,6 +1414,8 @@ pub fn resolve_import(p: &Project, fam: Family, f: usize, imp: &ImportFact) -> M
                 None => ModRes::Missing,
             }
         }
+        // Lua's `require` is not read yet: no import fact reaches here.
+        Family::Lua => ModRes::Missing,
     }
 }
 

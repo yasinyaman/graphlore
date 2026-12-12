@@ -7,6 +7,16 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **Lua's definitions are in the graph** (native engine 0.5.87; the first
+  of four languages to come, Lua, Elixir, Objective-C and Zig, each read
+  first for its definitions, then its imports, then its calls). A `.lua`
+  file's functions are nodes with their spans and containment: `function
+  f()`, `local function f()`, `local f = function()`, and `function M.f()` /
+  `function M:f()` as methods of `M`, named `f` (`M:f` is `M.f` with an
+  implicit `self`). The spans are `spans.py`'s, and a test holds them equal.
+  Its `require`s and calls are not read yet, so a Lua file has no edge but
+  its containment; it is no longer counted in `not_read`
+  ([docs/engine-rules.md](docs/engine-rules.md#s65)).
 - **A merge driver for a committed graph, and graphs built apart read as
   one.** `graphlore git-hooks install --merge-driver` registers `graphlore
   merge-driver` (in the clone's `.git/config`, and a marked block of

@@ -276,6 +276,15 @@ _SNIPPETS = {
     "Util.kt": "internal external interface RegExpMatch {\n  val index: Int\n}\n\n"
                "internal external class RegExp(pattern: String) : JsAny {\n"
                "  fun exec(str: String): RegExpMatch?\n}\n",
+    # Lua: named, dotted and `:` functions, a local bound function, a nested
+    # one, and a doc comment above; a field assigned a function is no definition
+    "mod.lua": "local M = {}\n\n--- Doubles.\nlocal function helper(x)\n  return x * 2\nend\n\n"
+               "function M.add(a, b)\n  return helper(a) + b\nend\n\n"
+               "function M:method(y)\n  return self.v + y\nend\n\n"
+               "M.mul = function(a, b) return a * b end\n"
+               "local square = function(n) return n * n end\n\n"
+               "function outer()\n  local inner = function() return 1 end\n"
+               "  return inner()\nend\n\nreturn M\n",
     "cart.rb": (FIXTURES / "polyglot" / "lib" / "shop" / "cart.rb").read_text(encoding="utf-8"),
     "Stack.php": (FIXTURES / "polyglot" / "php" / "src" / "Stack.php").read_text(encoding="utf-8"),
     # annotations inside a definition's node: its line is the one it is written on

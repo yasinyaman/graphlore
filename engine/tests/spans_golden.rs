@@ -283,6 +283,32 @@ fn ruby_modules_classes_and_struct_blocks() {
 }
 
 #[test]
+fn lua_functions_by_their_written_names() {
+    let src = "local M = {}\n\n--- Doubles.\n-- @param x number\nlocal function helper(x)\n  \
+               return x * 2\nend\n\nfunction M.add(a, b)\n  return helper(a) + b\nend\n\n\
+               function M:method(y)\n  return self.v + y\nend\n\nM.mul = function(a, b) return a * b end\n\
+               local square = function(n) return n * n end\n\n\
+               function global_fn()\n  local inner = function() return 1 end\n  return inner()\nend\n\n\
+               return M\n";
+    // `M.mul = function` is a field written, not a definition (as in spans.py)
+    assert_eq!(
+        quals("m.lua", src),
+        set(&["helper", "M.add", "M:method", "square", "global_fn", "global_fn.inner"])
+    );
+    // a doc comment's lines belong to the function under them
+    assert_eq!(span("m.lua", src, "helper"), (3, 7, 5));
+    // `M.add` and `M:method` are methods of `M`, by their bare names
+    let facts = file_facts(src.as_bytes(), "m.lua");
+    let of = |q: &str| facts.defs.iter().find(|d| d.qualname == q).unwrap();
+    for q in ["M.add", "M:method"] {
+        let d = of(q);
+        assert_eq!((d.rare().owner.as_deref(), d.kind), (Some("M"), DefKind::Method), "{q}");
+    }
+    assert_eq!(of("M:method").name, "method");
+    assert_eq!(of("helper").kind, DefKind::Function);
+}
+
+#[test]
 fn properties_and_constants_are_extra_definitions() {
     let cs = "class A { public Svc Svc { get; set; } public int M() { return 1; } }\n";
     let facts = file_facts(cs.as_bytes(), "A.cs");

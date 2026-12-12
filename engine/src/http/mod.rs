@@ -195,6 +195,8 @@ pub fn read(lang: Lang, root: Node, src: &[u8], facts: &mut FileFacts) {
         Lang::Scala => scala::read(root, src, facts),
         Lang::Cpp => cpp::read(root, src, facts),
         Lang::C => c::read(root, src, facts),
+        // No Lua web framework is read yet.
+        Lang::Lua => Default::default(),
     };
     facts.http = http;
 }

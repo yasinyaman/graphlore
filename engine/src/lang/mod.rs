@@ -20,6 +20,7 @@ mod ecma;
 mod go;
 mod java;
 mod kotlin;
+mod lua;
 mod php;
 mod python;
 mod ruby;
@@ -45,6 +46,7 @@ pub enum Lang {
     Cpp,
     Ruby,
     Php,
+    Lua,
 }
 
 pub struct LangSpec {
@@ -155,6 +157,12 @@ pub static SPECS: &[LangSpec] = &[
         extensions: &["php"],
         grammar: grammar!(tree_sitter_php::LANGUAGE_PHP),
     },
+    LangSpec {
+        lang: Lang::Lua,
+        name: "lua",
+        extensions: &["lua"],
+        grammar: grammar!(tree_sitter_lua::LANGUAGE),
+    },
 ];
 
 impl Lang {
@@ -180,6 +188,7 @@ impl Lang {
             Lang::C | Lang::Cpp => &c_family::CFamily,
             Lang::Ruby => &ruby::Ruby,
             Lang::Php => &php::Php,
+            Lang::Lua => &lua::Lua,
         }
     }
 

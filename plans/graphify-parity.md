@@ -49,17 +49,17 @@ needs is in this file, in `AGENTS.md`, and in the two repositories.
 | A2 | Read commands on the CLI (`def`, `callers`, …, `build`) **(done, Unreleased)** | Python | M | no |
 | A3 | `graphlore git-hooks install` **(done, Unreleased)** | Python | M | no |
 | A4 | `graphlore export` (GraphML, Cypher, Mermaid, wiki, Obsidian) **(done, Unreleased)** | Python | M | push to Neo4j: default no |
-| A5 | Community resolution as a setting **(done, Unreleased; engine 0.5.85 to publish, then the pin)** | engine + Python | S | no |
+| A5 | Community resolution as a setting **(done, Unreleased; engine 0.5.87 to publish, then the pin)** | engine + Python | S | no |
 | A6 | A project settings file | Python | S | **decision**: do it at all (asked 2026-12-12, not answered) |
 | B1 | Open pull requests against the graph (`graphlore prs`) **(done, Unreleased: CLI + tool)** | Python | M | **decided 2026-12-12**: CLI and an MCP tool (`graphlore_prs`, 34 tools) |
 | B2 | A graph.json merge driver; several graphs as one **(done, Unreleased)** | Python | S | **decided 2026-12-12**: the merge driver and several graphs read as one |
 | B3 | A `project` argument on every tool call | Python | M | **decision**: do it at all (asked 2026-12-12, not answered) |
 | B4 | Work memory (`note`, `lessons`) | Python | M | **decision**: do it at all (asked 2026-12-12, not answered) |
-| C1 | Package manifests: declared dependencies as nodes **(done, Unreleased; engine 0.5.85, schema 8)** | engine + Python | L | no |
-| C2 | Single-file components: Vue, Svelte, Astro **(done, Unreleased; engine 0.5.85)** | engine + Python | L | no |
-| C3 | Rationale comments and ADR / RFC citations **(done, Unreleased; engine 0.5.85)** | engine + Python | L | no |
-| C4 | SQL schema files joined to the code that reads the tables **(done, Unreleased; engine 0.5.85)** | engine + Python | L | no |
-| C5 | More languages, one at a time | engine + Python | XL each | **decided 2026-12-12**: Lua, Elixir, Objective-C, Zig |
+| C1 | Package manifests: declared dependencies as nodes **(done, Unreleased; engine 0.5.87, schema 8)** | engine + Python | L | no |
+| C2 | Single-file components: Vue, Svelte, Astro **(done, Unreleased; engine 0.5.87)** | engine + Python | L | no |
+| C3 | Rationale comments and ADR / RFC citations **(done, Unreleased; engine 0.5.87)** | engine + Python | L | no |
+| C4 | SQL schema files joined to the code that reads the tables **(done, Unreleased; engine 0.5.87)** | engine + Python | L | no |
+| C5 | More languages, one at a time **(Lua phase 1 done, Unreleased; engine 0.5.87)** | engine + Python | XL each | **decided 2026-12-12**: Lua, Elixir, Objective-C, Zig |
 | C6 | Semantic extraction of documents by MCP sampling | Python | XL | **decision**: do it at all (asked 2026-12-12, not answered) |
 | D1 | More clients for `graphlore setup` **(done, Unreleased: 4 of 11; the rest not reachable)** | Python | S each | no |
 | D2 | A Dockerfile for the HTTP transport **(done, Unreleased)** | repo | S | no |
@@ -862,6 +862,35 @@ Each release updates `_SOURCE_EXTS`, the extension table in `graph.py`, the
 `not_read` counts, `docs/engine-rules.md`, `docs/native-engine.md` and the
 language count wherever it is written ("14" in `AGENTS.md`, the README, the
 docs: grep for it).
+
+**Before C5: master merged in (0.12.0, 0.13.0, engine 0.5.86).** Master read
+Vue on its own in 0.12.0; `component.rs` replaces that reader, keeping its
+rule that a `<script>` inside the Vue template is markup (nested templates
+now counted). The engine's nodes are typed on master (`AnyNode`,
+`NodeView`): the manifests, notes and tables read them through `NodeView`.
+Every engine change of this branch is therefore 0.5.87, not 0.5.85 (which
+master released without them).
+
+**Lua, phase 1: done** (engine 0.5.87, `docs/engine-rules.md` section 65).
+Findings:
+
+- tree-sitter-lua 0.5 depends only on `tree-sitter-language`, and
+  tree-sitter-language-pack has `lua`: `spans.py` already read Lua by the
+  generic rule, so phase 1 is the engine matching it. `file_spans` equals
+  `_spans_treesitter` on the parity snippet with nothing Lua-specific in
+  either.
+- One rule was needed, in the engine only: `function M:method()` gave a node
+  named `M:method` (id `mod_m_method`) where `M.add` gave `add` owned by `M`.
+  `split_qualified` reads `:` as `.` for Lua; the qualname keeps the `:`, so
+  the spans stay `spans.py`'s.
+- `M.f = function() … end` is no definition in either, as for any language's
+  field assignment. Worth revisiting with phase 3: it is a common way to
+  write a module's functions.
+- Not done here: `require` (phase 2) and calls (phase 3). The language
+  count stays 14 wherever it states imports, calls and routes; the docs say
+  Lua's definitions are read beside it. A `.lua` file is no longer in
+  `not_read`, which is right only for definitions: the build report says
+  `languages.lua`.
 
 ## C6. Semantic extraction of documents by MCP sampling (decision)
 
