@@ -97,6 +97,31 @@ WORKSPACE_FILE = ".graphlore-workspace.json"
 _WORKSPACE_SKIP = ("node_modules", "__pycache__")
 
 
+def extra_graphs(project_dir: Path | None = None) -> list[tuple[str, Path]]:
+    """``GRAPHLORE_GRAPHS``: other projects' graphs read together with this one,
+    as ``name=DIR`` pairs separated by commas (``DIR`` holds ``graphlore-out/``;
+    relative to the project directory). Read at call time from the server's
+    environment, never from a repository, since it widens what the tools read.
+    A malformed setting raises ``ValueError`` with what is wrong."""
+    raw = env("GRAPHS", "") or ""
+    root = Path(project_dir or PROJECT_DIR)
+    out: list[tuple[str, Path]] = []
+    for part in (p.strip() for p in raw.split(",")):
+        if not part:
+            continue
+        name, sep, folder = (x.strip() for x in part.partition("="))
+        if not sep or not folder:
+            raise ValueError(f"'{part}' is not name=DIR")
+        if not name or name in (".", "..") or not all(
+                c.isalnum() or c in "._-" for c in name):
+            raise ValueError(f"'{name}' is not a name: letters, digits, '.', '_' and '-'")
+        if any(name == n for n, _ in out):
+            raise ValueError(f"'{name}' is named twice")
+        path = Path(folder).expanduser()
+        out.append((name, (path if path.is_absolute() else root / path).resolve()))
+    return out
+
+
 def workspace_repos(project_dir: Path | None = None) -> list[str]:
     """The repositories of a workspace, project-relative (``svc-a``,
     ``libs/common``), the way the native engine finds them: the ``repos`` a

@@ -548,6 +548,30 @@ workspace every repository gets the hooks and each rebuilds the workspace.
 Where `core.hooksPath` points outside the repository (hooks shared with other
 repositories) nothing is written, and the command says so.
 
+**Committing the graph.** A graph is built from the source in seconds and the
+same tree always gives the same graph.json, so the usual answer is to ignore
+`graphlore-out/` and let each clone build its own. A team that commits it
+anyway (to read it in CI without building, or in a viewer) meets a conflict in
+graph.json whenever two branches both rebuilt. Joining the two sides would
+give a graph no build writes, so graphlore's merge driver keeps this side and
+lets the hook build the merged tree's own:
+
+```bash
+graphlore git-hooks install --merge-driver
+```
+
+It installs the hooks above, registers `graphlore merge-driver` in the
+repository's `.git/config` (`merge.graphlore`; git keeps it per clone, so each
+clone runs the command once) and adds a marked block to `.gitattributes`
+naming `graphlore-out/graph.json` and `graph.html` (`merge=graphlore`), which
+is a tracked file to commit. A merge then never stops on the graph: it keeps
+this side and `post-merge` rebuilds. A merge that stops on another file runs
+no `post-merge`; the commit that ends it rebuilds through `post-commit`.
+`graphlore git-hooks status` says whether the clone has registered what
+`.gitattributes` names, and `uninstall` takes out the driver and the block
+with the hooks. A workspace's graph is in no repository, so the option is
+refused there.
+
 The native update drops the nodes of deleted files itself. For a graph that
 was not updated since files went (a deleted or renamed file whose nodes are
 still there), `graphlore_prune` closes the gap: it surgically

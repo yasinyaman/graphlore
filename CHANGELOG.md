@@ -7,6 +7,21 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **A merge driver for a committed graph, and graphs built apart read as
+  one.** `graphlore git-hooks install --merge-driver` registers `graphlore
+  merge-driver` (in the clone's `.git/config`, and a marked block of
+  `.gitattributes` naming `graphlore-out/graph.json` and `graph.html`): a
+  merge where both sides rebuilt keeps this side, and the `post-merge` hook
+  builds the merged tree's own graph, since a union of two graphs is one no
+  build writes ([docs/concepts.md](docs/concepts.md#keeping-the-graph-fresh)).
+  `GRAPHLORE_GRAPHS=name=DIR,...`, a setting of the server, reads other
+  projects' graphs with the project's: their nodes and files lead with the
+  name and their source is read from their own folder, confined there; an
+  external package the graphs share is one node, and an import of a package
+  another graph declares is joined to that package's node (`via_external`).
+  `graphlore_overview` lists the graphs and what was joined. Nothing else is
+  resolved across them: a workspace built as one still is
+  ([docs/workspace.md](docs/workspace.md#graphs-built-apart-graphlore_graphs)).
 - **`graphlore prs` and the `graphlore_prs` tool: the open pull requests
   on the graph** ([docs/review.md](docs/review.md#the-open-pull-requests-graphlore-prs);
   34 tools, `full` only). The open PRs of the repository on GitHub, read

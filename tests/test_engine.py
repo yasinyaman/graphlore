@@ -1161,3 +1161,32 @@ def test_a_vue_project_is_read_through_its_components(tmp_path, monkeypatch):
     assert ".vue" not in data.get("not_read", {})
     fetched = server.graphlore_fetch("bump")
     assert "function bump(): void" in fetched
+
+
+def test_two_built_projects_are_read_as_one_through_graphlore_graphs(tmp_path, monkeypatch):
+    """GRAPHLORE_GRAPHS reads another project's graph with this one: the app's
+    import and call of the library it declares go to the library's package
+    node, and the library's source is fetched from its own folder."""
+    lib, app = tmp_path / "lib", tmp_path / "app"
+    for root, files in ((lib, {"pyproject.toml": '[project]\nname = "mylib"\n',
+                               "mylib/__init__.py": "",
+                               "mylib/core.py": "def helper(x):\n    return x * 2\n"}),
+                        (app, {"pyproject.toml": '[project]\nname = "myapp"\n'
+                                                 'dependencies = ["mylib>=1.0"]\n',
+                               "app/main.py": "from mylib.core import helper\n\n\n"
+                                              "def run():\n    return helper(3)\n"})):
+        for rel, text in files.items():
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_text(text, encoding="utf-8")
+        monkeypatch.setattr(server.config, "PROJECT_DIR", root)
+        assert "ERROR" not in server.graphlore_build(".", viz=False)
+    monkeypatch.setenv("GRAPHLORE_GRAPHS", f"lib={lib}")
+    server._GRAPH_CACHE.clear()
+    data = json.loads(server.graphlore_overview(as_json=True))
+    assert data["graphs"]["lib"]["nodes"] > 0
+    joined = data["graphs_joined"]
+    assert joined["packages"] == ["lib/package_pyproject_toml"] and joined["edges"] >= 3
+    near = json.loads(server.graphlore_neighbors("lib/package_pyproject_toml", as_json=True))
+    said = json.dumps(near)
+    assert "run()" in said and "main.py" in said and "myapp" in said
+    assert "return x * 2" in server.graphlore_fetch("helper")

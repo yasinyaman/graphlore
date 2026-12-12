@@ -41,9 +41,19 @@ def _resolve_in_project(file_path: object) -> Path | None:
     rel = _norm_relpath(file_path)
     if not rel:
         return None
+    root = config.PROJECT_DIR
+    head, _, rest = rel.partition("/")
+    if rest and config.env("GRAPHS"):
+        # a file of another graph GRAPHLORE_GRAPHS names: confined to that project
+        try:
+            other = dict(config.extra_graphs()).get(head)
+        except ValueError:
+            other = None
+        if other is not None and not (root / head).exists():
+            root, rel = other, rest
     try:
-        full = (config.PROJECT_DIR / rel).resolve()
-        full.relative_to(config.PROJECT_DIR.resolve())
+        full = (root / rel).resolve()
+        full.relative_to(root.resolve())
     except (ValueError, OSError):
         return None
     return full

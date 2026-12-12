@@ -267,13 +267,22 @@ def _cmd_git_hooks(args: argparse.Namespace) -> int:
     if args.action == "run":
         return githooks.run(project)
     try:
-        lines = {"install": githooks.install, "uninstall": githooks.uninstall,
-                 "status": githooks.status}[args.action](project)
+        if args.action == "install":
+            lines = githooks.install(project, merge_driver=args.merge_driver)
+        else:
+            lines = {"uninstall": githooks.uninstall, "status": githooks.status}[
+                args.action](project)
     except githooks.HookError as e:
         print(f"graphlore git-hooks: {e}", file=sys.stderr)
         return 1
     print("\n".join(lines))
     return 0
+
+
+def _cmd_merge_driver(args: argparse.Namespace) -> int:
+    from . import githooks
+
+    return githooks.merge_driver(args.base, args.ours, args.theirs)
 
 
 def _cmd_export(args: argparse.Namespace) -> int:
@@ -418,8 +427,22 @@ def _parser() -> argparse.ArgumentParser:
                                    "status says what is there; run is what the hooks start. "
                                    "GRAPHLORE_SKIP_HOOK=1 skips them for one git command.")
     g.add_argument("action", choices=("install", "uninstall", "status", "run"))
+    g.add_argument("--merge-driver", action="store_true",
+                   help="install: also register git's merge driver for a committed "
+                        "graphlore-out/graph.json (keeps this side; the post-merge hook "
+                        "rebuilds), in .git/config and .gitattributes")
     g.add_argument("--project", default="", help="the project directory (default: here)")
     g.set_defaults(fn=_cmd_git_hooks)
+    m = sub.add_parser("merge-driver", help="git's merge driver for a committed graph.json "
+                                            "(git-hooks install --merge-driver registers it)",
+                       description="Keeps this side (%%A) of a conflicted graphlore-out/"
+                                   "graph.json or graph.html and exits 0: a union of two "
+                                   "graphs is a graph no build writes, and the post-merge "
+                                   "hook builds the merged tree's own.")
+    m.add_argument("base", help="%%O, the common ancestor's version (not read)")
+    m.add_argument("ours", help="%%A, this side's version, which is kept")
+    m.add_argument("theirs", help="%%B, the other side's version (not read)")
+    m.set_defaults(fn=_cmd_merge_driver)
     x = sub.add_parser("export", help="the graph as GraphML, Cypher, Mermaid, a Markdown "
                                       "wiki or an Obsidian vault",
                        description="Writes graph.json in a format other tools read, under "

@@ -42,6 +42,9 @@ graphlore git-hooks install
 `graphlore git-hooks status` says what is installed and `uninstall` takes it
 out again; what each hook does and when it does nothing is in
 [Keeping the graph fresh](concepts.md#keeping-the-graph-fresh).
+`--merge-driver` also registers `graphlore merge-driver`, which keeps this
+side of a conflicted, committed `graphlore-out/graph.json` for the hook to
+rebuild ([committing the graph](concepts.md#keeping-the-graph-fresh)).
 
 ## Reading it
 

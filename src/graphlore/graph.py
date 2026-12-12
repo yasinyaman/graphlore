@@ -36,13 +36,28 @@ _GRAPH_META_MAX = 8
 
 
 def _load_graph() -> dict[str, Any] | str:
-    """Load graph.json (cached by path+mtime); return an error message if missing."""
+    """Load graph.json (cached by path+mtime); return an error message if missing.
+
+    With ``GRAPHLORE_GRAPHS`` set, the other projects' graphs are read with it
+    as one (``_combined``)."""
     gp = _graph_path()
     if not gp.exists():
         return (
             f"ERROR: {gp} not found. Run the graphlore_build tool first "
             f"(project directory: {config.PROJECT_DIR})."
         )
+    main = _read_graph_file(gp)
+    if isinstance(main, str):
+        return main
+    try:
+        extras = config.extra_graphs()
+    except ValueError as e:
+        return f"ERROR: GRAPHLORE_GRAPHS: {e}"
+    return _combined(main, extras) if extras else main
+
+
+def _read_graph_file(gp: Path) -> dict[str, Any] | str:
+    """One graph.json, parsed (cached by path+mtime), or an error message."""
     try:
         mtime = gp.stat().st_mtime
         key = str(gp)
@@ -64,6 +79,185 @@ def _load_graph() -> dict[str, Any] | str:
         # stat/read can fail mid-rebuild (file swapped between exists() and stat)
         # or on undecodable bytes; both are "graph unavailable", not a crash.
         return f"ERROR: failed to read graph.json: {e}"
+
+
+# The graphs GRAPHLORE_GRAPHS reads as one, keyed on every file's path and mtime.
+_COMBINED_CACHE: dict[tuple, dict[str, Any]] = {}
+_COMBINED_MAX = 4
+# What separates a package's name from the module path an import names after it.
+_MODULE_SEPS = re.compile(r"\.|/|::|\\")
+
+
+def _slug(s: str) -> str:
+    """The engine's ``ids::slug``: lower-case alphanumeric words joined by
+    ``_`` (``?`` and ``!`` spelled out), as external node ids are made."""
+    words: list[str] = []
+    word = ""
+    for ch in s:
+        if ch.isalnum():
+            word += ch.lower()
+            continue
+        if word:
+            words.append(word)
+            word = ""
+        if ch in "?!":
+            words.append("pred" if ch == "?" else "bang")
+    if word:
+        words.append(word)
+    return "_".join(words)
+
+
+def _marked_external(n: dict) -> bool:
+    """A node the engine marked external (an imported package or module): the
+    same id in two graphs is the same thing."""
+    return _node_type(n) == "external" or n.get("external") is True
+
+
+def _combined(main: dict[str, Any], extras: list[tuple[str, Path]]) -> dict[str, Any]:
+    """``main`` and the graphs ``extras`` name, read as one graph.
+
+    Each other graph's nodes get ``<name>/`` before their id and file (its
+    communities a number past the ones before it), and ``from_graph``; an
+    external node with the same id in two graphs is one node. An import of a
+    package another graph declares (a ``type: "package"`` node of the same
+    ecosystem whose name, as the engine slugs it, is the import's or leads it)
+    is joined to that package: the edge to the external node goes to the
+    package instead and keeps the external's id in ``via_external``. A graph
+    that cannot be read is reported under ``graph.graphs`` and left out. Nothing
+    is resolved across graphs beyond that: a workspace built as one is."""
+    key: list[Any] = [str(_graph_path()), _mtime(_graph_path())]
+    parts: list[tuple[str, Path, dict[str, Any] | str]] = []
+    for name, folder in extras:
+        gp = config.out_dir(folder) / "graph.json"
+        got: dict[str, Any] | str
+        if (config.PROJECT_DIR / name).exists():
+            got = (f"'{name}' is also a file or folder of this project: name the "
+                   "graph otherwise")
+        elif not gp.is_file():
+            got = f"{gp} not found: build that project first (graphlore build in {folder})"
+        else:
+            got = _read_graph_file(gp)
+        parts.append((name, folder, got))
+        key += [name, str(folder), _mtime(gp), got if isinstance(got, str) else ""]
+    cache_key = tuple(key)
+    hit = _COMBINED_CACHE.get(cache_key)
+    if hit is not None:
+        return hit
+    m_nodes, m_edges = _nodes_edges(main)
+    nodes: list[dict] = list(m_nodes)
+    edges: list[dict] = list(m_edges)
+    ids = {_node_id(n) for n in nodes}
+    owner: dict[str, str] = {}  # node id -> the graph it came from ("" for this one)
+    next_community = _next_community(m_nodes)
+    info: dict[str, Any] = {}
+    for name, folder, g in parts:
+        if isinstance(g, str):
+            info[name] = {"dir": str(folder), "error": g.removeprefix("ERROR: ")}
+            continue
+        g_nodes, g_edges = _nodes_edges(g)
+        offset = next_community
+        renamed: dict[str, str] = {}
+        added = 0
+        for n in g_nodes:
+            nid = _node_id(n)
+            if _marked_external(n):
+                renamed[nid] = nid
+                if nid not in ids:
+                    ids.add(nid)
+                    nodes.append(n)
+                continue
+            new = dict(n)
+            new["id"] = renamed[nid] = f"{name}/{nid}"
+            for k in ("file", "path", "source_file"):
+                if new.get(k):
+                    new[k] = f"{name}/{new[k]}"
+            c = n.get("community", n.get("cluster"))
+            if isinstance(c, int) and not isinstance(c, bool):
+                new["community"] = c + offset
+                next_community = max(next_community, c + offset + 1)
+            new["from_graph"] = name
+            owner[new["id"]] = name
+            ids.add(new["id"])
+            nodes.append(new)
+            added += 1
+        for e in g_edges:
+            s, t = _edge_ends(e)
+            new = {k: v for k, v in e.items() if k not in ("from", "to", "src", "dst")}
+            new["source"], new["target"] = renamed.get(s, f"{name}/{s}"), \
+                renamed.get(t, f"{name}/{t}")
+            if new.get("source_file"):
+                new["source_file"] = f"{name}/{new['source_file']}"
+            edges.append(new)
+        raw_header = g.get("graph")
+        header: dict[str, Any] = raw_header if isinstance(raw_header, dict) else {}
+        info[name] = {"dir": str(folder), "nodes": added, "edges": len(g_edges),
+                      "built_at_commit": g.get("built_at_commit"),
+                      "engine_version": header.get("engine_version"),
+                      "community_offset": offset}
+    joined = _join_packages(nodes, edges, owner)
+    if joined["edges"]:
+        # an external every edge of which now goes to the package stands for nothing
+        used = {x for e in edges for x in _edge_ends(e)}
+        nodes = [n for n in nodes if not _marked_external(n) or _node_id(n) in used]
+    raw_meta = main.get("graph")
+    meta: dict[str, Any] = dict(raw_meta) if isinstance(raw_meta, dict) else {}
+    meta["graphs"] = info
+    meta["graphs_joined"] = joined
+    out = {k: v for k, v in main.items() if k not in ("nodes", "vertices", "edges", "links")}
+    out.update(graph=meta, nodes=nodes, links=edges)
+    if len(_COMBINED_CACHE) >= _COMBINED_MAX:
+        _COMBINED_CACHE.pop(next(iter(_COMBINED_CACHE)), None)
+    _COMBINED_CACHE[cache_key] = out
+    _remember_meta(out)
+    return out
+
+
+def _mtime(p: Path) -> float | None:
+    try:
+        return p.stat().st_mtime
+    except OSError:
+        return None
+
+
+def _next_community(nodes: list[dict]) -> int:
+    ints = [c for n in nodes for c in [n.get("community", n.get("cluster"))]
+            if isinstance(c, int) and not isinstance(c, bool)]
+    return max(ints) + 1 if ints else 0
+
+
+def _join_packages(nodes: list[dict], edges: list[dict], owner: dict[str, str]
+                   ) -> dict[str, Any]:
+    """Point each edge from one graph to an external package another graph
+    declares at that package's node; what was joined, and what was not."""
+    packages: dict[tuple[str, str], list[str]] = {}
+    for n in nodes:
+        if _node_type(n) == "package" and n.get("ecosystem"):
+            k = (str(n["ecosystem"]), _slug(_node_label(n)))
+            packages.setdefault(k, []).append(_node_id(n))
+    ambiguous = sorted(f"{eco}:{name}" for (eco, name), v in packages.items() if len(v) > 1)
+    target: dict[str, str] = {}
+    for n in nodes:
+        if not _marked_external(n) or not n.get("ecosystem"):
+            continue
+        label, eco = _node_label(n), str(n["ecosystem"])
+        cuts = [m.start() for m in _MODULE_SEPS.finditer(label)] + [len(label)]
+        for cut in cuts:  # the shortest leading name a package has
+            found = packages.get((eco, _slug(label[:cut])))
+            if found and len(found) == 1:
+                target[_node_id(n)] = found[0]
+                break
+    rewired = 0
+    linked: set[str] = set()
+    for e in edges:
+        s, t = _edge_ends(e)
+        pkg = target.get(t)
+        if pkg is None or owner.get(s, "") == owner.get(pkg, ""):
+            continue  # not an external package, or the package's own graph
+        e["via_external"] = t
+        e["target"] = pkg
+        rewired += 1
+        linked.add(pkg)
+    return {"edges": rewired, "packages": sorted(linked), "ambiguous": ambiguous}
 
 
 def _remember_meta(data: dict[str, Any]) -> None:

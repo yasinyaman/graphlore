@@ -3327,6 +3327,13 @@ def graphlore_overview(top_n: int = 8, as_json: bool = False) -> str:
     }
     if workspace:
         payload["workspace"] = workspace
+    raw_header = graph.get("graph")
+    header: dict[str, Any] = raw_header if isinstance(raw_header, dict) else {}
+    others: dict[str, Any] = header.get("graphs") or {}
+    joined: dict[str, Any] = header.get("graphs_joined") or {}
+    if others:
+        payload["graphs"] = others
+        payload["graphs_joined"] = joined
     lines = [
         f"{len(nodes)} nodes, {len(edges)} edges, {len(comms)} communities, "
         + (
@@ -3347,6 +3354,16 @@ def graphlore_overview(top_n: int = 8, as_json: bool = False) -> str:
         if cross:
             lines.append("  between repositories: " + ", ".join(
                 f"{n} {rel}" for rel, n in cross.items()))
+    if others:
+        lines.append("\nRead with other graphs (GRAPHLORE_GRAPHS; their nodes lead "
+                     "with the name, scope=\"<name>\" narrows a tool to one):")
+        for name, g in others.items():
+            lines.append(f"  {name} — " + (f"not read: {g['error']}" if "error" in g else
+                                           f"{g['nodes']} nodes, {g['edges']} edges, "
+                                           f"from {g['dir']}"))
+        if joined.get("edges"):
+            lines.append(f"  {joined['edges']} imports joined to the packages "
+                         f"{', '.join(joined['packages'][:8])} that another graph declares")
     if age:
         lines.append(f"\nGraph age: {age} (graphlore_freshness for detail).")
     if id_collisions:

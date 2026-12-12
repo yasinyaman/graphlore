@@ -81,7 +81,10 @@ score from a model); and it is MIT with no service behind it. Where others go
 further: more languages (codebase-memory-mcp), editing and memory (Serena),
 and compiler precision without an index made first (any language server).
 graphlore reads several repositories as one graph too
-([workspaces](workspace.md)), as GitNexus's enterprise offer does.
+([workspaces](workspace.md)), as GitNexus's enterprise offer does; where they
+cannot share a folder, graphs built apart are read together
+([`GRAPHLORE_GRAPHS`](workspace.md#graphs-built-apart-graphlore_graphs)),
+joined only where one declares a package another imports.
 
 ## Measured, and not yet
 

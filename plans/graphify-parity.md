@@ -52,7 +52,7 @@ needs is in this file, in `AGENTS.md`, and in the two repositories.
 | A5 | Community resolution as a setting **(done, Unreleased; engine 0.5.85 to publish, then the pin)** | engine + Python | S | no |
 | A6 | A project settings file | Python | S | **decision**: do it at all (asked 2026-12-12, not answered) |
 | B1 | Open pull requests against the graph (`graphlore prs`) **(done, Unreleased: CLI + tool)** | Python | M | **decided 2026-12-12**: CLI and an MCP tool (`graphlore_prs`, 34 tools) |
-| B2 | A graph.json merge driver; several graphs as one | Python | S | **decided 2026-12-12**: the merge driver and several graphs read as one |
+| B2 | A graph.json merge driver; several graphs as one **(done, Unreleased)** | Python | S | **decided 2026-12-12**: the merge driver and several graphs read as one |
 | B3 | A `project` argument on every tool call | Python | M | **decision**: do it at all (asked 2026-12-12, not answered) |
 | B4 | Work memory (`note`, `lessons`) | Python | M | **decision**: do it at all (asked 2026-12-12, not answered) |
 | C1 | Package manifests: declared dependencies as nodes **(done, Unreleased; engine 0.5.85, schema 8)** | engine + Python | L | no |
@@ -514,6 +514,27 @@ graph.json files.
   that covered, the smaller change is to let `.graphlore-workspace.json` name
   directories outside the project, which widens path confinement and needs its
   own design. Record the choice in `docs/comparison.md`.
+
+**Done, both parts (the owner chose the driver and several graphs read as
+one).** Findings:
+
+- The driver is a no-op that keeps `%A`: tested on a real merge where both
+  branches changed graph.json (no conflict, this side kept, git ran the
+  driver, `post-merge` started the build). Registering it is per clone
+  (`.git/config`), the `.gitattributes` block is a tracked file; `status`
+  says when one is there without the other. A workspace is refused: its graph
+  is in no repository.
+- "Several graphs as one" is `GRAPHLORE_GRAPHS`, a server setting rather than
+  a file of the repository, because it widens what the tools read: a file of
+  another graph is resolved in its own folder by `_resolve_in_project`,
+  confined there. The union is at read time (`graph._combined`, cached on
+  every file's mtime), not a `merge-graphs` file: nothing to keep in step.
+- The one link made across graphs is exact: an external import whose
+  ecosystem and slugged name (or leading module path) is a package another
+  graph declares, which is the engine's own rule for one of a project's own
+  packages (`manifests.rs`). Graphify's name-matched cross-repository calls
+  are not ported: they guess. `graphlore_impact` from the library reaches the
+  application through the package node.
 
 ## B3. A `project` argument on every tool call (decision)
 

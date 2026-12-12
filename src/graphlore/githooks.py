@@ -19,6 +19,13 @@ builds again if another hook asked while it ran; a second ``run`` meanwhile
 only leaves that request. A linked worktree shares the hooks of its main
 checkout and is skipped: the block names the checkout it was installed for.
 
+``install(merge_driver=True)`` also registers ``graphlore merge-driver`` for a
+committed ``graphlore-out/graph.json`` (and ``graph.html``): git's
+``merge.graphlore`` driver in the repository's config and a marked block in
+``.gitattributes``. The driver keeps this side of the file and exits 0, since
+a union of two graphs is a graph no build writes; the ``post-merge`` hook then
+builds the merged tree's own.
+
 In a workspace (``config.workspace_repos``) every repository gets the hooks
 and each rebuilds the workspace. Where ``core.hooksPath`` points outside the
 repository (hooks shared between repositories) nothing is written.
@@ -48,6 +55,14 @@ STALE_LOCK_SECONDS = 30 * 60
 _UNSAFE = re.compile(r'["$`\\\n\r]')
 _BLOCK = re.compile(re.escape(BEGIN) + r".*?" + re.escape(END) + r"\n?", re.S)
 _PYTHON_LINE = re.compile(r'^\s*"([^"]*)" -m graphlore git-hooks run --project "([^"]*)"', re.M)
+# The merge driver: git's config section, and the block of .gitattributes.
+DRIVER = "graphlore"
+ATTR_BEGIN, ATTR_END = "# >>> graphlore merge driver >>>", "# <<< graphlore merge driver <<<"
+_ATTR_BLOCK = re.compile(re.escape(ATTR_BEGIN) + r".*?" + re.escape(ATTR_END) + r"\n?", re.S)
+# the generated files a committed graph brings
+MERGED_FILES = ("graph.json", "graph.html")
+# a .gitattributes pattern is not quoted here: a path with these is refused
+_ATTR_UNSAFE = re.compile(r'[\s"\\#!*?\[\]]')
 
 # What each hook checks before it starts a build.
 _WHEN = {
@@ -175,12 +190,99 @@ def _exits_early(text: str) -> bool:
     return bool(re.search(r"^exit\b", before, re.M))
 
 
-def install(project: Path | None = None, python: str | None = None) -> list[str]:
-    """Write the four hooks in every repository of the project; one line each."""
+def _attr_lines(repo: Path, project: Path) -> str:
+    """The marked .gitattributes block for ``project``'s output in ``repo``."""
+    try:
+        rel = project.relative_to(repo).as_posix()
+    except ValueError:
+        raise HookError(f"{project} is not inside the repository {repo}") from None
+    out = config.OUT_DIR_NAME if rel in ("", ".") else f"{rel}/{config.OUT_DIR_NAME}"
+    if _ATTR_UNSAFE.search(out):
+        raise HookError(f"the output path {out!r} holds a space or a pattern character, "
+                        "which .gitattributes would read as a pattern: add the lines "
+                        "yourself")
+    rows = "".join(f"/{out}/{name} merge={DRIVER}\n" for name in MERGED_FILES)
+    return (f"{ATTR_BEGIN}\n"
+            "# graphlore's generated graph: a merge keeps this side and the post-merge\n"
+            "# hook rebuilds it. `graphlore git-hooks uninstall` removes this block.\n"
+            f"{rows}{ATTR_END}\n")
+
+
+def driver_command(python: str | None = None) -> str:
+    """The command git runs for the driver (``%O %A %B`` filled in by git)."""
+    py = _quoted(Path(python or sys.executable), "the interpreter")
+    return f'"{py}" -m graphlore merge-driver %O %A %B'
+
+
+def _install_driver(repo: Path, project: Path, python: str | None) -> list[str]:
+    lines = []
+    cmd = driver_command(python)
+    had = _git(repo, "config", "--local", f"merge.{DRIVER}.driver")
+    for key, value in (("name", "graphlore: keep this side, the post-merge hook rebuilds"),
+                       ("driver", cmd)):
+        if _git(repo, "config", "--local", f"merge.{DRIVER}.{key}", value) is None:
+            raise HookError(f"git could not set merge.{DRIVER}.{key} in {repo}")
+    lines.append(f"{repo}: merge driver {'unchanged' if had == cmd else 'registered'} "
+                 "(.git/config: each clone runs install itself)")
+    attrs = repo / ".gitattributes"
+    old = attrs.read_text(encoding="utf-8") if attrs.exists() else ""
+    block_ = _attr_lines(repo, project)
+    if _ATTR_BLOCK.search(old):
+        new = _ATTR_BLOCK.sub(lambda _m: block_, old, count=1)
+    else:
+        new = old + ("" if not old or old.endswith("\n") else "\n") + block_
+    if new != old:
+        attrs.write_text(new, encoding="utf-8", newline="\n")
+    state = "unchanged" if new == old else "updated" if old else "written"
+    lines.append(f"{repo}: .gitattributes {state} (a tracked file: commit it)")
+    return lines
+
+
+def _uninstall_driver(repo: Path) -> list[str]:
+    lines = []
+    if _git(repo, "config", "--local", f"merge.{DRIVER}.driver") is not None:
+        _git(repo, "config", "--local", "--remove-section", f"merge.{DRIVER}")
+        lines.append(f"{repo}: merge driver removed")
+    attrs = repo / ".gitattributes"
+    text = attrs.read_text(encoding="utf-8") if attrs.exists() else ""
+    if _ATTR_BLOCK.search(text):
+        rest = _ATTR_BLOCK.sub("", text, count=1)
+        if rest.strip():
+            attrs.write_text(rest, encoding="utf-8", newline="\n")
+            lines.append(f"{repo}: .gitattributes block removed, the rest kept")
+        else:
+            attrs.unlink()
+            lines.append(f"{repo}: .gitattributes removed")
+    return lines
+
+
+def merge_driver(base: str, ours: str, theirs: str) -> int:
+    """What git runs for a conflicted graph file: keep ``ours`` as it is.
+
+    A union of two graphs is a graph no build writes, and a build is
+    deterministic: the post-merge hook builds the merged tree's own graph."""
+    del base, theirs  # the other sides are not read
+    if not Path(ours).is_file():
+        print(f"graphlore merge-driver: {ours} is not a file", file=sys.stderr)
+        return 1
+    print("graphlore merge-driver: kept this side of the graph; the post-merge hook "
+          "rebuilds it (or run `graphlore build --update`)", file=sys.stderr)
+    return 0
+
+
+def install(project: Path | None = None, python: str | None = None,
+            merge_driver: bool = False) -> list[str]:
+    """Write the four hooks in every repository of the project; one line each.
+    With ``merge_driver``, also register the merge driver for the graph files."""
     proj = Path(project or config.PROJECT_DIR).resolve()
     _quoted(proj, "the project path")
+    if merge_driver and config.workspace_repos(proj):
+        raise HookError("a workspace's graph lives in its folder, outside every one of "
+                        "its repositories: there is no committed graph.json to merge")
     lines: list[str] = []
     for repo in _repos(proj):
+        if merge_driver:
+            lines += _install_driver(repo.path, proj, python)
         repo.hooks.mkdir(parents=True, exist_ok=True)
         for hook in HOOKS:
             path = repo.hooks / hook
@@ -204,6 +306,7 @@ def uninstall(project: Path | None = None) -> list[str]:
     proj = Path(project or config.PROJECT_DIR).resolve()
     lines: list[str] = []
     for repo in _repos(proj):
+        lines += _uninstall_driver(repo.path)
         for hook in HOOKS:
             path = repo.hooks / hook
             text = path.read_text(encoding="utf-8") if path.exists() else ""
@@ -252,6 +355,15 @@ def status(project: Path | None = None) -> list[str]:
                 notes.append("the hook exits before it")
             lines.append(f"{repo.path}: {hook} installed" + (
                 f" ({'; '.join(notes)})" if notes else ""))
+        cmd = _git(repo.path, "config", "--local", f"merge.{DRIVER}.driver")
+        attrs = repo.path / ".gitattributes"
+        attr = attrs.is_file() and bool(_ATTR_BLOCK.search(attrs.read_text(encoding="utf-8")))
+        if cmd is not None or attr:
+            lines.append(f"{repo.path}: merge driver " + (
+                "registered" if cmd is not None and attr else
+                "registered, but .gitattributes names no graph file" if cmd is not None else
+                ".gitattributes names it, but this clone has not registered it: run "
+                "install --merge-driver"))
     return lines
 
 

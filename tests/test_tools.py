@@ -1525,6 +1525,94 @@ def test_prs_empty_queue_and_the_cli(project, monkeypatch, capsys):
     assert "GRAPHLORE_OFFLINE" in capsys.readouterr().err
 
 
+# --- GRAPHLORE_GRAPHS: other projects' graphs read with this one -------------
+
+def _two_graphs(tmp_path, monkeypatch):
+    app, lib = tmp_path / "app", tmp_path / "lib"
+    _write(app, "graphlore-out/graph.json", json.dumps({"nodes": [
+        {"id": "app_main", "label": "main.py", "source_file": "app/main.py",
+         "source_location": "L1", "community": 0},
+        {"id": "run", "label": "run()", "source_file": "app/main.py",
+         "source_location": "L4", "community": 1},
+        {"id": "ext_py_mylib_core_helper", "label": "mylib.core.helper", "type": "external",
+         "external": True, "source_file": "", "ecosystem": "py"},
+        {"id": "ext_py_requests", "label": "requests", "type": "external",
+         "external": True, "source_file": "", "ecosystem": "py"},
+    ], "links": [
+        {"source": "run", "target": "ext_py_mylib_core_helper", "relation": "calls",
+         "source_file": "app/main.py", "source_location": "L5"},
+        {"source": "app_main", "target": "ext_py_requests", "relation": "imports",
+         "source_file": "app/main.py"},
+    ]}))
+    _write(lib, "graphlore-out/graph.json", json.dumps({
+        "graph": {"engine": "graphlore", "engine_version": "9.9.9"},
+        "built_at_commit": "abc123", "nodes": [
+            {"id": "package_pyproject_toml", "label": "mylib", "type": "package",
+             "ecosystem": "py", "source_file": "pyproject.toml", "source_location": "L2",
+             "community": 0},
+            {"id": "helper", "label": "helper()", "source_file": "mylib/core.py",
+             "source_location": "L1", "community": 0},
+            {"id": "ext_py_requests", "label": "requests", "type": "external",
+             "external": True, "source_file": "", "ecosystem": "py"},
+        ], "links": [
+            {"source": "helper", "target": "ext_py_requests", "relation": "calls",
+             "source_file": "mylib/core.py"},
+        ]}))
+    _write(lib, "mylib/core.py", "def helper(x):\n    return x * 2\n")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", app)
+    monkeypatch.setenv("GRAPHLORE_GRAPHS", "lib=../lib")
+    return app, lib
+
+
+def test_other_graphs_are_read_as_one_and_an_import_joins_its_package(tmp_path, monkeypatch):
+    app, lib = _two_graphs(tmp_path, monkeypatch)
+    graph = server._load_graph()
+    nodes, edges = server._nodes_edges(graph)
+    byid = {server._node_id(n): n for n in nodes}
+    assert byid["lib/helper"]["source_file"] == "lib/mylib/core.py"
+    assert byid["lib/helper"]["from_graph"] == "lib" and byid["lib/helper"]["community"] == 2
+    assert "ext_py_mylib_core_helper" not in byid          # joined, so gone
+    assert [n for n in nodes if server._node_id(n) == "ext_py_requests"].__len__() == 1
+    call = next(e for e in edges if server._edge_ends(e)[0] == "run")
+    assert server._edge_ends(call)[1] == "lib/package_pyproject_toml"
+    assert call["via_external"] == "ext_py_mylib_core_helper"
+    assert {server._edge_ends(e) for e in edges if server._edge_rel(e) == "calls"} >= {
+        ("lib/helper", "ext_py_requests")}
+    data = json.loads(server.graphlore_overview(as_json=True))
+    assert data["graphs"]["lib"] == {"dir": str(lib), "nodes": 2, "edges": 1,
+                                     "built_at_commit": "abc123",
+                                     "engine_version": "9.9.9", "community_offset": 2}
+    assert data["graphs_joined"] == {"edges": 1, "packages": ["lib/package_pyproject_toml"],
+                                     "ambiguous": []}
+    assert "lib — 2 nodes, 1 edges" in server.graphlore_overview()
+    # a file of the other graph is read from its own folder, and confined to it
+    assert server._resolve_in_project("lib/mylib/core.py") == (lib / "mylib/core.py").resolve()
+    assert server._resolve_in_project("lib/../app/x.py") is None
+    assert server._resolve_in_project("lib/../../etc/passwd") is None
+    fetched = json.loads(server.graphlore_fetch(["lib/helper"], as_json=True))
+    assert "return x * 2" in fetched["fetched"][0]["code"]
+    near = json.loads(server.graphlore_neighbors("lib/package_pyproject_toml", as_json=True))
+    assert "run()" in json.dumps(near)
+
+
+def test_other_graphs_that_cannot_be_read_are_reported_and_a_bad_setting_refused(
+        tmp_path, monkeypatch):
+    app, _lib = _two_graphs(tmp_path, monkeypatch)
+    monkeypatch.setenv("GRAPHLORE_GRAPHS", "lib=../lib, gone=../nowhere")
+    data = json.loads(server.graphlore_overview(as_json=True))
+    assert data["graphs"]["lib"]["nodes"] == 2
+    assert "not found: build that project first" in data["graphs"]["gone"]["error"]
+    (app / "lib").mkdir()  # a folder of the project with the graph's name
+    data = json.loads(server.graphlore_overview(as_json=True))
+    assert "also a file or folder of this project" in data["graphs"]["lib"]["error"]
+    assert server._resolve_in_project("lib/mylib/core.py") == (app / "lib/mylib/core.py")
+    for bad, why in (("lib", "not name=DIR"), ("a b=../lib", "is not a name"),
+                     ("lib=../lib,lib=../x", "named twice")):
+        monkeypatch.setenv("GRAPHLORE_GRAPHS", bad)
+        data = json.loads(server.graphlore_overview(as_json=True))
+        assert data["error"].startswith("ERROR: GRAPHLORE_GRAPHS:") and why in data["error"]
+
+
 # --- graphlore_validate (read-only graph linter) ------------------------------
 
 def test_validate_healthy_fixture(project):
@@ -14863,6 +14951,72 @@ def test_git_hooks_in_a_workspace_rebuild_the_workspace(tmp_path):
     hook = (tmp_path / "svc-b" / ".git" / "hooks" / "post-commit").read_text()
     assert f'--project "{tmp_path.resolve().as_posix()}"' in hook
     assert "for another project" in githooks.status(tmp_path / "svc-a")[0]
+
+
+def test_merge_driver_keeps_this_side_of_a_conflicted_graph(tmp_path):
+    """git-hooks install --merge-driver registers the driver in .git/config and a
+    marked block in .gitattributes; a merge where both sides changed graph.json
+    keeps this side without a conflict, and uninstall takes both out."""
+    import subprocess
+
+    from graphlore import cli, githooks
+
+    repo = tmp_path / "repo"
+    git = _hook_repo(repo)
+    _write(repo, ".gitattributes", "*.png binary\n")
+    _write(repo, "graphlore-out/graph.json", '{"nodes": [], "side": "base"}\n')
+    git("add", ".")
+    git("commit", "-m", "graph")
+    lines = githooks.install(repo, python=str(_fake_python(tmp_path)), merge_driver=True)
+    assert lines[0].endswith("merge driver registered (.git/config: each clone runs "
+                             "install itself)")
+    assert lines[1].endswith(".gitattributes updated (a tracked file: commit it)")
+    attrs = (repo / ".gitattributes").read_text()
+    assert attrs.startswith("*.png binary\n" + githooks.ATTR_BEGIN)
+    assert "/graphlore-out/graph.json merge=graphlore\n" in attrs
+    assert "/graphlore-out/graph.html merge=graphlore\n" in attrs
+    assert any(line.endswith("merge driver registered") for line in githooks.status(repo))
+    git("commit", "-am", "attributes")
+    git("checkout", "-b", "other")
+    _write(repo, "graphlore-out/graph.json", '{"nodes": [], "side": "theirs"}\n')
+    git("commit", "-am", "theirs")
+    git("checkout", "-")
+    _write(repo, "graphlore-out/graph.json", '{"nodes": [], "side": "ours"}\n')
+    git("commit", "-am", "ours")
+    merged = subprocess.run(["git", "merge", "--no-edit", "other"], cwd=repo,
+                            capture_output=True, text=True)
+    assert merged.returncode == 0, merged.stdout + merged.stderr
+    assert '"side": "ours"' in (repo / "graphlore-out" / "graph.json").read_text()
+    calls = _calls(tmp_path, 1)
+    assert any("-m graphlore merge-driver" in c for c in calls)
+    # what the fake interpreter stood in for: the real driver keeps %A and exits 0
+    ours = repo / "graphlore-out" / "graph.json"
+    assert cli.main(["merge-driver", "o", str(ours), "b"]) == 0
+    assert githooks.merge_driver("o", str(tmp_path / "missing"), "b") == 1
+    lines = githooks.uninstall(repo)
+    assert lines[:2] == [f"{repo.resolve()}: merge driver removed",
+                         f"{repo.resolve()}: .gitattributes block removed, the rest kept"]
+    assert (repo / ".gitattributes").read_text() == "*.png binary\n"
+    assert subprocess.run(["git", "config", "--local", "merge.graphlore.driver"],
+                          cwd=repo).returncode != 0
+
+
+def test_merge_driver_is_refused_for_a_workspace_and_an_unsafe_output_path(tmp_path):
+    import pytest
+
+    from graphlore import githooks
+
+    ws = tmp_path / "ws"
+    _hook_repo(ws / "a")
+    _write(ws, ".graphlore-workspace.json", '{"repos": ["a"]}')
+    with pytest.raises(githooks.HookError, match="outside every one"):
+        githooks.install(ws, merge_driver=True)
+    repo = tmp_path / "repo"
+    _hook_repo(repo)
+    (repo / "my project").mkdir()
+    with pytest.raises(githooks.HookError, match="pattern"):
+        githooks._attr_lines(repo.resolve(), (repo / "my project").resolve())
+    assert "/sub/graphlore-out/graph.json" in githooks._attr_lines(repo, repo / "sub")
 
 
 def test_git_hooks_status_names_another_interpreter(tmp_path):
