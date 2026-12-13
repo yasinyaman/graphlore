@@ -7,7 +7,9 @@ use crate::lang::Lang;
 
 /// What a definition is. Decides its label (`name()`, `.name()`, bare), the
 /// relation that links it to its parent, and whether it becomes a graph node.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum DefKind {
     Class,
@@ -36,6 +38,7 @@ pub enum DefKind {
     /// the module can read and write (Python module assignments, Go `var`,
     /// JS `let`, C globals, Rust `static`).
     Variable,
+    #[default]
     Other,
 }
 
@@ -82,7 +85,7 @@ impl DefKind {
 /// One definition. Lines are 1-based and inclusive.
 /// The fields few of them set are kept apart (`rare`); the facts are read
 /// and written as they always were, every field in its place (`DefWire`).
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 #[serde(from = "DefWire")]
 pub struct Def {
     /// The bare name (`acquire`, `Get`), never qualified.
@@ -307,6 +310,10 @@ pub struct DefRare {
     /// an RSpec `let(:conn)` is a name of the `describe` / `context` block
     /// it is written in.
     pub scope_lines: Option<(u32, u32)>,
+    /// The bytes a name is seen in, when they are fewer than its parent's: a
+    /// Lua `local function f` is a name from its declaration to the end of
+    /// its block, a `local f = function … end` only past the statement.
+    pub scope_bytes: Option<(usize, usize)>,
     /// The type arguments written on a field's declared type, or on the type a
     /// callable declares it returns (`Response<User>`: `[["User"]]`); a type
     /// parameter of the class around is written as its name.
@@ -354,6 +361,9 @@ pub struct DefRare {
     /// handed nowhere else (`fun newBuilder() = Builder(this)`, `return b`
     /// of a fresh local): a call of one makes a new object.
     pub returns_new: bool,
+    /// Objective-C: the property an accessor method is written for (`on`
+    /// of `@property (getter=isOn) int on;`), the name dot syntax uses.
+    pub property: Option<String>,
 }
 
 static NO_DEF_RARE: DefRare = DefRare {
@@ -386,6 +396,7 @@ static NO_DEF_RARE: DefRare = DefRare {
     returned_parts: Vec::new(),
     returned_members: Vec::new(),
     scope_lines: None,
+    scope_bytes: None,
     targs: Vec::new(),
     owner_targs: Vec::new(),
     targ_elems: Vec::new(),
@@ -394,6 +405,7 @@ static NO_DEF_RARE: DefRare = DefRare {
     ret_names: Vec::new(),
     part_sealed: Vec::new(),
     alias_args: Vec::new(),
+    property: None,
 };
 
 impl Def {
@@ -474,6 +486,7 @@ impl From<DefWire> for Def {
             returned_parts: w.returned_parts,
             returned_members: w.returned_members,
             scope_lines: w.scope_lines,
+            scope_bytes: w.scope_bytes,
             targs: w.targs,
             owner_targs: w.owner_targs,
             targ_elems: w.targ_elems,
@@ -482,6 +495,7 @@ impl From<DefWire> for Def {
             ret_names: w.ret_names,
             part_sealed: w.part_sealed,
             alias_args: w.alias_args,
+            property: w.property,
         };
         Def {
             name: w.name,
@@ -539,7 +553,7 @@ impl Serialize for Def {
     fn serialize<Z: serde::Serializer>(&self, s: Z) -> Result<Z::Ok, Z::Error> {
         use serde::ser::SerializeStruct;
         let rare = self.rare();
-        let mut m = s.serialize_struct("Def", 81)?;
+        let mut m = s.serialize_struct("Def", 83)?;
         m.serialize_field("name", &self.name)?;
         m.serialize_field("qualname", &self.qualname)?;
         m.serialize_field("kind", &self.kind)?;
@@ -601,6 +615,7 @@ impl Serialize for Def {
         m.serialize_field("returned_parts", &rare.returned_parts)?;
         m.serialize_field("returned_members", &rare.returned_members)?;
         m.serialize_field("scope_lines", &rare.scope_lines)?;
+        m.serialize_field("scope_bytes", &rare.scope_bytes)?;
         m.serialize_field("targs", &rare.targs)?;
         m.serialize_field("owner_targs", &rare.owner_targs)?;
         m.serialize_field("blanket", &self.blanket)?;
@@ -612,6 +627,7 @@ impl Serialize for Def {
         m.serialize_field("declared_type", &self.declared_type)?;
         m.serialize_field("written_head", &self.written_head)?;
         m.serialize_field("alias_args", &rare.alias_args)?;
+        m.serialize_field("property", &rare.property)?;
         m.serialize_field("wraps", &self.wraps)?;
         m.serialize_field("sealed", &self.sealed)?;
         m.serialize_field("start_byte", &self.start_byte)?;
@@ -869,6 +885,8 @@ struct DefWire {
     /// it is written in.
     #[serde(default)]
     scope_lines: Option<(u32, u32)>,
+    #[serde(default)]
+    scope_bytes: Option<(usize, usize)>,
     /// The type arguments written on a field's declared type, or on the type a
     /// callable declares it returns (`Response<User>`: `[["User"]]`); a type
     /// parameter of the class around is written as its name.
@@ -919,6 +937,9 @@ struct DefWire {
     /// what picks one of the template's specializations.
     #[serde(default)]
     alias_args: Vec<String>,
+    /// Objective-C: the property an accessor method is written for.
+    #[serde(default)]
+    property: Option<String>,
     /// What the wrapper a field is declared as, or a callable declares it
     /// returns, holds: `Option<Foo>`, `Promise<Foo>`, `Box<dyn Foo>` → `Foo`.
     #[serde(default)]
@@ -1075,13 +1096,21 @@ pub struct ImportFact {
     /// the `require` condition of a package's `exports` / `imports`.
     #[serde(default)]
     pub require: bool,
+    /// Elixir `import`: the functions `only:` lists, each `(name, arity)`
+    /// (`only: :functions`, `:macros`, `:sigils` as `(":functions", 0)`).
+    #[serde(default)]
+    pub only: Vec<(String, u8)>,
+    /// Elixir `import`: the functions `except:` lists, each `(name, arity)`.
+    #[serde(default)]
+    pub except: Vec<(String, u8)>,
 }
 
 /// What a reference is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RefKind {
     /// A call; a call of a class is a construction.
+    #[default]
     Call,
     /// `new X()`, `X { … }`, `X{}`: a construction of the type named.
     New,
@@ -1395,7 +1424,7 @@ pub type Context = &'static str;
 /// A use of a name. The fields few uses set are kept apart (`rare`), so that
 /// a use costs about half of what it did; the facts are read and written as
 /// they always were, every field in its place (`RefFactWire`).
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 #[serde(from = "RefFactWire")]
 pub struct RefFact {
     pub line: u32,
@@ -1885,6 +1914,12 @@ pub struct FileFacts {
     /// Web routes, routers, mounts and global prefixes the file declares.
     #[serde(default)]
     pub http: crate::http::HttpFacts,
+    /// Comments that state a reason (`# NOTE:`, `// TODO:`): `rationale.rs`.
+    #[serde(default)]
+    pub notes: Vec<crate::rationale::Note>,
+    /// `ADR-12`, `RFC 7231` written in a comment or a docstring.
+    #[serde(default)]
+    pub citations: Vec<crate::rationale::Citation>,
     /// Each function whose body is long enough to compare: the line it
     /// starts on, the SHA-1 of its body's skeleton and the body's lines
     /// (`bodies::bodies`). None for Python, whose bodies are `ast`'s.
@@ -1934,6 +1969,8 @@ impl FileFacts {
             receivers: Vec::new(),
             resources: Vec::new(),
             http: Default::default(),
+            notes: Vec::new(),
+            citations: Vec::new(),
             bodies: Vec::new(),
             parse: ParseStatus::default(),
         }
@@ -1983,6 +2020,8 @@ impl FileFacts {
             receivers,
             resources,
             http,
+            notes,
+            citations,
             bodies,
             parse,
         } = self;
@@ -2011,6 +2050,8 @@ impl FileFacts {
         }
         defs.shrink_to_fit();
         bodies.shrink_to_fit();
+        notes.shrink_to_fit();
+        citations.shrink_to_fit();
         headings.shrink_to_fit();
         doc_mentions.shrink_to_fit();
         test_regions.shrink_to_fit();

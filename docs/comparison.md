@@ -66,7 +66,7 @@ breaks) is one call away.
 
 | Project | License | Built on | Notes from its page |
 |---|---|---|---|
-| graphlore | MIT | Rust engine (tree-sitter) + Python server | 14 languages; 34 tools (12 by default); `graphlore review` (a comment on GitHub, Gitea, Forgejo or GitLab) and a GitHub Action; `graphlore report`, the repository as one audit document; `graphlore check`, a CI gate with a baseline, SARIF and GitLab Code Quality; `graphlore scip` runs the compilers' indexers; no model, no network needed |
+| graphlore | MIT | Rust engine (tree-sitter) + Python server | 14 languages; 35 tools (12 by default); `graphlore review` (a comment on GitHub, Gitea, Forgejo or GitLab) and a GitHub Action; `graphlore report`, the repository as one audit document; `graphlore check`, a CI gate with a baseline, SARIF and GitLab Code Quality; `graphlore scip` runs the compilers' indexers; no model, no network needed |
 | [codebase-memory-mcp](https://github.com/DeusData/codebase-memory-mcp) | MIT | C, tree-sitter | 17 MCP tools; 165 languages by its badge; "follow a call across services"; indexing and queries "need no hosted service or API key"; a paper, [arXiv:2603.27277](https://arxiv.org/abs/2603.27277) |
 | [GitNexus](https://github.com/abhigyanpatwari/GitNexus) | PolyForm Noncommercial 1.0.0 | graph database | `analyze` "registers Claude Code hooks" and writes context files; a unified multi-repository graph and a pull-request review ("automated blast radius analysis on pull requests") are listed under its enterprise offer |
 | [Serena](https://github.com/oraios/serena) | GPL-3.0-or-later (its SolidLSP part MIT) | language servers (or a paid JetBrains backend) | symbol-level reading **and editing** (replace a symbol's body, insert, safe delete) and a memory system |
@@ -81,7 +81,10 @@ score from a model); and it is MIT with no service behind it. Where others go
 further: more languages (codebase-memory-mcp), editing and memory (Serena),
 and compiler precision without an index made first (any language server).
 graphlore reads several repositories as one graph too
-([workspaces](workspace.md)), as GitNexus's enterprise offer does.
+([workspaces](workspace.md)), as GitNexus's enterprise offer does; where they
+cannot share a folder, graphs built apart are read together
+([`GRAPHLORE_GRAPHS`](workspace.md#graphs-built-apart-graphlore_graphs)),
+joined only where one declares a package another imports.
 
 What this table says is what each page says. Four of these tools (codebase-memory-mcp, GitNexus, code-review-graph, Graphify), with CodeGraph and repowise, were also run beside graphlore on the same 15 repositories on 2026-12-11: indexing time and memory, what each tries to reach with no network, how close its call graph comes to the compilers' SCIP indexes, and whether it links a front end to its back end ([beside other tools](benchmark-competitors.md)).
 

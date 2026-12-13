@@ -1,0 +1,7 @@
+# The image installs graphlore from these files only (see Dockerfile).
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!src/
+**/__pycache__

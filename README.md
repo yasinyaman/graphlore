@@ -154,6 +154,11 @@ with the waits shortened.*
 3. **The check.** The updated graph follows the new button to the `orders`
    table it writes.
 
+**Or ask from a shell.** With no MCP client, `graphlore build` builds the graph
+and `graphlore def`, `callers`, `callees`, `chain`, `importers`, `tests` and
+`outline` answer one question each, one `file:line` per line with exit codes
+for scripts → [the command line](https://github.com/yasinyaman/graphlore/blob/master/docs/cli.md).
+
 ## Tools
 
 The server starts on the `lean` surface, 12 tools that cover the whole explore
@@ -175,7 +180,7 @@ helps a model pick the right tool.
 | `graphlore_build` | Build or update the graph with graphlore's native engine |
 | `graphlore_project` | Show or switch the project directory the server reads |
 
-`GRAPHLORE_TOOLSET=full` exposes all 34: structure review (cycles, layer rules,
+`GRAPHLORE_TOOLSET=full` exposes all 35: structure review (cycles, layer rules,
 bridges, dead-code candidates, same-named symbols, duplication, PageRank),
 framework routes and package API usage, tests for a symbol, signatures, git
 diffs, community naming, natural-language queries and paths between nodes. The
@@ -241,8 +246,8 @@ several hops out.
 Any client that speaks the Model Context Protocol. It installs as a plugin in
 Claude Code, OpenAI Codex CLI, GitHub Copilot CLI, Google Gemini CLI and omp,
 and `graphlore setup` writes the configuration for those and for Claude
-Desktop, Cursor, VS Code (GitHub Copilot), Kimi Code CLI, Zed, Windsurf and
-Cline.
+Desktop, Cursor, VS Code (GitHub Copilot), Kimi Code CLI, Zed, Windsurf,
+Cline, OpenCode, Kilo Code and Factory Droid, and prints it for Hermes Agent.
 → [MCP clients](https://github.com/yasinyaman/graphlore/blob/master/docs/clients.md)
 
 ### Is graphlore free and open source?
@@ -286,13 +291,14 @@ their web frameworks, with no extra to install.
 
 ### Why do I see only 12 tools?
 
-`lean` is the default surface. Set `GRAPHLORE_TOOLSET=full` for all 34.
+`lean` is the default surface. Set `GRAPHLORE_TOOLSET=full` for all 35.
 
 ### How does the graph stay up to date?
 
 `graphlore_freshness` says whether to update or rebuild, and
 `graphlore_build(".", update=True)` re-extracts only the changed files. Answers
-also flag their own files that changed since the build.
+also flag their own files that changed since the build; `graphlore git-hooks
+install` or the opt-in watcher rebuilds it for you.
 → [Keeping the graph fresh](https://github.com/yasinyaman/graphlore/blob/master/docs/concepts.md#keeping-the-graph-fresh)
 
 ## Known limits
@@ -326,7 +332,7 @@ agent's `AGENTS.md`.
 | Topic | Pages |
 |---|---|
 | **Start** | [Sample application](https://github.com/yasinyaman/graphlore/blob/master/examples/storefront/README.md) · [a tour of its answers](https://github.com/yasinyaman/graphlore/blob/master/examples/storefront/TOUR.md) · [MCP clients](https://github.com/yasinyaman/graphlore/blob/master/docs/clients.md) · [Configuration](https://github.com/yasinyaman/graphlore/blob/master/docs/configuration.md) · [FAQ](https://github.com/yasinyaman/graphlore/blob/master/docs/faq.md) |
-| **Use** | [Tool reference](https://github.com/yasinyaman/graphlore/blob/master/docs/tools.md) · [How graphlore works](https://github.com/yasinyaman/graphlore/blob/master/docs/concepts.md) · [Reviewing a change](https://github.com/yasinyaman/graphlore/blob/master/docs/review.md) · [The audit report](https://github.com/yasinyaman/graphlore/blob/master/docs/report.md) · [The quality gate](https://github.com/yasinyaman/graphlore/blob/master/docs/check.md) · [Workspaces](https://github.com/yasinyaman/graphlore/blob/master/docs/workspace.md) · [Plugins](https://github.com/yasinyaman/graphlore/blob/master/docs/plugins.md) |
+| **Use** | [Tool reference](https://github.com/yasinyaman/graphlore/blob/master/docs/tools.md) · [How graphlore works](https://github.com/yasinyaman/graphlore/blob/master/docs/concepts.md) · [Reviewing a change](https://github.com/yasinyaman/graphlore/blob/master/docs/review.md) · [The audit report](https://github.com/yasinyaman/graphlore/blob/master/docs/report.md) · [The quality gate](https://github.com/yasinyaman/graphlore/blob/master/docs/check.md) · [Workspaces](https://github.com/yasinyaman/graphlore/blob/master/docs/workspace.md) · [Plugins](https://github.com/yasinyaman/graphlore/blob/master/docs/plugins.md) · [The command line](https://github.com/yasinyaman/graphlore/blob/master/docs/cli.md) |
 | **Measured** | [Benchmark](https://github.com/yasinyaman/graphlore/blob/master/docs/benchmark.md) · [45 repositories](https://github.com/yasinyaman/graphlore/blob/master/docs/benchmark-polyglot.md) · [Coding agents](https://github.com/yasinyaman/graphlore/blob/master/docs/benchmark-agents.md) · [Beside other tools](https://github.com/yasinyaman/graphlore/blob/master/docs/benchmark-competitors.md) · [Comparison](https://github.com/yasinyaman/graphlore/blob/master/docs/comparison.md) |
 | **Engine** | [Native engine](https://github.com/yasinyaman/graphlore/blob/master/docs/native-engine.md) · [Resolution rules](https://github.com/yasinyaman/graphlore/blob/master/docs/resolution-rules.md) · [Open cases](https://github.com/yasinyaman/graphlore/blob/master/docs/open-cases.md) |
 | **Project** | [Changelog](https://github.com/yasinyaman/graphlore/blob/master/CHANGELOG.md) · [Contributing](https://github.com/yasinyaman/graphlore/blob/master/CONTRIBUTING.md) · [Guidance for coding agents](https://github.com/yasinyaman/graphlore/blob/master/AGENTS.md) · [Internals](https://github.com/yasinyaman/graphlore/blob/master/docs/internals.md) |

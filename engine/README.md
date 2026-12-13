@@ -49,6 +49,7 @@ python -m graphlore_engine build /path/to/repo      # writes graphlore-out/graph
 python -m graphlore_engine build /path/to/repo --incremental   # parse only what changed
 python -m graphlore_engine build /path/to/repo --unresolved left.json   # the calls left without an edge, with the reason
 python -m graphlore_engine cluster graphlore-out/graph.json     # detect its communities again
+python -m graphlore_engine cluster graphlore-out/graph.json --resolution 2   # more, smaller communities (0.1-10, kept by later builds)
 python -m graphlore_engine spans src/app.ts         # one file's definitions
 python -m graphlore_engine languages
 ```

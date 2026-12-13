@@ -13,8 +13,8 @@ Where it stands, in numbers that are measured:
 - **14 languages**: Python, JavaScript, TypeScript, Go, Java, Kotlin, Scala,
   C#, Rust, Swift, C, C++, Ruby and PHP, each with definitions and spans,
   resolved imports, calls, bases and type references, shared state, and HTTP
-  routes and requests. A Vue component (`.vue`) is read as its `<script>`, in
-  JavaScript or TypeScript.
+  routes and requests. A Vue, Svelte or Astro component is read through its
+  scripts, in JavaScript or TypeScript.
 - **3,189 of 3,598 name-resolution cases hold.** Each language's binding rules
   are read out of its specification and its compiler, one small project per
   rule ([resolution-rules.md](resolution-rules.md)); the 409 that do not hold
@@ -44,7 +44,7 @@ constructors, overloads by conversion rank).
   (`.graphifyignore` / `.graphloreignore` are the engine's own and always
   hold), skipping the output
   directory, `node_modules`, virtualenvs and files over 2 MB. Source files with
-  an extension no module reads (`.lua`, `.zig`, `.ex`, …) are counted in the
+  an extension no module reads (`.zig`, `.ex`, `.m`, …) are counted in the
   build reply, not dropped silently.
 - **Definitions in 14 languages.** Python, JavaScript, TypeScript, TSX, Go,
   Java, Kotlin, Scala, C#, Rust, Swift, C, C++, Ruby and PHP, with tree-sitter
@@ -56,6 +56,71 @@ constructors, overloads by conversion rank).
   `declaration`. Properties (C#, Swift, Kotlin, TS/JS class fields) and
   module-level constants (TS/JS `const`, Rust `const` / `static`) are nodes too,
   with `kind: property` / `constant`.
+- **Lua: definitions, imports and calls.** Since 0.5.87 a `.lua` file's
+  functions are nodes with their spans, in the order and with the qualnames
+  `spans.py` gives: `function f()`, `local function f()`, `local f =
+  function()`, and `function M.f()` / `function M:f()`, a method of `M`
+  under its bare name (`M:f` is `M.f` with an implicit `self`). A function
+  assigned to a field (`M.f = function() … end`) is no definition, as in
+  `spans.py`. A `require` of a literal name is an import of the file it
+  names on `package.path` (`a.b` is `a/b.lua` or `a/b/init.lua`, from the
+  project's root or a root such as `lua/`), or of an external package under
+  its first segment. A table a file binds (`local M = {}`) is a `module`
+  node with its functions as methods, and `return M` is what `require`
+  gives: `m.f()` and `m:f()` on a required module reach that module's
+  `M.f`. Locals follow Lua's block scopes: a local function is a name from
+  its declaration to the end of its block, and hides a global of its name.
+  `_G.f` is the global. Metatables are followed: `setmetatable(t, T)` gives
+  `t` `T`'s methods, through an `__index` chain, and an operator or a call
+  of a table is its metamethod. `dofile` is not followed yet ([rules, 74](engine-rules.md#s74), [75](engine-rules.md#s75),
+  [77](engine-rules.md#s77)).
+- **Elixir: definitions, imports and calls.** Since 0.5.87 an `.ex` or `.exs`
+  file's modules and functions are nodes with their spans, the same rule in
+  `spans.py` and the engine: `defmodule`, `defprotocol` and `defimpl P, for:
+  T` (the module `P.T`), and `def`, `defp`, `defmacro`, `defguard`,
+  `defdelegate` named by their head, each clause a node of its own. A
+  function's region takes in the `@doc`, `@spec` and `@impl` above it.
+  `alias`, `import`, `require` and `use` are imports of the module
+  `defmodule` defines, wherever it is, the first segment expanded through
+  the aliases in force (`alias MyApp.Accounts` then `alias Accounts.User`);
+  a module the project does not define is a package under its first
+  segment (`Ecto` of `Ecto.Query`). A call is the function of its module,
+  name and arity: `Mod.f(x)` through the aliases in force, `f(x)` the
+  module's own or an imported one (`only:` / `except:` with their
+  arities), a capture `&f/1`, a pipe one argument more, `defdelegate` its
+  target; `%Mod{}` and `@derive` reference the module, `defimpl` and
+  `@behaviour` implement. Nothing is guessed by name: a variable called
+  (`f.(x)`) and an external module name nothing
+  ([rules, 76](engine-rules.md#s76), [78](engine-rules.md#s78),
+  [79](engine-rules.md#s79)).
+- **Objective-C: definitions, imports and messages.** Since 0.5.87 a `.m` file, and a `.h` that
+  writes `@interface` or `@protocol`, is read as Objective-C: `@interface`
+  and `@implementation` are the class, a category or extension adds to it,
+  `@protocol` is an interface, and a method is named by its selector
+  (`priceOf:withTax:`), `+` a class method, its doc comment its region.
+  Lines that are only a macro (`NS_ASSUME_NONNULL_BEGIN`) are blanked first.
+  `#import` finds headers as C does and as Xcode does (`<Fw/X.h>` of the
+  project's own framework is its `X.h`); `<UIKit/UIKit.h>` and `@import
+  UIKit;` are the framework `UIKit`. A message `[c total]` is a call of the
+  receiver's method, a class message of a class method; `@property` declares
+  its accessors, which dot syntax calls; literals and subscripts call their
+  methods. `.mm` is not
+  read ([rules, 80](engine-rules.md#s80), [81](engine-rules.md#s81),
+  [82](engine-rules.md#s82)).
+- **Vue, Svelte and Astro components.** A `.vue`, `.svelte` or `.astro`
+  file is read as JavaScript or TypeScript through its scripts (`<script>`
+  blocks, Astro's front matter), every other byte blanked so lines stay the
+  file's own. The component is a definition named after its file
+  (`user-card.vue` is `UserCard`, `+page.svelte` `Page`) spanning it, and
+  its module's default export; a component its template uses
+  (`<UserCard>`, `<user-card>` in Vue) is a `calls` edge from it with
+  `context: template` when the script imports that name. Expressions inside
+  the template are not read, nor aliases only a bundler's configuration
+  defines ([rules, 72](engine-rules.md#s72)). On three applications (a Vue
+  app, SvelteKit's RealWorld, an Astro site) every component file is read,
+  with 4, 17 and 72 template edges; the Vue app's few come from its imports
+  through `vite.config.js`'s `@` alias, without the `.vue` extension, which
+  the engine does not read.
 - **Containment.** `contains` from a file or an enclosing definition, `method`
   from a class-like definition to its callables (including Go receivers, Rust
   `impl` blocks, Swift extensions and C++ `Class::method` defined outside the
@@ -76,6 +141,59 @@ constructors, overloads by conversion rank).
 - **External names.** A module, package or base the project does not define
   is a node with `type: external`, `source_file: ""` and its `ecosystem`
   (`py`, `npm`, `go`, `jvm`, `dotnet`, `crate`, `php`, `gem`, `swift`, `c`).
+- **Package manifests.** `pyproject.toml`, `package.json`, `Cargo.toml`,
+  `go.mod`, `pom.xml`, `*.csproj`, `Gemfile`, `*.gemspec`, `composer.json`
+  and `build.gradle(.kts)` are each a package node (`type: package`, its
+  `ecosystem`, `source_file` the manifest, `source_location` the line of its
+  name), with a `depends_on` edge to each dependency it declares
+  (`source_location` its line; `context` `runtime`, `dev`, `optional`,
+  `peer`, `build`, or `indirect` for Go's `// indirect`) and an `includes`
+  edge to the file hub of each file of its language under its directory
+  that no nearer manifest of the language holds. The dependency is the
+  external node an import of the package makes (`ext_py_yaml` for `PyYAML`,
+  by a table of the distributions whose import name differs, with its
+  source; a crate's `-` written `_`), or the project's own package node when
+  one of its manifests names it. Read line by line, never run: what needs
+  running or another file (a `setup.py` with `install_requires`, a Gradle
+  `libs.x`, a Maven `${property}`) is counted in the build report's
+  `manifests.not_read`. A Maven `dependencyManagement`, `build` or
+  `profiles` block and a Cargo `[workspace.dependencies]` table declare no
+  dependency of their own. Both relations are derived: no code dependency,
+  and community detection does not weigh them (a package joins its files'
+  community; a declared package nothing imports joins its manifest's).
+  `engine/tests/manifests_golden.rs` holds each format.
+- **Comments that state a reason.** A comment, in any of the 14
+  languages, whose text starts with `NOTE:`, `WHY:`, `HACK:`, `IMPORTANT:`,
+  `RATIONALE:`, `TODO:` or `FIXME:` (as written; `TODO(name):` too) is a
+  node with `type: rationale`, its `marker`, `source_location` its lines
+  (a note goes on over the comment lines right under it, to an empty line
+  or another marker), its first 80 characters cut at a word as its label
+  and the whole note in `text` when cut. A `rationale_for` edge goes to the
+  definition it is written above (the comments under it and the
+  definition's decorators between them), else to the innermost one that
+  holds it, else to its file. What looks like a secret is `[redacted]`
+  (`rationale::redact`: a `password=` / `token:` value, a key of a known
+  shape, a JWT, a long hex or mixed base64 run). `ADR-12`, `ADR 0012`,
+  `RFC 42` in a comment or a Python docstring is a `cites` edge from the
+  same definition to the one document of the project that is that record
+  (`docs/adr/0012-….md`, `rfcs/0042-….md`, `adr-7.md`, or a page whose
+  first heading names it); a record no document is (an IETF RFC) or several
+  are names nothing, and the build report's `rationale` counts both. A
+  comment the engine blanks before parsing (inside a C `#define`, in a
+  component's template) is not read. Neither relation is a dependency, and
+  community detection does not weigh them: a note joins the community of
+  what it is about. `engine/tests/rationale_golden.rs` holds it.
+- **SQL schema files.** A table or view a `.sql` file creates is a
+  resource node (`resource` and `kind` `table` / `view`) at its `CREATE`,
+  with its `columns` (name, type, line) and the statements that create,
+  alter, index or drop it (`occurrences`); files are applied in path order,
+  so a migration's `ALTER TABLE … ADD COLUMN` adds to it. A foreign key is
+  a `references` edge (`context: foreign_key`), a view's tables `reads`
+  edges. The table a string of SQL or an ORM model in code names is that
+  node, by its last part lower-cased, an edge from every use. Read by a
+  statement scanner, not a grammar, so MySQL, Postgres, SQLite and T-SQL
+  DDL are all read ([rules, 73](engine-rules.md#s73) has why and what is
+  not read). `engine/tests/sql_golden.rs` holds it.
 - **Documents.** A page node per Markdown / reStructuredText file and a node per
   heading, nested by level (`code_only` skips them). A `.txt` file is
   reStructuredText under a Sphinx project whose `conf.py` makes `.txt` a
@@ -123,8 +241,9 @@ constructors, overloads by conversion rank).
   `.name()` / bare, and the layout is node-link (the conventions graphify's
   graphs had, kept so that nothing reading a graph.json had to change).
   `built_at_commit` is recorded for freshness. The graph says
-  `graph.engine: graphlore` and `schema_version: 7` (7: `documents` edges), and graphlore trusts
-  its edges: `ImportChecker` reads `runs` instead of re-checking an import
+  `graph.engine: graphlore` and `schema_version: 8` (7: `documents` edges;
+  8: package nodes, `depends_on` and `includes`), and graphlore trusts its
+  edges: `ImportChecker` reads `runs` instead of re-checking an import
   against the source, and calls and imports through a module object are
   edges of the graph itself, not added at read time.
 
@@ -588,8 +707,10 @@ What the lookup takes from each language's own rules:
 ### Communities
 
 `engine/src/community/` runs Leiden (local moving, refinement, aggregation, so
-every community is connected) to maximise modularity, on a graph of the
-internal nodes whose edges are weighted:
+every community is connected) to maximise modularity at a resolution of 1
+(`GRAPHLORE_COMMUNITY_RESOLUTION`, `--resolution` of `python -m
+graphlore_engine build|cluster`: from 0.1 to 10, kept from the previous graph
+when none is given), on a graph of the internal nodes whose edges are weighted:
 
 | | weight |
 |---|--:|
@@ -2994,12 +3115,21 @@ roadmap below, release B).
 What graphify does and the engine does not. None of it holds back the switch;
 each is a piece of work of its own:
 
-- **Languages:** Objective-C, Lua, Zig and Elixir (graphlore's extension
-  tables list them; the engine counts their files in `not_read`).
+- **Languages:** Zig and Objective-C++ (graphlore's extension tables list
+  them; the engine counts their files in `not_read`), Objective-C's global
+  method pool for an `id` receiver (since 0.5.87 its definitions, imports
+  and messages are read), and Lua's `dofile`
+  (since 0.5.87 Lua's and Elixir's definitions, imports and calls are
+  read). The next languages go by enterprise use: Objective-C, Dart,
+  Groovy, VB.NET, F#, Apex, PowerShell, Bash, Terraform/HCL, T-SQL, R and
+  COBOL, then Zig and the rest.
 - **What graphify does with an LLM:** semantic extraction of documents, papers
   and images (a native version would ask the host model by MCP sampling),
   `mode="deep"`'s inferred edges, sources added by URL (what `graphlore_add`
-  did until 0.9.0), rationale and concept nodes.
+  did until 0.9.0), concept nodes. (Rationale comments are read without a
+  model since engine 0.5.87, by their markers: "Comments that state a
+  reason" above. So are package manifests, Vue / Svelte / Astro components
+  and SQL schema files.)
 - **Where the engine has less than graphify** (the comparison above, last
   measured with engine 0.5.80; the C++ calls have moved since with 0.5.83's
   operators, constructors and overload ranking, and were not measured again): imports

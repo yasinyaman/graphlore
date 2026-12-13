@@ -283,6 +283,111 @@ fn ruby_modules_classes_and_struct_blocks() {
 }
 
 #[test]
+fn lua_functions_by_their_written_names() {
+    let src = "local M = {}\n\n--- Doubles.\n-- @param x number\nlocal function helper(x)\n  \
+               return x * 2\nend\n\nfunction M.add(a, b)\n  return helper(a) + b\nend\n\n\
+               function M:method(y)\n  return self.v + y\nend\n\nM.mul = function(a, b) return a * b end\n\
+               local square = function(n) return n * n end\n\n\
+               function global_fn()\n  local inner = function() return 1 end\n  return inner()\nend\n\n\
+               return M\n";
+    // `M.mul = function` is a field written, not a definition (as in spans.py)
+    assert_eq!(
+        quals("m.lua", src),
+        set(&["helper", "M.add", "M:method", "square", "global_fn", "global_fn.inner"])
+    );
+    // a doc comment's lines belong to the function under them
+    assert_eq!(span("m.lua", src, "helper"), (3, 7, 5));
+    // `M.add` and `M:method` are methods of `M`, by their bare names
+    let facts = file_facts(src.as_bytes(), "m.lua");
+    let of = |q: &str| facts.defs.iter().find(|d| d.qualname == q).unwrap();
+    for q in ["M.add", "M:method"] {
+        let d = of(q);
+        assert_eq!((d.rare().owner.as_deref(), d.kind), (Some("M"), DefKind::Method), "{q}");
+    }
+    assert_eq!(of("M:method").name, "method");
+    assert_eq!(of("helper").kind, DefKind::Function);
+}
+
+#[test]
+fn objective_c_definitions_are_classes_protocols_and_selectors() {
+    let header = "NS_ASSUME_NONNULL_BEGIN\n@class Item;\n@protocol Pricing;\n\n\
+                  // A cart.\n@interface Cart : NSObject {\n  int _count;\n}\n\
+                  @property (nonatomic) NSArray *items;\n\
+                  - (instancetype)init NS_DESIGNATED_INITIALIZER;\n\
+                  - (void)addItem:(id)item;\n+ (instancetype)cart;\n@end\n\n\
+                  @interface Cart (Totals)\n- (double)total;\n@end\n\n\
+                  @protocol Pricing <NSObject>\n- (double)priceOf:(id)i withTax:(BOOL)t;\n@end\n\
+                  NS_ASSUME_NONNULL_END\n";
+    // a `.h` with `@interface` is Objective-C; a forward declaration, a
+    // property and the instance variables define nothing; a method is its
+    // selector, a macro after it (`NS_DESIGNATED_INITIALIZER`) no part of it
+    assert_eq!(
+        quals("Cart.h", header),
+        set(&[
+            "Cart",
+            "Cart.init",
+            "Cart.addItem:",
+            "Cart.cart",
+            "Cart.total",
+            "Pricing",
+            "Pricing.priceOf:withTax:",
+        ])
+    );
+    assert_eq!(span("Cart.h", header, "Pricing.priceOf:withTax:"), (20, 20, 20));
+    let facts = file_facts(header.as_bytes(), "Cart.h");
+    let kinds: Vec<(&str, DefKind)> =
+        facts.defs.iter().map(|d| (d.qualname.as_str(), d.kind)).collect();
+    assert!(kinds.contains(&("Cart", DefKind::Class)), "{kinds:?}");
+    // (a category adds to the class: no node of its own)
+    assert!(kinds.contains(&("Cart", DefKind::Extension)), "{kinds:?}");
+    assert!(kinds.contains(&("Pricing", DefKind::Interface)), "{kinds:?}");
+    let of = |q: &str| facts.defs.iter().find(|d| d.qualname == q).unwrap();
+    assert!(of("Cart.cart").is_static && !of("Cart.addItem:").is_static);
+    // an `@implementation`'s method takes in the comment above it
+    let body = "@implementation Cart\n/// Adds one.\n- (void)addItem:(id)item {\n  \
+                [self.items addObject:item];\n}\n- (void)foo:(int)a :(int)b {}\n@end\n";
+    assert_eq!(quals("Cart.m", body), set(&["Cart", "Cart.addItem:", "Cart.foo::"]));
+    assert_eq!(span("Cart.m", body, "Cart.addItem:"), (2, 5, 3));
+}
+
+#[test]
+fn elixir_definitions_are_the_calls_of_their_definers() {
+    let src = "defmodule MyApp.Accounts do\n  @moduledoc \"Accounts.\"\n\n  @doc \"Gets one.\"\n  \
+               @spec get(integer) :: map\n  def get(id), do: id\n\n  def count([]), do: 0\n  \
+               def count([_ | t]) do\n    1 + count(t)\n  end\n\n  defp check(x) when is_map(x), do: x\n\n  \
+               def unquote(:dyn)(), do: 1\n\n  defmodule Inner do\n    def run, do: :ok\n  end\nend\n\n\
+               defprotocol Size do\n  def size(data)\nend\n\n\
+               defimpl Size, for: Map do\n  def size(m), do: map_size(m)\nend\n";
+    // a head that is no name (`def unquote(:dyn)()`) defines nothing
+    assert_eq!(
+        quals("a.ex", src),
+        set(&[
+            "MyApp.Accounts",
+            "MyApp.Accounts.get",
+            "MyApp.Accounts.count",
+            "MyApp.Accounts.check",
+            "MyApp.Accounts.Inner",
+            "MyApp.Accounts.Inner.run",
+            "Size",
+            "Size.size",
+            "Size.Map",
+            "Size.Map.size",
+        ])
+    );
+    // `@doc` and `@spec` above a function are its region, as a doc comment is
+    assert_eq!(span("a.ex", src, "MyApp.Accounts.get"), (4, 6, 6));
+    let facts = file_facts(src.as_bytes(), "a.ex");
+    let of = |q: &str| facts.defs.iter().find(|d| d.qualname == q).unwrap();
+    assert_eq!(of("MyApp.Accounts").kind, DefKind::Module);
+    assert_eq!(of("Size").kind, DefKind::Interface);
+    assert_eq!(of("Size.Map").kind, DefKind::Module);
+    // a function of a module, `defp` private to it; each clause a definition
+    assert_eq!(of("MyApp.Accounts.get").kind, DefKind::Method);
+    assert!(of("MyApp.Accounts.check").private && !of("MyApp.Accounts.get").private);
+    assert_eq!(facts.defs.iter().filter(|d| d.qualname == "MyApp.Accounts.count").count(), 2);
+}
+
+#[test]
 fn properties_and_constants_are_extra_definitions() {
     let cs = "class A { public Svc Svc { get; set; } public int M() { return 1; } }\n";
     let facts = file_facts(cs.as_bytes(), "A.cs");
@@ -625,9 +730,17 @@ fn ecma_function_values_under_casts_and_vue_scripts() {
     let vue = "<template>\n  <p>{{ n }}</p>\n</template>\n\n<script setup lang=\"ts\">\n\
         const load = (n: number): number => n\nfunction run() {\n  return load(1)\n}\n</script>\n\n\
         <style>\np { color: red; }\n</style>\n";
-    assert_eq!(quals("C.vue", vue), set(&["load", "run"]));
+    // (and the component itself, spanning the file: `component.rs`)
+    assert_eq!(quals("C.vue", vue), set(&["C", "load", "run"]));
     assert_eq!(span("C.vue", vue, "run"), (7, 9, 7));
-    // `<script>` not at the start of a line is no block: nothing is read
-    assert!(quals("D.vue", "<template><p>x <script>function f() {}</script></p></template>\n")
-        .is_empty());
+    // a `<script>` inside the template is markup, no block: only the component
+    assert_eq!(
+        quals("D.vue", "<template><p>x <script>function f() {}</script></p></template>\n"),
+        set(&["D"])
+    );
+    // (nested `<template>` tags counted: the block ends at its own close)
+    let nested =
+        "<template>\n  <template v-if=\"a\"><script>function no() {}</script></template>\n\
+        <script>function no2() {}</script>\n</template>\n<script>\nfunction yes() {}\n</script>\n";
+    assert_eq!(quals("E.vue", nested), set(&["E", "yes"]));
 }

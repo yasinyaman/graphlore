@@ -51,10 +51,12 @@ pub enum Family {
     Ruby,
     Swift,
     C,
+    Lua,
+    Elixir,
 }
 
 /// Every family, for a question asked of each.
-const FAMILIES: [Family; 10] = [
+const FAMILIES: [Family; 12] = [
     Family::Python,
     Family::Ecma,
     Family::Go,
@@ -65,6 +67,8 @@ const FAMILIES: [Family; 10] = [
     Family::Ruby,
     Family::Swift,
     Family::C,
+    Family::Lua,
+    Family::Elixir,
 ];
 
 impl Family {
@@ -79,7 +83,11 @@ impl Family {
             Lang::Php => Family::Php,
             Lang::Ruby => Family::Ruby,
             Lang::Swift => Family::Swift,
-            Lang::C | Lang::Cpp => Family::C,
+            // (Objective-C is C with classes and messages: its headers are
+            // C's, found as C's are)
+            Lang::C | Lang::Cpp | Lang::ObjC => Family::C,
+            Lang::Lua => Family::Lua,
+            Lang::Elixir => Family::Elixir,
         }
     }
 
@@ -96,6 +104,8 @@ impl Family {
             Family::Ruby => "gem",
             Family::Swift => "swift",
             Family::C => "c",
+            Family::Lua => "lua",
+            Family::Elixir => "hex",
         }
     }
 
@@ -122,6 +132,8 @@ impl Family {
             Family::Ruby => "ruby",
             Family::Swift => "swift",
             Family::C => "c/c++",
+            Family::Lua => "lua",
+            Family::Elixir => "elixir",
         }
     }
 }
@@ -1893,6 +1905,8 @@ pub struct Project<'a> {
     /// byte)`. What a name means depends on it (a block's local, a
     /// redeclaration).
     site: RefCell<Option<(usize, usize)>>,
+    /// Lua `_G.f`: the global, whatever local of the name is in sight.
+    lua_globals: Cell<bool>,
     /// What the reference being resolved is (a type written, a call, …).
     ref_kind: RefCell<Option<RefKind>>,
     /// The file the path being walked is written in: of several blocks of
@@ -2092,6 +2106,7 @@ impl<'a> Project<'a> {
             typing: RefCell::new(HashSet::new()),
             cur: RefCell::new(None),
             site: RefCell::new(None),
+            lua_globals: Cell::new(false),
             ref_kind: RefCell::new(None),
             asking: RefCell::new(None),
             go_alias_map: RefCell::new(None),
@@ -2346,6 +2361,11 @@ impl<'a> Project<'a> {
                 }
                 if let Some(par) = d.parent {
                     children.entry(par).or_default().entry(d.name.clone()).or_default().push(di);
+                    // (an Objective-C accessor answers to its property's
+                    // name too: `c.on` is `isOn` under `getter=isOn`)
+                    if let Some(prop) = d.rare().property.as_ref().filter(|p| **p != d.name) {
+                        children.entry(par).or_default().entry(prop.clone()).or_default().push(di);
+                    }
                     // (Swift's protocol requirement `var name: T { get }` is
                     // named as its span is, `var name`: it answers to `name`)
                     if let Some(b) = (fam == Some(Family::Swift))
@@ -2390,6 +2410,15 @@ impl<'a> Project<'a> {
                 }
                 if d.rare().receiver.is_some() && !d.decl_only {
                     self.extensions.raw_mut().entry(d.name.clone()).or_default().push((fi, di));
+                }
+                // (Elixir: every prefix of a module's name, `MyApp` of
+                // `MyApp.Accounts.User` included, is the project's)
+                if fam == Family::Elixir && matches!(d.kind, DefKind::Module | DefKind::Interface) {
+                    let mut parts: Vec<&str> = d.qualname.split('.').collect();
+                    while !parts.is_empty() {
+                        self.namespaces.raw_mut().insert((fam, parts.join(".")));
+                        parts.pop();
+                    }
                 }
                 if d.kind == DefKind::Namespace {
                     let ns = d.qualname.replace("::", ".");
@@ -2557,6 +2586,7 @@ impl<'a> Project<'a> {
     fn neutral(&self) {
         self.restore((false, false, None, None, None, false));
         *self.site.borrow_mut() = None;
+        self.lua_globals.set(false);
         *self.ref_kind.borrow_mut() = None;
         *self.asking.borrow_mut() = None;
         *self.depth.borrow_mut() = 0;
@@ -2991,6 +3021,9 @@ impl<'a> Project<'a> {
             if (through_value && def.is_static) || (through_type && !def.is_static) {
                 return None;
             }
+        }
+        if !self.objc_message_fits(f, d, c, r) {
+            return None;
         }
         if def.params.is_none() {
             return Some(0);
@@ -4255,6 +4288,35 @@ impl<'a> Project<'a> {
     /// When several fit alike, all of them (at most four, the one found
     /// first): the call is of one of them, and the facts do not say which.
     fn pick_overload(&self, f: usize, d: Option<usize>, m: DefRef, r: &RefFact) -> Vec<DefRef> {
+        // Objective-C: the method of the name a class message, or an
+        // instance's, can take: along the class and its bases, in the order
+        // they are asked (`[Sub make]` beside Sub's instance `-make` is
+        // Base's `+make`)
+        if self.files.decl(f).lang() == Some(Lang::ObjC) && !self.objc_message_fits(f, d, m, r) {
+            let name = self.def(m).name.clone();
+            let mut level: Vec<DefRef> = self.def(m).parent.map(|p| (m.0, p)).into_iter().collect();
+            let mut seen: HashSet<DefRef> = level.iter().copied().collect();
+            for _ in 0..16 {
+                let mut next = Vec::new();
+                for c in &level {
+                    if let Some(x) = self
+                        .members(*c, &name)
+                        .into_iter()
+                        .find(|x| self.objc_message_fits(f, d, *x, r))
+                    {
+                        return vec![x];
+                    }
+                    next.extend(self.bases(*c).into_iter().filter(|b| seen.insert(*b)));
+                }
+                if next.is_empty() {
+                    break;
+                }
+                level = next;
+            }
+            // (none: the caller asks `objc_message_fits` again, and finds
+            // nothing)
+            return vec![m];
+        }
         // Rust `RequestBuilder::<WithBody>::new()`: the `new` of the impl
         // written for those type arguments. A receiver's declared
         // `RequestBuilder<WithBody>` type selects the same way for `r.new()`.
@@ -5043,6 +5105,108 @@ impl<'a> Project<'a> {
             t = self.type_of_path(t.0, alias.parent, under, true)?;
         }
         self.is_type_like(t).then_some((t, true))
+    }
+
+    /// Objective-C: whether a bare name written in `d` of `f` can mean the
+    /// class's member `m`: only an instance variable, and only in an
+    /// instance method (a method is reached by a message alone; a class
+    /// method has no instance). Everything else may.
+    fn objc_bare_member(&self, f: usize, d: Option<usize>, m: DefRef) -> bool {
+        if self.files.decl(f).lang() != Some(Lang::ObjC) {
+            return true;
+        }
+        if self.def(m).kind != DefKind::Property || self.def(m).is_static {
+            return false;
+        }
+        !self.objc_in_class_method(f, d)
+    }
+
+    /// Objective-C: whether `d` of `f` is (in) a class method, `+`, where
+    /// `self` is the class.
+    fn objc_in_class_method(&self, f: usize, d: Option<usize>) -> bool {
+        let defs = self.files.decl(f).defs();
+        let mut cur = d;
+        while let Some(x) = cur {
+            if defs[x].kind.is_callable() && !defs[x].block {
+                return defs[x].is_static;
+            }
+            cur = defs[x].parent;
+        }
+        false
+    }
+
+    /// Objective-C: whether method `c` can answer the message `r` sends to
+    /// what its path names: a class (`[Cart shared]`, `self` in a class
+    /// method) takes its class methods, and the instance methods of a root
+    /// class, which every class object is an instance of; anything else, its
+    /// instance methods.
+    fn objc_message_fits(&self, f: usize, d: Option<usize>, c: DefRef, r: &RefFact) -> bool {
+        let def = self.def(c);
+        if self.files.decl(f).lang() != Some(Lang::ObjC)
+            || !def.kind.is_callable()
+            || r.kind != RefKind::Call
+            || r.path.len() != 2
+        {
+            return true;
+        }
+        let head = r.path[0].as_str();
+        // (a variable may hold a class, `Class<Maker> k`: not judged)
+        let class_side = match head {
+            "self" | "super" => self.objc_in_class_method(f, d),
+            _ if self.is_local_name(f, d, head) => return true,
+            // (a class, or another name of one: `typedef Cart Basket`,
+            // `@compatibility_alias Old Cart`)
+            _ => matches!(
+                self.resolve_name(f, d, head),
+                Some(Target::Def(t))
+                    if self.def(t).kind.is_class_like() || self.def(t).kind == DefKind::TypeAlias
+            ),
+        };
+        if class_side {
+            def.is_static || def.parent.is_some_and(|p| self.objc_root((c.0, p)))
+        } else {
+            !def.is_static
+        }
+    }
+
+    /// Objective-C: a class that names no superclass, in any of its
+    /// declarations (a root class: `NSObject`, `NSProxy`).
+    fn objc_root(&self, c: DefRef) -> bool {
+        self.def(c).kind == DefKind::Class
+            && std::iter::once(c).chain(self.partials(c)).all(|p| {
+                !self
+                    .files
+                    .decl(p.0)
+                    .decl_refs()
+                    .any(|x| x.from_def == Some(p.1) && x.kind == RefKind::Inherits)
+            })
+    }
+
+    /// Objective-C: the files `f` sees, itself and those its `#import`s
+    /// and `#include`s name, followed through the headers they import.
+    fn objc_sight(&self, f: usize) -> HashSet<usize> {
+        let mut seen: HashSet<usize> = HashSet::from([f]);
+        let mut frontier = vec![f];
+        while let Some(g) = frontier.pop() {
+            for &h in &self.scopes[g].imported {
+                if seen.insert(h) {
+                    frontier.push(h);
+                }
+            }
+        }
+        seen
+    }
+
+    /// An Objective-C method declared `instancetype`: it returns an object
+    /// of the class it was sent to.
+    fn objc_instancetype(&self, c: DefRef) -> bool {
+        self.files.decl(c.0).lang() == Some(Lang::ObjC)
+            && self.files.decl(c.0).decl_refs().any(|x| {
+                x.from_def == Some(c.1)
+                    && x.kind == RefKind::Type
+                    && x.context == "return_type"
+                    && x.path == ["self"]
+            })
     }
 
     /// A type a value can have: a class-like, or a Go defined type that is
@@ -7982,6 +8146,36 @@ impl<'a> Project<'a> {
             }
             return out;
         }
+        // Objective-C: a class is its `@interface`, its `@implementation`
+        // and its categories and extensions, wherever they are written, of
+        // one name in the files that import one another; a protocol is each
+        // `@protocol` of its name so
+        if self.files.decl(c.0).lang() == Some(Lang::ObjC) && def.parent.is_none() {
+            let protocol = |k: DefKind| k == DefKind::Interface;
+            let class = |k: DefKind| k == DefKind::Class || k == DefKind::Extension;
+            if !protocol(def.kind) && !class(def.kind) {
+                return Vec::new();
+            }
+            let sight = self.objc_sight(c.0);
+            let mut out = Vec::new();
+            for g in self.top_files_of(&def.name) {
+                if self.files.decl(g).lang() != Some(Lang::ObjC)
+                    || !(sight.contains(&g) || self.objc_sight(g).contains(&c.0))
+                {
+                    continue;
+                }
+                for i in self.top_named(g, &def.name) {
+                    let k = self.def((g, i)).kind;
+                    if (g, i) != c
+                        && (protocol(k) == protocol(def.kind))
+                        && (protocol(k) || class(k))
+                    {
+                        out.push((g, i));
+                    }
+                }
+            }
+            return out;
+        }
         if self.family[c.0] != Some(Family::CSharp) || !def.kind.is_class_like() {
             return Vec::new();
         }
@@ -8301,6 +8495,19 @@ impl<'a> Project<'a> {
         let mut v: Vec<DefRef> = cands.into_iter().collect();
         v.sort_by_key(|r| (self.def(*r).decl_only, *r));
         v.dedup();
+        // (Lua: a local definition is a name of its file, from its
+        // declaration to the end of its block, §3.5: elsewhere the outer
+        // meaning holds)
+        // (and a local in sight hides a global of its name, the one
+        // declared last the others: the innermost)
+        if v.iter().any(|r| self.def(*r).rare().scope_bytes.is_some()) {
+            v.retain(|r| self.lua_in_scope(*r));
+            let last =
+                v.iter().filter_map(|r| self.def(*r).rare().scope_bytes).map(|(lo, _)| lo).max();
+            if let Some(last) = last {
+                v.retain(|r| self.def(*r).rare().scope_bytes.is_some_and(|(lo, _)| lo == last));
+            }
+        }
         // (two repositories of a workspace each defining the name: the
         // asking file's own, as an import means the importer's module)
         if v.len() > 1 {
@@ -8476,6 +8683,9 @@ impl<'a> Project<'a> {
             Some(Family::Go) => {
                 dir_of(self.files.decl(c.0).path()) == dir_of(self.files.decl(m.0).path())
             }
+            // (Lua: `function M.f()` is a field of the table its own file
+            // binds `M` to)
+            Some(Family::Lua) => c.0 == m.0,
             Some(Family::Rust) => {
                 if self.modsys.crate_of(c.0) != self.modsys.crate_of(m.0) {
                     return false;
@@ -8552,6 +8762,11 @@ impl<'a> Project<'a> {
                     out.push(b);
                 }
             }
+        }
+        // (Objective-C: a class's protocols, and its categories', are asked
+        // for a method before its superclass)
+        if self.files.decl(c.0).lang() == Some(Lang::ObjC) {
+            out.sort_by_key(|b| self.def(*b).kind != DefKind::Interface);
         }
         let frame = self.trace.close_kept();
         self.embedded_hit.set(embedded);
@@ -8773,12 +8988,27 @@ impl<'a> Project<'a> {
     /// C / C++: the class a `typedef` or `using X = T;` names, for a
     /// construction or a mem-initializer written with the alias
     /// (`C() : GlobalA()`).
+    /// An Objective-C property's getter (or setter): the accessor method
+    /// written for its `@property` declaration, which spans the property.
+    /// The accessor dot syntax means by `prop`: the getter (or the setter)
+    /// the class of `t`, the method its name found, writes for its property
+    /// `prop`. None when no property of the name is declared.
+    fn objc_accessor(&self, t: DefRef, prop: &str, setter: bool) -> Option<DefRef> {
+        let class = (t.0, self.def(t).parent?);
+        let a = self.members(class, prop).into_iter().find(|&a| {
+            let a = self.def(a);
+            a.rare().property.as_deref() == Some(prop) && a.params == Some(u8::from(setter))
+        })?;
+        // (the method written for it, where one is: its @implementation's)
+        self.best(self.members(class, &self.def(a).name))
+    }
+
     fn c_aliased(&self, t: DefRef) -> Option<DefRef> {
         let def = self.def(t);
         if def.kind != DefKind::TypeAlias
             || !matches!(
                 self.files.decl(t.0).lang(),
-                Some(crate::lang::Lang::Cpp | crate::lang::Lang::C)
+                Some(crate::lang::Lang::Cpp | crate::lang::Lang::C | crate::lang::Lang::ObjC)
             )
         {
             return None;
@@ -9414,7 +9644,7 @@ impl<'a> Project<'a> {
     /// another one on (`module.exports = require('./lib/app')`).
     fn module_default(&self, files: &[usize], depth: usize) -> Option<Target> {
         let f = *files.first()?;
-        if self.family[f] != Some(Family::Ecma) || depth == 0 {
+        if !matches!(self.family[f], Some(Family::Ecma | Family::Lua)) || depth == 0 {
             return None;
         }
         files
@@ -10250,6 +10480,7 @@ impl<'a> Project<'a> {
                     if self.acceptable(&Target::Def(m))
                         && kotlin_static_ok(no_instance, m)
                         && !self.kotlin_inapplicable(f, d, m)
+                        && self.objc_bare_member(f, d, m)
                     {
                         return Some(Target::Def(m));
                     }
@@ -10267,6 +10498,7 @@ impl<'a> Project<'a> {
                         if self.acceptable(&Target::Def(m))
                             && kotlin_static_ok(no_instance, m)
                             && !self.kotlin_inapplicable(f, d, m)
+                            && self.objc_bare_member(f, d, m)
                         {
                             return Some(Target::Def(m));
                         }
@@ -10640,6 +10872,166 @@ impl<'a> Project<'a> {
     }
 
     fn resolve_path(
+        &self,
+        f: usize,
+        d: Option<usize>,
+        path: &[String],
+        bases: bool,
+    ) -> Option<(Target, Confidence)> {
+        // (Lua `_G.f`: the global table's field, the global `f`, which no
+        // local hides: manual 'Environments and the Global Environment')
+        if self.family[f] == Some(Family::Lua) && path.len() >= 2 && path[0] == "_G" {
+            let outer = self.lua_globals.replace(true);
+            let found = self.resolve_path_any(f, d, &path[1..], bases);
+            self.lua_globals.set(outer);
+            return found;
+        }
+        let found = self.resolve_path_any(f, d, path, bases);
+        // (Lua: a local definition of this file out of its scope is no
+        // meaning, however it was found, a guess by name included; another
+        // file's is reached through what that file returns)
+        let here = (*self.site.borrow()).map(|(sf, _)| sf);
+        match found {
+            Some((Target::Def(t), _)) if here == Some(t.0) && !self.lua_in_scope(t) => None,
+            found => found,
+        }
+    }
+
+    /// Whether a Lua local definition is a name where the reference being
+    /// resolved is written (§3.5): in its file, from its declaration to the
+    /// end of its block. Any other definition is.
+    fn lua_in_scope(&self, r: DefRef) -> bool {
+        let Some((lo, hi)) = self.def(r).rare().scope_bytes else { return true };
+        if self.lua_globals.get() {
+            return false;
+        }
+        match *self.site.borrow() {
+            Some((sf, at)) => sf == r.0 && lo <= at && at < hi,
+            None => self.asking.borrow().is_none_or(|a| a == r.0),
+        }
+    }
+
+    /// Elixir: what a call, a capture (`&f/1`) or a struct (`%Mod{}`)
+    /// names, by the compiler's rules and nothing else (no guess by name):
+    /// a remote `Mod.f` is the function of that name and arity in the module
+    /// `Mod` expands to where it is written (`elixir_aliases:expand`), a
+    /// private one only from inside that module; a local `f` is the innermost
+    /// module's own function, else one an `import` in force brings in
+    /// (`elixir_dispatch:find_imports`).
+    fn elixir_ref(&self, f: usize, d: Option<usize>, r: &RefFact) -> Option<(Target, Confidence)> {
+        let defs = self.files.decl(f).defs();
+        let mut module = d;
+        while let Some(x) = module {
+            if matches!(defs[x].kind, DefKind::Module | DefKind::Interface) {
+                break;
+            }
+            module = defs[x].parent;
+        }
+        let here = module.map(|m| (f, m));
+        let found = if matches!(r.context, "struct" | "derive") || r.kind == RefKind::Implements {
+            let name = modules::elixir_expand(self, f, r.byte, &r.path.join("."));
+            modules::elixir_module_def(self, &name)
+        } else {
+            let (name, segs) = r.path.split_last()?;
+            if segs.is_empty() {
+                here.and_then(|m| self.elixir_function(m, name, r.args, true))
+                    .or_else(|| self.elixir_imported(f, r.byte, name, r.args))
+            } else {
+                let module = modules::elixir_expand(self, f, r.byte, &segs.join("."));
+                let m = modules::elixir_module_def(self, &module)?;
+                self.elixir_function(m, name, r.args, here == Some(m))
+            }
+        };
+        found.map(|t| (Target::Def(t), Confidence::Extracted))
+    }
+
+    /// The function `name` of an Elixir module that takes `arity` arguments
+    /// (a parameter with a default makes the lower arities too); a private
+    /// one only when `private` allows it. Of several clauses, the first.
+    fn elixir_function(
+        &self,
+        m: DefRef,
+        name: &str,
+        arity: Option<u8>,
+        private: bool,
+    ) -> Option<DefRef> {
+        let defs = self.files.decl(m.0).defs();
+        defs.iter()
+            .position(|x| {
+                let all = x.plist.len();
+                let required = x.plist.iter().filter(|p| !p.optional).count();
+                x.parent == Some(m.1)
+                    && x.kind.is_callable()
+                    && x.name == name
+                    && (private || !x.private)
+                    && arity.is_none_or(|a| required <= a as usize && a as usize <= all)
+            })
+            .map(|i| (m.0, i))
+    }
+
+    /// The function a local Elixir call reaches through the imports in force
+    /// where it is written: per module, its latest `import` decides (`only:`
+    /// lists replace the names, an `except:` after an import of the module
+    /// narrows that import's), and a name with a leading `_` is imported only
+    /// when `only:` lists it.
+    fn elixir_imported(
+        &self,
+        f: usize,
+        byte: usize,
+        name: &str,
+        arity: Option<u8>,
+    ) -> Option<DefRef> {
+        enum Allowed {
+            Only(Vec<(String, u8)>),
+            All(Vec<(String, u8)>),
+        }
+        let mut per: Vec<(DefRef, Allowed)> = Vec::new();
+        for (i, imp) in self.files.decl(f).imports().iter().enumerate() {
+            let in_force =
+                imp.byte < byte && imp.scope.is_none_or(|(lo, hi)| lo <= byte && byte < hi);
+            if !in_force || !matches!(imp.form, ImportForm::Wildcard | ImportForm::From) {
+                continue;
+            }
+            let Some(ModRes::Target(Target::Def(m))) = self.scopes[f].modules.get(i) else {
+                continue;
+            };
+            let m = *m;
+            let prev = per.iter().position(|(pm, _)| *pm == m);
+            let listed = !imp.only.is_empty() && !imp.only[0].0.starts_with(':');
+            let allowed = if listed {
+                Allowed::Only(imp.only.clone())
+            } else {
+                match prev.map(|j| &per[j].1) {
+                    Some(Allowed::Only(was)) if !imp.except.is_empty() => Allowed::Only(
+                        was.iter().filter(|x| !imp.except.contains(x)).cloned().collect(),
+                    ),
+                    Some(Allowed::All(was)) if !imp.except.is_empty() => {
+                        Allowed::All(was.iter().chain(&imp.except).cloned().collect())
+                    }
+                    _ => Allowed::All(imp.except.clone()),
+                }
+            };
+            match prev {
+                Some(j) => {
+                    per.remove(j);
+                    per.push((m, allowed));
+                }
+                None => per.push((m, allowed)),
+            }
+        }
+        let named = |list: &[(String, u8)]| {
+            list.iter().any(|(n, a)| n == name && arity.is_none_or(|x| x == *a))
+        };
+        per.iter().rev().find_map(|(m, allowed)| {
+            let ok = match allowed {
+                Allowed::Only(list) => named(list),
+                Allowed::All(except) => !name.starts_with('_') && !named(except),
+            };
+            ok.then(|| self.elixir_function(*m, name, arity, false)).flatten()
+        })
+    }
+
+    fn resolve_path_any(
         &self,
         f: usize,
         d: Option<usize>,
@@ -12954,6 +13346,14 @@ impl<'a> Project<'a> {
                         }
                         None => c,
                     };
+                    // Objective-C `+ (instancetype)alloc` sent to `Cart`: a
+                    // `Cart`, whichever class declares it
+                    if self.objc_instancetype(c) {
+                        if let Some(on) = on {
+                            t = Target::Def(on);
+                            continue;
+                        }
+                    }
                     // TS `set(): this`: the type the method was called on,
                     // before what its body returns (the class it is written in)
                     if self.family[c.0] == Some(Family::Ecma)
@@ -13122,6 +13522,8 @@ impl<'a> Project<'a> {
                 // (a JS / TS method read so is a getter: a function has no
                 // members of the project's)
                 let property = match fam {
+                    // (Objective-C `cart.owner.name`: a getter's result)
+                    Family::C if self.files.decl(m.0).lang() == Some(Lang::ObjC) => true,
                     Family::Python => self.is_property(m),
                     Family::Ecma => next.is_some_and(|s| !FUNCTION_MEMBERS.contains(&s.as_str())),
                     _ => false,
@@ -14423,9 +14825,12 @@ impl<'a> Project<'a> {
         let part = l.path.last().is_some_and(|s| crate::refs::tuple_index(s).is_some());
         let member = l.path.len() >= 3 && l.path[l.path.len() - 2] == "()";
         // (JS `const { make } = Repo`, `const f = obj.find`: the member)
-        let taken = self.family[f] == Some(Family::Ecma)
+        // (Lua `local alias = real`, `local f = M.f`: the name or field the
+        // local holds, a function being a value, §2.1)
+        let taken = (self.family[f] == Some(Family::Ecma)
             && l.path.len() >= 2
-            && l.path.iter().all(|s| !s.starts_with('[') && s != "()");
+            && l.path.iter().all(|s| !s.starts_with('[') && s != "()"))
+            || (self.family[f] == Some(Family::Lua) && !l.path.is_empty());
         if l.declared || !(part || member || taken) {
             return None;
         }
@@ -17774,10 +18179,12 @@ fn resolve_file(
             // Kotlin `a += b`: `plusAssign`, else `plus` (each only a method
             // or extension of a's type)
             p.python_protocol(f, scope_def, &r.path, strict)
-        } else if fam == Family::Python && r.context.starts_with("operator") {
+        } else if matches!(fam, Family::Python | Family::Lua) && r.context.starts_with("operator") {
             // the names Python tries in turn (`__iadd__|__add__`), each only
             // a method of the operand's type; a reflected one only where the
-            // operand before it has none (`b.__radd__` of `a + b`)
+            // operand before it has none (`b.__radd__` of `a + b`); Lua's
+            // metamethods the same way, the second operand's where the
+            // first's metatable has none (§2.4)
             let before = (r.context == "operator_reflected")
                 .then(|| ri.checked_sub(1).map(|i| &facts.refs[i]))
                 .flatten()
@@ -17800,6 +18207,8 @@ fn resolve_file(
             // `await 3`: a literal has no project definition to walk to; its
             // predefined type selects the extension before any name fallback.
             p.extension_method(f, "GetAwaiter", Some(&r.path[0]))
+        } else if fam == Family::Elixir {
+            p.elixir_ref(f, scope_def, r)
         } else {
             p.resolve_path(f, scope_def, &r.path, strict)
         };
@@ -17948,21 +18357,47 @@ fn resolve_file(
         *p.types_only.borrow_mut() = false;
         *p.calling.borrow_mut() = false;
         *p.recv.borrow_mut() = None;
+        // (Objective-C dot syntax `c.on`: a property is read and written
+        // through its accessors, named by `getter=` / `setter=`,
+        // SemaObjCProperty's ActOnProperty; a `setter` use that finds no
+        // property is the `setOn:` beside it)
+        let found = match found {
+            Some((Target::Def(t), conf))
+                if facts.lang == Some(Lang::ObjC)
+                    && is_call
+                    && (r.context == "setter" || r.path.last() != Some(&p.def(t).name)) =>
+            {
+                let setter = r.context == "setter";
+                let prop = r.path.last().map(String::as_str).unwrap_or_default();
+                match p.objc_accessor(t, prop, setter) {
+                    Some(a) => Some((Target::Def(a), conf)),
+                    None if setter => None,
+                    None => Some((Target::Def(t), conf)),
+                }
+            }
+            Some(_) if facts.lang == Some(Lang::ObjC) && r.context == "setter" => None,
+            other => other,
+        };
         // which of several overloads: the one the arguments are for
         let mut tied: Vec<DefRef> = Vec::new();
         let found = match found {
             Some((Target::Def(m), conf))
-                if (is_call
-                    || (fam == Family::CSharp
-                        && r.kind == RefKind::Indirect
-                        && (!r.rare().delegate_params.is_empty()
-                            || r.rare().delegate_type.is_some())))
+                if fam != Family::Elixir
+                    && (is_call
+                        || (fam == Family::CSharp
+                            && r.kind == RefKind::Indirect
+                            && (!r.rare().delegate_params.is_empty()
+                                || r.rare().delegate_type.is_some())))
                     && p.def(m).kind.is_callable()
                     && r.path.last().is_some_and(|s| s != "()") =>
             {
                 *p.recv.borrow_mut() = r.recv.map(|i| (f, i));
                 let picked = p.pick_overload(f, scope_def, m, r);
                 *p.recv.borrow_mut() = None;
+                // (none can take it: Objective-C's class message to a class
+                // whose methods of the name are all instance methods)
+                let nothing = p.files.decl(f).lang() == Some(Lang::ObjC)
+                    && !p.objc_message_fits(f, scope_def, picked[0], r);
                 tied = picked[1..]
                     .iter()
                     .copied()
@@ -17978,7 +18413,9 @@ fn resolve_file(
                 // class with a library's base: the library's overload is
                 // the one called (Panache's `count(String, Object...)` beside
                 // the project's `count(List, List, List)`)
-                if tied.is_empty() && p.library_overload_meant(f, scope_def, picked[0], r) {
+                if nothing
+                    || (tied.is_empty() && p.library_overload_meant(f, scope_def, picked[0], r))
+                {
                     None
                 } else {
                     Some((Target::Def(picked[0]), conf))
@@ -18141,6 +18578,10 @@ fn resolve_file(
             continue;
         }
         let cpp_new = facts.lang == Some(crate::lang::Lang::Cpp) && r.kind == RefKind::New;
+        // (Objective-C `@interface Sub : Alias`: a typedef or
+        // @compatibility_alias names the class it stands for,
+        // ActOnSuperClassOfClassInterface)
+        let objc_super = facts.lang == Some(crate::lang::Lang::ObjC) && r.kind == RefKind::Inherits;
         // C++ `Holder() : part(1, 2)`: a member of class type is initialized
         // by the constructor of its class that fits the arguments
         if cpp_new
@@ -18186,7 +18627,7 @@ fn resolve_file(
         }
         let found = match found {
             Some((Target::Def(t), conf))
-                if (facts.lang == Some(crate::lang::Lang::Kotlin) || cpp_new)
+                if (facts.lang == Some(crate::lang::Lang::Kotlin) || cpp_new || objc_super)
                     && matches!(
                         r.kind,
                         RefKind::Call
@@ -18197,7 +18638,8 @@ fn resolve_file(
                     )
                     && r.path.len() == 1 =>
             {
-                let aliased = if cpp_new { p.c_aliased(t) } else { p.kotlin_aliased(t) };
+                let aliased =
+                    if cpp_new || objc_super { p.c_aliased(t) } else { p.kotlin_aliased(t) };
                 match aliased {
                     Some(a) => {
                         if let Some(id) = p.node_id(t).filter(|id| *id != src) {
@@ -18613,6 +19055,14 @@ fn resolve_file(
                     // A dependency of an enumerator's initializer is a
                     // declaration-level reference, not a function's state read.
                     RefKind::Attr | RefKind::Read if cpp_enum_initializer => "references",
+                    // Elixir `&Mod.f/1` names a function and `%Mod{}` its
+                    // module's struct, neither called
+                    RefKind::Read
+                        if p.family[f] == Some(Family::Elixir)
+                            && matches!(r.context, "capture" | "struct" | "derive") =>
+                    {
+                        "references"
+                    }
                     // C++: an enumerator is a constant value too. The named
                     // reference was emitted above; this is its value read.
                     RefKind::Attr
@@ -18697,6 +19147,7 @@ fn resolve_file(
                                                 | Family::Python
                                                 | Family::Go
                                                 | Family::Rust
+                                                | Family::Lua
                                         )
                                     ))) =>
                     {
@@ -19058,6 +19509,7 @@ fn resolve_file(
             } else if matches!(r.kind, RefKind::Read | RefKind::Attr)
                 && relation == "references"
                 && r.context != "event_method_group"
+                && r.context != "capture"
             {
                 // An event subscription is both a method-group conversion and
                 // a reference; its `indirect_call` does not replace the latter.
@@ -19198,12 +19650,14 @@ pub struct Resolution {
 }
 
 /// Every edge the files' facts prove, plus the external nodes they point at.
+#[allow(clippy::too_many_arguments)]
 pub fn resolve(
     root: &Path,
     files: &[FileFacts],
     asm: &mut Assembled,
     manifests: Vec<(String, PathBuf)>,
     repos: &[String],
+    tables: &BTreeMap<String, String>,
     diagnose: bool,
     incremental: Incremental<'_>,
 ) -> Resolution {
@@ -19694,15 +20148,23 @@ pub fn resolve(
         for ((kind, key), uses) in groups {
             let touchers: HashSet<&str> = uses.iter().map(|u| u.0.as_str()).collect();
             let st = stats.entry("resources".into()).or_default();
+            // a table a `.sql` file of the project defines is its node, each
+            // use an edge to it (`sql.rs`)
+            let schema = (kind == ResourceKind::Table).then(|| tables.get(&key)).flatten();
             // an event couples code only when the project both emits and
             // listens for it
             let one_sided = kind == ResourceKind::Event
                 && (uses.iter().all(|u| u.3) || uses.iter().all(|u| !u.3));
-            if touchers.len() < 2 || one_sided {
+            if schema.is_none() && (touchers.len() < 2 || one_sided) {
                 st.unresolved += 1; // touched once, or from one side: no coupling to show
                 continue;
             }
-            let target = if kind == ResourceKind::File {
+            if schema.is_some() {
+                *st.edges.entry("schema".into()).or_default() += uses.len();
+            }
+            let target = if let Some(id) = schema {
+                Some(id.clone())
+            } else if kind == ResourceKind::File {
                 let k = key.trim_start_matches("./");
                 by_path.get(k).map(|&i| p.hubs[i].to_string())
             } else {

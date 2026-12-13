@@ -103,3 +103,26 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]" dist-engine/*.whl
           pytest -q tests/test_engine.py
+
+  # The Dockerfile (docs/configuration.md, "Docker"): it builds, refuses to
+  # serve 0.0.0.0 without a key, and with one answers 401 to a request that
+  # carries none. Nothing is pushed.
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the image
+        run: docker build -t graphlore-ci .
+      - name: No key, no server
+        run: |
+          set +e
+          docker run --rm graphlore-ci
+          test $? -eq 2
+      - name: With a key, an unauthenticated request is refused
+        run: |
+          mkdir -p graphlore-out
+          docker run -d --name gl -p 8000:8000 -e GRAPHLORE_API_KEY=ci \
+            -v "$PWD:/project:ro" -v gl-out:/project/graphlore-out graphlore-ci
+          for i in $(seq 1 30); do curl -s -o /dev/null localhost:8000/mcp && break; sleep 1; done
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8000/mcp)" = 401
+          docker logs gl

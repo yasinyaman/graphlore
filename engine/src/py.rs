@@ -13,7 +13,8 @@ use crate::BuildOptions;
 #[pyfunction]
 #[pyo3(signature = (root, out=None, commit=None, documents=true, out_dir_name="graphlore-out",
                     max_file_bytes=crate::DEFAULT_MAX_FILE_BYTES, parse_timeout_ms=10_000,
-                    threads=None, incremental=false, unresolved=None, read_vendor=false))]
+                    threads=None, incremental=false, unresolved=None, read_vendor=false,
+                    resolution=None))]
 #[allow(clippy::too_many_arguments)]
 fn build(
     py: Python<'_>,
@@ -28,6 +29,7 @@ fn build(
     incremental: bool,
     unresolved: Option<PathBuf>,
     read_vendor: bool,
+    resolution: Option<f64>,
 ) -> PyResult<String> {
     let opts = BuildOptions {
         root,
@@ -41,6 +43,7 @@ fn build(
         incremental,
         unresolved,
         read_vendor,
+        resolution,
     };
     let report = py.detach(|| crate::build(&opts)).map_err(PyRuntimeError::new_err)?;
     serde_json::to_string(&report).map_err(|e| PyRuntimeError::new_err(e.to_string()))
@@ -49,8 +52,10 @@ fn build(
 /// Detect the communities of a graph.json again and rewrite it. Returns the
 /// community report as a JSON string.
 #[pyfunction]
-fn cluster(py: Python<'_>, graph: PathBuf) -> PyResult<String> {
-    let report = py.detach(|| crate::cluster(&graph)).map_err(PyRuntimeError::new_err)?;
+#[pyo3(signature = (graph, resolution=None))]
+fn cluster(py: Python<'_>, graph: PathBuf, resolution: Option<f64>) -> PyResult<String> {
+    let report =
+        py.detach(|| crate::cluster(&graph, resolution)).map_err(PyRuntimeError::new_err)?;
     serde_json::to_string(&report).map_err(|e| PyRuntimeError::new_err(e.to_string()))
 }
 

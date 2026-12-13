@@ -276,6 +276,348 @@ fn kotlin_and_scala() {
 }
 
 #[test]
+fn lua_require_names_a_module_on_the_package_path() {
+    // `require("a.b")` is `a/b.lua` or `a/b/init.lua` from a root of
+    // `package.path`: the project's, or one such as `lua/`; a module the
+    // project does not hold is its first segment, external; a computed name
+    // is no import
+    let got = edges("luareq", &[
+        ("lua/app/util.lua", "local M = {}\nfunction M.add(a, b) return a + b end\nreturn M\n"),
+        ("lua/app/init.lua", "return {}\n"),
+        ("conf.lua", "return { debug = true }\n"),
+        ("src/main.lua", "local util = require(\"app.util\")\nlocal app = require \"app\"\nlocal http = require(\"socket.http\")\nlocal conf, add = require(\"conf\"), require(\"app.util\").add\nlocal name = \"x\"\nlocal dyn = require(name)\n"),
+        ("src/lazy.lua", "local function load()\n  return require(\"conf\")\nend\nreturn load\n"),
+    ]);
+    has(
+        &got,
+        &[
+            ("main.lua", "imports", "util.lua"),
+            ("main.lua", "imports", "init.lua"),
+            ("main.lua", "imports", "conf.lua"),
+            ("main.lua", "imports", "socket"),
+            ("lazy.lua", "imports", "conf.lua"),
+        ],
+    );
+    assert!(!got.iter().any(|(_, _, t)| t == "name" || t == "x"), "{got:#?}");
+    // (one written in a function runs when it is called)
+    let dir = project(
+        "luaruns",
+        &[
+            ("conf.lua", "return {}\n"),
+            ("lazy.lua", "local function load()\n  return require(\"conf\")\nend\nreturn load\n"),
+        ],
+    );
+    let (g, _) = build_graph(&BuildOptions::new(&dir)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let runs: Vec<&str> = g["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["relation"] == "imports")
+        .filter_map(|e| e["runs"].as_str())
+        .collect();
+    assert_eq!(runs, ["deferred"]);
+}
+
+#[test]
+fn objective_c_imports_find_headers_and_frameworks() {
+    // `#import "Cart.h"` is the header beside it, else the one whose path ends
+    // so; `<Kit/Kit.h>` the project's own framework header when it has one,
+    // else the framework `Kit`, external; `@import Kit;` the umbrella header
+    // `Kit/Kit.h`, else the framework; `<Kit/X.h>` of a framework the
+    // project holds a directory of is its `X.h`, wherever it is
+    let got = edges("objcimp", &[
+        ("Shop/Cart.h", "@interface Cart : NSObject\n@end\n"),
+        ("Shop/Cart.m", "#import \"Cart.h\"\n#import \"Models/Item.h\"\n#import <Foundation/Foundation.h>\n@import UIKit.UIView;\n@implementation Cart\n@end\n"),
+        ("Shop/Models/Item.h", "@interface Item : NSObject\n@end\n"),
+        ("Pay/Pay.h", "#import <Pay/Card.h>\n@protocol Paying\n@end\n"),
+        ("Pay/Card.h", "@interface Card : NSObject\n@end\n"),
+        ("Pay/Core/Token.h", "@interface Token : NSObject\n@end\n"),
+        ("App/use.m", "#import <Pay/Token.h>\n#import <Pay/None.h>\nvoid use(void) {}\n"),
+        ("App/main.m", "@import Pay;\n#import \"Item.h\"\n#import \"Gone.h\"\nint main(void) { return 0; }\n"),
+    ]);
+    has(
+        &got,
+        &[
+            ("Cart.m", "imports", "Cart.h"),
+            ("Cart.m", "imports", "Item.h"),
+            ("Cart.m", "imports", "Foundation"),
+            ("Cart.m", "imports", "UIKit"),
+            ("Pay.h", "imports", "Card.h"),
+            ("main.m", "imports", "Pay.h"),
+            ("main.m", "imports", "Item.h"),
+            // (the project's own framework `Pay`: `<Pay/Token.h>` is its
+            // `Token.h`, a header it does not have no package)
+            ("use.m", "imports", "Token.h"),
+        ],
+    );
+    assert!(!got.iter().any(|(s, _, t)| s == "use.m" && t == "Pay"), "{got:#?}");
+    // (a quoted header the project does not hold names nothing)
+    assert!(!got.iter().any(|(_, _, t)| t.contains("Gone")), "{got:#?}");
+}
+
+#[test]
+fn objective_c_messages_properties_literals_and_subscripts() {
+    // a message is a call of the receiver's method of its selector: a class
+    // message of a class method, an instance message of an instance method;
+    // dot syntax calls the property's accessors, named by `getter=`; a boxed
+    // literal calls its class's factory; `c[0]` is `objectAtIndexedSubscript:`;
+    // a class message no class method answers names nothing
+    let got = edges("objcmsg", &[
+        ("root.h", "__attribute__((objc_root_class))\n@interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n@interface NSNumber : Root\n+ (NSNumber *)numberWithInt:(int)v;\n@end\n"),
+        ("cart.h", "#import \"root.h\"\n@interface Cart : Root\n@property (nonatomic, getter=isOpen) int open;\n+ (Cart *)shared;\n- (int)total;\n- (id)objectAtIndexedSubscript:(unsigned long)i;\n@end\n"),
+        ("cart.m", "#import \"cart.h\"\n@implementation Cart\n+ (Cart *)shared { return [[self alloc] init]; }\n- (int)total { return 1; }\n- (int)isOpen { return 1; }\n- (void)setOpen:(int)v {}\n- (id)objectAtIndexedSubscript:(unsigned long)i { return self; }\n@end\n"),
+        ("shop.m", "#import \"cart.h\"\nint run(void) {\n  Cart *c = [Cart shared];\n  c.open = 1;\n  id x = c[0];\n  NSNumber *n = @42;\n  return [c total] + c.open;\n}\nint wrong(void) { return [Cart total]; }\n"),
+    ]);
+    has(
+        &got,
+        &[
+            ("run()", "calls", ".shared()"),
+            ("run()", "calls", ".total()"),
+            ("run()", "calls", ".isOpen()"),
+            ("run()", "calls", ".setOpen:()"),
+            ("run()", "calls", ".objectAtIndexedSubscript:()"),
+            ("run()", "calls", ".numberWithInt:()"),
+            (".shared()", "calls", ".alloc()"),
+            (".shared()", "calls", ".init()"),
+        ],
+    );
+    assert!(!got.iter().any(|(s, r, _)| s == "wrong()" && r == "calls"), "{got:#?}");
+}
+
+#[test]
+fn elixir_calls_resolve_by_module_name_and_arity() {
+    // a remote call is its module's function of that arity, the module
+    // expanded by the alias in force; a local call the module's own
+    // function, else the one an import in force brings in; a capture names
+    // a function, a struct its module, `defdelegate` calls its target,
+    // `@behaviour` and `defimpl` implement; a call of a variable (`f.(x)`)
+    // names nothing
+    let got = edges("excalls", &[
+        ("store.ex", "defmodule Store.Shelf do\n  @callback fetch() :: any\n  def fetch, do: :s\n  def put(x), do: x\n  defp hidden(x), do: x\n  defstruct [:a]\nend\n"),
+        ("util.ex", "defmodule Util do\n  def dup(x), do: [x, x]\n  def pad(x, n \\\\ 1), do: {x, n}\nend\n"),
+        ("main.ex", "defmodule Main do\n  alias Store.Shelf\n  import Util, only: [dup: 1]\n  @behaviour Shelf\n  defdelegate deliver(x), to: Shelf, as: :put\n  def fetch, do: Shelf.fetch()\n  def run(x) do\n    x |> dup()\n    own(x)\n    f = &Shelf.put/1\n    f.(x)\n    %Shelf{}\n    Util.pad(x)\n  end\n  defp own(x), do: x\nend\n"),
+    ]);
+    has(
+        &got,
+        &[
+            (".fetch()", "calls", ".fetch()"),
+            (".run()", "calls", ".dup()"),
+            (".run()", "calls", ".own()"),
+            (".run()", "references", ".put()"),
+            (".run()", "references", "Shelf"),
+            (".run()", "calls", ".pad()"),
+            (".deliver()", "calls", ".put()"),
+            ("Main", "implements", "Shelf"),
+        ],
+    );
+    assert!(!got.iter().any(|(_, _, t)| t == ".hidden()" || t == ".f()"), "{got:#?}");
+}
+
+#[test]
+fn elixir_directives_name_the_module_defmodule_defines() {
+    // `alias`, `import`, `require` and `use` name a module by its full name,
+    // wherever it is defined: the edge goes to the module, the first segment
+    // expanded by an alias in force or a module nested around; a module the
+    // project does not hold is external, under its first segment
+    let got = edges("exdir", &[
+        ("lib/my_app/accounts.ex", "defmodule MyApp.Accounts do\n  def get(id), do: id\nend\n"),
+        ("lib/my_app/accounts/user.ex", "defmodule MyApp.Accounts.User do\n  defstruct [:name]\nend\n"),
+        ("lib/my_app/util.ex", "defmodule MyApp.Util do\n  def twice(x), do: x * 2\nend\n"),
+        ("lib/my_app/repo.ex", "defmodule MyApp.Repo do\nend\n"),
+        ("lib/outer.ex", "defmodule Outer do\n  defmodule Inner do\n    def hi, do: :hi\n  end\n  defmodule Inner.Deep do\n  end\n  alias Inner.Deep\nend\n"),
+        ("lib/my_app/web.ex", "defmodule MyApp.Web do\n  alias MyApp.Accounts\n  alias Accounts.User, as: U\n  alias MyApp.{Repo, Gone}\n  import MyApp.Util, only: [twice: 1]\n  require Logger\n  use GenServer\n  import Ecto.Query\nend\n"),
+    ]);
+    has(
+        &got,
+        &[
+            ("web.ex", "imports", "Accounts"),
+            ("web.ex", "imports", "User"),
+            ("web.ex", "imports", "Repo"),
+            ("web.ex", "imports", ".twice()"),
+            ("web.ex", "imports", "Logger"),
+            ("web.ex", "imports", "GenServer"),
+            ("web.ex", "imports", "Ecto"),
+            ("outer.ex", "imports", "Deep"),
+        ],
+    );
+    // (`MyApp.Gone` is under the project's own `MyApp`: unread, not external)
+    assert!(!got.iter().any(|(_, _, t)| t == "MyApp" || t == "Gone"), "{got:#?}");
+    // (an alias in a function is compiled with its module: no import of it
+    // runs later)
+    let dir = project(
+        "exruns",
+        &[("a.ex", "defmodule A do\n  def f do\n    alias B.C\n    C.g()\n  end\nend\n")],
+    );
+    let (g, _) = build_graph(&BuildOptions::new(&dir)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let runs: Vec<&str> = g["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["relation"] == "imports")
+        .filter_map(|e| e["runs"].as_str())
+        .collect();
+    assert_eq!(runs, ["module-level"]);
+}
+
+#[test]
+fn lua_calls_follow_its_scopes_and_the_tables_modules_return() {
+    // `m.f()` / `m:f()` on what `require` returns: the table the module
+    // binds and returns (`local M = {}`, `function M.f()`, `return M`), never
+    // another module's of the name; a local definition is a name from its
+    // declaration to the end of its block (§3.5), a `local f = function`
+    // only past its statement; a loop's variables hide a global in its
+    // body; a local holding a function is called through; `require("m")`
+    // is called on as the module; `_G.f` is the global whatever local hides it
+    let dir = project(
+        "luacalls",
+        &[
+            ("m.lua", "local M = {}\nfunction M.run(self) end\nfunction M:start() end\nreturn M\n"),
+            ("n.lua", "local N = {}\nfunction N.run(self) end\nfunction N:start() end\nreturn N\n"),
+            ("b.lua", "local function build() end\nreturn build\n"),
+            (
+                "a.lua",
+                "local m = require(\"m\")\nlocal make = require(\"b\")\n\
+function helper() end\n\
+local function early() helper() end\n\
+local function helper() end\n\
+local function go()\n  m:run()\n  m.start(m)\n  make()\nend\n\
+local function scoped()\n  do\n    local function helper() end\n  end\n  helper()\n\
+  local again = function() again() end\n\
+  for _, helper in ipairs({}) do helper() end\n\
+  local alias = early\n  alias()\nend\n\
+local function chained() require(\"m\").run() end\n\
+local function global() _G.helper() end\n",
+            ),
+        ],
+    );
+    let (g, _) = build_graph(&BuildOptions::new(&dir)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let name = |id: &str| {
+        let n = g["nodes"].as_array().unwrap().iter().find(|n| n["id"] == id).unwrap();
+        let q = n["qualname"].as_str().or(n["label"].as_str()).unwrap_or_default();
+        format!("{}:{q}", n["source_file"].as_str().unwrap_or_default())
+    };
+    let got: BTreeSet<(String, String)> = g["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["relation"] == "calls")
+        .map(|e| (name(e["source"].as_str().unwrap()), name(e["target"].as_str().unwrap())))
+        .collect();
+    let want = [
+        ("a.lua:early", "a.lua:helper@3"),
+        ("a.lua:go", "m.lua:M.run"),
+        ("a.lua:go", "m.lua:M:start"),
+        ("a.lua:go", "b.lua:build"),
+        ("a.lua:scoped", "a.lua:helper@5"),
+        ("a.lua:scoped", "a.lua:early"),
+        ("a.lua:chained", "m.lua:M.run"),
+        ("a.lua:global", "a.lua:helper@3"),
+    ];
+    let line = |id: &str| {
+        let n = g["nodes"].as_array().unwrap().iter().find(|n| n["id"] == id).unwrap();
+        n["source_location"].as_str().unwrap_or_default().trim_start_matches('L').to_string()
+    };
+    let located: BTreeSet<(String, String)> = g["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["relation"] == "calls")
+        .map(|e| {
+            let t = e["target"].as_str().unwrap();
+            let target = name(t);
+            let target = if target == "a.lua:helper" {
+                format!("{target}@{}", line(t).split('-').next().unwrap_or_default())
+            } else {
+                target
+            };
+            (name(e["source"].as_str().unwrap()), target)
+        })
+        .collect();
+    for (s, t) in want {
+        assert!(
+            located.contains(&(s.to_string(), t.to_string())),
+            "missing {s} -> {t} in {got:#?}"
+        );
+    }
+    // (another module's of the name; the block's own helper, out of its
+    // block; the local itself, in its own initializer)
+    assert!(!got.iter().any(|(_, t)| t.starts_with("n.lua:")), "{got:#?}");
+    assert!(
+        !got.iter().any(|(s, t)| s == "a.lua:scoped" && t == "a.lua:scoped.helper"),
+        "{got:#?}"
+    );
+    assert!(
+        !got.iter().any(|(s, t)| s == "a.lua:scoped.again" && t == "a.lua:scoped.again"),
+        "{got:#?}"
+    );
+    assert!(!located.contains(&("a.lua:early".into(), "a.lua:helper@5".into())), "{got:#?}");
+}
+
+#[test]
+fn lua_metatables_give_a_table_its_methods() {
+    // `setmetatable(t, T)` is a T (§2.4 `__index`): a method called on it is
+    // T's, through a base `setmetatable(Child, { __index = Base })` gives;
+    // an operator is its metamethod (`a > b` is `b < a`), calling the table
+    // its `__call`, each only where the operand's type says so
+    let dir = project(
+        "luameta",
+        &[
+            ("base.lua", "local Base = {}\nBase.__index = Base\nfunction Base:greet() end\nreturn Base\n"),
+            (
+                "child.lua",
+                "local Base = require(\"base\")\nlocal Child = setmetatable({}, { __index = Base })\n\
+Child.__index = Child\nfunction Child.new() return setmetatable({}, Child) end\n\
+function Child.__lt(a, b) return true end\nfunction Child.__call(self) end\nreturn Child\n",
+            ),
+            ("other.lua", "local Other = {}\nfunction Other:greet() end\nfunction Other.__lt(a, b) end\nreturn Other\n"),
+            (
+                "main.lua",
+                "local Child = require(\"child\")\nlocal function run()\n  local c = Child.new()\n\
+  c:greet()\n  local x = setmetatable({}, Child)\n  x()\n  return 1 > x\nend\nlocal n = 1\n\
+local function plain() return n + 1 end\n",
+            ),
+        ],
+    );
+    let (g, _) = build_graph(&BuildOptions::new(&dir)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let name = |id: &str| {
+        let n = g["nodes"].as_array().unwrap().iter().find(|n| n["id"] == id).unwrap();
+        let q = n["qualname"].as_str().or(n["label"].as_str()).unwrap_or_default();
+        format!("{}:{q}", n["source_file"].as_str().unwrap_or_default())
+    };
+    let got: BTreeSet<(String, String, String)> = g["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                name(e["source"].as_str().unwrap()),
+                e["relation"].as_str().unwrap().to_string(),
+                name(e["target"].as_str().unwrap()),
+            )
+        })
+        .collect();
+    for (s, r, t) in [
+        ("child.lua:Child", "inherits", "base.lua:Base"),
+        ("main.lua:run", "calls", "base.lua:Base:greet"),
+        ("main.lua:run", "calls", "child.lua:Child.__call"),
+        ("main.lua:run", "calls", "child.lua:Child.__lt"),
+    ] {
+        let want = (s.to_string(), r.to_string(), t.to_string());
+        assert!(got.contains(&want), "missing {s} -{r}-> {t} in {got:#?}");
+    }
+    assert!(
+        !got.iter().any(|(s, _, t)| s.starts_with("main.lua:") && t.starts_with("other.lua:")),
+        "{got:#?}"
+    );
+    // (`n + 1` on a number: no metamethod of any table)
+    assert!(!got.iter().any(|(s, r, _)| s == "main.lua:plain" && r == "calls"), "{got:#?}");
+}
+
+#[test]
 fn imports_carry_when_they_run_and_externals_are_nodes() {
     let dir = project("runs", &[
         ("a.py", "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from b import B\n\n\ndef f():\n    import b\n    return b.g()\n"),

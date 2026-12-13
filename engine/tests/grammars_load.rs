@@ -22,6 +22,9 @@ fn every_grammar_loads_and_parses() {
         (Lang::Cpp, "int A::f() { return 1; }\n"),
         (Lang::Ruby, "def f\n  1\nend\n"),
         (Lang::Php, "<?php function f() { return 1; }\n"),
+        (Lang::Lua, "local function f()\n  return 1\nend\n"),
+        (Lang::Elixir, "defmodule M do\n  def f, do: 1\nend\n"),
+        (Lang::ObjC, "@implementation C\n- (int)f { return 1; }\n@end\n"),
     ];
     assert_eq!(samples.len(), SPECS.len(), "a sample per registered language");
     for (lang, src) in samples {

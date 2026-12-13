@@ -13,10 +13,10 @@ import gc
 import json
 import re
 import threading
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from . import config, engine
 
@@ -45,13 +45,28 @@ _LOADED_FILES = 0
 
 
 def _load_graph() -> dict[str, Any] | str:
-    """Load graph.json (cached by path+mtime); return an error message if missing."""
+    """Load graph.json (cached by path+mtime); return an error message if missing.
+
+    With ``GRAPHLORE_GRAPHS`` set, the other projects' graphs are read with it
+    as one (``_combined``)."""
     gp = _graph_path()
     if not gp.exists():
         return (
             f"ERROR: {gp} not found. Run the graphlore_build tool first "
             f"(project directory: {config.PROJECT_DIR})."
         )
+    main = _read_graph_file(gp)
+    if isinstance(main, str):
+        return main
+    try:
+        extras = config.extra_graphs()
+    except ValueError as e:
+        return f"ERROR: GRAPHLORE_GRAPHS: {e}"
+    return _combined(main, extras) if extras else main
+
+
+def _read_graph_file(gp: Path) -> dict[str, Any] | str:
+    """One graph.json, parsed (cached by path+mtime), or an error message."""
     try:
         mtime = gp.stat().st_mtime
         key = str(gp)
@@ -79,6 +94,185 @@ def _load_graph() -> dict[str, Any] | str:
         # stat/read can fail mid-rebuild (file swapped between exists() and stat)
         # or on undecodable bytes; both are "graph unavailable", not a crash.
         return f"ERROR: failed to read graph.json: {e}"
+
+
+# The graphs GRAPHLORE_GRAPHS reads as one, keyed on every file's path and mtime.
+_COMBINED_CACHE: dict[tuple, dict[str, Any]] = {}
+_COMBINED_MAX = 4
+# What separates a package's name from the module path an import names after it.
+_MODULE_SEPS = re.compile(r"\.|/|::|\\")
+
+
+def _slug(s: str) -> str:
+    """The engine's ``ids::slug``: lower-case alphanumeric words joined by
+    ``_`` (``?`` and ``!`` spelled out), as external node ids are made."""
+    words: list[str] = []
+    word = ""
+    for ch in s:
+        if ch.isalnum():
+            word += ch.lower()
+            continue
+        if word:
+            words.append(word)
+            word = ""
+        if ch in "?!":
+            words.append("pred" if ch == "?" else "bang")
+    if word:
+        words.append(word)
+    return "_".join(words)
+
+
+def _marked_external(n: dict) -> bool:
+    """A node the engine marked external (an imported package or module): the
+    same id in two graphs is the same thing."""
+    return _node_type(n) == "external" or n.get("external") is True
+
+
+def _combined(main: dict[str, Any], extras: list[tuple[str, Path]]) -> dict[str, Any]:
+    """``main`` and the graphs ``extras`` name, read as one graph.
+
+    Each other graph's nodes get ``<name>/`` before their id and file (its
+    communities a number past the ones before it), and ``from_graph``; an
+    external node with the same id in two graphs is one node. An import of a
+    package another graph declares (a ``type: "package"`` node of the same
+    ecosystem whose name, as the engine slugs it, is the import's or leads it)
+    is joined to that package: the edge to the external node goes to the
+    package instead and keeps the external's id in ``via_external``. A graph
+    that cannot be read is reported under ``graph.graphs`` and left out. Nothing
+    is resolved across graphs beyond that: a workspace built as one is."""
+    key: list[Any] = [str(_graph_path()), _mtime(_graph_path())]
+    parts: list[tuple[str, Path, dict[str, Any] | str]] = []
+    for name, folder in extras:
+        gp = config.out_dir(folder) / "graph.json"
+        got: dict[str, Any] | str
+        if (config.PROJECT_DIR / name).exists():
+            got = (f"'{name}' is also a file or folder of this project: name the "
+                   "graph otherwise")
+        elif not gp.is_file():
+            got = f"{gp} not found: build that project first (graphlore build in {folder})"
+        else:
+            got = _read_graph_file(gp)
+        parts.append((name, folder, got))
+        key += [name, str(folder), _mtime(gp), got if isinstance(got, str) else ""]
+    cache_key = tuple(key)
+    hit = _COMBINED_CACHE.get(cache_key)
+    if hit is not None:
+        return hit
+    m_nodes, m_edges = _nodes_edges(main)
+    nodes: list[dict] = list(m_nodes)
+    edges: list[dict] = list(m_edges)
+    ids = {_node_id(n) for n in nodes}
+    owner: dict[str, str] = {}  # node id -> the graph it came from ("" for this one)
+    next_community = _next_community(m_nodes)
+    info: dict[str, Any] = {}
+    for name, folder, g in parts:
+        if isinstance(g, str):
+            info[name] = {"dir": str(folder), "error": g.removeprefix("ERROR: ")}
+            continue
+        g_nodes, g_edges = _nodes_edges(g)
+        offset = next_community
+        renamed: dict[str, str] = {}
+        added = 0
+        for n in g_nodes:
+            nid = _node_id(n)
+            if _marked_external(n):
+                renamed[nid] = nid
+                if nid not in ids:
+                    ids.add(nid)
+                    nodes.append(n)
+                continue
+            new = dict(n)
+            new["id"] = renamed[nid] = f"{name}/{nid}"
+            for k in ("file", "path", "source_file"):
+                if new.get(k):
+                    new[k] = f"{name}/{new[k]}"
+            c = n.get("community", n.get("cluster"))
+            if isinstance(c, int) and not isinstance(c, bool):
+                new["community"] = c + offset
+                next_community = max(next_community, c + offset + 1)
+            new["from_graph"] = name
+            owner[new["id"]] = name
+            ids.add(new["id"])
+            nodes.append(new)
+            added += 1
+        for e in g_edges:
+            s, t = _edge_ends(e)
+            new = {k: v for k, v in e.items() if k not in ("from", "to", "src", "dst")}
+            new["source"], new["target"] = renamed.get(s, f"{name}/{s}"), \
+                renamed.get(t, f"{name}/{t}")
+            if new.get("source_file"):
+                new["source_file"] = f"{name}/{new['source_file']}"
+            edges.append(new)
+        raw_header = g.get("graph")
+        header: dict[str, Any] = raw_header if isinstance(raw_header, dict) else {}
+        info[name] = {"dir": str(folder), "nodes": added, "edges": len(g_edges),
+                      "built_at_commit": g.get("built_at_commit"),
+                      "engine_version": header.get("engine_version"),
+                      "community_offset": offset}
+    joined = _join_packages(nodes, edges, owner)
+    if joined["edges"]:
+        # an external every edge of which now goes to the package stands for nothing
+        used = {x for e in edges for x in _edge_ends(e)}
+        nodes = [n for n in nodes if not _marked_external(n) or _node_id(n) in used]
+    raw_meta = main.get("graph")
+    meta: dict[str, Any] = dict(raw_meta) if isinstance(raw_meta, dict) else {}
+    meta["graphs"] = info
+    meta["graphs_joined"] = joined
+    out = {k: v for k, v in main.items() if k not in ("nodes", "vertices", "edges", "links")}
+    out.update(graph=meta, nodes=nodes, links=edges)
+    if len(_COMBINED_CACHE) >= _COMBINED_MAX:
+        _COMBINED_CACHE.pop(next(iter(_COMBINED_CACHE)), None)
+    _COMBINED_CACHE[cache_key] = out
+    _remember_meta(out)
+    return out
+
+
+def _mtime(p: Path) -> float | None:
+    try:
+        return p.stat().st_mtime
+    except OSError:
+        return None
+
+
+def _next_community(nodes: list[dict]) -> int:
+    ints = [c for n in nodes for c in [n.get("community", n.get("cluster"))]
+            if isinstance(c, int) and not isinstance(c, bool)]
+    return max(ints) + 1 if ints else 0
+
+
+def _join_packages(nodes: list[dict], edges: list[dict], owner: dict[str, str]
+                   ) -> dict[str, Any]:
+    """Point each edge from one graph to an external package another graph
+    declares at that package's node; what was joined, and what was not."""
+    packages: dict[tuple[str, str], list[str]] = {}
+    for n in nodes:
+        if _node_type(n) == "package" and n.get("ecosystem"):
+            k = (str(n["ecosystem"]), _slug(_node_label(n)))
+            packages.setdefault(k, []).append(_node_id(n))
+    ambiguous = sorted(f"{eco}:{name}" for (eco, name), v in packages.items() if len(v) > 1)
+    target: dict[str, str] = {}
+    for n in nodes:
+        if not _marked_external(n) or not n.get("ecosystem"):
+            continue
+        label, eco = _node_label(n), str(n["ecosystem"])
+        cuts = [m.start() for m in _MODULE_SEPS.finditer(label)] + [len(label)]
+        for cut in cuts:  # the shortest leading name a package has
+            found = packages.get((eco, _slug(label[:cut])))
+            if found and len(found) == 1:
+                target[_node_id(n)] = found[0]
+                break
+    rewired = 0
+    linked: set[str] = set()
+    for e in edges:
+        s, t = _edge_ends(e)
+        pkg = target.get(t)
+        if pkg is None or owner.get(s, "") == owner.get(pkg, ""):
+            continue  # not an external package, or the package's own graph
+        e["via_external"] = t
+        e["target"] = pkg
+        rewired += 1
+        linked.add(pkg)
+    return {"edges": rewired, "packages": sorted(linked), "ambiguous": ambiguous}
 
 
 # The collector during a tool call (`_collector_paused`). A first call on a large
@@ -598,18 +792,27 @@ _COUPLING_RELATIONS = frozenset({"couples_with"})
 # A document naming code (the native engine, schema 7 on): `documents` from the
 # heading a Markdown or reStructuredText document names it under to the one
 # definition the name means. The document describes the code; it is no part of it.
-_DOCUMENT_RELATIONS = frozenset({"documents"})
+# `cites` (schema 8 on): from the definition whose comment names a decision
+# record (`ADR-12`, `RFC 42`) to the document of the project that is that record.
+_DOCUMENT_RELATIONS = frozenset({"documents", "cites"})
 # A definition running a function on another thread, goroutine or task (the
 # native engine, schema 8 on): `spawns` beside the call or the function value
 # that hands it over (`go worker()`, `thread::spawn(worker)`, `Task.Run(Work)`),
 # so it repeats a dependency the graph already counts.
 _SPAWN_RELATIONS = frozenset({"spawns"})
+# What a package manifest declares (the native engine, schema 8 on):
+# `depends_on` from a package of the project to a package it names, with the
+# manifest's line and a `context` (runtime, dev, optional, peer, build,
+# indirect), and `includes` from a package to its files. A manifest line is no
+# code depending on code: impact, cycles and the rankings never walk them.
+_PACKAGE_RELATIONS = frozenset({"depends_on", "includes"})
 # Edges that say nothing about one piece of code depending on another: structural
 # containment, a docstring/comment node or a document pointing at the code it
-# describes, the pairs derived from shared state and the spawns beside a call.
+# describes, the pairs derived from shared state, the spawns beside a call and
+# what a manifest declares.
 _NON_DEPENDENCY_RELATIONS = (
     _CONTAINMENT_RELATIONS | {"rationale_for"} | _DOCUMENT_RELATIONS | _COUPLING_RELATIONS
-    | _SPAWN_RELATIONS
+    | _SPAWN_RELATIONS | _PACKAGE_RELATIONS
 )
 # A definition reading or writing a variable, a field, a constant or a resource
 # (the native engine). Two definitions touching one such node affect each other
@@ -632,6 +835,121 @@ def _is_resource_node(n: dict) -> bool:
     """Something outside the program's memory that code reads or writes: an
     environment variable, a file, a table, an event (`type: resource`)."""
     return str(n.get("type", "")).lower() == "resource"
+
+
+def _is_rationale_node(n: dict) -> bool:
+    """A comment that states a reason (`# NOTE:`, `// TODO:`; the native engine,
+    schema 8 on) or a graphify docstring node: ``file_type`` or ``type``
+    ``rationale``."""
+    return "rationale" in (str(n.get("type", "")).lower(), str(n.get("file_type", "")).lower())
+
+
+def _is_package_node(n: dict) -> bool:
+    """A package of the project, as a manifest names it (``type: "package"``)."""
+    return str(n.get("type", "")).lower() == "package"
+
+
+# Ecosystems whose manifests name a package by the name its imports write
+# (after the engine's mapping: PyYAML is `yaml`): only there is a declared name
+# compared with what the code imports. A Maven `group:artifact`, a Composer
+# `vendor/name`, a NuGet id or a gem is matched by no import: it is `unmapped`,
+# never "unused".
+_DECLARED_MATCHABLE = frozenset({"py", "npm", "crate", "go"})
+_SUBPATH_SEPARATORS = (".", "/", "::", "\\")
+
+
+class Declared(NamedTuple):
+    """What the project's manifests declare (``_declared``)."""
+
+    # dependency label -> each declaration: manifest, line, context, package
+    where: dict[str, list[dict[str, Any]]]
+    # dependency label -> its ecosystem
+    ecosystem: dict[str, str]
+    # labels declared in a matchable ecosystem that no import of the code reaches
+    never_imported: list[str]
+    # declared labels in an ecosystem no import is matched in, by ecosystem
+    unmapped: dict[str, int]
+    # ecosystems a manifest of the project speaks for
+    ecosystems: frozenset[str]
+
+    def of(self, label: str) -> list[dict[str, Any]]:
+        """The declarations of ``label`` (an import), or of the package it is
+        under (``github.com/a/b`` for ``github.com/a/b/pkg``); [] for none."""
+        found: list[dict[str, Any]] = []
+        for d, rows in self.where.items():
+            if label == d or label.startswith(tuple(d + s for s in _SUBPATH_SEPARATORS)):
+                found.extend(rows)
+        return found
+
+    def speaks_for(self, path: str) -> bool:
+        """Whether a manifest of the project speaks for the ecosystem of the
+        file at ``path``: only there is an undeclared import a finding."""
+        eco = _file_ecosystem(path)
+        return eco in _DECLARED_MATCHABLE and eco in self.ecosystems
+
+
+_ECOSYSTEM_OF_SUFFIX = {
+    ".py": "py", ".pyi": "py", ".rs": "crate", ".go": "go",
+    **dict.fromkeys((".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts",
+                     ".vue", ".svelte", ".astro"), "npm"),
+}
+
+
+def _file_ecosystem(path: str) -> str:
+    """The package ecosystem a source file's imports are declared in, by its
+    suffix; "" where no manifest declares them by import name."""
+    return _ECOSYSTEM_OF_SUFFIX.get(Path(path).suffix.lower(), "")
+
+
+def _declared(nodes: list[dict], edges: list[dict]) -> Declared | None:
+    """What the manifests declare and whether the code imports it, from the
+    graph's ``depends_on`` edges; None for a graph with none (no manifest read,
+    or a graph from before schema 8)."""
+    byid = {_node_id(n): n for n in nodes}
+    where: dict[str, list[dict[str, Any]]] = {}
+    eco: dict[str, str] = {}
+    ecosystems: set[str] = set()
+    reached: set[str] = set()     # external labels some code edge reaches
+    seen = False
+    for e in edges:
+        rel = _edge_rel(e).strip().lower()
+        s, t = _edge_ends(e)
+        if rel == "depends_on":
+            seen = True
+            target, source = byid.get(t), byid.get(s)
+            if target is None or _is_package_node(target):
+                continue       # (one of the project's own packages)
+            label = _node_label(target)
+            where.setdefault(label, []).append({
+                "manifest": str(e.get("source_file") or _node_file(source or {})),
+                "line": _loc_line(e.get("source_location")),
+                "context": str(e.get("context") or ""),
+                "package": _node_label(source) if source else "",
+            })
+            eco[label] = str(target.get("ecosystem") or "")
+            if source is not None and source.get("ecosystem"):
+                ecosystems.add(str(source["ecosystem"]))
+        elif rel not in _PACKAGE_RELATIONS:
+            target = byid.get(t)
+            if target is not None and _is_external_node(target):
+                reached.add(_node_label(target))
+    if not seen:
+        return None
+    for rows in where.values():
+        rows.sort(key=lambda r: (r["manifest"], r["line"] or 0, r["context"]))
+
+    def imported(label: str) -> bool:
+        heads = tuple(label + sep for sep in _SUBPATH_SEPARATORS)
+        return any(r == label or r.startswith(heads) for r in reached)
+
+    never = sorted(d for d in where if eco[d] in _DECLARED_MATCHABLE and not imported(d))
+    unmapped: Counter[str] = Counter(eco[d] for d in where if eco[d] not in _DECLARED_MATCHABLE)
+    return Declared(where, eco, never, dict(sorted(unmapped.items())), frozenset(ecosystems))
+
+
+def _loc_line(loc: Any) -> int | None:
+    m = re.match(r"L?(\d+)", str(loc or ""))
+    return int(m.group(1)) if m else None
 
 
 def _is_route_node(n: dict) -> bool:
@@ -1031,7 +1349,8 @@ _PACKAGE_ENTRY_STEMS = frozenset({"__init__", "index", "mod"})
 _LANG_FAMILY = {
     ".py": "python", ".pyi": "python",
     ".js": "js", ".jsx": "js", ".mjs": "js", ".cjs": "js",
-    ".ts": "js", ".tsx": "js", ".mts": "js", ".cts": "js", ".vue": "js",
+    ".ts": "js", ".tsx": "js", ".mts": "js", ".cts": "js",
+    ".vue": "js", ".svelte": "js", ".astro": "js",
     ".go": "go", ".rs": "rust",
     ".java": "jvm", ".kt": "jvm", ".kts": "jvm", ".scala": "jvm",
     ".rb": "ruby", ".php": "php", ".cs": "dotnet", ".swift": "swift",

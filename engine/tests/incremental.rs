@@ -271,6 +271,47 @@ fn the_previous_communities_come_from_the_cache_only_for_the_graph_it_wrote() {
     fs::remove_dir_all(&root).unwrap();
 }
 
+#[test]
+fn a_community_resolution_sticks_and_an_update_writes_what_a_full_build_does() {
+    let root = project("resolution");
+    age(&root);
+    let mut o = opts(&root, false);
+    o.resolution = Some(3.0);
+    let (first, _) = build_graph(&o).unwrap();
+    assert_eq!(first["graph"]["communities"]["resolution"], 3.0);
+    // given no resolution, an update and a full build both take the previous
+    // graph's, and write the same graph
+    fs::write(
+        root.join("pkg/util.py"),
+        "def double(x):\n    return twice(x)\n\ndef twice(x):\n    return x\n",
+    )
+    .unwrap();
+    let (updated, _, full) = update_and_full(&root);
+    assert_eq!(updated["graph"]["communities"]["resolution"], 3.0);
+    assert_eq!(updated, full);
+    // the same with the resolution given on both
+    fs::write(root.join("app.py"), "from pkg import Engine\n\ndef main():\n    return Engine()\n")
+        .unwrap();
+    let graph_path = root.join("graphlore-out/graph.json");
+    let before = fs::read(&graph_path).unwrap();
+    let mut u = opts(&root, true);
+    u.resolution = Some(0.5);
+    let (updated, _) = build_graph(&u).unwrap();
+    fs::write(&graph_path, before).unwrap();
+    let mut f = opts(&root, false);
+    f.resolution = Some(0.5);
+    let (full, _) = build_graph(&f).unwrap();
+    assert_eq!(updated["graph"]["communities"]["resolution"], 0.5);
+    assert_eq!(content(updated), content(full));
+    // one out of range is refused before anything is written
+    let written = fs::read(&graph_path).unwrap();
+    f.resolution = Some(20.0);
+    let Err(err) = build_graph(&f) else { panic!("built at resolution 20") };
+    assert!(err.contains("between 0.1 and 10"), "{err}");
+    assert_eq!(fs::read(&graph_path).unwrap(), written);
+    fs::remove_dir_all(&root).unwrap();
+}
+
 /// A Go package whose type is read by two other files.
 fn readers_project(name: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("graphlore-incr-{name}-{}", std::process::id()));

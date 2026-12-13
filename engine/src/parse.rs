@@ -302,12 +302,16 @@ pub fn file_facts(
             }
             step(4, &mut at);
             crate::http::read(lang, root, src, &mut facts);
+            crate::rationale::read(lang, root, src, &mut facts);
             step(5, &mut at);
             for d in facts.defs.iter_mut() {
                 d.is_test = facts
                     .test_regions
                     .iter()
                     .any(|(lo, hi)| *lo <= d.def_line && d.def_line <= *hi);
+            }
+            if let Some(kind) = crate::component::kind(rel) {
+                crate::component::add_facts(kind, rel, original, &mut facts);
             }
         }
         Err(timed_out) => facts.parse.timed_out = timed_out,
@@ -370,9 +374,9 @@ fn unrecovered_c_definitions(src: &[u8], defs: &[crate::Def]) -> Vec<crate::fact
 /// The source as the parser is given it: unchanged, or with what would
 /// mislead the grammar blanked.
 fn prepare<'s>(lang: Lang, rel: &str, src: &'s [u8]) -> Cow<'s, [u8]> {
-    // a Vue component is read as its `<script>` blocks
-    if is_vue(rel) {
-        return Cow::Owned(blank_vue_template(src));
+    // (a Vue, Svelte or Astro component: its scripts alone, in place)
+    if let Some(kind) = crate::component::kind(rel) {
+        return Cow::Owned(crate::component::blank(kind, src));
     }
     // C, C++: the branches of an `#if` that each leave a brace open are one
     // piece of code written twice; the parser is given the first
@@ -403,85 +407,12 @@ fn prepare<'s>(lang: Lang, rel: &str, src: &'s [u8]) -> Cow<'s, [u8]> {
         Lang::CSharp => blank_expression_branches(&out),
         // (Kotlin: `internal external interface A { … }` without `external`)
         Lang::Kotlin => blank_kotlin_external(&out),
+        // (Objective-C: `NS_ASSUME_NONNULL_BEGIN` on its own line without it)
+        Lang::ObjC => blank_objc_macro_lines(&out),
         _ => None,
     };
     if let Some(b) = blanked {
         out = Cow::Owned(b);
-    }
-    out
-}
-
-/// Whether a path is a Vue single-file component.
-pub fn is_vue(rel: &str) -> bool {
-    rel.len() > 4 && rel[rel.len() - 4..].eq_ignore_ascii_case(".vue")
-}
-
-/// The contents of a Vue component's `<script>` blocks, as byte ranges, with
-/// each block's `lang` (`ts`, `tsx`, …; `None` when it names none). A block
-/// is a `<script` tag that begins a line (after spaces or tabs), as the
-/// component's top-level blocks are written, to the next `</script`; a tag
-/// that closes itself (`<script src="x.js" />`) holds nothing.
-/// `_vue_scripts` is the same rule.
-pub fn vue_scripts(src: &[u8]) -> Vec<(usize, usize, Option<String>)> {
-    static LANG: std::sync::OnceLock<regex::bytes::Regex> = std::sync::OnceLock::new();
-    let lang_attr = LANG.get_or_init(|| {
-        regex::bytes::Regex::new(r#"(?i)(?:^|\s)lang\s*=\s*["']?([A-Za-z]+)"#).expect("valid regex")
-    });
-    let lower = src.to_ascii_lowercase();
-    let mut out = Vec::new();
-    let mut at = 0;
-    while at < src.len() {
-        let line_end = src[at..].iter().position(|b| *b == b'\n').map_or(src.len(), |p| at + p);
-        let start = at + src[at..line_end].iter().take_while(|b| matches!(b, b' ' | b'\t')).count();
-        let opens = lower[start..].starts_with(b"<script")
-            && lower
-                .get(start + 7)
-                .is_none_or(|b| b.is_ascii_whitespace() || matches!(b, b'>' | b'/'));
-        if !opens {
-            at = line_end + 1;
-            continue;
-        }
-        // the end of the opening tag: its first `>` outside a quoted value
-        let mut quote = None;
-        let mut close = None;
-        for (k, &b) in src.iter().enumerate().skip(start + 7) {
-            match quote {
-                Some(q) if b == q => quote = None,
-                Some(_) => {}
-                None if b == b'"' || b == b'\'' => quote = Some(b),
-                None if b == b'>' => {
-                    close = Some(k);
-                    break;
-                }
-                None => {}
-            }
-        }
-        let Some(close) = close else { break };
-        let attrs = &src[start + 7..close];
-        let lang = lang_attr
-            .captures(attrs)
-            .and_then(|c| c.get(1))
-            .map(|m| String::from_utf8_lossy(m.as_bytes()).to_ascii_lowercase());
-        if attrs.last() == Some(&b'/') {
-            at = close + 1;
-            continue;
-        }
-        let body = close + 1;
-        let end = find(&lower[body..], b"</script").map_or(src.len(), |p| body + p);
-        out.push((body, end, lang));
-        at = end;
-    }
-    out
-}
-
-/// A Vue component as its script: every byte outside its `<script>` blocks
-/// blanked to a space (line breaks kept), so lines and offsets are the
-/// file's own. `_blank_vue_template` is the same rule.
-pub fn blank_vue_template(src: &[u8]) -> Vec<u8> {
-    let mut out: Vec<u8> =
-        src.iter().map(|&b| if b == b'\n' || b == b'\r' { b } else { b' ' }).collect();
-    for (a, b, _) in vue_scripts(src) {
-        out[a..b].copy_from_slice(&src[a..b]);
     }
     out
 }
@@ -502,7 +433,13 @@ pub fn defs_for_source(rel: &str, src: &[u8], deadline: Option<Duration>) -> Vec
     }
     let prepared = prepare(lang, rel, src);
     match parse(lang, &prepared, deadline) {
-        Ok(tree) => generic::walk_defs(lang.module(), tree.root_node(), &prepared),
+        Ok(tree) => {
+            let mut defs = generic::walk_defs(lang.module(), tree.root_node(), &prepared);
+            if crate::component::kind(rel).is_some() {
+                defs.push(crate::component::definition(rel, src));
+            }
+            defs
+        }
         Err(_) => Vec::new(),
     }
 }
@@ -664,6 +601,32 @@ pub fn blank_kotlin_external(src: &[u8]) -> Option<Vec<u8>> {
 /// `None` when there is none. A macro is a name in capitals of three
 /// characters at least, with another name after it and then `{`, a base list
 /// or `final`. `spans.py`'s `_blank_class_macros` is the same rule.
+/// Objective-C: a line that is only a macro in capitals
+/// (`NS_ASSUME_NONNULL_BEGIN`, `NS_HEADER_AUDIT_BEGIN(nullability)`,
+/// `API_AVAILABLE(ios(13.0))` above an `@interface`) expands to attributes or
+/// to nothing, and before preprocessing the grammar reads it as the type of a
+/// declaration that swallows what follows: such a line is blanked, its bytes
+/// kept in place. `spans.py`'s `_blank_objc_macro_lines` is the same rule.
+pub fn blank_objc_macro_lines(src: &[u8]) -> Option<Vec<u8>> {
+    static PATTERN: std::sync::OnceLock<regex::bytes::Regex> = std::sync::OnceLock::new();
+    let pattern = PATTERN.get_or_init(|| {
+        regex::bytes::Regex::new(
+            r"(?m)^[ \t]*[A-Z][A-Z0-9]*_[A-Z0-9_]*(?:[ \t]*\((?:[^()\n]|\([^()\n]*\))*\))?[ \t]*\r?$",
+        )
+        .expect("a valid pattern")
+    });
+    let mut out: Option<Vec<u8>> = None;
+    for m in pattern.find_iter(src) {
+        let buf = out.get_or_insert_with(|| src.to_vec());
+        for b in &mut buf[m.start()..m.end()] {
+            if *b != b'\r' {
+                *b = b' ';
+            }
+        }
+    }
+    out
+}
+
 pub fn blank_class_macros(src: &[u8]) -> Option<Vec<u8>> {
     static PATTERN: std::sync::OnceLock<regex::bytes::Regex> = std::sync::OnceLock::new();
     let pattern = PATTERN.get_or_init(|| {

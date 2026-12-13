@@ -46,9 +46,23 @@ def _resolve_in_project(file_path: object) -> Path | None:
     rel = _norm_relpath(file_path)
     if not rel:
         return None
+    base = config.PROJECT_DIR
+    other = None
+    head, _, rest = rel.partition("/")
+    if rest and config.env("GRAPHS"):
+        # a file of another graph GRAPHLORE_GRAPHS names: confined to that project
+        try:
+            other = dict(config.extra_graphs()).get(head)
+        except ValueError:
+            other = None
+        if other is not None and not (Path(base) / head).exists():
+            base, rel = other, rest
+        else:
+            other = None
     try:
-        root = _project_root()
-        full = os.path.realpath(os.path.join(config.PROJECT_DIR, rel))
+        root = (_project_root() if other is None
+                else os.path.normcase(os.path.realpath(other)))
+        full = os.path.realpath(os.path.join(base, rel))
     except (ValueError, OSError):
         return None
     # what Path.relative_to checked, as strings: every per-file tool asks this
@@ -209,6 +223,11 @@ _TS_PROTOTYPE_TYPES = frozenset({"declaration", "field_declaration"})
 _CPP_HEADER_MARK = re.compile(
     rb"^[ \t]*(?:class\s+\w|namespace\b|template\s*<|using\s+namespace\b"
     rb"|(?:public|private|protected)\s*:)", re.M)
+# A `.h` file is C to the language pack; with one of these at the start of a
+# line it is an Objective-C header (`@interface`, `@protocol`, ...), which the
+# C grammar reads as errors. Checked before `_CPP_HEADER_MARK`.
+_OBJC_HEADER_MARK = re.compile(
+    rb"^[ \t]*@(?:interface|protocol|implementation|class|end|import|property)\b", re.M)
 # Parser cache keyed by language name; value is a parser or None (unavailable).
 _TS_PARSERS: dict[str, Any] = {}
 # The span walk visits every named node, so what it decides per node type is
@@ -222,73 +241,209 @@ _TS_FIELDS: dict[str, dict[str, int | None]] = {}
 # The only node types `_ts_anonymous_class` can name.
 _TS_ANON_CLASS_TYPES = frozenset({"object_creation_expression", "object_literal", "assignment"})
 
+# --- single-file components: Vue, Svelte, Astro --------------------------------
+# The port of the engine's `component.rs`, rule for rule: a component is read
+# through its scripts, every other byte blanked to a space (line breaks kept),
+# and is itself a definition named after its file, spanning it.
+_COMPONENT_EXTS = {".vue": "vue", ".svelte": "svelte", ".astro": "astro"}
+_COMPONENT_SCRIPT_TYPES = frozenset({
+    "", "module", "text/javascript", "application/javascript", "text/ecmascript",
+    "application/ecmascript", "text/typescript", "application/typescript", "ts",
+})
+_COMPONENT_ATTR = re.compile(
+    rb"""([A-Za-z:@][^\s=>/]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]*)))?""")
 
-def _is_vue(rel: str) -> bool:
-    return rel.lower().endswith(".vue")
+
+def _component_kind(rel: str) -> str | None:
+    """"vue", "svelte" or "astro" for a single-file component, by extension."""
+    return _COMPONENT_EXTS.get(Path(rel).suffix.lower())
 
 
-_VUE_SCRIPT_OPEN = re.compile(rb"(?im)^[ \t]*<script(?=[\s>/])")
-_VUE_SCRIPT_CLOSE = re.compile(rb"(?i)</script")
-_VUE_LANG = re.compile(rb"""(?i)(?:^|\s)lang\s*=\s*["']?([A-Za-z]+)""")
+def _component_attr(tag: bytes, name: str) -> str | None:
+    for m in _COMPONENT_ATTR.finditer(tag):
+        if m.group(1).decode("utf-8", "replace").lower() == name:
+            value = m.group(2) if m.group(2) is not None else (
+                m.group(3) if m.group(3) is not None else (m.group(4) or b""))
+            return value.decode("utf-8", "replace").strip().lower()
+    return None
 
 
-def _vue_scripts(src: bytes) -> list[tuple[int, int, str | None]]:
-    """The contents of a Vue component's ``<script>`` blocks as byte ranges, with
-    each block's ``lang`` (``ts``, ``tsx``, …; None when it names none). A block is
-    a ``<script`` tag that begins a line (after spaces or tabs), as the component's
-    top-level blocks are written, to the next ``</script``; a tag that closes itself
-    (``<script src="x.js" />``) holds nothing. `parse::vue_scripts` is the same rule."""
-    out: list[tuple[int, int, str | None]] = []
+def _component_tag_end(src: bytes, at: int) -> int:
+    quote = None
+    while at < len(src):
+        b = src[at]
+        if quote is not None:
+            if b == quote:
+                quote = None
+        elif b in (0x22, 0x27):
+            quote = b
+        elif b == 0x3E:
+            return at + 1
+        at += 1
+    return len(src)
+
+
+def _component_front_matter(src: bytes) -> tuple[int, int] | None:
+    at = 3 if src.startswith(b"\xef\xbb\xbf") else 0
+    while at < len(src) and src[at] in b" \t\r\n":
+        at += 1
+    if not src.startswith(b"---", at):
+        return None
+    nl = src.find(b"\n", at)
+    first = len(src) if nl < 0 else nl + 1
+    if src[at + 3:first].strip(b" \t\r\n"):
+        return None
+    line = first
+    while line < len(src):
+        end = src.find(b"\n", line)
+        end = len(src) if end < 0 else end
+        if src[line:end].rstrip(b"\r").rstrip(b" \t") == b"---":
+            return first, line
+        line = end + 1
+    return first, len(src)
+
+
+def _component_opens(low: bytes, at: int, word: bytes) -> bool:
+    """Whether a tag named ``word`` opens at ``at`` (`component::opens`)."""
+    after = at + len(word)
+    return low.startswith(word, at) and (after >= len(low) or low[after] in b" \t\r\n>/")
+
+
+def _component_template_close(src: bytes, low: bytes, at: int) -> int:
+    """The end of the ``<template>`` block that opens at ``at``, the ones nested
+    in it counted (`component::template_close`)."""
+    depth = 0
+    i = at
+    while True:
+        lt = src.find(b"<", i)
+        if lt < 0:
+            return len(src)
+        if _component_opens(low, lt, b"<template"):
+            end = _component_tag_end(src, lt + 9)
+            if not src[:end].endswith(b"/>"):
+                depth += 1
+            i = end
+        elif _component_opens(low, lt, b"</template"):
+            depth = max(depth - 1, 0)
+            i = _component_tag_end(src, lt + 10)
+            if depth == 0:
+                return i
+        else:
+            i = lt + 1
+
+
+def _component_regions(kind: str, src: bytes) -> list[tuple[str, int, int, str | None]]:
+    """``(what, from, to, lang)``: each kept script ("script") and what the
+    template scanner never reads ("opaque"), in order."""
+    out: list[tuple[str, int, int, str | None]] = []
     at = 0
-    while (m := _VUE_SCRIPT_OPEN.search(src, at)) is not None:
-        # the end of the opening tag: its first `>` outside a quoted value
-        quote, close = None, None
-        for k in range(m.end(), len(src)):
-            b = src[k]
-            if quote is not None:
-                if b == quote:
-                    quote = None
-            elif b in (0x22, 0x27):
-                quote = b
-            elif b == 0x3E:
-                close = k
-                break
-        if close is None:
+    low = src.lower()
+    if kind == "astro":
+        fm = _component_front_matter(src)
+        if fm is not None:
+            out.append(("script", fm[0], fm[1], "typescript"))
+            at = min(fm[1] + 3, len(src))
+    # (Vue: where the top-level ``<template>`` block ends; a ``<script>`` or
+    # ``<style>`` inside it is markup, not a block of the component)
+    template_end = 0
+    while at < len(src):
+        lt = src.find(b"<", at)
+        if lt < 0:
             break
-        attrs = src[m.end():close]
-        lm = _VUE_LANG.search(attrs)
-        lang = lm.group(1).decode("ascii").lower() if lm else None
-        if attrs.endswith(b"/"):
-            at = close + 1
+        if src.startswith(b"<!--", lt):
+            e = src.find(b"-->", lt + 4)
+            end = len(src) if e < 0 else e + 3
+            out.append(("opaque", lt, end, None))
+            at = end
             continue
-        body = close + 1
-        end_m = _VUE_SCRIPT_CLOSE.search(src, body)
-        end = end_m.start() if end_m else len(src)
-        out.append((body, end, lang))
-        at = end
+        if lt < template_end:
+            at = lt + 1
+            continue
+        if kind == "vue" and _component_opens(low, lt, b"<template"):
+            template_end = _component_template_close(src, low, lt)
+            at = lt + 1
+            continue
+        for word, script in ((b"<script", True), (b"<style", False)):
+            if not low.startswith(word, lt):
+                continue
+            after = lt + len(word)
+            if after < len(src) and src[after] not in b" \t\r\n>/":
+                continue
+            open_end = _component_tag_end(src, after)
+            tag = src[after:max(after, open_end - 1)]
+            if tag.endswith(b"/"):
+                close = open_end
+            else:
+                c = low.find(b"</script" if script else b"</style", open_end)
+                close = len(src) if c < 0 else c
+            end = _component_tag_end(src, close) if close < len(src) else len(src)
+            ty = _component_attr(tag, "type")
+            if script and (ty is None or ty in _COMPONENT_SCRIPT_TYPES):
+                if kind == "astro":
+                    lang: str | None = "typescript"
+                else:
+                    lang = {"ts": "typescript", "typescript": "typescript",
+                            "tsx": "tsx"}.get(_component_attr(tag, "lang") or "")
+                out += [("opaque", lt, open_end, None), ("script", open_end, close, lang),
+                        ("opaque", close, end, None)]
+            else:
+                out.append(("opaque", lt, end, None))
+            at = end
+            break
+        if at <= lt:
+            at = lt + 1
     return out
 
 
-def _blank_vue_template(src: bytes) -> bytes:
-    """A Vue component as its script: every byte outside its ``<script>`` blocks
-    blanked to a space (line breaks kept), so lines and offsets are the file's own.
-    `parse::blank_vue_template` is the same rule."""
+def _component_lang(kind: str, src: bytes | None) -> str:
+    """The language a component's scripts are parsed as (`script_lang`)."""
+    if kind == "astro":
+        return "typescript"
+    lang = "javascript"
+    for what, _a, _b, given in _component_regions(kind, src or b""):
+        if what == "script" and given == "tsx":
+            return "tsx"
+        if what == "script" and given:
+            lang = given
+    return lang
+
+
+def _component_blank(kind: str, src: bytes) -> bytes:
+    """The source as the parser is given it: every byte outside a kept script
+    a space, line breaks kept."""
     out = bytearray(b if b in (0x0A, 0x0D) else 0x20 for b in src)
-    for a, b, _ in _vue_scripts(src):
-        out[a:b] = src[a:b]
+    for what, a, b, _lang in _component_regions(kind, src):
+        if what == "script":
+            out[a:b] = src[a:b]
     return bytes(out)
 
 
-def _vue_lang(src: bytes) -> str:
-    """The grammar a Vue component's script is read with (`Ecma::refine`)."""
-    lang = next((lang for _, _, lang in _vue_scripts(src) if lang), None)
-    return {"ts": "typescript", "tsx": "tsx"}.get(lang or "", "javascript")
+def _component_name(rel: str) -> str:
+    """Its file's stem in PascalCase (`user-card` → `UserCard`, `+page` →
+    `Page`), `Component…` when it would start with a digit or be empty."""
+    stem = Path(rel).name
+    stem = stem.rsplit(".", 1)[0] if "." in stem else stem
+    parts = "".join(c if c.isalnum() else " " for c in stem).split()
+    name = "".join(p[:1].upper() + p[1:] for p in parts)
+    return f"Component{name}" if not name or name[0] in "0123456789" else name
 
 
-def _ts_source(rel: str, src: bytes) -> bytes:
-    """The source a tree-sitter grammar is given for a file: a Vue component's
-    script with the rest blanked, anything else as it is."""
-    return _blank_vue_template(src) if _is_vue(rel) else src
+def _component_span(src: bytes, rel: str) -> tuple[int, int, int, str]:
+    n = src.count(b"\n")
+    lines = n + 1 if (not src or not src.endswith(b"\n")) else max(n, 1)
+    return (1, lines, 1, _component_name(rel))
+
+
+class _ComponentParser:
+    """A parser of a component's scripts: the source is blanked first."""
+
+    def __init__(self, parser: Any, kind: str) -> None:
+        self._parser = parser
+        self._kind = kind
+        self.language = parser.language
+
+    def parse(self, src: bytes) -> Any:
+        return self._parser.parse(_component_blank(self._kind, src))
 
 
 def _ts_parser_for(rel: str, src: bytes | None = None) -> tuple[Any, str | None]:
@@ -297,7 +452,9 @@ def _ts_parser_for(rel: str, src: bytes | None = None) -> tuple[Any, str | None]
     Returns (None, None) when tree-sitter / the language pack is not installed or
     the language is unknown (the ``[treesitter]`` extra; without it the native
     engine's grammars give the spans). Cached per language.
-    With ``src``, a ``.h`` file that reads as C++ gets the C++ grammar.
+    With ``src``, a ``.h`` file that reads as C++ gets the C++ grammar. A
+    Vue, Svelte or Astro component gets its scripts' grammar, wrapped so that
+    it parses the scripts alone (``_ComponentParser``).
     """
     try:
         # Build a parser from the core API (Parser + Language) rather than the
@@ -308,18 +465,18 @@ def _ts_parser_for(rel: str, src: bytes | None = None) -> tuple[Any, str | None]
         from tree_sitter_language_pack import detect_language_from_path, get_language
     except Exception:
         return None, None
-    lang: str | None
-    if _is_vue(rel):
-        # a Vue component is parsed as its `<script>` (`_ts_source`)
-        lang = _vue_lang(src or b"")
-    else:
-        try:
-            lang = detect_language_from_path(rel)
-        except Exception:
-            lang = None
+    component = _component_kind(rel)
+    try:
+        lang = (_component_lang(component, src) if component
+                else detect_language_from_path(rel))
+    except Exception:
+        lang = None
     if not lang:
         return None, None
-    if lang == "c" and src is not None and _CPP_HEADER_MARK.search(src):
+    if lang == "c" and src is not None and rel.lower().endswith(".h") \
+            and _OBJC_HEADER_MARK.search(src):
+        lang = "objc"
+    elif lang == "c" and src is not None and _CPP_HEADER_MARK.search(src):
         lang = "cpp"
     if lang not in _TS_PARSERS:
         if config.offline() and not _grammar_cached(lang):
@@ -332,7 +489,10 @@ def _ts_parser_for(rel: str, src: bytes | None = None) -> tuple[Any, str | None]
             _TS_PARSERS[lang] = Parser(get_language(lang))  # type: ignore[arg-type]
         except Exception:
             _TS_PARSERS[lang] = None
-    return _TS_PARSERS[lang], lang
+    parser = _TS_PARSERS[lang]
+    if component and parser is not None:
+        return _ComponentParser(parser, component), lang
+    return parser, lang
 
 
 def _grammar_cached(lang: str) -> bool:
@@ -651,14 +811,29 @@ def _ts_declares_function(node: Any) -> bool:
     """Whether a C/C++ ``declaration`` / ``field_declaration`` declares a function
     (``int f(void);``) rather than a variable or a field."""
     decl = node.child_by_field_name("declarator")
-    for _ in range(8):
+    if node.type == "field_declaration":
+        # a function-pointer field is the struct's callable slot
+        for _ in range(8):
+            if decl is None:
+                return False
+            if decl.type == "function_declarator":
+                return True
+            decl = decl.child_by_field_name("declarator") or next(
+                (c for c in decl.named_children if c.type.endswith("declarator")), None)
+        return False
+    # the declarator nearest the name decides: `int *f(void)` declares a
+    # function, `int (*g)(int)` a pointer variable (the engine's
+    # `generic::declares_function`, which climbs from the name)
+    nearest = None
+    for _ in range(16):
         if decl is None:
-            return False
-        if decl.type == "function_declarator":
-            return True
+            break
+        if decl.type in ("function_declarator", "pointer_declarator",
+                         "reference_declarator", "array_declarator"):
+            nearest = decl.type
         decl = decl.child_by_field_name("declarator") or next(
             (c for c in decl.named_children if c.type.endswith("declarator")), None)
-    return False
+    return nearest == "function_declarator"
 
 
 def _ts_braced_initializer(node: Any) -> bool:
@@ -1243,6 +1418,151 @@ def _blank_duplicate_branches(src: bytes) -> bytes:
     return bytes(out)
 
 
+# Objective-C: a line that is only a macro in capitals (`NS_ASSUME_NONNULL_BEGIN`,
+# `NS_HEADER_AUDIT_BEGIN(nullability)`, `API_AVAILABLE(ios(13.0))` above an
+# `@interface`) expands to attributes or to nothing, and before preprocessing
+# the grammar reads it as the type of a declaration that swallows what follows
+# (the engine's `parse::blank_objc_macro_lines`, the same rule).
+_OBJC_MACRO_LINE = re.compile(
+    rb"^[ \t]*[A-Z][A-Z0-9]*_[A-Z0-9_]*(?:[ \t]*\((?:[^()\n]|\([^()\n]*\))*\))?[ \t]*\r?$",
+    re.M)
+
+
+def _blank_objc_macro_lines(src: bytes) -> bytes:
+    """Each line `_OBJC_MACRO_LINE` matches, as spaces (its length kept)."""
+    return _OBJC_MACRO_LINE.sub(lambda m: re.sub(rb"[^\r]", b" ", m.group(0)), src)
+
+
+# Objective-C: the definitions its grammar gives no `name` field (the engine's
+# `lang/objc.rs`, the same rule). A class's `@interface` and `@implementation`
+# are the class (its declaration and its definition, as a C prototype and its
+# function are); a category (`@interface Cart (Totals)`) or an extension
+# (`@interface Cart ()`) adds to the class and is named by it; a `@protocol`
+# by its name; a method by its selector (`priceOf:withTax:`). A forward
+# declaration (`@class A;`, `@protocol P;`), a `@property` and the instance
+# variables define no span.
+_OBJC_CLASSES = frozenset({"class_interface", "class_implementation"})
+_OBJC_METHODS = frozenset({"method_declaration", "method_definition"})
+_OBJC_NODES = _OBJC_CLASSES | _OBJC_METHODS | frozenset({"implementation_definition",
+    "protocol_declaration", "class_declaration", "protocol_forward_declaration",
+    "property_declaration", "instance_variables"})
+
+
+def _objc_selector(node: Any) -> str | None:
+    """A method's selector: each keyword with a colon per parameter
+    (`priceOf:withTax:`, `foo::`), or its one word (`total`). A word after the
+    first that takes no parameter is a macro (`init NS_DESIGNATED_INITIALIZER`)."""
+    parts: list[str] = []
+    named = node.named_children
+    for i, c in enumerate(named):
+        if c.type == "identifier":
+            takes = i + 1 < len(named) and named[i + 1].type == "method_parameter"
+            if not parts or takes:
+                parts.append(c.text.decode("utf-8", "replace"))
+        elif c.type == "method_parameter":
+            if not parts:
+                return None
+            parts.append(":")
+    return "".join(parts) or None
+
+
+def _objc_definition(node: Any) -> str | None:
+    """The name an Objective-C definition of `_OBJC_NODES` defines, or None."""
+    t = node.type
+    if t == "implementation_definition":
+        # (a method of an `@implementation` is wrapped in one: the wrapper,
+        # whose siblings are the comments above, is the definition's node)
+        method = next((c for c in node.named_children if c.type == "method_definition"), None)
+        return _objc_selector(method) if method is not None else None
+    if t in _OBJC_METHODS:
+        return _objc_selector(node)
+    if t in _OBJC_CLASSES or t == "protocol_declaration":
+        first = next((c for c in node.named_children if c.type == "identifier"), None)
+        return first.text.decode("utf-8", "replace") if first is not None else None
+    return None
+
+
+# Elixir: a definition is a macro call whose `target` is its definer (the
+# engine's `lang/elixir.rs`, the same rule): a module named by its alias
+# (`defimpl P, for: T` is `P.T`), a function by its head.
+_EX_MODULES = frozenset({"defmodule", "defprotocol", "defimpl"})
+_EX_FUNCTIONS = frozenset({"def", "defp", "defmacro", "defmacrop", "defguard", "defguardp",
+                           "defdelegate"})
+
+
+# The module attributes that say something of the definition below them: its
+# region starts at them, as at a doc comment (the engine's
+# `elixir::region_start_in`).
+_EX_DEF_ATTRIBUTES = frozenset({"doc", "spec", "impl", "deprecated", "since"})
+
+
+def _ex_region_start(child: Any, def_line: int) -> int:
+    """`_ts_region_start`, with `@doc` / `@spec` / `@impl` above a definition
+    read as its own, as a doc comment is."""
+    start = def_line
+    prev = child.prev_named_sibling
+    while prev is not None:
+        own = "comment" in prev.type
+        if prev.type == "unary_operator":
+            op, operand = prev.child_by_field_name("operator"), prev.child_by_field_name("operand")
+            target = operand.child_by_field_name("target") \
+                if operand is not None and operand.type == "call" else operand
+            own = (op is not None and op.text == b"@" and target is not None
+                   and target.type == "identifier"
+                   and target.text.decode("utf-8", "replace") in _EX_DEF_ATTRIBUTES)
+        if not own or prev.end_point[0] + 1 < start - 1:
+            break
+        start = prev.start_point[0] + 1
+        prev = prev.prev_named_sibling
+    return start
+
+
+def _ex_head_name(head: Any) -> str | None:
+    """The name of an Elixir function head: `f(x)`, `f`, `f(x) when g(x)`."""
+    if head.type == "identifier":
+        return head.text.decode("utf-8", "replace")
+    if head.type == "call":
+        target = head.child_by_field_name("target")
+        if target is not None and target.type == "identifier":
+            return target.text.decode("utf-8", "replace")
+        return None
+    if head.type == "binary_operator":
+        op = head.child_by_field_name("operator")
+        left = head.child_by_field_name("left")
+        if op is not None and op.text == b"when" and left is not None:
+            return _ex_head_name(left)
+    return None
+
+
+def _ex_definition(node: Any) -> str | None:
+    """The name an Elixir definer's call defines, or None for any other call."""
+    target = node.child_by_field_name("target")
+    if target is None or target.type != "identifier":
+        return None
+    word = target.text.decode("utf-8", "replace")
+    if word not in _EX_MODULES and word not in _EX_FUNCTIONS:
+        return None
+    args_node = next((c for c in node.named_children if c.type == "arguments"), None)
+    args = args_node.named_children if args_node is not None else []
+    if not args:
+        return None
+    first = args[0]
+    if word not in _EX_MODULES:
+        return _ex_head_name(first)
+    if first.type != "alias":
+        return None
+    name = first.text.decode("utf-8", "replace")
+    if word == "defimpl":
+        # `defimpl Size, for: Map`: the module `Size.Map`
+        for kw in (a for a in args if a.type == "keywords"):
+            for pair in kw.named_children:
+                key, value = pair.child_by_field_name("key"), pair.child_by_field_name("value")
+                if key is not None and value is not None and value.type == "alias" \
+                        and key.text.decode("utf-8", "replace").strip().rstrip(":") == "for":
+                    return f"{name}.{value.text.decode('utf-8', 'replace')}"
+    return name
+
+
 def _spans_treesitter(src: bytes, rel: str) -> list[tuple[int, int, int, str]]:
     """def/class/etc. spans for any tree-sitter-supported language (optional dep).
 
@@ -1259,8 +1579,7 @@ def _spans_treesitter(src: bytes, rel: str) -> list[tuple[int, int, int, str]]:
         return engine.file_spans(src, rel) or []
     try:
         # (C, C++: an `#if` written once per configuration is parsed once)
-        # (a Vue component: its `<script>`)
-        parsed = _ts_source(rel, src)
+        parsed = src
         if lang in ("c", "cpp"):
             # (and `class EXPORT_MACRO Name {` without the macro)
             # (and `int n GUARDED_BY(mu);` without the macro)
@@ -1274,6 +1593,9 @@ def _spans_treesitter(src: bytes, rel: str) -> list[tuple[int, int, int, str]]:
         elif lang == "kotlin":
             # (Kotlin: `internal external interface A { … }` without `external`)
             parsed = _blank_kotlin_external(src)
+        elif lang == "objc":
+            # (Objective-C: `NS_ASSUME_NONNULL_BEGIN` on its own line without it)
+            parsed = _blank_objc_macro_lines(src)
         root = parser.parse(parsed).root_node
     except Exception:
         return []
@@ -1300,6 +1622,26 @@ def _spans_treesitter(src: bytes, rel: str) -> list[tuple[int, int, int, str]]:
                 kname = _TS_KEYWORD_NAMES.get(t)
                 if kname is not None:
                     add(child, f"{prefix}{kname}")
+                continue
+            if t == "call" and lang == "elixir" \
+                    and (ex_name := _ex_definition(child)) is not None:
+                qual = f"{prefix}{ex_name}"
+                def_line = _ts_def_line(child)
+                spans.append((_ex_region_start(child, def_line), child.end_point[0] + 1,
+                              def_line, qual))
+                walk(child, qual + ".")
+                continue
+            if lang == "objc" and t in _OBJC_NODES:
+                objc_name = _objc_definition(child)
+                if objc_name is not None:
+                    qual = f"{prefix}{objc_name}"
+                    add(child, qual)
+                    # (into the method a wrapper holds, not the wrapper again)
+                    inner = child if t != "implementation_definition" else next(
+                        c for c in child.named_children if c.type == "method_definition")
+                    walk(inner, qual + ".")
+                elif t == "implementation_definition":
+                    walk(child, prefix)
                 continue
             is_sym = symbol_cache.get(t)
             if is_sym is None:
@@ -1403,6 +1745,9 @@ def _spans_treesitter(src: bytes, rel: str) -> list[tuple[int, int, int, str]]:
         walk(root, "")
     except RecursionError:
         pass
+    if _component_kind(rel):
+        # (the component itself, named after its file and spanning it)
+        spans.append(_component_span(src, rel))
     return spans
 
 
@@ -1833,8 +2178,8 @@ def _structurally_equal(rel: str, old_src: Any, new_src: Any) -> bool | None:
         return None
 
     try:
-        a = _ts_skeleton(parser.parse(_ts_source(rel, _b(old_src))).root_node)
-        b = _ts_skeleton(parser.parse(_ts_source(rel, _b(new_src))).root_node)
+        a = _ts_skeleton(parser.parse(_b(old_src)).root_node)
+        b = _ts_skeleton(parser.parse(_b(new_src)).root_node)
     except Exception:
         return None
     if a is None or b is None:

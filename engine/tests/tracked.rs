@@ -81,8 +81,14 @@ fn a_go_vendor_directory_is_left_out_unless_asked() {
         && git(&dir, &["add", "-A"])
         && git(&dir, &["commit", "-q", "-m", "x"]);
     let (g, report) = build_graph(&BuildOptions::new(&dir)).unwrap();
-    let mut read: Vec<&str> =
-        g["nodes"].as_array().unwrap().iter().filter_map(|n| n["source_file"].as_str()).collect();
+    // (a package node's file is its manifest, which the walk reads too)
+    let mut read: Vec<&str> = g["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| n["type"] != "package")
+        .filter_map(|n| n["source_file"].as_str())
+        .collect();
     read.retain(|f| !f.is_empty());
     read.sort();
     read.dedup();

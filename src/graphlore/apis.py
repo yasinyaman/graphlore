@@ -132,14 +132,17 @@ def _api_uses_python(src: bytes) -> ApiUses:
     return uses
 
 
-# The extensions the native engine reads as code (`_native.languages()`).
+# The extensions the native engine reads as code (`_native.languages()`, and the
+# components it reads through their scripts: `component::EXTENSIONS`).
 _ENGINE_EXTS: frozenset[str] | None = None
+_COMPONENT_EXTS = ("vue", "svelte", "astro")
 
 
 def _engine_reads(rel: str) -> bool:
     """Whether the engine reads ``rel`` as code: its extension, as the engine's
     ``lang::extension`` takes it (after the last dot of the base name, not a
-    leading one, lower-cased), is one of a language's. Any other file (a
+    leading one, lower-cased), is one of a language's or a component's
+    (``.vue``, ``.svelte``, ``.astro``, read through their scripts). Any other file (a
     Markdown page, a config file) has no language and so no package use: the
     engine would parse it as a document for nothing."""
     global _ENGINE_EXTS
@@ -148,8 +151,8 @@ def _engine_reads(rel: str) -> bool:
             from graphlore_engine import _native
 
             _ENGINE_EXTS = frozenset(
-                e.lower() for _name, exts in _native.languages()  # type: ignore[attr-defined]
-                for e in exts)
+                [e.lower() for _name, exts in _native.languages()  # type: ignore[attr-defined]
+                 for e in exts] + list(_COMPONENT_EXTS))
         except Exception:
             return True  # (no engine: its call answers, as before)
     base = rel.rsplit("/", 1)[-1]
@@ -470,7 +473,8 @@ def _stdlib_in(package: str, ext: str) -> bool:
         # the modules of the Python that runs graphlore: one removed or added
         # between versions is read as that interpreter has it
         return package.split(".")[0] in sys.stdlib_module_names
-    if ext in (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".vue"):
+    if ext in (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts",
+               ".vue", ".svelte", ".astro"):
         return package.startswith("node:") or package in _NODE_BUILTINS
     if ext == ".go":
         # go/build: an import path whose first element has no dot is the

@@ -96,6 +96,14 @@ RULES: tuple[Rule, ...] = (
     Rule("unrequested_route", "low", "Routes nothing in the graph requests", "graphlore_routes",
          "routes with no client call in this graph, counted only when the graph holds "
          "clients of other routes"),
+    Rule("undeclared_import", "low", "Packages imported and declared in no manifest",
+         "graphlore_package_apis",
+         "an external package the code imports that no manifest of its language names: "
+         "installed by hand or through another dependency"),
+    Rule("unimported_dependency", "low", "Dependencies no code imports",
+         "graphlore_package_apis",
+         "a package a manifest declares that no import in the graph reaches; a plugin, a "
+         "command-line tool or a type stub looks the same"),
     Rule("type_only_import_cycle", "low", "Type-only import cycles", "graphlore_cycles",
          "an import loop that exists for the type checker alone"),
 )
@@ -402,6 +410,14 @@ def _apis(tool: _Tools, top: int) -> dict[str, Any]:
             rows, p.get("total", len(rows)), "graphlore_package_apis", top,
             standard_library=p.get("stdlib_packages", 0),
             **({"not_read": p["not_read"]} if p.get("not_read") else {}))
+        if "declared_never_imported" in p:
+            # (the graph holds what the manifests declare: schema 8 and a manifest read)
+            undeclared = [{"package": x.get("package", ""), "files": x.get("file_count", 0)}
+                          for x in p.get("packages", []) if x.get("declared") == []]
+            never = list(p.get("declared_never_imported", []))
+            out["undeclared"] = _part(undeclared, len(undeclared), "graphlore_package_apis", top)
+            out["unimported"] = _part([{"package": x} for x in never], len(never),
+                                      "graphlore_package_apis", top)
     return out
 
 
@@ -570,6 +586,16 @@ def finding_rows(r: dict[str, Any]
     elif "routes" in apis:
         skipped["unrequested_route"] = ("the graph holds no client of any route, so it "
                                         "cannot tell which are requested")
+    if "undeclared" in apis:
+        rows["undeclared_import"] = [
+            row(f"{x['package']} ({x['files']} file(s))", [x["package"]])
+            for x in apis["undeclared"]["rows"]]
+        rows["unimported_dependency"] = [row(x["package"], [x["package"]])
+                                         for x in apis["unimported"]["rows"]]
+    elif "packages" in apis:
+        skipped["undeclared_import"] = skipped["unimported_dependency"] = (
+            "the graph holds no manifest's dependencies (none read, or a graph built "
+            "before schema 8)")
     return rows, skipped
 
 
@@ -602,7 +628,9 @@ def _findings(r: dict[str, Any]
                        ("identical_bodies", (r.get("duplication") or {}).get("identical_bodies")),
                        ("same_names", (r.get("duplication") or {}).get("same_names")),
                        ("unreferenced", r.get("dead_code")),
-                       ("unrequested_route", (r.get("apis") or {}).get("unrequested"))):
+                       ("unrequested_route", (r.get("apis") or {}).get("unrequested")),
+                       ("undeclared_import", (r.get("apis") or {}).get("undeclared")),
+                       ("unimported_dependency", (r.get("apis") or {}).get("unimported"))):
         if kind in rows and part:
             totals[kind] = part["total"]
     found: dict[str, tuple[int, list[str]]] = {
@@ -1016,6 +1044,21 @@ def _document(r: dict[str, Any], title: str) -> list[Block]:
         doc += _table(pk, ["Package", "Files", "Names used"],
                       lambda x: [Repo(x["package"]), x["files"], x["names_used"]],
                       "packages", (1, 2))
+    undeclared, unimported = apis.get("undeclared"), apis.get("unimported")
+    if undeclared is not None and undeclared["rows"]:
+        doc.append(("h3", "Packages imported and declared in no manifest"))
+        doc.append(("p", ["Only where a manifest of the importing file's language was "
+                          "read: such a package comes through another dependency or was "
+                          "installed by hand."], "note"))
+        doc += _table(undeclared, ["Package", "Files"],
+                      lambda x: [Repo(x["package"]), x["files"]], "packages", (1,))
+    if unimported is not None and unimported["rows"]:
+        doc.append(("h3", "Dependencies no code imports"))
+        doc.append(("p", ["Declared in a manifest of Python, JavaScript/TypeScript, Rust "
+                          "or Go, and reached by no import in the graph. Candidates: a "
+                          "plugin loaded by name, a command-line tool, a type stub or a "
+                          "build dependency looks the same."], "note"))
+        doc += _table(unimported, ["Package"], lambda x: [Repo(x["package"])], "packages")
 
     # --- dead code and duplication ---
     doc.append(("h2", "Unreferenced and duplicated code", False))

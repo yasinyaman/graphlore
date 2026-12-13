@@ -52,7 +52,6 @@ from .spans import (
     _ts_fields,
     _ts_parser_for,
     _ts_skeleton,
-    _ts_source,
 )
 
 # Extensions whose nodes are source definitions (not config keys or doc headings).
@@ -60,7 +59,7 @@ _CODE_EXTS = frozenset({
     ".py", ".pyi", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts",
     ".go", ".java", ".kt", ".kts", ".rs", ".c", ".h", ".cc", ".cpp", ".hpp",
     ".cxx", ".hxx", ".cs", ".rb", ".php", ".swift", ".scala", ".m", ".mm",
-    ".lua", ".zig", ".ex", ".exs", ".vue",
+    ".lua", ".zig", ".ex", ".exs", ".vue", ".svelte", ".astro",
 })
 _IDENT = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*")
 # A decorator / annotation / attribute at the start of a line: `@app.route`,
@@ -1212,7 +1211,7 @@ def _treesitter_bodies(src: bytes, rel: str) -> dict[int, tuple[str, int]]:
     if parser is None:
         return {}
     try:
-        root = parser.parse(_ts_source(rel, src)).root_node
+        root = parser.parse(src).root_node
     except Exception:  # noqa: BLE001
         return {}
     out: dict[int, tuple[str, int]] = {}

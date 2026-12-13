@@ -39,7 +39,6 @@ from .spans import (
     _norm_relpath,
     _resolve_in_project,
     _ts_parser_for,
-    _ts_source,
 )
 
 # When an import statement runs (the values live in graph.py, which tiers cycles
@@ -56,8 +55,9 @@ _ROOT_MARKERS = ("pyproject.toml", "setup.py", "setup.cfg")
 _TS_TYPE_IMPORT = re.compile(r"^\s*(?:import|export)\s+type\b")
 # The JS family, longest extension first so `.d.ts` is stripped whole.
 _JS_EXTS = (".d.ts", ".tsx", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".ts", ".js")
-# The files read as JS: the family, and a Vue component (its `<script>`).
-_JS_READ = (*_JS_EXTS, ".vue")
+# The files read as JS: the family, and a Vue, Svelte or Astro component (its
+# scripts, `spans._ComponentParser`).
+_JS_READ = (*_JS_EXTS, ".vue", ".svelte", ".astro")
 # Languages whose imports are resolved at compile time: an import cannot be
 # deferred or conditional, so every one of them is module-level by definition.
 # A C-family `#include` / `#import` is resolved earlier still, by the preprocessor,
@@ -257,7 +257,7 @@ def _js_for_file(rel: str) -> JsFile | None:
         if parser is None:
             return None
         try:
-            return _js_file(parser.parse(_ts_source(path, src)).root_node)
+            return _js_file(parser.parse(src).root_node)
         except Exception:  # noqa: BLE001 - grammar drift / recursion: no visibility
             return None
 

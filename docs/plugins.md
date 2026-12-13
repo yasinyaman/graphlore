@@ -247,7 +247,7 @@ of it and change without notice.
 
 ## Limits
 
-- A plugin's tools are not counted in graphlore's 34, and the plugin's own
+- A plugin's tools are not counted in graphlore's 35, and the plugin's own
   documentation, not graphlore's, describes them.
 - A plugin cannot change graph.json, a build, or graphlore's own tools and
   sections; it cannot add a review gate.

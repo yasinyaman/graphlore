@@ -2,7 +2,7 @@
 """Polyglot audit: run every graphlore tool on real repositories in 14 languages.
 
 benchmarks/multilang.py measures one tool (graphlore_locate) on six libraries.
-This script exercises the whole surface — all 34 tools, the resources and the
+This script exercises the whole surface — all 35 tools, the resources and the
 prompts — on real code in Python, JavaScript, TypeScript/TSX, Go, Java, Kotlin,
 Scala, C#, Rust, Swift, C, C++, Ruby and PHP, and turns what it sees into a
 list of findings. It needs no ground truth per repository: every check is an
@@ -1373,9 +1373,9 @@ def check_protocol(a: Audit, sub: Subject) -> None:
     async def go() -> None:
         async with Client(s.mcp) as client:
             tools = (await client.list_tools()).tools
-            if len(tools) != 34:
+            if len(tools) != 35:
                 a.finding("TOOL-COUNT", "high", "bug", "protocol",
-                          "list_tools does not return 34 tools", len(tools))
+                          "list_tools does not return 35 tools", len(tools))
             for tool in tools:
                 if not (tool.description or "").strip():
                     a.finding("TOOL-NO-DESCRIPTION", "medium", "bug", "protocol",

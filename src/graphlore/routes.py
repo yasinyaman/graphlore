@@ -67,7 +67,7 @@ import re
 from typing import Any
 
 from .apis import _strip_quotes
-from .spans import _cached_file_analysis, _ts_parser_for, _ts_source
+from .spans import _cached_file_analysis, _ts_parser_for
 
 # One recognized registration: framework label, upper-cased HTTP method (ANY
 # when the idiom doesn't pin one), URL pattern, handler name ("<inline>" for
@@ -1860,7 +1860,7 @@ def _routes_treesitter(src: bytes, rel: str) -> list[RouteRow]:
     if parser is None or extractor is None:
         return []
     try:
-        root = parser.parse(_ts_source(rel, src)).root_node
+        root = parser.parse(src).root_node
         return extractor(root)
     except Exception:  # parse failure / grammar drift: degrade to no visibility
         return []

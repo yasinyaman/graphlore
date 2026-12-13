@@ -60,7 +60,7 @@ repositories.
 
 Install the plugin with `/plugin install graphlore --marketplace yasinyaman/graphlore`
 (it needs [`uv`](https://docs.astral.sh/uv/)). It adds the MCP server with all
-34 tools, graphlore's native engine, an exploration skill
+35 tools, graphlore's native engine, an exploration skill
 (`/graphlore:graphlore-explore`) and hooks that say when a search has its
 answer in the graph or the graph is behind the code. Then ask in your own
 words; the assistant builds the graph on the first question. For one exact
@@ -74,12 +74,13 @@ Any client that speaks the Model Context Protocol. It installs as a plugin in
 Claude Code, OpenAI Codex CLI, GitHub Copilot CLI, Google Gemini CLI and omp, and
 `graphlore setup` writes the configuration for Claude Code, Claude Desktop,
 Codex CLI, Gemini CLI, Cursor, VS Code (GitHub Copilot), Kimi Code CLI, Zed,
-Windsurf, Cline and omp.
+Windsurf, Cline, omp, OpenCode, Kilo Code and Factory Droid, and prints it
+for Hermes Agent.
 → [MCP clients](clients.md)
 
 ### Why do I see only 12 tools?
 
-`lean` is the default surface. Set `GRAPHLORE_TOOLSET=full` for all 34.
+`lean` is the default surface. Set `GRAPHLORE_TOOLSET=full` for all 35.
 → [Which toolset](configuration.md#which-toolset)
 
 ### Does graphlore_locate need an embedding model?
@@ -102,7 +103,7 @@ nodes share the name or only a part of it matched.
 
 `graphlore_freshness` says whether to update or rebuild, and
 `graphlore_build(".", update=True)` re-extracts changed files. Answers also flag
-their own files that changed since the build. A git post-commit hook or the
+their own files that changed since the build. `graphlore git-hooks install` or the
 opt-in watcher automates it, and in Claude Code the plugin's hooks say when a
 commit or an edit leaves the graph behind.
 → [Keeping the graph fresh](concepts.md#keeping-the-graph-fresh)

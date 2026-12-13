@@ -5582,9 +5582,18 @@ case('csharp', 'extension-guess-takes-the-arguments', 'an extension that cannot 
 
 # --- running ------------------------------------------------------------------
 
+_SOURCE_EXTS = frozenset({
+    "py", "pyi", "js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts", "go", "java", "kt", "kts", "scala",
+    "cs", "rs", "c", "h", "cc", "cpp", "cxx", "hpp", "hxx", "hh", "rb", "php", "swift", "lua", "ex", "exs", "m",
+    "vue", "svelte", "astro", "sql",
+})
+
+
 def _matches(node: dict[str, Any], want: str) -> bool:
     qual = node.get("qualname")
-    if ":" in want:
+    # (Lua's `M:m` is a qualname: a `path:` lead is a file, with its extension)
+    lead = want.split(":", 1)[0]
+    if ":" in want and ("/" in lead or lead.rsplit(".", 1)[-1] in _SOURCE_EXTS):
         # `path:name`: that very definition, by its whole qualified name;
         # `path:name@line` the one of several (overloads) on that line
         path, want = want.split(":", 1)
@@ -15235,6 +15244,1205 @@ case("rust", "member-of-an-owned-field-writes-the-field", "`o.st.n = 1` with an 
                     "pub fn put(o: &mut Outer) {\n    o.st.n = 1;\n}\n\npub fn through(o: &mut Outer) {\n    o.r.n = 2;\n}\n"},
      [("put", "writes", "Outer.st"), ("put", "writes", "Inner.n")], [("through", "writes", "Outer.r")],
      source="doc.rust-lang.org/reference/expressions.html#place-expressions-and-value-expressions and expressions/field-expr.html#automatic-dereferencing")
+
+# --- Lua, from the sweep (benchmarks/rule_inventory.py SECTIONS["lua"]) ---
+# Each case was run with Lua 5.4.7: the definition it expects is the one the
+# program prints (Lua has no checker of names; `loadfile` checks the grammar).
+found_by("sweep")
+LUA = "Lua 5.4 Reference Manual and its implementation (lua/lua@v5.4.7: manual/manual.of, lparser.c, loadlib.c)"
+case('lua', 'lua-free-name-is-the-global', 'a name no local declares is a global, shared by every chunk: a call to it reaches the global function of another file, not a local of a third file',
+     LUA, {'a.lua': 'function helper() print("a global") end\n', 'b.lua': 'function run()\n  helper()\nend\n', 'c.lua': 'local function helper() print("c local") end\n\nfunction other() helper() end\n', 'main.lua': 'require("c")\nrequire("a")\nrequire("b")\nrun()\n'},
+     [('b.lua:run', 'calls', 'a.lua:helper')], [('b.lua:run', 'calls', 'c.lua:helper')],
+     source="manual 'Environments and the Global Environment', 'Variables'; lparser.c singlevar")
+case('lua', 'lua-chunk-local-hides-global-of-other-chunk', "a function declared local at the top of a chunk is the one meant by the file's own functions, not a global of that name defined in another file",
+     LUA, {'a.lua': 'local function helper() print("local in a") end\n\nfunction run()\n  helper()\nend\n', 'g.lua': 'function helper() print("global in g") end\n', 'main.lua': 'require("g")\nrequire("a")\nrun()\n'},
+     [('a.lua:run', 'calls', 'a.lua:helper')], [('a.lua:run', 'calls', 'g.lua:helper')],
+     source="manual 'Variables', 'Chunks', 'Visibility Rules'")
+case('lua', 'lua-upvalue-of-enclosing-function', 'a function sees the local of the function around it, which hides the global of that name',
+     LUA, {'a.lua': 'function helper() print("global") end\n\nfunction outer()\n  local function helper() print("outer local") end\n  local function inner()\n    helper()\n  end\n  inner()\nend\n\nouter()\n'},
+     [('outer.inner', 'calls', 'outer.helper')], [('outer.inner', 'calls', 'a.lua:helper')],
+     source="manual 'Variables', 'Visibility Rules' (upvalue); lparser.c singlevaraux")
+case('lua', 'lua-parameter-is-local', 'a formal parameter is a local variable: calling it does not call the global of its name',
+     LUA, {'a.lua': 'function helper() print("global") end\n\nfunction run(helper)\n  helper()\nend\n\nrun(function() print("param") end)\n'},
+     [], [('run', 'calls', 'helper')],
+     source="manual 'Variables'")
+case('lua', 'lua-selector-head-is-a-name', "the first name of `Util.go()` is resolved as any variable: the file's local Util hides another file's global Util",
+     LUA, {'a.lua': 'local Util = {}\nfunction Util.go() print("local Util") end\n\nfunction run()\n  Util.go()\nend\n', 'c.lua': 'Util = {}\nfunction Util.go() print("global Util") end\n', 'main.lua': 'require("c")\nrequire("a")\nrun()\n'},
+     [('a.lua:run', 'calls', 'a.lua:Util.go')], [('a.lua:run', 'calls', 'c.lua:Util.go')],
+     source="manual 'Variables'; lparser.c funcname / singlevar")
+case('lua', 'lua-do-block-scope-ends', 'a local declared in a do-block is out of scope after its end: the call reaches the global',
+     LUA, {'a.lua': 'function helper() print("global") end\n\nfunction run()\n  do\n    local function helper() print("local") end\n  end\n  helper()\nend\n\nrun()\n'},
+     [('run', 'calls', 'a.lua:helper')], [('run', 'calls', 'run.helper')],
+     source="manual 'Blocks', 'Visibility Rules'")
+case('lua', 'lua-repeat-until-sees-block-locals', 'the condition of repeat-until is inside the loop block: a local declared in the body hides the global in it',
+     LUA, {'a.lua': 'function helper() print("global") end\n\nfunction run()\n  repeat\n    local helper = function() print("block local"); return true end\n  until helper()\nend\n\nrun()\n'},
+     [('run', 'calls', 'run.helper')], [('run', 'calls', 'a.lua:helper')],
+     source="manual 'Control Structures'")
+case('lua', 'lua-numeric-for-variable-scope', 'the control variable of a numeric for is local to the loop body: the limit expressions and the code after the loop see the global of that name',
+     LUA, {'a.lua': 'function helper() print("global"); return 1 end\n\nfunction run()\n  for helper = helper(), 1 do\n  end\n  helper()\nend\n\nrun()\n'},
+     [('run', 'calls', 'helper')], [],
+     source="manual 'The numerical for loop'; lparser.c fornum")
+case('lua', 'lua-generic-for-variable-is-local', 'the variables of a generic for are locals of the loop body and hide a global of that name',
+     LUA, {'a.lua': 'function helper() print("global") end\n\nfunction run()\n  for _, helper in ipairs({function() print("loop variable") end}) do\n    helper()\n  end\nend\n\nrun()\n'},
+     [], [('run', 'calls', 'helper')],
+     source="manual 'The generic for loop'; lparser.c forlist")
+case('lua', 'lua-generic-for-explist-outside-its-variables', 'the expression list of a generic for is evaluated before its variables exist: `for helper in helper()` calls the global',
+     LUA, {'a.lua': 'function helper()\n  print("global")\n  return function() return nil end\nend\n\nfunction run()\n  for helper in helper() do\n    helper()\n  end\nend\n\nrun()\n'},
+     [('run', 'calls', 'helper')], [],
+     source="manual 'The generic for loop'; lparser.c forlist (adjust_assign of the explist before adjustlocalvars)")
+case('lua', 'lua-use-before-local-declaration', 'a name used before the local statement that declares it is the outer one: a scope begins at the first statement after the declaration',
+     LUA, {'a.lua': 'function helper() print("global") end\n\nfunction run()\n  helper()\n  local function helper() print("local") end\nend\n\nrun()\n'},
+     [('run', 'calls', 'a.lua:helper')], [('run', 'calls', 'run.helper')],
+     source="manual 'Local Declarations', 'Visibility Rules'; lparser.c localstat (adjustlocalvars at the end of the statement)")
+case('lua', 'lua-attribute-keeps-local-scope', 'a local with the const attribute is an ordinary local for scope: it hides the global',
+     LUA, {'a.lua': 'function helper() print("global") end\n\nfunction run()\n  local helper <const> = function() print("const local") end\n  helper()\nend\n\nrun()\n'},
+     [('run', 'calls', 'run.helper')], [('run', 'calls', 'a.lua:helper')],
+     source="manual 'Local Declarations'; lparser.c localstat / getlocalattribute")
+case('lua', 'lua-inner-local-hides-outer-local', 'a local of an inner block hides a local of the same name of the enclosing scope, for that block only',
+     LUA, {'a.lua': 'local function helper() print("outer local") end\n\nfunction run1()\n  local function helper() print("inner local") end\n  helper()\nend\n\nfunction run2()\n  helper()\nend\n\nrun1()\nrun2()\n'},
+     [('run1', 'calls', 'run1.helper'), ('run2', 'calls', 'a.lua:helper')], [('run1', 'calls', 'a.lua:helper'), ('run2', 'calls', 'run1.helper')],
+     source="manual 'Visibility Rules'; lparser.c searchvar")
+case('lua', 'lua-local-initializer-is-outside-the-new-name', 'in `local f = function() f() end` the inner f is the outer one: the new local is not yet in scope in its own initializer',
+     LUA, {'a.lua': 'function helper() print("global") end\n\nfunction run()\n  local helper = function() helper() end\n  helper()\nend\n\nrun()\n'},
+     [('run.helper', 'calls', 'a.lua:helper')], [('run.helper', 'calls', 'run.helper')],
+     source="manual 'Visibility Rules'; lparser.c localstat")
+case('lua', 'lua-innermost-enclosing-function-wins', 'with locals of the same name in two enclosing functions, a nested function reaches the nearer one',
+     LUA, {'a.lua': 'function helper() print("global") end\n\nfunction outer()\n  local function helper() print("outer local") end\n  local function middle()\n    local function helper() print("middle local") end\n    local function inner()\n      helper()\n    end\n    inner()\n  end\n  middle()\nend\n\nouter()\n'},
+     [('outer.middle.inner', 'calls', 'outer.middle.helper')], [('outer.middle.inner', 'calls', 'outer.helper'), ('outer.middle.inner', 'calls', 'a.lua:helper')],
+     source="manual 'Visibility Rules'; lparser.c singlevaraux (searchvar at fs, then fs->prev outwards)")
+case('lua', 'lua-local-function-sees-itself', '`local function f` is in scope in its own body (adjustlocalvars before the body), so the recursive call is to f itself, not a global',
+     LUA, {'a.lua': 'local function helper(n)\n  if n > 0 then print("recursion", n); helper(n - 1) end\nend\nhelper(1)\n'},
+     [('helper', 'calls', 'helper')], [],
+     source="lparser.c localfunc (the 'local function' form), singlevar")
+case('lua', 'lua-local-function-sees-itself-across-files', "`local function f` brings f into scope before its body, so a recursive call inside is the local f, not another file's global f",
+     LUA, {'lib.lua': 'function walk() print("global walk") end\n', 'main.lua': 'require("lib")\nlocal function walk(n) print("local walk", n); if n > 0 then walk(n-1) end end\nwalk(1)\n'},
+     [('main.lua:walk', 'calls', 'main.lua:walk')], [('main.lua:walk', 'calls', 'lib.lua:walk')],
+     source="manual 'Function Definitions' (local function f translates to local f; f = function) and lparser.c localfunc (adjustlocalvars before body)")
+case('lua', 'lua-redeclared-local-latest-wins', 'a use after a second `local` of the same name in one block reaches the second; a function defined between the two keeps the first',
+     LUA, {'lib.lua': 'function pick() print("global pick") end\n', 'main.lua': 'require("lib")\nlocal function pick() print("first pick") end\nlocal function use() pick() end\nlocal function pick() print("second pick") end\nuse()\npick()\n'},
+     [('main.lua:use', 'calls', 'main.lua:pick@2')], [('main.lua:use', 'calls', 'lib.lua:pick'), ('main.lua:use', 'calls', 'main.lua:pick@4')],
+     source="lparser.c searchvar (newest active local first); manual 'Visibility Rules' (scope begins at the first statement after the declaration)")
+case('lua', 'lua-function-statement-defines-visible-local', "`function setup()` after `local setup` defines the local, so a call written earlier reaches that definition and not another file's global setup",
+     LUA, {'lib.lua': 'function setup() print("global setup") end\n', 'main.lua': 'require("lib")\nlocal setup\nlocal function run() setup() end\nfunction setup() print("local setup") end\nrun()\n'},
+     [('main.lua:run', 'calls', 'main.lua:setup')], [('main.lua:run', 'calls', 'lib.lua:setup')],
+     source="lparser.c funcstat/funcname (singlevar on the first name); manual 'Assignment'")
+case('lua', 'lua-field-name-is-not-a-variable', 'in `obj.helper()` the name after the dot is a field key, so a global function helper elsewhere is not the callee',
+     LUA, {'lib.lua': 'function helper() print("global helper") end\n', 'main.lua': 'require("lib")\nlocal obj = {}\nfunction obj.helper() print("field helper") end\nlocal function go() obj.helper() end\ngo()\n'},
+     [('main.lua:go', 'calls', 'main.lua:obj.helper')], [('main.lua:go', 'calls', 'lib.lua:helper')],
+     source='manual \'Variables\' (var.Name is sugar for var["Name"])')
+case('lua', 'lua-if-branch-local-does-not-leak', 'a local declared in the then-block of an if is out of scope after the if, where the name is the global of another file',
+     LUA, {'lib.lua': 'function step() print("global step") end\n', 'main.lua': 'require("lib")\nlocal function main()\n  if true then\n    local function step() print("then step") end\n    local function a() step() end\n    a()\n  end\n  local function c() step() end\n  c()\nend\nmain()\n'},
+     [('main.a', 'calls', 'main.step'), ('main.c', 'calls', 'lib.lua:step')], [('main.c', 'calls', 'main.step')],
+     source="manual 'Control Structures' and 'Blocks' (each block delimits scope); lparser.c test_then_block/block")
+case('lua', 'lua-local-list-names-not-in-own-initializer', 'in `local f, g = f, 1` the right-hand f is the outer f, not the f being declared',
+     LUA, {'lib.lua': 'function f() print("global f") end\n', 'main.lua': 'require("lib")\nlocal function main()\n  local function f() print("local f") end\n  local f, g = 1, f\n  g()\nend\nmain()\n'},
+     [], [('main', 'calls', 'lib.lua:f')],
+     source='lparser.c localstat (adjustlocalvars after explist)')
+case('lua', 'lua-local-declared-after-closure-not-visible', 'A local declared after a function in the same block does not hide the global inside that function: the call reaches the global, even when made after the local exists.',
+     LUA, {'util.lua': 'function helper() print("global helper") end\n', 'main.lua': 'require("util")\nlocal function early() helper() end\nlocal function helper() print("local helper") end\nearly()\n'},
+     [('early', 'calls', 'util.lua:helper')], [('early', 'calls', 'main.lua:helper')],
+     source='manual \'Visibility Rules\' (verified with lua 5.4.7: prints "global helper")')
+case('lua', 'function-passed-as-argument-is-referenced', 'a function named as an argument and not called is referenced by the caller, never called by it',
+     LUA, {'a.lua': 'local function cb()\n  print("cb")\nend\n\nlocal function other()\n  print("other")\nend\n\nlocal function each(f)\n  f()\nend\n\nlocal function run()\n  each(cb)\nend\n\nrun()\n'},
+     [('run', 'indirect_call', 'cb'), ('run', 'calls', 'each')], [('run', 'indirect_call', 'other'), ('run', 'calls', 'cb')],
+     source="manual 'Values and Types' (first-class values: passed as arguments)")
+case('lua', 'function-stored-in-local-alias-is-called-through-it', 'a call through a local that holds a function reaches that function',
+     LUA, {'a.lua': 'local function real()\n  print("real")\nend\n\nlocal function decoy()\n  print("decoy")\nend\n\nlocal function run()\n  local alias = real\n  alias()\nend\n\nrun()\n'},
+     [('run', 'calls', 'real')], [('run', 'calls', 'decoy')],
+     source="manual 'Values and Types' (first-class values: stored in variables)")
+case('lua', 'string-key-index-is-the-field-selector', '`m["helper"]()` is the field `helper` of m, as `m.helper()` is',
+     LUA, {'m.lua': 'local M = {}\n\nfunction M.helper()\n  print("M.helper")\nend\n\nreturn M\n', 'n.lua': 'local N = {}\n\nfunction N.helper()\n  print("N.helper")\nend\n\nreturn N\n', 'a.lua': 'local m = require("m")\n\nlocal function run()\n  m["helper"]()\nend\n\nrun()\n'},
+     [('run', 'calls', 'M.helper')], [('run', 'calls', 'N.helper')],
+     source='manual \'Values and Types\' (records: a.name is a["name"])')
+case('lua', 'function-field-of-a-local-table-is-called-through-it', '`ops.add()` is the field add of the local table, not the global function add',
+     LUA, {'util.lua': 'function add()\n  print("util.add")\nend\n', 'a.lua': 'require("util")\n\nlocal ops = {}\n\nfunction ops.add()\n  print("ops.add")\nend\n\nlocal function run()\n  ops.add()\nend\n\nrun()\n'},
+     [('run', 'calls', 'ops.add')], [('run', 'calls', 'util.lua:add')],
+     source="manual 'Values and Types' (tables carry methods)")
+case('lua', 'index-metamethod-table-gives-the-methods', "a method called on a value made with `setmetatable({}, Account)` and `Account.__index = Account` is Account's, not another class's of that name",
+     LUA, {'a.lua': 'local Account = {}\nAccount.__index = Account\n\nfunction Account.new()\n  return setmetatable({}, Account)\nend\n\nfunction Account:deposit()\n  print("Account:deposit")\nend\n\nlocal Other = {}\n\nfunction Other:deposit()\n  print("Other:deposit")\nend\n\nlocal function run()\n  local acc = Account.new()\n  acc:deposit()\nend\n\nrun()\n'},
+     [('run', 'calls', 'Account:deposit')], [('run', 'calls', 'Other:deposit')],
+     source="manual 'Metatables and Metamethods' (__index)")
+case('lua', 'index-chain-reaches-the-base-method', '`c:greet()` on a Child whose metatable chains by `__index` to Base reaches Base:greet',
+     LUA, {'base.lua': 'local Base = {}\nBase.__index = Base\n\nfunction Base:greet()\n  print("Base:greet")\nend\n\nreturn Base\n', 'decoy.lua': 'local Decoy = {}\n\nfunction Decoy:greet()\n  print("Decoy:greet")\nend\n\nreturn Decoy\n', 'child.lua': 'local Base = require("base")\n\nlocal Child = setmetatable({}, { __index = Base })\nChild.__index = Child\n\nfunction Child.new()\n  return setmetatable({}, Child)\nend\n\nreturn Child\n', 'a.lua': 'local Child = require("child")\n\nlocal function run()\n  local c = Child.new()\n  c:greet()\nend\n\nrun()\n'},
+     [('run', 'calls', 'Base:greet')], [('run', 'calls', 'Decoy:greet')],
+     source="manual 'Metatables and Metamethods' (__index chains)")
+case('lua', 'index-function-metamethod-is-called-on-a-missing-key', 'a function stored as the `__index` metavalue is referenced where the metatable is written, not any other function',
+     LUA, {'a.lua': 'local function lookup(t, k)\n  print("lookup")\n  return 1\nend\n\nlocal function other(t, k)\n  print("other")\nend\n\nlocal function run()\n  local t = setmetatable({}, { __index = lookup })\n  return t.missing\nend\n\nrun()\n'},
+     [('run', 'references', 'lookup')], [('run', 'references', 'other')],
+     source="manual 'Metatables and Metamethods' (__index function)")
+case('lua', 'call-metamethod-makes-a-table-callable', "calling a table whose metatable is Counter calls Counter.__call, not another metatable's",
+     LUA, {'a.lua': 'local Counter = {}\n\nfunction Counter.__call(self, n)\n  print("Counter.__call")\nend\n\nlocal Other = {}\n\nfunction Other.__call(self, n)\n  print("Other.__call")\nend\n\nlocal function run()\n  local c = setmetatable({}, Counter)\n  c(1)\nend\n\nrun()\n'},
+     [('run', 'calls', 'Counter.__call')], [('run', 'calls', 'Other.__call')],
+     source="manual 'Metatables and Metamethods' (__call)")
+case('lua', 'operator-metamethod-is-called-by-the-operator', '`x + x` on a value of metatable V calls V.__add, not the __add of another metatable',
+     LUA, {'a.lua': 'local V = {}\n\nfunction V.__add(a, b)\n  print("V.__add")\n  return a\nend\n\nlocal W = {}\n\nfunction W.__add(a, b)\n  print("W.__add")\n  return a\nend\n\nlocal function run()\n  local x = setmetatable({}, V)\n  return x + x\nend\n\nrun()\n'},
+     [('run', 'calls', 'V.__add')], [('run', 'calls', 'W.__add')],
+     source="manual 'Metatables and Metamethods' (__add)")
+case('lua', 'constructor-field-name-is-not-a-variable', 'a field name in a constructor reads no variable of that name, and its value expression is read',
+     LUA, {'a.lua': 'local function helper()\n  print("helper")\nend\n\nlocal function work()\n  print("work")\nend\n\nlocal function plain()\n  return { helper = 1 }\nend\n\nlocal function wired()\n  return { run = work }\nend\n\nprint(plain().helper, type(wired().run))\n'},
+     [('wired', 'references', 'work')], [('plain', 'references', 'helper')],
+     source="manual 'Table Constructors'")
+case('lua', 'constructor-bracket-key-and-positional-item-are-expressions', 'names in a bracket key and in a positional item are the local ones, hiding a global of the same name',
+     LUA, {'util.lua': 'function keyfn()\n  print("util.keyfn")\nend\n\nfunction valfn()\n  print("util.valfn")\nend\n', 'a.lua': 'require("util")\n\nlocal function keyfn() end\n\nlocal function valfn() end\n\nlocal function build()\n  return { [keyfn] = 1, valfn }\nend\n\nlocal t = build()\nprint(t[keyfn], t[1] == valfn, t[1] == _G.valfn)\n'},
+     [('build', 'references', 'a.lua:keyfn'), ('build', 'references', 'a.lua:valfn')], [('build', 'references', 'util.lua:keyfn'), ('build', 'references', 'util.lua:valfn')],
+     source="manual 'Table Constructors'")
+case('lua', 'colon-call-reaches-dot-defined-function', "`m:run()` reaches M.run, defined with a dot and an explicit self parameter, not another module's run",
+     LUA, {'m.lua': 'local M = {}\n\nfunction M.run(self)\n  print("M.run")\nend\n\nreturn M\n', 'n.lua': 'local N = {}\n\nfunction N.run(self)\n  print("N.run")\nend\n\nreturn N\n', 'a.lua': 'local m = require("m")\n\nlocal function go()\n  m:run()\nend\n\nreturn { go = go }\n'},
+     [('go', 'calls', 'M.run')], [('go', 'calls', 'N.run')],
+     source="manual 'Function Calls' (method calls)")
+case('lua', 'call-with-table-or-string-argument', '`f{1}`, `f"s"` and `f[[s]]` call the f of the scope, the local hiding a global',
+     LUA, {'util.lua': 'function f(x)\n  print("util.f")\nend\n', 'a.lua': 'require("util")\n\nlocal function f(x)\n  print("a.f")\nend\n\nlocal function go()\n  f{1, 2}\n  f"text"\n  f[[text]]\nend\n\ngo()\n'},
+     [('go', 'calls', 'a.lua:f')], [('go', 'calls', 'util.lua:f')],
+     source="manual 'Function Calls' (call sugar)")
+case('lua', 'call-in-an-argument-is-a-call', '`log(compute())` calls log and compute, the local compute hiding a global of that name',
+     LUA, {'util.lua': 'function compute()\n  print("util.compute")\n  return 1\nend\n', 'a.lua': 'require("util")\n\nlocal function compute()\n  print("a.compute")\n  return 1\nend\n\nlocal function log(x)\n  print("log", x)\nend\n\nlocal function run()\n  log(compute())\nend\n\nrun()\n'},
+     [('run', 'calls', 'log'), ('run', 'calls', 'a.lua:compute')], [('run', 'calls', 'util.lua:compute')],
+     source="manual 'Function Calls' (arguments)")
+case('lua', 'tail-call-is-a-call', '`return g(x)` calls the g of the scope',
+     LUA, {'util.lua': 'function g(x)\n  print("util.g")\nend\n', 'a.lua': 'require("util")\n\nlocal function g(x)\n  print("a.g")\nend\n\nlocal function f(x)\n  return g(x)\nend\n\nf(1)\n'},
+     [('f', 'calls', 'a.lua:g')], [('f', 'calls', 'util.lua:g')],
+     source="manual 'Function Calls' (tail calls)")
+case('lua', 'function-statement-assigns-the-visible-local', 'a `function f()` after `local f` defines the local, and a call of f reaches it, not the global f of another file',
+     LUA, {'util.lua': 'function handler()\n  print("util.handler")\nend\n', 'a.lua': 'require("util")\n\nlocal handler\n\nfunction handler()\n  print("a.handler")\nend\n\nlocal function go()\n  handler()\nend\n\ngo()\n'},
+     [('go', 'calls', 'a.lua:handler')], [('go', 'calls', 'util.lua:handler')],
+     source="manual 'Function Definitions' (f = function)")
+case('lua', 'local-function-sees-itself', 'the f in the body of a `local function f` is that function, not a global f',
+     LUA, {'util.lua': 'function count(n)\n  print("util.count")\n  return 0\nend\n', 'a.lua': 'require("util")\n\nlocal function count(n)\n  if n == 0 then\n    print("a.count")\n    return 0\n  end\n  return count(n - 1)\nend\n\ncount(1)\n'},
+     [('a.lua:count', 'calls', 'a.lua:count')], [('a.lua:count', 'calls', 'util.lua:count')],
+     source="manual 'Function Definitions' (local function)")
+case('lua', 'local-variable-function-does-not-see-itself', 'the f in the body of `local f = function` is the global one; the local is not in scope until the statement ends',
+     LUA, {'util.lua': 'function count(n)\n  print("util.count")\n  return 0\nend\n', 'a.lua': 'require("util")\n\nlocal count = function(n)\n  if n == 0 then\n    print("a.count")\n    return 0\n  end\n  return count(n - 1)\nend\n\ncount(1)\n'},
+     [('a.lua:count', 'calls', 'util.lua:count')], [('a.lua:count', 'calls', 'a.lua:count')],
+     source="manual 'Function Definitions' (local f = function)")
+case('lua', 'function-expression-bound-to-a-local-is-that-local', '`helper()` calls the local `helper = function`, hiding a global helper',
+     LUA, {'util.lua': 'function helper()\n  print("util.helper")\nend\n', 'a.lua': 'require("util")\n\nlocal helper = function()\n  print("a.helper")\nend\n\nlocal function run()\n  helper()\nend\n\nrun()\n'},
+     [('run', 'calls', 'a.lua:helper')], [('run', 'calls', 'util.lua:helper')],
+     source="manual 'Function Definitions' (function expressions)")
+case('lua', 'parameter-hides-function', '`helper()` in a function with a parameter `helper` calls the parameter, not the function helper',
+     LUA, {'a.lua': 'local function helper()\n  print("helper")\nend\n\nlocal function run(helper)\n  helper()\nend\n\nrun(function() print("arg") end)\n'},
+     [], [('run', 'calls', 'helper')],
+     source="manual 'Function Definitions' (parameters)")
+case('lua', 'dot-call-reaches-colon-defined-method', "`m.run(m)` reaches M:run, defined with a colon, not another module's run",
+     LUA, {'m.lua': 'local M = {}\n\nfunction M:run()\n  print("M:run")\nend\n\nreturn M\n', 'n.lua': 'local N = {}\n\nfunction N:run()\n  print("N:run")\nend\n\nreturn N\n', 'a.lua': 'local m = require("m")\n\nlocal function go()\n  m.run(m)\nend\n\nreturn { go = go }\n'},
+     [('go', 'calls', 'M:run')], [('go', 'calls', 'N:run')],
+     source="manual 'Function Definitions' (colon syntax)")
+case('lua', 'function-name-prefix-is-a-scoped-variable', "`M.f()` reaches the f of the file's local M, not the f of a global M set in another file",
+     LUA, {'util.lua': 'M = {}\n\nfunction M.f()\n  print("util M.f")\nend\n', 'a.lua': 'require("util")\n\nlocal M = {}\n\nfunction M.f()\n  print("a M.f")\nend\n\nlocal function go()\n  M.f()\nend\n\ngo()\n'},
+     [('go', 'calls', 'a.lua:M.f')], [('go', 'calls', 'util.lua:M.f')],
+     source="lparser.c funcstat (funcname's singlevar, then luaK_storevar)")
+case('lua', 'function-name-field-is-a-field-not-a-variable', '`M.helper()` reaches the field defined by `function M.helper()`, not a local function helper of the file',
+     LUA, {'a.lua': 'local M = {}\n\nlocal function helper()\n  print("local helper")\nend\n\nfunction M.helper()\n  print("M.helper")\nend\n\nlocal function run()\n  M.helper()\nend\n\nrun()\n'},
+     [('run', 'calls', 'M.helper')], [('run', 'calls', 'a.lua:helper')],
+     source='lparser.c funcname (singlevar for the first name, fieldsel for the others)')
+case('lua', 'dot-defined-function-has-no-self', "a call written inside `function A.first()` is the global of its name, not A's own method, since no self or table name is implied",
+     LUA, {'util.lua': 'function second()\n  print("util.second")\nend\n', 'a.lua': 'require("util")\n\nlocal A = {}\n\nfunction A.first()\n  second()\nend\n\nfunction A.second()\n  print("A.second")\nend\n\nA.first()\n'},
+     [('A.first', 'calls', 'util.lua:second')], [('A.first', 'calls', 'A.second')],
+     source="lparser.c funcname (ismethod only for ':'); body (self only if ismethod)")
+case('lua', 'local-function-scope-starts-at-declaration', 'a function written before `local function f` calls the global f, one written after calls the local',
+     LUA, {'util.lua': 'function f()\n  print("util.f")\nend\n', 'a.lua': 'require("util")\n\nlocal function before()\n  f()\nend\n\nlocal function f()\n  print("a.f")\nend\n\nlocal function after()\n  f()\nend\n\nbefore()\nafter()\n'},
+     [('before', 'calls', 'util.lua:f'), ('after', 'calls', 'a.lua:f')], [('before', 'calls', 'a.lua:f'), ('after', 'calls', 'util.lua:f')],
+     source='lparser.c localfunc (new_localvar, adjustlocalvars, then body)')
+case('lua', 'self-is-the-implicit-parameter-of-a-colon-method', "`self:second()` in a colon method of A calls A:second, not another table's second",
+     LUA, {'a.lua': 'local A = {}\nlocal B = {}\n\nfunction A:first()\n  self:second()\nend\n\nfunction A:second()\n  print("A:second")\nend\n\nfunction B:second()\n  print("B:second")\nend\n\nA:first()\n'},
+     [('A:first', 'calls', 'A:second')], [('A:first', 'calls', 'B:second')],
+     source='lparser.c body (self parameter)')
+case('lua', 'nested-function-is-local-to-its-body', "`inner()` inside outer is outer's local inner, and the same call in another function is the global inner",
+     LUA, {'a.lua': 'function inner()\n  print("global inner")\nend\n\nlocal function outer()\n  local function inner()\n    print("outer.inner")\n  end\n  inner()\nend\n\nlocal function other()\n  inner()\nend\n\nouter()\nother()\n'},
+     [('outer', 'calls', 'outer.inner'), ('other', 'calls', 'a.lua:inner')], [('outer', 'calls', 'a.lua:inner'), ('other', 'calls', 'outer.inner')],
+     source='lparser.c body (open_func, close_func)')
+case('lua', 'closure-sees-enclosing-local-function', "`step()` in a nested function is the file's local step, hiding a global step",
+     LUA, {'util.lua': 'function step()\n  print("util.step")\nend\n', 'a.lua': 'require("util")\n\nlocal function step()\n  print("a.step")\nend\n\nlocal function run()\n  local function again()\n    step()\n  end\n  again()\nend\n\nrun()\n'},
+     [('run.again', 'calls', 'a.lua:step')], [('run.again', 'calls', 'util.lua:step')],
+     source='lparser.c body (a new FuncState chained to the enclosing one; singlevaraux searches upward)')
+case('lua', 'local-declared-after-closure-is-not-seen', '`later()` in a function written before `local function later` is the global later',
+     LUA, {'util.lua': 'function later()\n  print("util.later")\nend\n', 'a.lua': 'require("util")\n\nlocal function early()\n  later()\nend\n\nlocal function later()\n  print("a.later")\nend\n\nearly()\nlater()\n'},
+     [('early', 'calls', 'util.lua:later')], [('early', 'calls', 'a.lua:later')],
+     source='lparser.c body (scope is from adjustlocalvars on)')
+case('lua', 'function-nested-in-method-is-owned-by-it', '`step()` in `function A:run()` is the local function inside run, not the global step',
+     LUA, {'a.lua': 'local A = {}\n\nfunction A:run()\n  local function step()\n    print("step")\n  end\n  step()\nend\n\nfunction step()\n  print("global step")\nend\n\nA:run()\n'},
+     [('A:run', 'calls', 'A:run.step')], [('A:run', 'calls', 'a.lua:step')],
+     source='lparser.c body')
+case('lua', 'parenthesized-callee-is-the-same-name', '`(helper)()` calls the local helper, hiding a global helper',
+     LUA, {'util.lua': 'function helper()\n  print("util.helper")\nend\n', 'a.lua': 'require("util")\n\nlocal function helper()\n  print("a.helper")\nend\n\nlocal function run()\n  (helper)()\nend\n\nrun()\n'},
+     [('run', 'calls', 'a.lua:helper')], [('run', 'calls', 'util.lua:helper')],
+     source="lparser.c suffixedexp, primaryexp (TK_NAME: singlevar; '(' expr ')')")
+case('lua', 'field-name-after-dot-is-not-a-variable', "`m.helper()` calls the helper of the required module, not the file's local helper",
+     LUA, {'m.lua': 'local M = {}\n\nfunction M.helper()\n  print("M.helper")\nend\n\nreturn M\n', 'a.lua': 'local m = require("m")\n\nlocal function helper()\n  print("a.helper")\nend\n\nlocal function run()\n  m.helper()\nend\n\nrun()\n'},
+     [('run', 'calls', 'M.helper')], [('run', 'calls', 'a.lua:helper')],
+     source='lparser.c suffixedexp (fieldsel)')
+case('lua', 'method-call-on-a-module-table-from-require', "`m:start()` reaches M:start of the required module, not another module's start",
+     LUA, {'m.lua': 'local M = {}\n\nfunction M:start()\n  print("m start")\nend\n\nreturn M\n', 'n.lua': 'local N = {}\n\nfunction N:start()\n  print("n start")\nend\n\nreturn N\n', 'a.lua': 'local m = require("m")\n\nlocal function go()\n  m:start()\nend\n\ngo()\n'},
+     [('go', 'calls', 'M:start')], [('go', 'calls', 'N:start')],
+     source='lparser.c suffixedexp (luaK_self)')
+case('lua', 'index-expression-name-is-a-variable', '`handlers[helper]` reads the local helper, hiding a global helper',
+     LUA, {'util.lua': 'function helper()\n  print("util.helper")\nend\n', 'a.lua': 'require("util")\n\nlocal function helper()\n  print("a.helper")\nend\n\nlocal handlers = {}\n\nlocal function run()\n  return handlers[helper]\nend\n\nprint(run())\n'},
+     [('run', 'references', 'a.lua:helper')], [('run', 'references', 'util.lua:helper')],
+     source='lparser.c suffixedexp (yindex, expr)')
+case('lua', 'field-selector-without-a-call-is-a-reference-to-the-field', "`return M.helper` references M.helper, not the file's local function helper",
+     LUA, {'a.lua': 'local M = {}\n\nlocal function helper()\n  print("local helper")\nend\n\nfunction M.helper()\n  print("M.helper")\nend\n\nlocal function pick()\n  return M.helper\nend\n\npick()()\n'},
+     [('pick', 'references', 'M.helper')], [('pick', 'references', 'a.lua:helper')],
+     source='lparser.c fieldsel (codename: the name is a string constant key)')
+case('lua', 'lua-left-operand-metamethod-wins', "`x + y` with two values whose metatables both define __add calls the first operand's metamethod, not the second's",
+     LUA, {'v1.lua': 'local V1 = {}\nV1.__index = V1\nfunction V1.__add(x, y) print("V1.__add") return x end\nfunction V1.new() return setmetatable({}, V1) end\nreturn V1\n', 'v2.lua': 'local V2 = {}\nV2.__index = V2\nfunction V2.__add(x, y) print("V2.__add") return x end\nfunction V2.new() return setmetatable({}, V2) end\nreturn V2\n', 'main.lua': 'local V1 = require("v1")\nlocal V2 = require("v2")\nlocal function run()\n  local x = V1.new()\n  local y = V2.new()\n  return x + y\nend\nrun()\n'},
+     [('run', 'calls', 'V1.__add')], [('run', 'calls', 'V2.__add')],
+     source="manual 'Metatables and Metamethods' (__add)")
+case('lua', 'lua-own-method-hides-index-chain', "a method Child defines itself is the one `obj:greet()` reaches; Base's same-named method behind Child's __index is not consulted",
+     LUA, {'base.lua': 'local Base = {}\nBase.__index = Base\nfunction Base:greet() print("Base:greet") end\nreturn Base\n', 'child.lua': 'local Base = require("base")\nlocal Child = setmetatable({}, { __index = Base })\nChild.__index = Child\nfunction Child:greet() print("Child:greet") end\nreturn Child\n', 'main.lua': 'local Child = require("child")\nlocal function run()\n  local obj = setmetatable({}, Child)\n  obj:greet()\nend\nrun()\n'},
+     [('run', 'calls', 'Child:greet')], [('run', 'calls', 'Base:greet')],
+     source="manual 'Metatables and Metamethods' (__index)")
+case('lua', 'lua-inline-metatable-index-table', "`setmetatable({}, { __index = Base })` gives the object Base's methods: `obj:hello()` reaches Base:hello, not another class's hello",
+     LUA, {'base.lua': 'local Base = {}\nfunction Base:hello() print("Base:hello") end\nreturn Base\n', 'other.lua': 'local Other = {}\nfunction Other:hello() print("Other:hello") end\nreturn Other\n', 'main.lua': 'local Base = require("base")\nlocal Other = require("other")\nlocal function run()\n  local obj = setmetatable({}, { __index = Base })\n  obj:hello()\nend\nrun()\n'},
+     [('run', 'calls', 'Base:hello')], [('run', 'calls', 'Other:hello')],
+     source="manual 'Metatables and Metamethods' (__index); 'Table Constructors'")
+case('lua', 'lua-method-name-after-colon-is-no-variable', "the name after `:` in a method call is a field key: `M:go()` reaches M's go, not the local function go of the calling file",
+     LUA, {'m.lua': 'local M = {}\nfunction M:go() print("M:go") end\nreturn M\n', 'main.lua': 'local M = require("m")\nlocal function go() print("local go") end\nlocal function run()\n  M:go()\nend\nrun()\n'},
+     [('run', 'calls', 'm.lua:M:go')], [('run', 'calls', 'main.lua:go')],
+     source="lparser.c suffixedexp (codename after ':')")
+case('lua', 'lua-method-call-with-table-or-string-argument', '`M:send{1}` and `M:say"hi"` are method calls of M\'s send and say, not of another module\'s same-named methods',
+     LUA, {'m.lua': 'local M = {}\nfunction M:send(t) print("M:send") end\nfunction M:say(s) print("M:say") end\nreturn M\n', 'other.lua': 'local Other = {}\nfunction Other:send(t) print("Other:send") end\nfunction Other:say(s) print("Other:say") end\nreturn Other\n', 'main.lua': 'local M = require("m")\nlocal Other = require("other")\nlocal function run()\n  M:send{1}\n  M:say"hi"\nend\nrun()\n'},
+     [('run', 'calls', 'm.lua:M:send'), ('run', 'calls', 'm.lua:M:say')], [('run', 'calls', 'other.lua:Other:send'), ('run', 'calls', 'other.lua:Other:say')],
+     source="manual 'Function Calls'; lparser.c suffixedexp (':' NAME funcargs)")
+case('lua', 'lua-calls-in-non-tail-return-forms', "a call inside `return (f())`, `return 2 * f()` or `return x or f()` reaches the file's local f, not another file's global f",
+     LUA, {'other.lua': 'function f() print("other f") return 0 end\n', 'main.lua': 'require("other")\nlocal function f() print("main f") return 1 end\nlocal function a() return (f()) end\nlocal function b() return 2 * f() end\nlocal function c(x) return x or f() end\na() b() c(nil)\n'},
+     [('a', 'calls', 'main.lua:f'), ('b', 'calls', 'main.lua:f'), ('c', 'calls', 'main.lua:f')], [('a', 'calls', 'other.lua:f'), ('b', 'calls', 'other.lua:f'), ('c', 'calls', 'other.lua:f')],
+     source="manual 'Function Calls' (tail calls)")
+case('lua', 'lua-global-function-defined-in-another-file', 'a free name called in main.lua is the global function another loaded file defined with `function shared()`, not a local function `shared` of a file that is never loaded',
+     LUA, {'a.lua': 'function shared() print("a shared") end\n', 'b.lua': 'local function shared() print("b shared") end\nreturn { shared = shared }\n', 'main.lua': 'require("a")\nlocal function run() shared() end\nrun()\n'},
+     [('run', 'calls', 'a.lua:shared')], [('run', 'calls', 'b.lua:shared')],
+     source="manual 'Function Definitions'; lparser.c funcname (singlevar gives a global _ENV field)")
+case('lua', 'lua-function-statement-in-body-is-a-global', '`function inner()` written inside `function outer()` defines the global inner: a bare `inner()` elsewhere reaches outer.inner, not a local function inner of an unrelated file',
+     LUA, {'a.lua': 'function outer() function inner() print("a inner") end end\n', 'b.lua': 'local function inner() print("b inner") end\nreturn { inner = inner }\n', 'main.lua': 'require("a")\nouter()\nlocal function run() inner() end\nrun()\n'},
+     [('main.lua:run', 'calls', 'a.lua:outer.inner')], [('main.lua:run', 'calls', 'b.lua:inner')],
+     source='lparser.c funcname / funcstat (singlevar)')
+case('lua', 'lua-block-local-function-ends-with-block', '`local function h` inside a `do` block is called there; the same name after the block is the global h of another file',
+     LUA, {'other.lua': 'function h() print("other h") end\n', 'main.lua': 'require("other")\nlocal function inside()\n  do\n    local function h() print("block h") end\n    h()\n  end\nend\nlocal function after() h() end\ninside() after()\n'},
+     [('inside', 'calls', 'inside.h'), ('after', 'calls', 'other.lua:h')], [('after', 'calls', 'inside.h')],
+     source='lparser.c localfunc (adjustlocalvars enters the scope), leaveblock')
+case('lua', 'lua-method-self-hides-outer-local-self', 'inside `function A:first()`, `self:second()` reaches A:second even when an enclosing local named self holds another table',
+     LUA, {'other.lua': 'local Other = {}\nfunction Other:second() print("Other:second") end\nreturn Other\n', 'main.lua': 'local Other = require("other")\nlocal self = Other\nlocal A = {}\nfunction A:first() self:second() end\nfunction A:second() print("A:second") end\nA:first()\n'},
+     [('A:first', 'calls', 'A:second')], [('A:first', 'calls', 'other.lua:Other:second')],
+     source='lparser.c body (ismethod: new_localvarliteral self)')
+case('lua', 'lua-lt-swapped-operands', "`a > b` is `b < a`: the __lt tried first is that of b's metatable",
+     LUA, {'v.lua': "local V = {}\nfunction V.__lt(a, b) print('V.__lt') return true end\nreturn V\n", 'w.lua': "local W = {}\nfunction W.__lt(a, b) print('W.__lt') return true end\nreturn W\n", 'main.lua': "local V = require('v')\nlocal W = require('w')\nlocal function check()\n  local x = setmetatable({}, V)\n  local y = setmetatable({}, W)\n  return x > y\nend\ncheck()\n"},
+     [('check', 'calls', 'w.lua:W.__lt')], [('check', 'calls', 'v.lua:V.__lt')],
+     source="manual 'Metatables and Metamethods', __lt")
+case('lua', 'lua-param-upvalue-in-nested', 'a parameter of the enclosing function is visible in a nested function and hides a global of its name',
+     LUA, {'main.lua': "function helper() print('global helper') end\nlocal function outer(helper)\n  local function inner() helper() end\n  inner()\nend\nouter(function() print('param') end)\n"},
+     [], [('outer.inner', 'calls', 'main.lua:helper')],
+     source="lparser.c body, parlist; manual 'Function Definitions'")
+case('lua', 'lua-require-binds-the-returned-module-file', 'a name bound to require("util") is the table util.lua returns: tools.run() is util.lua\'s run, not other.lua\'s',
+     LUA, {'util.lua': 'local M = {}\nfunction M.run() print("util.run") end\nreturn M\n', 'other.lua': 'local M = {}\nfunction M.run() print("other.run") end\nreturn M\n', 'main.lua': 'local tools = require("util")\nlocal function main() tools.run() end\nmain()\n'},
+     [('main', 'calls', 'util.lua:M.run')], [('main', 'calls', 'other.lua:M.run')],
+     source="manual 'Modules' require; loadlib.c ll_require / searcher_Lua")
+case('lua', 'lua-require-dotted-name-is-a-directory-path', 'require("a.b") loads a/b.lua; a file named a.b.lua at the root is not the module',
+     LUA, {'a/b.lua': 'local M = {}\nfunction M.go() print("a/b.lua") end\nreturn M\n', 'a.b.lua': 'local M = {}\nfunction M.go() print("a.b.lua") end\nreturn M\n', 'main.lua': 'local ab = require("a.b")\nlocal function main() ab.go() end\nmain()\n'},
+     [('main', 'calls', 'a/b.lua:M.go')], [('main', 'calls', 'a.b.lua:M.go')],
+     source="manual 'Modules' package.searchpath; loadlib.c searchpath (luaL_gsub of sep by dirsep), searcher_Lua (LUA_LSUBSEP)")
+case('lua', 'lua-require-first-path-template-wins', 'with both a/b.lua and a/b/init.lua present, require("a.b") is a/b.lua (the earlier template of package.path)',
+     LUA, {'a/b.lua': 'local M = {}\nfunction M.go() print("a/b.lua") end\nreturn M\n', 'a/b/init.lua': 'local M = {}\nfunction M.go() print("a/b/init.lua") end\nreturn M\n', 'main.lua': 'local ab = require("a.b")\nlocal function main() ab.go() end\nmain()\n'},
+     [('main', 'calls', 'a/b.lua:M.go')], [('main', 'calls', 'a/b/init.lua:M.go')],
+     source="manual 'Modules' package.path / package.searchpath; loadlib.c searchpath")
+case('lua', 'lua-require-directory-init', 'require("pkg") with only pkg/init.lua loads that file; its function is the one called',
+     LUA, {'pkg/init.lua': 'local M = {}\nfunction M.go() print("pkg/init.lua") end\nreturn M\n', 'other.lua': 'local M = {}\nfunction M.go() print("other") end\nreturn M\n', 'main.lua': 'local pkg = require("pkg")\nlocal function main() pkg.go() end\nmain()\n'},
+     [('main', 'calls', 'pkg/init.lua:M.go')], [('main', 'calls', 'other.lua:M.go')],
+     source="manual 'Modules' package.searchpath (the ./?/init.lua template); default package.path of luaconf.h")
+case('lua', 'lua-require-result-is-the-returned-table', 'm.lua defines two tables with an f; m.f() is the f of the one the chunk returns',
+     LUA, {'m.lua': 'local Internal = {}\nfunction Internal.f() print("Internal.f") end\nlocal Public = {}\nfunction Public.f() print("Public.f") end\nreturn Public\n', 'main.lua': 'local m = require("m")\nlocal function main() m.f() end\nmain()\n'},
+     [('main', 'calls', 'm.lua:Public.f')], [('main', 'calls', 'm.lua:Internal.f')],
+     source="manual 'Modules' require; loadlib.c ll_require (LOADED[name] = result)")
+case('lua', 'lua-require-runs-module-global-defined-for-caller', 'after require("lib"), the global helper() is lib.lua\'s, not unused.lua\'s (never required)',
+     LUA, {'lib.lua': 'function helper() print("lib.helper") end\n', 'unused.lua': 'function helper() print("unused.helper") end\n', 'main.lua': 'require("lib")\nlocal function main() helper() end\nmain()\n'},
+     [('main', 'calls', 'lib.lua:helper')], [('main', 'calls', 'unused.lua:helper')],
+     source="manual 'Modules' require (the module is run, globals are shared); loadlib.c ll_require")
+case('lua', 'lua-required-chunk-does-not-see-requirers-locals', "m.lua's helper() is the global of g.lua; the local helper of main.lua (which requires m) is not in scope there",
+     LUA, {'g.lua': 'function helper() print("g.helper") end\n', 'm.lua': 'local M = {}\nfunction M.go() helper() end\nreturn M\n', 'main.lua': 'require("g")\nlocal function helper() print("main.helper") end\nlocal m = require("m")\nlocal function main() m.go(); helper() end\nmain()\n'},
+     [('M.go', 'calls', 'g.lua:helper'), ('main', 'calls', 'main.lua:helper')], [('M.go', 'calls', 'main.lua:helper')],
+     source="manual 'Modules' require; loadlib.c searcher_Lua (luaL_loadfile gives a fresh main chunk with the global _ENV)")
+case('lua', 'lua-dofile-path-as-written', 'dofile("lib/util.lua") defines the global util_run of lib/util.lua, not that of util.lua',
+     LUA, {'lib/util.lua': 'function util_run() print("lib/util.lua") end\n', 'util.lua': 'function util_run() print("util.lua") end\n', 'main.lua': 'dofile("lib/util.lua")\nlocal function main() util_run() end\nmain()\n'},
+     [('main', 'calls', 'lib/util.lua:util_run')], [('main', 'calls', 'util.lua:util_run')],
+     source="manual 'Basic Functions' dofile")
+case('lua', 'lua-G-field-is-the-global-not-the-local', "helper() in a is the file's local; _G.helper() in b is the global defined in g.lua",
+     LUA, {'g.lua': 'function helper() print("g.helper") end\n', 'main.lua': 'require("g")\nlocal function helper() print("main.helper") end\nlocal function a() helper() end\nlocal function b() _G.helper() end\na(); b()\n'},
+     [('a', 'calls', 'main.lua:helper'), ('b', 'calls', 'g.lua:helper')], [('b', 'calls', 'main.lua:helper')],
+     source="manual 'Basic Functions' _G (and 'Environments and the Global Environment')")
+case('lua', 'lua-pcall-argument-is-a-reference-to-the-local', 'pcall(risky) names the local risky of main.lua, not the global risky of other.lua',
+     LUA, {'other.lua': 'function risky() print("other.risky") end\n', 'main.lua': 'local function risky() print("main.risky") end\nlocal function main() pcall(risky) end\nmain()\n'},
+     [('main', 'indirect_call', 'main.lua:risky')], [('main', 'indirect_call', 'other.lua:risky')],
+     source="manual 'Basic Functions' pcall, xpcall (the argument is an ordinary name looked up lexically)")
+case('lua', 'lua-require-path-is-cwd-relative', "require searches package.path's ./?.lua from the working directory, so a module name from a file in sub/ reaches the root file, not the sibling of the requirer",
+     LUA, {'util.lua': 'local M = {}\nfunction M.helper() print("root util") end\nreturn M\n', 'sub/util.lua': 'local M = {}\nfunction M.helper() print("sub util") end\nreturn M\n', 'sub/a.lua': 'local util = require("util")\nlocal function run()\n  return util.helper()\nend\nrun()\n'},
+     [('sub/a.lua:run', 'calls', 'util.lua:M.helper')], [('sub/a.lua:run', 'calls', 'sub/util.lua:M.helper')],
+     source='loadlib.c searcher_Lua / searchpath; verified with lua run from the project root (prints root util)')
+case('lua', 'lua-require-returns-function', 'require returns what the module chunk returns; when that is a local function, calling the bound name reaches it',
+     LUA, {'m.lua': 'local function build() print("m.build") end\nreturn build\n', 'other.lua': 'local function build() print("other.build") end\nreturn build\n', 'main.lua': 'local build = require("m")\nlocal function run()\n  return build()\nend\nrun()\n'},
+     [('main.lua:run', 'calls', 'm.lua:build')], [('main.lua:run', 'calls', 'other.lua:build')],
+     source="manual 'Modules' require; ll_require; verified with lua (prints m.build)")
+case('lua', 'lua-require-package-loaded-assigned', 'a table the module stores in package.loaded[modname] is what require returns when the chunk returns nothing',
+     LUA, {'m.lua': 'local M = {}\nfunction M.f() print("m.f") end\npackage.loaded["m"] = M\n', 'other.lua': 'local M = {}\nfunction M.f() print("other.f") end\nreturn M\n', 'main.lua': 'local m = require("m")\nlocal function run()\n  return m.f()\nend\nrun()\n'},
+     [('main.lua:run', 'calls', 'm.lua:M.f')], [('main.lua:run', 'calls', 'other.lua:M.f')],
+     source="manual 'Modules' require; ll_require; verified with lua (prints m.f)")
+case('lua', 'lua-dofile-defines-global', "a global function defined by a dofile'd file is reached by the bare call that follows, not an unrelated file's global of the same name",
+     LUA, {'lib/util.lua': 'function helper() print("lib.helper") end\n', 'helper.lua': 'function helper() print("root.helper") end\n', 'main.lua': 'dofile("lib/util.lua")\nlocal function run()\n  return helper()\nend\nrun()\n'},
+     [('main.lua:run', 'calls', 'lib/util.lua:helper')], [('main.lua:run', 'calls', 'helper.lua:helper')],
+     source="manual 'Basic Functions' dofile; verified with lua (prints lib.helper)")
+case('lua', 'lua-require-string-call-form', 'the call form require "m" without parentheses loads m.lua like require("m")',
+     LUA, {'m.lua': 'local M = {}\nfunction M.f() print("m.f") end\nreturn M\n', 'other.lua': 'local M = {}\nfunction M.f() print("other.f") end\nreturn M\n', 'main.lua': 'local m = require "m"\nlocal function run()\n  return m.f()\nend\nrun()\n'},
+     [('main.lua:run', 'calls', 'm.lua:M.f')], [('main.lua:run', 'calls', 'other.lua:M.f')],
+     source="manual 'Modules' require, call syntax; verified with lua (prints m.f)")
+case('lua', 'lua-require-result-method-call', 'a method call on the value bound to require("m") reaches M:greet of m.lua, not N:greet of n.lua',
+     LUA, {'m.lua': 'local M = {}\nfunction M:greet() print("m.greet") end\nreturn M\n', 'n.lua': 'local N = {}\nfunction N:greet() print("n.greet") end\nreturn N\n', 'main.lua': 'local m = require("m")\nfunction main() m:greet() end\nmain()\n'},
+     [('main', 'calls', 'm.lua:M:greet')], [('main', 'calls', 'n.lua:N:greet')],
+     source="manual 'Modules'")
+case('lua', 'lua-require-chained-call', 'require("m").run() with no local between reaches M.run of m.lua, not N.run of n.lua',
+     LUA, {'m.lua': 'local M = {}\nfunction M.run() print("m.run") end\nreturn M\n', 'n.lua': 'local N = {}\nfunction N.run() print("n.run") end\nreturn N\n', 'main.lua': 'function main() require("m").run() end\nmain()\n'},
+     [('main', 'calls', 'm.lua:M.run')], [('main', 'calls', 'n.lua:N.run')],
+     source="manual 'Modules'")
+
+
+# --- Elixir, from the sweep (benchmarks/rule_inventory.py SECTIONS["elixir"]) ---
+# Each case was compiled with `elixirc --warnings-as-errors` (Elixir 1.14) and,
+# where two definitions compete, run: the definition it expects is the one the
+# program prints.
+found_by("sweep")
+EX = "Elixir v1.18.4: the guides of lib/elixir/pages, Kernel and Kernel.SpecialForms, and the compiler (elixir_expand.erl, elixir_dispatch.erl, elixir_aliases.erl, elixir_import.erl)"
+case('elixir', 'alias-last-segment', '`alias A.B` without :as binds the last part of the name: `Shelf` is then Store.Shelf, not a top-level Shelf',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'store_shelf.ex': 'defmodule Store.Shelf do\n  def get, do: IO.puts("Store.Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  alias Store.Shelf\n\n  def run, do: Shelf.get()\nend\n'},
+     [('Main.run', 'calls', 'Store.Shelf.get')], [('Main.run', 'calls', 'shelf.ex:Shelf.get')],
+     source="alias-require-and-import.md 'alias'")
+case('elixir', 'alias-as', '`alias A.B, as: C` makes C mean A.B and hides a module that is really called C',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'store_crate.ex': 'defmodule Store.Crate do\n  def get, do: IO.puts("Store.Crate.get")\nend\n', 'main.ex': 'defmodule Main do\n  alias Store.Crate, as: Shelf\n\n  def run, do: Shelf.get()\nend\n'},
+     [('Main.run', 'calls', 'Store.Crate.get')], [('Main.run', 'calls', 'shelf.ex:Shelf.get')],
+     source="alias-require-and-import.md 'alias'")
+case('elixir', 'alias-in-function-is-lexical', 'an alias set inside a function is valid in that function only',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'store_shelf.ex': 'defmodule Store.Shelf do\n  def get, do: IO.puts("Store.Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  def plus do\n    alias Store.Shelf\n    Shelf.get()\n  end\n\n  def minus, do: Shelf.get()\n\n  def run do\n    plus()\n    minus()\n  end\nend\n'},
+     [('Main.plus', 'calls', 'Store.Shelf.get'), ('Main.minus', 'calls', 'shelf.ex:Shelf.get')], [('Main.plus', 'calls', 'shelf.ex:Shelf.get'), ('Main.minus', 'calls', 'Store.Shelf.get')],
+     source="alias-require-and-import.md 'alias'")
+case('elixir', 'alias-applies-after-its-line', 'an alias holds from where it is written: a function above it names the module the name meant before',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'store_shelf.ex': 'defmodule Store.Shelf do\n  def get, do: IO.puts("Store.Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  def before, do: Shelf.get()\n\n  alias Store.Shelf\n\n  def later, do: Shelf.get()\n\n  def run do\n    before()\n    later()\n  end\nend\n'},
+     [('Main.before', 'calls', 'shelf.ex:Shelf.get'), ('Main.later', 'calls', 'Store.Shelf.get')], [('Main.before', 'calls', 'Store.Shelf.get'), ('Main.later', 'calls', 'shelf.ex:Shelf.get')],
+     source="alias-require-and-import.md 'alias'")
+case('elixir', 'alias-in-block-ends-with-block', 'an alias set inside a block (`if`) ends with the block: after it the name is the module it was before',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'store_shelf.ex': 'defmodule Store.Shelf do\n  def get, do: IO.puts("Store.Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  def run do\n    _ = if true do\n      alias Store.Shelf\n      Shelf.get()\n    end\n\n    Shelf.get()\n  end\nend\n'},
+     [('Main.run', 'calls', 'Store.Shelf.get'), ('Main.run', 'calls', 'shelf.ex:Shelf.get')], [],
+     source="alias-require-and-import.md 'alias' (lexically scoped)")
+case('elixir', 'alias-in-clause-not-in-other-clause', 'an alias written in one clause of a function is no alias of its other clauses',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'store_shelf.ex': 'defmodule Store.Shelf do\n  def get, do: IO.puts("Store.Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  def pick(:inner) do\n    alias Store.Shelf\n    Shelf.get()\n  end\n\n  def pick(:outer), do: Shelf.get()\n\n  def run do\n    pick(:inner)\n    pick(:outer)\n  end\nend\n'},
+     [('Main.pick', 'calls', 'Store.Shelf.get'), ('Main.pick', 'calls', 'shelf.ex:Shelf.get')], [],
+     source="alias-require-and-import.md 'alias' (lexically scoped)")
+case('elixir', 'require-in-function-is-lexical', '`require` is lexically scoped: its `as:` alias is valid in that function only',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'store_shelf.ex': 'defmodule Store.Shelf do\n  def get, do: IO.puts("Store.Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  def a do\n    require Store.Shelf, as: Shelf\n    Shelf.get()\n  end\n\n  def b, do: Shelf.get()\n\n  def run do\n    a()\n    b()\n  end\nend\n'},
+     [('Main.a', 'calls', 'Store.Shelf.get'), ('Main.b', 'calls', 'shelf.ex:Shelf.get')], [('Main.b', 'calls', 'Store.Shelf.get')],
+     source="alias-require-and-import.md 'require'")
+case('elixir', 'import-makes-names-local', '`import Mod` makes the public functions of Mod callable without the `Mod.` prefix',
+     EX, {'util.ex': 'defmodule Util do\n  def dup, do: IO.puts("Util.dup")\nend\n', 'other.ex': 'defmodule Other do\n  def dup, do: IO.puts("Other.dup")\nend\n', 'main.ex': 'defmodule Main do\n  import Util\n\n  def run, do: dup()\nend\n'},
+     [('Main.run', 'calls', 'Util.dup')], [('Main.run', 'calls', 'Other.dup')],
+     source="alias-require-and-import.md 'import'")
+case('elixir', 'import-in-function-is-lexical', '`import` is lexical: two functions importing different modules both call their own foo()',
+     EX, {'a.ex': 'defmodule A do\n  def foo, do: IO.puts("A.foo")\nend\n', 'b.ex': 'defmodule B do\n  def foo, do: IO.puts("B.foo")\nend\n', 'main.ex': 'defmodule Main do\n  def one do\n    import A\n    foo()\n  end\n\n  def two do\n    import B\n    foo()\n  end\n\n  def run do\n    one()\n    two()\n  end\nend\n'},
+     [('Main.one', 'calls', 'A.foo'), ('Main.two', 'calls', 'B.foo')], [('Main.one', 'calls', 'B.foo'), ('Main.two', 'calls', 'A.foo')],
+     source="alias-require-and-import.md 'import'")
+case('elixir', 'import-skips-private-functions', 'only public functions can be imported: a name that is a `defp` of the module is not what `import` brings in',
+     EX, {'util.ex': 'defmodule Util do\n  def pub, do: IO.puts("Util.pub") && hidden()\n  defp hidden, do: IO.puts("Util.hidden")\nend\n', 'main.ex': 'defmodule Main do\n  import Util\n\n  defp hidden, do: IO.puts("Main.hidden")\n\n  def run do\n    pub()\n    hidden()\n  end\nend\n'},
+     [('Main.run', 'calls', 'Util.pub'), ('Main.run', 'calls', 'Main.hidden')], [('Main.run', 'calls', 'Util.hidden')],
+     source="alias-require-and-import.md 'import'")
+case('elixir', 'import-except-leaves-a-name-local', "`except: [b: 0]` imports everything but b/0: b() is then the module's own",
+     EX, {'util.ex': 'defmodule Util do\n  def a, do: IO.puts("Util.a")\n  def b, do: IO.puts("Util.b")\nend\n', 'main.ex': 'defmodule Main do\n  import Util, except: [b: 0]\n\n  def b, do: IO.puts("Main.b")\n\n  def run do\n    a()\n    b()\n  end\nend\n'},
+     [('Main.run', 'calls', 'Util.a'), ('Main.run', 'calls', 'Main.b')], [('Main.run', 'calls', 'Util.b')],
+     source="alias-require-and-import.md 'import'")
+case('elixir', 'import-only-selects-by-arity', "`only: [f: 1]` imports f of arity 1 only: f/2 is another function, here the module's own",
+     EX, {'util.ex': 'defmodule Util do\n  def f(_a), do: IO.puts("Util.f/1")\n  def g(_a, _b), do: IO.puts("Util.g/2")\nend\n', 'main.ex': 'defmodule Main do\n  import Util, only: [f: 1]\n\n  def f(_a, _b), do: IO.puts("Main.f/2")\n\n  def one, do: f(1)\n  def two, do: f(1, 2)\n\n  def run do\n    one()\n    two()\n  end\nend\n'},
+     [('Main.one', 'calls', 'Util.f'), ('Main.two', 'calls', 'Main.f')], [('Main.one', 'calls', 'Main.f'), ('Main.two', 'calls', 'Util.f')],
+     source="alias-require-and-import.md 'import'")
+case('elixir', 'import-is-seen-by-nested-modules', 'an import is lexical: a module defined inside the scope sees it',
+     EX, {'util.ex': 'defmodule Util do\n  def dup, do: IO.puts("Util.dup")\nend\n', 'other.ex': 'defmodule Other do\n  def dup, do: IO.puts("Other.dup")\nend\n', 'main.ex': 'defmodule Main do\n  import Util\n\n  defmodule Inner do\n    def run, do: dup()\n  end\n\n  def run, do: Inner.run()\nend\n'},
+     [('Main.Inner.run', 'calls', 'Util.dup')], [('Main.Inner.run', 'calls', 'Other.dup')],
+     source="alias-require-and-import.md 'import' (lexical scope)")
+case('elixir', 'alias-is-seen-by-nested-modules', 'an alias is lexical: a module defined inside the scope sees it',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'store_shelf.ex': 'defmodule Store.Shelf do\n  def get, do: IO.puts("Store.Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  alias Store.Shelf\n\n  defmodule Inner do\n    def run, do: Shelf.get()\n  end\n\n  def run, do: Inner.run()\nend\n'},
+     [('Main.Inner.run', 'calls', 'Store.Shelf.get')], [('Main.Inner.run', 'calls', 'shelf.ex:Shelf.get')],
+     source="alias-require-and-import.md 'Module nesting' (lexical scope)")
+case('elixir', 'nested-module-is-an-alias-in-its-parent', 'a module defined inside another is reached by its short name there, ahead of a top-level module of that name',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  defmodule Shelf do\n    def get, do: IO.puts("Main.Shelf.get")\n  end\n\n  def run, do: Shelf.get()\nend\n'},
+     [('Main.run', 'calls', 'Main.Shelf.get')], [('Main.run', 'calls', 'shelf.ex:Shelf.get')],
+     source="alias-require-and-import.md 'Module nesting'")
+case('elixir', 'nested-module-alias-starts-at-its-definition', 'the alias a nested module makes holds from its `defmodule`: a function above it names the top-level module',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  def before, do: Shelf.get()\n\n  defmodule Shelf do\n    def get, do: IO.puts("Main.Shelf.get")\n  end\n\n  def later, do: Shelf.get()\n\n  def run do\n    before()\n    later()\n  end\nend\n'},
+     [('Main.before', 'calls', 'shelf.ex:Shelf.get'), ('Main.later', 'calls', 'Main.Shelf.get')], [('Main.before', 'calls', 'Main.Shelf.get'), ('Main.later', 'calls', 'shelf.ex:Shelf.get')],
+     source="alias-require-and-import.md 'Module nesting'")
+case('elixir', 'nested-module-is-no-alias-outside-its-parent', 'the short name of a nested module means it only inside its parent: elsewhere Shelf is the top-level module',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  defmodule Shelf do\n    def get, do: IO.puts("Main.Shelf.get")\n  end\nend\n', 'other.ex': 'defmodule Other do\n  def run, do: Shelf.get()\nend\n'},
+     [('Other.run', 'calls', 'shelf.ex:Shelf.get')], [('Other.run', 'calls', 'Main.Shelf.get')],
+     source="alias-require-and-import.md 'Module nesting'")
+case('elixir', 'nested-dotted-name-aliases-its-first-segment', '`defmodule Inner.Deep` inside Main is Main.Inner.Deep and aliases Inner to Main.Inner: Inner.Deep there is the nested one',
+     EX, {'inner.ex': 'defmodule Inner.Deep do\n  def f, do: IO.puts("Inner.Deep.f")\nend\n', 'main.ex': 'defmodule Main do\n  defmodule Inner.Deep do\n    def f, do: IO.puts("Main.Inner.Deep.f")\n  end\n\n  def run, do: Inner.Deep.f()\nend\n'},
+     [('Main.run', 'calls', 'Main.Inner.Deep.f')], [('Main.run', 'calls', 'inner.ex:Inner.Deep.f')],
+     source="alias-require-and-import.md 'Module nesting'")
+case('elixir', 'nested-module-is-seen-by-its-siblings', 'a module nested in Main is reached by its short name from the other modules nested in Main too',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  defmodule Shelf do\n    def get, do: IO.puts("Main.Shelf.get")\n  end\n\n  defmodule Client do\n    def run, do: Shelf.get()\n  end\n\n  def run, do: Client.run()\nend\n'},
+     [('Main.Client.run', 'calls', 'Main.Shelf.get')], [('Main.Client.run', 'calls', 'shelf.ex:Shelf.get')],
+     source="alias-require-and-import.md 'Module nesting'")
+case('elixir', 'alias-nested-does-not-bring-parents-into-scope', 'aliasing a nested module does not bring its parents into scope: after `alias Foo.Bar.Baz`, Bar is not Foo.Bar',
+     EX, {'bar.ex': 'defmodule Bar do\n  def f, do: IO.puts("Bar.f")\nend\n', 'foo.ex': 'defmodule Foo do\n  defmodule Bar do\n    def f, do: IO.puts("Foo.Bar.f")\n\n    defmodule Baz do\n      def f, do: IO.puts("Foo.Bar.Baz.f")\n    end\n  end\nend\n', 'main.ex': 'defmodule Main do\n  alias Foo.Bar.Baz\n\n  def run do\n    Baz.f()\n    Bar.f()\n  end\nend\n'},
+     [('Main.run', 'calls', 'Foo.Bar.Baz.f'), ('Main.run', 'calls', 'bar.ex:Bar.f')], [('Main.run', 'calls', 'Foo.Bar.f')],
+     source="alias-require-and-import.md 'Module nesting'")
+case('elixir', 'moved-out-module-needs-an-alias', 'a module defined outside its parent is no short name there until `alias Foo.Bar`: before it, Bar is the top-level module',
+     EX, {'foo_bar.ex': 'defmodule Foo.Bar do\n  def f, do: IO.puts("Foo.Bar.f")\nend\n', 'bar.ex': 'defmodule Bar do\n  def f, do: IO.puts("Bar.f")\nend\n', 'foo.ex': 'defmodule Foo do\n  def plain, do: Bar.f()\n\n  alias Foo.Bar\n\n  def aliased, do: Bar.f()\n\n  def run do\n    plain()\n    aliased()\n  end\nend\n'},
+     [('Foo.plain', 'calls', 'bar.ex:Bar.f'), ('Foo.aliased', 'calls', 'Foo.Bar.f')], [('Foo.plain', 'calls', 'Foo.Bar.f'), ('Foo.aliased', 'calls', 'bar.ex:Bar.f')],
+     source="alias-require-and-import.md 'Module nesting'")
+case('elixir', 'multi-alias', '`alias MyApp.{Foo, Bar, Baz.Deep}` aliases each name under MyApp: Foo, Bar and Deep',
+     EX, {'foo.ex': 'defmodule MyApp.Foo do\n  def f, do: IO.puts("MyApp.Foo.f")\nend\n', 'bar.ex': 'defmodule MyApp.Bar do\n  def f, do: IO.puts("MyApp.Bar.f")\nend\n', 'deep.ex': 'defmodule MyApp.Baz.Deep do\n  def f, do: IO.puts("MyApp.Baz.Deep.f")\nend\n', 'top_foo.ex': 'defmodule Foo do\n  def f, do: IO.puts("Foo.f")\nend\n', 'top_deep.ex': 'defmodule Deep do\n  def f, do: IO.puts("Deep.f")\nend\n', 'main.ex': 'defmodule Main do\n  alias MyApp.{Foo, Bar, Baz.Deep}\n\n  def run do\n    Foo.f()\n    Bar.f()\n    Deep.f()\n  end\nend\n'},
+     [('Main.run', 'calls', 'MyApp.Foo.f'), ('Main.run', 'calls', 'MyApp.Bar.f'), ('Main.run', 'calls', 'MyApp.Baz.Deep.f')], [('Main.run', 'calls', 'top_foo.ex:Foo.f'), ('Main.run', 'calls', 'top_deep.ex:Deep.f')],
+     source="alias-require-and-import.md 'Multi alias/import/require/use'")
+case('elixir', 'multi-import', '`import Lib.{A, B}` imports each module under Lib',
+     EX, {'a.ex': 'defmodule Lib.A do\n  def fa, do: IO.puts("Lib.A.fa")\nend\n', 'b.ex': 'defmodule Lib.B do\n  def fb, do: IO.puts("Lib.B.fb")\nend\n', 'other.ex': 'defmodule Other do\n  def fa, do: IO.puts("Other.fa")\n  def fb, do: IO.puts("Other.fb")\nend\n', 'main.ex': 'defmodule Main do\n  import Lib.{A, B}\n\n  def run do\n    fa()\n    fb()\n  end\nend\n'},
+     [('Main.run', 'calls', 'Lib.A.fa'), ('Main.run', 'calls', 'Lib.B.fb')], [('Main.run', 'calls', 'Other.fa'), ('Main.run', 'calls', 'Other.fb')],
+     source="alias-require-and-import.md 'Multi alias/import/require/use'")
+case('elixir', 'alias-expands-first-segment-only', 'an alias expands the first segment of a dotted name only: `C.Item` is Shop.Cart.Item, and `Cart.Item` is not changed by an alias of Shop.Cart',
+     EX, {'shop_cart_item.ex': 'defmodule Shop.Cart.Item do\n  def f, do: IO.puts("Shop.Cart.Item.f")\nend\n', 'cart_item.ex': 'defmodule Cart.Item do\n  def f, do: IO.puts("Cart.Item.f")\nend\n', 'other_item.ex': 'defmodule Other.Item do\n  def f, do: IO.puts("Other.Item.f")\nend\n', 'main.ex': 'defmodule Main do\n  alias Shop.Cart, as: C\n  alias Other, as: O\n\n  def via_c, do: C.Item.f()\n  def via_o, do: O.Item.f()\n  def plain, do: Cart.Item.f()\n\n  def run do\n    via_c()\n    via_o()\n    plain()\n  end\nend\n'},
+     [('Main.via_c', 'calls', 'Shop.Cart.Item.f'), ('Main.via_o', 'calls', 'Other.Item.f'), ('Main.plain', 'calls', 'cart_item.ex:Cart.Item.f')], [('Main.via_c', 'calls', 'cart_item.ex:Cart.Item.f'), ('Main.plain', 'calls', 'Shop.Cart.Item.f'), ('Main.plain', 'calls', 'Other.Item.f')],
+     source="syntax-reference.md 'Aliases'")
+case('elixir', 'alias-in-a-capture', 'a captured remote function `&Shelf.get/0` names the aliased module',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'store_shelf.ex': 'defmodule Store.Shelf do\n  def get, do: IO.puts("Store.Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  alias Store.Shelf\n\n  def run, do: (&Shelf.get/0).()\nend\n'},
+     [('Main.run', 'references', 'Store.Shelf.get')], [('Main.run', 'references', 'shelf.ex:Shelf.get')],
+     source='special_forms.ex alias/2')
+case('elixir', 'alias-in-a-pipe', 'a piped remote call `x |> Shelf.put()` names the aliased module',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def put(x), do: IO.puts("Shelf.put") && x\nend\n', 'store_shelf.ex': 'defmodule Store.Shelf do\n  def put(x), do: IO.puts("Store.Shelf.put") && x\nend\n', 'main.ex': 'defmodule Main do\n  alias Store.Shelf\n\n  def run, do: 1 |> Shelf.put()\nend\n'},
+     [('Main.run', 'calls', 'Store.Shelf.put')], [('Main.run', 'calls', 'shelf.ex:Shelf.put')],
+     source='special_forms.ex alias/2')
+case('elixir', 'require-as-binds-an-alias', '`require Mod, as: Name` also sets up the alias, as `alias` does',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'store_shelf.ex': 'defmodule Store.Shelf do\n  def get, do: IO.puts("Store.Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  require Store.Shelf, as: Shelf\n\n  def run, do: Shelf.get()\nend\n'},
+     [('Main.run', 'calls', 'Store.Shelf.get')], [('Main.run', 'calls', 'shelf.ex:Shelf.get')],
+     source='special_forms.ex require/2 (Alias shortcut)')
+case('elixir', 'require-lets-a-macro-be-called', "a macro called as `Name.mac(...)` through a required (aliased) module is that module's macro",
+     EX, {'macros.ex': 'defmodule Macros do\n  defmacro twice(x) do\n    quote do\n      IO.puts("Macros.twice")\n      unquote(x)\n    end\n  end\nend\n', 'other_macros.ex': 'defmodule Other.Macros do\n  defmacro twice(x) do\n    quote do\n      IO.puts("Other.Macros.twice")\n      unquote(x)\n    end\n  end\nend\n', 'main.ex': 'defmodule Main do\n  require Other.Macros, as: Macros\n\n  def run, do: Macros.twice(:ok)\nend\n'},
+     [('Main.run', 'calls', 'Other.Macros.twice')], [('Main.run', 'calls', 'macros.ex:Macros.twice')],
+     source='special_forms.ex require/2')
+case('elixir', 'import-only-macros', "`only: :macros` imports the macros of the module and no function: f() is the module's own",
+     EX, {'util.ex': 'defmodule Util do\n  def f, do: IO.puts("Util.f")\n  defmacro m, do: quote(do: IO.puts("Util.m"))\nend\n', 'main.ex': 'defmodule Main do\n  import Util, only: :macros\n\n  def f, do: IO.puts("Main.f")\n\n  def run do\n    f()\n    m()\n  end\nend\n'},
+     [('Main.run', 'calls', 'Main.f'), ('Main.run', 'calls', 'Util.m')], [('Main.run', 'calls', 'Util.f')],
+     source='special_forms.ex import/2 (Selector)')
+case('elixir', 'import-only-functions', "`only: :functions` imports the functions of the module and no macro: m() is the module's own macro",
+     EX, {'util.ex': 'defmodule Util do\n  def f, do: IO.puts("Util.f")\n  defmacro m, do: quote(do: IO.puts("Util.m"))\nend\n', 'main.ex': 'defmodule Main do\n  import Util, only: :functions\n\n  defmacro m, do: quote(do: IO.puts("Main.m"))\n\n  def run do\n    f()\n    m()\n  end\nend\n'},
+     [('Main.run', 'calls', 'Util.f'), ('Main.run', 'calls', 'Main.m')], [('Main.run', 'calls', 'Util.m')],
+     source='special_forms.ex import/2 (Selector)')
+case('elixir', 'import-except-kernel-name', "`import Kernel, except: [max: 2]` makes room for another module's max/2, which the next `import` brings in",
+     EX, {'util.ex': 'defmodule Util do\n  def max(_a, _b), do: IO.puts("Util.max")\nend\n', 'other.ex': 'defmodule Other do\n  def max(_a, _b), do: IO.puts("Other.max")\nend\n', 'main.ex': 'defmodule Main do\n  import Kernel, except: [max: 2]\n  import Util\n\n  def run, do: max(1, 2)\nend\n'},
+     [('Main.run', 'calls', 'Util.max')], [('Main.run', 'calls', 'Other.max')],
+     source='special_forms.ex import/2 (Lexical scope)')
+case('elixir', 'module-macro-is-the-enclosing-module', "`__MODULE__.f()` is a call of the enclosing module's own f, whatever is imported",
+     EX, {'other.ex': 'defmodule Other do\n  def f, do: IO.puts("Other.f")\n  def g, do: IO.puts("Other.g")\nend\n', 'main.ex': 'defmodule Main do\n  import Other, only: [g: 0]\n\n  def f, do: IO.puts("Main.f")\n\n  def run do\n    __MODULE__.f()\n    g()\n  end\nend\n'},
+     [('Main.run', 'calls', 'Main.f'), ('Main.run', 'calls', 'Other.g')], [('Main.run', 'calls', 'Other.f')],
+     source='special_forms.ex __MODULE__/0')
+case('elixir', 'module-macro-joins-with-a-segment', "`__MODULE__.Child` is the enclosing module's Child (Main.Child), not a top-level Child",
+     EX, {'child.ex': 'defmodule Child do\n  def f, do: IO.puts("Child.f")\nend\n', 'main.ex': 'defmodule Main do\n  defmodule Child do\n    def f, do: IO.puts("Main.Child.f")\n  end\n\n  def run, do: __MODULE__.Child.f()\nend\n'},
+     [('Main.run', 'calls', 'Main.Child.f')], [('Main.run', 'calls', 'child.ex:Child.f')],
+     source="syntax-reference.md 'The Elixir AST', elixir_expand.erl expand_aliases (head not an atom)")
+case('elixir', 'module-macro-in-nested-module-is-the-nested-one', 'inside a nested module `__MODULE__` is the nested module, not the one around it',
+     EX, {'main.ex': 'defmodule Main do\n  def f, do: IO.puts("Main.f")\n\n  defmodule Inner do\n    def f, do: IO.puts("Main.Inner.f")\n    def run, do: __MODULE__.f()\n  end\n\n  def run, do: Inner.run()\nend\n'},
+     [('Main.Inner.run', 'calls', 'Main.Inner.f')], [('Main.Inner.run', 'calls', 'Main.f')],
+     source='special_forms.ex __MODULE__/0')
+case('elixir', 'alias-module-macro-binds-last-segment', '`alias __MODULE__` aliases the enclosing module by its last segment: Cart in Shop.Cart is itself',
+     EX, {'cart.ex': 'defmodule Cart do\n  def f, do: IO.puts("Cart.f")\nend\n', 'shop_cart.ex': 'defmodule Shop.Cart do\n  alias __MODULE__\n\n  def f, do: IO.puts("Shop.Cart.f")\n\n  def run, do: Cart.f()\nend\n'},
+     [('Shop.Cart.run', 'calls', 'Shop.Cart.f')], [('Shop.Cart.run', 'calls', 'cart.ex:Cart.f')],
+     source="elixir_expand.erl expand({'__MODULE__',...}); special_forms.ex alias/2 (last part)")
+case('elixir', 'defmodule-root-dotted-name-makes-no-alias', "a module `Foo.Bar` defined at the file's root nests nothing and aliases nothing: Bar inside it is the top-level Bar",
+     EX, {'bar.ex': 'defmodule Bar do\n  def f, do: IO.puts("Bar.f")\nend\n', 'foo_bar.ex': 'defmodule Foo.Bar do\n  def f, do: IO.puts("Foo.Bar.f")\n\n  def run, do: Bar.f()\nend\n'},
+     [('Foo.Bar.run', 'calls', 'bar.ex:Bar.f')], [('Foo.Bar.run', 'calls', 'Foo.Bar.f')],
+     source='kernel.ex alias_defmodule (root)')
+case('elixir', 'defmodule-elixir-prefix-is-not-nested', '`defmodule Elixir.Shelf` inside Main defines the top-level Shelf, not Main.Shelf, and makes no alias',
+     EX, {'main_shelf.ex': 'defmodule Main.Shelf do\n  def get, do: IO.puts("Main.Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  defmodule Elixir.Shelf do\n    def get, do: IO.puts("Shelf.get")\n  end\n\n  def run, do: Shelf.get()\nend\n'},
+     [('Main.run', 'calls', 'main.ex:Shelf.get')], [('Main.run', 'calls', 'main_shelf.ex:Main.Shelf.get')],
+     source='kernel.ex alias_defmodule (Elixir.)')
+case('elixir', 'defmodule-name-expands-an-alias', 'the name of a `defmodule` at the root is expanded by the aliases in force: `defmodule M.Extra` after `alias Shop.Models, as: M` defines Shop.Models.Extra',
+     EX, {'m_extra.ex': 'defmodule M.Extra do\n  def f, do: IO.puts("M.Extra.f")\nend\n', 'models.ex': 'alias Shop.Models, as: M\n\ndefmodule M.Extra do\n  def f, do: IO.puts("Shop.Models.Extra.f")\nend\n', 'main.ex': 'defmodule Main do\n  def run, do: Shop.Models.Extra.f()\nend\n'},
+     [('Main.run', 'calls', 'Shop.Models.Extra.f')], [('Main.run', 'calls', 'm_extra.ex:M.Extra.f')],
+     source='kernel.ex defmodule/2 (expand_module_alias)')
+case('elixir', 'alias-elixir-prefix', 'the original of an aliased name is still reached by `Elixir.Name`',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'store_crate.ex': 'defmodule Store.Crate do\n  def get, do: IO.puts("Store.Crate.get")\nend\n', 'main.ex': 'defmodule Main do\n  alias Store.Crate, as: Shelf\n\n  def aliased, do: Shelf.get()\n  def original, do: Elixir.Shelf.get()\n\n  def run do\n    aliased()\n    original()\n  end\nend\n'},
+     [('Main.aliased', 'calls', 'Store.Crate.get'), ('Main.original', 'calls', 'shelf.ex:Shelf.get')], [('Main.aliased', 'calls', 'shelf.ex:Shelf.get'), ('Main.original', 'calls', 'Store.Crate.get')],
+     source='elixir_aliases.erl expand/4')
+case('elixir', 'alias-later-replaces-earlier', 'a second alias of the same name replaces the first from there on',
+     EX, {'a_util.ex': 'defmodule A.Util do\n  def f, do: IO.puts("A.Util.f")\nend\n', 'b_util.ex': 'defmodule B.Util do\n  def f, do: IO.puts("B.Util.f")\nend\n', 'main.ex': 'defmodule Main do\n  alias A.Util\n\n  def first, do: Util.f()\n\n  alias B.Util\n\n  def second, do: Util.f()\n\n  def run do\n    first()\n    second()\n  end\nend\n'},
+     [('Main.first', 'calls', 'A.Util.f'), ('Main.second', 'calls', 'B.Util.f')], [('Main.first', 'calls', 'B.Util.f'), ('Main.second', 'calls', 'A.Util.f')],
+     source='elixir_aliases.erl alias/6 (store_alias)')
+case('elixir', 'alias-of-itself-removes-the-alias', '`alias Elixir.Name` (an alias of the name to itself) removes the alias of Name',
+     EX, {'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'store_shelf.ex': 'defmodule Store.Shelf do\n  def get, do: IO.puts("Store.Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  alias Store.Shelf\n\n  def aliased, do: Shelf.get()\n\n  alias Elixir.Shelf\n\n  def plain, do: Shelf.get()\n\n  def run do\n    aliased()\n    plain()\n  end\nend\n'},
+     [('Main.aliased', 'calls', 'Store.Shelf.get'), ('Main.plain', 'calls', 'shelf.ex:Shelf.get')], [('Main.plain', 'calls', 'Store.Shelf.get')],
+     source='elixir_aliases.erl alias/6 ({ok, Ref} clause)')
+case('elixir', 'import-again-replaces-the-previous-import', 'importing the same module again erases the previous import: only the names of the last `only:` are imported',
+     EX, {'util.ex': 'defmodule Util do\n  def a, do: IO.puts("Util.a")\n  def b, do: IO.puts("Util.b")\nend\n', 'main.ex': 'defmodule Main do\n  import Util, only: [a: 0]\n  import Util, only: [b: 0]\n\n  def a, do: IO.puts("Main.a")\n\n  def run do\n    a()\n    b()\n  end\nend\n'},
+     [('Main.run', 'calls', 'Main.a'), ('Main.run', 'calls', 'Util.b')], [('Main.run', 'calls', 'Util.a')],
+     source='special_forms.ex import/2')
+case('elixir', 'import-except-narrows-the-previous-import', '`except:` after an import of the module is exclusive on it: with only [a, b] before, `except: [a: 0]` leaves b alone imported',
+     EX, {'util.ex': 'defmodule Util do\n  def a, do: IO.puts("Util.a")\n  def b, do: IO.puts("Util.b")\nend\n', 'main.ex': 'defmodule Main do\n  import Util, only: [a: 0, b: 0]\n  import Util, except: [a: 0]\n\n  def a, do: IO.puts("Main.a")\n\n  def run do\n    a()\n    b()\n  end\nend\n'},
+     [('Main.run', 'calls', 'Main.a'), ('Main.run', 'calls', 'Util.b')], [('Main.run', 'calls', 'Util.a')],
+     source='elixir_import.erl calculate_except/7')
+case('elixir', 'import-skips-underscored-names', 'functions starting with `_` are not imported unless `only:` lists them',
+     EX, {'util.ex': 'defmodule Util do\n  def _build, do: IO.puts("Util._build")\nend\n', 'a.ex': 'defmodule A do\n  import Util\n\n  def _build, do: IO.puts("A._build")\n\n  def run, do: _build()\nend\n', 'b.ex': 'defmodule B do\n  import Util, only: [_build: 0]\n\n  def run, do: _build()\nend\n', 'main.ex': 'defmodule Main do\n  def run do\n    A.run()\n    B.run()\n  end\nend\n'},
+     [('A.run', 'calls', 'A._build'), ('B.run', 'calls', 'Util._build')], [('A.run', 'calls', 'Util._build')],
+     source='elixir_import.erl calculate_except/7 (remove_underscored)')
+case('elixir', 'import-only-sigils', '`only: :sigils` imports the sigil functions of the module: `~x"a"` calls its sigil_x/2',
+     EX, {'util.ex': 'defmodule Util do\n  def sigil_x(_s, _m), do: IO.puts("Util.sigil_x")\n  def plain, do: IO.puts("Util.plain")\nend\n', 'other.ex': 'defmodule Other do\n  def sigil_x(_s, _m), do: IO.puts("Other.sigil_x")\nend\n', 'main.ex': 'defmodule Main do\n  import Util, only: :sigils\n\n  def run, do: ~x"a"\nend\n'},
+     [('Main.run', 'calls', 'Util.sigil_x')], [('Main.run', 'calls', 'Other.sigil_x')],
+     source='elixir_import.erl import_only_except/7, is_sigil/1')
+case('elixir', 'import-also-requires', "`import Mod` also requires Mod: the macro of Tools.Util is callable by its full name, not the top-level Util's",
+     EX, {'util.ex': 'defmodule Util do\n  defmacro m, do: quote(do: IO.puts("Util.m"))\nend\n', 'tools_util.ex': 'defmodule Tools.Util do\n  def f, do: IO.puts("Tools.Util.f")\n  defmacro m, do: quote(do: IO.puts("Tools.Util.m"))\nend\n', 'main.ex': 'defmodule Main do\n  import Tools.Util, only: [f: 0]\n\n  def run do\n    f()\n    Tools.Util.m()\n  end\nend\n'},
+     [('Main.run', 'calls', 'Tools.Util.f'), ('Main.run', 'calls', 'Tools.Util.m')], [('Main.run', 'calls', 'util.ex:Util.m')],
+     source='elixir_import.erl import/7')
+case('elixir', 'alias-of-an-alias', 'the module an alias names is itself expanded by the aliases in force, so `alias Models.User` after `alias Shop.Models` is Shop.Models.User',
+     EX, {'models.ex': 'defmodule Shop.Models do\n  def f, do: IO.puts("Shop.Models.f")\nend\n', 'shop_user.ex': 'defmodule Shop.Models.User do\n  def f, do: IO.puts("Shop.Models.User.f")\nend\n', 'user.ex': 'defmodule User do\n  def f, do: IO.puts("User.f")\nend\n', 'main.ex': 'defmodule Main do\n  alias Shop.Models\n  alias Models.User\n\n  def run, do: User.f()\nend\n'},
+     [('Main.run', 'calls', 'Shop.Models.User.f')], [('Main.run', 'calls', 'user.ex:User.f'), ('Main.run', 'calls', 'Shop.Models.f')],
+     source='elixir_expand.erl expand({alias,...}) (expand_without_aliases_report)')
+case('elixir', 'import-expands-an-alias', 'the module of an import is expanded by the aliases in force: `import Util` after `alias Tools.Util` is Tools.Util',
+     EX, {'util.ex': 'defmodule Util do\n  def f, do: IO.puts("Util.f")\nend\n', 'tools_util.ex': 'defmodule Tools.Util do\n  def f, do: IO.puts("Tools.Util.f")\nend\n', 'main.ex': 'defmodule Main do\n  alias Tools.Util\n  import Util\n\n  def run, do: f()\nend\n'},
+     [('Main.run', 'calls', 'Tools.Util.f')], [('Main.run', 'calls', 'util.ex:Util.f')],
+     source='elixir_expand.erl expand({import,...}) (expand_without_aliases_report)')
+case('elixir', 'elixir-defmodule-nested-head-ignores-alias', 'a nested defmodule M.Extra is Main.M.Extra even when M is aliased to another module, and M then means Main.M',
+     EX, {'models.ex': 'defmodule Models do\n  def make, do: IO.puts("Models.make")\nend\n\ndefmodule Models.Extra do\n  def make, do: IO.puts("Models.Extra.make")\nend\n', 'main.ex': 'defmodule Main do\n  alias Models, as: M\n\n  defmodule M.Extra do\n    def make, do: IO.puts("Main.M.Extra.make")\n  end\n\n  def run, do: M.Extra.make()\nend\n'},
+     [('Main.run', 'calls', 'Main.M.Extra.make')], [('Main.run', 'calls', 'Models.Extra.make')],
+     source='kernel.ex defmodule/2 (alias_defmodule, nested clause)')
+case('elixir', 'elixir-alias-file-root-holds-for-later-modules', 'an alias at the file root is in force in the modules that follow it',
+     EX, {'store.ex': 'defmodule Store.Shelf do\n  def get, do: IO.puts("Store.Shelf.get")\nend\n', 'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'main.ex': 'alias Store.Shelf\n\ndefmodule Main do\n  def run, do: Shelf.get()\nend\n'},
+     [('Main.run', 'calls', 'Store.Shelf.get')], [('Main.run', 'calls', 'shelf.ex:Shelf.get')],
+     source="alias-require-and-import.md 'alias'; elixir_expand.erl alias")
+case('elixir', 'elixir-alias-in-module-does-not-leak-to-next-module', 'an alias inside a module body does not reach the next module of the file',
+     EX, {'store.ex': 'defmodule Store.Shelf do\n  def get, do: IO.puts("Store.Shelf.get")\nend\n', 'shelf.ex': 'defmodule Shelf do\n  def get, do: IO.puts("Shelf.get")\nend\n', 'main.ex': 'defmodule First do\n  alias Store.Shelf\n  def run, do: Shelf.get()\nend\n\ndefmodule Second do\n  def run, do: Shelf.get()\nend\n'},
+     [('First.run', 'calls', 'Store.Shelf.get'), ('Second.run', 'calls', 'shelf.ex:Shelf.get')], [('First.run', 'calls', 'shelf.ex:Shelf.get'), ('Second.run', 'calls', 'Store.Shelf.get')],
+     source="alias-require-and-import.md 'alias'; elixir_expand.erl alias")
+case('elixir', 'elixir-alias-applies-to-struct-literal', '%Item{} through `alias Store.Item` is the struct of Store.Item',
+     EX, {'store.ex': 'defmodule Store.Item do\n  defstruct [:id]\nend\n', 'item.ex': 'defmodule Item do\n  defstruct [:name]\nend\n', 'main.ex': 'defmodule Main do\n  alias Store.Item\n\n  def build, do: %Item{id: 1}\nend\n'},
+     [('Main.build', 'references', 'Store.Item')], [('Main.build', 'references', 'item.ex:Item')],
+     source="alias-require-and-import.md 'alias'; elixir_expand.erl '__aliases__'")
+case('elixir', 'elixir-alias-applies-to-behaviour', '@behaviour Shelf through `alias Store.Shelf` implements Store.Shelf',
+     EX, {'store.ex': 'defmodule Store.Shelf do\n  @callback get() :: any\nend\n', 'shelf.ex': 'defmodule Shelf do\n  @callback get() :: any\nend\n', 'main.ex': 'defmodule Main do\n  alias Store.Shelf\n  @behaviour Shelf\n  def get, do: :ok\nend\n'},
+     [('Main', 'implements', 'Store.Shelf')], [('Main', 'implements', 'shelf.ex:Shelf')],
+     source="alias-require-and-import.md 'alias'; elixir_expand.erl '__aliases__'")
+case('elixir', 'elixir-alias-applies-to-defdelegate-target', 'defdelegate get(id), to: Shelf through `alias Store.Shelf` calls Store.Shelf.get',
+     EX, {'store.ex': 'defmodule Store.Shelf do\n  def get(_id), do: IO.puts("Store.Shelf.get")\nend\n', 'shelf.ex': 'defmodule Shelf do\n  def get(_id), do: IO.puts("Shelf.get")\nend\n', 'main.ex': 'defmodule Main do\n  alias Store.Shelf\n  defdelegate get(id), to: Shelf\nend\n'},
+     [('Main.get', 'calls', 'Store.Shelf.get')], [('Main.get', 'calls', 'shelf.ex:Shelf.get')],
+     source="special_forms.ex alias/2; elixir_expand.erl '__aliases__'")
+case('elixir', 'elixir-imports-resolve-by-name-and-arity', "two imports each give the arity they list: the call's arity picks the module",
+     EX, {'main.ex': 'defmodule A do\n  def f(_x), do: IO.puts("A.f/1")\n  def f(_x, _y), do: IO.puts("A.f/2")\nend\n\ndefmodule B do\n  def f(_x), do: IO.puts("B.f/1")\n  def f(_x, _y), do: IO.puts("B.f/2")\nend\n\ndefmodule Main do\n  import A, only: [f: 1]\n  import B, only: [f: 2]\n\n  def one, do: f(1)\n  def two, do: f(1, 2)\nend\n'},
+     [('Main.one', 'calls', 'A.f'), ('Main.two', 'calls', 'B.f')], [('Main.one', 'calls', 'B.f'), ('Main.two', 'calls', 'A.f')],
+     source="alias-require-and-import.md 'import'; elixir_import.erl import/6")
+case('elixir', 'elixir-capture-of-imported-function', '&helper/1 after `import Lib, only: [helper: 1]` references Lib.helper',
+     EX, {'main.ex': 'defmodule Lib do\n  def helper(x), do: IO.puts("Lib.helper/1 #{x}")\nend\n\ndefmodule Main do\n  def helper(x, y), do: IO.puts("Main.helper/2 #{x} #{y}")\n\n  def run do\n    import Lib, only: [helper: 1]\n    Enum.each([1], &helper/1)\n  end\nend\n'},
+     [('Main.run', 'references', 'Lib.helper')], [('Main.run', 'references', 'Main.helper')],
+     source="alias-require-and-import.md 'import'; elixir_import.erl import/6")
+case('elixir', 'elixir-nested-module-bare-call-is-its-own', "a local call in Main.Inner is Main.Inner's function, not Main's of the same name",
+     EX, {'main.ex': 'defmodule Main do\n  def helper, do: IO.puts("Main.helper")\n\n  defmodule Inner do\n    def helper, do: IO.puts("Main.Inner.helper")\n    def run, do: helper()\n  end\nend\n'},
+     [('Main.Inner.run', 'calls', 'Main.Inner.helper')], [('Main.Inner.run', 'calls', 'Main.helper')],
+     source="alias-require-and-import.md 'Module nesting'; elixir_expand.erl local call")
+case('elixir', 'private-function-is-module-local', "a defp is visible only inside its own module: an unqualified call binds to the module's own function, never to another module's private function of the same name",
+     EX, {'a.ex': 'defmodule Math do\n  def sum(a, b), do: do_sum(a, b)\n  defp do_sum(a, b) do\n    IO.puts("Math.do_sum")\n    a + b\n  end\nend\ndefmodule Other do\n  def sum(a, b), do: do_sum(a, b)\n  defp do_sum(a, b) do\n    IO.puts("Other.do_sum")\n    a * b\n  end\nend\ndefmodule Main do\n  def run, do: Math.sum(1, 2)\nend\n'},
+     [('Math.sum', 'calls', 'Math.do_sum'), ('Other.sum', 'calls', 'Other.do_sum'), ('Main.run', 'calls', 'Math.sum')], [('Math.sum', 'calls', 'Other.do_sum'), ('Other.sum', 'calls', 'Math.do_sum')],
+     source="modules-and-functions.md 'Function definition'; kernel.ex defp/2; elixir_expand.erl local call (verified: elixirc clean, Main.run prints Math.do_sum)")
+case('elixir', 'default-arguments-make-lower-arities', 'f(a, b, c \\\\ d) is also f/2: a call with two arguments binds to it (and with one argument to the imported f/1), with a function head declaring the defaults over several clauses',
+     EX, {'a.ex': 'defmodule Helpers do\n  def pad(s) do\n    IO.puts("Helpers.pad")\n    s\n  end\nend\ndefmodule App do\n  import Helpers\n  def pad(s, n, c \\\\ " ")\n  def pad(s, n, c) when n > 0 do\n    IO.puts("App.pad")\n    s <> c\n  end\n  def pad(s, _n, _c), do: s\n  def short, do: pad("a")\n  def long, do: pad("a", 2)\nend\ndefmodule Main do\n  def run do\n    App.short()\n    App.long()\n  end\nend\n'},
+     [('App.short', 'calls', 'Helpers.pad'), ('App.long', 'calls', 'App.pad')], [('App.short', 'calls', 'App.pad'), ('App.long', 'calls', 'Helpers.pad')],
+     source="modules-and-functions.md 'Default arguments'; kernel.ex def/2 'Default arguments' (verified: runs print Helpers.pad then App.pad)")
+case('elixir', 'capture-name-arity-binds-like-a-call', "&f/1 is the module's own f, &Other.f/1 is Other's, &g/1 of an imported g is the importing module's source of g: each is a reference to that definition",
+     EX, {'a.ex': 'defmodule Other do\n  def f(x) do\n    IO.puts("Other.f")\n    x\n  end\n  def g(x) do\n    IO.puts("Other.g")\n    x\n  end\n  def double(x) do\n    IO.puts("Other.double")\n    x\n  end\n  def triple(x) do\n    IO.puts("Other.triple")\n    x\n  end\nend\ndefmodule App do\n  import Other, only: [g: 1]\n  def f(x) do\n    IO.puts("App.f")\n    x\n  end\n  def double(x) do\n    IO.puts("App.double")\n    x * 2\n  end\n  def local_capture, do: Enum.map([1], &f/1)\n  def remote_capture, do: Enum.map([1], &Other.f/1)\n  def imported_capture, do: Enum.map([1], &g/1)\n  def placeholder_local, do: Enum.map([1], &double(&1))\n  def placeholder_remote, do: Enum.map([1], &Other.triple(&1))\nend\ndefmodule Main do\n  def run do\n    App.local_capture()\n    App.remote_capture()\n    App.imported_capture()\n    App.placeholder_local()\n    App.placeholder_remote()\n  end\nend\n'},
+     [('App.local_capture', 'references', 'App.f'), ('App.remote_capture', 'references', 'Other.f'), ('App.imported_capture', 'references', 'Other.g')], [('App.local_capture', 'references', 'Other.f'), ('App.remote_capture', 'references', 'App.f')],
+     source="anonymous-functions.md 'The capture operator'; special_forms.ex &/1; elixir_dispatch.erl import_function/4 (verified: App.f, Other.f, Other.g)")
+case('elixir', 'capture-placeholder-body-is-a-call', "&double(&1) calls the module's own double/1 and &Other.triple(&1) calls Other's: the body of the capture binds as an ordinary call",
+     EX, {'a.ex': 'defmodule Other do\n  def double(x) do\n    IO.puts("Other.double")\n    x\n  end\n  def triple(x) do\n    IO.puts("Other.triple")\n    x\n  end\nend\ndefmodule App do\n  def double(x) do\n    IO.puts("App.double")\n    x * 2\n  end\n  def placeholder_local, do: Enum.map([1], &double(&1))\n  def placeholder_remote, do: Enum.map([1], &Other.triple(&1))\nend\ndefmodule Main do\n  def run do\n    App.placeholder_local()\n    App.placeholder_remote()\n  end\nend\n'},
+     [('App.placeholder_local', 'calls', 'App.double'), ('App.placeholder_remote', 'calls', 'Other.triple')], [('App.placeholder_local', 'calls', 'Other.double')],
+     source="anonymous-functions.md 'The capture operator'; special_forms.ex &/1 'Anonymous functions'; elixir_expand.erl expand_fn_capture (verified: App.double, Other.triple)")
+case('elixir', 'capture-of-imported-operator', "&+/2 captures the + that the module imports (Vec.+), not Kernel's",
+     EX, {'a.ex': 'defmodule Vec do\n  def a + b do\n    IO.puts("Vec.+")\n    Kernel.+(a, b)\n  end\n  def a - b do\n    IO.puts("Vec.-")\n    Kernel.-(a, b)\n  end\nend\ndefmodule Plain do\n  def a + b do\n    IO.puts("Plain.+")\n    Kernel.+(a, b)\n  end\nend\ndefmodule App do\n  import Kernel, except: [+: 2]\n  import Vec, only: [+: 2]\n  def sum(a, b), do: a + b\n  def diff(a, b), do: a - b\n  def cap, do: Enum.reduce([1, 2], &+/2)\nend\ndefmodule Main do\n  def run do\n    App.sum(1, 2)\n    App.cap()\n  end\nend\n'},
+     [('App.cap', 'references', 'Vec.+')], [('App.cap', 'references', 'Plain.+')],
+     source="anonymous-functions.md 'The capture operator' (operators); operators.md (verified: both print Vec.+)")
+case('elixir', 'struct-literal-names-its-module', "%User{} with alias Shop.User is the struct of Shop.User, %__MODULE__{} is the enclosing module's, never another module's User",
+     EX, {'a.ex': 'defmodule Shop.User do\n  defstruct name: "shop"\n  def new, do: %__MODULE__{}\n  def rename(%__MODULE__{} = u), do: %__MODULE__{u | name: "x"}\nend\ndefmodule Other.User do\n  defstruct name: "other"\nend\ndefmodule Main do\n  alias Shop.User\n  def run do\n    u = %User{}\n    IO.inspect(u)\n    IO.inspect(User.new())\n    IO.inspect(struct(User, name: "k"))\n  end\nend\n'},
+     [('Main.run', 'references', 'Shop.User'), ('Shop.User.new', 'references', 'Shop.User'), ('Main.run', 'calls', 'Shop.User.new')], [('Main.run', 'references', 'Other.User'), ('Shop.User.new', 'references', 'Other.User')],
+     source="structs.md 'Defining structs'; kernel.ex defstruct/1 (verified: %Shop.User{} printed)")
+case('elixir', 'defimpl-implements-the-protocol-it-names', 'defimpl Shop.Size, for: Shop.User implements Shop.Size, not the Other.Size of the same name; Size.size(x) with alias Shop.Size calls the protocol function',
+     EX, {'a.ex': 'defprotocol Shop.Size do\n  def size(data)\nend\ndefprotocol Other.Size do\n  def size(data)\nend\ndefmodule Shop.User do\n  defstruct [:name]\nend\ndefimpl Shop.Size, for: Shop.User do\n  def size(_), do: (IO.puts("Shop.Size impl"); 2)\nend\ndefimpl Other.Size, for: Shop.User do\n  def size(_), do: (IO.puts("Other.Size impl"); 3)\nend\ndefmodule Main do\n  alias Shop.Size\n  def run, do: Size.size(%Shop.User{})\nend\n'},
+     [('Shop.Size.Shop.User', 'implements', 'Shop.Size'), ('Other.Size.Shop.User', 'implements', 'Other.Size'), ('Main.run', 'calls', 'Shop.Size.size'), ('Main.run', 'references', 'a.ex:Shop.User')], [('Shop.Size.Shop.User', 'implements', 'Other.Size'), ('Main.run', 'calls', 'Other.Size.size'), ('Main.run', 'calls', 'Shop.Size.Shop.User.size')],
+     source="protocols.md 'Protocols and structs'; kernel.ex defprotocol/2, defimpl/3 (verified: prints Shop.Size impl)")
+case('elixir', 'derive-names-the-protocol', '@derive [Shop.Size] in a struct module refers to protocol Shop.Size (whose Any implementation it uses), not to Other.Size',
+     EX, {'a.ex': 'defprotocol Shop.Size do\n  def size(data)\nend\ndefprotocol Other.Size do\n  def size(data)\nend\ndefimpl Shop.Size, for: Any do\n  def size(_), do: 0\nend\ndefmodule Shop.Item do\n  @derive [Shop.Size]\n  defstruct [:name]\n  defimpl Other.Size do\n    def size(_), do: 5\n  end\nend\ndefmodule Main do\n  def run do\n    IO.puts(Shop.Size.size(%Shop.Item{}))\n    IO.puts(Other.Size.size(%Shop.Item{}))\n  end\nend\n'},
+     [('Shop.Item', 'references', 'Shop.Size'), ('Shop.Size.Any', 'implements', 'Shop.Size'), ('Main.run', 'calls', 'Shop.Size.size'), ('Main.run', 'calls', 'Other.Size.size')], [('Shop.Item', 'references', 'Other.Size')],
+     source="protocols.md 'Implementing `Any`'; kernel.ex defstruct/1 'Deriving' (verified: prints 0 and 5)")
+case('elixir', 'bare-name-is-a-variable-not-a-call', 'total() calls the function total/0; `total` after total = 5 is the variable, and helper.(1) calls the anonymous function in the variable helper, not def helper',
+     EX, {'a.ex': 'defmodule App do\n  def total do\n    IO.puts("App.total")\n    1\n  end\n  def helper(x) do\n    IO.puts("App.helper")\n    x\n  end\n  def shadowed do\n    total = 5\n    total\n  end\n  def anonymous do\n    helper = fn x -> x end\n    helper.(1)\n  end\n  def call, do: total()\nend\ndefmodule Main do\n  def run do\n    App.shadowed()\n    App.anonymous()\n    App.call()\n  end\nend\n'},
+     [('App.call', 'calls', 'App.total')], [('App.shadowed', 'calls', 'App.total'), ('App.anonymous', 'calls', 'App.helper')],
+     source="syntax-reference.md 'Non-qualified calls (local calls)'; elixir_expand.erl variable/local call (verified: only App.total printed)")
+case('elixir', 'dot-without-parens-is-field-access', 'user.name is the field of the value in the variable user, never a call of Accounts.name; Accounts.name(user) is the call',
+     EX, {'a.ex': 'defmodule Accounts do\n  def name(u) do\n    IO.puts("Accounts.name")\n    u\n  end\n  def make, do: %{name: "n"}\nend\ndefmodule Main do\n  def field do\n    user = Accounts.make()\n    IO.puts(user.name)\n  end\n  def call do\n    user = Accounts.make()\n    Accounts.name(user)\n  end\nend\n'},
+     [('Main.call', 'calls', 'Accounts.name'), ('Main.field', 'calls', 'Accounts.make')], [('Main.field', 'calls', 'Accounts.name')],
+     source="syntax-reference.md 'Qualified calls (remote calls)'; elixir_expand.erl remote call (verified: field read prints n only)")
+case('elixir', 'imported-operator-replaces-the-kernel-one', "with import Kernel, except: [+: 2] and import Vec, only: [+: 2], a + b calls Vec.+, while a - b is still Kernel's and not Vec.-",
+     EX, {'a.ex': 'defmodule Vec do\n  def a + b do\n    IO.puts("Vec.+")\n    Kernel.+(a, b)\n  end\n  def a - b do\n    IO.puts("Vec.-")\n    Kernel.-(a, b)\n  end\nend\ndefmodule Plain do\n  def a + b do\n    IO.puts("Plain.+")\n    Kernel.+(a, b)\n  end\nend\ndefmodule App do\n  import Kernel, except: [+: 2]\n  import Vec, only: [+: 2]\n  def sum(a, b), do: a + b\n  def diff(a, b), do: a - b\nend\ndefmodule Main do\n  def run, do: App.sum(1, 2)\nend\n'},
+     [('App.sum', 'calls', 'Vec.+')], [('App.sum', 'calls', 'Plain.+'), ('App.diff', 'calls', 'Vec.-')],
+     source="operators.md 'General operators'; elixir_dispatch.erl dispatch_import/6 (verified: prints Vec.+)")
+case('elixir', 'local-macro-and-imported-function-by-arity', "dbl(2) binds to the module's own macro dbl/1 and dbl(2, 3) to the imported function dbl/2 of Plain",
+     EX, {'a.ex': 'defmodule Plain do\n  def dbl(x, y) do\n    IO.puts("Plain.dbl")\n    {x, y}\n  end\nend\ndefmodule App do\n  import Plain\n  defmacrop dbl(x) do\n    IO.puts("App.dbl")\n    quote do: unquote(x) * 2\n  end\n  def one, do: dbl(2, 3)\n  def two, do: dbl(2)\nend\ndefmodule Main do\n  def run do\n    App.one()\n    App.two()\n  end\nend\n'},
+     [('App.one', 'calls', 'Plain.dbl'), ('App.two', 'calls', 'App.dbl')], [('App.two', 'calls', 'Plain.dbl'), ('App.one', 'calls', 'App.dbl')],
+     source='kernel.ex defmacro/2; elixir_dispatch.erl expand_import/7; elixir_def.erl local_for/5 (verified: elixirc clean; App.dbl expanded for two, Plain.dbl printed for one)')
+case('elixir', 'defdelegate-targets-to-module-and-as-name', 'defdelegate other(x), to: Core, as: :compute delegates to Engine.Core.compute (alias Engine.Core), not to Engine.Core.other of the delegating name',
+     EX, {'a.ex': 'defmodule Engine.Core do\n  def compute(x) do\n    IO.puts("Engine.Core.compute")\n    x\n  end\n  def other(x) do\n    IO.puts("Engine.Core.other")\n    x\n  end\nend\ndefmodule Facade do\n  alias Engine.Core\n  defdelegate other(x), to: Core, as: :compute\n  defdelegate compute(x), to: Engine.Core\nend\ndefmodule Main do\n  def run do\n    Facade.other(1)\n    Facade.compute(1)\n  end\nend\n'},
+     [('Facade.other', 'calls', 'Engine.Core.compute'), ('Facade.compute', 'calls', 'Engine.Core.compute'), ('Main.run', 'calls', 'Facade.other')], [('Facade.other', 'calls', 'Engine.Core.other')],
+     source='kernel.ex defdelegate/2 (verified: both print Engine.Core.compute)')
+case('elixir', 'pipe-adds-one-to-the-arity', "5 |> add(1) is add/2 (the module's own) and 5 |> add() is add/1 (the imported Helpers.add)",
+     EX, {'a.ex': 'defmodule Helpers do\n  def add(x) do\n    IO.puts("Helpers.add")\n    x\n  end\nend\ndefmodule App do\n  import Helpers\n  def add(x, y) do\n    IO.puts("App.add")\n    x + y\n  end\n  def with_arg, do: 5 |> add(1)\n  def without_arg, do: 5 |> add()\nend\ndefmodule Main do\n  def run do\n    App.with_arg()\n    App.without_arg()\n  end\nend\n'},
+     [('App.with_arg', 'calls', 'App.add'), ('App.without_arg', 'calls', 'Helpers.add')], [('App.with_arg', 'calls', 'Helpers.add'), ('App.without_arg', 'calls', 'App.add')],
+     source='kernel.ex |>/2; Macro.pipe (verified: prints App.add then Helpers.add)')
+case('elixir', 'defimpl-inside-a-module-is-for-that-module', 'a defimpl Other.Size without for: inside defmodule Shop.Item is the implementation of Other.Size for Shop.Item (module Other.Size.Shop.Item), not for Any',
+     EX, {'a.ex': 'defprotocol Other.Size do\n  def size(data)\nend\ndefmodule Shop.Item do\n  defstruct [:name]\n  defimpl Other.Size do\n    def size(_), do: 5\n  end\nend\ndefmodule Shop.Other do\n  defstruct [:name]\nend\ndefmodule Main do\n  def run, do: IO.puts(Other.Size.size(%Shop.Item{}))\nend\n'},
+     [('Other.Size.Shop.Item', 'implements', 'Other.Size'), ('Other.Size.Shop.Item', 'references', 'Shop.Item'), ('Main.run', 'calls', 'Other.Size.size')], [('Other.Size.Shop.Item', 'references', 'Shop.Other')],
+     source='kernel.ex defimpl/3 (Protocol.__impl__ takes __CALLER__.module for for:); verified: prints 5')
+case('elixir', 'import-and-local-of-one-name-split-by-arity', 'with import Helpers (f/1) and a local def f/2, f(1) calls Helpers.f and f(1, 2) calls the local App.f',
+     EX, {'a.ex': 'defmodule Helpers do\n  def f(x) do\n    IO.puts("Helpers.f")\n    x\n  end\nend\ndefmodule App do\n  import Helpers\n  def f(x, y) do\n    IO.puts("App.f")\n    x + y\n  end\n  def one, do: f(1)\n  def two, do: f(1, 2)\nend\ndefmodule Main do\n  def run do\n    App.one()\n    App.two()\n  end\nend\n'},
+     [('App.one', 'calls', 'Helpers.f'), ('App.two', 'calls', 'App.f')], [('App.one', 'calls', 'App.f'), ('App.two', 'calls', 'Helpers.f')],
+     source='elixir_dispatch.erl dispatch_import/6, find_import_by_name_arity/4 (verified: prints Helpers.f then App.f)')
+case('elixir', 'remote-call-of-a-required-macro', 'after require Macros, Macros.twice(:ok) calls Macros.twice, not the Plain.twice function of the same name',
+     EX, {'a.ex': 'defmodule Macros do\n  defmacro twice(expr) do\n    IO.puts("Macros.twice")\n    quote do\n      unquote(expr)\n      unquote(expr)\n    end\n  end\nend\ndefmodule Plain do\n  def twice(expr) do\n    IO.puts("Plain.twice")\n    expr\n  end\nend\ndefmodule App do\n  require Macros\n  import Plain, only: []\n  def run, do: Macros.twice(:ok)\nend\ndefmodule Main do\n  def run, do: App.run()\nend\n'},
+     [('App.run', 'calls', 'Macros.twice')], [('App.run', 'calls', 'Plain.twice')],
+     source='elixir_dispatch.erl dispatch_require/7, expand_require/7 (verified: prints Macros.twice)')
+case('elixir', 'remote-receiver-expands-alias-and-module', 'in Billing.Invoice, Invoice.total(1) with alias Shop.Invoice is Shop.Invoice.total while __MODULE__.total(1) is Billing.Invoice.total',
+     EX, {'a.ex': 'defmodule Shop.Invoice do\n  def total(x) do\n    IO.puts("Shop.Invoice.total")\n    x\n  end\nend\ndefmodule Billing.Invoice do\n  alias Shop.Invoice\n  def total(x) do\n    IO.puts("Billing.Invoice.total")\n    x\n  end\n  def via_self, do: __MODULE__.total(1)\n  def via_alias, do: Invoice.total(1)\nend\ndefmodule Main do\n  def run do\n    Billing.Invoice.via_self()\n    Billing.Invoice.via_alias()\n  end\nend\n'},
+     [('Billing.Invoice.via_self', 'calls', 'Billing.Invoice.total'), ('Billing.Invoice.via_alias', 'calls', 'Shop.Invoice.total')], [('Billing.Invoice.via_self', 'calls', 'Shop.Invoice.total'), ('Billing.Invoice.via_alias', 'calls', 'Billing.Invoice.total')],
+     source='elixir_expand.erl remote call; elixir_dispatch.erl dispatch_require/7 (verified: prints Billing.Invoice.total then Shop.Invoice.total)')
+case('elixir', 'elixir-import-except-local-wins', 'import Mod, except: [f: 1] excludes f/1 from the imports, so f(x) calls the local definition',
+     EX, {'helpers.ex': 'defmodule Helpers do\n  def clamp(x), do: (IO.puts("Helpers.clamp"); x)\n  def other(x), do: (IO.puts("Helpers.other"); x)\nend\n', 'main.ex': 'defmodule Main do\n  import Helpers, except: [clamp: 1]\n  def clamp(x), do: (IO.puts("Main.clamp"); x)\n  def run(x), do: clamp(x) |> other()\nend\n'},
+     [('Main.run', 'calls', 'Main.clamp'), ('Main.run', 'calls', 'Helpers.other')], [('Main.run', 'calls', 'Helpers.clamp')],
+     source='elixir_dispatch.erl find_import/4 (import :except filter)')
+case('elixir', 'elixir-import-only-local-wins', 'import Mod, only: [...] imports just those functions; a call of an unlisted name binds to the local definition',
+     EX, {'helpers.ex': 'defmodule Helpers do\n  def other(x), do: (IO.puts("Helpers.other"); x)\n  def big(x), do: (IO.puts("Helpers.big"); x)\nend\n', 'main.ex': 'defmodule Main2 do\n  import Helpers, only: [big: 1]\n  def other(x), do: (IO.puts("Main2.other"); x)\n  def run(x), do: other(big(x))\nend\n'},
+     [('Main2.run', 'calls', 'Main2.other'), ('Main2.run', 'calls', 'Helpers.big')], [('Main2.run', 'calls', 'Helpers.other')],
+     source='elixir_dispatch.erl dispatch_import/6 (import :only filter)')
+case('elixir', 'elixir-nested-module-own-local', "a nested module's local call binds to its own function, not to a same-named function of the enclosing module",
+     EX, {'outer.ex': 'defmodule Outer do\n  def helper, do: IO.puts("Outer.helper")\n  defmodule Inner do\n    def helper, do: IO.puts("Inner.helper")\n    def run, do: helper()\n  end\n  def run, do: Inner.run()\nend\n'},
+     [('Outer.Inner.run', 'calls', 'Outer.Inner.helper'), ('Outer.run', 'calls', 'Outer.Inner.run')], [('Outer.Inner.run', 'calls', 'Outer.helper')],
+     source="syntax-reference.md 'Non-qualified calls (local calls)'; elixir_expand.erl local call")
+case('elixir', 'elixir-defimpl-for-list', "defimpl with for: a list implements the protocol for every listed type; Protocol.fun calls the protocol's function",
+     EX, {'shape.ex': 'defprotocol Shape do\n  def area(s)\nend\ndefmodule Sq do\n  defstruct [:a]\nend\ndefmodule Ci do\n  defstruct [:r]\nend\ndefimpl Shape, for: [Sq, Ci] do\n  def area(s), do: (IO.puts("impl"); s)\nend\n', 'main.ex': 'defmodule Main do\n  def run(s), do: Shape.area(s)\nend\n'},
+     [('Shape.Sq', 'implements', 'Shape'), ('Shape.Ci', 'implements', 'Shape'), ('Main.run', 'calls', 'Shape.area')], [('Main.run', 'calls', 'Shape.Sq.area')],
+     source="protocols.md 'Protocols and structs'; kernel.ex defimpl/3")
+case('elixir', 'elixir-nested-module-auto-alias-and-module', 'A nested module is aliased by its short name in the outer module; __MODULE__ is the innermost enclosing module',
+     EX, {'a.ex': 'defmodule Outer do\n  defmodule Inner do\n    def helper, do: IO.puts("Inner.helper")\n    def go, do: __MODULE__.helper()\n  end\n\n  def helper, do: IO.puts("Outer.helper")\n  def run, do: Inner.helper()\n  def run_self, do: __MODULE__.helper()\nend\n\ndefmodule Main do\n  def run do\n    Outer.run()\n    Outer.run_self()\n    Outer.Inner.go()\n  end\nend\n'},
+     [('Outer.run', 'calls', 'Outer.Inner.helper'), ('Outer.run_self', 'calls', 'Outer.helper'), ('Outer.Inner.go', 'calls', 'Outer.Inner.helper'), ('Main.run', 'calls', 'Outer.run'), ('Main.run', 'calls', 'Outer.Inner.go')], [('Outer.run', 'calls', 'Outer.helper'), ('Outer.run_self', 'calls', 'Outer.Inner.helper'), ('Outer.Inner.go', 'calls', 'Outer.helper')],
+     source="kernel.ex defmodule/2 'Nesting'; elixir_expand.erl remote call (receiver expanded through aliases and __MODULE__)")
+case('elixir', 'elixir-default-argument-expression-call', 'A call written in a default argument belongs to the function and binds by the local call rules',
+     EX, {'a.ex': 'defmodule Other do\n  def default_value, do: "Other"\nend\n\ndefmodule Main do\n  def default_value, do: "Main"\n\n  def run(x \\\\ default_value()), do: IO.puts("run " <> x)\nend\n'},
+     [('Main.run', 'calls', 'Main.default_value')], [('Main.run', 'calls', 'Other.default_value')],
+     source="modules-and-functions.md 'Default arguments'; elixir_def.erl (defaults expand in the function's environment)")
+case('elixir', 'elixir-defimpl-for-module-name', 'defimpl inside a module with for: __MODULE__ names its module Protocol.Module and implements the protocol for the enclosing module',
+     EX, {'a.ex': 'defprotocol Describe do\n  def describe(x)\nend\n\ndefmodule Account do\n  defstruct [:id]\nend\n\ndefmodule User do\n  defstruct [:name]\n\n  defimpl Describe, for: __MODULE__ do\n    def describe(u), do: "user " <> u.name\n  end\nend\n\ndefmodule Main do\n  def run, do: IO.puts(Describe.describe(%User{name: "a"}))\nend\n'},
+     [('Describe.User', 'implements', 'Describe'), ('Main.run', 'calls', 'Describe.describe')], [('Main.run', 'calls', 'Describe.User.describe'), ('Describe.User', 'references', 'Account')],
+     source='kernel.ex defimpl/3 (the impl module is named Protocol.For)')
+case('elixir', 'elixir-capture-through-alias-and-module', 'Captures bind through aliases and __MODULE__ like the calls they stand for',
+     EX, {'a.ex': 'defmodule Mapper.Long do\n  def conv(x), do: x + 1\nend\n\ndefmodule Other do\n  def conv(x), do: x + 100\nend\n\ndefmodule Main do\n  alias Mapper.Long, as: L\n\n  def conv(x), do: x * 2\n\n  def run do\n    a = Enum.map([1], &L.conv/1)\n    b = Enum.map([1], &__MODULE__.conv/1)\n    c = Enum.map([1], &conv(&1))\n    {a, b, c}\n  end\nend\n'},
+     [('Main.run', 'references', 'Mapper.Long.conv'), ('Main.run', 'references', 'Main.conv'), ('Main.run', 'calls', 'Main.conv')], [('Main.run', 'references', 'Other.conv'), ('Main.run', 'calls', 'Other.conv'), ('Main.run', 'calls', 'Mapper.Long.conv')],
+     source='special_forms.ex &/1; elixir_expand.erl remote call')
+case('elixir', 'match-var-call', 'a variable bound by `=` is called with `.()`, not the same-named function of the module',
+     EX, {'main.ex': 'defmodule Main do\n  def helper(x), do: IO.puts("Main.helper") && x\n  def pick(_x), do: fn v -> IO.puts("variable") && v end\n  def run(x) do\n    helper = pick(x)\n    helper.(x)\n  end\nend\n'},
+     [('Main.run', 'calls', 'Main.pick')], [('Main.run', 'calls', 'Main.helper')],
+     source="pattern-matching.md 'The match operator'; elixir_expand.erl variable")
+case('elixir', 'case-clause-var-call', "a variable bound by a case clause's tuple pattern is called with `.()`, not the same-named function",
+     EX, {'main.ex': 'defmodule Main do\n  def helper(x), do: IO.puts("Main.helper") && x\n  def fetch(_x), do: {:ok, fn v -> IO.puts("variable") && v end}\n  def run(x) do\n    case fetch(x) do\n      {:ok, helper} -> helper.(x)\n      :error -> :none\n    end\n  end\nend\n'},
+     [('Main.run', 'calls', 'Main.fetch')], [('Main.run', 'calls', 'Main.helper')],
+     source="pattern-matching.md 'Pattern matching'; case-cond-and-if.md 'case'")
+case('elixir', 'pin-not-call', '`^total` in a case pattern is the variable total, not a call of the function total/0',
+     EX, {'main.ex': 'defmodule Main do\n  def total, do: IO.puts("Main.total") && 1\n  def finish, do: :done\n  def run(x) do\n    total = x\n    case 3 do\n      ^total -> finish()\n      _ -> :other\n    end\n  end\nend\n'},
+     [('Main.run', 'calls', 'Main.finish')], [('Main.run', 'calls', 'Main.total')],
+     source="pattern-matching.md 'The pin operator'; elixir_expand.erl ^")
+case('elixir', 'closure-var-call', 'a variable closed over by an fn is called with `.()`, not the same-named function of the module',
+     EX, {'main.ex': 'defmodule Main do\n  def add(x), do: IO.puts("Main.add") && x\n  def make, do: fn v -> IO.puts("variable") && v end\n  def run(x) do\n    add = make()\n    double = fn a -> add.(a) end\n    double.(x)\n  end\nend\n'},
+     [('Main.run', 'calls', 'Main.make')], [('Main.run', 'calls', 'Main.add')],
+     source="anonymous-functions.md 'Closures'")
+case('elixir', 'case-clause-var-scope', 'a name bound in one clause is a variable there; `total()` in another clause is a call',
+     EX, {'main.ex': 'defmodule Main do\n  def total, do: IO.puts("Main.total") && 1\n  def read_in_clause(x) do\n    case x do\n      {:ok, total} -> total\n      _ -> 0\n    end\n  end\n  def call_in_clause(x) do\n    case x do\n      {:ok, _} -> total()\n      _ -> 0\n    end\n  end\nend\n'},
+     [('Main.call_in_clause', 'calls', 'Main.total')], [('Main.read_in_clause', 'calls', 'Main.total')],
+     source="case-cond-and-if.md 'case'")
+case('elixir', 'for-var-call', 'a variable bound by a comprehension filter is called with `.()`, not the same-named function',
+     EX, {'main.ex': 'defmodule Main do\n  def helper(x), do: IO.puts("Main.helper") && x\n  def pick(_x), do: fn v -> IO.puts("variable") && v end\n  def run(xs) do\n    for x <- xs, helper = pick(x), do: helper.(x)\n  end\nend\n'},
+     [('Main.run', 'calls', 'Main.pick')], [('Main.run', 'calls', 'Main.helper')],
+     source="comprehensions.md 'Generators and filters'; special_forms.ex for/1")
+case('elixir', 'attr-not-call', '`@limit` and `@tz` (in a pattern) read module attributes; they are not calls of the functions limit/0 and tz/0',
+     EX, {'main.ex': 'defmodule Main do\n  @tz "UTC"\n  @limit 5\n  def tz, do: IO.puts("Main.tz") && "local"\n  def limit, do: IO.puts("Main.limit") && 1\n  def shift(@tz), do: :utc\n  def shift(_), do: :other\n  def read, do: @limit\n  def call, do: limit()\nend\n'},
+     [('Main.call', 'calls', 'Main.limit')], [('Main.read', 'calls', 'Main.limit'), ('Main.shift', 'calls', 'Main.tz')],
+     source="module-attributes.md 'As temporary storage'")
+case('elixir', 'attr-set-not-call', '`@limit 11` sets an attribute and is not a call of limit/1; each read is the attribute',
+     EX, {'main.ex': 'defmodule Main do\n  def limit(x), do: IO.puts("Main.limit") && x\n  @limit 11\n  def first_data, do: @limit\n  @limit 13\n  def second_data, do: @limit\n  def call, do: limit(1)\nend\n'},
+     [('Main.call', 'calls', 'Main.limit')], [('Main.first_data', 'calls', 'Main.limit'), ('Main.second_data', 'calls', 'Main.limit'), ('Main', 'calls', 'Main.limit')],
+     source="module-attributes.md 'As compile-time constants'")
+case('elixir', 'pin-generator-not-call', '`^helper` in a `for` generator pattern is the variable helper, not a call of helper/1',
+     EX, {'main.ex': 'defmodule Main do\n  def helper(x), do: IO.puts("Main.helper") && x\n  def finish(x), do: x\n  def run(helper), do: for(^helper <- [1, 2], do: finish(helper))\nend\n'},
+     [('Main.run', 'calls', 'Main.finish')], [('Main.run', 'calls', 'Main.helper')],
+     source='special_forms.ex ^/1; elixir_expand.erl ^')
+case('elixir', 'case-outer-var', 'a name read after a case is the outer variable, not a call of the same-named function',
+     EX, {'main.ex': 'defmodule Main do\n  def total, do: IO.puts("Main.total") && 1\n  def run(lucky) do\n    total = 7\n    case lucky do\n      false -> (total = 13; IO.inspect(total))\n      true -> true\n    end\n    total\n  end\nend\n'},
+     [], [('Main.run', 'calls', 'Main.total')],
+     source="special_forms.ex case/2 'Variable handling'")
+case('elixir', 'with-var-call', 'a variable bound by a `with` clause is called with `.()`, not the same-named function',
+     EX, {'main.ex': 'defmodule Main do\n  def helper(x), do: IO.puts("Main.helper") && x\n  def fetch(_x), do: {:ok, fn v -> IO.puts("variable") && v end}\n  def finish(v), do: v\n  def run(x) do\n    with {:ok, helper} <- fetch(x),\n         done = helper.(x) do\n      finish(done)\n    end\n  end\nend\n'},
+     [('Main.run', 'calls', 'Main.fetch'), ('Main.run', 'calls', 'Main.finish')], [('Main.run', 'calls', 'Main.helper')],
+     source='special_forms.ex with/1')
+case('elixir', 'param-var-call', 'a function parameter is called with `.()`, not the same-named function of the module',
+     EX, {'main.ex': 'defmodule Main do\n  def helper(x), do: IO.puts("Main.helper") && x\n  def run(helper, x), do: helper.(x)\n  def go(x), do: run(fn v -> IO.puts("variable") && v end, x)\nend\n'},
+     [('Main.go', 'calls', 'Main.run')], [('Main.run', 'calls', 'Main.helper')],
+     source='special_forms.ex for/1 (pattern variables); elixir_expand.erl variable')
+case('elixir', 'attr-import-not-call', '`@limit` is the attribute, not a call of the imported Other.limit/0',
+     EX, {'main.ex': 'defmodule Other do\n  def limit, do: IO.puts("Other.limit") && 1\nend\n\ndefmodule Main do\n  import Other\n  @limit 5\n  def read, do: @limit\n  def call, do: limit()\nend\n'},
+     [('Main.call', 'calls', 'Other.limit')], [('Main.read', 'calls', 'Other.limit')],
+     source='kernel.ex @/1')
+case('elixir', 'var-read-not-call', 'a bound name read without parentheses is the variable, while `total()` is a call of total/0',
+     EX, {'main.ex': 'defmodule Main do\n  def total, do: IO.puts("Main.total") && 1\n  def read_var(x) do\n    total = x + 1\n    total\n  end\n  def call_fn, do: total()\nend\n'},
+     [('Main.call_fn', 'calls', 'Main.total')], [('Main.read_var', 'calls', 'Main.total')],
+     source='elixir_expand.erl expand({Name, Meta, Kind}, S, E)')
+case('elixir', 'elixir-case-head-binding-is-a-variable', 'A variable bound in the case head stays bound after the case; h.(1) is a call of the variable, not of Main.h',
+     EX, {'a.ex': 'defmodule Main do\n  def pick(x), do: fn y -> y + x end\n  def h(v), do: (IO.puts("Main.h"); v)\n  def run(x) do\n    case h = pick(x) do\n      _ -> :ok\n    end\n    h.(1)\n  end\nend\n'},
+     [('Main.run', 'calls', 'Main.pick')], [('Main.run', 'calls', 'Main.h')],
+     source='special_forms.ex case/2; elixir_expand.erl variable')
+case('elixir', 'elixir-fn-clause-scope', 'A variable bound in one fn clause does not reach the next clause; h(other) there calls Main.h while h.(1) in the first clause calls the variable',
+     EX, {'a.ex': 'defmodule Main do\n  def pick(x), do: fn y -> y + x end\n  def h(v), do: (IO.puts("Main.h"); v)\n  def multi(x) do\n    f = fn\n      {:a, h} -> h.(1)\n      other -> h(other)\n    end\n    f.({:a, pick(x)})\n  end\nend\n'},
+     [('Main.multi', 'calls', 'Main.h'), ('Main.multi', 'calls', 'Main.pick')], [],
+     source="anonymous-functions.md 'Closures'; elixir_expand.erl variable")
+case('elixir', 'pin-in-case-clause', "`^limit` in a case clause reads the variable limit, not the module's function limit/0",
+     EX, {'main.ex': 'defmodule Pin.Main do\n  def limit, do: (IO.puts("Main.limit"); 3)\n  def pick, do: 3\n  def run do\n    limit = pick()\n    case 3 do\n      ^limit -> :same\n      _ -> :other\n    end\n  end\nend\n'},
+     [('Pin.Main.run', 'calls', 'Pin.Main.pick')], [('Pin.Main.run', 'calls', 'Pin.Main.limit')],
+     source="case-cond-and-if.md 'case'; elixir_expand.erl ^")
+case('elixir', 'for-reduce-variable-call', "in a reduce comprehension `f.(acc)` calls the variable f, not the module's function f/1; `&step/1` references step",
+     EX, {'main.ex': 'defmodule Red.Main do\n  def f(x), do: (IO.puts("Main.f"); x)\n  def step(x), do: x + 1\n  def run(xs) do\n    f = &step/1\n    for x <- xs, reduce: 0 do\n      acc -> f.(acc) + x\n    end\n  end\nend\n'},
+     [('Red.Main.run', 'references', 'Red.Main.step')], [('Red.Main.run', 'calls', 'Red.Main.f')],
+     source='special_forms.ex for/1 (reduce)')
+
+
+# --- Objective-C, from the sweep (benchmarks/rule_inventory.py SECTIONS["objc"]) ---
+# Each case was compiled with `clang -fsyntax-only -fblocks -fobjc-runtime=macosx`
+# (clang 18), a message no declaration answers made an error
+# (`-Werror=objc-method-access`).
+found_by("sweep")
+OBJC = "clang (llvm/llvm-project@llvmorg-20.1.8): Objective-C semantic analysis (SemaDeclObjC.cpp, SemaExprObjC.cpp, SemaObjCProperty.cpp, DeclObjC.cpp) and docs/ObjectiveCLiterals.rst"
+case('objc', 'protocol-method-lookup', 'a method not declared by the class is found in a protocol the @interface lists, whether the receiver is typed by the class or by id<P>',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@protocol Payable\n- (int)pay;\n@end\n@interface Cart : Obj <Payable>\n@end\n@interface Other : Obj\n- (int)pay;\n@end\n', 'm.m': '#import "m.h"\n@implementation Cart\n- (int)pay { return 1; }\n@end\n@implementation Other\n- (int)pay { return 2; }\n@end\nint run(Cart *c, id<Payable> p) {\n  return [c pay] + [p pay];\n}\n'},
+     [('Cart', 'implements', 'Payable'), ('run', 'calls', 'Payable.pay')], [('run', 'calls', 'Other.pay')],
+     source='SemaDeclObjC.cpp ActOnStartClassInterface (IDecl->setProtocolList); DeclObjC.cpp ObjCInterfaceDecl::lookupMethod step 3')
+case('objc', 'superclass-by-name', '@interface Sub : Base inherits the Base its imports make visible, never another Base of the project',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib/base.h': '#import "../obj.h"\n@interface Base : Obj\n@end\n', 'other/base.h': '#import "../obj.h"\n@interface Base : Obj\n@end\n', 'sub.h': '#import "lib/base.h"\n@interface Sub : Base\n@end\n', 'sub.m': '#import "sub.h"\n@implementation Sub\n@end\n', 'unrelated.m': '#import "other/base.h"\n@implementation Base\n@end\n'},
+     [('Sub', 'inherits', 'lib/base.h:Base')], [('Sub', 'inherits', 'other/base.h:Base'), ('Sub', 'inherits', 'Obj')],
+     source='SemaDeclObjC.cpp ActOnSuperClassOfClassInterface')
+case('objc', 'superclass-typedef', '@interface Sub : Alias, with typedef Base Alias, inherits Base',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@interface Base : Obj\n@end\n@interface Decoy : Obj\n@end\ntypedef Base Alias;\n@interface Sub : Alias\n@end\n', 'm.m': '#import "m.h"\n@implementation Sub\n@end\n'},
+     [('Sub', 'inherits', 'Base')], [('Sub', 'inherits', 'Decoy'), ('Sub', 'inherits', 'Obj')],
+     source='SemaDeclObjC.cpp ActOnSuperClassOfClassInterface (TypedefNameDecl branch)')
+case('objc', 'superclass-generic', '@interface Crate : Box<Item *> inherits Box; the type argument is a type reference, not a superclass',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@interface Item : Obj\n@end\n@interface Box<T> : Obj\n@end\n@interface Decoy : Obj\n@end\n@interface Crate : Box<Item *>\n@end\n', 'm.m': '#import "m.h"\n@implementation Crate\n@end\n'},
+     [('Crate', 'inherits', 'Box')], [('Crate', 'inherits', 'Item'), ('Crate', 'inherits', 'Decoy')],
+     source='SemaDeclObjC.cpp ActOnSuperClassOfClassInterface (SuperTypeArgs)')
+case('objc', 'type-param-bound', "the result of a method declared to return the type parameter T : Base * is a Base, so a message to it finds Base's method",
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@interface Base : Obj\n- (int)ping;\n@end\n@interface Other : Obj\n- (int)ping;\n@end\n@interface Box<T : Base *> : Obj\n- (T)first;\n@end\n', 'm.m': '#import "m.h"\n@implementation Base\n- (int)ping { return 1; }\n@end\n@implementation Other\n- (int)ping { return 2; }\n@end\n@implementation Box\n- (id)first { return 0; }\n@end\nint run(Box *b) {\n  return [[b first] ping];\n}\n'},
+     [('run', 'calls', 'Box.first'), ('run', 'calls', 'Base.ping')], [('run', 'calls', 'Other.ping')],
+     source='SemaDeclObjC.cpp actOnObjCTypeParam')
+case('objc', 'category-method', 'a method declared in a category is a method of the class (and its subclasses)',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'cart.h': '#import "obj.h"\n@interface Cart : Obj\n@end\n@interface Cart (Extra)\n- (int)extra;\n@end\n@interface Sub : Cart\n@end\n@interface Other : Obj\n- (int)extra;\n@end\n', 'cart.m': '#import "cart.h"\n@implementation Cart\n@end\n@implementation Cart (Extra)\n- (int)extra { return 1; }\n@end\n@implementation Sub\n@end\n@implementation Other\n- (int)extra { return 2; }\n@end\nint run(Cart *c, Sub *s) {\n  return [c extra] + [s extra];\n}\n'},
+     [('run', 'calls', 'Cart.extra')], [('run', 'calls', 'Other.extra')],
+     source='SemaDeclObjC.cpp ActOnStartCategoryInterface; DeclObjC.cpp lookupMethod step 2')
+case('objc', 'class-extension', 'a method declared only in a class extension is a method of the class',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'cart.h': '#import "obj.h"\n@interface Cart : Obj\n- (int)run;\n@end\n@interface Other : Obj\n- (int)secret;\n@end\n', 'cart.m': '#import "cart.h"\n@interface Cart ()\n- (int)secret;\n@end\n@implementation Cart\n- (int)run {\n  return [self secret];\n}\n- (int)secret { return 1; }\n@end\n@implementation Other\n- (int)secret { return 2; }\n@end\n'},
+     [('Cart.run', 'calls', 'Cart.secret')], [('Cart.run', 'calls', 'Other.secret')],
+     source='SemaDeclObjC.cpp ActOnStartCategoryInterface (IsClassExtension)')
+case('objc', 'category-protocol', '@interface Cart (Billing) <Payable> makes Cart implement Payable, and [c pay] finds Payable.pay',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'cart.h': '#import "obj.h"\n@protocol Payable\n- (int)pay;\n@end\n@protocol Other\n- (int)pay;\n@end\n@interface Cart : Obj\n@end\n@interface Cart (Billing) <Payable>\n@end\n', 'cart.m': '#import "cart.h"\n@implementation Cart\n@end\n@implementation Cart (Billing)\n- (int)pay { return 1; }\n@end\n', 'use.m': '#import "cart.h"\nint run(Cart *c) {\n  return [c pay];\n}\n'},
+     [('Cart', 'implements', 'Payable'), ('run', 'calls', 'Payable.pay')], [('Cart', 'implements', 'Other'), ('run', 'calls', 'Other.pay')],
+     source='SemaDeclObjC.cpp ActOnStartCategoryInterface (CDecl->setProtocolList); DeclObjC.cpp lookupMethod step 4')
+case('objc', 'extension-protocol', '@interface Cart () <Payable> makes Cart implement Payable',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@protocol Payable\n- (int)pay;\n@end\n@protocol Other\n- (int)pay;\n@end\n@interface Cart : Obj\n@end\n', 'm.m': '#import "m.h"\n@interface Cart () <Payable>\n@end\n@implementation Cart\n- (int)pay { return 1; }\n@end\nint run(Cart *c) {\n  return [c pay];\n}\n'},
+     [('Cart', 'implements', 'Payable'), ('run', 'calls', 'Payable.pay')], [('Cart', 'implements', 'Other'), ('run', 'calls', 'Other.pay')],
+     source='SemaDeclObjC.cpp ActOnStartCategoryInterface (mergeClassExtensionProtocolList)')
+case('objc', 'impl-same-class-as-interface', "two classes named Cart in different files: a method sent from each @implementation is the method of the Cart its file imports (each Cart's @implementation defines it)",
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'a/cart.h': '#import "../obj.h"\n@interface Cart : Obj\n- (int)total;\n- (int)run;\n@end\n', 'a/cart.m': '#import "cart.h"\n@implementation Cart\n- (int)total { return 1; }\n- (int)run {\n  return [self total];\n}\n@end\n', 'b/cart.h': '#import "../obj.h"\n@interface Cart : Obj\n- (int)total;\n- (int)run;\n@end\n', 'b/cart.m': '#import "cart.h"\n@implementation Cart\n- (int)total { return 2; }\n- (int)run {\n  return [self total];\n}\n@end\n'},
+     [('a/cart.m:Cart.run', 'calls', 'a/cart.m:Cart.total'), ('b/cart.m:Cart.run', 'calls', 'b/cart.m:Cart.total')], [('a/cart.m:Cart.run', 'calls', 'b/cart.m:Cart.total'), ('b/cart.m:Cart.run', 'calls', 'a/cart.m:Cart.total')],
+     source='SemaDeclObjC.cpp ActOnStartClassImplementation')
+case('objc', 'impl-without-interface', 'a class that exists only as an @implementation has its methods callable from the same file',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'solo.m': '#import "obj.h"\n@interface Other : Obj\n- (int)a;\n@end\n@implementation Other\n- (int)a { return 2; }\n@end\n@implementation Solo\n- (int)a { return 1; }\n- (int)b {\n  return [self a];\n}\n@end\n'},
+     [('Solo.b', 'calls', 'Solo.a')], [('Solo.b', 'calls', 'Other.a')],
+     source='SemaDeclObjC.cpp ActOnStartClassImplementation (!IDecl)')
+case('objc', 'impl-superclass', "@implementation Solo : Base with no @interface: Solo inherits Base and a self send finds Base's method",
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.m': '#import "obj.h"\n@interface Base : Obj\n- (int)baseM;\n@end\n@interface Other : Obj\n- (int)baseM;\n@end\n@implementation Base\n- (int)baseM { return 1; }\n@end\n@implementation Other\n- (int)baseM { return 2; }\n@end\n@implementation Solo : Base\n- (int)run {\n  return [self baseM];\n}\n@end\n'},
+     [('Solo', 'inherits', 'Base'), ('Solo.run', 'calls', 'Base.baseM')], [('Solo.run', 'calls', 'Other.baseM')],
+     source='SemaDeclObjC.cpp ActOnStartClassImplementation (SuperClassname)')
+case('objc', 'category-impl-only', "@implementation Cart (Hidden) with no declared category: its method is Cart's and a self send finds it",
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'cart.h': '#import "obj.h"\n@interface Cart : Obj\n- (int)run;\n@end\n@interface Other : Obj\n- (int)hidden;\n@end\n', 'cart.m': '#import "cart.h"\n@implementation Cart (Hidden)\n- (int)hidden { return 1; }\n@end\n@implementation Cart\n- (int)run {\n  return [self hidden];\n}\n@end\n@implementation Other\n- (int)hidden { return 2; }\n@end\n'},
+     [('Cart.run', 'calls', 'Cart.hidden')], [('Cart.run', 'calls', 'Other.hidden')],
+     source='SemaDeclObjC.cpp ActOnStartCategoryImplementation; DeclObjC.cpp lookupPrivateMethod')
+case('objc', 'protocol-inherited-method', 'a message to id<Sub> finds the method of the protocol Sub adopts',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@protocol Base\n- (int)basic;\n@end\n@protocol Sub <Base>\n- (int)extra;\n@end\n@interface Other : Obj\n- (int)basic;\n@end\n', 'm.m': '#import "m.h"\n@implementation Other\n- (int)basic { return 2; }\n@end\nint run(id<Sub> s) {\n  return [s basic];\n}\n'},
+     [('run', 'calls', 'Base.basic')], [('run', 'calls', 'Other.basic')],
+     source='SemaDeclObjC.cpp ActOnStartProtocolInterface; DeclObjC.cpp ObjCProtocolDecl::lookupMethod')
+case('objc', 'protocol-namespace', 'class Payable and protocol Payable coexist: `: Payable` is the class, `<Payable>` the protocol',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'class.h': '#import "obj.h"\n@interface Payable : Obj\n@end\n', 'proto.h': '@protocol Payable\n- (int)pay;\n@end\n', 'cart.h': '#import "class.h"\n#import "proto.h"\n@interface Cart : Payable <Payable>\n@end\n', 'cart.m': '#import "cart.h"\n@implementation Cart\n- (int)pay { return 1; }\n@end\n'},
+     [('Cart', 'inherits', 'class.h:Payable'), ('Cart', 'implements', 'proto.h:Payable')], [('Cart', 'inherits', 'proto.h:Payable'), ('Cart', 'implements', 'class.h:Payable')],
+     source='SemaDeclObjC.cpp FindProtocolDeclaration; SemaObjC LookupProtocol')
+case('objc', 'protocol-forward', '@protocol Payable; in a header, defined in another file: <Payable> is the protocol',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'pay.h': '@protocol Payable\n- (int)pay;\n@end\n', 'cart.h': '#import "obj.h"\n@protocol Payable;\n@protocol Other\n@end\n@interface Cart : Obj <Payable>\n@end\n', 'cart.m': '#import "cart.h"\n#import "pay.h"\n@implementation Cart\n- (int)pay { return 1; }\n@end\n'},
+     [('Cart', 'implements', 'Payable')], [('Cart', 'implements', 'Other')],
+     source='SemaDeclObjC.cpp FindProtocolDeclaration')
+case('objc', 'class-forward', 'a parameter typed by a @class forward declaration is the class defined in the file that is imported later',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'engine.h': '#import "obj.h"\n@interface Engine : Obj\n- (int)start;\n@end\n', 'other.h': '#import "obj.h"\n@interface Motor : Obj\n- (int)start;\n@end\n', 'car.h': '#import "obj.h"\n@class Engine;\n@interface Car : Obj\n- (int)drive:(Engine *)e;\n@end\n', 'car.m': '#import "car.h"\n#import "engine.h"\n#import "other.h"\n@implementation Car\n- (int)drive:(Engine *)e {\n  return [e start];\n}\n@end\n'},
+     [('Car.drive:', 'calls', 'Engine.start')], [('Car.drive:', 'calls', 'Motor.start')],
+     source='SemaDeclObjC.cpp ActOnForwardClassDeclaration')
+case('objc', 'typedef-receiver', 'typedef Base Alias; @class Alias; a value typed Alias is a Base',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@interface Base : Obj\n- (int)go;\n@end\n@interface Other : Obj\n- (int)go;\n@end\ntypedef Base Alias;\n@class Alias;\n', 'm.m': '#import "m.h"\n@implementation Base\n- (int)go { return 1; }\n@end\n@implementation Other\n- (int)go { return 2; }\n@end\nint run(Alias *a) {\n  return [a go];\n}\n'},
+     [('run', 'calls', 'Base.go')], [('run', 'calls', 'Other.go')],
+     source='SemaDeclObjC.cpp ActOnForwardClassDeclaration (TypedefNameDecl branch)')
+case('objc', 'compat-alias', '[Old make] with @compatibility_alias Old Cart calls Cart.make',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@interface Cart : Obj\n+ (int)make;\n@end\n@interface Other : Obj\n+ (int)make;\n@end\n@compatibility_alias Old Cart;\n', 'm.m': '#import "m.h"\n@implementation Cart\n+ (int)make { return 1; }\n@end\n@implementation Other\n+ (int)make { return 2; }\n@end\nint run(void) {\n  return [Old make];\n}\n'},
+     [('run', 'calls', 'Cart.make')], [('run', 'calls', 'Other.make')],
+     source='SemaDeclObjC.cpp ActOnCompatibilityAlias')
+case('objc', 'compat-alias-typedef', 'typedef Base T; @compatibility_alias Old T; [Old make] calls Base.make',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@interface Base : Obj\n+ (int)make;\n@end\n@interface Other : Obj\n+ (int)make;\n@end\ntypedef Base T;\n@compatibility_alias Old T;\n', 'm.m': '#import "m.h"\n@implementation Base\n+ (int)make { return 1; }\n@end\n@implementation Other\n+ (int)make { return 2; }\n@end\nint run(void) {\n  return [Old make];\n}\n'},
+     [('run', 'calls', 'Base.make')], [('run', 'calls', 'Other.make')],
+     source='SemaDeclObjC.cpp ActOnCompatibilityAlias (TypedefNameDecl branch)')
+case('objc', 'class-vs-instance-method', "[Sub make] and [self make] in a class method call the inherited class method, not Sub's instance method of that selector",
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@interface Base : Obj\n+ (int)make;\n@end\n@interface Sub : Base\n- (int)make;\n+ (int)build;\n@end\n', 'm.m': '#import "m.h"\n@implementation Base\n+ (int)make { return 1; }\n@end\n@implementation Sub\n- (int)make { return 2; }\n+ (int)build {\n  return [self make];\n}\n@end\nint run(void) {\n  return [Sub make];\n}\n'},
+     [('Sub.build', 'calls', 'Base.make'), ('run', 'calls', 'Base.make')], [('Sub.build', 'calls', 'Sub.make'), ('run', 'calls', 'Sub.make')],
+     source='SemaDeclObjC.cpp ActOnMethodDeclaration (isInstanceMethod); DeclObjC.cpp lookupMethod')
+case('objc', 'implicit-self', "[self baseM] and [self helper] in Sub's method are Sub's (or inherited Base's), not another class's method",
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@interface Base : Obj\n- (int)baseM;\n@end\n@interface Sub : Base\n- (int)run;\n@end\n@interface Other : Obj\n- (int)baseM;\n- (int)helper;\n@end\n', 'm.m': '#import "m.h"\n@implementation Base\n- (int)baseM { return 1; }\n@end\n@implementation Other\n- (int)baseM { return 2; }\n- (int)helper { return 2; }\n@end\n@implementation Sub\n- (int)helper { return 1; }\n- (int)run {\n  return [self baseM] + [self helper];\n}\n@end\n'},
+     [('Sub.run', 'calls', 'Base.baseM'), ('Sub.run', 'calls', 'Sub.helper')], [('Sub.run', 'calls', 'Other.baseM'), ('Sub.run', 'calls', 'Other.helper')],
+     source='SemaDeclObjC.cpp ActOnMethodDeclaration (createImplicitParams)')
+case('objc', 'method-override-wins', '[s name] with name declared in Sub and Base calls Sub.name; baseOnly is the inherited Base.baseOnly',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@interface Base : Obj\n- (int)name;\n- (int)baseOnly;\n@end\n@interface Sub : Base\n- (int)name;\n@end\n', 'm.m': '#import "m.h"\n@implementation Base\n- (int)name { return 1; }\n- (int)baseOnly { return 1; }\n@end\n@implementation Sub\n- (int)name { return 2; }\n@end\nint run(Sub *s) {\n  return [s name] + [s baseOnly];\n}\n'},
+     [('run', 'calls', 'Sub.name'), ('run', 'calls', 'Base.baseOnly')], [('run', 'calls', 'Base.name')],
+     source='SemaDeclObjC.cpp ActOnMethodDeclaration; DeclObjC.cpp lookupMethod step 1 and 5')
+case('objc', 'lookup-category-before-super', "[s m] with m in a category of Sub and in Base calls the category's (Sub.m)",
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@interface Base : Obj\n- (int)m;\n@end\n@interface Sub : Base\n@end\n@interface Sub (Cat)\n- (int)m;\n@end\n', 'm.m': '#import "m.h"\n@implementation Base\n- (int)m { return 1; }\n@end\n@implementation Sub\n@end\n@implementation Sub (Cat)\n- (int)m { return 2; }\n@end\nint run(Sub *s) {\n  return [s m];\n}\n'},
+     [('run', 'calls', 'Sub.m')], [('run', 'calls', 'Base.m')],
+     source='DeclObjC.cpp ObjCInterfaceDecl::lookupMethod (reached from ActOnMethodDeclaration)')
+case('objc', 'lookup-protocol-before-super', '[s m] with Sub : Base <P>, m declared in P and Base, calls P.m',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@protocol P\n- (int)m;\n@end\n@interface Base : Obj\n- (int)m;\n@end\n@interface Sub : Base <P>\n@end\n', 'm.m': '#import "m.h"\n@implementation Base\n- (int)m { return 1; }\n@end\n@implementation Sub\n@end\nint run(Sub *s) {\n  return [s m];\n}\n'},
+     [('run', 'calls', 'P.m')], [('run', 'calls', 'Base.m')],
+     source='DeclObjC.cpp ObjCInterfaceDecl::lookupMethod steps 3 and 5')
+case('objc', 'property-accessor-names', 'c.on with getter=isOn is Cart.isOn, c.on = 1 with setter=turn: is Cart.turn:, c.count is Cart.count and setCount:',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@interface Cart : Obj\n@property (nonatomic, getter=isOn, setter=turn:) int on;\n@property (nonatomic) int count;\n- (int)isOn;\n- (void)turn:(int)v;\n- (int)count;\n- (void)setCount:(int)v;\n@end\n@interface Other : Obj\n- (int)on;\n- (void)setOn:(int)v;\n@end\n', 'm.m': '#import "m.h"\n@implementation Cart\n- (int)isOn { return 1; }\n- (void)turn:(int)v {}\n- (int)count { return 1; }\n- (void)setCount:(int)v {}\n@end\n@implementation Other\n- (int)on { return 2; }\n- (void)setOn:(int)v {}\n@end\nint run(Cart *c) {\n  c.on = 1;\n  c.count = 2;\n  return c.on + c.count;\n}\n'},
+     [('run', 'calls', 'Cart.isOn'), ('run', 'calls', 'Cart.turn:'), ('run', 'calls', 'Cart.count'), ('run', 'calls', 'Cart.setCount:')], [('run', 'calls', 'Cart.on'), ('run', 'calls', 'Cart.setOn:'), ('run', 'calls', 'Other.on'), ('run', 'calls', 'Other.setOn:')],
+     source='SemaObjCProperty.cpp ActOnProperty (GetterSel, SetterSel)')
+case('objc', 'property-class-extension', 'self.total = 3 in the class calls Cart.setTotal:, self.total reads Cart.total',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'cart.h': '#import "obj.h"\n@interface Cart : Obj\n@property (nonatomic, readonly) int total;\n- (int)total;\n- (int)run;\n@end\n', 'cart.m': '#import "cart.h"\n@interface Cart ()\n@property (nonatomic, readwrite) int total;\n- (void)setTotal:(int)v;\n@end\n@implementation Cart\n- (int)total { return 1; }\n- (void)setTotal:(int)v {}\n- (int)run {\n  self.total = 3;\n  return self.total;\n}\n@end\n'},
+     [('Cart.run', 'calls', 'Cart.setTotal:'), ('Cart.run', 'calls', 'Cart.total')], [],
+     source='SemaObjCProperty.cpp ActOnProperty (HandlePropertyInClassExtension)')
+case('objc', 'property-inherited', 's.label on a Sub calls Base.label',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@interface Base : Obj\n@property (nonatomic, readonly) int label;\n- (int)label;\n@end\n@interface Sub : Base\n@end\n@interface Other : Obj\n- (int)label;\n@end\n', 'm.m': '#import "m.h"\n@implementation Base\n- (int)label { return 1; }\n@end\n@implementation Sub\n@end\n@implementation Other\n- (int)label { return 2; }\n@end\nint run(Sub *s) {\n  return s.label;\n}\n'},
+     [('run', 'calls', 'Base.label')], [('run', 'calls', 'Other.label')],
+     source='SemaObjCProperty.cpp ActOnProperty (superclass loop); DeclObjC.cpp ObjCContainerDecl::FindPropertyDeclaration')
+case('objc', 'property-protocol', 'n.name on an id<Named> calls Named.name',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@protocol Named\n@property (nonatomic, readonly) int name;\n- (int)name;\n@end\n@interface Other : Obj\n- (int)name;\n@end\n', 'm.m': '#import "m.h"\n@implementation Other\n- (int)name { return 2; }\n@end\nint run(id<Named> n) {\n  return n.name;\n}\n'},
+     [('run', 'calls', 'Named.name')], [('run', 'calls', 'Other.name')],
+     source='SemaObjCProperty.cpp ActOnProperty (protocol branch)')
+case('objc', 'class-property', 'Cart.shared is the class method +shared of Cart',
+     OBJC, {'obj.h': '__attribute__((objc_root_class))\n@interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'm.h': '#import "obj.h"\n@interface Cart : Obj\n@property (class, nonatomic, readonly) int shared;\n+ (int)shared;\n@end\n@interface Other : Obj\n+ (int)shared;\n@end\n', 'm.m': '#import "m.h"\n@implementation Cart\n+ (int)shared { return 1; }\n@end\n@implementation Other\n+ (int)shared { return 2; }\n@end\nint run(void) {\n  return Cart.shared;\n}\n'},
+     [('run', 'calls', 'Cart.shared')], [('run', 'calls', 'Other.shared')],
+     source='SemaObjCProperty.cpp ActOnProperty (isClassProperty)')
+case('objc', 'objc-compat-alias-chain', 'An alias of an alias is another name of the real class: a message to it is a message to that class',
+     OBJC, {'cart.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n@interface Cart : Root\n- (int)total;\n@end\n', 'cart.m': '#import "cart.h"\n@implementation Cart\n- (int)total { return 1; }\n@end\n', 'main.m': '#import "cart.h"\n@compatibility_alias Mid Cart;\n@compatibility_alias Old Mid;\nint run(void) {\n  Old *o = [[Old alloc] init];\n  return [o total];\n}\n'},
+     [('run', 'calls', 'Cart.total')], [('run', 'references', 'Old'), ('run', 'references', 'Mid')],
+     source='SemaDeclObjC.cpp ActOnCompatibilityAlias')
+case('objc', 'objc-related-result-type-chain', "[[Sub alloc] init] has type Sub *: a message to it finds Sub's own method before the superclass's same-selector method",
+     OBJC, {'model.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n@interface Base : Root\n- (int)describe;\n@end\n@interface Sub : Base\n- (int)describe;\n@end\n', 'model.m': '#import "model.h"\n@implementation Base\n- (int)describe { return 0; }\n@end\n@implementation Sub\n- (int)describe { return 1; }\n@end\n', 'main.m': '#import "model.h"\nint run(void) {\n  return [[[Sub alloc] init] describe];\n}\n'},
+     [('run', 'calls', 'Sub.describe')], [('run', 'calls', 'Base.describe')],
+     source='SemaDeclObjC.cpp ActOnMethodDeclaration')
+case('objc', 'objc-private-method-defined-later', 'A message to self finds a private method defined later in the same @implementation',
+     OBJC, {'cart.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n@interface Cart : Root\n- (int)total;\n@end\n', 'cart.m': '#import "cart.h"\n@implementation Cart\n- (int)total { return [self discount] + 1; }\n- (int)discount { return 2; }\n@end\n'},
+     [('Cart.total', 'calls', 'Cart.discount')], [],
+     source='SemaDeclObjC.cpp ActOnMethodDeclaration; DeclObjC.cpp ObjCInterfaceDecl::lookupPrivateMethod')
+case('objc', 'objc-class-message-root-instance-fallback', "[Kid helper] with no class method helper finds the root class's instance method helper, not Kid's instance method",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Base\n+ (instancetype)alloc;\n- (instancetype)init;\n- (int)helper;\n@end\n@interface Kid : Base\n- (int)helper;\n@end\n', 'main.m': '#import "root.h"\nint run(void) { return [Kid helper]; }\n'},
+     [('run', 'calls', 'Base.helper')], [('run', 'calls', 'Kid.helper')],
+     source='DeclObjC.cpp ObjCInterfaceDecl::lookupPrivateMethod')
+case('objc', 'objc-optional-protocol-method', 'An @optional protocol method is found by a message to id<P>',
+     OBJC, {'p.h': '@protocol Sink\n- (void)write;\n@optional\n- (void)flush;\n@end\n', 'main.m': '#import "p.h"\nvoid run(id<Sink> s) { [s write]; [s flush]; }\n'},
+     [('run', 'calls', 'Sink.write'), ('run', 'calls', 'Sink.flush')], [],
+     source='SemaDeclObjC.cpp ActOnMethodDeclaration')
+case('objc', 'objc-category-property-getter', "A category's property read through dot syntax calls the getter, a method of the class",
+     OBJC, {'cart.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n@interface Cart : Root\n@end\n@interface Cart (Extra)\n@property (nonatomic, readonly) int count;\n@end\n', 'cart.m': '#import "cart.h"\n@implementation Cart (Extra)\n- (int)count { return 3; }\n@end\n', 'main.m': '#import "cart.h"\nint run(Cart *c) { return c.count; }\n'},
+     [('run', 'calls', 'Cart.count')], [],
+     source='SemaObjCProperty.cpp ActOnProperty')
+case('objc', 'objc-property-implicit-accessor-send', "A message to the getter/setter a @property implies finds the property's class, not another class with the same selector",
+     OBJC, {'cart.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n@interface Cart : Root\n@property (nonatomic) int total;\n@end\n@interface Other : Root\n- (int)total;\n- (void)setTotal:(int)v;\n@end\n', 'cart.m': '#import "cart.h"\n@implementation Cart\n@end\n@implementation Other\n- (int)total { return 0; }\n- (void)setTotal:(int)v {}\n@end\nint run(void) {\n  Cart *c = [[Cart alloc] init];\n  [c setTotal:3];\n  return [c total];\n}\n'},
+     [('run', 'calls', 'Cart.total'), ('run', 'calls', 'Cart.setTotal:')], [('run', 'calls', 'Other.total'), ('run', 'calls', 'Other.setTotal:')],
+     source='SemaObjCProperty.cpp ActOnProperty (implicit accessor declarations)')
+case('objc', 'objc-msg-class-receiver', '[Cart shared] is a class message: the selector is looked up in the class named by the receiver, not in another class with the same selector.',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'cart.h': '#import "root.h"\n@interface Cart : Root\n+ (Cart *)shared;\n@end\n', 'other.h': '#import "root.h"\n@interface Other : Root\n+ (Other *)shared;\n+ (Other *)make;\n@end\n', 'main.m': '#import "cart.h"\n#import "other.h"\nvoid run(void) { [Cart shared]; [Other make]; }\n'},
+     [('run', 'calls', 'Cart.shared'), ('run', 'calls', 'Other.make')], [('run', 'calls', 'Other.shared')],
+     source='SemaExprObjC.cpp getObjCMessageKind')
+case('objc', 'objc-msg-typedef-receiver', '[Basket shared] where Basket is a typedef of a class is a class message to that class.',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'cart.h': '#import "root.h"\n@interface Cart : Root\n+ (Cart *)shared;\n@end\n', 'other.h': '#import "root.h"\n@interface Other : Root\n+ (Other *)shared;\n@end\n', 'main.m': '#import "cart.h"\n#import "other.h"\ntypedef Cart Basket;\nvoid run(void) { [Basket shared]; }\n'},
+     [('run', 'calls', 'Cart.shared')], [('run', 'calls', 'Other.shared')],
+     source='SemaExprObjC.cpp getObjCMessageKind')
+case('objc', 'objc-msg-variable-shadows-class', 'A parameter named Cart shadows the class Cart as a receiver: [Cart total] is an instance message to the parameter, whose type decides the method.',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'cart.h': '#import "root.h"\n@interface Cart : Root\n- (int)total;\n@end\n', 'other.h': '#import "root.h"\n@interface Other : Root\n- (int)total;\n@end\n', 'main.m': '#import "cart.h"\n#import "other.h"\nint run(Other *Cart) { return [Cart total]; }\n'},
+     [('run', 'calls', 'Other.total')], [('run', 'calls', 'Cart.total')],
+     source='SemaExprObjC.cpp getObjCMessageKind')
+case('objc', 'objc-msg-class-name-beats-ivar', 'The receiver Cart is the class even though the enclosing class has an ivar named Cart: the ivar is consulted only when lookup finds nothing.',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'cart.h': '#import "root.h"\n@interface Cart : Root\n+ (Cart *)shared;\n@end\n', 'other.h': '#import "root.h"\n@interface Other : Root\n- (Other *)shared;\n@end\n', 'shop.h': '#import "root.h"\n#import "other.h"\n@interface Shop : Root { Other *Cart; }\n- (void)open;\n@end\n', 'shop.m': '#import "shop.h"\n#import "cart.h"\n@implementation Shop\n- (void)open { [Cart shared]; }\n@end\n'},
+     [('Shop.open', 'calls', 'Cart.shared')], [('Shop.open', 'calls', 'Other.shared')],
+     source='SemaExprObjC.cpp getObjCMessageKind')
+case('objc', 'objc-msg-ivar-receiver', "[_cart total] sends to the ivar _cart of type Cart *, so the method is Cart's, not that of an unrelated class with the same selector.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'cart.h': '#import "root.h"\n@interface Cart : Root\n- (int)total;\n@end\n', 'other.h': '#import "root.h"\n@interface Other : Root\n- (int)total;\n@end\n', 'shop.h': '#import "cart.h"\n@interface Shop : Root { Cart *_cart; }\n- (int)sum;\n@end\n', 'shop.m': '#import "shop.h"\n#import "other.h"\n@implementation Shop\n- (int)sum { return [_cart total]; }\n@end\n'},
+     [('Shop.sum', 'calls', 'Cart.total')], [('Shop.sum', 'calls', 'Other.total')],
+     source='SemaExprObjC.cpp getObjCMessageKind')
+case('objc', 'objc-msg-super-dot', "super.title inside B reads the superclass A's title accessor, not B's own override.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n- (int)title;\n@end\n', 'b.h': '#import "a.h"\n@interface B : A\n- (int)title;\n- (int)both;\n@end\n', 'b.m': '#import "b.h"\n@implementation B\n- (int)title { return 0; }\n- (int)both { return super.title; }\n@end\n'},
+     [('B.both', 'calls', 'A.title')], [('B.both', 'calls', 'B.title')],
+     source='SemaExprObjC.cpp getObjCMessageKind')
+case('objc', 'objc-msg-super', "[super run] in B's instance method binds A.run (the superclass), and [super make] in B's class method binds A's class method make; B's own override and an unrelated class are not the target.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n- (void)run;\n+ (void)make;\n@end\n', 'c.h': '#import "root.h"\n@interface C : Root\n- (void)run;\n+ (void)make;\n@end\n', 'b.h': '#import "a.h"\n@interface B : A\n- (void)run;\n+ (void)make;\n@end\n', 'b.m': '#import "b.h"\n#import "c.h"\n@implementation B\n- (void)run { [super run]; }\n+ (void)make { [super make]; }\n@end\n'},
+     [('B.run', 'calls', 'A.run'), ('B.make', 'calls', 'A.make')], [('B.run', 'calls', 'B.run'), ('B.run', 'calls', 'C.run'), ('B.make', 'calls', 'B.make'), ('B.make', 'calls', 'C.make')],
+     source='SemaExprObjC.cpp ActOnSuperMessage')
+case('objc', 'objc-msg-class-inherited', "[B make] binds A's class method make (inherited), not an unrelated class's make.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n+ (void)make;\n@end\n', 'b.h': '#import "a.h"\n@interface B : A\n@end\n', 'z.h': '#import "root.h"\n@interface Z : Root\n+ (void)make;\n@end\n', 'main.m': '#import "b.h"\n#import "z.h"\nvoid run(void) { [B make]; }\n'},
+     [('run', 'calls', 'A.make')], [('run', 'calls', 'Z.make')],
+     source='SemaExprObjC.cpp BuildClassMessage')
+case('objc', 'objc-msg-private-method', 'A method defined only in the @implementation (instance or class) is the target of a message to self, to a typed variable of the class and to the class name, not a same-named method of an unrelated class.',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n- (void)pub;\n@end\n', 'z.h': '#import "root.h"\n@interface Z : Root\n- (void)hidden;\n+ (void)hiddenc;\n@end\n', 'a.m': '#import "a.h"\n#import "z.h"\n@implementation A\n- (void)hidden {}\n+ (void)hiddenc {}\n- (void)pub { [self hidden]; A *o = self; [o hidden]; [A hiddenc]; }\n@end\n'},
+     [('A.pub', 'calls', 'A.hidden'), ('A.pub', 'calls', 'A.hiddenc')], [('A.pub', 'calls', 'Z.hidden'), ('A.pub', 'calls', 'Z.hiddenc')],
+     source='SemaExprObjC.cpp BuildClassMessage; DeclObjC.cpp ObjCInterfaceDecl::lookupPrivateMethod')
+case('objc', 'objc-msg-category-method', '[b extra] with b of type B * binds the method declared in a category of the superclass A, not a same-named method of an unrelated class.',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n@end\n@interface A (Extra)\n- (void)extra;\n@end\n', 'b.h': '#import "a.h"\n@interface B : A\n@end\n', 'z.h': '#import "root.h"\n@interface Z : Root\n- (void)extra;\n@end\n', 'main.m': '#import "b.h"\n#import "z.h"\nvoid run(B *b) { [b extra]; }\n'},
+     [('run', 'calls', 'A.extra')], [('run', 'calls', 'Z.extra')],
+     source='SemaExprObjC.cpp BuildInstanceMessage; DeclObjC.cpp ObjCInterfaceDecl::lookupMethod')
+case('objc', 'objc-msg-id-instance-before-class', '[o ping] with o of type id binds the instance method B.ping, not the class method A.ping, when both are declared.',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n+ (void)ping;\n@end\n', 'b.h': '#import "root.h"\n@interface B : Root\n- (void)ping;\n@end\n', 'main.m': '#import "a.h"\n#import "b.h"\nvoid run(id o) { [o ping]; }\n'},
+     [('run', 'calls', 'B.ping')], [('run', 'calls', 'A.ping')],
+     source='SemaExprObjC.cpp BuildInstanceMessage')
+case('objc', 'objc-msg-qualified-id', "[o ping] with o of type id<P> binds P's ping, not an unrelated class's ping.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'p.h': '#import "root.h"\n@protocol P\n- (void)ping;\n@end\n', 'z.h': '#import "root.h"\n@interface Z : Root\n- (void)ping;\n@end\n', 'main.m': '#import "p.h"\n#import "z.h"\nvoid run(id<P> o) { [o ping]; }\n'},
+     [('run', 'calls', 'P.ping')], [('run', 'calls', 'Z.ping')],
+     source='SemaExprObjC.cpp BuildInstanceMessage; LookupMethodInQualifiedType')
+case('objc', 'objc-msg-class-value-current-class', "[k create] with k of type Class inside Cart binds Cart's class method create even though Other, imported first, declares +create too.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init; - (Class)class;\n@end\n', 'other.h': '#import "root.h"\n@interface Other : Root\n+ (void)create;\n@end\n', 'cart.h': '#import "root.h"\n@interface Cart : Root\n+ (void)create;\n- (void)go;\n@end\n', 'cart.m': '#import "other.h"\n#import "cart.h"\n@implementation Cart\n+ (void)create {}\n- (void)go { Class k = [self class]; [k create]; }\n@end\n'},
+     [('Cart.go', 'calls', 'Cart.create')], [('Cart.go', 'calls', 'Other.create')],
+     source='SemaExprObjC.cpp BuildInstanceMessage')
+case('objc', 'objc-msg-self-class-method', "[self make] in A's class method go binds A.make, not the override B.make of a subclass.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n+ (void)make;\n+ (void)go;\n@end\n', 'b.h': '#import "a.h"\n@interface B : A\n+ (void)make;\n@end\n', 'a.m': '#import "a.h"\n@implementation A\n+ (void)make {}\n+ (void)go { [self make]; }\n@end\n', 'b.m': '#import "b.h"\n@implementation B\n+ (void)make {}\n@end\n'},
+     [('A.go', 'calls', 'A.make')], [('A.go', 'calls', 'B.make')],
+     source='SemaExprObjC.cpp BuildInstanceMessage')
+case('objc', 'objc-msg-category-before-super', "[b foo] binds the method foo declared in B's category (under B), before the superclass A's foo.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n- (void)foo;\n@end\n', 'b.h': '#import "a.h"\n@interface B : A\n@end\n@interface B (Extra)\n- (void)foo;\n@end\n', 'main.m': '#import "b.h"\nvoid run(B *b) { [b foo]; }\n'},
+     [('run', 'calls', 'B.foo')], [('run', 'calls', 'A.foo')],
+     source='SemaExprObjC.cpp LookupMethodInObjectType; DeclObjC.cpp ObjCInterfaceDecl::lookupMethod')
+case('objc', 'objc-msg-protocol-inherited', "[o base] with o of type id<P>, where P inherits Q, binds Q's base, not a class's base.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'p.h': '#import "root.h"\n@protocol Q\n- (void)base;\n@end\n@protocol P <Q>\n@end\n', 'z.h': '#import "root.h"\n@interface Z : Root\n- (void)base;\n@end\n', 'main.m': '#import "p.h"\n#import "z.h"\nvoid run(id<P> o) { [o base]; }\n'},
+     [('run', 'calls', 'Q.base')], [('run', 'calls', 'Z.base')],
+     source='SemaExprObjC.cpp LookupMethodInQualifiedType; DeclObjC.cpp ObjCProtocolDecl::lookupMethod')
+case('objc', 'objc-msg-protocol-before-super', "[b foo] with B : A <P> binds P's foo (the adopted protocol) before A's own foo.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'p.h': '#import "root.h"\n@protocol P\n- (void)foo;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n- (void)foo;\n@end\n', 'b.h': '#import "a.h"\n#import "p.h"\n@interface B : A <P>\n@end\n', 'main.m': '#import "b.h"\nvoid run(B *b) { [b foo]; }\n'},
+     [('run', 'calls', 'P.foo')], [('run', 'calls', 'A.foo')],
+     source='DeclObjC.cpp ObjCInterfaceDecl::lookupMethod')
+case('objc', 'objc-msg-category-protocol-before-super', "[b foo] with B (Extra) <P> binds P's foo before the superclass A's foo.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'p.h': '#import "root.h"\n@protocol P\n- (void)foo;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n- (void)foo;\n@end\n', 'b.h': '#import "a.h"\n#import "p.h"\n@interface B : A\n@end\n@interface B (Extra) <P>\n@end\n', 'main.m': '#import "b.h"\nvoid run(B *b) { [b foo]; }\n'},
+     [('run', 'calls', 'P.foo')], [('run', 'calls', 'A.foo')],
+     source='DeclObjC.cpp ObjCInterfaceDecl::lookupMethod')
+case('objc', 'objc-msg-root-instance-for-class-message', "[K ping] with no class method ping binds the root class's instance method Root.ping, not the instance methods of K or A.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init; - (void)ping;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n- (void)ping;\n@end\n', 'k.h': '#import "a.h"\n@interface K : A\n- (void)ping;\n@end\n', 'main.m': '#import "k.h"\nvoid run(void) { [K ping]; }\n'},
+     [('run', 'calls', 'Root.ping')], [('run', 'calls', 'A.ping'), ('run', 'calls', 'K.ping')],
+     source='DeclObjC.cpp ObjCInterfaceDecl::lookupPrivateMethod')
+case('objc', 'objc-msg-protocol-inherited-lookup', '[o base] with o of type id<P>, P inheriting Q, binds Q.base.',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'p.h': '#import "root.h"\n@protocol Q\n- (void)base;\n@end\n@protocol P <Q>\n@end\n', 'z.h': '#import "root.h"\n@interface Z : Root\n- (void)base;\n@end\n', 'main.m': '#import "p.h"\n#import "z.h"\nvoid run(id<P> o) { [o base]; }\n'},
+     [('run', 'calls', 'Q.base')], [('run', 'calls', 'Z.base')],
+     source='DeclObjC.cpp ObjCProtocolDecl::lookupMethod')
+case('objc', 'objc-prop-declared-inherited', "b.size with B : A binds A's property size (its getter), not Z's property size.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n@property (nonatomic) int size;\n@end\n', 'z.h': '#import "root.h"\n@interface Z : Root\n@property (nonatomic) int size;\n@end\n', 'b.h': '#import "a.h"\n@interface B : A\n@end\n', 'main.m': '#import "b.h"\n#import "z.h"\nint run(B *b) { return b.size; }\n'},
+     [('run', 'calls', 'A.size')], [('run', 'calls', 'Z.size')],
+     source='SemaExprObjC.cpp HandleExprPropertyRefExpr; DeclObjC.cpp ObjCContainerDecl::FindPropertyDeclaration')
+case('objc', 'objc-prop-qualified-protocol', "o.name with o of type id<P> binds P's property name, not an unrelated class's name.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'p.h': '#import "root.h"\n@protocol P\n@property (nonatomic, readonly) int name;\n@end\n', 'z.h': '#import "root.h"\n@interface Z : Root\n@property (nonatomic, readonly) int name;\n@end\n', 'main.m': '#import "p.h"\n#import "z.h"\nint run(id<P> o) { return o.name; }\n'},
+     [('run', 'calls', 'P.name')], [('run', 'calls', 'Z.name')],
+     source='SemaExprObjC.cpp HandleExprPropertyRefExpr')
+case('objc', 'objc-prop-implicit-accessors', "c.level = 3 calls Cart's setLevel: and c.level reads Cart's level; another class's accessors of the same names are not called.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'cart.h': '#import "root.h"\n@interface Cart : Root\n- (int)level;\n- (void)setLevel:(int)v;\n@end\n', 'other.h': '#import "root.h"\n@interface Other : Root\n- (int)level;\n- (void)setLevel:(int)v;\n@end\n', 'main.m': '#import "cart.h"\n#import "other.h"\nint run(Cart *c) { c.level = 3; return c.level; }\n'},
+     [('run', 'calls', 'Cart.level'), ('run', 'calls', 'Cart.setLevel:')], [('run', 'calls', 'Other.level'), ('run', 'calls', 'Other.setLevel:')],
+     source='SemaExprObjC.cpp HandleExprPropertyRefExpr')
+case('objc', 'objc-prop-custom-getter', "c.level, with @property (getter=fetchLevel) level, calls Cart.fetchLevel, not another class's fetchLevel.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'cart.h': '#import "root.h"\n@interface Cart : Root\n@property (nonatomic, getter=fetchLevel) int level;\n- (int)fetchLevel;\n@end\n', 'other.h': '#import "root.h"\n@interface Other : Root\n- (int)fetchLevel;\n@end\n', 'main.m': '#import "cart.h"\n#import "other.h"\nint run(Cart *c) { return c.level; }\n'},
+     [('run', 'calls', 'Cart.fetchLevel')], [('run', 'calls', 'Other.fetchLevel')],
+     source='SemaExprObjC.cpp HandleExprPropertyRefExpr; ActOnClassPropertyRefExpr (getter name)')
+case('objc', 'objc-prop-class-dot', "Cart.shared calls Cart's class method shared, not Other's.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'cart.h': '#import "root.h"\n@interface Cart : Root\n+ (Cart *)shared;\n@end\n', 'other.h': '#import "root.h"\n@interface Other : Root\n+ (Other *)shared;\n@end\n', 'main.m': '#import "cart.h"\n#import "other.h"\nvoid run(void) { Cart *c = Cart.shared; }\n'},
+     [('run', 'calls', 'Cart.shared')], [('run', 'calls', 'Other.shared')],
+     source='SemaExprObjC.cpp ActOnClassPropertyRefExpr')
+case('objc', 'objc-prop-super-class-dot', "super.count in B's class method calls A's class method count, not B's own.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n+ (int)count;\n@end\n', 'b.h': '#import "a.h"\n@interface B : A\n+ (int)count;\n+ (int)twice;\n@end\n', 'b.m': '#import "b.h"\n@implementation B\n+ (int)count { return 0; }\n+ (int)twice { return super.count; }\n@end\n'},
+     [('B.twice', 'calls', 'A.count')], [('B.twice', 'calls', 'B.count')],
+     source='SemaExprObjC.cpp ActOnClassPropertyRefExpr')
+case('objc', 'objc-prop-category', "a.badge binds the property declared in a category of A, not Z's same-named property.",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n@end\n@interface A (Extra)\n@property (nonatomic) int badge;\n@end\n', 'z.h': '#import "root.h"\n@interface Z : Root\n@property (nonatomic) int badge;\n@end\n', 'main.m': '#import "a.h"\n#import "z.h"\nint run(A *a) { return a.badge; }\n'},
+     [('run', 'calls', 'A.badge')], [('run', 'calls', 'Z.badge')],
+     source='DeclObjC.cpp ObjCContainerDecl::FindPropertyDeclaration')
+case('objc', 'objc-selector-expr', '@selector(ping) refers to the instance method A.ping, not the class method B.ping, when both are declared.',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'a.h': '#import "root.h"\n@interface A : Root\n- (void)ping;\n@end\n', 'b.h': '#import "root.h"\n@interface B : Root\n+ (void)ping;\n@end\n', 'main.m': '#import "a.h"\n#import "b.h"\nSEL run(void) { return @selector(ping); }\n'},
+     [('run', 'references', 'A.ping')], [('run', 'references', 'B.ping')],
+     source='SemaExprObjC.cpp ParseObjCSelectorExpression')
+case('objc', 'objc-protocol-expr', '@protocol(Item) refers to the protocol Item, not the class Item of the same name.',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'item_class.h': '#import "root.h"\n@interface Item : Root\n@end\n', 'item_protocol.h': '#import "root.h"\n@protocol Item\n@end\n', 'main.m': '#import "item_class.h"\n#import "item_protocol.h"\nProtocol *run(void) { return @protocol(Item); }\n'},
+     [('run', 'references', 'item_protocol.h:Item')], [('run', 'references', 'item_class.h:Item')],
+     source='SemaExprObjC.cpp ParseObjCProtocolExpression')
+case('objc', 'objc-class-message-skips-instance-method', 'A class message binds a class method; an instance method of the same selector on the receiver class is not a candidate',
+     OBJC, {'a.m': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n@implementation Root\n+ (instancetype)alloc { return 0; } - (instancetype)init { return self; }\n@end\n@interface Base : Root\n+ (void)reset;\n@end\n@implementation Base\n+ (void)reset {}\n@end\n@interface Sub : Base\n- (void)reset;\n@end\n@implementation Sub\n- (void)reset {}\n@end\nvoid run(void) { [Sub reset]; }\n'},
+     [('run', 'calls', 'Base.reset')], [('run', 'calls', 'Sub.reset')],
+     source='DeclObjC.cpp ObjCContainerDecl::getMethod; SemaExprObjC.cpp BuildClassMessage')
+case('objc', 'objc-implicit-property-setter-only', "An implicit property reference with only a setX: method in the receiver's class assigns through that setter",
+     OBJC, {'a.m': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n@implementation Root\n+ (instancetype)alloc { return 0; } - (instancetype)init { return self; }\n@end\n@interface Cart : Root\n- (void)setLevel:(int)v;\n@end\n@implementation Cart\n- (void)setLevel:(int)v {}\n@end\n@interface Other : Root\n- (int)level;\n@end\n@implementation Other\n- (int)level { return 0; }\n@end\nvoid run(Cart *c) { c.level = 3; }\n'},
+     [('run', 'calls', 'Cart.setLevel:')], [('run', 'calls', 'Other.level')],
+     source='SemaExprObjC.cpp HandleExprPropertyRefExpr')
+case('objc', 'objc-category-beats-superclass-and-super-in-category', "A category method of the receiver's class is found before the superclass's method; [super m] inside a category method binds the superclass of the extended class",
+     OBJC, {'a.m': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n@implementation Root\n+ (instancetype)alloc { return 0; } - (instancetype)init { return self; }\n@end\n@interface Base : Root\n- (void)show;\n- (void)save;\n@end\n@implementation Base\n- (void)show {}\n- (void)save {}\n@end\n@interface Sub : Base\n@end\n@interface Sub (Extra)\n- (void)show;\n- (void)save;\n@end\n@implementation Sub\n@end\n@implementation Sub (Extra)\n- (void)show {}\n- (void)save { [super save]; }\n@end\nvoid run(Sub *s) { [s show]; }\n'},
+     [('run', 'calls', 'Sub.show'), ('Sub.save', 'calls', 'Base.save')], [('run', 'calls', 'Base.show'), ('Sub.save', 'calls', 'Sub.save')],
+     source='DeclObjC.cpp ObjCInterfaceDecl::lookupMethod; SemaExprObjC.cpp ActOnSuperMessage')
+case('objc', 'objc-qualified-class-receiver-protocol-class-method', "[k make] with k of type Class<Maker> binds Maker's class method make, not an adopting class's or an unrelated class's",
+     OBJC, {'a.m': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n@implementation Root\n+ (instancetype)alloc { return 0; } - (instancetype)init { return self; }\n@end\n@protocol Maker\n+ (void)make;\n@end\n@interface A : Root <Maker>\n@end\n@implementation A\n+ (void)make {}\n@end\n@interface B : Root\n+ (void)make;\n@end\n@implementation B\n+ (void)make {}\n@end\nvoid run(Class<Maker> k) { [k make]; }\n'},
+     [('run', 'calls', 'Maker.make')], [('run', 'calls', 'B.make'), ('run', 'calls', 'A.make')],
+     source='SemaExprObjC.cpp BuildInstanceMessage')
+case('objc', 'objc-superclass-ivar-as-receiver', '[engine start] in a subclass method, with engine an ivar of the superclass typed Engine *, binds Engine.start',
+     OBJC, {'a.m': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc; - (instancetype)init;\n@end\n@implementation Root\n+ (instancetype)alloc { return 0; } - (instancetype)init { return self; }\n@end\n@interface Engine : Root\n- (void)start;\n@end\n@implementation Engine\n- (void)start {}\n@end\n@interface Boat : Root\n- (void)start;\n@end\n@implementation Boat\n- (void)start {}\n@end\n@interface Base : Root { @protected Engine *engine; }\n@end\n@implementation Base\n@end\n@interface Sub : Base\n- (void)go;\n@end\n@implementation Sub\n- (void)go { [engine start]; }\n@end\n'},
+     [('Sub.go', 'calls', 'Engine.start')], [('Sub.go', 'calls', 'Boat.start')],
+     source='DeclObjC.cpp ObjCInterfaceDecl::lookupInstanceVariable; SemaExprObjC.cpp getObjCMessageKind')
+case('objc', 'objc-instancetype-chain-receiver', "instancetype return makes the next send's receiver the class the first message was sent to",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n@interface Base : Root\n- (void)helper;\n@end\n@interface Sub : Base\n- (void)helper;\n@end\n', 'main.m': '#import "root.h"\n@implementation Base\n- (void)helper {}\n@end\n@implementation Sub\n- (void)helper {}\n@end\nvoid run(void) { [[[Sub alloc] init] helper]; }\n'},
+     [('run', 'calls', 'Sub.helper')], [('run', 'calls', 'Base.helper')],
+     source='SemaExprObjC.cpp BuildClassMessage (getMessageSendResultType, related result type)')
+case('objc', 'objc-property-custom-setter', 'property assignment binds the setter= method',
+     OBJC, {'cart.h': '__attribute__((objc_root_class)) @interface Cart\n@property (nonatomic, setter=updateLevel:) int level;\n@end\n@interface Other\n- (void)setLevel:(int)l;\n@end\n', 'main.m': '#import "cart.h"\n@implementation Cart\n- (void)updateLevel:(int)l {}\n@end\nvoid run(Cart *c) { c.level = 3; }\n'},
+     [('run', 'calls', 'Cart.updateLevel:')], [('run', 'calls', 'Other.setLevel:')],
+     source='SemaExprObjC.cpp HandleExprPropertyRefExpr (Setter lookup, kind_setter)')
+case('objc', 'literal-number-factory-by-type', 'an @-prefixed numeric, boolean or character literal calls the NSNumber factory its type selects, never numberWithInt: by default',
+     OBJC, {'rt.h': 'typedef signed char BOOL;\n#define YES __objc_yes\n#define NO __objc_no\n__attribute__((objc_root_class)) @interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib.h': '#import "rt.h"\n@interface NSNumber : Obj\n+ (NSNumber *)numberWithInt:(int)value;\n+ (NSNumber *)numberWithLong:(long)value;\n+ (NSNumber *)numberWithFloat:(float)value;\n+ (NSNumber *)numberWithDouble:(double)value;\n+ (NSNumber *)numberWithBool:(signed char)value;\n+ (NSNumber *)numberWithChar:(char)value;\n@end\n', 'shop.m': '#import "lib.h"\n@interface Shop : Obj\n- (NSNumber *)big;\n- (NSNumber *)ratio;\n- (NSNumber *)flag;\n- (NSNumber *)letter;\n@end\n@implementation Shop\n- (NSNumber *)big { return @42L; }\n- (NSNumber *)ratio { return @3.5F; }\n- (NSNumber *)flag { return @YES; }\n- (NSNumber *)letter { return @(\'Z\'); }\n@end\n'},
+     [('Shop.big', 'calls', 'NSNumber.numberWithLong:'), ('Shop.ratio', 'calls', 'NSNumber.numberWithFloat:'), ('Shop.flag', 'calls', 'NSNumber.numberWithBool:'), ('Shop.letter', 'calls', 'NSNumber.numberWithChar:')], [('Shop.big', 'calls', 'NSNumber.numberWithInt:'), ('Shop.ratio', 'calls', 'NSNumber.numberWithDouble:'), ('Shop.letter', 'calls', 'NSNumber.numberWithInt:')],
+     source="ObjectiveCLiterals.rst 'NSNumber Literals'; SemaExprObjC.cpp BuildObjCNumericLiteral / getNSNumberFactoryMethod (the character literal at top level of @(...) is typed char, not int, in BuildObjCBoxedExpr). Compiles with the stated clang command.")
+case('objc', 'boxed-cstring-factory', "@(char-pointer expression) calls NSString's +stringWithUTF8String:, and the class of that name is the one meant, not another class with the same selector",
+     OBJC, {'rt.h': '__attribute__((objc_root_class)) @interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib.h': '#import "rt.h"\n@interface NSString : Obj\n+ (instancetype)stringWithUTF8String:(const char *)nullTerminatedCString;\n@end\n@interface Name : Obj\n+ (instancetype)stringWithUTF8String:(const char *)nullTerminatedCString;\n@end\n', 'shop.m': '#import "lib.h"\nconst char *current(void);\n@interface Shop : Obj\n- (NSString *)title;\n- (NSString *)fixed;\n@end\n@implementation Shop\n- (NSString *)title { return @(current()); }\n- (NSString *)fixed { return @("abc"); }\n@end\n'},
+     [('Shop.title', 'calls', 'NSString.stringWithUTF8String:')], [('Shop.title', 'calls', 'Name.stringWithUTF8String:'), ('Shop.fixed', 'calls', 'NSString.stringWithUTF8String:')],
+     source="ObjectiveCLiterals.rst 'Boxed C Strings'; SemaExprObjC.cpp BuildObjCBoxedExpr (pointer to char: StringWithUTF8StringMethod; a UTF-8 string literal inside @(...) is emitted as a compile-time constant with a null boxing method, so Shop.fixed sends nothing). Compiles with the stated clang command.")
+case('objc', 'boxed-enum-underlying-type', "@(enum value) calls the NSNumber factory of the enum's underlying type, not the int one",
+     OBJC, {'rt.h': '__attribute__((objc_root_class)) @interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib.h': '#import "rt.h"\n@interface NSNumber : Obj\n+ (NSNumber *)numberWithInt:(int)value;\n+ (NSNumber *)numberWithUnsignedChar:(unsigned char)value;\n@end\ntypedef enum : unsigned char { Red, Green, Blue } Color;\n', 'shop.m': '#import "lib.h"\n@interface Shop : Obj\n- (NSNumber *)tint:(Color)c;\n@end\n@implementation Shop\n- (NSNumber *)tint:(Color)c { return @(c); }\n@end\n'},
+     [('Shop.tint:', 'calls', 'NSNumber.numberWithUnsignedChar:')], [('Shop.tint:', 'calls', 'NSNumber.numberWithInt:')],
+     source="ObjectiveCLiterals.rst 'Boxed Enums'; SemaExprObjC.cpp BuildObjCBoxedExpr (EnumType branch: getNSNumberFactoryMethod(ET->getDecl()->getIntegerType())). Needs the declared type of c. Compiles with the stated clang command.")
+case('objc', 'boxed-struct-nsvalue', "@(boxable struct value) calls NSValue's +valueWithBytes:objCType:",
+     OBJC, {'rt.h': '__attribute__((objc_root_class)) @interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib.h': '#import "rt.h"\n@interface NSValue : Obj\n+ (NSValue *)valueWithBytes:(const void *)value objCType:(const char *)type;\n@end\n@interface Sized : Obj\n+ (NSValue *)valueWithBytes:(const void *)value objCType:(const char *)type;\n@end\nstruct __attribute__((objc_boxable)) Point { int x, y; };\n', 'shop.m': '#import "lib.h"\n@interface Shop : Obj\n- (NSValue *)at:(struct Point)p;\n@end\n@implementation Shop\n- (NSValue *)at:(struct Point)p { return @(p); }\n@end\n'},
+     [('Shop.at:', 'calls', 'NSValue.valueWithBytes:objCType:')], [('Shop.at:', 'calls', 'Sized.valueWithBytes:objCType:')],
+     source="ObjectiveCLiterals.rst 'Boxed C Structures'; SemaExprObjC.cpp BuildObjCBoxedExpr (isObjCBoxableRecordType branch: ValueWithBytesObjCTypeMethod). Compiles with the stated clang command.")
+case('objc', 'array-literal-factory', "@[...] calls NSArray's +arrayWithObjects:count:, not another class's method of that selector",
+     OBJC, {'rt.h': '__attribute__((objc_root_class)) @interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib.h': '#import "rt.h"\n@interface NSArray : Obj\n+ (instancetype)arrayWithObjects:(const id *)objects count:(unsigned long)cnt;\n@end\n@interface Bag : Obj\n+ (instancetype)arrayWithObjects:(const id *)objects count:(unsigned long)cnt;\n@end\n', 'shop.m': '#import "lib.h"\n@interface Shop : Obj\n- (NSArray *)build:(Obj *)item;\n@end\n@implementation Shop\n- (NSArray *)build:(Obj *)item {\n    return @[ item, item ];\n}\n@end\n'},
+     [('Shop.build:', 'calls', 'NSArray.arrayWithObjects:count:')], [('Shop.build:', 'calls', 'Bag.arrayWithObjects:count:')],
+     source="ObjectiveCLiterals.rst 'Container Literals', 'Discussion'; SemaExprObjC.cpp BuildObjCArrayLiteral (NSArrayDecl, lookupClassMethod(arrayWithObjects:count:)). Compiles with the stated clang command.")
+case('objc', 'dictionary-literal-factory', "@{...} calls NSDictionary's +dictionaryWithObjects:forKeys:count:, not another class's method of that selector",
+     OBJC, {'rt.h': '__attribute__((objc_root_class)) @interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib.h': '#import "rt.h"\n@interface NSDictionary : Obj\n+ (instancetype)dictionaryWithObjects:(const id *)objects forKeys:(const id *)keys count:(unsigned long)cnt;\n@end\n@interface Table : Obj\n+ (instancetype)dictionaryWithObjects:(const id *)objects forKeys:(const id *)keys count:(unsigned long)cnt;\n@end\n', 'shop.m': '#import "lib.h"\n@interface Shop : Obj\n- (NSDictionary *)build:(Obj *)k value:(Obj *)v;\n@end\n@implementation Shop\n- (NSDictionary *)build:(Obj *)k value:(Obj *)v {\n    return @{ k : v };\n}\n@end\n'},
+     [('Shop.build:value:', 'calls', 'NSDictionary.dictionaryWithObjects:forKeys:count:')], [('Shop.build:value:', 'calls', 'Table.dictionaryWithObjects:forKeys:count:')],
+     source="ObjectiveCLiterals.rst 'Container Literals'; SemaExprObjC.cpp BuildObjCDictionaryLiteral (NSDictionaryDecl, lookupClassMethod). Compiles with the stated clang command.")
+case('objc', 'subscript-array-style', "obj[i] reads with objectAtIndexedSubscript: and obj[i] = v writes with setObject:atIndexedSubscript: of the receiver's class",
+     OBJC, {'rt.h': '__attribute__((objc_root_class)) @interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib.h': '#import "rt.h"\n@interface Shelf : Obj\n- (Obj *)objectAtIndexedSubscript:(unsigned long)idx;\n- (void)setObject:(Obj *)obj atIndexedSubscript:(unsigned long)idx;\n@end\n@interface Index : Obj\n- (Obj *)objectForKeyedSubscript:(Obj *)key;\n- (void)setObject:(Obj *)obj forKeyedSubscript:(Obj *)key;\n@end\n', 'shop.m': '#import "lib.h"\n@interface Shop : Obj\n- (Obj *)first:(Shelf *)s;\n- (void)put:(Obj *)o into:(Shelf *)s;\n@end\n@implementation Shop\n- (Obj *)first:(Shelf *)s { return s[0]; }\n- (void)put:(Obj *)o into:(Shelf *)s { s[0] = o; }\n@end\n'},
+     [('Shop.first:', 'calls', 'Shelf.objectAtIndexedSubscript:'), ('Shop.put:into:', 'calls', 'Shelf.setObject:atIndexedSubscript:')], [('Shop.first:', 'calls', 'Index.objectForKeyedSubscript:'), ('Shop.put:into:', 'calls', 'Shelf.objectAtIndexedSubscript:')],
+     source="ObjectiveCLiterals.rst 'Array-Style Subscripting'; SemaExprObjC.cpp BuildObjCSubscriptExpression (a pseudo-object holding the getter and setter). Subscripting needs the modern runtime: compiles with the stated command plus -fobjc-runtime=macosx (the default Linux runtime reads s[0] as pointer arithmetic and fails).")
+case('objc', 'subscript-dictionary-style', "obj[key] reads with objectForKeyedSubscript: and obj[key] = v writes with setObject:forKeyedSubscript: of the receiver's class",
+     OBJC, {'rt.h': '__attribute__((objc_root_class)) @interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib.h': '#import "rt.h"\n@interface Shelf : Obj\n- (Obj *)objectAtIndexedSubscript:(unsigned long)idx;\n- (void)setObject:(Obj *)obj atIndexedSubscript:(unsigned long)idx;\n@end\n@interface Index : Obj\n- (Obj *)objectForKeyedSubscript:(Obj *)key;\n- (void)setObject:(Obj *)obj forKeyedSubscript:(Obj *)key;\n@end\n', 'shop.m': '#import "lib.h"\n@interface Shop : Obj\n- (Obj *)find:(Index *)i by:(Obj *)k;\n- (void)put:(Obj *)o into:(Index *)i by:(Obj *)k;\n@end\n@implementation Shop\n- (Obj *)find:(Index *)i by:(Obj *)k { return i[k]; }\n- (void)put:(Obj *)o into:(Index *)i by:(Obj *)k { i[k] = o; }\n@end\n'},
+     [('Shop.find:by:', 'calls', 'Index.objectForKeyedSubscript:'), ('Shop.put:into:by:', 'calls', 'Index.setObject:forKeyedSubscript:')], [('Shop.find:by:', 'calls', 'Shelf.objectAtIndexedSubscript:'), ('Shop.put:into:by:', 'calls', 'Shelf.setObject:atIndexedSubscript:')],
+     source="ObjectiveCLiterals.rst 'Dictionary-Style Subscripting'; SemaExprObjC.cpp BuildObjCSubscriptExpression. Needs -fobjc-runtime=macosx on top of the stated clang command; compiles with it.")
+case('objc', 'subscript-style-by-index-type', "on one class, m[2] calls objectAtIndexedSubscript: and m[key] calls objectForKeyedSubscript:, chosen by the subscript's type",
+     OBJC, {'rt.h': '__attribute__((objc_root_class)) @interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib.h': '#import "rt.h"\n@interface Mixed : Obj\n- (Obj *)objectAtIndexedSubscript:(unsigned long)idx;\n- (Obj *)objectForKeyedSubscript:(Obj *)key;\n@end\n', 'shop.m': '#import "lib.h"\n@interface Shop : Obj\n- (Obj *)byIndex:(Mixed *)m;\n- (Obj *)byKey:(Mixed *)m key:(Obj *)k;\n@end\n@implementation Shop\n- (Obj *)byIndex:(Mixed *)m { return m[2]; }\n- (Obj *)byKey:(Mixed *)m key:(Obj *)k { return m[k]; }\n@end\n'},
+     [('Shop.byIndex:', 'calls', 'Mixed.objectAtIndexedSubscript:'), ('Shop.byKey:key:', 'calls', 'Mixed.objectForKeyedSubscript:')], [('Shop.byIndex:', 'calls', 'Mixed.objectForKeyedSubscript:'), ('Shop.byKey:key:', 'calls', 'Mixed.objectAtIndexedSubscript:')],
+     source="ObjectiveCLiterals.rst 'Subscripting Methods'; SemaExprObjC.cpp BuildObjCSubscriptExpression. Needs the type of the index expression. Needs -fobjc-runtime=macosx on top of the stated clang command; compiles with it.")
+case('objc', 'subscript-getter-inherited', "s[1] on a subclass that declares only the setter reads with the superclass's objectAtIndexedSubscript:",
+     OBJC, {'rt.h': '__attribute__((objc_root_class)) @interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib.h': '#import "rt.h"\n@interface Shelf : Obj\n- (Obj *)objectAtIndexedSubscript:(unsigned long)idx;\n@end\n@interface ShelfW : Shelf\n- (void)setObject:(Obj *)obj atIndexedSubscript:(unsigned long)idx;\n@end\n', 'shop.m': '#import "lib.h"\n@interface Shop : Obj\n- (Obj *)first:(ShelfW *)s;\n@end\n@implementation Shop\n- (Obj *)first:(ShelfW *)s { return s[1]; }\n@end\n'},
+     [('Shop.first:', 'calls', 'Shelf.objectAtIndexedSubscript:')], [('Shop.first:', 'calls', 'ShelfW.setObject:atIndexedSubscript:')],
+     source="ObjectiveCLiterals.rst 'Array-Style Subscripting'. Needs -fobjc-runtime=macosx on top of the stated clang command; compiles with it.")
+case('objc', 'subscript-id-first-declaration', "any[0] on an id receiver is the first-seen objectAtIndexedSubscript: of the project, not a later class's",
+     OBJC, {'rt.h': '__attribute__((objc_root_class)) @interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib.h': '#import "rt.h"\n@interface Tag : Obj\n@end\n@interface Shelf : Obj\n- (Obj *)objectAtIndexedSubscript:(unsigned long)idx;\n@end\n@interface Crate : Obj\n- (Tag *)objectAtIndexedSubscript:(unsigned long)idx;\n@end\n', 'shop.m': '#import "lib.h"\n@interface Shop : Obj\n- (id)first:(id)any;\n@end\n@implementation Shop\n- (id)first:(id)any { return any[0]; }\n@end\n'},
+     [('Shop.first:', 'calls', 'Shelf.objectAtIndexedSubscript:')], [('Shop.first:', 'calls', 'Crate.objectAtIndexedSubscript:')],
+     source="ObjectiveCLiterals.rst 'Object Subscripting' Discussion; checked with -ast-dump (the message's type is Obj *, Shelf's). Needs -fobjc-runtime=macosx on top of the stated clang command; compiles with it.")
+case('objc', 'literal-factory-from-category', "the factory a literal sends is found through the class's categories (lookupClassMethod), and is a member of the class",
+     OBJC, {'rt.h': '__attribute__((objc_root_class)) @interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib.h': '#import "rt.h"\n@interface NSArray : Obj\n@end\n@interface NSArray (Making)\n+ (instancetype)arrayWithObjects:(const id *)objects count:(unsigned long)cnt;\n@end\n', 'shop.m': '#import "lib.h"\n@interface Shop : Obj\n- (NSArray *)build:(Obj *)item;\n@end\n@implementation Shop\n- (NSArray *)build:(Obj *)item { return @[ item ]; }\n@end\n'},
+     [('Shop.build:', 'calls', 'NSArray.arrayWithObjects:count:')], [],
+     source='SemaExprObjC.cpp BuildObjCBoxedExpr / BuildObjCArrayLiteral: ObjCInterfaceDecl::lookupClassMethod searches the class, its categories and its superclasses. Compiles with the stated clang command.')
+case('objc', 'literal-factory-inherited', "@[...] on a project whose NSArray inherits +arrayWithObjects:count: calls the superclass's declaration",
+     OBJC, {'rt.h': '__attribute__((objc_root_class)) @interface Obj\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'lib.h': '#import "rt.h"\n@interface Collection : Obj\n+ (instancetype)arrayWithObjects:(const id *)objects count:(unsigned long)cnt;\n@end\n@interface NSArray : Collection\n@end\n@interface Other : Obj\n+ (instancetype)arrayWithObjects:(const id *)objects count:(unsigned long)cnt;\n@end\n', 'shop.m': '#import "lib.h"\n@interface Shop : Obj\n- (NSArray *)build:(Obj *)item;\n@end\n@implementation Shop\n- (NSArray *)build:(Obj *)item { return @[ item ]; }\n@end\n'},
+     [('Shop.build:', 'calls', 'Collection.arrayWithObjects:count:')], [('Shop.build:', 'calls', 'Other.arrayWithObjects:count:')],
+     source='SemaExprObjC.cpp BuildObjCArrayLiteral (NSArrayDecl->lookupClassMethod). Compiles with the stated clang command.')
+case('objc', 'objc-subscript-category-getter', 'b[0] on a Box calls the objectAtIndexedSubscript: that a category of Box declares, not the same-named method of an unrelated class',
+     OBJC, {'a.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n@interface Box : Root\n@end\n@interface Box (Idx)\n- (Root *)objectAtIndexedSubscript:(unsigned long)i;\n@end\n@interface Other : Root\n- (Root *)objectAtIndexedSubscript:(unsigned long)i;\n@end\n', 'a.m': '#import "a.h"\n@implementation Root\n+ (instancetype)alloc { return 0; }\n- (instancetype)init { return self; }\n@end\n@implementation Box\n@end\n@implementation Box (Idx)\n- (Root *)objectAtIndexedSubscript:(unsigned long)i { return 0; }\n@end\n@implementation Other\n- (Root *)objectAtIndexedSubscript:(unsigned long)i { return 0; }\n@end\nvoid run(Box *b) { Root *x = b[0]; (void)x; }\n'},
+     [('run', 'calls', 'Box.objectAtIndexedSubscript:')], [('run', 'calls', 'Other.objectAtIndexedSubscript:')],
+     source="ObjectiveCLiterals.rst 'Object Subscripting' (compile with -fobjc-runtime=macosx; subscripting needs the modern runtime)")
+case('objc', 'objc-subscript-protocol-receiver', "p[0] on a Root<Indexed> * calls Indexed.objectAtIndexedSubscript:, not Other's method of the same selector",
+     OBJC, {'a.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n@protocol Indexed\n- (Root *)objectAtIndexedSubscript:(unsigned long)i;\n@end\n@interface Other : Root\n- (Root *)objectAtIndexedSubscript:(unsigned long)i;\n@end\n', 'a.m': '#import "a.h"\n@implementation Root\n+ (instancetype)alloc { return 0; }\n- (instancetype)init { return self; }\n@end\n@implementation Other\n- (Root *)objectAtIndexedSubscript:(unsigned long)i { return 0; }\n@end\nvoid run(Root<Indexed> *p) { Root *y = p[0]; (void)y; }\n'},
+     [('run', 'calls', 'Indexed.objectAtIndexedSubscript:')], [('run', 'calls', 'Other.objectAtIndexedSubscript:')],
+     source="ObjectiveCLiterals.rst 'Object Subscripting' (compile with -fobjc-runtime=macosx)")
+case('objc', 'objc-subscript-on-self', "self[i] inside a method reads through the enclosing class's objectAtIndexedSubscript: (compile with -fobjc-runtime=macosx: the default GNU runtime on Linux does not support subscripting)",
+     OBJC, {'a.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n@protocol Indexed\n- (id)objectAtIndexedSubscript:(unsigned long)i;\n@end\n@interface Bag : Root <Indexed>\n- (id)objectAtIndexedSubscript:(unsigned long)i;\n- (id)first;\n@end\n@interface Other : Root\n- (id)objectAtIndexedSubscript:(unsigned long)i;\n@end\n', 'a.m': '#import "a.h"\n@implementation Root\n+ (instancetype)alloc { return 0; }\n- (instancetype)init { return self; }\n@end\n@implementation Bag\n- (id)objectAtIndexedSubscript:(unsigned long)i { return 0; }\n- (id)first { return self[1]; }\n@end\n@implementation Other\n- (id)objectAtIndexedSubscript:(unsigned long)i { return 0; }\n@end\n'},
+     [('Bag.first', 'calls', 'Bag.objectAtIndexedSubscript:')], [('Bag.first', 'calls', 'Other.objectAtIndexedSubscript:')],
+     source="ObjectiveCLiterals.rst 'Object Subscripting'")
+case('objc', 'objc-self-in-class-method-is-the-class', "self in a class method is the class: [self create] reaches the inherited class method, not an unrelated class's method of that selector",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'other.h': '#import "root.h"\n@interface Other : Root\n+ (void)create;\n@end\n', 'base.h': '#import "root.h"\n@interface Base : Root\n+ (void)create;\n@end\n', 'sub.h': '#import "base.h"\n@interface Sub : Base\n+ (void)build;\n@end\n', 'sub.m': '#import "sub.h"\n#import "other.h"\n@implementation Sub\n+ (void)build { [self create]; }\n@end\n'},
+     [('Sub.build', 'calls', 'Base.create')], [('Sub.build', 'calls', 'Other.create')],
+     source='SemaDeclObjC.cpp ActOnStartOfObjCMethodDef (createImplicitParams, PushOnScopeChains of self)')
+case('objc', 'objc-self-has-the-static-class-of-the-implementation', "[self run] in Base's method binds Base.run, never the override in a subclass",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'base.h': '#import "root.h"\n@interface Base : Root\n- (void)use;\n- (void)run;\n@end\n', 'sub.h': '#import "base.h"\n@interface Sub : Base\n- (void)run;\n@end\n', 'base.m': '#import "base.h"\n@implementation Base\n- (void)use { [self run]; }\n- (void)run { }\n@end\n', 'sub.m': '#import "sub.h"\n@implementation Sub\n- (void)run { }\n@end\n'},
+     [('Base.use', 'calls', 'base.m:Base.run')], [('Base.use', 'calls', 'Sub.run')],
+     source='SemaDeclObjC.cpp ActOnStartOfObjCMethodDef (createImplicitParams with the class interface)')
+case('objc', 'objc-parameter-hides-ivar-and-function', 'a method parameter named like an ivar and a function hides both: calling it is not a call of the function',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'util.h': 'static inline void helper(void) {}\n', 'cart.h': '#import "root.h"\n@interface Cart : Root {\n    void (*helper)(void);\n}\n- (void)run:(void (*)(void))helper;\n- (void)plain;\n@end\n', 'cart.m': '#import "cart.h"\n#import "util.h"\n@implementation Cart\n- (void)run:(void (*)(void))helper { helper(); }\n- (void)plain { }\n@end\nstatic void other(Cart *c) { helper(); }\n'},
+     [('other', 'calls', 'helper')], [('Cart.run:', 'calls', 'helper')],
+     source='SemaDeclObjC.cpp ActOnStartOfObjCMethodDef (parameters pushed on the scope chain); LookupIvarInObjCMethod (a found decl inside the method is kept)')
+case('objc', 'objc-ivar-hides-file-function', 'an ivar hides a file-level function of the same name in an instance method; a class method still sees the function',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'util.h': 'static inline void helper(void) {}\n', 'cart.h': '#import "root.h"\n@interface Cart : Root {\n    void (*helper)(void);\n}\n- (void)run;\n+ (void)start;\n@end\n', 'cart.m': '#import "cart.h"\n#import "util.h"\n@implementation Cart\n- (void)run { helper(); }\n+ (void)start { helper(); }\n@end\n'},
+     [('Cart.start', 'calls', 'helper')], [('Cart.run', 'calls', 'helper')],
+     source='SemaExprObjC.cpp LookupIvarInObjCMethod (LookForIvars, case 2: decl found outside the method)')
+case('objc', 'objc-class-method-does-not-see-ivars', 'in a class method the file-level function wins over an ivar of the same name',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'util.h': 'static inline void helper(void) {}\n', 'cart.h': '#import "root.h"\n@interface Cart : Root {\n    void (*helper)(void);\n}\n+ (void)start;\n@end\n', 'cart.m': '#import "cart.h"\n#import "util.h"\n@implementation Cart\n+ (void)start { helper(); }\n@end\n'},
+     [('Cart.start', 'calls', 'helper')], [],
+     source='SemaExprObjC.cpp LookupIvarInObjCMethod (IsClassMethod => LookForIvars = false)')
+case('objc', 'objc-local-variable-hides-ivar-and-function', 'a local variable named like an ivar and a function hides both in an instance method; outside the method the function is meant',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'util.h': 'static inline void helper(void) {}\n', 'cart.h': '#import "root.h"\n@interface Cart : Root {\n    void (*helper)(void);\n}\n- (void)run;\n@end\n', 'cart.m': '#import "cart.h"\n#import "util.h"\n@implementation Cart\n- (void)run { void (*helper)(void) = 0; helper(); }\n@end\nvoid outside(void) { helper(); }\n'},
+     [('outside', 'calls', 'helper')], [('Cart.run', 'calls', 'helper')],
+     source='SemaExprObjC.cpp LookupIvarInObjCMethod (decl defined inside the method: no ivar lookup, warn_ivar_use_hidden)')
+case('objc', 'objc-superclass-ivar-hides-function', "an inherited ivar hides a file-level function in a subclass's instance method",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'util.h': 'static inline void helper(void) {}\n', 'base.h': '#import "root.h"\n@interface Base : Root {\n    @protected void (*helper)(void);\n}\n@end\n', 'cart.h': '#import "base.h"\n@interface Cart : Base\n- (void)run;\n@end\n', 'cart.m': '#import "cart.h"\n#import "util.h"\n@implementation Base\n@end\n@implementation Cart\n- (void)run { helper(); }\n@end\nvoid outside(void) { helper(); }\n'},
+     [('outside', 'calls', 'helper')], [('Cart.run', 'calls', 'helper')],
+     source='DeclObjC.cpp ObjCInterfaceDecl::lookupInstanceVariable (superclass walk)')
+case('objc', 'objc-class-extension-ivar-hides-function', "an ivar declared in a class extension hides a file-level function in the class's methods (clang -fobjc-runtime=macosx)",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'util.h': 'static inline void helper(void) {}\n', 'cart.h': '#import "root.h"\n@interface Cart : Root\n- (void)run;\n@end\n', 'cart.m': '#import "cart.h"\n#import "util.h"\n@interface Cart () {\n    void (*helper)(void);\n}\n@end\n@implementation Cart\n- (void)run { helper(); }\n@end\nvoid outside(void) { helper(); }\n'},
+     [('outside', 'calls', 'helper')], [('Cart.run', 'calls', 'helper')],
+     source='DeclObjC.cpp ObjCInterfaceDecl::lookupInstanceVariable (visible_extensions)')
+case('objc', 'objc-implementation-ivar-hides-function', "an ivar declared in the @implementation block hides a file-level function in the class's methods (clang -fobjc-runtime=macosx)",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'util.h': 'static inline void helper(void) {}\n', 'cart.h': '#import "root.h"\n@interface Cart : Root\n- (void)run;\n@end\n', 'cart.m': '#import "cart.h"\n#import "util.h"\n@implementation Cart {\n    void (*helper)(void);\n}\n- (void)run { helper(); }\n@end\nvoid outside(void) { helper(); }\n'},
+     [('outside', 'calls', 'helper')], [('Cart.run', 'calls', 'helper')],
+     source='DeclObjC.cpp ObjCInterfaceDecl::lookupInstanceVariable (getIvarDecl of the class)')
+case('objc', 'objc-protocol-name-is-its-own-namespace', 'a protocol and a class of one name: <Item> means the protocol, Item * the class',
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'item.h': '@protocol Item\n- (void)price;\n@end\n', 'itemclass.h': '#import "root.h"\n@interface Item : Root\n- (void)price;\n@end\n', 'cart.h': '#import "root.h"\n#import "item.h"\n#import "itemclass.h"\n@interface Cart : Root <Item>\n- (void)price;\n- (void)take:(Item *)item;\n@end\n', 'cart.m': '#import "cart.h"\n@implementation Cart\n- (void)price { }\n- (void)take:(Item *)item { [item price]; }\n@end\n'},
+     [('Cart', 'implements', 'item.h:Item'), ('Cart.take:', 'calls', 'itemclass.h:Item.price')], [('Cart', 'implements', 'itemclass.h:Item'), ('Cart.take:', 'calls', 'item.h:Item.price')],
+     source='SemaObjC.cpp LookupProtocol (LookupObjCProtocolName)')
+case('objc', 'objc-protocol-conformance-of-category-resolves-protocol', "a category's <Item> is the protocol Item, not the class of that name",
+     OBJC, {'root.h': '__attribute__((objc_root_class)) @interface Root\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'item.h': '@protocol Item\n- (void)price;\n@end\n', 'itemclass.h': '#import "root.h"\n@interface Item : Root\n@end\n', 'cart.h': '#import "root.h"\n#import "item.h"\n#import "itemclass.h"\n@interface Cart : Root\n@end\n@interface Cart (Pricing) <Item>\n@end\n', 'cart.m': '#import "cart.h"\n@implementation Cart\n@end\n@implementation Cart (Pricing)\n- (void)price { }\n@end\n'},
+     [('Cart', 'implements', 'item.h:Item')], [('Cart', 'implements', 'itemclass.h:Item')],
+     source='SemaObjC.cpp LookupProtocol (used for category protocol lists)')
+case('objc', 'objc-block-param-hides-function', 'A block parameter inside a method body hides a file-level function of the same name',
+     OBJC, {'a.m': '__attribute__((objc_root_class)) @interface Cart\n+ (instancetype)alloc;\n- (instancetype)init;\n- (int)total;\n@end\nint helper(void) { return 1; }\n@implementation Cart\n- (int)total {\n  int (^helper)(void) = ^{ return 2; };\n  int (^run)(int (^)(void)) = ^(int (^helper)(void)) { return helper(); };\n  return run(helper);\n}\n@end\n'},
+     [], [('Cart.total', 'calls', 'helper')],
+     source='SemaExprObjC.cpp LookupIvarInObjCMethod (isDefinedOutsideFunctionOrMethod)')
+case('objc', 'objc-synthesized-ivar-hides-function', "A synthesized property ivar hides a file-level function of the same name in the class's instance methods",
+     OBJC, {'b.m': '__attribute__((objc_root_class)) @interface Cart\n+ (instancetype)alloc;\n- (instancetype)init;\n@property int (*fn)(void);\n- (int)total;\n@end\nint _fn(void) { return 1; }\n@implementation Cart\n- (int)total { return _fn(); }\n@end\n'},
+     [], [('Cart.total', 'calls', '_fn')],
+     source='DeclObjC.cpp ObjCInterfaceDecl::lookupInstanceVariable; compile with -fobjc-runtime=macosx')
+case('objc', 'objc-forward-protocol-is-the-definition', "A forward-declared protocol named in an interface's protocol list is the protocol defined elsewhere",
+     OBJC, {'cart.h': '@protocol Payable;\n__attribute__((objc_root_class)) @interface Cart <Payable>\n+ (instancetype)alloc;\n- (instancetype)init;\n@end\n', 'payable.h': '@protocol Payable\n- (int)pay;\n@end\n', 'cart.m': '#import "cart.h"\n#import "payable.h"\n@implementation Cart\n- (int)pay { return 1; }\n@end\n'},
+     [('Cart', 'implements', 'Payable')], [('Cart', 'inherits', 'Payable')],
+     source='SemaObjC.cpp LookupProtocol')
+case('objc', 'objc-category-method-finds-class-ivar', 'In a method of a category implementation an instance variable of the class replaces a file-level function of the same name.',
+     OBJC, {'cart.h': '__attribute__((objc_root_class)) @interface Cart\n{ @public void (^helper)(void); }\n+ (instancetype)alloc; - (instancetype)init;\n@end\n@interface Cart (Extra)\n- (void)extra;\n@end\n', 'cart.m': '#import "cart.h"\nvoid helper(void) {}\n@implementation Cart\n+ (instancetype)alloc { return 0; }\n- (instancetype)init { return self; }\n@end\n@implementation Cart (Extra)\n- (void)extra { helper(); }\n@end\n'},
+     [], [('Cart.extra', 'calls', 'helper')],
+     source='SemaExprObjC.cpp LookupIvarInObjCMethod (CurMethod->getClassInterface() for a category method)')
+case('objc', 'objc-ivar-found-inside-block-of-method', 'Inside a block written in an instance method an ivar replaces a file-level function of the same name.',
+     OBJC, {'cart.m': '__attribute__((objc_root_class)) @interface Cart\n{ void (^helper)(void); }\n+ (instancetype)alloc; - (instancetype)init; - (void)total;\n@end\nvoid helper(void) {}\n@implementation Cart\n+ (instancetype)alloc { return 0; }\n- (instancetype)init { return self; }\n- (void)total {\n  void (^b)(void) = ^{ helper(); };\n  b();\n}\n@end\n'},
+     [], [('Cart.total', 'calls', 'helper')],
+     source='SemaExprObjC.cpp LookupIvarInObjCMethod')
+case('objc', 'objc-protocol-in-id-type-not-class', "id<Item> names the protocol Item, never a class Item of the same name; a message to it calls the protocol's method.",
+     OBJC, {'a.h': '__attribute__((objc_root_class)) @interface Item\n+ (instancetype)alloc; - (instancetype)init;\n@end\n', 'b.h': '@protocol Item\n- (void)price;\n@end\n', 'main.m': '#import "a.h"\n#import "b.h"\n@implementation Item\n+ (instancetype)alloc { return 0; }\n- (instancetype)init { return self; }\n@end\nvoid run(id<Item> p) { [p price]; }\n'},
+     [('run', 'calls', 'Item.price'), ('run', 'references', 'b.h:Item')], [('run', 'references', 'a.h:Item')],
+     source='SemaObjC.cpp LookupProtocol')
+
 
 def _run_scip(cases: list[dict[str, Any]], jobs: int) -> dict[str, dict[str, Any]]:
     def index(c: dict[str, Any]) -> tuple[str, dict[str, Any] | str]:

@@ -124,12 +124,12 @@ fn writes_atomically_and_skips_the_out_dir() {
     std::fs::write(tmp.join("graphify-out/older.py"), "def k():\n    pass\n").unwrap();
     std::fs::create_dir_all(tmp.join("node_modules/x")).unwrap();
     std::fs::write(tmp.join("node_modules/x/i.js"), "function h() {}\n").unwrap();
-    std::fs::write(tmp.join("notes.lua"), "-- not read\n").unwrap();
+    std::fs::write(tmp.join("notes.zig"), "// not read\n").unwrap();
     let mut opts = BuildOptions::new(&tmp);
     opts.out = Some(tmp.join("graphlore-out/graph.json"));
     let report = graphlore_engine::build(&opts).unwrap();
     assert_eq!(report.files, 1);
-    assert_eq!(report.not_read.get(".lua"), Some(&1));
+    assert_eq!(report.not_read.get(".zig"), Some(&1));
     let written: Value = serde_json::from_str(
         &std::fs::read_to_string(tmp.join("graphlore-out/graph.json")).unwrap(),
     )

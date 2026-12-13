@@ -1403,6 +1403,7 @@ pub fn resolve_import(p: &Project, fam: Family, f: usize, imp: &ImportFact) -> M
             Some(fs) if !imp.module.is_empty() => ModRes::Target(Target::Module(fs.clone())),
             _ => ModRes::Ext(imp.module.clone()),
         },
+        Family::C if p.files.decl(f).lang() == Some(Lang::ObjC) => objc_import(p, f, imp),
         Family::C => {
             let local = (!imp.system)
                 .then(|| normalize(&join(dir_of(importer), &imp.module)))
@@ -1414,6 +1415,181 @@ pub fn resolve_import(p: &Project, fam: Family, f: usize, imp: &ImportFact) -> M
                 None => ModRes::Missing,
             }
         }
+        // `require("a.b")`: `a/b.lua` or `a/b/init.lua` on `package.path`,
+        // whose roots a project sets (`./?.lua`, `lua/`, `src/`): from the
+        // root first, then a path ending so (Lua 5.4 §6.3)
+        // `alias A.B`, `import A.B`: the module `defmodule A.B` defines,
+        // wherever it is (Elixir's modules are named, not found by path)
+        Family::Elixir => elixir_module(p, f, imp),
+        Family::Lua => {
+            let m = imp.module.replace('.', "/");
+            let file = format!("{m}.lua");
+            let init = format!("{m}/init.lua");
+            let cand = p
+                .by_path
+                .get(file.as_str())
+                .or_else(|| p.by_path.get(init.as_str()))
+                .copied()
+                .or_else(|| by_suffix(p, f, &file, fam))
+                .or_else(|| by_suffix(p, f, &init, fam));
+            match cand {
+                Some(i) => ModRes::Target(Target::Module(vec![i])),
+                None if m.is_empty() => ModRes::Missing,
+                None => ModRes::Ext(imp.module.split('.').next().unwrap_or(&m).to_string()),
+            }
+        }
+    }
+}
+
+/// What an Objective-C import names. A header is found as C finds one (a
+/// quoted path from the importer's directory first, then by the end of its
+/// path, as Xcode's header maps and a framework's `include/Fw/` do); a
+/// `<Fw/X.h>` of a framework the project holds a directory of is its header
+/// `X.h` (a framework's headers are copied flat), and of any other the
+/// framework `Fw`, external (`UIKit` of `<UIKit/UIKit.h>`). `@import M.Sub;` is the umbrella header
+/// `M/M.h` when the project has it, else the framework `M`, external.
+fn objc_import(p: &Project, f: usize, imp: &ImportFact) -> ModRes {
+    let fam = Family::C;
+    if imp.system && crate::lang::objc::is_module_name(&imp.module) {
+        let top = imp.module.split('.').next().unwrap_or(&imp.module);
+        if top.is_empty() {
+            return ModRes::Missing;
+        }
+        return match by_suffix(p, f, &format!("{top}/{top}.h"), fam) {
+            Some(i) => ModRes::Target(Target::Module(vec![i])),
+            None => ModRes::Ext(top.to_string()),
+        };
+    }
+    let importer = p.files.decl(f).path().as_str();
+    let local = (!imp.system)
+        .then(|| normalize(&join(dir_of(importer), &imp.module)))
+        .flatten()
+        .and_then(|c| p.by_path.get(c.as_str()).copied());
+    if let Some(i) = local.or_else(|| by_suffix(p, f, &imp.module, fam)) {
+        return ModRes::Target(Target::Module(vec![i]));
+    }
+    if !imp.system {
+        return ModRes::Missing;
+    }
+    let Some((fw, header)) = imp.module.split_once('/') else {
+        return ModRes::Ext(imp.module.clone());
+    };
+    // (the project's own framework, a directory of its own: its headers are
+    // copied flat into `Fw.framework/Headers`, so `<Fw/X.h>` is its `X.h`
+    // wherever the sources keep it; ambiguous, it names nothing)
+    let inner = format!("/{fw}/");
+    let lead = format!("{fw}/");
+    let own = p.files.iter().any(|x| x.path.starts_with(&lead) || x.path.contains(&inner));
+    if own {
+        return match by_suffix(p, f, header, fam) {
+            Some(i) => ModRes::Target(Target::Module(vec![i])),
+            None => ModRes::Missing,
+        };
+    }
+    ModRes::Ext(fw.to_string())
+}
+
+/// The module an Elixir directive names. Its first segment is expanded
+/// first, as the compiler does (`Macro.expand` of an alias): by the alias
+/// in force where it is written (`alias MyApp.Accounts` then `alias
+/// Accounts.User` is `MyApp.Accounts.User`), else by a module nested in one
+/// around it (`defmodule A do defmodule B …` makes `B` `A.B` in `A`). A name
+/// the project has modules under (`MyApp` of `MyApp.Repo`) and no module of
+/// is the project's, unread; any other is external, under its first segment.
+fn elixir_module(p: &Project, f: usize, imp: &ImportFact) -> ModRes {
+    let name = elixir_expand(p, f, imp.byte, &imp.module);
+    if let Some(r) = elixir_module_def(p, &name) {
+        return ModRes::Target(Target::Def(r));
+    }
+    let first = name.split('.').next().unwrap_or(&name);
+    if first.is_empty()
+        || p.namespaces.contains(&(Family::Elixir, name.clone()))
+        || p.namespaces.contains(&(Family::Elixir, first.to_string()))
+    {
+        return ModRes::Missing;
+    }
+    ModRes::Ext(first.to_string())
+}
+
+/// The project's Elixir module (`defmodule`, `defprotocol`, `defimpl`) of
+/// a full name.
+pub(crate) fn elixir_module_def(p: &Project, name: &str) -> Option<DefRef> {
+    let found: Vec<DefRef> = p
+        .by_qual
+        .get(name)
+        .into_iter()
+        .flatten()
+        .copied()
+        .filter(|r| {
+            p.family[r.0] == Some(Family::Elixir)
+                && matches!(p.def(*r).kind, DefKind::Module | DefKind::Interface)
+        })
+        .collect();
+    p.best(found)
+}
+
+/// The full name of a module written at `byte` of file `f`
+/// (`elixir_aliases:expand`): `Elixir.A.B` is `A.B` as it stands; else the
+/// first segment is expanded by the alias in force there (an `alias`, a
+/// `require …, as:`, or a module nested in one around `byte` and defined
+/// before it, the latest of them), and the rest is kept.
+pub(crate) fn elixir_expand(p: &Project, f: usize, byte: usize, written: &str) -> String {
+    if let Some(absolute) = written.strip_prefix("Elixir.") {
+        return absolute.to_string();
+    }
+    let (head, rest) = match written.split_once('.') {
+        Some((h, r)) => (h, Some(r)),
+        None => (written, None),
+    };
+    let join_rest = |base: &str| match rest {
+        Some(r) => format!("{base}.{r}"),
+        None => base.to_string(),
+    };
+    let facts = p.files.decl(f);
+    let in_force = |other: &ImportFact| {
+        other.byte < byte && other.scope.is_none_or(|(lo, hi)| lo <= byte && byte < hi)
+    };
+    // (an alias does not expand itself: `alias Foo` binds `Foo` to `Foo`;
+    // the module it names is expanded where it is written)
+    let by_alias = facts
+        .imports()
+        .iter()
+        .filter(|o| o.alias.as_deref() == Some(head) && in_force(o))
+        .max_by_key(|o| o.byte)
+        .map(|o| (o.byte, o));
+    // (`defmodule Inner` in `Main` aliases `Inner` to `Main.Inner` in
+    // `Main`, from its `defmodule` on; a dotted `Inner.Deep` its first
+    // segment)
+    let defs = facts.defs();
+    let by_nesting = defs
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| {
+            matches!(d.kind, DefKind::Module | DefKind::Interface)
+                && d.start_byte <= byte
+                && byte < d.end_byte
+        })
+        .filter_map(|(i, around)| {
+            let short = format!("{}.{head}", around.qualname);
+            defs.iter()
+                .find(|m| {
+                    m.parent == Some(i)
+                        && matches!(m.kind, DefKind::Module | DefKind::Interface)
+                        && m.start_byte < byte
+                        && (m.qualname == short
+                            || m.qualname
+                                .strip_prefix(short.as_str())
+                                .is_some_and(|s| s.starts_with('.')))
+                })
+                .map(|m| (m.start_byte, short))
+        })
+        .max_by_key(|(b, _)| *b);
+    match (by_alias, by_nesting) {
+        (Some((ab, o)), nested) if nested.as_ref().is_none_or(|(nb, _)| ab > *nb) => {
+            join_rest(&elixir_expand(p, f, o.byte, &o.module))
+        }
+        (_, Some((_, short))) => join_rest(&short),
+        _ => written.to_string(),
     }
 }
 
@@ -1466,7 +1642,12 @@ pub fn bindings(
                 }
             }
             // (Scala `import lib as l`: the package by another name)
-            Family::Rust | Family::CSharp | Family::Ecma | Family::Jvm => {
+            Family::Rust | Family::CSharp | Family::Ecma | Family::Jvm | Family::Lua => {
+                // (Lua `require("m").f()`: the call is a name of its own, one
+                // no identifier can spell, which the callee's path leads with)
+                if fam == Family::Lua {
+                    out.push((format!("require:{}", imp.module), Bind::T(t.clone())));
+                }
                 if let Some(a) = &imp.alias {
                     out.push((a.clone(), Bind::T(t.clone())));
                 } else if fam == Family::Rust {
@@ -1518,6 +1699,21 @@ fn go_last(path: &str) -> String {
 /// A name a JS/TS module exports without defining it: `export { a as b }`,
 /// `export default X`, `export … from`.
 pub fn reexport(p: &Project, f: usize, name: &str, depth: usize) -> Option<Target> {
+    // (Lua: what a chunk returns is its `default`, Lua 5.4 §6.3)
+    if p.family[f] == Some(Family::Lua) {
+        let facts = &p.files[f];
+        let (local, _) =
+            facts.exports.iter().find(|(local, exported)| exported == name && local != name)?;
+        // (`return build`: the name as the chunk's end sees it, a local of
+        // the chunk included)
+        let end = facts.defs.iter().filter_map(|d| d.rare().scope_bytes).map(|(_, hi)| hi).max();
+        let saved = end.map(|hi| p.site.replace(Some((f, hi.saturating_sub(1)))));
+        let found = p.member(&Target::Module(vec![f]), local, depth);
+        if let Some(site) = saved {
+            *p.site.borrow_mut() = site;
+        }
+        return found;
+    }
     if p.family[f] != Some(Family::Ecma) {
         return None;
     }

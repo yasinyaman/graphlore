@@ -25,12 +25,12 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-13 with graphlore-engine 0.5.87: **3202 of 3611 rules hold**
-(356 of the first 406 with 0.5.45); the 409 that do not are the open cases of
-six sweeps (a language's specification and its compiler read section by
+Measured 2026-12-13 with graphlore-engine 0.5.87: **3472 of 3907 rules hold**
+(356 of the first 406 with 0.5.45); the 435 that do not are the open cases of
+nine sweeps (a language's specification and its compiler read section by
 section): 152 of Scala's, 65 of Ruby's, 59 of PHP's, 56 of Swift's, 54 of
-C++'s and 23 of JavaScript's. Ten came from the Go type checker and
-rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
+C++'s, 23 of JavaScript's, 15 of Objective-C's, 8 of Elixir's and 3 of Lua's. Ten came from the
+Go type checker and rust-analyzer run on whole repositories; fifteen from the Kotlin and Swift
 compilers' tests (type checks, casts, `catch`, aliases); thirty-nine from two
 compilers' own test suites ([native-engine.md](native-engine.md#the-compiler-as-the-judge)):
 TypeScript's (block scopes, type parameters and their bounds, parameter
@@ -161,7 +161,7 @@ holds all 296 Rust cases). Python holds 52 of 52 with
 scip-python, C 17 of 17 and C++ 46 of 46 with scip-clang, PHP 37 of 37 with
 scip-php, Scala 37 of 37 and Kotlin 55 of 55 through SemanticDB and
 scip-java — 1382 of the 1443 cases the thirteen languages had then (the
-list has 3611 now). Ruby's `module-method-is-no-bare-call` held only there at the time;
+list has 3907 now). Ruby's `module-method-is-no-bare-call` held only there at the time;
 since engine 0.5.81 a bare Ruby call never guesses a module's method, and the
 engine holds it alone.
 Nine of the Java cases came from what scip-java contradicted on gson
@@ -170,7 +170,6 @@ Nine of the Java cases came from what scip-java contradicted on gson
 ([concepts](concepts.md#what-could-not-be-measured-here)).
 
 ## The rules
-
 
 ### python (196 of 196)
 
@@ -3913,4 +3912,325 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `static::X` inside A reads A's constant X; a subclass that redefines X is not the static reading | `php-static-constant-in-declaring-class` | – | yes |
 | braced namespace blocks in one file are separate namespaces for class and function lookup | `php-braced-namespace-blocks` | – | **no**: no a.php:make@8 -calls-> a.php:Repo@7; run -calls-> a.php:make@8; run -calls-> a.php:Repo.find@7 |
 
-3204 of 3613 rules hold
+### lua (84 of 87)
+
+Lua 5.4 Reference Manual and its implementation (lua/lua@v5.4.7: manual/manual.of, lparser.c, loadlib.c).
+
+Found by: the specification 0, a compiler 0, comparison 0, the grammar 0, the language's own tools 0, a sweep of them 87. With the place it was read in the language's own tools: 87.
+
+| Rule | Case | Versions | Engine |
+|---|---|---|---|
+| a name no local declares is a global, shared by every chunk: a call to it reaches the global function of another file, not a local of a third file | `lua-free-name-is-the-global` | – | yes |
+| a function declared local at the top of a chunk is the one meant by the file's own functions, not a global of that name defined in another file | `lua-chunk-local-hides-global-of-other-chunk` | – | yes |
+| a function sees the local of the function around it, which hides the global of that name | `lua-upvalue-of-enclosing-function` | – | yes |
+| a formal parameter is a local variable: calling it does not call the global of its name | `lua-parameter-is-local` | – | yes |
+| the first name of `Util.go()` is resolved as any variable: the file's local Util hides another file's global Util | `lua-selector-head-is-a-name` | – | yes |
+| a local declared in a do-block is out of scope after its end: the call reaches the global | `lua-do-block-scope-ends` | – | yes |
+| the condition of repeat-until is inside the loop block: a local declared in the body hides the global in it | `lua-repeat-until-sees-block-locals` | – | yes |
+| the control variable of a numeric for is local to the loop body: the limit expressions and the code after the loop see the global of that name | `lua-numeric-for-variable-scope` | – | yes |
+| the variables of a generic for are locals of the loop body and hide a global of that name | `lua-generic-for-variable-is-local` | – | yes |
+| the expression list of a generic for is evaluated before its variables exist: `for helper in helper()` calls the global | `lua-generic-for-explist-outside-its-variables` | – | yes |
+| a name used before the local statement that declares it is the outer one: a scope begins at the first statement after the declaration | `lua-use-before-local-declaration` | – | yes |
+| a local with the const attribute is an ordinary local for scope: it hides the global | `lua-attribute-keeps-local-scope` | – | yes |
+| a local of an inner block hides a local of the same name of the enclosing scope, for that block only | `lua-inner-local-hides-outer-local` | – | yes |
+| in `local f = function() f() end` the inner f is the outer one: the new local is not yet in scope in its own initializer | `lua-local-initializer-is-outside-the-new-name` | – | yes |
+| with locals of the same name in two enclosing functions, a nested function reaches the nearer one | `lua-innermost-enclosing-function-wins` | – | yes |
+| `local function f` is in scope in its own body (adjustlocalvars before the body), so the recursive call is to f itself, not a global | `lua-local-function-sees-itself` | – | yes |
+| `local function f` brings f into scope before its body, so a recursive call inside is the local f, not another file's global f | `lua-local-function-sees-itself-across-files` | – | yes |
+| a use after a second `local` of the same name in one block reaches the second; a function defined between the two keeps the first | `lua-redeclared-local-latest-wins` | – | yes |
+| `function setup()` after `local setup` defines the local, so a call written earlier reaches that definition and not another file's global setup | `lua-function-statement-defines-visible-local` | – | yes |
+| in `obj.helper()` the name after the dot is a field key, so a global function helper elsewhere is not the callee | `lua-field-name-is-not-a-variable` | – | yes |
+| a local declared in the then-block of an if is out of scope after the if, where the name is the global of another file | `lua-if-branch-local-does-not-leak` | – | yes |
+| in `local f, g = f, 1` the right-hand f is the outer f, not the f being declared | `lua-local-list-names-not-in-own-initializer` | – | yes |
+| A local declared after a function in the same block does not hide the global inside that function: the call reaches the global, even when made after the local exists. | `lua-local-declared-after-closure-not-visible` | – | yes |
+| a function named as an argument and not called is referenced by the caller, never called by it | `function-passed-as-argument-is-referenced` | – | yes |
+| a call through a local that holds a function reaches that function | `function-stored-in-local-alias-is-called-through-it` | – | yes |
+| `m["helper"]()` is the field `helper` of m, as `m.helper()` is | `string-key-index-is-the-field-selector` | – | yes |
+| `ops.add()` is the field add of the local table, not the global function add | `function-field-of-a-local-table-is-called-through-it` | – | yes |
+| a method called on a value made with `setmetatable({}, Account)` and `Account.__index = Account` is Account's, not another class's of that name | `index-metamethod-table-gives-the-methods` | – | yes |
+| `c:greet()` on a Child whose metatable chains by `__index` to Base reaches Base:greet | `index-chain-reaches-the-base-method` | – | yes |
+| a function stored as the `__index` metavalue is referenced where the metatable is written, not any other function | `index-function-metamethod-is-called-on-a-missing-key` | – | yes |
+| calling a table whose metatable is Counter calls Counter.__call, not another metatable's | `call-metamethod-makes-a-table-callable` | – | yes |
+| `x + x` on a value of metatable V calls V.__add, not the __add of another metatable | `operator-metamethod-is-called-by-the-operator` | – | yes |
+| a field name in a constructor reads no variable of that name, and its value expression is read | `constructor-field-name-is-not-a-variable` | – | yes |
+| names in a bracket key and in a positional item are the local ones, hiding a global of the same name | `constructor-bracket-key-and-positional-item-are-expressions` | – | yes |
+| `m:run()` reaches M.run, defined with a dot and an explicit self parameter, not another module's run | `colon-call-reaches-dot-defined-function` | – | yes |
+| `f{1}`, `f"s"` and `f[[s]]` call the f of the scope, the local hiding a global | `call-with-table-or-string-argument` | – | yes |
+| `log(compute())` calls log and compute, the local compute hiding a global of that name | `call-in-an-argument-is-a-call` | – | yes |
+| `return g(x)` calls the g of the scope | `tail-call-is-a-call` | – | yes |
+| a `function f()` after `local f` defines the local, and a call of f reaches it, not the global f of another file | `function-statement-assigns-the-visible-local` | – | yes |
+| the f in the body of a `local function f` is that function, not a global f | `local-function-sees-itself` | – | yes |
+| the f in the body of `local f = function` is the global one; the local is not in scope until the statement ends | `local-variable-function-does-not-see-itself` | – | yes |
+| `helper()` calls the local `helper = function`, hiding a global helper | `function-expression-bound-to-a-local-is-that-local` | – | yes |
+| `helper()` in a function with a parameter `helper` calls the parameter, not the function helper | `parameter-hides-function` | – | yes |
+| `m.run(m)` reaches M:run, defined with a colon, not another module's run | `dot-call-reaches-colon-defined-method` | – | yes |
+| `M.f()` reaches the f of the file's local M, not the f of a global M set in another file | `function-name-prefix-is-a-scoped-variable` | – | yes |
+| `M.helper()` reaches the field defined by `function M.helper()`, not a local function helper of the file | `function-name-field-is-a-field-not-a-variable` | – | yes |
+| a call written inside `function A.first()` is the global of its name, not A's own method, since no self or table name is implied | `dot-defined-function-has-no-self` | – | yes |
+| a function written before `local function f` calls the global f, one written after calls the local | `local-function-scope-starts-at-declaration` | – | yes |
+| `self:second()` in a colon method of A calls A:second, not another table's second | `self-is-the-implicit-parameter-of-a-colon-method` | – | yes |
+| `inner()` inside outer is outer's local inner, and the same call in another function is the global inner | `nested-function-is-local-to-its-body` | – | yes |
+| `step()` in a nested function is the file's local step, hiding a global step | `closure-sees-enclosing-local-function` | – | yes |
+| `later()` in a function written before `local function later` is the global later | `local-declared-after-closure-is-not-seen` | – | yes |
+| `step()` in `function A:run()` is the local function inside run, not the global step | `function-nested-in-method-is-owned-by-it` | – | yes |
+| `(helper)()` calls the local helper, hiding a global helper | `parenthesized-callee-is-the-same-name` | – | yes |
+| `m.helper()` calls the helper of the required module, not the file's local helper | `field-name-after-dot-is-not-a-variable` | – | yes |
+| `m:start()` reaches M:start of the required module, not another module's start | `method-call-on-a-module-table-from-require` | – | yes |
+| `handlers[helper]` reads the local helper, hiding a global helper | `index-expression-name-is-a-variable` | – | yes |
+| `return M.helper` references M.helper, not the file's local function helper | `field-selector-without-a-call-is-a-reference-to-the-field` | – | yes |
+| `x + y` with two values whose metatables both define __add calls the first operand's metamethod, not the second's | `lua-left-operand-metamethod-wins` | – | **no**: no run -calls-> V1.__add |
+| a method Child defines itself is the one `obj:greet()` reaches; Base's same-named method behind Child's __index is not consulted | `lua-own-method-hides-index-chain` | – | yes |
+| `setmetatable({}, { __index = Base })` gives the object Base's methods: `obj:hello()` reaches Base:hello, not another class's hello | `lua-inline-metatable-index-table` | – | yes |
+| the name after `:` in a method call is a field key: `M:go()` reaches M's go, not the local function go of the calling file | `lua-method-name-after-colon-is-no-variable` | – | yes |
+| `M:send{1}` and `M:say"hi"` are method calls of M's send and say, not of another module's same-named methods | `lua-method-call-with-table-or-string-argument` | – | yes |
+| a call inside `return (f())`, `return 2 * f()` or `return x or f()` reaches the file's local f, not another file's global f | `lua-calls-in-non-tail-return-forms` | – | yes |
+| a free name called in main.lua is the global function another loaded file defined with `function shared()`, not a local function `shared` of a file that is never loaded | `lua-global-function-defined-in-another-file` | – | yes |
+| `function inner()` written inside `function outer()` defines the global inner: a bare `inner()` elsewhere reaches outer.inner, not a local function inner of an unrelated file | `lua-function-statement-in-body-is-a-global` | – | yes |
+| `local function h` inside a `do` block is called there; the same name after the block is the global h of another file | `lua-block-local-function-ends-with-block` | – | yes |
+| inside `function A:first()`, `self:second()` reaches A:second even when an enclosing local named self holds another table | `lua-method-self-hides-outer-local-self` | – | yes |
+| `a > b` is `b < a`: the __lt tried first is that of b's metatable | `lua-lt-swapped-operands` | – | yes |
+| a parameter of the enclosing function is visible in a nested function and hides a global of its name | `lua-param-upvalue-in-nested` | – | yes |
+| a name bound to require("util") is the table util.lua returns: tools.run() is util.lua's run, not other.lua's | `lua-require-binds-the-returned-module-file` | – | yes |
+| require("a.b") loads a/b.lua; a file named a.b.lua at the root is not the module | `lua-require-dotted-name-is-a-directory-path` | – | yes |
+| with both a/b.lua and a/b/init.lua present, require("a.b") is a/b.lua (the earlier template of package.path) | `lua-require-first-path-template-wins` | – | yes |
+| require("pkg") with only pkg/init.lua loads that file; its function is the one called | `lua-require-directory-init` | – | yes |
+| m.lua defines two tables with an f; m.f() is the f of the one the chunk returns | `lua-require-result-is-the-returned-table` | – | yes |
+| after require("lib"), the global helper() is lib.lua's, not unused.lua's (never required) | `lua-require-runs-module-global-defined-for-caller` | – | yes |
+| m.lua's helper() is the global of g.lua; the local helper of main.lua (which requires m) is not in scope there | `lua-required-chunk-does-not-see-requirers-locals` | – | yes |
+| dofile("lib/util.lua") defines the global util_run of lib/util.lua, not that of util.lua | `lua-dofile-path-as-written` | – | yes |
+| helper() in a is the file's local; _G.helper() in b is the global defined in g.lua | `lua-G-field-is-the-global-not-the-local` | – | yes |
+| pcall(risky) names the local risky of main.lua, not the global risky of other.lua | `lua-pcall-argument-is-a-reference-to-the-local` | – | yes |
+| require searches package.path's ./?.lua from the working directory, so a module name from a file in sub/ reaches the root file, not the sibling of the requirer | `lua-require-path-is-cwd-relative` | – | yes |
+| require returns what the module chunk returns; when that is a local function, calling the bound name reaches it | `lua-require-returns-function` | – | yes |
+| a table the module stores in package.loaded[modname] is what require returns when the chunk returns nothing | `lua-require-package-loaded-assigned` | – | **no**: no main.lua:run -calls-> m.lua:M.f |
+| a global function defined by a dofile'd file is reached by the bare call that follows, not an unrelated file's global of the same name | `lua-dofile-defines-global` | – | **no**: no main.lua:run -calls-> lib/util.lua:helper has main.lua:run -calls-> helper.lua:helper |
+| the call form require "m" without parentheses loads m.lua like require("m") | `lua-require-string-call-form` | – | yes |
+| a method call on the value bound to require("m") reaches M:greet of m.lua, not N:greet of n.lua | `lua-require-result-method-call` | – | yes |
+| require("m").run() with no local between reaches M.run of m.lua, not N.run of n.lua | `lua-require-chained-call` | – | yes |
+
+### elixir (93 of 101)
+
+Elixir v1.18.4: the guides of lib/elixir/pages, Kernel and Kernel.SpecialForms, and the compiler (elixir_expand.erl, elixir_dispatch.erl, elixir_aliases.erl, elixir_import.erl).
+
+Found by: the specification 0, a compiler 0, comparison 0, the grammar 0, the language's own tools 0, a sweep of them 101. With the place it was read in the language's own tools: 101.
+
+| Rule | Case | Versions | Engine |
+|---|---|---|---|
+| `alias A.B` without :as binds the last part of the name: `Shelf` is then Store.Shelf, not a top-level Shelf | `alias-last-segment` | – | yes |
+| `alias A.B, as: C` makes C mean A.B and hides a module that is really called C | `alias-as` | – | yes |
+| an alias set inside a function is valid in that function only | `alias-in-function-is-lexical` | – | yes |
+| an alias holds from where it is written: a function above it names the module the name meant before | `alias-applies-after-its-line` | – | yes |
+| an alias set inside a block (`if`) ends with the block: after it the name is the module it was before | `alias-in-block-ends-with-block` | – | yes |
+| an alias written in one clause of a function is no alias of its other clauses | `alias-in-clause-not-in-other-clause` | – | yes |
+| `require` is lexically scoped: its `as:` alias is valid in that function only | `require-in-function-is-lexical` | – | yes |
+| `import Mod` makes the public functions of Mod callable without the `Mod.` prefix | `import-makes-names-local` | – | yes |
+| `import` is lexical: two functions importing different modules both call their own foo() | `import-in-function-is-lexical` | – | yes |
+| only public functions can be imported: a name that is a `defp` of the module is not what `import` brings in | `import-skips-private-functions` | – | yes |
+| `except: [b: 0]` imports everything but b/0: b() is then the module's own | `import-except-leaves-a-name-local` | – | yes |
+| `only: [f: 1]` imports f of arity 1 only: f/2 is another function, here the module's own | `import-only-selects-by-arity` | – | yes |
+| an import is lexical: a module defined inside the scope sees it | `import-is-seen-by-nested-modules` | – | yes |
+| an alias is lexical: a module defined inside the scope sees it | `alias-is-seen-by-nested-modules` | – | yes |
+| a module defined inside another is reached by its short name there, ahead of a top-level module of that name | `nested-module-is-an-alias-in-its-parent` | – | yes |
+| the alias a nested module makes holds from its `defmodule`: a function above it names the top-level module | `nested-module-alias-starts-at-its-definition` | – | yes |
+| the short name of a nested module means it only inside its parent: elsewhere Shelf is the top-level module | `nested-module-is-no-alias-outside-its-parent` | – | yes |
+| `defmodule Inner.Deep` inside Main is Main.Inner.Deep and aliases Inner to Main.Inner: Inner.Deep there is the nested one | `nested-dotted-name-aliases-its-first-segment` | – | yes |
+| a module nested in Main is reached by its short name from the other modules nested in Main too | `nested-module-is-seen-by-its-siblings` | – | yes |
+| aliasing a nested module does not bring its parents into scope: after `alias Foo.Bar.Baz`, Bar is not Foo.Bar | `alias-nested-does-not-bring-parents-into-scope` | – | yes |
+| a module defined outside its parent is no short name there until `alias Foo.Bar`: before it, Bar is the top-level module | `moved-out-module-needs-an-alias` | – | yes |
+| `alias MyApp.{Foo, Bar, Baz.Deep}` aliases each name under MyApp: Foo, Bar and Deep | `multi-alias` | – | yes |
+| `import Lib.{A, B}` imports each module under Lib | `multi-import` | – | yes |
+| an alias expands the first segment of a dotted name only: `C.Item` is Shop.Cart.Item, and `Cart.Item` is not changed by an alias of Shop.Cart | `alias-expands-first-segment-only` | – | yes |
+| a captured remote function `&Shelf.get/0` names the aliased module | `alias-in-a-capture` | – | yes |
+| a piped remote call `x \|> Shelf.put()` names the aliased module | `alias-in-a-pipe` | – | yes |
+| `require Mod, as: Name` also sets up the alias, as `alias` does | `require-as-binds-an-alias` | – | yes |
+| a macro called as `Name.mac(...)` through a required (aliased) module is that module's macro | `require-lets-a-macro-be-called` | – | yes |
+| `only: :macros` imports the macros of the module and no function: f() is the module's own | `import-only-macros` | – | yes |
+| `only: :functions` imports the functions of the module and no macro: m() is the module's own macro | `import-only-functions` | – | yes |
+| `import Kernel, except: [max: 2]` makes room for another module's max/2, which the next `import` brings in | `import-except-kernel-name` | – | yes |
+| `__MODULE__.f()` is a call of the enclosing module's own f, whatever is imported | `module-macro-is-the-enclosing-module` | – | yes |
+| `__MODULE__.Child` is the enclosing module's Child (Main.Child), not a top-level Child | `module-macro-joins-with-a-segment` | – | yes |
+| inside a nested module `__MODULE__` is the nested module, not the one around it | `module-macro-in-nested-module-is-the-nested-one` | – | yes |
+| `alias __MODULE__` aliases the enclosing module by its last segment: Cart in Shop.Cart is itself | `alias-module-macro-binds-last-segment` | – | yes |
+| a module `Foo.Bar` defined at the file's root nests nothing and aliases nothing: Bar inside it is the top-level Bar | `defmodule-root-dotted-name-makes-no-alias` | – | yes |
+| `defmodule Elixir.Shelf` inside Main defines the top-level Shelf, not Main.Shelf, and makes no alias | `defmodule-elixir-prefix-is-not-nested` | – | **no**: no Main.run -calls-> main.ex:Shelf.get |
+| the name of a `defmodule` at the root is expanded by the aliases in force: `defmodule M.Extra` after `alias Shop.Models, as: M` defines Shop.Models.Extra | `defmodule-name-expands-an-alias` | – | **no**: no Main.run -calls-> Shop.Models.Extra.f |
+| the original of an aliased name is still reached by `Elixir.Name` | `alias-elixir-prefix` | – | yes |
+| a second alias of the same name replaces the first from there on | `alias-later-replaces-earlier` | – | yes |
+| `alias Elixir.Name` (an alias of the name to itself) removes the alias of Name | `alias-of-itself-removes-the-alias` | – | yes |
+| importing the same module again erases the previous import: only the names of the last `only:` are imported | `import-again-replaces-the-previous-import` | – | yes |
+| `except:` after an import of the module is exclusive on it: with only [a, b] before, `except: [a: 0]` leaves b alone imported | `import-except-narrows-the-previous-import` | – | yes |
+| functions starting with `_` are not imported unless `only:` lists them | `import-skips-underscored-names` | – | yes |
+| `only: :sigils` imports the sigil functions of the module: `~x"a"` calls its sigil_x/2 | `import-only-sigils` | – | yes |
+| `import Mod` also requires Mod: the macro of Tools.Util is callable by its full name, not the top-level Util's | `import-also-requires` | – | yes |
+| the module an alias names is itself expanded by the aliases in force, so `alias Models.User` after `alias Shop.Models` is Shop.Models.User | `alias-of-an-alias` | – | yes |
+| the module of an import is expanded by the aliases in force: `import Util` after `alias Tools.Util` is Tools.Util | `import-expands-an-alias` | – | yes |
+| a nested defmodule M.Extra is Main.M.Extra even when M is aliased to another module, and M then means Main.M | `elixir-defmodule-nested-head-ignores-alias` | – | yes |
+| an alias at the file root is in force in the modules that follow it | `elixir-alias-file-root-holds-for-later-modules` | – | yes |
+| an alias inside a module body does not reach the next module of the file | `elixir-alias-in-module-does-not-leak-to-next-module` | – | yes |
+| %Item{} through `alias Store.Item` is the struct of Store.Item | `elixir-alias-applies-to-struct-literal` | – | yes |
+| @behaviour Shelf through `alias Store.Shelf` implements Store.Shelf | `elixir-alias-applies-to-behaviour` | – | yes |
+| defdelegate get(id), to: Shelf through `alias Store.Shelf` calls Store.Shelf.get | `elixir-alias-applies-to-defdelegate-target` | – | yes |
+| two imports each give the arity they list: the call's arity picks the module | `elixir-imports-resolve-by-name-and-arity` | – | yes |
+| &helper/1 after `import Lib, only: [helper: 1]` references Lib.helper | `elixir-capture-of-imported-function` | – | yes |
+| a local call in Main.Inner is Main.Inner's function, not Main's of the same name | `elixir-nested-module-bare-call-is-its-own` | – | yes |
+| a defp is visible only inside its own module: an unqualified call binds to the module's own function, never to another module's private function of the same name | `private-function-is-module-local` | – | yes |
+| f(a, b, c \\ d) is also f/2: a call with two arguments binds to it (and with one argument to the imported f/1), with a function head declaring the defaults over several clauses | `default-arguments-make-lower-arities` | – | yes |
+| &f/1 is the module's own f, &Other.f/1 is Other's, &g/1 of an imported g is the importing module's source of g: each is a reference to that definition | `capture-name-arity-binds-like-a-call` | – | yes |
+| &double(&1) calls the module's own double/1 and &Other.triple(&1) calls Other's: the body of the capture binds as an ordinary call | `capture-placeholder-body-is-a-call` | – | yes |
+| &+/2 captures the + that the module imports (Vec.+), not Kernel's | `capture-of-imported-operator` | – | **no**: no App.cap -references-> Vec.+ |
+| %User{} with alias Shop.User is the struct of Shop.User, %__MODULE__{} is the enclosing module's, never another module's User | `struct-literal-names-its-module` | – | yes |
+| defimpl Shop.Size, for: Shop.User implements Shop.Size, not the Other.Size of the same name; Size.size(x) with alias Shop.Size calls the protocol function | `defimpl-implements-the-protocol-it-names` | – | yes |
+| @derive [Shop.Size] in a struct module refers to protocol Shop.Size (whose Any implementation it uses), not to Other.Size | `derive-names-the-protocol` | – | yes |
+| total() calls the function total/0; `total` after total = 5 is the variable, and helper.(1) calls the anonymous function in the variable helper, not def helper | `bare-name-is-a-variable-not-a-call` | – | yes |
+| user.name is the field of the value in the variable user, never a call of Accounts.name; Accounts.name(user) is the call | `dot-without-parens-is-field-access` | – | yes |
+| with import Kernel, except: [+: 2] and import Vec, only: [+: 2], a + b calls Vec.+, while a - b is still Kernel's and not Vec.- | `imported-operator-replaces-the-kernel-one` | – | **no**: no App.sum -calls-> Vec.+ |
+| dbl(2) binds to the module's own macro dbl/1 and dbl(2, 3) to the imported function dbl/2 of Plain | `local-macro-and-imported-function-by-arity` | – | yes |
+| defdelegate other(x), to: Core, as: :compute delegates to Engine.Core.compute (alias Engine.Core), not to Engine.Core.other of the delegating name | `defdelegate-targets-to-module-and-as-name` | – | yes |
+| 5 \|> add(1) is add/2 (the module's own) and 5 \|> add() is add/1 (the imported Helpers.add) | `pipe-adds-one-to-the-arity` | – | yes |
+| a defimpl Other.Size without for: inside defmodule Shop.Item is the implementation of Other.Size for Shop.Item (module Other.Size.Shop.Item), not for Any | `defimpl-inside-a-module-is-for-that-module` | – | **no**: no Other.Size.Shop.Item -implements-> Other.Size; Other.Size.Shop.Item -references-> Shop.Item |
+| with import Helpers (f/1) and a local def f/2, f(1) calls Helpers.f and f(1, 2) calls the local App.f | `import-and-local-of-one-name-split-by-arity` | – | yes |
+| after require Macros, Macros.twice(:ok) calls Macros.twice, not the Plain.twice function of the same name | `remote-call-of-a-required-macro` | – | yes |
+| in Billing.Invoice, Invoice.total(1) with alias Shop.Invoice is Shop.Invoice.total while __MODULE__.total(1) is Billing.Invoice.total | `remote-receiver-expands-alias-and-module` | – | yes |
+| import Mod, except: [f: 1] excludes f/1 from the imports, so f(x) calls the local definition | `elixir-import-except-local-wins` | – | yes |
+| import Mod, only: [...] imports just those functions; a call of an unlisted name binds to the local definition | `elixir-import-only-local-wins` | – | yes |
+| a nested module's local call binds to its own function, not to a same-named function of the enclosing module | `elixir-nested-module-own-local` | – | yes |
+| defimpl with for: a list implements the protocol for every listed type; Protocol.fun calls the protocol's function | `elixir-defimpl-for-list` | – | **no**: no Shape.Sq -implements-> Shape; Shape.Ci -implements-> Shape |
+| A nested module is aliased by its short name in the outer module; __MODULE__ is the innermost enclosing module | `elixir-nested-module-auto-alias-and-module` | – | yes |
+| A call written in a default argument belongs to the function and binds by the local call rules | `elixir-default-argument-expression-call` | – | yes |
+| defimpl inside a module with for: __MODULE__ names its module Protocol.Module and implements the protocol for the enclosing module | `elixir-defimpl-for-module-name` | – | **no**: no Describe.User -implements-> Describe |
+| Captures bind through aliases and __MODULE__ like the calls they stand for | `elixir-capture-through-alias-and-module` | – | yes |
+| a variable bound by `=` is called with `.()`, not the same-named function of the module | `match-var-call` | – | yes |
+| a variable bound by a case clause's tuple pattern is called with `.()`, not the same-named function | `case-clause-var-call` | – | yes |
+| `^total` in a case pattern is the variable total, not a call of the function total/0 | `pin-not-call` | – | yes |
+| a variable closed over by an fn is called with `.()`, not the same-named function of the module | `closure-var-call` | – | yes |
+| a name bound in one clause is a variable there; `total()` in another clause is a call | `case-clause-var-scope` | – | yes |
+| a variable bound by a comprehension filter is called with `.()`, not the same-named function | `for-var-call` | – | yes |
+| `@limit` and `@tz` (in a pattern) read module attributes; they are not calls of the functions limit/0 and tz/0 | `attr-not-call` | – | yes |
+| `@limit 11` sets an attribute and is not a call of limit/1; each read is the attribute | `attr-set-not-call` | – | yes |
+| `^helper` in a `for` generator pattern is the variable helper, not a call of helper/1 | `pin-generator-not-call` | – | yes |
+| a name read after a case is the outer variable, not a call of the same-named function | `case-outer-var` | – | yes |
+| a variable bound by a `with` clause is called with `.()`, not the same-named function | `with-var-call` | – | yes |
+| a function parameter is called with `.()`, not the same-named function of the module | `param-var-call` | – | yes |
+| `@limit` is the attribute, not a call of the imported Other.limit/0 | `attr-import-not-call` | – | yes |
+| a bound name read without parentheses is the variable, while `total()` is a call of total/0 | `var-read-not-call` | – | yes |
+| A variable bound in the case head stays bound after the case; h.(1) is a call of the variable, not of Main.h | `elixir-case-head-binding-is-a-variable` | – | yes |
+| A variable bound in one fn clause does not reach the next clause; h(other) there calls Main.h while h.(1) in the first clause calls the variable | `elixir-fn-clause-scope` | – | **no**: no Main.multi -calls-> Main.h |
+| `^limit` in a case clause reads the variable limit, not the module's function limit/0 | `pin-in-case-clause` | – | yes |
+| in a reduce comprehension `f.(acc)` calls the variable f, not the module's function f/1; `&step/1` references step | `for-reduce-variable-call` | – | yes |
+
+### objc (91 of 106)
+
+clang (llvm/llvm-project@llvmorg-20.1.8): Objective-C semantic analysis (SemaDeclObjC.cpp, SemaExprObjC.cpp, SemaObjCProperty.cpp, DeclObjC.cpp) and docs/ObjectiveCLiterals.rst.
+
+Found by: the specification 0, a compiler 0, comparison 0, the grammar 0, the language's own tools 0, a sweep of them 106. With the place it was read in the language's own tools: 106.
+
+| Rule | Case | Versions | Engine |
+|---|---|---|---|
+| a method not declared by the class is found in a protocol the @interface lists, whether the receiver is typed by the class or by id<P> | `protocol-method-lookup` | – | yes |
+| @interface Sub : Base inherits the Base its imports make visible, never another Base of the project | `superclass-by-name` | – | yes |
+| @interface Sub : Alias, with typedef Base Alias, inherits Base | `superclass-typedef` | – | yes |
+| @interface Crate : Box<Item *> inherits Box; the type argument is a type reference, not a superclass | `superclass-generic` | – | yes |
+| the result of a method declared to return the type parameter T : Base * is a Base, so a message to it finds Base's method | `type-param-bound` | – | **no**: no run -calls-> Base.ping |
+| a method declared in a category is a method of the class (and its subclasses) | `category-method` | – | yes |
+| a method declared only in a class extension is a method of the class | `class-extension` | – | yes |
+| @interface Cart (Billing) <Payable> makes Cart implement Payable, and [c pay] finds Payable.pay | `category-protocol` | – | **no**: no run -calls-> Payable.pay |
+| @interface Cart () <Payable> makes Cart implement Payable | `extension-protocol` | – | **no**: no run -calls-> Payable.pay |
+| two classes named Cart in different files: a method sent from each @implementation is the method of the Cart its file imports (each Cart's @implementation defines it) | `impl-same-class-as-interface` | – | yes |
+| a class that exists only as an @implementation has its methods callable from the same file | `impl-without-interface` | – | yes |
+| @implementation Solo : Base with no @interface: Solo inherits Base and a self send finds Base's method | `impl-superclass` | – | yes |
+| @implementation Cart (Hidden) with no declared category: its method is Cart's and a self send finds it | `category-impl-only` | – | yes |
+| a message to id<Sub> finds the method of the protocol Sub adopts | `protocol-inherited-method` | – | yes |
+| class Payable and protocol Payable coexist: `: Payable` is the class, `<Payable>` the protocol | `protocol-namespace` | – | **no**: no Cart -implements-> proto.h:Payable has Cart -implements-> class.h:Payable |
+| @protocol Payable; in a header, defined in another file: <Payable> is the protocol | `protocol-forward` | – | yes |
+| a parameter typed by a @class forward declaration is the class defined in the file that is imported later | `class-forward` | – | yes |
+| typedef Base Alias; @class Alias; a value typed Alias is a Base | `typedef-receiver` | – | yes |
+| [Old make] with @compatibility_alias Old Cart calls Cart.make | `compat-alias` | – | yes |
+| typedef Base T; @compatibility_alias Old T; [Old make] calls Base.make | `compat-alias-typedef` | – | yes |
+| [Sub make] and [self make] in a class method call the inherited class method, not Sub's instance method of that selector | `class-vs-instance-method` | – | yes |
+| [self baseM] and [self helper] in Sub's method are Sub's (or inherited Base's), not another class's method | `implicit-self` | – | yes |
+| [s name] with name declared in Sub and Base calls Sub.name; baseOnly is the inherited Base.baseOnly | `method-override-wins` | – | yes |
+| [s m] with m in a category of Sub and in Base calls the category's (Sub.m) | `lookup-category-before-super` | – | yes |
+| [s m] with Sub : Base <P>, m declared in P and Base, calls P.m | `lookup-protocol-before-super` | – | yes |
+| c.on with getter=isOn is Cart.isOn, c.on = 1 with setter=turn: is Cart.turn:, c.count is Cart.count and setCount: | `property-accessor-names` | – | yes |
+| self.total = 3 in the class calls Cart.setTotal:, self.total reads Cart.total | `property-class-extension` | – | yes |
+| s.label on a Sub calls Base.label | `property-inherited` | – | yes |
+| n.name on an id<Named> calls Named.name | `property-protocol` | – | yes |
+| Cart.shared is the class method +shared of Cart | `class-property` | – | yes |
+| An alias of an alias is another name of the real class: a message to it is a message to that class | `objc-compat-alias-chain` | – | yes |
+| [[Sub alloc] init] has type Sub *: a message to it finds Sub's own method before the superclass's same-selector method | `objc-related-result-type-chain` | – | yes |
+| A message to self finds a private method defined later in the same @implementation | `objc-private-method-defined-later` | – | yes |
+| [Kid helper] with no class method helper finds the root class's instance method helper, not Kid's instance method | `objc-class-message-root-instance-fallback` | – | yes |
+| An @optional protocol method is found by a message to id<P> | `objc-optional-protocol-method` | – | yes |
+| A category's property read through dot syntax calls the getter, a method of the class | `objc-category-property-getter` | – | yes |
+| A message to the getter/setter a @property implies finds the property's class, not another class with the same selector | `objc-property-implicit-accessor-send` | – | yes |
+| [Cart shared] is a class message: the selector is looked up in the class named by the receiver, not in another class with the same selector. | `objc-msg-class-receiver` | – | yes |
+| [Basket shared] where Basket is a typedef of a class is a class message to that class. | `objc-msg-typedef-receiver` | – | yes |
+| A parameter named Cart shadows the class Cart as a receiver: [Cart total] is an instance message to the parameter, whose type decides the method. | `objc-msg-variable-shadows-class` | – | yes |
+| The receiver Cart is the class even though the enclosing class has an ivar named Cart: the ivar is consulted only when lookup finds nothing. | `objc-msg-class-name-beats-ivar` | – | **no**: no Shop.open -calls-> Cart.shared has Shop.open -calls-> Other.shared |
+| [_cart total] sends to the ivar _cart of type Cart *, so the method is Cart's, not that of an unrelated class with the same selector. | `objc-msg-ivar-receiver` | – | yes |
+| super.title inside B reads the superclass A's title accessor, not B's own override. | `objc-msg-super-dot` | – | yes |
+| [super run] in B's instance method binds A.run (the superclass), and [super make] in B's class method binds A's class method make; B's own override and an unrelated class are not the target. | `objc-msg-super` | – | yes |
+| [B make] binds A's class method make (inherited), not an unrelated class's make. | `objc-msg-class-inherited` | – | yes |
+| A method defined only in the @implementation (instance or class) is the target of a message to self, to a typed variable of the class and to the class name, not a same-named method of an unrelated class. | `objc-msg-private-method` | – | yes |
+| [b extra] with b of type B * binds the method declared in a category of the superclass A, not a same-named method of an unrelated class. | `objc-msg-category-method` | – | yes |
+| [o ping] with o of type id binds the instance method B.ping, not the class method A.ping, when both are declared. | `objc-msg-id-instance-before-class` | – | **no**: no run -calls-> B.ping |
+| [o ping] with o of type id<P> binds P's ping, not an unrelated class's ping. | `objc-msg-qualified-id` | – | yes |
+| [k create] with k of type Class inside Cart binds Cart's class method create even though Other, imported first, declares +create too. | `objc-msg-class-value-current-class` | – | **no**: no Cart.go -calls-> Cart.create |
+| [self make] in A's class method go binds A.make, not the override B.make of a subclass. | `objc-msg-self-class-method` | – | yes |
+| [b foo] binds the method foo declared in B's category (under B), before the superclass A's foo. | `objc-msg-category-before-super` | – | yes |
+| [o base] with o of type id<P>, where P inherits Q, binds Q's base, not a class's base. | `objc-msg-protocol-inherited` | – | yes |
+| [b foo] with B : A <P> binds P's foo (the adopted protocol) before A's own foo. | `objc-msg-protocol-before-super` | – | yes |
+| [b foo] with B (Extra) <P> binds P's foo before the superclass A's foo. | `objc-msg-category-protocol-before-super` | – | yes |
+| [K ping] with no class method ping binds the root class's instance method Root.ping, not the instance methods of K or A. | `objc-msg-root-instance-for-class-message` | – | yes |
+| [o base] with o of type id<P>, P inheriting Q, binds Q.base. | `objc-msg-protocol-inherited-lookup` | – | yes |
+| b.size with B : A binds A's property size (its getter), not Z's property size. | `objc-prop-declared-inherited` | – | yes |
+| o.name with o of type id<P> binds P's property name, not an unrelated class's name. | `objc-prop-qualified-protocol` | – | yes |
+| c.level = 3 calls Cart's setLevel: and c.level reads Cart's level; another class's accessors of the same names are not called. | `objc-prop-implicit-accessors` | – | yes |
+| c.level, with @property (getter=fetchLevel) level, calls Cart.fetchLevel, not another class's fetchLevel. | `objc-prop-custom-getter` | – | yes |
+| Cart.shared calls Cart's class method shared, not Other's. | `objc-prop-class-dot` | – | yes |
+| super.count in B's class method calls A's class method count, not B's own. | `objc-prop-super-class-dot` | – | yes |
+| a.badge binds the property declared in a category of A, not Z's same-named property. | `objc-prop-category` | – | yes |
+| @selector(ping) refers to the instance method A.ping, not the class method B.ping, when both are declared. | `objc-selector-expr` | – | **no**: no run -references-> A.ping |
+| @protocol(Item) refers to the protocol Item, not the class Item of the same name. | `objc-protocol-expr` | – | **no**: no run -references-> item_protocol.h:Item |
+| A class message binds a class method; an instance method of the same selector on the receiver class is not a candidate | `objc-class-message-skips-instance-method` | – | yes |
+| An implicit property reference with only a setX: method in the receiver's class assigns through that setter | `objc-implicit-property-setter-only` | – | yes |
+| A category method of the receiver's class is found before the superclass's method; [super m] inside a category method binds the superclass of the extended class | `objc-category-beats-superclass-and-super-in-category` | – | yes |
+| [k make] with k of type Class<Maker> binds Maker's class method make, not an adopting class's or an unrelated class's | `objc-qualified-class-receiver-protocol-class-method` | – | yes |
+| [engine start] in a subclass method, with engine an ivar of the superclass typed Engine *, binds Engine.start | `objc-superclass-ivar-as-receiver` | – | yes |
+| instancetype return makes the next send's receiver the class the first message was sent to | `objc-instancetype-chain-receiver` | – | yes |
+| property assignment binds the setter= method | `objc-property-custom-setter` | – | yes |
+| an @-prefixed numeric, boolean or character literal calls the NSNumber factory its type selects, never numberWithInt: by default | `literal-number-factory-by-type` | – | yes |
+| @(char-pointer expression) calls NSString's +stringWithUTF8String:, and the class of that name is the one meant, not another class with the same selector | `boxed-cstring-factory` | – | **no**: no Shop.title -calls-> NSString.stringWithUTF8String: |
+| @(enum value) calls the NSNumber factory of the enum's underlying type, not the int one | `boxed-enum-underlying-type` | – | **no**: no Shop.tint: -calls-> NSNumber.numberWithUnsignedChar: |
+| @(boxable struct value) calls NSValue's +valueWithBytes:objCType: | `boxed-struct-nsvalue` | – | **no**: no Shop.at: -calls-> NSValue.valueWithBytes:objCType: |
+| @[...] calls NSArray's +arrayWithObjects:count:, not another class's method of that selector | `array-literal-factory` | – | yes |
+| @{...} calls NSDictionary's +dictionaryWithObjects:forKeys:count:, not another class's method of that selector | `dictionary-literal-factory` | – | yes |
+| obj[i] reads with objectAtIndexedSubscript: and obj[i] = v writes with setObject:atIndexedSubscript: of the receiver's class | `subscript-array-style` | – | yes |
+| obj[key] reads with objectForKeyedSubscript: and obj[key] = v writes with setObject:forKeyedSubscript: of the receiver's class | `subscript-dictionary-style` | – | yes |
+| on one class, m[2] calls objectAtIndexedSubscript: and m[key] calls objectForKeyedSubscript:, chosen by the subscript's type | `subscript-style-by-index-type` | – | yes |
+| s[1] on a subclass that declares only the setter reads with the superclass's objectAtIndexedSubscript: | `subscript-getter-inherited` | – | yes |
+| any[0] on an id receiver is the first-seen objectAtIndexedSubscript: of the project, not a later class's | `subscript-id-first-declaration` | – | **no**: no Shop.first: -calls-> Shelf.objectAtIndexedSubscript: |
+| the factory a literal sends is found through the class's categories (lookupClassMethod), and is a member of the class | `literal-factory-from-category` | – | yes |
+| @[...] on a project whose NSArray inherits +arrayWithObjects:count: calls the superclass's declaration | `literal-factory-inherited` | – | yes |
+| b[0] on a Box calls the objectAtIndexedSubscript: that a category of Box declares, not the same-named method of an unrelated class | `objc-subscript-category-getter` | – | yes |
+| p[0] on a Root<Indexed> * calls Indexed.objectAtIndexedSubscript:, not Other's method of the same selector | `objc-subscript-protocol-receiver` | – | yes |
+| self[i] inside a method reads through the enclosing class's objectAtIndexedSubscript: (compile with -fobjc-runtime=macosx: the default GNU runtime on Linux does not support subscripting) | `objc-subscript-on-self` | – | yes |
+| self in a class method is the class: [self create] reaches the inherited class method, not an unrelated class's method of that selector | `objc-self-in-class-method-is-the-class` | – | yes |
+| [self run] in Base's method binds Base.run, never the override in a subclass | `objc-self-has-the-static-class-of-the-implementation` | – | yes |
+| a method parameter named like an ivar and a function hides both: calling it is not a call of the function | `objc-parameter-hides-ivar-and-function` | – | yes |
+| an ivar hides a file-level function of the same name in an instance method; a class method still sees the function | `objc-ivar-hides-file-function` | – | yes |
+| in a class method the file-level function wins over an ivar of the same name | `objc-class-method-does-not-see-ivars` | – | yes |
+| a local variable named like an ivar and a function hides both in an instance method; outside the method the function is meant | `objc-local-variable-hides-ivar-and-function` | – | yes |
+| an inherited ivar hides a file-level function in a subclass's instance method | `objc-superclass-ivar-hides-function` | – | yes |
+| an ivar declared in a class extension hides a file-level function in the class's methods (clang -fobjc-runtime=macosx) | `objc-class-extension-ivar-hides-function` | – | yes |
+| an ivar declared in the @implementation block hides a file-level function in the class's methods (clang -fobjc-runtime=macosx) | `objc-implementation-ivar-hides-function` | – | yes |
+| a protocol and a class of one name: <Item> means the protocol, Item * the class | `objc-protocol-name-is-its-own-namespace` | – | **no**: no Cart.take: -calls-> itemclass.h:Item.price has Cart.take: -calls-> item.h:Item.price |
+| a category's <Item> is the protocol Item, not the class of that name | `objc-protocol-conformance-of-category-resolves-protocol` | – | yes |
+| A block parameter inside a method body hides a file-level function of the same name | `objc-block-param-hides-function` | – | yes |
+| A synthesized property ivar hides a file-level function of the same name in the class's instance methods | `objc-synthesized-ivar-hides-function` | – | yes |
+| A forward-declared protocol named in an interface's protocol list is the protocol defined elsewhere | `objc-forward-protocol-is-the-definition` | – | yes |
+| In a method of a category implementation an instance variable of the class replaces a file-level function of the same name. | `objc-category-method-finds-class-ivar` | – | yes |
+| Inside a block written in an instance method an ivar replaces a file-level function of the same name. | `objc-ivar-found-inside-block-of-method` | – | yes |
+| id<Item> names the protocol Item, never a class Item of the same name; a message to it calls the protocol's method. | `objc-protocol-in-id-type-not-class` | – | **no**: no run -references-> b.h:Item |
+
+3472 of 3907 rules hold

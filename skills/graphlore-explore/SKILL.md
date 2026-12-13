@@ -204,6 +204,8 @@ the middle layer between the map and full code — and
 those nodes' source, token-capped. A
 definition over 8,000 tokens comes back cut (`cut` says which lines of how
 many): list its members with `graphlore_skeleton` and fetch the one you need.
+A document heading's node fetches as the section it opens, subsections
+included: read a part of a long README or design doc without opening it.
 
 ## Task recipes
 
@@ -289,6 +291,11 @@ many): list its members with `graphlore_skeleton` and fetch the one you need.
   violations written on a changed line; `--fail-on cycle,layer,untested` makes
   it exit 1, which is how a CI job or the project's GitHub Action gates a pull
   request.
+- **The open pull requests** → `graphlore_prs()` (full toolset; it needs the
+  `gh` CLI and the network) — each open PR's checks, review and the files that
+  depend on its changed files; `conflicts=True` names the PRs that touch or
+  reach the same files, `number=N` one PR in full. It reads the PR's files on
+  the graph built here, not its diff.
 - **A workspace of several repositories** (`graphlore_overview()` lists them
   under `workspace`) → `scope="<repo>"` narrows a tool to one repository;
   `cross_repo_edges` counts what crosses between them (`http_calls`, imports),

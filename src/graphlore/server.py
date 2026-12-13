@@ -44,6 +44,7 @@ graph.json analysis tools:
   - graphlore_skeleton    : def/class signatures (bodies stripped) for a file/node/community
   - graphlore_freshness  : is the graph stale vs git HEAD? (cosmetic-vs-structural aware)
   - graphlore_diff       : structural changeset between two git refs (file-level)
+  - graphlore_prs        : open GitHub pull requests (gh) on the graph; overlapping pairs
   - graphlore_prune      : drop phantom nodes for deleted/renamed source files
   - graphlore_validate   : lint graph.json (dangling / duplicate / self-loop / orphan)
   - graphlore_cycles     : circular dependencies by kind — import cycles between
@@ -171,11 +172,13 @@ from .graph import (  # noqa: F401  (re-exported for the tools + tests)
     _HTTP_RELATIONS,
     _IMPORT_RELATIONS,
     _NON_DEPENDENCY_RELATIONS,
+    _PACKAGE_RELATIONS,
     _PAYLOAD_ENVELOPE_CHARS,
     _SHARED_NOTHING,
     _SPAWN_RELATIONS,
     _STATE_KINDS,
     _STATE_RELATIONS,
+    Declared,
     _Adj,
     _adjacency,
     _approx_tokens,
@@ -187,6 +190,7 @@ from .graph import (  # noqa: F401  (re-exported for the tools + tests)
     _computed_surprises,
     _count_tokens,
     _cycle_path,
+    _declared,
     _derived_dispatch,
     _directed_adjacency,
     _directed_edge_adjacency,
@@ -197,6 +201,7 @@ from .graph import (  # noqa: F401  (re-exported for the tools + tests)
     _edge_set,
     _edge_table,
     _exact_node_index,
+    _file_ecosystem,
     _file_import_edges,
     _find_cycles,
     _flag_suffix,
@@ -208,12 +213,15 @@ from .graph import (  # noqa: F401  (re-exported for the tools + tests)
     _is_declaration,
     _is_external_node,
     _is_file_hub_node,
+    _is_package_node,
+    _is_rationale_node,
     _is_resource_node,
     _is_route_node,
     _is_state_node,
     _is_surprise_edge,
     _is_test_path,
     _load_graph,
+    _loc_line,
     _module_import_adjacency,
     _name_index,
     _native_concurrency,
@@ -1662,8 +1670,11 @@ _SOURCE_EXTS = frozenset({
     ".py", ".pyi", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts",
     ".go", ".java", ".kt", ".kts", ".rs", ".c", ".h", ".cc", ".cpp", ".hpp",
     ".cxx", ".hxx", ".cs", ".rb", ".php", ".swift", ".scala", ".m", ".mm",
-    ".lua", ".zig", ".ex", ".exs", ".vue",
+    ".lua", ".zig", ".ex", ".exs", ".vue", ".svelte", ".astro",
 })
+# What a build reads besides source: a `.sql` file defines the tables the
+# native engine joins code to (`engine/src/sql.rs`).
+_GRAPH_EXTS = _SOURCE_EXTS | {".sql"}
 
 
 def _graph_relevant_file(rel: object, graph_files: set[str]) -> bool:
@@ -1680,7 +1691,7 @@ def _graph_relevant_file(rel: object, graph_files: set[str]) -> bool:
     if nf in graph_files:
         return True
     dot = nf.rfind(".")
-    return dot >= 0 and nf[dot:].lower() in _SOURCE_EXTS
+    return dot >= 0 and nf[dot:].lower() in _GRAPH_EXTS
 
 
 def _read_source_lines(
@@ -2187,7 +2198,7 @@ def graphlore_build(
     """
     err = _path_escapes_project(path)
     if err:
-        return _err(err, as_json)
+        return _err(err, as_json, code="restricted")
     refusal = engine.refusal(requested=engine.requested(), native_found=engine.available())
     if refusal:
         return _err(refusal, as_json, code="engine")
@@ -3370,6 +3381,13 @@ def graphlore_overview(top_n: int = 8, as_json: bool = False) -> str:
     }
     if workspace:
         payload["workspace"] = workspace
+    raw_header = graph.get("graph")
+    header: dict[str, Any] = raw_header if isinstance(raw_header, dict) else {}
+    others: dict[str, Any] = header.get("graphs") or {}
+    joined: dict[str, Any] = header.get("graphs_joined") or {}
+    if others:
+        payload["graphs"] = others
+        payload["graphs_joined"] = joined
     lines = [
         f"{len(nodes)} nodes, {len(edges)} edges, {len(comms)} communities, "
         + (
@@ -3390,6 +3408,16 @@ def graphlore_overview(top_n: int = 8, as_json: bool = False) -> str:
         if cross:
             lines.append("  between repositories: " + ", ".join(
                 f"{n} {rel}" for rel, n in cross.items()))
+    if others:
+        lines.append("\nRead with other graphs (GRAPHLORE_GRAPHS; their nodes lead "
+                     "with the name, scope=\"<name>\" narrows a tool to one):")
+        for name, g in others.items():
+            lines.append(f"  {name} — " + (f"not read: {g['error']}" if "error" in g else
+                                           f"{g['nodes']} nodes, {g['edges']} edges, "
+                                           f"from {g['dir']}"))
+        if joined.get("edges"):
+            lines.append(f"  {joined['edges']} imports joined to the packages "
+                         f"{', '.join(joined['packages'][:8])} that another graph declares")
     if age:
         lines.append(f"\nGraph age: {age} (graphlore_freshness for detail).")
     if id_collisions:
@@ -4848,6 +4876,117 @@ def _carried_span(n: dict, line: int) -> tuple[int, int] | None:
     if isinstance(lo, int) and isinstance(hi, int) and lo <= line <= hi:
         return lo, hi
     return None
+
+
+def _is_heading_node(n: dict) -> bool:
+    return str(n.get("kind", "")).lower() == "heading"
+
+
+def _heading_span(n: dict, line: int) -> tuple[int, int] | None:
+    """The section a document heading opens, as the build recorded it: its own
+    line to ``end_line``, the line before the next heading of the same or a
+    shallower level (the engine's ``close_sections``), subsections included."""
+    hi = n.get("end_line")
+    if _is_heading_node(n) and isinstance(hi, int) and line > 0 and hi >= line:
+        return line, hi
+    return None
+
+
+_MD_EXTS = (".md", ".markdown", ".mdx")
+_MD_ATX = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$")
+_MD_ATX_CLOSE = re.compile(r"(?:^|[ \t]+)#+[ \t]*$")
+_MD_SETEXT = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")
+_MD_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+_MD_CONTAINER = re.compile(r"^(?:[-*+]|\d{1,9}[.)])(?:\s|$)|^>")
+
+
+def _md_headings(lines: list[str]) -> list[tuple[int, int, str]]:
+    """(line, level, text) of each Markdown heading, 1-indexed: ATX (``## x``)
+    and setext (a line underlined with ``===`` or ``---``). A ``#`` inside a
+    fenced code block is no heading, and neither is front matter's ``---``."""
+    found: list[tuple[int, int, str]] = []
+    fence = ""
+    start = 0
+    if lines and lines[0].strip() == "---":  # YAML front matter
+        for i in range(1, len(lines)):
+            if lines[i].strip() in ("---", "..."):
+                start = i + 1
+                break
+    # The open paragraph: its first line (0-indexed) and its text. A setext
+    # underline makes all of it one heading, which starts on that first line.
+    para: list[str] = []
+    para_at = -1
+    for i in range(start, len(lines)):
+        ln = lines[i]
+        if fence:
+            m = _MD_FENCE.match(ln)
+            if (m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence)
+                    and not ln.strip()[len(m.group(1)):].strip()):
+                fence = ""
+            continue
+        m = _MD_FENCE.match(ln)
+        if m:
+            fence, para = m.group(1), []
+            continue
+        m = _MD_ATX.match(ln)
+        if m:
+            text = _MD_ATX_CLOSE.sub("", m.group(2) or "").strip()
+            found.append((i + 1, len(m.group(1)), text))
+            para = []
+            continue
+        m = _MD_SETEXT.match(ln)
+        # under a list item or a quote the line is a thematic break, not an underline
+        if m and para and not _MD_CONTAINER.match(para[0]):
+            found.append((para_at + 1, 1 if m.group(1)[0] == "=" else 2, " ".join(para)))
+            para = []
+            continue
+        stripped = ln.strip()
+        if not stripped:
+            para = []
+        elif para:
+            para.append(stripped)
+        elif not ln.startswith(("    ", "\t")):  # an indented line opens a code block
+            para, para_at = [stripped], i
+    return found
+
+
+def _live_section(file: str, line: int, label: str) -> tuple[int, int, str] | None:
+    """The section a Markdown heading opens in the file as it is now: ``(line,
+    end, heading text)``, the end found the way the build found it. The heading
+    is the one at ``line``; when that line holds another heading or none, the
+    heading of the same text nearest to it (an edit above moved it). None when
+    the file cannot be read, is no Markdown, or holds no heading at either."""
+    if not file.lower().endswith(_MD_EXTS):
+        return None
+    full = _resolve_in_project(file)
+    if full is None:
+        return None
+    try:
+        lines = full.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    heads = _md_headings(lines)
+    at_line = [k for k, h in enumerate(heads) if h[0] == line]
+    same = [k for k, h in enumerate(heads) if _same_heading(label, h[2])]
+    picks = (
+        [k for k in at_line if k in same]
+        or sorted(same, key=lambda k: (abs(heads[k][0] - line), heads[k][0]))[:1]
+        or at_line
+    )
+    if not picks:
+        return None
+    k = picks[0]
+    at, level, text = heads[k]
+    end = next((h[0] - 1 for h in heads[k + 1:] if h[1] <= level), len(lines))
+    return at, max(end, at), text
+
+
+def _same_heading(label: str, text: str) -> bool:
+    """Whether a heading's text in the file is still the node's label (the engine
+    keeps the inline markup of a heading, so `` `x` `` and ``x`` are one)."""
+    def norm(s: str) -> str:
+        return re.sub(r"\s+", " ", s.replace("`", "").replace("*", "")).strip().lower()
+    return norm(label) == norm(text)
 
 
 @_tool(annotations=ToolAnnotations(title="Token-budgeted subgraph", read_only_hint=True))
@@ -6436,8 +6575,13 @@ def _node_detail(
     precise, precise_text = _scip_of(n)
     if precise:
         detail["scip"] = precise
+    why, why_text = _rationale_of(nodes, edges, _node_id(n))
+    detail.update(why)
     detail["content_trust"] = _CONTENT_TRUST
-    detail["untrusted_fields"] = ["doc", "extra"] + (["scip"] if precise else [])
+    detail["untrusted_fields"] = (
+        ["doc", "extra"] + (["scip"] if precise else [])
+        + (["rationale"] if "rationale" in why else [])
+    )
     loc = f"{detail['file']}:{detail['line']}" if detail["file"] else "(no source location)"
     text = [
         f"{detail['label']} [{detail['type'] or 'node'}]",
@@ -6448,8 +6592,88 @@ def _node_detail(
     ]
     if extra:
         text.append(f"  other    : {', '.join(extra.keys())}")
-    text += state_text + http_text + co_text + precise_text
+    text += _schema_text(n) + state_text + http_text + co_text + why_text + precise_text
     return detail, text
+
+
+_SCHEMA_COLUMNS_SHOWN = 40
+
+
+def _schema_text(n: dict) -> list[str]:
+    """A table or view a ``.sql`` file defines (the native engine): its
+    columns and the statements that create, alter, index or drop it, from the
+    node's ``columns`` and ``occurrences`` (also in the payload's ``extra``)."""
+    if not _is_resource_node(n):
+        return []
+    columns = [c for c in n.get("columns") or [] if isinstance(c, dict)]
+    seen = [o for o in n.get("occurrences") or [] if isinstance(o, dict)]
+    out: list[str] = []
+    if columns:
+        shown = ", ".join(
+            f"{c.get('name', '')} {c.get('type', '')}".strip()
+            for c in columns[:_SCHEMA_COLUMNS_SHOWN]
+        )
+        more = len(columns) - _SCHEMA_COLUMNS_SHOWN
+        out.append(f"  columns  : {shown}" + (f", … {more} more" if more > 0 else ""))
+    if seen:
+        out.append("  in       : " + ", ".join(
+            f"{o.get('statement', '')} {o.get('file', '')}:{o.get('line', '')}" for o in seen[:12]
+        ) + (f", … {len(seen) - 12} more" if len(seen) > 12 else ""))
+    return out
+
+
+def _rationale_of(
+    nodes: list[dict], edges: list[dict], nid: Any,
+) -> tuple[dict[str, Any], list[str]]:
+    """The comments that state a reason for the node (its ``rationale_for``
+    notes: marker, text, file:line) and the decision records it cites (its
+    ``cites`` edges: the record and the document). Empty when it has neither."""
+    by_id = {_node_id(x): x for x in nodes}
+    notes: list[dict[str, Any]] = []
+    cited: list[dict[str, Any]] = []
+    for e in edges:
+        a, b = _edge_ends(e)
+        rel = _edge_rel(e)
+        if rel == "rationale_for" and b == nid:
+            note = by_id.get(a)
+            if note is None or not _is_rationale_node(note):
+                continue
+            notes.append({
+                "marker": str(note.get("marker") or ""),
+                "text": str(note.get("text") or _node_label(note)),
+                "file": _node_file(note),
+                "line": _node_line(note),
+            })
+        elif rel == "cites" and a == nid and b in by_id:
+            cited.append({
+                "record": str(e.get("context") or ""),
+                "document": _node_file(by_id[b]) or str(b),
+                "line": _loc_line(e.get("source_location")),
+            })
+    notes.sort(key=lambda r: (str(r["file"]), _int_or(r["line"])))
+    cited.sort(key=lambda r: (_int_or(r["line"]), r["record"]))
+    out: dict[str, Any] = {}
+    text: list[str] = []
+    if notes:
+        out["rationale"] = notes
+        text.append("  rationale:")
+        body = "\n".join(
+            f"{r['file']}:{r['line']} {r['marker']}: {r['text']}" if r["marker"]
+            else f"{r['file']}:{r['line']} {r['text']}"
+            for r in notes
+        )
+        text.append(_frame_repo_text(body))
+    if cited:
+        out["cites"] = cited
+        text.append("  cites    : " + ", ".join(f"{r['record']} ({r['document']})" for r in cited))
+    return out, text
+
+
+def _int_or(v: Any, default: int = 0) -> int:
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return default
 
 
 _SCIP_DOC_CHARS = 1200
@@ -6679,7 +6903,8 @@ def graphlore_fetch(
     """Hydrate graph nodes into their real source code, under one token budget.
 
     The code half of graphlore_locate / graphlore_subgraph: for each node, the
-    lines of the definition that holds it (± ``context_lines``). One budget is
+    lines of the definition that holds it (± ``context_lines``); for a document
+    heading, the section it opens with its subsections (``kind: "section"``). One budget is
     shared: nodes past it are named in ``not_fetched`` with ``truncated`` set (the
     first is always returned); a definition longer than 8,000 tokens is cut at a
     line and says so (``cut``). Names resolve like everywhere else (``matched``;
@@ -6733,8 +6958,25 @@ def graphlore_fetch(
 
         qual: str | None = None
         spanned = False
+        section = _is_heading_node(n)
+        heading_moved = False
         lo = hi = line
-        if f and line > 0:
+        if section and f and line > 0:
+            # A heading's text is the section it opens. The span the build
+            # recorded holds while the file is as built; after an edit the end
+            # is found again in the live file, the way the build found it.
+            live = (_live_section(f, line, _node_label(n)) if _file_changed(drift, f)
+                    else None)
+            recorded = _heading_span(n, line)
+            if live:
+                lo, hi, spanned = live[0], live[1], True
+                heading_moved = not _same_heading(_node_label(n), live[2])
+                qual = live[2] if heading_moved else None
+            elif recorded:
+                lo, hi, spanned = recorded[0], recorded[1], True
+                # an edited Markdown file with no heading at the line any more
+                heading_moved = bool(_file_changed(drift, f)) and f.lower().endswith(_MD_EXTS)
+        elif f and line > 0:
             own = _span_of_definition(f, line, _bare_name(_node_label(n)))
             if own:
                 region_start, end, _def_line, qual = own
@@ -6748,7 +6990,7 @@ def graphlore_fetch(
         changed = _file_changed(drift, f) if f else None
         # The span comes from the live file at the graph's line. In a file edited
         # since the build that line can land in a different symbol: say so.
-        mismatch = bool(
+        mismatch = heading_moved if section else bool(
             changed and spanned and qual
             and _bare_name(qual) != _bare_name(_node_label(n))
         )
@@ -6800,6 +7042,8 @@ def graphlore_fetch(
             "code": code, "tokens": toks, "spanned": spanned,
             **provenance,
         }
+        if section:
+            entry["kind"] = "section"
         if cut:
             entry["cut"] = cut
         fetched.append(entry)
@@ -6840,6 +7084,8 @@ def graphlore_fetch(
     parts: list[str] = []
     for it in fetched:
         head = it["qualname"] or it["node"]
+        if it.get("kind") == "section":
+            head += "  [section]"
         loc = (
             f"{it['file']}:{it['lines']}" if it.get("lines")
             else (f"{it['file']}:{it['line']}" if it.get("file") else "(no source location)")
@@ -7639,6 +7885,415 @@ def graphlore_diff(
     if left:
         lines.append(left.strip())
     return _fmt(payload, as_json, "\n".join(lines))
+
+
+# --- graphlore_prs: open pull requests on the graph ---------------------------
+
+_PR_FIELDS = ("number,title,headRefName,baseRefName,isDraft,reviewDecision,"
+              "statusCheckRollup,files,updatedAt,url")
+_PR_HOPS = 2
+_PR_TIMEOUT = 60
+_PR_LIST_MAX = 100
+_PR_SHOWN = 15         # files, dependent files and pair members named per row
+_PR_PAIRS = 30
+_PR_COMMUNITIES = 10   # per PR in the payload, the most held first; 3 in the table
+_PR_FAILED = frozenset({"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED",
+                        "STARTUP_FAILURE"})
+_PR_PENDING = frozenset({"PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS", "WAITING",
+                         "REQUESTED"})
+_PR_CHECKS_ORDER = ("passing", "pending", "none", "failing")
+_PR_REVIEW_ORDER = {"APPROVED": 0, "": 1, "REVIEW_REQUIRED": 1, "CHANGES_REQUESTED": 2}
+_PR_SORTED_BY = [
+    "ready before draft",
+    "checks: passing, pending, none, failing",
+    "review: approved, awaiting review, changes requested",
+    "fewer dependent files",
+    "fewer changed files",
+    "repository, then number",
+]
+
+
+class _GhError(Exception):
+    """``gh`` missing, failing or silent; ``code`` goes into the error reply."""
+
+    def __init__(self, message: str, code: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def _gh_json(args: list[str], cwd: Path) -> Any:
+    """``gh <args>`` run in ``cwd`` (an argv list, no shell), its stdout as JSON."""
+    import shutil
+
+    exe = shutil.which("gh")
+    if exe is None:
+        raise _GhError(
+            "ERROR: the GitHub CLI `gh` is not on PATH. graphlore_prs reads open pull "
+            "requests through it: install it (https://cli.github.com) and run "
+            "`gh auth login`.", "gh_missing")
+    what = " ".join(args[:2])
+    try:
+        proc = subprocess.run([exe, *args], cwd=str(cwd), capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=_PR_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise _GhError(f"ERROR: `gh {what}` gave no answer in {_PR_TIMEOUT}s.",
+                       "gh_timeout") from None
+    except OSError as e:
+        raise _GhError(f"ERROR: `gh` could not be started: {e}", "gh_failed") from None
+    if proc.returncode != 0:
+        said = [ln for ln in (proc.stderr or proc.stdout or "").splitlines() if ln.strip()]
+        first = said[0].strip()[:300] if said else f"exit code {proc.returncode}"
+        raise _GhError(
+            f"ERROR: `gh {what}` failed: {first}. Is `gh auth login` done, and is "
+            f"{cwd} a GitHub repository?", "gh_failed")
+    try:
+        return json.loads(proc.stdout or "null")
+    except ValueError:
+        raise _GhError(f"ERROR: `gh {what}` printed no JSON.", "gh_failed") from None
+
+
+def _pr_checks(rollup: Any) -> dict[str, Any]:
+    """``statusCheckRollup`` counted: check runs by their conclusion (or status
+    while they run), commit statuses by their state."""
+    passing = failing = pending = 0
+    for c in rollup if isinstance(rollup, list) else []:
+        if not isinstance(c, dict):
+            continue
+        status = str(c.get("status") or "").upper()
+        verdict = str(c.get("conclusion") or c.get("state") or "").upper()
+        if status and status != "COMPLETED" and not c.get("conclusion"):
+            pending += 1
+        elif verdict in _PR_FAILED:
+            failing += 1
+        elif verdict in _PR_PENDING or not verdict:
+            pending += 1
+        else:  # SUCCESS, NEUTRAL, SKIPPED, STALE
+            passing += 1
+    state = ("failing" if failing else "pending" if pending else
+             "passing" if passing else "none")
+    return {"state": state, "passing": passing, "failing": failing, "pending": pending}
+
+
+def _md_cell(text: object) -> str:
+    """Repository text in a Markdown table cell: one line, no column break."""
+    return " ".join(str(text).split()).replace("\\", "\\\\").replace("|", "\\|")
+
+
+def _pr_community_names(nodes: list[dict]) -> dict[str, str]:
+    """Community id → its name, as graphlore_communities gives it."""
+    built: dict[str, str] = {}
+    for n in nodes:
+        c = n.get("community", n.get("cluster"))
+        if c is not None and n.get("community_name"):
+            built.setdefault(str(c), str(n["community_name"]))
+    names = {**built, **_read_labels()}
+    return {k: v for k, v in names.items() if v and v != f"Community {k}"}
+
+
+def _pr_fetch(number: int, base: str, limit: int, repos: list[str]
+              ) -> tuple[list[tuple[str, dict]], dict[str, str]]:
+    """The open PRs (or PR ``number``) of each repository, with the ones gh
+    could not read: ``({repo: reason})``. A single repository raises."""
+    got: list[tuple[str, dict]] = []
+    skipped: dict[str, str] = {}
+    for r in repos:
+        if number > 0:
+            args = ["pr", "view", str(number), "--json", _PR_FIELDS]
+        else:
+            args = ["pr", "list", "--state", "open", "--limit", str(limit),
+                    "--json", _PR_FIELDS]
+            if base:
+                args += ["--base", base]
+        try:
+            data = _gh_json(args, _repo_dir(r))
+        except _GhError as e:
+            if len(repos) == 1 or e.code == "gh_missing":
+                raise
+            skipped[r] = str(e).removeprefix("ERROR: ")
+            continue
+        rows = data if isinstance(data, list) else [data] if isinstance(data, dict) else []
+        got += [(r, pr) for pr in rows if isinstance(pr, dict)]
+    return got, skipped
+
+
+def _pr_rows(prs: list[tuple[str, dict]], nodes: list[dict], edges: list[dict]
+             ) -> list[dict[str, Any]]:
+    """Each PR's changed files joined to the graph on disk: the definitions in
+    them, their communities, and what depends on them within ``_PR_HOPS``."""
+    by_file: dict[str, list[str]] = {}
+    comm: dict[str, Any] = {}
+    for n in nodes:
+        f, nid = _node_file(n), str(_node_id(n))
+        if f:
+            by_file.setdefault(f, []).append(nid)
+        c = n.get("community", n.get("cluster"))
+        if c is not None:
+            comm[nid] = c
+    byid = {str(_node_id(n)): n for n in nodes}
+    nav = _nav_view(nodes, edges, "", True)
+    reverse = _directed_edge_adjacency(nav[0].edges)[1] if not isinstance(nav, str) else {}
+    skip = (_IMPACT_SKIPPED_RELATIONS | _STATE_RELATIONS | _COUPLING_RELATIONS
+            | _DOCUMENT_RELATIONS)
+    names = _pr_community_names(nodes)
+    prefixes: dict[str, str] = {}
+    rows: list[dict[str, Any]] = []
+    for repo, pr in prs:
+        if repo not in prefixes:
+            # the project's place in its repository: gh's paths are the repository's
+            prefixes[repo] = (_git(["rev-parse", "--show-prefix"], _repo_dir(repo)) or "").strip()
+        prefix, lead = prefixes[repo], f"{repo}/" if repo else ""
+        changed: list[dict[str, Any]] = []
+        outside = 0
+        for f in pr.get("files") or []:
+            path = str(f.get("path") or "") if isinstance(f, dict) else ""
+            if not path:
+                continue
+            if prefix and not path.startswith(prefix):
+                outside += 1
+                continue
+            rel = lead + path[len(prefix):]
+            ids = by_file.get(rel, [])
+            changed.append({
+                "path": rel, "in_graph": bool(ids),
+                "definitions": sum(not _is_file_hub_node(byid[i]) for i in ids),
+                "additions": f.get("additions", 0), "deletions": f.get("deletions", 0),
+            })
+        files = {c["path"] for c in changed}
+        seeds = [i for c in changed for i in by_file.get(c["path"], [])]
+        dep_count: Counter[str] = Counter()
+        hits = 0
+        if seeds and reverse:
+            recs = _hop_records(reverse, seeds[0], _PR_HOPS, None, seeds[1:], skip)
+            seed_set = set(seeds)
+            for nid, (_d, _via, e) in recs.items():
+                if nid in seed_set or e is None or \
+                        _edge_rel(e).strip().lower() in _CONTAINMENT_RELATIONS:
+                    continue
+                hits += 1
+                f = _node_file(byid.get(nid) or {})
+                if f and f not in files:
+                    dep_count[f] += 1
+        # the communities holding most of the PR's nodes first; a hub file sits in many
+        held = Counter(str(comm[i]) for i in seeds if i in comm)
+        communities = sorted(held, key=lambda c: (-held[c], len(c), c))
+        rows.append({
+            **({"repo": repo} if repo else {}),
+            "number": pr.get("number"), "title": str(pr.get("title") or ""),
+            "head": str(pr.get("headRefName") or ""), "base": str(pr.get("baseRefName") or ""),
+            "draft": bool(pr.get("isDraft")), "url": str(pr.get("url") or ""),
+            "review": str(pr.get("reviewDecision") or ""),
+            "checks": _pr_checks(pr.get("statusCheckRollup")),
+            "updated_at": str(pr.get("updatedAt") or ""),
+            "files": len(changed), "files_in_graph": sum(c["in_graph"] for c in changed),
+            **({"files_outside_project": outside} if outside else {}),
+            "definitions": sum(c["definitions"] for c in changed),
+            "communities": [{"id": c, "nodes": held[c],
+                             **({"name": names[c]} if c in names else {})}
+                            for c in communities[:_PR_COMMUNITIES]],
+            "community_count": len(communities),
+            "dependents": hits, "dependent_files": len(dep_count),
+            "_changed": changed, "_deps": dep_count,
+        })
+    rows.sort(key=lambda r: (r["draft"], _PR_CHECKS_ORDER.index(r["checks"]["state"]),
+                             _PR_REVIEW_ORDER.get(r["review"], 1), r["dependent_files"],
+                             r["files"], r.get("repo", ""), r["number"] or 0))
+    return rows
+
+
+def _pr_name(r: dict[str, Any]) -> str:
+    return f"{r['repo']}#{r['number']}" if r.get("repo") else f"#{r['number']}"
+
+
+def _pr_pairs(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """PRs that touch the same file, or reach the same files through what
+    depends on theirs: most shared files first, then most shared reach."""
+    out: list[dict[str, Any]] = []
+    for i, a in enumerate(rows):
+        fa = {c["path"] for c in a["_changed"]}
+        ra = fa | set(a["_deps"])
+        for b in rows[i + 1:]:
+            fb = {c["path"] for c in b["_changed"]}
+            shared = sorted(fa & fb)
+            reach = sorted((ra & (fb | set(b["_deps"]))) - set(shared))
+            if not shared and not reach:
+                continue
+            ca = {c["id"] for c in a["communities"]}
+            out.append({
+                "a": _pr_name(a), "b": _pr_name(b),
+                "shared_files": shared[:_PR_SHOWN], "shared_file_count": len(shared),
+                "shared_reach": reach[:_PR_SHOWN], "shared_reach_count": len(reach),
+                "shared_communities": [c["id"] for c in b["communities"] if c["id"] in ca],
+            })
+    out.sort(key=lambda p: (-p["shared_file_count"], -p["shared_reach_count"], p["a"], p["b"]))
+    return out
+
+
+@_tool(annotations=ToolAnnotations(title="Open pull requests on the graph",
+                                   read_only_hint=True, open_world_hint=True))
+def graphlore_prs(
+    number: int = 0,
+    conflicts: bool = False,
+    base: str = "",
+    limit: int = 30,
+    repo: str = "",
+    as_json: bool = False,
+) -> str:
+    """Open GitHub pull requests read against the graph.
+
+    Each PR's files, their definitions and communities, and what depends on
+    them within 2 hops.
+
+    The queue is sorted by stated columns (ready, checks, review, dependent
+    files, files), never a score. With conflicts, the pairs of PRs that change
+    the same files or reach the same ones; with number, one PR in full: each
+    file and its dependent files. PRs are read through the `gh` CLI (network;
+    refused under GRAPHLORE_OFFLINE). A PR's files are looked up on the graph
+    built here, not in its diff: `graphlore review` reviews a checked-out range.
+
+    Args:
+        number: One pull request to show in full; 0 lists the open ones.
+        conflicts: Also list the pairs of PRs whose files or dependents overlap.
+        base: Only PRs into this branch (default: every base).
+        limit: Open PRs read per repository, at most 100.
+        repo: In a workspace, the one repository to read (needed with number).
+    """
+    if config.offline():
+        return _err("ERROR: GRAPHLORE_OFFLINE is set, and graphlore_prs reads pull "
+                    "requests from GitHub through `gh`.", as_json, code="offline")
+    graph = _load_graph()
+    if isinstance(graph, str):
+        return _err(graph, as_json)
+    nodes, edges = _nodes_edges(graph)
+    repo = repo.strip().strip("/")
+    workspace = list(_workspace(graph))
+    if repo and repo not in workspace:
+        return _err(f"ERROR: '{repo}' is no repository of this workspace.", as_json,
+                    code="not_found", did_you_mean=workspace[:10])
+    if number > 0 and workspace and not repo:
+        return _err("ERROR: in a workspace, name the repository of the pull request "
+                    "with repo.", as_json, code="repo_required", did_you_mean=workspace[:10])
+    repos = [repo] if repo else (workspace or [""])
+    limit = max(1, min(int(limit), _PR_LIST_MAX))
+    try:
+        prs, skipped = _pr_fetch(number, base.strip(), limit, repos)
+    except _GhError as e:
+        return _err(str(e), as_json, code=e.code)
+    rows = _pr_rows(prs, nodes, edges)
+    commit = str(graph.get("built_at_commit") or "")
+    note = ("Each PR's files are looked up on the graph built here"
+            + (f" (at {commit[:10]})" if commit else "")
+            + ", not in its diff: `graphlore review BASE HEAD` reviews a checked-out "
+            "range.")
+    payload: dict[str, Any] = {"source": "github", "hops": _PR_HOPS, "note": note,
+                               "content_trust": _CONTENT_TRUST,
+                               "untrusted_fields": ["prs[].title", "prs[].head",
+                                                    "prs[].base"]}
+    if skipped:
+        payload["skipped"] = skipped
+    full = number > 0 and rows
+    if full:
+        r = rows[0]
+        changed = sorted(r["_changed"], key=lambda c: (not c["in_graph"], c["path"]))
+        deps = sorted(r["_deps"].items(), key=lambda kv: (-kv[1], kv[0]))
+        r["changed"] = changed[:_PR_SHOWN * 4]
+        r["dependent_files_list"] = [{"file": f, "dependents": k}
+                                     for f, k in deps[:_PR_SHOWN]]
+        left = len(changed) - len(r["changed"]) + len(deps) - len(r["dependent_files_list"])
+        if left:
+            payload["truncated"] = True
+            payload["left_out"] = left
+            _cut_hint(payload, "files and dependent_files carry the totals; "
+                               "graphlore_impact on a file walks its dependents in full.")
+    else:
+        payload["sorted_by"] = _PR_SORTED_BY
+        payload["limit"] = limit
+        if any(sum(1 for x in rows if x.get("repo", "") == rp) >= limit for rp in repos):
+            payload["truncated"] = True
+            _cut_hint(payload, f"limit={limit} PRs were read per repository; raise "
+                               f"limit (at most {_PR_LIST_MAX}) for the rest.")
+    pairs = _pr_pairs(rows) if conflicts and not full else []
+    if conflicts and not full:
+        payload["pairs"] = pairs[:_PR_PAIRS]
+        payload["pair_count"] = len(pairs)
+        if len(pairs) > _PR_PAIRS:
+            payload["truncated"] = True
+            _cut_hint(payload, "pair_count holds the total; graphlore_prs with number "
+                               "shows one PR's files in full.")
+    for r in rows:
+        r.pop("_changed")
+        r.pop("_deps")
+    payload["prs"] = rows
+    payload["total"] = len(rows)
+
+    if not rows:
+        what = f"pull request #{number}" if number > 0 else "open pull request"
+        text = f"No {what} found" + (f" into {base}" if base and number <= 0 else "") + "."
+        return _fmt(payload, as_json, text + ("\n" + _skipped_text(skipped) if skipped else ""))
+
+    def checks(r: dict[str, Any]) -> str:
+        c = r["checks"]
+        return c["state"] + (f" ({c['failing']} failing)" if c["failing"] else "")
+
+    def review(r: dict[str, Any]) -> str:
+        word = {"APPROVED": "approved", "CHANGES_REQUESTED": "changes requested",
+                "REVIEW_REQUIRED": "awaiting review"}.get(r["review"], "—")
+        return ("draft · " if r["draft"] else "") + word
+
+    def comms(r: dict[str, Any], shown: int = 3) -> str:
+        named = [c.get("name", f"Community {c['id']}") for c in r["communities"][:shown]]
+        more = r["community_count"] - len(named)
+        return ", ".join(named) + (f" +{more} more" if more > 0 else "") or "—"
+
+    lines: list[str] = []
+    if full:
+        r = rows[0]
+        lines += [f"{_pr_name(r)} {_md_cell(r['title'])}",
+                  f"{_md_cell(r['head'])} → {_md_cell(r['base'])} · checks {checks(r)} · "
+                  f"{review(r)}", f"Communities: {_md_cell(comms(r, _PR_COMMUNITIES))}", "",
+                  "| file | in graph | definitions | + | - |", "|---|---|---|---|---|"]
+        lines += [f"| {_md_cell(c['path'])} | {'yes' if c['in_graph'] else 'no'} | "
+                  f"{c['definitions']} | {c['additions']} | {c['deletions']} |"
+                  for c in r["changed"]]
+        lines += ["", f"Dependent files ({r['dependent_files']}, {r['dependents']} "
+                      f"definitions within {_PR_HOPS} hops):"]
+        lines += [f"  {_md_cell(d['file'])}  {d['dependents']}"
+                  for d in r["dependent_files_list"]] or ["  none in the graph"]
+    else:
+        lines += ["| PR | title | branch | checks | review | files (in graph) | "
+                  "communities | dependent files |", "|---|---|---|---|---|---|---|---|"]
+        lines += [f"| {_pr_name(r)} | {_md_cell(r['title'])} | {_md_cell(r['head'])} → "
+                  f"{_md_cell(r['base'])} | {checks(r)} | {review(r)} | {r['files']} "
+                  f"({r['files_in_graph']}) | {_md_cell(comms(r))} | {r['dependent_files']} |"
+                  for r in rows]
+        if conflicts:
+            lines += ["", f"Overlapping pairs ({len(pairs)}):"]
+            for p in pairs[:_PR_PAIRS]:
+                bits = []
+                if p["shared_file_count"]:
+                    bits.append(f"{p['shared_file_count']} shared files ("
+                                + ", ".join(map(_md_cell, p["shared_files"][:5])) + ")")
+                if p["shared_reach_count"]:
+                    bits.append(f"{p['shared_reach_count']} files both reach ("
+                                + ", ".join(map(_md_cell, p["shared_reach"][:5])) + ")")
+                lines.append(f"  {p['a']} × {p['b']}: " + "; ".join(bits))
+            if not pairs:
+                lines.append("  none: no two PRs touch or reach the same file")
+    head = (f"Pull request {_pr_name(rows[0])}" if full else
+            f"Open pull requests: {len(rows)}" + (f" into {base}" if base else ""))
+    tail = [note]
+    if not full:
+        tail.append("Sorted by: " + "; ".join(_PR_SORTED_BY) + ".")
+    if payload.get("truncated"):
+        tail.append(str(payload.get("hint", "")))
+    if skipped:
+        tail.append(_skipped_text(skipped))
+    text = (f"{head} (GitHub, through gh)\n" + _frame_repo_text("\n".join(lines))
+            + "\n" + "\n".join(t for t in tail if t))
+    return _fmt(payload, as_json, text)
+
+
+def _skipped_text(skipped: dict[str, str]) -> str:
+    return "Not read: " + "; ".join(f"{r}: {why}" for r, why in sorted(skipped.items()))
 
 
 @_tool(
@@ -8672,6 +9327,8 @@ def _py_bound_names(src: bytes, rel: str) -> frozenset[str]:
 
 
 # `package a.b;` / `namespace A.B;` / `namespace A\B;` at the start of a line.
+# the first segment of a module an Elixir file defines, at the start of a line
+_ELIXIR_MODULE = re.compile(r"^\s*def(?:module|protocol|impl)\s+([A-Z]\w*)", re.M)
 _DECLARED_PACKAGE = {
     ".java": re.compile(r"^\s*package\s+([\w.]+)", re.M),
     ".kt": re.compile(r"^\s*package\s+([\w.]+)", re.M),
@@ -8737,7 +9394,9 @@ class _FirstParty:
     that directory (``require 'spec_helper'``); Swift
     targets of ``Package.swift`` and ``Sources/`` directories (the root's, and
     those of each directory at or above a Swift file that has a
-    ``Package.swift``); C/C++ directories that hold
+    ``Package.swift``); for Lua a ``.lua`` file's name and each directory above
+    one; for Elixir the first segment of each module a file of the project
+    defines (``MyApp`` of ``defmodule MyApp.Accounts``); C/C++ directories that hold
     headers (``include/cpr``, ``cpr/``); for JavaScript / TypeScript the ``name``
     of each ``package.json`` at or above a JS/TS file of the graph (the root's
     and each workspace package's: ``zod`` for ``zod/v4/core``, whichever package
@@ -8787,6 +9446,32 @@ class _FirstParty:
         self.ruby: set[str] = set()
         self.swift: set[str] = set()
         self.js: set[str] = set()
+        # the first segment of each `require` a Lua file of the project can
+        # answer: a `.lua` file's name, and each directory above one (the
+        # engine resolves `a.b` to a path ending `a/b.lua` or `a/b/init.lua`,
+        # from whichever root of `package.path` holds it)
+        self.lua: set[str] = set()
+        for f in files:
+            if f.lower().endswith(".lua") and not _vendored_by_path(f):
+                *dirs, name = f.split("/")
+                self.lua.update(dirs)
+                self.lua.add(name[:-4])
+        # the first segment of each module an Elixir file of the project
+        # defines (`MyApp` of `defmodule MyApp.Accounts`): the engine names a
+        # module it does not hold by its first segment, so a module under the
+        # project's own (`MyApp.Gone`) is no package
+        self.elixir: set[str] = set()
+        for f in files:
+            if not f.lower().endswith((".ex", ".exs")) or _vendored_by_path(f):
+                continue
+            full = _resolve_in_project(f)
+            if full is None:
+                continue
+            try:
+                source = full.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            self.elixir.update(m.group(1) for m in _ELIXIR_MODULE.finditer(source))
         # directory of a package.json -> (its name, the names it lists as
         # dependencies: True for one it fetches from elsewhere)
         self.js_manifests: dict[str, tuple[str, dict[str, bool]]] = {}
@@ -9039,6 +9724,10 @@ class _FirstParty:
             return self._ruby_internal(pkg, file)
         if ext == ".swift":
             return pkg in self.swift
+        if ext == ".lua":
+            return pkg in self.lua
+        if ext in (".ex", ".exs"):
+            return pkg in self.elixir
         if ext in (".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hxx", ".m", ".mm"):
             return pkg in self.c_dirs or pkg in self.c_headers
         if ext == ".go":
@@ -9053,7 +9742,8 @@ _ROUTE_EXTS = frozenset({
     ".kt", ".kts", ".cs", ".rs", ".rb", ".php", ".swift", ".scala", ".cc", ".cpp", ".cxx",
     ".hpp", ".hxx", ".c", ".h", ".vue",
 })
-_API_EXTS = _ROUTE_EXTS | frozenset({".m", ".mm"})
+_API_EXTS = _ROUTE_EXTS | frozenset({
+    ".m", ".mm", ".vue", ".svelte", ".astro", ".lua", ".ex", ".exs"})
 
 
 def _not_read(files: Iterable[str], readable_exts: frozenset[str]) -> dict[str, int]:
@@ -9226,6 +9916,38 @@ def _package_uses(view: ScopeView, nodes: list[dict]) -> _PackageUses:
     return uses
 
 
+# What a manifest-to-import comparison cannot see, said wherever one is shown.
+_DECLARED_NOTE = (
+    "a plugin loaded by name, a command-line tool, a type stub or a build "
+    "dependency is declared and never imported, and an import may come through "
+    "another dependency"
+)
+
+
+def _declared_row(declared: Declared | None, package: str, files: Iterable[str],
+                  stdlib: bool) -> list[dict[str, Any]] | None:
+    """Where the project's manifests declare ``package``: each manifest, line
+    and context; [] when a manifest speaks for the language of the files that
+    import it and none names it; None when nothing can be said (no manifest
+    read, the standard library, a language whose manifests name no import)."""
+    if declared is None or stdlib:
+        return None
+    found = declared.of(package)
+    if found:
+        return [{k: r[k] for k in ("manifest", "line", "context")} for r in found]
+    return [] if any(declared.speaks_for(f) for f in files) else None
+
+
+def _declared_text(rows: list[dict[str, Any]] | None) -> str:
+    if rows is None:
+        return ""
+    if not rows:
+        return " · not declared in a manifest"
+    where = ", ".join(f"{r['manifest']}:{r['line']} ({r['context']})" if r["line"]
+                      else f"{r['manifest']} ({r['context']})" for r in rows[:3])
+    return f" · declared in {where}" + (f" (+{len(rows) - 3} more)" if len(rows) > 3 else "")
+
+
 @_tool(annotations=ToolAnnotations(title="External package API surface", read_only_hint=True))
 def graphlore_package_apis(
     package: str = "", limit: int = 20, as_json: bool = False, scope: str = ""
@@ -9266,6 +9988,7 @@ def graphlore_package_apis(
         uses.pkg_files, uses.pkg_syms, uses.pkg_paths, uses.sym_files, uses.path_uses)
 
     precise, precise_text = _precise_apis(nodes, set(files), package, limit)
+    declared = _declared(nodes, edges)
 
     def with_precise(payload: dict[str, Any], text: str) -> str:
         if precise is None:
@@ -9316,6 +10039,8 @@ def graphlore_package_apis(
         by_use = sorted(all_syms, key=lambda s: (-len(every.get(s, ())), s))
         all_files = sorted(pkg_files[match])
         all_paths = sorted(pkg_paths.get(match, ()))
+        in_manifest = _declared_row(declared, match, all_files,
+                                    _stdlib_package(match, pkg_files[match]))
 
         def build(cap: int, listed: int, wide: int, named: int) -> tuple[dict[str, Any], str]:
             keep = set(by_use[:listed])
@@ -9333,6 +10058,8 @@ def graphlore_package_apis(
                 "note": _API_SURFACE_NOTE,
                 "scope": view.payload(),
             }
+            if in_manifest is not None:
+                payload["declared"] = in_manifest
             files_out = len(every) - len(per_symbol)
             if (cut_symbols or files_out or len(names) < len(all_syms)
                     or len(all_files) > wide or len(all_paths) > wide):
@@ -9347,7 +10074,8 @@ def graphlore_package_apis(
                                    "one part.")
             lines = [
                 f"{match} — {len(all_syms)} symbol(s) across "
-                f"{len(all_files)} file(s) ({_API_SURFACE_NOTE}):"
+                f"{len(all_files)} file(s) ({_API_SURFACE_NOTE})"
+                + _declared_text(in_manifest) + ":"
             ]
             for s, fs in per_symbol.items():
                 more = f" (+{cut_symbols[s] - len(fs)} more)" if s in cut_symbols else ""
@@ -9421,6 +10149,9 @@ def graphlore_package_apis(
             }
             if p in stdlib:
                 row["stdlib"] = True
+            in_manifest = _declared_row(declared, p, pkg_files[p], p in stdlib)
+            if in_manifest is not None:
+                row["declared"] = in_manifest
             if len(syms) > names or len(qual) > paths:
                 cut += 1
                 row["symbols_left_out"] = max(0, len(syms) - names)
@@ -9438,6 +10169,10 @@ def graphlore_package_apis(
         }
         if not_read:
             listed["not_read"] = not_read
+        if declared is not None:
+            # (over the whole graph: a scope narrows the files read, never
+            # what the manifests declare)
+            listed["declared_never_imported"] = declared.never_imported
         hints = []
         if own < len(own_names):
             # a monorepo's own packages by the thousand (elasticsearch: 324 KB
@@ -9486,13 +10221,15 @@ def graphlore_package_apis(
         if p in stdlib and (at == 0 or shown[at - 1] not in stdlib):
             lines.append("standard library (what the language ships with):")
         syms = sorted(pkg_syms.get(p, ()))
+        where = _declared_text(payload["packages"][at].get("declared"))
         if syms:
             head = ", ".join(syms[:8]) + (f" (+{len(syms) - 8} more)" if len(syms) > 8 else "")
-            lines.append(f"  {p} — {len(syms)} symbol(s) in {len(pkg_files[p])} file(s): {head}")
+            lines.append(f"  {p} — {len(syms)} symbol(s) in {len(pkg_files[p])} file(s)"
+                         f"{where}: {head}")
         else:
             lines.append(
                 f"  {p} — imported in {len(pkg_files[p])} file(s), no symbols visible "
-                "(surface unknown)"
+                f"(surface unknown){where}"
             )
     if len(ranked) > len(shown):
         left = sum(1 for p in ranked[len(shown):] if p in stdlib)
@@ -9507,6 +10244,9 @@ def graphlore_package_apis(
         left = payload.get("first_party_left_out", 0)
         lines.append("first-party (skipped): " + ", ".join(payload["first_party_skipped"])
                      + (f" (+{left} more)" if left else ""))
+    if payload.get("declared_never_imported"):
+        lines.append("declared in a manifest, no import of it in the graph: "
+                     + ", ".join(payload["declared_never_imported"]) + f" ({_DECLARED_NOTE})")
     if not_read:
         lines.append(_not_read_text(not_read))
     return with_precise(payload, _with_note("\n".join(lines), view))
@@ -10015,6 +10755,12 @@ def _transport_security() -> TransportSecuritySettings | None:
     return TransportSecuritySettings(
         enable_dns_rebinding_protection=True, allowed_hosts=hosts, allowed_origins=origins
     )
+
+
+def _require_auth() -> bool:
+    """GRAPHLORE_REQUIRE_AUTH: refuse to serve HTTP on a non-loopback host with
+    neither GRAPHLORE_API_KEY nor OAuth (off by default; the Dockerfile sets it)."""
+    return config._truthy(config.env("REQUIRE_AUTH", ""))
 
 
 def _bearer_auth_asgi(app: Any, api_key: str) -> Any:
@@ -10724,6 +11470,15 @@ def main() -> None:
                 log_level=mcp.settings.log_level.lower(),
             )
         else:
+            if HTTP_HOST not in ("127.0.0.1", "localhost", "::1") and _require_auth():
+                # the container image sets this: a server it starts on a public
+                # interface with neither a key nor OAuth would answer anyone
+                print(f"ERROR: serving HTTP on {HTTP_HOST} with no authentication, and "
+                      "GRAPHLORE_REQUIRE_AUTH is set. Set GRAPHLORE_API_KEY (or OAuth: "
+                      "GRAPHLORE_AUTH_ISSUER), bind 127.0.0.1, or set "
+                      "GRAPHLORE_REQUIRE_AUTH=0 behind a proxy that authenticates.",
+                      file=sys.stderr)
+                sys.exit(2)
             if HTTP_HOST not in ("127.0.0.1", "localhost", "::1"):
                 print(
                     f"WARNING: serving HTTP on {HTTP_HOST} without GRAPHLORE_API_KEY — "
