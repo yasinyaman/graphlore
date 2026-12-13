@@ -15135,6 +15135,22 @@ case("javascript", "vue-component-import", "an import of a `.vue` file names tha
      [("run", "calls", "helper")],
      source="vuejs.org/api/sfc-spec.html, 'Language Blocks' (a normal <script> may export other names beside the default)")
 
+# Shown missing on nginx (graphlore_impact relations="dataflow"): a field
+# declared with the typedef of an untagged struct, `ngx_http_headers_in_t
+# headers_in;`, gave no edge to the members read through it.
+found_by("grammar")
+CTD = "ISO C, 6.7.8 'Type definitions' (a typedef name is a synonym for the type it is declared with, a structure without a tag included) and 6.5.2.3 'Structure and union members'"
+case("c", "untagged-typedef-struct-member", "`o->st.len` is the member of the untagged struct a typedef names, read and written through a field of it",
+     CTD, {"a.c": "typedef struct {\n    int len;\n} inner_t;\n\nstruct outer {\n    inner_t st;\n};\n\n"
+                  "void put(struct outer *o) {\n    o->st.len = 1;\n}\n\nint get(struct outer *o) {\n    return o->st.len;\n}\n"},
+     [("put", "writes", "inner_t.len"), ("get", "reads", "inner_t.len")],
+     source="ISO C 6.7.8p3 (a typedef name denotes the type, not a new one) and 6.7.2.3p8 (a structure declared without a tag is a distinct type); clang SemaExprMember.cpp LookupMemberExpr")
+case("c", "untagged-typedef-union-member", "a member of an untagged union a typedef names is written through a struct value holding it",
+     CTD, {"a.c": "typedef union {\n    int i;\n    float f;\n} num_t;\n\nstruct cell {\n    num_t v;\n};\n\n"
+                  "void set(void) {\n    struct cell c;\n    c.v.i = 2;\n}\n"},
+     [("set", "writes", "num_t.i")],
+     source="ISO C 6.7.8p3 and 6.5.2.3p1 (the `.` operator names a member of a structure or union value); clang SemaExprMember.cpp LookupMemberExpr")
+
 def _run_scip(cases: list[dict[str, Any]], jobs: int) -> dict[str, dict[str, Any]]:
     def index(c: dict[str, Any]) -> tuple[str, dict[str, Any] | str]:
         tmp = tempfile.mkdtemp(prefix="conformance-")

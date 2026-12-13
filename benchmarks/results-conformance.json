@@ -1,6 +1,6 @@
 {
- "passed": 3189,
- "total": 3598,
+ "passed": 3191,
+ "total": 3600,
  "cases": [
   {
    "id": "python/module-function",
@@ -24708,6 +24708,18 @@
   },
   {
    "id": "javascript/vue-component-import",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/untagged-typedef-struct-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/untagged-typedef-union-member",
    "ok": true,
    "missing": [],
    "unwanted": []

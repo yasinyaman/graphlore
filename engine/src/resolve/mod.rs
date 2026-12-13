@@ -5037,6 +5037,21 @@ impl<'a> Project<'a> {
         k.is_class_like()
             || (k == DefKind::TypeAlias && self.family[t.0] == Some(Family::Go))
             || self.ecma_object_alias(t)
+            || self.c_struct_alias(t)
+    }
+
+    /// A C, C++ alias of a struct or union written without a tag
+    /// (`typedef struct { int len; } inner_t;`): no other definition holds
+    /// its members, the alias does, so a field declared with it (`inner_t
+    /// st;`, read `o->st.len`) holds a type as `struct tag` would.
+    fn c_struct_alias(&self, t: DefRef) -> bool {
+        let d = self.def(t);
+        d.kind == DefKind::TypeAlias
+            && d.declared_type.is_none()
+            && self.family[t.0] == Some(Family::C)
+            && self.children[t.0]
+                .get(&t.1)
+                .is_some_and(|m| m.values().flatten().any(|&i| self.def((t.0, i)).kind.is_state()))
     }
 
     /// A TypeScript alias of an object type (`type Box<T> = { value: T }`,

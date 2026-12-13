@@ -347,6 +347,29 @@ fn c_and_cpp() {
     );
 }
 
+/// A field declared with the typedef of an untagged struct or union (nginx's
+/// `ngx_http_headers_in_t headers_in;`): its members are the alias's, read and
+/// written through the field with `.`, from a pointer or a value.
+#[test]
+fn c_members_of_an_untagged_typedef_struct() {
+    let (got, _) = state(
+        "c_untagged",
+        &[(
+            "a.c",
+            "typedef struct {\n    int used;\n} inner_t;\n\ntypedef union {\n    int i;\n} num_t;\n\nstruct outer {\n    inner_t st;\n    num_t v;\n};\n\nvoid put(struct outer *o) { o->st.used = 1; }\nint get(struct outer *o) { return o->st.used; }\nvoid set(void) { struct outer b; b.v.i = 2; }\n",
+        )],
+    );
+    has(
+        &got,
+        &[
+            ("put()", "writes", "used"),
+            ("put()", "reads", "st"),
+            ("get()", "reads", "used"),
+            ("set()", "writes", "i"),
+        ],
+    );
+}
+
 #[test]
 fn ruby_and_php() {
     let (got, _) = state(

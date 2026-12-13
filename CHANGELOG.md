@@ -88,6 +88,21 @@ All notable changes to this project are documented here. The format is based on
   `docs/tools.md` has "The graph in a browser" (what graph.html holds). The
   website's landing page links to the full list of questions.
 
+### Fixed
+- **C, C++: a member read or written through a field declared with the typedef
+  of an untagged struct or union now has its edge** (native engine 0.5.87).
+  nginx's `r->headers_in.host`, `h2c->state.length -= size` and
+  `f->u.stream.offset = 0` gave no `reads` / `writes` edge, so
+  `graphlore_impact(relations="dataflow")`, `graphlore_node_details` and the
+  shared-state tools could not see the request headers or the HTTP/2 and QUIC
+  parser state: the walk took a C alias for no type, and with no tag the alias
+  is the only definition that holds the members (ISO C 6.7.8). On nginx
+  1,371 writes and 2,930 reads more, the unresolved count down from 14,155 to
+  10,019; hiredis, cpr and leveldb unchanged, cJSON 2 reads more
+  (`docs/engine-rules.md`, section 64).
+- `benchmarks/polyglot.py` expected 33 tools; it expects 34 and now calls
+  `graphlore_race_candidates` on every repository.
+
 ## [0.13.0] - 2026-12-12
 
 Every tool was run on five large codebases (pandas, webpack, vscode,
