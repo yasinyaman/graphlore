@@ -607,6 +607,11 @@ All notable changes to this project are documented here. The format is based on
   in six languages. Walked from such a field, the walk goes on as before.
 
 ### Fixed
+- **`graphlore_package_apis` and `graphlore_routes` count a file the native
+  engine reads as read**, with or without the `[treesitter]` extra: their
+  `not_read` asked only whether a tree-sitter grammar parses it, so without
+  the extra a Kotlin, Lua, Elixir, Objective-C or Vue file whose packages the
+  engine had read was still listed as having no extractor.
 - **A build `GRAPHLORE_RESTRICT_PATHS` refuses is an error over MCP.** The
   refusal of a path outside the project came back as plain text, without
   `isError`.

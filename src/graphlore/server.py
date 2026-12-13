@@ -159,6 +159,7 @@ from .apis import (  # noqa: F401  (re-exported for the tools + tests)
     _api_uses_for_files,
     _api_uses_python,
     _stdlib_package,
+    engine_reads,
 )
 from .graph import (  # noqa: F401  (re-exported for the tools + tests)
     _ACCESS_KEYS,
@@ -9749,8 +9750,8 @@ _API_EXTS = _ROUTE_EXTS | frozenset({
 def _not_read(files: Iterable[str], readable_exts: frozenset[str]) -> dict[str, int]:
     """Source files the extractors could not read, counted by extension.
 
-    Either the language has no extractor (Rust, C#, Kotlin, ...) or its
-    tree-sitter grammar is unavailable. Without this, a Kotlin service answers
+    Either the language has no extractor, or neither the native engine nor a
+    tree-sitter grammar reads it. Without this, a Kotlin service answers
     "no routes" in the same words as a project that has none.
     """
     counts: Counter[str] = Counter()
@@ -9762,8 +9763,10 @@ def _not_read(files: Iterable[str], readable_exts: frozenset[str]) -> dict[str, 
             continue
         ok = readable.get(ext)
         if ok is None:
+            # the native engine's facts, or else a tree-sitter grammar
             ok = readable[ext] = ext == ".py" or (
-                ext in readable_exts and _ts_parser_for(f)[0] is not None)
+                ext in readable_exts
+                and (engine_reads(f) or _ts_parser_for(f)[0] is not None))
         if not ok:
             counts[ext] += 1
     return dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))

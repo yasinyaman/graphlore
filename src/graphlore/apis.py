@@ -133,18 +133,13 @@ def _api_uses_python(src: bytes) -> ApiUses:
 
 
 # The extensions the native engine reads as code (`_native.languages()`, and the
-# components it reads through their scripts: `component::EXTENSIONS`).
+# components it reads through their scripts: `component::EXTENSIONS`); empty
+# when the engine is not installed.
 _ENGINE_EXTS: frozenset[str] | None = None
 _COMPONENT_EXTS = ("vue", "svelte", "astro")
 
 
-def _engine_reads(rel: str) -> bool:
-    """Whether the engine reads ``rel`` as code: its extension, as the engine's
-    ``lang::extension`` takes it (after the last dot of the base name, not a
-    leading one, lower-cased), is one of a language's or a component's
-    (``.vue``, ``.svelte``, ``.astro``, read through their scripts). Any other file (a
-    Markdown page, a config file) has no language and so no package use: the
-    engine would parse it as a document for nothing."""
+def _engine_exts() -> frozenset[str]:
     global _ENGINE_EXTS
     if _ENGINE_EXTS is None:
         try:
@@ -154,10 +149,32 @@ def _engine_reads(rel: str) -> bool:
                 [e.lower() for _name, exts in _native.languages()  # type: ignore[attr-defined]
                  for e in exts] + list(_COMPONENT_EXTS))
         except Exception:
-            return True  # (no engine: its call answers, as before)
+            _ENGINE_EXTS = frozenset()
+    return _ENGINE_EXTS
+
+
+def _extension(rel: str) -> str:
+    """The extension as the engine's ``lang::extension`` takes it: after the
+    last dot of the base name, not a leading one, lower-cased."""
     base = rel.rsplit("/", 1)[-1]
     dot = base.rfind(".")
-    return dot > 0 and base[dot + 1:].lower() in _ENGINE_EXTS
+    return base[dot + 1:].lower() if dot > 0 else ""
+
+
+def engine_reads(rel: str) -> bool:
+    """Whether the installed native engine reads ``rel`` as code (one of a
+    language's extensions, or a component's: ``.vue``, ``.svelte``,
+    ``.astro``, read through their scripts). False without the engine."""
+    ext = _extension(rel)
+    return bool(ext) and ext in _engine_exts()
+
+
+def _engine_reads(rel: str) -> bool:
+    """Whether to give ``rel`` to the engine for its package uses: any other
+    file (a Markdown page, a config file) has no language and so no package
+    use, and the engine would parse it as a document for nothing. Without the
+    engine every file passes (its call answers, as before)."""
+    return engine_reads(rel) if _engine_exts() else True
 
 
 def _api_uses_native(src: bytes, rel: str, features: tuple[str, ...] = ()) -> ApiUses:
